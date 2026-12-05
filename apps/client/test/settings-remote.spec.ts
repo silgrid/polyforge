@@ -124,7 +124,7 @@ test('first use: the hostname, then install, start, the login link and its QR co
   expect((await fixture(page)).posts).toEqual([]);
   await power(page).click();
   const install = main(page).getByRole('group', { name: 'Tailscale 安装进度', exact: true });
-  await expect(install.getByText(/正在下载 Tailscale 1\.104\.7：12\.0 MB \/ 39\.5 MB · 已用 2 秒/)).toBeVisible();
+  await expect(install.getByText(/正在下载 Tailscale 1\.104\.7：12 MB \/ 39\.5 MB · 已用 2 秒/)).toBeVisible();
   await expect(install.getByRole('progressbar', { name: '下载进度' })).toHaveAttribute('aria-valuenow', '30');
   await expect(connection(page).getByText('正在安装', { exact: true })).toBeVisible();
   await expect(install.getByRole('button', { name: '取消并关闭' })).toBeVisible();

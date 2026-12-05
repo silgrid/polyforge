@@ -500,7 +500,7 @@ test('a steer the host refuses keeps the draft and says why; one with an unknown
   await expect(input).toHaveValue('换个思路');
   // Too long for the host: not sent at all.
   await input.fill('长'.repeat(2731));
-  await expect(box).toContainText('插话最长 8 KiB。');
+  await expect(box).toContainText('插话最长 8 KB。');
   await expect(box.getByRole('button', { name: '插话', exact: true })).toBeDisabled();
 });
 

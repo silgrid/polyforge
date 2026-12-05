@@ -1,5 +1,5 @@
 import type { BackgroundTask } from '@polyforge/shared';
-import { formatTurnDuration } from './session-turns.ts';
+import { formatDuration } from './format.ts';
 
 /**
  * The running list above the composer (pi-web ClaudeSubagentRunningList / PiRunningList): the sub-agents still running
@@ -73,4 +73,4 @@ export function mergeLog(range: LogRange | undefined, next: { text: string; star
 }
 
 /** Time since the start, as a turn's duration reads; — when the start is unknown. */
-export const elapsed = (startedAt: number | undefined, now: number) => startedAt === undefined ? '—' : formatTurnDuration(now - startedAt);
+export const elapsed = (startedAt: number | undefined, now: number) => startedAt === undefined ? '—' : formatDuration(now - startedAt);

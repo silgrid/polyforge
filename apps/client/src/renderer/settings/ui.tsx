@@ -1,8 +1,9 @@
 import { createContext, useContext, useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { errorText } from '../../shared/contract.ts';
+import { formatBytes } from '../format.ts';
 import { Button } from '../ui/Button.tsx';
-import { ErrorDetail } from '../ui/ErrorDetail.tsx';
+import { ErrorDetail, failureDetail } from '../ui/ErrorDetail.tsx';
 import { settingsScopeText } from './terms.ts';
 import type { SettingsScope } from './terms.ts';
 
@@ -197,15 +198,42 @@ export function DangerZone({ children, title = '危险操作' }: { children: Rea
   return <Section title={title} className="pf-settings-danger-zone">{children}</Section>;
 }
 
+/** What a download has so far: bytes received, and the whole when the server said it. */
+export type Download = { received: number; total?: number };
+
+/** A download's bar: filled to received / total, sliding while the total is unknown. */
+export function DownloadBar({ download }: { download?: Download }) {
+  const share = download?.total ? download.received / download.total : undefined;
+  return <div className="pf-settings-download-bar" role="progressbar" aria-label="下载进度" aria-valuemin={0} aria-valuemax={100}
+    aria-valuenow={share === undefined ? undefined : Math.round(100 * share)} style={{ '--progress': share ?? 0 } as CSSProperties}
+    data-indeterminate={share === undefined || undefined} />;
+}
+
+/**
+ * The line of a tool's install while it runs, by its step (resolve, download, verify, extract, check): `verified` is
+ * what the verify step checks (「校验和」); undefined for a step that is not one of the five.
+ */
+export function installStepText(name: string, job: { step?: string; version?: string; download?: Download }, verified: string) {
+  const tool = `${name}${job.version ? ` ${job.version}` : ''}`;
+  switch (job.step) {
+    case 'resolve': return `正在查询 ${name} 的最新版本…`;
+    case 'download': return `正在下载 ${tool}${job.download
+      ? `：${formatBytes(job.download.received)}${job.download.total ? ` / ${formatBytes(job.download.total)}` : ''}` : '…'}`;
+    case 'verify': return `正在核对 ${tool} 的${verified}…`;
+    case 'extract': return `正在解压 ${tool}…`;
+    case 'check': return `正在检查 ${tool}…`;
+    default: return undefined;
+  }
+}
+
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="pf-settings-empty">{children}</p>;
 }
 
 export const choices = (entries: readonly (readonly [string, string])[]) => entries.map(([value, label]) => ({ value, label }));
 
-/** pf's or the workstation's own words a refusal carries beside its sentence, shown under 「详情」; empty without. */
-export const failureDetail = (failure: unknown) =>
-  failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '';
+/** pf's or the host's own words a refusal carries, for ErrorDetail's `detail` (the client's one reader of them). */
+export { failureDetail };
 
 /**
  * A page's one-off actions (CM10): one runs at a time (a second is ignored while one runs), `current` names the one in

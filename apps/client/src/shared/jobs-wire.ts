@@ -147,6 +147,84 @@ export function taskList(data: Record<string, unknown>): Output<'tasks'> {
   return { tasks: tasks.length ? tasks : null, reason: notes.join(' '), ...(cause ? { failure: cause } : {}) };
 }
 
+/** pf's states of a task that still runs (internal/polyforge/task/task.go: running; in_progress from older hosts). */
+export const runningTask = (status: string) => status === 'running' || status === 'in_progress';
+
+/** How long a task took, or has run so far while it runs; undefined when its times do not say. */
+export function taskElapsed(task: Pick<TaskRow, 'status' | 'startedAt' | 'endedAt' | 'wallMs'>, now = Date.now()): number | undefined {
+  if (task.wallMs) return task.wallMs;
+  if (!task.startedAt) return;
+  const end = task.endedAt ? Date.parse(task.endedAt) : runningTask(task.status) ? now : undefined;
+  return end === undefined ? undefined : end - Date.parse(task.startedAt);
+}
+
+/**
+ * One row of the 工单 page's lists and details (`GET /api/polyforge/work-items…` and `…/tasks…` with a workspace): a work
+ * item (`slug`, `bundle` its lane, `currentStep`, `awaiting`, `childCount`) or a task (`summary`, `model`, its times).
+ */
+export type WorkRow = {
+  id: string; project: string; goal: string; status: string; profile: string; slug?: string;
+  /** The work item's lane (the wire's `bundle_name`). */
+  bundle?: string;
+  summary?: string; content?: string; updatedAt?: string; currentStep?: string; model?: string; startedAt?: string; endedAt?: string;
+  wallMs?: number;
+  /** A work item whose job on this host waits for the owner's answer. */
+  awaiting?: true;
+  /** How many work items name it their parent (the AIHub's summary row, polyforge#286); absent: none known. */
+  childCount?: number;
+};
+
+const optionalText = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
+
+/** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
+export function workRow(value: unknown, task: boolean): WorkRow {
+  const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
+    awaiting, childCount } = record(value);
+  if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
+      !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
+      (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
+  return {
+    id, project, goal, status, profile,
+    slug: !task && typeof slug === 'string' ? slug : undefined,
+    bundle: !task && typeof bundle_name === 'string' ? bundle_name : undefined,
+    summary: task && typeof summary === 'string' ? summary : undefined,
+    content: typeof content === 'string' ? content : undefined,
+    updatedAt: isoTime(updatedAt) ? updatedAt : undefined,
+    currentStep: !task ? optionalText(currentStep) : undefined,
+    model: task ? optionalText(model) : undefined,
+    startedAt: task && isoTime(startedAt) ? startedAt : undefined,
+    endedAt: task && isoTime(endedAt) ? endedAt : undefined,
+    wallMs: task && typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? wallMs : undefined,
+    ...(!task && awaiting === true ? { awaiting: true as const } : {}),
+    ...(!task && typeof childCount === 'number' && Number.isSafeInteger(childCount) && childCount > 0 ? { childCount } : {}),
+  };
+}
+
+/**
+ * One page of a list. `unavailable` names the pairs (or Cells) that could not be read, `failure` the host's reason; the
+ * rows of the others are listed. `next`: the cursor of the page after it (work items only; none at the end).
+ */
+export type WorkListing = { rows: WorkRow[]; next?: string; unavailable?: string; failure?: ListFailure };
+
+/**
+ * A page of `GET /api/polyforge/(work-items|tasks)`, read after `cursor`. A later page no list could read is no page: it
+ * fails with the host's reason, so reading it again retries.
+ */
+export function workListing(data: Record<string, unknown>, task: boolean, cursor?: string): WorkListing {
+  const { unavailable, nextCursor } = data;
+  const values = task ? data.tasks : data.items;
+  if (!Array.isArray(values) || (unavailable !== undefined && typeof unavailable !== 'string') ||
+      (nextCursor !== undefined && (typeof nextCursor !== 'string' || !nextCursor || nextCursor === cursor))) {
+    throw new Error('主机返回了无效的列表。');
+  }
+  const rows = values.map(value => workRow(value, task));
+  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('主机返回了重复的记录标识。');
+  const failure = unavailable !== undefined ? listFailure(data) : undefined;
+  if (cursor && unavailable !== undefined && !rows.length) throw new Error(failure?.reason ?? (unavailable || '无法读取更多工单。'));
+  return { rows, ...(typeof nextCursor === 'string' ? { next: nextCursor } : {}), ...(unavailable !== undefined ? { unavailable } : {}),
+    ...(failure ? { failure } : {}) };
+}
+
 /** `GET /api/polyforge/running`: a count, or null when the workstation reports it cannot read its jobs. */
 export function runningCount(data: Record<string, unknown>): number | null {
   const { running } = data;
@@ -220,6 +298,33 @@ export function jobDispatchResult(data: Record<string, unknown>): JobDispatchRes
   if (data.ok !== true || typeof result.changed !== 'boolean' || !line(result.posture, 64) || !step) return null;
   return { changed: result.changed, posture: result.posture, published: result.published === true, step,
     ...(line(result.note, 1024) ? { note: result.note } : {}) };
+}
+
+/**
+ * A work item's execution as the host read it: its steps (`reportedSlug`, the slug pf's own status names); `note`, why
+ * it has none to show here (not started, run on another machine…); `failed`, why the host could not read it, with pf's
+ * cause for its 详情.
+ */
+export type JobExecution = { watch: JobDetail & { reportedSlug?: string }; note?: never; failed?: never }
+  | { note: string; watch?: never; failed?: never } | { failed: string; failure?: ListFailure; watch?: never; note?: never };
+
+/**
+ * `GET /api/polyforge/watch?wi&profile[&workspace]` for the 工单 page: `{ status }` the steps, `{ status: null, note }`
+ * why there are none to show here, `{ status: null, error, reason, detail }` why the host could not read them. Null
+ * for steps that are not this work item's.
+ */
+export function jobExecution(data: Record<string, unknown>, wi: string | null, profile: string | null): JobExecution | null {
+  if (data.status === null) {
+    if (typeof data.error === 'string' && data.error.trim()) {
+      const failure = listFailure(data);
+      return { failed: data.error.slice(0, 2000), ...(failure ? { failure } : {}) };
+    }
+    return { note: typeof data.note === 'string' && data.note.trim() ? data.note.slice(0, 2000) : '暂无执行步骤' };
+  }
+  const status = record(data.status);
+  // The list already provides the identity the page shows. The watch only needs to prove the wi and execution state.
+  const detail = wi && profile ? jobDetail({ status: { ...status, slug: status.slug ?? wi } }, wi, profile) : null;
+  return detail ? { watch: { ...detail, reportedSlug: typeof status.slug === 'string' ? status.slug : undefined } } : null;
 }
 
 /** A change sent to pf override: one action, models only for the `models` action. */

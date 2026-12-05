@@ -137,7 +137,7 @@ test('installs gh on the host with progress, then offers the login', async ({ pa
   release.mode.hold = true;
   await ghRow(page).getByRole('button', { name: '安装 gh', exact: true }).click();
   const progress = region(page).getByRole('group', { name: 'gh 安装进度' });
-  await expect(progress.getByRole('status')).toHaveText(/^正在下载 gh 2\.106\.0：0\.\d MB \/ 0\.\d MB · 已用 \d+ 秒$/);
+  await expect(progress.getByRole('status')).toHaveText(/^正在下载 gh 2\.106\.0：[\d.]+ (B|KB|MB) \/ [\d.]+ (B|KB|MB) · 已用 \d+ 秒$/);
   await expect(progress.getByRole('progressbar', { name: '下载进度' })).toBeVisible();
   await expect(ghRow(page).getByRole('status')).toHaveText('正在安装');
   await expect(accountRow(page).getByRole('button', { name: '安装 gh 并登录' })).toHaveCount(0);

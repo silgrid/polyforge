@@ -79,8 +79,11 @@ async function openFiles(page: Page) {
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
-  await page.getByRole('button', { name: '会话导航', exact: true }).click();
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
+  // The session list is a drawer at a phone's width, a sidebar in a phone app turned sideways.
+  const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ });
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  if (!(await session.isVisible())) await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await session.click();
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
   await expect(tree(page)).toBeVisible();
 }
@@ -198,6 +201,27 @@ test('in the phone app the files page goes tree → file → editor, and back st
   await expect(tree(page)).toBeVisible();
   expect(await back(page)).toBe(true);
   await expect(explorer(page)).toBeHidden();
+});
+
+// A phone app turned sideways is wider than the phone layout (700 px) and still a phone: the editor keeps the 16 px text
+// a focused field needs there (WebKit zooms the page into a smaller one).
+test('in the phone app turned sideways the editor still has 16 px text and its one row of tools', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone-390', 'one landscape size');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await phoneApp(page, false);
+  await editableHost(page, hostFiles());
+  await openFiles(page);
+  await expect(explorer(page)).toHaveAttribute('data-phone', 'true');
+  await row(page, 'plan.md').tap();
+  await button(page, '编辑').tap();
+  const input = editor(page, 'plan.md');
+  await expect(input).toBeFocused();
+  for (const layer of [input, explorer(page).locator('.file-editor-layer')]) {
+    expect(await layer.evaluate(element => getComputedStyle(element).fontSize)).toBe('16px');
+    expect(await layer.evaluate(element => getComputedStyle(element).lineHeight)).toBe('22px');
+  }
+  await expect(toolbar(page).getByRole('button')).toHaveCount(5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(844);
 });
 
 test('the editor\'s tools keep the keyboard up: 撤销, 重做, 缩进 and 减少缩进 act on the text without taking the focus', async ({ page }) => {

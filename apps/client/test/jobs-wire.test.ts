@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobList, jobTranscript, listFailure, parseCandidate, refusalReason, taskList, workflowSteps } from '../src/shared/jobs-wire.ts';
+import {
+  jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate, refusalReason,
+  runningTask, taskElapsed, taskList, workflowSteps, workListing, workRow,
+} from '../src/shared/jobs-wire.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
@@ -469,4 +472,58 @@ test('a list the host could not read carries the host\'s reason and detail to co
   assert.deepEqual(taskList({ tasks: [], unavailable: '无法读取任务。', reason: '两\n行', detail: 'x' }), { tasks: null, reason: '无法读取任务。' });
   assert.deepEqual(listFailure({ reason: failure.reason, detail: 42 }), { reason: failure.reason });
   assert.equal(listFailure({ detail: failure.detail }), undefined);
+});
+
+test('the 工单 page\'s rows: a work item keeps its lane as bundle, a task its times; a row that does not name itself is refused', { timeout: 10_000 }, () => {
+  const item = { id: wi, project: 'sandbox', goal: '目标', status: 'running', profile: 'lab', slug: 'sandbox#7', bundle_name: 'develop',
+    currentStep: 'build', awaiting: true, childCount: 2, updatedAt: '2026-12-04T19:15:00Z', model: 'pi:glm', startedAt: '2026-12-04T19:15:00Z' };
+  assert.deepEqual(workRow(item, false), { id: wi, project: 'sandbox', goal: '目标', status: 'running', profile: 'lab', slug: 'sandbox#7',
+    bundle: 'develop', summary: undefined, content: undefined, updatedAt: '2026-12-04T19:15:00Z', currentStep: 'build', model: undefined,
+    startedAt: undefined, endedAt: undefined, wallMs: undefined, awaiting: true, childCount: 2 });
+  const task = workRow({ id: 't1', project: 'sandbox', goal: '收集', status: 'completed', profile: 'lab', summary: '完成', model: 'pi:glm',
+    startedAt: '2026-12-04T19:15:00Z', endedAt: '2026-12-04T19:16:09Z', wallMs: 69_400, bundle_name: 'develop', awaiting: true }, true);
+  assert.deepEqual([task.bundle, task.slug, task.awaiting, task.summary, task.model, task.wallMs], [undefined, undefined, undefined, '完成', 'pi:glm', 69_400]);
+  for (const bad of [{ ...item, id: '..' }, { ...item, slug: ' ' }, { ...item, profile: 'Lab' }, { ...item, project: '' }, { ...item, status: 1 }, null]) {
+    assert.throws(() => workRow(bad, false), /主机返回了无效的记录。/);
+  }
+});
+
+test('a page of the 工单 list: its rows, the next cursor and what could not be read; a malformed page is refused', { timeout: 10_000 }, () => {
+  const row = (id: string) => ({ id, project: 'sandbox', goal: 'g', status: 'queued', profile: 'lab', slug: `sandbox#${id.length}` });
+  assert.deepEqual(workListing({ items: [row('wi_1'), row('wi_22')], nextCursor: 'c2' }, false).rows.map(found => found.id), ['wi_1', 'wi_22']);
+  assert.equal(workListing({ items: [row('wi_1')], nextCursor: 'c2' }, false).next, 'c2');
+  const partial = workListing({ items: [row('wi_1')], unavailable: 'lab · sandbox', reason: 'pf 读不到 lab', detail: 'exit 1' }, false);
+  assert.deepEqual([partial.unavailable, partial.failure], ['lab · sandbox', { reason: 'pf 读不到 lab', detail: 'exit 1' }]);
+  assert.deepEqual(workListing({ tasks: [] }, true), { rows: [] });
+  assert.throws(() => workListing({ tasks: [] }, false), /主机返回了无效的列表。/);
+  assert.throws(() => workListing({ items: [], nextCursor: 'c1' }, false, 'c1'), /主机返回了无效的列表。/);
+  assert.throws(() => workListing({ items: [row('wi_1'), row('wi_1')] }, false), /主机返回了重复的记录标识。/);
+  // A later page nothing could read is no page: it fails with the host's reason.
+  assert.throws(() => workListing({ items: [], unavailable: 'lab', reason: 'pf 读不到 lab' }, false, 'c1'), /pf 读不到 lab/);
+  assert.throws(() => workListing({ items: [], unavailable: '' }, false, 'c1'), /无法读取更多工单。/);
+});
+
+test('a work item\'s execution: its steps, why there are none here, or why the host could not read them', { timeout: 10_000 }, () => {
+  const read = jobExecution({ status: snapshot }, wi, 'lab');
+  assert.deepEqual([read?.watch?.wi, read?.watch?.reportedSlug, read?.watch?.steps.length], [wi, 'work', 2]);
+  // pf's status without a slug: the page's own wi stands in, and no slug is reported.
+  const { slug: _slug, ...bare } = snapshot;
+  assert.deepEqual([jobExecution({ status: bare }, wi, 'lab')?.watch?.slug, jobExecution({ status: bare }, wi, 'lab')?.watch?.reportedSlug], [wi, undefined]);
+  assert.deepEqual(jobExecution({ status: null, note: '在另一台机器上执行' }, wi, 'lab'), { note: '在另一台机器上执行' });
+  assert.deepEqual(jobExecution({ status: null }, wi, 'lab'), { note: '暂无执行步骤' });
+  assert.deepEqual(jobExecution({ status: null, error: '读不到', reason: 'pf watch 失败', detail: 'exit 2' }, wi, 'lab'),
+    { failed: '读不到', failure: { reason: 'pf watch 失败', detail: 'exit 2' } });
+  assert.equal(jobExecution({ status: { ...snapshot, wi: 'wi_other' } }, wi, 'lab'), null);
+  assert.equal(jobExecution({ status: snapshot }, null, 'lab'), null);
+});
+
+test('a task\'s length: its recorded wall time, else start to end, else start to now while it runs', { timeout: 10_000 }, () => {
+  const startedAt = '2026-12-04T19:15:00Z';
+  const now = Date.parse('2026-12-04T19:16:00Z');
+  assert.equal(taskElapsed({ status: 'completed', wallMs: 69_400, startedAt }, now), 69_400);
+  assert.equal(taskElapsed({ status: 'completed', startedAt, endedAt: '2026-12-04T19:15:30Z' }, now), 30_000);
+  assert.equal(taskElapsed({ status: 'running', startedAt }, now), 60_000);
+  assert.equal(taskElapsed({ status: 'failed', startedAt }, now), undefined);
+  assert.equal(taskElapsed({ status: 'running' }, now), undefined);
+  assert.deepEqual(['running', 'in_progress', 'completed', 'queued'].map(runningTask), [true, true, false, false]);
 });

@@ -17,11 +17,11 @@ import { imageUpgradeCommand, installerProgress } from '../../shared/workstation
 import { remoteInstallBridge, settleRemote } from '../client-workstations.ts';
 import type { RemoteInstall } from '../../shared/client-app-bridge.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
-import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
+import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { checkHostImage, readHostImage } from './host-image-client.ts';
 import type { HostImageCheck, HostImageView } from './host-image-client.ts';
 import { CommandBlock } from './RemoteInstallSteps.tsx';
-import { Button } from './ui.tsx';
+import { Button, LearnMore } from './ui.tsx';
 
 const { image: copy } = WORKSTATION_COPY;
 
@@ -215,7 +215,7 @@ function SshUpgrade({ version, job }: { version: string; job: ImageJobState }) {
   return <div className="pf-settings-host-image-upgrade">
     <div><Button kind="primary" onClick={() => asking.ask(true)}>{copy.upgrade}</Button></div>
     <ConfirmActionDialog action={asking} title={copy.confirmTitle} confirmLabel={copy.confirm} points={copy.confirmBody}
-      more={copy.confirmMore(version).map(text => <p key={text}>{text}</p>)} onConfirm={() => { void job.start(); }} />
+      more={<LearnMore>{copy.confirmMore(version).map(text => <p key={text}>{text}</p>)}</LearnMore>} onConfirm={() => { void job.start(); }} />
   </div>;
 }
 

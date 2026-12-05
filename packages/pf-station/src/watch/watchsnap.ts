@@ -368,9 +368,9 @@ const driverRequiredAction = 'resolve the cause, then resume the work item (`pf 
 
 /**
  * Go watchBlocked: a blocked workflow's cause (null unless blocked) from the driver's blocked reason — a step's own
- * `blocked` hand-off (kind incomplete: its reason and its section of artifacts/handoff.md), a lane snapshot of
- * another contract, the hub writes of a done hand-off that failed, a step-end cleanup that failed, or any other park
- * the driver made (kind driver).
+ * `blocked` hand-off (kind incomplete: its reason and its section of artifacts/handoff.md), a lane snapshot this pf
+ * cannot run (another contract, or keys this pf does not know), the hub writes of a done hand-off that failed, a
+ * step-end cleanup that failed, or any other park the driver made (kind driver).
  */
 export function watchBlocked(
   ex: capsule.Execution,

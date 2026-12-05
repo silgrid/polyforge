@@ -5,6 +5,7 @@ import { Help, Icon, LearnMore } from './ui.tsx';
 import { effortLabel } from '@polyforge/shared';
 import type { SettingsChoice } from './types.ts';
 import './subagent-types.css';
+import { object } from '../../shared/wire.ts';
 
 /*
  * 设置 › 子代理 › 自定义类型 (SA3): the custom subagent types Pi and Claude Code share, one Markdown file each in
@@ -36,7 +37,6 @@ export class TypeRefusal extends Error {
   }
 }
 
-const object = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string');
 const str = (value: unknown) => typeof value === 'string' ? value : undefined;
 

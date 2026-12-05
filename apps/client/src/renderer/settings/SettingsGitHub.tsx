@@ -1,40 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
 import { errorText } from '../../shared/contract.ts';
 import { copyText } from '../clipboard.ts';
+import { countdown, formatDuration } from '../format.ts';
 import { ConfirmDialog, toast } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { HostError } from '../host-login.ts';
+import { usePoll } from '../poll.ts';
+import { useNow } from '../session-time.ts';
 import { changeGitHub, readGitHub } from './github-client.ts';
 import type { GitHubAction, GitHubJob, GitHubStatus } from './github-client.ts';
 import { InlineStatus } from './inline.tsx';
 import type { InlinePhase } from './inline.tsx';
-import { Button, Empty, Icon, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
+import { Button, DownloadBar, Empty, Icon, installStepText, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import './settings-github.css';
 
 const installSteps = new Set(['resolve', 'download', 'verify', 'extract', 'check']);
-const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-function duration(ms: number) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  return total < 60 ? `${total} 秒` : `${Math.floor(total / 60)} 分 ${total % 60} 秒`;
-}
-function clock(ms: number) {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
 
-function installText(job: GitHubJob) {
-  const version = job.version ? ` ${job.version}` : '';
-  switch (job.step) {
-    case 'resolve': return '正在查询 gh 的最新版本…';
-    case 'download': return `正在下载 gh${version}：${megabytes(job.download?.received ?? 0)}${job.download?.total ? ` / ${megabytes(job.download.total)}` : ''}`;
-    case 'verify': return `正在核对 gh${version} 的校验和…`;
-    case 'extract': return `正在解压 gh${version}…`;
-    default: return `正在检查 gh${version}…`;
-  }
-}
+const installText = (job: GitHubJob) => installStepText('gh', job, '校验和');
 
 type Failure = { message: string; detail?: string; localOnly: boolean };
 /** 「退出 GitHub」 asked about: `localOnly` after GitHub could not revoke the token (sign out on this host only). */
@@ -46,7 +30,7 @@ type Confirming = { localOnly: boolean; failure?: Failure };
  * then offers 「仅在此主机退出」 when GitHub could not revoke the token (CU8). A login runs on the host: closing the page
  * leaves it running, and the page that opens next shows its code again.
  */
-export function SettingsGitHub({ enabled }: { enabled: boolean }) {
+export function SettingsGitHub({ connected }: { connected: boolean }) {
   const [status, setStatus] = useState<GitHubStatus>();
   // When the status arrived, so the elapsed time and the code's countdown run on without asking the host.
   const [at, setAt] = useState(0);
@@ -60,7 +44,6 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
   const [confirming, setConfirming] = useState<Confirming>();
   const asked = useRef<Confirming>(undefined);
   const [copied, setCopied] = useState('');
-  const [, tick] = useState(0);
   const busy = useRef(false);
   const alive = useRef(true);
   const savedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -89,35 +72,29 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
   }
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!connected) return;
     const controller = new AbortController();
     void load(false, controller.signal);
     return () => controller.abort();
-  }, [enabled]);
+  }, [connected]);
 
   const job = status?.job;
   const runningId = job?.state === 'running' ? job.id : undefined;
-  useEffect(() => {
-    if (!enabled || !runningId) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const next = await readGitHub(false, controller.signal);
-        if (controller.signal.aborted) return;
-        setPollError(false);
-        accept(next);
-      } catch {
-        if (controller.signal.aborted) return;
-        setPollError(true);
-      }
-      timer = setTimeout(() => void poll(), 1000);
+  const following = connected && Boolean(runningId);
+  // The job's elapsed time moves on each second while it runs.
+  useNow(1_000, following);
+  usePoll(async signal => {
+    try {
+      const next = await readGitHub(false, signal);
+      if (signal.aborted) return;
+      setPollError(false);
+      accept(next);
+    } catch {
+      if (!signal.aborted) setPollError(true);
     }
-    timer = setTimeout(() => void poll(), 1000);
-    const clockTimer = setInterval(() => tick(count => count + 1), 1000);
-    // No poll retries once this ends: its failure stops showing.
-    return () => { controller.abort(); clearTimeout(timer); clearInterval(clockTimer); setPollError(false); };
-  }, [enabled, runningId]);
+  }, following ? 1000 : undefined, [connected, runningId], false);
+  // No poll retries once this ends: its failure stops showing.
+  useEffect(() => () => setPollError(false), [connected, runningId]);
 
   async function run(action: GitHubAction, after?: () => void) {
     if (busy.current) return;
@@ -187,19 +164,19 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
   const account = status?.account;
   const installing = running && installSteps.has(job.step);
   const loggingIn = running && job.kind === 'login' && !installing;
-  const blocked = !enabled || Boolean(status?.issue) || Boolean(pending) || running;
+  const blocked = !connected || Boolean(status?.issue) || Boolean(pending) || running;
   const login = account && 'login' in account ? account.login : undefined;
   const ghBadge: [string, BadgeTone?] = installing ? ['正在安装', 'blue'] : gh?.state === 'ready' ? ['已安装', 'green'] : gh?.state === 'outdated' ? ['版本过旧', 'amber']
     : gh?.state === 'broken' ? ['不可用', 'red'] : gh ? ['未安装'] : ['正在读取…'];
   const accountBadge: [string, BadgeTone?] = loggingIn ? ['正在登录', 'blue'] : account?.state === 'signed-in' ? ['已登录', 'green']
     : account?.state === 'error' ? ['需要处理', 'amber'] : gh?.state === 'ready' && !account ? ['正在读取…'] : ['未登录'];
-  const refresh = <Button size="small" icon={<Icon name="refresh" />} disabled={!enabled || reading || Boolean(pending)}
+  const refresh = <Button size="small" icon={<Icon name="refresh" />} disabled={!connected || reading || Boolean(pending)}
     onClick={() => { setFailure(undefined); void load(true); }}>刷新</Button>;
 
   return <section className="pf-settings-github" aria-label="GitHub 授权">
     <PageHead title="GitHub" description="在此主机登录 GitHub 后，git 推送、gh 和工单步骤共用这份授权。" />
-    {!enabled && <Empty>未连接主机</Empty>}
-    {enabled && !status && <ReadState loading={reading || !readError} error={readError} what="GitHub 状态"
+    {!connected && <Empty>未连接主机</Empty>}
+    {connected && !status && <ReadState loading={reading || !readError} error={readError} what="GitHub 状态"
       onRetry={() => void load(true)} />}
     {status && readError && <ErrorDetail className="pf-settings-error">{readError}</ErrorDetail>}
     {status?.issue && <p className="pf-settings-error" role="note">{status.issue}</p>}
@@ -240,12 +217,12 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
               打开 github.com/login/device</a>
           </div>
           <p className="pf-settings-muted" role="status">
-            在 GitHub 授权后本页自动更新{job.expiresInMs !== undefined && `，验证码还剩 ${clock(job.expiresInMs - since)}`}。{copied && ` ${copied}`}
+            在 GitHub 授权后本页自动更新{job.expiresInMs !== undefined && `，验证码还剩 ${countdown(job.expiresInMs - since)}`}。{copied && ` ${copied}`}
           </p>
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消登录</Button></div>
         </div>}
         {loggingIn && job.step !== 'authorize' && <div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="GitHub 登录进度">
-          <p role="status">{job.step === 'configure' ? '已授权，正在配置 git 推送…' : '正在启动 gh 登录…'} · 已用 {duration(job.elapsedMs + since)}</p>
+          <p role="status">{job.step === 'configure' ? '已授权，正在配置 git 推送…' : '正在启动 gh 登录…'} · 已用 {formatDuration(job.elapsedMs + since)}</p>
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消登录</Button></div>
         </div>}
         {job?.kind === 'login' && job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>}
@@ -262,10 +239,8 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
             onClick={() => void run({ action: 'install' })}>{gh?.state === 'missing' ? '安装 gh' : '更新 gh'}</Button>}
         </Row></div>
         {installing && <div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="gh 安装进度">
-          <p role="status">{installText(job)} · 已用 {duration(job.elapsedMs + since)}</p>
-          {job.step === 'download' && <div className="pf-settings-github-bar" role="progressbar" aria-label="下载进度" aria-valuemin={0}
-            aria-valuemax={100} aria-valuenow={job.download?.total ? Math.round(100 * job.download.received / job.download.total) : undefined}
-            style={{ '--progress': job.download?.total ? job.download.received / job.download.total : 0 } as CSSProperties} data-indeterminate={!job.download?.total || undefined} />}
+          <p role="status">{installText(job)} · 已用 {formatDuration(job.elapsedMs + since)}</p>
+          {job.step === 'download' && <DownloadBar download={job.download} />}
           {job.kind === 'login' && <small className="pf-settings-muted">装好后接着登录 GitHub。</small>}
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消</Button></div>
         </div>}

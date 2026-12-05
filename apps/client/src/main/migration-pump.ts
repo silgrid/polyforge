@@ -365,7 +365,7 @@ export class LocalMigration {
   }
 
   /**
-   * 「把导出工具装进这个容器」: `script` (migration.ts INSTALL_KIT_SCRIPT) in the running `container` of `engine` as its
+   * 「把导出工具装进这个容器」: `script` (@polyforge/shared INSTALL_KIT_SCRIPT) in the running `container` of `engine` as its
    * default user, the kit's plain tar on its stdin; `installed`: the directories it printed (paths in the container).
    */
   async installKit(engine: LocalEngineId, container: string, tar: Buffer, script: string): Promise<MigrationResult<{ installed: string[] }>> {

@@ -181,6 +181,23 @@ test('no answer from B maps to the target host\'s failure sentence; a non-JSON a
   }
 });
 
+test('a certificate this Mac cannot verify names the saved host\'s way to its CA, as its sign-in does (tlsMessage)', async () => {
+  const saved = '无法验证 办公室 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › 办公室 › 网络，点「重新取回证书」。';
+  const relayed = fakeHost([new AuthNetworkError('tls')]);
+  relayed.host.tlsMessage = async () => saved;
+  assert.deepEqual(await core({ [B]: relayed.host }).relay(hidden, B, { method: 'GET', path: '/api/migrations' }),
+    { ok: false, code: 'tls', message: saved });
+  const kit = fakeHost([]);
+  kit.host.download = async () => { throw new AuthNetworkError('tls'); };
+  kit.host.tlsMessage = async () => saved;
+  assert.deepEqual(await core({ [B]: kit.host }).saveKit(shown, B), { ok: false, code: 'tls', message: saved });
+  // Only a certificate failure asks for it.
+  const offline = fakeHost([new AuthNetworkError('unreachable')]);
+  offline.host.tlsMessage = async () => { throw new Error('not a certificate failure'); };
+  assert.deepEqual(await core({ [B]: offline.host }).relay(hidden, B, { method: 'GET', path: '/api/migrations' }),
+    hostFail('unreachable', '办公室'));
+});
+
 test('an unknown host is not found; this Mac\'s host when the app has none', async () => {
   const migrations = core({}, false);
   assert.deepEqual(await migrations.relay(hidden, 'r-0000000000000001', { method: 'GET', path: '/api/migrations' }),

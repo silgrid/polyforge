@@ -1,7 +1,8 @@
 // carries: apps/client/src/renderer/session-turns.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatTurnDuration, layoutTurns, processLabel } from '../src/renderer/session-turns.ts';
+import { formatDuration } from '../src/renderer/format.ts';
+import { layoutTurns, processLabel } from '../src/renderer/session-turns.ts';
 import type { TurnRow } from '../src/renderer/session-turns.ts';
 
 type Row = TurnRow & { id: string };
@@ -95,10 +96,10 @@ test('several turns mix folded and flat', () => {
 test('the fold line names its parts and leaves out what is zero or unknown', () => {
   assert.equal(processLabel({ messages: 2, tools: 3, durationMs: 14_999 }), '2 条消息 · 3 次工具调用 · 耗时 14 秒');
   assert.equal(processLabel({ messages: 1, tools: 0 }), '1 条消息');
-  assert.equal(formatTurnDuration(0), '0 秒');
-  assert.equal(formatTurnDuration(185_000), '3 分 5 秒');
-  assert.equal(formatTurnDuration(3_725_000), '1 小时 2 分 5 秒');
-  assert.equal(formatTurnDuration(-5), '0 秒');
+  assert.equal(formatDuration(0), '0 秒');
+  assert.equal(formatDuration(185_000), '3 分 5 秒');
+  assert.equal(formatDuration(3_725_000), '1 小时 2 分 5 秒');
+  assert.equal(formatDuration(-5), '0 秒');
 });
 
 // D24: a round the agent runs without a user message — woken by background work that ended (its notice row), or any

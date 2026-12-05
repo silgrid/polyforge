@@ -1112,7 +1112,7 @@ and judged by every rule on this page.
 | no shadowing | a user lane may not carry a built-in lane's name (`WFC-122`) |
 | shared files | a definition is the lane's own `steps/<id>.md`, else the built-in `_shared/steps/<id>.md`; fragments come from the built-in `_shared/` alone; a skill is the lane's own, else the built-in shared one. A `.polyforge/workflows/_shared/` is not a lane and nothing resolves in it |
 | a missing lane | a work item whose lane set lacks its lane is refused at the claim and stays queued (`WFC-123`) |
-| the snapshot | the claim copies the resolved lane and the built-in `_shared/` into the capsule, less `_shared/scripts/tests/` (the scripts' own unit tests, which nothing at runtime reads), plus each step's rendered definition under `workflows/_rendered/` (its marker records `source: workspace` and the content hash); from then on the work item reads its snapshot alone. An explicit `pf resume` of a blocked work item is a re-claim and takes the lane as it is now, except over a snapshot of another contract version |
+| the snapshot | the claim copies the resolved lane and the built-in `_shared/` into the capsule, less `_shared/scripts/tests/` (the scripts' own unit tests, which nothing at runtime reads), plus each step's rendered definition under `workflows/_rendered/` (its marker records `source: workspace` and the content hash); from then on the work item reads its snapshot alone. An explicit `pf resume` of a blocked work item is a re-claim and takes the lane as it is now, except over a snapshot this pf cannot run as it stands — another contract version, or only keys this pf does not know ("When a lane is judged") |
 | a refused user lane | judged at the daemon's start and at every mapping change; a refused one is unavailable (one `user_lane_refused` event) and the daemon runs on |
 
 A user lane may grant any hub verb and use the same `pf step` interface as
@@ -1180,6 +1180,7 @@ runs these three files.
 | daemon start | a refused built-in lane is a release defect: the daemon does not start; a refused user lane only makes itself unavailable |
 | claim | the lane must be in the work item's lane set and load; otherwise nothing is claimed. The claim materializes the bytes it judged and writes `handoff.md`'s opening |
 | a start, restart or resume | a snapshot of another contract version parks the work item blocked, kind `contract`, naming both versions and the docs/upgrade.md section; a resume parks it again — cancel it and file it anew |
+| a start, restart or resume over a newer pf's snapshot | a snapshot whose only defects are keys this pf does not know (`WFC-111`: a newer release claimed the work item, then the host went back to this one) parks the work item blocked, kind `contract`, naming the keys; a resume parks it again — upgrade pf, or cancel it and file it anew. A snapshot with any other defect is refused on its load as before |
 
 ## Versions and the drain
 
@@ -1217,7 +1218,9 @@ a docs/upgrade.md section (the drain) and the emptied list; with the list
 empty a release neither bumps the version nor drains. Since a compatible
 change adds keys under the same version, a pf that meets a key it does not
 know refuses it with `WFC-111` naming the key and asking to upgrade pf (a
-newer release may define it). A version is deployed by draining:
+newer release may define it); a capsule whose snapshot carries such keys —
+a work item the newer release claimed, after the host went back — parks
+kind `contract` ("When a lane is judged"). A version is deployed by draining:
 stop claiming (`pf ops auto off`), let the work items in flight finish,
 deploy, then cancel and re-file whatever is left blocked with kind
 `contract`, and re-bind every queued work item whose lane the new release

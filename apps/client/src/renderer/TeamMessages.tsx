@@ -3,6 +3,7 @@ import type { ComponentType, CSSProperties, FormEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import { isCount, randomUuid, record } from '../shared/wire.ts';
+import { dateMinute } from './format.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
 import { SidebarResize } from './SidebarResize.tsx';
@@ -135,12 +136,11 @@ const threadKey = (id: string) => `thread:${id}`;
 const withEntry = <T,>(entries: Map<string, T>, key: string, value: T) => new Map(entries).set(key, value);
 const mergeMessages = (history: Message[], sent: Message[]) => [...new Map([...history, ...sent].map(message => [message.id, message])).values()];
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 const dayFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric' });
 function timeLabel(value: string, short = false) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toDateString() === new Date().toDateString() ? timeFormat.format(date) : (short ? dayFormat : dateFormat).format(date);
+  return date.toDateString() === new Date().toDateString() ? timeFormat.format(date) : short ? dayFormat.format(date) : dateMinute(date);
 }
 const newer = (a: Preview | undefined, b: Preview | undefined) => !a || (b && Date.parse(b.createdAt) > Date.parse(a.createdAt)) ? b : a;
 const goneText = (name: string) => `群「${name}」已被删除或你已不在群内，已从列表移除。`;

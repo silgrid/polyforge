@@ -22,9 +22,8 @@
 .pf-settings .pf-settings-npm-registry select { min-width: 7em; max-width: min(100%, 240px); min-height: calc(30px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; }
 /* Pi's extensions: their state and, degraded, the whole reason (a touch screen has no tooltip). */
 .pf-settings-pi-extensions { margin-block: 0 4px; }
-/* A failed install or update (FailureReason, read-failure.css): the host's reason in red, flush with the lines around it. */
-.read-failure.pf-settings-failure { margin-top: 0; }
-.pf-settings-failure .read-failure-reason { color: var(--red); }
+/* A failed install or update (ErrorDetail): the host's reason in red, flush with the lines around it. */
+.pf-settings-failure { margin-block: 0; }
 
 /* 授权状态: Pi's authorizations a row each, then the connections, a card each (settings-view.css .pf-settings-card). */
 .pf-settings-pi-authorizations { display: grid; }

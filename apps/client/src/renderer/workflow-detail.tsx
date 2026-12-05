@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
+import { dateMinute } from './format.ts';
 import { Button, EmptyState } from './ui/index.ts';
 import { readWorkflow } from './workflow-client.ts';
 import type { WorkflowDetail as Detail, WorkflowRow } from './workflow-client.ts';
@@ -35,7 +36,7 @@ export function WorkflowDetail({ row, workspace, onBack, onCopy, onEdit, onDelet
   }, [key, revision]); // eslint-disable-line react-hooks/exhaustive-deps
   const lane = current.value?.lane;
   return <section className="wf-detail" aria-label="工作流详情">
-    <button type="button" className="shell-button wf-link wf-detail-back" onClick={onBack}>返回列表</button>
+    <button type="button" className="shell-button wf-link wf-detail-back" data-back-action onClick={onBack}>返回列表</button>
     <header className="wf-detail-head">
       <div>
         <h2 tabIndex={-1}>{row.name}</h2>
@@ -78,11 +79,11 @@ export function DeletedWorkflow({ row, workspace, drafts, onBack, onRestored }: 
   row: DeletedRow; workspace: string; drafts: number; onBack: () => void; onRestored?: (draftId: string) => void;
 }) {
   return <section className="wf-detail" aria-label="工作流详情">
-    <button type="button" className="shell-button wf-link wf-detail-back" onClick={onBack}>返回列表</button>
+    <button type="button" className="shell-button wf-link wf-detail-back" data-back-action onClick={onBack}>返回列表</button>
     <header className="wf-detail-head">
       <div>
         <h2 tabIndex={-1}>{row.name}</h2>
-        <p>已删除 · 删除前是 v{row.version}{row.at ? ` · ${new Date(row.at).toLocaleString()}` : ''}</p>
+        <p>已删除 · 删除前是 v{row.version}{row.at ? ` · ${dateMinute(row.at)}` : ''}</p>
       </div>
     </header>
     <p className="wf-muted">工作空间里已没有这个工作流，删除前的内容和更早的版本都留在主机的历史里。{onRestored ? '选一个版本「复制回来」：用它新建草稿，审阅发布后它重新回到工作空间。' : ''}</p>

@@ -1,15 +1,18 @@
-// carries: apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-view.css, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/index.html, apps/client/src/renderer/main.tsx, apps/client/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/app-hosts.ts, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/WorkspaceShell.tsx
+// carries: apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-view.css, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/index.html, apps/client/src/renderer/main.tsx, apps/client/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/app-hosts.ts, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/session-place.ts
 // The host page in the Android app (plan-android §2.4, §8 S3), once per phone width (playwright.config.ts phone-*):
 // a fake window.polyforgeClient stands in for the app's bridge, and `back` presses its back button.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expectBrandMark } from './brand-mark.ts';
-import { checkCompactBox } from './composer-layout.ts';
+import { checkCompactBox, tailnet } from './composer-layout.ts';
 import { routeFiles } from './file-explorer-fixture.ts';
 
 declare global {
   interface Window { __pfBack?: () => boolean; __pfBackSubscriptions?: number }
 }
+
+// The browser maps a tailnet name to the fixture (composer-layout.ts tailnet); only the host-name test opens the page there.
+test.use({ launchOptions: { args: tailnet.args } });
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTaUAAAAASUVORK5CYII=', 'base64');
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
@@ -461,6 +464,41 @@ test('a host switch that throws says 切换主机失败 with its reason, and the
   await hosts.getByRole('button', { name: /办公室/ }).click();
   await expect.poll(toasts).toEqual(['切换主机失败：桥断开', '切换主机失败：桥断开']);
 });
+
+// Before the menu first opens the button has only the page's own address: a tailnet name shows its first label, as the
+// session's place line does (session-place.ts), the full address in its title; opened, the app's name for the host.
+test('at a tailnet address the top bar\'s host button shows the first label until the app\'s list names the host',
+  async ({ page }) => {
+    await page.addInitScript(() => {
+      const hosts = [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' }];
+      Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
+        platform: 'android', version: '0.3.0-test',
+        onBack() { return () => {}; },
+        async listHosts() { return hosts; },
+        async switchHost() { return { ok: true }; },
+        openHostList() {},
+      }) });
+    });
+    await page.goto(`${tailnet.origin}/`);
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    await page.getByLabel('主机密码').fill('fixture-secret');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    const summary = page.getByRole('banner').locator('.shell-station-menu summary');
+    await expect(summary).toHaveText(tailnet.short);
+    await expect(summary).toHaveAttribute('title', tailnet.origin);
+    await expect(summary).toHaveAccessibleName(`切换主机，当前为 ${tailnet.short}`);
+    // Nothing runs past the width: the button, and the top bar's five tools whole.
+    await expect(summary).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
+    for (const button of await page.getByRole('group', { name: '工作区工具' }).getByRole('button').all()) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+    }
+    await fitsWidth(page);
+    await summary.click();
+    await expect(summary).toHaveText('开发机');
+    await expect(summary).toHaveAttribute('title', tailnet.origin);
+  });
 
 test('back closes the overlays top first: dialog, menu, drawer, panel, then history', async ({ page }) => {
   await signIn(page);

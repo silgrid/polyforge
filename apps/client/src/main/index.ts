@@ -374,9 +374,13 @@ async function signInRemote(origin: string, name: string, key: string, reuse: bo
     request: netRequest(net, profile, origin, undefined, signal), name, key, reuse,
     hasCookie: async () => (await profile.cookies.get({ url: origin, name: 'pi_web_session' })).length > 0,
   });
-  if (result.ok || result.code !== 'tls') return result;
+  return result.ok || result.code !== 'tls' ? result : { ...result, message: await tlsFailureMessage(origin, name) };
+}
+
+/** A certificate failure's sentence for `origin` (remote-auth.ts tlsMessage): by the saved host at that address and its SSH target. */
+async function tlsFailureMessage(origin: string, name: string) {
   const targets = await remoteInstall.targets().catch(() => ({}));
-  return { ...result, message: tlsMessage(name, origin, remotes.list(), targets) };
+  return tlsMessage(name, origin, remotes.list(), targets);
 }
 
 // ---- Host pages ----
@@ -1194,7 +1198,7 @@ async function removeShown(host: HostView, id: unknown): Promise<WorkstationResu
 // The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost.
 const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key }, options, { ca: change.ca }), trustCa });
 // The data migration panel (migration.ts): B's /api/migrations through each host's own partition and login, the saved hosts' keys, the kit and the local pump.
-registerMigration({ ipc: ipcMain, app, ready: remotesLoaded, quitting: () => quitting, sender: event => { const host = senderHost(event); return host && { id: host.id, shown: currentHost() === host }; }, net, partition: workstationSession, remote: id => remotes.get(id), readKey: id => remotes.readKey(id), signInRemote: (origin, name, key, reuse) => signInRemote(origin, name, key, reuse), local: bundledLocal ? { running: () => local.running, signIn: profile => signInLocal(local, profile, () => !quitting) } : undefined, userData, home: app.getPath('home'), dialog, window: () => stage?.window });
+registerMigration({ ipc: ipcMain, app, ready: remotesLoaded, quitting: () => quitting, sender: event => { const host = senderHost(event); return host && { id: host.id, shown: currentHost() === host }; }, net, partition: workstationSession, remote: id => remotes.get(id), readKey: id => remotes.readKey(id), signInRemote: (origin, name, key, reuse) => signInRemote(origin, name, key, reuse), tlsMessage: tlsFailureMessage, local: bundledLocal ? { running: () => local.running, signIn: profile => signInLocal(local, profile, () => !quitting) } : undefined, userData, home: app.getPath('home'), dialog, window: () => stage?.window });
 handlePage(CLIENT_WORKSTATIONS.list, false, host => {
   probeStale();
   return workstationRows(host.id);

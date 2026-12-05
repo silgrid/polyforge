@@ -20,7 +20,8 @@ import { gzipSync } from 'node:zlib';
 import ssh2 from 'ssh2';
 import { CLIENT_MIGRATION } from '../src/shared/client-app-bridge.ts';
 import type { MigrationRelayResult, SshTarget } from '../src/shared/client-app-bridge.ts';
-import { INSTALL_KIT_SCRIPT, KIT_LIMIT, Migrations, registerMigration } from '../src/main/migration.ts';
+import { KIT_LIMIT, Migrations, registerMigration } from '../src/main/migration.ts';
+import { INSTALL_KIT_SCRIPT } from '@polyforge/shared';
 import type { MigrationHost, MigrationRegistration } from '../src/main/migration.ts';
 import {
   holdsManifest, LocalMigration, parseContainers, parsePackages, PS_FORMAT, pumpJob, tarFile,
@@ -29,7 +30,6 @@ import type { LocalMigrationDeps, PumpJobs } from '../src/main/migration-pump.ts
 import { REFUSED } from '../src/main/remote-install.ts';
 import { newEd25519Key, SshStore } from '../src/main/ssh-identity.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
-import { installKitScript } from '../../workstation/service/migration-scripts.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-migration-main-')));
 test.after(() => rmSync(root, { recursive: true, force: true }));
@@ -387,6 +387,32 @@ test('every channel is registered and refuses a sender that is no host page, or 
   await assert.rejects(handlers.get(CLIENT_MIGRATION.pumpLocal)!({ from: hidden }, { jobId: id }), { message: REFUSED });
   quitting = true;
   await assert.rejects(relay({ from: shown }, B, { method: 'GET', path: '/api/migrations' }), { message: REFUSED });
+});
+
+test('a saved host\'s certificate failure on the relay is worded by the app\'s tlsMessage for its address', async () => {
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
+  const asked: [string, string][] = [];
+  const saved = '无法验证 办公室 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › 办公室 › 网络，点「重新取回证书」。';
+  const reg = {
+    ipc: { handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, handler); } },
+    app: { on: () => {}, getPath: () => root },
+    ready: Promise.resolve(),
+    quitting: () => false,
+    sender: (event: unknown) => (event as { from?: { id: string; shown: boolean } }).from,
+    net: { request: () => { throw new Error('net::ERR_CERT_AUTHORITY_INVALID'); } },
+    partition: () => ({}),
+    remote: (host: string) => host === B ? { name: '办公室', origin: 'https://office.test' } : undefined,
+    readKey: async () => 'k',
+    signInRemote: async () => ({ ok: true }),
+    tlsMessage: async (origin: string, name: string) => { asked.push([origin, name]); return saved; },
+    userData: root, home: root,
+    dialog: { showSaveDialog: async () => ({ canceled: true, filePath: '' }) },
+    window: () => undefined,
+  } as unknown as MigrationRegistration;
+  registerMigration(reg);
+  assert.deepEqual(await handlers.get(CLIENT_MIGRATION.relay)!({ from: hidden }, B, { method: 'GET', path: '/api/migrations' }),
+    { ok: false, code: 'tls', message: saved });
+  assert.deepEqual(asked, [['https://office.test', '办公室']]);
 });
 
 // ---- The local pump, against a stand-in Docker CLI ----
@@ -819,10 +845,6 @@ test('installKit: this Mac\'s host\'s kit into a running container of this Mac\'
   assert.equal(!failed.ok && failed.code, 'install-failed');
   assert.match(!failed.ok && failed.detail || '', /mkdir/);
   assert.equal(readFileSync(join(home, '.pi/agent/skills/export-v02/SKILL.md'), 'utf8'), 'kept');
-});
-
-test('the install-kit script is the service\'s byte for byte (two copies until the shared package lands)', () => {
-  assert.equal(INSTALL_KIT_SCRIPT, installKitScript);
 });
 
 // ---- Against this machine's Docker (opt in) ----

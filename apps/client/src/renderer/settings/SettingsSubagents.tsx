@@ -9,6 +9,7 @@ import type { SubagentTypes } from './SettingsSubagentTypes.tsx';
 import { installationState } from './SettingsModels.tsx';
 import type { SettingsChoice, SettingsViewProps } from './types.ts';
 import { Empty, Help, LearnMore, PageHead, ReadState, Section } from './ui.tsx';
+import { object } from '../../shared/wire.ts';
 
 /*
  * 设置 › 子代理: the owner's subagent settings, one section per harness, read from and saved to the host's
@@ -50,7 +51,6 @@ const path = '/api/settings/subagents';
 const typesPath = '/api/settings/subagents/types';
 class NotSupported extends Error {}
 
-const object = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 const integer = (value: unknown): value is number => Number.isSafeInteger(value);
 

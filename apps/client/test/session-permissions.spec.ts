@@ -259,6 +259,37 @@ for (const { id, title, name } of [
   });
 }
 
+// Each profile's line is true for its harness. Pi: the project's file tools only, 按需确认 asking before each write. Claude:
+// 按需确认 is Claude Code's native default mode (adapters/claude.ts `--permission-mode default`), which runs commands and goes
+// online once asked; its restricted profiles have only the workspace file tools and ask before every call
+// (adapters/claude.ts approveRequest).
+for (const { id, title, name, described } of [
+  { id: 'seed-pi', title: 'Pi 历史', name: 'Pi', described: {
+    按需确认: '只能访问项目文件，修改需逐项确认；不能运行命令或联网。',
+    项目内授权: '只能访问项目文件，可直接修改；不能运行命令或联网。',
+    只读: '只能读取项目文件；不能修改、运行命令或联网。',
+  } },
+  { id: 'seed-claude', title: 'Claude 历史', name: 'Claude', described: {
+    按需确认: '可运行命令和联网；改文件、运行命令或联网前先问你（按 Claude 原生规则）。',
+    项目内授权: '只能访问项目文件，每次读写前先问你；不能运行命令或联网。',
+    只读: '只能读取项目文件，每次读取前先问你；不能修改、运行命令或联网。',
+  } },
+]) {
+  test(`each profile in ${name}'s menu says what that harness may do`, async ({ page }) => {
+    await page.route(endpoint(id), route => route.fulfill({
+      json: { requested: 'confirm', active: 'confirm', available: ['confirm', 'workspace', 'read-only'] },
+    }));
+    await connectFixture(page);
+    await openSession(page, title);
+    await permissions(page).click();
+    const item = (label: string) => picker(page).getByRole('menuitemradio', { name: new RegExp(`^${label}`) });
+    for (const [label, text] of Object.entries(described)) {
+      await expect(item(label)).toContainText(text);
+      await expect(item(label)).toHaveAttribute('aria-description', text);
+    }
+  });
+}
+
 for (const result of ['missing route', 'HTML fallback'] as const) {
   test(`${result} leaves the permission placeholder in the composer`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 980 });

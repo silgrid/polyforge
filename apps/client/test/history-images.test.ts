@@ -47,6 +47,6 @@ test('an image is read from its session\'s route by name, saved under a name of 
   assert.equal(historyImageUrl('seed-pi', { sha256, mimeType: 'image/jpeg' }), `/api/sessions/seed-pi/images/${sha256}.jpg`);
   assert.equal(historyImageUrl('a b', { sha256, mimeType: 'image/webp' }), `/api/sessions/a%20b/images/${sha256}.webp`);
   assert.equal(historyImageName({ sha256, mimeType: 'image/gif' }), `图片-${sha256.slice(0, 8)}.gif`);
-  assert.equal(historyImageLabel('too-large'), '图片未保存：超过单张 5 MiB');
-  assert.equal(historyImageLabel('session-limit'), '图片未保存：本会话的图片已满 100 MiB');
+  assert.equal(historyImageLabel('too-large'), '图片未保存：超过单张 5 MB');
+  assert.equal(historyImageLabel('session-limit'), '图片未保存：本会话的图片已满 100 MB');
 });

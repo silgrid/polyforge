@@ -111,7 +111,7 @@ test('running: the built-in AIHub is first with its details; no token or remove,
   await expect(detail(page).getByRole('heading', { name: /^内置 AIHub/ })).toContainText('运行中');
   const facts = detail(page).getByRole('region', { name: /^概况/ }).locator('.pf-settings-row-control');
   await expect(facts).toHaveText(['张三（zhang）', '仅主机内部 · localhost:8420', '/srv/polyforge/station/aihub/data',
-    '数据 3.5 MB · 快照 1.0 MB', /^\d{4}-\d\d-\d\d \d\d:\d\d · 升级前（0\.3\.0-dev\.24 → 0\.3\.0-dev\.25）$/]);
+    '数据 3.5 MB · 快照 1 MB', /^(\d{4}-)?\d\d-\d\d \d\d:\d\d · 升级前（0\.3\.0-dev\.24 → 0\.3\.0-dev\.25）$/]);
   const config = detail(page).getByRole('region', { name: /^AIHub 配置/ });
   await expect(config.getByRole('textbox', { name: 'AIHub 并发上限', exact: true })).toBeVisible();
   await expect(config.getByLabel('AIHub 密钥')).toHaveCount(0);
@@ -364,8 +364,8 @@ test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are name
   await rail.getByRole('button', { name: '添加工作空间', exact: true }).click();
   const add = page.getByRole('dialog', { name: '添加工作空间' });
   await add.getByRole('textbox', { name: '名称', exact: true }).fill('gamma');
-  await add.getByRole('checkbox', { name: /^关联 AIHub 项目/ }).check();
-  await expect(add.getByRole('group', { name: 'AIHub 项目' }).locator('label > span')).toHaveText(['内置 AIHub·notes', 'public.web']);
+  await add.getByRole('checkbox', { name: /^关联 AIHub · 项目/ }).check();
+  await expect(add.getByRole('group', { name: 'AIHub · 项目' }).locator('label > span')).toHaveText(['内置 AIHub·notes', 'public.web']);
 });
 
 test('工作空间 names a stop under way as the AIHub tab does: 正在停止, not 已停止', async ({ page }) => {

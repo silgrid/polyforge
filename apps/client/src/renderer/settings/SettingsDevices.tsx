@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyText } from '../clipboard.ts';
-import { ErrorDetail } from '../ui/index.ts';
-import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
+import { countdown, dateMinute } from '../format.ts';
+import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.ts';
 import { androidApp, fingerprintText } from './android-app.ts';
 import { HostError } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
+import { usePoll } from '../poll.ts';
+import { useNow } from '../session-time.ts';
 import { SETTINGS_TERMS } from './terms.ts';
 import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from './devices-client.ts';
 import type { DeviceList, Pairing, PairedDevice } from './devices-client.ts';
@@ -27,28 +29,17 @@ const cleartextWarning = '明文连接只在可信网络用；手机浏览器要
 const cleartextMore = '二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到。手机浏览器不能用此码登录（只有安卓 App 可以）：' +
   '要用 iPhone 或手机浏览器，请先开启「对外访问」，再重新生成。';
 
-function clock(seconds: number) {
-  const total = Math.max(0, Math.ceil(seconds));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-
-function dateTime(ms: number) {
-  if (!ms) return '未知';
-  const at = new Date(ms);
-  const pad = (number: number) => String(number).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
+const dateTime = (ms: number) => ms ? dateMinute(ms) : '未知';
 
 type Failure = { message: string };
 /** The open QR code: when this page received it, so the countdown never depends on the host's clock. */
 type Shown = Pairing & { receivedAt: number };
 
-export function SettingsDevices({ enabled }: { enabled: boolean }) {
+export function SettingsDevices({ connected }: { connected: boolean }) {
   const [list, setList] = useState<DeviceList>();
-  const [loading, setLoading] = useState(enabled);
+  const [loading, setLoading] = useState(connected);
   const [readError, setReadError] = useState<HostError>();
   const [shown, setShown] = useState<Shown>();
-  const [now, setNow] = useState(() => Date.now());
   const [pending, setPending] = useState<'pair' | 'remove'>();
   const [failure, setFailure] = useState<Failure>();
   const [added, setAdded] = useState('');
@@ -81,23 +72,19 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (enabled) void read();
+    if (connected) void read();
     return () => abort.current?.abort();
-  }, [enabled, read]);
+  }, [connected, read]);
 
   // The code's countdown, and the list read again until the phone that scanned it shows up.
   const open = Boolean(shown);
-  useEffect(() => {
-    if (!open) return;
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    const poll = setInterval(() => void read(true).then(next => {
-      const fresh = next?.devices.find(device => !known.current?.has(device.id));
-      if (!fresh) return;
-      setShown(undefined);
-      setAdded(`已添加「${fresh.name}」。`);
-    }), pollMs);
-    return () => { clearInterval(tick); clearInterval(poll); };
-  }, [open, read]);
+  const now = useNow(1_000, open);
+  usePoll(async () => {
+    const fresh = (await read(true))?.devices.find(device => !known.current?.has(device.id));
+    if (!fresh) return;
+    setShown(undefined);
+    setAdded(`已添加「${fresh.name}」。`);
+  }, open ? pollMs : undefined, [open, read], false);
 
   // A code left open when the page goes elsewhere stops working at once.
   const showing = useRef(false);
@@ -112,7 +99,6 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
     try {
       const pairing = await createPairing();
       known.current = new Set(list?.devices.map(device => device.id));
-      setNow(Date.now());
       setCopied(false);
       setShown({ ...pairing, receivedAt: Date.now() });
     } catch (error) {
@@ -154,7 +140,7 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
     }
   }
 
-  const remaining = shown ? shown.expiresIn - (now - shown.receivedAt) / 1000 : 0;
+  const remaining = shown ? shown.expiresIn - Math.max(0, now - shown.receivedAt) / 1000 : 0;
   const expired = Boolean(shown) && remaining <= 0;
   const fingerprint = androidApp.certificateSha256;
 
@@ -165,7 +151,7 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
   return <section id="settings-devices" className="pf-settings-devices" aria-label="手机" tabIndex={-1}
     data-settings-target={!canPair && !loading ? 'pair' : undefined}>
     <PageHead title="手机" description="「添加手机」的码免输密钥，5 分钟内有效、只能用一次。" />
-    {!enabled ? <Empty>未连接主机</Empty> : <>
+    {!connected ? <Empty>未连接主机</Empty> : <>
       <Section title="添加手机" scope="host" actions={canPair && list ? <Button size="small" kind="primary" icon={<Icon name="plus" />}
         data-settings-target="pair" disabled={pending === 'pair' || full} onClick={() => void pair()}>
         {pending === 'pair' ? '正在生成…' : '添加手机'}</Button> : undefined}>
@@ -201,7 +187,7 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
               <p className="pf-settings-devices-target">地址 <code>{shown.origin}</code>
                 {shown.cleartext && <StatusBadge label="明文" tone="amber" />}</p>
               {expired ? <p className="pf-settings-error" role="status">二维码已过期，请重新生成。</p>
-                : <p role="timer" aria-live="off" aria-label="剩余有效时间">{`${clock(remaining)} 后失效`}</p>}
+                : <p role="timer" aria-live="off" aria-label="剩余有效时间">{`${countdown(remaining * 1000)} 后失效`}</p>}
               <small className="pf-settings-muted">一次性码，5 分钟内有效；别截图外发，重新生成后旧码失效。</small>
               {copied && <p className="pf-settings-muted" role="status">已复制配对链接：5 分钟内在手机主屏幕 App 里粘贴。</p>}
               <div className="pf-settings-actions">

@@ -72,7 +72,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await expect(buttons).toHaveText(['复制', '从此处编辑', '新会话']);
     for (const button of await buttons.all()) await expect.poll(() => style(button, 'opacity')).toBe('0');
     const time = message.locator('.session-message-actions time');
-    await expect(time).toHaveText('12月3日 06:21');
+    await expect(time).toHaveText(/^(\d{4}-)?12-03 06:21$/);
     expect(await style(time, 'opacity')).toBe('1');
     expect(await style(time, 'font-size')).toBe(fontSize(screen, 10));
     await message.hover();

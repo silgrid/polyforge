@@ -1383,6 +1383,31 @@ export function loadUser(dir: string, shared: string): LoadResult {
   return finish(new Loader(dir, shared, true));
 }
 
+/**
+ * A capsule's lane snapshot this pf does not run as it stands: one written for another workflow contract version
+ * (WFC-100 / WFC-101), or one whose only defects are keys this pf does not know (WFC-111 — a newer pf wrote it).
+ */
+export interface ForeignSnapshot {
+  /** WFC-100 or WFC-101 (another contract version), WFC-111 (unknown keys) */
+  code: string;
+  /** the contract version the snapshot declares (0 when it declares none) */
+  contract: GoInt;
+  /** WFC-111: the YAML path of every unknown key, in file order */
+  keys: string[];
+}
+
+/**
+ * foreignSnapshot judges one load of a capsule's lane snapshot: null when the snapshot runs here, or when its
+ * defects are not only unknown keys (the strict load refuses it as before).
+ */
+export function foreignSnapshot({ lane, errors }: LoadResult): ForeignSnapshot | null {
+  const contract = lane !== null ? lane.contract : 0;
+  const other = errors.find((e) => e.code === CodeContractMissing || e.code === CodeContractVersion);
+  if (other !== undefined) return { code: other.code, contract, keys: [] };
+  if (lane === null || errors.length === 0 || errors.some((e) => e.code !== CodeUnknownKey)) return null;
+  return { code: CodeUnknownKey, contract, keys: errors.map((e) => e.path) };
+}
+
 /** LoadStrict: load, the defects thrown as one LoadError. */
 export function loadStrict(dir: string): Lane {
   const { lane, errors } = load(dir);

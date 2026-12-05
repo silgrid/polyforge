@@ -13,6 +13,7 @@ import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import type { App, BaseWindow, Dialog, IpcMain, IpcMainInvokeEvent, Net, Session } from 'electron';
+import { INSTALL_KIT_SCRIPT } from '@polyforge/shared';
 import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
 import type {
   ClientMigration, LocalEngineId, MigrationFailure, MigrationFailureCode, MigrationRelayResult, MigrationResult, SshTarget, WorkstationFailure,
@@ -75,6 +76,8 @@ export type MigrationHost = {
   download(path: string, maxBody: number, timeout: number): Promise<{ status: number; body: Buffer; headers: Record<string, string> }>;
   /** Signs the partition in again (the saved key, or the local login); a failure comes back as a value. */
   signIn(): Promise<WorkstationResult>;
+  /** A saved remote host's sentence for a certificate this Mac cannot verify, as its sign-in words it (remote-auth.ts tlsMessage). */
+  tlsMessage?(): Promise<string>;
 };
 
 /** The host page that called, and whether it is the one shown. */
@@ -115,45 +118,6 @@ grep -vF " $TAG" "$f" > "$t"; rc=$?
 [ $rc -le 1 ] || { rm -f "$t"; exit 20; }
 cat "$t" > "$f"; rm -f "$t"
 `;
-/**
- * 「把导出工具装进这个容器」 for 本机 Docker 里的旧容器 (installKit), run in the container with the kit as a plain tar on
- * stdin. Byte for byte the service's installKitScript (workstation/service migration-scripts.ts, which the target host
- * runs over its ssh for the other sources); test/migration-main.test.ts pins the two. One copy once the shared package
- * (SHARED) lands.
- */
-export const INSTALL_KIT_SCRIPT = `# Installs the export kit (a plain tar on stdin: export-v02/SKILL.md, export-v02/export-v02.mjs) into Pi's and
-# Claude Code's skills directories as export-v02. Each copy is unpacked into a temporary directory beside its
-# target, checked, then renamed over the old export-v02; a failure puts back what was there and leaves no
-# temporary directory. Prints each installed directory. Exits 31 (the tar), 32 (a file missing), 33 (a directory
-# not writable), 34 (a rename).
-umask 022
-p="\${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/skills"
-c="$HOME/.claude/skills"
-n=".export-v02.new.$$"
-trap 'rm -rf "$p/$n" "$c/$n"' EXIT
-mkdir -p "$p" "$c" || exit 33
-set -- "$p"
-[ "$(cd "$p" && pwd -P)" = "$(cd "$c" && pwd -P)" ] || set -- "$p" "$c"
-for d; do mkdir "$d/$n" || exit 33; done
-tar -xf - -C "$p/$n" || { echo '导出工具解不开（容器里要有 tar）' >&2; exit 31; }
-whole() { [ -s "$1/$n/export-v02/SKILL.md" ] && [ -s "$1/$n/export-v02/export-v02.mjs" ]; }
-whole "$p" || { echo '导出工具不完整' >&2; exit 32; }
-if [ $# -gt 1 ]; then cp -R "$p/$n/export-v02" "$c/$n/" && whole "$c" || exit 33; fi
-had() { [ -e "$1" ] || [ -L "$1" ]; }
-swap() {
-  if had "$1/export-v02"; then mv "$1/export-v02" "$1/$n/old" || return 1; fi
-  mv "$1/$n/export-v02" "$1/export-v02" && return 0
-  if had "$1/$n/old"; then mv "$1/$n/old" "$1/export-v02"; fi
-  return 1
-}
-undo() {
-  mv "$1/export-v02" "$1/$n/export-v02" || return 1
-  if had "$1/$n/old"; then mv "$1/$n/old" "$1/export-v02"; fi
-}
-swap "$p" || exit 34
-if [ $# -gt 1 ]; then swap "$c" || { undo "$p"; exit 34; }; fi
-for d; do printf '%s\\n' "$d/export-v02"; done
-`;
 
 const refuse = (): never => { throw new Error(REFUSED); };
 const failure = (code: MigrationFailureCode, extra: Partial<MigrationFailure> = {}): MigrationFailure => ({ ok: false, code, ...extra });
@@ -167,10 +131,11 @@ function hostFailure({ code, message, retryAfter }: WorkstationFailure): Migrati
   return { ok: false, code: code as MigrationFailureCode, message, ...(retryAfter !== undefined && { retryAfter }) };
 }
 
-/** The failure for a request that got no answer, in the target host's words. */
-function networkFailure(error: unknown, name: string): MigrationFailure {
-  if (!(error instanceof AuthNetworkError)) return hostFailure(authFailure('unreachable', name));
-  return hostFailure(authFailure(error.kind === 'redirect' ? 'not-workstation' : error.kind, name));
+/** The failure for a request that got no answer, in the target host's words; a certificate failure as its sign-in words it. */
+async function networkFailure(error: unknown, host: MigrationHost): Promise<MigrationFailure> {
+  const kind = error instanceof AuthNetworkError ? error.kind : 'unreachable';
+  const failure = hostFailure(authFailure(kind === 'redirect' ? 'not-workstation' : kind, host.name));
+  return kind === 'tls' && host.tlsMessage ? { ...failure, message: await host.tlsMessage() } : failure;
 }
 
 /** A 401 of the host's login (station.ts loginRequired), not of a route: B's routes answer every error with a `code`. */
@@ -229,7 +194,7 @@ export class Migrations {
       if (!answer) return hostFailure(authFailure('not-workstation', host.name));
       return { ok: true, status: answer.status, body: answer.body };
     } catch (error) {
-      return networkFailure(error, host.name);
+      return networkFailure(error, host);
     }
   }
 
@@ -367,7 +332,7 @@ export class Migrations {
         }
       }
     } catch (error) {
-      return networkFailure(error, host.name);
+      return networkFailure(error, host);
     }
     if (answer.status !== 200) {
       const parsed = parseJson(answer.body.toString('utf8'));
@@ -446,6 +411,8 @@ export type MigrationRegistration = {
   remote(id: WorkstationId): { name: string; origin: string } | undefined;
   readKey(id: WorkstationId): Promise<string>;
   signInRemote(origin: string, name: string, key: string, reuse: boolean): Promise<WorkstationResult>;
+  /** index.ts tlsFailureMessage: the certificate failure's sentence for the saved host `name` at `origin`. */
+  tlsMessage(origin: string, name: string): Promise<string>;
   /** This Mac's host, when the app has one: whether it runs, and its login into `profile` (local-ipc.ts signInLocal). */
   local?: { running(): boolean; signIn(profile: Session): Promise<boolean> };
   userData: string;
@@ -471,6 +438,7 @@ export function registerMigration(reg: MigrationRegistration): Migrations {
         const key = await reg.readKey(id).catch(() => undefined);
         return key === undefined ? authFailure('key-rejected', row.name) : reg.signInRemote(row.origin, row.name, key, true);
       },
+      tlsMessage: () => reg.tlsMessage(row.origin, row.name),
     };
   };
   const ownHost = (): MigrationHost | undefined => {

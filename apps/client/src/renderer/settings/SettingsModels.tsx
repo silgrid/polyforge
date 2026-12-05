@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useNow } from '../session-time.ts';
 import { ErrorDetail } from '../ui/index.ts';
 import { installationLabels } from '../useHarnessSetup.ts';
-import { FailureReason } from '../ReadFailure.tsx';
 import { errorText, harnessLabel } from '../../shared/contract.ts';
 import { effortLabel } from '@polyforge/shared';
 import type { Harness, PiExtensionsState } from '../../shared/contract.ts';
@@ -108,13 +108,7 @@ export function ReferenceLinks({ message, onDefaults, onTiers }: { message?: str
 
 /** Seconds since `startedAt`, ticking each second while there is one. */
 function useElapsed(startedAt?: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (startedAt === undefined) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [startedAt]);
+  const now = useNow(1_000, startedAt !== undefined);
   return startedAt === undefined ? undefined : Math.max(0, Math.floor((now - startedAt) / 1000));
 }
 
@@ -180,11 +174,11 @@ function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boo
 }
 
 /**
- * Why an install or update failed, in the host's one line, and 「复制详情」 for the rest it reported (the failed step, its
- * error and the end of npm's output, credentials masked): what the owner sends when asking why.
+ * Why an install or update failed, in the host's one line; under 「详情」 the rest it reported (the failed step, its error
+ * and the end of npm's output, credentials masked) with 「复制」: what the owner sends when asking why.
  */
 function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: string; alert?: boolean }) {
-  return <FailureReason failure={reason ? { reason, detail } : undefined} className="pf-settings-failure" alert={alert} />;
+  return reason ? <ErrorDetail className="pf-settings-error pf-settings-failure" detail={detail} role={alert ? 'alert' : 'note'}>{reason}</ErrorDetail> : null;
 }
 
 /**

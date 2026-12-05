@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { HostError, writeRefused } from './host-login.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
+import { dateMinute } from './format.ts';
 import { ToolCardContext } from './SessionTools.tsx';
 import { Button, ConfirmDialog, EmptyState, ErrorDetail, toast, useClosed } from './ui/index.ts';
 import { deleteDraft, draftDiff, findings as readFindings, patchDraft, readDraft, simulateDraft, validateDraft } from './workflow-client.ts';
@@ -108,7 +109,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
 
   if (!draft) {
     return <section className="wf-editor" aria-label="编辑工作流">
-      <button type="button" className="shell-button wf-link" onClick={onBack}>返回列表</button>
+      <button type="button" className="shell-button wf-link" data-back-action onClick={onBack}>返回列表</button>
       {error ? <EmptyState tone="alert" actions={<Button onClick={reload}>重试</Button>}>无法读取草稿：{error}</EmptyState>
         : <p className="wf-muted" role="status">正在读取草稿…</p>}
     </section>;
@@ -120,7 +121,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
   const errors = rev.findings.filter(item => item.severity === 'error').length;
   return <section className="wf-editor" data-read-only={readOnly || undefined} aria-label={`编辑工作流 ${draft.lane}`}>
     <header className="wf-editor-head">
-      <button type="button" className="shell-button wf-link" onClick={onBack}>返回列表</button>
+      <button type="button" className="shell-button wf-link" data-back-action onClick={onBack}>返回列表</button>
       <h2 tabIndex={-1}>{draft.lane}<small className="wf-badge">草稿 rev {draft.head}</small>
         {draft.editing && <small className="wf-badge">编辑已发布{draft.published?.version ? ` v${draft.published.version}` : ''}</small>}
         {draft.restoredFrom !== null && <small className="wf-badge" data-tone="blue">
@@ -182,7 +183,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
         <details className="wf-revs">
           <summary>版本记录（{draft.revs.length}）</summary>
           <ol>{[...draft.revs].reverse().map(item => <li key={item.rev}><code>rev {item.rev}</code> {authors[item.author]}
-            {item.note ? ` · ${item.note}` : ''}<small>{item.ok ? '✓' : `✗ ${item.errors} 个错误`}{item.at ? ` · ${new Date(item.at).toLocaleString()}` : ''}</small></li>)}</ol>
+            {item.note ? ` · ${item.note}` : ''}<small>{item.ok ? '✓' : `✗ ${item.errors} 个错误`}{item.at ? ` · ${dateMinute(item.at)}` : ''}</small></li>)}</ol>
         </details>
       </div>
     </div>
@@ -191,7 +192,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
       toast(`已发布 ${name} v${version}`);
       onPublished(name);
     }} />}
-    {discarding && <ConfirmDialog title="放弃草稿" danger confirmLabel="放弃" busy={discarding.busy}
+    {discarding && <ConfirmDialog title="放弃草稿？" danger confirmLabel="放弃" busy={discarding.busy}
       onCancel={() => setDiscarding(undefined)} onConfirm={() => void discard()}
       message={<>
         <p>放弃草稿「{draft.lane}」？它的全部版本和 AI 对话记录都会删除，无法恢复。{draft.editing ? '已发布的工作流不受影响。' : ''}</p>

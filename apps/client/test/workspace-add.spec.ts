@@ -9,7 +9,7 @@ const nameField = (page: Page) => dialog(page).getByRole('textbox', { name: '名
 const folders = (page: Page) => dialog(page).getByRole('radiogroup', { name: '已有文件夹' });
 const addButton = (page: Page) => dialog(page).getByRole('button', { name: '添加', exact: true });
 const location = (page: Page) => dialog(page).locator('.workspace-add-location');
-const linkBox = (page: Page) => dialog(page).getByRole('checkbox', { name: /^关联 AIHub 项目/ });
+const linkBox = (page: Page) => dialog(page).getByRole('checkbox', { name: /^关联 AIHub · 项目/ });
 const posted = (page: Page) => page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces' && request.method() === 'POST');
 
 async function signIn(page: Page) {
@@ -205,9 +205,9 @@ test('linking AIHub projects: AIHub.项目 choices from each writable AIHub, a h
     bindingFailures: ['team'],
   });
   await nameField(page).fill('linked');
-  await expect(dialog(page).getByRole('group', { name: 'AIHub 项目' })).toHaveCount(0);
+  await expect(dialog(page).getByRole('group', { name: 'AIHub · 项目' })).toHaveCount(0);
   await linkBox(page).check();
-  const picker = dialog(page).getByRole('group', { name: 'AIHub 项目' });
+  const picker = dialog(page).getByRole('group', { name: 'AIHub · 项目' });
   // Only serving or degraded AIHubs whose config the workstation can read; names read AIHub.项目.
   await expect(picker.getByRole('checkbox')).toHaveCount(4);
   await expect(picker.locator('label')).toHaveText(['default.polyforge主仓库', 'default.sandbox', 'default.ghost', 'team.docs']);
@@ -250,7 +250,7 @@ test('a project with a long description keeps its name on one line, wide enough 
   });
   await nameField(page).fill('long-description');
   await linkBox(page).check();
-  const option = dialog(page).getByRole('group', { name: 'AIHub 项目' }).locator('label').first();
+  const option = dialog(page).getByRole('group', { name: 'AIHub · 项目' }).locator('label').first();
   const name = option.locator('span', { hasText: 'default.polyforge-platform' });
   const shape = await name.evaluate(node => {
     const style = getComputedStyle(node);
@@ -325,7 +325,7 @@ test('the dialog in light and dark', async ({ page }, testInfo) => {
     await folders(page).getByRole('radio', { name: 'alpha', exact: true }).check();
     await linkBox(page).check();
     await dialog(page).getByRole('checkbox', { name: /^default\.polyforge/ }).check();
-    await expect(dialog(page).getByRole('group', { name: 'AIHub 项目' })).toContainText('AIHub manual 未提供项目列表');
+    await expect(dialog(page).getByRole('group', { name: 'AIHub · 项目' })).toContainText('AIHub manual 未提供项目列表');
     await dialog(page).screenshot({ path: testInfo.outputPath(`workspace-add-${colorScheme}.png`) });
   }
 });
@@ -343,7 +343,7 @@ test('closing the dialog stops its reads: the folders and each AIHub\'s project 
   await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
   await nameField(page).fill('gamma');
   await linkBox(page).check();
-  await expect(dialog(page).getByRole('group', { name: 'AIHub 项目' })).toContainText('正在读取');
+  await expect(dialog(page).getByRole('group', { name: 'AIHub · 项目' })).toContainText('正在读取');
   const projects = dropped('/api/workspaces/projects');
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toHaveCount(0);

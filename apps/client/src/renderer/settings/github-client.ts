@@ -3,6 +3,7 @@
 // from its own state), kept in step by client/test/github-auth.spec.ts, which runs the page against the real route.
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
 import { hostJson } from '../host-login.ts';
+import { object } from '../../shared/wire.ts';
 
 export type GitHubGh =
   | { state: 'missing' }
@@ -33,7 +34,6 @@ export type GitHubJob = {
 export type GitHubStatus = { gh: GitHubGh; location: string; configDir: string; account?: GitHubAccount; job?: GitHubJob; issue?: string };
 export type GitHubAction = { action: 'install' | 'login' | 'cancel' | 'setup-git' } | { action: 'logout'; revoke?: false };
 
-const object = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const invalid = () => new Error('主机返回了无效的 GitHub 状态。');

@@ -11,6 +11,8 @@ import { writeFileAtomic } from './state-file.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from './store.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 import { errorText } from '@polyforge/pf-core/errors';
+import { EXPORT_KIT_FILE, fillExportGuide } from '@polyforge/shared';
+import type { ExportGuide } from '@polyforge/shared';
 
 // Landing a v0.2 export package (lanes/D29/MIGX-LAND/interface.md). The 「数据迁移」 panel's transfer (migrations.ts)
 // leaves a verified package in a workspace; landPackage puts it under <ws>/v02-import/<first 8 hex>/package/ (or takes
@@ -23,7 +25,7 @@ import { errorText } from '@polyforge/pf-core/errors';
 
 export const importDirName = 'v02-import';
 export const importFormat = 'pf-v02-import/1';
-export const kitFile = 'export-v02-kit.tar.gz';
+export const kitFile = EXPORT_KIT_FILE;
 /** Free space kept beyond the rest of the transfer and the import's own copy. */
 const headroomBytes = 1024 ** 3;
 const exportPath = '/api/import-v02/export';
@@ -246,16 +248,11 @@ function tarball(files: readonly { name: string; body: Buffer; mtime: number }[]
 
 const kits = new Map<string, Promise<ExportKit | undefined>>();
 
-/** migrate-v02/export-guide.json: the 「数据迁移」 page's step ① (client shared/export-guide.ts) and the kit's 使用说明. */
-export type ExportGuide = {
-  title: string; intro: string; sha256: string;
-  environments: { label: string; steps: { text: string; code?: string; hint?: string }[]; notes: string[] }[];
-};
 export const guideFile = 'export-v02/使用说明.txt';
 
 /** The guide as plain text: each old environment's numbered steps, its commands indented, `{sha256}` the page's own words for it. */
 export function guideText(guide: ExportGuide): string {
-  const fill = (text: string) => text.replaceAll('{file}', kitFile).replaceAll('{sha256}', guide.sha256);
+  const fill = (text: string) => fillExportGuide(text, guide);
   const lines = [guide.title, '', guide.intro];
   for (const environment of guide.environments) {
     lines.push('', `【${environment.label}】`);

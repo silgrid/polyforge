@@ -4,14 +4,12 @@ import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsIssue, ProjectsList, ProjectUser, ProjectWrite,
 } from '@polyforge/shared';
 import { hostJson } from '../host-login.ts';
+import { object } from '../../shared/wire.ts';
 
 // A refusal is a HostError in the host's words; pf's own text rides along as its `detail` for the 「详情」 fold (ui.tsx
 // useSettingsAction), and the host's `field` names the request field it is about (a repo's `name`, `url` or `description`).
 const api = '/api/settings/projects';
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
 
 
 const isRole = (value: unknown): value is ProjectRole => value === 'viewer' || value === 'writer' || value === 'maintainer';

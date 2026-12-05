@@ -900,6 +900,32 @@ test.describe('in a phone app', () => {
     await expect(page.getByRole('button', { name: '开始对话' })).toHaveCount(0);
     await expect(editor(page).getByRole('button', { name: /^(发布…|放弃草稿)$/ })).toHaveCount(0);
   });
+
+  // 「返回列表」 is what the app's back does on a lane and on a draft (mobile-shell.ts [data-back-action]); the page, here
+  // the fixture's, is left only from the list.
+  test('the app\'s back returns from a lane and from a draft to the list', async ({ page }) => {
+    await page.addInitScript(() => {
+      const root = window as unknown as { __wfBack?: () => boolean; polyforgeClient: unknown };
+      root.polyforgeClient = Object.freeze({ platform: 'android', version: '0.3.0-test',
+        onBack(listener: () => boolean) { root.__wfBack = listener; return () => {}; } });
+    });
+    const back = () => page.evaluate(() => (window as unknown as { __wfBack: () => boolean }).__wfBack());
+    await fakeHost(page, { existingDraft: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(url);
+    await group(page, '内置工作流').getByRole('button', { name: /^develop/ }).click();
+    await expect(detail(page).getByRole('region', { name: 'develop 步骤图' })).toBeVisible();
+    await expect(list(page)).toBeHidden();
+    expect(await back()).toBe(true);
+    await expect(list(page)).toBeVisible();
+    await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
+    await expect(editor(page).getByRole('note')).toContainText('手机上只能查看草稿');
+    expect(await back()).toBe(true);
+    await expect(list(page)).toBeVisible();
+    await expect(editor(page)).toHaveCount(0);
+    // Nothing open on the list: the app goes on.
+    expect(await back()).toBe(false);
+  });
 });
 
 test('a window narrower than 900 px edits in one column: the conversation folds away, a hand edit and a publish go through', async ({ page }, info) => {

@@ -13,6 +13,7 @@ import type { SshTarget } from '../../shared/client-app-bridge.ts';
 import { clientApp } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
 import { copyText } from '../clipboard.ts';
+import { dateMinute, formatBytes } from '../format.ts';
 import { usePoll } from '../poll.ts';
 import { Button, Field, toast } from '../ui/index.ts';
 import {
@@ -23,7 +24,7 @@ import type {
   MigrationWorkspace, StartedSession,
 } from './migration-api.ts';
 import {
-  bytes, duration, failureText, kitFailureText, madeJob, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
+  duration, failureText, kitFailureText, madeJob, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
 } from './migration-model.ts';
 import type { FailureContext, HistoryRead } from './migration-model.ts';
 import './migration.css';
@@ -45,12 +46,7 @@ const pollMs = 1_000;
 /** A job the page picks up again by itself when it opens: one that moves, waits for the Mac app, for a login or for the import. */
 const resumable = (job: MigrationJob) => moving(job.status) || job.status === 'importable' || job.status === 'needs-auth';
 const fileName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
-const timeText = (at: number) => {
-  const date = new Date(at < 1e12 ? at * 1000 : at);
-  if (Number.isNaN(date.getTime())) return '';
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
-};
+const timeText = (at: number) => dateMinute(at < 1e12 ? at * 1000 : at);
 const percent = (done: number, total: number) => total > 0 ? Math.min(100, Math.floor(done / total * 100)) : 0;
 const ended = (status: MigrationJob['status']) => status === 'importable' || status === 'imported' || status === 'canceled';
 /**
@@ -695,7 +691,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
       <h2 id="migration-step-target">{copy.steps.target}</h2>
       {job ? <p>{copy.target.chosen(activeTarget?.current ? copy.target.current : activeTarget?.name ?? job.host, job.workspace.name)}</p>
         : chosenWorkspace ? <p>{copy.target.chosen(copy.target.current, chosenWorkspace.name)}
-          {freeBytes !== undefined && <small className="migration-muted"> · {copy.target.free(bytes(freeBytes))}</small>}</p>
+          {freeBytes !== undefined && <small className="migration-muted"> · {copy.target.free(formatBytes(freeBytes))}</small>}</p>
         : <p className="migration-muted" role="status">{workspaceRows.length ? copy.target.pick : copy.target.noWorkspace}</p>}
       {failureAt('target')}
     </section>
@@ -836,8 +832,8 @@ function TransferView({ job }: { job: MigrationJob }) {
       <progress max={size} value={received} aria-label={copy.transfer.progress} />
       <p className="migration-progress-text">
         <span>{percent(received, size)}%</span>
-        <span>{bytes(received)} / {bytes(size)}</span>
-        {flowing && <span>{copy.transfer.rate(bytes(progress.rate))}</span>}
+        <span>{formatBytes(received)} / {formatBytes(size)}</span>
+        {flowing && <span>{copy.transfer.rate(formatBytes(progress.rate))}</span>}
         {flowing && progress.eta ? <span>{copy.transfer.eta(duration(progress.eta))}</span> : null}
       </p>
     </>}
@@ -920,7 +916,7 @@ function PackageChoice({ listing, value, onChange, note }: {
     {note && !listing.error && <p className="migration-error" role="alert">{note}</p>}
     {(listing.rows ?? []).map(row => <label key={row.path} title={row.path}><input type="radio" name="migration-package" checked={value === row.path}
       onChange={() => onChange(row.path)} /><span className="migration-package-name">{fileName(row.path)}</span>
-      <small>{bytes(row.size)} · {timeText(typeof row.mtime === 'number' ? row.mtime : Date.parse(row.mtime))}</small></label>)}
+      <small>{formatBytes(row.size)} · {timeText(typeof row.mtime === 'number' ? row.mtime : Date.parse(row.mtime))}</small></label>)}
   </fieldset>;
 }
 

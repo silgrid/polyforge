@@ -4,7 +4,6 @@ import { effortLabel } from '@polyforge/shared';
 import { harnessEfforts } from '../../shared/jobs-wire.ts';
 import { errorText } from '../../shared/contract.ts';
 import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../ui/index.ts';
-import { FailureReason } from '../ReadFailure.tsx';
 import { GroupField, InlineAdd, useInlineGroup } from './inline.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
 import type { PickerModel } from './ModelPicker.tsx';
@@ -169,7 +168,8 @@ export function SettingsTiers({ props, onOpenHarness }: { props: SettingsViewPro
           <small>{tierState(tier)}</small>
         </button>)}
         {!tiers?.length && <Empty>{props.issues?.tiers ?? (tiers ? '暂无能力档' : props.polyforgeSettingsRead?.loading ? '正在读取…' : '能力档暂未接入')}</Empty>}
-        <FailureReason failure={props.failures?.tiers} />
+        {props.failures?.tiers && <ErrorDetail className="pf-settings-error" role="note" detail={props.failures.tiers.detail}>
+          {props.failures.tiers.reason}</ErrorDetail>}
         {/* 「＋ 新增档位」 opens the new tier's name and models in place, at the list's end. */}
         {editable && tiers && <InlineAdd<Picks> label="新增档位" disabled={action.pending} values={{ name: '', models: [] }} validate={pickOne}
           onOpenChange={() => action.clearError()} onSave={({ name, models: picked }) => write(name, picked, `已新增档位 ${name}`)}>

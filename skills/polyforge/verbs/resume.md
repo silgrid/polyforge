@@ -61,8 +61,10 @@ refuses a gate's FAIL that does not cite the owner once the budget is spent, so
 the gate asks the owner first (`pf step ask`) and hands off as the reply says.
 A `blocked: contract` work item is no resume: its lane snapshot targets another
 workflow contract version than the daemon runs (a work item a contract
-upgrade's drain left in flight), and resuming only parks it again — tell the
-human to `pf cancel` it and file it anew (docs/upgrade.md names the section).
+upgrade's drain left in flight), or carries keys this pf does not know (a work
+item a newer pf claimed before the host went back), and resuming only parks it
+again — tell the human to `pf cancel` it and file it anew (docs/upgrade.md names
+the section), or to upgrade pf when the reason names unknown keys.
 
 Success: `resumed <slug>: the workflow was parked blocked (incomplete
 result) — the §6.4 owner move re-established execution over the parked

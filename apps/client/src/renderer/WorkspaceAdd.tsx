@@ -101,7 +101,7 @@ function initText(name: string, cells: readonly CellRef[] | undefined, result: I
 /** How an add ended, for a toast once its dialog is gone: what the result page would have shown, in one line. */
 function addedText({ workspace, init, bindingErrors }: WorkspaceAdded): string {
   return `已添加工作空间 ${workspace.name}${init.some(result => !result.ok) ? `，部分初始化失败，可在「${settingsPath('工作空间')}」重新初始化` : ''}${
-    bindingErrors?.length ? `，部分 AIHub 项目未关联，可在「${settingsPath('工作空间')}」重新绑定` : ''}`;
+    bindingErrors?.length ? `，部分 AIHub · 项目未关联，可在「${settingsPath('工作空间')}」重新绑定` : ''}`;
 }
 
 /** Where a project is mapped already, in the owner's words. */
@@ -127,7 +127,7 @@ const linkable = (cell: CellRef) => (cell.state === 'serving' || cell.state === 
 const pick = (profile: string, project: string) => `${profile}\u0000${project}`;
 
 /**
- * 「关联 AIHub 项目」: one checkbox per project of each writable AIHub, labelled as projectLabel; the lists load when it opens.
+ * 「关联 AIHub · 项目」: one checkbox per project of each writable AIHub, labelled as projectLabel; the lists load when it opens.
  * A project the AIHub maps to another workspace says which: the add would be refused (one directory per project and AIHub).
  */
 function ProjectPicker({ connected, index, path, picked, busy, onPick }: {
@@ -150,7 +150,7 @@ function ProjectPicker({ connected, index, path, picked, busy, onPick }: {
   if (index.unavailable) return <ErrorDetail className="workspace-add-note" role="status" detail={index.unavailable}>
     无法读取 AIHub 配置，{later}</ErrorDetail>;
   if (!cells.length) return <p className="workspace-add-note">暂无可用的 AIHub，{later}</p>;
-  return <div className="workspace-add-projects" role="group" aria-label="AIHub 项目">
+  return <div className="workspace-add-projects" role="group" aria-label="AIHub · 项目">
     {cells.map(({ profile }) => {
       const list = lists[profile];
       const hub = aihubName(index.cells, profile);
@@ -319,7 +319,7 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
     <div className="workspace-add-link">
       <label className="workspace-add-option">
         <input type="checkbox" checked={linking} disabled={busy || !index} onChange={event => setLinking(event.target.checked)} />
-        <span>关联 AIHub 项目</span><small>可选</small>
+        <span>关联 AIHub · 项目</span><small>可选</small>
       </label>
       {linking && index && <ProjectPicker connected={connected} index={index} path={`${childPrefix(index.root)}${name}`} picked={picked} busy={busy}
         onPick={(key, on) => setPicked(current => {
