@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { harnessLabel } from '../../shared/contract.ts';
 import type { Harness } from '../../shared/contract.ts';
-import { effortLabel } from '../../shared/harness-options.ts';
+import { effortLabel } from '@polyforge/shared';
 import { HostError, hostJson } from '../host-login.ts';
 import { InlineField, InlineSelect, InlineSwitch } from './inline.tsx';
 import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './SettingsSubagentTypes.tsx';
@@ -12,8 +12,8 @@ import { Empty, Help, LearnMore, PageHead, ReadState, Section } from './ui.tsx';
 
 /*
  * 设置 › 子代理: the owner's subagent settings, one section per harness, read from and saved to the host's
- * /api/settings/subagents (workstation/service/subagent-settings.ts; the Bundle ships only the service, so the shapes
- * are kept in step by hand and by client/test/settings-subagents.spec.ts and the service's subagent-settings.test.ts).
+ * /api/settings/subagents (workstation/service/subagent-settings.ts; the shapes are its answers as the page reads them,
+ * kept in step by client/test/settings-subagents.spec.ts and the service's subagent-settings.test.ts).
  *
  * GET → { issue?, harnesses: { pi?: PiSubagents, claude?: … } }; POST { harness, field, value: string } → the same
  * snapshot plus `saved`. A host from before dev.26 answers 404: the page says it has none.

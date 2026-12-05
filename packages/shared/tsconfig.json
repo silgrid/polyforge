@@ -1,0 +1,14 @@
+{
+  // The sources alone, without Node's types: a Node global (process, Buffer) fails the typecheck, as an import of a
+  // Node module fails test/isomorphic.test.ts. DOM brings the types of what Node and a browser both have (TextDecoder,
+  // atob); the guard test keeps the browser-only globals out.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "types": []
+  },
+  "include": ["src"]
+}

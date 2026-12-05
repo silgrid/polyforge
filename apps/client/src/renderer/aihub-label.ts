@@ -1,6 +1,6 @@
 // How the pages name an AIHub and its projects (D1, owner 2026-12-02): the Cell that is the host's built-in AIHub
 // reads 「内置 AIHub」; any other Cell by its profile.
-import type { Binding, CellRef } from '../shared/workspaces.ts';
+import type { Binding, CellRef } from '@polyforge/shared';
 
 type NamedCell = Pick<CellRef, 'profile' | 'builtin'>;
 

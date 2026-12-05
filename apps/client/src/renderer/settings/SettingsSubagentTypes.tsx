@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, ConfirmDialog, Dialog, Field, toast, useClosed } from '../ui/index.ts';
 import { Help, Icon, LearnMore } from './ui.tsx';
-import { effortLabel } from '../../shared/harness-options.ts';
+import { effortLabel } from '@polyforge/shared';
 import type { SettingsChoice } from './types.ts';
 import './subagent-types.css';
 

@@ -1,8 +1,8 @@
 import { Fragment, memo, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { History, HistoryImage, HistoryNotice, Message, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, ToolEvent } from '../shared/contract.ts';
+import type { ModelRef, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/shared';
+import type { History, HistoryImage, HistoryNotice, Message, ToolEvent } from '../shared/contract.ts';
 import { HistoryImages } from './HistoryImages.tsx';
-import type { ModelRef } from '../shared/harness-options.ts';
 import { isRecord } from '../shared/wire.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';

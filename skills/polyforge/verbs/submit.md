@@ -337,7 +337,7 @@ has not been ended yet.
 ## Watching what you submitted
 
 There is nothing to arm or subscribe: the work item's decisions show in the
-workstation's work item view, where the human handles them (on the CLI,
+host page's work item view, where the human handles them (on the CLI,
 `pf ops status`, then `pf watch <id> --once`). Progress is one `pf watch <id> --once`.
 Until the daemon registers the work item with a monitor it shows as
 `queued/preparing` — not an error. Full rules: the human-decisions section

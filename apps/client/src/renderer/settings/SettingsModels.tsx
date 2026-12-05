@@ -4,7 +4,7 @@ import { ErrorDetail } from '../ui/index.ts';
 import { installationLabels } from '../useHarnessSetup.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import { errorText, harnessLabel } from '../../shared/contract.ts';
-import { effortLabel } from '../../shared/harness-options.ts';
+import { effortLabel } from '@polyforge/shared';
 import type { Harness, PiExtensionsState } from '../../shared/contract.ts';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
 import { isEditableConnection, providerLabel } from './connection-types.ts';

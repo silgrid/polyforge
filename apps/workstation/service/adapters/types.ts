@@ -1,4 +1,4 @@
-import type { Catalog, Picks, RuntimeOptions } from '../harness-options.ts';
+import type { Catalog, HarnessPicks, RuntimeOptions } from '@polyforge/shared';
 import type { HistoryImage, RawImage } from '../history-images.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import type { PiExtensionStatus } from '@polyforge/harness/picompat';
@@ -7,7 +7,7 @@ export interface RuntimeInput {
   id: string;
   cwd: string;
   stateDir: string;
-  requested?: Picks;
+  requested?: HarnessPicks;
   permissionProfile?: PermissionProfile;
   /** Claude only: a truncating resume keeps the native conversation up to this entry (「从此处编辑」). */
   resumeAt?: string;
@@ -64,7 +64,7 @@ export class DeliveryRefused extends Error {
 
 export interface Runtime {
   options?(): RuntimeOptions;
-  configure?(picks: Picks): Promise<void>;
+  configure?(picks: HarnessPicks): Promise<void>;
   permissionProfile?(): PermissionProfile | undefined;
   permissionsBusy?(): boolean;
   prompt(text: string, images?: readonly ImageAttachment[]): Promise<void>;
@@ -81,7 +81,7 @@ export type PermissionCapability = { profiles: readonly PermissionProfile[]; rea
  * `permissionCapability` offers no profile.
  */
 export interface Adapter {
-  permissionCapability?(cwd: string, requested?: Picks, stateDir?: string): Promise<PermissionCapability>;
+  permissionCapability?(cwd: string, requested?: HarnessPicks, stateDir?: string): Promise<PermissionCapability>;
   /** Pi only: whether its native sessions load the Bundle's extensions (Settings shows it); undefined without a Pi. */
   extensionStatus?(): Promise<PiExtensionStatus | undefined>;
   catalog?(cwd: string): Promise<Catalog | null>;

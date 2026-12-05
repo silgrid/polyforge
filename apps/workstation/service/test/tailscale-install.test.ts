@@ -6,11 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { compareVersions } from '@polyforge/shared';
 import {
   cleanOutput, installedVersion, installTailscale, latestRelease, minimumTailscaleVersion,
   pemKeys, pkgsRequest, placeDirectory, pruneVersions, reapInstallLeftovers, tailscaleRoots, writeCurrent,
 } from '../tailscale-install.ts';
-import { compareVersions, StepFailure } from '../tool-install.ts';
+import { StepFailure } from '../tool-install.ts';
 import type { InstallProgress } from '../tailscale-install.ts';
 import { installFake, tailscaleRelease } from './tailscale-fixture.ts';
 import type { Tamper } from './tailscale-fixture.ts';
@@ -151,8 +152,6 @@ test('the mirror answers only pkgs.tailscale.com paths from its directory', asyn
 test('versions: compare, prune keeps what is named, leftovers go, current needs both binaries', linux, async t => {
   const state = await mkdtemp(join(tmpdir(), 'pf-ts-versions-'));
   t.after(() => rm(state, { recursive: true, force: true }));
-  assert.ok(compareVersions('1.104.7', '1.104.10') < 0);
-  assert.ok(compareVersions('1.106.0', '1.104.7') > 0);
   assert.equal(compareVersions(minimumTailscaleVersion, '1.104.7'), 0);
   for (const version of ['1.100.0', '1.104.7', '1.106.2']) installFake(state, version, { current: false });
   await mkdir(join(state, 'tailscale', 'bin', '.pf-ts-abc'));

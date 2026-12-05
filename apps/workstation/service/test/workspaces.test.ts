@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/workspaces.ts apps/workstation/service/pf-run.ts apps/workstation/service/workspace-index.ts apps/workstation/service/test/pf-fixture.ts
+// carries: apps/workstation/service/workspaces.ts apps/workstation/service/pf-run.ts apps/workstation/service/workspace-index.ts packages/shared/src/workspaces.ts apps/workstation/service/test/pf-fixture.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';

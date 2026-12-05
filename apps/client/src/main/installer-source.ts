@@ -2,10 +2,11 @@
 // channel.ts) on the channel the app comes from, as the channel's signed installer manifest names it
 // (<root>/installer/manifest-<version>.json, plan-distribution v2 §4.2). The sha256 goes into the install command, so
 // the server checks the bundle it downloads; the bundle pins the host and Caddy images by sha256 in turn (image.json).
+import type { ChannelPayload } from '@polyforge/shared';
 import { HOST_VERSION, INSTALLER_DIR } from '../shared/workstation-install.ts';
 import type { InstallerSource } from '../shared/client-app-bridge.ts';
 import { CHANNEL, channelUrl, fetchEnvelope } from './channel.ts';
-import type { Channel, ChannelFetch, Payload } from './channel.ts';
+import type { Channel, ChannelFetch } from './channel.ts';
 
 export type { InstallerSource };
 
@@ -36,7 +37,7 @@ export async function latestInstallerSource(fetch: ChannelFetch, channel: Channe
 }
 
 /** The installer a verified payload describes: its own file name, sha256 and size. */
-function described(payload: Payload, channel: Channel): InstallerSource {
+function described(payload: ChannelPayload, channel: Channel): InstallerSource {
   const { file, size, sha256, version } = payload;
   if (file !== `${INSTALLER_DIR}-v${version}.tar.gz` || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256) ||
       !Number.isSafeInteger(size) || (size as number) < 1 || (size as number) > maxInstaller) {

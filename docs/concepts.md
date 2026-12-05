@@ -231,8 +231,8 @@ reference), and a command naming none is refused `DAEMON-400` with
 nothing sent — never a guess, never `default`. A step or
 task agent is known by its per-dispatch token (`PF_STEP_TOKEN`,
 `PF_TASK_TOKEN`) and routed by the Host's own record of which Cell runs
-it. Cells and their keys are managed in the
-workstation's settings; the key partition is
+it. Cells and their keys are managed in
+the host page's Settings › AIHub › Connections; the key partition is
 [config: Host and Cells](reference/config.md#host-and-cells--clitoml-and-cli-profiletoml).
 
 **A built-in AIHub (polyforge#286).** A Polyforge host may run its own
@@ -645,7 +645,7 @@ queue is ordered by priority, then by when it queued, and `pf watch` and
 `locks: [bar]`, which no shipped lane declared, is gone.)
 
 A queued dispatch writes its wait into the work item's event log (the
-task stream the Pi Web job detail renders): a `verify_queued` line
+events `pf watch <wi>` lists): a `verify_queued` line
 (`since`, `position`, `reason`) and, once admitted, a `verify_admitted`
 line (`queued_ms`).
 
@@ -1073,8 +1073,8 @@ resolves a WI held
 by another fresh machine through a signed, relayed progress query and shows
 `holder_machine`; stale holders answer a typed error rather than stale
 data, and nothing about a query is persisted. The asking daemon keeps the
-relayed snapshot for 10 s, so a poller's remote progress (the Polyforge
-panel's) refreshes every 10 s rather than on every poll (any change of the WI
+relayed snapshot for 10 s, so a poller's remote progress (the host page's
+work-item views, a repeated `pf watch`) refreshes every 10 s rather than on every poll (any change of the WI
 at aihub — a status change, a claim, a session end — refreshes at once).
 
 ### Decision feed
@@ -1083,7 +1083,7 @@ Removed in dev.29 (cut D1): the daemon's machine-wide list of human
 decisions — and with it Pi-web's Polyforge panel feed, its watch
 subcommands and its route — is gone. What needs a human now:
 `pf ops status`, then `pf watch <wi> --once` for one work item and its
-pending question; the workstation's work-item views show the same. No
+pending question; the host page's Work items view and panel show the same. No
 session is woken and no session identity exists: an agent relays a
 decision only when the human brings it.
 

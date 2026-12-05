@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
-import { effortLabel } from '../../shared/harness-options.ts';
+import { effortLabel } from '@polyforge/shared';
 import { harnessEfforts } from '../../shared/jobs-wire.ts';
 import { errorText } from '../../shared/contract.ts';
 import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../ui/index.ts';
