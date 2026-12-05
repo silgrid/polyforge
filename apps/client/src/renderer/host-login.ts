@@ -2,9 +2,10 @@
 // rotated and the host dropped every login). Every request that meets one waits for the same renewal (pi-web.ts
 // Relogin), then goes again once. The Mac app holds the host's key and signs in again by itself; a phone app's
 // shell (Android, iPhone) logs the device in again with its credential (bridge `reauth`); a browser holds neither, so the page asks for
-// the key once (LoginRenewal.tsx). The pages that fetch on their own go through fetchWithLogin, by the same rules.
-import { errorText } from '../shared/contract.ts';
-import { untouched } from '../shared/pi-web.ts';
+// the key once (LoginRenewal.tsx). The pages that fetch on their own go through fetchWithLogin, by the same rules, and
+// read their host's JSON through hostJson, whose failures are one HostError in the page's words.
+import { CommandOutcomeUnknown, errorText, WriteRefused } from '../shared/contract.ts';
+import { hostUnavailableText, untouched } from '../shared/pi-web.ts';
 import type { Method } from '../shared/pi-web.ts';
 import { record } from '../shared/wire.ts';
 
@@ -225,3 +226,106 @@ export function loginFetch(send: typeof fetch, relogin: () => Relogin | undefine
 
 /** The page's fetch for its own requests to its host (loginFetch with the page's renewal). */
 export const fetchWithLogin = loginFetch((input, init) => fetch(input, init), () => pageRelogin);
+
+/** The page's words for a request to its host that got no answer it could use: one sentence each, on every page. */
+export const hostText = {
+  /** A read without an answer: the connection failed, or its time ran out. */
+  offline: '无法连接主机，请稍后重试。',
+  /** A write without an answer (or with one the page cannot read): it may have taken effect. */
+  unknown: '没有收到主机的回执，结果未知，请刷新核对后再操作。',
+  /** A lost login the host answered without words of its own (the station's are the same). */
+  expired: '主机登录已失效，请重新登录。',
+  invalid: '主机返回了无效的响应。',
+  failed: (status: number) => `主机请求失败（HTTP ${status}）。`,
+};
+
+/**
+ * What became of a write: 'refused' — the host wrote nothing (its `outcome: 'refused'`); 'unknown' — it may have taken
+ * effect (no answer, its time ran out, a proxy's 502/503/504, a 5xx or 408 without the host's reason, `outcomeUnknown`).
+ */
+export type HostOutcome = 'refused' | 'unknown';
+
+/**
+ * A request to the page's host (hostJson) without the answer it asked for; `message` is the page's sentence. `status`:
+ * the HTTP status, none without an answer. `code`, `detail`: the host's fixed code and its longer words (the 「详情」
+ * fold). `outcome`: a write's only. `body`: the host's JSON as it came ({} without one).
+ */
+export class HostError extends Error {
+  readonly status?: number;
+  readonly code?: string;
+  readonly detail?: string;
+  readonly outcome?: HostOutcome;
+  readonly body: Record<string, unknown>;
+
+  constructor(message: string, { status, code, detail, outcome, body = {}, cause }: {
+    status?: number; code?: string; detail?: string; outcome?: HostOutcome; body?: Record<string, unknown>; cause?: unknown;
+  } = {}) {
+    super(message, cause === undefined ? undefined : { cause });
+    this.status = status;
+    this.code = code;
+    this.detail = detail;
+    this.outcome = outcome;
+    this.body = body;
+  }
+}
+
+/** A write that wrote nothing: hostJson's refusal, or the transport's (pi-web.ts WriteRefused). */
+export const writeRefused = (error: unknown): error is Error =>
+  error instanceof WriteRefused || (error instanceof HostError && error.outcome === 'refused');
+/** A write that may have taken effect: hostJson's unknown outcome, or the transport's (CommandOutcomeUnknown). */
+export const outcomeUnknown = (error: unknown): error is Error =>
+  error instanceof CommandOutcomeUnknown || (error instanceof HostError && error.outcome === 'unknown');
+
+export type HostJsonInit = {
+  method?: Method;
+  /** Sent as JSON. */
+  body?: unknown;
+  /** Aborts the request and its wait for a sign-in: it rejects with the abort's reason, as fetch does. */
+  signal?: AbortSignal;
+  /** Each attempt's own time (loginFetch); none unless given. */
+  timeoutMs?: number;
+  /** A write's request ID (`idempotency-key`, README「Request IDs」). */
+  requestId?: string;
+};
+
+const nonempty = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : undefined;
+
+/**
+ * The pages' JSON request to their host through `send` (fetchWithLogin: a lost login renews once): the page's own
+ * login, no redirect, no cache. Answers the host's JSON object; anything else is a HostError. A 401 says the host's
+ * words — after a renewal that failed, the renewal's reason; the caller's abort rejects with its reason.
+ */
+export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutMs?: number }) => Promise<Response>) {
+  return async (path: string, { method = 'GET', body, signal, timeoutMs, requestId }: HostJsonInit = {}): Promise<Record<string, unknown>> => {
+    const write = method !== 'GET';
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (requestId) headers['idempotency-key'] = requestId;
+    let response: Response;
+    try {
+      response = await send(path, { method, headers, credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal, timeoutMs,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    } catch (cause) {
+      if (signal?.aborted) throw cause;
+      throw write ? new HostError(hostText.unknown, { outcome: 'unknown', cause }) : new HostError(hostText.offline, { cause });
+    }
+    const { status } = response;
+    const parsed: unknown = await response.json().catch(() => undefined);
+    const data = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
+    if (response.ok) {
+      if (data) return data;
+      throw write ? new HostError(hostText.unknown, { status, outcome: 'unknown' }) : new HostError(hostText.invalid, { status });
+    }
+    const said = nonempty(data?.error)?.slice(0, 2000);
+    const fields = { status, code: nonempty(data?.code), detail: nonempty(data?.detail), body: data ?? {} };
+    if (!said && (status === 502 || status === 503 || status === 504)) {
+      throw new HostError(hostUnavailableText(status), { ...fields, outcome: write ? 'unknown' : undefined });
+    }
+    const outcome = !write ? undefined : data?.outcome === 'refused' ? 'refused'
+      : data?.outcomeUnknown === true || status === 408 || (status >= 500 && !said) ? 'unknown' : undefined;
+    throw new HostError(said ?? (status === 401 ? hostText.expired : hostText.failed(status)), { ...fields, outcome });
+  };
+}
+
+/** The page's JSON request to its own host (hostJsonFrom with fetchWithLogin). */
+export const hostJson = hostJsonFrom(fetchWithLogin);
