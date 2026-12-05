@@ -1,11 +1,12 @@
-// carries: apps/client/src/main/channel.ts
+// carries: apps/client/src/main/channel.ts, packages/shared/src/envelope.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { appRelease, CHANNEL, fetchEnvelope, MAX_ENVELOPE_BYTES, openEnvelope, webFetch } from '../src/main/channel.ts';
+import { maxEnvelopeBytes } from '@polyforge/shared';
+import { appRelease, CHANNEL, fetchEnvelope, openEnvelope, webFetch } from '../src/main/channel.ts';
 import { macPayload, testChannel } from './fixtures/channel-keys.ts';
 
 test('the embedded channel is the dev channel on dl.polyforge.silgrid.ai with the published dev key', () => {
@@ -90,11 +91,11 @@ test('webFetch asks without cache or redirects and reads no more than one byte o
   const seen: RequestInit[] = [];
   const fetch = webFetch(async (_url, init) => {
     seen.push(init);
-    return new Response(Buffer.alloc(MAX_ENVELOPE_BYTES * 3, 65), { status: 200 });
+    return new Response(Buffer.alloc(maxEnvelopeBytes * 3, 65), { status: 200 });
   });
   const { status, body } = await fetch('https://dl.example.test/x');
   assert.equal(status, 200);
-  assert.equal(body.length, MAX_ENVELOPE_BYTES + 1);
+  assert.equal(body.length, maxEnvelopeBytes + 1);
   assert.equal(seen[0].cache, 'no-store');
   assert.equal(seen[0].redirect, 'error');
   assert.ok(seen[0].signal);

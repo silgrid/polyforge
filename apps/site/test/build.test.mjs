@@ -56,8 +56,8 @@ test('builds every page with values from the envelope', () => {
 test('refuses envelopes that do not verify or do not describe a mac app', () => {
   rejects(/signature does not verify/, {}, { envelopeText: JSON.stringify({ ...JSON.parse(envelope(key, macPayload())), signature: Buffer.alloc(64).toString('base64') }) });
   rejects(/signature does not verify/, {}, { key: makeKey(), envelopeOptions: { keyId: key.keyId } });
-  rejects(/key "dev-0000000000000000" is not/, {}, { envelopeOptions: { keyId: 'dev-0000000000000000' } });
-  rejects(/keys must be exactly/, {}, { envelopeText: JSON.stringify({ ...JSON.parse(envelope(key, macPayload())), extra: 1 }) });
+  rejects(/envelope: key dev-0000000000000000 is not this public key/, {}, { envelopeOptions: { keyId: 'dev-0000000000000000' } });
+  rejects(/envelope: must have exactly key, payload, signature/, {}, { envelopeText: JSON.stringify({ ...JSON.parse(envelope(key, macPayload())), extra: 1 }) });
   rejects(/bad kind/, { kind: 'android-apk' });
   rejects(/bad schema/, { schema: 1 });
   rejects(/bad channel/, { channel: 'stable' });
@@ -66,7 +66,8 @@ test('refuses envelopes that do not verify or do not describe a mac app', () => 
   rejects(/bad file/, { file: 'a b.zip' });
   rejects(/bad size/, { size: 2 * 1024 ** 3 });
   rejects(/bad sha256/, { sha256: 'ABC' });
-  rejects(/bad version/, { version: '0.3.0<script>' });
+  rejects(/envelope: Payload version is missing or invalid/, { version: '0.3.0<script>' });
+  rejects(/payload: bad version/, { version: '0.3.0-rc' });
   rejects(/bad minMacOS/, { minMacOS: '14; rm' });
   rejects(/bad signing/, { signing: 'none' });
 });

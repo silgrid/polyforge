@@ -1,6 +1,6 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { constants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
-import { compareVersions, releaseVersion } from '@polyforge/shared';
+import { compareVersions, EnvelopeError, maxEnvelopeBytes, openEnvelope, releaseVersion } from '@polyforge/shared';
 import { HttpError, json, record } from './http.ts';
 import type { Data } from './http.ts';
 import { hostKind, imageChannelFile, readImageChannel } from './supervisor.ts';
@@ -76,9 +76,7 @@ export type HostImageCheck = HostImageView & {
   channelError?: { code: string; message: string };
 };
 
-const maxEnvelopeBytes = 64 * 1024;
 const maxInstaller = 64 * 1024 * 1024;
-const published = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const sha256Pattern = /^[0-9a-f]{64}$/;
 
 /** A small JSON file read without following a link; undefined when absent, too large or not JSON. */
@@ -123,33 +121,6 @@ export function readChannelIdentity(path: string = imageChannelFile): ImageChann
         !/^[a-z][a-z0-9]{0,15}-[0-9a-f]{16}$/.test(keyId) || typeof publicKeyPem !== 'string') return;
     return { channel: channel as string, origins: origins as string[], root, keyId, publicKeyPem };
   } catch { return; }
-}
-
-/** An envelope's payload once its Ed25519 signature verifies with the channel's key (workstation/channel/envelope.mjs rules). */
-export function openEnvelope(bytes: Buffer, channel: ImageChannelIdentity, kind: string): Data {
-  if (bytes.length > maxEnvelopeBytes) throw new Error('manifest-invalid');
-  const canonical = (value: unknown) => {
-    if (typeof value !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(value) || value.length % 4) throw new Error('manifest-invalid');
-    const decoded = Buffer.from(value, 'base64');
-    if (decoded.toString('base64') !== value) throw new Error('manifest-invalid');
-    return decoded;
-  };
-  let envelope: Data | undefined;
-  try { envelope = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))); } catch { /* below */ }
-  if (!envelope || Object.keys(envelope).sort().join(',') !== 'key,payload,signature') throw new Error('manifest-invalid');
-  if (envelope.key !== channel.keyId) throw new Error('signature-invalid');
-  const payloadBytes = canonical(envelope.payload);
-  const signature = canonical(envelope.signature);
-  let good = false;
-  try { good = signature.length === 64 && verify(null, payloadBytes, createPublicKey(channel.publicKeyPem), signature); } catch { /* below */ }
-  if (!good) throw new Error('signature-invalid');
-  let payload: Data | undefined;
-  try { payload = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payloadBytes))); } catch { /* below */ }
-  if (!payload || payload.kind !== kind || payload.channel !== channel.channel || typeof payload.version !== 'string' ||
-      !releaseVersion.test(payload.version) || typeof payload.published !== 'string' || !published.test(payload.published)) {
-    throw new Error('manifest-invalid');
-  }
-  return payload;
 }
 
 /** A field that is absent (its default) or of the right kind; anything else makes the manifest invalid. */
@@ -253,10 +224,12 @@ export function createHostImage({ host = {}, baseFile, channelFile, seedVersionF
       if (answer.status === 404) return null;
       if (answer.status !== 200) continue;
       try {
-        return channelImage(openEnvelope(answer.body, channel, platform === 'linux' ? 'installer' : 'mac-app'), platform,
-          file => `${base}installer/${file}`);
+        const payload = openEnvelope(answer.body, { keyId: channel.keyId, channel: channel.channel, kind: platform === 'linux' ? 'installer' : 'mac-app' },
+          (bytes, signature) => verify(null, bytes, createPublicKey(channel.publicKeyPem), signature));
+        return channelImage(payload, platform, file => `${base}installer/${file}`);
       } catch (error) {
-        failure = (error as Error).message in checkFailures ? (error as Error).message : 'manifest-invalid';
+        const code = error instanceof EnvelopeError ? error.code : (error as Error).message;
+        failure = code in checkFailures ? code : 'manifest-invalid';
         // Every origin serves the same bytes: a bad signature or manifest is not retried elsewhere.
         break;
       }
