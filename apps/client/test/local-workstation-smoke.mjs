@@ -561,7 +561,12 @@ try {
       const removeCurrent = (target, id) => target.evaluate(`window.polyforgeClient.workstations.removeCurrent(${JSON.stringify(id)})`);
       const localUrl = `${origin}/app/`;
       const appLoads = () => serverRequests.filter(([, path]) => path === '/app/').length;
-      const runCount = async () => (await calls()).filter(call => call.args[0] === 'run').length;
+      // Containers the local start ran (`run --detach`). start.mjs runs one more `docker run --rm` before each new
+      // container, its volume handover check (kiri/start.mjs handArgs, `/bin/sh … hand … check`); this non-stateful
+      // fixture keeps no container, so every start here is a new one: a check, then the container.
+      const runCount = async () => (await calls()).filter(call => call.args[0] === 'run' && call.args[1] === '--detach').length;
+      const handChecks = async () => (await calls()).filter(call => call.args[0] === 'run' && call.args.includes('/bin/sh') &&
+        call.args.at(-1) === 'check').length;
       // A: 本机 runs with its kept page: that page shows again (no new start, no reload), then the record goes.
       {
         const [id, shownRemote] = await addRemote();
@@ -611,7 +616,7 @@ try {
         await expect.poll(windows).not.toContain(`${remoteOrigin}/app/`);
         page = await pageWhere(url => url === localUrl);
         assert.deepEqual((await hosts(page)).map(row => row.id), ['local']);
-        assert.equal(await runCount(), 1);
+        assert.deepEqual([await runCount(), await handChecks()], [1, 1]);
         await configure();
       }
     } finally {
@@ -750,7 +755,7 @@ try {
   await launcher.evaluate(() => localStorage.setItem('polyforge.workstation.address', 'https://saved-workstation.example.invalid'));
   authReady = false;
   await start(launcher);
-  await expect.poll(async () => (await calls()).some(call => call.args[0] === 'run')).toBe(true);
+  await expect.poll(async () => (await calls()).some(call => call.args[0] === 'run' && call.args[1] === '--detach')).toBe(true);
   const cleanup = quit();
   await expect(status(launcher)).toContainText('正在停止主机…');
   authReady = true;
@@ -763,7 +768,7 @@ try {
   app = await electron.launch(launchOptions);
   launcher = await app.firstWindow();
   await expect(launcher.getByRole('heading', { name: '正在启动本机' })).toBeVisible();
-  await expect.poll(async () => (await calls()).some(call => call.args[0] === 'run')).toBe(true);
+  await expect.poll(async () => (await calls()).some(call => call.args[0] === 'run' && call.args[1] === '--detach')).toBe(true);
   await launcher.getByRole('button', { name: '取消', exact: true }).click();
   await expect(status(launcher)).toContainText('正在等待本机清理');
   await expect(launcher.getByRole('button', { name: '取消', exact: true })).toBeHidden();
@@ -781,7 +786,7 @@ try {
   assert.equal((await readFile(passwordFile)).subarray(1).toString(), password);
   assert.equal((await runtimeEvents()).at(-1).previous, 'stopped');
   assert.equal(await readFile(engineState, 'utf8'), 'running');
-  assert.ok((await calls()).some(call => call.args[0] === 'run'));
+  assert.ok((await calls()).some(call => call.args[0] === 'run' && call.args[1] === '--detach'));
   assert.ok((await calls()).every(call => call.args[1] !== 'create'));
   launcher = await app.firstWindow();
   await expect(launcher.getByLabel('主机地址')).toBeHidden();
@@ -887,7 +892,9 @@ try {
     assert.deepEqual(afterRestart.slice(-2).map(({ event, pid }) => [event, pid === fresh]), [['term', true], ['start', false]]);
     assert.deepEqual((await engineEnvs()).at(-1), { KIRI_CPUS: '1', KIRI_MEMORY_MIB: '2048' });
     assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
-    assert.equal((await calls()).filter(call => call.args[0] === 'run').length, 2);
+    // Two containers run: this non-stateful fixture keeps none, so the restart's start runs a new one (on Kiri it starts
+    // the kept container); each new one also had its `docker run --rm` volume check, not counted here.
+    assert.equal((await calls()).filter(call => call.args[0] === 'run' && call.args[1] === '--detach').length, 2);
     await expect.poll(() => bridge('resources').then(value => [value.effective, value.applied], () => undefined))
       .toEqual([reported(wanted), true]);
 
