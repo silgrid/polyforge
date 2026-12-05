@@ -315,6 +315,23 @@ test('aihub delete: busy refused; the data into quarantine, an empty store for t
     }
   });
 
+// The data moved is the delete done: a start or init that fails afterwards leaves the hub failed with its reason, and the
+// answer is still the delete's (its aside; the page marks it seen and shows the failure in the status).
+test('a delete whose init fails afterwards answers the delete with its aside and the hub failed; a start recovers', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { env: owner, plan: [
+    { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, { do: 'write', path: 'fixture.json', value: '{"init":"fail"}' },
+    { do: 'cli', args: ['aihub', 'delete'] }, { do: 'write', path: 'fixture.json', value: '{}' },
+    { do: 'cli', args: ['aihub', 'start'] }, { do: 'stop' },
+  ] });
+  const [, deleted, started] = run.out;
+  assert.equal(deleted.code, 0, JSON.stringify(deleted));
+  assert.match(deleted.stdout.aside, /^\d{8}T\d{6}Z-deleted$/);
+  assert.deepEqual([deleted.stdout.state, deleted.stdout.reason], ['failed', 'aihub-identity-failed']);
+  assert.deepEqual(deleted.stdout.quarantine.map(item => item.name), [deleted.stdout.aside]);
+  assert.deepEqual([started.code, started.stdout.state, started.stdout.admin.userId], [0, 'running', 'usr_fixture1'], JSON.stringify(started));
+  assert.equal(run.pf.filter(item => item.init).at(-1).init.includes('--user-id=usr_fixture1'), true);
+});
+
 test('aihub purge removes the named quarantine entries for good and frees their space', { skip: skipHub }, async t => {
   // Three long names: one request line past dev.30's 512-byte bound of the control socket.
   const names = ['20261201T000000Z-before-a', '20261202T000000Z-deleted', '20261203T000000Z-0.3.0-dev.2-to-0.3.0-dev.3']

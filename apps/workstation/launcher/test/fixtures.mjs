@@ -192,6 +192,7 @@ if (args[1] === '--data-dir') {
   const user = existsSync(join(data, 'user')) ? readFileSync(join(data, 'user'), 'utf8').trim() : undefined;
   const wanted = flag('--user-id');
   if (user && wanted && user !== wanted) fail('pf aihub init: aihub-identity-mismatch: ' + user + ' is not ' + wanted + ' — nothing was written');
+  if (mode().init === 'fail') fail('pf aihub init: the identity transaction failed');
   if (!existsSync(db)) {
     writeFileSync(db, 'store\n');
     writeFileSync(join(data, 'schema.json'), JSON.stringify({ versions: embedded }));

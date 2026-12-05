@@ -623,6 +623,16 @@ async function supervise() {
     if (hub.reason) throw new Failure(hub.reason);
   }
 
+  // After a restore or delete changed the data: the hub starts again when it is enabled. A failure from here on leaves
+  // the hub failed with its reason in the status, and the answer stays the action's (it happened; its aside counts).
+  async function startAfter() {
+    if (!readHubState(location).enabled) return;
+    try { await startNow(); } catch (error) {
+      if (error?.message === 'supervisor-stopping') throw error;
+      if (!hub.reason) Object.assign(hub, { phase: 'failed', reason: reasonOf(error, 'aihub-start-failed') });
+    }
+  }
+
   async function hubStart() {
     if (recovering) throw new Failure('restart-required');
     if (!readHubState(location).enabled) await saveEnabled(true);
@@ -684,7 +694,7 @@ async function supervise() {
     hub.reason = undefined;
     hub.notice = undefined;
     measureUsage(true);
-    if (readHubState(location).enabled) await startNow();
+    await startAfter();
     return { ...await hubStatus(), aside };
   }
 
@@ -713,12 +723,11 @@ async function supervise() {
       try { await issueIdentity(location, pf, pfEnv(location, pf), identity.userId); }
       catch (error) {
         // The data is in quarantine either way; the next start initializes the store again.
-        hub.phase = 'failed';
-        hub.reason = reasonOf(error, 'aihub-identity-failed');
-        throw error;
+        Object.assign(hub, { phase: 'failed', reason: reasonOf(error, 'aihub-identity-failed') });
+        return { ...await hubStatus(), aside };
       }
     }
-    if (enabled) await startNow();
+    await startAfter();
     return { ...await hubStatus(), aside };
   }
 
