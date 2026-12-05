@@ -9,21 +9,17 @@
 // Durations are nanoseconds as bigint (time.Duration).
 
 import { Plan } from './mapping.ts';
-import { re2CompileError, re2ToRegExp } from './go/re2.ts';
-import { goQuote } from './go/text.ts';
 import { DefaultLanguage } from './daemon.ts';
 import type { PolicyEntry } from './memorypolicy.ts';
 
 const cloneList = (l: readonly string[] | null): string[] | null => (l === null ? null : [...l]);
 
-/** compilePatterns: one pattern list (null = none); a pattern the parse let through but RE2 refuses is an error naming the key. */
-function compilePatterns(key: string, pats: readonly string[] | null): RegExp[] | null {
-  if (pats === null) return null;
-  return pats.map((p) => {
-    const err = re2CompileError(p);
-    if (err !== null) throw new Error(`${key}: pattern ${goQuote(p)}: ${err}`);
-    return re2ToRegExp(p);
-  });
+/**
+ * substringRules: one failure-classification list (null = none) as the RegExps the classifier tests. Each pattern is plain
+ * text, not a regular expression: a failure text matches when it contains the pattern, case-insensitively.
+ */
+function substringRules(pats: readonly string[] | null): RegExp[] | null {
+  return pats === null ? null : pats.map((p) => new RegExp(p.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'), 'iu'));
 }
 
 /** One Cell's reloadable configuration snapshot. */
@@ -110,13 +106,13 @@ export class LiveState {
   /** An unset named Cell follows the default Cell's live language. */
   setAgentLanguageFallback(f: (() => string) | null): void { this.agentLanguageFallback = f; }
 
-  /** Compiles and swaps the transient pattern list; an error changes nothing. */
+  /** Swaps the transient pattern list. */
   setTransientErrorPatterns(pats: readonly string[] | null): void {
-    this.transientRules = compilePatterns('transient_error_patterns', pats);
+    this.transientRules = substringRules(pats);
   }
 
   setModelErrorPatterns(pats: readonly string[] | null): void {
-    this.modelRules = compilePatterns('model_error_patterns', pats);
+    this.modelRules = substringRules(pats);
   }
 
   getTransientErrorRules(): RegExp[] | null { return this.transientRules === null ? null : [...this.transientRules]; }

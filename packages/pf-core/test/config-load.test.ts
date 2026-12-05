@@ -442,8 +442,6 @@ test('TestW51ErrorPatternsFileParse', () => {
 
 test('TestW51ErrorPatternsRefusals', () => {
   const cases: [string, string, string][] = [
-    ['transient_error_patterns', "['(']", 'compilable RE2 regex'],
-    ['model_error_patterns', "['(?=x)']", 'compilable RE2 regex'],
     ['transient_error_patterns', "['']", 'empty'],
     ['transient_error_patterns', "'oops'", 'array of quoted'],
     ['transient_error_patterns', '["ok", \'unterminated]', 'quoted'],
@@ -455,10 +453,17 @@ test('TestW51ErrorPatternsRefusals', () => {
     const err = errorOf(() => parseDaemonTable('cli.toml', [{ key, val, line: 7 }]));
     assert.ok(err.message.includes(key) && err.message.includes(want), `${key} = ${val}: ${err.message}`);
   }
-  assert.equal(errorOf(() => parseDaemonTable('cli.toml', [{ key: 'transient_error_patterns', val: "['(']", line: 7 }])).message,
-    'config cli.toml: line 7: [daemon] transient_error_patterns: pattern "(" is not a compilable RE2 regex: error parsing regexp: missing closing ): `(`');
-  assert.equal(errorOf(() => parseDaemonTable('cli.toml', [{ key: 'model_error_patterns', val: "['(?=x)']", line: 7 }])).message,
-    'config cli.toml: line 7: [daemon] model_error_patterns: pattern "(?=x)" is not a compilable RE2 regex: error parsing regexp: invalid or unsupported Perl syntax: `(?=`');
+  assert.equal(errorOf(() => parseDaemonTable('cli.toml', [{ key: 'model_error_patterns', val: "'x'", line: 7 }])).message,
+    'config cli.toml: line 7: [daemon] model_error_patterns: must be an array of quoted texts, e.g. ["gateway timeout", \'over quota\']: must be an array of quoted strings, got "\'x\'"');
+});
+
+test('error patterns are plain text: regex syntax, valid or not, is kept as written (dev.30)', () => {
+  // the "Go refuses" samples of dev.29's RE2 check, and the (a*)*b dev.29 let through but could not run
+  const items = ['(', '(?=x)', 'a{2,1}', 'x**', '[z-a]', '*x', '[', '(a*)*b', '(?i)Over Quota', '\\b402\\b'];
+  const val = '[' + items.map((p) => `'${p}'`).join(', ') + ']';
+  const s = parseDaemonTable('cli.toml', [{ key: 'transient_error_patterns', val, line: 3 }, { key: 'model_error_patterns', val, line: 4 }]);
+  assert.deepEqual(s.transientErrorPatterns, items);
+  assert.deepEqual(s.modelErrorPatterns, items);
 });
 
 test('TestW51ErrorPatternsInheritHost', () => {

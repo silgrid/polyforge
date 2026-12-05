@@ -307,11 +307,13 @@ async function runConfigWrite(cli: CliContext, sc: ConfigScope, set: boolean, ar
   checkKeyScope(cli, sc, verb, k);
   const ws = configWritePath(cli, sc, verb, k, wsFlag, cwdFlag);
   let apply: (text: string) => string;
+  let note: string | undefined;
   if (set) {
     const values = pos.slice(1);
     // api_key never comes from argv: stdin only
     const apiKey = k.kind === 'flat' && k.name === 'api_key' && values.length === 0 ? readAPIKey(cli.stdin, cli.stderr) : undefined;
-    const { value, items } = configSetValue(k, values, apiKey);
+    const { value, items, note: setNote } = configSetValue(k, values, apiKey);
+    note = setNote;
     apply = (text) => {
       const c = new ConfigLines(text);
       switch (k.kind) {
@@ -339,7 +341,7 @@ async function runConfigWrite(cli: CliContext, sc: ConfigScope, set: boolean, ar
     };
   }
   const res = await applyConfigEdit(cli, sc, k, apply, exp);
-  for (const note of res.notes) put(cli.stderr, note + '\n');
+  for (const n of note === undefined ? res.notes : [...res.notes, note]) put(cli.stderr, n + '\n');
   renderConfigWrite(cli, res);
 }
 

@@ -1,4 +1,4 @@
-import { fetchWithLogin } from './host-login.ts';
+import { hostJson } from './host-login.ts';
 
 export type ClaudeAccountStatus = {
   available: boolean;
@@ -15,20 +15,8 @@ export type ClaudeLoginStatus = {
 
 type LoginAction = { action: 'start' } | { action: 'input'; id: string; input: string } | { action: 'cancel'; id: string };
 
-async function request(path: string, signal?: AbortSignal, body?: LoginAction): Promise<Record<string, unknown>> {
-  const response = await fetchWithLogin(path, {
-    method: body ? 'POST' : 'GET',
-    ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    credentials: 'same-origin',
-    redirect: 'error',
-    cache: 'no-store',
-    signal,
-  });
-  const data: unknown = await response.json().catch(() => null);
-  const record = data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
-  if (!response.ok) throw new Error(typeof record.error === 'string' ? record.error : `主机请求失败（HTTP ${response.status}）。`);
-  return record;
-}
+const request = (path: string, signal?: AbortSignal, body?: LoginAction) =>
+  hostJson(path, { signal, ...(body ? { method: 'POST', body } : {}) });
 
 export async function readClaudeAccount(signal?: AbortSignal): Promise<ClaudeAccountStatus> {
   const { available, loggedIn, authMethod, reason } = await request('/api/settings/claude-account', signal);

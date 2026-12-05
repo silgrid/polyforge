@@ -8,7 +8,6 @@ import { goQuote, trimSpace } from './go/text.ts';
 import { isAbs, splitList } from './go/filepath.ts';
 import { parseDuration } from './go/duration.ts';
 import { atoi, parseFloat64, parseBool } from './go/strconv.ts';
-import { re2CompileError } from './go/re2.ts';
 import { coreFlatKeys, parseQuotedArray, parseQuotedValue, type KV } from './toml.ts';
 
 export const LangEN = 'en';
@@ -229,13 +228,10 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
         try {
           items = parseQuotedArray(kv.val, kv.line);
         } catch (err) {
-          throw refuse(`must be an array of quoted regex strings, e.g. ['\\b402\\b', "over quota"]: ${(err as Error).message}`);
+          throw refuse(`must be an array of quoted texts, e.g. ["gateway timeout", 'over quota']: ${(err as Error).message}`);
         }
-        for (const item of items) {
-          if (item === '') throw refuse('an empty pattern matches every failure — remove it');
-          const cerr = re2CompileError(item);
-          if (cerr !== null) throw refuse(`pattern ${goQuote(item)} is not a compilable RE2 regex: ${cerr}`);
-        }
+        // each item is plain text, matched case-insensitively (liveconfig.ts); only the empty one is refused
+        for (const item of items) if (item === '') throw refuse('an empty pattern matches every failure — remove it');
         if (kv.key === 'transient_error_patterns') s.transientErrorPatterns = items;
         else s.modelErrorPatterns = items;
         break;
