@@ -23,11 +23,12 @@ test('the macOS client windows inset their title bar and centre the traffic ligh
   assert.deepEqual(windowOptions('darwin', false), {
     title: 'Polyforge', backgroundColor: '#f7f7f8', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
   });
-  // AppKit's buttons are 16 high: the same gap above and below them in the 48-px brand row (app-shell.css
-  // --shell-brand-height) and the launcher's top strip of the same height; the toolbar beside the brand row stays 42.
+  // AppKit's buttons are 16 high: the same gap above and below them in the 48-px top of the brand block, where its mark
+  // and name centre (app-shell.css --shell-lights-height), and the launcher's top strip of the same height; the toolbar
+  // beside the brand block stays 42.
   assert.equal(TRAFFIC_LIGHT_ROW_HEIGHT, 48);
   const shell = readFileSync('src/renderer/app-shell.css', 'utf8');
-  assert.match(shell, /^\s*--shell-brand-height: 48px;$/m);
+  assert.match(shell, /^\s*--shell-lights-height: 48px;$/m);
   assert.match(shell, /^\s*--shell-toolbar-height: 42px;$/m);
   assert.match(readFileSync('src/launcher/style.css', 'utf8'), /^\s*grid-template-rows: 48px /m);
   assert.equal(2 * TRAFFIC_LIGHT_POSITION.y + 16, TRAFFIC_LIGHT_ROW_HEIGHT);

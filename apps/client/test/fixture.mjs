@@ -445,16 +445,18 @@ function createProjectsHub(options = {}, aihub, created) {
 // 数据迁移 (workstation/service/migrations.ts, lanes/D29/MIGX-SVC/interface.md): each host's jobs.
 // 'self' is the page's own host (GET/POST/DELETE /api/migrations…, behind the login); any other key is a host the faked
 // Mac bridge relays to (/__fixture/relay/<key>/api/migrations…: the main process signed in there itself). `reset({
-// migrations })` takes `{ hosts?: { <key>: { name, workspaces? ({ path, name, free }), kit? } }, source?, refuse?, advance?,
+// migrations })` takes `{ hosts?: { <key>: { name, workspaces? ({ path, name, free }), kit?, kitRoute? } }, source?, refuse?, advance?,
 // noHarness?, placed? }`:
 // `source` the old machine (its password, whether the one-line command ran, host key, docker access, containers,
 // packages, the transport a start picks); `refuse` `{ <action>: { status, code, error?, ...fields } }` each answered once
-// (create, login, containers, packages, start, import, cancel, retry) — a 409 `auth-failed` after the login moves the job
+// (create, login, containers, packages, start, import, cancel, retry, kit) — a 409 `auth-failed` after the login moves the job
 // to needs-auth, as the service does when the source refuses its key; `advance` the bytes a transfer gains per read of its
 // job (default a third of the package; 0 holds it), after which it is verified at the next read and becomes importable;
-// `placed` the package is already in place (a start or a mac-local job is importable at once). POST /__fixture/migrations
-// `{ host?, id?, patch?, refuse?, advance? }` merges `patch` into a job (the newest without `id`), as the host's own
-// progress would; GET answers every host's jobs and the requests the routes took. Like the service (MIGX-SVC handoff §3):
+// `placed` the package is already in place (a start or a mac-local job is importable at once); `kitRoute: false` a host of
+// dev.29 without POST <id>/kit. POST /__fixture/migrations
+// `{ host?, id?, patch?, refuse?, advance?, source? }` merges `patch` into a job (the newest without `id`), as the host's own
+// progress would, and `source` into the old machine (an export that ran there); GET answers every host's jobs and the
+// requests the routes took. Like the service (MIGX-SVC handoff §3):
 // GET /api/migrations names the host's workspaces, times are epoch ms, its sentences are the service's own.
 const migrationPackage = '/workspace/pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz';
 const migrationSha = '1a2b3c4d'.repeat(8);
@@ -467,6 +469,7 @@ const migrationCopy = {
   dockerAbsent: '那台机器上没有 docker。数据包如果就在机器的目录里，请选「机器本身的目录」。',
   stopped: '这个容器没有运行，列不出数据包。可以先在旧环境启动它，或直接输入数据包路径。',
   notPackage: '这个文件不是导出的数据包（读不到 manifest.json）。',
+  kitStopped: '这个容器没有运行，装不进去。请先在旧环境启动它。',
 };
 function migrationSource(options = {}) {
   return {
@@ -495,6 +498,7 @@ function createMigrations(options = {}, startSession) {
     name: host.name ?? key,
     workspaces: structuredClone(host.workspaces ?? [{ path: '/fixture/work', name: 'work', free: 871_878_361_088 }]),
     kit: host.kit === null ? null : { file: 'export-v02-kit.tar.gz', size: 20, sha256: '3e43dcb3'.repeat(8), ...(host.kit ?? {}) },
+    kitRoute: host.kitRoute !== false,
     jobs: new Map(),
   }]));
   const source = migrationSource(options.source);
@@ -687,6 +691,17 @@ function createMigrations(options = {}, startSession) {
       job.status = 'verifying';
       return send(response, { job: view(host, job) });
     }
+    if (action === 'kit' && method === 'POST') {
+      // 「把导出工具装进这个容器」 (dev.30): a host of dev.29 (`kitRoute: false`) has no such route, its station's bare 404.
+      if (!host.kitRoute) return send(response, { error: 'Not found.' }, 404);
+      if (refusal(response, 'kit', job)) return true;
+      if (job.status !== 'ready') return send(response, { ok: false, error: '请先登录那台机器。', code: 'state' }, 409);
+      if (!host.kit) return send(response, { ok: false, error: '目标主机没有导出工具，请先升级它。', code: 'kit-missing' }, 404);
+      const container = source.containers.find(item => item.id === input?.container);
+      if (!container) return send(response, { ok: false, error: '那台机器上没有这个容器。', code: 'container-missing' }, 404);
+      if (container.state !== 'running') return send(response, { ok: false, error: migrationCopy.kitStopped, code: 'container-stopped' }, 409);
+      return send(response, { installed: ['/root/.pi/agent/skills/export-v02', '/root/.claude/skills/export-v02'] });
+    }
     if (action === 'import' && method === 'POST') {
       if (refusal(response, 'import')) return true;
       if (job.status !== 'importable' && job.status !== 'imported') return send(response, { ok: false, error: 'Not importable.', code: 'state' }, 409);
@@ -708,6 +723,8 @@ function createMigrations(options = {}, startSession) {
     const host = hosts.get(input?.host ?? 'self');
     if (input?.refuse) Object.assign(refuse, structuredClone(input.refuse));
     if (input && 'advance' in input) advance = input.advance;
+    // The old machine changed meanwhile (an export ran there: its new packages).
+    if (input?.source) Object.assign(source, structuredClone(input.source));
     if (!host || !input?.patch) return;
     const job = input.id ? host.jobs.get(input.id) : [...host.jobs.values()].at(-1);
     if (!job) return;

@@ -1,9 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties, FormEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
-import { randomUuid, record } from '../shared/wire.ts';
+import { isCount, randomUuid, record } from '../shared/wire.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
+import { SidebarResize } from './SidebarResize.tsx';
+import { usePoll } from './poll.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { HostError, hostJson, outcomeUnknown } from './host-login.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
@@ -59,7 +62,6 @@ type Props = {
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const optionalString = (value: unknown) => value === undefined || typeof value === 'string';
 const isContact = (value: unknown): value is Contact => nonempty(record(value).id) && typeof record(value).name === 'string';
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 function isPreview(value: unknown): value is Preview {
   const { text, createdAt, mine } = record(value);
   return typeof text === 'string' && typeof createdAt === 'string' && typeof mine === 'boolean';
@@ -163,31 +165,6 @@ function WorkItemLink({ id, open, inline = false }: { id: string; open: (id: str
     title={`打开工单 ${id}`} onClick={() => open(id)}>{id}</button>;
 }
 
-function ContactsDivider({ width, min, max, resize }: { width: number; min: number; max: number; resize: (width: number) => void }) {
-  const drag = useRef<{ id: number; x: number; width: number }>(undefined);
-  return <div className="team-messages-divider" role="separator" tabIndex={0} aria-label="调整联系人列表宽度"
-    aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={width}
-    onPointerDown={event => {
-      if (event.button !== 0 || drag.current) return;
-      drag.current = { id: event.pointerId, x: event.clientX, width };
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.currentTarget.focus({ preventScroll: true });
-      event.preventDefault();
-    }} onPointerMove={event => {
-      const start = drag.current;
-      if (start?.id === event.pointerId) resize(start.width + start.x - event.clientX);
-    }} onLostPointerCapture={event => {
-      if (drag.current?.id === event.pointerId) drag.current = undefined;
-    }} onKeyDown={event => {
-      if (event.key === 'Home') resize(min);
-      else if (event.key === 'End') resize(max);
-      else if (event.key === 'ArrowLeft') resize(width + 16);
-      else if (event.key === 'ArrowRight') resize(width - 16);
-      else return;
-      event.preventDefault();
-    }} />;
-}
-
 /**
  * 建群: a name and at least one member picked from the contacts. ×, Esc and 取消 close it at any time (owner 12-03); a
  * create under way goes on, and a toast says how it ended (`closed` in onCreated; onUnknown when it may have made the group).
@@ -252,21 +229,23 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
 
 /**
  * Team messages of one Cell: direct conversations and contacts, the Cell's projects with their members, and groups.
- * The panel picks the workspace and Cell; every request carries both.
+ * The panel picks the workspace and Cell; every request carries both. The picker opens the toolbar row, the inbox puts
+ * its contact count and 刷新团队消息 after it (owner 12-05: one row); the inbox remounts per Cell, the picker stays.
  */
 export function TeamMessages({ scope, workspaceRevision, ...props }: Props) {
   const { open, blocked, icon: Icon, onClose, onUnread } = props;
   const range = useScope(scope, 'cell', !blocked, workspaceRevision);
   const { status } = range;
   const ready = !blocked && status.kind === 'ready';
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   useEffect(() => { if (!ready) onUnread(0); }, [ready, onUnread]);
   return <aside className="shell-sidepanel team-messages" aria-label="团队消息" hidden={!open}>
     <header><h2>团队消息</h2><button type="button" className="shell-button shell-icon-button" aria-label="关闭团队消息栏"
       title="关闭团队消息栏" onClick={onClose}><Icon name="close" /></button></header>
     {blocked ? <p className="team-messages-note" role="status">{blocked}</p> : <>
-      <ScopePicker scope={range} className="team-messages-scope" />
+      <div ref={setToolbar} className="team-messages-toolbar"><ScopePicker scope={range} className="team-messages-scope" /></div>
       {/* One inbox per Cell: another workspace of the same Cell (or a refreshed scope) keeps drafts and the open conversation. */}
-      {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} {...props} />
+      {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} toolbar={toolbar} {...props} />
         : status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
           : status.kind === 'error' ? <div className="team-messages-note"><ErrorDetail detail={status.detail}>{status.message}</ErrorDetail>
             <button type="button" className="shell-button team-messages-link" onClick={range.retry}>重试</button></div>
@@ -275,8 +254,8 @@ export function TeamMessages({ scope, workspaceRevision, ...props }: Props) {
   </aside>;
 }
 
-function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion, onQuote, onOpenWorkItem,
-  contactsWidth, onContactsWidth }: Omit<Props, 'scope' | 'blocked' | 'workspaceRevision'> & { params: Params }) {
+function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, insertion, onQuote, onOpenWorkItem,
+  contactsWidth, onContactsWidth }: Omit<Props, 'scope' | 'blocked' | 'workspaceRevision'> & { params: Params; toolbar: HTMLElement | null }) {
   const [listing, setListing] = useState<Listing>();
   // A contact keeps its draft/attempt key when the workstation first assigns it a conversation ID.
   const [bindings, setBindings] = useState(() => new Map<string, string>());
@@ -360,15 +339,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
   // As the AIHub page does: every 15 s while the page is visible (and at once when it shows again) the list and the
   // open conversation are read again in place; a failed list read keeps what is shown, the next one tries again.
   const [poll, setPoll] = useState(0);
-  useEffect(() => {
-    const tick = () => { if (document.visibilityState === 'visible' && !sendRequest.current) setPoll(value => value + 1); };
-    const timer = window.setInterval(tick, 15_000);
-    document.addEventListener('visibilitychange', tick);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', tick);
-    };
-  }, []);
+  usePoll(() => { if (!sendRequest.current) setPoll(value => value + 1); }, 15_000, [], false);
   useEffect(() => {
     if (!poll) return;
     const controller = new AbortController();
@@ -624,12 +595,12 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
   const groups = rows.filter(row => row.kind === 'group');
   const removing = removal && removal.id === id ? removal : undefined;
   return <>
-    <div className="team-messages-toolbar">
-      <span>{available ? `${contacts.length} 位联系人` : ''}</span>
-      <button type="button" className="shell-button team-messages-link" disabled={refreshing || sending} onClick={reload}>
+    {toolbar && createPortal(<>
+      <span className="team-messages-count">{available ? `${contacts.length} 位联系人` : ''}</span>
+      <button type="button" className="shell-button team-messages-link team-messages-refresh" disabled={refreshing || sending} onClick={reload}>
         <Icon name="refresh" />刷新团队消息
       </button>
-    </div>
+    </>, toolbar)}
     {creating && listing && <CreateGroup params={params} contacts={contacts} onClose={unknown => {
       setCreating(false);
       if (unknown) reload();
@@ -711,7 +682,8 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
             <p className="team-messages-placeholder">{rows.length ? '从右侧选择联系人或群聊' : '暂无联系人或会话'}</p>
           </>}
         </section>
-        {!collapsed && <ContactsDivider width={width} min={min} max={max} resize={value => onContactsWidth(clampWidth(value))} />}
+        {!collapsed && <SidebarResize side="right" className="team-messages-divider" label="调整联系人列表宽度" width={width} min={min}
+          max={max} onResize={value => onContactsWidth(clampWidth(value))} />}
         <section className="team-messages-contacts" aria-label="联系人分组">
           <div className="team-messages-contacts-head"><h3>联系人</h3>
             <button type="button" className="shell-button team-messages-link" aria-expanded={!collapsed} aria-controls={contactListId}
