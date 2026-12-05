@@ -15,7 +15,7 @@ import { createStation } from '../station.ts';
 
 // Several hosts on one server (dev.31): a browser keeps cookies by host name, not port, so a login at an origin with an
 // explicit port also goes under pi_web_session_<port>, read first; native clients keep pi_web_session alone, as before
-// (test/session-cookie-ports.browser.ts shows the browser itself).
+// (apps/client/test/host-cookie-ports.spec.ts shows it in a real browser, two host services at one address).
 
 const password = 'cookie-ports-fixture';
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
