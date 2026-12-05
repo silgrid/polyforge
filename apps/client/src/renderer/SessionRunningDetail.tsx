@@ -7,6 +7,8 @@ import { SessionIcon } from './SessionIcon.tsx';
 import { agentLabel, toolStateLabel, toolTitle } from './SessionTools.tsx';
 import { elapsed, fullLog, logLimit, mergeLog } from './session-running.ts';
 import type { LogRange } from './session-running.ts';
+import { continueMarkdownLists } from './markdown-list-continuation.ts';
+import { usePhone } from './mobile-shell.ts';
 import { call } from './transport.ts';
 import { WorktreePanel } from './SubagentWorktree.tsx';
 import './session-running-detail.css';
@@ -176,6 +178,7 @@ const steerLimit = 8 * 1024;
  */
 function SteerBox({ send, transcript }: { send: (message: string) => Promise<void>; transcript?: BackgroundTranscript }) {
   const [draft, setDraft] = useState('');
+  const phone = usePhone();
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<{ text: string; unknown: boolean }>();
   const [sent, setSent] = useState<SentSteer[]>([]);
@@ -207,9 +210,10 @@ function SteerBox({ send, transcript }: { send: (message: string) => Promise<voi
   }
 
   return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <textarea aria-label="插话内容" rows={2} value={draft} disabled={sending} placeholder="给子 Agent 补充说明…"
+    <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={2} value={draft} disabled={sending} placeholder="给子 Agent 补充说明…"
       onChange={event => setDraft(event.target.value)} onKeyDown={event => {
-        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+        // On a phone Enter only breaks the line; 插话 sends (owner 2026-12-05).
+        if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
         event.preventDefault();
         void submit();
       }} />

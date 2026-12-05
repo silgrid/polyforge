@@ -221,7 +221,7 @@ test('V parity (Claude): the fixture CLI\'s stream through the shared decoder gi
   const restore = withEnv({
     PF_STATION_CLAUDE: wrapper,
     PF_STATION_CLAUDE_FIXTURE_LOG: join(root, 'fixture.jsonl'),
-    PF_STATION_CLAUDE_FIXTURE_RECORDINGS: `${repoRoot}pi-web/lib/__fixtures__/claude-2.1.319/`,
+    PF_STATION_CLAUDE_FIXTURE_RECORDINGS: `${repoRoot}test/fixtures/transcripts/claude-2.1.319/`,
     PF_STATION_CLAUDE_FIXTURE_REPLAY: undefined,
     PF_STATION_CLAUDE_FIXTURE_PERMISSION: undefined,
     PF_STATION_CLAUDE_FIXTURE_USAGE: undefined,

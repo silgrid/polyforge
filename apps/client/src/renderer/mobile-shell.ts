@@ -1,7 +1,7 @@
 // The phone apps' shell around this page (plan-android §2.2–§2.4; the iPhone app, plan-ios §3, the same way): detection,
 // the back gesture's overlay stack and the soft keyboard. A Mac app and a browser are detected as no shell; the stack and
 // the keyboard inset then stay idle.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
 
 /** The phone apps: both offer the same page (plan-android §4); only the keyboard differs (watchKeyboard). */
@@ -31,6 +31,26 @@ let platform: ShellPlatform | undefined;
  * list switches hosts, AND2).
  */
 export const phoneShell = () => platform;
+
+// ---- A phone ----
+
+/** The phone layout, as the stylesheets write it (jobs-pane.css, session-view.css …): a touch screen up to 700 px wide. */
+const phoneLayout = '(max-width: 700px) and (pointer: coarse)';
+
+/**
+ * A phone: one of the phone apps, at any width (turned sideways too), or a browser at the phone layout. There Enter
+ * only breaks the line in a message box, and its send button sends (owner 2026-12-05).
+ */
+export const onPhone = (win: Window = window) => platform !== undefined || win.matchMedia(phoneLayout).matches;
+
+function watchPhone(change: () => void) {
+  const media = window.matchMedia(phoneLayout);
+  media.addEventListener('change', change);
+  return () => media.removeEventListener('change', change);
+}
+
+/** onPhone for a render: it follows the window across the phone layout's width. */
+export const usePhone = () => useSyncExternalStore(watchPhone, () => onPhone(), () => false);
 
 // ---- The back gesture's overlay stack ----
 

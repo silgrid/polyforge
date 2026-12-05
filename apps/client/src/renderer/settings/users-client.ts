@@ -3,8 +3,7 @@
 // lists the AIHub's users, adds one (`pf users create`) and issues a user an AIHub key (`pf api-keys create --user`),
 // whose plaintext comes back in that one answer and nowhere else.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchWithLogin } from '../host-login.ts';
-import { ProjectsError } from './projects-client.ts';
+import { hostJson } from '../host-login.ts';
 
 export type UserKind = 'human' | 'machine';
 export type UserRole = 'writer' | 'admin';
@@ -27,21 +26,7 @@ function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 const text = (value: unknown) => typeof value === 'string' ? value : undefined;
-
-async function request(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin(path, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init });
-  } catch (failure) {
-    if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
-    throw new ProjectsError('无法连接主机，请重试。');
-  }
-  const body = object(await response.json().catch(() => undefined));
-  if (!response.ok || !body) {
-    throw new ProjectsError(text(body?.error) ?? `主机请求失败（HTTP ${response.status}）。`, text(body?.detail), text(body?.field));
-  }
-  return body;
-}
+// A refusal is a HostError in the host's words, pf's own under `detail` (the 「详情」 fold).
 
 function userOf(value: unknown): AihubUser | undefined {
   const row = object(value);
@@ -54,7 +39,7 @@ function userOf(value: unknown): AihubUser | undefined {
 }
 
 export async function readAccess(signal?: AbortSignal): Promise<UsersAccess> {
-  const body = await request(api, { signal });
+  const body = await hostJson(api, { signal });
   if (!Array.isArray(body.cells)) throw new Error('主机返回了无法识别的 AIHub 列表。');
   return { cells: body.cells.flatMap((raw): UsersCell[] => {
     const cell = object(raw);
@@ -72,12 +57,12 @@ export async function readAccess(signal?: AbortSignal): Promise<UsersAccess> {
 }
 
 export async function readUsers(profile: string, signal?: AbortSignal): Promise<AihubUser[]> {
-  const body = await request(`${api}/list?${new URLSearchParams({ profile })}`, { signal });
+  const body = await hostJson(`${api}/list?${new URLSearchParams({ profile })}`, { signal });
   if (!Array.isArray(body.users)) throw new Error('主机返回了无法识别的用户列表。');
   return body.users.flatMap(row => userOf(row) ?? []);
 }
 
-const post = (body: unknown) => request(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const post = (body: unknown) => hostJson(api, { method: 'POST', body });
 
 export async function createUser(input: UserCreate): Promise<AihubUser> {
   const user = userOf((await post({ action: 'create', ...input })).user);

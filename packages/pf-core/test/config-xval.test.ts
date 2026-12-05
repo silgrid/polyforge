@@ -14,6 +14,10 @@
 //   - TS writes → Go reads: Go's answer reading the TS file (whose bytes the
 //            step comparison pins) is what TS reads from Go's.
 //
+// dev.30 RE2SUB rewrote the read answers of the [daemon] error-pattern texts
+// (the five Go refused as uncompilable RE2 are accepted as plain text; two
+// refusals name "quoted texts") — the rest is Go's.
+//
 // Every path lives under one realpath'd temp root, <root> in the table, laid
 // out as it was for Go (HOME, XDG_CONFIG_HOME and POLYFORGE_DATA_DIR inside
 // it); the TS side writes its own root as <root> before comparing.
@@ -380,7 +384,7 @@ test('`.polyforge.yaml`: the TS loader reads one corpus as Go\'s workspace loade
     }
     const goReason = String(go.reason ?? '');
     if (goReason.endsWith(MigrateHintSuffix + '"')) {
-      // dev.29 cut D6 (`pf config migrate` deleted; allowed difference C8-3): the same refusal — each retired
+      // dev.29 cut D6 (`pf config migrate` deleted): the same refusal — each retired
       // section's key and line — without Go's pointer to the deleted verb
       cut++;
       const cutHint = (v: unknown) => String(v).replace(MigrateHintSuffix + '"', '"');

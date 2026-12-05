@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionAttachments.tsx, apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-model-controls.css, apps/client/src/renderer/session-markdown.css
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionAttachments.tsx, apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-model-controls.css, apps/client/src/renderer/session-markdown.css, apps/client/src/renderer/mobile-shell.ts
 // The desktop has the same composer as the phones (owner 2026-12-03): composer-layout.ts.
 import { expect, test } from '@playwright/test';
 import { checkComposer, checkTables, composerShots, openComposerSession } from './composer-layout.ts';
@@ -33,3 +33,28 @@ for (const width of [1280, 1440]) {
     expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   });
 }
+
+// On a phone Enter only breaks the line (owner 2026-12-05): in a phone app that holds wider than the phone layout too, a
+// phone turned sideways. The browser case is session-composer.spec.ts.
+test('in the Android app turned sideways Enter breaks the line and continues the list; only 发送 sends', async ({ page, request }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
+    value: Object.freeze({ platform: 'android', version: '0.1.0-test', onBack() { return () => {}; } }) }));
+  await page.setViewportSize({ width: 844, height: 390 });
+  const prompts: string[] = [];
+  page.on('request', item => {
+    if (item.method() === 'POST' && item.url().endsWith('/api/agent/seed-pi') && item.postDataJSON()?.type === 'prompt') prompts.push(item.postDataJSON().message);
+  });
+  await openComposerSession(page, request);
+  const draft = page.getByRole('textbox', { name: '消息', exact: true });
+  const send = page.getByRole('button', { name: '发送', exact: true });
+  await expect(send).toHaveAttribute('title', '发送');
+  await draft.pressSequentially('- a');
+  await draft.press('Enter');
+  await expect(draft).toHaveValue('- a\n- ');
+  await draft.press('Enter');
+  await expect(draft).toHaveValue('- a\n');
+  expect(prompts).toEqual([]);
+  await draft.pressSequentially('b');
+  await send.click();
+  await expect.poll(() => prompts).toEqual(['- a\nb']);
+});

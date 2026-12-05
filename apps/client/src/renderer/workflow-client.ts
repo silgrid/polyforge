@@ -1,5 +1,5 @@
-import { WriteRefused } from '../shared/contract.ts';
-import { fetchWithLogin } from './host-login.ts';
+import { HostError, hostJson } from './host-login.ts';
+import type { HostJsonInit } from './host-login.ts';
 import type { FileText, ReviewItem, SimRun } from './workflow-model.ts';
 
 /**
@@ -80,44 +80,25 @@ export type PublishPreview = {
 export type DeletePreview = { lane: string; workItems: WorkItemRef[]; queueIssues: string[]; expect: string };
 
 type Json = Record<string, unknown>;
-/** A refusal the host named (`code`, WFS §0): the page branches on it and shows `error` as is. */
-export class WorkflowRefusal extends WriteRefused {
-  readonly code: string;
-  readonly body: Json;
-
-  constructor(message: string, code: string, body: Json) {
-    super(message);
-    this.code = code;
-    this.body = body;
-  }
-}
 
 const base = '/api/workflows';
 const drafts = '/api/workflow-drafts';
 
-async function request(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<Json> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin(path, {
-      method: init.method ?? 'GET', signal: init.signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-      ...(init.body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(init.body) } : {}),
-    });
-  } catch (error) {
-    if (init.signal?.aborted) throw error;
-    throw new Error('无法连接主机，请稍后重试。', { cause: error });
+/** Statuses the routes refuse a write with before they change anything. */
+const refusing = new Set([400, 403, 409, 422]);
+
+/**
+ * A refusal the host named (`code`, WFS §0) is a HostError the page branches on, its `error` shown as is. A write the
+ * host refused — with a code, or a 400/403/409/422 — changed nothing (writeRefused); other failures may have.
+ */
+async function request(path: string, init: HostJsonInit = {}): Promise<Json> {
+  try { return await hostJson(path, init); }
+  catch (error) {
+    if (!(error instanceof HostError) || (init.method ?? 'GET') === 'GET' || error.outcome || error.status === undefined ||
+        !(error.code || refusing.has(error.status))) throw error;
+    const { status, code, detail, body } = error;
+    throw new HostError(error.message, { status, code, detail, body, outcome: 'refused', cause: error });
   }
-  const data: unknown = await response.json().catch(() => undefined);
-  const row = data && typeof data === 'object' && !Array.isArray(data) ? data as Json : undefined;
-  if (response.status === 401) throw new Error('主机登录已失效，请重新登录主机。');
-  if (!response.ok) {
-    const message = typeof row?.error === 'string' && row.error ? row.error : `主机请求失败（HTTP ${response.status}）。`;
-    if (row && typeof row.code === 'string') throw new WorkflowRefusal(message, row.code, row);
-    // A write the host refused changed nothing; other failures may have.
-    throw response.status === 400 || response.status === 403 || response.status === 409 || response.status === 422
-      ? new WriteRefused(message) : new Error(message);
-  }
-  if (!row) throw new Error('主机未返回工作流数据。');
-  return row;
 }
 
 const text = (value: unknown) => typeof value === 'string' ? value : '';
@@ -325,7 +306,7 @@ export async function deleteWorkflow(name: string, workspace: string, expect: st
   await request(`${base}/${encodeURIComponent(name)}${scoped(workspace, { expect })}`, { method: 'DELETE' });
 }
 
-export const stalePreview = (error: unknown) => error instanceof WorkflowRefusal && error.code === 'stale-preview' ? error.body.preview : undefined;
+export const stalePreview = (error: unknown) => error instanceof HostError && error.code === 'stale-preview' ? error.body.preview : undefined;
 export const deletePreviewOf = (value: unknown): DeletePreview => {
   const row = object(value);
   return { lane: text(row.lane), workItems: workItems(row.workItems), queueIssues: strings(row.queueIssues), expect: text(row.expect) };

@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/FileEditor.tsx, apps/client/src/renderer/file-edit.ts, apps/client/src/renderer/file-edit.css, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/code-highlight.ts
+// carries: apps/client/src/renderer/FileEditor.tsx, apps/client/src/renderer/file-edit.ts, apps/client/src/renderer/file-edit.css, apps/client/src/renderer/file-view.css, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/code-highlight.ts
 // The files panel edits a text file in place (owner 12-04, 「像 VS Code 那样」「能编辑」): highlighted, numbered, Tab
 // indents, the browser's undo; Ctrl/⌘+S or 「保存」 saves against the version read, a file changed elsewhere offers
 // 重新载入 or 仍然覆盖; an unsaved edit is marked on its tab, survives the tab or the session going away, asks before
@@ -7,7 +7,7 @@
 // FILEIDE); mobile-file-edit.spec.ts: phones.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { editableHost, version } from './file-edit-fixture.ts';
+import { editableHost, gutterEdges, version } from './file-edit-fixture.ts';
 import type { HostFile } from './file-edit-fixture.ts';
 
 const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
@@ -149,11 +149,15 @@ for (const width of [1280, 1440]) for (const split of [false, true]) test.descri
     await expect(input).toHaveValue('export function answer() {\n  return 42;\n  x;\n}\n');
   });
 
-  test('the file view scrolls to keep the caret in sight, down and sideways', async ({ page }) => {
+  test('the file view scrolls to keep the caret in sight, down and sideways, never under the line numbers', async ({ page }) => {
     await open(page, 'long.ts');
     const input = editor(page, 'long.ts');
     const body = view(page).locator('.file-view-body');
     await input.focus();
+    // Focused, the field wider than the view (its last line) still starts right of the numbers.
+    let edges = await gutterEdges(view(page), 1);
+    expect(edges.text).toBeGreaterThanOrEqual(edges.gutter);
+    expect(edges.caret).toBeGreaterThanOrEqual(edges.gutter);
     await page.keyboard.press('Control+End');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('End');
@@ -172,6 +176,12 @@ for (const width of [1280, 1440]) for (const split of [false, true]) test.descri
     expect(caret.top).toBeGreaterThanOrEqual(visible.top);
     expect(caret.bottom).toBeLessThanOrEqual(visible.bottom);
     expect(await input.evaluate(element => [element.scrollTop, element.scrollLeft])).toEqual([0, 0]);
+    // The long line scrolled sideways passes under the numbers, which stay on top; Home brings its start back beside them.
+    edges = await gutterEdges(view(page), 201);
+    expect(edges.onTop).toBe('gutter');
+    expect(edges.rows).toBe(202);
+    await page.keyboard.press('Home');
+    await expect.poll(async () => { const { text, gutter } = await gutterEdges(view(page), 201); return text >= gutter; }).toBe(true);
   });
 
   test('a CRLF file is edited with LF and saved with CRLF again; 「保存」 saves too', async ({ page }) => {

@@ -22,13 +22,17 @@
 //   node build-station.mjs --out DIR [--version V] [--commit C] [--metafile F]
 //
 // Defaults: version $PF_BUILD_VERSION or "dev", commit $PF_BUILD_COMMIT or "" (as bin/pf's build). Needs the
-// repository's dependencies (npm ci at the root: esbuild). Prints each output path and its size.
+// repository's dependencies (npm ci at the root: esbuild). Prints each output path and its size. The output does not
+// depend on the working directory or the checkout's place: esbuild works from the repository root, so its module
+// comments name sources relative to it.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const here = dirname(fileURLToPath(import.meta.url));
+/** The repository root: esbuild's working directory, so the bundle's module comments name sources relative to it. */
+const repo = resolve(here, '..', '..', '..');
 export const service = resolve(here, '..', 'service');
 /** Output file → entry module under service/. */
 export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts', 'hub-key.mjs': 'hub-key.ts' });
@@ -37,7 +41,7 @@ const loaders = { '.ts': 'ts', '.mts': 'ts', '.mjs': 'js', '.js': 'js' };
 const metaPattern = /\bimport\.meta(\.\w+)/g;
 // A dynamic import whose specifier is not a string literal (a comment's "import(" followed by a name counts too).
 const computedImport = /\bimport\(\s*[A-Za-z_$]/;
-const pfKernel = resolve(here, '..', '..', '..', 'packages', 'pf-cli', 'src', 'kernel');
+const pfKernel = join(repo, 'packages', 'pf-cli', 'src', 'kernel');
 /** The modules allowed a computed dynamic import (see the header). */
 const computedAllowed = new Set([join(pfKernel, 'command.ts')]);
 
@@ -94,6 +98,8 @@ export async function buildStation({ out, version = 'dev', commit = '', metafile
     entryPoints: Object.entries(entries).map(([file, entry]) => ({ in: join(root, entry), out: file.replace(/\.mjs$/, '') })),
     outdir: out,
     outExtension: { '.js': '.mjs' },
+    // Not the caller's: the bytes are the same from any directory and any checkout (bundle-check rebuilds and compares).
+    absWorkingDir: repo,
     bundle: true,
     splitting: false,
     platform: 'node',

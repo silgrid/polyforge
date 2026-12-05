@@ -182,7 +182,7 @@ export function SettingsTiers({ props, onOpenHarness }: { props: SettingsViewPro
       </section>
     </div>
     <footer className="pf-settings-page-footer">
-      <details className="pf-settings-help">
+      <details className="pf-settings-footer-help">
         <summary>一张工单怎么用</summary>
         <p>例如审查用 <code>mid</code>、机械步骤用 <code>cheap</code>；步骤从首选模型开始，遇可回退故障时换下一项。</p>
         <p>会话用 <code>pf override --tier</code> 为步骤指定档位；选 <code>default</code> 则沿用基础配置。</p>
