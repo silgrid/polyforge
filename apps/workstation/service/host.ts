@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '@polyforge/shared';
 import type { BackgroundTask, Catalog, HarnessPicks, SessionCommand, SessionCommands } from '@polyforge/shared';
 import { DeliveryRefused } from './adapters/types.ts';
-import type { Adapter, ImageAttachment, PermissionCapability, Runtime } from './adapters/types.ts';
+import type { Adapter, ImageAttachment, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
 import { toolImages } from './history-images.ts';
 import { HttpError, record, refused } from './http.ts';
 import type { Data } from './http.ts';
 import { LiveReply } from './live-reply.ts';
-import { needsAttestation } from './permissions.ts';
+import { accessFromProfile, needsAttestation, profileCapability, rollbackProfile } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
@@ -202,19 +202,20 @@ export class SessionHost {
     return this.permissionsSnapshot(capability);
   }
 
-  private async permissionCapability(requested = this.session.requested): Promise<PermissionCapability> {
-    if (!this.adapter.permissionCapability) return { profiles: [] };
+  private async permissionCapability(requested = this.session.requested): Promise<{ profiles: PermissionProfile[]; reason?: string }> {
+    if (!this.adapter.accessCapability) return { profiles: [] };
     try {
-      return await this.adapter.permissionCapability(this.session.cwd, requested, this.store.runtimeDir(this.session.id));
+      const capability = await this.adapter.accessCapability(this.session.cwd, requested, this.store.runtimeDir(this.session.id));
+      return profileCapability(this.session.harness, capability);
     } catch {
       return { profiles: [] };
     }
   }
 
-  private permissionsSnapshot({ profiles: available, reason: unavailableReason }: PermissionCapability) {
+  private permissionsSnapshot({ profiles: available, reason: unavailableReason }: { profiles: PermissionProfile[]; reason?: string }) {
     const requested = this.session.permissionProfile;
     const runtime = this.slot?.runtime;
-    const active = this.slot?.retiring ? undefined : runtime?.permissionProfile?.();
+    const active = this.slot?.retiring ? undefined : rollbackProfile(this.session.harness, runtime?.access?.());
     let reason: string;
     if (this.session.harness === 'pi' && !available.length) {
       reason = unavailableReason ?? 'Pi 运行环境未通过隔离检查。';
@@ -297,7 +298,7 @@ export class SessionHost {
       const requested: HarnessPicks = { ...old, ...change };
       if (selected && old.effort && !selected.efforts?.includes(old.effort)) delete requested.effort;
       const profile = this.session.permissionProfile;
-      if (selected && profile && this.adapter.permissionCapability) {
+      if (selected && profile && this.adapter.accessCapability) {
         const capability = await this.permissionCapability(requested);
         verify();
         this.authorizeCommand();
@@ -491,7 +492,7 @@ export class SessionHost {
     try {
       runtime = await this.adapter.start({
         id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
-        permissionProfile: this.session.permissionProfile, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
+        access: accessFromProfile(this.session.harness, this.session.permissionProfile), ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),
         saveImage: image => this.store.saveImage(this.session.id, image),
         onEvent: event => this.onEvent(slot, event),

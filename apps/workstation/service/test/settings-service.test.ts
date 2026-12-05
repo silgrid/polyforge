@@ -4,10 +4,11 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
 import { createSettingsService } from '../settings-service.ts';
-import { offlinePf } from '../station-pf.ts';
+import { offlinePf, pfConcurrency } from '../station-pf.ts';
 import { settingsStation } from './settings-station.ts';
 
 async function setup(context: TestContext) {
@@ -433,6 +434,47 @@ test('removes a Cell through the cell remove op, which deletes its file and leav
   // A revoked login after pf ran is still reported as such.
   await service.write({ ...newCell, id: 'third', server: 'https://hub-3.example.test' }, verify);
   await assert.rejects(service.write({ ...removal, id: 'third' }, () => { throw new Error('revoked'); }), /revoked/);
+});
+
+test('adds a just-removed Cell again under the same name; a listed Cell of that name still refuses it', async context => {
+  const { service, trace } = await setup(context);
+  await service.write(newCell, verify);
+  await service.write(removal, verify);
+  assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.state, 'removed');
+  const receipt = await service.write(newCell, verify);
+  assert.equal(receipt.kind, 'cell-add');
+  assert.equal(receipt.cell?.id, 'second');
+  assert.equal(receipt.cell?.state, 'serving');
+  assert.equal(trace().filter(line => line === '|POST /profiles {"profile":"second"}').length, 3);
+  // serving again: the name is taken, as is a removed name whose address another listed Cell serves
+  await assert.rejects(service.write(newCell, verify), { status: 409, message: /已在注册表中/ });
+  await service.write({ ...newCell, id: 'third', server: 'https://hub-3.example.test' }, verify);
+  await service.write({ ...removal, id: 'third' }, verify);
+  await assert.rejects(service.write({ ...newCell, id: 'third' }, verify), { status: 409, message: /已在注册表中/ });
+});
+
+test('a write whose request ends while its pf write waits for a slot writes nothing (B9)', async context => {
+  const { cwd, configDir, service, trace, station } = await setup(context);
+  await service.write(newCell, verify);
+  const file = join(configDir, 'cli-second.toml');
+  const host = await readFile(join(configDir, 'cli.toml'), 'utf8');
+  const before = trace().length;
+  for (const write of [removal, { kind: 'cell-limit', id: 'default', limit: 3, expected: 2 }]) {
+    // Every service-wide pf slot busy for about 1 s.
+    const busy = Array.from({ length: pfConcurrency }, () => station.pf.local('hold', { cwd }, () => delay(1000)));
+    const gone = new AbortController();
+    const pending = service.write(write, verify, gone.signal);
+    await delay(100);
+    gone.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    await Promise.all(busy);
+  }
+  await delay(200);
+  // no Cell removed, no file written, no reload asked: only the shared reads ran
+  await readFile(file);
+  assert.equal(await readFile(join(configDir, 'cli.toml'), 'utf8'), host);
+  assert.deepEqual(trace().slice(before).filter(line => !line.endsWith('GET /profiles')), []);
+  assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.state, 'serving');
 });
 
 // 设置 → AIHub 「工单执行」 names why pf keeps a Cell's execution plane closed (daemon cells.go / main.go reasons), as a fixed

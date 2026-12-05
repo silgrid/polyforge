@@ -17,8 +17,8 @@ import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows'
 import { answerJSON, Router } from '@polyforge/pf-station/routes';
 import { listenStation } from '@polyforge/pf-station/server';
 import { requestAborted } from '../http.ts';
-import { createStationPf, failureReport, jsonOf, offlinePf, pfConcurrency, pfEnv, pfHttpError, PfRefusal, pfStatus, pfTimedOut, readFailure, wire,
-  wireDoc } from '../station-pf.ts';
+import { createStationPf, failureReport, jsonOf, offlinePf, pfBusy, pfConcurrency, pfEnv, pfHttpError, pfQueueLimit, PfRefusal, pfStatus, pfTimedOut,
+  readFailure, wire, wireDoc } from '../station-pf.ts';
 import { builtinLanes, fakeStation, ok, refuse } from './station-fake.ts';
 import type { FakeCell } from './station-fake.ts';
 
@@ -38,7 +38,7 @@ async function refusal(promise: Promise<unknown>): Promise<PfRefusal> {
   assert.fail('the call answered');
 }
 
-test('at most pfConcurrency calls run at once service-wide; the calls beyond wait their turn instead of failing', T, async t => {
+test('at most pfConcurrency calls run at once service-wide; the calls beyond wait their turn (under pfQueueLimit) instead of failing', T, async t => {
   assert.equal(pfConcurrency, 8);
   const { pf, root } = station(t);
   let current = 0;
@@ -72,6 +72,33 @@ test('a queued call leaves the queue when its signal aborts: it never runs, and 
   await kept;
   await Promise.all(busy);
   assert.deepEqual(ran, ['kept']);
+});
+
+test('the queue holds at most pfQueueLimit calls: one more is refused busy at once (429, nothing ran); the queued ones still run', T, async t => {
+  const limit = pfQueueLimit;
+  assert.equal(limit, 128);
+  const { pf, root } = station(t);
+  const ran: number[] = [];
+  let free!: () => void;
+  const held = new Promise<void>(resolve => { free = resolve; });
+  const busy = Array.from({ length: pfConcurrency }, () => pf.local('hold', { cwd: root }, () => held));
+  const queued = Array.from({ length: limit }, (_, i) => pf.local('version', { cwd: root }, async () => { ran.push(i); }));
+  const started = performance.now();
+  const over = pf.local('version', { cwd: root }, async () => { ran.push(-1); });
+  const timer = setTimeout(free, 1500);
+  const refused = await refusal(over);
+  assert.ok(performance.now() - started < 1000, 'refused at once, not when a slot freed');
+  assert.deepEqual([refused.busy, refused.declined, refused.timedOut, refused.code, refused.op], [true, true, false, '', 'version']);
+  assert.equal(refused.detail, pfBusy);
+  assert.equal(pfBusy, '主机正忙：已有 128 个 pf 调用在排队，请稍后重试。');
+  assert.equal(pfStatus(refused), 429);
+  assert.deepEqual(pfHttpError(refused, '无法保存。', { write: true }).extra, { ok: false, outcome: 'refused' });
+  clearTimeout(timer);
+  free();
+  await Promise.all([...busy, ...queued]);
+  assert.deepEqual(ran, Array.from({ length: limit }, (_, i) => i));
+  // the queue drained: calls are taken again
+  assert.equal(await pf.local('version', { cwd: root }, async () => 'again'), 'again');
 });
 
 test('an abort after the call started does not stop it; past its time limit it refuses timedOut and its requests are aborted', T, async t => {
@@ -231,6 +258,7 @@ test('a refusal\'s route status is one table (U4); a write names its outcome', T
     [r('', false, true), 504], [r('CORE-503', false), 502], [r('AUTH-401'), 502], [r('DAEMON-401'), 502], [r('DAEMON-410'), 503],
     [r('HTTP-404'), 501], [r('HTTP-405'), 501], [r('AUTH-403'), 403], [r('CORE-400'), 400], [r('DAEMON-400'), 400], [r('CORE-404'), 404],
     [r('MEM-404'), 404], [r('CORE-409'), 409], [r('DAEMON-409'), 409], [r(''), 409],
+    [new PfRefusal('op', { detail: pfBusy, declined: true, busy: true }), 429],
   ];
   for (const [refused, status] of table) assert.equal(pfStatus(refused), status, refused.message);
   const declined = pfHttpError(r('CORE-409'), '名称已被占用。', { write: true });

@@ -26,7 +26,7 @@ import { createHostEnv } from './host-env.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
 import { createHostUpdate } from './host-update.ts';
-import { HttpError, json, readJson, refused } from './http.ts';
+import { HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
 import { importV02Sessions } from './import-v02-sessions.ts';
@@ -628,7 +628,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
           throw new HttpError(403, 'Workstation Origin required.');
         }
         verify();
-        const written = await settings.write(input, verify);
+        const written = await settings.write(input, verify, requestAborted(res));
         // A subagent model chosen by tier follows the tier's new candidates.
         if (input.kind === 'tier') void subagentSettings.refresh();
         return json(res, 200, written);
