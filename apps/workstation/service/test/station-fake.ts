@@ -70,7 +70,7 @@ export interface FakeStation {
   readonly seen: string[];
   /** AIHub requests no handler answered (each answered 500 FAKE-500) */
   readonly unanswered: string[];
-  /** the AIHub's answer for METHOD and a path (`/api/v1/…`; `{x}` matches one segment) — the latest registration wins */
+  /** the AIHub's answer for METHOD and a path (`/api/v1/…`; `{x}` matches one segment, `{x...}` the rest) — the latest registration wins */
   hub(method: string, path: string, answer: FakeHandler | FakeReply): void;
   /** a station row's answer (its scope's pattern, as pf-station declares it) — the latest registration wins */
   route(method: string, path: string, answer: FakeHandler | FakeReply, scope?: Scope): void;
@@ -93,7 +93,8 @@ const engineRows: [string, string, Scope][] = [
 ];
 
 function pattern(path: string): RegExp {
-  return new RegExp(`^${path.split('/').map(part => /^\{[^}]+\}$/.test(part) ? '[^/]+' : part.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('/')}$`);
+  return new RegExp(`^${path.split('/').map(part => /^\{[^}]+\.\.\.\}$/.test(part) ? '.+' : /^\{[^}]+\}$/.test(part) ? '[^/]+'
+    : part.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('/')}$`);
 }
 
 function tomlOf(cell: FakeCell): string {

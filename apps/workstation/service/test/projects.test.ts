@@ -1,14 +1,15 @@
-// carries: apps/workstation/service/projects.ts apps/workstation/service/pf-run.ts apps/workstation/service/test/pf-fixture.ts
+// carries: apps/workstation/service/projects.ts apps/workstation/service/station-pf.ts apps/workstation/service/test/projects-hub.ts
 import assert from 'node:assert/strict';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createProjectsRoute } from '../projects.ts';
-import { fixturePf, offlinePf } from './pf-fixture.ts';
+import { offlinePf } from '../station-pf.ts';
 import { serveRoute } from './data-routes.ts';
+import { projectsHub } from './projects-hub.ts';
 
 const origin = new URL('https://station.test');
 const api = '/api/settings/projects';
@@ -34,8 +35,6 @@ const projects = () => [
 /** A hub per Cell: who the Cell's key is, and the AIHub world it sees. */
 const hub = (me: string, extra: Record<string, unknown> = {}) => ({ me, users, projects: projects(), ...extra });
 
-type Call = { argv: string[]; cwd: string; stdin?: string; leakedEnv: string[] };
-
 async function fixture(t: TestContext, world: Record<string, any>) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'pf-projects-')));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -43,30 +42,20 @@ async function fixture(t: TestContext, world: Record<string, any>) {
   const tools = join(base, 'tools');
   await mkdir(root);
   await mkdir(tools);
-  const bin = join(tools, 'pf');
-  await copyFile(new URL('./fixtures/pf-projects.mjs', import.meta.url), bin);
-  await chmod(bin, 0o700);
-  const stateFile = join(tools, 'hub.json');
-  await writeFile(stateFile, JSON.stringify(world));
-  const served = await serveRoute(t, createProjectsRoute({ pf: fixturePf(bin), cwd: root }));
-  const calls = async (): Promise<Call[]> => {
-    const text = await readFile(join(tools, 'calls.jsonl'), 'utf8').catch(() => '');
-    return text.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
-  };
-  const state = async () => JSON.parse(await readFile(stateFile, 'utf8'));
-  const change = async (edit: (value: Record<string, any>) => void) => {
-    const value = await state();
-    edit(value);
-    await writeFile(stateFile, JSON.stringify(value));
-  };
+  const hubs = projectsHub(tools, structuredClone(world));
+  const served = await serveRoute(t, createProjectsRoute({ pf: hubs.pf, cwd: root }));
+  /** The AIHub requests the station's pf made: each one's Cell, `<METHOD> <path>[?query]` and JSON body. */
+  const calls = async () => hubs.calls();
+  const state = async () => hubs.world;
+  const change = async (edit: (value: Record<string, any>) => void) => edit(hubs.world);
   const post = (body: unknown, headers: Record<string, string> = { origin: origin.origin }) =>
     served.raw(api, { method: 'POST', body, headers });
-  return { ...served, root, bin, tools, calls, state, change, post, get: (path: string) => served.raw(path) };
+  return { ...served, root, tools, calls, state, change, post, get: (path: string) => served.raw(path) };
 }
 
 const cells = (...rows: [string, string][]) => rows.map(([profile, state]) => ({ profile, state, server: `https://${profile}.example.com:443` }));
 
-test('lists each Cell\'s projects with my role, member count and rights; pf runs per Cell with --profile and --json only', async t => {
+test('lists each Cell\'s projects with my role, member count and rights; pf reads each serving Cell through its own AIHub', async t => {
   const f = await fixture(t, {
     cells: cells(['public', 'serving'], ['team', 'degraded'], ['broken', 'invalid'], ['legacy', 'serving'], ['legacy-admin', 'serving']),
     hubs: {
@@ -113,15 +102,9 @@ test('lists each Cell\'s projects with my role, member count and rights; pf runs
     [['polyforge', false, 3], ['secret', false, 1], ['workbench', false, 3], ['archive', false, 1]]);
 
   const all = await f.calls();
-  assert.deepEqual(all[0].argv, ['--json', 'cell', 'list']);
-  for (const call of all.slice(1)) {
-    assert.equal(call.argv[0], '--profile');
-    assert.equal(call.argv[2], '--json');
-    assert.notEqual(call.argv[1], 'broken', 'a Cell that is not serving is not asked');
-  }
-  assert.ok(all.every(call => call.cwd === f.root && call.leakedEnv.length === 0));
-  assert.deepEqual(all.filter(call => call.argv[1] === 'public').map(call => call.argv.slice(3)).sort(),
-    [['projects', 'list', '--show-deactivated'], ['whoami']]);
+  for (const call of all) assert.notEqual(call.profile, 'broken', 'a Cell that is not serving is not asked');
+  assert.deepEqual(all.filter(call => call.profile === 'public').map(call => call.request).sort(),
+    ['GET /api/v1/me', 'GET /api/v1/projects?include_deactivated=1']);
 });
 
 test('who may create a project: a human with an unscoped key; a machine or a scoped key is told why not', async t => {
@@ -191,8 +174,8 @@ test('creates a project whose creator is its maintainer; names and rights are ch
   assert.equal(created.body.ok, true);
   assert.deepEqual(created.body.detail.project, { id: 'prj_demo', name: 'demo', status: 'active', description: '试验项目',
     myRole: 'maintainer', memberCount: 1, canManage: true });
-  const write = (await f.calls()).find(call => call.argv.includes('create'));
-  assert.deepEqual(write?.argv, ['--profile', 'public', '--json', 'projects', 'create', '--name=demo', '--description=试验项目']);
+  const write = (await f.calls()).find(call => call.request === 'POST /api/v1/projects');
+  assert.deepEqual(write, { profile: 'public', request: 'POST /api/v1/projects', body: { name: 'demo', description: '试验项目' } });
 
   const taken = await f.post({ action: 'create', profile: 'public', name: 'demo' });
   assert.deepEqual([taken.status, taken.body.error, taken.body.code, taken.body.ok, taken.body.outcome],
@@ -239,11 +222,12 @@ test('adds a member, changes a role and removes one; only a maintainer or admin 
   const removed = await f.post({ action: 'member-remove', profile: 'public', project: 'polyforge', user: 'usr_li' });
   assert.equal(removed.status, 200);
   assert.equal(removed.body.detail.members.some((row: any) => row.id === 'usr_li'), false);
-  const argv = (await f.calls()).filter(call => call.argv[4] === 'members').map(call => call.argv.slice(3));
-  assert.deepEqual(argv, [
-    ['projects', 'members', 'add', 'polyforge', '--user=usr_wang', '--role=viewer'],
-    ['projects', 'members', 'set-role', 'polyforge', '--user=usr_wang', '--role=maintainer'],
-    ['projects', 'members', 'remove', 'polyforge', '--user=usr_li'],
+  // set-role reads the members first: it changes a member's role, never adds one
+  const writes = (await f.calls()).filter(call => call.request === 'PATCH /api/v1/projects/polyforge').map(call => call.body);
+  assert.deepEqual(writes, [
+    { members: [{ user_id: 'usr_wang', role: 'viewer' }] },
+    { members: [{ user_id: 'usr_wang', role: 'maintainer' }] },
+    { remove_members: ['usr_li'] },
   ]);
 
   // A writer or viewer of the project may not manage it.
@@ -286,9 +270,9 @@ test('searches people by display name for the picker; a non-maintainer and an ol
   assert.deepEqual(found.body, { users: [{ id: 'usr_li', displayName: '李四' }, { id: 'usr_li2', displayName: '李四' }], total: 2 });
   // Only people: the machine user matches the text and is not listed.
   assert.deepEqual((await f.get(`${api}/users?profile=public&q=bot`)).body, { users: [], total: 0 });
-  // A leading dash would read as a flag: pf gets the text without it.
+  // A leading dash is dropped (pf's search text never starts with one).
   await f.get(`${api}/users?profile=public&q=--wang`);
-  assert.deepEqual((await f.calls()).at(-1)?.argv.slice(3), ['users', 'search', 'wang']);
+  assert.deepEqual((await f.calls()).at(-1)?.request, 'GET /api/v1/users/search?q=wang');
 
   const writer = await f.get(`${api}/users?profile=writer&q=a`);
   assert.deepEqual([writer.status, writer.body.error], [403, '只有项目维护者或管理员能搜索用户。']);
@@ -310,8 +294,10 @@ test('pf failures: a daemon or pf that cannot answer, a write whose outcome is u
   assert.deepEqual([server.status, server.body.error, server.body.outcome, server.body.detail],
     [502, '无法确认操作是否已生效，请刷新核对。', 'unknown', 'CORE-500: database is locked']);
 
+  // A body that is no JSON: the AIHub client refuses to read it, which pf counts as its own refusal (as the CLI's exit 1).
   await f.change(world => { world.faults = { 'public/members-add': { garbage: true } }; });
-  assert.equal((await f.post(add)).body.outcome, 'unknown');
+  const garbage = await f.post(add);
+  assert.deepEqual([garbage.status, garbage.body.outcome], [409, 'refused']);
 
   await f.change(world => { world.faults = { 'public/members-add': { refuse: 'AUTH-401', detail: 'invalid api key' } }; });
   const key = await f.post(add);
@@ -339,7 +325,7 @@ test('one project write per Cell at a time; a login that ends during a write lea
   await f.change(world => { world.faults = { 'public/members-add': { wait: 'release' } }; });
   const add = { action: 'member-add', profile: 'public', project: 'polyforge', user: 'usr_wang', role: 'writer' };
   const first = f.post(add);
-  while (!(await f.calls()).some(call => call.argv.includes('add'))) await delay(10);
+  while (!(await f.calls()).some(call => call.request === 'PATCH /api/v1/projects/polyforge')) await delay(10);
   const second = await f.post({ ...add, user: 'usr_li' });
   assert.deepEqual([second.status, second.body.error, second.body.outcome], [409, '此 AIHub 正有一项项目操作进行中，请稍后再试。', 'refused']);
   // Another Cell is not held.
@@ -363,13 +349,13 @@ test('an unreadable Cell list or a station whose engine is not running answers a
   assert.deepEqual([write.status, write.body.code, write.body.outcome], [503, 'DAEMON-410', 'refused']);
 });
 
-// 仓库 (the project's task-repo inventory, AIHub projects.repos): read with `pf projects get`, changed with
-// `pf projects patch <p> --repos-json=-` and the list as JSON on stdin, which replaces the whole list, descriptions
+// 仓库 (the project's task-repo inventory, AIHub projects.repos): read with the projectsGet op, changed with the
+// projectsPatch op (a PATCH whose body carries the list), which replaces the whole list, descriptions
 // included — so every change starts from a fresh read. `repos`: the list each patch wrote.
-const patchArgv = ['projects', 'patch', 'polyforge', '--repos-json=-'];
+const patchArgv = 'PATCH /api/v1/projects/polyforge';
 const repoPatches = async (f: Awaited<ReturnType<typeof fixture>>) =>
-  (await f.calls()).filter(call => call.argv[3] === 'projects' && call.argv[4] === 'patch')
-    .map(call => ({ argv: call.argv.slice(3), repos: call.stdin === undefined ? undefined : JSON.parse(call.stdin) }));
+  (await f.calls()).filter(call => call.request === patchArgv && call.body?.repos !== undefined)
+    .map(call => ({ argv: call.request, repos: call.body.repos }));
 
 test('a project\'s detail lists its repos; a maintainer or an admin may change them, a member reads them', async t => {
   const f = await fixture(t, {
@@ -408,10 +394,10 @@ test('adds, re-points and removes a repo: pf reads the project afresh and writes
   ]);
   assert.equal(added.body.detail.project.canManage, true);
   // The read comes first (the list as AIHub has it now), then the one write naming every repo.
-  const argv = (await f.calls()).map(call => call.argv.slice(3));
-  const read = argv.findIndex(call => call[0] === 'projects' && call[1] === 'get' && call[2] === 'polyforge');
-  const write = argv.findIndex(call => call[0] === 'projects' && call[1] === 'patch');
-  assert.ok(read >= 0 && write > read, JSON.stringify(argv));
+  const requests = (await f.calls()).map(call => call.request);
+  const read = requests.indexOf('GET /api/v1/projects/polyforge');
+  const write = requests.indexOf(patchArgv);
+  assert.ok(read >= 0 && write > read, JSON.stringify(requests));
 
   // Someone adds a repo behind the page's back: the next write keeps it.
   await f.change(world => { world.hubs.public.projects[0].repos.push({ name: 'docs', url: 'file:///srv/git/docs.git' }); });
@@ -548,8 +534,8 @@ test('repo descriptions stay as AIHub holds them on every write, are added and e
     { argv: patchArgv, repos: [moved, { name: 'pi-web', url: 'https://h/pi-web.git' }] },
   ]);
   assert.deepEqual((await f.state()).hubs.public.projects[0].repos, [moved, { name: 'pi-web', url: 'https://h/pi-web.git' }]);
-  // The list travels on stdin only: no argv names a repo.
-  assert.ok((await f.calls()).every(call => !call.argv.some(arg => arg.startsWith('--repos='))));
+  // The list travels in the PATCH body only: no request names a repo in its path or query.
+  assert.ok((await f.calls()).every(call => !call.request.includes('repos')));
 });
 
 test('a description another client changed since the page read it is not overwritten; a long one shown in full can be edited', async t => {
