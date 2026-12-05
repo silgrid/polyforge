@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
-import type { Row } from '../src/shared/dashboard.ts';
+import type { Row } from '@polyforge/shared';
 import {
   countText, dashboardTabs, groupPage, itemNumber, later, laterText, rangeText, sinceText, sortPage, spanText, tagged,
 } from '../src/renderer/dashboard/model.ts';
