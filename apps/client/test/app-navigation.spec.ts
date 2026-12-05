@@ -119,6 +119,65 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await expect(shell).toBeHidden();
 });
 
+// CU4: the four <details> menus (host, pane layout, a rail row's 「⋯」, the terminal's 「+」 place) share one rule: Esc closes
+// the menu and puts the focus back on its button; the focus leaving it closes it too.
+test('the host, pane, rail and terminal menus close on Esc (focus back on the button) and when the focus leaves', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: 'Shell', exact: true }).click();
+  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  await expect(shell.getByRole('tab', { name: /^终端 1/ })).toBeVisible();
+  const menus = {
+    host: page.locator('details.shell-station-menu'),
+    pane: selected(page).locator('details.pane-layout-menu'),
+    rail: rail(page).locator('details.shell-group-menu').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') }),
+    terminal: shell.locator('details.workspace-shell-menu'),
+  };
+  for (const [name, menu] of Object.entries(menus)) {
+    const summary = menu.locator('summary');
+    // A rail row's 「⋯」 shows while its row is hovered.
+    const open = async () => {
+      if (name === 'rail') await rail(page).locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') }).hover();
+      await summary.click();
+    };
+    await open();
+    await expect(menu, name).toHaveAttribute('open', '');
+    await page.keyboard.press('Escape');
+    await expect(menu, name).not.toHaveAttribute('open');
+    await expect(summary, name).toBeFocused();
+    await open();
+    await expect(menu, name).toHaveAttribute('open', '');
+    await composer(page).click();
+    await expect(menu, name).not.toHaveAttribute('open');
+  }
+});
+
+// Owner 12-05 (dev30-backlog §3): the sidebar's top block is as tall as the toolbar and the session tab bar together, so
+// its bottom line continues the tab bar's; one interface font size up keeps them together.
+test('the sidebar\'s top block ends where the session tab bar ends, at the default and a larger interface font', async ({ page }, testInfo) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const bottom = async (selector: string) => { const box = (await page.locator(selector).first().boundingBox())!; return box.y + box.height; };
+  for (const step of ['default', 'larger'] as const) {
+    if (step === 'larger') {
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.style.setProperty('--pf-ui-scale', String(Number(getComputedStyle(root).getPropertyValue('--pf-ui-scale') || 1) + 1 / 12));
+      });
+    }
+    const brand = await bottom('.shell-brand');
+    const tabs = await bottom('.conversation-pane[data-selected="true"] .pane-tabbar');
+    expect(Math.abs(brand - tabs), step).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath(`rail-top-${step}.png`), clip: { x: 0, y: 0, width: 760, height: 160 } });
+  }
+  // A phone-wide window: the sidebar is a drawer over the page, its top block still ending on the tab bar's line.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await expect(rail(page)).toBeVisible();
+  expect(Math.abs(await bottom('.shell-brand') - await bottom('.conversation-pane[data-selected="true"] .pane-tabbar'))).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath('rail-top-390.png'), clip: { x: 0, y: 0, width: 390, height: 160 } });
+});
+
 test('sidebar plus opens a tab directly in the selected pane and preserves navigation ownership', async ({ page }) => {
   await signIn(page);
   const dialog = page.getByRole('dialog');

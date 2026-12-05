@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { Harness, HarnessInstallation, HarnessInstallations, HarnessRegistry, PiExtensionsState, Transport } from '../shared/contract.ts';
+import { whenShown } from './poll.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 
 const pollInterval = 1500;
@@ -164,7 +165,8 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
           answered ||= !signal.aborted;
         }
         if (!signal.aborted) {
-          if (!reading && rows?.some(row => row.state === 'installing')) timer = setTimeout(refresh, pollInterval);
+          // While one installs: read again after pollInterval, deferred while the page is hidden (poll.ts).
+          if (!reading && rows?.some(row => row.state === 'installing')) timer = setTimeout(() => whenShown(refresh, signal), pollInterval);
           publish();
         }
       }

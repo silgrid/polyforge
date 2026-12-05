@@ -7,9 +7,10 @@ import type { ClientAppBridge, WindowChrome } from '../shared/client-app-bridge.
 /** The client's window shows this title; neither a page's document.title nor the workstation URL replaces it. */
 export const WINDOW_TITLE = 'Polyforge';
 /**
- * Height of the row the traffic lights sit in on macOS: the workstation page's brand row (renderer app-shell.css
- * --shell-brand-height) and the launcher page's top strip (launcher style.css). The workstation's toolbar row beside
- * the brand row is 42 (--shell-toolbar-height): with the sidebar folded away the lights sit there, 3px below its centre.
+ * Height of the row the traffic lights sit in on macOS: the top of the workstation page's brand block, where its mark and
+ * name centre (renderer app-shell.css --shell-lights-height), and the launcher page's top strip (launcher style.css). The
+ * workstation's toolbar row beside it is 42 (--shell-toolbar-height): with the sidebar folded away the lights sit there,
+ * 3px below its centre.
  */
 export const TRAFFIC_LIGHT_ROW_HEIGHT = 48;
 // AppKit's standard window buttons: 14 x 16 frames, 6 apart (a 54 x 16 group).
@@ -49,8 +50,8 @@ type ChromeOptions = Pick<BaseWindowConstructorOptions, 'title' | 'backgroundCol
 /**
  * The client's one window, which shows the launcher page or a workstation page. On macOS its title bar is inset: the
  * workstation page's brand and toolbar rows (the preload's windowChrome) and the launcher page's top strip (style.css)
- * move the window and keep clear of the traffic lights, centred in the TRAFFIC_LIGHT_ROW_HEIGHT brand row and launcher
- * strip. Other platforms keep the system title bar.
+ * move the window and keep clear of the traffic lights, centred in the TRAFFIC_LIGHT_ROW_HEIGHT top of the brand block and
+ * the launcher strip. Other platforms keep the system title bar.
  */
 export function windowOptions(platform: string, dark: boolean): ChromeOptions {
   const options: ChromeOptions = { title: WINDOW_TITLE, backgroundColor: windowBackground(dark) };

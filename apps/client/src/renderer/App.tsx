@@ -34,6 +34,7 @@ import type { FileReveal, OpenInFiles } from './open-in-files.ts';
 import type { SidebarSide } from './SidebarResize.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from './pane-layout.ts';
+import { usePoll } from './poll.ts';
 import { applyDocumentPreferences, mergePreferences, terminalPreferences } from './shell-preferences.ts';
 import { useHighDpi } from './screen-density.ts';
 import { useClientState, withFileTabs, withFileTree } from './client-state.ts';
@@ -55,6 +56,7 @@ import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { phoneShell, useBackLayer } from './mobile-shell.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeChoiceUpdate, themeScheme, themeSwitch, toast, useDocumentTheme } from './ui/index.ts';
+import { BackIcon } from './ui/icons.tsx';
 import './pull-refresh.css';
 import './app-shell.css';
 // The app icon at 25 px: the small master (apps/brand, owner 2026-12-04: 32 px or less draws the stem and ring only),
@@ -110,7 +112,6 @@ const icons = {
   arrow: 'M2.5 8h10.8M9.5 4.5 13 8l-3.5 3.5',
   check: 'm3 8 3.5 3.5L13 5',
   search: 'M7 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm3-1 3 3',
-  back: 'M13.5 8H2.7m3.8-3.5L3 8l3.5 3.5',
   link: 'm6.5 9.5 3-3M6 5.5l1.5-1.5a2.8 2.8 0 1 1 4 4L10 9.5m0 1L8.5 12a2.8 2.8 0 1 1-4-4L6 6.5',
   more: 'M3.6 8h.01M8 8h.01M12.4 8h.01',
   workspace: 'M1.8 4h4.4l1.3 1.5h6.7v6.9H1.8zM5 9h6',
@@ -118,7 +119,6 @@ const icons = {
   // Two steps and the one after them: a lane's DAG.
   flow: 'M2 3h3.5v3H2zM10.5 3H14v3h-3.5zM6.2 10h3.6v3H6.2zM5.5 4.5h5M3.8 6v1.8c0 .7.5 1.2 1.2 1.2H8v1M12.2 6v1.8c0 .7-.5 1.2-1.2 1.2H8',
   // Two boxes and the arrow between them: 数据迁移.
-  migrate: 'M1.8 3.2h4.4v4.4H1.8zM9.8 8.4h4.4v4.4H9.8zM4 9.6v1.2c0 .8.6 1.4 1.4 1.4h2.4m-1.4-1.6L8 12.2l-1.6 1.6',
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -221,7 +221,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const [erasingWorktrees, setErasingWorktrees] = useState<{ id: string; rows: readonly SubagentWorktreeState[] }>();
   const [removeWorktrees, setRemoveWorktrees] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
-  const listPolling = useRef(false);
   const [addPath, setAddPath] = useState<string>();
   const dialogPane = useRef(0);
   /** Where 设置 is open; closed while undefined. */
@@ -455,19 +454,14 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     }
   }, [layout, connection?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
+  // The top bar counts what the jobs panel lists as running or waiting for an answer, from one light read: at once, then
+  // every minute while the page is visible.
+  usePoll(async signal => {
     const key = connection?.key;
     if (!key) return;
-    let active = true;
-    // The top bar counts what the jobs panel lists as running or waiting for an answer, from one light read.
-    const read = () => void call(transport, 'runningJobs', { key }).then(
-      count => { if (active) setRunningJobs(count ?? undefined); },
-      () => { if (active) setRunningJobs(undefined); },
-    );
-    read();
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') read(); }, 60_000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [connection?.key, transport, jobsRevision]);
+    const count = await call(transport, 'runningJobs', { key }).catch(() => undefined);
+    if (!signal.aborted) setRunningJobs(count ?? undefined);
+  }, connection?.key ? 60_000 : undefined, [connection?.key, transport, jobsRevision]);
 
   useEffect(() => {
     if (viewport > 760) setMobileNav(false);
@@ -799,13 +793,18 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }
 
   /** `closed`: added after its dialog closed, so the sidebar lists it without opening its group (owner 12-03). */
-  async function addedWorkspace(path: string, closed: boolean) {
+  /** `importData`: 「从旧环境导入数据」 was checked: the new workspace's migration page opens (unless the dialog was closed first). */
+  async function addedWorkspace(path: string, closed: boolean, importData: boolean) {
     if (!connection) return;
     if (!closed) {
       setExpandedGroup(workspaceKey(path));
       setWorkspacesExpanded(true);
     }
     await refresh(connection.key, true);
+    if (importData && !closed) {
+      setDialog(undefined);
+      showMigration(path);
+    }
   }
 
   /**
@@ -874,10 +873,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setCenterPage('workflows');
   }
 
-  /** 数据迁移; `workspace`: 「⋯ → 导入」 of that workspace, a new migration into it on this host. */
-  function showMigration(workspace?: string) {
+  /**
+   * 数据迁移, opened only for a workspace (its 「⋯ → 导入」, or one 添加工作空间 just made with 「从旧环境导入数据」): a new
+   * migration into it on this host.
+   */
+  function showMigration(workspace: string) {
     setMobileNav(false);
-    if (workspace) setMigrationPreset(current => ({ workspace, serial: (current?.serial ?? 0) + 1 }));
+    setMigrationPreset(current => ({ workspace, serial: (current?.serial ?? 0) + 1 }));
     setCenterPage('migration');
   }
 
@@ -1013,32 +1015,18 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   latestList.current = connection?.list;
   const takeListRef = useRef(takeList);
   takeListRef.current = takeList;
-  useEffect(() => {
+  usePoll(async signal => {
     const key = connection?.key;
     if (!key) return;
-    let active = true;
-    const poll = async () => {
-      if (document.visibilityState !== 'visible' || listPolling.current) return;
-      const revision = request.current;
-      listPolling.current = true;
-      try {
-        const result = await call(transport, 'list', { key });
-        if (!active || request.current !== revision) return;
-        // The list reads again: a refresh's failure (the network, a host restarting) no longer stands.
-        setListError('');
-        if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
-      } catch { /* the next read or a refresh tries again */ }
-      finally { listPolling.current = false; }
-    };
-    const timer = window.setInterval(() => void poll(), listPollMs);
-    const shown = () => { if (document.visibilityState === 'visible') void poll(); };
-    document.addEventListener('visibilitychange', shown);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', shown);
-    };
-  }, [connection?.key, transport]);
+    const revision = request.current;
+    try {
+      const result = await call(transport, 'list', { key });
+      if (signal.aborted || request.current !== revision) return;
+      // The list reads again: a refresh's failure (the network, a host restarting) no longer stands.
+      setListError('');
+      if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
+    } catch { /* the next read or a refresh tries again */ }
+  }, connection?.key ? listPollMs : undefined, [connection?.key, transport], false);
 
   /** Changes one listed session in place (its name, its archive mark, how far it was seen); its open tabs follow. */
   function patchSession(key: string, id: string, change: Partial<Session>) {
@@ -1307,8 +1295,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           onClick={showMemory}><Icon name="folder" />记忆</button>
         <button className="shell-button shell-workflows-nav" aria-current={workflowsOpen ? 'page' : undefined}
           onClick={showWorkflows}><Icon name="flow" />工作流</button>
-        <button className="shell-button shell-migration-nav" aria-current={migrationOpen ? 'page' : undefined}
-          onClick={() => showMigration()}><Icon name="migrate" />{MIGRATION_COPY.title}</button>
       </div>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
@@ -1335,7 +1321,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         {/* 已归档 (pi-web's archive view): it takes the list's place, one group per place, each row with 恢复. */}
         {archiveOpen ? <section className="shell-archive" aria-label="已归档的会话">
           <div className="shell-archive-head">
-            <button type="button" className="shell-button" onClick={() => setShowArchived(false)}><Icon name="back" />返回</button>
+            <button type="button" className="shell-button" onClick={() => setShowArchived(false)}><BackIcon strokeWidth={1.25} />返回</button>
             <h2 className="shell-section-heading">已归档 {archivedCount}</h2>
           </div>
           {archivedGroups.map(({ key, label, rows }) => <section key={key} className="shell-archive-group" aria-label={label}>
@@ -1715,7 +1701,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       </div>
     </Dialog>}
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}
-      root={root} initialPath={addPath} onAdded={(workspace, closed) => void addedWorkspace(workspace.path, closed)} onClose={() => setDialog(undefined)} />}
+      root={root} initialPath={addPath} onAdded={(workspace, closed, importData) => void addedWorkspace(workspace.path, closed, importData)} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-rename' && connection && workspaceTarget && <WorkspaceRename key="workspace-rename" transport={transport}
       connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}
       onRenamed={(index, closed) => {
