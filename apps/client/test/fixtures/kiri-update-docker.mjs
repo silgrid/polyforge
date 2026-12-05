@@ -1,7 +1,8 @@
 // The Kiri Docker CLI of the Electron update smoke (local-workstation-update-smoke.mjs): start.mjs's commands on one
 // base image and the Bundle launcher's `exec`s; anything else fails with a private diagnostic the app must not show.
 // The image has no stage 0 (an older seed): its `status` fails and start.mjs judges it by web-auth alone; Kiri lists
-// no other Polyforge image, so nothing is collected.
+// no other Polyforge image, so nothing is collected. The volumes are root's already (start.mjs handScript answers
+// `handed`), and the host container is kept when it stops (dev.31: no --rm), until `container rm`.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -31,13 +32,23 @@ const port = { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: '30143' }] };
 const stage0 = ['/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs'];
 if (command === 'image' && verb === 'ls') {
   // start.mjs: the older seed images (legacyPrevious) and the images to collect.
+} else if (command === 'run' && verb === '--rm' && value('--entrypoint') === '/bin/sh' && args.at(-4) === 'hand') {
+  // start.mjs's volume check before a new container (handArgs): done.
+  entry();
+  console.log('handed');
 } else if (command === 'run' && verb === '--rm' && args.includes('--entrypoint')) {
   // Stage 0's offline status in a one-shot container: none in this image.
   process.exit(1);
 } else if (command === 'exec' && args[2] === stage0[0] && args[3] === stage0[1] && args[4] === 'status') {
   process.exit(1);
 } else if (command === 'container' && verb === 'inspect' && value('--format') === '{{.State.Running}}') {
-  console.log(db.containers[args.at(-1)] ? 'true' : 'false');
+  console.log(db.containers[args.at(-1)]?.running ? 'true' : 'false');
+} else if (command === 'container' && verb === 'inspect' && value('--format')?.startsWith('{{.Id}} {{.State.Running}} ')) {
+  // start.mjs looks its container up by name: its ID, whether it runs, its configuration label.
+  entry();
+  const found = Object.values(db.containers).find(c => c.name === `/${args.at(-1)}`);
+  if (!found) process.exit(1);
+  console.log(`${found.id} ${found.running} ${found.config}`);
 } else if (command === 'version' && verb === '--format') {
   console.log('0.3.0-fixture');
 } else if (command === 'context' && verb === 'inspect') {
@@ -53,15 +64,16 @@ if (command === 'image' && verb === 'ls') {
   console.log(`${f.previousId} linux/arm64`);
 } else if (command === 'run' && verb === '--detach') {
   assert.equal(process.env.PF_STATION_PASSWORD, f.password);
-  assert.deepEqual(Object.keys(db.containers), []);
+  assert.ok(!Object.values(db.containers).some(c => c.name === '/polyforge-kiri-workstation'));
   const image = args.at(-1);
   assert.equal(image, f.previousId);
   assert.equal(value('--publish'), '127.0.0.1:30143:30141/tcp');
   // The host owner (main/mac-owner.ts) names the built-in AIHub's administrator; on a Mac it starts by default (P2).
-  // Privileged and entered as root, becoming node (dev.31, kiri/start.mjs: the container engine's gate).
-  assert.deepEqual(args.slice(0, 7), ['run', '--detach', '--rm', '--init', '--privileged', '--user', '0:0']);
-  assert.deepEqual(values('--env'), ['PF_STATION_ORIGIN=http://127.0.0.1:30143', 'PF_STATION_USER=1000:1000', 'PF_STATION_PASSWORD',
-    'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT']);
+  // Kept and restarted unless stopped, privileged, root (dev.31, kiri/start.mjs: the Mac's host user is root).
+  assert.deepEqual(args.slice(0, 8), ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', '0:0']);
+  assert.deepEqual(values('--env'), ['PF_STATION_ORIGIN=http://127.0.0.1:30143', 'PF_STATION_USER=0:0', 'IS_SANDBOX=1',
+    'PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT']);
+  const [, config] = /^ai\.silgrid\.polyforge\.config=([0-9a-f]{64})$/.exec(values('--label')[1]);
   assert.equal(process.env.PF_STATION_AIHUB_DEFAULT, 'on');
   assert.ok(process.env.PF_STATION_OWNER_LOGIN && process.env.PF_STATION_OWNER_NAME);
   const mounts = values('--mount').map(mount => {
@@ -70,7 +82,7 @@ if (command === 'image' && verb === 'ls') {
     return { Type: 'volume', Name, Destination, RW: true };
   });
   const id = f.old;
-  db.containers[id] = { id, image, mounts, name: '/polyforge-kiri-workstation' };
+  db.containers[id] = { id, image, mounts, name: '/polyforge-kiri-workstation', config, running: true };
   entry({ id });
   save();
   console.log(id);
@@ -114,12 +126,21 @@ if (command === 'image' && verb === 'ls') {
     if (f.bundle.lostReceipt || f.bundle.supervisorUnavailable) process.exitCode = 1;
   }
 } else if (command === 'container' && verb === 'stop') {
-  // stage 0's stop grace (local-workstation.ts stopArgs, start.mjs stopLocal).
+  // stage 0's stop grace (local-workstation.ts stopArgs, start.mjs removeLocal): the container stays, stopped.
   assert.deepEqual(args.slice(2, 4), ['--time', '90']);
   const id = args.at(-1);
   assert.ok(db.containers[id]);
-  delete db.containers[id];
+  db.containers[id].running = false;
   entry();
+  save();
+  console.log(id);
+} else if (command === 'container' && (verb === 'start' || verb === 'rm')) {
+  const id = args.at(-1);
+  assert.ok(db.containers[id]);
+  entry();
+  if (verb === 'start') db.containers[id].running = true;
+  else if (db.containers[id].running) fail();
+  else delete db.containers[id];
   save();
   console.log(id);
 } else {

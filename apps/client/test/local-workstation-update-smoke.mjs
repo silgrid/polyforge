@@ -57,7 +57,8 @@ const page = `<!DOCTYPE html><title>Fixture</title><p>Fixture workstation</p><sc
 const route = handler => (req, res) => { void handler(req, res).catch(error => { errors.push(error); res.destroy(); }); };
 const local = createServer(route(async (req, res) => {
   const state = await readJson(db);
-  const active = Object.values(state.containers)[0];
+  // The host container that runs (a stopped one is kept since dev.31, kiri/start.mjs).
+  const active = Object.values(state.containers).find(container => container.running);
   // A reload keeps the page's deep link in the query.
   if (req.url.split('?')[0] === '/app/') {
     assert.equal(req.headers.cookie, cookie);
@@ -492,7 +493,9 @@ try {
   await rm(upgradeGate);
   await bundleShutdown;
   assert.deepEqual(await stops(), [old]);
-  assert.deepEqual(Object.keys((await readJson(db)).containers), [foreignId]);
+  // Stopped and kept (dev.31: no --rm); the next start of the same configuration starts it again.
+  assert.deepEqual(Object.entries((await readJson(db)).containers).map(([id, { running }]) => [id, running ?? null]),
+    [[old, false], [foreignId, null]]);
   assert.equal((await readJson(db)).bundleVersion, 'v0.5.0');
   console.log('PASS: native menu and accelerator, owned IPC and sender isolation, Bundle preview and cancellation, UI refresh, the new-version check, and shutdown');
 
