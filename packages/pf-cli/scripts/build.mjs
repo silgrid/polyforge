@@ -5,7 +5,8 @@
 // packages bundled from their TypeScript sources (export condition
 // "source"), each lane's verb module included through the kernel's glob
 // import and initialized only when its verb runs. The version and the
-// source commit are stamped like Go's -ldflags -X.
+// source commit are stamped like Go's -ldflags -X. The second line opens
+// the license notice of the third-party code bundled (third-party.mjs).
 //
 //   node scripts/build.mjs [--outfile F] [--version V] [--commit C] [--shebang PATH] [--metafile F]
 //
@@ -14,10 +15,10 @@
 
 import { build } from 'esbuild';
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { alias, notice } from './third-party.mjs';
 
 const pkg = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
@@ -30,9 +31,6 @@ const { values } = parseArgs({
   },
 });
 const outfile = resolve(values.outfile);
-// npm yaml's CommonJS build (the one Node picks) requires node builtins, which an ESM bundle cannot serve: bundle its
-// ES module build, the same code
-const yamlESM = join(dirname(createRequire(import.meta.url).resolve('yaml/package.json')), 'browser', 'index.js');
 
 // the verb modules present: src/verbs/<dir>/index.ts, each a lazy import (kernel/verbs-index.ts)
 const verbsDir = join(pkg, 'src', 'verbs');
@@ -56,9 +54,10 @@ const result = await build({
   format: 'esm',
   target: 'node24',
   conditions: ['source'],
-  alias: { yaml: yamlESM },
+  alias,
   define: { __PF_VERSION__: JSON.stringify(values.version), __PF_COMMIT__: JSON.stringify(values.commit) },
-  banner: { js: `#!${values.shebang}` },
+  // the shebang, then the license notice of the third-party code bundled (third-party.mjs)
+  banner: { js: `#!${values.shebang}\n${notice()}` },
   footer: { js: 'boot();\nawait main(process.argv.slice(2));' },
   minifyWhitespace: true,
   minifySyntax: true,
