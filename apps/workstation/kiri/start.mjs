@@ -24,6 +24,11 @@ const volumeTargets = Object.freeze({ state: '/var/lib/polyforge/station', works
 // Stage 0 in the image (workstation/boot/CONTRACT.md §I1.1), run with the image's own Node.
 const stage0 = ['/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs'];
 const entrypoint = '/opt/polyforge/bootstrap/enter-station.sh';
+// The host container runs privileged and is entered as root (dev.31), so enter-station.sh starts the container
+// engine's gate (engine-gate.mjs, Kiri inside the host) before it becomes the station user; that user is the image's
+// own node (1000:1000, base/Containerfile), so enter-station.sh rewrites neither passwd nor ownership and the state
+// volume keeps node's files. The one-shot stage 0 runs (offlineArgs) stay as they were: node, not privileged.
+const stationUser = '1000:1000';
 // Every host image carries the base image's label (workstation/kiri/base/Containerfile); only those are collected.
 const baseLabel = 'ai.silgrid.polyforge.base=1';
 const hostLabel = 'ai.silgrid.polyforge.host=1';
@@ -343,10 +348,11 @@ async function containerRunning(docker, container) {
 
 async function runLocal(docker, { imageId, origin, port, password, owner, aihubDefault }) {
   const station = stationEnv(password, owner, aihubDefault);
-  const container = await docker(['run', '--detach', '--rm', '--init', '--name', containerName,
+  const container = await docker(['run', '--detach', '--rm', '--init', '--privileged', '--user', '0:0', '--name', containerName,
     '--label', hostLabel, '--platform', platform, '--pull', 'never', '--publish', `${host}:${port}:${containerPort}/tcp`,
     ...Object.entries(volumeTargets).flatMap(([key, target]) => ['--mount', `type=volume,src=${volumes[key]},dst=${target}`]),
-    '--env', `PF_STATION_ORIGIN=${origin}`, ...Object.keys(station).flatMap(key => ['--env', key]), imageId], station);
+    '--env', `PF_STATION_ORIGIN=${origin}`, '--env', `PF_STATION_USER=${stationUser}`,
+    ...Object.keys(station).flatMap(key => ['--env', key]), imageId], station);
   if (!containerID.test(container)) throw new Error('Kiri did not return a container ID.');
   return container;
 }

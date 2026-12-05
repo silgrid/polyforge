@@ -6,8 +6,8 @@ import type { Data } from './http.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
 // The Bundle bootstrap and its supervisor (stage 1, workstation/launcher/) as the station's host routes reach them:
-// /api/host/update runs the bootstrap, /api/host/aihub and /api/host/remote ask the supervisor over its control
-// socket <state>/components/control.sock. All three share hostRoute's gates.
+// /api/host/update runs the bootstrap, /api/host/aihub, /api/host/remote and /api/host/containers ask the supervisor
+// over its control socket <state>/components/control.sock. All of them share hostRoute's gates.
 //
 // From M (0.3.0-dev.26) the image's bootstrap is stage 0 of the two-stage launcher (workstation/boot/CONTRACT.md) and
 // the supervisor is the release's own stage 1 (workstation/launcher/): stage 0 hands every subcommand it does not own

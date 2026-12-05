@@ -696,7 +696,9 @@ as_root() {
 # hand_station: station/ to the host user with mode 0700. One that belongs to
 # someone else (an install by another user, or the copy of old volumes) is
 # handed over with its content, once: later runs
-# find it the host user's and leave its content alone.
+# find it the host user's and leave its content alone. The container engine's
+# data (containers/home and containers/lib: root's, image layers with their own
+# owners, kiri/engine-gate.mjs) is left as it is.
 hand_station() {
   local was empty=1
   chmod 0700 -- "$station_dir" 2>/dev/null || true
@@ -704,7 +706,9 @@ hand_station() {
   [[ $was != "$target" || $(stat -c %a -- "$station_dir") != 700 ]] || return 0
   empty_dir "$station_dir" || empty=0
   # shellcheck disable=SC2016 # Expanded by the helper's shell.
-  as_root --entrypoint sh -v "$station_dir:/target" -- -c 'chown -R -h "$1" "$2" && chmod 0700 "$2"' hand "$target" /target \
+  as_root --entrypoint sh -v "$station_dir:/target" -- \
+    -c 'find "$2" \( -path "$2/containers/home" -o -path "$2/containers/lib" \) -prune -o -exec chown -h "$1" {} + && chmod 0700 "$2"' \
+    hand "$target" /target \
     >/dev/null 2>&1 || die "cannot hand $station_dir to $user_label"
   if [[ $was != "$target" ]] && ((!empty)); then
     printf 'Handed %s and its content to %s (it belonged to uid %s gid %s).\n' "$station_dir" "$user_label" "${was%:*}" "${was#*:}"
