@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { errorText, WriteRefused } from '../shared/contract.ts';
+import { errorText } from '../shared/contract.ts';
 import type { JobDetail, ListFailure } from '../shared/contract.ts';
 import { isoTime, jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
@@ -15,7 +15,7 @@ import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, dateTime, durationLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
-import { fetchWithLogin } from './host-login.ts';
+import { HostError, hostJson, writeRefused } from './host-login.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { listWorkflows } from './workflow-client.ts';
 import type { WorkflowList } from './workflow-client.ts';
@@ -128,38 +128,14 @@ function statusSummary(labels: readonly string[]) {
 /** The status a list row shows: 等待答复 for a job waiting for the owner's answer, else the AIHub's. */
 const rowStatus = (row: Row) => row.awaiting && !endedStatus(row.status) ? 'awaiting_owner' : row.status;
 
-/** A request the workstation answered with an HTTP error, by its status. */
-class RequestFailed extends Error {
-  readonly status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
 
 /**
  * One request to the workstation's work-item API: a GET, or a POST of `body`. A refusal's own text (pf's wording included)
- * is what the owner acts on. A write the workstation marks `outcome: 'refused'` wrote nothing and throws WriteRefused;
- * any other failed write may have taken effect.
+ * is what the owner acts on. A write the workstation marks `outcome: 'refused'` wrote nothing (writeRefused); any other
+ * failed write may have taken effect.
  */
-async function request(path: string, { body, signal }: { body?: unknown; signal?: AbortSignal } = {}) {
-  const write = body !== undefined;
-  let response: Response;
-  try {
-    response = await fetchWithLogin(path, {
-      method: write ? 'POST' : 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-      ...(write ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    throw new Error(write ? '主机请求未收到响应，请刷新核对结果。' : '无法连接主机，请稍后重试。', { cause: error });
-  }
-  const data = record(await response.json().catch(() => null));
-  if (response.ok) return data;
-  const message = response.status === 401 ? '主机登录已失效，请重新登录。'
-    : typeof data.error === 'string' && data.error.trim() ? data.error.slice(0, 2000) : `主机请求失败（HTTP ${response.status}）。`;
-  throw write && data.outcome === 'refused' ? new WriteRefused(message) : new RequestFailed(message, response.status);
-}
+const request = (path: string, { body, signal }: { body?: unknown; signal?: AbortSignal } = {}) =>
+  hostJson(path, { signal, ...(body !== undefined ? { method: 'POST', body } : {}) });
 
 /** The Cell a work item runs in, and the workspace whose scope the workstation checks it against. */
 const cellQuery = (wi: string, profile: string, workspace: string | undefined) => ({ wi, profile, ...(workspace ? { workspace } : {}) });
@@ -274,7 +250,7 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
     let data: Record<string, unknown>;
     try { data = await request(path, { signal }); } catch (error) {
       // Not in this Cell, or in a project of it outside the scope: try the next one.
-      if (error instanceof RequestFailed && (error.status === 404 || error.status === 403)) continue;
+      if (error instanceof HostError && (error.status === 404 || error.status === 403)) continue;
       throw error;
     }
     const row = parseRow(data.item, false);
@@ -519,8 +495,8 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
       } });
     } catch (error) {
       if (!closed.current) {
-        setState(error instanceof WriteRefused ? { error: '主机拒绝创建工单。', detail: error.message } : { error: errorText(error), unknown: true });
-      } else if (error instanceof WriteRefused) toast(`主机拒绝创建工单：${error.message}`, { tone: 'error' });
+        setState(writeRefused(error) ? { error: '主机拒绝创建工单。', detail: error.message } : { error: errorText(error), unknown: true });
+      } else if (writeRefused(error)) toast(`主机拒绝创建工单：${error.message}`, { tone: 'error' });
       else {
         toast(unknownText, { tone: 'error' });
         onUnknown();
