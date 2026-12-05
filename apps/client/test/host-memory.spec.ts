@@ -39,8 +39,8 @@ test('a host-memory frame on the page stream shows one toast per OOM kill count'
   const toasts = () => page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts);
 
   // A terminal opens the page's stream; its echo shows when the frames sent before it have been read.
-  await page.getByRole('button', { name: 'Shell', exact: true }).click();
-  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  await page.getByRole('button', { name: '终端', exact: true }).click();
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('status')).toHaveText('已连接');
   const echo = async (word: string) => {
     await shell.locator('.xterm-helper-textarea').focus();
