@@ -10,6 +10,8 @@ import { Auth, sameOrigin } from './auth.ts';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from './claude-account.ts';
 import { createClientState, maxClientStateRequestBytes } from './client-state.ts';
 import { createDashboardRoute } from './dashboard.ts';
+import { debugPath, handleDebug } from './debug-snapshot.ts';
+import type { DebugSources } from './debug-snapshot.ts';
 import { createDevices } from './devices.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
@@ -73,6 +75,7 @@ const readOnlySession = '工作空间已删除，此会话只读：可以查看�
 const agentRoute = /^\/api\/agent\/([A-Za-z0-9_-]{1,128})(\/lease)?$/;
 
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config)) {
+  const startedAt = Date.now();
   const { state, workspace, web } = config;
   const { executable } = harnesses;
   // PF_STATION_ORIGIN and, while 对外访问 is connected, the tailnet name: each request is answered on the one its
@@ -235,6 +238,16 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   let writes = 0;
   let checkingMaintenance = false;
   let maintenance: { owner: string; expiresAt: number } | undefined;
+
+  // The 调试 panel's readers (debug-snapshot.ts): each reads, none changes what it reads — the lease is compared, never
+  // dropped (currentMaintenance would), and only the hosts already made are listed (hostFor would make one).
+  const debugSources: DebugSources = {
+    startedAt,
+    maintenance: () => checkingMaintenance || (maintenance !== undefined && performance.now() < maintenance.expiresAt),
+    streams: (token, self) => events.debug(token, self),
+    terminals: () => ({ running: workspaceShell.running, detached: workspaceShell.detached }),
+    sessions: () => [...hosts.values()].map(host => host.debug()),
+  };
 
   function currentMaintenance() {
     if (maintenance && performance.now() >= maintenance.expiresAt) maintenance = undefined;
@@ -497,6 +510,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const token = auth.authenticated(req);
     if (!token) throw refused(401, loginRequired, { accepted: false });
     if (path === '/api/workstation/maintenance') return changeMaintenance(req, res, url, token, origin);
+    // A read for the 调试 panel: before write admission, so another method is 405 and a maintenance lease never holds it.
+    if (path === debugPath) return handleDebug(req, res, url, token, debugSources, authorizeRequest);
 
     const agent = method === 'POST' && path === '/api/agent/new' ? null : agentRoute.exec(path);
     let writing = false;

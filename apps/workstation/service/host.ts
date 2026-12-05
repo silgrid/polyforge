@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '@polyforge/shared';
-import type { BackgroundTask, Catalog, HarnessPicks, SessionCommand, SessionCommands } from '@polyforge/shared';
+import type { BackgroundTask, Catalog, DebugSessionRow, HarnessPicks, SessionCommand, SessionCommands } from '@polyforge/shared';
 import { DeliveryRefused } from './adapters/types.ts';
 import type { Adapter, ImageAttachment, PermissionCapability, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
@@ -28,8 +28,9 @@ const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_e
 // `saved` is the call's last stored row. A sub-agent that outlives its call appends one final row. `startedAt` is when
 // the call's first frame arrived (epoch ms).
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
-// `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe).
-type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data; reply?: LiveReply };
+// `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe). `since`: when it was
+// asked for, then when it started (the 调试 panel's, debug()).
+type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data; reply?: LiveReply; since: number };
 type Dialog = { nativeId: string; event: Data; expiresAt?: number };
 /** `seq`: the event's place in the session's journal; a watch's replay of the session's state comes without one. */
 type Listener = (event: Data, seq?: number) => void;
@@ -47,6 +48,8 @@ const queuePreviewText = 200;
 // The adapters word an unexpected exit `<harness> exited (<signal or code>)`: SIGKILL, or 137 from a wrapper whose child
 // was killed, is what the kernel's OOM killer leaves (host-memory.ts tells the pages when it was).
 const killedExit = /\bexited \((?:SIGKILL|137)\)/;
+/** An event type the 调试 panel shows as it is; any other reads `other`. */
+const plainEventType = /^[a-z_]{1,40}$/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
 const restrictedCommands = '受限权限档的会话不提供扩展命令与技能。';
 const startFailure = () => new HttpError(502, 'Could not start the session runtime.', { accepted: false });
@@ -79,6 +82,12 @@ export class SessionHost {
   private readonly dialogs = new Map<string, Dialog>();
   // The runtime's background work still running, by task id. It lives no longer than the runtime that runs it.
   private readonly background = new Map<string, BackgroundTask>();
+  // The 调试 panel's (debug()), each only assigned on a path that already runs: when the runtime last became starting,
+  // ready or retiring; how many starts; the last event and the last exit.
+  private runtimeAt?: number;
+  private starts = 0;
+  private lastEvent?: { type: string; at: number };
+  private lastExit?: { at: number; killed: boolean };
 
   /** `onKilled`: the runtime was killed (SIGKILL), so the host's memory events are read at once rather than at the next poll. */
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string, onKilled?: () => void) {
@@ -112,6 +121,32 @@ export class SessionHost {
 
   /** Whether the live runtime still runs background work (it ends with the runtime). */
   get backgroundRunning(): boolean { return this.background.size > 0; }
+
+  /**
+   * The 调试 panel's row (debug-snapshot.ts): states, counts and times from this host's own fields, read without a call
+   * and changing nothing — not `held` (it asks the runtime for its options), not expireDialogs (it publishes); the queue's
+   * two counts, never its previews. `watchers` counts the listeners: event-stream.ts's watches are the only subscribers,
+   * so another subscriber needs a count of its own here.
+   */
+  debug(): DebugSessionRow {
+    const { slot, turn } = this;
+    const runtime = !slot ? 'none' : slot.retiring ? 'retiring' : slot.runtime ? 'ready' : slot.starting ? 'starting' : 'none';
+    const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : 0;
+    return {
+      id: this.session.id, harness: this.session.harness, kind: this.session.kind === 'workflow-author' ? 'workflow-author' : 'chat',
+      runtime, runtimeSince: runtime === 'none' ? null : this.runtimeAt ?? null, starts: this.starts,
+      turn: !turn ? 'idle' : turn.started ? 'running' : 'waiting', turnSince: turn?.since ?? null,
+      abortRequested: turn?.abortRequested ?? false,
+      queued: count(turn?.queue?.steeringCount) + count(turn?.queue?.followUpCount),
+      tools: [...turn?.tools.values() ?? []].filter(call => !call.ended).length,
+      awaitingInput: [...this.dialogs.values()].filter(dialog => this.dialogActive(dialog)).length,
+      background: this.background.size, watchers: this.listeners.size,
+      busy: { dispatching: this.dispatching, delivering: this.delivering, controlling: this.controlling, forking: this.forkLock !== undefined },
+      journal: { head: this.seq, kept: this.journal.length, bytes: this.journalSize },
+      lastEvent: this.lastEvent ? { ...this.lastEvent } : null,
+      lastExit: this.lastExit ? { ...this.lastExit } : null,
+    };
+  }
 
   /**
    * Stops the session before it is deleted, as pi-web's delete shuts its session down first: its runtime — the turn, an
@@ -379,7 +414,7 @@ export class SessionHost {
     const stateDir = this.store.runtimeDir(this.session.id);
     const wasInterrupted = this.session.inFlight;
     this.store.update(this.session, { inFlight: true });
-    const turn: Turn = { started: false, abortRequested: false, tools: new Map() };
+    const turn: Turn = { started: false, abortRequested: false, tools: new Map(), since: Date.now() };
     this.turn = turn;
     this.dispatching = true;
     void this.dispatch(slot, turn, text, images, stateDir, wasInterrupted);
@@ -482,6 +517,8 @@ export class SessionHost {
 
   private start(slot: RuntimeSlot, stateDir: string): Promise<Runtime> {
     this.slot = slot;
+    this.starts++;
+    this.runtimeAt = Date.now();
     slot.starting = this.initialize(slot, stateDir).finally(() => { slot.starting = undefined; });
     return slot.starting;
   }
@@ -497,6 +534,7 @@ export class SessionHost {
         onEvent: event => this.onEvent(slot, event),
         onExit: error => {
           const killed = killedExit.test(error?.message ?? '');
+          this.lastExit = { at: Date.now(), killed };
           if (killed) this.onKilled?.();
           this.interrupt(slot, killed ? killedMessage : 'Runtime exited before the prompt completed.', true);
         },
@@ -514,6 +552,7 @@ export class SessionHost {
       throw startFailure();
     }
     slot.runtime = runtime;
+    this.runtimeAt = Date.now();
     return runtime;
   }
 
@@ -527,6 +566,7 @@ export class SessionHost {
         return;
       }
       turn.started = true;
+      turn.since = Date.now();
       await runtime.prompt(text, images);
     } catch (error) {
       if (this.turn === turn) {
@@ -618,7 +658,7 @@ export class SessionHost {
           if (!this.turn?.started) {
             const queued = this.turn;
             if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
-            this.turn = { started: true, abortRequested: false, tools: new Map() };
+            this.turn = { started: true, abortRequested: false, tools: new Map(), since: Date.now() };
             if (queued && !queued.abortRequested) {
               this.publish({ type: 'prompt_error', errorMessage: 'A native turn is already running. The prompt was not sent.' });
             }
@@ -787,7 +827,10 @@ export class SessionHost {
     if (exited) {
       this.slot = undefined;
       slot.exited?.();
-    } else slot.retiring = true;
+    } else {
+      slot.retiring = true;
+      this.runtimeAt = Date.now();
+    }
     const running = this.turn !== undefined;
     this.turn = undefined;
     for (const id of this.dialogs.keys()) this.closeDialog(id);
@@ -804,6 +847,7 @@ export class SessionHost {
   }
 
   private publish(event: Data): void {
+    this.lastEvent = { type: typeof event.type === 'string' && plainEventType.test(event.type) ? event.type : 'other', at: Date.now() };
     const seq = ++this.seq;
     const size = JSON.stringify(event).length;
     this.journal.push({ seq, event, size });
