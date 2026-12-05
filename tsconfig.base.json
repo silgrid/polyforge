@@ -1,0 +1,14 @@
+{
+  // The workspaces' shared compiler options (polyforge#286 dev.29): Node 24 runs the TypeScript by type stripping
+  // (erasableSyntaxOnly), a workspace package resolves its siblings' "source" export condition to their .ts
+  // (customConditions; node runs with --conditions=source). Every workspace's tsconfig extends it.
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "erasableSyntaxOnly": true,
+    "customConditions": ["source"],
+    "skipLibCheck": true
+  }
+}

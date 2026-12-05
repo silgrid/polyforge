@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
 )
 
 type w74Signer struct {

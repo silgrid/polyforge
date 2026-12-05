@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { effectiveClaude, runtimeCapability, WriteRefused } from '../src/shared/contract.ts';
+import { PiWeb } from '../src/shared/pi-web.ts';
+import { agentEvent, historyTool, message, randomUuid, sse } from '../src/shared/wire.ts';
+import { Workstation } from '../src/shared/workstation.ts';
+
+test('capability defaults', () => {
+  assert.equal(runtimeCapability('pi', 'unknown'), null);
+  assert.equal(runtimeCapability('claude', 'available'), null);
+  assert.ok(runtimeCapability('claude', 'unknown'));
+  assert.ok(runtimeCapability('unknown', 'available'));
+  // Claude Code runs by the host's harness snapshot: installed, also while an update runs beside it.
+  assert.equal(effectiveClaude('unknown', [{ id: 'claude', state: 'installing', updateStatus: 'updating' }]), 'available');
+  assert.equal(effectiveClaude('unknown', [{ id: 'claude', state: 'installing' }]), 'unavailable');
+  assert.equal(effectiveClaude('unknown', [{ id: 'pi', state: 'ready' }]), 'unknown');
+});
+
+test('SSE decodes fragmented UTF-8 and CRLF and projects documented event fields', async () => {
+  const raw = ': ping\r\n\r\ndata: {"type":"message_update",\r\ndata: "assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"中文"}}\r\n\r\n';
+  const data = new TextEncoder().encode(raw);
+  const stream = new ReadableStream<Uint8Array>({ start(controller) {
+    for (const byte of data) controller.enqueue(Uint8Array.of(byte));
+    controller.close();
+  } });
+  const events: unknown[] = [];
+  for await (const item of sse(stream)) events.push(item);
+  assert.deepEqual(events.map(item => agentEvent(item, 'session')), [{ type: 'delta', index: 0, text: '中文' }]);
+  assert.throws(() => agentEvent({ type: 'connected', sessionId: 'elsewhere', isStreaming: false }, 'session'), /不匹配/);
+  assert.equal(agentEvent({ type: 'heartbeat' }, 'session'), undefined);
+  assert.deepEqual(message({ role: 'assistant', content: [{ type: 'thinking' }, { type: 'text', text: '纯文本' }] }), { role: 'assistant', text: '纯文本' });
+});
+
+test('a reply\'s start carries its stamp, which tells its tokens-per-second measurement from another reply\'s', () => {
+  const at = 1_764_900_000_000;
+  // Pi stamps the message when the request starts; Claude's adapter stamps its reply the same way (adapters/claude.ts).
+  assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: '流' }],
+    timestamp: at, provider: 'zai', model: 'glm-5.3' } }, 's'),
+  { type: 'snapshot', blocks: { 0: '流' }, reply: { timestamp: at, provider: 'zai', model: 'glm-5.3' } });
+  assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [], timestamp: at } }, 's'),
+    { type: 'snapshot', blocks: {}, reply: { timestamp: at } });
+  // Without a time of its own the reply has no stamp; a model name that is no name is left out.
+  assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [], provider: 'p' } }, 's'),
+    { type: 'snapshot', blocks: {} });
+  assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [], timestamp: at, model: 'x'.repeat(129),
+    provider: 7 } }, 's'), { type: 'snapshot', blocks: {}, reply: { timestamp: at } });
+});
+
+test('messages keep a native time and tool rows keep bounded details', () => {
+  assert.deepEqual(message({ role: 'user', content: 'hi', timestamp: 1_796_000_000_000 }), { role: 'user', text: 'hi', timestamp: 1_796_000_000_000 });
+  for (const timestamp of [0, -1, 1.5, '2026-11-30T09:41:00Z', Number.MAX_VALUE]) {
+    assert.deepEqual(message({ role: 'assistant', content: 'x', timestamp }), { role: 'assistant', text: 'x' });
+  }
+  const key = '00000000-0000-4000-8000-000000000001';
+  const agent = { status: 'running', toolCount: 3, tools: [{ name: 'Read', args: { file_path: 'a.md' }, status: 'success' }], result: '进行中' };
+  const diff = { patch: '@@\n-a\n+b', added: 1, removed: 1 };
+  assert.deepEqual(historyTool({ type: 'tool', toolKey: key, toolName: 'Edit', ended: true, isError: false, output: 'ok', args: { file_path: 'a.md' }, diff, agent }, 'row'), {
+    entryId: 'row', key, name: 'Edit', ended: true, status: 'success', result: 'ok', args: { file_path: 'a.md' }, diff, agent,
+  });
+  // Malformed details are dropped one by one; the call itself stays.
+  assert.deepEqual(historyTool({
+    type: 'tool', toolKey: key, toolName: 'Agent', args: 'text', diff: { patch: '@@', added: -1, removed: 0 },
+    agent: { ...agent, tools: [{ name: 'Read', status: 'done' }] },
+  }, 'row'), { entryId: 'row', key, name: 'Agent', status: 'unknown' });
+  assert.equal(historyTool({ type: 'tool', toolKey: key, toolName: 'Big', args: { text: 'x'.repeat(9_000) } }, 'row')?.args, undefined);
+});
+
+test('tool, sub-agent, queue and usage events project their documented fields', () => {
+  const identity = { toolCallId: 'call', toolName: 'Agent' };
+  assert.deepEqual(agentEvent({ type: 'tool_execution_start', ...identity, args: { description: '复核' } }, 's'), {
+    type: 'tool', ...identity, phase: 'start', args: { description: '复核' },
+  });
+  assert.deepEqual(agentEvent({ type: 'tool_execution_end', ...identity, isError: false, result: 'ok', diff: { patch: '@@\n+a', added: 1, removed: 0 } }, 's'), {
+    type: 'tool', ...identity, phase: 'end', output: 'ok', isError: false, diff: { patch: '@@\n+a', added: 1, removed: 0 },
+  });
+  const agent = { status: 'failed', toolCount: 1, tools: [], result: 'Tests failed.' };
+  assert.deepEqual(agentEvent({ type: 'subagent_update', ...identity, agent }, 's'), { type: 'tool', ...identity, phase: 'agent', agent });
+  assert.equal(agentEvent({ type: 'subagent_update', ...identity, agent: { ...agent, status: 'paused' } }, 's'), undefined);
+  assert.deepEqual(agentEvent({ type: 'context_usage', usedTokens: 1550 }, 's'), { type: 'usage', usage: { usedTokens: 1550 } });
+  assert.deepEqual(agentEvent({ type: 'context_usage', contextWindow: 200_000 }, 's'), { type: 'usage', usage: { contextWindow: 200_000 } });
+  assert.equal(agentEvent({ type: 'context_usage', usedTokens: -1, contextWindow: 0 }, 's'), undefined);
+  // Statistics: a part outside the workstation's bounds is left out; statistics alone are a report too.
+  const category = { id: 'system_prompt', name: 'System prompt', tokens: 7105, kind: 'used' };
+  assert.deepEqual(agentEvent({ type: 'context_usage', usedTokens: 5150, stats: {
+    model: 'claude-sonnet-4-5', autoCompact: 167_000, path: '/private',
+    categories: [{ ...category, color: 'promptBorder' }, { ...category, id: 'x'.repeat(65) }, { ...category, kind: 'other' }, ...Array(25).fill(category)],
+    totals: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, cost: 0.00945 },
+  } }, 's'), { type: 'usage', usage: { usedTokens: 5150, stats: {
+    model: 'claude-sonnet-4-5', autoCompact: 167_000, categories: Array(18).fill(category),
+    totals: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, cost: 0.00945 },
+  } } });
+  assert.deepEqual(agentEvent({ type: 'context_usage', stats: { autoCompact: false, totals: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0, cost: -1 } } }, 's'),
+    { type: 'usage', usage: { stats: { autoCompact: false, totals: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 } } } });
+  assert.equal(agentEvent({ type: 'context_usage', stats: { autoCompact: 0, categories: 'rows', totals: { input: -1, output: 0, cacheRead: 0, cacheWrite: 0 } } }, 's'), undefined);
+  assert.deepEqual(agentEvent({ type: 'queue_update', steeringCount: 1, followUpCount: 0, steering: ['先停一下'], followUp: [] }, 's'), {
+    type: 'queue', steeringCount: 1, followUpCount: 0, steering: ['先停一下'], followUp: [],
+  });
+});
+
+test('transport binds authentication, disables redirects and rejects arbitrary IPC operations', async () => {
+  const calls: { path: string; init: RequestInit }[] = [];
+  const fetchImpl: typeof fetch = async (input, init = {}) => {
+    const path = new URL(String(input)).pathname;
+    calls.push({ path, init });
+    if (path === '/api/web-auth') return init.method === 'POST'
+      ? Response.json({ ok: true }, { headers: { 'set-cookie': 'pi_web_session=test.token; Secure; HttpOnly' } })
+      : Response.json({ enabled: true, authenticated: true });
+    if (path === '/api/sessions') return Response.json({ sessions: [{ id: 'test-session', harness: 'pi' }, { id: '../agent/new', harness: 'pi' }] });
+    return Response.json({ available: true });
+  };
+  const ws = new Workstation(url => new PiWeb(url, false, fetchImpl), () => undefined);
+  const connection = await ws.call('connect', { address: 'https://host.local', auth: 'cookie', password: 'secret' });
+  assert.ok(connection.ok && connection.value && typeof connection.value === 'object' && 'key' in connection.value);
+  const { key, list } = connection.value;
+  assert.deepEqual(list.sessions.map(item => item.id), ['test-session']);
+  assert.equal((await ws.call('history', { key, id: '../agent/new' })).ok, false);
+  assert.equal((await ws.call('fetch', { key, id: 'test-session', path: '/api/files' })).ok, false);
+  assert.equal((await ws.call('send', { key, id: 'test-session', text: 'test' })).ok, false);
+  assert.equal(calls.length, 4);
+  assert.ok(calls.every(entry => entry.init.redirect === 'error' && entry.init.credentials === 'omit'));
+  assert.equal(new Headers(calls[2].init.headers).get('cookie'), 'pi_web_session=test.token');
+  ws.close();
+  assert.equal((await ws.call('list', { key })).ok, false);
+});
+
+test('randomUuid makes distinct RFC 4122 v4 ids without crypto.randomUUID (absent outside a secure context)', () => {
+  Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+  try {
+    const ids = Array.from({ length: 200 }, () => randomUuid());
+    for (const id of ids) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(new Set(ids).size, ids.length);
+  } finally {
+    delete (crypto as { randomUUID?: unknown }).randomUUID;
+  }
+  assert.equal(typeof crypto.randomUUID, 'function');
+});
+
+test('a lost login on the jobs, the tasks, the running count or an answer is the login\'s error, not a read or answer failure', async () => {
+  const api = new PiWeb('https://work.example', false, async () => Response.json({}, { status: 401 }));
+  const expired = { status: 401, message: '主机认证失败或已过期，请重新连接。' };
+  await assert.rejects(api.jobs(), expired);
+  await assert.rejects(api.tasks(), expired);
+  await assert.rejects(api.runningJobs(), expired);
+  await assert.rejects(api.jobAnswer('wi_A1', 'lab', '答复'), expired);
+});
+
+test('a steer the runtime refuses before writing reads as its reason: Claude\'s own turn, or Claude not ready yet', async () => {
+  for (const [reason, text] of [['claude-self-started', '这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。'],
+    ['claude-steer-not-ready', 'Claude 还没准备好接收插话，请稍后再发。']]) {
+    const api = new PiWeb('https://work.example', false, async () => Response.json({ accepted: false, reason }, { status: 409 }));
+    await assert.rejects(api.command('s1', { type: 'prompt', message: '插话', streamingBehavior: 'steer' }),
+      (error: Error) => error instanceof WriteRefused && error.message === text);
+  }
+});

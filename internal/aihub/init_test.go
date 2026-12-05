@@ -1,13 +1,19 @@
 package aihub
 
 // init_test.go — polyforge#176 (84-components-C): the local init entry
-// `pf aihub init` — the ticket's settled Q1 shape. One function,
-// TestAihubInit: the plaintext lands in the 0600 --key-out file and
-// matches the store's unrevoked key; a step or task environment is
-// refused; a retry reissues (Q2) without duplicating the user; the
-// bootstrap-admin key file is neither read nor written; the entry
-// refuses beside a live server's lock; the plaintext never reaches
-// stdout.
+// `pf aihub init` — the ticket's settled Q1 shape. TestAihubInit: the
+// plaintext lands in the 0600 --key-out file and matches the store's
+// unrevoked key; a step or task environment is refused; a retry
+// reissues (Q2) without duplicating the user; the bootstrap-admin key
+// file is neither read nor written; the entry refuses beside a live
+// server's lock; the plaintext never reaches stdout.
+//
+// TestAihubInitIdentityFlags — polyforge#286 (the host's built-in
+// AIHub, P0 G1): the defaults are exactly the dist workstation's
+// identity (writer, project workstation, the fixed key name); the
+// built-in hub's flags create an admin with no project, found again by
+// its email; every init records schema.json (one path: no caller opts
+// out).
 
 import (
 	"bytes"
@@ -202,6 +208,169 @@ func TestAihubInit(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(dir, "aihub.db")); !os.IsNotExist(err) {
 			t.Fatalf("the refusal must happen before the store is opened: %v", err)
+		}
+	})
+}
+
+// initIdentity reads the store's one user, its unrevoked key names and
+// its project memberships.
+func initIdentity(t *testing.T, dataDir string) (role, name, email string, keys, memberships []string) {
+	t.Helper()
+	db, err := core.Open(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var id string
+	if err := db.QueryRow(`SELECT id, role, display_name, email FROM users`).Scan(&id, &role, &name, &email); err != nil {
+		t.Fatalf("the store must carry exactly one user: %v", err)
+	}
+	for q, out := range map[string]*[]string{
+		`SELECT name FROM api_keys WHERE user_id=?1 AND revoked_at IS NULL ORDER BY name`:                                          &keys,
+		`SELECT p.name || ':' || m.role FROM project_members m JOIN projects p ON p.id=m.project_id WHERE m.user_id=?1 ORDER BY 1`: &memberships,
+	} {
+		rows, err := db.Query(q, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				t.Fatal(err)
+			}
+			*out = append(*out, v)
+		}
+		rows.Close()
+	}
+	return role, name, email, keys, memberships
+}
+
+func TestAihubInitIdentityFlags(t *testing.T) {
+	t.Run("the defaults are the dist workstation's identity", func(t *testing.T) {
+		dir := t.TempDir()
+		if code, out, errb := initRun(t, dir, filepath.Join(t.TempDir(), "k")); code != 0 {
+			t.Fatalf("init: %d\n%s%s", code, out, errb)
+		}
+		role, name, email, keys, members := initIdentity(t, dir)
+		if role != "writer" || name != InitUserDisplayName || email != InitUserEmail ||
+			strings.Join(keys, ",") != InitKeyName || strings.Join(members, ",") != InitProjectName+":maintainer" {
+			t.Fatalf("identity = role %s, name %s, email %s, keys %v, memberships %v — want the dist workstation's", role, name, email, keys, members)
+		}
+		// the default run records every embedded version, and the store
+		// passes the migrate check and the server's start gate
+		embedded, _ := embeddedVersions()
+		if got := recordedSchema(t, dir); strings.Join(got, ",") != strings.Join(embedded, ",") {
+			t.Fatalf("schema.json = %v, want %v", got, embedded)
+		}
+		if code, out, errb := migrateRun(t, "--data-dir", dir, "--check"); code != 0 {
+			t.Fatalf("migrate --check after the default init: %d\n%s%s", code, out, errb)
+		}
+		if err := schemaGate(dir); err != nil {
+			t.Fatalf("the start gate must pass on the default init's store: %v", err)
+		}
+	})
+
+	t.Run("the built-in hub's flags: an admin, no project, found again by its email", func(t *testing.T) {
+		dir := t.TempDir()
+		args := func(display string) []string {
+			return []string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--email", "owner@builtin.polyforge.local",
+				"--display-name", display, "--role", "admin", "--project", "", "--key-name", "builtin-owner"}
+		}
+		var out, errb bytes.Buffer
+		if code := initMain(args("Ada Owner"), nil, &out, &errb); code != 0 {
+			t.Fatalf("init: %d\n%s%s", code, out.String(), errb.String())
+		}
+		role, name, email, keys, members := initIdentity(t, dir)
+		if role != "admin" || name != "Ada Owner" || email != "owner@builtin.polyforge.local" || strings.Join(keys, ",") != "builtin-owner" || len(members) != 0 {
+			t.Fatalf("identity = role %s, name %s, email %s, keys %v, memberships %v", role, name, email, keys, members)
+		}
+		db, err := core.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var projects int
+		_ = db.QueryRow(`SELECT COUNT(*) FROM projects`).Scan(&projects)
+		db.Close()
+		if projects != 0 {
+			t.Fatalf("an empty --project must create no project (found %d)", projects)
+		}
+		// the schema set: every embedded version from v0.3.0 on
+		embedded, _ := embeddedVersions()
+		got, ok, err := readSchema(dir)
+		if err != nil || !ok || strings.Join(got, ",") != strings.Join(embedded, ",") {
+			t.Fatalf("schema.json = %v (exists %v, %v), want %v", got, ok, err, embedded)
+		}
+		fi, err := os.Stat(filepath.Join(dir, schemaFile))
+		if err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("schema.json mode = %v (%v), want 0600", fi.Mode().Perm(), err)
+		}
+		// a re-run (a renamed owner) finds the same user; the same-named
+		// key is revoked and reissued
+		out.Reset()
+		errb.Reset()
+		if code := initMain(args("Renamed"), nil, &out, &errb); code != 0 {
+			t.Fatalf("re-run: %d\n%s%s", code, out.String(), errb.String())
+		}
+		if !strings.Contains(out.String(), "already there") {
+			t.Fatalf("the re-run must report the found user: %q", out.String())
+		}
+		if _, name, _, keys, _ := initIdentity(t, dir); name != "Ada Owner" || len(keys) != 1 {
+			t.Fatalf("the re-run must keep the one user and one live key: name %s keys %v", name, keys)
+		}
+	})
+
+	t.Run("a --key-out in a missing directory is refused before anything is written", func(t *testing.T) {
+		dir := t.TempDir()
+		var out, errb bytes.Buffer
+		if code := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "absent", "k")}, nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "--key-out") {
+			t.Fatalf("a missing key directory: %d %q, want exit 2 naming --key-out", code, errb.String())
+		}
+		if _, err := os.Stat(filepath.Join(dir, "aihub.db")); !os.IsNotExist(err) {
+			t.Fatalf("the refusal must open no store: %v", err)
+		}
+	})
+
+	t.Run("a bad --role is refused before the store is opened", func(t *testing.T) {
+		dir := t.TempDir()
+		var out, errb bytes.Buffer
+		if code := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--role", "owner"}, nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "--role") {
+			t.Fatalf("--role owner: %d %q, want exit 2 naming --role", code, errb.String())
+		}
+		if _, err := os.Stat(filepath.Join(dir, "aihub.db")); !os.IsNotExist(err) {
+			t.Fatalf("a refused --role must open no store: %v", err)
+		}
+	})
+
+	t.Run("a failed init on a new store leaves its schema set recorded", func(t *testing.T) {
+		// the identity transaction fails after core.Open created the
+		// database: the store must still carry schema.json, or every later
+		// `migrate --check` refuses it as unrecorded
+		dir := t.TempDir()
+		var out, errb bytes.Buffer
+		if code := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--project", "Bad Name"}, nil, &out, &errb); code != 1 {
+			t.Fatalf("init --project 'Bad Name': %d %q, want exit 1", code, errb.String())
+		}
+		if _, err := os.Stat(filepath.Join(dir, dbFile)); err != nil {
+			t.Fatalf("the failed init must have opened the store: %v", err)
+		}
+		if code, out, errb := migrateRun(t, "--data-dir", dir, "--check"); code != 0 {
+			t.Fatalf("migrate --check after a failed init: %d\n%s%s", code, out, errb)
+		}
+	})
+
+	t.Run("an orphan schema.json without a database is replaced by the embedded set", func(t *testing.T) {
+		// a killed init can leave schema.json before core.Open created the
+		// database; a pf with another embedded set must still initialize
+		dir := t.TempDir()
+		if err := writeSchema(dir, []string{"v0.99.0"}); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, errb := initRun(t, dir, filepath.Join(t.TempDir(), "k")); code != 0 {
+			t.Fatalf("init over an orphan schema.json: %d\n%s%s", code, out, errb)
+		}
+		embedded, _ := embeddedVersions()
+		if got := recordedSchema(t, dir); strings.Join(got, ",") != strings.Join(embedded, ",") {
+			t.Fatalf("schema.json = %v, want %v", got, embedded)
 		}
 	})
 }

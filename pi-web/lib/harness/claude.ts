@@ -583,9 +583,10 @@ export function createClaudeAdapter(): HarnessAdapter {
 
 /**
  * The auth write (85a2 AC6): the credential lands in the native env block
- * of the target's settings.json — the interactive session's
- * $CLAUDE_CONFIG_DIR/settings.json, or a Cell's claude-config/settings.json
- * (the caller resolves the dir; the client never sends a path). The file's
+ * of the settings.json of the config dir the caller's context resolves —
+ * the account route's one target is the operator's $HOME/.claude, the dir
+ * every Cell's claude steps run on (polyforge#292), resolved with pi-web's
+ * own CLAUDE_CONFIG_DIR left out; the client never sends a path. The file's
  * other keys are kept, an existing file whose top level is not a recognized
  * JSON object is refused (never overwritten), the write is atomic and
  * 0600, and the value never appears in the result.

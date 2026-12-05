@@ -9,7 +9,6 @@ import test from "node:test";
 
 const {
   claudeApprovalModeName,
-  accountTargetName,
   pluginRowName,
   DENY_INSTEAD_OF_PROMPTING,
 } = await import("./settings-display-names.ts");
@@ -36,18 +35,6 @@ test("an unknown approval mode keeps its id instead of rendering an empty name",
 test("denyInsteadOfPrompting has a display name and keeps its raw key", () => {
   assert.ok(DENY_INSTEAD_OF_PROMPTING.labelKey, "the switch shows the raw key as its label");
   assert.equal(DENY_INSTEAD_OF_PROMPTING.id, "denyInsteadOfPrompting");
-});
-
-test("an account credential target reads as 交互会话 or Cell <profile>, never the raw profile alone", () => {
-  const interactive = accountTargetName("interactive");
-  assert.ok(interactive.labelKey, "interactive has no display name");
-  assert.equal(interactive.id, "interactive");
-
-  const cell = accountTargetName("default");
-  assert.ok(cell.labelKey, "a Cell profile has no display name");
-  assert.deepEqual(cell.params, { name: "default" }, "the Cell's own name is not passed to its display name");
-  assert.equal(cell.id, "default");
-  assert.notEqual(cell.labelKey, interactive.labelKey, "a Cell and the interactive session share one display name");
 });
 
 test("a plugin row leads with its package name, never the whole install path", () => {

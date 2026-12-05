@@ -14,25 +14,47 @@ below as a blocking finding.
 - **Resumable capsules.** Every work item has a complete capsule and can resume
   from any stage. Shutdown is designed as crash-equals-shutdown; the kill -9
   chaos tests must keep passing.
-- **Runtime locking.** One actor (mailbox + goroutine) per work item owns
-  its state. The job-table lock only guards shared data and no I/O happens
-  while it is held.
-- **No aihub credentials in step agents.** Memory reads and writes go through
-  the daemon. A new daemon or aihub entry point states whether a step agent
+- **Runtime locking.** One serial queue per work item owns its state: every
+  operation that changes it is one turn of that queue, and the turns run one
+  at a time. Shared tables are read and written with no `await` in between,
+  and no invariant spans an `await` outside a turn of the work item's own
+  queue; a lock held across I/O guards one resource and is never taken
+  inside another.
+- **No aihub credentials in step agents.** A step agent holds only the local
+  token the station mints for its one dispatch; memory reads and writes go
+  through the station. A new station or aihub entry point states whether a step agent
   can reach it; an unstated one is a finding.
-- **Supervision.** The daemon is kept alive by tmux on a host (containers have no
-  systemd) and by `pf supervise` inside the workstation container
-  (docs/workstation.md), and inherits only allowlisted environment variables.
+- **Supervision.** The workstation launcher keeps the station alive: it starts
+  the station, restarts it when it exits and stops it — no `pf` verb and no
+  session supervises it. A step or task process the station spawns inherits
+  only allowlisted environment variables.
 - **No backward-compatibility code.** No compat shims, dual paths or
   legacy fallbacks: when behavior changes, the old shape is deleted. The one
   exception is transition code a safe rollback needs, and it must state the
   condition under which it is deleted.
 - **doctor and workspace layout.** `pf doctor`'s checks and the `pf init` /
   workspace conventions stay; a simplification changes only their
-  implementation.
-- **Release and deploy.** The aihub server (`pf aihub`) ships before
-  `tools/install.sh`; `.polyforge/release.sh` and `.polyforge/deploy.sh`
-  are the only entry points.
+  implementation. A check whose object is deleted goes with it: its row,
+  and its line in the doctor verb's enumeration, are deleted in the same
+  change.
+- **Release and deploy.** The shared aihub server (the `aihub` binary,
+  `cmd/aihub`, shipped as an image) ships before the hosts' Bundles of the
+  same release; `.polyforge/release.sh` and `.polyforge/deploy.sh` are its
+  only entry points. A host's built-in AIHub is never deployed: it ships
+  as `station/aihub/aihub` inside the host Bundle (`pf aihub` hands its
+  arguments to it) and changes only through the Bundle runtime's
+  transaction (snapshot → `pf aihub migrate` → start → commit, or
+  restore), which keeps server-before-client by migrating and starting
+  the hub before the same release's station. A `deploy/sql/<version>`
+  directory is written once and must pass both executors, deploy.sh's
+  and `pf aihub migrate`. A data change an older AIHub cannot read ships
+  as a `deploy/sql/<version>` directory even when no column or table
+  changes — a new value in an existing column, a new memory type, a
+  stored shape an older reader rejects: a rollback to an older Bundle
+  keeps the built-in hub's data only when the older AIHub refuses a store
+  it cannot read, and its one signal is `aihub-schema-newer`, a version
+  in `schema.json` it does not embed; a change outside a version reaches
+  that AIHub unannounced.
 - **Coupled obligations.** A plan names, for every file it writes, the
   documents, tables and projection rules that must change with it (or an
   explicit none with a reason). A new file has no incoming references, so a

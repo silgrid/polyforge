@@ -1,0 +1,29 @@
+{
+  "name": "@polyforge/pf-core",
+  "version": "0.0.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "description": "The TS pf's shared library: the Go pf's outside contract (wire types, error codes, crash points, UDS routes, PF_* env), the Go-style JSON encoder, the yaml.v3 parsing port and the workflow lane loader (polyforge#286 dev.29)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "default": "./dist/index.mjs"
+    },
+    "./*": {
+      "source": "./src/*/index.ts",
+      "default": "./dist/*.mjs"
+    }
+  },
+  "scripts": {
+    "gen:contract": "node scripts/gen-contract.ts",
+    "check:contract": "node scripts/gen-contract.ts --check",
+    "test": "npm run test:unit",
+    "test:unit": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "check:mutants": "node scripts/check-mutants.ts"
+  }
+}

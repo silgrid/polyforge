@@ -1,6 +1,6 @@
 package test
 
-// carries: docs/reference/workflow-contract.md, docs/bundles.md, docs/reference/config.md, internal/polyforge/cli/config_yaml_edit.go, workflows/_schema/workflow-1.schema.json, internal/contracttest/rewind_only_contract_test.go
+// carries: docs/reference/workflow-contract.md, docs/bundles.md, docs/reference/config.md, packages/pf-cli/src/verbs/config/yaml.ts, workflows/_schema/workflow-1.schema.json, internal/contracttest/rewind_only_contract_test.go
 
 // rewind_only_contract_test.go (polyforge#116, AC4): the `rewind_only`
 // step key is one contract across its four faces — the lane schema's
@@ -57,7 +57,7 @@ var pf116Wants = map[string][]string{
 		"a step not declared skippable runs on every round of the work item",
 		"naming `skippable: true` and that such a step cannot be switched off",
 	},
-	"internal/polyforge/cli/config_yaml_edit.go": {
+	"packages/pf-cli/src/verbs/config/yaml.ts": {
 		"a step its lane does not declare skippable cannot be switched off",
 	},
 }
@@ -71,7 +71,7 @@ var pf116Banned = map[string][]string{
 		"skippable always runs",
 		"such a step always runs;",
 	},
-	"internal/polyforge/cli/config_yaml_edit.go": {
+	"packages/pf-cli/src/verbs/config/yaml.ts": {
 		"skippable always runs",
 	},
 }

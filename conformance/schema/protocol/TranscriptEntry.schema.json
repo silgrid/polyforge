@@ -1,0 +1,50 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/TranscriptEntry.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "at": {
+      "type": "string"
+    },
+    "full_chars": {
+      "type": "integer"
+    },
+    "input": {
+      "type": "string"
+    },
+    "is_error": {
+      "type": "boolean"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "seq": {
+      "type": "integer"
+    },
+    "spawn": {
+      "type": "integer"
+    },
+    "text": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "string"
+    },
+    "tool_call_id": {
+      "type": "string"
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "kind",
+    "role",
+    "seq",
+    "spawn"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.TranscriptEntry",
+  "type": "object"
+}

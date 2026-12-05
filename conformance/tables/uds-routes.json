@@ -1,0 +1,465 @@
+{
+  "comment": "The Go daemon's UDS route table (polyforge#286 dev.29 A0): every mux registration of internal/polyforge/daemon. host = the machine mux (Host.handler, lifecycleRoutes), whose catch-all \"/\" forwards to the routed Cell's own table (cell = Daemon.routes). Written by PF_WRITE_CONTRACT_TABLES=1 go test ./conformance/go/contracttables (from the repository root), then node packages/pf-core/scripts/gen-contract.ts.",
+  "source": "internal/polyforge/daemon/*.go (non-test), mux.HandleFunc/Handle",
+  "routes": [
+    {
+      "layer": "host",
+      "method": "GET",
+      "path": "/profiles",
+      "pattern": "GET /profiles",
+      "handler": "h.profilesRoute",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:626"
+    },
+    {
+      "layer": "host",
+      "method": "GET",
+      "path": "/ops/unclassified",
+      "pattern": "GET /ops/unclassified",
+      "handler": "h.unclassifiedRoute",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:629"
+    },
+    {
+      "layer": "host",
+      "method": "GET",
+      "path": "/status",
+      "pattern": "GET /status",
+      "handler": "h.statusRoute",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:630"
+    },
+    {
+      "layer": "host",
+      "method": "POST",
+      "path": "/ops/config",
+      "pattern": "POST /ops/config",
+      "handler": "h.opsConfigRoute",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:631"
+    },
+    {
+      "layer": "host",
+      "method": "POST",
+      "path": "/ops/drain",
+      "pattern": "POST /ops/drain",
+      "handler": "h.opsDrainRoute",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:632"
+    },
+    {
+      "layer": "host",
+      "method": "POST",
+      "path": "/ops/restart",
+      "pattern": "POST /ops/restart",
+      "handler": "h.opsRestartRoute",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:636"
+    },
+    {
+      "layer": "host",
+      "method": "POST",
+      "path": "/shutdown",
+      "pattern": "POST /shutdown",
+      "handler": "h.shutdownRoute",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:637"
+    },
+    {
+      "layer": "host",
+      "method": "",
+      "path": "/aihub/{path...}",
+      "pattern": "/aihub/{path...}",
+      "handler": "h.proxyRoute",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:638"
+    },
+    {
+      "layer": "host",
+      "method": "GET",
+      "path": "/decisions",
+      "pattern": "GET /decisions",
+      "handler": "h.defaultCellRoute",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:643"
+    },
+    {
+      "layer": "host",
+      "method": "POST",
+      "path": "/decisions/dismiss",
+      "pattern": "POST /decisions/dismiss",
+      "handler": "h.defaultCellRoute",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:644"
+    },
+    {
+      "layer": "host",
+      "method": "",
+      "path": "/",
+      "pattern": "/",
+      "handler": "h.forward",
+      "func": "(*Host).handler",
+      "site": "internal/polyforge/daemon/cells.go:645"
+    },
+    {
+      "layer": "host",
+      "method": "POST",
+      "path": "/profiles",
+      "pattern": "POST /profiles",
+      "handler": "h.addProfileRoute",
+      "func": "(*Host).lifecycleRoutes",
+      "site": "internal/polyforge/daemon/lifecycle.go:125"
+    },
+    {
+      "layer": "host",
+      "method": "PATCH",
+      "path": "/profiles/{profile}",
+      "pattern": "PATCH /profiles/{profile}",
+      "handler": "h.updateProfileRoute",
+      "func": "(*Host).lifecycleRoutes",
+      "site": "internal/polyforge/daemon/lifecycle.go:126"
+    },
+    {
+      "layer": "host",
+      "method": "DELETE",
+      "path": "/profiles/{profile}",
+      "pattern": "DELETE /profiles/{profile}",
+      "handler": "h.removeProfileRoute",
+      "func": "(*Host).lifecycleRoutes",
+      "site": "internal/polyforge/daemon/lifecycle.go:127"
+    },
+    {
+      "layer": "host",
+      "method": "POST",
+      "path": "/profiles/{profile}/cleanup",
+      "pattern": "POST /profiles/{profile}/cleanup",
+      "handler": "h.cleanupProfileRoute",
+      "func": "(*Host).lifecycleRoutes",
+      "site": "internal/polyforge/daemon/lifecycle.go:128"
+    },
+    {
+      "layer": "host",
+      "method": "POST",
+      "path": "/profiles/{profile}/verify-key",
+      "pattern": "POST /profiles/{profile}/verify-key",
+      "handler": "h.verifyKeyRoute",
+      "func": "(*Host).lifecycleRoutes",
+      "site": "internal/polyforge/daemon/lifecycle.go:129"
+    },
+    {
+      "layer": "host",
+      "method": "POST",
+      "path": "/config/reload",
+      "pattern": "POST /config/reload",
+      "handler": "h.configReloadRoute",
+      "func": "(*Host).lifecycleRoutes",
+      "site": "internal/polyforge/daemon/lifecycle.go:130"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/jobs/{wi}/answer",
+      "pattern": "POST /jobs/{wi}/answer",
+      "handler": "d.answerRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:114"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/jobs/{wi}/claim",
+      "pattern": "POST /jobs/{wi}/claim",
+      "handler": "d.submitRoute()",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:115"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/jobs/{wi}/adopt",
+      "pattern": "POST /jobs/{wi}/adopt",
+      "handler": "d.adoptRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:119"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/jobs/{wi}/resume-paused",
+      "pattern": "POST /jobs/{wi}/resume-paused",
+      "handler": "d.resumePausedRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:125"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/jobs/{wi}/pause",
+      "pattern": "POST /jobs/{wi}/pause",
+      "handler": "d.pauseRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:126"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/jobs/{wi}/wrap",
+      "pattern": "POST /jobs/{wi}/wrap",
+      "handler": "d.wrapRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:127"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/status",
+      "pattern": "GET /status",
+      "handler": "d.statusRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:128"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/profiles",
+      "pattern": "GET /profiles",
+      "handler": "d.profilesRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:129"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/models",
+      "pattern": "GET /models",
+      "handler": "d.modelsRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:135"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/ops/config",
+      "pattern": "POST /ops/config",
+      "handler": "d.opsConfigRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:136"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/config/reload",
+      "pattern": "POST /config/reload",
+      "handler": "d.configReloadRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:140"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/config/check",
+      "pattern": "POST /config/check",
+      "handler": "d.configCheckRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:141"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/shutdown",
+      "pattern": "POST /shutdown",
+      "handler": "d.shutdownRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:142"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/machine/role",
+      "pattern": "POST /machine/role",
+      "handler": "d.machineRoleRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:146"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/messages/{id}/analyze",
+      "pattern": "POST /messages/{id}/analyze",
+      "handler": "d.analyzeRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:153"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/messages/{id}/prompt",
+      "pattern": "POST /messages/{id}/prompt",
+      "handler": "d.promptRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:159"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/jobs/{wi}/watch",
+      "pattern": "GET /jobs/{wi}/watch",
+      "handler": "d.watchSnapshotRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:164"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/jobs/{wi}/overrides",
+      "pattern": "GET /jobs/{wi}/overrides",
+      "handler": "d.overrideViewRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:168"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/jobs/{wi}/overrides",
+      "pattern": "POST /jobs/{wi}/overrides",
+      "handler": "d.overrideWriteRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:169"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/jobs/{wi}/params",
+      "pattern": "GET /jobs/{wi}/params",
+      "handler": "d.paramsViewRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:172"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/jobs/{wi}/artifact",
+      "pattern": "GET /jobs/{wi}/artifact",
+      "handler": "d.artifactRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:173"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/jobs/{wi}/transcript",
+      "pattern": "GET /jobs/{wi}/transcript",
+      "handler": "d.transcriptRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:178"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/decisions",
+      "pattern": "GET /decisions",
+      "handler": "d.decisionsRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:179"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/decisions/dismiss",
+      "pattern": "POST /decisions/dismiss",
+      "handler": "d.decisionsDismissRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:180"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/step/call",
+      "pattern": "POST /step/call",
+      "handler": "d.stepCallRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:183"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/task/spawn",
+      "pattern": "POST /task/spawn",
+      "handler": "d.taskSpawnRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:188"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/task/list",
+      "pattern": "GET /task/list",
+      "handler": "d.taskListRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:189"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/task/show/{id}",
+      "pattern": "GET /task/show/{id}",
+      "handler": "d.taskShowRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:190"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/task/cancel/{id}",
+      "pattern": "POST /task/cancel/{id}",
+      "handler": "d.taskCancelRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:191"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/task/memories/search",
+      "pattern": "GET /task/memories/search",
+      "handler": "d.taskSearchRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:192"
+    },
+    {
+      "layer": "cell",
+      "method": "GET",
+      "path": "/task/memories/{id}",
+      "pattern": "GET /task/memories/{id}",
+      "handler": "d.taskMemoryRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:193"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/analysis/enqueue",
+      "pattern": "POST /analysis/enqueue",
+      "handler": "d.analysisEnqueueRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:199"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/analysis/redo",
+      "pattern": "POST /analysis/redo",
+      "handler": "d.analysisRedoRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:205"
+    },
+    {
+      "layer": "cell",
+      "method": "POST",
+      "path": "/task/analysis-write",
+      "pattern": "POST /task/analysis-write",
+      "handler": "d.taskAnalysisWriteRoute",
+      "func": "(*Daemon).routes",
+      "site": "internal/polyforge/daemon/routes.go:213"
+    }
+  ]
+}

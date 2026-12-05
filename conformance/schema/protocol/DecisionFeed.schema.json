@@ -1,0 +1,24 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/DecisionFeed.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "attention": {
+      "type": "integer"
+    },
+    "decisions": {
+      "items": {
+        "$ref": "Decision.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "attention",
+    "decisions"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.DecisionFeed",
+  "type": "object"
+}

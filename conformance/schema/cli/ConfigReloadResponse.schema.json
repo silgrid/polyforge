@@ -1,0 +1,38 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/ConfigReloadResponse.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "outcomes": {
+      "items": {
+        "$ref": "ConfigKeyOutcome.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "overridden": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "pending": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "outcomes"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.ConfigReloadResponse",
+  "type": "object"
+}

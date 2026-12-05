@@ -25,7 +25,7 @@ Pi Web は [Polyforge](https://github.com/silgrid/polyforge) の Web ワーク�
 
 > **⚠️ 公開に関する警告。** `pi-web` はデフォルトで `127.0.0.1` のみをリッスンします。`pi-web -H 0.0.0.0` / `npm run start:lan` は `PI_WEB_PASSWORD` を設定しない限り**認証なし**でアプリを公開します。ポートに到達できる人は誰でも、ファイルの読み書き、ターミナルの起動、エージェントの操作ができます。`deploy-piweb.sh` はデフォルトで `0.0.0.0` にバインドしますが、`PIWEB_PORT` と `PI_WEB_PASSWORD` の両方がない非ループバックへのデプロイを拒否するようになったため、パスワードなしのサービスを起動することはありません。ポートを公開する前に、`PI_WEB_PASSWORD` を設定するか、ループバックへのバインドを維持するか、信頼できるエッジ（リバースプロキシ）越しに公開してください。
 
-Pi Web には Node.js 22.19.0 以降が必要です（`node --version` でバージョンを確認してください）。Pi Web は Polyforge の GitHub Release の一部としてのみ配布されます（`pf` と並ぶ `silgrid-pi-web-<tag>.tgz` アセットとその `SHA256SUMS` 行）。npm からではなく、Polyforge インストーラーの `--with-pi-web` でインストールします：[インストール：Web ワークベンチ](https://github.com/silgrid/polyforge/blob/main/docs/install.md#optional-the-web-workbench-pi-web)を参照してください。インストール後に起動します：
+Pi Web には Node.js 22.19.0 以降が必要です（`node --version` でバージョンを確認してください）。Pi Web は Polyforge の GitHub Release の一部としてのみ配布されます（`pf` と並ぶ `silgrid-pi-web-<tag>.tgz` アセットとその `SHA256SUMS` 行）。npm からではなく、そのリリースからインストールします（`deploy-piweb.sh`）：[インストール：Web ワークベンチ](https://github.com/silgrid/polyforge/blob/main/docs/install.md#optional-the-web-workbench-pi-web)を参照してください。インストール後に起動します：
 
 ```bash
 pi-web
@@ -35,7 +35,7 @@ pi-web
 
 モデル Provider が未設定の場合は、**Models** パネルを開いてログインするか API Key を追加してください。
 
-インストーラーは tarball をインストールした後、パッケージに同梱のインストールチェックを実行します。手動でもう一度実行する場合：
+`deploy-piweb.sh` は tarball をインストールした後、パッケージに同梱のインストールチェックを実行します。手動でもう一度実行する場合：
 
 ```bash
 node "$(npm root -g)/@silgrid/pi-web/bin/pi-web-install-check.js"

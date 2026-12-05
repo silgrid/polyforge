@@ -1,6 +1,6 @@
 // The adapter account reads (polyforge#142, 85a2 AC1): the safe status
 // commands the account page runs — claude's `auth status` for the
-// interactive session card, and pi's `auth check --provider <p> --json
+// operator's ~/.claude card, and pi's `auth check --provider <p> --json
 // --no-refresh` against a Cell's model-credential source dir for the step
 // rows. The bounded runner never echoes raw output: only the parsed,
 // closed-set fields leave this module, and the pi check always passes
@@ -8,6 +8,7 @@
 // daemon's step-agent snapshot) and never --credentials or a print-*
 // subcommand (they would print a credential value).
 import { spawn } from "node:child_process";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { buildClaudeEnv } from "../claude-argv";
 import { findClaudeBinary } from "../claude-session";
@@ -17,7 +18,7 @@ import { readJsonRecord } from "./redact";
 /** How long one status command may run before it is killed. */
 export const AUTH_STATUS_DEADLINE_MS = 15_000;
 
-/** claude's interactive-session status command, as the account page runs it. */
+/** claude's status command, as the account page runs it for the operator's ~/.claude. */
 export const CLAUDE_AUTH_STATUS_ARGV: readonly string[] = ["auth", "status"];
 
 /**
@@ -27,7 +28,7 @@ export const CLAUDE_AUTH_STATUS_ARGV: readonly string[] = ["auth", "status"];
  */
 export const PI_AUTH_CHECK_ARGV: readonly string[] = ["auth", "check", "--provider", "--json", "--no-refresh"];
 
-/** The interactive claude session's account status (never a value). */
+/** The operator's ~/.claude account status, as a daemon claude step sees it (never a value). */
 export interface ClaudeSessionStatus {
   /** false when claude was not found or answered nothing parsable. */
   available: boolean;
@@ -94,11 +95,45 @@ function statusEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
- * The interactive claude session's status through `claude auth status` —
- * the command the ticket names as the status source that never prints a
- * secret. Exit 1 (signed out) parses the same JSON as exit 0; a missing
- * binary or an unparsable answer degrades, never throws, and never echoes
- * the raw output.
+ * The claude config dir every daemon claude step runs on: the operator's
+ * $HOME/.claude (polyforge#292 — the daemon strips any inherited
+ * CLAUDE_CONFIG_DIR, Go's runtime.ClaudeConfigDir()). pi-web's own
+ * CLAUDE_CONFIG_DIR never moves it: that one shapes pi-web's interactive
+ * claude sessions (claudeConfigDir()), not the steps. The account page
+ * reads and writes this dir alone.
+ */
+export function stepClaudeConfigDir(): string {
+  return join(homedir(), ".claude");
+}
+
+/**
+ * pi-web's environment as a daemon claude step sees the operator's claude
+ * config (polyforge#292, runtime/claudespawn.go): without CLAUDE_CONFIG_DIR
+ * (claude resolves $HOME/.claude), and without every inherited ANTHROPIC_*,
+ * CLAUDE_CODE_* and CLAUDECODE — a step's credential comes from ~/.claude
+ * alone (its settings.json env block, which claude applies itself, or its
+ * OAuth login), never from pi-web's process env. The browser password and
+ * the other names pi-web withholds from claude stay out too.
+ */
+export function stepClaudeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(statusEnv(buildClaudeEnv(env) as NodeJS.ProcessEnv))) {
+    if (value === undefined) continue;
+    if (key === "CLAUDE_CONFIG_DIR" || key === "CLAUDECODE" || key.startsWith("CLAUDE_CODE_") || key.startsWith("ANTHROPIC_")) continue;
+    out[key] = value;
+  }
+  return out as NodeJS.ProcessEnv;
+}
+
+/**
+ * The operator's ~/.claude status through `claude auth status` — the
+ * command the ticket names as the status source that never prints a
+ * secret — run under stepClaudeEnv(), so it answers for the config dir and
+ * the credential sources a daemon claude step sees (polyforge#292), never
+ * for pi-web's own CLAUDE_CONFIG_DIR or ANTHROPIC_* variables. Exit 1
+ * (signed out) parses the same JSON as exit 0; a missing binary or an
+ * unparsable answer degrades, never throws, and never echoes the raw
+ * output.
  */
 export async function claudeSessionStatus(
   ctx?: HarnessReadContext,
@@ -107,7 +142,7 @@ export async function claudeSessionStatus(
   const binary = ctx?.claudeBinary ?? findClaudeBinary();
   if (!binary) return { available: false, loggedIn: null, authMethod: null, configDirectory: null, reason: "claude was not found on PATH" };
   const run = await runBounded([binary, ...CLAUDE_AUTH_STATUS_ARGV], {
-    env: statusEnv(buildClaudeEnv(ctx?.env ?? process.env) as NodeJS.ProcessEnv),
+    env: stepClaudeEnv(ctx?.env ?? process.env),
     timeoutMs: options.timeoutMs,
   });
   if (!run.ok) {

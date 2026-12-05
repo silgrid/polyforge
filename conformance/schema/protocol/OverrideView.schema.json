@@ -1,0 +1,28 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/OverrideView.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "posture": {
+      "type": "string"
+    },
+    "steps": {
+      "items": {
+        "$ref": "OverrideStepView.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "posture",
+    "steps",
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.OverrideView",
+  "type": "object"
+}

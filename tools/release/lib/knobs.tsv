@@ -1,0 +1,49 @@
+# knobs.tsv: every test-only switch of the product (lane TESTA, Lody item 6), read by lib/knob-audit.py.
+# Columns (tab-separated): name  kind  class  reach  where  note
+#   kind   env (process environment) | build-env (build scripts only) | android-extra (intent extra) | android-file
+#          (a file in the app's private dir) | android-component (an exported component) | ios | hook (a string that
+#          must never be in a shipped JS bundle) | marker (a test-only code path without a name of its own)
+#   class  bypass (can replace or switch off a signature, sha256 or TLS-trust check: must be unreachable in a release)
+#          trust (redirects a trust-relevant endpoint, the checks stay on) | test (timing, tracing, fault injection,
+#          names) | debug (debug builds only) | build (build/packaging scripts, never at run time)
+#   reach  env (whoever sets the process environment: the image, compose, the Mac's docker run) | intent (any app on the
+#          phone, through an exported component) | run-as (the phone's owner with USB debugging: adb run-as/devtools)
+#          | build | none (code only: tests replace a variable)
+#   where  the files that read it, as <root>/<path> (roots: client, workstation, site, android, ios), comma-separated
+# The release gate (lib/steps/knob-audit.sh) fails on a knob read in the product that is not listed here, on any env
+# knob set in a host image, compose file or the Mac's start arguments, and on a bypass knob reachable in the APK.
+PF_BOOT_TEST_SCALE	env	test	env	workstation/boot/bootloader.mjs	multiplies every bootloader duration; stage 0 strips PF_BOOT_* before stage 1 (bootloader.mjs:366)
+PF_BOOT_TEST_WARP_FD	env	test	env	workstation/boot/bootloader.mjs	an fd whose "<ms>" lines move the bootloader clock forward
+PF_BOOT_TEST_TRACE	env	test	env	workstation/boot/bootloader.mjs	appends the durable-write steps to a file
+PF_BOOT_TEST_CRASH_AT	env	test	env	workstation/boot/bootloader.mjs	SIGKILLs the bootloader at that write step (power-loss matrix)
+PF_BOOT_TEST_FAIL_AT	env	test	env	workstation/boot/bootloader.mjs	the first write with that label fails
+PF_LAUNCHER_TEST_BOOTSTRAP	env	bypass	env	workstation/launcher/common.mjs	replaces /opt/polyforge/bootstrap, i.e. channel.json (the channel's public key: the Bundle signature anchor) and base.json; stage 0 strips only PF_BOOT_*, so it reaches stage 1 if the container environment has it
+PF_INSTALL_TEST_GATE	env	test	env	workstation/install-workstation.sh	health-gate seconds "GATE TRIAL POLL"; unset right after reading
+PF_INSTALL_TEST_NAME_PREFIX	env	test	env	workstation/install-workstation.sh	Compose project and image repository prefix; unset right after reading
+SEGFETCH_BACKOFF	env	test	env	workstation/channel/segfetch.sh	retry backoff seconds; SIZE and SHA256 stay mandatory
+SEGFETCH_STALL_SECONDS	env	test	env	workstation/channel/segfetch.sh	stall timeout; SIZE and SHA256 stay mandatory
+PF_STATION_TAILSCALE_LOGIN_SERVER	env	trust	env	workstation/service/host-remote.ts	Headscale URL for `tailscale up --login-server` (the e2e)
+PF_STATION_TAILSCALE_SERVE	env	trust	env	workstation/service/config.ts,workstation/service/host-remote.ts	=http: the remote origin is http://<name> (serve --http=80), no TLS (the e2e)
+PF_STATION_TAILSCALE_PKGS	env	trust	env	workstation/service/tailscale-install.ts,workstation/service/host-remote.ts	a local pkgs.tailscale.com mirror directory; distsign signatures and sha256 are still checked against Tailscale's pinned roots
+PF_TSBRIDGE_VERBOSE	env	test	none	android/tsbridge/tsbridge.go	=1 keeps tsnet's backend log (Go tests; an Android app process has no settable environment)
+fetchRoots	marker	test	none	android/tsbridge/fetch.go	Go tests replace the native fetch's root pool (nil = system roots)
+directDial	marker	test	none	ios/tsbridge-ios/fetch_direct.go	Go tests replace the iOS direct dialer
+SKIP_TESTS	build-env	build	build	ios/scripts/mac-build.sh	skips the Swift tests in the Mac build script
+stage-tsbridge	marker	build	build	ios/scripts/stage-tsbridge.sh	--with-tests also stages *_test.go (build script)
+HostStore.corrupt	marker	test	none	ios/PolyforgeCore/Sources/PolyforgeCore/HostStore.swift	test hook of the in-memory credential store (code only; iOS app paused, nothing shipped)
+ios-webview-inspectable	ios	debug	run-as	ios/App/Sources/WebHost.swift	#if DEBUG: WKWebView isInspectable (Safari Web Inspector); iOS app paused, nothing shipped
+pf.control	android-extra	trust	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only (AND4 security fix): switches the embedded Tailscale control server (EmbeddedTs.changeControl clears the node state); read by TestHookActivity, not exported (started as root by the E2E); absent from the owner's debug APK (e2e/check_apk_hooks.py, SecurityGateTest)
+pf.tsMode	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: embedded / phone-app Tailscale mode
+pf.bgCloseSec	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: background close delay of the node in seconds (overrides the 1–60 min setting)
+pf.keepAlive	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: keep-alive service on/off
+pf.relogin	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: reopens the shown host with a fresh device login (AND4 e2e of the 503 retry)
+pf.preview	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt,android/app/src/redroid/kotlin/dev/polyforge/android/Previews.kt	redroid build type only: canned screen states for screenshots
+pf.theme	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: theme source
+pf.tsLogin	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: starts the Tailscale login (Custom Tab)
+pf.diag	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: writes the diagnostics (no secrets) to the app's own files/diag.json
+pf.qrImage	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: decodes a QR image from the app's own files dir (only adb run-as can put one there); the confirm page still needs the user's tap
+test-ca.pem	android-file	bypass	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/RedroidApp.kt,android/app/src/main/kotlin/dev/polyforge/android/ShellTestHooks.kt,android/app/src/main/kotlin/dev/polyforge/android/TsNode.kt	redroid build type only (AND4 security fix): RedroidApp sets ShellTestHooks.testRoots so files/test-ca.pem becomes the Go TLS roots of control, DERP and the native fetch; the owner's debug APK has no such code or string
+S0Activity	android-component	debug	run-as	android/app/src/s0/kotlin/dev/polyforge/android/S0Activity.kt,android/app/src/main/kotlin/dev/polyforge/android/Screens.kt	debug/redroid source set only: the S0 spike screen, exported="false" in src/{debug,redroid}/AndroidManifest.xml since AND4 (opened from 设置 → S0 自检 or by root in run-s0.sh)
+action	android-extra	debug	run-as	android/app/src/s0/kotlin/dev/polyforge/android/S0Activity.kt	S0Activity extra (not exported): action=load loads a url in the S0 WebView
+url	android-extra	debug	run-as	android/app/src/s0/kotlin/dev/polyforge/android/S0Activity.kt	S0Activity extra for action=load (not exported)
+webview-devtools	marker	debug	run-as	android/app/src/main/kotlin/dev/polyforge/android/WebShell.kt	WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG): the page (cookies included) is inspectable over adb

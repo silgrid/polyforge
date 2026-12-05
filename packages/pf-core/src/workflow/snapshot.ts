@@ -1,0 +1,29 @@
+// snapshot.ts — the capsule's snapshot of a lane (port of
+// internal/common/workflow/snapshot.go, polyforge#286 dev.29 B1): the
+// source a claim records and the content hash of the snapshot's files.
+
+import { createHash } from 'node:crypto';
+import { join, readFile, sortedStrings } from './gofs.ts';
+
+/** SourceBuiltin: the snapshot source of a lane the release ships. */
+export const SourceBuiltin = 'builtin';
+
+/**
+ * ContentHash: the sha256 of a snapshot's content — its files'
+ * root-relative slash paths, sorted, each followed by its bytes, every
+ * field length-prefixed (`<len>:<rel>\0<len>:` then the bytes). Throws the
+ * GoPathError of an unreadable file.
+ */
+export function contentHash(root: string, rels: string[]): string {
+  const h = createHash('sha256');
+  const enc = new TextEncoder();
+  for (const rel of sortedStrings(rels)) {
+    const raw = readFile(join(root, rel));
+    const relBytes = enc.encode(rel);
+    h.update(enc.encode(`${relBytes.length}:`));
+    h.update(relBytes);
+    h.update(enc.encode(`\0${raw.length}:`));
+    h.update(raw);
+  }
+  return 'sha256:' + h.digest('hex');
+}

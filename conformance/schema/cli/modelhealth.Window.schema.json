@@ -1,0 +1,22 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/modelhealth.Window.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "duration": {
+      "type": "string"
+    },
+    "from": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "duration",
+    "from",
+    "to"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/modelhealth.Window",
+  "type": "object"
+}

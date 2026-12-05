@@ -1,0 +1,11 @@
+{"type":"session","version":3,"id":"28df7aba-8de0-40c6-83d8-788bfa4aaff8","timestamp":"2026-11-29T14:00:00.000Z","cwd":"/fixture/project"}
+{"type":"message","id":"00000001","parentId":null,"timestamp":"2026-11-29T14:00:01.000Z","message":{"role":"user","content":"第一条","timestamp":1795960801000}}
+{"type":"message","id":"00000002","parentId":"00000001","timestamp":"2026-11-29T14:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"答复"}],"api":"openai-completions","provider":"openai","model":"gpt-4o","usage":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0,"totalTokens":2,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"stop","timestamp":1795960802000}}
+{"type":"message","id":"00000003","parentId":"00000002","timestamp":"2026-11-29T14:00:03.000Z","message":{"role":"user","content":"abandoned turn","timestamp":1795960803000}}
+{"type":"message","id":"00000004","parentId":null,"timestamp":"2026-11-29T14:00:04.000Z","message":{"role":"user","content":"abandoned root","timestamp":1795960804000}}
+{"type":"label","id":"00000005","parentId":"00000002","timestamp":"2026-11-29T14:00:05.000Z","targetId":"00000002","label":"checkpoint"}
+{"type":"message","id":"00000006","parentId":"00000005","timestamp":"2026-11-29T14:00:06.000Z","message":{"role":"user","content":[{"type":"text","text":"看图"},{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="}],"timestamp":1795960806000}}
+{"type":"message","id":"00000007","parentId":"00000006","timestamp":"2026-11-29T14:00:07.000Z","message":{"role":"user","content":[{"type":"text","text":""},{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="}],"timestamp":1795960807000}}
+{"type":"message","id":"00000008","parentId":"00000007","timestamp":"2026-11-29T14:00:08.000Z","message":{"role":"system","content":"","timestamp":1795960808000}}
+{"type":"custom","id":"0000000a","parentId":"00000008","timestamp":"2026-11-29T14:00:09.000Z","customType":"fixture","data":{"n":9007199254740993}}
+{"type":"message","id":"00000009","parentId":"0000000a","timestamp":"2026-11-29T14:00:10.000Z","message":{"role":"user","content":"tail","timestamp":1795960810000}}

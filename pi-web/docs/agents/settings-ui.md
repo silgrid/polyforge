@@ -51,7 +51,7 @@ Settings › 权限 is the unified permission page (`components/HarnessPermissio
 - **The save model.** A switch or a radio writes at once and its toast says 「已保存 · 撤销」: `lib/settings-undo.ts` records one multi-harness write — the field, **each harness's real previous value** (pi's effective state, claude's own native word) and what the write set, for a 6 s lifetime; a failed write records nothing. `components/SettingsSavedToast.tsx` shows the toast for that window (its window is a write-time fact, never a clock read during render). `undoPlan` answers `expired` when the window is over and `changed` when the field no longer holds what the write set. Both pages read the server again before deciding (the skills page re-lists the skills, MCP re-reads the server list), so a change another tab, the CLI or a hand edit made inside the window abandons the undo instead of being overwritten (owner 4A), and each says so (`settings.undoSuperseded`, `mcp.undoSuperseded`); the skills page also shows a harness the way back refuses. A page with text or multi-field edits keeps a draft: `lib/settings-dirty.ts` counts the fields a save would write (`dirtyCount`), returns exactly those (`dirtyPatch`) and settles only the fields that landed (`settleDraft`); the shared `ConfigSaveFooter` shows 「n 项未保存改动」 with 「保存（n 项改动）」 and 「丢弃」, and renders neither button at n = 0. **The Polyforge Host region uses it for real**: every editable Host field is one draft, its footer writes exactly the changed keys through `dirtyPatch` (a key that fails validation stops the batch before anything is written), and a connection key keeps its own confirmation. The sub-agent form is the other form tab built this way; the model page's explicit save predates it (85b2/T3), and MCP's detail rows keep their own page-level saves (a switch there writes at once and its toast carries the undo, owner 1A). A tab that reports a draft makes `SettingsPanel` ask 「这一页有未保存的改动…」 before closing or switching tabs — the decision is `lib/settings-navigation.ts`'s `mayLeaveSection`, the panel's, not one page's.
 - **Dangerous actions.** Removal and deletion are the only entries in a detail's 「⋯」 menu (`components/ConfigDangerMenu.tsx`). One click opens the menu, the next asks (「确认移除…？」 with 确认 / 取消) and only the confirmation's button calls the page's removal (`dangerConfirmAllowed` is the pure gate) — a clearing of a single field is not one of these and keeps its own reversible path.
 - **One 「应用到」 chip.** `components/HarnessApplyTo.tsx` is a native `<details>` chip reading 「应用到：全部 ▾」, its menu holding the all/specific choice and one checkbox per harness, an unsupported harness greyed with its reason as visible text. The control never submits: the page that shows it renders the save (MCP's Apply button beside it, the step-tier drawer's Apply in its footer, the skills page's 启用/停用). A result row may carry the server's own words in a details fold (`detailsLabel`), which is where a refusal's English stays; its main line is the Chinese the route's `code` names.
-- **Display names lead.** `lib/settings-display-names.ts` maps each raw id to its message key — claude's six approval modes, `denyInsteadOfPrompting`, the account write targets (「交互会话」 / 「Cell default」) and a plugin's package name. A page renders the display name first and the raw id as the second line in mono grey (`settings-name-stack` / `settings-secondary-id`); an unknown id keeps the id itself rather than an empty name.
+- **Display names lead.** `lib/settings-display-names.ts` maps each raw id to its message key — claude's six approval modes, `denyInsteadOfPrompting` and a plugin's package name. A page renders the display name first and the raw id as the second line in mono grey (`settings-name-stack` / `settings-secondary-id`); an unknown id keeps the id itself rather than an empty name.
 - **Server errors.** `lib/server-error.ts` splits a `{code, params}` payload (or a bare English string) into a Chinese message key plus the original text, and `SettingsUi`'s `ConfigErrorNotice` renders it as `role="alert"` with that original inside a 「详情」 fold. The settings routes this ticket touched (skills PATCH, MCP, `POST /api/polyforge/config`, the account write) add `code`/`params` beside their unchanged `error` and status (owner 2A); a client throws `responseError(body, status)` (a `ServerError` that keeps them, falling back to `http-<status>`) and shows `serverErrorText(error)`, so `config-cas-409` reads as the conflict line. `codeFromError()` matches `CAS` only as a word. Covered: the Polyforge page, the skills save/switch results, the account write results and MCP's apply/load failures (whose `reason` picks `mcp.reason.<code>`); the other settings components still show the server's words as their main line and are left to a follow-up sweep (owner ruling 2026-11-24).
 
 - **Sub-agents' settings are a sidebar destination (polyforge#271 AC2, Q7 A).** `components/AgentsConfig.tsx` shows 设置 as the list's first item (`data-agents-nav="settings"`, a key separate from a profile's `scope:name`); its detail holds the built-in sub-agent switch, the concurrency field, the description and the reload notice/action that used to be a banner above the list. No profile, or no valid remembered profile, lands on 设置; a valid remembered profile stays selected, and navigating never writes.
@@ -258,15 +258,14 @@ column, and a row is `is-readonly` (muted value, no write control) without
 collapsing a cell.
 
 **No mid-word breaks.** Every data-driven Latin token — key,
-workspace path, read-only value, chip, history key/change, workflow source and
-the install command — is rendered with `<wbr>` after one of `- _ / . : , ; |`
+workspace path, read-only value, chip, history key/change and workflow
+source — is rendered with `<wbr>` after one of `- _ / . : , ; |`
 (`BreakableToken` in `components/PolyforgeConfig.tsx`), and the token styles
 use `overflow-wrap: break-word` with `word-break: normal` (never `break-all`
 or `overflow-wrap: anywhere`). A line therefore breaks only after one of those
 separators or beside CJK with the whole text visible (no ellipsis, no nowrap
 horizontal scroll); the sole exemption is one segment between separators that
-is itself wider than its box. The install command stays monospace and wraps at
-spaces first, a URL after `/` or `.`; its text and copy button are unchanged.
+is itself wider than its box.
 `e2e/polyforge-config-layout.mjs` pins this with a per-character
 `Range.getClientRects()` scan at 1280/768/375 × en/zh-CN with every region open,
 plus `scrollWidth ≤ clientWidth` for every card and zone.
@@ -337,14 +336,9 @@ claim.
   activation fetch is guarded against React StrictMode's simulated dev remount
   (setup → cleanup → setup), so one open issues exactly one detect request.
 - **未安装 state.** pf absent renders a clear 「未安装」 line — no blank
-  panel, no error surface — plus the copyable install.sh install/upgrade
-  command (`polyforge.settings.installCommand`, a fixed i18n string with
-  placeholders only, identical in every locale, naming the release channel
-  through `PF_INSTALL_REPO`; a copy button puts it on the clipboard, nothing
-  ever executes the copied text). It wraps at spaces and, inside a URL,
-  after `/` or `.`. The command is reachable in every
-  state: folded while pf is detected healthy, open without a disclosure
-  otherwise.
+  panel, no error surface. The page installs nothing on a host: the pf
+  install entry and its copyable command left with the bare-metal installer
+  (polyforge#286).
 - **Rows** (folded behind the summary line). Version (verbatim, with the non-blocking 「版本过低」 hint below
   v2.18.1), line (内部线/公开线/未知), the pi skill package state
   (已安装/未安装, 已启用/未启用 — global settings only), the two read-only
@@ -360,68 +354,7 @@ claim.
   card's fact is detection's own. With no project selected the button is
   disabled with the visible reason 「先选择项目目录才能管理插件。」 — it never
   opens an empty Plugins page. Nothing in the section edits `cli.toml` or
-  writes Claude Code config; the one install it runs is the install entry
-  below, through its route.
-- **Install / update entry** (`components/PolyforgeInstallCard.tsx`,
-  `lib/polyforge-install*.ts`, `app/api/polyforge/install/**`). A Host-pane
-  card shows the installed pf (`pf --version`), the release channel's latest
-  tag (`gh release list`; the channel is `POLYFORGE_INSTALL_REPO`, equal to
-  `bin/pi-web-release-channel.json` and the copyable command — a unit test
-  keeps them equal), the running daemon's own version (`/status` `version`),
-  the jobs an upgrade would be refused for (install.sh's rule: every status
-  but `paused` and `end_pending`) and Pi Web's own version; a newer release,
-  a daemon still on the old binary and Pi Web out of sync with pf are each a
-  visible line. One button (`POST /api/polyforge/install`) fetches the
-  channel's `tools/install.sh` with `gh api` into a private temp dir and runs
-  `bash <file> - [host]`; the output streams line by line from
-  `GET /api/polyforge/install/events` (SSE, replayed from a cursor) and ends
-  in a stated conclusion. One run at a time (409); the run belongs to the
-  server, so closing the page closes only the stream and a reopened page
-  replays the output and the result. Inside the workstation image the
-  whole entry is refused (polyforge#177): the GET answers `imageManaged:
-  true` with no versions read, the POST answers 409 with code
-  `image_managed`, and the stream answers the fact — all before any
-  probe, download or spawn, `force` included. The card itself turns
-  read-only inside the image (polyforge#177): the managed note instead
-  of the install, force and credential controls — no POST, no stream. The card's line naming
-  `tools/install.sh` shows only while a run is relevant
-  (`polyforgeInstallRelevant`: pf absent, the channel's latest strictly
-  ahead of the installed pf, or cli.toml still needs its key) — a current
-  or ahead pf shows none of it. polyforge#256 B2 (owner ruling 2026-11-23,
-  1A/2A): every update entry — the main button, retry and force — exists only
-  while the installed version is **known below** the channel; equal and
-  unknown versions keep their status and 「重新检测」 only, with one exception:
-  an installed pf whose `cli.toml` still needs its `api_key` (`needsConfig`)
-  runs install.sh once to write the configuration, and that state labels the
-  same button 「写入配置」 (「安装 pf」 when pf is absent, 「更新 pf」 when below)
-  — it is never called an update. An installed version ahead of the channel
-  shows its own note (「已安装预发布版（高于发布渠道）」 for a pre-release,
-  「已安装版本高于发布渠道」 for a stable one) with no install/update/force
-  control and no POST path, `needsConfig` included. The comparison is
-  `lib/polyforge-version.ts` (SemVer precedence, +build metadata ignored),
-  shared with the step-tier floor. While no `cli.toml` carries an
-  `api_key` (`needsConfig`, install.sh's `has_config` rule, the one the route
-  enforces with a 400) the run writes `cli.toml`, so the card asks for the
-  aihub host and the api key — on a first install and on an update of an
-  installed pf alike — and the start's browser-side check asks for both
-  before posting; with a key in `cli.toml` neither input renders. The key input is
-  write-only (cleared on every submit) and the key reaches install.sh on
-  stdin only — never argv, env, output, response or log (masked if a script
-  ever prints it). The installer's environment is the server's minus its
-  host runtime variables (`sanitizeProjectCommandEnvironment`:
-  `PI_WEB_PASSWORD`, `PORT`, `NODE_ENV`, `NEXT_*`, `TMUX`), with the channel
-  pinned; an inherited `PF_INSTALL_FORCE` / `PF_HOST` never reaches a run.
-  install.sh's refusal that PF_INSTALL_FORCE=1 lifts is its exit 3 together
-  with its remedy text naming PF_INSTALL_FORCE=1 (an exit 3 without it is a
-  failure): the card shows its reason and jobs, and a forced update takes a
-  second, separate confirmation that re-reads and lists the jobs running
-  now and states that their agent trees are terminated. The route accepts
-  `force` only with `refusedRun` naming that refusal, while it is still the
-  last run and at most 10 minutes old, re-checked after every await. A
-  stream the server refuses (401, 404) leaves the running state with a
-  reason. The card reads once per open and never polls. Updating Pi Web itself is out of
-  scope (it needs a restart that ends every session): the card only says
-  when Pi Web is out of sync.
+  writes Claude Code config, and nothing in it installs anything.
 
 ## Loading, empty and error states (polyforge#271)
 - Every settings page that reads asynchronous facts shows three distinct states, from the shared blocks: a first read with no value yet renders `ConfigSkeleton` (`data-config-skeleton`), whose visible label is the page's localized loading line and whose skeleton lines are `aria-hidden` decoration styled with theme variables (`app/settings.css`; the pulse stops under `prefers-reduced-motion`); a successful read with no rows renders `ConfigEmptyState` with the page's action (add or refresh) beside its text; a failed read renders `ConfigErrorNotice` (`role="alert"`) with its retry action passed as `action`, and never the empty state. A refresh keeps the last good data on screen and says it is stale; a partial success keeps the rows that answered and shows the failure beside them.

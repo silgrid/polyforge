@@ -1,0 +1,168 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/StatusResponse.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "auto": {
+      "type": "boolean"
+    },
+    "background_model_calls": {
+      "anyOf": [
+        {
+          "$ref": "BackgroundCalls.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "cells": {
+      "items": {
+        "$ref": "ProfileInfo.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "command_path": {
+      "type": "string"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "env_names": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "env_warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "execution_disabled": {
+      "type": "string"
+    },
+    "harnesses": {
+      "additionalProperties": {
+        "$ref": "HarnessStatus.schema.json"
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "jobs": {
+      "items": {
+        "$ref": "StatusJob.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "machine_face": {
+      "additionalProperties": {
+        "description": "any JSON value"
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "model_health": {
+      "anyOf": [
+        {
+          "$ref": "modelhealth.Summary.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "pi_models_env_refs": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "queue": {
+      "$ref": "QueueStats.schema.json"
+    },
+    "reload": {
+      "anyOf": [
+        {
+          "$ref": "ReloadStatus.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "shutting_down": {
+      "type": "boolean"
+    },
+    "step_path": {
+      "type": "string"
+    },
+    "supervision": {
+      "anyOf": [
+        {
+          "$ref": "SupervisionStatus.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tasks": {
+      "anyOf": [
+        {
+          "$ref": "task.Summary.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "version": {
+      "type": "string"
+    },
+    "workflows_dir": {
+      "type": "string"
+    },
+    "workspaces": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "auto",
+    "jobs",
+    "machine_id",
+    "queue",
+    "shutting_down",
+    "workspaces"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.StatusResponse",
+  "type": "object"
+}

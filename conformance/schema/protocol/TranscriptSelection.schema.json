@@ -1,0 +1,29 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/TranscriptSelection.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "round": {
+      "type": "integer"
+    },
+    "spawn": {
+      "type": "integer"
+    },
+    "spawns": {
+      "items": {
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "step": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "spawns"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.TranscriptSelection",
+  "type": "object"
+}

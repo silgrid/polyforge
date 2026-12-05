@@ -58,12 +58,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	_ "modernc.org/sqlite"
 )
 
@@ -910,10 +911,26 @@ func TestW103S11PickerReadableProjects(t *testing.T) {
 		t.Fatalf("context = %v, want exactly e2e + w103beta", got)
 	}
 
-	// No JSON route was added beyond the private face: projects stay
-	// admin-only on /api/v1.
-	if code, body := w103Bearer(t, inst, "GET", "/api/v1/projects", key); code != http.StatusForbidden {
-		t.Fatalf("non-admin GET /api/v1/projects = %d, want 403 as today: %s", code, body)
+	// The /api/v1 project list answers the same readable set to the same
+	// non-admin key (polyforge#290: the caller's member projects).
+	code, body := w103Bearer(t, inst, "GET", "/api/v1/projects", key)
+	if code != http.StatusOK {
+		t.Fatalf("non-admin GET /api/v1/projects = %d, want 200: %s", code, body)
+	}
+	var list struct {
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatalf("project list answer: %v (%s)", err, body)
+	}
+	listed := map[string]bool{}
+	for _, p := range list.Items {
+		listed[p.Name] = true
+	}
+	if !reflect.DeepEqual(listed, got) {
+		t.Fatalf("non-admin GET /api/v1/projects = %v, want the context's readable set %v", listed, got)
 	}
 }
 
@@ -1393,13 +1410,15 @@ func TestW103S21ReachStatement(t *testing.T) {
 	if !strings.Contains(server, `"/web"`) {
 		t.Fatalf("the aihub server owns no /web prefix")
 	}
-	stepmem := w103Doc(t, "internal/polyforge/daemon/stepmem.go")
-	tasks := w103Doc(t, "internal/polyforge/daemon/tasks.go")
+	// the station's step/task memory proxies (polyforge#286 dev.29: the
+	// TS station replaced the Go daemon's stepmem.go and tasks.go)
+	stepmem := w103Doc(t, "packages/pf-station/src/step/stepmem.ts")
+	tasks := w103Doc(t, "packages/pf-station/src/analysis/tasks.ts")
 	if !strings.Contains(strings.ToLower(stepmem), "web") && !strings.Contains(strings.ToLower(tasks), "web") {
 		t.Fatalf("the daemon step/task memory proxies carry no reach statement for the console")
 	}
-	for name, src := range map[string]string{"stepmem.go": stepmem, "tasks.go": tasks} {
-		for _, parameter := range []string{`q.Get("after")`, `q.Get("sort")`, `"after":`, `"sort":`} {
+	for name, src := range map[string]string{"stepmem.ts": stepmem, "tasks.ts": tasks} {
+		for _, parameter := range []string{`get('after')`, `get('sort')`, `get("after")`, `get("sort")`, `after:`, `sort:`} {
 			if strings.Contains(src, parameter) {
 				t.Fatalf("%s forwards the browse parameter %q (the proxy shape must stay unchanged)", name, parameter)
 			}

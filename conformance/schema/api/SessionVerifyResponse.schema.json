@@ -1,0 +1,29 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/SessionVerifyResponse.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "clean_pause": {
+      "type": "boolean"
+    },
+    "current_fingerprint": {
+      "type": "string"
+    },
+    "matches": {
+      "type": "boolean"
+    },
+    "status": {
+      "type": "string"
+    },
+    "work_item_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "clean_pause",
+    "matches",
+    "status",
+    "work_item_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.SessionVerifyResponse",
+  "type": "object"
+}

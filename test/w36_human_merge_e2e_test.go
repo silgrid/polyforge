@@ -42,9 +42,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/capsule"
+	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 	"github.com/silgrid/polyforge/internal/common/workflow"
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
 )
 
 // w36HumanBody is the publish skill's human-merge closing (AC2's words).

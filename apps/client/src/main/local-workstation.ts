@@ -1,0 +1,464 @@
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { lstatSync } from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import type { LocalStartStep } from '../launcher/bridge.ts';
+import { bundledEngine, engineResources, kiriDocker, readyRuntime, runtimeFiles } from './kiri-runtime.ts';
+import type { Runtime } from './kiri-runtime.ts';
+import { describeResources, kiriEnv, limitsApplied, listDaemons, readSavedLimits, saveResources, stopDaemons,
+  thisMac, wantedLimits } from './local-resources.ts';
+import type { KiriDaemons } from './local-resources.ts';
+import { localSecret, localSessionToken } from './local-auth.ts';
+import { macOwner } from './mac-owner.ts';
+import type { MacOwner } from './mac-owner.ts';
+import { exportVolumes, LOCAL_EXPORT_BUSY, workspaceFolder } from './local-data.ts';
+import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
+import type { LocalExportPhase, LocalExportResult, LocalResources, LocalRestartResult, LocalUpdatePhase } from '../shared/local-workstation-bridge.ts';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { rollbackReason, updateRefusal } from '../shared/bundle-update-reasons.ts';
+import type { UpdateResult } from './local-update.ts';
+
+const execute = promisify(execFile);
+// start.mjs with the app's host image: its trusted manifest and its `docker image save` archive (kiri/export-base.mjs).
+const kiriFiles = ['start.mjs', 'base/base.json', 'base/base.tar.zst'];
+// The seedless host image downloads the channel's Bundle on its first start (boot/CONTRACT.md 附录 B2): an offline first
+// start fails here, so the message says so (start.mjs's own reason never reaches the UI).
+const startFailure = '无法启动本机，请检查本地运行环境后重试。首次启动需要联网：主机要从分发频道下载最新的 Bundle。';
+const stopFailure = '无法停止本机，请检查本地运行环境。';
+const restartBusy = '本机正在启动、更新、导出或停止，请稍后再重启。';
+const restartFailure = '无法重启本机，请检查本地运行环境后重试。';
+// Every Kiri image has it: stage 0 (workstation/boot/CONTRACT.md §I1.1), or the launcher of an older image start.mjs
+// fell back to.
+const bundlePath = '/opt/polyforge/bootstrap/bundle.mjs';
+const bundleRecovery = '本机更新结果无法确认，可能仍在恢复，请检查本地运行环境。';
+const outputLimit = 8192;
+// The Bundle launcher's own version rule (workstation/launcher/common.mjs versionPattern and versionParts).
+const bundleVersionPattern = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+// The private stdin pipe is the only input to this trusted entry point. Never
+// forward subprocess output or exception properties to the UI or the log.
+const runKiri = `
+import { pathToFileURL } from 'node:url';
+const [script, entry] = process.argv.slice(1);
+process.stdin.setEncoding('utf8');
+let input = '';
+for await (const chunk of process.stdin) input += chunk;
+const result = await (await import(pathToFileURL(script).href))[entry](JSON.parse(input));
+process.stdout.write(JSON.stringify(result) + '\\n');
+`;
+
+function childEnv() {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/^(NODE_|ELECTRON_)/.test(key)) delete env[key];
+  }
+  for (const key of ['PF_STATION_PASSWORD', 'DOCKER_CONFIG', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS',
+    'DOCKER_TLS_VERIFY', 'DOCKER_API_VERSION', 'DOCKER_DEFAULT_PLATFORM', 'KIRI_SOCKET']) delete env[key];
+  return env;
+}
+
+/** Runs start.mjs's startLocal(options) in Electron's Node and resolves its one-line JSON result. */
+async function startKiri(directory: string, options: object): Promise<unknown> {
+  const command = execute(process.execPath, ['--input-type=module', '--eval', runKiri,
+    join(directory, 'start.mjs'), 'startLocal'], {
+    cwd: directory, env: { ...childEnv(), ELECTRON_RUN_AS_NODE: '1' }, maxBuffer: 8192,
+  });
+  command.child.stdin?.on('error', () => { /* The child may exit before reading the pipe. */ }).end(JSON.stringify(options));
+  const line = (await command).stdout.replace(/\r?\n$/, '');
+  if (/[\r\n]/.test(line)) throw new Error('Invalid Kiri result.');
+  return JSON.parse(line);
+}
+
+function isContainer(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-f0-9]{64}$/.test(id);
+}
+
+/**
+ * What start.mjs reports about the host image (workstation/kiri/README.md 「启动接口」): `reverted` and `held` mean the
+ * app's own image failed its health gate and the previous image runs.
+ */
+export type LocalImageOutcome = 'current' | 'installed' | 'upgraded' | 'reverted' | 'held';
+const imageOutcomes: readonly unknown[] = ['current', 'installed', 'upgraded', 'reverted', 'held'];
+
+function liveId(value: unknown) {
+  const result = value as { container: unknown; origin: unknown; url: unknown; image: unknown };
+  if (result?.origin !== LOCAL_ORIGIN || result.url !== `${LOCAL_ORIGIN}/app/` || !isContainer(result.container) ||
+      !imageOutcomes.includes(result.image)) {
+    throw new Error('Invalid Kiri container result.');
+  }
+  return { id: result.container, image: result.image as LocalImageOutcome };
+}
+
+/**
+ * startLocal's options (workstation/kiri/start.mjs): the bundled base image, this Mac's host-image.json, the Kiri
+ * runtime, the password and the owner. The built-in AIHub starts by default on the Mac (plan P2); a state volume that
+ * already has its aihub/state.json keeps what it says.
+ */
+export function localStartOptions(kiri: string, userData: string, runtime: Runtime, password: string,
+  owner: MacOwner | undefined) {
+  return { base: join(kiri, 'base', 'base.json'), archive: join(kiri, 'base', 'base.tar.zst'),
+    hostImage: join(userData, 'host-image.json'), ...runtime, password, owner, aihubDefault: true };
+}
+
+/** `docker --context kiri ARGS` with the app's child environment: trimmed stdout. */
+function docker(runtime: Runtime, args: string[], signal?: AbortSignal, timeout?: number) {
+  return kiriDocker(runtime.dockerPath, childEnv())(args, { signal, ...(timeout && { timeout }) });
+}
+
+/**
+ * How long `docker stop` gives the host before it kills it: stage 0 sends stage 1 SIGTERM and kills its process group
+ * 85 s later (boot/CONTRACT.md), so AIHub and the station end cleanly; 90 s as Linux's compose stop_grace_period and
+ * workstation/kiri/start.mjs's own stop. Quitting the app may wait that long (index.ts shows 「正在停止主机…」).
+ */
+export const STOP_GRACE_SECONDS = 90;
+/** The docker CLI's own limit for that stop: the grace and some margin. */
+export const STOP_TIMEOUT_MS = 120_000;
+export const stopArgs = (id: string) => ['container', 'stop', '--time', String(STOP_GRACE_SECONDS), id];
+
+async function verifyContext(runtime: Runtime, signal?: AbortSignal) {
+  const endpoint = await docker(runtime, ['context', 'inspect', 'kiri', '--format', '{{.Endpoints.docker.Host}}'], signal);
+  if (!/^unix:\/\/\/[^\r\n]+$/.test(endpoint) || endpoint !== runtime.endpoint) throw new Error('Unexpected Kiri endpoint.');
+}
+
+async function stopContainer(id: string, runtime: Runtime) {
+  try {
+    await verifyContext(runtime);
+    await docker(runtime, stopArgs(id), undefined, STOP_TIMEOUT_MS);
+  } catch {
+    throw new Error(stopFailure);
+  }
+}
+
+function bundleVersion(value: unknown): value is string {
+  const match = typeof value === 'string' && value.length <= 128 ? bundleVersionPattern.exec(value) : null;
+  return !!match && !match[4]?.split('.').some(part => /^0\d+$/.test(part));
+}
+
+async function upgradeBundle(runtime: Runtime, id: string, version: string): Promise<UpdateResult> {
+  const child = spawn(runtime.dockerPath, ['--context', 'kiri', 'exec', id, 'node', bundlePath, 'upgrade', version], {
+    env: childEnv(), stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  // Drain output even if it exceeds the expected receipt size. Killing the Docker
+  // CLI during a switch would lose the result while the updater may still run.
+  let size = 0;
+  const output: Buffer[] = [];
+  child.stdout.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size <= outputLimit) output.push(chunk);
+  });
+  const [code] = await once(child, 'close');
+  if (code === null || size > outputLimit) throw new Error('Missing Bundle upgrade result.');
+  const result = JSON.parse(Buffer.concat(output).toString('utf8'));
+  if (result?.status === 'recovery-required') return { status: 'recovery-required', message: bundleRecovery };
+  if (code !== 0 || !bundleVersion(result?.version)) throw new Error('Invalid Bundle upgrade result.');
+  if (result.status === 'upgraded' && result.version === version) {
+    return { status: 'switched', message: `本机已更新到 ${version}。` };
+  }
+  if (result.status === 'rolled-back') {
+    // A rollback the built-in AIHub caused names it (its snapshot, integrity or restore), as the host page does.
+    return { status: 'rolled-back', message: `本机更新失败，已恢复更新前的版本。${rollbackReason(result.reason) ?? ''}` };
+  }
+  if (result.status === 'unchanged') return refusedUpdate(result.reason, '本机未更新，请稍后重试。');
+  throw new Error('Unconfirmed Bundle upgrade.');
+}
+
+/**
+ * The outcome of an update the host declined, by the reason the Bundle runtime reported (the sentences are shared with
+ * a page's own host update: shared/bundle-update-reasons.ts); `fallback` for a reason without its own sentence.
+ */
+export function refusedUpdate(reason: unknown, fallback: string): UpdateResult {
+  if (reason === 'version-not-newer') return { status: 'unchanged', message: '本机已是最新版本。' };
+  return { status: 'failed', message: updateRefusal(reason, '本机') ?? fallback };
+}
+
+const cancelled: UpdateResult = { status: 'cancelled', message: '' };
+type ConfirmUpdate = (version: string, signal: AbortSignal) => Promise<boolean>;
+type Phase = (phase: LocalUpdatePhase) => void;
+type Update = { controller: AbortController; switching: boolean; done?: Promise<UpdateResult> };
+type Export = { controller: AbortController; done: Promise<LocalExportResult> };
+type Launch = { ready: Promise<void>; controller: AbortController; password: string;
+  runtime?: Runtime; id?: string; update?: Update; export?: Export; closing?: Promise<void>;
+  /** A restart that applies new Kiri limits (restart()); the host is not running meanwhile. */
+  restart?: Promise<void> };
+
+export class LocalWorkstation {
+  private launch?: Launch;
+  private readonly directory: string;
+  /** What the last start reported about the host image (null before one finished). */
+  private image: LocalImageOutcome | null = null;
+  private readonly userData: string;
+  private readonly home: string;
+  private readonly supported: boolean;
+
+  constructor(resourcesPath: string, userData: string, home: string, supported: boolean) {
+    this.userData = userData;
+    this.home = home;
+    this.supported = supported;
+    this.directory = join(resourcesPath, 'kiri');
+  }
+
+  get busy() { return this.launch !== undefined; }
+  get running() { return !!this.launch?.id && !this.launch.closing && !this.launch.restart; }
+  get updating() { return !!this.launch?.update; }
+  get imageOutcome() { return this.image; }
+  /** Whether an export can start now: the host runs, and no start, update, export or stop is in progress. */
+  get canExport() {
+    const launch = this.launch;
+    return !!launch?.id && !!launch.runtime && !launch.closing && !launch.update && !launch.export && !launch.restart;
+  }
+  get canCancelUpdate() {
+    const update = this.launch?.update;
+    return !!update && !update.switching && !update.controller.signal.aborted;
+  }
+
+  unavailable(): string | null {
+    if (!this.supported) return '本机仅支持 Mac ARM64 安装包。';
+    const present = (file: string) => {
+      try { return !!lstatSync(join(this.directory, file), { throwIfNoEntry: false })?.isFile(); }
+      catch { return false; }
+    };
+    if (!kiriFiles.every(present)) return '此安装包不支持本机。';
+    if (!runtimeFiles.every(present)) return '此安装包不含本地运行环境。';
+    return null;
+  }
+
+  /** Starts the owned container. `step` hears 'runtime' and then 'container'; the caller's own 'interface' step follows. */
+  async start(step: (step: LocalStartStep) => void = () => {}): Promise<boolean> {
+    if (this.launch) throw new Error('本机正在启动、运行或停止。');
+    const unavailable = this.unavailable();
+    if (unavailable) throw new Error(unavailable);
+    const controller = new AbortController();
+    step('runtime');
+    const ready = this.readyEngine(controller.signal, true).then(async runtime => {
+      launch.runtime = runtime;
+      launch.password = await localSecret(this.userData);
+      const owner = await macOwner();
+      controller.signal.throwIfAborted();
+      // start.mjs loads the base image when Kiri lacks its ID, runs the container (a new image on trial, falling back to
+      // the previous one) and waits for the service to answer.
+      step('container');
+      // Once Docker starts, wait for the owned container ID so close() can stop it safely. The owner names the
+      // built-in AIHub's administrator; it rides the Docker CLI's environment like the password.
+      const live = liveId(await startKiri(this.directory,
+        localStartOptions(this.directory, this.userData, runtime, launch.password, owner)));
+      launch.id = live.id;
+      this.image = live.image;
+    });
+    const launch: Launch = { ready, controller, password: '' };
+    this.launch = launch;
+    try {
+      await ready;
+      return !launch.closing;
+    } catch {
+      if (launch.closing) return false;
+      launch.password = '';
+      this.launch = undefined;
+      throw new Error(startFailure);
+    }
+  }
+
+  /**
+   * Runs `kiri engine start` with the saved (or default) limits in KIRI_CPUS and KIRI_MEMORY_MIB; Kiri reads them only
+   * when that start spawns its daemon. With `refresh`, a bundled engine that kept other limits is restarted once when
+   * its VM runs no container (stopStaleEngine).
+   */
+  private async readyEngine(signal: AbortSignal, refresh: boolean): Promise<Runtime> {
+    const limits = wantedLimits(await readSavedLimits(this.userData), thisMac());
+    const env = { ...childEnv(), ...kiriEnv(limits) };
+    const runtime = await readyRuntime(this.directory, this.userData, this.home, env, signal);
+    if (!refresh || !await this.stopStaleEngine(runtime, limits, signal)) return runtime;
+    return readyRuntime(this.directory, this.userData, this.home, env, signal);
+  }
+
+  /**
+   * Before the host's container runs: stops the bundled daemon when Kiri reports other limits than `limits` and no
+   * container runs in its VM, so the next engine start applies them. Never one another Kiri started, never with running
+   * containers (the user's own). Resolves whether it stopped one.
+   */
+  private async stopStaleEngine(runtime: Runtime, limits: { cpus: number; memoryMiB: number }, signal: AbortSignal) {
+    const engine = bundledEngine(this.userData);
+    let daemons: KiriDaemons;
+    try {
+      daemons = await listDaemons(engine);
+      if (daemons.other.length || !daemons.bundled.length) return false;
+      if (limitsApplied(await engineResources(runtime, childEnv(), signal), limits) !== false) return false;
+      if (await docker(runtime, ['ps', '-q'], signal)) return false;
+    } catch {
+      signal.throwIfAborted();
+      return false;
+    }
+    // A daemon that survives SIGKILL is woken again by the next engine start, with its old limits.
+    await stopDaemons(engine, daemons.bundled, signal).catch(() => signal.throwIfAborted());
+    return true;
+  }
+
+  /**
+   * Restarts the host on a fresh bundled Kiri engine, so the saved limits apply: stops the container, stops the daemon
+   * the bundled kiri started (SIGTERM, then SIGKILL after 30 s) and starts both again. When another Kiri started the
+   * engine it stops nothing. A failure after the container stopped leaves the host stopped.
+   */
+  async restart(): Promise<LocalRestartResult> {
+    const idle = () => {
+      const launch = this.launch;
+      return launch?.id && launch.runtime && !launch.closing && !launch.update && !launch.export && !launch.restart
+        ? { launch, id: launch.id, runtime: launch.runtime } : undefined;
+    };
+    if (!idle()) return { ok: false, message: restartBusy };
+    const engine = bundledEngine(this.userData);
+    let daemons: KiriDaemons;
+    try { daemons = await listDaemons(engine); }
+    catch { return { ok: false, message: restartFailure }; }
+    if (daemons.other.length) return { ok: false, engine: 'other', message: WORKSTATION_COPY.resources.userKiri };
+    const current = idle();
+    if (!current) return { ok: false, message: restartBusy };
+    const { launch, id, runtime } = current;
+    const signal = launch.controller.signal;
+    const run = (async () => {
+      await stopContainer(id, runtime);
+      launch.id = undefined;
+      await stopDaemons(engine, daemons.bundled, signal);
+      const next = await this.readyEngine(signal, false);
+      launch.runtime = next;
+      const owner = await macOwner();
+      signal.throwIfAborted();
+      const live = liveId(await startKiri(this.directory,
+        localStartOptions(this.directory, this.userData, next, launch.password, owner)));
+      launch.id = live.id;
+      this.image = live.image;
+    })();
+    launch.restart = run;
+    try {
+      await run;
+      return { ok: true };
+    } catch {
+      // The container still runs when it could not be stopped.
+      if (launch.id === id) return { ok: false, message: stopFailure };
+      if (!launch.closing && this.launch === launch) {
+        launch.password = '';
+        this.launch = undefined;
+      }
+      return { ok: false, message: restartFailure };
+    } finally {
+      launch.restart = undefined;
+    }
+  }
+
+  /** This Mac's Kiri limits for the page; what the VM runs with only while the host runs. */
+  async resources(): Promise<LocalResources> {
+    const launch = this.launch;
+    const runtime = launch?.id && !launch.closing && !launch.restart ? launch.runtime : undefined;
+    const [saved, daemons, effective] = await Promise.all([
+      readSavedLimits(this.userData),
+      listDaemons(bundledEngine(this.userData)).catch((): KiriDaemons => ({ bundled: [], other: [] })),
+      runtime ? engineResources(runtime, childEnv()) : undefined,
+    ]);
+    return describeResources({ machine: thisMac(), saved, effective, daemons });
+  }
+
+  /** Saves the page's limits (null: the defaults) in userData; they apply when the bundled engine next starts. */
+  saveResources(value: unknown) {
+    return saveResources(this.userData, value);
+  }
+
+  sessionToken() {
+    const launch = this.launch;
+    if (!launch?.id || launch.closing) throw new Error('本机未运行。');
+    return localSessionToken(launch.password);
+  }
+
+  update(confirm: ConfirmUpdate, phase: Phase): Promise<UpdateResult> {
+    const launch = this.launch;
+    if (launch?.export) return Promise.resolve({ status: 'failed', message: '正在导出数据，请在导出完成后再检查更新。' });
+    if (!launch?.id || !launch.runtime || launch.closing || launch.update || launch.restart) return Promise.resolve(cancelled);
+    const update: Update = { controller: new AbortController(), switching: false };
+    launch.update = update;
+    return update.done = this.runUpdate(launch, launch.id, launch.runtime, update, confirm, phase).finally(() => {
+      launch.update = undefined;
+    });
+  }
+
+  cancelUpdate() {
+    if (this.canCancelUpdate) this.launch?.update?.controller.abort();
+  }
+
+  private async runUpdate(launch: Launch, id: string, runtime: Runtime, update: Update,
+    confirm: ConfirmUpdate, phase: Phase): Promise<UpdateResult> {
+    const signal = update.controller.signal;
+    try {
+      phase({ step: 'checking', text: '正在检查本机更新…' });
+      await verifyContext(runtime, signal);
+      const check = await docker(runtime, ['exec', id, 'node', bundlePath, 'check'], signal);
+      signal.throwIfAborted();
+      const { current, latest, upgradable } = JSON.parse(check);
+      if (!bundleVersion(current) || !bundleVersion(latest) || typeof upgradable !== 'boolean' || (upgradable && current === latest)) {
+        throw new Error('Invalid Bundle check result.');
+      }
+      if (!upgradable) return { status: 'unchanged', message: '当前没有可用的本机更新。' };
+      if (!await confirm(latest, signal) || signal.aborted) return cancelled;
+      await verifyContext(runtime, signal);
+      signal.throwIfAborted();
+      update.switching = true;
+      phase({ step: 'installing', text: `正在更新本机 ${latest}，服务会短暂中断…` });
+      const result = await upgradeBundle(runtime, id, latest);
+      if (result.status !== 'recovery-required') return result;
+    } catch {
+      if (!update.switching) {
+        if (signal.aborted) return cancelled;
+        return { status: 'failed', message: '无法检查本机更新，请检查网络和本地运行环境后重试。' };
+      }
+    }
+    // The container has not been replaced, but it may still be recovering.
+    // Leave it available for recovery instead of stopping it during cleanup.
+    launch.id = undefined;
+    launch.password = '';
+    return { status: 'recovery-required', message: bundleRecovery };
+  }
+
+  /**
+   * The Finder folder of workspace `name` (null: the workspace root) in Kiri's read-only ~/Kiri mount of the running
+   * container under `home`; undefined when it is not there.
+   */
+  async workspaceFolder(home: string, name: string | null): Promise<string | undefined> {
+    const launch = this.launch;
+    if (!launch?.id || !launch.runtime || launch.closing) return undefined;
+    return workspaceFolder(home, name);
+  }
+
+  /** Exports both data volumes to `folder` (see exportVolumes); busy while a start, update, export or stop runs. */
+  exportData(home: string, folder: string, phase: (phase: LocalExportPhase) => void): Promise<LocalExportResult> {
+    const launch = this.launch;
+    const id = launch?.id;
+    const runtime = launch?.runtime;
+    if (!launch || !id || !runtime || !this.canExport) return Promise.resolve({ ok: false, message: LOCAL_EXPORT_BUSY });
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const done = (async (): Promise<LocalExportResult> => {
+      try { await verifyContext(runtime, signal); }
+      catch { return { ok: false, message: signal.aborted ? '导出已取消。' : '无法连接本地运行环境，未导出数据。' }; }
+      return exportVolumes({ docker: kiriDocker(runtime.dockerPath, childEnv()), id, folder, home, phase, signal });
+    })().finally(() => { launch.export = undefined; });
+    launch.export = { controller, done };
+    return done;
+  }
+
+  close(): Promise<void> | undefined {
+    const launch = this.launch;
+    if (!launch) return;
+    this.cancelUpdate();
+    // A cancelled export removes its file and unpauses the container before the stop below.
+    launch.export?.controller.abort();
+    launch.controller.abort();
+    // Wait for the updater's result before stopping the owned container: an
+    // unconfirmed update leaves it running for recovery (launch.id cleared).
+    return launch.closing ??= launch.ready.catch(() => {}).then(async () => {
+      await launch.restart?.catch(() => {});
+      await launch.update?.done;
+      await launch.export?.done;
+      if (launch.id && launch.runtime) await stopContainer(launch.id, launch.runtime);
+    }).finally(() => {
+      launch.password = '';
+      this.launch = undefined;
+    });
+  }
+}

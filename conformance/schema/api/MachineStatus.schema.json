@@ -1,0 +1,56 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MachineStatus.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "heartbeat_age_seconds": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "last_heartbeat_at": {
+      "type": "string"
+    },
+    "launcher": {
+      "type": "string"
+    },
+    "live_wi_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "mode": {
+      "type": "string"
+    },
+    "operator_id": {
+      "type": "string"
+    },
+    "public_key": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "runtime_version": {
+      "type": "string"
+    },
+    "stale": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "last_heartbeat_at",
+    "live_wi_ids",
+    "stale"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MachineStatus",
+  "type": "object"
+}

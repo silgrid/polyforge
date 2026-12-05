@@ -1,9 +1,9 @@
 package test
 
 // w136_package_piweb_test.go (polyforge#136): the ONE Pi Web packaging
-// path, shared by the formal release (.polyforge/release.sh) and the
-// installer's development channel — the ticket's Q5=A ruling: only one
-// implementation, so the two channels cannot drift. Pins:
+// path of the formal release (.polyforge/release.sh) — the ticket's Q5=A
+// ruling: only one implementation (the installer's development channel
+// that shared it is gone with tools/install.sh, polyforge#286). Pins:
 //
 //   - tools/package-pi-web.sh carries the packaging recipe the release
 //     ran inline until now (export the released commit's pi-web/ tree,
@@ -18,8 +18,7 @@ package test
 // The behaviour itself is pinned where it always was: the release
 // script's own suite (release_script_test.go) runs the whole flow
 // through the shared script with its stub world — its expected values
-// change with nothing here — and the dev channel's use of the script is
-// pinned by TestW136InstallDevWithPiWeb.
+// change with nothing here.
 //
 // carries: tools/package-pi-web.sh, .polyforge/release.sh, test/w136_package_piweb_test.go
 

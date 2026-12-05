@@ -1,0 +1,24 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/modelhealth.Summary.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "warnings": {
+      "items": {
+        "$ref": "modelhealth.Warning.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "window": {
+      "$ref": "modelhealth.Window.schema.json"
+    }
+  },
+  "required": [
+    "warnings",
+    "window"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/modelhealth.Summary",
+  "type": "object"
+}

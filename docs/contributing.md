@@ -71,7 +71,8 @@ settled before it runs: `pf submit` refuses an execution ticket (one with a
 bundle) whose content lists no criterion under `## Acceptance` or `## 验收` (the
 driver reads both headings the same), and the session grills the acceptance in
 before submitting; `--allow-no-acceptance` submits it anyway, on the owner's
-explicit say-so. The daemon's auto-pull skips such a ticket too: it stays
+explicit say-so. The daemon's auto-pull (the daemon: the station's
+execution engine on a host) skips such a ticket too: it stays
 queued and `pf queue` marks it 需要交互：缺验收 until its acceptance is
 written in or it is submitted by hand. On the same lanes a pre-submit
 analysis rides (polyforge#27): `pf submit` also refuses an execution ticket
@@ -176,10 +177,10 @@ scope comes from the engine `workflows/_shared/scripts/verify-scope` (with
 its dependency-audit helper `audit-deps` beside it), which is part of the
 workflow: it travels in the lane snapshot every capsule carries
 (`$PF_SHARED_DIR/scripts/verify-scope`, where a step's scripts — `verify.py`
-among them — find it) and in the release checkout,
-`<data-dir>/release/current/workflows/_shared/scripts/verify-scope`
-(`<data-dir>` is `$POLYFORGE_DATA_DIR` when set, else
-`~/.local/share/polyforge`), where a hand run finds it. A
+among them — find it) and in the workflows dir the station names (the
+host Bundle's `workflows/`), as
+`<workflows-dir>/_shared/scripts/verify-scope`, where a hand run finds
+it. A
 snapshot's copy is read-only, never executable: run it as `python3 <path>` (the
 engine is a python3 program). This
 repository declares its specifics in `.polyforge/verify-scope.conf`; a
@@ -187,7 +188,7 @@ repository without that file gets the engine's conservative zero-config
 defaults. The report of a diff and the commands to run:
 
 ```sh
-<data-dir>/release/current/workflows/_shared/scripts/verify-scope [--base <rev>] [--full | --micro | --light] [--json] [--run] [--since <rev>]
+<workflows-dir>/_shared/scripts/verify-scope [--base <rev>] [--full | --micro | --light] [--json] [--run] [--since <rev>]
 ```
 
 **The light tier (develop).** The develop lane's
@@ -342,8 +343,8 @@ items that merged.
   (`test -z "$(gofmt -l $(git ls-files '*.go'))"`, which replaced
   `gofmt -l .` when pi-web/ joined the tree), the design-doc xref check
   `python3 -I docs/design/polyforge-vnext/tools/check-xrefs.py` (python3 is
-  required — without it the gate fails loudly, it is never skipped), the
-  darwin arm64/amd64 cross-builds, and the workflow step scripts' type check
+  required — without it the gate fails loudly, it is never skipped), and
+  the workflow step scripts' type check
   `cd workflows/_shared/scripts && python3 -m mypy --strict --python-version
   3.9 pfstep tests *.py` (pf CI's python-types job, the same
   command, so the light and full tiers catch a type error before a merge;
@@ -357,16 +358,13 @@ items that merged.
   failure can be excluded from the command that carries it (the harness takes
   `E2E_SKIP='^(TestA|TestB)$'`, an extended regexp (`grep -E`, while `E2E_RUN`
   is a Go regexp) of top-level tests not to run, which its trailer counts as
-  excluded; the unit line's inner `go list` carries its own `GOWORK=off`),
-  with the daemon package's tests once more under the race detector between
-  the two (`go test -race -count=1 -timeout 30m ./internal/polyforge/daemon/`,
-  a new data race there fails the bar; 210-226 s on a
-  32-core host) —
+  excluded; the unit line's inner `go list` carries its own `GOWORK=off`;
+  the harness drives this tree's TS pf and station, so it needs the root
+  `npm ci`) —
   its forced-full
   paths include `go.mod`,
-  `go.sum`, `Makefile`, `.polyforge/`, `internal/polyforge/driver/`,
-  `internal/polyforge/daemon/`, the `test/` infrastructure, `webui/` and `pi-web/`; its Go
-  spanning roots are `cmd`, `internal/aihub`, `internal/polyforge` and
+  `go.sum`, `Makefile`, `.polyforge/`, the `test/` infrastructure, `webui/`
+  and `pi-web/`; its Go spanning roots are `cmd`, `internal/aihub` and
   `internal/common`, and it declares
   `go_harness=test/e2e-parallel.sh`.
 - **Always-run contract checks.** Contract tests that scan the whole
@@ -393,7 +391,8 @@ items that merged.
   drops it in the change that declares the check.
 - **This repository's micro lane.** The root conf opts the docs into the
   micro lane: its `micro_path=` lines (the conf holds the exact list) cover
-  the top-level guides one by one, `docs/reference/*.md`, and the design
+  the top-level guides one by one, the Chinese pages `docs/zh/*.md`,
+  `docs/reference/*.md`, and the design
   docs `docs/design/polyforge-vnext/*.md` and its `archive/*.md`. They leave
   out `docs/upgrade.md` (append-only, and a test pins its sha256: any byte
   changed moves that pin in the same commit) and the design directory's
@@ -421,8 +420,8 @@ items that merged.
   repositories' bars: after the Go unit packages and the acceptance harness
   it runs the pi-web package's bar from `pi-web/` — `npm ci`,
   `npm run lint`, `node_modules/.bin/tsc --noEmit`, `npm test` and
-  `npm run test:e2e:all` (whose `polyforge-workflow-216.mjs` builds this
-  repository's `pf` from `./cmd/pf`, no sibling checkout). The Makefile
+  `npm run test:e2e:all` (whose `polyforge-workflow-216.mjs` bundles this
+  repository's TS `pf` from `packages/pf-cli`, no sibling checkout). The Makefile
   carries the same surface: `pi-web-build`, `pi-web-lint`, `pi-web-test`,
   `pi-web-e2e`, and `check` runs the Go gates plus `pi-web-lint` and
   `pi-web-test`. There are two scope confs: this root conf for the
@@ -454,7 +453,9 @@ items that merged.
   [docs/reference/release.md](reference/release.md#the-test-gate).
 - **CI.** Two GitHub workflows, reachable by any push to `main` and any
   pull request: `.github/workflows/pf-ci.yml` runs the Go/console fast gates
-  (`make build vet fmt xrefs`) for every pull request outside `pi-web/**`
+  (`make build vet fmt xrefs`) and the npm workspaces' `ts-gates` job (the
+  root `npm ci`, `npm run typecheck`, `npm run test:unit`,
+  `npm run test:station`) for every pull request outside `pi-web/**`
   and every push to `main`, and `.github/workflows/pi-web-ci.yml` runs the
   pi-web package's checks (`npm ci`, lint, `tsc --noEmit`, `npm test`) and
   its browser e2e job from `pi-web/` for a change under `pi-web/**`. No

@@ -1,0 +1,129 @@
+import type { SettingsPreferences } from './settings/types.ts';
+
+type TerminalKey = 'terminalScrollback' | 'terminalCursorStyle' | 'terminalCursorBlink' | 'terminalFont' | 'terminalFontCustom' | 'terminalFontSize';
+/** The Shell panel's terminals (WorkspaceShell.tsx), set under 设置 → 常规 → 使用偏好 → 终端. */
+export type TerminalPreferences = Required<Pick<SettingsPreferences, TerminalKey>>;
+export type TerminalFont = TerminalPreferences['terminalFont'];
+
+// The workstation keeps these with the rest of the page's UI state (see client-state.ts).
+export type ShellPreferences = Required<Pick<SettingsPreferences, 'chatFontSize' | 'uiFontSizeStandard' | 'uiFontSizeHighDpi' |
+  'chatContentWidth' | 'chatSendKey' | 'paneMinWidth' | 'compact'>> & TerminalPreferences;
+
+/** Lines each terminal keeps above its screen, and the font sizes it takes. */
+export const scrollbackRange = { min: 1_000, max: 100_000 } as const;
+export const terminalFontSizes = { min: 11, max: 20 } as const;
+/**
+ * The preferences set with a slider in 设置 → 常规 (InlineRange), kept as their digits: whole px from min in steps.
+ * 对话字号 is pi-web's (12–24, step 1); 界面字号 is the sidebar title's size (11–18), one for each kind of screen;
+ * 窗格最小宽度 spans the presets it replaced, in pi-web's 10 px steps.
+ */
+export const rangePreferences = {
+  chatFontSize: { min: 12, max: 24, step: 1 },
+  uiFontSizeStandard: { min: 11, max: 18, step: 1 },
+  uiFontSizeHighDpi: { min: 11, max: 18, step: 1 },
+  paneMinWidth: { min: 280, max: 640, step: 10 },
+} as const;
+export type RangePreference = keyof typeof rangePreferences;
+const maxFontStack = 200;
+
+/** The preset fonts: a name and its font stack. A font the machine lacks falls back to its monospace face. */
+export const terminalFonts: Record<Exclude<TerminalFont, 'custom'>, readonly [string, string]> = {
+  system: ['系统等宽', 'ui-monospace, SFMono-Regular, Menlo, monospace'],
+  menlo: ['Menlo', 'Menlo, monospace'],
+  'sf-mono': ['SF Mono', '"SF Mono", SFMono-Regular, ui-monospace, monospace'],
+  'jetbrains-mono': ['JetBrains Mono', '"JetBrains Mono", monospace'],
+  'fira-code': ['Fira Code', '"Fira Code", monospace'],
+  'cascadia-code': ['Cascadia Code', '"Cascadia Code", monospace'],
+};
+
+// The defaults match the rendering before these preferences existed, except the terminal history (owner: 10 000 lines)
+// and 界面字号 on a 普通屏, one px over the design's 12 (owner 12-04: its small text read as blurred on a 1x screen).
+export const defaultPreferences: ShellPreferences = {
+  chatFontSize: '14', uiFontSizeStandard: '13', uiFontSizeHighDpi: '12',
+  chatContentWidth: 'tiled', chatSendKey: 'enter', paneMinWidth: '640', compact: false,
+  terminalScrollback: 10_000, terminalCursorStyle: 'block', terminalCursorBlink: true, terminalFont: 'system',
+  terminalFontCustom: '', terminalFontSize: 13,
+};
+
+const choices = {
+  chatContentWidth: ['narrow', 'moderate', 'tiled'],
+  chatSendKey: ['enter', 'modifier'],
+  terminalCursorStyle: ['block', 'bar', 'underline'],
+  terminalFont: [...Object.keys(terminalFonts), 'custom'],
+} as const;
+
+const within = (value: unknown, range: { min: number; max: number }): value is number =>
+  Number.isInteger(value) && (value as number) >= range.min && (value as number) <= range.max;
+
+/** Why a history length typed in 设置 is refused, if it is. */
+export function scrollbackProblem(value: string): string | undefined {
+  if (!/^\d+$/.test(value) || !within(Number(value), scrollbackRange)) return `请填写 ${scrollbackRange.min}–${scrollbackRange.max} 的整数。`;
+}
+
+/**
+ * Why a custom font stack is refused, if it is: font names, quoted or not, separated by commas. It goes into the
+ * terminal's style rules, so nothing that could end or open a rule (`;{}()<>\` …) is taken.
+ */
+export function fontStackProblem(value: string): string | undefined {
+  const stack = value.trim();
+  if (!stack) return '请填写字体名称，多个用逗号分隔。';
+  if (stack.length > maxFontStack) return `字体不能超过 ${maxFontStack} 个字符。`;
+  // eslint-disable-next-line no-control-regex
+  if (/[;{}()<>\\/:@!*\u0000-\u001f\u007f]/.test(stack) || (stack.split('"').length - 1) % 2 || (stack.split("'").length - 1) % 2) {
+    return '只能填写字体名称（可加引号），多个用逗号分隔。';
+  }
+}
+
+/** The font stack a terminal draws with: the preset's, or the custom one ending in the monospace face. */
+export function terminalFontFamily(preferences: Pick<TerminalPreferences, 'terminalFont' | 'terminalFontCustom'>): string {
+  const custom = preferences.terminalFontCustom.trim();
+  if (preferences.terminalFont !== 'custom') return terminalFonts[preferences.terminalFont][1];
+  if (!custom || fontStackProblem(custom)) return terminalFonts.system[1];
+  return /(^|,)\s*monospace\s*$/.test(custom) ? custom : `${custom}, monospace`;
+}
+
+export function terminalPreferences(state: TerminalPreferences): TerminalPreferences {
+  const { terminalScrollback, terminalCursorStyle, terminalCursorBlink, terminalFont, terminalFontCustom, terminalFontSize } = state;
+  return { terminalScrollback, terminalCursorStyle, terminalCursorBlink, terminalFont, terminalFontCustom, terminalFontSize };
+}
+
+/** Keeps only known values; anything else falls back to the current value. */
+export function mergePreferences(current: ShellPreferences, patch: unknown): ShellPreferences {
+  if (!patch || typeof patch !== 'object') return current;
+  const values = patch as Record<string, unknown>;
+  const next = { ...current };
+  for (const [key, allowed] of Object.entries(choices) as [keyof typeof choices, readonly string[]][]) {
+    const value = values[key];
+    if (typeof value === 'string' && allowed.includes(value)) Object.assign(next, { [key]: value });
+  }
+  if (typeof values.compact === 'boolean') next.compact = values.compact;
+  if (typeof values.terminalCursorBlink === 'boolean') next.terminalCursorBlink = values.terminalCursorBlink;
+  if (within(values.terminalScrollback, scrollbackRange)) next.terminalScrollback = values.terminalScrollback;
+  if (within(values.terminalFontSize, terminalFontSizes)) next.terminalFontSize = values.terminalFontSize;
+  for (const [key, range] of Object.entries(rangePreferences) as [RangePreference, typeof rangePreferences[RangePreference]][]) {
+    const raw = values[key];
+    const value = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : undefined;
+    if (within(value, range) && (value - range.min) % range.step === 0) next[key] = `${value}`;
+  }
+  const custom = values.terminalFontCustom;
+  if (typeof custom === 'string' && (custom === '' || !fontStackProblem(custom))) next.terminalFontCustom = custom.trim();
+  return next;
+}
+
+/** The 界面字号 kept for this kind of screen: a 高清屏 (devicePixelRatio ≥ 1.5, screen-density.ts) or a 普通屏. */
+export const uiFontSizeKey = (highDpi: boolean) => highDpi ? 'uiFontSizeHighDpi' : 'uiFontSizeStandard';
+
+/** How much the interface text grows: 界面字号 over the sidebar title's design size, 12 px. */
+export const uiScale = (preferences: Pick<ShellPreferences, 'uiFontSizeStandard' | 'uiFontSizeHighDpi'>, highDpi: boolean) =>
+  Number(preferences[uiFontSizeKey(highDpi)]) / 12;
+
+/**
+ * Publishes the display preferences that styles outside the shell read: the conversation's text size and width
+ * (session-view.css), and the interface text's scale, which every other px font size multiplies (style.css).
+ */
+export function applyDocumentPreferences(preferences: ShellPreferences, highDpi: boolean) {
+  const root = document.documentElement;
+  root.style.setProperty('--pf-chat-font-size', `${preferences.chatFontSize}px`);
+  root.style.setProperty('--pf-ui-scale', `${uiScale(preferences, highDpi)}`);
+  root.dataset.chatWidth = preferences.chatContentWidth;
+}

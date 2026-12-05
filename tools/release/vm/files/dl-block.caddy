@@ -1,0 +1,77 @@
+# Stable "latest" URLs for people (owner 2026-12-03): GET/HEAD /channels/<ch>/<series>/latest answers 302 (no-cache)
+# to the versioned, immutable file the channel's signed live pointer names. pf-channel writes that bare file name to
+# /srv/polyforge/latest/<ch>/<series> after every promote/revert (temp + rename, only names the ledger records with
+# the pointer's sha256); Caddy reads it on every request ({file.*}), so publishing never reloads Caddy. No alias file
+# (no live pointer) → 404. Programs keep reading the signed manifests; this is only for humans and browsers.
+(latest) {
+	handle /channels/{args[0]}/{args[1]}/latest {
+		header Cache-Control "no-cache"
+		@live {
+			method GET HEAD
+			file {
+				root /srv/polyforge/latest/{args[0]}
+				try_files /{args[1]}
+			}
+		}
+		redir @live https://__DL_HOST__/channels/{args[0]}/{args[1]}/{file./srv/polyforge/latest/{args[0]}/{args[1]}} 302
+		@not_get not method GET HEAD
+		error @not_get 405
+		error 404
+	}
+}
+
+# The Mac DMG beside the zip (owner 2026-12-03): GET/HEAD /channels/<ch>/mac/latest.dmg answers 302 (no-cache) to the DMG
+# the live mac pointer names in `dmg` (pf-channel writes it to /srv/polyforge/latest/<ch>/mac.dmg); none → 404.
+(latest-dmg) {
+	handle /channels/{args[0]}/mac/latest.dmg {
+		header Cache-Control "no-cache"
+		@live {
+			method GET HEAD
+			file {
+				root /srv/polyforge/latest/{args[0]}
+				try_files /mac.dmg
+			}
+		}
+		redir @live https://__DL_HOST__/channels/{args[0]}/mac/{file./srv/polyforge/latest/{args[0]}/mac.dmg} 302
+		@not_get not method GET HEAD
+		error @not_get 405
+		error 404
+	}
+}
+
+__DL_HOST__ {
+	import hardening
+	import accesslog dl
+	root * /srv/polyforge/dl
+	@home {
+		path /
+		method GET HEAD
+	}
+	redir @home https://__SITE_HOST__/ 302
+	import latest dev mac
+	import latest dev android
+	import latest dev installer
+	import latest dev base/amd64
+	import latest stable mac
+	import latest stable android
+	import latest stable installer
+	import latest stable base/amd64
+	import latest-dmg dev
+	import latest-dmg stable
+	# Only the small text metadata is worth compressing; artifacts are already compressed archives.
+	@compressible path *.json *.pem
+	encode @compressible zstd gzip
+	@meta path *.json *.sig *.pem
+	header @meta Cache-Control "no-cache"
+	@artifact not path *.json *.sig *.pem */latest */latest.dmg
+	# Public keys are text: browsers must not try to import them as certificates.
+	# Explicit so serving never depends on the VM's media-types package.
+	@apk path *.apk
+	header @apk Content-Type "application/vnd.android.package-archive"
+	@dmg path *.dmg
+	header @dmg Content-Type "application/x-apple-diskimage"
+	@pem path *.pem
+	header @pem Content-Type "text/plain; charset=utf-8"
+	header @artifact Cache-Control "public, max-age=31536000, immutable"
+	file_server
+}

@@ -1,0 +1,32 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/LeaseProjection.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "age_ms": {
+      "type": "integer"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "keys": {
+      "items": {
+        "$ref": "LeaseProjectionKey.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "observed_at": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "state"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.LeaseProjection",
+  "type": "object"
+}

@@ -1,0 +1,18 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AckMessage.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "conversation_id": {
+      "type": "string"
+    },
+    "seq": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "conversation_id",
+    "seq"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AckMessage",
+  "type": "object"
+}

@@ -1,0 +1,25 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/QueueStats.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "max_concurrent": {
+      "type": "integer"
+    },
+    "max_configured": {
+      "type": "integer"
+    },
+    "pending": {
+      "type": "integer"
+    },
+    "running": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "max_concurrent",
+    "pending",
+    "running"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.QueueStats",
+  "type": "object"
+}

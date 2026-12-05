@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/protocol"
-	"github.com/silgrid/polyforge/internal/polyforge/observe"
+	"github.com/silgrid/polyforge/conformance/go/oracle/observe"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 // daemonEvents reads the daemon's durable events log (every scope).

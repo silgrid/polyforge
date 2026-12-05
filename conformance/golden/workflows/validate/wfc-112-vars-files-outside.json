@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-112-vars-files-outside"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-112-vars-files-outside\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-112-vars-files-outside\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-112\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-112-vars-files-outside/workflow.yaml\",\n          \"line\": 6,\n          \"path\": \"steps[0](work).vars_files.note\",\n          \"message\": \"\\\"../_shared/frag.md\\\" is not a file inside the lane directory (want a relative path such as fragments/\\u003cname\\u003e.md)\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

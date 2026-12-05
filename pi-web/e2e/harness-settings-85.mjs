@@ -630,8 +630,10 @@ try {
 
   // S85-10 — polyforge#142 (85a2 AC1/AC7): the account tab — the two harness
   // panes, the interactive claude card, the per-Cell rows with the ticket's
-  // field list (来源含 shared default, the keychain hint, 步骤能否使用及原因),
-  // the credential form, and no credential value anywhere. The account and
+  // field list (来源含 shared default — pi's; every Cell's claude row is the
+  // operator's ~/.claude, polyforge#292 —, the keychain hint, 步骤能否使用及
+  // 原因), the credential form with its one target (the operator's
+  // ~/.claude), and no credential value anywhere. The account and
   // harness answers are mocked at the browser; the S85-09 pattern (a later
   // route registration wins) carries the richer capability declaration.
   await part("S10", "the account tab", async () => {
@@ -642,10 +644,10 @@ try {
       cells: [
         { profile: "default", executionDisabled: null, probeError: null, harnessOrder: ["pi", "claude"], harnesses: {
           pi: { id: "pi", configRoot: "/h/default/step-agent", credential: "set", status: "ready", authType: "api_key", checkReason: null, source: "/home/op/.pi/agent", sourceKind: "operator", credentialsFollow: true, keychainHint: false, credentialKinds: null, credentialsFile: null, usable: true, reason: null },
-          claude: { id: "claude", configRoot: "/h/default/claude-config", credential: "set", status: "ready", authType: null, checkReason: null, source: "/home/op/.pi/agent", sourceKind: "operator", credentialsFollow: true, keychainHint: false, credentialKinds: { oauthToken: false, apiKey: false, gateway: true }, credentialsFile: "absent", usable: true, reason: null } } },
+          claude: { id: "claude", configRoot: "/home/op/.claude", credential: "set", status: "ready", authType: null, checkReason: null, source: "/home/op/.claude", sourceKind: "operator", credentialsFollow: true, keychainHint: false, credentialKinds: { oauthToken: false, apiKey: false, gateway: true }, credentialsFile: "absent", usable: true, reason: null } } },
         { profile: "beta", executionDisabled: null, probeError: null, harnessOrder: ["pi", "claude"], harnesses: {
           pi: { id: "pi", configRoot: "/h/beta/step-agent", credential: "unset", status: "not_ready", authType: null, checkReason: "credentials_not_configured", source: "/home/op/.pi/agent", sourceKind: "shared-default", credentialsFollow: true, keychainHint: false, credentialKinds: null, credentialsFile: null, usable: false, reason: "credentials_not_configured" },
-          claude: { id: "claude", configRoot: "/h/beta/claude-config", credential: "unset", status: "not_ready", authType: null, checkReason: null, source: "/home/op/.pi/agent", sourceKind: "shared-default", credentialsFollow: false, keychainHint: true, credentialKinds: null, credentialsFile: "present", usable: true, reason: null } } },
+          claude: { id: "claude", configRoot: "/home/op/.claude", credential: "unset", status: "not_ready", authType: null, checkReason: null, source: "/home/op/.claude", sourceKind: "operator", credentialsFollow: false, keychainHint: true, credentialKinds: null, credentialsFile: "present", usable: true, reason: null } } },
       ],
       doctorError: null,
     };
@@ -668,18 +670,23 @@ try {
     // directly — every expected string is part of the polled condition,
     // never a heading read once and a second value asserted on one read
     const CLAUDE_EXPECTED = ["oauth_token", "/home/op/.claude", "Log in with Claude (OAuth)", "Mint a setup token",
-      "/h/default/claude-config", "shared default", "/home/op/.pi/agent", "Keychain", "Residual OAuth login",
-      "Write a credential", "copied server-side"];
+      "operator session", "Keychain", "Operator's Claude login",
+      "Write a credential", "only in the native env block of the operator's ~/.claude/settings.json"];
     const claudeText = await waitFor(async () => {
       const text = await host.innerText();
       return CLAUDE_EXPECTED.every((expected) => text.includes(expected)) ? text : false;
     }, ACTION_MS, "the claude pane never showed every card and row field");
     assert.ok(!claudeText.includes("sk-SENTINEL"), "a credential value rendered");
+    // polyforge#292: no per-Cell claude config, no write targets, no copy of the interactive value
+    for (const gone of ["claude-config", "Write targets", "Reuse the interactive session", "Residual OAuth login"]) {
+      assert.ok(!claudeText.includes(gone), `the claude pane still shows ${gone}`);
+    }
+    assert.equal(await host.locator("[data-account-target], [data-account-field=\"use-interactive\"]").count(), 0, "the credential form still offers targets");
     // the pi pane: its own rows, no claude form
     await host.locator(".config-sidebar-item").filter({ hasText: /^pi$/ }).click({ timeout: ACTION_MS });
     const piText = await waitFor(async () => {
       const text = await host.innerText();
-      return text.includes("api_key") && text.includes("/h/beta/step-agent") ? text : false;
+      return text.includes("api_key") && text.includes("/h/beta/step-agent") && text.includes("shared default") && text.includes("/home/op/.pi/agent") ? text : false;
     }, ACTION_MS, "the pi pane never showed its rows");
     assert.ok(!piText.includes("Write a credential"), "the pi pane carries the claude form");
     await page.context().close();

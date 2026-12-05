@@ -1,0 +1,22 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ContentFacts.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "acceptance": {
+      "type": "boolean"
+    },
+    "analysis": {
+      "type": "boolean"
+    },
+    "analysis_unconfirmed": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "acceptance",
+    "analysis",
+    "analysis_unconfirmed"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ContentFacts",
+  "type": "object"
+}

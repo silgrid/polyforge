@@ -1,0 +1,178 @@
+// analysis_redo.ts — the owner's explicit re-scheduling of a ticket's pre-submit analysis (polyforge#286 dev.29 E7;
+// Go: internal/polyforge/daemon/analysis_redo.go, polyforge#233). `pf file analysis redo <id>` asks THIS station to
+// run the same analysis prompt `pf file create` schedules. The old section is copied verbatim into the ticket's
+// `## 历次分析` area and the active section gains the pending redo marker in ONE content CAS; a persisted redo
+// request carries the round to dispatch (and across a restart). The narrow write path then replaces the section as
+// for a create-time analysis, so the task's first write turns the pending request id into its own task id.
+//
+// Eligibility (owner rulings Q2=A, Q5=A): a queued or blocked execution ticket on a lane that requires acceptance,
+// with no local execution job, no running analysis task and no pending analysis request. Every refusal leaves the
+// ticket byte-identical.
+//
+// Locking: Go's drainGate covered the in-memory eligibility re-check and the registration only (never the hub reads,
+// the queue write or the PATCH). On one event loop that is the synchronous run between two awaits: the eligibility
+// check and beginRedoPrepare below run with no await between them, so the auto-pull wave's own check (redoBlocks,
+// synchronous) either sees the registration or ran before it.
+//
+// W72: a redo that arrives while the station stops is registered, persisted and stamped as usual and answered queued
+// (the walk spawns nothing then; the restarted station replays it). Once the face closed it is refused DAEMON-410.
+
+import { randomBytes } from 'node:crypto';
+import { ERROR_CODES, formatTime, go, type GoType, type api } from '@polyforge/pf-core/contract';
+import { AnalysisRedoPrefix, analysisRedoRequestID, analysisUnconfirmed, prepareAnalysisRedo, requiresAcceptance } from '@polyforge/pf-core/workflow';
+import { gotext } from '@polyforge/pf-core/config';
+import { terminal } from '@polyforge/pf-engine/task';
+import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.ts';
+import { answerState, contentOf } from './analysis_queue.ts';
+import { decodeBody } from './body.ts';
+import type { AnalysisFace } from './face.ts';
+
+const StatusQueued = 'queued';
+const StatusBlocked = 'blocked';
+
+/** Go api.DisplayName: the slug when there is one, else the id. */
+export function displayName(slug: string, id: string): string {
+  return slug !== '' ? slug : id;
+}
+
+/** Go newAnalysisRedoRequestID: one redo round's id (`redo_` + 16 hex: distinguishable from a task id in the marker). */
+export function newAnalysisRedoRequestID(): string {
+  return AnalysisRedoPrefix + randomBytes(8).toString('hex');
+}
+
+/** Go runningAnalysisTask: the id of a non-terminal analysis task this Cell holds for wi ("" = none). */
+export async function runningAnalysisTask(face: AnalysisFace, wi: string): Promise<string> {
+  let ts;
+  try {
+    ts = await face.boundTasks().list();
+  } catch {
+    return '';
+  }
+  for (const t of ts) if ((t.spec.analysis_of ?? '') === wi && !terminal(t.state)) return t.id;
+  return '';
+}
+
+/**
+ * Go redoEntryNeeds: one redo round still stands at dispatch — the ticket is a queued or blocked execution ticket
+ * whose analysis section still carries THIS round's pending request id, unconfirmed. A confirm, a claim, a new draft
+ * over the marker or a terminal status abandons the round (owner ruling Q6=A).
+ */
+export function redoEntryNeeds(item: api.WorkItem, requestID: string): boolean {
+  if (gotext.trimSpace(item.bundle_name ?? '') === '') return false;
+  if (item.status !== StatusQueued && item.status !== StatusBlocked) return false;
+  const content = contentOf(item);
+  const { id, found } = analysisRedoRequestID(content);
+  return found && id === requestID && analysisUnconfirmed(content);
+}
+
+/**
+ * Go analysisRedoRefusal: why item cannot start a redo round ([code, detail]; ["", ""] = eligible). It reads only
+ * in-memory station state plus the snapshot the caller read (the running task comes from the caller's lookup).
+ */
+export function analysisRedoRefusal(face: AnalysisFace, item: api.WorkItem, runningTaskID: string): [string, string] {
+  const name = displayName(item.slug, item.id);
+  const conflict = ERROR_CODES.ErrDaemonConflict;
+  const bundle = item.bundle_name ?? '';
+  if (gotext.trimSpace(bundle) === '') {
+    return [conflict, 'analysis redo: ' + name + ' is not an execution ticket (it carries no bundle) — only a queued or blocked execution ticket can have its analysis redone'];
+  }
+  if (item.status !== StatusQueued && item.status !== StatusBlocked) {
+    return [conflict, 'analysis redo: ' + name + ' is ' + item.status + ' — only a queued or blocked (unclaimed) ticket can have its analysis redone; a claimed, running, paused or terminal ticket is refused'];
+  }
+  if (!requiresAcceptance(face.ports.laneOf(item.project, bundle))) {
+    return [conflict, 'analysis redo: ' + name + "'s lane does not require a pre-submit analysis — there is nothing to redo"];
+  }
+  if (face.ports.jobHeld(item.id)) {
+    return [conflict, 'analysis redo: ' + name + ' has a local execution job pending or running — wait for it to finish or cancel it, then redo'];
+  }
+  if (runningTaskID !== '') {
+    return [conflict, 'analysis redo: ' + name + ' already has a running analysis task ' + runningTaskID + ' — wait for it, then confirm or redo again'];
+  }
+  if (face.queue.has(item.id)) {
+    return [conflict, 'analysis redo: ' + name + ' already has a pending analysis request — wait for it to be dispatched or confirm the ticket'];
+  }
+  if (face.redoPreparing(item.id, '')) {
+    return [conflict, 'analysis redo: ' + name + ' already has a redo request being prepared — wait for it'];
+  }
+  return ['', ''];
+}
+
+/**
+ * Go analysisRedoBlocks: whether a local auto-pull must leave wi alone now — a redo request waits or is being
+ * prepared, or the snapshot predates the redo's own CAS (a fresh snapshot's newer updated_at lets the ticket's own
+ * unconfirmed marker decide).
+ */
+export function analysisRedoBlocks(face: AnalysisFace, wi: string, snapshotStamp: string): boolean {
+  if (face.queue.has(wi)) return true;
+  if (face.redoPreparingMap.has(wi)) return true;
+  const stale = face.redoStale.get(wi);
+  if (stale === undefined) return false;
+  return snapshotStamp === '' || snapshotStamp === stale;
+}
+
+const RedoRequest: GoType<{ work_item_id?: string; project?: string }> = go.struct('', () => [
+  go.field('work_item_id', go.string),
+  go.field('project', go.string),
+]);
+
+/** Go time.Now().UTC().Format(time.RFC3339): seconds, no fraction. */
+function rfc3339(d: Date): string {
+  return d.toISOString().replace(/\.\d+Z$/, 'Z');
+}
+
+/**
+ * Go analysisRedoRoute: POST /analysis/redo {work_item_id, project}. The round is registered in memory BEFORE the
+ * ticket CAS and persisted before it too: a persist failure changes nothing, a CAS failure drops the request again.
+ */
+export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
+  const decoded = decodeBody(RedoRequest, req.body);
+  if ('answer' in decoded) return decoded.answer;
+  const wi = decoded.v.work_item_id ?? '';
+  if (gotext.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: work_item_id is required');
+  let item: api.WorkItem;
+  try {
+    item = await face.ports.hub.getWorkItem(wi);
+  } catch (err) {
+    return answerErrorOf(err);
+  }
+  const running = await runningAnalysisTask(face, item.id);
+  // Go's drainGate section: the re-check and the registration, no await between them
+  const [code, detail] = analysisRedoRefusal(face, item, running);
+  if (code !== '') return answerError(code, detail);
+  const requestID = newAnalysisRedoRequestID();
+  face.beginRedoPrepare(item.id, requestID);
+  try {
+    const entry = { work_item_id: item.id, project: item.project, enqueued_at: formatTime(face.now()), retries: 0, redo_request_id: requestID };
+    let added: boolean;
+    try {
+      added = await face.queue.addRedo(entry);
+    } catch (err) {
+      return answerError(ERROR_CODES.ErrDaemonInternal, 'analysis redo: persist the request before touching the ticket: ' + (err as Error).message);
+    }
+    if (!added) {
+      return answerError(ERROR_CODES.ErrDaemonConflict, 'analysis redo: ' + displayName(item.slug, item.id) + ' already has a pending analysis request — wait for it to be dispatched');
+    }
+    let marked: string;
+    try {
+      marked = prepareAnalysisRedo(contentOf(item), requestID, rfc3339(face.now()));
+    } catch (err) {
+      await face.queue.dropRequest(item.id, requestID);
+      return answerError(ERROR_CODES.ErrDaemonConflict, 'analysis redo: ' + (err as Error).message);
+    }
+    try {
+      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, { content: marked, expected_updated_at: item.updated_at });
+    } catch (err) {
+      await face.queue.dropRequest(item.id, requestID);
+      return answerErrorOf(err);
+    }
+    face.recordRedoStamp(item.id, item.updated_at);
+  } finally {
+    face.clearRedoPrepare(item.id, requestID);
+  }
+  await face.dispatchNow();
+  const tk = await runningAnalysisTask(face, item.id);
+  if (tk !== '') return answerState({ state: 'scheduled', task_id: tk, request_id: requestID });
+  if (face.queue.has(item.id)) return answerState({ state: 'queued', request_id: requestID });
+  return answerState({ state: 'failed', request_id: requestID, detail: 'the redo request vanished before dispatch' });
+}

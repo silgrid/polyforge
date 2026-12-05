@@ -1,0 +1,61 @@
+import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
+import { tailscaleLoginHost } from '../shared/client-app-bridge.ts';
+import { parseOrigin } from '../shared/workstation-install.ts';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+
+/**
+ * A remote host's origin: a root HTTP or HTTPS address on any host, without path, query, fragment or credentials,
+ * never this Mac's own host (LOCAL_ORIGIN). Throws with the sentence for the page otherwise. Plain HTTP carries the
+ * key and the login cookie in clear text: the owner allows it for LAN and VPN hosts.
+ */
+export function workstationOrigin(address: unknown): string {
+  const parsed = parseOrigin(address);
+  if (!parsed.ok) throw new Error(parsed.message);
+  if (parsed.origin === LOCAL_ORIGIN) throw new Error(WORKSTATION_COPY.err.isLocal);
+  return parsed.origin;
+}
+
+/** Whether a host's page may show `address`: its own origin's /app/ pages only, over HTTP or HTTPS. */
+export function allowsAppNavigation(origin: string, address: string): boolean {
+  const url = URL.parse(address);
+  if (!url || url.origin !== origin || url.username || url.password) return false;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+  // Keep encoded separators from changing the path boundary when a server decodes the URL.
+  return url.pathname.startsWith('/app/') && !/%(?:2f|5c)/i.test(url.pathname);
+}
+
+/**
+ * Whether `address` is a page of Tailscale's login site a host page may open in the browser: `https:` on exactly
+ * tailscaleLoginHost at its default port, no credentials. A subdomain, a look-alike host or another scheme is not one.
+ */
+export function isTailscaleLoginPage(address: string): boolean {
+  const url = URL.parse(address);
+  return Boolean(url && url.protocol === 'https:' && url.hostname === tailscaleLoginHost && !url.port && !url.username && !url.password);
+}
+
+/**
+ * Whether `address` is a blob: URL the host's own page made (`origin`: same scheme, host and port, no credentials): the
+ * image zoom's 「打开原图」 and 「下载」 (renderer/ImageZoom.tsx) hand over an image the page holds that way.
+ */
+export function isPageBlob(origin: string, address: string): boolean {
+  if (!address.startsWith('blob:')) return false;
+  const inner = URL.parse(address.slice(5));
+  return Boolean(inner && inner.origin === origin && !inner.username && !inner.password);
+}
+
+/**
+ * The permissions a host page may have: writing and reading the clipboard (copyText's navigator.clipboard.writeText,
+ * Shell's 粘贴 through navigator.clipboard.readText). Everything else stays refused.
+ */
+export const HOST_PAGE_PERMISSIONS: readonly string[] = ['clipboard-sanitized-write', 'clipboard-read'];
+
+/**
+ * Whether a host page's session grants `permission` to the frame at `requesting` (its URL or origin): a permission
+ * of HOST_PAGE_PERMISSIONS, to the host's own origin only. A frame of another origin, or one embedded by another
+ * origin (`embedding`, as a check reports it), gets nothing.
+ */
+export function allowsPermission(origin: string, permission: string, requesting: string | undefined, embedding?: string): boolean {
+  if (!HOST_PAGE_PERMISSIONS.includes(permission)) return false;
+  if (embedding && URL.parse(embedding)?.origin !== origin) return false;
+  return URL.parse(requesting ?? '')?.origin === origin;
+}

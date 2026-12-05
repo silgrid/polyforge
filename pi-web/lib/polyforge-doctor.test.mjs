@@ -44,14 +44,14 @@ const DOCTOR = JSON.stringify({
     beta: {
       harnesses: {
         pi: { bin: "pi", found: false, config_root: "/h/cells/beta/step-agent", credential: "unset", source: "/home/op/.pi/agent", source_kind: "shared-default", undeclared: "sk-SENTINEL-PF" },
-        claude: { bin: "claude", found: false, config_root: "/h/cells/beta/claude-config", source_kind: "shared-default", settings_env: { ANTHROPIC_AUTH_TOKEN: "set", ANTHROPIC_API_KEY: "unset", CLAUDE_CODE_OAUTH_TOKEN: "unset", ANTHROPIC_BASE_URL: "unset", LEAKED: "sk-SENTINEL-ENV" }, credentials_file: "present" },
+        claude: { bin: "claude", found: false, config_root: "/home/op/.claude", source: "/home/op/.claude", source_kind: "operator", settings_env: { ANTHROPIC_AUTH_TOKEN: "set", ANTHROPIC_API_KEY: "unset", CLAUDE_CODE_OAUTH_TOKEN: "unset", ANTHROPIC_BASE_URL: "unset", LEAKED: "sk-SENTINEL-ENV" }, credentials_file: "present" },
       },
       execution_disabled: "",
     },
     default: {
       harnesses: {
         pi: { bin: "pi", found: true, path: "/usr/bin/pi", config_root: "/h/cells/default/step-agent", credential: "set", source: "/home/op/.pi/agent", source_kind: "operator" },
-        claude: { config_root: "/h/cells/default/claude-config", source: "/home/op/.pi/agent", source_kind: "operator", settings_env: {}, credentials_file: "absent" },
+        claude: { config_root: "/home/op/.claude", source: "/home/op/.claude", source_kind: "operator", settings_env: {}, credentials_file: "absent" },
       },
     },
     gamma: { probe_error: "the daemon does not answer for the Cell gamma" },

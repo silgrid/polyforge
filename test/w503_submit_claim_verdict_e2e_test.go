@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/protocol"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 // w503SubmitAnswer is the `pf --json submit` answer shape this suite reads.

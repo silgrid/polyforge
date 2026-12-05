@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-111-harness"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-111-harness\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-111-harness\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-111\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-111-harness/workflow.yaml\",\n          \"line\": 5,\n          \"path\": \"defaults.harness\",\n          \"message\": \"this lane uses key \\\"harness\\\", which this pf (workflow contract 1) does not know: upgrade pf — a newer release may define it (the keys this pf takes here: model_candidates, tiers)\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

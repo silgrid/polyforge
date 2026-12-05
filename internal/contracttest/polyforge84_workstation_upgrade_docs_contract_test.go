@@ -1,4 +1,4 @@
-// carries: docs/workstation.md, docs/reference/commands.md, dist/workstation/*
+// carries: docs/workstation.md, docs/reference/commands.md
 
 package test
 

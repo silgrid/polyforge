@@ -1,0 +1,202 @@
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionTools.tsx
+import { writeFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+
+// A reply streaming into a long session re-renders only the streaming row: the finished messages above it keep their
+// render (review R1-15). The page's React reports each commit to a stand-in for the DevTools hook, which counts the
+// session messages whose component ran in that commit. SESSION_RENDER_PERF=<file> also measures main-thread time per
+// streamed chunk (500 messages, 300 chunks) and writes the numbers there.
+
+type Counts = { commits: number; completed: number; streaming: number };
+declare global { interface Window { __renderCounts: Counts; __renderWalk: boolean } }
+
+/** A stand-in for React DevTools' global hook: React's production build reports each commit to it. */
+function installRenderHook() {
+  const counts = { commits: 0, completed: 0, streaming: 0 };
+  window.__renderCounts = counts;
+  window.__renderWalk = true;
+  // The fibers of the last committed tree: one found again was not rendered in this commit, nor was anything under it.
+  let previous = new WeakSet<object>();
+  type Fiber = { tag: number; flags: number; alternate: Fiber | null; child: Fiber | null; sibling: Fiber | null; return: Fiber | null; stateNode: unknown };
+  const component = new Set([0, 1, 11, 14, 15]); // function, class, forwardRef, memo, simple memo
+  const hook = {
+    supportsFiber: true, isDisabled: false, renderers: new Map(),
+    inject(renderer: unknown) { hook.renderers.set(hook.renderers.size + 1, renderer); return hook.renderers.size; },
+    checkDCE() {}, onScheduleFiberRoot() {}, onCommitFiberUnmount() {}, onPostCommitFiberRoot() {}, setStrictMode() {},
+    onCommitFiberRoot(_id: number, root: { current: Fiber }) {
+      counts.commits++;
+      if (!window.__renderWalk) return;
+      const seen = new WeakSet<object>();
+      const stack: Fiber[] = [root.current];
+      while (stack.length) {
+        const fiber = stack.pop()!;
+        seen.add(fiber);
+        if (fiber.child) stack.push(fiber.child);
+        if (fiber.sibling) stack.push(fiber.sibling);
+        const node = fiber.stateNode;
+        if (fiber.tag !== 5 || !(node instanceof HTMLElement) || !node.matches('article.session-message')) continue;
+        let owner = fiber.return;
+        while (owner && !component.has(owner.tag)) owner = owner.return;
+        // PerformedWork (flag 1): the component ran, rather than bailing out.
+        if (!owner || previous.has(owner) || (owner.alternate !== null && !(owner.flags & 1))) continue;
+        if (node.dataset.streaming !== undefined) counts.streaming++;
+        else counts.completed++;
+      }
+      previous = seen;
+    },
+  };
+  Object.defineProperty(window, '__REACT_DEVTOOLS_GLOBAL_HOOK__', { value: hook, configurable: true });
+}
+
+type Row = [string, Record<string, unknown>];
+const at = (n: number) => Date.UTC(2026, 11, 1, 2, 0, 0) + n * 1_000;
+const key = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+/** About 500 messages over 240 turns: Markdown replies, every tenth turn with a reply and a tool call in its process. */
+function longHistory(): Row[] {
+  const rows: Row[] = [];
+  for (let turn = 0; turn < 240; turn++) {
+    rows.push([`u${turn}`, { role: 'user', content: `第 ${turn} 个问题：核对模块 ${turn}`, timestamp: at(turn * 10) }]);
+    if (turn % 10 === 0) {
+      rows.push([`p${turn}`, { role: 'assistant', content: `先查看模块 ${turn}。`, timestamp: at(turn * 10 + 1) }]);
+      rows.push([`t${turn}`, { type: 'tool', toolKey: key(turn), toolName: 'Bash', ended: true, isError: false, output: 'ok',
+        args: { command: `npm test -- ${turn}` } }]);
+    }
+    rows.push([`a${turn}`, { role: 'assistant', timestamp: at(turn * 10 + 5), content:
+      `**模块 ${turn}** 已核对：\n\n- 接口一致\n- 测试 ${turn} 项通过\n\n\`\`\`ts\nconst module${turn} = ${turn};\n\`\`\`\n\n详见 [说明](https://example.com/${turn})。` }]);
+  }
+  return rows;
+}
+
+async function routeHistory(page: Page, rows: Row[]) {
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+    messages: rows.map(([, row]) => row), entryIds: rows.map(([id]) => id), oldestEntryId: rows[0]?.[0], hasMore: false,
+  } } }));
+}
+
+const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
+const streamingRow = (page: Page) => thread(page).locator('article[data-streaming]');
+
+/** Opens seed-pi with the long history and starts a turn, whose reply has streamed its first chunk. */
+async function startStreaming(page: Page) {
+  await page.addInitScript(installRenderHook);
+  await routeHistory(page, longHistory());
+  await page.goto('/');
+  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '主机设置' });
+  await settings.getByLabel('主机密码').fill('fixture-secret');
+  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  await expect(thread(page).getByText('模块 239', { exact: true })).toBeVisible();
+  await page.getByLabel('消息', { exact: true }).fill('总结全部模块');
+  await page.getByLabel('消息', { exact: true }).press('Enter');
+  await expect(streamingRow(page)).toContainText('流式');
+  // The turn's start reads the history again and the lease follows: let them settle before counting.
+  await page.waitForTimeout(500);
+}
+
+const chunk = (n: number) => n % 12 === 11 ? `\n\n- 第 ${n} 段要点\n` : ` 片段${n}`;
+
+/** Streams `count` chunks, each one waiting for the page to show it, so each reaches its own commit. */
+async function stream(page: Page, request: APIRequestContext, count: number, from = 0) {
+  for (let n = from; n < from + count; n++) {
+    const response = await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: {
+      type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: chunk(n) },
+    } } });
+    expect(response.ok()).toBe(true);
+    await page.waitForFunction(mark => document.querySelector('article[data-streaming]')?.textContent?.includes(mark),
+      n % 12 === 11 ? `第 ${n} 段要点` : `片段${n}`, { polling: 'raf' });
+  }
+}
+
+/** Scrolls the thread by `by` and waits for its scroll event, as a reader's scroll reaches it before the next chunk. */
+const scrollThread = (page: Page, by: number) => thread(page).evaluate(async (el, distance) => {
+  const event = new Promise<void>(resolve => el.addEventListener('scroll', () => resolve(), { once: true }));
+  el.scrollTop = distance === null ? el.scrollHeight : el.scrollTop + distance;
+  await event;
+  return el.scrollTop;
+}, Number.isFinite(by) ? by : null);
+
+const resetCounts = (page: Page, walk = true) => page.evaluate(walking => {
+  Object.assign(window.__renderCounts, { commits: 0, completed: 0, streaming: 0 });
+  window.__renderWalk = walking;
+}, walk);
+const readCounts = (page: Page) => page.evaluate(() => ({ ...window.__renderCounts }));
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+});
+
+test('completed messages do not re-render while a reply streams into a long session', async ({ page, request }) => {
+  await startStreaming(page);
+  const articles = await thread(page).locator('article.session-message').count();
+  expect(articles).toBeGreaterThan(400);
+  await resetCounts(page);
+  await stream(page, request, 40);
+  const counts = await readCounts(page);
+  // Each chunk renders the streaming row; no finished message renders again.
+  expect(counts.streaming).toBeGreaterThanOrEqual(40);
+  expect(counts.completed).toBe(0);
+  // The thread follows the growing reply at its bottom; scrolled up, it stays where the reader is.
+  const gap = () => thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+  expect(await gap()).toBeLessThan(2);
+  const top = await scrollThread(page, -600);
+  await stream(page, request, 12, 40);
+  expect(await thread(page).evaluate(el => el.scrollTop)).toBe(top);
+  await scrollThread(page, Infinity);
+  await stream(page, request, 12, 52);
+  expect(await gap()).toBeLessThan(2);
+  expect((await readCounts(page)).completed).toBe(0);
+  // A call's progress renders the view (its card and the running list), still not the finished messages.
+  const emit = (event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
+  const call = { toolCallId: 'live-bash', toolName: 'Bash' };
+  expect((await emit({ type: 'tool_execution_start', ...call, args: { command: 'npm test' } })).ok()).toBe(true);
+  for (const output of ['第一行', '第一行\n第二行', '第一行\n第二行\n第三行']) {
+    expect((await emit({ type: 'tool_execution_update', ...call, partialResult: output })).ok()).toBe(true);
+  }
+  await expect(thread(page).locator('details.session-tool').last()).toContainText('第三行');
+  expect((await readCounts(page)).completed).toBe(0);
+  // The streamed Markdown still renders, and the turn ends with its answer in place of the streaming row.
+  await expect(streamingRow(page).locator('li')).toHaveCount(5);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(streamingRow(page)).toHaveCount(0);
+  await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
+  await expect(thread(page).getByText('总结全部模块', { exact: true })).toBeVisible();
+});
+
+test('main-thread time per streamed chunk (SESSION_RENDER_PERF)', async ({ page, request }) => {
+  const out = process.env.SESSION_RENDER_PERF;
+  test.skip(!out, 'set SESSION_RENDER_PERF=<file> to measure');
+  test.setTimeout(180_000);
+  await startStreaming(page);
+  const articles = await thread(page).locator('article.session-message').count();
+  const chunks = 300;
+  // Counted with the fiber walk; timed without it.
+  await resetCounts(page);
+  await stream(page, request, chunks);
+  const counts = await readCounts(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const metric = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(item => [item.name, item.value]));
+  await resetCounts(page, false);
+  const before = await metric();
+  const started = Date.now();
+  await stream(page, request, chunks, chunks);
+  const after = await metric();
+  const timed = await readCounts(page);
+  const ms = (name: string) => (after[name] - before[name]) * 1_000;
+  const result = {
+    articles, chunks,
+    commitsPerChunk: counts.commits / chunks,
+    completedRowRendersPerChunk: counts.completed / chunks,
+    streamingRowRendersPerChunk: counts.streaming / chunks,
+    timedCommitsPerChunk: timed.commits / chunks,
+    scriptMsPerChunk: ms('ScriptDuration') / chunks,
+    layoutMsPerChunk: ms('LayoutDuration') / chunks,
+    taskMsPerChunk: ms('TaskDuration') / chunks,
+    wallMs: Date.now() - started,
+  };
+  writeFileSync(out!, `${JSON.stringify(result, null, 2)}\n`);
+  console.log(JSON.stringify(result));
+});

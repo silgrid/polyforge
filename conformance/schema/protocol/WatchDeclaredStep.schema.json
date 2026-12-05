@@ -1,0 +1,25 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchDeclaredStep.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "on_fail": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "skippable": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "on_fail",
+    "skippable"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchDeclaredStep",
+  "type": "object"
+}

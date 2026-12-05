@@ -1,0 +1,106 @@
+// types.ts — the AIHub client's own wire and journal types (polyforge#286
+// dev.29 B3; Go: internal/polyforge/aihubclient): the ones common/api does
+// not carry, with Go type descriptors (field order and omitempty as Go
+// declares them). The request bodies the client shares with AIHub are
+// @polyforge/pf-core/contract's api types.
+
+import { go, type GoType } from '../contract/index.ts';
+
+/** The work-item create body. */
+export interface CreateWorkItemRequest {
+  project?: string;
+  goal?: string;
+  content?: string | null;
+  parent_id?: string | null;
+  priority?: string;
+  milestone?: string | null;
+  labels?: string[] | null;
+  attrs?: Record<string, unknown> | null;
+  bundle_name?: string | null;
+  /** passed through as given (a GoRawJSON or any JSON value); AIHub refuses what it does not accept */
+  repo_inventory?: unknown;
+  /** the work items (id or slug) this one runs after: one `blocks` edge each, or the create is refused */
+  after?: string[] | null;
+  /** needs bundle_name: refuse the create while another of the project's work items on the bundle is unfinished */
+  exclusive?: boolean;
+}
+export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('aihubclient.CreateWorkItemRequest', () => [
+  go.field('project', go.string),
+  go.field('goal', go.string),
+  go.field('content', go.ptr(go.string), 'omitempty'),
+  go.field('parent_id', go.ptr(go.string), 'omitempty'),
+  go.field('priority', go.string, 'omitempty'),
+  go.field('milestone', go.ptr(go.string), 'omitempty'),
+  go.field('labels', go.slice(go.string), 'omitempty'),
+  go.field('attrs', go.map(go.any), 'omitempty'),
+  go.field('bundle_name', go.ptr(go.string), 'omitempty'),
+  go.field('repo_inventory', go.raw, 'omitempty'),
+  go.field('after', go.slice(go.string), 'omitempty'),
+  go.field('exclusive', go.bool, 'omitempty'),
+]);
+
+/** One entry of a work item's event history (`?include=events`). */
+export interface WorkItemEvent {
+  id?: number | bigint;
+  created_at?: string;
+  actor?: string;
+  type?: string;
+  payload?: unknown;
+}
+export const WorkItemEvent: GoType<WorkItemEvent> = go.struct('aihubclient.WorkItemEvent', () => [
+  go.field('id', go.int),
+  go.field('created_at', go.string),
+  go.field('actor', go.string, 'omitempty'),
+  go.field('type', go.string),
+  go.field('payload', go.raw),
+]);
+
+/**
+ * A work-item list query (Go's WorkItemFilter): empty fields are left off,
+ * attrs (`<path>:<value>`, repeatable) keep their order, limit ≤ 0 is the
+ * server's default cap, after is a previous page's next_cursor.
+ */
+export interface WorkItemFilter {
+  project?: string;
+  status?: string;
+  bundle?: string;
+  parent?: string;
+  attrs?: string[] | null;
+  limit?: number;
+  after?: string;
+}
+
+/** One lease acquisition cycle the station owns; the grant token is deliberately absent. */
+export interface LeaseJournalEntry {
+  request_id?: string;
+  kind?: string;
+  key?: string;
+  work_item?: string;
+  /** the caller's non-secret cycle identifier */
+  cycle?: string;
+}
+export const LeaseJournalEntry: GoType<LeaseJournalEntry> = go.struct('aihubclient.LeaseJournalEntry', () => [
+  go.field('request_id', go.string),
+  go.field('kind', go.string),
+  go.field('key', go.string),
+  go.field('work_item', go.string),
+  go.field('cycle', go.string, 'omitempty'),
+]);
+
+/** A memory search (Go's SearchMemories parameters; empty ones are left off). */
+export interface MemorySearch {
+  project: string;
+  /** a keyword search when non-empty, browse mode when empty */
+  q?: string;
+  type?: string;
+  tags?: string[];
+  limit?: number;
+  /** "" (every token must match) or "any" */
+  match?: string;
+  /** browse paging: "updated" / "created" */
+  sort?: string;
+  /** browse paging: a previous page's next_cursor */
+  after?: string;
+  /** "session" / "step" */
+  writerKind?: string;
+}

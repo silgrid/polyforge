@@ -1,0 +1,52 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MachineHeartbeat.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "capability": {
+      "anyOf": [
+        {
+          "$ref": "CapabilityCard.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "force": {
+      "type": "boolean"
+    },
+    "launcher": {
+      "type": "string"
+    },
+    "live_wi_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string"
+    },
+    "public_key": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "runtime_version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "live_wi_ids",
+    "machine_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MachineHeartbeat",
+  "type": "object"
+}

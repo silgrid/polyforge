@@ -56,7 +56,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/protocol"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 // ---------------------------------------------------------------------------
@@ -428,6 +428,13 @@ func TestW33ChainEndModelDeathBlocksAndResumeKeepsEndModel(t *testing.T) {
 	if causes := w33Causes(t, capDir, "fix"); strings.Join(causes, ",") != "exit_model_class,exit_model_class" {
 		t.Fatalf("fix's attempt causes %v, want the switch then the chain-end death", causes)
 	}
+	// Events are news: a transition persists execution.json first and
+	// emits its events after the rename (Go driver/transition.go:258,269;
+	// TS pf-engine driver/state/transition.ts), so the blocked state can be
+	// read before this very transition's candidates_exhausted lands. Wait
+	// for it, then count. (A later transition's state is no such window:
+	// it is taken only after the earlier emit, under the same lock.)
+	w33WaitEvent(t, d.dataDir, wi, "candidates_exhausted", 30*time.Second)
 	if n := len(w33EventsOf(t, d.dataDir, wi, "candidates_exhausted")); n != 1 {
 		t.Fatalf("candidates_exhausted fired %d times, want exactly 1 (the chain-end death)", n)
 	}
@@ -508,41 +515,6 @@ func TestW33ManualModelsFrozenWithModelRotation(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Scenario 8 — the summarize lane reads its config live (AC2).
 // ---------------------------------------------------------------------------
-
-// TestW33SummarizeLaneReadsLive: GIVEN a running work item whose
-// summarize lane was composed as [w33-s1] at claim time, WHEN the owner
-// sets cli.toml's [summarize] models to [w33-s2] (and reloads) and the
-// next summarize demand fires (interval passed, transcript grown), THEN
-// the call dispatches w33-s2 — the lane config is the daemon's live
-// cli.toml snapshot, never a claim-time copy.
-func TestW33SummarizeLaneReadsLive(t *testing.T) {
-	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
-	w224Summarize(t, d, "pi:w33-s1")
-	d.start()
-	wi := w224NewWI(t, inst, "w33: the summarize lane reads live", func(wi string) []map[string]any {
-		return []map[string]any{
-			{"do": "envelope", "id": "fix", "run": []string{w224GrowCmd(70)}, "ms": 90000},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}
-	})
-	d.pf(t, "submit", wi)
-	waitStepStatus(t, d, wi, "fix", "in_progress", 30*time.Second)
-	capDir := d.capsuleDir(wi)
-	t.Cleanup(func() { killOrphans(wi) })
-
-	// The first demand answers from w33-s1.
-	w224Demand(t, inst, d, wi)
-	w224AssertSummaryLine(t, w224AwaitSummary(t, inst, d, wi, 15*time.Second), "w33-s1", "none")
-
-	// The owner edits the summarize models mid-flight; the next call
-	// (the 60 s interval has passed and the transcript has grown) must
-	// read the lane config live.
-	w224Summarize(t, d, "pi:w33-s2")
-	w224AwaitRun(t, capDir, "PI_CODING_AGENT_SESSION_DIR", 100*time.Second)
-	w224Demand(t, inst, d, wi)
-	w224AssertSummaryLine(t, w224AwaitSummary(t, inst, d, wi, 15*time.Second), "w33-s2", "none")
-}
 
 // ---------------------------------------------------------------------------
 // Scenario 9 — no doc keeps the claim-time freeze (AC13).

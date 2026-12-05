@@ -1,0 +1,656 @@
+{
+ "source": "conformance/go/b2configxval: the Go pf's cli.Run for `pf msg list` and `pf msg ack` (deleted with the Go pf, polyforge#286 dev.29 GS)",
+ "frozen_from": "4592eaea21232ae709d1e4a35469b610eb52c019",
+ "method": "The 37 argv vectors are packages/pf-cli/test/verbs-admin/int64-xval.test.ts's own (every int64 edge on --before, --after= and --seq, the 0x/underscore spellings, three 64-bit --limit values, ack without --seq; no randomness); the tool was built as the test built it (webui embed stub overlay, GOWORK=off) and run as a child with the test's sealed environment (PATH, TMPDIR, HOME/XDG_CONFIG_HOME/POLYFORGE_DATA_DIR inside one realpath'd temp root, PF_DAEMON_SOCKET its fake station), cwd HOME, empty stdin, under unshare -n, against the test's fake station (GET /profiles {\"profiles\":[],\"index\":[]}, GET /aihub/api/v1/conversations/* {\"messages\":[],\"last_seq\":7}, POST /aihub/api/v1/messages/ack {\"ok\":true}, else 404); requests are `METHOD url body` in order.",
+ "vectors": [
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "9007199254740991"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?before=9007199254740991 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=9007199254740991"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?after=9007199254740991 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "9007199254740991"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "acknowledged c1 through seq 9007199254740991\n",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "POST /aihub/api/v1/messages/ack {\"conversation_id\":\"c1\",\"seq\":9007199254740991}"
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "9007199254740992"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?before=9007199254740992 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=9007199254740992"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?after=9007199254740992 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "9007199254740992"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "acknowledged c1 through seq 9007199254740992\n",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "POST /aihub/api/v1/messages/ack {\"conversation_id\":\"c1\",\"seq\":9007199254740992}"
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "9007199254740993"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?before=9007199254740993 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=9007199254740993"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?after=9007199254740993 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "9007199254740993"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "acknowledged c1 through seq 9007199254740993\n",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "POST /aihub/api/v1/messages/ack {\"conversation_id\":\"c1\",\"seq\":9007199254740993}"
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "9223372036854775807"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?before=9223372036854775807 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=9223372036854775807"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?after=9223372036854775807 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "9223372036854775807"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "acknowledged c1 through seq 9223372036854775807\n",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "POST /aihub/api/v1/messages/ack {\"conversation_id\":\"c1\",\"seq\":9223372036854775807}"
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "9223372036854775808"
+   ],
+   "go": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "invalid value \"9223372036854775808\" for flag -before: value out of range\nUsage of pf msg list:\n  -after int\n    \tonly messages with seq above this cursor\n  -before int\n    \tonly messages with seq below this cursor (backward page)\n  -conversation string\n    \tconversation id (without it: list conversations)\n  -limit int\n    \tpage size (default 50, max 200)\npf: invalid value \"9223372036854775808\" for flag -before: value out of range\n",
+    "requests": []
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=9223372036854775808"
+   ],
+   "go": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "invalid value \"9223372036854775808\" for flag -after: value out of range\nUsage of pf msg list:\n  -after int\n    \tonly messages with seq above this cursor\n  -before int\n    \tonly messages with seq below this cursor (backward page)\n  -conversation string\n    \tconversation id (without it: list conversations)\n  -limit int\n    \tpage size (default 50, max 200)\npf: invalid value \"9223372036854775808\" for flag -after: value out of range\n",
+    "requests": []
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "9223372036854775808"
+   ],
+   "go": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "invalid value \"9223372036854775808\" for flag -seq: value out of range\nUsage of pf msg ack:\n  -seq int\n    \tsequence to acknowledge (without it: the newest message)\npf: invalid value \"9223372036854775808\" for flag -seq: value out of range\n",
+    "requests": []
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "-9223372036854775808"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=-9223372036854775808"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "-9223372036854775808"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "acknowledged c1 through seq -9223372036854775808\n",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "POST /aihub/api/v1/messages/ack {\"conversation_id\":\"c1\",\"seq\":-9223372036854775808}"
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "-9223372036854775809"
+   ],
+   "go": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "invalid value \"-9223372036854775809\" for flag -before: value out of range\nUsage of pf msg list:\n  -after int\n    \tonly messages with seq above this cursor\n  -before int\n    \tonly messages with seq below this cursor (backward page)\n  -conversation string\n    \tconversation id (without it: list conversations)\n  -limit int\n    \tpage size (default 50, max 200)\npf: invalid value \"-9223372036854775809\" for flag -before: value out of range\n",
+    "requests": []
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=-9223372036854775809"
+   ],
+   "go": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "invalid value \"-9223372036854775809\" for flag -after: value out of range\nUsage of pf msg list:\n  -after int\n    \tonly messages with seq above this cursor\n  -before int\n    \tonly messages with seq below this cursor (backward page)\n  -conversation string\n    \tconversation id (without it: list conversations)\n  -limit int\n    \tpage size (default 50, max 200)\npf: invalid value \"-9223372036854775809\" for flag -after: value out of range\n",
+    "requests": []
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "-9223372036854775809"
+   ],
+   "go": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "invalid value \"-9223372036854775809\" for flag -seq: value out of range\nUsage of pf msg ack:\n  -seq int\n    \tsequence to acknowledge (without it: the newest message)\npf: invalid value \"-9223372036854775809\" for flag -seq: value out of range\n",
+    "requests": []
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "0x7fffffffffffffff"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?before=9223372036854775807 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=0x7fffffffffffffff"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?after=9223372036854775807 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "0x7fffffffffffffff"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "acknowledged c1 through seq 9223372036854775807\n",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "POST /aihub/api/v1/messages/ack {\"conversation_id\":\"c1\",\"seq\":9223372036854775807}"
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "0x8000000000000000"
+   ],
+   "go": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "invalid value \"0x8000000000000000\" for flag -before: value out of range\nUsage of pf msg list:\n  -after int\n    \tonly messages with seq above this cursor\n  -before int\n    \tonly messages with seq below this cursor (backward page)\n  -conversation string\n    \tconversation id (without it: list conversations)\n  -limit int\n    \tpage size (default 50, max 200)\npf: invalid value \"0x8000000000000000\" for flag -before: value out of range\n",
+    "requests": []
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=0x8000000000000000"
+   ],
+   "go": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "invalid value \"0x8000000000000000\" for flag -after: value out of range\nUsage of pf msg list:\n  -after int\n    \tonly messages with seq above this cursor\n  -before int\n    \tonly messages with seq below this cursor (backward page)\n  -conversation string\n    \tconversation id (without it: list conversations)\n  -limit int\n    \tpage size (default 50, max 200)\npf: invalid value \"0x8000000000000000\" for flag -after: value out of range\n",
+    "requests": []
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "0x8000000000000000"
+   ],
+   "go": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "invalid value \"0x8000000000000000\" for flag -seq: value out of range\nUsage of pf msg ack:\n  -seq int\n    \tsequence to acknowledge (without it: the newest message)\npf: invalid value \"0x8000000000000000\" for flag -seq: value out of range\n",
+    "requests": []
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "9_007_199_254_740_993"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?before=9007199254740993 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=9_007_199_254_740_993"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?after=9007199254740993 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "9_007_199_254_740_993"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "acknowledged c1 through seq 9007199254740993\n",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "POST /aihub/api/v1/messages/ack {\"conversation_id\":\"c1\",\"seq\":9007199254740993}"
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--before",
+    "-0x8000000000000000"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--after=-0x8000000000000000"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1",
+    "--seq",
+    "-0x8000000000000000"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "acknowledged c1 through seq -9223372036854775808\n",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "POST /aihub/api/v1/messages/ack {\"conversation_id\":\"c1\",\"seq\":-9223372036854775808}"
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--limit",
+    "9007199254740993"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?limit=9007199254740993 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--limit",
+    "9223372036854775807"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?limit=9223372036854775807 "
+    ]
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "list",
+    "--conversation",
+    "c1",
+    "--limit",
+    "9223372036854775808"
+   ],
+   "go": {
+    "code": 1,
+    "stdout": "",
+    "stderr": "invalid value \"9223372036854775808\" for flag -limit: value out of range\nUsage of pf msg list:\n  -after int\n    \tonly messages with seq above this cursor\n  -before int\n    \tonly messages with seq below this cursor (backward page)\n  -conversation string\n    \tconversation id (without it: list conversations)\n  -limit int\n    \tpage size (default 50, max 200)\npf: invalid value \"9223372036854775808\" for flag -limit: value out of range\n",
+    "requests": []
+   }
+  },
+  {
+   "argv": [
+    "msg",
+    "ack",
+    "c1"
+   ],
+   "go": {
+    "code": 0,
+    "stdout": "acknowledged c1 through seq 7\n",
+    "stderr": "",
+    "requests": [
+     "GET /profiles ",
+     "GET /aihub/api/v1/conversations/c1/messages?before=9223372036854775807&limit=1 ",
+     "POST /aihub/api/v1/messages/ack {\"conversation_id\":\"c1\",\"seq\":7}"
+    ]
+   }
+  }
+ ]
+}

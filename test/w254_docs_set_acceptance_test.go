@@ -400,17 +400,19 @@ func TestW254ArchitectureOverview(t *testing.T) {
 	}
 }
 
-// TestW254QuickstartsMovedIntact: both Quickstart guides — the developer
-// from-zero smoke run and the macOS single-machine run — live complete
-// under docs/ (no content deleted; the pinned markers are the survival
-// evidence, the full intactness is review's diff judgment), and README
-// keeps pointers to both.
+// TestW254QuickstartsMovedIntact: both Quickstart pages live under docs/
+// and README keeps pointers to both — the developer from-source run (its
+// pinned markers are the survival evidence, the full intactness is
+// review's diff judgment), and the macOS page, which since dev.29
+// (polyforge#286: the native macOS pf and the host-installed pf removed)
+// records the removed single-machine path and routes a Mac user to the
+// Mac app.
 func TestW254QuickstartsMovedIntact(t *testing.T) {
 	dev := w254Norm(w254Page(t, "docs/quickstart-developers.md"))
 	var missing []string
 	for _, marker := range []string{
-		"go build -o bin/pf ./cmd/pf",
-		"bin/pf aihub --data-dir",
+		"go build -o bin/aihub ./cmd/aihub",
+		"bin/aihub --data-dir",
 		"bootstrap-admin.key",
 		"/tmp/pf-quickstart",
 	} {
@@ -424,18 +426,17 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 	mac := w254Norm(w254Page(t, "docs/quickstart-macos.md"))
 	missing = nil
 	for _, marker := range []string{
-		"pf-darwin-arm64 aihub --data-dir",
-		"xattr -c",
-		"codesign -f -s -",
-		"tmux new-session -d -s aihub",
-		"Killed: 9",
+		"Host installation (macOS)",
+		"removed the native macOS `pf` and every host-installed `pf`",
+		"](getting-started.md)",
+		"linux/arm64 container",
 	} {
 		if !strings.Contains(mac, marker) {
 			missing = append(missing, marker)
 		}
 	}
 	if len(missing) > 0 {
-		t.Fatalf("docs/quickstart-macos.md is the moved macOS single-machine Quickstart — no content may be deleted in the move — but it never carries: %s", strings.Join(missing, ", "))
+		t.Fatalf("docs/quickstart-macos.md records the removed native macOS path and routes a Mac user to the Mac app — but it never carries: %s", strings.Join(missing, ", "))
 	}
 	readme := w254Norm(w254Read(t, "README.md"))
 	for _, p := range []string{"docs/quickstart-developers.md", "docs/quickstart-macos.md"} {
@@ -510,13 +511,28 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 // - the v0.2.4 section appended with the low-star question card's automatic reply (polyforge#239: a card whose every row is ★/★★ is answered by the daemon's reserved `daemon:auto-recommendation` after the Cell's `ask_auto_reply_timeout` (default 30m) with the real elapsed wait, never the threshold; a ★★★ row, an unparsable/missing star, a non-strict or second table, no trustworthy T0, a protected_stop/gate, an unverifiable lane, or a confirm_plan ticket keeps waiting; the automatic line is never a `--per-owner` authorization and the decision feed shows the fixed 「已自动按推荐继续」 entry; two Cell/live keys ask_auto_reply_enabled (unset = on) and ask_auto_reply_timeout, live on reload; no upgrade action beyond the new pf, a pre-change wait without an awaiting record is never auto-answered)
 // - the v0.2.4 section appended with the landing lock's lease base (polyforge#247: AIHub's leases/lease_waiters/repo_aliases tables in the v0.2.4 window, the three signed lease routes and lookup-by-request-id authorized by the machine operator, the ticket project write and current session, the server-clock 300 s lease / 60 s waiter liveness / FIFO order with a SHA-256-only token, the daemon's private request journal (request id / key / cycle, no token), the probe answering apply on a database that already ran the old v0.2.4, an idempotent upgrade and a rollback dropping the lease tables; upgrade the AIHub server first, no lane changes in this unit)
 // - the v0.2.4 section appended with the landing lock's lane interval and before-merge check (polyforge#248: the lane-declared landing_lock: {enter, exit} interval, develop and epic declaring sync..merge, the daemon holding the server landing lease across it and releasing on an exit, a leave, an ask or a lost lease; a lost lease and an ask of a non-gate step re-enter at enter charged to no rewind while a gate's ask resumes the gate (owner 1A); the in-memory mergeLocks deleted, micro/integrate single-dispatch locks and merge.py/revert.py's pf step lock-check on the same server lease; upgrade AIHub first, then the daemon, old capsules drained)
+// - the v0.3.0 section appended with group conversations (polyforge#288: named groups beside direct messages — created with first members, the creator alone adds (a newcomer's cursors at the newest message), any member leaves (its member row deleted), send by conversation id, deleted with their messages and member rows by the creator alone, members-only reads and writes with admins included (AUTH-403/CORE-404) while an admin still reads direct conversations, a ≤128-byte name and ≤64 members — and the deploy/sql/v0.3.0 rebuild of the conversations table that keeps every direct row, run with foreign_keys OFF, its rollback deleting the window's groups; AIHub first to use groups, a pf shipped before its AIHub keeps the direct verbs and fails the group verbs explicitly (HTTP-405/HTTP-404/CORE-400), the AIHub deployed at the release tag)
+// - the v0.3.0 section appended with one workspace directory mapped by several Cells (polyforge#291: (directory, project) names one Cell — a directory several Cells map with disjoint projects is valid, the same project there or a strict nesting across Cells a conflict, a mapping write that would add a conflict with another Cell's file refused DAEMON-409 before it lands, any Cell's reload conflicting with another Cell's live mapping DAEMON-409 and unapplied (a named add or repair left invalid, a named Cell also judged against the files); the cwd resolution picks the Cell by the command's project (--project, <project>#<seq>, a project-keyed config key) and refuses DAEMON-400 with nothing sent when none picks one, the fall-to-default gone; queue/msg contacts/task list list every candidate Cell with a CELL column, the --cwd reads answer the union, pf init writes every mapping Cell's file, the session-start ops role interactive --if-unset asks every candidate Cell, ops end-session routes by <project>#<seq>; a yaml project key this Cell does not map no longer refuses its claim, doctor warns; CLI and daemon upgrade together, split a shared directory before downgrading to v0.2.4)
+// - the v0.3.0 section appended with Claude steps on the operator's default Claude config (polyforge#292: claude steps, tasks and summarize dispatches run on ~/.claude of the daemon's user with no CLAUDE_CONFIG_DIR and the argv unchanged, the doctor judging ~/.claude — an env-block credential or an OAuth login passes — and warning about an env block overriding an adapter switch or setting CLAUDE_CONFIG_DIR and about sandbox, a named Cell without a Claude credential of its own, the account page writing ~/.claude only; upgrade: credential into ~/.claude first, optional projects/ copy, keep claude-config until no rollback)
+// - the v0.3.0 section appended with project self-service (polyforge#286: any human user's unscoped key creates a project and its creator becomes the maintainer, maintainers and admins add, re-role and remove members through the project PATCH, the last maintainer neither removed nor demoted (CORE-409 LAST_MAINTAINER), member rows gain display_name and user_type, GET /api/v1/me and GET /api/v1/users/search are new, the search open to an admin or a human maintainer of an active project (corrected in place); no SQL, old pf unaffected)
+// - the v0.3.0 section appended with a work-item list over a slow link (polyforge#286: every /api/v1/ answer of 1 KiB or more gzip-compressed for a client accepting gzip, Vary: Accept-Encoding, never the inbox long-poll, a flushed stream, a non-text answer, /git/ or /web/, Go clients — old pf included — decompress transparently and the daemon relays plain JSON; GET /api/v1/work-items/summary answers the list rows without bodies plus content_facts, read by pf queue --summary, list mode only; both list routes page — created_at DESC, id DESC, next_cursor always present and "" on the last page, ?after= / pf queue --project P --after, an unfiltered walk listing every row once while a status/bundle/attr filter can miss a row leaving or entering it mid-walk (corrected in place), total the page count, no after = the old answer; no SQL, a new pf before its AIHub fails --summary CORE-404 and --after for the missing next_cursor, never falling back)
+// - the v0.3.0 section appended with unbound Cells (polyforge#286, owner 2026-12-01 superseding the finding 9 ruling: a Cell may have no [workspace] section — data plane served, execution plane closed with execution_disabled on /status, /profiles and pf cell list; pf config unset may remove the last section and the reload closes the plane live, refused DAEMON-409 while the Cell holds a job of any state, a queued or claiming submit or a running task, a blocked work item not counted; the first section reopens it, another closed reason kept, the [workspace] outcome detail says which; a set adding a project another section of the Cell maps is refused naming that workspace; doctor reads an unbound Cell as warn "unbound" and a machine whose every Cell is unbound is legal too (corrected in place: doctor warns, pf daemon ensure and tools/install.sh start the daemon, refused only with no Cell holding an api_key or a config that does not load), on an unbound Cell recall, remember and file create send any --project and AIHub decides while no --project is refused naming the unbound Cell (queue too), a bound Cell unchanged; a closed Cell takes no round-robin turn; no AIHub change or SQL, pf only, rollback needs nothing)
+// - the v0.3.0 section appended with the AIHub store's own tools (polyforge#286, the built-in AIHub P0: pf aihub init takes --email/--display-name/--role/--project/--key-name with the old identity as defaults and writes schema.json, pf first-boot writes none; pf aihub migrate applies the embedded deploy/sql versions from v0.3.0 on with deploy.sh's semantics, each recorded in schema.json ahead of its upgrade.sql and marked applying until it committed (AHREV L1; a failed run takes it out only when it cannot be in the store — REVIEW-G; an earlier v0.3.0 dev build reads a marked v0.3.0 as applied, accepted), --check exit 3; pf aihub snapshot/restore; the server start gate aihub-schema-newer/aihub-schema-pending only on a store with schema.json; no SQL, no config change)
+// - the v0.3.0 section appended with the summary rows' child count (polyforge#286: every GET /api/v1/work-items/summary row carries child_count, the number of work items naming it their parent of any status, a detached child not counted, one query per page, kept by pf queue --summary's merged document; a row with children is an epic (no kind column), the workstation types its rows from it; no SQL, an AIHub before it sends no key and a reader sees no children, old pf ignores it, rollback needs nothing)
+// - the v0.3.0 section appended with workflow steps resolving their tier through the Host catalog (polyforge#286, option A: the Host cli.toml [step_tiers] catalog is a level of every step's chain — a model_tier T step takes its T row below the workspace yaml's steps/tiers lists and above the lane's defaults.tiers.T, a step with no tier its default row below steps.<project>.default.models and above the lane's defaults.model_candidates, per-ticket overrides on top; read live at every dispatch, admission unchanged; pf workflows --cwd and pf doctor's workspace yaml row resolve through it, the step tiers catalog row no longer lists default as undeclared; the task lane (pf task, msg analyze/prompt, the pre-submit analysis) takes the same tail — task key, then the yaml default, then the catalog's default row, its DAEMON-400 naming all three (corrected in place); existing machines: a step without a workspace list moves from the lane's list to the catalog row and a task spawn refused for want of a list now runs on it; no SQL, rollback needs nothing)
+// - the v0.3.0 section appended with pf first-boot recording the AIHub store's schema set (polyforge#286: the InitOptions.RecordSchema opt-out deleted with the retired dist workstation, so the first boot's in-process pf aihub init records schema.json on the new store like the subcommand; an already initialized store is never re-initialized and keeps no schema.json; pf aihub init unchanged; no SQL, rollback needs nothing)
+// - the v0.3.0 section appended with the single-container workstation image retired (polyforge#286, owner ruling: dist/workstation removed from the repository; release.sh no longer builds, pushes or verifies the workstation image — five payload assets plus SHA256SUMS and release-manifest.json, workstation-image.digest gone, no buildx/arm64 preflight, no Workstation image notes section, RELEASE_WORKSTATION_IMAGE no longer read; machines on published v0.2.x images keep running and docs/workstation.md keeps describing them, the package's tags from v0.3.0 on are another product; pf first-boot, supervise and components stay; no SQL, no config or AIHub change)
+// - the v0.3.0 section appended with pf aihub restore never leaving the data dir open to a new empty store (polyforge#286 review G-3: restore's two renames D -> Q, D.restore -> D run under a swap lock, an exclusive flock on D's parent held for those syscalls only, which every opener of the store takes while it finds or creates D; an opener finding D gone with D.restore present, a restore killed between the renames, is refused aihub-restore-interrupted and creates nothing, the same restore command finishes; no SQL, no config change, rollback needs nothing)
+// - the v0.3.0 section appended with pf first-boot removed (polyforge#286, owner ruling 2026-12-02: the verb, its command-reference section and its skill verb page deleted — nothing in v0.3.0 called it, a published v0.2.x image boots with its own base pf; pf supervise, pf components and pf aihub init unchanged)
+// - the v0.3.0 section appended with the upgrade drain letting a settled pause through (polyforge#286, GATE28: POST /ops/drain counts a paused job whose pause close finished — SessionEnd(paused) landed or the hub's verify confirmed it after a restart, no close pending or parked, no resume attaching — as idle, marked pause_settled on GET /status; any other job still 409; the connection rotation's safe-idle wait unchanged; in-memory marker, no state.json field, no SQL, rollback needs nothing; a pause whose session-end(paused) failed settles only after a daemon restart — restart or --force, REVIEW-G)
+// - the v0.3.0 section appended with the TS pf (polyforge#286, dev.29: the execution engine runs in the station the launcher keeps alive — pf daemon/ensure, pf supervise, pf components, tmux, exit 75 and daemon.lock gone, the same daemon.sock now 0600; pf a single-file JS CLI, pf aihub handed to the Bundle's Go AIHub binary; step/task identity by the in-memory PF_STEP_TOKEN/PF_TASK_TOKEN, a dead token refused DAEMON-403 never falling back; removed: pf cell, pf profile, config reload/migrate/workspace, --expect-state, migrate cell-layout, ops role/shutdown/models/unclassified, task spawn, msg analyze/prompt, the decision feed, watch --demand and summarize, the listed doctor rows and flags, adopt kept; the Pi extension self-check replacing the #227 probe, no pi_flag; config writers on a <file>.wlock directory; no host-installed pf and no pf release binary, a bare-metal machine moving to a host through the export kit (data dir and Cell bindings read, API keys and other cli.toml settings entered again); the shared AIHub image running /aihub (cmd/aihub), deploy.sh reading both layouts; before upgrading cells-v1 and no root summarize:/memory_policy: in a yaml; pause or drain, upgrade the Bundle, pf resume; rollback needs nothing)
 // upgrade-sections:end
 // The file is only routed to, from the install ops page and the README
 // landing page.
 func TestW254UpgradeByteIdentical(t *testing.T) {
 	raw := []byte(w254Read(t, "docs/upgrade.md"))
 	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != "6d78c3c12687e61c2e7a3fffdd47f8c92467ce049c5ccb589db53358fd938259" {
+	if got := hex.EncodeToString(sum[:]); got != "b119d124c72843258548824947e892407ab47fe6e67c010e84121d8e6c09d342" {
 		t.Fatalf("docs/upgrade.md must stay byte-identical (only routed to, never rewritten): sha256 %s != the pinned pre-move sha256", got)
 	}
 	// the list beside the pin: one whole `// - ` line per appended section
@@ -651,15 +667,15 @@ func TestW254NewDocsClean(t *testing.T) {
 }
 
 // TestW254InTreePointersFollowMoves: the in-tree surfaces that pointed
-// at the moved README sections point at the new locations — the cli.go
+// at the moved README sections point at the new locations — the CLI's
 // extension-point strings (`pf help extensions` names docs/extending.md),
 // the skill's extensions fragment, the lanes' README.md daemon-flag
 // pointer, and the design reference's contributing pointer.
 func TestW254InTreePointersFollowMoves(t *testing.T) {
 	root := w254Root(t)
 	var stale []string
-	if cli := w254Read(t, "internal/polyforge/cli/cli.go"); !strings.Contains(cli, "docs/extending.md") {
-		stale = append(stale, "internal/polyforge/cli/cli.go's extension-point pointer strings still name no docs/extending.md location")
+	if cli := w254Read(t, "packages/pf-cli/src/kernel/command.ts"); !strings.Contains(cli, "docs/extending.md") {
+		stale = append(stale, "packages/pf-cli/src/kernel/command.ts's extension-point pointer strings still name no docs/extending.md location")
 	}
 	if ext := w254Read(t, "skills/polyforge/verbs/extensions.md"); !strings.Contains(ext, "docs/extending.md") {
 		stale = append(stale, "skills/polyforge/verbs/extensions.md points at no docs/extending.md location")
@@ -682,14 +698,7 @@ func TestW254InTreePointersFollowMoves(t *testing.T) {
 	// the wired surface, driven for real: `pf help extensions` — the
 	// discovery chain chat → skill → help → docs — names the new
 	// extension-point home.
-	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "pf"), "./cmd/pf")
-	build.Dir = root
-	build.Env = append(os.Environ(), "GOWORK=off")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build pf for the wired-surface check: %v: %s", err, out)
-	}
-	out, err := exec.Command(filepath.Join(bin, "pf"), "help", "extensions").Output()
+	out, err := exec.Command(filepath.Join(v1Bins(t), "pf"), "help", "extensions").Output()
 	if err != nil {
 		t.Fatalf("pf help extensions: %v", err)
 	}

@@ -5,13 +5,19 @@
 // list has its place: 状态 (credential / check status), 来源含「共享
 // default」(source + sourceKind), 配置根 (configRoot), 凭据是否跟随配置目录
 // (credentialsFollow, with the keychain hint when it does not — AC7),
-// 步骤能否使用及原因 (usable + reason). No value ever flows through here.
+// 步骤能否使用及原因 (usable + reason). 「共享 default」 is pi's alone: every
+// Cell's claude steps run on the operator's ~/.claude (polyforge#292), so a
+// claude row's facts are that one config dir's — the doctor's env and
+// credentials-file facts, plus the operator's login as `claude auth status`
+// answers it for that same dir (a macOS OAuth login lives in the Keychain,
+// never in a file). No value ever flows through here.
 import type {
   AccountCellRow,
   AccountHarnessRow,
   DoctorCellFacts,
   DoctorHarnessFacts,
   HarnessCapabilityFacts,
+  OperatorClaudeLogin,
   PiStepCheck,
 } from "./account-rows-facts";
 
@@ -21,6 +27,7 @@ export type {
   DoctorCellFacts,
   DoctorHarnessFacts,
   HarnessCapabilityFacts,
+  OperatorClaudeLogin,
   PiStepCheck,
 } from "./account-rows-facts";
 
@@ -46,6 +53,16 @@ function claudeCredential(facts: DoctorHarnessFacts | undefined): "set" | "unset
   return CLAUDE_CREDENTIAL_KEYS.some((key) => facts.settingsEnv?.[key] === "set") ? "set" : "unset";
 }
 
+/** Whether the operator's claude login counts for a claude row: logged in,
+ * and answered for the very config dir the daemon reports for the row (the
+ * same ~/.claude on the same machine — a login of another dir never
+ * counts). */
+function operatorLoginCovers(login: OperatorClaudeLogin, facts: DoctorHarnessFacts | undefined): boolean {
+  return login.loggedIn === true
+    && typeof login.configDirectory === "string" && login.configDirectory !== ""
+    && login.configDirectory === facts?.configRoot;
+}
+
 /** The pi check of a Cell's source dir, when one ran. */
 function piCheckOf(cell: DoctorCellFacts, facts: DoctorHarnessFacts | undefined, checks: Map<string, PiStepCheck>): PiStepCheck | null {
   const source = facts?.source ?? cell.source;
@@ -57,12 +74,16 @@ function piCheckOf(cell: DoctorCellFacts, facts: DoctorHarnessFacts | undefined,
  * One Cell's account row: every harness with a capability or a doctor fact,
  * in the account page's order (pi, Claude, then any later adapter). A Cell
  * whose probe failed answers honest unknowns and its probe error as the
- * reason — never a faked fact.
+ * reason — never a faked fact. `claudeLogin` is the operator's login the
+ * route's `claude auth status` read: a claude step can use it, so a
+ * Keychain-only login (no env credential, no credentials file) still makes
+ * the claude row ready.
  */
 export function buildAccountCellRow(
   cell: DoctorCellFacts,
   capabilities: Record<string, HarnessCapabilityFacts>,
   piChecks: Map<string, PiStepCheck>,
+  claudeLogin: OperatorClaudeLogin,
 ): AccountCellRow {
   const executionDisabled = typeof cell.executionDisabled === "string" && cell.executionDisabled !== "" ? cell.executionDisabled : null;
   const probeError = typeof cell.probeError === "string" && cell.probeError !== "" ? cell.probeError : null;
@@ -92,7 +113,7 @@ export function buildAccountCellRow(
       const credential = claudeCredential(facts);
       const kinds = facts?.settingsEnv ? claudeCredentialKinds(facts.settingsEnv) : null;
       const credentialsFile = facts?.credentialsFile === "present" || facts?.credentialsFile === "absent" ? facts.credentialsFile : null;
-      const hasCredential = credential === "set" || credentialsFile === "present";
+      const hasCredential = credential === "set" || credentialsFile === "present" || operatorLoginCovers(claudeLogin, facts);
       const usable = executionDisabled === null && hasCredential;
       harnesses[id] = {
         ...base,
@@ -108,7 +129,7 @@ export function buildAccountCellRow(
           ? executionDisabled
           : hasCredential
             ? null
-            : "no credential in the claude-config env block",
+            : "no credential in the operator's ~/.claude: neither its settings.json env block nor its OAuth login",
       };
       continue;
     }

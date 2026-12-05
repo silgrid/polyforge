@@ -1,0 +1,34 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/modelhealth.Profile.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "cells": {
+      "items": {
+        "$ref": "modelhealth.Cell.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "warnings": {
+      "items": {
+        "$ref": "modelhealth.Warning.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "window": {
+      "$ref": "modelhealth.Window.schema.json"
+    }
+  },
+  "required": [
+    "cells",
+    "warnings",
+    "window"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/modelhealth.Profile",
+  "type": "object"
+}

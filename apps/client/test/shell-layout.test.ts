@@ -1,0 +1,165 @@
+// carries: apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import type { Session } from '../src/shared/contract.ts';
+import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from '../src/renderer/pane-layout.ts';
+import { decodeClientState } from '../src/renderer/client-state.ts';
+import { defaultPreferences, fontStackProblem, mergePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '../src/renderer/shell-preferences.ts';
+
+const row = (id: string): Session => ({ id, title: id, cwd: '/work', harness: 'pi', archived: false, workspace: null, general: false });
+const rows = (...ids: string[]) => new Map(ids.map(id => [id, row(id)]));
+
+test('a saved layout comes back with its splits, tabs and selection', () => {
+  let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  layout = reducePanes(layout, { type: 'split', pane: 0, axis: 'columns' });
+  layout = reducePanes(layout, { type: 'open', row: row('b') });
+  layout = reducePanes(layout, { type: 'open', row: row('c') });
+  layout = reducePanes(layout, { type: 'open', row: row('b') });
+  const saved = JSON.parse(JSON.stringify(savePaneLayout(layout)));
+  const restored = restorePaneLayout(saved, rows('a', 'b', 'c'))!;
+  assert.deepEqual(savePaneLayout(restored), savePaneLayout(layout));
+  assert.equal(restored.nextId, layout.nextId);
+  const split = reducePanes(restored, { type: 'split', pane: restored.selected, axis: 'rows' });
+  assert.equal(new Set(listPanes(split.tree).map(pane => pane.id)).size, 3);
+});
+
+test('replace puts a session in the place of a tab and selects it; without that tab it opens in the pane', () => {
+  let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  layout = reducePanes(layout, { type: 'open', row: row('b') });
+  layout = reducePanes(layout, { type: 'split', pane: 0, axis: 'columns' });
+  layout = reducePanes(layout, { type: 'open', row: row('c') });
+  const tabs = (value: typeof layout) => listPanes(value.tree).map(pane => [pane.tabs.map(tab => tab.id), pane.active]);
+  assert.deepEqual(tabs(layout), [[['a', 'b'], 'b'], [['c'], 'c']]);
+  const replaced = reducePanes(layout, { type: 'replace', id: 'a', row: row('a2'), pane: layout.selected });
+  assert.deepEqual(tabs(replaced), [[['a2', 'b'], 'a2'], [['c'], 'c']]);
+  assert.equal(replaced.selected, 0);
+  assert.equal(replaced.reveal, layout.reveal + 1);
+  const reopened = reducePanes(replaced, { type: 'replace', id: 'gone', row: row('d'), pane: 1 });
+  assert.deepEqual(tabs(reopened), [[['a2', 'b'], 'a2'], [['c', 'd'], 'd']]);
+});
+
+test('sessions that are gone are skipped and the selection falls back', () => {
+  const saved = {
+    tree: { kind: 'split', id: 2, axis: 'columns', ratio: 50, even: true,
+      first: { kind: 'pane', id: 0, tabs: ['a', 'gone'], active: 'gone' },
+      second: { kind: 'pane', id: 1, tabs: ['gone', 'a'], active: 'gone' } },
+    selected: 7, nextId: 3,
+  };
+  const restored = restorePaneLayout(saved, rows('a'))!;
+  const panes = listPanes(restored.tree);
+  assert.deepEqual(panes.map(pane => [pane.tabs.map(tab => tab.id), pane.active]), [[['a'], 'a'], [[], undefined]]);
+  assert.equal(restored.selected, 0);
+});
+
+test('malformed or oversized layouts are ignored', () => {
+  const pane = (id: number) => ({ kind: 'pane', id, tabs: [] });
+  const split = (id: number, first: object, second: object) => ({ kind: 'split', id, axis: 'rows', ratio: 50, even: true, first, second });
+  for (const tree of [null, 'pane', { kind: 'pane', id: -1, tabs: [] }, { kind: 'pane', id: 0 },
+    split(1, pane(0), pane(0)), { ...split(1, pane(0), pane(2)), ratio: 95 },
+    split(1, pane(0), split(3, pane(2), split(5, pane(4), split(7, pane(6), pane(8)))))]) {
+    assert.equal(restorePaneLayout({ tree, selected: 0, nextId: 1 }, rows()), undefined);
+  }
+  assert.equal(restorePaneLayout(undefined, rows()), undefined);
+});
+
+test('preferences keep known values only', () => {
+  assert.deepEqual(mergePreferences(defaultPreferences, { chatFontSize: '18', chatContentWidth: 'wide', compact: 'yes', paneMinWidth: '280' }),
+    { ...defaultPreferences, chatFontSize: '18', paneMinWidth: '280' });
+  assert.deepEqual(mergePreferences(defaultPreferences, null), defaultPreferences);
+  assert.deepEqual(mergePreferences(defaultPreferences, { chatSendKey: 'modifier', compact: true }),
+    { ...defaultPreferences, chatSendKey: 'modifier', compact: true });
+});
+
+test('the pane minimum width keeps whole 10 px steps from 280 to 640; a saved preset reads as it is', () => {
+  for (const value of ['280', '380', '490', '640']) {
+    assert.equal(mergePreferences(defaultPreferences, { paneMinWidth: value }).paneMinWidth, value);
+  }
+  for (const value of ['270', '650', '495', '490.0', ' 490', '', 490, null]) {
+    assert.equal(mergePreferences(defaultPreferences, { paneMinWidth: value }).paneMinWidth, '640');
+  }
+});
+
+test('the chat font size keeps whole px from 12 to 24, as pi-web\'s slider; a saved preset reads as it is', () => {
+  for (const value of ['12', '13', '14', '16', '17', '18', '20', '24']) {
+    assert.equal(mergePreferences(defaultPreferences, { chatFontSize: value }).chatFontSize, value);
+  }
+  for (const value of ['11', '25', '0', '14.5', '14.0', ' 14', '14px', '', 14, null]) {
+    assert.equal(mergePreferences(defaultPreferences, { chatFontSize: value }).chatFontSize, '14');
+  }
+  // A refused value keeps the current one, not the default.
+  assert.equal(mergePreferences({ ...defaultPreferences, chatFontSize: '17' }, { chatFontSize: '25' }).chatFontSize, '17');
+});
+
+// A 高清屏 keeps the design's 12; a 普通屏 starts one px larger (owner 12-04: small text blurred on a 1x screen).
+test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 13 on a 普通屏 and 12 on a 高清屏 by default', () => {
+  for (const [key, fallback] of [['uiFontSizeStandard', '13'], ['uiFontSizeHighDpi', '12']] as const) {
+    assert.equal(defaultPreferences[key], fallback);
+    for (const value of ['11', '12', '15', '18']) assert.equal(mergePreferences(defaultPreferences, { [key]: value })[key], value);
+    for (const value of ['10', '19', '15.5', ' 15', '', 15, null]) assert.equal(mergePreferences(defaultPreferences, { [key]: value })[key], fallback);
+  }
+  const both = mergePreferences(defaultPreferences, { uiFontSizeStandard: '15', uiFontSizeHighDpi: '11' });
+  assert.deepEqual([both.uiFontSizeStandard, both.uiFontSizeHighDpi], ['15', '11']);
+  assert.deepEqual([uiScale(both, false), uiScale(both, true), uiScale(defaultPreferences, false), uiScale(defaultPreferences, true)],
+    [1.25, 11 / 12, 13 / 12, 1]);
+});
+
+// 界面字号 reaches every interface text through --pf-ui-scale; the conversation's text has 对话字号 instead.
+test('every px font size in the renderer styles follows --pf-ui-scale, except the conversation text\'s', () => {
+  const root = new URL('../src/renderer/', import.meta.url);
+  const conversation = new Set(['session-markdown.css', 'markdown-diagram.css']);
+  const sheets = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith('.css') && !conversation.has(name));
+  assert.ok(sheets.length > 40);
+  const fixed = sheets.flatMap(name => readFileSync(new URL(name, root), 'utf8').replaceAll('var(--pf-ui-min-font, 0px)', '').split('\n')
+    .flatMap((line, index) => !line.includes('var(--pf-chat-font-size') && /(?<![\w-])font(-size)?:[^;]*?(?<![\w.])\d+(\.\d+)?px(?! \* var\(--pf-ui-scale, 1\)\))/.test(line) ? [`${name}:${index + 1}`] : []));
+  assert.deepEqual(fixed, []);
+});
+
+// Fonts as pi-web's (owner 12-04): the system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
+test('the styles take their fonts from style.css: the system font first, code from --pf-font-mono led by Noto Sans Mono', () => {
+  const root = new URL('../src/', import.meta.url);
+  const sheets = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith('.css'));
+  const text = (name: string) => readFileSync(new URL(name, root), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const ui = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
+  const mono = `'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', ui-monospace, 'PingFang SC', 'Microsoft YaHei', monospace`;
+  assert.ok(text('renderer/style.css').includes(`--font: ${ui};`));
+  assert.ok(text('renderer/style.css').includes(`--pf-font-mono: ${mono};`));
+  assert.ok(text('launcher/style.css').includes(`--font: ${ui};`));
+  // Anywhere else a font stack of its own is a stray: Inter, Geist, IBM Plex Mono or a monospace list.
+  const strays = sheets.filter(name => !name.endsWith('style.css')).flatMap(name => text(name).split('\n')
+    .flatMap((line, index) => /\b(Inter|Geist|IBM Plex|SFMono|Menlo|Consolas|monospace)\b/.test(line) ? [`${name}:${index + 1}`] : []));
+  assert.deepEqual(strays, []);
+});
+
+test('terminal preferences: 10 000 lines, a blinking block and 13 px by default; only values in range are kept', () => {
+  assert.deepEqual([defaultPreferences.terminalScrollback, defaultPreferences.terminalCursorStyle, defaultPreferences.terminalCursorBlink,
+    defaultPreferences.terminalFont, defaultPreferences.terminalFontSize], [10_000, 'block', true, 'system', 13]);
+  assert.deepEqual(mergePreferences(defaultPreferences, {
+    terminalScrollback: 100_000, terminalCursorStyle: 'underline', terminalCursorBlink: false, terminalFont: 'jetbrains-mono',
+    terminalFontCustom: ' "Iosevka Term", Menlo ', terminalFontSize: 20,
+  }), {
+    ...defaultPreferences, terminalScrollback: 100_000, terminalCursorStyle: 'underline', terminalCursorBlink: false,
+    terminalFont: 'jetbrains-mono', terminalFontCustom: '"Iosevka Term", Menlo', terminalFontSize: 20,
+  });
+  for (const patch of [{ terminalScrollback: 999 }, { terminalScrollback: 100_001 }, { terminalScrollback: 1500.5 }, { terminalScrollback: '5000' },
+    { terminalFontSize: 10 }, { terminalFontSize: 21 }, { terminalCursorStyle: 'beam' }, { terminalCursorBlink: 'no' }, { terminalFont: 'comic' },
+    { terminalFontCustom: 'x; } body { display: none' }, { terminalFontCustom: 7 }]) {
+    assert.deepEqual(mergePreferences(defaultPreferences, patch), defaultPreferences, JSON.stringify(patch));
+  }
+  // Saved on the host, they come back with the rest of the page's state; a value out of range reads as the default.
+  assert.deepEqual(decodeClientState({ terminalScrollback: 2000, terminalFontSize: 30, terminalCursorStyle: 'bar' }),
+    { terminalScrollback: 2000, terminalFontSize: 13, terminalCursorStyle: 'bar' });
+});
+
+test('a terminal draws with the preset\'s font stack, or a valid custom one ending in the monospace face', () => {
+  assert.equal(terminalFontFamily({ terminalFont: 'system', terminalFontCustom: 'Iosevka' }), 'ui-monospace, SFMono-Regular, Menlo, monospace');
+  assert.equal(terminalFontFamily({ terminalFont: 'menlo', terminalFontCustom: '' }), 'Menlo, monospace');
+  assert.equal(terminalFontFamily({ terminalFont: 'custom', terminalFontCustom: '"Iosevka Term", Menlo' }), '"Iosevka Term", Menlo, monospace');
+  assert.equal(terminalFontFamily({ terminalFont: 'custom', terminalFontCustom: 'Iosevka, monospace' }), 'Iosevka, monospace');
+  assert.equal(terminalFontFamily({ terminalFont: 'custom', terminalFontCustom: '' }), 'ui-monospace, SFMono-Regular, Menlo, monospace');
+  for (const stack of ['"DejaVu Sans Mono", Menlo', "'Sarasa Mono SC', monospace", '更纱黑体 Mono']) assert.equal(fontStackProblem(stack), undefined, stack);
+  for (const stack of ['', '   ', 'a;b', 'x { }', 'url(evil)', '"unclosed', 'a\\b', 'x'.repeat(201)]) assert.ok(fontStackProblem(stack), stack);
+  assert.equal(scrollbackProblem('1000'), undefined);
+  assert.equal(scrollbackProblem('100000'), undefined);
+  for (const value of ['999', '100001', '1e4', '10,000', ' 5000', '']) assert.equal(scrollbackProblem(value), '请填写 1000–100000 的整数。', value);
+});

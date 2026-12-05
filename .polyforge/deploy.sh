@@ -33,19 +33,18 @@
 #           apply. deploy-piweb.sh stays the package's standalone path.
 # Reach: the release workflow's deploy step and a human operator, like the
 # aihub component; both need --confirm <version>.
-# Work machines are out of scope (they re-run tools/install.sh, one at a
-# time - printed at the end of an aihub deploy).
+# Hosts are out of scope: a host's own AIHub and pf ship inside its Bundle
+# and change only through the Bundle runtime's upgrade.
 #
 # What it does: promote an already-released version onto the aihub docker
 # service. The release (release.sh) publishes the aihub image to the GHCR
 # package ghcr.io/silgrid/polyforge-aihub:<tag> plus the release assets
-# (the one pf binary for linux-amd64, darwin-arm64,
-# darwin-amd64, aihub-image.digest, the pi-web tarball,
-# SHA256SUMS covering those five and release-manifest.json; the image is
-# built from the linux pf and its entrypoint runs `pf aihub`). The aihub
-# deployer consumes the linux pf and the digest file; its checksum check
-# verifies exactly those (the darwin assets belong to work machines,
-# tools/install.sh; the tarball to the pi-web component). This
+# (aihub-image.digest, the pi-web tarball, SHA256SUMS covering those two
+# and release-manifest.json; the image is built from cmd/aihub and its
+# entrypoint runs `/aihub`; a v0.2.x release also published pf binaries and
+# its image runs `pf aihub`). The aihub deployer consumes the digest file;
+# its checksum check verifies exactly that (the tarball is the pi-web
+# component's). This
 # script runs on the DEPLOYER machine (which holds the GitHub / GHCR
 # credentials), pulls that image, verifies it, and ships it to the server with
 # `docker save | ssh docker load`: the server never holds GitHub credentials
@@ -62,9 +61,9 @@
 # just those tables inside the window (before and after its upgrade SQL); the
 # SQL itself and those counts are the whole in-window work.
 #
-#   0 preflight   tag, release assets + SHA256SUMS (covers the binaries and
+#   0 preflight   tag, release assets + SHA256SUMS (covers
 #                 aihub-image.digest), docker pull ghcr.io/silgrid/polyforge-aihub:<tag> on
-#                 this machine, repo digest == aihub-image.digest, /pf aihub -version,
+#                 this machine, repo digest == aihub-image.digest, -version (/pf aihub, else /aihub),
 #                 ssh, container, running version (/pf aihub -version, else
 #                 /aihub -version; must print a release tag), compose file,
 #                 versions, disk space; for a running version without a
@@ -79,8 +78,8 @@
 #                 structural probe per version in (old, tag] with a deploy/sql dir
 #                 (read-only; the probes decide what the window will apply)
 #   1 baseline    read-only: integrity_check, table row counts, file counts, sizes
-#   2 save old binary   docker cp <container>:/pf (a pre-consolidation image:
-#                       /aihub) -> <root>/aihub-bin-<old>-<TS>;
+#   2 save old binary   docker cp <container>:/pf (a v0.2.x image), else
+#                       :/aihub -> <root>/aihub-bin-<old>-<TS>;
 #                       rollback image polyforge/aihub:<old>: if the old release has
 #                       a GHCR image, ship it like the new one; otherwise reuse the
 #                       running container's image when its ID verifies as <old>
@@ -134,24 +133,24 @@
 #     re-run: if it reports the version applied, its rollback.sql runs too.
 #   * The SQL plan reads the LOCAL git tags: the target tag must exist locally
 #     (refused in step 0 otherwise - `git fetch --tags`).
-#   * Server version probes: the consolidated
-#     image answers `/pf aihub -version`. A probe has read a version only when
-#     the last word it printed has the release-tag shape (tagshape); anything
-#     else - nothing, or a usage error such as the dual-binary image's old /pf
-#     printing `... directory` - is "not read". TRANSITION (the safe-rollback
-#     exception of AGENTS.md's no-compat rule): a pre-consolidation image (only
-#     /aihub, or an old /pf without the aihub subcommand) can still be met on
-#     the old side - the running container before the swap, the saved old
-#     binary, the rollback image, the rollback container - so EVERY probe
-#     (probe_ctr/probe_img, whoever calls it) tries `/pf aihub -version` first
-#     and, only when that did not yield a release tag, `/aihub -version`; the
-#     step-2 save copies the path that answered. The new image may therefore
-#     also pass its version check through /aihub; its identity is pinned by
-#     aihub-image.digest and the repo-digest check, not by the layout. When no
-#     attempt yields a release tag, the error quotes every attempt's raw
-#     stdout (PROBE_RAW). Delete the /aihub attempt (probe_read's second
-#     call in probe_ctr/probe_img and OLD_LAYOUT=aihub) once no
-#     pre-consolidation release remains a deploy or rollback target.
+#   * Server version probes: an image from polyforge#286 dev.29 on (and a
+#     pre-consolidation one) answers `/aihub -version`; a v0.2.x image (the
+#     consolidated `pf`) answers `/pf aihub -version`. A probe has read a
+#     version only when the last word it printed has the release-tag shape
+#     (tagshape); anything else - nothing, an image without /pf, or a usage
+#     error such as the dual-binary image's old /pf printing `... directory` -
+#     is "not read". EVERY probe (probe_ctr/probe_img, whoever calls it)
+#     tries `/pf aihub -version` first and, only when that did not yield a
+#     release tag, `/aihub -version`; the step-2 save copies the path that
+#     answered. An image's identity is pinned by aihub-image.digest and the
+#     repo-digest check, not by the layout. When no attempt yields a release
+#     tag, the error quotes every attempt's raw stdout (PROBE_RAW).
+#     TRANSITION (the safe-rollback exception of AGENTS.md's no-compat rule):
+#     the `/pf aihub` attempt (probe_read's first call in
+#     probe_ctr/probe_img and OLD_LAYOUT=pf) serves the v0.2.x images still
+#     met on the old side - the running container before the swap, the saved
+#     old binary, the rollback image, the rollback container; delete it once
+#     no v0.2.x release remains a deploy or rollback target.
 #
 # Usage:
 #   .polyforge/deploy.sh <version> --confirm <version> [--component aihub|pi-web] [--dry-run] [--force]
@@ -697,7 +696,6 @@ case "$AIHUB_DATA$BACKUP_ROOT" in
   *[!A-Za-z0-9._/+@:,%=-]*) echo "deploy: AIHUB_DATA ($AIHUB_DATA) and BACKUP_ROOT ($BACKUP_ROOT) must be plain paths (letters, digits, . _ / + - @ : , % =)" >&2; exit 2 ;;
 esac
 KEY_TABLES="work_items memories projects users api_keys machines"
-ASSET_PF="pf-linux-amd64"
 ASSET_DIGEST="aihub-image.digest"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 
@@ -901,16 +899,19 @@ auto_rollback() {
 }
 
 # The named version-line cutover: the unified product line
-# v0.2.x follows the retired internal v2.20.x line, so every version compare
-# below ranks a v0.2.x version above the whole retired line (VLINE_AWK maps
-# major 0 / minor 2 to major 1000). A running v2.20.x -> a v0.2.x target is
-# therefore an upgrade whose SQL plan is the tags in (running, target] by
-# that rank - the v0.2.x dirs only, never the retired v2.4.0..v2.20.x dirs
-# below the running version; every other downgrade (v0.2.2 -> v0.2.0,
-# v2.20.22 -> v0.1.9) is still a downgrade. Delete VLINE_AWK's mapping
-# together with .polyforge/release.sh's CUTOVER_* branches, once no v2.20.x
-# release is the current line anywhere (every deployed aihub and installed
-# pf runs v0.2.x).
+# v0.2.x, v0.3.x, ... follows the retired internal v2.20.x line, so every
+# version compare below ranks a v0.2-or-later version above the whole
+# retired line (VLINE_AWK maps major 0 / minor >= 2 to major 1000, keeping
+# the minor: v0.3.0 is above every v0.2.x). A running v2.20.x -> a v0.2.x or
+# v0.3.x target is therefore an upgrade whose SQL plan is the tags in
+# (running, target] by that rank - the unified line's dirs only, never the
+# retired v2.4.0..v2.20.x dirs below the running version; every other
+# downgrade (v0.3.0 -> v0.2.4, v0.2.2 -> v0.2.0, v2.20.22 -> v0.1.9) is
+# still a downgrade. Delete VLINE_AWK's mapping together with
+# .polyforge/release.sh's CUTOVER_* branches, once no v2.20.x release is the
+# current line anywhere (every deployed aihub and installed pf runs the
+# unified line) - and before any v1.x release, which the mapping would rank
+# below v0.2.
 # vord(a, b) -> -1 / 0 / 1 orders two release versions vX.Y.Z[-<pre>] by
 # SemVer 2.0 precedence (build metadata +... ignored): the line-mapped core
 # numerically, then a pre-release below its core release, pre-release
@@ -930,8 +931,8 @@ VLINE_AWK='function vid(x, y,  xn, yn) {
       pa = ""; i = index(a, "-"); if (i) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
       pb = ""; i = index(b, "-"); if (i) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
       split(a, x, "."); split(b, y, ".")
-      if (x[1] + 0 == 0 && x[2] + 0 == 2) x[1] = 1000
-      if (y[1] + 0 == 0 && y[2] + 0 == 2) y[1] = 1000
+      if (x[1] + 0 == 0 && x[2] + 0 >= 2) x[1] = 1000
+      if (y[1] + 0 == 0 && y[2] + 0 >= 2) y[1] = 1000
       for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) return -1; if (x[i] + 0 > y[i] + 0) return 1 }
       if (pa == pb) return 0
       if (pa == "") return 1
@@ -1362,10 +1363,10 @@ probe_read() {
 
 # probe_ctr: read the running container's version into GOT and the layout
 # that answered into GOT_LAYOUT (pf | aihub; both "" when no attempt printed a
-# release tag - PROBE_RAW then says what each attempt printed). Tries
-# `/pf aihub -version`, then - only when that did not yield a release tag -
-# the TRANSITION `/aihub -version` of a pre-consolidation image (see the
-# header), for every caller. Always returns 0.
+# release tag - PROBE_RAW then says what each attempt printed). Tries the
+# TRANSITION `/pf aihub -version` of a v0.2.x image (see the header), then -
+# only when that did not yield a release tag - `/aihub -version`, for every
+# caller. Always returns 0.
 probe_ctr() {
   GOT=""; GOT_LAYOUT=""; PROBE_RAW=""
   probe_read pf dk exec "$AIHUB_CONTAINER" /pf aihub -version \
@@ -1403,7 +1404,7 @@ wait_version() { # wait_version <want>  -> 0 when running and version==want
 # version (step 2): a release from before the GHCR image existed, or one
 # whose running image has drifted. The saved old binary is placed in the
 # context under the name the OLD release's deploy/Dockerfile copies - its
-# unique COPY source (`pf` since the consolidation, `aihub` before); a
+# unique COPY source (`aihub`, or `pf` in a v0.2.x release); a
 # hardcoded context name is exactly what this fallback once got wrong.
 # Delete this function (and the step-0 fallback that reads the old release's
 # deploy/Dockerfile) once no release without a GHCR image remains a deploy
@@ -1441,36 +1442,32 @@ ghcr_login() {
     || die "docker login ghcr.io failed (gh auth status?): $(tail -3 "$WORK/login.log")"
 }
 
-# fetch_release <tag> <dir> <required-digest 1|0>: download the release assets
-# and verify them against SHA256SUMS (which covers the binaries and the image
-# digest file). Prints nothing; sets nothing; dies on any problem.
+# fetch_release <tag> <dir> <required-digest 1|0>: download the release's
+# image digest file and SHA256SUMS and verify the one against the other.
+# Prints nothing; sets nothing; dies on any problem.
 fetch_release() {
   ft="$1"; fd="$2"; need="$3"
   mkdir -p "$fd"
-  gh release download "$ft" -R "$GH_REPO" -D "$fd" -p "$ASSET_PF" -p "$ASSET_DIGEST" -p SHA256SUMS >"$WORK/gh.log" 2>&1 \
+  gh release download "$ft" -R "$GH_REPO" -D "$fd" -p "$ASSET_DIGEST" -p SHA256SUMS >"$WORK/gh.log" 2>&1 \
     || die "gh release download $ft failed: $(cat "$WORK/gh.log")"
-  for f in "$ASSET_PF" SHA256SUMS; do
-    [ -s "$fd/$f" ] || die "release $ft has no asset $f"
-  done
+  [ -s "$fd/SHA256SUMS" ] || die "release $ft has no asset SHA256SUMS"
   if [ "$need" = 1 ] && [ ! -s "$fd/$ASSET_DIGEST" ]; then
     die "release $ft has no asset $ASSET_DIGEST - it was not published with a GHCR image; nothing to deploy"
   fi
-  # SHA256SUMS covers every payload asset (the darwin binaries the deployer
-  # does not consume, and a pre-consolidation release's aihub binaries);
-  # verify exactly the downloaded set.
-  grep -E "[[:space:]]($ASSET_PF|$ASSET_DIGEST)\$" "$fd/SHA256SUMS" >"$fd/SHA256SUMS.deploy" \
-    || die "release $ft: SHA256SUMS does not cover $ASSET_PF/$ASSET_DIGEST"
-  (cd "$fd" && sha256sum -c SHA256SUMS.deploy) >"$WORK/sha.log" 2>&1 || die "sha256sum -c of release $ft failed: $(cat "$WORK/sha.log")"
+  # SHA256SUMS covers every payload asset (the pi-web tarball, and a
+  # v0.2.x release's pf binaries, the deployer does not consume); verify
+  # exactly the digest file.
   if [ -s "$fd/$ASSET_DIGEST" ]; then
-    grep -q "[[:space:]]$ASSET_DIGEST\$" "$fd/SHA256SUMS" || die "release $ft: $ASSET_DIGEST is not covered by SHA256SUMS"
+    grep -E "[[:space:]]$ASSET_DIGEST\$" "$fd/SHA256SUMS" >"$fd/SHA256SUMS.deploy" \
+      || die "release $ft: $ASSET_DIGEST is not covered by SHA256SUMS"
+    (cd "$fd" && sha256sum -c SHA256SUMS.deploy) >"$WORK/sha.log" 2>&1 || die "sha256sum -c of release $ft failed: $(cat "$WORK/sha.log")"
   fi
 }
 
 # pull_verified <tag> <release-dir> <want-version>: pull the GHCR image on
 # THIS machine, require its repo digest == the release's aihub-image.digest
-# and its -version == <want-version> (probe_img: /pf aihub, else the
-# TRANSITION /aihub of a pre-consolidation rollback image). Sets PULLED_ID to
-# the local image ID.
+# and its -version == <want-version> (probe_img: the TRANSITION /pf aihub of
+# a v0.2.x image, else /aihub). Sets PULLED_ID to the local image ID.
 pull_verified() {
   pt="$1"; pd="$2"; pv="$3"
   pref="$GHCR_IMAGE:$pt"
@@ -1632,7 +1629,7 @@ state="$(dk inspect -f '{{.State.Status}}' "$AIHUB_CONTAINER" 2>/dev/null || tru
 [ "$state" = "running" ] || die "container $AIHUB_CONTAINER is $state, not running - fix the service first, then deploy"
 probe_ctr
 OLDVER="$GOT"; OLD_LAYOUT="$GOT_LAYOUT"
-[ -n "$OLDVER" ] || die "could not read the running version: neither docker exec $AIHUB_CONTAINER /pf aihub -version nor /aihub -version (a pre-consolidation image) printed a release tag; probe output: $PROBE_RAW"
+[ -n "$OLDVER" ] || die "could not read the running version: neither docker exec $AIHUB_CONTAINER /pf aihub -version nor /aihub -version printed a release tag; probe output: $PROBE_RAW"
 if [ "$OLD_LAYOUT" = pf ]; then OLD_VCMD="/pf aihub -version"; else OLD_VCMD="/aihub -version"; fi
 note "container: running, version $OLDVER ($OLD_VCMD) -> $TAG"
 # (polyforge#76, AC4) a running version with a pre-release suffix this
@@ -1860,7 +1857,7 @@ else
   die "cannot compute the compose edit of $COMPOSE_FILE (service $AIHUB_SERVICE): the real deploy would fail the same way. Nothing was changed."
 fi
 echo
-echo "   work machines: re-run tools/install.sh <api-key> on each, one at a time"
+echo "   hosts: nothing to run - a host's own AIHub and pf change only through its Bundle upgrade"
 echo
 
 if [ -n "$DRY" ]; then
@@ -1880,8 +1877,8 @@ probe_ctr; nowv="$GOT"
 # ---------------------------------------------------------------- step 2
 step 2 "save the old binary"
 check_lock
-# the binary the running container answered with (TRANSITION: /aihub on a
-# pre-consolidation image), read with its own -version invocation
+# the binary the running container answered with (TRANSITION: /pf on a
+# v0.2.x image), read with its own -version invocation
 dk cp "$AIHUB_CONTAINER:/$OLD_LAYOUT" "$BIN_SAVED" >"$WORK/cp.log" 2>&1 || die "docker cp of the old binary failed: $(cat "$WORK/cp.log")"
 rssh "test -s '$BIN_SAVED' && chmod +x '$BIN_SAVED'" || die "saved binary $BIN_SAVED is missing or empty"
 if [ "$OLD_LAYOUT" = pf ]; then
@@ -2243,6 +2240,6 @@ echo "  local backup:   $LOCAL_BACKUP"
 echo "  baseline counts (snapshot; files: memory/ $MEM_FILES, git/ $GIT_FILES at step 1):"
 show_counts "$WORK/frozen.counts"
 echo
-echo "work machines: re-run tools/install.sh <api-key> on each, one at a time"
+echo "hosts: nothing to run - a host's own AIHub and pf change only through its Bundle upgrade"
 FINISHED=1
 echo "deployed=$TAG previous=$OLDVER"

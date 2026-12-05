@@ -35,9 +35,11 @@ on the owner's word, citing the reply (`--per-owner`). Nothing outside a batch c
 It is a lane like any other: nothing in the daemon names it, computes a pool, applies an
 effect or shows a face of its own for it. Fix tickets are filed on the lane each skill
 names (`--lane develop`). The tiers are placeholders the workspace yaml binds to real
-models (`tiers.<project>.<tier>.models`, or a step's `steps.<project>.<step>.models`;
-[config](../../docs/reference/config.md)); `full-gate` names no tier — it runs on its step
-key, else the project default (the strong model).
+models (`tiers.<project>.<tier>.models`, or a step's `steps.<project>.<step>.models`), else
+the Host `cli.toml`'s `[step_tiers]` row of the tier, set once per machine
+([config](../../docs/reference/config.md)); `full-gate` names no tier — it runs on its step
+key, else the project default (the strong model: the workspace yaml's, else the Host
+catalog's `default` row).
 
 **How the steps connect.** Every step reads `artifacts/handoff.md` first and ends with one
 `pf step handoff` (`workflows/_shared/step-header.md`). The pre-written commands read the

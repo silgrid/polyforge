@@ -3,8 +3,8 @@
 The bundle-authoring chapter: what a workflow bundle is, the format of
 its files, and a worked custom-bundle example whose every file
 is the real format — the acceptance test
-(`internal/polyforge/driver/docs_example_test.go`) runs this page's
-example through the same loader the daemon runs bundles with, so the
+(`internal/common/workflow/docs_example_test.go`) runs this page's
+example through the Go lane loader (`internal/common/workflow`), so the
 documented example cannot drift from the actual format. What a bundle IS (the concept) is
 defined on the [concepts page](concepts.md); the model-candidate
 format is the [config reference](reference/config.md)'s
@@ -12,7 +12,8 @@ format is the [config reference](reference/config.md)'s
 
 ## The layout
 
-A bundle is a directory under the daemon's workflows dir:
+A bundle is a directory under the workflows dir of the daemon (the
+station's execution engine):
 
     workflows/
       _shared/               # not a bundle: the shared material
@@ -26,6 +27,8 @@ A bundle is a directory under the daemon's workflows dir:
         skills/<name>.md     # shared skills
       _schema/               # not a bundle: the lane file's JSON Schema
         workflow-1.schema.json
+      _authoring/            # not a bundle: the authoring skill Pi Web's
+        SKILL.md            # workflow editor gives its AI session
       develop/               # a shipped bundle
         workflow.yaml        # the lane: the steps, their order, budgets, candidates
         README.md            # the lane's narrative (the daemon never reads it)
@@ -42,12 +45,11 @@ existing format and the subagent tool's existing output protocol.
 A work item runs the bundle it was filed with (`pf file create --bundle
 <name>`). A step with no file of its own in the bundle falls back to the
 shared `workflows/_shared/steps/<id>.md` beside the bundles (the
-bundle's own file always wins; `internal/common/workflow` is the
-loader). The daemon loads the bundles from its `--workflows-dir`, which
-`pf daemon ensure` sets to `<data-dir>/release/current/workflows` — the
-installed release's copy of this repository's `workflows/`. Each
-installed version is its own directory, so a bundle added there by hand
-does not survive the next install; ship a bundle by adding it under
+bundle's own file always wins; the lane loader in `packages/pf-core`
+applies the rule). The daemon loads the bundles
+from the workflows dir the station names — the host Bundle's
+`workflows/`, its copy of this repository's `workflows/`. A bundle added
+there by hand is part of no release; ship a bundle by adding it under
 `workflows/` here and releasing.
 
 A workspace may also keep bundles of its own — user lanes — under
@@ -220,7 +222,12 @@ and YAML path, before a claim ever meets it. The keys:
   written and the claim keeps the default branch.
 - `defaults:` — `model_candidates`, the workflow-level fallback chain
   (the format and the whole precedence chain: the
-  [config reference](reference/config.md)), and `tiers`. The chain's
+  [config reference](reference/config.md)), and `tiers`. Both are the
+  chain's lowest levels: the Host `cli.toml`'s `[step_tiers]` catalog
+  outranks them — its row of a step's tier above `tiers`, its `default`
+  row above `model_candidates` — and the workspace yaml outranks the
+  catalog (polyforge#286), so a lane ships placeholders and the machine
+  or the workspace names the real models. The chain's
   per-ticket overlay may carry a Host `[step_tiers]` capability tier
   (`pf override <id> --step <s> --tier <name>`, polyforge#81): the
   dispatch expands it to that tier's candidates above `--models` and
@@ -449,14 +456,90 @@ regen.
 
 Check it with `pf workflows validate workflows/apidocs` (the daemon's own
 loader: every defect at once). Ship it by adding `workflows/apidocs/`
-under this repository's `workflows/` and releasing — the next install materializes it beside
-`_shared`, and only then does `pf file create --bundle apidocs` resolve
+under this repository's `workflows/` and releasing — the host Bundle of
+that release carries it beside `_shared`, and only then does `pf file create --bundle apidocs` resolve
 it. Nothing here installs or ships with a release by itself. To keep it
 in one workspace instead, place the same files at
 `<workspace>/.polyforge/workflows/apidocs/` (a user lane): the work items
 of the projects that workspace maps resolve it at their next claim, and
 `pf workflows validate` in the workspace judges it with the rest of its
 lane set.
+
+## Checking and simulating a custom lane
+
+A custom lane — a user lane one workspace keeps, written by hand or
+drafted in Pi Web's workflow editor (an AI session that edits a draft
+only through patches these checks pass; the session's instructions are
+the release's `workflows/_authoring/SKILL.md`) — is judged by three
+read-only verbs before it is published
+([commands reference](reference/commands.md#pf-workflows-show--one-lane-as-the-loader-read-it)):
+
+- `pf workflows show <lane> [--cwd <dir>]` prints the lane as the loader
+  read it: every key, where each step's definition and skill resolved
+  (the lane's own file or the shared tree's), every file with its sha256
+  and the model chain each step resolves to on this machine.
+- `pf workflows check <lane-dir>` is the authoring lint: rules stricter
+  than the contract, with `WFL-*` codes outside it. It wants a
+  `budget.wall_minutes` on every step, admits none of the epic keys
+  (`epic`, `children_branch`, `resume_reset`), keeps the files to the
+  authoring layout (`workflow.yaml`, `README.md`, `steps/*.md`,
+  `skills/*.md`, `fragments/*.md`, `tests/*.yaml`, `scripts/*.py`), and
+  reports the rewind bound, steps that resolve to no real model on this machine
+  and merge-class steps with no protected stop before them. A custom lane
+  may carry `scripts/*.py`: check lists every script with its sha256 and
+  the steps that run it, beside the high-risk keys (`hub.verbs`,
+  `hub.attrs`, `resources.locks`, `exclusive`, `landing_lock`,
+  `human_mergeable`, `waivable`, `*_proof.command`), and a person reads
+  every one in full before the lane is published.
+- `pf workflows simulate <lane-dir> --scenario <file|dir>` runs test
+  scenarios through the real execution driver over stub steps in a
+  temporary capsule. No daemon, aihub or repository is involved, and no
+  lane script, proof or command ever runs: a step's result is the
+  scenario's word, done when it says nothing. `--auto` adds generated
+  scenarios: all green, each gate failing once, the rewind budget spent,
+  each skippable step skipped, each human-mergeable step done by a person.
+
+A test scenario is a file `tests/<name>.yaml` of the lane — for the
+`apidocs` example above:
+
+```
+name: verify-fails-once
+work_item:
+  goal: Regenerate the client library's API reference
+  body: |
+    ## Acceptance
+    - AC1 every public entry point has a reference page — carried by regen
+    - AC2 the docs build is green — carried by verify
+script:
+  verify:
+    - fail: the docs build reports two broken links
+expect:
+  steps: [scan, regen, verify, regen, verify]
+  final: completed
+  rewinds: 1
+```
+
+`script` lists, per step, the outcome of each of its dispatches in order:
+`done` (or `{done: <summary>}`), `{fail: <reason>}` (a gate's),
+`{blocked: <reason>}` or `{ask: <question>, answer: <reply>}`; past the
+list a step hands off done. A fail on a spent rewind budget asks the owner
+first; `owner: waive`, `rewind` or `cancel` beside it is the owner's word,
+and without one the run stops awaiting the owner, as an unanswered ask
+does. `project.steps.<step>` sets what a project's workspace yaml would:
+`skip: true` on a skippable step, `by: human` on a human-mergeable one,
+`params`. `expect` names what the run must come to — the steps started, in
+order (`steps`), the final state (`final`: `completed`, `failed_gate`,
+`cancelled`, `blocked` or `awaiting_owner`), the number of asks and of
+rewinds — and a scenario whose expect does not hold fails. Check reads
+the same files statically: each is a valid scenario of the lane, and on a
+lane that requires acceptance each criterion of its work item names the
+step that carries it.
+
+Pi Web keeps a draft in a mirror of a workspace
+(`<drafts>/<id>/ws/.polyforge/workflows/<lane>/`), so
+`pf workflows validate` judges the draft as the user lane it will become,
+and publishing it writes the reviewed files to the workspace's
+`.polyforge/workflows/<lane>/`.
 
 ## Sedimenting a flow into a bundle
 

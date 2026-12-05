@@ -1,0 +1,34 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/modelhealth.Warning.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "dispatches": {
+      "type": "integer"
+    },
+    "effort": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "model_deaths": {
+      "type": "integer"
+    },
+    "rate": {
+      "type": "number"
+    },
+    "rule": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "model",
+    "model_deaths",
+    "rule"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/modelhealth.Warning",
+  "type": "object"
+}

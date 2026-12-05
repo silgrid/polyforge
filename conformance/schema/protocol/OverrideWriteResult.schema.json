@@ -1,0 +1,33 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/OverrideWriteResult.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "changed": {
+      "type": "boolean"
+    },
+    "note": {
+      "type": "string"
+    },
+    "posture": {
+      "type": "string"
+    },
+    "published": {
+      "type": "boolean"
+    },
+    "step": {
+      "$ref": "OverrideStepView.schema.json"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "changed",
+    "posture",
+    "published",
+    "step",
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.OverrideWriteResult",
+  "type": "object"
+}

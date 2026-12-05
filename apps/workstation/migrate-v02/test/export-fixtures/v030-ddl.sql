@@ -1,0 +1,302 @@
+-- v0.3 AIHub schema: the DDL constant of internal/aihub/core/store.go at G 71748398 (branch polyforge/polyforge-286-projects), verbatim.
+-- The v0.3 host's built-in AIHub database (<state>/aihub/data/aihub.db) has this shape; used only by the export tests.
+CREATE TABLE IF NOT EXISTS users (
+  id           TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  email        TEXT,
+  kind         TEXT NOT NULL CHECK (kind IN ('human','machine')),
+  role         TEXT NOT NULL DEFAULT 'writer' CHECK (role IN ('admin','writer')),
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id),
+  project_id  TEXT REFERENCES projects(id),
+  name        TEXT NOT NULL DEFAULT '',
+  key_hash    TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  revoked_at  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS machines (
+  id          TEXT PRIMARY KEY,
+  runtime_version TEXT,
+  -- M3 heartbeat wiring (lane hb-m3, additive): the daemon's liveness
+  -- payload carries its current mode and the WI ids it holds live, so the
+  -- machines read face (GET /api/v1/machines) answers not just "alive?"
+  -- but "alive and running what?". live_wi_ids is a JSON array string.
+  mode        TEXT,
+  live_wi_ids TEXT,
+  last_heartbeat_at TEXT NOT NULL,
+  -- machine identity: the daemon's Ed25519 public key
+  -- (base64), launcher kind, negotiated role, the operator user this
+  -- machine speaks for, and the supersession stamp. capability is the
+  -- JSON capability card the daemon advertised. the
+  -- operator is the machine's one identity — there is no machine user
+  -- column (registration mints no users row).
+  public_key    TEXT,
+  launcher      TEXT,
+  role          TEXT NOT NULL DEFAULT 'runner' CHECK (role IN ('interactive','runner')),
+  operator_id   TEXT REFERENCES users(id),
+  superseded_at TEXT,
+  capability    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id         TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL DEFAULT 'direct' CHECK (kind IN ('direct','group')),
+  -- direct: the sorted user-id pair, one direct conversation per pair,
+  -- forever. NULL on a group (UNIQUE admits many NULLs).
+  direct_key TEXT UNIQUE,
+  -- group: its name and its creator, the one member who adds members
+  -- and deletes it.
+  -- NULL on a direct conversation. deploy/sql/v0.3.0/ rebuilds an
+  -- existing database's table into this shape (Open runs no migrations).
+  name       TEXT,
+  created_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  CHECK ((kind = 'direct' AND direct_key IS NOT NULL AND name IS NULL AND created_by IS NULL)
+      OR (kind = 'group' AND direct_key IS NULL AND name IS NOT NULL AND created_by IS NOT NULL))
+);
+
+-- One row per member: a direct pair's two rows come with its first
+-- message; a group's rows come at its creation and as its creator adds
+-- members, a member's leaving deletes its row, and deleting the group
+-- deletes them all.
+CREATE TABLE IF NOT EXISTS conversation_members (
+  conversation_id TEXT NOT NULL REFERENCES conversations(id),
+  user_id         TEXT NOT NULL REFERENCES users(id),
+  delivered_seq   INTEGER NOT NULL DEFAULT 0,
+  read_seq        INTEGER NOT NULL DEFAULT 0,
+  joined_at       TEXT NOT NULL,
+  PRIMARY KEY (conversation_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  seq             INTEGER PRIMARY KEY AUTOINCREMENT,
+  id              TEXT NOT NULL UNIQUE,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id),
+  sender_id       TEXT NOT NULL REFERENCES users(id),
+  text            TEXT NOT NULL,
+  about_wi        TEXT,
+  reply_to        TEXT REFERENCES messages(id),
+  created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_conv_seq ON messages(conversation_id, seq);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  -- polyforge#30: the project's global state. 'active' is the only
+  -- state a database before v0.2.1 can hold; 'deactivated' makes the
+  -- whole project read-only on the server (deploy/sql/v0.2.1/ adds the
+  -- column to an existing database — Open runs no column migrations).
+  status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deactivated')),
+  repos       TEXT NOT NULL DEFAULT '[]',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS project_members (
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  user_id    TEXT NOT NULL REFERENCES users(id),
+  role       TEXT NOT NULL CHECK (role IN ('viewer','writer','maintainer')),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS work_items (
+  id           TEXT PRIMARY KEY,
+  -- seq is the per-project display number (<project>#<seq>): unique per
+  -- project, NOT globally (the legacy library numbers per project —
+  -- aiterm#1 and defswitch#1 both exist). The constraint lives at the
+  -- bottom of this table definition.
+  seq          INTEGER NOT NULL,
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  goal         TEXT NOT NULL,
+  content      TEXT,
+  parent_id    TEXT REFERENCES work_items(id),
+  status       TEXT NOT NULL DEFAULT 'queued'
+               CHECK (status IN ('queued','running','paused','blocked',
+                                 'wrapped','failed','canceled')),
+  priority     TEXT NOT NULL DEFAULT 'normal'
+               CHECK (priority IN ('low','normal','high','urgent')),
+  milestone    TEXT,
+  labels       TEXT NOT NULL DEFAULT '[]',
+  attrs        TEXT NOT NULL DEFAULT '{}',
+  reporter     TEXT NOT NULL REFERENCES users(id),
+  assignee     TEXT REFERENCES users(id),
+  waiting_on   TEXT,
+  bundle_name  TEXT,
+  -- §4.6 repo inventory: JSON array of project repo names [{"name":..}]
+  -- frozen at create (no UPDATE path; URLs are resolved from the project
+  -- at claim); NULL = no inventory (the claim then serves every project
+  -- repo). deploy/sql/v2.5.0 adds it to older databases.
+  repo_inventory TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  closed_at    TEXT,
+  -- v1.5 session model (v1.5-session-model.md / v1.5-api-contract.md):
+  -- the ownership epoch lives ON the row. session_hash is
+  -- hex(sha256(session_id)) — the SECRET itself never lands here;
+  -- session_fingerprint is its 16-hex public prefix (B3 split).
+  -- clean_pause marks an OPERATOR pause (M3): a restart must not
+  -- auto-resume it, unlike a daemon-shutdown pause (0).
+  session_hash        TEXT,
+  session_fingerprint TEXT,
+  session_machine     TEXT,
+  session_started_at  TEXT,
+  clean_pause         INTEGER NOT NULL DEFAULT 0,
+  -- per-project display seq (seq-fix lane owner ruling).
+  UNIQUE (project_id, seq)
+);
+
+CREATE INDEX IF NOT EXISTS idx_wi_status     ON work_items(status, priority DESC, created_at);
+CREATE INDEX IF NOT EXISTS idx_wi_assignee   ON work_items(assignee) WHERE status IN ('running','paused','blocked');
+CREATE INDEX IF NOT EXISTS idx_wi_waiting_on ON work_items(waiting_on) WHERE waiting_on IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_wi_parent     ON work_items(parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_wi_milestone  ON work_items(project_id, milestone) WHERE milestone IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS wi_dependencies (
+  blocking_wi_id TEXT NOT NULL REFERENCES work_items(id),
+  blocked_wi_id  TEXT NOT NULL REFERENCES work_items(id),
+  kind           TEXT NOT NULL CHECK (kind IN ('blocks','supersedes','related')),
+  created_at     TEXT NOT NULL,
+  PRIMARY KEY (blocking_wi_id, blocked_wi_id, kind),
+  CHECK (blocking_wi_id <> blocked_wi_id)
+);
+CREATE INDEX IF NOT EXISTS idx_dep_blocked ON wi_dependencies(blocked_wi_id, kind);
+
+CREATE TABLE IF NOT EXISTS wi_events (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  work_item_id TEXT NOT NULL REFERENCES work_items(id),
+  created_at   TEXT NOT NULL,
+  actor        TEXT REFERENCES users(id),
+  event_type   TEXT NOT NULL,
+  payload      TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_events_wi ON wi_events(work_item_id, id);
+
+-- append-only work-item comments. seq is the insertion
+-- order (the thread reads in seq order); reply_to may only name a
+-- comment on the same work item (validated in the append path). Nothing
+-- UPDATEs or DELETEs this table: there is no edit and no delete.
+CREATE TABLE IF NOT EXISTS wi_comments (
+  seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+  id           TEXT NOT NULL UNIQUE,
+  work_item_id TEXT NOT NULL REFERENCES work_items(id),
+  author       TEXT NOT NULL REFERENCES users(id),
+  body         TEXT NOT NULL,
+  reply_to     TEXT REFERENCES wi_comments(id),
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wi_comments_wi ON wi_comments(work_item_id, seq);
+
+CREATE TABLE IF NOT EXISTS memories (
+  id           TEXT PRIMARY KEY,
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  owner_user_id TEXT NOT NULL REFERENCES users(id),
+  work_item_id TEXT REFERENCES work_items(id),
+  type         TEXT NOT NULL,
+  title        TEXT,
+  visibility   TEXT NOT NULL,
+  -- memory/<project>/<id>: where a database from before the content
+  -- column kept the row's memory.md; read only by the content migration
+  -- (memory/migrate.go).
+  authority_path TEXT NOT NULL,
+  content_sha  TEXT NOT NULL,
+  content_len  INTEGER NOT NULL,
+  tags         TEXT NOT NULL DEFAULT '[]',
+  related      TEXT NOT NULL DEFAULT '[]',
+  idempotency_key TEXT UNIQUE,
+  status       TEXT NOT NULL DEFAULT 'active',
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  -- The stored document (frontmatter + body); content_sha/content_len
+  -- describe it. NULL only on a row the memory content migration could
+  -- not fill (memory/migrate.go): such a row is never served.
+  content      TEXT,
+  -- polyforge#107: the writer attribution every memory read face
+  -- serves. writer_kind is the daemon-stamped writer class
+  -- ('session' or 'step'; NULL on rows written before v0.2.3 and by
+  -- callers that send none — the v0.2.2 binary keeps reading and
+  -- writing the table unchanged beside the two columns); writer_details
+  -- is the writer's JSON detail object (a step write: work_item /
+  -- step / attempt / model). Both are server-side metadata: the stored
+  -- document's frontmatter never carries them. deploy/sql/v0.2.3/
+  -- adds them to an existing database, backfilling the rows a step
+  -- dispatch wrote (their pf-step-memory: idempotency key).
+  writer_kind    TEXT CHECK (writer_kind IN ('session','step')),
+  writer_details TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_mem_work_item ON memories(work_item_id) WHERE work_item_id IS NOT NULL;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+  mem_id UNINDEXED, body,
+  tokenize='trigram'
+);
+
+-- The generic lease base (polyforge#245, 245-lease): one holder per
+-- (kind, key) and its FIFO waiters. The key and the holder identity are
+-- opaque caller strings; the landing lock is kind 'landing'. Every time
+-- stamp is the server's clock in Unix nanoseconds, so no client time is
+-- ever compared, and the token is stored only as its SHA-256 digest.
+-- tokens never land in this table in the clear.
+CREATE TABLE IF NOT EXISTS leases (
+  kind        TEXT NOT NULL,
+  key         TEXT NOT NULL,
+  request_id  TEXT NOT NULL UNIQUE,
+  machine_id  TEXT NOT NULL,
+  work_item   TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  token_hash  TEXT NOT NULL,
+  acquired_at_ns INTEGER NOT NULL,
+  expires_at_ns  INTEGER NOT NULL,
+  PRIMARY KEY (kind, key)
+);
+
+-- A queued request: one row per request id, ordered by the server's own
+-- first-seen sequence. The row is deleted when the request is granted or
+-- withdrawn, so the queue only ever carries live waiters.
+CREATE TABLE IF NOT EXISTS lease_waiters (
+  seq             INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_id      TEXT NOT NULL UNIQUE,
+  kind            TEXT NOT NULL,
+  key             TEXT NOT NULL,
+  machine_id      TEXT NOT NULL,
+  work_item       TEXT NOT NULL,
+  operator_id     TEXT NOT NULL,
+  requested_at_ns INTEGER NOT NULL,
+  last_poll_at_ns INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lease_waiters_fifo ON lease_waiters(kind, key, seq);
+
+-- Repository identity aliases (polyforge#245 Q2/Q4): the explicit URL
+-- aliases the server normalizes a repository to. The table ships without
+-- a write route in this unit; an operator fills it by hand, and an alias
+-- that names more than one key is ambiguous and pauses the lock.
+CREATE TABLE IF NOT EXISTS repo_aliases (
+  alias    TEXT NOT NULL,
+  repo_key TEXT NOT NULL,
+  PRIMARY KEY (alias, repo_key)
+);
+
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  -- One row per performed project hard delete (DELETE
+  -- /api/v1/projects/{id}): the actor (user id), the deleted project's
+  -- id and name, and the deleted work-item ids as a JSON array — the
+  -- durable record of the per-WI bare repos to remove from disk (the
+  -- startup replay converges a delete that died between its commit
+  -- and the removal). No FK to anything: the table must survive the
+  -- delete cascade it records. No read route or verb exposes it;
+  -- operators inspect it with sqlite directly.
+  actor        TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  project_id  TEXT NOT NULL,
+  project_name TEXT NOT NULL,
+  wi_ids      TEXT NOT NULL DEFAULT '[]'
+);

@@ -1,0 +1,50 @@
+import { Dialog } from '../ui/index.ts';
+import { Button, Icon } from './ui.tsx';
+import '../settings-view.css';
+
+type Step = 'workstation' | 'connection' | 'session';
+
+export type SettingsOnboardingProps = {
+  open: boolean;
+  onClose: () => void;
+  /** Completion App already knows. A missing entry shows no mark. */
+  progress?: Partial<Record<Step, boolean>>;
+  /** Each action runs after the guide closes. A missing action disables its step. */
+  onOpenWorkstation?: () => void;
+  onManageConnections?: () => void;
+  onNewSession?: () => void;
+};
+
+const steps = [
+  { id: 'workstation', icon: 'computer', title: '连接主机', hint: '在本机或远程主机运行 Agent，凭据留在所选主机。', action: '添加或切换主机' },
+  { id: 'connection', icon: 'key', title: '连接账号或 API', hint: '为 Pi 或 Claude Code 准备一个可用的连接。', action: '管理连接' },
+  { id: 'session', icon: 'spark', title: '打开第一个会话', hint: '选择项目、Agent 和模型，检查能否开始对话。', action: '新建会话' },
+] as const;
+
+/** The three-step first-use guide. Keep it mounted and toggle open, like SettingsView. */
+export function SettingsOnboarding(props: SettingsOnboardingProps) {
+  return props.open ? <OnboardingDialog {...props} /> : null;
+}
+
+function OnboardingDialog({ onClose, progress, onOpenWorkstation, onManageConnections, onNewSession }: SettingsOnboardingProps) {
+  const actions: Record<Step, (() => void) | undefined> = { workstation: onOpenWorkstation, connection: onManageConnections, session: onNewSession };
+  return <Dialog title="首次使用" onClose={onClose} footer={<Button kind="primary" onClick={onClose}>完成</Button>}>
+    <div className="pf-settings-onboarding-body">
+      <p className="pf-settings-muted">按顺序完成三项设置即可开始。</p>
+      <ol className="pf-settings-onboarding-steps">
+        {steps.map(({ id, icon, title, hint, action }, index) => {
+          const run = actions[id];
+          const done = progress?.[id];
+          return <li key={id}>
+            <span className="pf-settings-tile"><Icon name={icon} /></span>
+            <div className="pf-settings-grow">
+              <h3>{index + 1}. {title}{done === true && <span className="pf-settings-badge" data-tone="green">已完成</span>}</h3>
+              <p className="pf-settings-muted">{hint}</p>
+            </div>
+            <Button icon={<Icon name="arrow" />} disabled={!run} onClick={() => { onClose(); run?.(); }}>{action}</Button>
+          </li>;
+        })}
+      </ol>
+    </div>
+  </Dialog>;
+}

@@ -1,0 +1,146 @@
+// yaml.ts — `pf doctor`'s "workspace yaml" row (polyforge#286 dev.29 C8;
+// Go: internal/polyforge/cli/verbs_doctor.go workspaceYamlCheck,
+// config_yaml_edit.go unmappedProjectKeys). Every mapped workspace's
+// .polyforge.yaml and the station's installed lanes load the way a claim
+// loads them (the refusal it would meet, DAEMON-414, surfaced first); each
+// workspace's steps resolve over its own lane set. A per-step key naming no
+// step of the set, a param value no lane declares, a project key no Cell
+// maps in that directory and a step that would run on a placeholder model
+// are warns; without the station's workflows dir the per-step keys are
+// unjudged (a warn, never a pass).
+//
+// dev.29: the row no longer collects the claude steps — their consumer, the
+// `harness claude` row, is gone (owner 12-04, merged into M4); a candidate
+// whose harness does not parse is still this row's fail.
+
+import { statSync } from 'node:fs';
+import {
+  bundles, FileName, isPlaceholder, loadWorkspaceYAML, pathFor, PlaceholderPrefix, projectKeys, resolvePath, resolveSteps, staleKeys,
+  StaleKeyHint, stepResolutionHarnesses, type Catalog, type Plan, type WorkspaceConfig,
+} from '@polyforge/pf-core/config';
+import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
+import { extensionsPointer } from '../../kernel/command.ts';
+import { byteCompare } from './gofs.ts';
+import { capRows, type Row } from './report.ts';
+
+const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Go unmappedProjectKeys: cfg's project keys not among mapped. */
+export function unmappedProjectKeys(cfg: WorkspaceConfig | null, mapped: readonly string[]): string[] {
+  return (projectKeys(cfg) ?? []).filter((p) => !mapped.includes(p));
+}
+
+/** workspace.Bundles with its error ignored, as the doctor reads it. */
+function bundlesOf(set: LaneSet): ReturnType<typeof bundles> {
+  try {
+    return bundles(set, '');
+  } catch {
+    return { lanes: new Map(), bad: new Map() };
+  }
+}
+
+/** Go workspaceYamlCheck (dirs: dirProjects limited to this Cell's first-judged directories; null = not judged). */
+export function workspaceYamlCheck(m: Plan, dirs: Map<string, string[]> | null, catalog: Catalog, workflowsDir: string, daemonUp: boolean): Row {
+  const fails: string[] = [];
+  const { bad } = bundlesOf(new LaneSet(workflowsDir, ''));
+  const badBundles = [...bad].map(([name, err]) => `bundle ${name}: ${errText(err)}`).sort(byteCompare);
+  let present = 0;
+  let withSteps = 0;
+  const stale: string[] = [];
+  const staleParams: string[] = [];
+  const unjudged: string[] = [];
+  const placeholders: string[] = [];
+  const unmappedKeys: string[] = [];
+  for (const ws of m.workspaces()) {
+    try {
+      statSync(pathFor(ws));
+      present++;
+    } catch {
+      // no yaml here
+    }
+    let cfg: WorkspaceConfig | null;
+    try {
+      cfg = loadWorkspaceYAML(ws);
+    } catch (err) {
+      fails.push(errText(err));
+      continue;
+    }
+    const mapped = dirs?.get(resolvePath(ws));
+    if (mapped !== undefined) {
+      for (const p of unmappedProjectKeys(cfg, mapped)) unmappedKeys.push(`${pathFor(ws)}: ${p}`);
+    }
+    if (cfg !== null && (cfg.models?.size ?? 0) > 0) withSteps++;
+    if (workflowsDir === '') continue;
+    const set = LaneSet.forWorkspace(workflowsDir, ws);
+    let keys: string[] = [];
+    try {
+      keys = staleKeys(cfg, set) ?? [];
+    } catch (err) {
+      if (err instanceof UserLanesError) {
+        // only the workspace's user lanes are unknown: the built-in lanes still answer
+        unjudged.push(`${pathFor(ws)}: its step keys are not judged — ${err.message} (the \`workflow lanes\` row)`);
+      } else {
+        fails.push(`${pathFor(ws)}: the installed workflows are unreadable, so the step keys cannot be checked: ${errText(err)}`);
+        continue;
+      }
+    }
+    for (const k of keys) {
+      // a steps.<project>.<step>.params.<name> key names a step that exists; what no lane declares is the param
+      const parts = k.split('.');
+      if (parts.length >= 5 && parts[3] === 'params') {
+        staleParams.push(pathFor(ws) + ': ' + k);
+        continue;
+      }
+      stale.push(pathFor(ws) + ': ' + k);
+    }
+    const { lanes } = bundlesOf(set);
+    const names = [...lanes.keys()].sort(byteCompare);
+    for (const project of m.projectsOf(ws) ?? []) {
+      for (const name of names) {
+        for (const r of resolveSteps(name, lanes.get(name)!, cfg, project, null, catalog) ?? []) {
+          try {
+            stepResolutionHarnesses(r);
+          } catch (err) {
+            fails.push(errText(err));
+            continue;
+          }
+          if ((r.models ?? []).length > 0 && isPlaceholder(r.models![0]!)) {
+            placeholders.push(`${r.project}/${r.bundle}/${r.step} → ${r.models![0]} (${r.modelsFrom})`);
+          }
+        }
+      }
+    }
+  }
+  const parts: string[] = [];
+  if (fails.length > 0) parts.push(fails.join('; ') + ' — a claim of these projects is refused (DAEMON-414) until fixed');
+  if (badBundles.length > 0) parts.push(badBundles.join('; ') + ' — a claim of a work item on such a bundle is refused until it is fixed');
+  let staleNote = '';
+  const add = (s: string) => {
+    if (staleNote !== '') staleNote += '; ';
+    staleNote += s;
+  };
+  if (stale.length > 0) add(`${stale.length} stale key(s) name no step of an installed lane and govern nothing: ${stale.join(', ')} — rename or delete each (${StaleKeyHint})`);
+  if (staleParams.length > 0) {
+    add(`${staleParams.length} param value(s) set a param no lane of the set declares for its step and govern nothing: ${staleParams.join(', ')} — declare the param in the lane's step entry (params) or delete each`);
+  }
+  if (unmappedKeys.length > 0) {
+    add(`${unmappedKeys.length} project key(s) name a project no Cell of this machine maps in that directory and govern nothing: ${unmappedKeys.join(', ')} — map the project there in a Cell's [workspace] section or delete its keys`);
+  }
+  if (unjudged.length > 0) add(unjudged.join('; '));
+  if (placeholders.length > 0) {
+    add(
+      `${placeholders.length} step(s) would run on a placeholder model no gateway serves (the first resolved candidate is \`${PlaceholderPrefix}…\`): ${capRows(placeholders).join(', ')} — set the Host catalog's step_tiers.default (or the step's tier) with \`pf config set step_tiers.<tier> '["…"]' --host\`, or steps.<project>.default.models (or the step's key) in the workspace yaml`,
+    );
+  }
+  if (parts.length > 0) {
+    if (staleNote !== '') parts.push(staleNote);
+    return ['fail', parts.join('; ') + '; ' + extensionsPointer];
+  }
+  if (staleNote !== '') return ['warn', `${present} ${FileName} file(s) load; ${staleNote}`];
+  if (present === 0 && workflowsDir !== '') return ['pass', 'no mapped workspace carries a ' + FileName + "; every installed bundle's candidates name their harness"];
+  if (present === 0) return ['pass', 'no mapped workspace carries a ' + FileName];
+  if (workflowsDir === '' && withSteps === 0) return ['pass', `${present} ${FileName} file(s) load and declare no per-step keys`];
+  if (workflowsDir === '' && !daemonUp) return ['warn', `${present} ${FileName} file(s) parse, but the per-step keys are unchecked: the daemon is unreachable, so its workflows dir is unknown`];
+  if (workflowsDir === '') return ['warn', `${present} ${FileName} file(s) parse, but the per-step keys are unchecked: the daemon reported no workflows dir (an older daemon?)`];
+  return ['pass', `${present} ${FileName} file(s) load; every per-step key is a step id of ${workflowsDir} and every candidate names its harness`];
+}

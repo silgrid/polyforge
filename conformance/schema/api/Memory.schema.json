@@ -1,0 +1,61 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/Memory.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "content": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "project": {
+      "type": "string"
+    },
+    "related_memory_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "type": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    },
+    "visibility": {
+      "type": "string"
+    },
+    "work_item_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "content",
+    "created_at",
+    "id",
+    "project",
+    "related_memory_ids",
+    "tags",
+    "type",
+    "updated_at",
+    "visibility"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.Memory",
+  "type": "object"
+}

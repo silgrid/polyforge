@@ -9,6 +9,7 @@ package test
 // docker in deploy_image_test.go).
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -19,7 +20,6 @@ import (
 func TestW243DualLayoutContainerDeploys(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.0")
 	d.setRunningLayout("dual")
-	d.legacy["v2.2.0"] = true
 	d.tagLegacy("v2.2.0")              // its deploy/Dockerfile copies the binary named aihub
 	d.release("v2.2.0", false, "", "") // no GHCR image: the rollback image is the running image, reused (the dual layout answers through /aihub)
 	d.release("v2.3.0", true, digNew, digNew)
@@ -45,12 +45,26 @@ func TestW243DualLayoutContainerDeploys(t *testing.T) {
 			t.Errorf("output lacks %q\n%s", want, out)
 		}
 	}
-	for _, bad := range []string{"directory", "is not a release tag"} {
-		if strings.Contains(out, bad) {
-			t.Errorf("output contains %q: the /pf usage error was taken as a version\n%s", bad, out)
-		}
+	if m := usageWordAsVersion.FindString(out); m != "" {
+		t.Errorf("output contains %q: the /pf usage error was taken as a version\n%s", m, out)
+	}
+	// step 7's local `pf queue --limit 1` reached the world's pf stub, not
+	// a pf installed on the machine running the test (whose error text,
+	// e.g. a daemon socket's "no such file or directory", is no business
+	// of this deploy)
+	if pl := d.logOf("log-pf"); !strings.Contains(pl, "local pf queue --limit 1") {
+		t.Errorf("step 7's local pf was not the deploy world's stub (log-pf %q)\n%s", pl, out)
 	}
 }
+
+// usageWordAsVersion matches the dual layout's /pf usage error's last word,
+// "directory", standing where deploy.sh prints a version: quoted (every
+// message that shows a probed value it rejects), after "version" (the
+// running-version note, the summary, wait_version's version="…"), after
+// "previous=", or before " -> " - and the pre-W243 refusal "… is not a
+// release tag". The same word inside other text (e.g. "no such file or
+// directory") is not a misread version.
+var usageWordAsVersion = regexp.MustCompile(`"directory"|\bversion[ :=]+"?directory\b|previous=directory\b|\bdirectory -> |is not a release tag`)
 
 // TestW243ProbeReadFailureCarriesRawOutput: when neither layout prints a
 // release tag, step 0 refuses before any server change and the error names
@@ -82,8 +96,9 @@ func TestW243ProbeReadFailureCarriesRawOutput(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// TestW243OldAihubLayoutPreflight: a pure pre-consolidation running container
-// (only /aihub) is read through the fallback and preflight completes.
+// TestW243OldAihubLayoutPreflight: a running container with only /aihub (a
+// pre-consolidation image, or one from dev.29 on) is read through the
+// /aihub attempt after the /pf one and preflight completes.
 func TestW243OldAihubLayoutPreflight(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.setRunningLayout("aihub")

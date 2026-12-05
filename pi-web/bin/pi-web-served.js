@@ -1,8 +1,7 @@
 "use strict";
 
 // Served == installed: the one definition of "the pi-web the service runs is
-// the package npm installed", shared by
-// deploy-piweb.sh and tools/install.sh --with-pi-web. The
+// the package npm installed", used by deploy-piweb.sh. The
 // served package is the working directory of the launcher's server
 // bin/pi-web.js runs Next's server with the package
 // directory as its cwd, and npm replaces that directory on every install

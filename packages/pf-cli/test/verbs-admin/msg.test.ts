@@ -1,0 +1,124 @@
+// msg.test.ts — the msg ops and the msg face's dev.29 shape (polyforge#286
+// dev.29 C3): what the replay cannot judge (a peak of concurrent reads,
+// the op called the station's way) and the cut-list D2 change (msg analyze
+// and msg prompt are gone: the usage and the refusals no longer offer
+// them — an allowed difference the T lane registers).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { msgAck, msgContacts, projectsMembersSetRole } from '../../src/verbs/admin/index.ts';
+import { newProxyClient } from '../../src/transport/index.ts';
+import type { OpContext } from '../../src/kernel/index.ts';
+import { fakeStation, runAt, type FakeStation } from './helpers.ts';
+
+const T = { timeout: 20_000 };
+
+function opCtx(st: FakeStation): OpContext {
+  return {
+    hub: newProxyClient(st.socket, 'default'),
+    engine: { request: () => Promise.reject(new Error('no engine')) },
+    profile: 'default',
+    identity: { user: '', step: '', task: '' },
+    env: {},
+    cwd: '/',
+    now: () => new Date(),
+  };
+}
+
+test('msgContacts: at most 4 project reads in flight, one per project, merged in order, first name wins, a failed read adds nothing (Go TestMsgContactsBoundsInFlightReads)', T, async () => {
+  let active = 0;
+  let peak = 0;
+  let release: () => void = () => {};
+  const released = new Promise<void>((r) => (release = r));
+  const st = await fakeStation(async (r) => {
+    active++;
+    peak = Math.max(peak, active);
+    if (active === 4) release();
+    await Promise.race([released, new Promise((r2) => setTimeout(r2, 5_000))]);
+    active--;
+    if (r.path === '/api/v1/projects/p3/members') return { status: 500, body: '{"code":"CORE-500","detail":"boom"}' };
+    const n = r.path.split('/')[4]!;
+    return { body: `{"contacts":[{"id":"u_${n}","display_name":"${n}"},{"id":"u_shared","display_name":"from ${n}"},{"id":"","display_name":"blank"}]}` };
+  });
+  try {
+    const got = await msgContacts(opCtx(st), { projects: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'] });
+    assert.equal(peak, 4);
+    assert.equal(st.hub.length, 7);
+    assert.deepEqual(got.contacts!.map((c) => `${c.id}:${c.display_name}`), [
+      'u_p1:p1', 'u_shared:from p1', 'u_p2:p2', 'u_p4:p4', 'u_p5:p5', 'u_p6:p6', 'u_p7:p7',
+    ]);
+    assert.deepEqual(await msgContacts(opCtx(st), { projects: [] }), { contacts: [] });
+  } finally {
+    await st.close();
+  }
+});
+
+test('msgAck: without a seq it reads the newest (before=MaxInt64, limit=1) and acknowledges it; an empty conversation is refused', T, async () => {
+  let last = 12;
+  const st = await fakeStation((r) => {
+    if (r.method === 'GET') return { body: `{"messages":[],"last_seq":${last}}` };
+    return { body: '{"ok":true}' };
+  });
+  try {
+    const a = await msgAck(opCtx(st), { conversation: 'conv_1' });
+    assert.equal(String(a.seq), '12');
+    assert.equal(String(a.payload), '{"ok":true}');
+    assert.deepEqual(st.hub.map((r) => `${r.method} ${r.path} ${r.body}`), [
+      'GET /api/v1/conversations/conv_1/messages?before=9223372036854775807&limit=1 ',
+      'POST /api/v1/messages/ack {"conversation_id":"conv_1","seq":12}',
+    ]);
+    const e = await msgAck(opCtx(st), { conversation: 'conv_1', seq: -3 });
+    assert.equal(String(e.seq), '-3');
+    assert.equal(st.hub.at(-1)!.body, '{"conversation_id":"conv_1","seq":-3}');
+    last = 0;
+    await assert.rejects(msgAck(opCtx(st), { conversation: 'conv_1' }), { message: 'msg ack: conversation conv_1 has no messages to acknowledge' });
+  } finally {
+    await st.close();
+  }
+});
+
+test('projectsMembersSetRole: a non-member is refused before any write (the op carries the check the station cannot skip)', T, async () => {
+  const project = '{"id":"prj_1","name":"alpha","members":[{"user_id":"usr_b","role":"writer"}]}';
+  const st = await fakeStation(() => ({ body: project }));
+  try {
+    await assert.rejects(projectsMembersSetRole(opCtx(st), { project: 'alpha', user: 'usr_x', role: 'viewer' }), {
+      message: 'projects members set-role: usr_x is not a member of alpha (add them with `pf projects members add`)',
+    });
+    assert.deepEqual(st.hub.map((r) => r.method), ['GET']);
+    await projectsMembersSetRole(opCtx(st), { project: 'alpha', user: 'usr_b', role: 'maintainer' });
+    assert.deepEqual(st.hub.map((r) => `${r.method} ${r.body}`), ['GET ', 'GET ', 'PATCH {"members":[{"user_id":"usr_b","role":"maintainer"}]}']);
+  } finally {
+    await st.close();
+  }
+});
+
+test('msg (cut-list D2): the usage drops analyze/prompt; they answer the unknown-action refusal, no request', T, async () => {
+  const st = await fakeStation(() => ({ body: '{}' }));
+  try {
+    const h = await runAt(st, ['help', 'msg']);
+    assert.equal(h.code, 0);
+    assert.equal(
+      h.stdout,
+      'usage: pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
+        '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
+        '       pf msg members <conversation>\n' +
+        '       pf msg group create --name <name> --member <user> [--member <user> ...]\n' +
+        '       pf msg group add <conversation> --member <user> [--member <user> ...]\n' +
+        '       pf msg group leave <conversation>\n' +
+        '       pf msg group delete <conversation>\n' +
+        '       pf msg ack <conversation> [--seq N]\n' +
+        '       pf msg show <id>\n' +
+        '       pf msg contacts\n\n' +
+        'User-to-user messages: direct and group conversations with permanent, server-owned history\n',
+    );
+    for (const sub of ['analyze', 'prompt']) {
+      const r = await runAt(st, ['msg', sub, 'msg_1']);
+      assert.deepEqual(r, { code: 1, stdout: '', stderr: 'pf: msg: unknown action (expected send|list|members|group|ack|show|contacts)\n' });
+    }
+    assert.deepEqual(await runAt(st, ['msg']), { code: 1, stdout: '', stderr: 'pf: msg: expected send|list|members|group|ack|show|contacts\n' });
+    assert.deepEqual(st.hub, []);
+    assert.equal(st.profiles, 0);
+  } finally {
+    await st.close();
+  }
+});

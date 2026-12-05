@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "work_item_id": "wi_low",
+      "priority": "low",
+      "enqueued_at": "2026-12-04T19:25:07.89390066+08:00",
+      "submitted_at": "2026-12-04T19:25:07.89390066+08:00",
+      "origin": {
+        "kind": "chat"
+      }
+    },
+    {
+      "work_item_id": "wi_chat",
+      "enqueued_at": "2026-12-04T19:25:07.902359578+08:00",
+      "submitted_at": "2026-12-04T19:25:07.902359578+08:00",
+      "origin": {
+        "kind": "chat",
+        "owner": "usr_1"
+      }
+    },
+    {
+      "work_item_id": "wi_auto",
+      "priority": "normal",
+      "enqueued_at": "2026-12-04T19:25:07.90658064+08:00",
+      "submitted_at": "2026-12-04T19:25:07.90658064+08:00",
+      "origin": {
+        "kind": "auto"
+      }
+    },
+    {
+      "work_item_id": "wi_urgent",
+      "priority": "urgent",
+      "enqueued_at": "2026-12-04T19:25:07.912857796+08:00",
+      "models": [
+        "anthropic/claude-x",
+        "openai/gpt-y"
+      ],
+      "submitted_at": "2026-12-04T19:25:07.912857796+08:00",
+      "origin": {
+        "kind": "chat",
+        "owner": "usr_2"
+      }
+    }
+  ]
+}

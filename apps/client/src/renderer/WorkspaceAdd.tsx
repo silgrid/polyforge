@@ -1,0 +1,436 @@
+// Workspace dialogs of the sidebar: add, rename, disable (停用), and initialize again. Add takes a first-level folder of
+// the workstation root, a new one or an existing one, optionally mapped to AIHub projects. The workstation checks it all
+// before it writes — a project the AIHub already maps to another workspace is refused with that workspace's name — then
+// makes the folder, registers it, maps the projects and runs pf init there; a failed pf init keeps the registration and
+// offers a retry, pf's own text folded under 「详情」. Deleting a workspace for good is only in 设置 → 工作空间.
+// Every dialog here closes on ×, Esc and 取消 at any time (owner 12-03): a write it started (add, rename, 停用, pf init)
+// goes on, and once the dialog is gone a toast says how it ended.
+import { useEffect, useRef, useState } from 'react';
+import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
+import type { ProjectCandidates, Transport, WorkspaceAdded } from '../shared/contract.ts';
+import { validFolderName } from '../shared/workspace-wire.ts';
+import { takenProjects } from '../shared/workspaces.ts';
+import type { Binding, CellRef, InitResult, Workspace, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex } from '../shared/workspaces.ts';
+import { aihubName, mappedProjects, projectLabel } from './aihub-label.ts';
+import { localBridge } from './LocalUpdateStatus.tsx';
+import { call } from './transport.ts';
+import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
+import './workspace-add.css';
+
+type Connected = { transport: Transport; connectionKey: string };
+/** Where the workspaces live and the Cells they map (the workspace index); undefined until it is read. */
+type Place = Pick<WorkspaceIndex, 'root' | 'hostRoot' | 'cells'>;
+const policyText: Record<Extract<InitResult, { ok: true }>['memoryPolicy'], string> = {
+  inserted: '已初始化，并写入默认记忆策略。',
+  unchanged: '已初始化，记忆策略未变。',
+  unmapped: '已初始化；配置项目后会补写记忆策略。',
+};
+
+const childPrefix = (root: string) => root === '/' ? '/' : `${root}/`;
+
+/** The first-level folder `path` names under `root`; undefined for the root itself or a deeper path. */
+export function topFolder(root: string, path: string): string | undefined {
+  const prefix = childPrefix(root);
+  const name = path.startsWith(prefix) ? path.slice(prefix.length) : '';
+  return name && !name.includes('/') ? name : undefined;
+}
+
+/**
+ * Where a path below the root lives for the owner: under hostRoot (the installer's workspace directory) when the
+ * workstation names it, else under the root itself (the Mac app's own workstation keeps it in its Kiri volume).
+ */
+export function hostLocation(index: Pick<WorkspaceIndex, 'root' | 'hostRoot'>, path: string): string {
+  const base = index.hostRoot ?? index.root;
+  if (path === index.root) return base;
+  const prefix = childPrefix(index.root);
+  return path.startsWith(prefix) ? `${childPrefix(base)}${path.slice(prefix.length)}` : path;
+}
+
+/**
+ * 「在访达中查看（只读）」: the Mac app's own workstation shows a workspace folder (a first-level name, or the whole
+ * workspace directory for null) in Finder. Absent everywhere else, so nothing renders.
+ */
+export function RevealInFinder({ name }: { name: string | null }) {
+  const bridge = localBridge();
+  const [pending, setPending] = useState(false);
+  if (typeof bridge?.revealWorkspace !== 'function') return null;
+  return <Button kind="plain" size="small" className="workspace-reveal" disabled={pending} onClick={() => {
+    setPending(true);
+    bridge.revealWorkspace!(name).then(shown => shown, () => false).then(shown => {
+      if (!shown) toast('访达里暂时看不到这个文件夹，请确认本机正在运行。', { tone: 'error' });
+    }).finally(() => setPending(false));
+  }}>在访达中查看（只读）</Button>;
+}
+
+function RetryButton({ retry }: { retry: () => Promise<void> }) {
+  const [pending, setPending] = useState(false);
+  return <Button size="small" disabled={pending} onClick={() => {
+    setPending(true);
+    void retry().finally(() => setPending(false));
+  }}>{pending ? '正在重试…' : '重试初始化'}</Button>;
+}
+
+/** One line per pf init (per Cell of `cells`); a failure folds pf's text under 「详情」 and, with onRetry, offers a retry. */
+export function InitResults({ results, cells, onRetry }: {
+  results: readonly InitResult[]; cells: readonly CellRef[] | undefined; onRetry?: (index: number) => Promise<void>;
+}) {
+  return <ul className="workspace-init-results" aria-label="初始化结果">
+    {results.map((result, index) => <li key={`${result.profile}-${index}`} data-ok={result.ok}>
+      <strong>{result.profile ? aihubName(cells, result.profile) : '无 AIHub'}</strong>
+      {result.ok ? <span>{policyText[result.memoryPolicy]}</span> : <>
+        <ErrorDetail className="workspace-init-error" detail={result.error}>初始化失败。</ErrorDetail>
+        {onRetry && <RetryButton retry={() => onRetry(index)} />}
+      </>}
+    </li>)}
+  </ul>;
+}
+
+/** Runs pf init again for one result's Cell; a refused request reads as a failed init. */
+async function initAgain({ transport, connectionKey }: Connected, path: string, profile: string | null): Promise<InitResult> {
+  try { return await call(transport, 'initWorkspace', { key: connectionKey, path, profile }); }
+  catch (error) { return { ok: false, profile, error: errorText(error) }; }
+}
+
+/** How a pf init of workspace `name` ended, for a toast once its dialog is gone. */
+function initText(name: string, cells: readonly CellRef[] | undefined, result: InitResult): string {
+  const hub = result.profile ? `（${aihubName(cells, result.profile)}）` : '';
+  return result.ok ? `工作空间 ${name}${hub}：${policyText[result.memoryPolicy]}` : `工作空间 ${name}${hub} 初始化失败：${result.error}`;
+}
+
+/** How an add ended, for a toast once its dialog is gone: what the result page would have shown, in one line. */
+function addedText({ workspace, init, bindingErrors }: WorkspaceAdded): string {
+  return `已添加工作空间 ${workspace.name}${init.some(result => !result.ok) ? '，部分初始化失败，可在它的菜单里「重新初始化」' : ''}${
+    bindingErrors?.length ? '，部分 AIHub 项目未关联，可在「设置 → 工作空间」里重新绑定' : ''}`;
+}
+
+/** Where a project is mapped already, in the owner's words. */
+export const takenText = (place: { path: string; name: string | null }) => `已绑定到工作空间 ${place.name ?? place.path}`;
+
+const folderReasons: Record<Exclude<WorkspaceFolder['state'], 'free'>, string> = {
+  readonly: '主机无写权限', contains: '内含工作空间或已映射目录',
+};
+
+/** Why a typed folder name cannot be taken; empty when it can or nothing is typed. Case is ignored, as on APFS. */
+function nameProblem(name: string, taken: readonly string[]): string {
+  if (!name) return '';
+  if (name.startsWith('.')) return '名称不能以 . 开头。';
+  if (/["/\\\p{Cc}]/u.test(name)) return '名称不能包含斜杠、反斜杠、引号或控制字符。';
+  if (name.length > 64) return '名称最多 64 个字符。';
+  if (taken.some(other => other.toLowerCase() === name.toLowerCase())) return '已有同名文件夹。';
+  return validFolderName(name) ? '' : '名称无效。';
+}
+
+/** pf's unset placeholder never links; the host's built-in AIHub only while it runs (as the index last saw it). */
+const linkable = (cell: CellRef) => (cell.state === 'serving' || cell.state === 'degraded') && !cell.unreadable && !cell.placeholder &&
+  (!cell.builtin || cell.builtin === 'running' || cell.builtin === 'unknown');
+const pick = (profile: string, project: string) => `${profile}\u0000${project}`;
+
+/**
+ * 「关联 AIHub 项目」: one checkbox per project of each writable AIHub, labelled as projectLabel; the lists load when it opens.
+ * A project the AIHub maps to another workspace says which: the add would be refused (one directory per project and AIHub).
+ */
+function ProjectPicker({ connected, index, path, picked, busy, onPick }: {
+  connected: Connected; index: WorkspaceIndex; path: string; picked: ReadonlySet<string>; busy: boolean; onPick: (key: string, on: boolean) => void;
+}) {
+  // The built-in AIHub first.
+  const cells = index.cells.filter(linkable).sort((a, b) => Number(Boolean(b.builtin)) - Number(Boolean(a.builtin)));
+  const [lists, setLists] = useState<Record<string, ProjectCandidates | { error: string }>>({});
+  useEffect(() => {
+    let current = true;
+    for (const { profile } of cells) {
+      call(connected.transport, 'workspaceProjects', { key: connected.connectionKey, profile }).then(
+        value => { if (current) setLists(all => ({ ...all, [profile]: value })); },
+        failure => { if (current) setLists(all => ({ ...all, [profile]: { error: errorText(failure) } })); });
+    }
+    return () => { current = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per opened picker
+  const later = '添加后可在「设置 → 工作空间」里填写。';
+  if (index.unavailable) return <ErrorDetail className="workspace-add-note" role="status" detail={index.unavailable}>
+    无法读取 AIHub 配置，{later}</ErrorDetail>;
+  if (!cells.length) return <p className="workspace-add-note">暂无可用的 AIHub，{later}</p>;
+  return <div className="workspace-add-projects" role="group" aria-label="AIHub 项目">
+    {cells.map(({ profile }) => {
+      const list = lists[profile];
+      const hub = aihubName(index.cells, profile);
+      if (!list) return <p key={profile} className="workspace-add-note" role="status">正在读取 {hub} 的项目…</p>;
+      if (!('candidates' in list) || !list.candidates) {
+        return <p key={profile} className="workspace-add-note">{hub} 未提供项目列表，{later}</p>;
+      }
+      if (!list.candidates.length) return <p key={profile} className="workspace-add-note">{hub} 暂无可见项目。</p>;
+      const taken = takenProjects(index, profile, path);
+      return list.candidates.map(({ name, description }) => {
+        const place = taken.get(name);
+        const label = projectLabel(index.cells, profile, name);
+        return <label key={pick(profile, name)} className="workspace-add-option" data-taken={place ? true : undefined}>
+          <input type="checkbox" checked={picked.has(pick(profile, name))} disabled={busy}
+            onChange={event => onPick(pick(profile, name), event.target.checked)} />
+          <span title={label}>{label}</span>
+          {place ? <small className="workspace-add-taken" title={place.path}>{takenText(place)}</small>
+            : description && <small title={description}>{description}</small>}
+        </label>;
+      });
+    })}
+  </div>;
+}
+
+/** The picked projects as the add request's bindings, one per AIHub, in the index's Cell order. */
+function bindingsOf(index: WorkspaceIndex | undefined, picked: ReadonlySet<string>): Binding[] {
+  return (index?.cells ?? []).flatMap(({ profile }) => {
+    const projects = [...picked].filter(key => key.startsWith(`${profile}\u0000`)).map(key => key.slice(profile.length + 1));
+    return projects.length ? [{ profile, projects }] : [];
+  });
+}
+
+export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAdded, onClose }: Connected & {
+  root: string;
+  /** A directory to add, e.g. one the sidebar lists under 未初始化目录: a first-level folder opens selected. */
+  initialPath?: string;
+  /** `closed`: the dialog closed before the add finished; a toast has said how it ended. */
+  onAdded: (workspace: WorkspaceAdded['workspace'], closed: boolean) => void;
+  onClose: () => void;
+}) {
+  const initialFolder = initialPath ? topFolder(root, initialPath) : undefined;
+  const [mode, setMode] = useState<'create' | 'existing'>(initialFolder ? 'existing' : 'create');
+  const [typed, setTyped] = useState('');
+  const [selected, setSelected] = useState(initialFolder);
+  const [index, setIndex] = useState<WorkspaceIndex>();
+  const [folders, setFolders] = useState<WorkspaceFolders>();
+  const [loadError, setLoadError] = useState('');
+  const [linking, setLinking] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [added, setAdded] = useState<WorkspaceAdded>();
+  const request = useRef(0);
+  const closed = useClosed();
+  const connected = { transport, connectionKey };
+
+  /** Reads the index (host root, Cells, registered names) and the folders; a failure keeps what was read before. */
+  async function load() {
+    const id = ++request.current;
+    try {
+      const [nextIndex, nextFolders] = await Promise.all([call(transport, 'workspaces', { key: connectionKey }),
+        call(transport, 'workspaceFolders', { key: connectionKey })]);
+      if (id !== request.current) return;
+      setIndex(nextIndex);
+      setFolders(nextFolders);
+      setLoadError('');
+      setSelected(current => nextFolders.folders.some(folder => folder.name === current && folder.state === 'free') ? current : undefined);
+    } catch (failure) {
+      if (id === request.current) setLoadError(errorText(failure));
+    }
+  }
+
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per dialog; it remounts for another connection
+
+  const title = '添加工作空间';
+  const place: Place = index ?? { root, hostRoot: null, cells: [] };
+  if (added) {
+    const failed = added.init.some(result => !result.ok);
+    const errors = added.bindingErrors ?? [];
+    return <Dialog title={title} onClose={onClose} className="workspace-add"
+      footer={<Button kind="primary" onClick={onClose}>完成</Button>}>
+      <p role="status">已添加工作空间 <strong>{added.workspace.name}</strong>。{failed && ' 部分初始化失败，可重试。'}</p>
+      <p className="workspace-add-location">主机位置：<code>{hostLocation(place, added.workspace.path)}</code></p>
+      {errors.length > 0 && <section className="workspace-add-binding-errors" aria-label="未关联的项目">
+        <p>以下 AIHub 的项目未能关联，原因见各行；处理后可在「设置 → 工作空间」里重新绑定：</p>
+        {errors.map(item => <ErrorDetail key={item.profile} detail={item.code ? `${item.code}: ${item.error}` : item.error}>
+          {aihubName(place.cells, item.profile)} 未关联。</ErrorDetail>)}
+      </section>}
+      <InitResults results={added.init} cells={place.cells} onRetry={async at => {
+        const result = await initAgain(connected, added.workspace.path, added.init[at].profile);
+        if (closed.current) toast(initText(added.workspace.name, place.cells, result), { tone: result.ok ? 'info' : 'error' });
+        setAdded(current => current && { ...current, init: current.init.map((item, i) => i === at ? result : item) });
+      }} />
+    </Dialog>;
+  }
+
+  const taken = [...(folders?.folders.map(folder => folder.name) ?? []),
+    ...(index?.workspaces.flatMap(space => topFolder(index.root, space.path) ?? []) ?? [])];
+  const name = mode === 'create' ? typed.trim() : selected ?? '';
+  const problem = mode === 'create' ? nameProblem(name, taken) : '';
+  const bindings = linking ? bindingsOf(index, picked) : [];
+  const ready = Boolean(index && folders) && !busy && validFolderName(name) && !problem;
+
+  async function submit() {
+    if (!ready) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await call(transport, 'addWorkspace', { key: connectionKey, name, create: mode === 'create', bindings });
+      if (closed.current) {
+        const partial = result.init.some(item => !item.ok) || Boolean(result.bindingErrors?.length);
+        toast(addedText(result), { tone: partial ? 'error' : 'info' });
+      }
+      setAdded(result);
+      onAdded(result.workspace, closed.current);
+    } catch (failure) {
+      if (closed.current) toast(`添加工作空间 ${name} 出错：${errorText(failure)}`, { tone: 'error' });
+      else {
+        setError(errorText(failure));
+        // The folder may have been made or registered: the lists are read again.
+        if (failure instanceof CommandOutcomeUnknown) void load();
+      }
+    } finally { setBusy(false); }
+  }
+
+  function choose(next: 'create' | 'existing') {
+    setMode(next);
+    setError('');
+  }
+
+  return <Dialog title={title} onClose={onClose} className="workspace-add" onSubmit={() => void submit()} footer={<>
+    <Button onClick={onClose}>取消</Button>
+    <Button kind="primary" type="submit" disabled={!ready}>{busy ? '正在添加…' : '添加'}</Button>
+  </>}>
+    <div className="workspace-add-modes" role="group" aria-label="添加方式">
+      <button type="button" aria-pressed={mode === 'create'} disabled={busy} onClick={() => choose('create')}>新建文件夹</button>
+      <button type="button" aria-pressed={mode === 'existing'} disabled={busy} onClick={() => choose('existing')}>选择已有文件夹</button>
+    </div>
+    {mode === 'create'
+      ? <Field label="名称" error={problem || undefined}>
+        <input value={typed} maxLength={80} spellCheck={false} autoComplete="off" disabled={busy} placeholder="例如 polyforge"
+          onChange={event => { setTyped(event.target.value); setError(''); }} />
+      </Field>
+      : <Field label="名称"><input value={name} readOnly placeholder="在下方选择文件夹" tabIndex={-1} /></Field>}
+    {mode === 'existing' && <div className="workspace-add-folders" role="radiogroup" aria-label="已有文件夹" aria-busy={!folders || undefined}>
+      {folders?.folders.map(folder => <label key={folder.name} className="workspace-add-folder" data-state={folder.state}>
+        <input type="radio" name="workspace-add-folder" checked={selected === folder.name} disabled={busy || folder.state !== 'free'}
+          onChange={() => { setSelected(folder.name); setError(''); }} />
+        <span>{folder.name}</span>{folder.state !== 'free' && <small>{folderReasons[folder.state]}</small>}
+      </label>)}
+      {folders && !folders.folders.length && <p className="workspace-add-note">没有可添加的文件夹，可改用「新建文件夹」。</p>}
+      {folders?.truncated && <p className="workspace-add-note">文件夹较多，仅列出前 500 个。</p>}
+      {!folders && !loadError && <p className="workspace-add-note" role="status">正在读取文件夹…</p>}
+    </div>}
+    {loadError && <ErrorDetail detail={loadError}>无法读取主机上的文件夹。</ErrorDetail>}
+    <div className="workspace-add-link">
+      <label className="workspace-add-option">
+        <input type="checkbox" checked={linking} disabled={busy || !index} onChange={event => setLinking(event.target.checked)} />
+        <span>关联 AIHub 项目</span><small>可选</small>
+      </label>
+      {linking && index && <ProjectPicker connected={connected} index={index} path={`${childPrefix(index.root)}${name}`} picked={picked} busy={busy}
+        onPick={(key, on) => setPicked(current => {
+          const next = new Set(current);
+          if (on) next.add(key); else next.delete(key);
+          return next;
+        })} />}
+    </div>
+    {error && <p className="desktop-form-error" role="alert">{error}</p>}
+    <p className="workspace-add-location">
+      <span>主机位置：<code>{`${childPrefix(place.hostRoot ?? place.root)}${validFolderName(name) ? name : ''}`}</code></span>
+      <RevealInFinder name={mode === 'existing' ? selected ?? null : null} />
+    </p>
+  </Dialog>;
+}
+
+export function WorkspaceRename({ transport, connectionKey, place, workspace, onRenamed, onClose }: Connected & {
+  place?: Place;
+  workspace: { path: string; name: string };
+  /** `closed`: the dialog closed before the rename finished; a toast has said so. */
+  onRenamed: (index: WorkspaceIndex, closed: boolean) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(workspace.name);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const closed = useClosed();
+  return <Dialog title="重命名工作空间" onClose={onClose} onSubmit={() => {
+    const next = name.trim();
+    if (pending || !next || next === workspace.name) return;
+    setPending(true);
+    setError('');
+    call(transport, 'renameWorkspace', { key: connectionKey, path: workspace.path, name: next }).then(index => {
+      if (closed.current) toast(`已将工作空间 ${workspace.name} 重命名为 ${next}`);
+      onRenamed(index, closed.current);
+    }, failure => {
+      if (closed.current) toast(`重命名工作空间 ${workspace.name} 出错：${errorText(failure)}`, { tone: 'error' });
+      else setError(errorText(failure));
+    }).finally(() => setPending(false));
+  }} footer={<>
+    <Button onClick={onClose}>取消</Button>
+    <Button kind="primary" type="submit" disabled={pending || !name.trim() || name.trim() === workspace.name}>{pending ? '正在保存…' : '保存'}</Button>
+  </>}>
+    <Field label="名称" hint={<>只改侧栏显示的名称；目录 <code>{place ? hostLocation(place, workspace.path) : workspace.path}</code> 不变。</>}>
+      <input value={name} required maxLength={64} autoFocus onChange={event => setName(event.target.value)} /></Field>
+    {error && <p className="desktop-form-error" role="alert">{error}</p>}
+  </Dialog>;
+}
+
+/**
+ * 「停用」 from the sidebar: only the workstation's registry changes. pf keeps mapping the folder and the folder stays;
+ * the workspace leaves the sidebar and the pickers until 设置 → 工作空间 enables it again. Closing the confirmation never
+ * waits for the write (owner 12-03): it goes on, and a toast says how it ended.
+ */
+export function WorkspaceDisable({ transport, connectionKey, place, workspace, onDisabled, onClose }: Connected & {
+  place?: Place;
+  workspace: Pick<Workspace, 'path' | 'name' | 'bindings'>;
+  /** `closed`: the confirmation closed before the write finished. */
+  onDisabled: (index: WorkspaceIndex, closed: boolean) => void;
+  onClose: () => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const closed = useClosed();
+  const mapped = mappedProjects(place?.cells, workspace.bindings);
+  return <ConfirmDialog title="停用工作空间" confirmLabel={pending ? '正在停用…' : '停用'} busy={pending} onCancel={onClose} onConfirm={() => {
+    setPending(true);
+    setError('');
+    call(transport, 'setWorkspaceDisabled', { key: connectionKey, path: workspace.path, disabled: true }).then(index => {
+      if (closed.current) toast(`已停用工作空间 ${workspace.name}`);
+      onDisabled(index, closed.current);
+    }, failure => {
+      if (closed.current) toast(`停用工作空间 ${workspace.name} 出错：${errorText(failure)}`, { tone: 'error' });
+      else setError(errorText(failure));
+    }).finally(() => setPending(false));
+  }} message={<>
+    {/* The kept-files phrase wraps as one piece, so a long name never leaves a character or two alone on the last line. */}
+    <p>停用 <strong>{workspace.name}</strong>？<span className="workspace-remove-keep">目录、文件和 AIHub 映射都保留。</span></p>
+    <p className="workspace-remove-path"><code>{place ? hostLocation(place, workspace.path) : workspace.path}</code></p>
+    <p>停用后它从侧栏和各个选择器里隐藏，可在「设置 → 工作空间」的「已停用」里重新启用。</p>
+    <p className="workspace-disable-warning" role="note">停用期间如果 pf 开着自动认领，仍可能往这个目录领取工单
+      {mapped.length ? `（${mapped.join('、')}）` : ''}。要停止认领，请在「设置 → 工作空间」解除绑定，或删除这个工作空间。</p>
+    {error && <p className="desktop-form-error" role="alert">{error}</p>}
+  </>} />;
+}
+
+/** Runs pf init once per Cell that maps the workspace (no Cell: one init without --profile). */
+export function WorkspaceInit({ transport, connectionKey, place, path, profiles, onInitialized, onClose }: Connected & {
+  place?: Place;
+  path: string;
+  profiles: readonly string[];
+  /** A pf init succeeded: the workspace's notes and memory policy may have changed. */
+  onInitialized: () => void;
+  onClose: () => void;
+}) {
+  const [results, setResults] = useState<InitResult[]>([]);
+  const [done, setDone] = useState(false);
+  const started = useRef(false);
+  const connected = { transport, connectionKey };
+  const targets = profiles.length ? profiles : [null];
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void (async () => {
+      let initialized = false;
+      for (const profile of targets) {
+        const result = await initAgain(connected, path, profile);
+        initialized ||= result.ok;
+        setResults(current => [...current, result]);
+      }
+      setDone(true);
+      if (initialized) onInitialized();
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per dialog; it remounts for another workspace
+
+  return <Dialog title="重新初始化工作空间" onClose={onClose} footer={<Button kind="primary" disabled={!done} onClick={onClose}>完成</Button>}>
+    <p className="muted">初始化 <code>{place ? hostLocation(place, path) : path}</code>，并为已配置的项目补写记忆策略。</p>
+    {!done && <p role="status">正在初始化（{results.length}/{targets.length}）…</p>}
+    <InitResults results={results} cells={place?.cells} onRetry={done ? async index => {
+      const result = await initAgain(connected, path, results[index].profile);
+      setResults(current => current.map((item, at) => at === index ? result : item));
+      if (result.ok) onInitialized();
+    } : undefined} />
+  </Dialog>;
+}

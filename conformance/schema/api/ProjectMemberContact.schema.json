@@ -1,0 +1,18 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ProjectMemberContact.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "display_name": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "display_name",
+    "id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ProjectMemberContact",
+  "type": "object"
+}

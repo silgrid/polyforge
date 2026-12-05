@@ -1,0 +1,32 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/ContextUsage.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "as_of": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "percent": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "tokens": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "window": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.ContextUsage",
+  "type": "object"
+}

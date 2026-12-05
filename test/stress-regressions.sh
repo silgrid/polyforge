@@ -11,15 +11,16 @@
 # Usage:
 #   bash test/stress-regressions.sh --repo <R> --phase before|after
 #        --rounds N --jobs J --out <DIR>
-#        [--item s12|w224|w348rr|w348wait|f12]... [--items-file F]
+#        [--item s12|w348rr|w348wait]... [--items-file F]
 #        [--round-timeout SECONDS]
 #
 #   --repo     the tree whose tests run (the baseline worktree for before,
 #              the fixed tree for after); --out must not be inside a
 #              different filesystem from it (s12 hard-links node_modules)
-#   --item     an item to run (repeatable). Without one the default is this
-#              ticket's four: s12 w224 w348rr w348wait. f12 runs only when
-#              named (kept for the production ticket that owns its fix).
+#   --item     an item to run (repeatable). Without one the default is every
+#              built-in item: s12 w348rr w348wait (w224 and f12 left with the
+#              Go engine, polyforge#286 dev.29: the summarize lane's test is
+#              cut and f12 was the Go daemon package's own test).
 #   --items-file  a TSV of items replacing the built-in ones (the script's own
 #              self-test, test/pf272_stress_regressions_test.go): one item per
 #              line, tab-separated, every field non-empty —
@@ -51,12 +52,13 @@
 # before S12) is no hit before and a failure after.
 #
 # Built-in items (prepare once per phase, then a fresh process per round):
-#   w224 w348rr w348wait  the Go acceptance harness: prepare builds, in R,
-#       webui/dist when missing, then `go test -c` of ./test and pf + fakepi
-#       into $OUT/bin; a round runs `$OUT/bin/e2e.test -test.run '^<Name>$'`
-#       in R/test with PFV1_PREBUILT_BINS=$OUT/bin (test/e2e-parallel.sh's
-#       per-test shape). Pass `--- PASS: <Name> `; signatures:
-#         w224      no summary is held|no summarize fact ever landed
+#   w348rr w348wait  the Go acceptance harness against R's TS pf and
+#       station: prepare builds, in R, webui/dist when missing, then `go test
+#       -c` of ./test, aihub + fakepi and the TS pf bundle (R's root
+#       node_modules) into $OUT/bin; a round runs `$OUT/bin/e2e.test
+#       -test.run '^<Name>$'` in R/test with PFV1_PREBUILT_BINS=$OUT/bin
+#       (test/e2e-parallel.sh's per-test shape). Pass `--- PASS: <Name> `;
+#       signatures:
 #         w348rr    round-robin did not serve the idle Cell next
 #         w348wait  --- FAIL: TestW348WaitingJobFreesItsSlot (the summary
 #                   records its first w348_cell_e2e_acceptance_test.go:<n>:
@@ -72,10 +74,6 @@
 #       signature `FAIL S12 the one-shot login terminal attaches: .*the login
 #       terminal never showed the command's output`. The worktrees are
 #       removed when the item ends.
-#   f12  (only when named) `go test -race -c` of ./internal/polyforge/daemon;
-#       a round runs TestShutdownRestartFullChainPushIdempotency there.
-#       Signature `TempDir RemoveAll cleanup: unlinkat .*/data: directory not
-#       empty`.
 #
 # Isolation: every round gets HOME=$OUT/home/<item>-<round>,
 # TMPDIR=$OUT/tmp/<item>-<round> and XDG_{CONFIG,CACHE,DATA,STATE}_HOME under
@@ -141,20 +139,12 @@ if [ "${1:-}" = "__builtin" ]; then
       fi
       mkdir -p "$STRESS_BIN" || exit 1
       GOWORK=off go test -c -o "$STRESS_BIN/e2e.test" ./test || exit 1
-      GOWORK=off go build -o "$STRESS_BIN/" ./cmd/pf ./test/fakepi || exit 1
+      GOWORK=off go build -o "$STRESS_BIN/" ./cmd/aihub ./test/fakepi || exit 1
+      env -u NODE_ENV node packages/pf-cli/scripts/build.mjs --outfile "$STRESS_BIN/pf" --shebang "$(command -v node)" >/dev/null || exit 1
       ;;
     go-round)
       cd "$STRESS_REPO/test" || exit 1
       PFV1_PREBUILT_BINS="$STRESS_BIN" exec "$STRESS_BIN/e2e.test" -test.run "^${arg}\$" -test.v -test.count=1 -test.paniconexit0 -test.timeout 10m
-      ;;
-    f12-prepare)
-      cd "$STRESS_REPO" || exit 1
-      mkdir -p "$STRESS_BIN" || exit 1
-      GOWORK=off go test -race -c -o "$STRESS_BIN/daemon.test" ./internal/polyforge/daemon || exit 1
-      ;;
-    f12-round)
-      cd "$STRESS_REPO/internal/polyforge/daemon" || exit 1
-      exec "$STRESS_BIN/daemon.test" -test.run '^TestShutdownRestartFullChainPushIdempotency$' -test.count=1 -test.v -test.timeout 5m
       ;;
     s12-prepare)
       base=$STRESS_WORKDIR_BASE
@@ -242,14 +232,10 @@ else
   b="bash \"\$STRESS_SELF\" __builtin"
   add_item s12 "$b s12-prepare" "$b s12-round" '^PASS S12 \(' \
     "FAIL S12 the one-shot login terminal attaches: .*the login terminal never showed the command's output" 1 "" "$b s12-cleanup"
-  add_item w224 "$b go-prepare" "$b go-round TestW224FailedCallWalksToTheNextCandidate" \
-    '^--- PASS: TestW224FailedCallWalksToTheNextCandidate ' 'no summary is held|no summarize fact ever landed' 0 "" ""
   add_item w348rr "$b go-prepare" "$b go-round TestW348RoundRobinServesTheOtherCellBeforeTheBusyOne" \
     '^--- PASS: TestW348RoundRobinServesTheOtherCellBeforeTheBusyOne ' 'round-robin did not serve the idle Cell next' 0 "" ""
   add_item w348wait "$b go-prepare" "$b go-round TestW348WaitingJobFreesItsSlot" \
     '^--- PASS: TestW348WaitingJobFreesItsSlot ' '^--- FAIL: TestW348WaitingJobFreesItsSlot' 0 'w348_cell_e2e_acceptance_test\.go:[0-9]+:' ""
-  add_item f12 "$b f12-prepare" "$b f12-round" \
-    '^--- PASS: TestShutdownRestartFullChainPushIdempotency ' 'TempDir RemoveAll cleanup: unlinkat .*/data: directory not empty' 0 "" ""
 fi
 
 declare -a run_items=()
@@ -257,7 +243,7 @@ if [ ${#want_items[@]} -eq 0 ]; then
   if [ -n "$items_file" ]; then
     run_items=("${known_items[@]}")
   else
-    run_items=(s12 w224 w348rr w348wait)
+    run_items=(s12 w348rr w348wait)
   fi
 else
   for it in "${want_items[@]}"; do

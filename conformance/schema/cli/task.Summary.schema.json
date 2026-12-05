@@ -1,0 +1,34 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/task.Summary.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "capped": {
+      "type": "integer"
+    },
+    "completed": {
+      "type": "integer"
+    },
+    "failed": {
+      "type": "integer"
+    },
+    "interrupted": {
+      "type": "integer"
+    },
+    "limit": {
+      "type": "integer"
+    },
+    "running": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "capped",
+    "completed",
+    "failed",
+    "interrupted",
+    "limit",
+    "running"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/task.Summary",
+  "type": "object"
+}

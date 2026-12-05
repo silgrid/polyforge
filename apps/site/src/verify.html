@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>校验下载 — Polyforge</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/copy.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="bar">
+  <div class="wrap bar-inner">
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="26" height="26"><span>Polyforge</span></a>
+    <nav aria-label="主导航">
+      <a href="/#how">工作流</a>
+      <a href="/#progress">进度</a>
+      <a href="/#features">平台</a>
+      <a href="/verify/" aria-current="page">校验</a>
+      <a class="nav-cta" href="/#download">下载</a>
+      {{githubLink}}
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="wrap prose">
+<p class="kicker">校验</p>
+<h1>校验下载</h1>
+<p>下载站的每个发布都附带一份<strong>签名清单</strong>：<code>{"key", "payload", "signature"}</code>，其中 <code>payload</code> 是清单原文（Base64），<code>signature</code> 是对这段原文的 Ed25519 签名（Base64，64 字节）。清单里写着文件名、大小和 sha256。签名私钥不在下载服务器上。</p>
+
+<h2 id="key">公钥</h2>
+<table class="kv">
+  <tr><th>频道</th><td><code>{{channel}}</code></td></tr>
+  <tr><th>密钥 ID</th><td><code>{{keyId}}</code></td></tr>
+  <tr><th>指纹</th><td><code class="fp">SHA256 {{fingerprint}}</code><br><span class="small">公钥 DER（SubjectPublicKeyInfo）的 SHA-256</span></td></tr>
+  <tr><th>下载</th><td><a href="{{keyUrl}}">{{keyUrl}}</a></td></tr>
+</table>
+<pre class="pem">{{publicKeyPem}}</pre>
+
+<h2 id="mac">Mac 版 {{version}}（dev 频道）</h2>
+<table class="kv">
+  <tr><th>文件</th><td><a href="{{macUrl}}">{{macFile}}</a></td></tr>
+  <tr><th>大小</th><td>{{macSize}} 字节</td></tr>
+  <tr><th>sha256</th><td><code class="fp">{{macSha}}</code></td></tr>{{macDmgRows}}
+  <tr><th>签名清单</th><td><a href="{{envelopeUrl}}">{{envelopeFile}}</a></td></tr>
+</table>
+
+<ol class="vsteps">
+<li><h3>核对 sha256</h3>
+<pre><code>shasum -a 256 {{macFile}}
+# 应当输出 {{macSha}}{{macDmgCheck}}</code></pre></li>
+<li><h3>校验签名清单（需要 OpenSSL 3）</h3>
+<p class="note">macOS 自带的 <code>/usr/bin/openssl</code> 是 LibreSSL，不能校验 Ed25519：用 OpenSSL 3（如 Homebrew <code>openssl@3</code>）或 Linux。</p>
+<pre><code>curl -fsSLO {{envelopeUrl}}
+curl -fsSLo {{keyFile}} {{keyUrl}}
+# 公钥指纹应当与上面一致：{{fingerprintRaw}}
+openssl pkey -pubin -in {{keyFile}} -outform DER | shasum -a 256
+sed -n 's/.*"payload" *: *"\([^"]*\)".*/\1/p' {{envelopeFile}} | openssl base64 -d -A &gt; payload.json
+sed -n 's/.*"signature" *: *"\([^"]*\)".*/\1/p' {{envelopeFile}} | openssl base64 -d -A &gt; payload.sig
+openssl pkeyutl -verify -pubin -inkey {{keyFile}} -rawin -in payload.json -sigfile payload.sig
+# 应当输出 Signature Verified Successfully
+cat payload.json
+# 其中的 file、size、sha256 应当与上表和你下载的文件一致{{macDmgFields}}</code></pre></li>
+</ol>
+<p class="note">只信任与本页指纹一致的公钥。本页和公钥来自同一台服务器：请经另一渠道（发布说明、团队消息）再核对指纹。</p>
+
+{{androidVerifyBlock}}
+<h2 id="script">一行安装脚本</h2>
+<table class="kv">
+  <tr><th>地址</th><td><a href="/install-mac.sh">{{installUrl}}</a></td></tr>
+  <tr><th>sha256</th><td><code class="fp">{{installerSha}}</code></td></tr>
+</table>
+<h3>先审阅，再运行</h3>
+<ol class="steps cmds">
+  <li>下载 <code>curl -fsSLo install-mac.sh {{installUrl}}</code></li>
+  <li>核对 <code>shasum -a 256 install-mac.sh</code></li>
+  <li>审阅 <code>less install-mac.sh</code></li>
+  <li>预演 <code>sh install-mac.sh --dry-run</code></li>
+  <li>安装 <code>sh install-mac.sh</code></li>
+</ol>
+<h3>脚本做了哪些校验</h3>
+<ol class="steps">
+  <li>钉住的值取自发布时已验签的清单</li>
+  <li>运行时取清单，核对版本、文件名、大小、sha256</li>
+  <li>能校验 Ed25519 就验签，否则明说「未校验签名」</li>
+  <li>下载后核对大小和 sha256</li>
+  <li>解压后只许有 <code>Polyforge.app</code>，并通过 <code>codesign --verify --deep --strict</code></li>
+  <li>替换时先移开旧应用，失败就放回原处</li>
+</ol>
+<h3>还剩下的风险</h3>
+<ul>
+  <li>脚本本身的完整性只靠 HTTPS 和服务器本身。能改动服务器的人可以同时改脚本和安装包；签名清单防不住这一点，因为 macOS 自带工具无法在脚本里验签。</li>
+  <li>这一版应用是 ad-hoc 签名，<code>codesign</code> 只能证明包内文件没有被改动，不能证明发布者身份。用脚本安装的应用不带隔离标记，macOS 不会再弹出 Gatekeeper 确认。</li>
+  <li>取得 Apple Developer ID 并完成公证后，脚本会增加 <code>spctl --assess</code> 和 Team ID 校验，届时才有独立于服务器的信任根。</li>
+</ul>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="22" height="22"><span>Polyforge</span></a>
+    <p>{{channelLabel}} {{version}} · 下载站 <code>dl.polyforge.silgrid.ai</code></p>
+    <nav aria-label="页脚"><a href="/">返回首页</a><a href="/#download">下载</a><a href="/install-mac.sh">install-mac.sh</a></nav>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-110"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-110\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-110\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-110\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-110/workflow.yaml\",\n          \"message\": \"workflow.yaml does not parse: yaml: line 1: did not find expected ',' or ']'\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

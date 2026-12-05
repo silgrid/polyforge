@@ -38,15 +38,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
+	"github.com/silgrid/polyforge/conformance/go/oracle/harness"
+	"github.com/silgrid/polyforge/conformance/go/oracle/naming"
+	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/common/capsule"
-	"github.com/silgrid/polyforge/internal/common/harness"
-	"github.com/silgrid/polyforge/internal/common/protocol"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
-	"github.com/silgrid/polyforge/internal/polyforge/cli"
 	"github.com/silgrid/polyforge/internal/testenv"
-
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
 )
 
 // ---------------------------------------------------------------------------
@@ -69,17 +69,22 @@ func v1Root(t *testing.T) string {
 	return root
 }
 
-// v1Bins builds pf (which also serves `pf aihub`) and fakepi into a
-// shared temp dir. When PFV1_COVER_BINS is set, the binaries are built
-// INSTRUMENTED (-cover -coverpkg=./internal/...) and GOCOVERDIR is
-// pointed at <dir>/covdata so every spawned pf aihub/daemon/CLI/agent
-// process emits its coverage there — the manual instrumented round for
-// the e2e coverage report (merge with `go tool covdata textfmt`).
+// v1Bins builds pf (this tree's TS pf, bundled by
+// packages/pf-cli/scripts/build.mjs with this node on its first line),
+// aihub (./cmd/aihub) and fakepi (./test/fakepi) into a shared temp dir.
+// The TS pf bundle needs the root workspaces' installed dependencies (`npm
+// ci` at the root); without them the build fails and says so. When
+// PFV1_COVER_BINS is set, the Go binaries are built INSTRUMENTED (-cover
+// -coverpkg=./...) and GOCOVERDIR is pointed at <dir>/covdata so every
+// spawned aihub/fakepi process emits its coverage there (merge with `go
+// tool covdata textfmt`).
 //
 // PFV1_PREBUILT_BINS=<dir> (test/e2e-parallel.sh) skips the build: the
-// two binaries are hard-linked (copied across filesystems) into this
-// run's own dir, so the bin sweep's exe-path match still sees only the
-// processes this test binary started.
+// three binaries are hard-linked (copied across filesystems; the pf bundle
+// symlinked) into this run's own dir (the run's process sweep judges by
+// environment marks, not by executable: proc_hygiene_test.go).
+// PF_UNDER_TEST and FAKEPI_BIN (engine_host_test.go) replace one binary
+// each; only a binary no switch names is built.
 func v1Bins(t *testing.T) string {
 	t.Helper()
 	v1BinOnce.Do(func() {
@@ -94,20 +99,39 @@ func v1Bins(t *testing.T) string {
 			v1BinErr = err
 			return
 		}
+		given := map[string]string{"pf": os.Getenv("PF_UNDER_TEST"), "fakepi": os.Getenv("FAKEPI_BIN")}
 		if pre := os.Getenv("PFV1_PREBUILT_BINS"); pre != "" && os.Getenv("PFV1_COVER_BINS") == "" {
-			for _, name := range []string{"pf", "fakepi"} {
-				if v1BinErr = linkOrCopy(filepath.Join(pre, name), filepath.Join(dir, name)); v1BinErr != nil {
-					return
+			for _, name := range []string{"pf", "aihub", "fakepi"} {
+				if given[name] == "" {
+					given[name] = filepath.Join(pre, name)
 				}
 			}
+		}
+		var pkgs []string
+		for _, b := range []struct{ name, pkg string }{{"aihub", "./cmd/aihub"}, {"fakepi", "./test/fakepi"}} {
+			if given[b.name] == "" {
+				pkgs = append(pkgs, b.pkg)
+				continue
+			}
+			if v1BinErr = placeUnderTest(given[b.name], filepath.Join(dir, b.name), false); v1BinErr != nil {
+				return
+			}
+		}
+		if given["pf"] != "" {
+			if v1BinErr = placeUnderTest(given["pf"], filepath.Join(dir, "pf"), true); v1BinErr != nil {
+				return
+			}
+		} else if v1BinErr = buildTSPf(v1Root(t), filepath.Join(dir, "pf")); v1BinErr != nil {
+			return
+		}
+		if len(pkgs) == 0 {
 			v1BinDir = dir
 			return
 		}
-		build := exec.Command("go", "build", "-o", dir+"/",
-			"./cmd/pf", "./test/fakepi")
+		build := exec.Command("go", append([]string{"build", "-o", dir + "/"}, pkgs...)...)
 		if os.Getenv("PFV1_COVER_BINS") != "" {
-			build = exec.Command("go", "build", "-cover", "-coverpkg=./...",
-				"-o", dir+"/", "./cmd/pf", "./test/fakepi")
+			build = exec.Command("go", append([]string{"build", "-cover", "-coverpkg=./...",
+				"-o", dir + "/"}, pkgs...)...)
 			covDir := filepath.Join(dir, "covdata")
 			if err := os.MkdirAll(covDir, 0o755); err != nil {
 				v1BinErr = err
@@ -128,6 +152,54 @@ func v1Bins(t *testing.T) string {
 	}
 	registerBinSweep(t, v1BinDir)
 	return v1BinDir
+}
+
+// buildTSPf bundles this tree's TS pf into out (packages/pf-cli/scripts/
+// build.mjs), its first line this run's node. NODE_ENV is dropped: under
+// a production NODE_ENV npm leaves out the devDependencies the bundler is.
+func buildTSPf(root, out string) error {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		return fmt.Errorf("build the TS pf: node is not on PATH: %w", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "node_modules", "esbuild")); err != nil {
+		return fmt.Errorf("build the TS pf: the root workspaces' dependencies are not installed (run `npm ci` at %s first): %w", root, err)
+	}
+	cmd := exec.Command(node, filepath.Join(root, "packages", "pf-cli", "scripts", "build.mjs"), "--outfile", out, "--shebang", node)
+	cmd.Dir = root
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "NODE_ENV=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	if b, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build the TS pf (packages/pf-cli/scripts/build.mjs): %v: %s", err, b)
+	}
+	return nil
+}
+
+// placeUnderTest puts a given binary into the bin dir: a native (ELF)
+// binary is linked like a built one; anything else — a script or a node
+// entry, which only the pf switch may name (mayLink) — is symlinked, so
+// its own relative imports still resolve. Either way <bin>/pf is the path
+// a step's PATH and fakepi resolve, and the run's sweep finds the
+// processes by their environment marks (proc_hygiene_test.go).
+func placeUnderTest(src, dst string, mayLink bool) error {
+	abs, err := filepath.Abs(src)
+	if err != nil {
+		return err
+	}
+	head := make([]byte, 4)
+	f, err := os.Open(abs)
+	if err != nil {
+		return err
+	}
+	n, _ := io.ReadFull(f, head)
+	f.Close()
+	if n == 4 && string(head) == "\x7fELF" || !mayLink {
+		return linkOrCopy(abs, dst)
+	}
+	return os.Symlink(abs, dst)
 }
 
 // linkOrCopy hard-links src to dst, copying (mode kept) when a link is
@@ -289,8 +361,7 @@ func newV1InstallRepos(t *testing.T, repos []api.ProjectRepo) *v1Install {
 		inst.port = ln.Addr().(*net.TCPAddr).Port
 		ln.Close()
 		inst.url = "http://127.0.0.1:" + strconv.Itoa(inst.port)
-		cmd := exec.Command(filepath.Join(bins, "pf"), "aihub",
-			"--data-dir", inst.dataDir, "--listen", "127.0.0.1:"+strconv.Itoa(inst.port))
+		cmd := aihubCommand(bins, inst.dataDir, "127.0.0.1:"+strconv.Itoa(inst.port))
 		cmd.Stdout, cmd.Stderr = logf, logf
 		inst.startAihubProc(t, cmd, logf)
 		if inst.waitHTTP(t) {
@@ -500,8 +571,7 @@ func (u *v1Install) restartAihub() {
 	if err != nil {
 		u.t.Fatal(err)
 	}
-	cmd := exec.Command(filepath.Join(u.binDir, "pf"), "aihub",
-		"--data-dir", u.dataDir, "--listen", "127.0.0.1:"+strconv.Itoa(u.port))
+	cmd := aihubCommand(u.binDir, u.dataDir, "127.0.0.1:"+strconv.Itoa(u.port))
 	cmd.Stdout, cmd.Stderr = logf, logf
 	u.startAihubProc(u.t, cmd, logf)
 	if !u.waitHTTP(u.t) {
@@ -561,7 +631,7 @@ func (u *v1Install) pfExit(t *testing.T, wantExit int, sock string, args ...stri
 		"PF_USER_ID=usr_root",
 	)
 	if sock != "" {
-		cmd.Env = append(cmd.Env, "PF_DAEMON_SOCKET="+sock)
+		cmd.Env = append(cmd.Env, underTest.cliEnv(sock)...)
 	}
 	v1BusinessCmd(t, cmd)
 	var stdout, stderr strings.Builder
@@ -754,7 +824,9 @@ type v1Daemon struct {
 	extraEnv   []string
 	extraArgs  []string // extra `pf daemon` flags appended to the argv
 	daemonKeys []string // `key = value` lines of the config's [daemon] table (optDaemonKeys)
-	client     *cli.DaemonClient
+	// up: the engine answered a status read since this launch (waitUp);
+	// every state read goes through the pf CLI (engine_host_test.go).
+	up         bool
 	waitedExit chan error
 	serverURL  string // --server override (optServerURL)
 }
@@ -919,7 +991,6 @@ func (d *v1Daemon) launch() {
 	// The retired executor prompt knob is gone (polyforge#106); the daemon
 	// argv carries no prompt flag and no prompt file selection.
 	args := []string{
-		"daemon",
 		"--socket", d.sock,
 		"--server", serverURL,
 		"--api-key", apiKey,
@@ -938,7 +1009,7 @@ func (d *v1Daemon) launch() {
 		args = append(args, "--git-remote-base", gitRemoteBase)
 	}
 	args = append(args, d.extraArgs...)
-	cmd := exec.Command(d.inst.pfPath, args...)
+	cmd := underTest.command(d.inst.pfPath, args)
 	cmd.Env = append(os.Environ(),
 		"FAKEPI_PLANS="+d.inst.planDir,
 		"GIT_AUTHOR_NAME=pf-e2e",
@@ -956,6 +1027,7 @@ func (d *v1Daemon) launch() {
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
 	d.launchedAt = time.Now()
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		d.t.Fatal(err)
 	}
@@ -977,11 +1049,12 @@ func (d *v1Daemon) launch() {
 	})
 }
 
-// waitUp waits until the launched daemon answers on its UDS face. A bare
+// waitUp waits until the launched daemon answers a status read. A bare
 // dial is not readiness: listenUDS binds the socket before startup
 // recovery runs (daemon.Run), so a test that returned on the dial and then
-// seeded the data dir could race Recover. One answered GET /status means
-// the face is serving, which happens only after recovery finished.
+// seeded the data dir could race Recover. One answered status read (`pf
+// --json ops status`, GET /status underneath) means the face is serving,
+// which happens only after recovery finished.
 func (d *v1Daemon) waitUp() {
 	d.t.Helper()
 	answered, exited, werr := awaitAnsweredFace(d.sock, time.Now().Add(20*time.Second), d.waitedExit)
@@ -992,23 +1065,19 @@ func (d *v1Daemon) waitUp() {
 	case !answered:
 		d.t.Fatalf("daemon UDS never answered on %s (log tail: %s)", d.sock, d.logTail())
 	}
-	// A fresh client, deliberately not the probe: the probe's short
-	// per-request timeout must never constrain the test's later requests.
-	d.client = cli.NewDaemonClient(d.sock)
+	d.up = true
 }
 
 // awaitAnsweredFace is the one readiness probe every daemon harness
 // shares (see waitUp for why a bare dial is not readiness): it polls one
-// GET /status on sock every 25ms until a request is answered, the process
-// exit signal fires (exited, with its Wait error) or deadline passes
-// (neither). The probe client's 1s timeout bounds ONE probe request,
-// never readiness — deadline is the readiness bound. The probe is never
-// handed to the caller: a caller that needs a client builds its own.
+// status read through the pf CLI (`pf --json ops status` addressed at
+// sock) every 25ms until one is answered, the process exit signal fires
+// (exited, with its Wait error) or deadline passes (neither). A probe's
+// own bound (a few seconds) bounds ONE read, never readiness — deadline
+// is the readiness bound.
 func awaitAnsweredFace(sock string, deadline time.Time, exit <-chan error) (answered, exited bool, werr error) {
-	probe := cli.NewDaemonClient(sock)
-	probe.HTTP.Timeout = time.Second
 	for {
-		if _, err := probe.Status(); err == nil {
+		if _, err := engineStatusRaw(sock, 5*time.Second); err == nil {
 			return true, false, nil
 		}
 		select {
@@ -1150,28 +1219,38 @@ func (d *v1Daemon) pf(t *testing.T, args ...string) string {
 	return d.inst.pfExit(t, -1, d.sock, args...)
 }
 
-// status reads GET /status.
-func (d *v1Daemon) status(t *testing.T) cli.StatusResponse {
+// status reads the engine's status document (`pf --json ops status`).
+func (d *v1Daemon) status(t *testing.T) pfstatus.StatusResponse {
 	t.Helper()
-	if d.client == nil {
+	if !d.up {
 		t.Fatal("daemon not started")
 	}
-	raw, err := d.client.Status()
+	st, _, err := engineStatus(d.sock)
 	if err != nil {
 		t.Fatalf("daemon status: %v (log tail: %s)", err, d.logTail())
 	}
-	var st cli.StatusResponse
-	if err := json.Unmarshal(raw, &st); err != nil {
-		t.Fatalf("status undecodable: %v (%s)", err, raw)
+	return *st
+}
+
+// watchOf reads one watch snapshot of wi through the pf CLI (`pf --json
+// watch <wi> --once`).
+func (d *v1Daemon) watchOf(wi string) (*protocol.WatchSnapshot, error) {
+	raw, err := engineWatch(d.sock, wi)
+	if err != nil {
+		return nil, err
 	}
-	return st
+	var snap protocol.WatchSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return nil, fmt.Errorf("watch snapshot undecodable: %v (%s)", err, raw)
+	}
+	return &snap, nil
 }
 
 // watch reads the daemon's watch snapshot for wi (Execution is non-nil:
 // the snapshot must know the work item).
 func (d *v1Daemon) watch(t *testing.T, wi string) *protocol.WatchSnapshot {
 	t.Helper()
-	snap, err := d.client.WatchSnapshot(wi, 0, false)
+	snap, err := d.watchOf(wi)
 	if err != nil {
 		t.Fatalf("watch %s: %v (log tail: %s)", wi, err, d.logTail())
 	}
@@ -1194,7 +1273,7 @@ func wiPathName(t *testing.T, inst *v1Install, wi string) string {
 	if err != nil {
 		t.Fatalf("get work item %s: %v", wi, err)
 	}
-	return api.PathName(item.Slug, item.ID)
+	return naming.PathName(item.Slug, item.ID)
 }
 
 // wiSlug answers wi's "<project>#<seq>" slug — the name the human faces
@@ -1344,17 +1423,13 @@ func (u *v1Install) settleClose(wi string) {
 
 // settleClose is the per-daemon half of v1Install.settleClose.
 func (d *v1Daemon) settleClose(wi string) {
-	if d.cmd == nil || d.client == nil {
+	if d.cmd == nil || !d.up {
 		return
 	}
 	held := func() bool {
-		raw, err := d.client.Status()
+		st, _, err := engineStatus(d.sock)
 		if err != nil {
 			return false // daemon gone: nothing left to drain
-		}
-		var st cli.StatusResponse
-		if json.Unmarshal(raw, &st) != nil {
-			return false
 		}
 		for _, j := range st.Jobs {
 			if j.WorkItemID == wi {
@@ -1828,7 +1903,7 @@ func waitStepStatus(t *testing.T, d *v1Daemon, wi, step, want string, bound time
 
 // questionIDOf reads the pending question id of one work item off the
 // daemon status face (the QUESTION column's source; "" when none).
-func questionIDOf(st *cli.StatusResponse, wi string) string {
+func questionIDOf(st *pfstatus.StatusResponse, wi string) string {
 	if st == nil {
 		return ""
 	}
@@ -1842,19 +1917,15 @@ func questionIDOf(st *cli.StatusResponse, wi string) string {
 
 // statusQuiet polls the daemon status face without failing (nil on any
 // transport hiccup — the caller's waitUntil retries).
-func statusQuiet(d *v1Daemon) *cli.StatusResponse {
-	if d.client == nil {
+func statusQuiet(d *v1Daemon) *pfstatus.StatusResponse {
+	if !d.up {
 		return nil
 	}
-	raw, err := d.client.Status()
+	st, _, err := engineStatus(d.sock)
 	if err != nil {
 		return nil
 	}
-	var st cli.StatusResponse
-	if json.Unmarshal(raw, &st) != nil {
-		return nil
-	}
-	return &st
+	return st
 }
 
 // waitQuestion polls the daemon status face until the work item's
@@ -1987,6 +2058,32 @@ func acceptedHandoff(t *testing.T, capDir, step string, spawn int) stepcall.Line
 	return *l
 }
 
+// handedOffOnce asserts the G5 criterion for one step across an engine
+// crash (polyforge#286 PFTS plan-test §3 G5, judged by the Go engine's
+// reap-and-redispatch semantics, internal/polyforge/runtime/reap.go:1-16):
+// the step's call ledger carries exactly ONE accepted hand-off, and it is
+// the re-dispatch's (spawn). The pre-crash dispatch never hands off: on
+// the Go engine the restart reaps it before re-dispatching and the spawn
+// fence ignores any line it left; on the TS station its per-dispatch token
+// died with the station (tokens are never persisted), so any call it still
+// makes is refused DAEMON-403 — either way exactly one hand-off counts.
+// spawn <= 0 accepts the one hand-off from any dispatch.
+func handedOffOnce(t *testing.T, capDir, step string, spawn int) {
+	t.Helper()
+	var accepted []stepcall.Line
+	for _, l := range ledgerLines(t, capDir) {
+		if l.Kind == stepcall.KindResult && l.Verb == stepcall.VerbHandoff && l.Step == step && l.Outcome == stepcall.OutcomeOK {
+			accepted = append(accepted, l)
+		}
+	}
+	if len(accepted) != 1 {
+		t.Fatalf("step %s carries %d accepted hand-offs across the crash, want exactly one (%+v)", step, len(accepted), accepted)
+	}
+	if spawn > 0 && accepted[0].Spawn != int64(spawn) {
+		t.Fatalf("step %s's one accepted hand-off is dispatch %d's, want the re-dispatch %d's", step, accepted[0].Spawn, spawn)
+	}
+}
+
 // waitSpawnCount polls the capsule's spawn journal until it carries n
 // entries (the derivation-count face), returning the entries.
 func waitSpawnCount(t *testing.T, d *v1Daemon, wi string, n int, bound time.Duration) []map[string]any {
@@ -2085,7 +2182,10 @@ func countOf(list []string, s string) int {
 // auto wave claims the ticket the snapshot is not Known, and a poll must
 // retry rather than fail.
 func watchSoft(d *v1Daemon, wi string) *protocol.WatchSnapshot {
-	snap, err := d.client.WatchSnapshot(wi, 0, false)
+	if !d.up {
+		return nil
+	}
+	snap, err := d.watchOf(wi)
 	if err != nil || !snap.Known {
 		return nil
 	}
@@ -2235,14 +2335,14 @@ func v1BusinessEnvWith(t *testing.T, env []string, fallbackSock string) []string
 	}
 	if hub == "" {
 		if inner != "" {
-			out = append(out, "PF_DAEMON_SOCKET="+inner)
+			out = append(out, underTest.cliEnv(inner)...)
 		}
 		return out
 	}
 	if inner == "" {
 		inner = fallbackSock
 	}
-	return append(out, "PF_DAEMON_SOCKET="+v1CellFront(t, hub, key, inner))
+	return append(out, underTest.cliEnv(underTest.front(t, hub, key, inner))...)
 }
 
 // v1CellFront serves the stand-in proxy socket (v1BusinessEnv). A daemon
@@ -2356,4 +2456,38 @@ func TestLeaseableProjectReposMapPerCall(t *testing.T) {
 			}
 		}
 	}
+}
+
+// eventBody decodes one event's body.
+func eventBody(t *testing.T, e protocol.EventEntry, v any) {
+	t.Helper()
+	if len(e.Body) == 0 {
+		t.Fatalf("event %s has no body", e.Kind)
+	}
+	if err := json.Unmarshal(e.Body, v); err != nil {
+		t.Fatalf("event %s body: %v", e.Kind, err)
+	}
+}
+
+// newRegistrationWI files a registration ticket (no lane) on the e2e
+// project — the ticket an exported capsule chain is adopted into — and
+// scripts its agent with actions.
+func newRegistrationWI(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
+	t.Helper()
+	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
+		Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent),
+	})
+	if err != nil {
+		t.Fatalf("create the registration ticket: %v", err)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" {
+		t.Fatalf("create answer %s: %v", raw, err)
+	}
+	inst.trackWI(created.ID)
+	t.Cleanup(func() { killOrphans(created.ID) })
+	inst.setPlan(t, created.ID, actions)
+	return created.ID
 }

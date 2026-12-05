@@ -1,0 +1,20 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/Error.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "code": {
+      "type": "string"
+    },
+    "detail": {
+      "type": "string"
+    },
+    "extra": {
+      "description": "json.RawMessage: any JSON value"
+    }
+  },
+  "required": [
+    "code"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.Error",
+  "type": "object"
+}

@@ -97,7 +97,7 @@ const DIRECT = conversation("conv_direct", PEER, PEER_NAME, [
   msg(6, "peer", MESSAGE_DIALOG),
 ]);
 const GROUP = conversation("conv_group", GROUP_PEER, GROUP_NAME, [msg(1, "peer", MESSAGE_G, { id: "msg_1_group" })],
-  { kind: "group", members: [SELF, GROUP_PEER, "u_e2e_252_group_b"] });
+  { kind: "group", name: GROUP_NAME, members: [SELF, GROUP_PEER, "u_e2e_252_group_b"] });
 const OTHER = conversation("conv_other", OTHER_PEER, OTHER_NAME, [msg(1, "peer", MESSAGE_O, { id: "msg_1_other" })]);
 
 const answer = (messageId, patch = {}) => ({
@@ -202,6 +202,8 @@ const listRow = (c) => {
   }
   return {
     id: c.id, kind: c.kind || "direct", members, created_at: "2026-11-02T00:00:00Z",
+    // a group row carries its own name (polyforge#288), the title pi-web shows
+    ...(c.name ? { name: c.name } : {}),
     last_seq: c.lastSeq, unread: c.messages.filter((m) => m.sender !== "self" && m.seq > (s.acked[c.id] || 0)).length,
     ...(c.peerName === null ? {} : { member_names: names }),
   };

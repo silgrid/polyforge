@@ -40,12 +40,13 @@ func TestW78ParamsDocsRound2(t *testing.T) {
 	t.Run("command reference", func(t *testing.T) {
 		const rel = "docs/reference/commands.md"
 		text := w68Flat(t, rel)
-		cfg := w78Between(text, "`pf config workspace --cwd <dir>` reads", "`pf config migrate` (no argument")
+		// dev.29 dropped the raw workspace read (TS-SPLIT §9.1 K-2): the
+		// paragraph is the write keys' one now.
+		cfg := w78Between(text, "`set`/`unset` also accept `--expect-hash` and, for the workspace", "## `pf workflows`")
 		if cfg == "" {
-			t.Fatalf("%s lost its `pf config workspace --cwd <dir>` paragraph", rel)
+			t.Fatalf("%s lost its `pf config` step-key write paragraph", rel)
 		}
 		w78Has(t, rel, cfg,
-			"its `params` when the file sets any",
 			"`steps.<project>.<step-id>.params.<name>`",
 			"refused when no lane of the workspace's lane set declares the param on the step",
 			"class `live`",

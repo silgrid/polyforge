@@ -1,0 +1,24 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/OverrideParamView.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "at": {
+      "type": "string"
+    },
+    "by": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "value": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "value"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.OverrideParamView",
+  "type": "object"
+}

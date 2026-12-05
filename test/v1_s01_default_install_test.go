@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 	"github.com/silgrid/polyforge/internal/common/workflow"
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
 )
 
 // v1_s01: default-install smoke, driver/envelope edition. A real aihub,

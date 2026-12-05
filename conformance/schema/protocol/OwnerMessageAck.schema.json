@@ -1,0 +1,49 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/OwnerMessageAck.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "ask_at": {
+      "type": "string"
+    },
+    "at": {
+      "type": "string"
+    },
+    "delivered": {
+      "type": "boolean"
+    },
+    "disposition": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "park": {
+      "type": "string"
+    },
+    "spawn_n": {
+      "type": "integer"
+    },
+    "status": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    },
+    "wake": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "at",
+    "delivered",
+    "kind",
+    "spawn_n",
+    "status",
+    "step"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.OwnerMessageAck",
+  "type": "object"
+}

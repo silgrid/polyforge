@@ -1,0 +1,12 @@
+# The migration e2e's user lane (e2e/run.sh): three agent steps on the claude harness, which the e2e points at the
+# fake harness (test/fakepi's claude persona, cli.toml claude_bin). It lives in the workspace's .polyforge/workflows/,
+# so it travels with the workspace files from v0.2 to v0.3 and the adopted chain resumes on the same lane.
+contract: 1
+name: e2e-stub
+description: Migration e2e lane - three fake-harness steps (one, two, three), no skills and no gates; used only to prove that an exported unfinished work item resumes at its interrupted step on v0.3.
+defaults:
+  model_candidates: [claude:mige-model]
+steps:
+  - id: one
+  - id: two
+  - id: three

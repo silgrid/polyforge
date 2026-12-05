@@ -6,7 +6,8 @@ package test
 // start() and then seeds a running task into the data dir can race
 // Recover: the seed is rewritten interrupted and its report tail appears.
 // This fake face pins waitUp's contract without a real daemon: it takes
-// the dial but answers only when the test releases it.
+// the dial but answers only when the test releases it (waitUp reads
+// through the pf CLI, `pf --json ops status`, which dials the same face).
 
 import (
 	"net"
@@ -18,6 +19,7 @@ import (
 )
 
 func TestW186WaitUpRequiresServedFace(t *testing.T) {
+	v1Bins(t) // the readiness read is the pf CLI under test (engine_host_test.go)
 	sock := filepath.Join(shortTmp(t, "w186sock"), "d.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
@@ -78,7 +80,7 @@ func TestW186WaitUpRequiresServedFace(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("waitUp did not return after the face answered")
 	}
-	if d.client == nil {
-		t.Fatal("waitUp returned without a daemon client")
+	if !d.up {
+		t.Fatal("waitUp returned without marking the daemon up")
 	}
 }

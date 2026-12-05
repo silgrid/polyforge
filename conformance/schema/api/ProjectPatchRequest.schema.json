@@ -1,0 +1,62 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ProjectPatchRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "members": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "ProjectMember.schema.json"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "remove_members": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "repos": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "ProjectRepo.schema.json"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "title": "github.com/silgrid/polyforge/internal/common/api.ProjectPatchRequest",
+  "type": "object"
+}

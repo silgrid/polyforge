@@ -1,0 +1,17 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchStep.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "started_at": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "status"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchStep",
+  "type": "object"
+}

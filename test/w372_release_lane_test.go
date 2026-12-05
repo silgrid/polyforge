@@ -12,6 +12,7 @@ package test
 // Run (targeted): GOWORK=off go test -count=1 -run '^TestW372' ./test/
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -592,8 +593,8 @@ func w372AssertResumedOnce(t *testing.T, w *relWorld, out string) {
 			t.Fatalf("resume output lacks %q:\n%s", want, out)
 		}
 	}
-	if n := len(w372ReleaseFiles(t, w, "v1.2.1")); n != 8 {
-		t.Fatalf("release v1.2.1 has %d assets, want 8: %v", n, w372ReleaseFiles(t, w, "v1.2.1"))
+	if n := len(w372ReleaseFiles(t, w, "v1.2.1")); n != 4 {
+		t.Fatalf("release v1.2.1 has %d assets, want 4: %v", n, w372ReleaseFiles(t, w, "v1.2.1"))
 	}
 	if vout, err := w.run(nil, "--verify", "v1.2.1"); err != nil {
 		t.Fatalf("the resumed release must pass --verify: %v\n%s", err, vout)
@@ -618,7 +619,7 @@ func TestW372ReleaseResumesAfterAFailureAfterTheClaim(t *testing.T) {
 			t.Fatalf("the re-run must resume v1.2.1: %v\n%s", err, out)
 		}
 		calls := w.calls()
-		for _, want := range []string{"xrefs", "build", "audit", "docker build", "docker buildx build", "docker push", "npm pack", "gh release create v1.2.1"} {
+		for _, want := range []string{"xrefs", "build", "audit", "docker build", "docker push", "npm pack", "gh release create v1.2.1"} {
 			if relIndex(calls, want) < 0 {
 				t.Fatalf("the resume lacks %q (nothing was published before): %v", want, calls)
 			}
@@ -637,7 +638,7 @@ func TestW372ReleaseResumesAfterAFailureAfterTheClaim(t *testing.T) {
 			t.Fatalf("the re-run must resume v1.2.1: %v\n%s", err, out)
 		}
 		calls := w.calls()
-		for _, no := range []string{"docker build", "docker push", "docker buildx build"} {
+		for _, no := range []string{"docker build", "docker push"} {
 			if relIndex(calls, no) >= 0 {
 				t.Fatalf("the image is in the registry: the resume must not %q: %v", no, calls)
 			}
@@ -687,9 +688,9 @@ func TestW372ReleaseAdoptsACompleteRelease(t *testing.T) {
 
 // TestW372ReleaseResumeUploadsOnlyMissingAssets: a draft release holding only
 // part of its assets (a run killed mid-upload) is completed: the published
-// binaries and digest are kept byte for byte (no binary build, no image
-// push), only the missing tarball and checksum files are uploaded (never
-// --clobber), and the draft is published.
+// digest file is kept byte for byte (the image is in the registry: no binary
+// build, no image push), only the missing tarball and checksum files are
+// uploaded (never --clobber), and the draft is published.
 func TestW372ReleaseResumeUploadsOnlyMissingAssets(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	if out, err := w.runPinned(nil); err != nil {
@@ -701,7 +702,10 @@ func TestW372ReleaseResumeUploadsOnlyMissingAssets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	relWrite(t, filepath.Join(rel, "pf-linux-amd64"), "pf-bin-as-published\n", 0o644)
+	digest, err := os.ReadFile(filepath.Join(rel, "aihub-image.digest"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	relWrite(t, filepath.Join(rel, ".draft"), "true\n", 0o644)
 	w372ResetCalls(t, w)
 	out, err := w.runPinned(nil)
@@ -726,8 +730,8 @@ func TestW372ReleaseResumeUploadsOnlyMissingAssets(t *testing.T) {
 	if relIndex(calls, "gh release edit v1.2.1 --draft=false") < 0 {
 		t.Fatalf("the draft was not published: %v", calls)
 	}
-	if b, _ := os.ReadFile(filepath.Join(rel, "pf-linux-amd64")); string(b) != "pf-bin-as-published\n" {
-		t.Fatalf("a published binary was replaced: %q", b)
+	if b, _ := os.ReadFile(filepath.Join(rel, "aihub-image.digest")); !bytes.Equal(b, digest) {
+		t.Fatalf("the published digest file was replaced: %q, published %q", b, digest)
 	}
 	w372AssertResumedOnce(t, w, out)
 }
@@ -756,8 +760,8 @@ func TestW372ReleaseResumeRefusesContradictions(t *testing.T) {
 		want string
 	}{
 		{"checksums published, a payload missing", func(t *testing.T, w *relWorld, rel string) {
-			_ = os.Remove(filepath.Join(rel, "pf-darwin-arm64"))
-		}, nil, "lacks pf-darwin-arm64"},
+			_ = os.Remove(filepath.Join(rel, "silgrid-pi-web-v1.2.1.tgz"))
+		}, nil, "lacks silgrid-pi-web-v1.2.1.tgz"},
 		{"published digest is not the registry's", w372Unfinish("silgrid-pi-web-v1.2.1.tgz"), []string{"FAKE_REGISTRY_DIGEST=" + otherDigest}, "is not the registry's digest"},
 		// (FAKE_REGISTRY_MISSING would see the setup run's push; a file that
 		// never appears keeps the image absent)
@@ -915,7 +919,7 @@ func TestW372ResumeRereadsBeforeEachPublishAction(t *testing.T) {
 		}
 		w372ResetCalls(t, w)
 		rel := filepath.Join(w.fakeRel, "v1.2.1")
-		out, err := w.runPinned([]string{`RELEASE_XREFS_CMD=echo xrefs >> "$CALLLOG"; mkdir -p ` + rel + ` && echo x > ` + rel + `/pf-linux-amd64`})
+		out, err := w.runPinned([]string{`RELEASE_XREFS_CMD=echo xrefs >> "$CALLLOG"; mkdir -p ` + rel + ` && echo x > ` + rel + `/aihub-image.digest`})
 		if err == nil {
 			t.Fatalf("the resume must refuse when the release appeared after its first read:\n%s", out)
 		}

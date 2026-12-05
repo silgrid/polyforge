@@ -1,0 +1,22 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/DrainResponse.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "detail": {
+      "type": "string"
+    },
+    "forced": {
+      "type": "boolean"
+    },
+    "upgrading": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "detail",
+    "forced",
+    "upgrading"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.DrainResponse",
+  "type": "object"
+}

@@ -1,0 +1,18 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/BackgroundCalls.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bound": {
+      "type": "integer"
+    },
+    "running": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "bound",
+    "running"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.BackgroundCalls",
+  "type": "object"
+}

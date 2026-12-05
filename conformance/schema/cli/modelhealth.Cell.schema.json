@@ -1,0 +1,55 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/modelhealth.Cell.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "dispatches": {
+      "type": "integer"
+    },
+    "effort": {
+      "type": "string"
+    },
+    "excluded_deaths": {
+      "type": "integer"
+    },
+    "last_cause": {
+      "type": "string"
+    },
+    "last_death_at": {
+      "type": "string"
+    },
+    "mean_wall_ms": {
+      "type": "integer"
+    },
+    "model": {
+      "type": "string"
+    },
+    "model_deaths": {
+      "type": "integer"
+    },
+    "non_model_deaths": {
+      "type": "integer"
+    },
+    "rate": {
+      "type": "number"
+    },
+    "step": {
+      "type": "string"
+    },
+    "successes": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "dispatches",
+    "excluded_deaths",
+    "mean_wall_ms",
+    "model",
+    "model_deaths",
+    "non_model_deaths",
+    "rate",
+    "step",
+    "successes"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/modelhealth.Cell",
+  "type": "object"
+}

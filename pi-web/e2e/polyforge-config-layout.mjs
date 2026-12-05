@@ -1,4 +1,4 @@
-// carries: components/PolyforgeConfig*, components/polyforge-config-helpers*, components/PolyforgeInstallCard*, hooks/usePolyforgeDisclosure*, lib/polyforge-disclosure*, hooks/usePolyforgePanelPreferences*, lib/polyforge-panel-preferences*, lib/polyforge-config*, lib/polyforge-workflows*, lib/polyforge-install-pure*
+// carries: components/PolyforgeConfig*, components/polyforge-config-helpers*, hooks/usePolyforgeDisclosure*, lib/polyforge-disclosure*, hooks/usePolyforgePanelPreferences*, lib/polyforge-panel-preferences*, lib/polyforge-config*, lib/polyforge-workflows*
 // carries: components/SettingsPanel*, components/SettingsUi*, components/settings-ui-helpers*, lib/settings-navigation*, lib/package-settings*, app/api/plugins*
 // carries: app/settings.css
 // carries: components/ModelCandidatePicker*, app/api/polyforge/step-tiers*, lib/step-tiers*
@@ -26,7 +26,7 @@
 // owner-intended change: the page may break a Latin token
 // only after - _ / . : , ; | or beside CJK, with no horizontal overflow; the
 // fixture carries a key wider than its column, a long read-only value, long
-// model ids and paths, history entries and the install command, and the page
+// model ids and paths and history entries, and the page
 // is scanned at 1280/768/375 x en/zh-CN with every disclosure region open.
 //
 //   node e2e/polyforge-config-layout.mjs
@@ -178,7 +178,7 @@ try {
         window.localStorage.setItem("pi-web:session-age-filter-days", "0");
         // the break scan runs with every disclosure region open.
         window.localStorage.setItem("pi-web:polyforge-config-disclosure", JSON.stringify({
-          detect: true, cliToml: true, daemon: true, workspace: true, history: true, install: true, workflow: true,
+          detect: true, cliToml: true, daemon: true, workspace: true, history: true, workflow: true,
         }));
       } catch { /* storage unavailable */ }
     }, locale);
@@ -888,7 +888,7 @@ try {
       try {
         window.localStorage.setItem("pi-locale", "en");
         window.localStorage.setItem("pi-web:polyforge-config-disclosure", JSON.stringify({
-          detect: true, cliToml: true, daemon: true, workspace: true, history: true, install: true, workflow: true,
+          detect: true, cliToml: true, daemon: true, workspace: true, history: true, workflow: true,
         }));
       } catch { /* storage unavailable */ }
     });

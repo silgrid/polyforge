@@ -1,0 +1,294 @@
+{
+ "_source": "pf --json watch <wi> --once against the PUBLIC AIHub, project polyforge, 2026-12-02, pf built from 442e6098; each answer exit 0; ids and slugs replaced by the fixture item, events cut to three with their bodies reduced to step/spawn_n/steps",
+ "queued, never claimed (polyforge#280, develop)": {
+  "work_item": "wi_fixture1",
+  "slug": "polyforge#286",
+  "known": false,
+  "hub_status": "queued",
+  "landing_lock": {
+   "state": "none",
+   "observed_at": "2026-12-02T04:26:18Z",
+   "as_of": "2026-12-02T04:26:18Z"
+  },
+  "events": [],
+  "last_seq": 0
+ },
+ "queued registration ticket (polyforge#286, no bundle, has children)": {
+  "work_item": "wi_fixture1",
+  "slug": "polyforge#286",
+  "known": false,
+  "hub_status": "queued",
+  "landing_lock": {
+   "state": "none",
+   "observed_at": "2026-12-02T04:26:18Z",
+   "as_of": "2026-12-02T04:26:18Z"
+  },
+  "events": [],
+  "last_seq": 0
+ },
+ "wrapped registration ticket (polyforge#202)": {
+  "work_item": "wi_fixture1",
+  "slug": "polyforge#286",
+  "known": false,
+  "hub_status": "wrapped",
+  "landing_lock": {
+   "state": "none",
+   "observed_at": "2026-12-02T04:26:18Z",
+   "as_of": "2026-12-02T04:26:18Z"
+  },
+  "events": [],
+  "last_seq": 0
+ },
+ "canceled, no capsule on this machine (polyforge#266)": {
+  "work_item": "wi_fixture1",
+  "slug": "polyforge#286",
+  "known": false,
+  "hub_status": "canceled",
+  "landing_lock": {
+   "state": "none",
+   "observed_at": "2026-12-02T04:26:18Z",
+   "as_of": "2026-12-02T04:26:18Z"
+  },
+  "events": [],
+  "last_seq": 0
+ },
+ "wrapped, its capsule on this machine (polyforge#278)": {
+  "work_item": "wi_fixture1",
+  "slug": "polyforge#286",
+  "known": true,
+  "execution": {
+   "workflow_status": "completed",
+   "current_step": "merge",
+   "updated_at": "2026-11-25T01:58:23.037489614Z",
+   "steps": {
+    "build": {
+     "status": "done",
+     "started_at": "2026-11-25T01:33:03.377532815Z"
+    },
+    "merge": {
+     "status": "done",
+     "started_at": "2026-11-25T01:57:07.712251807Z"
+    },
+    "publish": {
+     "status": "done",
+     "started_at": "2026-11-25T01:55:03.480972629Z"
+    },
+    "review": {
+     "status": "done",
+     "started_at": "2026-11-25T01:44:04.486544682Z"
+    },
+    "sync": {
+     "status": "done",
+     "started_at": "2026-11-25T01:47:43.356411831Z"
+    },
+    "verification": {
+     "status": "done",
+     "started_at": "2026-11-25T01:48:14.014161188Z"
+    }
+   },
+   "declared_steps": [
+    {
+     "id": "build",
+     "on_fail": null,
+     "skippable": false
+    },
+    {
+     "id": "review",
+     "on_fail": "build",
+     "skippable": false
+    },
+    {
+     "id": "sync",
+     "on_fail": null,
+     "skippable": false
+    },
+    {
+     "id": "verification",
+     "on_fail": "build",
+     "skippable": false
+    },
+    {
+     "id": "publish",
+     "on_fail": "build",
+     "skippable": false
+    },
+    {
+     "id": "merge",
+     "on_fail": "sync",
+     "skippable": true
+    }
+   ],
+   "rewinds": {
+    "agent": 1,
+    "max_rewinds": 3,
+    "owner": 0,
+    "uncounted": 0,
+    "max_uncounted_rewinds": 2
+   }
+  },
+  "hub_status": "wrapped",
+  "landing_lock": {
+   "state": "none",
+   "observed_at": "2026-12-02T04:26:18Z",
+   "as_of": "2026-12-02T04:26:18Z"
+  },
+  "events": [
+   {
+    "at": "2026-11-25T00:18:32.994870411Z",
+    "kind": "override_set",
+    "work_item": "wi_fixture1",
+    "body": {
+     "step": "build"
+    },
+    "seq": 1
+   },
+   {
+    "at": "2026-11-25T00:18:42.252442112Z",
+    "kind": "exec_init",
+    "work_item": "wi_fixture1",
+    "body": {
+     "spawn_n": 0,
+     "steps": 6
+    },
+    "seq": 2
+   },
+   {
+    "at": "2026-11-25T00:18:42.254222263Z",
+    "kind": "job_started",
+    "work_item": "wi_fixture1",
+    "body": {
+     "spawn_n": 1
+    },
+    "seq": 3
+   }
+  ],
+  "last_seq": 3
+ },
+ "wrapped, no capsule on this machine (polyforge#21: events kept, capsule gone)": {
+  "work_item": "wi_fixture1",
+  "slug": "polyforge#286",
+  "known": false,
+  "hub_status": "wrapped",
+  "landing_lock": {
+   "state": "none",
+   "observed_at": "2026-12-02T04:26:18Z",
+   "as_of": "2026-12-02T04:26:18Z"
+  },
+  "events": [
+   {
+    "at": "2026-11-14T14:03:18.852213636Z",
+    "kind": "exec_init",
+    "work_item": "wi_fixture1",
+    "body": {
+     "spawn_n": 0,
+     "steps": 6
+    },
+    "seq": 1
+   },
+   {
+    "at": "2026-11-14T14:03:18.852644152Z",
+    "kind": "job_started",
+    "work_item": "wi_fixture1",
+    "body": {
+     "spawn_n": 1
+    },
+    "seq": 2
+   },
+   {
+    "at": "2026-11-14T14:03:18.857484172Z",
+    "kind": "step_started",
+    "work_item": "wi_fixture1",
+    "body": {
+     "spawn_n": 1,
+     "step": "build"
+    },
+    "seq": 3
+   }
+  ],
+  "last_seq": 3
+ },
+ "failed at its gate, capsule here (polyforge#100, release)": {
+  "work_item": "wi_fixture1",
+  "slug": "polyforge#286",
+  "known": true,
+  "execution": {
+   "workflow_status": "failed_gate",
+   "current_step": "release",
+   "updated_at": "2026-11-17T10:25:06.459596888Z",
+   "steps": {
+    "deploy": {
+     "status": "pending"
+    },
+    "release": {
+     "status": "in_progress",
+     "started_at": "2026-11-17T10:20:54.450246227Z"
+    },
+    "verify": {
+     "status": "pending"
+    }
+   },
+   "declared_steps": [
+    {
+     "id": "release",
+     "on_fail": null,
+     "skippable": false
+    },
+    {
+     "id": "verify",
+     "on_fail": null,
+     "skippable": false
+    },
+    {
+     "id": "deploy",
+     "on_fail": null,
+     "skippable": false
+    }
+   ],
+   "rewinds": {
+    "agent": 0,
+    "max_rewinds": 0,
+    "owner": 0,
+    "uncounted": 0,
+    "max_uncounted_rewinds": 0
+   }
+  },
+  "hub_status": "failed",
+  "landing_lock": {
+   "state": "none",
+   "observed_at": "2026-12-02T04:26:18Z",
+   "as_of": "2026-12-02T04:26:18Z"
+  },
+  "events": [
+   {
+    "at": "2026-11-17T10:15:42.603277889Z",
+    "kind": "exec_init",
+    "work_item": "wi_fixture1",
+    "body": {
+     "spawn_n": 0,
+     "steps": 3
+    },
+    "seq": 1
+   },
+   {
+    "at": "2026-11-17T10:15:42.604592971Z",
+    "kind": "job_started",
+    "work_item": "wi_fixture1",
+    "body": {
+     "spawn_n": 1
+    },
+    "seq": 2
+   },
+   {
+    "at": "2026-11-17T10:15:42.60674576Z",
+    "kind": "step_started",
+    "work_item": "wi_fixture1",
+    "body": {
+     "spawn_n": 1,
+     "step": "release"
+    },
+    "seq": 3
+   }
+  ],
+  "last_seq": 3
+ }
+}

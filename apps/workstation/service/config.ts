@@ -1,0 +1,113 @@
+import { mkdirSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import type { Pf } from './pf-run.ts';
+
+export type Config = {
+  password: string;
+  state: string;
+  workspace: string;
+  host: string;
+  port: number;
+  /** PF_STATION_ORIGIN, the primary origin; the remote one (对外访问) is set at run time (origins.ts). */
+  origin: URL;
+  /**
+   * Test only (the Headscale e2e), from the environment alone: PF_STATION_TAILSCALE_SERVE=http makes the remote origin
+   * `http://<name>` instead of `https://<name>`. Nothing in the UI sets it.
+   */
+  remoteHttp?: boolean;
+  web?: string;
+  /** The Bundle's pf (`<release>/bin/pf`, PF_STATION_PF): which installed Bundle this station is (settings-service.ts). */
+  pf: string;
+  /**
+   * The station's pf: every pf call of the service, in this process against its engine (pf-direct.ts; src.ts sets it).
+   * Without one (an embedding that runs no engine) every call answers that the engine is not running.
+   */
+  pfCalls?: Pf;
+  /** While the engine does not run, the sentence the pages show (engine-state.ts engineDownText); src.ts sets it. */
+  engineDown?: () => string | undefined;
+  /** The Bundle's polyforge skill the station links into the harnesses' user-level skill directories (src.ts sets it). */
+  skill?: string;
+  /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */
+  workflowAuthorExtension?: string;
+  /**
+   * The failed start precondition (station-preflight.ts) that src.ts found, if any: an outdated Mac app or image.
+   * Transition code: delete at the v0.3.0 release.
+   */
+  stationIssue?: string;
+  /**
+   * Where the workspace root lives on the machine that runs the container (PF_STATION_WORKSPACE_HOST, set by the
+   * installer); shown to the owner, never opened. null when unset or malformed (an older image or the Mac app).
+   */
+  workspaceHost?: string | null;
+  /**
+   * Where the state directory lives on the machine that runs the container (PF_STATION_STATE_HOST, set by the Linux
+   * installer): the built-in AIHub's data location is shown under it (host-aihub.ts), never opened. null when unset or
+   * malformed (the Mac app, an older installer).
+   */
+  stateHost?: string | null;
+  /** The Bundle bootstrap whose `upgrade` the host update runs (host-update.ts); unset in production, tests set a fake. */
+  bootstrap?: string;
+};
+
+export function contains(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
+}
+
+function directory(path: string): string {
+  const canonical = realpathSync(path);
+  if (!statSync(canonical).isDirectory()) throw new Error('expected a directory');
+  return canonical;
+}
+
+export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const password = env.PF_STATION_PASSWORD;
+  if (!password?.trim() || password.length > 4096 || password.includes('\0')) {
+    throw new Error('PF_STATION_PASSWORD must be set and contain at most 4096 characters.');
+  }
+  const host = env.PF_STATION_HOST ?? '127.0.0.1';
+  const rawOrigin = env.PF_STATION_ORIGIN ?? '';
+  let origin: URL;
+  try {
+    origin = new URL(rawOrigin);
+    // Plain HTTP is allowed on any host name: a remote workstation may be reached without TLS (the owner's call).
+    if (!/^https?:\/\/[^/?#\\\s]+\/?$/.test(rawOrigin) || origin.username || origin.password) throw new Error();
+  } catch {
+    throw new Error('PF_STATION_ORIGIN must be an HTTP or HTTPS origin without path, query, fragment or credentials.');
+  }
+  const rawPort = env.PF_STATION_PORT ?? '30141';
+  const port = Number(rawPort);
+  if (!/^\d+$/.test(rawPort) || port < 1 || port > 65535) throw new Error('PF_STATION_PORT must be between 1 and 65535.');
+  const statePath = env.PF_STATION_STATE ?? join(homedir(), '.local', 'state', 'polyforge', 'station');
+  const workPath = env.PF_STATION_WORKSPACE ?? '/workspace';
+  let workspace: string;
+  let web: string | undefined;
+  let state: string;
+  try { workspace = directory(workPath); } catch { throw new Error('PF_STATION_WORKSPACE must be an existing directory.'); }
+  if (env.PF_STATION_WEB !== undefined) {
+    try { web = directory(env.PF_STATION_WEB); } catch { throw new Error('PF_STATION_WEB must be an existing directory.'); }
+  }
+  try {
+    mkdirSync(statePath, { recursive: true, mode: 0o700 });
+    state = directory(statePath);
+  } catch { throw new Error('Cannot open PF_STATION_STATE.'); }
+  if (web && (contains(web, state) || contains(state, web))) throw new Error('PF_STATION_WEB and PF_STATION_STATE must be disjoint.');
+  const pf = env.PF_STATION_PF ?? '/usr/local/bin/pf';
+  if (!isAbsolute(pf) || pf.includes('\0')) throw new Error('PF_STATION_PF must be an absolute path.');
+  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, web, pf,
+    remoteHttp: env.PF_STATION_TAILSCALE_SERVE === 'http', workspaceHost: hostPath(env.PF_STATION_WORKSPACE_HOST), stateHost: hostPath(env.PF_STATION_STATE_HOST) };
+}
+
+/** An absolute path of at most 4096 characters without control characters; anything else is no path at all. */
+function hostPath(value: string | undefined): string | null {
+  return value && value.length <= 4096 && isAbsolute(value) && !/[\x00-\x1f\x7f]/.test(value) ? value : null;
+}
+
+export function authorizedCwd(root: string, input: unknown): string | undefined {
+  if (typeof input !== 'string' || input.length > 4096 || input.includes('\0') || !isAbsolute(input)) return;
+  try {
+    const cwd = directory(input);
+    if (contains(root, cwd)) return cwd;
+  } catch { /* missing or inaccessible */ }
+}

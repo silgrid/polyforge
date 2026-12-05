@@ -1,0 +1,2850 @@
+{
+  "comment": "simulate.Load + Validate per scenario text (PF_WRITE_C7_VECTORS=1 GOWORK=off go test ./conformance/go/c7xval (from the repository root)); <dir> is the scenario's directory, its file s.yaml",
+  "lane": {
+    "steps/check.md": "---\nname: check\ndescription: test definition check\n---\n\nRun check.\n",
+    "steps/draft.md": "---\nname: draft\ndescription: test definition draft\n---\n\nRun draft.\n",
+    "steps/publish.md": "---\nname: publish\ndescription: test definition publish\n---\n\nRun publish.\n",
+    "workflow.yaml": "contract: 1\nname: lane\ndescription: test lane lane\nmax_rewinds: 2\nlanding_lock: { enter: check, exit: publish }\nsteps:\n  - id: draft\n    budget: { wall_minutes: 20 }\n    params: { tone: plain }\n  - id: check\n    gate: true\n    waivable: true\n    on_fail: { target: draft }\n    budget: { wall_minutes: 10 }\n  - id: publish\n    budget: { wall_minutes: 10 }\n    protected_stop: true\n    human_mergeable: true\n    skippable: true\n    resources: { locks: [merge] }\n"
+  },
+  "cases": [
+    {
+      "yaml": "",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "# only a comment\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "name: n\ndescription: d\n",
+      "error": "",
+      "scenario": {
+        "name": "n",
+        "description": "d",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "bogus: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  goal: g\n  body: b\n  attrs: {k: v, n: 1}\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "g",
+        "body": "b",
+        "attrs": [
+          "k",
+          "n"
+        ],
+        "project": {},
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "work_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true, by: human, params: {}}\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {
+          "publish": {
+            "skip": true,
+            "by": "human",
+            "params": {}
+          }
+        },
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "project: 5\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: ~\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "project:\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "project: []\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps: []\n",
+      "error": "<dir>/s.yaml: line 2: project.steps maps each step id to its switches",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft.skip: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {by: [x]}\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft.by: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {params: [x]}\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft.params: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!seq into map[string]string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {params: {tone: loud, other: 1}}\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {
+          "draft": {
+            "skip": false,
+            "by": "",
+            "params": {
+              "other": "1",
+              "tone": "loud"
+            }
+          }
+        },
+        "script": null,
+        "expect": null
+      },
+      "problems": [
+        "project.steps.draft.params.other: step draft declares no param other"
+      ]
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {color: red}\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft takes skip, by, params, not color",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: true, skip: false}\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft repeats skip",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps: {draft: x}\n",
+      "error": "<dir>/s.yaml: line 2: project.steps.draft is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft:\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: {steps: {}, steps: {}}\n",
+      "error": "<dir>/s.yaml: line 1: project repeats steps",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [done]\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "draft": [
+            {
+              "kind": "done",
+              "text": "",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: done\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into map[string][]simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [{fail: bad}, {fail: worse, owner: waive}, {fail: x, owner: rewind}, {fail: y, owner: cancel}, {fail: z, owner: who}]\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "check": [
+            {
+              "kind": "fail",
+              "text": "bad",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            },
+            {
+              "kind": "fail",
+              "text": "worse",
+              "owner": "waive",
+              "answer": "",
+              "has_answer": false
+            },
+            {
+              "kind": "fail",
+              "text": "x",
+              "owner": "rewind",
+              "answer": "",
+              "has_answer": false
+            },
+            {
+              "kind": "fail",
+              "text": "y",
+              "owner": "cancel",
+              "answer": "",
+              "has_answer": false
+            },
+            {
+              "kind": "fail",
+              "text": "z",
+              "owner": "who",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": null
+      },
+      "problems": [
+        "script.check[4]: owner \"who\" is none of waive, rewind, cancel"
+      ]
+    },
+    {
+      "yaml": "script:\n  draft: [{fail: x}]\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "draft": [
+            {
+              "kind": "fail",
+              "text": "x",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": null
+      },
+      "problems": [
+        "script.draft[0]: fail is a gate's verdict and draft is no gate (a step that cannot go on hands off blocked)"
+      ]
+    },
+    {
+      "yaml": "script:\n  draft: [{ask: ''}, {ask: q, answer: a}, {ask: '  '}]\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "draft": [
+            {
+              "kind": "ask",
+              "text": "",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            },
+            {
+              "kind": "ask",
+              "text": "q",
+              "owner": "",
+              "answer": "a",
+              "has_answer": true
+            },
+            {
+              "kind": "ask",
+              "text": "  ",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": null
+      },
+      "problems": [
+        "script.draft[0]: the ask has no question",
+        "script.draft[2]: the ask has no question"
+      ]
+    },
+    {
+      "yaml": "script:\n  draft: [{blocked: stuck}]\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "draft": [
+            {
+              "kind": "blocked",
+              "text": "stuck",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "script:\n  draft: [{done: ok, fail: no}]\n",
+      "error": "<dir>/s.yaml: line 2: an outcome names exactly one of done, fail, blocked, ask (got done, fail)",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{}]\n",
+      "error": "<dir>/s.yaml: line 2: an outcome names exactly one of done, fail, blocked, ask (got )",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{done: [x]}]\n",
+      "error": "<dir>/s.yaml: line 2: done takes one line of text",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{done: a, done: b}]\n",
+      "error": "<dir>/s.yaml: line 2: duplicate key done",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{done: a, owner: me}]\n",
+      "error": "<dir>/s.yaml: line 2: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [~, done]\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "draft": [
+            {
+              "kind": "done",
+              "text": "",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "script:\n  draft: [[done]]\n",
+      "error": "<dir>/s.yaml: line 2: an outcome is done or a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  nowhere: [done]\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "nowhere": [
+            {
+              "kind": "done",
+              "text": "",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": null
+      },
+      "problems": [
+        "script.nowhere: nowhere is no step of lane lane"
+      ]
+    },
+    {
+      "yaml": "script:\n  draft:\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "draft": null
+        },
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "expect:\n  steps: [draft, nope]\n  final: completed\n  asks: 1\n  rewinds: 0\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": {
+          "steps": [
+            "draft",
+            "nope"
+          ],
+          "final": "completed",
+          "asks": 1,
+          "rewinds": 0
+        }
+      },
+      "problems": [
+        "expect.steps[1]: nope is no step of lane lane"
+      ]
+    },
+    {
+      "yaml": "expect: {final: weird}\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": {
+          "steps": null,
+          "final": "weird",
+          "asks": null,
+          "rewinds": null
+        }
+      },
+      "problems": [
+        "expect.final: \"weird\" is none of completed, failed_gate, cancelled, blocked, awaiting_owner"
+      ]
+    },
+    {
+      "yaml": "expect: {asks: x}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {colour: 1}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field colour not found in type simulate.Expect",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into simulate.Expect",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {steps: draft}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `draft` into []string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 2: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nbogus: 1\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "base: &b\n  steps:\n    publish: {skip: true}\nproject: *b\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field base not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "x: &o {fail: no}\nscript:\n  check: [*o]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field x not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: *nope\n",
+      "error": "<dir>/s.yaml: yaml: unknown anchor 'nope' referenced",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: a\n---\nname: b\n",
+      "error": "",
+      "scenario": {
+        "name": "a",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "name: [\n",
+      "error": "<dir>/s.yaml: yaml: line 1: did not find expected node content",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\n    draft: {skip: true}\n    nope: {}\n    check: {by: robot}\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {
+          "check": {
+            "skip": false,
+            "by": "robot",
+            "params": null
+          },
+          "draft": {
+            "skip": true,
+            "by": "",
+            "params": null
+          },
+          "nope": {
+            "skip": false,
+            "by": "",
+            "params": null
+          },
+          "publish": {
+            "skip": true,
+            "by": "",
+            "params": null
+          }
+        },
+        "script": null,
+        "expect": null
+      },
+      "problems": [
+        "project.steps.check.by: \"robot\" is not a step mode (want human)",
+        "project.steps.draft.skip: draft is not skippable in lane lane",
+        "project.steps.nope: nope is no step of lane lane"
+      ]
+    },
+    {
+      "yaml": "project:\n  steps:\n    check: {by: human}\n    draft: {params: {tone: x, missing: y}}\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {
+          "check": {
+            "skip": false,
+            "by": "human",
+            "params": null
+          },
+          "draft": {
+            "skip": false,
+            "by": "",
+            "params": {
+              "missing": "y",
+              "tone": "x"
+            }
+          }
+        },
+        "script": null,
+        "expect": null
+      },
+      "problems": [
+        "project.steps.check.by: check is not human_mergeable in lane lane",
+        "project.steps.draft.params.missing: step draft declares no param missing"
+      ]
+    },
+    {
+      "yaml": "name: n\nname: m\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: mapping key \"name\" already defined at line 1",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [done]\n  draft: [done]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: mapping key \"draft\" already defined at line 2",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: !!str x\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "## Acceptance\n- it works — carried by draft\n",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "<<: {name: m}\n",
+      "error": "",
+      "scenario": {
+        "name": "m",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: &s {skip: true}\n    publish: *s\n",
+      "error": "<dir>/s.yaml: line 4: project.steps.publish is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: &l [done]\n  draft: *l\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "check": [
+            {
+              "kind": "done",
+              "text": "",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            }
+          ],
+          "draft": [
+            {
+              "kind": "done",
+              "text": "",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "project: {steps: {publish: {skip: yes}}}\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {
+          "publish": {
+            "skip": true,
+            "by": "",
+            "params": null
+          }
+        },
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "name: 1\ndescription: 2.5\n",
+      "error": "",
+      "scenario": {
+        "name": "1",
+        "description": "2.5",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "script:\n  check: [{fail: x, owner: ''}]\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "check": [
+            {
+              "kind": "fail",
+              "text": "x",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "script:\n  draft: [\"\"]\n",
+      "error": "<dir>/s.yaml: line 2: \"\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nwork_item:\n  bdy: 1\nname: [a]\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nproject:\n  steps:\n    draft: {skip: maybe}\nscript:\n  draft: done\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: line 4: project.steps.draft.skip: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nproject:\n  steps:\n    publish: {skip: true}\nexpect: {final: blocked, rewinds: 2}\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 7: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: ~\nother: [1, 2]\nname: [a]\nwork_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field other not found in type simulate.Scenario\n  line 3: cannot unmarshal !!seq into string\n  line 4: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  attrs: [1]\nexpect: {final: blocked, rewinds: 2}\nproject: 5\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\n",
+      "error": "<dir>/s.yaml: line 4: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nproject:\n  steps:\n    draft: {skip: true, by: human}\nscript:\n  check: [{fail: no, owner: waive}]\nbogus: 1\nname: x\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field bdy not found in type simulate.WorkItem\n  line 8: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  attrs: [1]\nname: [a]\nexpect: {steps: [nope]}\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string]interface {}\n  line 3: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: maybe}\nscript:\n  check: [done, {ask: q, answer: a}]\nname: x\nother: [1, 2]\nwork_item: x\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft.skip: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nname: [a]\nexpect: {final: blocked, rewinds: 2}\nproject:\n  stepz: {}\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: line 5: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {asks: x}\nproject:\n  stepz: {}\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 3: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nscript:\n  check: [done, {ask: q, answer: a}]\nproject:\n  steps:\n    draft: {skip: true, by: human}\nexpect: {final: weird}\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 9: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nscript:\n  check: [done, {ask: q, answer: a}]\nexpect: {asks: x}\ndescription: d\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field bogus not found in type simulate.Scenario\n  line 4: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nscript:\n  draft: done\nproject:\n  steps:\n    publish: {skip: true}\nname: [a]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 7: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: weird}\nwork_item:\n  bdy: 1\nbogus: 1\nproject: 5\nname: [a]\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: line 5: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: ~\nname: [a]\nbogus: 1\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nwork_item:\n  attrs: [1]\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: line 5: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nscript:\n  draft: done\nexpect: {final: weird}\nname: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into simulate.WorkItem\n  line 3: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: done\nwork_item:\n  attrs: [1]\nother: [1, 2]\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 4: cannot unmarshal !!seq into map[string]interface {}\n  line 5: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nscript:\n  draft: [nope]\nproject:\n  steps:\n    publish: {skip: true}\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: line 3: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nwork_item:\n  attrs: [1]\nexpect: {final: weird}\nscript:\n  check: [done, {ask: q, answer: a}]\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [done, {ask: q, answer: a}]\nwork_item:\n  attrs: [1]\nproject: 5\nname: [a]\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: line 5: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject: 5\nexpect: {final: weird}\ndescription: d\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: line 2: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject:\n  steps:\n    draft: {skip: maybe}\nbogus: 1\ndescription: d\n",
+      "error": "<dir>/s.yaml: line 8: project.steps.draft.skip: yaml: unmarshal errors:\n  line 8: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nscript:\n  check: [{fail: no, owner: waive}]\nproject: 5\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: line 4: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nproject:\n  steps:\n    draft: {skip: maybe}\nname: [a]\nscript:\n  draft: [nope]\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: line 4: project.steps.draft.skip: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\nexpect: {final: weird}\nbogus: 1\ndescription: d\nproject: ~\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [done, {ask: q, answer: a}]\nproject: 5\ndescription: d\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: line 3: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nscript: [1]\nexpect: {asks: x}\nwork_item:\n  attrs: [1]\nproject: ~\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 3: cannot unmarshal !!str `x` into int\n  line 5: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nproject:\n  steps:\n    draft: {skip: maybe}\nscript: [1]\nname: [a]\n",
+      "error": "<dir>/s.yaml: line 4: project.steps.draft.skip: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nexpect: {asks: x}\nwork_item: x\nproject:\n  steps:\n    draft: {skip: maybe}\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: line 6: project.steps.draft.skip: yaml: unmarshal errors:\n  line 6: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: maybe}\ndescription: d\nwork_item:\n  attrs: [1]\nbogus: 1\nscript:\n  check: [{fail: no, owner: waive}]\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft.skip: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nwork_item:\n  bdy: 1\nbogus: 1\nscript:\n  check: [{fail: no, owner: waive}]\nexpect: {final: blocked, rewinds: 2}\ndescription: d\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nproject:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 4: project.steps.draft.skip: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nproject: 5\nscript:\n  draft: done\nbogus: 1\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: line 2: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nexpect: {final: weird}\nscript:\n  check: [{fail: no, owner: waive}]\nwork_item:\n  attrs: [1]\nname: [a]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field bogus not found in type simulate.Scenario\n  line 6: cannot unmarshal !!seq into map[string]interface {}\n  line 7: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nexpect: {final: blocked, rewinds: 2}\nscript:\n  draft: [nope]\nproject: ~\nname: x\n",
+      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nwork_item: x\nother: [1, 2]\nproject: 5\nname: [a]\n",
+      "error": "<dir>/s.yaml: line 4: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nname: x\nproject:\n  steps:\n    draft: {skip: true, by: human}\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nproject: ~\nexpect: {final: blocked, rewinds: 2}\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nwork_item:\n  bdy: 1\nexpect: {final: blocked, rewinds: 2}\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nexpect: {steps: [nope]}\nproject: ~\ndescription: d\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 9: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nexpect: {steps: [nope]}\nwork_item:\n  bdy: 1\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject:\n  steps:\n    draft: {skip: maybe}\nname: x\n",
+      "error": "<dir>/s.yaml: line 6: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\ndescription: d\nbogus: 1\nscript:\n  draft: [nope]\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nscript:\n  check: [done, {ask: q, answer: a}]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nname: [a]\nproject:\n  steps:\n    draft: {skip: true, by: human}\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 8: cannot unmarshal !!seq into string\n  line 12: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {steps: [nope]}\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nname: x\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 3: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: done\nname: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {steps: [nope]}\nname: x\nwork_item:\n  bdy: 1\nbogus: 1\nproject:\n  steps:\n    draft: {skip: maybe}\nscript:\n  check: [done, {ask: q, answer: a}]\n",
+      "error": "<dir>/s.yaml: line 8: project.steps.draft.skip: yaml: unmarshal errors:\n  line 8: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject:\n  stepz: {}\ndescription: d\nexpect: {final: weird}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\n",
+      "error": "<dir>/s.yaml: line 2: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nscript:\n  draft: done\nproject:\n  steps:\n    publish: {skip: true}\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  check: [done, {ask: q, answer: a}]\nother: [1, 2]\nexpect: {steps: [nope]}\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 10: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {steps: [nope]}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  draft: done\nname: [a]\nbogus: 1\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 7: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 8: cannot unmarshal !!seq into string\n  line 9: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nwork_item:\n  bdy: 1\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nwork_item:\n  bdy: 1\nscript:\n  check: [done, {ask: q, answer: a}]\nbogus: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: field bdy not found in type simulate.WorkItem\n  line 6: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nscript: [1]\nproject:\n  steps:\n    draft: {skip: maybe}\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: line 6: project.steps.draft.skip: yaml: unmarshal errors:\n  line 6: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  attrs: [1]\nbogus: 1\ndescription: d\nscript:\n  check: [done, {ask: q, answer: a}]\nproject:\n  steps:\n    draft: {skip: true, by: human}\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string]interface {}\n  line 3: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nproject:\n  steps:\n    draft: {skip: true, by: human}\nname: x\nscript:\n  draft: done\nbogus: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 7: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 8: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nexpect: {asks: x}\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nbogus: 1\nproject:\n  steps:\n    draft: {skip: true, by: human}\n",
+      "error": "<dir>/s.yaml: line 4: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nexpect: {final: blocked, rewinds: 2}\nname: [a]\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject:\n  stepz: {}\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: line 4: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nother: [1, 2]\nscript: [1]\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 5: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  attrs: [1]\nproject:\n  steps:\n    draft: {skip: true, by: human}\nname: [a]\nother: [1, 2]\nscript:\n  check: [{fail: no, owner: waive}]\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string]interface {}\n  line 6: cannot unmarshal !!seq into string\n  line 7: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject:\n  steps:\n    draft: {skip: true, by: human}\n",
+      "error": "<dir>/s.yaml: line 3: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\nbogus: 1\nwork_item: x\nexpect: {steps: [nope]}\ndescription: d\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: true, by: human}\nname: x\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nexpect: {final: blocked, rewinds: 2}\nother: [1, 2]\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: line 6: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nwork_item: x\nproject: 5\nscript:\n  check: [done, {ask: q, answer: a}]\nname: [a]\n",
+      "error": "<dir>/s.yaml: line 3: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nname: [a]\nexpect: {steps: [nope]}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject:\n  steps:\n    draft: {skip: maybe}\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: line 10: project.steps.draft.skip: yaml: unmarshal errors:\n  line 10: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nproject:\n  steps:\n    draft: {skip: maybe}\nother: [1, 2]\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: line 4: project.steps.draft.skip: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nscript:\n  check: [{fail: no, owner: waive}]\nname: x\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  draft: [nope]\nother: [1, 2]\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 6: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nscript:\n  check: [{fail: no, owner: waive}]\nother: [1, 2]\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field bdy not found in type simulate.WorkItem\n  line 5: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nwork_item:\n  attrs: [1]\nname: x\nbogus: 1\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nwork_item: x\nexpect: {final: weird}\nname: x\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: weird}\nwork_item:\n  attrs: [1]\nproject: ~\nscript: [1]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!seq into map[string]interface {}\n  line 5: cannot unmarshal !!seq into map[string][]simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: true, by: human}\nwork_item:\n  attrs: [1]\nother: [1, 2]\nname: x\nscript:\n  check: [{fail: no, owner: waive}]\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!seq into map[string]interface {}\n  line 6: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [done, {ask: q, answer: a}]\nwork_item:\n  attrs: [1]\nother: [1, 2]\nexpect: {asks: x}\nname: [a]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!seq into map[string]interface {}\n  line 5: field other not found in type simulate.Scenario\n  line 6: cannot unmarshal !!str `x` into int\n  line 7: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nexpect: {final: blocked, rewinds: 2}\nproject:\n  steps:\n    draft: {skip: maybe}\nscript:\n  check: [done, {ask: q, answer: a}]\nbogus: 1\n",
+      "error": "<dir>/s.yaml: line 5: project.steps.draft.skip: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nwork_item: x\nexpect: {steps: [nope]}\nother: [1, 2]\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 6: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: weird}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  draft: done\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 8: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 3: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nscript:\n  draft: done\nname: x\nexpect: {steps: [nope]}\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field other not found in type simulate.Scenario\n  line 3: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 7: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nexpect: {final: blocked, rewinds: 2}\nproject:\n  steps:\n    draft: {skip: maybe}\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: line 5: project.steps.draft.skip: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nproject: 5\nbogus: 1\nscript:\n  draft: done\ndescription: d\n",
+      "error": "<dir>/s.yaml: line 2: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: maybe}\nname: x\nscript:\n  draft: [nope]\nexpect: {steps: [nope]}\nbogus: 1\nwork_item: x\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft.skip: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nname: x\nexpect: {final: blocked, rewinds: 2}\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 7: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: ~\nscript:\n  draft: done\nname: [a]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 4: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: weird}\nproject:\n  steps:\n    publish: {skip: true}\nscript:\n  check: [done, {ask: q, answer: a}]\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {
+          "publish": {
+            "skip": true,
+            "by": "",
+            "params": null
+          }
+        },
+        "script": {
+          "check": [
+            {
+              "kind": "done",
+              "text": "",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            },
+            {
+              "kind": "ask",
+              "text": "q",
+              "owner": "",
+              "answer": "a",
+              "has_answer": true
+            }
+          ]
+        },
+        "expect": {
+          "steps": null,
+          "final": "weird",
+          "asks": null,
+          "rewinds": null
+        }
+      },
+      "problems": [
+        "expect.final: \"weird\" is none of completed, failed_gate, cancelled, blocked, awaiting_owner"
+      ]
+    },
+    {
+      "yaml": "work_item:\n  attrs: [1]\ndescription: d\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string]interface {}\n  line 4: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nother: [1, 2]\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\ndescription: d\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: line 6: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nscript:\n  check: [{fail: no, owner: waive}]\nname: x\nwork_item:\n  attrs: [1]\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nproject:\n  steps:\n    publish: {skip: true}\nbogus: 1\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: field bogus not found in type simulate.Scenario\n  line 6: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nother: [1, 2]\nscript: [1]\nexpect: {final: weird}\nproject:\n  steps:\n    draft: {skip: true, by: human}\nname: [a]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: field other not found in type simulate.Scenario\n  line 6: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 11: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nproject:\n  steps:\n    draft: {skip: maybe}\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: line 4: project.steps.draft.skip: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [{fail: no, owner: waive}]\nexpect: {asks: x}\nname: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nname: [a]\nscript: [1]\nwork_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into string\n  line 3: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 4: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nexpect: {final: weird}\nscript:\n  draft: [nope]\nproject: ~\ndescription: d\n",
+      "error": "<dir>/s.yaml: line 8: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: maybe}\nbogus: 1\nname: x\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft.skip: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 3: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nproject: 5\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: line 2: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nproject:\n  steps:\n    draft: {skip: true, by: human}\nother: [1, 2]\nexpect: {final: blocked, rewinds: 2}\nname: x\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 9: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nname: x\nproject:\n  stepz: {}\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nexpect: {final: weird}\nbogus: 1\nscript:\n  check: [done, {ask: q, answer: a}]\nwork_item:\n  bdy: 1\nproject:\n  steps:\n    draft: {skip: true, by: human}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: field bogus not found in type simulate.Scenario\n  line 7: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject: 5\nname: x\nother: [1, 2]\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: line 5: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: weird}\nwork_item:\n  bdy: 1\nproject: ~\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nproject:\n  steps:\n    publish: {skip: true}\nscript:\n  draft: done\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nname: [a]\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field bogus not found in type simulate.Scenario\n  line 6: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 11: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [done, {ask: q, answer: a}]\nbogus: 1\ndescription: d\nproject:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 7: project.steps.draft.skip: yaml: unmarshal errors:\n  line 7: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [{fail: no, owner: waive}]\nother: [1, 2]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nexpect: {final: blocked, rewinds: 2}\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 10: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\ndescription: d\nproject:\n  steps:\n    draft: {skip: true, by: human}\nscript:\n  check: [{fail: no, owner: waive}]\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nname: x\nproject:\n  steps:\n    publish: {skip: true}\nwork_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field other not found in type simulate.Scenario\n  line 6: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: true, by: human}\nexpect: {final: weird}\nname: [a]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!seq into string\n  line 11: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [{fail: no, owner: waive}]\nwork_item:\n  attrs: [1]\nproject:\n  steps:\n    draft: {skip: maybe}\ndescription: d\n",
+      "error": "<dir>/s.yaml: line 7: project.steps.draft.skip: yaml: unmarshal errors:\n  line 7: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nscript:\n  draft: [nope]\nexpect: {asks: x}\nproject:\n  stepz: {}\nother: [1, 2]\ndescription: d\n",
+      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: weird}\ndescription: d\nbogus: 1\nscript: [1]\nproject:\n  steps:\n    publish: {skip: true}\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: field bogus not found in type simulate.Scenario\n  line 4: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 9: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: done\nexpect: {steps: [nope]}\nbogus: 1\nwork_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 4: field bogus not found in type simulate.Scenario\n  line 5: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: maybe}\nscript:\n  draft: [nope]\nexpect: {final: weird}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nname: x\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft.skip: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nexpect: {steps: [nope]}\nscript:\n  check: [{fail: no, owner: waive}]\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nexpect: {final: weird}\nproject:\n  steps:\n    draft: {skip: true, by: human}\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 6: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nname: x\nscript: [1]\nbogus: 1\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nproject: 5\nbogus: 1\nscript: [1]\n",
+      "error": "<dir>/s.yaml: line 3: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nwork_item:\n  bdy: 1\nbogus: 1\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nproject:\n  steps:\n    draft: {skip: maybe}\nscript:\n  draft: done\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: line 5: project.steps.draft.skip: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\ndescription: d\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field bogus not found in type simulate.Scenario\n  line 3: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nexpect: {steps: [nope]}\nwork_item: x\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field other not found in type simulate.Scenario\n  line 3: cannot unmarshal !!str `x` into simulate.WorkItem\n  line 5: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nproject:\n  steps:\n    publish: {skip: true}\nexpect: {final: blocked, rewinds: 2}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nother: [1, 2]\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 12: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nscript:\n  draft: done\nproject:\n  stepz: {}\nname: [a]\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: line 5: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  attrs: [1]\nexpect: {final: weird}\nother: [1, 2]\nproject:\n  steps:\n    draft: {skip: maybe}\nscript: [1]\nname: x\n",
+      "error": "<dir>/s.yaml: line 7: project.steps.draft.skip: yaml: unmarshal errors:\n  line 7: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [done, {ask: q, answer: a}]\nwork_item: x\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\ndescription: d\nscript:\n  draft: [nope]\nproject:\n  stepz: {}\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nexpect: {final: weird}\nscript:\n  check: [{fail: no, owner: waive}]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nname: [a]\nproject:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 12: project.steps.draft.skip: yaml: unmarshal errors:\n  line 12: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nexpect: {final: blocked, rewinds: 2}\nscript: [1]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 6: cannot unmarshal !!seq into map[string][]simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nname: [a]\nother: [1, 2]\nscript:\n  draft: [nope]\nproject:\n  stepz: {}\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: line 6: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {steps: [nope]}\nscript:\n  check: [{fail: no, owner: waive}]\nother: [1, 2]\nname: x\nproject:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 8: project.steps.draft.skip: yaml: unmarshal errors:\n  line 8: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nwork_item: x\nscript: [1]\nproject:\n  steps:\n    draft: {skip: true, by: human}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `x` into simulate.WorkItem\n  line 3: cannot unmarshal !!seq into map[string][]simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [{fail: no, owner: waive}]\nname: [a]\nwork_item:\n  attrs: [1]\nbogus: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!seq into string\n  line 5: cannot unmarshal !!seq into map[string]interface {}\n  line 6: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: true, by: human}\nname: x\nexpect: {asks: x}\nscript: [1]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!str `x` into int\n  line 6: cannot unmarshal !!seq into map[string][]simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nproject:\n  stepz: {}\nscript:\n  draft: done\nbogus: 1\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: line 3: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nexpect: {asks: x}\nscript:\n  check: [done, {ask: q, answer: a}]\nother: [1, 2]\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 6: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nother: [1, 2]\nname: [a]\nexpect: {final: weird}\nwork_item:\n  attrs: [1]\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 10: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nexpect: {final: blocked, rewinds: 2}\nscript:\n  check: [{fail: no, owner: waive}]\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 11: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{fail: x}, {done: a, owner: b}]\ndescription: d\nbogus: 1\nwork_item:\n  attrs: [1]\nexpect: {asks: x}\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: line 2: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\ndescription: d\nscript:\n  draft: done\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nexpect: {final: weird}\nname: x\nscript:\n  check: [{fail: no, owner: waive}]\nbogus: 1\nproject:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 9: project.steps.draft.skip: yaml: unmarshal errors:\n  line 9: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nproject:\n  stepz: {}\nscript:\n  draft: done\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: line 3: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nscript:\n  draft: done\nproject: 5\nexpect: {final: weird}\nbogus: 1\nname: x\n",
+      "error": "<dir>/s.yaml: line 5: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [{fail: no, owner: waive}]\nexpect: {asks: x}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\nwork_item: x\nexpect: {final: weird}\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nbogus: 1\nexpect: {final: blocked, rewinds: 2}\nwork_item:\n  bdy: 1\nscript:\n  check: [{fail: no, owner: waive}]\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into string\n  line 2: field bogus not found in type simulate.Scenario\n  line 5: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nscript: [1]\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nexpect: {final: weird}\nname: [a]\nscript: [1]\nother: [1, 2]\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!seq into string\n  line 6: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 7: field other not found in type simulate.Scenario\n  line 9: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [done, {ask: q, answer: a}]\nname: x\nproject:\n  steps:\n    draft: {skip: true, by: human}\nwork_item:\n  bdy: 1\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 8: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: ~\nexpect: {final: weird}\nscript:\n  check: [{fail: no, owner: waive}]\nwork_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nexpect: {final: weird}\nscript:\n  draft: done\nother: [1, 2]\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 6: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 7: field other not found in type simulate.Scenario\n  line 9: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nname: x\nother: [1, 2]\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into simulate.WorkItem\n  line 3: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nproject: 5\nname: x\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: line 3: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject: ~\nexpect: {final: weird}\nother: [1, 2]\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 10: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nwork_item:\n  bdy: 1\nexpect: {steps: [nope]}\nproject:\n  steps:\n    draft: {skip: true, by: human}\nscript:\n  check: [done, {ask: q, answer: a}]\nname: [a]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field other not found in type simulate.Scenario\n  line 3: field bdy not found in type simulate.WorkItem\n  line 10: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nproject:\n  stepz: {}\nother: [1, 2]\nwork_item:\n  bdy: 1\nscript: [1]\n",
+      "error": "<dir>/s.yaml: line 3: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nother: [1, 2]\nexpect: {steps: [nope]}\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {asks: x}\nproject: 5\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: line 2: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nexpect: {asks: x}\nother: [1, 2]\nproject: 5\nwork_item:\n  attrs: [1]\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: line 4: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nproject: ~\nwork_item:\n  bdy: 1\nother: [1, 2]\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\n",
+      "error": "<dir>/s.yaml: line 7: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nscript:\n  check: [{fail: no, owner: waive}]\ndescription: d\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "d",
+        "goal": "",
+        "body": "",
+        "attrs": null,
+        "project": {
+          "publish": {
+            "skip": true,
+            "by": "",
+            "params": null
+          }
+        },
+        "script": {
+          "check": [
+            {
+              "kind": "fail",
+              "text": "no",
+              "owner": "waive",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": {
+          "steps": null,
+          "final": "blocked",
+          "asks": null,
+          "rewinds": 2
+        }
+      },
+      "problems": []
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nwork_item:\n  bdy: 1\nscript:\n  check: [{fail: no, owner: waive}]\nname: x\nproject:\n  stepz: {}\nbogus: 1\n",
+      "error": "<dir>/s.yaml: line 8: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\nwork_item:\n  attrs: [1]\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nscript:\n  check: [{fail: no, owner: waive}]\nwork_item:\n  attrs: [1]\nexpect: {final: weird}\nname: x\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nscript:\n  check: [done, {ask: q, answer: a}]\nwork_item:\n  bdy: 1\nexpect: {final: weird}\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 7: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: done\nother: [1, 2]\nname: x\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 3: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nscript: [1]\nexpect: {final: weird}\nwork_item:\n  bdy: 1\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 5: field bdy not found in type simulate.WorkItem\n  line 6: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nname: x\nexpect: {steps: [nope]}\nscript:\n  check: [{fail: no, owner: waive}]\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nscript:\n  check: [done, {ask: q, answer: a}]\nexpect: {steps: [nope]}\ndescription: d\nbogus: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into simulate.WorkItem\n  line 6: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nscript:\n  draft: [nope]\nwork_item:\n  bdy: 1\nbogus: 1\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  attrs: [1]\nproject:\n  steps:\n    draft: {skip: true, by: human}\nscript:\n  check: [done, {ask: q, answer: a}]\nother: [1, 2]\nname: x\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string]interface {}\n  line 8: field other not found in type simulate.Scenario\n  line 10: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nproject:\n  steps:\n    publish: {skip: true}\nscript:\n  check: [done, {ask: q, answer: a}]\nother: [1, 2]\nname: [a]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 7: field other not found in type simulate.Scenario\n  line 8: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: done\nproject:\n  stepz: {}\nexpect: {final: weird}\nwork_item:\n  attrs: [1]\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: line 4: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nwork_item: x\nproject: 5\nbogus: 1\nexpect: {final: blocked, rewinds: 2}\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: line 3: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nwork_item:\n  bdy: 1\nscript: [1]\nname: [a]\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 6: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nexpect: {steps: [nope]}\nother: [1, 2]\nproject:\n  stepz: {}\nscript:\n  check: [done, {ask: q, answer: a}]\n",
+      "error": "<dir>/s.yaml: line 5: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nname: x\nwork_item:\n  bdy: 1\nscript: [1]\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field other not found in type simulate.Scenario\n  line 4: field bdy not found in type simulate.WorkItem\n  line 5: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 6: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nname: x\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nbogus: 1\nscript:\n  check: [done, {ask: q, answer: a}]\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nbogus: 1\nscript:\n  check: [{fail: no, owner: waive}]\nwork_item:\n  bdy: 1\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field bogus not found in type simulate.Scenario\n  line 6: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {asks: x}\nname: x\nother: [1, 2]\nscript: [1]\nproject: ~\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into int\n  line 3: field other not found in type simulate.Scenario\n  line 4: cannot unmarshal !!seq into map[string][]simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [{fail: no, owner: waive}]\nproject:\n  steps:\n    publish: {skip: true}\nother: [1, 2]\nwork_item:\n  attrs: [1]\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 6: field other not found in type simulate.Scenario\n  line 8: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nproject:\n  steps:\n    publish: {skip: true}\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: line 6: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [{fail: no, owner: waive}]\nproject: 5\nname: x\nwork_item:\n  attrs: [1]\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: line 3: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nexpect: {final: blocked, rewinds: 2}\nother: [1, 2]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject: ~\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {asks: x}\nname: x\nscript:\n  draft: [nope]\nwork_item: x\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nexpect: {final: weird}\nproject: 5\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nbogus: 1\n",
+      "error": "<dir>/s.yaml: line 3: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: done\nname: [a]\nexpect: {final: weird}\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 3: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject: ~\nname: x\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: line 2: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: done\nother: [1, 2]\nname: [a]\nexpect: {final: weird}\nproject: ~\nwork_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 3: field other not found in type simulate.Scenario\n  line 4: cannot unmarshal !!seq into string\n  line 7: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\ndescription: d\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 4: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: weird}\nproject:\n  steps:\n    draft: {skip: true, by: human}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\ndescription: d\nscript: [1]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 10: cannot unmarshal !!seq into map[string][]simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: weird}\nproject: 5\nscript: [1]\nbogus: 1\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: line 2: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nexpect: {asks: x}\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nwork_item:\n  attrs: [1]\nscript:\n  check: [done, {ask: q, answer: a}]\nproject: ~\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project: 5\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nwork_item: x\nname: x\n",
+      "error": "<dir>/s.yaml: line 1: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [done, {ask: q, answer: a}]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject: ~\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "## Acceptance\n- it works — carried by draft\n",
+        "attrs": null,
+        "project": {},
+        "script": {
+          "check": [
+            {
+              "kind": "done",
+              "text": "",
+              "owner": "",
+              "answer": "",
+              "has_answer": false
+            },
+            {
+              "kind": "ask",
+              "text": "q",
+              "owner": "",
+              "answer": "a",
+              "has_answer": true
+            }
+          ]
+        },
+        "expect": null
+      },
+      "problems": []
+    },
+    {
+      "yaml": "bogus: 1\nexpect: {asks: x}\nproject:\n  stepz: {}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: line 4: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nbogus: 1\nexpect: {final: weird}\nscript:\n  check: [done, {ask: q, answer: a}]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nexpect: {steps: [nope]}\nother: [1, 2]\nwork_item:\n  attrs: [1]\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 7: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [{fail: no, owner: waive}]\nproject:\n  steps:\n    draft: {skip: true, by: human}\nname: x\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nexpect: {final: weird}\n",
+      "error": "",
+      "scenario": {
+        "name": "x",
+        "description": "",
+        "goal": "",
+        "body": "## Acceptance\n- it works — carried by draft\n",
+        "attrs": null,
+        "project": {
+          "draft": {
+            "skip": true,
+            "by": "human",
+            "params": null
+          }
+        },
+        "script": {
+          "check": [
+            {
+              "kind": "fail",
+              "text": "no",
+              "owner": "waive",
+              "answer": "",
+              "has_answer": false
+            }
+          ]
+        },
+        "expect": {
+          "steps": null,
+          "final": "weird",
+          "asks": null,
+          "rewinds": null
+        }
+      },
+      "problems": [
+        "project.steps.draft.skip: draft is not skippable in lane lane",
+        "project.steps.draft.by: draft is not human_mergeable in lane lane",
+        "expect.final: \"weird\" is none of completed, failed_gate, cancelled, blocked, awaiting_owner"
+      ]
+    },
+    {
+      "yaml": "work_item: x\nname: [a]\nscript:\n  draft: [nope]\nproject:\n  steps:\n    publish: {skip: true}\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nwork_item:\n  attrs: [1]\nscript:\n  draft: done\ndescription: d\nbogus: 1\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!seq into map[string]interface {}\n  line 7: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 9: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [done, {ask: q, answer: a}]\nexpect: {final: blocked, rewinds: 2}\nother: [1, 2]\nname: [a]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 4: field other not found in type simulate.Scenario\n  line 5: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {asks: x}\nwork_item: x\nscript:\n  check: [{fail: no, owner: waive}]\nname: [a]\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into int\n  line 2: cannot unmarshal !!str `x` into simulate.WorkItem\n  line 5: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nproject: 5\nother: [1, 2]\nwork_item:\n  attrs: [1]\nscript:\n  draft: done\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: line 2: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nexpect: {steps: [nope]}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject: ~\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nscript: [1]\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field other not found in type simulate.Scenario\n  line 2: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 4: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [done, {ask: q, answer: a}]\nname: x\nwork_item: x\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 5: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: weird}\nname: x\nproject:\n  steps:\n    draft: {skip: maybe}\nscript: [1]\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: line 5: project.steps.draft.skip: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nscript:\n  check: [done, {ask: q, answer: a}]\ndescription: d\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nproject:\n  steps:\n    publish: {skip: true}\nexpect: {asks: x}\nwork_item:\n  attrs: [1]\ndescription: d\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 5: cannot unmarshal !!str `x` into int\n  line 7: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nproject:\n  steps:\n    publish: {skip: true}\nwork_item:\n  bdy: 1\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 8: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nscript:\n  draft: [nope]\nname: x\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nexpect: {final: weird}\nwork_item: x\nproject: 5\nname: x\n",
+      "error": "<dir>/s.yaml: line 3: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nscript: [1]\nwork_item:\n  attrs: [1]\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 4: cannot unmarshal !!seq into map[string]interface {}\n  line 5: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nscript:\n  check: [{fail: no, owner: waive}]\nexpect: {steps: [nope]}\nname: [a]\nother: [1, 2]\nwork_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 7: cannot unmarshal !!seq into string\n  line 8: field other not found in type simulate.Scenario\n  line 9: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nname: [a]\nwork_item:\n  attrs: [1]\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 2: cannot unmarshal !!seq into string\n  line 4: cannot unmarshal !!seq into map[string]interface {}\n  line 5: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nproject: 5\nscript: [1]\ndescription: d\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: line 2: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{fail: x}, {done: a, owner: b}]\nname: x\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nbogus: 1\nproject: ~\n",
+      "error": "<dir>/s.yaml: line 2: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: done\nbogus: 1\nproject: ~\nname: [a]\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 3: field bogus not found in type simulate.Scenario\n  line 5: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nscript:\n  draft: done\nproject: ~\nexpect: {final: weird}\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into string\n  line 3: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 6: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\nexpect: {steps: [nope]}\ndescription: d\nproject:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nexpect: {final: blocked, rewinds: 2}\nproject: ~\nwork_item:\n  bdy: 1\ndescription: d\nscript:\n  check: [done, {ask: q, answer: a}]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field other not found in type simulate.Scenario\n  line 5: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nscript:\n  draft: [nope]\nproject:\n  stepz: {}\nexpect: {final: blocked, rewinds: 2}\nbogus: 1\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\n",
+      "error": "<dir>/s.yaml: line 3: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nother: [1, 2]\nname: x\nwork_item:\n  attrs: [1]\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 7: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nscript: [1]\nproject: 5\ndescription: d\nwork_item:\n  bdy: 1\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: line 3: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nother: [1, 2]\nscript:\n  draft: [nope]\nwork_item: x\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 4: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nexpect: {asks: x}\nbogus: 1\nscript:\n  check: [{fail: no, owner: waive}]\nwork_item:\n  attrs: [1]\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `x` into int\n  line 3: field bogus not found in type simulate.Scenario\n  line 7: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nwork_item: x\nscript:\n  check: [done, {ask: q, answer: a}]\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `x` into simulate.WorkItem\n  line 5: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject:\n  steps:\n    draft: {skip: true, by: human}\n",
+      "error": "<dir>/s.yaml: line 2: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\ndescription: d\nwork_item:\n  bdy: 1\nexpect: {steps: [nope]}\nscript:\n  check: [done, {ask: q, answer: a}]\nbogus: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 6: field bdy not found in type simulate.WorkItem\n  line 10: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nbogus: 1\nexpect: {asks: x}\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field bogus not found in type simulate.Scenario\n  line 3: cannot unmarshal !!str `x` into int\n  line 5: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nproject:\n  steps:\n    publish: {skip: true}\nexpect: {asks: x}\nname: x\nscript:\n  check: [{fail: no, owner: waive}]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field other not found in type simulate.Scenario\n  line 5: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nproject:\n  stepz: {}\nscript:\n  draft: [nope]\nother: [1, 2]\nname: [a]\n",
+      "error": "<dir>/s.yaml: line 3: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: true, by: human}\nwork_item:\n  attrs: [1]\nname: [a]\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!seq into map[string]interface {}\n  line 6: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nname: [a]\nexpect: {final: weird}\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\n",
+      "error": "<dir>/s.yaml: line 5: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\ndescription: d\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nwork_item:\n  bdy: 1\nexpect: {final: weird}\n",
+      "error": "<dir>/s.yaml: line 6: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {steps: [nope]}\nwork_item: x\nname: x\nscript:\n  draft: [nope]\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 5: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nbogus: 1\nscript:\n  check: [{fail: no, owner: waive}]\nexpect: {final: weird}\nwork_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field bogus not found in type simulate.Scenario\n  line 6: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nname: x\nproject:\n  steps:\n    draft: {skip: true, by: human}\nscript:\n  check: [done, {ask: q, answer: a}]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nproject:\n  stepz: {}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\ndescription: d\nexpect: {final: blocked, rewinds: 2}\n",
+      "error": "<dir>/s.yaml: line 3: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nscript:\n  check: [{fail: no, owner: waive}]\nproject: ~\nwork_item:\n  bdy: 1\nexpect: {final: blocked, rewinds: 2}\nname: [a]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field bogus not found in type simulate.Scenario\n  line 6: field bdy not found in type simulate.WorkItem\n  line 8: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nother: [1, 2]\nscript: [1]\nwork_item:\n  attrs: [1]\nname: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field other not found in type simulate.Scenario\n  line 3: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 5: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{fail: x}, {done: a, owner: b}]\nexpect: {asks: x}\nproject: ~\nname: x\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: line 2: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nexpect: {steps: [nope]}\nother: [1, 2]\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 5: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nexpect: {steps: [nope]}\nproject:\n  steps:\n    draft: {skip: true, by: human}\nbogus: 1\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: line 8: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  check: [{fail: no, owner: waive}]\nexpect: {final: blocked, rewinds: 2}\nproject:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 11: project.steps.draft.skip: yaml: unmarshal errors:\n  line 11: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\nwork_item:\n  attrs: [1]\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nother: [1, 2]\nexpect: {steps: [nope]}\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject: ~\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into string\n  line 2: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nexpect: {final: weird}\nwork_item:\n  attrs: [1]\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 6: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nother: [1, 2]\nname: x\nproject: 5\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: line 5: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nscript:\n  check: [{fail: no, owner: waive}]\nname: [a]\nproject:\n  stepz: {}\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: line 7: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 6: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nscript: [1]\nexpect: {asks: x}\nwork_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field bogus not found in type simulate.Scenario\n  line 2: cannot unmarshal !!seq into map[string][]simulate.Outcome\n  line 3: cannot unmarshal !!str `x` into int\n  line 4: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nwork_item: x\nexpect: {final: blocked, rewinds: 2}\nbogus: 1\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!str `x` into simulate.WorkItem\n  line 6: field bogus not found in type simulate.Scenario\n  line 8: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  check: [{fail: no, owner: waive}]\nwork_item: x\nproject:\n  stepz: {}\nexpect: {final: weird}\nname: x\nbogus: 1\n",
+      "error": "<dir>/s.yaml: line 5: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nproject:\n  stepz: {}\nwork_item:\n  bdy: 1\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: line 3: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nscript:\n  check: [{fail: no, owner: waive}]\nwork_item:\n  bdy: 1\nproject:\n  steps:\n    publish: {skip: true}\nexpect: {asks: x}\nother: [1, 2]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into string\n  line 5: field bdy not found in type simulate.WorkItem\n  line 9: cannot unmarshal !!str `x` into int\n  line 10: field other not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {steps: [nope]}\nproject: 5\nscript:\n  check: [{fail: no, owner: waive}]\nbogus: 1\n",
+      "error": "<dir>/s.yaml: line 2: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: maybe}\nscript:\n  check: [done, {ask: q, answer: a}]\nname: x\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft.skip: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nwork_item: x\nname: x\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject: 5\n",
+      "error": "<dir>/s.yaml: line 5: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nproject:\n  steps:\n    draft: {skip: maybe}\nwork_item:\n  bdy: 1\nother: [1, 2]\nscript:\n  check: [{fail: no, owner: waive}]\n",
+      "error": "<dir>/s.yaml: line 4: project.steps.draft.skip: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  bdy: 1\nscript:\n  check: [done, {ask: q, answer: a}]\nproject:\n  steps:\n    draft: {skip: true, by: human}\nexpect: {final: weird}\nname: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nexpect: {final: weird}\n",
+      "error": "",
+      "scenario": {
+        "name": "s",
+        "description": "",
+        "goal": "",
+        "body": "## Acceptance\n- it works — carried by draft\n",
+        "attrs": null,
+        "project": {},
+        "script": null,
+        "expect": {
+          "steps": null,
+          "final": "weird",
+          "asks": null,
+          "rewinds": null
+        }
+      },
+      "problems": [
+        "expect.final: \"weird\" is none of completed, failed_gate, cancelled, blocked, awaiting_owner"
+      ]
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nwork_item: x\nexpect: {steps: [nope]}\ndescription: d\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\nbogus: 1\nexpect: {asks: x}\nproject:\n  steps:\n    draft: {skip: true, by: human}\nwork_item: x\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nname: [a]\nother: [1, 2]\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 3: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nexpect: {asks: x}\nwork_item:\n  bdy: 1\nname: x\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!str `x` into int\n  line 6: field bdy not found in type simulate.WorkItem\n  line 9: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  draft: done\nname: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 6: cannot unmarshal !!str `done` into []simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nscript:\n  check: [{fail: no, owner: waive}]\nbogus: 1\nexpect: {asks: x}\nproject: ~\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 4: field bogus not found in type simulate.Scenario\n  line 5: cannot unmarshal !!str `x` into int",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nscript:\n  draft: done\nname: x\nexpect: {final: weird}\nproject:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 8: project.steps.draft.skip: yaml: unmarshal errors:\n  line 8: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nbogus: 1\nproject: ~\nexpect: {steps: [nope]}\nscript: [1]\nname: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into simulate.WorkItem\n  line 2: field bogus not found in type simulate.Scenario\n  line 5: cannot unmarshal !!seq into map[string][]simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: done\nname: [a]\nbogus: 1\nwork_item: x\nproject: ~\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!str `done` into []simulate.Outcome\n  line 3: cannot unmarshal !!seq into string\n  line 4: field bogus not found in type simulate.Scenario\n  line 5: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: true, by: human}\nwork_item:\n  attrs: [1]\nbogus: 1\nexpect: {steps: [nope]}\nname: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!seq into map[string]interface {}\n  line 6: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {asks: x}\nbogus: 1\nproject:\n  steps:\n    draft: {skip: maybe}\nname: [a]\n",
+      "error": "<dir>/s.yaml: line 5: project.steps.draft.skip: yaml: unmarshal errors:\n  line 5: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nscript:\n  draft: [nope]\nproject: ~\nexpect: {asks: x}\nwork_item:\n  bdy: 1\nname: x\n",
+      "error": "<dir>/s.yaml: line 3: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "expect: {final: blocked, rewinds: 2}\nproject:\n  stepz: {}\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nother: [1, 2]\ndescription: d\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: line 3: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nscript:\n  check: [{fail: no, owner: waive}]\nwork_item: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 4: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: maybe}\nbogus: 1\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nexpect: {asks: x}\n",
+      "error": "<dir>/s.yaml: line 3: project.steps.draft.skip: yaml: unmarshal errors:\n  line 3: cannot unmarshal !!str `maybe` into bool",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "other: [1, 2]\nwork_item:\n  bdy: 1\nname: [a]\nproject:\n  steps:\n    draft: {skip: true, by: human}\nexpect: {steps: [nope]}\nscript:\n  draft: [nope]\n",
+      "error": "<dir>/s.yaml: line 10: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nwork_item:\n  bdy: 1\nbogus: 1\nscript:\n  check: [done, {ask: q, answer: a}]\nname: [a]\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "description: d\nscript: [1]\nexpect: {final: weird}\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string][]simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nscript:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject:\n  steps:\n    draft: {skip: maybe}\n",
+      "error": "<dir>/s.yaml: line 3: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    publish: {skip: true}\nbogus: 1\nwork_item: x\nscript:\n  check: [done, {ask: q, answer: a}]\nexpect: {final: weird}\nname: x\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 4: field bogus not found in type simulate.Scenario\n  line 5: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nscript:\n  check: [{fail: no, owner: waive}]\nexpect: {final: blocked, rewinds: 2}\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into string",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nexpect: {steps: [nope]}\ndescription: d\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 5: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "bogus: 1\nexpect: {final: blocked, rewinds: 2}\nname: [a]\nwork_item:\n  bdy: 1\nproject:\n  steps:\n    publish: {skip: true}\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: field bogus not found in type simulate.Scenario\n  line 3: cannot unmarshal !!seq into string\n  line 5: field bdy not found in type simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nbogus: 1\nwork_item:\n  attrs: [1]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: field bogus not found in type simulate.Scenario\n  line 4: cannot unmarshal !!seq into map[string]interface {}",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script: [1]\nbogus: 1\nname: [a]\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 5: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{fail: x}, {done: a, owner: b}]\nname: [a]\nexpect: {final: weird}\nbogus: 1\nwork_item:\n  bdy: 1\n",
+      "error": "<dir>/s.yaml: line 2: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: x\nwork_item: x\nbogus: 1\nscript:\n  check: [done, {ask: q, answer: a}]\nexpect: {asks: x}\nproject:\n  stepz: {}\n",
+      "error": "<dir>/s.yaml: line 8: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item: x\nexpect: {final: blocked, rewinds: 2}\nscript:\n  check: [done, {ask: q, answer: a}]\ndescription: d\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!str `x` into simulate.WorkItem",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [nope]\nwork_item:\n  bdy: 1\ndescription: d\nbogus: 1\n",
+      "error": "<dir>/s.yaml: line 2: \"nope\" is no outcome (a bare outcome is done; the others are mappings: {fail: <reason>}, {blocked: <reason>}, {ask: <question>})",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  attrs: [1]\nscript: [1]\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string]interface {}\n  line 3: cannot unmarshal !!seq into map[string][]simulate.Outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nscript:\n  draft: [nope]\nexpect: {steps: [nope]}\ndescription: d\nwork_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "script:\n  draft: [{fail: x}, {done: a, owner: b}]\nproject:\n  stepz: {}\nname: [a]\nother: [1, 2]\nexpect: {steps: [nope]}\n",
+      "error": "<dir>/s.yaml: line 2: owner is no key of a done outcome",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "work_item:\n  body: |\n    ## Acceptance\n    - it works — carried by draft\nscript:\n  draft: done\nexpect: {final: weird}\nproject: 5\nname: x\n",
+      "error": "<dir>/s.yaml: line 8: project is a mapping",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "name: [a]\nscript:\n  check: [done, {ask: q, answer: a}]\nexpect: {steps: [nope]}\nbogus: 1\nproject: ~\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 1: cannot unmarshal !!seq into string\n  line 5: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  steps:\n    draft: {skip: true, by: human}\nscript:\n  check: [done, {ask: q, answer: a}]\ndescription: d\nexpect: {asks: x}\nbogus: 1\n",
+      "error": "<dir>/s.yaml: yaml: unmarshal errors:\n  line 7: cannot unmarshal !!str `x` into int\n  line 8: field bogus not found in type simulate.Scenario",
+      "scenario": null,
+      "problems": null
+    },
+    {
+      "yaml": "project:\n  stepz: {}\nexpect: {asks: x}\nname: x\nscript:\n  draft: done\n",
+      "error": "<dir>/s.yaml: line 2: project takes steps, not stepz",
+      "scenario": null,
+      "problems": null
+    }
+  ]
+}

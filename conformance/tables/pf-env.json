@@ -1,0 +1,472 @@
+{
+  "comment": "The PF_* environment variables the Go tree names (polyforge#286 dev.29 A0). Written by PF_WRITE_CONTRACT_TABLES=1 go test ./conformance/go/contracttables (from the repository root), then node packages/pf-core/scripts/gen-contract.ts.",
+  "scope": "non-test Go files under cmd/ and internal/ (testdata skipped): a string literal that is exactly PF_NAME or PF_NAME= (a child's environment entry); plus every PF_* token of the non-test, non-markdown, non-Go files under internal/ (the embedded step-agent assets), role asset",
+  "vars": [
+    {
+      "name": "PF_API_KEY",
+      "sites": [
+        {
+          "site": "internal/polyforge/cli/cli.go:697",
+          "role": "ref"
+        }
+      ]
+    },
+    {
+      "name": "PF_BIN",
+      "sites": [
+        {
+          "site": "internal/polyforge/cli/verbs_supervise.go:251",
+          "role": "ref"
+        },
+        {
+          "site": "internal/polyforge/cli/verbs_supervise.go:256",
+          "role": "child-env"
+        }
+      ]
+    },
+    {
+      "name": "PF_CAPSULE",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:159",
+          "role": "const:EnvCapsule"
+        },
+        {
+          "site": "internal/testenv/testenv.go:179",
+          "role": "ref"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/guard/index.ts:161",
+          "role": "asset"
+        }
+      ]
+    },
+    {
+      "name": "PF_CELL",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:191",
+          "role": "const:EnvCell"
+        },
+        {
+          "site": "internal/testenv/testenv.go:179",
+          "role": "ref"
+        }
+      ]
+    },
+    {
+      "name": "PF_CELL_SERVER",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:192",
+          "role": "const:EnvCellServer"
+        },
+        {
+          "site": "internal/testenv/testenv.go:179",
+          "role": "ref"
+        }
+      ]
+    },
+    {
+      "name": "PF_CELL_TARGETS",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:194",
+          "role": "const:EnvCellTargets"
+        },
+        {
+          "site": "internal/testenv/testenv.go:179",
+          "role": "ref"
+        }
+      ]
+    },
+    {
+      "name": "PF_CONTAINER_ENGINE",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:172",
+          "role": "const:EnvContainerEngine"
+        }
+      ]
+    },
+    {
+      "name": "PF_CRASH_AT",
+      "sites": [
+        {
+          "site": "internal/polyforge/crashpoint/crashpoint.go:14",
+          "role": "const:EnvVar"
+        }
+      ]
+    },
+    {
+      "name": "PF_DAEMON_ID",
+      "sites": [
+        {
+          "site": "internal/polyforge/cli/stepctx.go:24",
+          "role": "const:stepDaemonIDEnv"
+        },
+        {
+          "site": "internal/polyforge/daemon/main.go:54",
+          "role": "read"
+        },
+        {
+          "site": "internal/polyforge/runtime/claudespawn.go:363",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/runtime/cleanup.go:552",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/runtime/spawn.go:248",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepproc.go:82",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/runtime/taskproc.go:43",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/summarize/dispatch.go:261",
+          "role": "ref"
+        },
+        {
+          "site": "internal/polyforge/task/dispatch.go:224",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/testenv/testenv.go:179",
+          "role": "ref"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/subagent/index.ts:125",
+          "role": "asset"
+        }
+      ]
+    },
+    {
+      "name": "PF_DAEMON_SOCKET",
+      "sites": [
+        {
+          "site": "internal/polyforge/cli/config.go:522",
+          "role": "read"
+        },
+        {
+          "site": "internal/polyforge/cli/profile.go:207",
+          "role": "read"
+        },
+        {
+          "site": "internal/polyforge/cli/verbs_config.go:301",
+          "role": "ref"
+        },
+        {
+          "site": "internal/polyforge/daemon/main.go:104",
+          "role": "read"
+        },
+        {
+          "site": "internal/polyforge/runtime/claudespawn.go:366",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/runtime/spawn.go:257",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/summarize/dispatch.go:261",
+          "role": "ref"
+        },
+        {
+          "site": "internal/polyforge/task/dispatch.go:226",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/testenv/testenv.go:179",
+          "role": "ref"
+        }
+      ]
+    },
+    {
+      "name": "PF_DEPLOY_ENV",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:193",
+          "role": "const:EnvDeployEnv"
+        },
+        {
+          "site": "internal/testenv/testenv.go:179",
+          "role": "ref"
+        }
+      ]
+    },
+    {
+      "name": "PF_LANE_DIR",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:160",
+          "role": "const:EnvLaneDir"
+        }
+      ]
+    },
+    {
+      "name": "PF_PARAM_",
+      "prefix": true,
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:236",
+          "role": "const:EnvParamPrefix"
+        }
+      ]
+    },
+    {
+      "name": "PF_PROFILE",
+      "sites": [
+        {
+          "site": "internal/polyforge/cli/profile.go:57",
+          "role": "const:profileEnv"
+        }
+      ]
+    },
+    {
+      "name": "PF_PYTHON",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:162",
+          "role": "const:EnvPython"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/guard/index.ts:92",
+          "role": "asset"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/guard/rules.ts:869",
+          "role": "asset"
+        }
+      ]
+    },
+    {
+      "name": "PF_ROUND",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:143",
+          "role": "const:EnvRound"
+        }
+      ]
+    },
+    {
+      "name": "PF_SCRATCH_DIR",
+      "sites": [
+        {
+          "site": "internal/polyforge/workspace/scratch_task.go:30",
+          "role": "const:EnvScratchDir"
+        }
+      ]
+    },
+    {
+      "name": "PF_SCRATCH_RAW_DIR",
+      "sites": [
+        {
+          "site": "internal/polyforge/workspace/scratch_task.go:31",
+          "role": "const:EnvScratchRawDir"
+        }
+      ]
+    },
+    {
+      "name": "PF_SERVER",
+      "sites": [
+        {
+          "site": "internal/polyforge/cli/cli.go:697",
+          "role": "ref"
+        }
+      ]
+    },
+    {
+      "name": "PF_SHARED_DIR",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:161",
+          "role": "const:EnvSharedDir"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/guard/index.ts:87",
+          "role": "asset"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/guard/index.ts:162",
+          "role": "asset"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/guard/rules.ts:869",
+          "role": "asset"
+        }
+      ]
+    },
+    {
+      "name": "PF_SPAWN",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:148",
+          "role": "const:EnvSpawn"
+        }
+      ]
+    },
+    {
+      "name": "PF_STEP",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:147",
+          "role": "const:EnvStep"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/guard/index.ts:160",
+          "role": "asset"
+        }
+      ]
+    },
+    {
+      "name": "PF_SUBAGENT_ID",
+      "sites": [
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/subagent/index.ts:58",
+          "role": "asset"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/subagent/index.ts:123",
+          "role": "asset"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/subagent/index.ts:610",
+          "role": "asset"
+        }
+      ]
+    },
+    {
+      "name": "PF_SUBAGENT_KILL_WAIT_MS",
+      "sites": [
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/subagent/index.ts:48",
+          "role": "asset"
+        }
+      ]
+    },
+    {
+      "name": "PF_SUBAGENT_TERM_GRACE_MS",
+      "sites": [
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/subagent/index.ts:47",
+          "role": "asset"
+        }
+      ]
+    },
+    {
+      "name": "PF_TASK_ID",
+      "sites": [
+        {
+          "site": "internal/aihub/migrate.go:306",
+          "role": "ref"
+        },
+        {
+          "site": "internal/polyforge/cli/stepctx.go:66",
+          "role": "read"
+        },
+        {
+          "site": "internal/polyforge/cli/stepctx.go:94",
+          "role": "read"
+        },
+        {
+          "site": "internal/polyforge/cli/verbs_aihub.go:1730",
+          "role": "read"
+        },
+        {
+          "site": "internal/polyforge/runtime/taskproc.go:41",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/runtime/taskproc.go:42",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/task/dispatch.go:224",
+          "role": "child-env"
+        }
+      ]
+    },
+    {
+      "name": "PF_TOOL_WINDOW_MS",
+      "sites": [
+        {
+          "site": "internal/common/spawn/spawn.go:137",
+          "role": "const:EnvToolWindow"
+        }
+      ]
+    },
+    {
+      "name": "PF_USER_ID",
+      "sites": [
+        {
+          "site": "internal/polyforge/cli/config.go:525",
+          "role": "read"
+        },
+        {
+          "site": "internal/polyforge/cli/verbs_config.go:308",
+          "role": "ref"
+        }
+      ]
+    },
+    {
+      "name": "PF_WI_ID",
+      "sites": [
+        {
+          "site": "internal/aihub/migrate.go:306",
+          "role": "ref"
+        },
+        {
+          "site": "internal/polyforge/cli/stepctx.go:23",
+          "role": "const:stepMarkerEnv"
+        },
+        {
+          "site": "internal/polyforge/daemon/ensure.go:95",
+          "role": "read"
+        },
+        {
+          "site": "internal/polyforge/daemon/main.go:54",
+          "role": "read"
+        },
+        {
+          "site": "internal/polyforge/runtime/claudespawn.go:363",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/runtime/cleanup.go:552",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/runtime/spawn.go:245",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepproc.go:80",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepproc.go:81",
+          "role": "child-env"
+        },
+        {
+          "site": "internal/polyforge/summarize/dispatch.go:261",
+          "role": "ref"
+        },
+        {
+          "site": "internal/testenv/testenv.go:179",
+          "role": "ref"
+        },
+        {
+          "site": "internal/polyforge/runtime/stepagentassets/extensions/subagent/index.ts:124",
+          "role": "asset"
+        }
+      ]
+    }
+  ]
+}

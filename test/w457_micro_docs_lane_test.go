@@ -46,6 +46,7 @@ var w457MicroPaths = []string{
 	"docs/user-guide.md",
 	"docs/workstation.md",
 	"docs/zh.md",
+	"docs/zh/*.md",
 	"docs/reference/*.md",
 	"docs/design/polyforge-vnext/*.md",
 	"docs/design/polyforge-vnext/archive/*.md",

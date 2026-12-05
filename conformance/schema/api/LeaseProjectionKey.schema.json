@@ -1,0 +1,25 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/LeaseProjectionKey.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "branch": {
+      "type": "string"
+    },
+    "position": {
+      "type": "integer"
+    },
+    "repo": {
+      "type": "string"
+    },
+    "since": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "branch",
+    "position",
+    "repo"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.LeaseProjectionKey",
+  "type": "object"
+}

@@ -85,6 +85,12 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "-p" {
+		// polyforge#286 R6: an opted-in task dispatch (FAKEPI_PLANS/task.json,
+		// PF_TASK_ID, pi's json mode) is the task persona (task.go)
+		if pl := taskDispatchPlan(); pl != nil {
+			runTask(pl)
+			return
+		}
 		// polyforge#224: a -p process with NO step identity (no PF_WI_ID;
 		// a claude step spawn always carries --session-id/--resume) is the
 		// daemon's one-shot summarize dispatch — pi -p --model <m> /
@@ -287,6 +293,13 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 		// (possibly from another harness) carries the previous
 		// transcript as read-only reference
 		"prompt_has_reference": strings.Contains(message, "Previous attempt (read-only reference)"),
+		// the trace of what the agent was handed (polyforge#286 R11):
+		// size, digest and the level-1 headings (the prompt's parts) —
+		// the full text of the dispatch's initial prompt is beside the
+		// journal (fakepi-prompt-<N>.txt), every prompt in the transcript
+		"prompt_bytes":    len(message),
+		"prompt_sha256":   promptDigest(message),
+		"prompt_headings": promptHeadings(message),
 	})
 	drv.appendTranscript(map[string]any{"t": "user", "at": nowStamp(), "n_in_session": drv.promptsSeen, "text": message})
 	// the prompt handed to the model is a user message in the stream

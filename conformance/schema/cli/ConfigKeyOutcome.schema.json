@@ -1,0 +1,24 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/ConfigKeyOutcome.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "class": {
+      "type": "string"
+    },
+    "detail": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "key",
+    "status"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.ConfigKeyOutcome",
+  "type": "object"
+}

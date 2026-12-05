@@ -1,6 +1,5 @@
 // carries: docs/reference/commands.md, docs/workstation.md, docs/upgrade.md,
-// skills/polyforge/verbs/supervise.md, skills/polyforge/verbs/doctor.md,
-// test/w254_docs_set_acceptance_test.go, dist/workstation/entrypoint.sh,
+// test/w254_docs_set_acceptance_test.go,
 // internal/polyforge/supervisor/supervise.go
 
 package test
@@ -12,7 +11,11 @@ package test
 // the image's components current (and the pre-#162 refusal), the
 // workstation doc names the base pf's absolute path, and
 // docs/upgrade.md's appended section is the last one with its line in
-// the byte-identity pin's list.
+// the byte-identity pin's list. polyforge#286 dev.29 deletes `pf supervise`,
+// the doctor's install-layout rows and `--fix-install-layout` (the
+// workstation launcher keeps the station running; cut-list D7), so the
+// routing skill's supervise fragment and doctor layout rows are no longer
+// pinned here.
 
 import (
 	"strings"
@@ -20,65 +23,14 @@ import (
 )
 
 func TestPF175RuntimePathsContract(t *testing.T) {
-	// the supervise verb doc: the 75 semantics and the current paths
-	supervise := pf101Read(t, "skills/polyforge/verbs/supervise.md")
-	for _, want := range []string{
-		"exits 75 (the restart-for-an-upgrade",
-		"no failure backoff",
-		"/components/current/bin/pf",
-		"/usr/local/libexec/polyforge/pf",
-	} {
-		if !strings.Contains(supervise, want) {
-			t.Errorf("skills/polyforge/verbs/supervise.md lacks %q", want)
-		}
-	}
-
-	// the commands reference's supervise section: the same facts
+	// dev.29 removed `pf supervise`, `pf components` and the doctor's
+	// install-layout fix (plan-arch §4.2, cut-list D7; polyforge#286): the
+	// commands reference no longer carries their sections or rows — the
+	// v0.2.x image's facts stay on docs/workstation.md, its record.
 	commands := pf101Read(t, "docs/reference/commands.md")
-	for _, want := range []string{
-		"exiting 75 (the restart-for-an-upgrade",
-		"no failure backoff",
-		"/components/current/bin/pf",
-		"/components/current/workflows",
-		"/components/current/pi-web",
-	} {
-		if !strings.Contains(commands, want) {
-			t.Errorf("docs/reference/commands.md lacks %q", want)
-		}
-	}
-
-	// the doctor verb doc's layout rows name the image's components
-	// current and the pre-#162 refusal
-	doctor := pf101Read(t, "skills/polyforge/verbs/doctor.md")
-	for _, want := range []string{
-		"/components/current/skills/polyforge",
-		"/components/current",
-		"pre-#162",
-	} {
-		if !strings.Contains(doctor, want) {
-			t.Errorf("skills/polyforge/verbs/doctor.md lacks %q", want)
-		}
-	}
-
-	// the commands reference's doctor row: --fix-install-layout's
-	// image-side behavior (review r1#4)
-	for _, want := range []string{
-		"in the image the row's fix names the components volume, never `tools/install.sh`",
-		"/components/current/skills/polyforge",
-	} {
-		if !strings.Contains(commands, want) {
-			t.Errorf("docs/reference/commands.md lacks %q (the doctor --fix-install-layout image side)", want)
-		}
-	}
-
-	// the doctor verb doc: the --fix-install-layout section and the pi
-	// row's warn cell name the image side too (review r1#4)
-	for _, want := range []string{
-		"creates the link to the machine's current skill",
-		"the first boot's seed install into the components volume",
-	} {
-		if !strings.Contains(doctor, want) {
-			t.Errorf("skills/polyforge/verbs/doctor.md lacks %q (the --fix-install-layout / pi-row image side)", want)
+	for _, gone := range []string{"## `pf supervise`", "## `pf components`", "--fix-install-layout"} {
+		if strings.Contains(commands, gone) {
+			t.Errorf("docs/reference/commands.md still carries %q, which dev.29 removed", gone)
 		}
 	}
 

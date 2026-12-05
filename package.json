@@ -10,9 +10,25 @@
     "skills": [
       "./skills/polyforge",
       "./skills/output-format"
-    ],
-    "extensions": [
-      "./skills/polyforge/extensions/pf-chat.ts"
     ]
+  },
+  "workspaces": [
+    "apps/client",
+    "apps/workstation/service",
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:unit": "npm run test:unit --workspaces --if-present",
+    "test:station": "tools/test-station.sh",
+    "test:browser": "tools/netns-run.sh npm run test:browser -w apps/client --",
+    "test:e2e": "tools/netns-run.sh npm run test:e2e:workstation -w apps/client",
+    "build:pf": "npm run build -w @polyforge/pf-cli",
+    "check": "npm run typecheck && npm run test:unit && npm run test:station && make aihub-check"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.21",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
   }
 }

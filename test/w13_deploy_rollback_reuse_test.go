@@ -4,9 +4,9 @@ package test
 // running version without a GHCR image (polyforge#13).
 //
 // The old path always built the rollback image on the server, naming the
-// saved old binary `aihub` in the build context - while every release since
-// the consolidation ships a deploy/Dockerfile whose COPY source is `pf`, so
-// the build failed with "file not found in build context: pf". The running
+// saved old binary `aihub` in the build context - while every v0.2.x release
+// (the consolidated pf) ships a deploy/Dockerfile whose COPY source is `pf`,
+// so the build failed with "file not found in build context: pf". The running
 // container's image is the rollback image that is actually wanted: it is
 // reused (docker tag <image ID> polyforge/aihub:<old>) when its probed
 // version equals the running version, and only when that check fails does
@@ -26,15 +26,17 @@ import (
 )
 
 // TestW13ReuseRunningImageWhenNoGHCR: the reported defect, end to end - a
-// server running v0.2.0-candidate.40c886f0 (pf layout, no GHCR image for
-// that release) deploys v0.2.0 successfully, reusing the running image.
+// server running v0.2.0-candidate.40c886f0 (the v0.2.x pf layout, no GHCR
+// image for that release) deploys v0.2.0 successfully, reusing the running
+// image.
 // Red on the unfixed tree: the legacy build names the saved binary `aihub`
 // while the old release's Dockerfile copies `pf` - "file not found in build
 // context: pf".
 func TestW13ReuseRunningImageWhenNoGHCR(t *testing.T) {
 	const old = "v0.2.0-candidate.40c886f0"
 	d := newDeployWorld(t, old)
-	d.setRunningLayout("pf")      // the running image is consolidated (only /pf)
+	d.setRunningLayout("pf")      // the running image is a v0.2.x one (only /pf)
+	d.v02x[old] = true            // and so is its release
 	d.release(old, false, "", "") // the running version has no GHCR image
 	d.release("v0.2.0", true, digNew, digNew)
 	out, err := d.run("", "v0.2.0", "--confirm", "v0.2.0")
@@ -80,6 +82,7 @@ func TestW13ReuseNeedsNoLocalOldTag(t *testing.T) {
 	const old = "v2.2.0"
 	d := newDeployWorld(t, old)
 	d.setRunningLayout("pf")
+	d.v02x[old] = true
 	d.release(old, false, "", "") // no GHCR image for the running version
 	d.release("v2.3.0", true, digNew, digNew)
 	d.git("tag", "-d", old) // the deployer clone never fetched the running version's tag
@@ -113,6 +116,7 @@ func TestW13ExistingRollbackImagePrintsBothIDs(t *testing.T) {
 	const exid = "sha256:alreadyexistingrollbackimageid000000000000000000000"
 	d := newDeployWorld(t, old)
 	d.setRunningLayout("pf")
+	d.v02x[old] = true
 	d.release(old, false, "", "") // no GHCR image for the running version
 	d.release("v2.3.0", true, digNew, digNew)
 	// the server already holds polyforge/aihub:<old>: a DIFFERENT image than
@@ -169,20 +173,20 @@ func TestW13FallbackBuildUsesTheOldDockerfilesCopyName(t *testing.T) {
 		legacy bool
 		target string
 	}{
-		// consolidated old release: its Dockerfile copies `pf`
+		// v0.2.x old release: its Dockerfile copies `pf`
 		{"pf-dockerfile", "v0.2.0-candidate.40c886f0", "pf", false, "v0.2.0"},
 		// pre-consolidation old release: its Dockerfile copies `aihub`
 		{"aihub-dockerfile", "v2.2.0", "aihub", true, "v2.3.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newDeployWorld(t, tc.old)
-			d.legacy[tc.old] = tc.legacy
 			if tc.legacy {
 				d.setRunningLayout("aihub")
 				d.tagLegacy(tc.old)
 			} else {
 				d.setRunningLayout("pf")
-				d.git("tag", tc.old) // its deploy/Dockerfile is the working tree's (COPY pf)
+				d.v02x[tc.old] = true
+				d.tagWithDockerfile(tc.old, v02xDockerfile) // its deploy/Dockerfile copies pf
 			}
 			d.release(tc.old, false, "", "") // no GHCR image for the running version
 			d.release(tc.target, true, digNew, digNew)
@@ -278,7 +282,8 @@ func TestW13MismatchedRunningImageIsNeverTagged(t *testing.T) {
 	const old = "v0.2.0-candidate.40c886f0"
 	d := newDeployWorld(t, old)
 	d.setRunningLayout("pf")
-	d.git("tag", old) // its deploy/Dockerfile copies pf - the fallback build can run
+	d.v02x[old] = true
+	d.tagWithDockerfile(old, v02xDockerfile) // its deploy/Dockerfile copies pf - the fallback build can run
 	d.release(old, false, "", "")
 	d.release("v0.2.0", true, digNew, digNew)
 	d.env = append(d.env, "FAKE_RUNIMG_VER=v9.9.9") // the image by ID answers v9.9.9

@@ -1,0 +1,17 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/Origin.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "kind": {
+      "type": "string"
+    },
+    "owner": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.Origin",
+  "type": "object"
+}

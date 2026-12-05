@@ -1,0 +1,261 @@
+// carries: apps/client/src/renderer/settings/SettingsGitHub.tsx, apps/client/src/renderer/settings/github-client.ts, apps/client/src/renderer/settings/settings-github.css, apps/client/src/renderer/SettingsView.tsx, apps/workstation/service/github.ts
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Server } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import react from '@vitejs/plugin-react';
+import { build } from 'vite';
+import { createGitHub } from '../../workstation/service/github.ts';
+import { HttpError } from '../../workstation/service/http.ts';
+import { ghRelease } from '../../workstation/service/test/github-fixture.ts';
+// @ts-expect-error The existing workstation fixture is JavaScript.
+import { createFixture } from './fixture.mjs';
+
+// 设置 → 常规 → GitHub against the real route (workstation/service/github.ts): the release is answered in memory and
+// gh is fixtures/gh-fake.sh, steered through files in the test HOME's .fake-gh.
+const fakeGh = resolve('../workstation/service/test/fixtures/gh-fake.sh');
+let server: Server;
+let origin: string;
+let root: string;
+let home: string;
+let github: ReturnType<typeof createGitHub>;
+let release: ReturnType<typeof ghRelease>;
+
+const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
+const region = (page: Page) => settings(page).getByRole('region', { name: 'GitHub 授权', exact: true });
+const ghRow = (page: Page) => region(page).getByRole('group', { name: 'gh 命令行', exact: true });
+const accountRow = (page: Page) => region(page).getByRole('group', { name: 'GitHub 账号', exact: true });
+const control = (name: string, value = '') => writeFileSync(join(home, '.fake-gh', name), value);
+
+function json(response: ServerResponse, body: unknown, status = 200) {
+  response.writeHead(status, { 'content-type': 'application/json' });
+  response.end(JSON.stringify(body));
+}
+
+/** Nothing on the settings page sticks out sideways or scrolls sideways at the smallest window the settings spec checks. */
+async function expectFits(page: Page, name: string) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const fit = await settings(page).evaluate(dialog => {
+    const content = dialog.querySelector('.pf-settings-content')!;
+    const bounds = content.getBoundingClientRect();
+    const all = [...content.querySelectorAll('*')];
+    return {
+      content: content.scrollWidth - content.clientWidth,
+      sticking: all.filter(element => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 1 && (rect.right > bounds.right + 1 || rect.left < bounds.left - 1);
+      }).map(element => `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''}`),
+    };
+  });
+  expect(fit, name).toEqual({ content: 0, sticking: [] });
+  await page.setViewportSize({ width: 1440, height: 980 });
+}
+
+function preinstall() {
+  mkdirSync(join(home, '.local', 'bin'), { recursive: true });
+  copyFileSync(fakeGh, join(home, '.local', 'bin', 'gh'));
+  chmodSync(join(home, '.local', 'bin', 'gh'), 0o755);
+}
+
+async function openGitHub(page: Page) {
+  await page.goto(origin);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: 'GitHub', exact: true }).click();
+  await expect(region(page)).toBeVisible();
+}
+
+test.use({ viewport: { width: 1440, height: 980 }, ignoreHTTPSErrors: true });
+test.beforeAll(async ({}, info) => {
+  const work = join(info.project.outputDir, 'github-fixture');
+  mkdirSync(work, { recursive: true });
+  const key = join(work, 'key.pem');
+  const cert = join(work, 'cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
+    '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
+  const assets = join(work, 'assets');
+  await build({ configFile: false, root: resolve('src/renderer'), base: './', plugins: [react()],
+    build: { outDir: assets, emptyOutDir: true }, logLevel: 'warn' });
+  server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
+  const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
+  server.removeListener('request', fallback);
+  server.on('request', async (request, response) => {
+    const url = new URL(request.url ?? '/', origin);
+    if (url.pathname !== '/api/settings/github') return fallback.call(server, request, response);
+    const verify = () => {
+      if (!/(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '')) throw new HttpError(401, 'Fixture login required.');
+    };
+    try {
+      verify();
+      await github.handle(request, response, url, { token: 'fixture', verify, origin: new URL(origin) });
+    } catch (error) {
+      json(response, { error: error instanceof Error ? error.message : 'Fixture failed.', ...(error instanceof HttpError ? error.extra : {}) },
+        error instanceof HttpError ? error.status : 500);
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing test server port');
+  origin = `https://127.0.0.1:${address.port}`;
+});
+
+test.afterAll(async () => {
+  if (!server) return;
+  const closed = once(server, 'close');
+  server.close();
+  server.closeAllConnections();
+  await closed;
+});
+
+test.beforeEach(async ({ page }) => {
+  root = mkdtempSync(join(tmpdir(), 'pf-github-page-'));
+  home = join(root, 'home');
+  for (const dir of ['home/.fake-gh', 'state', 'workspace']) mkdirSync(join(root, dir), { recursive: true });
+  release = ghRelease(fakeGh);
+  github = createGitHub({ state: join(root, 'state'), workspace: join(root, 'workspace'), home, env: {}, request: release.request,
+    platform: 'linux', arch: 'x64' });
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
+});
+
+test.afterEach(async () => {
+  await github.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('installs gh on the host with progress, then offers the login', async ({ page }) => {
+  await openGitHub(page);
+  await expect(settings(page).getByRole('heading', { name: '常规' }).locator('xpath=..')).toContainText('仅作用于当前主机。');
+  await expect(ghRow(page).getByRole('status')).toHaveText('未安装');
+  await expect(ghRow(page)).toContainText('用到时从 GitHub 官方 release 下载到 ~/.local/bin/gh，并核对校验和。');
+  await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
+  await expect(accountRow(page).getByRole('button', { name: '安装 gh 并登录' })).toBeEnabled();
+
+  release.mode.hold = true;
+  await ghRow(page).getByRole('button', { name: '安装 gh', exact: true }).click();
+  const progress = region(page).getByRole('group', { name: 'gh 安装进度' });
+  await expect(progress.getByRole('status')).toHaveText(/^正在下载 gh 2\.106\.0：0\.\d MB \/ 0\.\d MB · 已用 \d+ 秒$/);
+  await expect(progress.getByRole('progressbar', { name: '下载进度' })).toBeVisible();
+  await expect(ghRow(page).getByRole('status')).toHaveText('正在安装');
+  await expect(accountRow(page).getByRole('button', { name: '安装 gh 并登录' })).toHaveCount(0);
+
+  release.mode.hold = false;
+  release.release();
+  await expect(ghRow(page).getByRole('status')).toHaveText('已安装');
+  await expect(ghRow(page)).toContainText('gh 2.106.0 · ~/.local/bin/gh');
+  await expect(progress).toHaveCount(0);
+  await expect(accountRow(page).getByRole('button', { name: '登录 GitHub' })).toBeEnabled();
+});
+
+test('shows the device code, then the account, and signs out after asking', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  preinstall();
+  await openGitHub(page);
+  await accountRow(page).getByRole('button', { name: '登录 GitHub' }).click();
+  const device = region(page).getByRole('group', { name: 'GitHub 设备码登录' });
+  await expect(device.getByRole('status', { name: '一次性验证码' })).toHaveText('ABCD-1234');
+  const open = device.getByRole('link', { name: '打开 github.com/login/device' });
+  await expect(open).toHaveAttribute('href', 'https://github.com/login/device');
+  await expect(open).toHaveAttribute('target', '_blank');
+  await expect(device.getByText(/验证码还剩 1[45]:\d\d 有效/)).toBeVisible();
+  await expect(accountRow(page).getByRole('status')).toHaveText('正在登录');
+  await expectFits(page, 'the device code');
+  await device.getByRole('button', { name: '复制验证码' }).click();
+  await expect(device.getByText('已复制验证码。')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('ABCD-1234');
+
+  control('approve', 'octocat');
+  await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
+  await expect(device).toHaveCount(0);
+  const info = accountRow(page).locator('dl');
+  await expect(info.getByRole('definition').first()).toHaveText('octocat');
+  await expect(info.locator('code')).toHaveText(['gist', 'read:org', 'repo', 'workflow', '~/.config/gh']);
+  await expect(info).toContainText('已配置：git 的 HTTPS 凭据由 gh 提供');
+  await expect(region(page).getByText('已登录 GitHub，git 推送已配置。')).toBeVisible();
+  await expectFits(page, 'the signed-in account');
+
+  await accountRow(page).getByRole('button', { name: '退出登录' }).click();
+  const confirm = page.getByRole('dialog', { name: '退出 GitHub 账号 octocat？' });
+  await expect(confirm).toContainText('退出后，此主机上的 git 推送、gh 命令和工单步骤都不能再使用这个账号。');
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
+  await accountRow(page).getByRole('button', { name: '退出登录' }).click();
+  await confirm.getByRole('button', { name: '退出登录' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
+  await expect(accountRow(page).getByRole('button', { name: '登录 GitHub' })).toBeEnabled();
+  expect(readFileSync(join(home, '.fake-gh', 'calls'), 'utf8')).toContain('auth logout --hostname github.com --user octocat\n');
+});
+
+test('says why an install, a login or a logout failed', async ({ page }) => {
+  release.mode.corrupt = true;
+  await openGitHub(page);
+  await ghRow(page).getByRole('button', { name: '安装 gh', exact: true }).click();
+  const installFailure = region(page).getByRole('alert').filter({ hasText: '校验和' });
+  await expect(installFailure.locator('p')).toHaveText('gh_2.106.0_linux_amd64.tar.gz 与 GitHub 官方校验和不一致，已拒绝安装。');
+  await installFailure.getByText('详情').click();
+  await expect(installFailure.locator('pre')).toContainText(`实际 sha256：${release.sha256}`);
+  await expect(ghRow(page).getByRole('status')).toHaveText('未安装');
+
+  // The login installs gh first, then GitHub refuses it.
+  release.mode.corrupt = false;
+  await accountRow(page).getByRole('button', { name: '安装 gh 并登录' }).click();
+  await expect(region(page).getByRole('group', { name: 'GitHub 设备码登录' })).toBeVisible();
+  control('deny', 'error: access_denied: The user has denied your application access.');
+  await expect(region(page).getByRole('alert').locator('p'))
+    .toHaveText('GitHub 登录没有完成（gh 退出码 1）：error: access_denied: The user has denied your application access。');
+  await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
+
+  // A login cancelled from the page.
+  rmSync(join(home, '.fake-gh', 'deny'));
+  await accountRow(page).getByRole('button', { name: '登录 GitHub' }).click();
+  await region(page).getByRole('group', { name: 'GitHub 设备码登录' }).getByRole('button', { name: '取消登录' }).click();
+  await expect(region(page).getByText('已取消登录。')).toBeVisible();
+
+  // GitHub cannot revoke the token: the logout says so and offers to sign out on this host only.
+  mkdirSync(join(home, '.config', 'gh'), { recursive: true });
+  writeFileSync(join(home, '.config', 'gh', 'fake-login'), 'octocat');
+  control('revoke-fails');
+  await region(page).getByRole('button', { name: '刷新状态' }).click();
+  await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
+  await accountRow(page).getByRole('button', { name: '退出登录' }).click();
+  await page.getByRole('dialog', { name: '退出 GitHub 账号 octocat？' }).getByRole('button', { name: '退出登录' }).click();
+  const logoutFailure = region(page).getByRole('alert').filter({ hasText: '退出登录失败' });
+  await expect(logoutFailure.locator('p'))
+    .toHaveText('退出登录失败：GitHub 没能吊销这个令牌（failed to revoke GitHub CLI OAuth token: HTTP 404 (Not Found)），本机登录已保留。');
+  await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
+  await region(page).getByRole('button', { name: '仅在本机退出（不吊销令牌）' }).click();
+  await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
+  await expect(logoutFailure).toHaveCount(0);
+});
+
+test('a host that cannot be reached reads in Chinese, never in the browser\'s own words', async ({ page }) => {
+  await page.route('**/api/settings/github', route => route.abort('connectionrefused'));
+  await openGitHub(page);
+  await expect(region(page).getByText('无法连接主机，请重试。', { exact: true })).toBeVisible();
+  await expect(region(page)).not.toContainText('Failed to fetch');
+});
+
+test('「无法读取进度，正在重试。」 shows only while the page retries: cancelling the login clears it', async ({ page }) => {
+  preinstall();
+  await openGitHub(page);
+  await accountRow(page).getByRole('button', { name: '登录 GitHub' }).click();
+  const device = region(page).getByRole('group', { name: 'GitHub 设备码登录' });
+  await expect(device.getByRole('status', { name: '一次性验证码' })).toHaveText('ABCD-1234');
+  // The progress reads stop reaching the host; the page's actions still do.
+  await page.route('**/api/settings/github', route => route.request().method() === 'GET' ? route.abort('connectionrefused') : route.fallback());
+  const retrying = region(page).getByText('无法读取进度，正在重试。', { exact: true });
+  await expect(retrying).toBeVisible();
+  await device.getByRole('button', { name: '取消登录' }).click();
+  await expect(region(page).getByText('已取消登录。')).toBeVisible();
+  await expect(retrying).toHaveCount(0);
+});

@@ -1,0 +1,54 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/Project.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "created_at": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "members": {
+      "items": {
+        "$ref": "ProjectMember.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "repos": {
+      "items": {
+        "$ref": "ProjectRepo.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "status": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "created_at",
+    "description",
+    "id",
+    "members",
+    "name",
+    "repos",
+    "status",
+    "updated_at"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.Project",
+  "type": "object"
+}

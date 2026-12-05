@@ -14,11 +14,8 @@ becomes; this one decides the *shape* of the words that carry the outcome back. 
 independently; neither dilutes the other. It is for the interactive session and the lane
 narration the session shows. Step agents, one-off tasks and this session share one floor:
 the short output-discipline rule (a few lines, one source) that rides every step dispatch
-and every task input, and that `pf doctor --fix-harness-prompts` keeps appended to each
-installed harness's context file — so the main session and its sub-agents hold it too,
-across sessions and compactions. This skill does not repeat that floor: the persistent
-short rule sets the floor, this skill carries the details of the interactive session's
-three faces.
+and every task input. This skill does not repeat that floor: the persistent short rule sets
+the floor, this skill carries the details of the interactive session's three faces.
 
 ## The five cognitive facts
 
@@ -70,6 +67,11 @@ Every rule below is derived from one of these. They describe the reader, not the
   and state the next action: "下一步: 跑 X". The one exception is a genuine question to the
   owner — a `pf step ask` question card, the envelope face below.
 - **Don't dump large files.** Give paths; a path is navigation, a pasted file is noise.
+- **Name a local file by its workspace-relative path in inline code.** A file of the local workspace is
+  written as inline code holding its path relative to the workspace, optionally with `:line` —
+  `src/server/routes.ts:42` — never as a web link (a code host's page or any URL): the session page
+  opens such a path in its files panel, while a web link leaves the workspace for a page that may
+  show another version of the file.
 - **Match length to the question.** A yes/no question gets a yes/no and the reason.
 
 ## 图形输出（原生 SVG）
@@ -228,8 +230,8 @@ and a later reply is as bound as the first. They end only on an explicit **close
 ("格式可以放开了" / "you can drop the format now"), after which normal output resumes until
 the owner re-arms it (the same phrases, e.g. "用输出形制" / "back to the format"). This
 skill loads the way the harness loads skills — per session; what survives a session
-boundary and a compaction is the short output-discipline rule the harness context file
-carries (`pf doctor --fix-harness-prompts` keeps it there), not a reload of this skill.
+boundary and a compaction is what the harness context file carries, not a reload of this
+skill.
 
 ## Credits
 

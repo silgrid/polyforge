@@ -1648,3 +1648,699 @@ under the calling ticket and refuses on any failure, and `merge.py` /
 server first (the v0.2.4 lease tables and routes), then the daemon:
 a daemon without the lease client refuses to open a declared interval,
 and the old capsules drained before the daemon upgrade never take one.
+
+## v0.3.0, group conversations: named groups beside direct messages (polyforge#288)
+
+Team messages gain groups. A group is a named conversation its creator
+creates with its first members (`pf msg group create --name <name>
+--member <user> …`, `POST /api/v1/conversations`); only the creator
+adds more (`pf msg group add <id> --member <user> …`, `POST
+/api/v1/conversations/{id}/members`), any member may leave (`pf msg
+group leave <id>`, `POST /api/v1/conversations/{id}/leave`, which
+deletes the leaver's member row), a member sends to it by id (`pf msg
+send --conversation <id>`, `conversation_id` in the `POST
+/api/v1/messages` body), and only its creator deletes it — its
+messages, member rows and row, for good (`pf msg group delete <id>`,
+`DELETE /api/v1/conversations/{id}`). A member added later starts with
+both cursors at the group's newest message (no unread backlog, no
+delivery replay) and still reads the whole history. Only members read
+and write a group: a non-member, an admin included, is `AUTH-403` on
+every face (add and leave too) and an admin's conversation list leaves
+the group out; an unknown conversation is `CORE-404`. A group name is
+one line of at most 128 bytes and a group holds at most 64 members.
+Direct conversations are unchanged: the same rows, the same `pf msg
+send --to`, the same wire fields, still readable by an admin — a
+conversation row only adds `name` and `created_by`, on a group.
+
+The v0.3.0 window rebuilds AIHub's `conversations` table into the
+shape that admits the group kind (`deploy/sql/v0.3.0`, applied by
+`.polyforge/deploy.sh` inside the switch window as one transaction,
+run-once by its probe — `0` once the table carries `name` and
+`created_by`). Every direct row is copied unchanged; member rows,
+cursors and messages are not touched:
+
+```sql
+-- deploy/sql/v0.3.0/upgrade.sql — group conversations (polyforge#288).
+CREATE TABLE conversations_v030 (
+  id         TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL DEFAULT 'direct' CHECK (kind IN ('direct','group')),
+  direct_key TEXT UNIQUE,
+  name       TEXT,
+  created_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  CHECK ((kind = 'direct' AND direct_key IS NOT NULL AND name IS NULL AND created_by IS NULL)
+      OR (kind = 'group' AND direct_key IS NULL AND name IS NOT NULL AND created_by IS NOT NULL))
+);
+INSERT INTO conversations_v030 (id, kind, direct_key, created_at)
+  SELECT id, kind, direct_key, created_at FROM conversations;
+DROP TABLE conversations;
+ALTER TABLE conversations_v030 RENAME TO conversations;
+```
+
+The script needs a connection with `foreign_keys` OFF — the deploy
+runner's (python's `sqlite3` default) and the `sqlite3` shell's
+default; under `foreign_keys` ON the `DROP` refuses on the first member
+row and the one transaction applies nothing. The automatic rollback of
+the same window deletes the groups created in it — their messages,
+member rows and rows — and rebuilds the direct-only table with every
+direct row unchanged.
+
+Upgrade order: to use groups, the AIHub server first, then `pf` — a
+deploy that brings groups upgrades the AIHub before anyone runs a group
+verb. An old `pf` keeps working against the new server (its direct
+verbs and fields are unchanged, a group row only adds keys). A new
+`pf` may ship before its AIHub (v0.3.0's `pf` does, while the AIHub
+stays on v0.2.4): every direct verb works against the old server (`msg
+send --to`, `list` with or without `--conversation`, `ack`, `show`),
+and the group verbs fail explicitly with that server's refusal, exit 1,
+nothing written — `group create` `HTTP-405`, `members` and `group
+add|leave|delete` `HTTP-404`, `send --conversation` `CORE-400`
+(`unknown field "conversation_id"`); `pf` has no fallback, and nothing
+else in it (the daemon, its heartbeat, `pf watch`) depends on the new
+routes. The AIHub's own upgrade must be deployed at the release tag
+whose name is this directory's (`deploy/sql/v0.3.0`): `deploy.sh` runs
+the dirs in (running, target], so a pre-release target such as
+`v0.3.0-dev.N`, which sorts below `v0.3.0`, would skip it and start the
+new server on the old table.
+
+## v0.3.0, one workspace directory mapped by several Cells (polyforge#291)
+
+One directory may now be a `[workspace."<path>"]` of several Cells, as
+long as the projects each Cell maps there are disjoint: the invariant is
+(physical directory, project) → one Cell, not directory → one Cell.
+Capsules (`capsules/<project>-<seq>`), delivery branches and the yaml's
+`steps.<project>` keys are named by project, so the Cells sharing a
+directory never touch each other's capsules; the layout, the
+`capsules/` paths and the locks are unchanged. The Cells of one
+directory share its `.repo/<name>` clones, `scratch/`, notes file,
+`.polyforge.yaml` and user lanes — a repository name used there must
+be the same remote for every Cell.
+
+What is still a conflict (the default Cell is the baseline, two named
+Cells are both invalid, whatever the file order): one directory
+(symlinks resolved) with a project both Cells map there — the reason
+reads `workspace <dir> maps project(s) <p> in both Cells` — a
+workspace strictly inside another Cell's, and one AIHub server. A
+write of a Cell's mapping (`pf config set|unset` of a `[workspace]`
+section in any Cell's file, `pf cell add --workspace`) that would add
+such a workspace conflict with another Cell's file on disk is refused
+DAEMON-409 before anything is written, and a reload of any Cell's file
+whose mapping would conflict with what another Cell serves now (a hand
+edit) is refused DAEMON-409 and applies nothing — a named Cell's add or
+repair over such a mapping leaves it invalid, and a named Cell is judged
+against the other Cells' files as well, the stricter refusing.
+
+Resolution changes with it: the cwd step of `--profile` → `PF_PROFILE`
+→ cwd → default takes every Cell whose workspace holds the cwd, and in
+a directory several Cells map the project the command names picks the
+Cell — `--project` (file create, recall, remember, queue, task spawn,
+`pf profile --project`), a `<project>#<seq>` / `<project>-<seq>`
+work item (submit, answer, pause, resume, wrap, cancel, file, watch
+--once, override, params), a project-keyed `pf config` key. A command
+naming no project there (a bare `wi_` id included) is refused
+DAEMON-400, exit 1, naming every candidate Cell and its projects —
+nothing is sent; the old "several matches fall to default" is gone.
+`pf queue`, `pf msg contacts` and `pf task list` without a project list
+every candidate Cell with a CELL column instead, `pf workflows --cwd`
+and `pf config workspace --cwd` answer the union with each project's
+Cell, and `pf init` writes the default memory_policy block into every
+Cell file mapping the directory. The session-start request `pf ops
+role interactive --if-unset` there asks every candidate Cell (the
+Claude Code hook and the pi extension report a failed request instead
+of swallowing it), and `pf ops end-session <project>#<seq>` picks the
+work item's Cell like the other work-item verbs. A caller that runs pf by argv (a
+workstation, a panel) passes `--profile` or a project, never the cwd
+alone. GET /profiles index rows gain `projects`.
+
+`.polyforge.yaml`: a `steps.<project>` / `tiers.<project>` key this
+Cell does not map in the directory no longer refuses its claims
+(DAEMON-414's "not mapped to this workspace" is gone) — it governs
+nothing for it; `pf doctor` warns about a key no Cell maps there and
+`pf config set` notes it. pf doctor judges a shared directory's
+directory-level rows once, in the first Cell mapping it, and counts
+only a Cell's own capsules there.
+
+Upgrade: the CLI and the daemon are one binary — install it once and
+restart the daemon, so no old `pf` resolves a shared directory to the
+default Cell. No configuration or database migration; an existing
+configuration keeps its meaning. Before downgrading to v0.2.4, split
+every shared directory (an older pf marks such a named Cell invalid).
+
+## v0.3.0, Claude steps use the operator's default Claude config (polyforge#292)
+
+Claude Code steps — and the claude task and summarize dispatches — now
+run on the operator's default Claude config dir, `~/.claude` of the
+daemon's user: the same login and `settings.json` the operator's own
+sessions use. The daemon no longer sets `CLAUDE_CONFIG_DIR` (an
+inherited one is stripped), and `<harness-root>/cells/<profile>/claude-config`
+is neither read nor written any more; a step's native session lands in
+`~/.claude/projects/<capsule path>/`. The step's context stays clean —
+the argv is unchanged (`--safe-mode`, `--setting-sources user`, the
+AGENTS.md plugin off, the tool allowlist), so the operator's
+`CLAUDE.md`, skills, plugins, hooks, MCP servers, custom commands and
+agents, output styles and auto-memory stay out of a step. What of
+`~/.claude/settings.json` does reach a step: its `env` block (over the
+step's environment), `permissions` (a deny or ask rule refuses the
+step's matching tool call), `sandbox`, `apiKeyHelper` and the like.
+
+`pf doctor`'s claude row judges `~/.claude`: a credential in its `env`
+block or an OAuth login there passes. It warns about an `env` block key
+that gives one of the adapter's own switches another value or sets
+`CLAUDE_CONFIG_DIR`, and about `sandbox.enabled`; it shows
+`BASH_DEFAULT_TIMEOUT_MS` / `BASH_MAX_TIMEOUT_MS` as set/unset (the
+operator's value still wins over the adapter's) and the `permissions`
+deny/ask rule counts. The `cells` object's claude facts name `~/.claude`
+(kind `operator`) for every Cell and gain `settings_permissions`.
+
+A named Cell no longer has a Claude credential of its own:
+`[model] source = "shared-default"` shares pi's credentials only, and
+Pi Web's account page writes only the `env` block of `~/.claude/settings.json`
+— its Cell targets and "reuse the interactive session's value" are gone
+(a request naming `targets` or `useInteractive` is refused).
+
+Upgrade:
+
+1. Before restarting the daemon, give `~/.claude` of the daemon's user
+   the steps' credential: `claude login`, or the `env` block of
+   `~/.claude/settings.json` (Pi Web's account page, or by hand — e.g.
+   the `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_BASE_URL` pair of
+   `<harness-root>/cells/default/claude-config/settings.json`). Then
+   run `pf doctor`.
+2. Optional, while no claude step runs: copy
+   `<harness-root>/cells/*/claude-config/projects/*` into
+   `~/.claude/projects/`, so a step resumed after the upgrade finds its
+   session. Without the copy a claude step that spans the upgrade starts
+   a new conversation once, its previous transcript as a read-only
+   reference.
+3. Once claude steps run, delete the old `claude-config` dirs — keep
+   them while a rollback to v0.2.4 is possible: v0.2.4 reads its claude
+   credentials there.
+
+## v0.3.0, project self-service: any human user creates a project, its maintainers manage the members (polyforge#286)
+
+Project management moves from the admin alone to the project's own
+maintainers. `POST /api/v1/projects` (`pf projects create --name N
+[--description D]`) admits an admin and any human user's unscoped key,
+and the creator becomes the project's maintainer in the same
+transaction — an admin's new project too; a machine user's key and a
+project-scoped key (neither an admin's) stay `AUTH-403`. A maintainer
+of a project — or an admin — adds an existing user (`pf projects members
+add`), changes a member's role (`pf projects members set-role`, a member
+only) and removes one (`pf projects members remove`), all through the
+existing `PATCH /api/v1/projects/{id}`; a patch that would leave a
+project that has a maintainer with none (removing or demoting its last
+one) is now `CORE-409` reason `LAST_MAINTAINER`, nothing written, for an
+admin too. Every project answer's `members` rows gain `display_name`
+and `user_type` and come ordered by display name (`pf projects members
+list` prints them; any member reads them). Two routes are new, neither
+reachable by a step agent: `GET /api/v1/me` (`pf whoami`, any key: `{id,
+display_name, user_type, role, project_scope?}`) and `GET
+/api/v1/users/search?q=` (`pf users search <text>`, an admin or a
+human maintainer of an active project: human users by display-name
+substring, `{items:[{id, display_name, user_type}], total}`, 20 per
+page, no email). Creating
+users stays with the admin (`pf users create`); hard delete stays admin
+and CLI only; projects are not renamed.
+
+No database migration and no configuration change: the creator is an
+ordinary `project_members` row (role `maintainer`), and nothing records
+who created a project. A project created before this change keeps its
+members as they are — one with no maintainer is managed by an admin as
+before, and the last-maintainer guard holds only once it has one.
+
+Upgrade order: the AIHub server first, then `pf`. An old `pf` (v0.2.4,
+v0.3.0-dev.N) keeps working against the new server: its requests and the
+fields it reads are unchanged — the member rows only add keys, which an
+old `--json` passes through and its human output ignores; a non-admin's
+`projects create` now succeeds where it was refused, and removing or
+demoting a project's last maintainer (`members add` with a lower role,
+`members remove`, Pi Web's membership toggle) is now refused
+`LAST_MAINTAINER`. A new `pf` before its AIHub: `whoami` fails `HTTP-404`,
+`users search` `AUTH-403` (an admin's reads as the unknown user
+`CORE-404`), a non-admin's `projects create` stays `AUTH-403`, `members
+list` prints empty name and type columns, and the other verbs work as
+before; `pf` has no fallback. A rollback to the previous AIHub needs no
+SQL: the projects users created and their member rows are ordinary rows
+the old server reads and writes, and only the new routes and the
+last-maintainer guard go away with it.
+
+## v0.3.0, a work-item list over a slow link: AIHub gzip, `pf queue --summary` and pages (polyforge#286)
+
+A project's whole work-item list carried every ticket's body: polyforge's
+292 work items were 5.3 MB of JSON, the AIHub answered in about 0.35 s,
+and a host on a link under about 90 KB/s did not finish reading it within
+the daemon's 60-second client timeout (`DAEMON-503 … context deadline
+exceeded (Client.Timeout … while reading body)`). Three changes:
+
+- **gzip.** Every `/api/v1/` answer of at least 1 KiB is gzip-compressed
+  when the request's `Accept-Encoding` takes gzip, with `Vary:
+  Accept-Encoding`. pf's AIHub client and the daemon's data-plane proxy
+  ask for it through Go's default transport and decompress it, so the
+  daemon hands the CLI plain JSON; an older pf (v0.2.4, v0.3.0-dev.N)
+  gets the same compressed transfer with no change on its side. The
+  machine inbox long-poll, an answer whose handler flushes, one that is
+  neither JSON nor text, the git mount (`/git/`) and the web console
+  (`/web/`) are never compressed. A client that sends no
+  `Accept-Encoding` (curl without `--compressed`) gets the plain body as
+  before.
+- **`pf queue --summary`.** A new route, `GET /api/v1/work-items/summary`,
+  answers the list `GET /api/v1/work-items` answers — the same filters,
+  read gate, order and limit — each row without its body: `id`, `slug`,
+  `seq`, `project`, `goal`, `status`, `priority`, `parent_id`,
+  `bundle_name`, `created_at`, `updated_at`, `closed_at`, and when present
+  `session_fingerprint`, `landing_lock` and `waiting_for`, plus
+  `content_facts` `{acceptance, analysis, analysis_unconfirmed}` read off
+  the omitted content, which keeps `pf queue`'s needs-interaction marks.
+  `pf queue --summary` reads it (list mode only; refused with `--ready`);
+  no step agent reaches it.
+- **Pages.** Both list routes answer `{items, total, next_cursor}`,
+  ordered `created_at DESC, id DESC` (the list's order, now with a
+  tie-break); `next_cursor` is always present, `""` on the last page, and
+  `?after=<next_cursor>` continues the walk — without a status, bundle or
+  attr filter every work item that existed when it began listed once,
+  whatever changes status meanwhile; with one, a work item that leaves or
+  enters the filter mid-walk can be missed, never listed twice. `pf queue
+  --project P --after <cursor>` reads the next page (with `--limit`,
+  `--summary` and the filters; refused without `--project` or with
+  `--ready`). `total` stays the page's row count, and a request without
+  `after` answers the rows it answered before.
+
+No database migration and no configuration change. Upgrade order: the
+AIHub server first, then `pf`. A new `pf` before its AIHub: `pf queue
+--summary` fails `CORE-404 queue --summary: this AIHub has no work-item
+summary list …` — the old server reads `summary` as a work-item reference
+— and never reads the full list instead, and `pf queue --after` fails
+`queue --after: this AIHub does not page …` (the old answer carries no
+`next_cursor`) instead of showing the first page again; every other verb,
+`pf queue` without these flags included, works as before. An old `pf`
+against the new AIHub sends no `after` and reads the list it always did,
+plus the `next_cursor` key it ignores. A rollback to the previous AIHub
+needs no SQL: only the compression, the summary route and the paging go
+away.
+
+## v0.3.0, an AIHub may have no workspace: unbound Cells (polyforge#286)
+
+A Cell (one AIHub connection) may now have no `[workspace."<path>"]`
+section — it is **unbound** — the owner's ruling of 2026-12-01, which
+supersedes the review finding 9 ruling ("a write touching the mapping
+must leave one"). An unbound Cell's data plane serves; its execution
+plane is closed: nothing is claimed, submitted, resumed or spawned, and
+`execution_disabled` reads `no workspace configured …` on `GET /status`,
+`GET /profiles` and `pf cell list`. A Cell already started that way when
+its file had no section; now it can also get there, and back, while the
+daemon runs:
+
+- **Unbinding.** `pf config unset '[workspace."<path>"]'` may remove a
+  Cell's last section (it was refused `no [workspace] mapping is
+  configured`), and the reload that follows closes the Cell's execution
+  plane at once (it was refused "restart the Host"). The write and the
+  reload are refused `DAEMON-409` naming the work, nothing applied, while
+  the Cell holds work: a job record of any state (running, paused, waiting
+  on a human, a blocked close the hub has not taken), a queued or claiming
+  submit, a running one-off task. A blocked work item does not stop it —
+  `pf resume` claims it afresh and clones its capsule into the workspace
+  its project maps to then. The first section added opens the plane again
+  at its reload, as before; a Cell closed for another reason (no `[model]
+  source`) keeps that reason. The reload's `[workspace]` outcome carries a
+  `detail` saying the plane closed or opened. `pf config validate --config
+  <file>` accepts a file with no section.
+- **A project taken in the same Cell.** A `pf config set` of a section that
+  adds a project another section of the Cell maps is refused `project
+  "<p>" is already mapped to workspace <dir> in this Cell` (it read
+  `mapped under two workspaces (<a> and <b>)`), nothing written. Moving a
+  project between two workspaces of one Cell is two writes — unmap it from
+  the first, map it to the second.
+- **Every Cell unbound.** A machine whose every Cell is unbound is legal
+  too. The `workspace mapping` row of an unbound Cell reads `warn`
+  `unbound: … its reads are served, it executes no work item` whatever the
+  other Cells map (a machine with no mapping at all failed it), and
+  `pf daemon ensure` starts the daemon (it was refused `no [workspace]
+  mapping in any Cell`); it is refused only when no Cell has an AIHub
+  connection — no `api_key` in cli.toml and no valid `cli-<profile>.toml`
+  — or the config does not load. `tools/install.sh` runs it the same way:
+  a fresh install, or one keeping a config with no mapping, now starts the
+  daemon (it printed `SKIP: no [workspace] section in any Cell yet`), which
+  serves reads until a mapping is added — the running daemon takes it
+  without a restart.
+- **`--project` on an unbound Cell.** `pf recall`, `pf remember` and `pf
+  file create` send any `--project` on an unbound Cell (they refused it
+  locally, `project "<p>" cannot be placed: no [workspace] mapping is
+  configured`); AIHub decides membership and its refusal is shown as-is.
+  Without `--project` they and `pf queue` refuse `<verb>: --project is
+  required — this Cell is unbound (no [workspace] mapping is configured in
+  <file>) …`, nothing sent. A bound Cell is unchanged: a project its
+  mapping does not list is refused locally, naming the mapped ones.
+- **The Host's turns.** A Cell whose execution plane is closed keeps its
+  queue but takes no round-robin turn, so it never holds back another
+  Cell's starts.
+
+No AIHub change, no SQL, no configuration change. Upgrade `pf` (CLI and
+daemon together). A rollback needs nothing: an older daemon loads an
+unbound Cell with its execution plane closed, and an older `pf config set`
+adding a section to an unbound file is accepted; only removing a Cell's
+last section is refused again, an older `pf daemon ensure` again refuses
+a machine with no mapping in any Cell (a daemon already running keeps
+running), and an older `pf` again refuses `--project` on an unbound Cell.
+
+## v0.3.0, the AIHub store's own tools: init identity flags, embedded migrations, snapshot and restore (polyforge#286)
+
+The pieces a Polyforge host needs to run its own AIHub (P0 of the
+built-in AIHub; nothing starts one yet). Every existing setup behaves as
+before:
+
+- **`pf aihub init` takes the identity.** `--email`, `--display-name`,
+  `--role admin|writer`, `--project` (empty: no project) and `--key-name`;
+  their defaults are the old fixed identity (`workstation@polyforge.local`,
+  `workstation`, `writer`, project `workstation`, key
+  `workstation-first-boot`). The user is found by its email on a re-run,
+  never duplicated. The subcommand now also writes `<data-dir>/schema.json`
+  (0600) when the store has none — the embedded schema versions from
+  `v0.3.0` on whose probe answers 0 — and refuses a store whose
+  `schema.json` does not match the binary. Its success line now reads
+  `aihub init: created the user <id> (<role>) and the project <p>; …`.
+  `pf first-boot` calls it in process with the same identity and writes no
+  `schema.json`: the dist workstation's first boot and store are unchanged.
+- **`pf aihub migrate --data-dir D [--check]`** applies the `deploy/sql`
+  versions the binary embeds (from `v0.3.0` on) to a store with a
+  `schema.json`, with `deploy.sh`'s semantics (probe first, one
+  transaction with `foreign_keys` off, the probe 0 afterwards, a declared
+  `expected_deltas` checked) and records each in `schema.json` ahead of
+  its `upgrade.sql`, marked `"applying"` until it committed (a store a
+  kill left marked lists that version pending until the next run's probe
+  settles it, and a pf that does not embed the version refuses the store
+  as newer; a failed run takes the version out again only when it cannot
+  be in the store, else it stays marked); `--check` exits 3 when versions
+  are pending. A store without `schema.json` is refused: a deployed AIHub
+  keeps migrating in `deploy.sh`'s window. An earlier v0.3.0 dev build
+  predates the mark: it reads a `v0.3.0` left marked as applied and starts
+  on the store — only a v0.2 store that `pf aihub init` recorded can be
+  left so — and this pf's next `pf aihub migrate` settles it.
+- **`pf aihub snapshot --data-dir D --out S`** and **`pf aihub restore
+  --data-dir D --from S --aside Q`**: a `VACUUM INTO` copy checked by
+  `integrity_check` with its row counts in `S/manifest.json`, git objects
+  hard-linked, published by renaming `S.partial`; a restore that keeps the
+  current data dir aside at `Q` and re-enters cleanly after a crash.
+- **The server's start gate** applies only to a store with a
+  `schema.json`: `aihub-schema-newer` (a version the binary does not embed)
+  or `aihub-schema-pending` (`pf aihub migrate` first). A deployed AIHub
+  has no `schema.json` and starts exactly as before.
+
+No SQL, no configuration change. Upgrade `pf` as usual (the aihub server
+first, `.polyforge/release.sh` and `.polyforge/deploy.sh` unchanged). A
+rollback needs nothing: an older pf ignores `schema.json` and has neither
+the new flags nor the new subcommands.
+
+## v0.3.0, the summary list's rows carry their child count (polyforge#286)
+
+Each row of `GET /api/v1/work-items/summary` (`pf queue --summary`) now
+carries `child_count`: how many work items name it their parent, of any
+status (a detached child no longer counts; one query per page). AIHub
+stores no work-item kind — a work item with children is an epic
+(`docs/design/polyforge-vnext/v2-converge.md` §12, ruling 1) — so a list
+such as the workstation's work-item page can show the type of each row
+without reading every row's children. `pf queue --summary` without
+`--project` keeps the key in its merged document; the full list and
+`pf file show` are unchanged.
+
+No SQL and no configuration change. Upgrade order: the AIHub server first,
+then `pf` and the workstation. Against an AIHub that predates it a summary
+row has no `child_count`; a reader then sees no children (the workstation
+types a bundle-less parent as 登记 instead of epic) and nothing fails. An
+older `pf` ignores the key. A rollback to the previous AIHub needs
+nothing: the key goes away.
+
+## v0.3.0, workflow steps resolve their tier through the Host catalog (polyforge#286)
+
+The Host `cli.toml`'s `[step_tiers]` catalog (`pf config set
+step_tiers.<tier> … --host`, or the Settings page that edits it) is now a
+level of every step's model chain, not only the expansion of a per-ticket
+`pf override --tier`: configured once on the machine, it serves every
+workspace that configures no list of its own. Earlier entries win:
+
+- a step naming `model_tier: T` — the work item's `pf override --models`,
+  then its `pf override --tier`, then `pf submit --models`, then the
+  workspace yaml's `steps.<project>.<step-id>.models`, then its
+  `tiers.<project>.T.models`, then **the catalog's `T` row**, then the
+  lane's `defaults.tiers.T` (a placeholder-only list is undeclared), then
+  the chain below from the project default on;
+- a step naming no tier — the same per-ticket layers, then
+  `steps.<project>.<step-id>.models`, then the lane step's own
+  `model_candidates`, then the workspace yaml's
+  `steps.<project>.default.models`, then **the catalog's `default` row**,
+  then the lane's `defaults.model_candidates`.
+
+The daemon composes every dispatch from its live catalog snapshot: a
+`pf config set step_tiers.…` (or a hand edit and `pf config reload`)
+governs the next dispatch of every running work item, no restart.
+Admission is unchanged — a pi candidate still needs the Cell's
+`step-agent/models.json` (`DAEMON-400`); the catalog admits nothing.
+`pf workflows --cwd <dir>` shows each step's chain through the catalog
+(`from`: `step_tiers.<tier>`; a Host file that does not load is its
+`reason`), `pf doctor`'s `workspace yaml` row resolves through it before
+it warns about a placeholder (its rewrite now names
+`step_tiers.default`), and its `step tiers catalog` row no longer lists
+`default` as a tier no lane declares. The task lane (`pf task`, `pf msg
+analyze` / `prompt`, the pre-submit analysis) takes the same default
+tail: `steps.<project>.task.models`, else
+`steps.<project>.default.models`, else the catalog's `default` row; its
+refusal (`DAEMON-400`) names all three.
+
+What changes on an existing machine: a step the workspace yaml leaves
+without a list of its own now runs on the catalog's row where it ran on
+the lane's list before. With the shipped lanes that list was a
+placeholder no gateway serves, so such a step starts to run on a real
+model; a task spawn that was refused for want of a task list and a
+project default now runs on the catalog's `default` row (each of its
+candidates must still report token usage); a user lane whose own `defaults.tiers` or
+`defaults.model_candidates` name real models is outranked by a catalog
+row of the same tier (or `default`). Check with `pf workflows --cwd
+<workspace>`; to keep the lane's list, name it in the workspace yaml
+(`tiers.<project>.<tier>.models` or `steps.<project>.default.models`) or
+unset the catalog row.
+
+No SQL, no configuration key, no AIHub change. Upgrade `pf` as usual. A
+rollback needs nothing: an older `pf` expands the catalog only for
+`pf override --tier`, so steps return to the yaml and lane lists and a
+task spawn without a yaml list is refused again.
+
+## v0.3.0, `pf first-boot` records the AIHub store's schema set (polyforge#286)
+
+`pf first-boot`'s identity stage reaches `pf aihub init` in process, and
+now records `<data-dir>/schema.json` (0600) like the subcommand does: on
+the new store the first boot creates, every schema version the binary
+embeds from `v0.3.0` on. The opt-out that kept the dist workstation's
+first boot from recording is deleted together with the retired dist
+workstation; `pf aihub init` itself behaves as before.
+
+What changes on an existing machine: nothing. A store a first boot
+already initialized is never initialized again (the first boot's done
+phase), so it keeps having no `schema.json` and its server starts as
+before. Only a first boot of a binary from this release on records one;
+the server then applies its start gate to that store
+(`aihub-schema-pending` until `pf aihub migrate` applied a newer
+binary's versions).
+
+No SQL, no configuration change. Upgrade `pf` as usual. A rollback needs
+nothing: an older pf ignores `schema.json`.
+
+## v0.3.0, the single-container workstation image is retired (polyforge#286)
+
+The v0.2 workstation image (`ghcr.io/silgrid/polyforge-workstation`,
+polyforge#84/#86) is retired by owner ruling. Its source tree,
+`dist/workstation/` (Containerfile, compose file, seccomp profile,
+entrypoint, seed assembly and the `smoke.sh` acceptance driver), is
+removed from the repository, and `.polyforge/release.sh` no longer builds
+or publishes it:
+
+- a release carries five payload assets — the three `pf` binaries,
+  `aihub-image.digest` and the Pi Web tarball — plus `SHA256SUMS` and
+  `release-manifest.json`; `workstation-image.digest` is gone, and
+  `release.sh --verify` checks exactly that set;
+- the release no longer needs docker buildx or an arm64 builder (its
+  preflight drops that check), the notes carry no "Workstation image"
+  section, and `RELEASE_WORKSTATION_IMAGE` is no longer read (a suffixed
+  line no longer has to set it).
+
+What changes on an existing machine: nothing. A machine running a
+published v0.2.x image keeps running from it, its host-side files still
+export from that image, and [the workstation page](workstation.md) keeps
+describing it. Do not move such a machine to the package's tags from
+v0.3.0 on: they are a different product. `pf first-boot`, `pf supervise`
+and `pf components` stay in `pf`.
+
+No SQL, no configuration change, no AIHub change. Upgrade `pf` as usual;
+a rollback needs nothing on a machine.
+
+## v0.3.0, `pf aihub restore` never leaves the data dir open to a new empty store (polyforge#286)
+
+`pf aihub restore` renames the data dir `D` aside and then `D.restore`
+into its place; between the two renames `D` did not exist, and a server
+or `pf aihub init` started on `D` in that moment (a `pf supervise
+--with-aihub` relaunching a crash-looping hub, a hand-started `pf aihub`,
+or any start after a restore was killed between the renames) created a
+new empty store there — the restore's last rename then failed and the
+host served an empty AIHub. Now:
+
+- the two renames run under a swap lock (an exclusive `flock` on `D`'s
+  parent directory, held for those few syscalls only), which every
+  opener of the store also takes while it finds or creates `D`: an
+  opener that comes during a restore waits, then finds the restored
+  store locked;
+- an opener that finds `D` gone with `D.restore` present (a restore
+  killed between the renames) is refused `aihub-restore-interrupted` and
+  creates nothing; the same `pf aihub restore` command finishes the
+  restore.
+
+What changes on an existing machine: nothing, unless a restore was
+interrupted between its renames — the store is then refused instead of
+being replaced by an empty one. No SQL, no configuration change. Upgrade
+`pf` as usual; a rollback needs nothing (an older pf takes no swap lock).
+
+## v0.3.0, `pf first-boot` removed (polyforge#286)
+
+`pf first-boot` — the one-time initialization the retired single-container
+workstation image's entrypoint ran before `pf supervise` — is no longer a
+`pf` verb (owner ruling, 2026-12-02). Nothing in v0.3.0 calls it: the image
+it served left the repository with `dist/workstation`, and a published
+v0.2.x image runs its first boot with its own base pf
+(`/usr/local/libexec/polyforge/pf`), never the components volume's. This
+supersedes the closing line of the image-retirement section above:
+`pf supervise` and `pf components` stay in `pf`, `pf first-boot` does not.
+
+- `pf first-boot` and `pf help first-boot` answer as an unknown verb; its
+  section in [the command reference](reference/commands.md) and the
+  `first-boot` skill verb page are gone;
+- `pf aihub init` is unchanged (its flags, defaults, the identity
+  transaction, the `schema.json` record and the restore swap lock); it is
+  now the only entry to the local initialization.
+
+What changes on an existing machine: nothing. A machine running a published
+v0.2.x image keeps booting with that image's own pf; a host never ran the
+verb. No SQL, no configuration change, no AIHub change. Upgrade `pf` as
+usual; a rollback needs nothing.
+
+## v0.3.0, the upgrade drain lets a settled pause through (polyforge#286)
+
+`pf ops drain --upgrade` (`POST /ops/drain`) no longer counts a work item
+whose `pf pause` finished as work. An online upgrade can now go: pause the
+running work items, upgrade, `pf resume` them — instead of waiting for
+every one of them to end.
+
+- A paused job is **settled** once its pause close finished: its
+  `SessionEnd(paused)` reached aihub (or, after a daemon restart, the hub's
+  verify confirmed the pause with `clean_pause` set), no close of the
+  record (a wrap or fail after the pause) is pending or parked, and no
+  resume has begun its attach. `GET /status` (`pf ops status --json`) marks
+  such a job `pause_settled: true`; a paused job without it is still
+  ending its pause, and the drain counts it as work.
+- A Host whose only jobs are settled pauses answers idle; any other job,
+  a queued or in-flight submit or a held task still answers `DAEMON-409`
+  naming the busy Cells, exactly as before.
+- The connection rotation's idle wait (`pending-drain`) is unchanged: it
+  still waits for no job record of any state.
+
+What changes on an existing machine: nothing to do. The marker is held in
+memory only — no `state.json` field, no SQL, no configuration or AIHub
+change; a restarted daemon re-derives it from the hub when it reconciles
+each paused record. An older pf ignores the additive `pause_settled`
+field; a rollback needs nothing.
+
+A pause that reports its `session-end(paused)` failed is not settled
+until the daemon restarts (its reconcile replays the pause; a repeated
+`pf pause` changes nothing), so the drain keeps answering `DAEMON-409`
+for it: restart the daemon (`pf ops shutdown`, then `pf daemon ensure`)
+and drain again, or drain with `--force`.
+
+## v0.3.0, the TS pf: the engine runs in the station, steps carry tokens, the cut verbs are gone (polyforge#286, dev.29)
+
+dev.29 rewrites pf in TypeScript as an equivalent port and changes where it
+runs. On-disk state, the socket's routes and JSON, the `DAEMON-*` error
+codes, workflow contract 1 and the AIHub SQL are frozen at dev.28: a work
+item paused on dev.28 continues on dev.29, and a rollback to dev.28 reads
+what dev.29 wrote.
+
+- **One resident process.** The execution engine — dev.28's `pf daemon` —
+  runs inside the host's station, the workstation service process the
+  launcher keeps alive beside the built-in AIHub and tailscaled. `pf daemon
+  [ensure]`, `pf supervise`, `pf components`, the tmux restart loop, the
+  exit-75 restart and `daemon.lock` are gone; nothing else starts or
+  supervises the engine. The station listens on the same `daemon.sock`
+  (`PF_DAEMON_SOCKET`), now mode 0600.
+- **`pf` is the CLI only**: a single-file program the image's Node runs.
+  `pf aihub …` is handed whole to the Go AIHub binary beside it in the
+  Bundle (`station/aihub/aihub`), the same AIHub as dev.28.
+- **Step and task identity is a token, not a process tree.** Every step
+  dispatch gets `PF_STEP_TOKEN` (`pfst_…`), every task agent
+  `PF_TASK_TOKEN` (`pftk_…`); `pf` sends it as `Authorization: Bearer`. A
+  token lives in the station's memory only, ends with its dispatch, and a
+  station restart ends them all (an orphaned agent's call is refused and
+  the restart reconciliation re-dispatches, the crash semantics of
+  dev.28). A request without a token is the user face; one whose token
+  names no live dispatch is refused `DAEMON-403` and never falls back. The
+  CLI's own refusals inside a step or task are unchanged.
+- **Removed** (cut-list O1–O6, TS-SPLIT §9.1), each now an unknown command,
+  subcommand or flag: `pf cell` and `pf profile` (Cells and their keys
+  are managed in the workstation's settings); `pf config reload` (every
+  write through `pf config set|unset` or the settings is applied by the
+  station right after it lands), `pf config migrate`, `pf config
+  workspace` (read a workspace's chains with `pf workflows --cwd`) and
+  `--expect-state` (`--expect-hash` stays); `pf migrate cell-layout`;
+  `pf ops role`, `pf ops shutdown`, `pf ops models`, `pf ops
+  unclassified`; `pf task spawn` (a session runs an errand on its own
+  sub-agents; `task list|show|cancel` stay for the analysis tasks); `pf msg
+  analyze|prompt`; the decision feed — `pf watch decisions|dismiss` and
+  its routes (`pf ops status` plus `pf watch <wi> --once` show what needs
+  the owner); `pf watch --demand` and the summarize lane (the
+  `[summarize]` table still loads, unused); the doctor rows prerequisites,
+  daemon supervision, model health, retired env, daemon env, harness
+  claude, harness diagram/concise guidance, claude statusline, pi package,
+  install layout, v1 leftovers and retired chat state, with `--harness`,
+  `--prune-chat-state`, `--fix-harness-prompts` and
+  `--fix-install-layout`. `pf submit --adopt-capsule` stays.
+- **The pi sub-agent startup check** (polyforge#227) is now the Pi
+  extension self-check the workstation's sessions use: the installed pi,
+  started with only the step agent's extensions under a private HOME, a
+  clean environment, no session and offline, must load them and report
+  their handshakes, under the same one 10-second budget. No fake provider
+  is called and the `pi_flag` class is gone; the verdict is kept per pi
+  installation and extension tree, a failed one until the station
+  restarts, a timeout never.
+- **Config writers** (`pf config` and the station) serialize on a lock
+  directory beside the file — `<file>.wlock`, a workspace yaml's
+  `.polyforge.wlock` — removed when the write ends, so no `cli.toml.lock`
+  or `.polyforge.lock` file is left; the files' format is unchanged.
+- **A host-installed pf is gone**: `tools/install.sh` (and its `--dev`
+  channel) and the darwin builds have no dev.29 release, and a formal
+  release publishes no `pf` binary any more (its assets are the AIHub
+  image's digest and the Pi Web tarball). A machine running the
+  host-installed Go pf keeps its dev.28 pf against the same AIHub, or
+  moves to a host ([getting started](getting-started.md)): the export kit
+  of the host's data-migration page reads the machine's pf data dir and
+  its Cells' workspace bindings through the read-only `pf cell list` and
+  `pf config list`, and carries one workspace's sessions, files and
+  repositories; the Cells' API keys and the other `cli.toml` settings are
+  entered again on the host.
+- **The shared AIHub image runs `/aihub`**, the one binary `cmd/aihub`
+  builds, instead of `/pf aihub`. `.polyforge/deploy.sh` reads both
+  layouts, so a deploy and a rollback to a v0.2.x image are unchanged.
+
+Before upgrading, on dev.28: the data dir must already be on the cell
+layout (`layout-version` `cells-v1`; dev.28's `pf migrate cell-layout
+--apply`) and no workspace `.polyforge.yaml` may still carry a root
+`summarize:` or `memory_policy:` section (dev.28's `pf config migrate`) —
+dev.29 carries neither migration and refuses both.
+
+Upgrading a host from dev.28:
+
+1. Pause each running work item (`pf pause <wi>`) — or run `pf ops drain
+   --upgrade` and wait until it answers idle; a settled pause counts as
+   idle (the section above).
+2. Upgrade the host's Bundle through the launcher.
+3. `pf resume <wi>` each paused work item: the dev.29 engine continues it
+   from its capsule.
+
+A forced drain (`--force`) interrupts the running dispatches; the dev.29
+engine's restart reconciliation then treats them like a crash. Rolling
+back to dev.28 needs no step of its own: no SQL changed, so the built-in
+AIHub keeps its data, and dev.28 reads the state dev.29 wrote; a token
+means nothing to dev.28 and none is on disk.

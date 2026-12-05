@@ -1,0 +1,27 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MessagePage.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "after_seq": {
+      "type": "integer"
+    },
+    "last_seq": {
+      "type": "integer"
+    },
+    "messages": {
+      "items": {
+        "$ref": "Message.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "last_seq",
+    "messages"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MessagePage",
+  "type": "object"
+}

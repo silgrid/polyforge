@@ -1,0 +1,20 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/DecisionDismiss.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "all": {
+      "type": "boolean"
+    },
+    "ids": {
+      "items": {
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.DecisionDismiss",
+  "type": "object"
+}

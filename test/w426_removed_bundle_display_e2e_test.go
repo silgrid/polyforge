@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/common/workflow"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
 )
 
 // w426Pf runs the real pf CLI against inst and d's socket and answers its

@@ -2,6 +2,7 @@ package test
 
 import (
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -42,9 +43,14 @@ func TestV1S09GracefulShutdown(t *testing.T) {
 		t.Fatal("running work item carries no session")
 	}
 
-	// Graceful shutdown through the real CLI. The daemon answers, then
-	// runs the bounded sequence and the process exits.
-	d.pf(t, "ops", "shutdown")
+	// Graceful shutdown: SIGTERM, the engine's graceful path — the one
+	// the launcher (and the Go engine's tmux loop) stops it with. The
+	// `pf ops shutdown` verb that drove the same sequence over the socket
+	// is gone in dev.29 (BRIEF R2: no caller; allowed difference C5-1).
+	// The engine runs the bounded sequence and the process exits.
+	if err := d.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("SIGTERM the engine: %v", err)
+	}
 	if !d.exitedWithin(90 * time.Second) {
 		t.Fatalf("daemon process did not exit after shutdown (log tail: %s)", d.logTail())
 	}

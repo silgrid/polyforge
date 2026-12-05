@@ -65,9 +65,8 @@ test("detection runs once per activation (StrictMode-resilient), never on a poll
 
 test("the re-detect control bypasses the 60s presence cache with ?force=1", () => {
   assert.match(source, /\/api\/polyforge\/detect\$\{force \? "\?force=1" : ""\}/);
-  // the same click also re-reads the Cell list beside it;
-  // and the install card's versions, past their caches.
-  assert.match(source, /onClick=\{\(\) => \{ void runDetect\(true\); void runCellsRead\(\); setInstallRefresh\(\(n\) => n \+ 1\); \}\}/, "the re-detect button forces past the cache");
+  // the same click also re-reads the Cell list beside it.
+  assert.match(source, /onClick=\{\(\) => \{ void runDetect\(true\); void runCellsRead\(\); \}\}/, "the re-detect button forces past the cache");
   assert.match(source, /disabled=\{!detect\}/, "re-detect waits for a first detection");
 });
 
@@ -86,16 +85,12 @@ test("the package card never writes; the Plugins page is the one write path", ()
 test("no other write exists: no cli.toml, no Claude config, no install execution of its own", () => {
   // The section imports no server-side module at all (type-only imports) —
   // it cannot touch cli.toml, Claude Code config or any install by itself;
-  // the only write it can issue is the one /api/plugins POST above. An
-  // install runs only through the install card's route (
-  // components/PolyforgeInstallCard.test.mjs).
+  // the only write it can issue is the one /api/plugins POST above.
   assert.doesNotMatch(source, /from "node:/, "no node built-in import (config files are untouchable)");
   assert.match(source, /import type \{ PolyforgeDetectStatus \} from "@\/lib\/polyforge-detect";/, "the server detection module is imported as a type only");
   assert.doesNotMatch(source, /spawn|execFile/);
   assert.doesNotMatch(source, /method: "(PUT|DELETE|PATCH)"/);
   assert.match(source, /\/api\/polyforge\/config/);
-  // The install command is copyable text only.
-  assert.match(source, /navigator\.clipboard\.writeText\(installCommand\)/);
 });
 
 test("the section reuses the shared SettingsUi blocks and every word is a prop", () => {
@@ -120,15 +115,11 @@ test("the panel hosts the section without a project and re-detects on every open
   assert.doesNotMatch(hostLine.split("\n")[0], /cwd &&/, "the polyforge section host is not project-gated");
 });
 
-test("the install command and every section string exist in all three locales", async () => {
-  const installNeedles = ["tools/install.sh", "raw.githubusercontent.com"];
+test("every section string exists in all three locales", async () => {
   for (const locale of ["en", "zh-CN", "zh-TW"]) {
     const text = await readFile(new URL(`../lib/i18n/messages/${locale}.ts`, import.meta.url), "utf8");
     for (const key of [
       "polyforge.settings.notInstalled",
-      "polyforge.settings.installCommandTitle",
-      "polyforge.settings.installCommand",
-      "polyforge.settings.copyInstall",
       "polyforge.settings.redetect",
       "polyforge.settings.version",
       "polyforge.settings.belowMinimum",
@@ -156,14 +147,6 @@ test("the install command and every section string exist in all three locales", 
     ]) {
       assert.match(text, new RegExp(`"${key}": "`), `${locale} must carry ${key}`);
     }
-    // The install command is the fixed install.sh usage string, identical in
-    // every locale, placeholders only (never a real key).
-    const command = text.match(/"polyforge\.settings\.installCommand": "((?:[^"\\]|\\.)*)"/)?.[1]?.replace(/\\"/g, '"') ?? "";
-    for (const needle of installNeedles) {
-      assert.ok(command.includes(needle), `${locale}'s install command must carry ${needle}`);
-    }
-    assert.ok(command.includes("<api-key>"), "the api key stays a placeholder");
-    assert.doesNotMatch(command, /sk-|ghp_[A-Za-z0-9]/, "no real credential shape in the install text");
   }
 });
 
@@ -534,7 +517,6 @@ test("the confirmed page order and the default-collapsed read-outs", async () =>
       "<PackageStatusCard",
       "polyforge-config-card polyforge-config-cards",
       "aria-label={t(\"polyforge.settings.configHistory\")}",
-      "polyforge-config-card polyforge-config-install",
     ]],
     [defaultPane, [
       "<div className=\"polyforge-config-panel\">",
@@ -560,10 +542,6 @@ test("the confirmed page order and the default-collapsed read-outs", async () =>
   assert.match(source, /hidden=\{!historyRegion\.open\}/);
   assert.match(source, /t\("polyforge\.settings\.configHistoryCount", \{ count: history\.length \}\)/);
   assert.match(source, /\{entry\.rollbackable && entry\.key !== "api_key" && \(/);
-  // Install: closed by default, no count, forced open (never stored) until pf is proven present and new enough.
-  assert.match(source, /const installForced = !detect \|\| detect\.pfPresent === false \|\| detect\.pfVersionBelowMinimum === true;/);
-  assert.match(source, /hidden=\{!installForced && !disclosure\.install\}/);
-  assert.doesNotMatch(source, /setRegion\("install", (true|installForced)/, "the forced state is never written");
   for (const locale of ["en", "zh-CN", "zh-TW"]) {
     const text = await readFile(new URL(`../lib/i18n/messages/${locale}.ts`, import.meta.url), "utf8");
     assert.match(text, /"polyforge\.settings\.configHistoryCount": "[^"]*\{count\}/, `${locale}'s history count interpolates {count}`);
@@ -593,9 +571,6 @@ test("per-key results render under their own row; the footer keeps page-level st
   assert.match(source, /role=\{feedback\.tone === "error" \? "alert" : undefined\}/);
   assert.match(source, /\{renderFeedback\(item\.key\)\}\s*\n\s*\{renderNotice\(item\.key\)\}\s*\n\s*<\/div>/, "under its config row");
   assert.match(source, /\{renderFeedback\(entry\.id\)\}\s*\n\s*<\/div>/, "under its history entry");
-  // Copy feedback stays in the install block.
-  assert.match(source, /setInstallMessage\(t\("polyforge\.settings\.installCopied"\)\)/);
-  assert.doesNotMatch(source, /setActionMessage\(t\("polyforge\.settings\.installCopied"\)\)/);
   // The footer's summary is the page-level status.
   assert.match(source, /summary=\{actionError\?\.text \?\? actionMessage \?\? \(detect \? t\("polyforge\.settings\.detected"\) : t\("polyforge\.loading"\)\)\}/);
   // Element budget: still exactly one switch; numeric inputs only via the two preference rows plus pf's own int keys.
@@ -756,7 +731,8 @@ test("the machine-scope hint has its own class and title; .config-scope-switch-r
   // the workflow submit note leaves for its own class, so 7 remain.
   // adds two: a Cell's no-workspace reason (the default Cell's head, a named Cell's workspace card).
   // those two become one (every Cell's 工作区 card) and the file card's api_key set state joins.
-  assert.ok((source.match(/className="config-scope-switch-reason"/g) ?? []).length === 10, "the shared class keeps its other call sites plus the package card's no-cwd reason (owner-intended)");
+  // the install command's copy feedback leaves with the install command (#286).
+  assert.ok((source.match(/className="config-scope-switch-reason"/g) ?? []).length === 9, "the shared class keeps its other call sites plus the package card's no-cwd reason (owner-intended)");
   const css = await readFile(new URL("../app/settings.css", import.meta.url), "utf8");
   assert.match(css, /\n\.config-scope-switch-reason \{\n  max-width: 320px;\n  color: var\(--text-dim\);\n  font-size: 11px;\n  line-height: 1\.4;\n\}/, "the shared rule is untouched");
   assert.match(css, /\n\.config-machine-scope-hint \{\n  min-width: 0;\n  color: var\(--text-dim\);\n  font-size: 11px;\n  line-height: 1\.4;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n\}/, "desktop: one ellipsised line");
@@ -988,7 +964,7 @@ test("the page is master-detail — a Host entry, every Cell with its state, Add
   const cellPanes = source.slice(source.indexOf("const renderCellHead = (profile: string) =>"), source.indexOf("const renderHostPane = () =>"))
     + source.slice(source.indexOf("const renderCellPane = (profile: string) =>"), source.indexOf("// A pane mounts on its first selection"))
     + source.slice(source.indexOf("function CellSettings("), source.indexOf("function HostSettingsRegion("));
-  for (const marker of ["polyforge-config-status", "data-pf-host-region", "<PackageStatusCard", "polyforge-config-cards", "polyforge.settings.configHistory", "polyforge-config-install"]) {
+  for (const marker of ["polyforge-config-status", "data-pf-host-region", "<PackageStatusCard", "polyforge-config-cards", "polyforge.settings.configHistory"]) {
     assert.ok(hostPane.includes(marker), `${marker} lives in the Host pane`);
     assert.ok(!cellPanes.includes(marker), `${marker} never renders in a Cell pane`);
   }
@@ -1084,12 +1060,7 @@ test("the step-tier picker joins the chain and summarize add rows over the one c
       "@/hooks/usePolyforgePanelPreferences": modulePath("hooks/usePolyforgePanelPreferences.ts"),
       "@/hooks/usePolyforgeDisclosure": modulePath("hooks/usePolyforgeDisclosure.ts"),
       "@/lib/polyforge-disclosure": modulePath("lib/polyforge-disclosure.ts"),
-      "@/lib/polyforge-install-pure": modulePath("lib/polyforge-install-pure.ts"),
-      // polyforge#256: the install card's browser-safe version comparator is a
-      // new edge of PolyforgeConfig.tsx's graph; the controlled alias table
-      // needs its entry or the picker test dies with MODULE_NOT_FOUND.
-      "@/lib/polyforge-version": modulePath("lib/polyforge-version.ts"),
-      // polyforge#177's install card's sibling: PolyforgeConfig.tsx imports
+      // polyforge#177: PolyforgeConfig.tsx imports
       // ./ComponentsUpdateCard, which imports this client. The alias table is
       // controlled (main #151), so the new edge needs its entry here or the
       // picker test dies with MODULE_NOT_FOUND (polyforge#84 fix build r4;

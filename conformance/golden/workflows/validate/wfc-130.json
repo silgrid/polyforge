@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-130"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-130\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-130\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-130\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-130/workflow.yaml\",\n          \"line\": 6,\n          \"path\": \"steps[1].id\",\n          \"message\": \"duplicate step id \\\"work\\\"\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

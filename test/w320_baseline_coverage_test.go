@@ -11,14 +11,15 @@ package test
 //
 //	npm-webui.json  — (cd webui && npm audit --json --audit-level=high --package-lock-only --include=dev),
 //	                  recorded 2026-11-04
-//	go-module.json  — GOWORK=off govulncheck -json ./... (govulncheck@v1.9.0, go1.26.11,
-//	                  vuln.go.dev as of 2026-11-11T02:51Z, in the verify image of
-//	                  .polyforge/Dockerfile.verify): the config event and the first
+//	go-module.json  — GOWORK=off govulncheck -json ./... (govulncheck@v1.10.0, go1.26.11,
+//	                  vuln.go.dev as of 2026-11-24T15:56Z): the config event and the first
 //	                  symbol-level (reachable) finding event per advisory and module,
 //	                  each verbatim. Re-recorded 2026-11-11 when the toolchain pin moved
 //	                  to go1.26.11: the 2026-11-04 reading (go1.26.4) also carried 16
 //	                  standard-library findings, all fixed by that release, whose rows
-//	                  were removed with it
+//	                  were removed with it. Re-recorded 2026-12-04 when the scanner pin
+//	                  moved from v1.9.0 to v1.10.0 (on a host, go1.26.11 through go.mod's
+//	                  toolchain line): the same one advisory, its call sites moved
 //
 // The judge is the gate helper itself (workflows/_shared/scripts/audit-deps), replaying the
 // recordings through the stub tools, so the rows are judged by exactly the

@@ -1,0 +1,33 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/OBMsg.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "detail": {
+      "type": "string"
+    },
+    "kind": {
+      "description": "Go type github.com/silgrid/polyforge/internal/common/protocol.OBMsgKind",
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "session_fp": {
+      "type": "string"
+    },
+    "spawn_n": {
+      "type": "integer"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "reason",
+    "spawn_n",
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.OBMsg",
+  "type": "object"
+}

@@ -219,7 +219,7 @@ func TestChildParentDependencyCycle(t *testing.T) {
 	}
 	count := func() int {
 		t.Helper()
-		all, err := env.WIs.List(ListFilters{Project: "alpha"})
+		all, _, err := env.WIs.List(ListFilters{Project: "alpha"})
 		if err != nil {
 			t.Fatalf("list: %v", err)
 		}

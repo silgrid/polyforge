@@ -1,0 +1,106 @@
+{
+ "stream": "claude-subagent-call.jsonl",
+ "translator": "claude",
+ "granularity": "token",
+ "lines": [
+  {
+   "line": 1,
+   "signals": [
+    "alive",
+    "waiting"
+   ]
+  },
+  {
+   "line": 2,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 3,
+   "signals": [
+    "alive",
+    "tool_start:Agent:{\"description\":\"implement unit u3\",\"subagent_type\":\"general-purpose\",\"prompt\":\"Implement unit u3 of artifacts/plan.md test first: write its test, commit it red, record the red run with pf bar-run, implement, record the green run.\"}"
+   ]
+  },
+  {
+   "line": 4,
+   "signals": [
+    "tool_active:toolu_impl"
+   ]
+  },
+  {
+   "line": 5,
+   "signals": [
+    "tool_active:toolu_impl"
+   ]
+  },
+  {
+   "line": 6,
+   "signals": [
+    "tool_active:toolu_impl"
+   ]
+  },
+  {
+   "line": 7,
+   "signals": [
+    "tool_active:toolu_impl"
+   ]
+  },
+  {
+   "line": 8,
+   "signals": [
+    "tool_active:toolu_impl"
+   ]
+  },
+  {
+   "line": 9,
+   "signals": [
+    "tool_active:toolu_impl"
+   ]
+  },
+  {
+   "line": 10,
+   "signals": [
+    "tool_active:toolu_impl"
+   ]
+  },
+  {
+   "line": 11,
+   "signals": [
+    "tool_active:toolu_impl"
+   ]
+  },
+  {
+   "line": 12,
+   "signals": [
+    "tool_active:toolu_impl"
+   ]
+  }
+ ],
+ "exit_signals": [
+  "exit:0"
+ ],
+ "tracker": {
+  "work_signals": 14,
+  "noise_count": 0,
+  "waiting": false,
+  "model_calls_completed": 1,
+  "running_tools": [
+   "Agent:toolu_impl"
+  ],
+  "tool_calls": 1,
+  "recent_files": null,
+  "wait_calls": 0,
+  "wait_seconds": 0,
+  "wait_call_list": null,
+  "turn_ended": false,
+  "turn_error": false,
+  "turn_error_text": "",
+  "last_error": "",
+  "exit": {
+   "code": 0
+  },
+  "context_windows": null
+ }
+}

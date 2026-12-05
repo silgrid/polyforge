@@ -34,7 +34,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/capsule"
+	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
 )
 
 // ---------------------------------------------------------------------------
@@ -129,7 +129,6 @@ func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, mach
 	}
 	d.logFile = logf
 	args := []string{
-		"daemon",
 		"--socket", d.sock,
 		"--server", inst.url,
 		"--api-key", inst.adminKey,
@@ -142,7 +141,7 @@ func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, mach
 		// (and the config isolation file — never an operator's).
 		"--config", mappingConfigPath(t, d.workspace, []string{v1Project}),
 	}
-	cmd := exec.Command(inst.pfPath, args...)
+	cmd := underTest.command(inst.pfPath, args)
 	cmd.Dir = root // the documented executor prompt default resolves here pre-change
 	cmd.Env = append(os.Environ(),
 		"FAKEPI_PLANS="+inst.planDir,
@@ -153,6 +152,7 @@ func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, mach
 	)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -355,9 +355,21 @@ func TestV3DriverLifecycleProductionArgv(t *testing.T) {
 		t.Fatalf("pf answer through the live bridge: exit %d, output %q", acode, aout)
 	}
 
-	// The kill window: crash the daemon hard while review is mid-step.
+	// The kill window: crash the daemon hard while review is mid-step —
+	// its derivation born and journaled. in_progress alone is not that:
+	// the step_start lands before the spawn and its journal line, and a
+	// crash between the two (no process, no line) is the recovery window
+	// the driver's rewind re-entry covers, not this scenario's.
 	waitUntil(t, 60*time.Second, "review never started", func() bool {
-		return v3StepStatus(v3ReadExec(t, capDir), "review") == "in_progress"
+		if v3StepStatus(v3ReadExec(t, capDir), "review") != "in_progress" {
+			return false
+		}
+		for _, e := range spawnJournal(t, capDir) {
+			if e["step_id"] == "review" {
+				return true
+			}
+		}
+		return false
 	})
 	d.crash()
 
@@ -495,8 +507,14 @@ func TestV3GrepCleanDeletedFaces(t *testing.T) {
 	}
 }
 
-// v3D15ReplayFixture is the one collected data file the scan skips.
-const v3D15ReplayFixture = "internal/polyforge/supervise/testdata/pi-session-replay.jsonl"
+// v3D15ReplayFixture is the one collected data file the scan skips;
+// v3D15ReplayParsed is its parse exported as JSON (polyforge#286 R11,
+// supervise/parsed_export_test.go), which carries the same collected tool
+// arguments and is skipped with it.
+const (
+	v3D15ReplayFixture = "conformance/corpus/dev28/go-testdata/supervise/testdata/pi-session-replay.jsonl"
+	v3D15ReplayParsed  = "conformance/corpus/dev28/go-testdata/supervise/testdata/pi-session-replay.parsed.json"
+)
 
 // v3GitIgnored lists the paths git ignores under root (a directory entry
 // ends in "/"): installed dependency trees such as webui/ and pi-web/
@@ -523,7 +541,8 @@ func v3GitIgnored(root string) (map[string]bool, error) {
 // v0/ archive, every git-ignored path (ignored, from v3GitIgnored), the D15 replay fixture (v3D15ReplayFixture: captured pi
 // session records whose content legitimately discusses the retired
 // faces it replays — collected data, not an authored code/build
-// surface; every other testdata file is still scanned), markdown
+// surface; every other testdata file is still scanned) and its exported
+// parse (v3D15ReplayParsed, the same data), markdown
 // (excluded from the gate by the spec), and non-regular entries
 // (symlinks — e.g. the shared-checkout links the capsule materialization
 // creates — and binary-looking files, sniffed by a NUL byte in the first
@@ -549,7 +568,7 @@ func v3WalkTextFiles(root string, ignored map[string]bool, fn func(path string, 
 		if !de.Type().IsRegular() {
 			return nil // symlinks and special files are not repo bytes
 		}
-		if path == filepath.Join(root, filepath.FromSlash(v3D15ReplayFixture)) {
+		if path == filepath.Join(root, filepath.FromSlash(v3D15ReplayFixture)) || path == filepath.Join(root, filepath.FromSlash(v3D15ReplayParsed)) {
 			return nil
 		}
 		if strings.HasSuffix(path, ".md") {

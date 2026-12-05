@@ -21,7 +21,6 @@ export const POLYFORGE_DISCLOSURE_REGIONS = [
   "daemon",
   "workspace",
   "history",
-  "install",
   "workflow",
 ] as const;
 
@@ -34,7 +33,6 @@ export const POLYFORGE_DISCLOSURE_DEFAULT: PolyforgeDisclosure = Object.freeze({
   daemon: false,
   workspace: false,
   history: false,
-  install: false,
   workflow: false,
 });
 

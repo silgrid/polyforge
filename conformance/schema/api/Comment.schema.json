@@ -1,0 +1,29 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/Comment.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "author": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "reply_to": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "author",
+    "body",
+    "created_at",
+    "id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.Comment",
+  "type": "object"
+}

@@ -15,7 +15,7 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
-const { claudeSessionStatus, piStepStatus, PI_AUTH_CHECK_ARGV } = await jiti.import("./account.ts");
+const { claudeSessionStatus, piStepStatus, stepClaudeConfigDir, PI_AUTH_CHECK_ARGV } = await jiti.import("./account.ts");
 const { createClaudeAdapter, claudeCredentialsFollowConfigRoot } = await jiti.import("./claude.ts");
 const { createPiAdapter } = await jiti.import("./pi.ts");
 
@@ -62,6 +62,30 @@ test("claude session status: the auth status run answers loggedIn, authMethod an
   assert.equal(out.authMethod, "none");
   const calls = fs.readFileSync(path.join(scratch, "claude-calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(calls.map((c) => c.argv), [["auth", "status"]]);
+});
+
+test("claude session status runs as a daemon step sees the operator's ~/.claude: no CLAUDE_CONFIG_DIR, ANTHROPIC_* or CLAUDE_CODE_* of pi-web's (polyforge#292)", async () => {
+  const binary = stubBinary("claude-step-env", CLAUDE_IN);
+  await claudeSessionStatus({
+    claudeBinary: binary,
+    env: {
+      ...process.env,
+      CLAUDE_CONFIG_DIR: "/srv/pi-web-own-claude",
+      ANTHROPIC_API_KEY: "SENTINEL-KEY", ANTHROPIC_BASE_URL: "https://gw.example",
+      CLAUDE_CODE_OAUTH_TOKEN: "SENTINEL-OAUTH", CLAUDECODE: "1",
+      PI_WEB_PASSWORD: "SENTINEL-PASSWORD", KEPT_BY_THE_STATUS_RUN: "1",
+    },
+  });
+  const calls = fs.readFileSync(path.join(scratch, "claude-step-env-calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(calls.length, 1);
+  const names = calls[0].envNames;
+  for (const name of names) {
+    assert.ok(name !== "CLAUDE_CONFIG_DIR" && name !== "CLAUDECODE" && name !== "PI_WEB_PASSWORD"
+      && !name.startsWith("ANTHROPIC_") && !name.startsWith("CLAUDE_CODE_"), `the status run inherited ${name}`);
+  }
+  assert.ok(names.includes("KEPT_BY_THE_STATUS_RUN"), "the rest of the environment is kept");
+  // the dir the card and the write target: $HOME/.claude, never an inherited CLAUDE_CONFIG_DIR
+  assert.equal(stepClaudeConfigDir(), path.join(os.homedir(), ".claude"));
 });
 
 test("claude session status: no claude and a non-JSON answer degrade, never throw, never echo output", async () => {

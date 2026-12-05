@@ -27,22 +27,21 @@ import (
 // ticket's hub / daemon / CLI / Pi Web / console / lane / skill, with
 // internal/common its own component (the owner's ruling of
 // 2026-11-17: it is where the cross-component contracts live, so a
-// change there counts as cross-component) and test/ and deploy/ left to
-// the generic division. The CLI's range is the longer prefix that
-// carves it out of the daemon's. dist/ is its own component too
-// (polyforge#161, the owner's settled Q8: the workstation image lives
-// in a new top-level dist/ and is registered in the component
-// declaration, not folded into the generic division).
+// change there counts as cross-component; the TS pf's shared library and
+// harness parsers join it) and test/ and deploy/ left to the generic
+// division. Since the TS rewrite (#286 dev.29) the daemon is the station
+// and its engine, the CLI is packages/pf-cli and cmd/ holds only the
+// AIHub's entry. The dist component (polyforge#161's workstation image)
+// left with dist/workstation in v0.3.0 (#286).
 var pf89Declared = map[string][]string{
-	"hub":       {"internal/aihub"},
-	"daemon":    {"internal/polyforge"},
-	"cli":       {"internal/polyforge/cli", "cmd"},
-	"common":    {"internal/common"},
+	"hub":       {"internal/aihub", "cmd"},
+	"daemon":    {"packages/pf-station", "packages/pf-engine"},
+	"cli":       {"packages/pf-cli"},
+	"common":    {"internal/common", "packages/pf-core", "packages/harness"},
 	"pi-web":    {"pi-web"},
 	"webui":     {"webui"},
 	"workflows": {"workflows"},
 	"skills":    {"skills"},
-	"dist":      {"dist"},
 }
 
 func TestPF89RepoDeclaresItsComponents(t *testing.T) {

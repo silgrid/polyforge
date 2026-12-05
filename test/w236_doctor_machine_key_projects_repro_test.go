@@ -46,7 +46,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
 // TestW236DoctorProjectsWithTheMachineKey is the mechanical repro: the
@@ -141,7 +141,7 @@ func TestW236DoctorProjectsWithTheMachineKey(t *testing.T) {
 	// are.
 	var out, errb strings.Builder
 	c := exec.Command(inst.pfPath, "--json", "--config", cfg, "doctor")
-	c.Env = w218DoctorEnv(home, os.Getenv("PATH"))
+	c.Env = w236DoctorEnv(home, os.Getenv("PATH"))
 	c.Stdout, c.Stderr = &out, &errb
 	if err := c.Run(); err != nil {
 		t.Logf("pf --json doctor exited non-zero (expected: no daemon, rows report): %v\nstderr: %s", err, errb.String())
@@ -181,4 +181,27 @@ func TestW236DoctorProjectsWithTheMachineKey(t *testing.T) {
 	if st != "pass" {
 		t.Fatalf("w236: the auth row must pass with the flow's own machine key — the same reads prove the credential; got status %q, detail %q", st, detail)
 	}
+}
+
+// w236DoctorEnv answers a clean machine environment for the doctor run:
+// the test process's env minus the step-agent markers (PF_* / POLYFORGE_* —
+// `pf` refuses most verbs inside a workflow step, and this suite runs
+// inside one) and the real install's dirs, with HOME/XDG/PATH pointed at
+// the scratch machine.
+func w236DoctorEnv(home, pathDir string) []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		k := strings.SplitN(kv, "=", 2)[0]
+		switch k {
+		case "TMUX", "TMUX_PANE", "HOME", "TMUX_TMPDIR", "PATH", "XDG_CONFIG_HOME",
+			"PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR", "POLYFORGE_HARNESS_ROOT", "POLYFORGE_OPERATOR_AGENT_DIR",
+			"POLYFORGE_MACHINE_ID", "POLYFORGE_DISPLAY_NAME", "XDG_DATA_HOME", "XDG_STATE_HOME":
+			continue
+		}
+		if strings.HasPrefix(k, "PF_") || strings.HasPrefix(k, "POLYFORGE_") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "PATH="+pathDir)
 }

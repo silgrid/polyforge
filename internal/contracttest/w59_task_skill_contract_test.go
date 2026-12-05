@@ -69,36 +69,24 @@ func TestW59TaskSkillContract(t *testing.T) {
 	}
 
 	// 3. The fragment exists and carries the shipped surface's facts: the
-	// command shapes, the budgets and ceilings, the id shape, the write-verb
-	// guard, the four terminal states, retention and the presentation
-	// discipline.
+	// command shapes, the id shape, the write-verb guard, the four terminal
+	// states, retention and the presentation discipline. polyforge#286
+	// dev.29 deletes `pf task spawn` with its budgets and refusals (cut-list
+	// D10, O4): an errand runs in the session's own sub-agent, and `pf task`
+	// reads and cancels the daemon's own tasks.
 	fragRaw, err := os.ReadFile(filepath.Join(root, w59FragRel))
 	if err != nil {
 		t.Fatalf("%s must exist — the fragment that owns the task routing discipline; the intent table has no row to point at without it: %v", w59FragRel, err)
 	}
 	frag := string(fragRaw)
 	for _, tok := range []string{
-		"pf task spawn --project",
 		"pf task list",
 		"pf task show",
 		"pf task cancel",
-		"--max-duration",
-		"--max-tokens",
-		"40m",
-		"1000000",
-		"60m",
-		"is above the 60m ceiling",
-		"is above the 1000000 ceiling",
-		"is not a duration",
-		"is not an integer",
-		"--max-duration … must be positive (got …)",
-		"--max-tokens … must be positive (got …)",
+		"a read-only errand runs in the session's own sub-agent",
 		"task_",
-		"steps.<project>.task.models",
 		"PF_TASK_ID",
 		"DAEMON-403",
-		"DAEMON-414",
-		"cannot report token usage",
 		"interrupted",
 		"capped",
 		"7 days",
@@ -109,31 +97,8 @@ func TestW59TaskSkillContract(t *testing.T) {
 			t.Errorf("%s must carry the task surface marker %q — the fragment exists but does not teach the surface shipped", w59FragRel, tok)
 		}
 	}
-
-	// 3b. A budget above its ceiling is a LOCAL refusal: `pf task spawn`
-	// parses and validates `--max-duration` / `--max-tokens` before any wire
-	// call and exits 1 with a `pf: task spawn: …` line. DAEMON-400 exists on
-	// this surface only for a raw UDS request, which the fragment never
-	// teaches, so no failure-table row may pair the code with a ceiling.
-	for _, line := range strings.Split(frag, "\n") {
-		if strings.Contains(line, "DAEMON-400") && strings.Contains(line, "ceiling") {
-			t.Errorf("%s pairs DAEMON-400 with a budget ceiling — `pf task spawn` refuses an over-ceiling budget locally (exit 1, `is above the … ceiling`), before any wire call; the typed code only answers a raw UDS request", w59FragRel)
-		}
-	}
-	if !strings.Contains(frag, "over-ceiling or malformed budget") {
-		t.Errorf("%s must list an over-ceiling or malformed budget among the local `pf: task …` refusals — otherwise the closing paragraph contradicts the failure table", w59FragRel)
-	}
-
-	// 3c. The `cannot report token usage` branch fires at the FIRST such
-	// candidate: task/manager.go's Spawn walks the resolved list and refuses
-	// on any one candidate whose harness fails SupportsUsage, even when the
-	// others report. A row claiming "every candidate" would make the reader
-	// believe adding a reporting candidate fixes it, which it does not — the
-	// named candidate has to be removed or replaced.
-	for _, line := range strings.Split(frag, "\n") {
-		if strings.Contains(line, "cannot report token usage") && strings.Contains(line, "every candidate") {
-			t.Errorf("%s says the token-usage refusal needs EVERY candidate to be non-reporting — `task spawn` refuses on the first candidate whose harness cannot report usage, even when the others report; the row must name that one candidate and tell the reader to remove or replace it", w59FragRel)
-		}
+	if strings.Contains(frag, "task spawn") {
+		t.Errorf("%s still teaches `pf task spawn`, which the TS pf deleted (cut-list D10)", w59FragRel)
 	}
 
 	// 4. `--wi` does not exist in the shipped `pf task` face (

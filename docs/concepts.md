@@ -10,9 +10,15 @@ its answer; the daily-use walkthrough is the
 
 Polyforge is a work-item orchestration platform: a server (**aihub**)
 that stores the work, the memories and the git revision chain, and a
-work machine whose **daemon** executes the work. One `pf` binary plays
-both roles — `pf aihub` on the service host, the `pf` CLI plus
-`pf daemon` on a work machine. The two sides split cleanly: everything a human files, reads or decides is
+work machine — a **host** — whose **daemon** executes the work. The
+aihub is a Go program: the team's shared server is its image, and a
+host's built-in AIHub is the same binary inside the host Bundle, which
+`pf aihub …` forwards to. On a host, `pf` is the command line, and the
+**station** — the host's one resident process, kept alive by the
+launcher — runs the execution engine; that engine is what this manual
+calls the daemon (the frozen names `daemon.sock`, `PF_DAEMON_*`,
+`DAEMON-*`, the `[daemon]` table and `daemon-id` name it), and there is
+no daemon process or verb to run. The two sides split cleanly: everything a human files, reads or decides is
 **data plane**; everything a machine executes is **execution plane**.
 
 ## The sixteen terms
@@ -132,8 +138,8 @@ message.
 A low-star card (every row ★ or ★★) is the owner's standing
 authorization: with no reply before the Cell's `ask_auto_reply_timeout`
 (default 30m) the daemon answers it under the reserved
-`daemon:auto-recommendation` author with each row's recommended option,
-and the decision feed shows 「已自动按推荐继续」. A protected stop — every
+`daemon:auto-recommendation` author with each row's recommended option.
+A protected stop — every
 gate step (review, owner-review, merge, a gate FAIL), every step declaring
 `protected_stop`, every step of a lane this build cannot verify, and every
 step of a `confirm_plan: true` ticket — and any row at ★★★ or above keep
@@ -151,8 +157,12 @@ when the step hands off `done`). A step running heavy commands declares
 
 The tracked-work unit a work item belongs to: the slug namespace
 (`polyforge#140`), the memory scope, and the repo registry aihub serves
-per project. Created by an admin (`pf projects create`), routed to a
-workspace by the repo mapping.
+per project. Created by an admin or by any human user (`pf projects
+create`), routed to a workspace by the repo mapping. Its members hold one
+of three roles: a viewer reads, a writer also writes, a maintainer also
+manages the members (`pf projects members`); the creator is its first
+maintainer, a global admin does everything a maintainer does, and the
+last maintainer can be neither removed nor demoted.
 
 ### Workspace
 
@@ -172,18 +182,18 @@ to aihub, never to a workspace file.
 
 ### Machine (work machine)
 
-One computer running a `pf` daemon: the execution plane's home. A machine
+One host running a station: the execution plane's home. A machine
 has an identity (`m-<short hostname>`, recorded in
 `<data-dir>/daemon-id` on first start), registers with aihub on its
 first heartbeat, and holds the work items it claims until they wrap or it
-is fenced. "Work machine" names the whole setup — machine, daemon,
-supervision loop, harnesses — as opposed to the aihub server host.
+is fenced. "Work machine" names the whole setup — machine, station,
+harnesses — as opposed to the aihub server host.
 
 ### DaemonHost and ProfileCell (Host, Cell)
 
-One `pf daemon` process is the **Host** (DaemonHost): it owns the one
-Unix socket, the supervision loop, the shared binaries, workflows and
-release, the Host-wide concurrency ceiling and the Host-wide decision feed.
+The station's engine is the **Host** (DaemonHost): it
+owns the one Unix socket (`daemon.sock`, mode 0600), the workflows, and
+the Host-wide concurrency ceiling.
 The Host serves one or more **Cells** (ProfileCells): each Cell is one
 AIHub identity domain — one server, one user, its own credential, machine
 key and id, heartbeat, workspaces, queue, tasks and execution state —
@@ -200,22 +210,43 @@ the sum of every Cell's running jobs, a Cell's optional
 ceiling bounds its own; Cells with queued work start round-robin (no
 weights, no preemption), a job waiting for a human with no live process
 releases its slot, and every Cell's one-off tasks share their own Host
-bound — `[daemon] max_concurrent_tasks`, default 2, live on reload
-(polyforge#74: tasks take no job slot; summarize calls take none of it
-either: each work item runs at most one
-at a time, spaced by the summarize interval).
+bound — `[daemon] max_concurrent_tasks`, default 2, applied right
+after a config write (polyforge#74: tasks take no job slot).
 A named Cell's execution plane opens only with a usable `[model] source`
 declaration (credential material only is shared); otherwise it stays
-disabled with a visible reason while its data plane serves. `pf ops status` /
+disabled with a visible reason while its data plane serves. A Cell with no
+workspace is **unbound** (polyforge#286): the same split — reads served,
+nothing executed — until a workspace is mapped, applied right after the
+write; removing
+a Cell's last workspace is refused while it holds work. `pf ops status` /
 `pf ops max` default to the Host aggregate; an explicit `--profile`
-targets one Cell; `pf ops shutdown` always stops the whole Host. Every Cell-scoped command resolves its Cell
+targets one Cell. Every Cell-scoped command resolves its Cell
 deterministically in the CLI — `--profile`, then `PF_PROFILE`, then the
-unique cwd match in the Host's effective workspace index, then `default`
+cwd matched against the Host's effective workspace index, then `default`
 — and the Host routes it to exactly that Cell (a request naming no Cell is
-the default Cell's; an unknown one fails, never another Cell). A step or
-task agent is routed by the Host's own record of which Cell runs it. The
-Cell registry is `GET /profiles`; the key partition is
+the default Cell's; an unknown one fails, never another Cell). A
+directory several Cells map is no single Cell's: there the project the
+command names picks the Cell (`--project`, a `<project>#<seq>`
+reference), and a command naming none is refused `DAEMON-400` with
+nothing sent — never a guess, never `default`. A step or
+task agent is known by its per-dispatch token (`PF_STEP_TOKEN`,
+`PF_TASK_TOKEN`) and routed by the Host's own record of which Cell runs
+it. Cells and their keys are managed in the
+workstation's settings; the key partition is
 [config: Host and Cells](reference/config.md#host-and-cells--clitoml-and-cli-profiletoml).
+
+**A built-in AIHub (polyforge#286).** A Polyforge host may run its own
+AIHub inside the host image (`http://localhost:8420`, reachable only
+inside the host), beside any external AIHub its Cells reach; the
+launcher keeps it alive beside the station. It is the Go AIHub binary
+inside the host Bundle (`station/aihub/aihub`), and `pf aihub …`
+forwards to it: `pf aihub init` creates the store's owner with the identity the
+host passes and records the store's schema set (`schema.json`),
+`pf aihub migrate` applies the schema migrations the binary embeds,
+`pf aihub snapshot` and `pf aihub restore` keep a copy to fall back to
+around an upgrade, and the server refuses to start on a store whose
+recorded set differs from its own. A deployed team AIHub is unchanged
+([commands: `pf aihub migrate`](reference/commands.md#pf-aihub-migrate--the-embedded-schema-migrations)).
 
 ### Repo mapping
 
@@ -223,11 +254,22 @@ The plan that decides where a claimed work item's capsule lives: the
 `[workspace."<path>"]` sections of a Cell's mapping file — `cli.toml` for
 the default Cell, `cli-<profile>.toml` for a named one — each listing the
 projects whose capsules live under that path. It is the daemon's only
-placement source, read per Cell — and the CLI's placement verbs
-(`file create`, `recall`, `remember`) validate their `--project` against
-the same routed Cell's mapping (polyforge#17). Every mapped directory
-must pre-exist, and `pf daemon ensure` starts the daemon only once at
-least one Cell carries a real mapping.
+placement source, read per Cell — and on a bound Cell the CLI's placement
+verbs (`file create`, `recall`, `remember`) validate their `--project`
+against the same routed Cell's mapping (polyforge#17); on an unbound Cell
+they take any `--project` they are given and leave membership to AIHub,
+and without one they refuse naming the unbound Cell. Within one Cell a
+project maps to one directory. Every mapped directory
+must pre-exist; a Cell may map none (unbound, above), and so may every
+Cell of a machine: the station runs all the same, and its engine
+serves every Cell's reads while it executes nothing. A (directory, project) pair names
+one Cell: one directory may be a workspace of several Cells when the
+projects they map there are disjoint — capsules, delivery branches and
+the yaml's `steps.<project>` keys are named by project, so they never
+collide, and the Cells share the directory's `.repo/` clones, `scratch/`,
+notes file, `.polyforge.yaml` and user lanes — while a project mapped
+there by two Cells, or a workspace strictly inside another Cell's, is a
+conflict.
 The full shape is
 [extending: workspace mapping](extending.md#workspace-mapping).
 
@@ -561,7 +603,7 @@ sets them, `LANG`, `LC_ALL`, `TZ`, the proxies (`HTTP_PROXY`, `HTTPS_PROXY`,
 `NO_PROXY`, either spelling), `SSL_CERT_FILE` / `SSL_CERT_DIR` (paths as the
 container sees them — nothing of the host is mounted for them), `GOPROXY`,
 `GOPRIVATE`, `GONOSUMDB`, `GOFLAGS` and `npm_config_registry`, and the run's
-own `TMPDIR` / `E2E_JOBS` / `GOMAXPROCS` — no `PF_*`, `TMUX*` or
+own `TMPDIR` / `E2E_JOBS` / `GOMAXPROCS` — no `PF_*` variable or
 credential. Its `PATH` is the image's: the step's `PATH` (`[daemon]
 command_path`) applies only to a bar on the host. The scope engine and every bar, flaky re-run,
 confirming re-run and base run is one engine `exec` in the same working
@@ -615,7 +657,10 @@ are resolved then, while they are its own, never in a later batch. Every
 step of the lane is an agent step: `sync`,
 `verification`, `publish` and `merge` are mechanical steps on the lane's
 `cheap` tier (a lane-declared tier, distinct from the per-ticket
-capability tier below), each following a shared skill
+capability tier below; its models are the workspace yaml's step or
+`cheap` list, else the Host `[step_tiers]` catalog's `cheap` row —
+configured once per machine, polyforge#286 — else the project default:
+the lane's own `cheap` list is a placeholder), each following a shared skill
 (`workflows/_shared/skills/<name>.md`, rendered into its prompt) that runs
 one pre-written command verbatim — `sync.py`, `verify.py`, `merge.py` — and
 routes on the exit code the command's result file carries; each first
@@ -1005,19 +1050,26 @@ The machine's first heartbeat, signed by that key, binds its public key, the
 launcher kind and the negotiated role (`interactive` or `runner`) to the
 machine row; the key's user is the machine's operator, and any project
 membership (or a global admin) qualifies it to register. Exactly one interactive daemon exists per user:
-a second one is refused (`interactive_refused`), and `pf ops role
-interactive --force` supersedes it without interrupting execution. Heartbeats and the other
+a second one is refused (`interactive_refused`). Heartbeats and the other
 machine-face requests are signed and replay-protected. The one exception is
 a bounded transition: an already-registered older daemon's unsigned
 heartbeat refreshes only its row's liveness, and that branch is deleted
 under the condition stated in
 [reference.md §4.3](design/polyforge-vnext/reference.md).
 
-A conversation is a permanent, append-only user-to-user 1:1 history in
-aihub: the first message creates the direct conversation, every later
-message reuses it, each member has a read cursor, and a message addresses a
-human user only (never a chat, WI, machine or broadcast). Message content
-is secret-scanned before storing. `pf watch <wi> --once` resolves a WI held
+A conversation is an append-only user-to-user history in aihub, direct
+or group — no message is edited or removed; a direct conversation is
+permanent, and a group lives until its creator deletes it. A direct conversation is the 1:1 history of a
+user pair: the first message creates it and every later message reuses
+it. A group is named: its creator creates it with its first members,
+only the creator adds more (a newcomer starts with nothing unread), any
+member may leave, and only the creator deletes it, history and all.
+Each member has its own read cursor, only members read
+and write a group (an admin also reads a direct conversation it is not
+in, never such a group), and a message addresses a human user or a
+conversation the sender belongs to (never a WI, machine or broadcast).
+Message content is secret-scanned before storing. `pf watch <wi> --once`
+resolves a WI held
 by another fresh machine through a signed, relayed progress query and shows
 `holder_machine`; stale holders answer a typed error rather than stale
 data, and nothing about a query is persisted. The asking daemon keeps the
@@ -1027,23 +1079,13 @@ at aihub — a status change, a claim, a session end — refreshes at once).
 
 ### Decision feed
 
-The daemon's machine-wide list of human decisions: a question to answer,
-a gate to pass, a failed, blocked, completed or canceled run, a step
-judged dead, a rejected or dropped submit, a daemon restart — and every
-background task's terminal summary — across every Cell of the Host,
-newest first (the newest 300, none older than 14 days). An entry that
-needs a human stays open until the run answers it or moves on (the
-daemon resolves it) or the human dismisses it. A background task's
-failed, capped or interrupted entry resolves on its own once the ticket
-it served no longer needs it — the analysis rerun completed, the ticket
-ended at aihub (wrapped, canceled, failed, or gone with CORE-404), its
-analysis section carries confirmed content, or the entry is older than
-three days; the daemon writes resolved, never dismissed, and a reopened
-feed keeps it so. Pi-web's Polyforge panel
-reads it and counts the open entries; `pf watch decisions` prints it and
-`pf watch dismiss` marks entries seen. No session is woken and no session
-identity exists: an agent relays a decision only when the human brings it.
-It replaced the retired chat identity and its subscriptions.
+Removed in dev.29 (cut D1): the daemon's machine-wide list of human
+decisions — and with it Pi-web's Polyforge panel feed, its watch
+subcommands and its route — is gone. What needs a human now:
+`pf ops status`, then `pf watch <wi> --once` for one work item and its
+pending question; the workstation's work-item views show the same. No
+session is woken and no session identity exists: an agent relays a
+decision only when the human brings it.
 
 ## Unattended mode — when a work item merges with no human in the loop
 
@@ -1222,12 +1264,13 @@ in these categories.
 | The question | Where the answer lives |
 | --- | --- |
 | What does a term mean? | this page (the glossary above) |
-| Installing, platforms, upgrading a work machine | [install](install.md) (the ops page; upgrade history: [upgrade](upgrade.md)) |
+| Where hosts come from, platforms | [getting started](getting-started.md) (the Mac app and the Linux remote hosts it adds) |
+| Upgrading a host (its Bundle) and the per-version history | [upgrade](upgrade.md) |
 | A first from-zero run (developers, macOS) | the quickstarts: [developers](quickstart-developers.md), [macOS](quickstart-macos.md) |
 | Daily use: filing, submitting, watching, answering | the [user guide](user-guide.md) |
 | One command's exact shapes and flags | [commands](reference/commands.md) — `pf help`, `pf help <verb>`, the skill fragments |
 | Every config key (cli.toml, .polyforge.yaml) | [config](reference/config.md) |
-| The daemon's local routes | [UDS routes](reference/uds-routes.md) |
+| The station's local routes | [UDS routes](reference/uds-routes.md) |
 | Recovery failure codes (DAEMON-516, DAEMON-518) | [failure codes](reference/failure-codes.md) |
 | Releases, build and test | [release](reference/release.md) |
 | Extending without changing code | [extending](extending.md) |

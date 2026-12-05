@@ -344,7 +344,16 @@ if (rest[0] === "projects" && rest[1] === "get") {
 }
 if (rest[0] === "msg" && rest[1] === "list") {
   if (m.listFail) { process.stderr.write("AUTH-401: bad key\\n"); process.exit(1); }
-  out({ conversations: [{ id: "conv_1", kind: "direct", members: ["u_self", "u_peer"], member_names: { u_peer: "Peer" }, last_seq: 2, unread: 1 }] });
+  const direct = { id: "conv_1", kind: "direct", members: ["u_self", "u_peer"], member_names: { u_peer: "Peer" }, last_seq: 2, unread: 1 };
+  // polyforge#288's group row (name + created_by) and an AIHub before
+  // groups (no kind at all)
+  const group = { id: "conv_g", kind: "group", name: " Team Alpha ", created_by: "u_peer", members: ["u_peer", "u_self", "u_other"],
+    member_names: { u_self: "Self Name", u_peer: "Peer", u_other: "Other Member" }, last_seq: 5, unread: 2 };
+  const kindless = { id: "conv_old", members: ["u_self", "u_old"], member_names: { u_old: "Old Peer" }, last_seq: 1, unread: 0 };
+  out({ conversations: m.withGroup ? [direct, group, kindless] : [direct] });
+}
+if (rest[0] === "msg" && rest[1] === "send") {
+  out({ id: "msg_9", seq: 9, conversation_id: "conv_1", sender_id: "u_self", text: "sent" });
 }
 if (rest[0] === "file" && rest[1] === "create") {
   if (m.createUnavailable) { process.stderr.write("pf: daemon unreachable (connection refused)\\n"); process.exit(1); }
@@ -399,6 +408,65 @@ test("the messages read carries contacts; a contact failure leaves conversations
   assert.deepEqual(below.groups, [], "below the floor the answer carries no groups");
   assert.equal(stub.calls().filter((argv) => argv.includes("msg")).length, 0, "below the floor no message or contact verb spawns");
   assert.equal(stub.calls().filter((argv) => argv.includes("projects")).length, 0, "below the floor no grouping verb spawns");
+});
+
+test("a group conversation from `pf msg list --json` is read-only: a named group, never a peer, never a `--to <member>` send (polyforge#288)", async (t) => {
+  const stub = contactsStub(t);
+  const status = await jiti.import("./polyforge-status.ts");
+  stub.set({ withGroup: true });
+  await status.probePolyforgeVersion(true);
+  const read = await lib.readPolyforgeMessages();
+  assert.equal(read.capable, true);
+  const [direct, group, kindless] = read.conversations;
+  // the group: its own name, no peer and no peer name — never a direct chat
+  // with its first other member
+  assert.deepEqual(group, { id: "conv_g", kind: "group", name: "Team Alpha", last_seq: 5, unread: 2, created_at: "" });
+  const wire = JSON.stringify(group);
+  for (const leak of ["u_peer", "u_other", "u_self", "Peer", "Other Member", "Self Name"]) {
+    assert.ok(!wire.includes(leak), `a group row leaks ${leak}`);
+  }
+  assert.equal(pure.isDirectConversation(group), false);
+  assert.equal(pure.conversationName(group), "Team Alpha", "the group's title is its own name");
+  // the list renders it in 群聊, never in the direct area nor as a contact's conversation
+  assert.deepEqual(pure.groupConversations(read.conversations).groups.map((c) => c.id), ["conv_g"]);
+  assert.ok(!pure.directRows(read.conversations, []).some((row) => row.kind === "conversation" && row.conversation.id === "conv_g"));
+  assert.equal(pure.conversationForContact([group], "u_peer"), null);
+  assert.equal(pure.conversationForContact([group], "u_other"), null);
+  // the direct rows keep their peer; a row with no kind (an AIHub before
+  // groups) is still a direct conversation with its peer
+  assert.equal(direct.peer, "u_peer");
+  assert.deepEqual(kindless, { id: "conv_old", kind: "direct", peer: "u_old", peer_name: "Old Peer", last_seq: 1, unread: 0, created_at: "" });
+
+  // the one send address: none for an open group, whatever peer was last open
+  const recipient = (selectedConversation, conversations, lastPeer = null, selectedContact = null) =>
+    pure.messageRecipient({ selectedConversation, conversations, selectedContact, lastPeer });
+  assert.equal(recipient("conv_g", read.conversations), null);
+  assert.equal(recipient("conv_g", read.conversations, { conversation: "conv_1", peer: "u_peer" }), null, "an open group never inherits the last direct peer");
+  assert.equal(recipient("conv_g", read.conversations, { conversation: "conv_g", peer: "u_other" }), null, "an open group never uses a kept peer");
+  assert.equal(recipient("conv_g", [direct], { conversation: "conv_1", peer: "u_peer" }), null, "a group missing from the list never inherits another conversation's peer");
+  assert.equal(recipient("conv_1", read.conversations), "u_peer");
+  assert.equal(recipient("conv_old", read.conversations), "u_old", "a kindless row still sends --to its peer");
+  assert.equal(recipient("conv_1", [], { conversation: "conv_1", peer: "u_peer" }), "u_peer", "a list blip keeps that same conversation's peer");
+  assert.equal(recipient(null, read.conversations, null, { id: "u_ava", display_name: "Ava" }), "u_ava", "a silent contact's first send addresses the contact");
+  assert.equal(recipient(null, read.conversations), null);
+
+  // the server refuses a send naming a conversation (never a `--to` stand-in)
+  for (const body of [
+    { conversation_id: "conv_g", text: "hi" },
+    { conversation: "conv_g", text: "hi" },
+    { to: "u_peer", conversation_id: "conv_g", text: "hi" },
+  ]) {
+    const refused = lib.validateSendInput(body);
+    assert.equal(refused.ok, false, JSON.stringify(body));
+    assert.equal(refused.error, lib.GROUP_SEND_REFUSAL);
+  }
+  // and the one send verb is `--to <user>` for a direct conversation alone
+  stub.reset();
+  await lib.sendPolyforgeMessage({ to: "u_old", text: "hi" });
+  const sends = stub.calls().filter((argv) => argv.includes("send"));
+  assert.equal(sends.length, 1);
+  assert.deepEqual(sends[0].slice(sends[0].indexOf("send")), ["send", "--to", "u_old", "--text", "hi"]);
+  assert.ok(!sends[0].includes("--conversation"));
 });
 
 test("the messages read groups contacts by the mapped projects with one bounded projects get each", async (t) => {

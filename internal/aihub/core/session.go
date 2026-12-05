@@ -126,14 +126,11 @@ type WIView struct {
 	inv string
 }
 
-// WaitingBlocker is one entry of the derived waiting_for list. Via
-// (polyforge#77, additive) says why it waits: "child" for a child of a
-// bundle-bound parent; omitted for a `blocks` dependency edge.
-type WaitingBlocker struct {
-	Slug   string `json:"slug"`
-	Status string `json:"status"`
-	Via    string `json:"via,omitempty"`
-}
+// WaitingBlocker is one entry of the derived waiting_for list (the wire
+// shape, api.WaitingBlocker). Via (polyforge#77, additive) says why it
+// waits: "child" for a child of a bundle-bound parent; omitted for a
+// `blocks` dependency edge.
+type WaitingBlocker = api.WaitingBlocker
 
 // waitingForBatch derives the waiting_for lists of many WIs in ONE query.
 // Only queued dependents carry one (the only status a claim starts

@@ -1,0 +1,2 @@
+{"body":"","headers":{},"kind":"daemon","method":"GET","path":"/profiles","response":"{\"code\":\"DAEMON-500\",\"detail\":\"index unreadable\"}","response_headers":{},"run":0,"seq":1,"socket":"/tmp/pfp-<n>/b.sock","status":500,"test":"TestW350ExplicitRouteReplacesTheRefusal"}
+{"body":"","headers":{"X-Pf-Profile":"alpha"},"kind":"daemon","method":"GET","path":"/status","response":"{}","response_headers":{},"run":0,"seq":2,"socket":"/tmp/pfp-<n>/b.sock","status":200,"test":"TestW350ExplicitRouteReplacesTheRefusal"}

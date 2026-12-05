@@ -1,0 +1,18 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/SupervisionStatus.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "stall_window": {
+      "type": "string"
+    },
+    "step_timeout": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "stall_window",
+    "step_timeout"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.SupervisionStatus",
+  "type": "object"
+}

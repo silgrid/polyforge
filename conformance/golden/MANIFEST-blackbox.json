@@ -1,0 +1,7 @@
+{
+  "recording": "black-box goldens (test/conformance_*_test.go)",
+  "commit": "65075ac0307fb2081906457ecdb73d1cfc40a66b",
+  "describe": "v0.2.4-63-g65075ac0",
+  "pf_under_test": "built from ./cmd/pf at 65075ac0307fb2081906457ecdb73d1cfc40a66b",
+  "command": "PF_WRITE_CONFORMANCE=1 go test -count=1 -run '^TestConformance' ./test/"
+}

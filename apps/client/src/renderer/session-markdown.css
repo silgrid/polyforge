@@ -1,0 +1,320 @@
+/* Markdown in a reply (SafeSessionMarkdown), drawn as pi-web's .markdown-body (owner 2026-12-03: the session reads as
+   pi-web; pi-web app/globals.css:1145-1330, 1473-1532), in this client's tokens so light and dark both read; also where
+   other pages show Markdown (memories, files). Token colours of highlighted code: code-highlight.css. */
+
+/* pi-web's --bg-subtle: the quiet fill of inline code, quotes, even table rows and the session's tool card bodies. */
+:root {
+  --session-subtle: rgb(0 0 0 / .03);
+}
+
+[data-theme='dark'] {
+  --session-subtle: rgb(255 255 255 / .04);
+}
+
+[data-theme='mist'] {
+  --session-subtle: rgb(24 65 50 / .04);
+}
+
+.session-markdown-raw {
+  max-block-size: 420px;
+  margin: 0;
+  padding: 7px 9px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--sub);
+  font: 12px/1.6 var(--pf-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.session-markdown {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.session-markdown > * {
+  margin: 0;
+}
+
+/* pi-web: a paragraph 8px over the next block, a list 5px under the text before it. */
+.session-markdown > * + *,
+.session-markdown li > p + p {
+  margin-block-start: 8px;
+}
+
+.session-markdown > * + :is(ul, ol) {
+  margin-block-start: 5px;
+}
+
+.session-markdown p {
+  white-space: pre-line;
+}
+
+/* Headings: pi-web's, 600 weight, 10px above (none for the first) and 5px under. */
+.session-markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.session-markdown > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
+  margin-block-start: 10px;
+}
+
+.session-markdown > :is(h1, h2, h3, h4, h5, h6) + * {
+  margin-block-start: 5px;
+}
+
+.session-markdown h1 { font-size: 1.16em; }
+.session-markdown h2 { font-size: 1.08em; }
+.session-markdown :is(h3, h4, h5, h6) {
+  color: color-mix(in srgb, var(--text) 88%, var(--muted));
+  font-size: .98em;
+}
+
+.session-markdown :is(ul, ol) {
+  padding-inline-start: 22px;
+}
+
+.session-markdown ol {
+  padding-inline-start: calc(.8em + 2 * .62em);
+}
+
+.session-markdown li {
+  padding-inline-start: 2px;
+}
+
+.session-markdown li + li {
+  margin-block-start: 3px;
+}
+
+.session-markdown li::marker {
+  color: color-mix(in srgb, var(--blue) 72%, var(--muted));
+  font-weight: 600;
+}
+
+.session-markdown li > :is(ul, ol) {
+  margin-block: 3px 0;
+}
+
+.session-markdown strong {
+  color: color-mix(in srgb, var(--text) 88%, var(--blue));
+  font-weight: 700;
+}
+
+.session-markdown blockquote {
+  margin-inline: 0;
+  padding: 6px 11px;
+  border-inline-start: 3px solid color-mix(in srgb, var(--line) 75%, var(--muted));
+  border-radius: 0 6px 6px 0;
+  background: var(--session-subtle);
+  color: var(--muted);
+}
+
+.session-markdown a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  text-underline-offset: 3px;
+}
+
+.session-markdown a:hover {
+  text-decoration-color: var(--blue);
+}
+
+.session-markdown :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--session-subtle);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent);
+  font-family: var(--pf-font-mono);
+  font-size: .92em;
+}
+
+/* A code block is pi-web's card: a --sub head with the language and 复制, then the code, long lines wrapped. */
+.session-code {
+  max-inline-size: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--line) 42%, transparent);
+}
+
+.session-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-block-end: 1px solid var(--line);
+  background: var(--sub);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.session-code-language {
+  color: var(--muted);
+  font: 650 11px var(--pf-font-mono);
+}
+
+/* The head's buttons on its right: 复制, and a diagram's 「SVG」 and 源代码 / 预览 before it (markdown-diagram.css). */
+.session-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.session-view .session-code-action,
+.session-code-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.session-code-action:not(:disabled):hover,
+.session-code-action[data-copied] {
+  color: var(--blue);
+}
+
+.session-code-action .session-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.session-code pre {
+  margin: 0;
+  padding: 11px 13px;
+  overflow: auto;
+  background: var(--surface);
+  font: 12.5px/1.62 var(--pf-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.session-code code {
+  font: inherit;
+}
+
+/* Tables: pi-web's frame across the column, rows ruled by lines only, the even ones on the quiet fill; a cell up to
+   240px before it wraps, a wider table scrolls inside its frame (no cell squeezed to a character per line). */
+.session-markdown-table {
+  inline-size: 100%;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.session-markdown > * + .session-markdown-table,
+.session-markdown > .session-markdown-table + * {
+  margin-block-start: 8px;
+}
+
+.session-markdown-table table {
+  min-inline-size: 100%;
+  inline-size: max-content;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: calc(var(--pf-chat-font-size, 14px) - 1px);
+}
+
+.session-markdown-table :is(th, td) {
+  max-inline-size: 240px;
+  padding: 6px 10px;
+  border: 0;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+
+.session-markdown-table th {
+  background: var(--sub);
+  color: color-mix(in srgb, var(--text) 88%, var(--muted));
+  font-weight: 650;
+}
+
+.session-markdown-table tbody tr:nth-child(even) td {
+  background: var(--session-subtle);
+}
+
+.session-markdown-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+/* A reply's image (SafeSessionMarkdown MarkdownImage) at pi-web MessageView's size; a click zooms it (image-zoom.css). */
+.session-markdown-image { display: inline-block; margin-block: 4px; }
+.session-markdown-image img {
+  display: block;
+  max-width: min(100%, 720px);
+  max-height: 520px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+/* A reply's file path (FileLinks.tsx): a button drawn as the reply's links, inline in the text, that opens the file in
+   the files panel. Its text stays selectable with the reply's (buttons are not, style.css). */
+.session-markdown button.session-file-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  user-select: text;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  text-underline-offset: 3px;
+}
+
+.session-markdown button.session-file-link:not(:disabled):hover {
+  background: none;
+  text-decoration-color: var(--blue);
+}
+
+.session-markdown .session-file-link > code {
+  color: inherit;
+}
+
+/* After a web link to a repository's source file (FileLinks.tsx FileLinkIcon): a small icon, on the link's line, that
+   opens the workspace's copy in the files panel. */
+.session-markdown button.session-file-link-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  vertical-align: -3px;
+  cursor: pointer;
+}
+
+.session-markdown button.session-file-link-icon:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--blue);
+}
+
+.session-markdown .session-file-link-icon .session-icon {
+  width: 14px;
+  height: 14px;
+}

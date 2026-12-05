@@ -143,27 +143,41 @@ launch-permission-mode layer is gone (claude's native
   comes from the server's own doctor read, never from the client.
 - **`lib/harness/account.ts`** holds the two safe status runs: claude's
   `auth status` (JSON, exit 1 when signed out) and pi's
-  `auth check --provider <p> --json --no-refresh` against a
+  `auth check --provider <p> --json --no-refresh` against a pi
   model-credential source dir (the provider is the dir's `defaultProvider`,
-  else the first credential key of its auth.json — names only). The pi run
-  always passes `--no-refresh` (a refresh would write auth.json) and never
+  else the first credential key of its auth.json — names only; claude's
+  `~/.claude` is never a pi check's dir). The pi run always passes
+  `--no-refresh` (a refresh would write auth.json) and never
   `--credentials` or a print-* subcommand; only the parsed closed-set
-  fields leave the module.
+  fields leave the module. The claude run sees what a daemon claude step
+  sees (`stepClaudeEnv()`, polyforge#292): no `CLAUDE_CONFIG_DIR` — claude
+  resolves `$HOME/.claude` (`stepClaudeConfigDir()`) — and no inherited
+  `ANTHROPIC_*` / `CLAUDE_CODE_*`, so its `loggedIn` is the operator's
+  `~/.claude` login a step uses. pi-web's own `CLAUDE_CONFIG_DIR` shapes its
+  interactive claude sessions (`claudeConfigDir()`), never the account page.
 - **The auth write (AC6)**: claude's `write("auth")` lands the credential
   in the native env block of the target's settings.json through the shared
   gate — kind `oauth-token` → `CLAUDE_CODE_OAUTH_TOKEN`, `api-key` →
   `ANTHROPIC_API_KEY`, `gateway` → `ANTHROPIC_BASE_URL` +
   `ANTHROPIC_AUTH_TOKEN` — keeping the file's other keys, refusing an
   unrecognized format, writing atomically 0600, never echoing the value.
-  `POST /api/settings/account` is its caller: it resolves the interactive
-  session's `~/.claude` and the checked Cells' claude-config roots
-  server-side (the client names profiles only), and 沿用交互会话的值
-  copies the interactive env block without the value passing through the
-  browser.
+  `POST /api/settings/account` is its caller, with one target: the
+  operator's `$HOME/.claude`, which every Cell's claude steps share since
+  polyforge#292 — the route writes it under `stepClaudeEnv()`, so an
+  inherited `CLAUDE_CONFIG_DIR` of pi-web's never redirects the write, and
+  the card's env-credential names are read from that same file. A Cell has
+  no claude config dir of its own, so the body `{ kind, value, baseUrl? }`
+  names no target and a body carrying `targets` or `useInteractive` is
+  refused.
 - **`capabilities.credentialsFollowConfigRoot`** is platform-derived for
   claude (`claudeCredentialsFollowConfigRoot`): darwin's Keychain does not
   follow the config dir, and the account page's Cell rows show the hint
-  (AC7). pi's credentials always follow.
+  (AC7): the OAuth login lives in this machine's Keychain, not in a file
+  under `~/.claude`, and the steps — on that same `~/.claude` — use it. A
+  claude row is ready when the doctor reports an env credential or a
+  credentials file, or when the route's `claude auth status` answers
+  `loggedIn` for the very config dir the doctor reports for the row (a
+  Keychain-only login). pi's credentials always follow.
 
 ## Adding a harness
 

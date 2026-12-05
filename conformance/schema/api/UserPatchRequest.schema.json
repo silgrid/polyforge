@@ -1,0 +1,14 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/UserPatchRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "display_name": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    }
+  },
+  "title": "github.com/silgrid/polyforge/internal/common/api.UserPatchRequest",
+  "type": "object"
+}

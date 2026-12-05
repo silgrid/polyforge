@@ -1,0 +1,94 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/OverrideStepView.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "can_override_models": {
+      "type": "boolean"
+    },
+    "effective": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "model_effect_scope": {
+      "type": "string"
+    },
+    "model_override_reason": {
+      "type": "string"
+    },
+    "models": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "models_at": {
+      "type": "string"
+    },
+    "models_by": {
+      "type": "string"
+    },
+    "params": {
+      "items": {
+        "$ref": "OverrideParamView.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "pending": {
+      "type": "boolean"
+    },
+    "skip": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "skip_at": {
+      "type": "string"
+    },
+    "skip_by": {
+      "type": "string"
+    },
+    "skippable": {
+      "type": "boolean"
+    },
+    "source": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "tier": {
+      "type": "string"
+    },
+    "tier_at": {
+      "type": "string"
+    },
+    "tier_by": {
+      "type": "string"
+    },
+    "tier_fallback": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "can_override_models",
+    "id",
+    "skippable"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.OverrideStepView",
+  "type": "object"
+}

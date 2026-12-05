@@ -1,0 +1,78 @@
+package dev.polyforge.android
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class StoresTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val cred = DeviceCredential("0123456789abcdef", "C".repeat(43))
+
+    @Test fun credentialRoundTripIsSealed() {
+        val dir = tmp.newFolder()
+        val s = CredentialStore(dir, SoftwareBox(), "dev.polyforge.android")
+        s.save("aa11", cred)
+        assertEquals(cred, s.load("aa11"))
+        val bytes = File(dir, "cred-aa11.enc").readBytes()
+        assertFalse("no plaintext on disk", String(bytes, Charsets.ISO_8859_1).contains("CCCC"))
+        assertFalse(String(bytes, Charsets.ISO_8859_1).contains("0123456789abcdef"))
+        assertFalse("toString hides the credential", cred.toString().contains("CCCC"))
+        assertTrue(dir.list()!!.none { it.endsWith(".tmp") })
+    }
+
+    @Test fun aadBindsTheFileToItsHost() {
+        val dir = tmp.newFolder()
+        val s = CredentialStore(dir, SoftwareBox(), "dev.polyforge.android")
+        s.save("aa11", cred)
+        File(dir, "cred-aa11.enc").renameTo(File(dir, "cred-bb22.enc"))
+        assertNull(s.load("bb22"))
+        assertFalse("an unreadable file is deleted", File(dir, "cred-bb22.enc").exists())
+        assertNotNull(s.lastError)
+    }
+
+    @Test fun lostKeyOrCorruptFileReadsAsAbsent() {
+        val dir = tmp.newFolder()
+        CredentialStore(dir, SoftwareBox(), "p").save("aa11", cred)
+        assertNull("another key (reinstall / restore)", CredentialStore(dir, SoftwareBox(), "p").load("aa11"))
+        val s = CredentialStore(dir, SoftwareBox(), "p")
+        s.save("cc33", cred)
+        File(dir, "cred-cc33.enc").writeBytes(ByteArray(40))
+        assertNull(s.load("cc33"))
+        s.save("dd44", cred); s.delete("dd44"); assertNull(s.load("dd44"))
+    }
+
+    @Test(expected = IllegalArgumentException::class) fun hostIdsCannotEscapeTheDirectory() {
+        CredentialStore(tmp.newFolder(), SoftwareBox(), "p").save("../x", cred)
+    }
+
+    @Test fun hostStoreKeepsOneEntryPerOrigin() {
+        val f = File(tmp.newFolder(), "hosts.json")
+        val s = HostStore(f)
+        val a = s.put(Host(s.newId(), "a", "http://10.0.0.1:30190", "d1", "Pixel", 1))
+        val b = s.put(Host(s.newId(), "b", "http://10.0.0.1:30191", "d2", "Pixel", 2))
+        assertEquals(2, s.all().size)
+        val a2 = s.put(Host(s.newId(), "a", "http://10.0.0.1:30190", "d3", "Pixel", 3))
+        assertEquals("same origin keeps its id", a.id, a2.id)
+        assertEquals("d3", HostStore(f).get(a.id)!!.deviceId)
+        s.update(b.id) { it.copy(lastOpenedAt = 9) }
+        assertEquals(b.id, HostStore(f).lastOpened()!!.id)
+        s.update(b.id) { it.copy(revoked = true) }
+        assertNull("a revoked host is not reopened at start", HostStore(f).lastOpened())
+        assertTrue(HostStore(f).get(b.id)!!.revoked)
+        assertTrue(HostStore(f).get(b.id)!!.cleartext)
+        s.remove(a.id)
+        assertEquals(listOf(b.id), HostStore(f).all().map { it.id })
+        assertFalse("no secrets in hosts.json", f.readText().contains("credential"))
+    }
+
+    @Test fun hostStoreIgnoresAnUnreadableFile() {
+        val f = File(tmp.newFolder(), "hosts.json"); f.writeText("{nope")
+        assertEquals(emptyList<Host>(), HostStore(f).all())
+    }
+}

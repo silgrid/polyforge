@@ -19,8 +19,6 @@ package test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -29,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,8 +36,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/protocol"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
 // ---------------------------------------------------------------------------
@@ -326,14 +324,13 @@ func (h *w348Host) boot(bound time.Duration) (served bool, output string, code i
 	// daemon before the sweep inspects the bin dir.
 	h.t.Cleanup(h.stop)
 	args := []string{
-		"daemon",
 		"--socket", h.sock,
 		"--data-dir", h.dataDir,
 		"--workflows-dir", copyWorkflowsTrees(h.t, nil, filepath.Join(v1Root(h.t), "workflows")),
 		"--pi-bin", filepath.Join(binDir, "fakepi"),
 		"--claude-bin", "/nonexistent/claude-test-guard",
 	}
-	cmd := exec.Command(filepath.Join(binDir, "pf"), args...)
+	cmd := underTest.command(filepath.Join(binDir, "pf"), args)
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + h.home,
@@ -347,16 +344,21 @@ func (h *w348Host) boot(bound time.Duration) (served bool, output string, code i
 	cmd.Dir = h.dataDir
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		h.t.Fatal(err)
 	}
 	h.cmd = cmd
 	h.wait = make(chan error, 1)
 	go func() { h.wait <- cmd.Wait() }()
-	answered, exited, werr := awaitAnsweredFace(h.sock, time.Now().Add(bound), h.wait)
+	answered, exited, degraded, werr := awaitStart(h.sock, h.logPath, time.Now().Add(bound), h.wait)
 	switch {
 	case answered:
 		return true, h.logTail(), 0
+	case degraded: // the release entry's refused start (A-F2-1): verified alive and serving its pages, then stopped
+		out := h.logTail()
+		h.stop()
+		return false, out, exitDegraded
 	case exited:
 		h.cmd = nil
 		c := -1
@@ -454,7 +456,7 @@ func w348DaemonPIDs(t *testing.T, dataDir string) []int {
 		if err != nil {
 			continue
 		}
-		if w348IsDaemonArgv(strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00"), dataDir) {
+		if w348IsDaemonArgv(underTest, strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00"), dataDir) {
 			out = append(out, pid)
 		}
 	}
@@ -462,13 +464,12 @@ func w348DaemonPIDs(t *testing.T, dataDir string) []int {
 	return out
 }
 
-// w348IsDaemonArgv reports whether argv is a pf daemon started with dataDir.
-func w348IsDaemonArgv(argv []string, dataDir string) bool {
-	isDaemon, hasDir := false, false
+// w348IsDaemonArgv reports whether argv is an engine of host's kind (a Go
+// `pf daemon`, the TS station) started with dataDir.
+func w348IsDaemonArgv(host engineHost, argv []string, dataDir string) bool {
+	isDaemon, hasDir := host.isEngineArgv(argv), false
 	for i, a := range argv {
 		switch {
-		case a == "daemon":
-			isDaemon = true
 		case (a == "--data-dir" || a == "-data-dir") && i+1 < len(argv) && argv[i+1] == dataDir:
 			hasDir = true
 		case a == "--data-dir="+dataDir || a == "-data-dir="+dataDir:
@@ -502,43 +503,6 @@ func w348OldLayout(t *testing.T, dataDir string) {
 	w348WriteFile(t, filepath.Join(dataDir, "chats.json"), `{"version":1,"chats":{"pi:session-w348":"chat_w348"}}`+"\n")
 	w348WriteFile(t, filepath.Join(dataDir, "chat-subs.json"),
 		`{"version":1,"chats":{"chat-w348":{"subs":{"wi_old":{"wi":"wi_old","cursor":3}}}}}`+"\n")
-}
-
-func w348TreeHashes(t *testing.T, root string) map[string]string {
-	t.Helper()
-	out := map[string]string{}
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(raw)
-		rel, _ := filepath.Rel(root, path)
-		out[rel] = hex.EncodeToString(sum[:])
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
-
-func w348SameTree(t *testing.T, want, got map[string]string, what string) {
-	t.Helper()
-	if len(want) != len(got) {
-		t.Fatalf("%s changed the file set: %d files before, %d after", what, len(want), len(got))
-	}
-	for name, sum := range want {
-		if got[name] != sum {
-			t.Fatalf("%s changed %s (want %s, got %s)", what, name, sum, got[name])
-		}
-	}
 }
 
 func w348ReadString(t *testing.T, path string) string {
@@ -642,13 +606,12 @@ func TestW348OneHostOneSocketServesTwoCells(t *testing.T) {
 			t.Fatalf("GET /profiles does not name Cell %q: %s", want, body)
 		}
 	}
-	// Both Cells answer over the same socket (the one UDS face).
-	out, code := h.pf("", "--profile", "alpha", "--json", "profile")
-	if code != 0 {
-		t.Fatalf("pf --profile alpha --json profile: exit %d (%q)", code, out)
-	}
-	if !strings.Contains(strings.ToLower(out), "alpha") {
-		t.Fatalf("the resolver did not answer alpha over the same Host: %q", out)
+	// Both Cells answer over the same socket (the one UDS face): alpha's
+	// Hub answers a Cell-scoped business read routed through this Host.
+	w113EnsureProject(t, alpha, "alpha-only")
+	out, code := h.pf("", "--profile", "alpha", "--json", "projects", "list")
+	if code != 0 || !strings.Contains(out, "alpha-only") {
+		t.Fatalf("alpha's Hub did not answer over the same Host: exit %d (%q)", code, out)
 	}
 }
 
@@ -722,21 +685,15 @@ func TestW348ProfileResolverOrder(t *testing.T) {
 
 	profileOf := func(e w348Env, dir, flagProfile string) string {
 		t.Helper()
-		args := []string{"--json"}
+		var pre []string
 		if flagProfile != "" {
-			args = append(args, "--profile", flagProfile)
+			pre = append(pre, "--profile", flagProfile)
 		}
-		args = append(args, "profile")
-		out, code := w348Run(t, e, dir, "", args...)
+		p, out, code := h.resolvedCell(t, e, dir, pre...)
 		if code != 0 {
-			t.Fatalf("pf %v: exit %d (%q)", args, code, out)
+			t.Fatalf("the resolver probe %v in %s: exit %d (%q)", pre, dir, code, out)
 		}
-		p, _ := w348Field(w348JSON(t, "pf profile", out), "profile")
-		s, _ := p.(string)
-		if s == "" {
-			t.Fatalf("pf profile carries no profile name: %q", out)
-		}
-		return s
+		return p
 	}
 	if got := profileOf(h.envWith("PF_PROFILE=alpha"), wsAlpha, "default"); got != "default" {
 		t.Fatalf("--profile default must win over PF_PROFILE=alpha and cwd=%s; got %q", wsAlpha, got)
@@ -809,23 +766,23 @@ func TestW348HostScopeIgnoresProfileAndShutdownIsHostLevel(t *testing.T) {
 	if out, code = h.pf("", "--profile", "alpha", "--json", "ops", "status"); code != 0 {
 		t.Fatalf("pf --profile alpha ops status: exit %d (%q)", code, out)
 	}
-	out, code = h.pf("", "--profile", "alpha", "ops", "shutdown")
-	if code == 0 {
-		t.Fatalf("pf --profile alpha ops shutdown succeeded; shutdown is Host-level only: %q", out)
-	}
-	if !strings.Contains(strings.ToLower(out), "host") {
-		t.Fatalf("the refusal must say shutdown is Host-level; got %q", out)
-	}
+	// Shutdown is Host-level: the one shutdown is the Host process's
+	// graceful path (SIGTERM, how the launcher stops it). polyforge#286
+	// dev.29 deletes `pf ops shutdown` and POST /shutdown (BRIEF R2, allowed
+	// difference C5-1), and with them the per-Cell shutdown request this
+	// once refused: no Cell-scoped stop exists to refuse.
 	if !h.alive() {
-		t.Fatalf("a refused scoped shutdown stopped the Host")
+		t.Fatalf("the Host stopped before its shutdown")
 	}
-	w348RunWant(t, 0, h.env(), "", "ops", "shutdown")
+	if err := h.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("SIGTERM the Host: %v", err)
+	}
 	deadline := time.Now().Add(15 * time.Second)
 	for h.alive() && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	if h.alive() {
-		t.Fatalf("plain pf ops shutdown did not stop the Host")
+		t.Fatalf("the Host's graceful shutdown did not stop it")
 	}
 }
 
@@ -875,11 +832,11 @@ func TestW348StepAgentCannotLifecycleOrConfigWrite(t *testing.T) {
 	h.start(30 * time.Second)
 	stepEnv := []string{"PF_WI_ID=wi_w348_step", "PF_DAEMON_ID=m-w348-step"}
 
-	out, code := h.pfEnv(stepEnv, "", "cell", "add", "alpha", "--server", "http://127.0.0.1:2", "--api-key", "k2")
-	if code == 0 || !strings.Contains(out, "DAEMON-403") {
-		t.Fatalf("a step agent must be refused Cell lifecycle with DAEMON-403; exit %d (%q)", code, out)
-	}
-	out, code = h.pfEnv(stepEnv, "", "config", "set", "max_concurrent_jobs", "9", "--host")
+	// Cell lifecycle: dev.29 has no `pf cell` verb (cut-list O1, allowed
+	// difference A-C4-6), so a step reaches the lifecycle only at the
+	// engine's face — POST /profiles, refused DAEMON-403 to a live step by
+	// TestW53StepProcessRefusedAtDaemonFace's probe list.
+	out, code := h.pfEnv(stepEnv, "", "config", "set", "max_concurrent_jobs", "9", "--host")
 	if code == 0 || !strings.Contains(out, "DAEMON-403") {
 		t.Fatalf("a step agent must be refused a Host configuration write with DAEMON-403; exit %d (%q)", code, out)
 	}
@@ -920,7 +877,7 @@ func TestW348CellAddedAtRuntimeByReload(t *testing.T) {
 	// The operator adds the Cell by writing its file; the Host needs the
 	// explicit reload (no filesystem watching in phase 1).
 	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"alpha-only"}}})
-	w348RunWant(t, 0, h.env(), "", "--profile", "alpha", "config", "reload")
+	engineReloadOK(t, h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	out, code := h.pf("", "--profile", "alpha", "--json", "projects", "list")
 	if code != 0 || !strings.Contains(out, "alpha-only") {
 		t.Fatalf("the added Cell was not served after reload: exit %d (%q)", code, out)
@@ -947,7 +904,14 @@ func TestW348RemovedCellKeepsStateAndRestoreIdentityIsChecked(t *testing.T) {
 	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	h.start(30 * time.Second)
 
-	w348RunWant(t, 0, h.env(), "", "cell", "remove", "alpha")
+	// Remove alpha the way dev.29 does (`pf cell remove` and its DELETE
+	// route are gone: cut-list O1, TS-SPLIT §9.1 R-3, allowed difference
+	// A-C4-6): its file goes and the Host applies the profile — a reload of
+	// a profile whose file is gone removes the Cell, state dir kept.
+	if err := os.Remove(h.cellConfigPath("alpha")); err != nil {
+		t.Fatal(err)
+	}
+	engineReloadOK(t, h.sock, "alpha")
 	if !w348Exists(filepath.Join(h.dataDir, "cells", "alpha")) {
 		t.Fatalf("removing alpha destroyed its retained state dir cells/alpha")
 	}
@@ -957,7 +921,7 @@ func TestW348RemovedCellKeepsStateAndRestoreIdentityIsChecked(t *testing.T) {
 	// Restoring the same name with a different AIHub is refused with the
 	// "create a new profile" route.
 	h.writeCell("alpha", def.url, def.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	reload, _ := h.pf("", "--profile", "alpha", "config", "reload")
+	_, reload := engineReload(h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	restore, code := h.pf("", "--profile", "alpha", "--json", "projects", "list")
 	if code == 0 {
 		t.Fatalf("alpha was restored under a different AIHub identity: %q", restore)
@@ -1121,77 +1085,9 @@ func TestW348OldLayoutIsRefusedAtStartup(t *testing.T) {
 // (the retired chat-subs.json is no longer annotated).
 // ---------------------------------------------------------------------------
 
-func TestW348MigrationPlanAndApplyPreserveIdentity(t *testing.T) {
-	h := w348NewHost(t)
-	w348OldLayout(t, h.dataDir)
-	before := w348TreeHashes(t, h.dataDir)
-	chatsBefore := w348ReadString(t, filepath.Join(h.dataDir, "chats.json"))
-
-	plan := w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout")
-	if !strings.Contains(strings.ToLower(plan), "default") {
-		t.Fatalf("the plan must list the items that would move into cells/default: %q", plan)
-	}
-	w348SameTree(t, before, w348TreeHashes(t, h.dataDir), "a plan-only migration")
-	if w348Exists(filepath.Join(h.dataDir, "layout-version")) {
-		t.Fatalf("a plan-only migration wrote layout-version")
-	}
-
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
-	if !w348Exists(filepath.Join(h.dataDir, "cells", "default")) || !w348Exists(filepath.Join(h.dataDir, "layout-version")) {
-		t.Fatalf("--apply did not publish cells/default behind layout-version")
-	}
-	if got := w348ReadString(t, filepath.Join(h.dataDir, "cells", "default", "daemon-id")); strings.TrimSpace(got) != "m-w348-old" {
-		t.Fatalf("the machine id was not preserved: %q", got)
-	}
-	if got := w348ReadString(t, filepath.Join(h.dataDir, "cells", "default", "machine-key")); strings.TrimSpace(got) != w348OldMachineKey {
-		t.Fatalf("the machine key was not preserved: %q", got)
-	}
-	// the retired chat state is dead weight the migration leaves alone
-	// (`pf doctor --prune-chat-state` removes it)
-	if got := w348ReadString(t, filepath.Join(h.dataDir, "chat-subs.json")); strings.Contains(got, "profile") {
-		t.Fatalf("the migration rewrote the retired chat-subs.json: %s", got)
-	}
-	if got := w348ReadString(t, filepath.Join(h.dataDir, "chats.json")); got != chatsBefore {
-		t.Fatalf("the migration changed chats.json: %q -> %q", chatsBefore, got)
-	}
-
-	// A re-run converges: the moved identity is unchanged (the manifest may
-	// legitimately be re-written by a re-run).
-	applied := w348TreeHashes(t, h.dataDir)
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
-	after := w348TreeHashes(t, h.dataDir)
-	for _, name := range []string{"cells/default/daemon-id", "cells/default/machine-key", "chat-subs.json"} {
-		if after[name] != applied[name] {
-			t.Fatalf("a repeated --apply changed %s", name)
-		}
-	}
-	// Nothing left to move is a clean plan that changes no byte.
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout")
-	w348SameTree(t, after, w348TreeHashes(t, h.dataDir), "a nothing-to-move plan")
-}
-
 // ---------------------------------------------------------------------------
 // Scenario 17 — rollback is allowed inside the pre-new-write window.
 // ---------------------------------------------------------------------------
-
-func TestW348MigrationRollbackInsideWindow(t *testing.T) {
-	h := w348NewHost(t)
-	w348OldLayout(t, h.dataDir)
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
-	if !w348Exists(filepath.Join(h.dataDir, "layout-version")) {
-		t.Fatalf("--apply published no layout-version")
-	}
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--rollback")
-	if w348Exists(filepath.Join(h.dataDir, "layout-version")) {
-		t.Fatalf("rollback left the migrated layout version in place")
-	}
-	if got := strings.TrimSpace(w348ReadString(t, filepath.Join(h.dataDir, "daemon-id"))); got != "m-w348-old" {
-		t.Fatalf("rollback restored a different machine id: %q", got)
-	}
-	if got := strings.TrimSpace(w348ReadString(t, filepath.Join(h.dataDir, "machine-key"))); got != w348OldMachineKey {
-		t.Fatalf("rollback restored a different machine key: %q", got)
-	}
-}
 
 // ===========================================================================
 // Appended scenarios — owner-approved append-only amendment (review s20#1 /
@@ -1234,14 +1130,15 @@ func w348CellMachineID(t *testing.T, h *w348Host, profile string) string {
 	return strings.TrimSpace(w348ReadString(t, filepath.Join(h.dataDir, "cells", profile, "daemon-id")))
 }
 
-// w348StatusDoc reads the Host aggregate status once.
+// w348StatusDoc reads the Host aggregate status once (`pf --json ops
+// status`).
 func w348StatusDoc(t *testing.T, h *w348Host) map[string]any {
 	t.Helper()
-	status, body := w348UDS(t, h.sock, "GET", "/status", nil, "")
-	if status != 200 {
-		t.Fatalf("GET /status: %d (%s)", status, body)
+	raw, err := engineStatusRaw(h.sock, 120*time.Second)
+	if err != nil {
+		t.Fatalf("GET /status: %v", err)
 	}
-	return w348JSON(t, "status", body)
+	return w348JSON(t, "status", string(raw))
 }
 
 func w348Jobs(doc map[string]any) []map[string]any {
@@ -1320,28 +1217,6 @@ func w348WaitProfiles(t *testing.T, h *w348Host, what string, pred func(map[stri
 	return nil
 }
 
-// w348CopyTree copies a data-dir fixture for the restore-backup scenario.
-func w348CopyTree(t *testing.T, src, dst string) {
-	t.Helper()
-	if err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, path)
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(target, raw, 0o600)
-	}); err != nil {
-		t.Fatalf("copy %s -> %s: %v", src, dst, err)
-	}
-}
-
 // TestW348PendingCellMappingDoesNotPreRoute — AC3: a Cell's newer on-disk
 // workspace mapping is not routing fact before the Cell applies it. The
 // fixture is a PARSEABLE cli-alpha.toml naming wsNew: without a reload the
@@ -1357,8 +1232,8 @@ func TestW348PendingCellMappingDoesNotPreRoute(t *testing.T) {
 	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
 	h.start(30 * time.Second)
 
-	if out, code := h.pf("", "--profile", "alpha", "--json", "profile"); code != 0 || !strings.Contains(strings.ToLower(out), "alpha") {
-		t.Fatalf("the original alpha mapping did not route before the change: exit %d (%q)", code, out)
+	if p, out, code := h.resolvedCell(t, h.env(), wsAlpha); code != 0 || p != "alpha" {
+		t.Fatalf("the original alpha mapping did not route before the change: %q (exit %d, %q)", p, code, out)
 	}
 	// The on-disk file now names wsNew and is parseable (same server and
 	// key, a model declaration) but nothing reloaded it. No reader may treat
@@ -1367,11 +1242,10 @@ func TestW348PendingCellMappingDoesNotPreRoute(t *testing.T) {
 		w348ConfigText(alpha.url, alpha.adminKey, "", "usr_root", 0, 0,
 			[]w348WS{{path: wsNew, projects: []string{"e2e"}}},
 			"[model]\nsource = \"shared-default\""))
-	out, code := w348Run(t, h.env(), wsNew, "", "--json", "profile")
+	p, out, code := h.resolvedCell(t, h.env(), wsNew)
 	if code != 0 {
-		t.Fatalf("pf profile from the not-yet-applied mapping: exit %d (%q)", code, out)
+		t.Fatalf("the resolver from the not-yet-applied mapping: exit %d (%q)", code, out)
 	}
-	p, _ := w348Field(w348JSON(t, "pf profile", out), "profile")
 	if p == "alpha" {
 		t.Fatalf("the not-yet-applied on-disk mapping pre-routed business traffic to alpha: %q", out)
 	}
@@ -1383,16 +1257,15 @@ func TestW348PendingCellMappingDoesNotPreRoute(t *testing.T) {
 		t.Fatalf("the not-yet-applied mapping entered the effective workspace index: %s", body)
 	}
 	// The old mapping still routes, because the Cell still serves it.
-	out, code = w348Run(t, h.env(), wsAlpha, "", "--json", "profile")
+	p, out, code = h.resolvedCell(t, h.env(), wsAlpha)
 	if code != 0 {
-		t.Fatalf("pf profile from the effective mapping: exit %d (%q)", code, out)
+		t.Fatalf("the resolver from the effective mapping: exit %d (%q)", code, out)
 	}
-	p, _ = w348Field(w348JSON(t, "pf profile", out), "profile")
 	if p != "alpha" {
 		t.Fatalf("the still-effective alpha mapping stopped routing: %q", out)
 	}
 	// Applying exactly that file proves the mapping was routable all along.
-	w348RunWant(t, -1, h.env(), "", "--profile", "alpha", "config", "reload")
+	engineReload(h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	deadline := time.Now().Add(30 * time.Second)
 	last := ""
 	for time.Now().Before(deadline) {
@@ -1407,11 +1280,10 @@ func TestW348PendingCellMappingDoesNotPreRoute(t *testing.T) {
 	if !strings.Contains(last, wsNew) {
 		t.Fatalf("the applied alpha mapping never entered the effective workspace index: %s", last)
 	}
-	out, code = w348Run(t, h.env(), wsNew, "", "--json", "profile")
+	p, out, code = h.resolvedCell(t, h.env(), wsNew)
 	if code != 0 {
-		t.Fatalf("pf profile from the applied mapping: exit %d (%q)", code, out)
+		t.Fatalf("the resolver from the applied mapping: exit %d (%q)", code, out)
 	}
-	p, _ = w348Field(w348JSON(t, "pf profile", out), "profile")
 	if p != "alpha" {
 		t.Fatalf("the applied mapping is not routable (got %q): %q", p, out)
 	}
@@ -1488,9 +1360,9 @@ func TestW348UserChangeIsRefusedRequiringANewProfile(t *testing.T) {
 
 	// Same server, another user: identity changed -> create a new profile.
 	w348WriteCellWithModel(t, h, "alpha", alpha.url, issued.Plain, 0, []w348WS{{path: t.TempDir(), projects: []string{"alpha-only"}}})
-	out, code := h.pf("", "--profile", "alpha", "config", "reload")
+	code, out := engineReload(h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	reload := out
-	if code == 0 {
+	if code == http.StatusOK {
 		t.Fatalf("a different user's credential was accepted in place: %q", out)
 	}
 	low := strings.ToLower(reload)
@@ -1499,143 +1371,6 @@ func TestW348UserChangeIsRefusedRequiringANewProfile(t *testing.T) {
 	}
 	if out, code := h.pf("", "--profile", "alpha", "--json", "projects", "list"); code != 0 || !strings.Contains(out, "alpha-only") {
 		t.Fatalf("the refused identity change disturbed alpha's old identity: exit %d (%q)", code, out)
-	}
-}
-
-// TestW348CleanupLeavesNothingRoutable — AC5: permanent cleanup (CLI-only,
-// confirmed) deletes the removed Cell's state and every Host reference; no
-// stale route survives.
-func TestW348CleanupLeavesNothingRoutable(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.start(30 * time.Second)
-	w348RunWant(t, 0, h.env(), "", "cell", "remove", "alpha")
-	if !w348Exists(filepath.Join(h.dataDir, "cells", "alpha")) {
-		t.Fatalf("remove destroyed alpha's retained state dir before cleanup")
-	}
-
-	out, code := h.pf("", "cell", "cleanup", "alpha")
-	if code == 0 {
-		t.Fatalf("cleanup without --confirm acted: %q", out)
-	}
-	if !strings.Contains(strings.ToLower(out), "cells/alpha") && !strings.Contains(out, "alpha") {
-		t.Fatalf("cleanup without --confirm must list its impact: %q", out)
-	}
-	if !w348Exists(filepath.Join(h.dataDir, "cells", "alpha")) {
-		t.Fatalf("cleanup without --confirm deleted the state anyway")
-	}
-	w348RunWant(t, 0, h.env(), "", "cell", "cleanup", "alpha", "--confirm", "alpha")
-	if w348Exists(filepath.Join(h.dataDir, "cells", "alpha")) {
-		t.Fatalf("confirmed cleanup left the state dir behind")
-	}
-	if out, code := h.pf("", "--profile", "alpha", "--json", "projects", "list"); code == 0 {
-		t.Fatalf("a deleted Cell still routes: %q", out)
-	}
-	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
-	if status != 200 {
-		t.Fatalf("GET /profiles: %d (%s)", status, body)
-	}
-	if _, ok := w348ProfilesRows(t, body)["alpha"]; ok {
-		t.Fatalf("cleanup left alpha in the Host registry: %s", body)
-	}
-}
-
-// TestW348MigrationKill9DuringApplyConverges — AC9: kill -9 in the middle of
-// --apply leaves no layout-version; a re-run converges on the same identity.
-func TestW348MigrationKill9DuringApplyConverges(t *testing.T) {
-	h := w348NewHost(t)
-	w348OldLayout(t, h.dataDir)
-	crashEnv := h.envWith("PF_CRASH_AT=migrate-published-events")
-	out, code := w348Run(t, crashEnv, "", "", "migrate", "cell-layout", "--apply")
-	if code == 0 {
-		t.Fatalf("the crash-point apply was not killed: %q", out)
-	}
-	if w348Exists(filepath.Join(h.dataDir, "layout-version")) {
-		t.Fatalf("an interrupted apply published layout-version")
-	}
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
-	if !w348Exists(filepath.Join(h.dataDir, "layout-version")) {
-		t.Fatalf("the re-run did not publish layout-version")
-	}
-	if got := strings.TrimSpace(w348ReadString(t, filepath.Join(h.dataDir, "cells", "default", "daemon-id"))); got != "m-w348-old" {
-		t.Fatalf("the converging re-run changed the machine id: %q", got)
-	}
-	if got := strings.TrimSpace(w348ReadString(t, filepath.Join(h.dataDir, "cells", "default", "machine-key"))); got != w348OldMachineKey {
-		t.Fatalf("the converging re-run changed the machine key: %q", got)
-	}
-}
-
-// TestW348RollbackRefusedAfterTheHostServedMigratedLayout — AC9: once a Host
-// served the migrated layout, the pre-migration copy is not a rollback
-// shortcut; the refusal offers forward repair.
-func TestW348RollbackRefusedAfterTheHostServedMigratedLayout(t *testing.T) {
-	h := w348NewHost(t)
-	h.writeHost("http://127.0.0.1:1", "w348-default-key", 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348OldLayout(t, h.dataDir)
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
-	h.start(30 * time.Second)
-	h.stop()
-
-	out, code := h.pf("", "migrate", "cell-layout", "--rollback")
-	if code == 0 {
-		t.Fatalf("rollback was allowed after the Host served the new layout: %q", out)
-	}
-	low := strings.ToLower(out)
-	if !strings.Contains(low, "rollback refused") || !strings.Contains(low, "forward") {
-		t.Fatalf("the closed-window refusal must say rollback is refused and name forward repair: %q", out)
-	}
-	if !w348Exists(filepath.Join(h.dataDir, "layout-version")) || !w348Exists(filepath.Join(h.dataDir, "cells", "default")) {
-		t.Fatalf("the refused rollback still changed the migrated layout")
-	}
-}
-
-// TestW348RestoreBackupNeedsConfirmation — AC9: a full backup restore lists
-// the data-loss scope and changes nothing without --confirm; with it the
-// backup is restored and the replaced state is kept aside.
-func TestW348RestoreBackupNeedsConfirmation(t *testing.T) {
-	h := w348NewHost(t)
-	w348OldLayout(t, h.dataDir)
-	backup := filepath.Join(t.TempDir(), "pre-migration-backup")
-	w348CopyTree(t, h.dataDir, backup)
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
-	// A new write since the backup: restoring it must be an explicit choice.
-	w348WriteFile(t, filepath.Join(h.dataDir, "chats.json"), `{"version":1,"chats":{"pi:new":"chat_new"}}`+"\n")
-	before := w348TreeHashes(t, h.dataDir)
-
-	out, code := h.pf("", "migrate", "cell-layout", "--restore-backup", backup)
-	if code == 0 {
-		t.Fatalf("restore-backup acted without --confirm: %q", out)
-	}
-	if !strings.Contains(strings.ToLower(out), "layout-version") || !strings.Contains(strings.ToLower(out), "cells") {
-		t.Fatalf("the unconfirmed restore must list the data-loss scope: %q", out)
-	}
-	w348SameTree(t, before, w348TreeHashes(t, h.dataDir), "an unconfirmed restore-backup")
-
-	out = w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--restore-backup", backup, "--confirm")
-	if !strings.Contains(out, "restored") {
-		t.Fatalf("the confirmed restore did not report its result: %q", out)
-	}
-	if w348Exists(filepath.Join(h.dataDir, "layout-version")) {
-		t.Fatalf("the restored pre-Cell backup carries no layout-version, yet it survived")
-	}
-	if got := strings.TrimSpace(w348ReadString(t, filepath.Join(h.dataDir, "daemon-id"))); got != "m-w348-old" {
-		t.Fatalf("the restored backup answered a different machine id: %q", got)
-	}
-	if strings.Contains(w348ReadString(t, filepath.Join(h.dataDir, "chats.json")), "chat_new") {
-		t.Fatalf("the post-backup write survived the confirmed restore")
-	}
-	var aside string
-	ents, _ := os.ReadDir(filepath.Join(h.dataDir, "migration"))
-	for _, e := range ents {
-		if strings.HasPrefix(e.Name(), "replaced-") {
-			aside = e.Name()
-		}
-	}
-	if aside == "" {
-		t.Fatalf("the replaced state was deleted instead of kept aside under migration/replaced-*")
 	}
 }
 
@@ -1767,14 +1502,13 @@ func w348LaunchWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string, 
 	binDir := v1Bins(t)
 	t.Cleanup(h.stop)
 	args := []string{
-		"daemon",
 		"--socket", h.sock,
 		"--data-dir", h.dataDir,
 		"--workflows-dir", workflowsDir,
 		"--pi-bin", filepath.Join(binDir, "fakepi"),
 		"--claude-bin", "/nonexistent/claude-test-guard",
 	}
-	cmd := exec.Command(filepath.Join(binDir, "pf"), args...)
+	cmd := underTest.command(filepath.Join(binDir, "pf"), args)
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + h.home,
@@ -1789,6 +1523,7 @@ func w348LaunchWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string, 
 	cmd.Dir = h.dataDir
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -1854,8 +1589,9 @@ func w348RotatedKey(t *testing.T, inst *v1Install, name string) string {
 // chat subscription that once named the WorkRef's Cell is retired): an
 // answer from a default-mapped cwd lands on alpha when PF_PROFILE names
 // it — the cwd / PF_PROFILE rules every Cell-scoped command follows. The
-// pending question is also an open entry of the Host decision feed naming
-// its Cell, resolved by the answer.
+// pending question is alpha's (its watch snapshot carries it) and the
+// answer resolves it (polyforge#286 dev.29: the Host decision feed that
+// also listed it is cut, D1).
 func TestW348FollowUpUsesPFProfileNotTheCwd(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
@@ -1872,9 +1608,24 @@ func TestW348FollowUpUsesPFProfileNotTheCwd(t *testing.T) {
 		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
 	}
 	w348WaitJobStatus(t, h, "alpha", wi, "parked", 30*time.Second)
-	if e, ok := w348WaitOpenFeedEntry(t, h, wi, "needs_input", 10*time.Second); !ok || e.Profile != "alpha" || !e.Open() {
-		t.Fatalf("the parked question is not an open alpha feed entry: %+v (found %v)", e, ok)
-	}
+	// The parked question is alpha's open question: its watch snapshot
+	// (through alpha) carries it. dev.29 drops the Host decision feed this
+	// once also read (cut-list D1, allowed difference C6-W1); `pf ops
+	// status` + `pf watch <wi> --once` is its replacement.
+	waitUntil(t, 10*time.Second, "alpha's watch snapshot never carried the parked question", func() bool {
+		out, code := h.pf("", "--profile", "alpha", "--json", "watch", wi, "--once")
+		if code != 0 {
+			return false
+		}
+		var snap struct {
+			Execution *struct {
+				PendingQuestion *struct {
+					ID string `json:"id"`
+				} `json:"pending_question"`
+			} `json:"execution"`
+		}
+		return json.Unmarshal([]byte(out), &snap) == nil && snap.Execution != nil && snap.Execution.PendingQuestion != nil
+	})
 	// The cwd points at default; PF_PROFILE routes this answer to alpha.
 	out, code := h.pfEnv([]string{"PF_PROFILE=alpha"}, wsDefault,
 		"answer", wi, "--text", "continue", "--by", "usr_root")
@@ -1904,44 +1655,8 @@ func TestW348FollowUpUsesPFProfileNotTheCwd(t *testing.T) {
 	if !leftNeedsInput {
 		t.Fatalf("the alpha job stayed parked: the answer did not land on alpha (log tail: %s)", h.logTail())
 	}
+	// the answered question resolved: the work item ran to its end on alpha
 	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
-	if e, ok := w348FeedEntry(t, h, wi, "needs_input"); !ok || e.Open() {
-		t.Fatalf("the answered question is still open in the feed: %+v (found %v)", e, ok)
-	}
-}
-
-// w348FeedEntry reads the Host decision feed through the real `pf watch
-// decisions --json` and answers the newest entry of the work item and
-// class.
-func w348FeedEntry(t *testing.T, h *w348Host, wi, class string) (protocol.Decision, bool) {
-	t.Helper()
-	out := w348RunWant(t, 0, h.env(), "", "--json", "watch", "decisions")
-	var feed protocol.DecisionFeed
-	if err := json.Unmarshal([]byte(w113JSONDocOf(out)), &feed); err != nil {
-		t.Fatalf("decision feed unreadable: %v (%s)", err, out)
-	}
-	for _, e := range feed.Decisions {
-		if e.WI == wi && e.Class == class {
-			return e, true
-		}
-	}
-	return protocol.Decision{}, false
-}
-
-// w348WaitOpenFeedEntry polls the feed until the work item's class has an
-// open entry (bounded): the status face reads the open ask from asks.jsonl
-// at once, while the driver notices it on its ask poll before it emits
-// the awaiting_owner event the feed is built from.
-func w348WaitOpenFeedEntry(t *testing.T, h *w348Host, wi, class string, bound time.Duration) (protocol.Decision, bool) {
-	t.Helper()
-	deadline := time.Now().Add(bound)
-	for {
-		e, ok := w348FeedEntry(t, h, wi, class)
-		if (ok && e.Open()) || !time.Now().Before(deadline) {
-			return e, ok
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
 }
 
 // TestW348KeyRotationDrainsAndSwitchesAfterIdle — AC5: a same-identity key
@@ -1970,9 +1685,9 @@ func TestW348KeyRotationDrainsAndSwitchesAfterIdle(t *testing.T) {
 
 	rotated := w348RotatedKey(t, alpha, "w348-rotation")
 	w348WriteCellWithModel(t, h, "alpha", alpha.url, rotated, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	out, code := h.pf("", "--profile", "alpha", "config", "reload")
-	if code != 0 {
-		t.Fatalf("the same-identity rotation was not accepted: exit %d (%q)", code, out)
+	code, out := engineReload(h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
+	if code != http.StatusOK {
+		t.Fatalf("the same-identity rotation was not accepted: HTTP %d (%q)", code, out)
 	}
 	rows := w348WaitProfiles(t, h, "alpha draining", func(rows map[string]map[string]any) bool {
 		row := rows["alpha"]
@@ -2033,8 +1748,8 @@ func TestW348Kill9DuringDrainRestoresEffectiveAndPending(t *testing.T) {
 
 	rotated := w348RotatedKey(t, alpha, "w348-kill9-rotation")
 	w348WriteCellWithModel(t, h, "alpha", alpha.url, rotated, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("rotation refused before the crash: exit %d (%q)", code, out)
+	if code, out := engineReload(h.sock, "alpha"); code != http.StatusOK {
+		t.Fatalf("rotation refused before the crash: HTTP %d (%q)", code, out)
 	}
 	w348WaitProfiles(t, h, "alpha draining", func(rows map[string]map[string]any) bool {
 		row := rows["alpha"]
@@ -2347,66 +2062,6 @@ func w348WorkspaceYAML(t *testing.T, path, project string) {
 		"steps:\n  "+project+":\n    task:\n      models: [\"pi:e2e\"]\n")
 }
 
-// TestW348TasksDoNotTakeJobSlots — AC7 under polyforge#74's semantics
-// (the owner's Q3 ruling: a one-off task takes no running-work-item slot):
-// with the Host job ceiling (max_concurrent_jobs=1) taken by a running work
-// item, a task spawn from another Cell is admitted and the job keeps
-// running to its normal close; a spawn is refused only at the task lane's
-// own bound (the Host's [daemon] max_concurrent_tasks), and the refusal
-// names that key. Supersedes TestW348TasksCountAgainstTheCeilings, which
-// pinned the pre-#74 bind that merge a508347 removed (the full gate's red,
-// polyforge#95).
-func TestW348TasksDoNotTakeJobSlots(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	plans := t.TempDir()
-	def.planDir, alpha.planDir = plans, plans
-	d := def.newWI(t, "w348 task ceiling job", w348LongPlan(30000), nil)
-	wsAlpha := t.TempDir()
-	// A "slow" task model keeps the admitted task in flight long enough to
-	// hold the task bound (the fake harness delays it 12 s before answering).
-	w348WriteFile(t, filepath.Join(wsAlpha, ".polyforge.yaml"),
-		"steps:\n  e2e:\n    task:\n      models: [\"pi:slow\"]\n")
-	h := w348NewHost(t)
-	w348WriteHostWithModel(t, h, def.url, def.adminKey, 1, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
-	if out, code := h.pf("", "submit", d); code != 0 {
-		t.Fatalf("submit default job: exit %d (%q)", code, out)
-	}
-	w348WaitJobStatus(t, h, "default", d, "running", 30*time.Second)
-	// The task lane's own bound, lowered to 1 (a live Host-only key).
-	if out, code := h.pf("", "config", "set", "max_concurrent_tasks", "1", "--host"); code != 0 {
-		t.Fatalf("config set max_concurrent_tasks 1 --host: exit %d (%q)", code, out)
-	}
-	// The Host job ceiling is taken by the running job: alpha's spawn
-	// passes it anyway (polyforge#74 — the old test expected the refusal).
-	if out, code := h.pf("", "--profile", "alpha", "task", "spawn", "--project", "e2e", "w348 task past the job ceiling"); code != 0 {
-		t.Fatalf("a task spawn was refused at the taken Host job ceiling: exit %d (%q)", code, out)
-	}
-	waitUntil(t, 30*time.Second, "the admitted task never ran", func() bool {
-		for _, row := range w350Tasks(t, h, "alpha") {
-			if st, _ := row["state"].(string); st == "running" {
-				return true
-			}
-		}
-		return false
-	})
-	// The taken task bound refuses the second spawn, and the refusal names it.
-	out, code := h.pf("", "--profile", "alpha", "task", "spawn", "--project", "e2e", "w348 task past the task bound")
-	if code == 0 || !strings.Contains(out, "DAEMON-409") {
-		t.Fatalf("a task spawn passed the full task bound: exit %d (%q)", code, out)
-	}
-	if low := strings.ToLower(out); !strings.Contains(low, "max_concurrent_tasks") {
-		t.Fatalf("the task refusal must name the task bound (max_concurrent_tasks): %q", out)
-	}
-	// The job was not disturbed: it holds its slot and runs to its normal close.
-	w348WaitTerminal(t, h, def, d, 120*time.Second)
-	if st := def.wiStatus(t, d); st != "wrapped" {
-		t.Fatalf("the job did not run to its normal close: %s (log tail: %s)", st, h.logTail())
-	}
-}
-
 // TestW348UnknownOutcomeIsNotResent — AC6: a side-effecting request whose
 // response is lost after the Hub applied it is not blindly resent.
 func TestW348UnknownOutcomeIsNotResent(t *testing.T) {
@@ -2479,69 +2134,458 @@ func TestW348UnknownOutcomeIsNotResent(t *testing.T) {
 // the Host decision feed carrying its WorkRef.
 // ---------------------------------------------------------------------------
 
-// w348WriteCellIdentity writes a named Cell file with an explicit user_id, so
-// a scenario can give the Cell and the default Cell the SAME literal user id
-// (the cross-Hub identity case) or a different one (the no-receiver case).
-func w348WriteCellIdentity(t *testing.T, h *w348Host, profile, server, apiKey, userID string, cellMax int, ws []w348WS) string {
-	t.Helper()
-	return w348WriteFile(t, h.cellConfigPath(profile),
-		w348ConfigText(server, apiKey, "", userID, 0, cellMax, ws, "[model]\nsource = \"shared-default\""))
-}
-
-type w348Sub struct {
-	WI      string
-	Profile string
-}
-
-// TestW348DecisionFeedCarriesTheWorkRef — AC4: a decision of a named Cell
-// is a Host decision feed entry naming its Cell (profile) and its work
-// item, and `pf watch decisions` shows the profile-qualified name.
-func TestW348DecisionFeedCarriesTheWorkRef(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	plans := t.TempDir()
-	def.planDir, alpha.planDir = plans, plans
-	wi := alpha.newWI(t, "w348 notification workref", w348ParkedPlan("carry the WorkRef"), nil)
-	item, err := alpha.client.GetWorkItem(wi)
-	if err != nil || item == nil || item.Slug == "" {
-		t.Fatalf("read the alpha work item's display name: %v (%+v)", err, item)
-	}
-	h := w348NewHost(t)
-	w348WriteHostWithModel(t, h, def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellIdentity(t, h, "alpha", alpha.url, alpha.adminKey, "usr_root", 0,
-		[]w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
-	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
-		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
-	}
-	w348WaitJobStatus(t, h, "alpha", wi, "needs_input", 30*time.Second)
-	e, ok := w348WaitOpenFeedEntry(t, h, wi, "needs_input", 10*time.Second)
-	if !ok || e.Profile != "alpha" || e.Slug != item.Slug || e.QuestionID == "" || !e.Open() {
-		t.Fatalf("the feed entry does not carry the (alpha, %s) WorkRef: %+v (found %v)", wi, e, ok)
-	}
-	out := w348RunWant(t, 0, h.env(), "", "watch", "decisions")
-	if want := "alpha:" + item.Slug + " needs_input"; !strings.Contains(out, want) {
-		t.Fatalf("`pf watch decisions` does not show %q: %q", want, out)
-	}
-}
-
 // TestW348DaemonArgvMatchesOnlyTheDaemon pins the process match the
 // no-restart check counts with: the daemon itself, never another process
 // that merely names the data dir.
 func TestW348DaemonArgvMatchesOnlyTheDaemon(t *testing.T) {
 	dir := "/tmp/w348-host"
+	// the TS station: its entry, not a `daemon` word
+	ts := tsStationHost{argv: []string{"/usr/bin/node", "--conditions=source", "/repo/packages/pf-station/src/main.ts"}}
 	for _, c := range []struct {
 		argv []string
 		want bool
 	}{
-		{[]string{"/bin/pf", "daemon", "--config", "/x/cli.toml", "--data-dir", dir}, true},
-		{[]string{"/bin/pf", "daemon", "-data-dir=" + dir}, true},
-		{[]string{"docker", "ps", "--all", "--filter", "label=pf.verify.daemon=" + dir}, false},
-		{[]string{"/bin/sh", "-c", "while :; do /bin/pf daemon --data-dir " + dir + "; done"}, false},
-		{[]string{"/bin/pf", "daemon", "--data-dir", dir + "-other"}, false},
+		{[]string{"/usr/bin/node", "--conditions=source", "/repo/packages/pf-station/src/main.ts", "--data-dir", dir}, true},
+		{[]string{"/usr/bin/node", "/repo/packages/pf-station/src/main.ts", "--data-dir=" + dir}, true},
+		{[]string{"/bin/pf", "daemon", "--data-dir", dir}, false},
+		{[]string{"docker", "ps", "--filter", "label=pf.verify.daemon=" + dir}, false},
+		{[]string{"/usr/bin/node", "--conditions=source", "/repo/packages/pf-station/src/main.ts", "--data-dir", dir + "-other"}, false},
 	} {
-		if got := w348IsDaemonArgv(c.argv, dir); got != c.want {
-			t.Errorf("w348IsDaemonArgv(%q) = %v, want %v", c.argv, got, c.want)
+		if got := w348IsDaemonArgv(ts, c.argv, dir); got != c.want {
+			t.Errorf("w348IsDaemonArgv(ts, %q) = %v, want %v", c.argv, got, c.want)
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Appended amendment (polyforge#291): one directory may be a workspace of
+// several Cells when the projects they map there are disjoint. A capsule is
+// named <project>-<seq>, so the Cells never collide in it, and the CLI tells
+// them apart by the project the invocation names.
+// ---------------------------------------------------------------------------
+
+// w348ProfilesBody reads GET /profiles once.
+func w348ProfilesBody(t *testing.T, h *w348Host) string {
+	t.Helper()
+	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
+	if status != 200 {
+		t.Fatalf("GET /profiles: %d (%s)", status, body)
+	}
+	return body
+}
+
+// w348IndexProjects answers the projects GET /profiles' effective index
+// maps for profile in workspace (both sides symlink-resolved); ok=false when
+// the index carries no such row.
+func w348IndexProjects(t *testing.T, body, profile, workspace string) ([]string, bool) {
+	t.Helper()
+	var doc struct {
+		Index []struct {
+			Profile   string   `json:"profile"`
+			Workspace string   `json:"workspace"`
+			Projects  []string `json:"projects"`
+		} `json:"index"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatalf("GET /profiles is not a profile document: %v (%q)", err, body)
+	}
+	want := w348Physical(t, workspace)
+	for _, e := range doc.Index {
+		if e.Profile == profile && w348Physical(t, e.Workspace) == want {
+			return e.Projects, true
+		}
+	}
+	return nil, false
+}
+
+// w348Physical answers a path's symlink-resolved spelling.
+func w348Physical(t *testing.T, path string) string {
+	t.Helper()
+	p, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatalf("resolve %s: %v", path, err)
+	}
+	return p
+}
+
+// w348WantAmbiguousCwd asserts the resolver's refusal of a cwd several
+// Cells map that the invocation's project does not tell apart: exit 1,
+// DAEMON-400, and every candidate Cell named with the projects it maps
+// there (cells: profile → project).
+func w348WantAmbiguousCwd(t *testing.T, what, out string, code int, cells map[string]string) {
+	t.Helper()
+	if code != 1 || !strings.Contains(out, "DAEMON-400") {
+		t.Fatalf("%s from a directory two Cells map must be refused DAEMON-400 (exit 1); exit %d (%q)", what, code, out)
+	}
+	for profile, project := range cells {
+		if want := "Cell " + profile + " maps project(s) " + project; !strings.Contains(out, want) {
+			t.Fatalf("%s: the ambiguity refusal must name every candidate Cell and its projects (%q): %q", what, want, out)
+		}
+	}
+}
+
+// w348ResolvedCell answers the Cell a `pf <pre...>` invocation run in dir
+// resolves to (the profile resolver: --profile, then PF_PROFILE, then the
+// cwd's mapping, then default), with the command's output and exit code
+// ("" when it did not resolve). It reads `pf --json config get server`,
+// whose file is the resolved Cell's (cli.toml for default,
+// cli-<profile>.toml for a named Cell), and maps the server back to the
+// Cell whose file names it — the scenarios give every Cell its own
+// server. polyforge#286 dev.29 drops the `pf profile` probe this read
+// replaces (cut-list §1.5 "cell / profile 删 CLI 外壳"; allowed difference
+// A3); the resolver it printed is the one every Cell-scoped verb uses.
+func (h *w348Host) resolvedCell(t *testing.T, e w348Env, dir string, pre ...string) (string, string, int) {
+	t.Helper()
+	out, code := w348Run(t, e, dir, "", append(append([]string(nil), pre...), "--json", "config", "get", "server")...)
+	if code != 0 {
+		return "", out, code
+	}
+	server, _ := w348JSON(t, "config get server", out)["value"].(string)
+	servers := map[string]string{} // server -> Cell
+	files, _ := filepath.Glob(filepath.Join(h.xdg, "polyforge", "cli*.toml"))
+	re := regexp.MustCompile(`(?m)^server\s*=\s*"([^"]*)"`)
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		m := re.FindSubmatch(raw)
+		if m == nil {
+			continue
+		}
+		name := strings.TrimSuffix(filepath.Base(f), ".toml")
+		profile := "default"
+		if name != "cli" {
+			profile = strings.TrimPrefix(name, "cli-")
+		}
+		if prev, dup := servers[string(m[1])]; dup && prev != profile {
+			t.Fatalf("Cells %s and %s share the server %s: the resolved Cell cannot be told by its server", prev, profile, m[1])
+		}
+		servers[string(m[1])] = profile
+	}
+	p, ok := servers[server]
+	if !ok {
+		t.Fatalf("`pf config get server` in %s answered %q, which no Cell file names (%v)", dir, server, servers)
+	}
+	return p, out, 0
+}
+
+// w348WantResolves asserts that an invocation naming no Cell, run in dir,
+// resolves to profile by the cwd (w348ResolvedCell).
+func w348WantResolves(t *testing.T, h *w348Host, dir, profile string) {
+	t.Helper()
+	got, out, code := h.resolvedCell(t, h.env(), dir)
+	if code != 0 || got != profile {
+		t.Fatalf("an invocation in %s must resolve to %s by the cwd; got %q (exit %d, %q)", dir, profile, got, code, out)
+	}
+}
+
+// w348NoJobs asserts the Host runs no job at all: a refused command started
+// nothing.
+func w348NoJobs(t *testing.T, h *w348Host, what string) {
+	t.Helper()
+	if jobs := w348Jobs(w348StatusDoc(t, h)); len(jobs) != 0 {
+		t.Fatalf("%s started work: GET /status lists %v", what, jobs)
+	}
+}
+
+// w348SetAside lists the capsule entries under ws/capsules a recovery set
+// aside (`<name>.quarantined.<ts>`).
+func w348SetAside(t *testing.T, ws string) []string {
+	t.Helper()
+	ents, err := os.ReadDir(filepath.Join(ws, "capsules"))
+	if err != nil {
+		t.Fatalf("read %s/capsules: %v", ws, err)
+	}
+	var out []string
+	for _, e := range ents {
+		if strings.Contains(e.Name(), ".quarantined.") {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+// w348WantCapsule asserts wi's capsule sits under ws/capsules named
+// <project>-<seq>.
+func w348WantCapsule(t *testing.T, inst *v1Install, ws, wi, project string) {
+	t.Helper()
+	name := wiPathName(t, inst, wi)
+	if !strings.HasPrefix(name, project+"-") {
+		t.Fatalf("the capsule of %s is not named <project>-<seq> for %s: %q", wi, project, name)
+	}
+	if !w348Exists(filepath.Join(ws, "capsules", name)) {
+		t.Fatalf("the capsule %s of %s is missing under %s/capsules (entries: %v)", name, wi, ws, w113TopLevel(t, filepath.Join(ws, "capsules")))
+	}
+}
+
+// w348HoldPlan parks the fix step on an ask whose process does not answer
+// the reply itself: the reply resumes fix as the plan's next dispatch (the
+// shape a crash between the ask and the reply leaves).
+func w348HoldPlan(question string) []map[string]any {
+	return []map[string]any{
+		askAction("fix", question, nil),
+		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	}
+}
+
+// TestW348SharedDirectoryDisjointProjectsServeBothCells — polyforge#291: the
+// default Cell maps directory shared for project e2e, alpha maps the same
+// directory for alpha-only. Both Cells serve, each index row carries its
+// projects; from cwd=shared a <project>#<seq> picks the Cell for submit and
+// answer, both capsules sit side by side under shared/capsules, and a
+// command naming no project (a bare wi_ id, projects list) is refused
+// DAEMON-400 naming both Cells and starts nothing.
+func TestW348SharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
+	def := newV1Install(t)
+	alpha := newV1Install(t)
+	w113EnsureProject(t, alpha, "alpha-only")
+	plans := t.TempDir()
+	def.planDir, alpha.planDir = plans, plans
+	wiDef := def.newWI(t, "w291 shared dir default", envelopeMicro(), nil)
+	wiAlpha := w113NewWI(t, alpha, "alpha-only", "w291 shared dir alpha", w348ParkedPlan("continue on alpha?"))
+	shared := t.TempDir()
+	h := w348NewHost(t)
+	w348WriteHostWithModel(t, h, def.url, def.adminKey, 2, []w348WS{{path: shared, projects: []string{"e2e"}}})
+	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: shared, projects: []string{"alpha-only"}}})
+	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
+
+	body := w348ProfilesBody(t, h)
+	rows := w348ProfilesRows(t, body)
+	for _, profile := range []string{"default", "alpha"} {
+		row := rows[profile]
+		if row == nil || row["valid"] != true || row["state"] != "serving" {
+			t.Fatalf("a directory mapped by two Cells with disjoint projects must leave %s valid and serving: %v (%s)", profile, row, body)
+		}
+		if why, _ := row["execution_disabled"].(string); why != "" {
+			t.Fatalf("%s's execution plane is closed: %q", profile, why)
+		}
+	}
+	for profile, project := range map[string]string{"default": "e2e", "alpha": "alpha-only"} {
+		got, ok := w348IndexProjects(t, body, profile, shared)
+		if !ok || len(got) != 1 || got[0] != project {
+			t.Fatalf("the index row of %s in the shared directory must carry exactly [%s]: %v (found %v, %s)", profile, project, got, ok, body)
+		}
+	}
+
+	// The project picks the Cell from the shared directory: proven below by
+	// the <project>#<seq> submits, each of which lands on its own Cell (the
+	// `pf profile --project` probe is gone in dev.29, allowed difference A3).
+
+	// No project named: the Cell is ambiguous, nothing is sent or started.
+	defBefore := def.wiStatus(t, wiDef)
+	both := map[string]string{"default": "e2e", "alpha": "alpha-only"}
+	out, code := h.pf(shared, "submit", wiDef)
+	w348WantAmbiguousCwd(t, "submit of a bare wi_ id", out, code, both)
+	out, code = h.pf(shared, "--json", "projects", "list")
+	w348WantAmbiguousCwd(t, "projects list", out, code, both)
+	_, out, code = h.resolvedCell(t, h.env(), shared)
+	w348WantAmbiguousCwd(t, "the resolver (config get server)", out, code, both)
+	w348NoJobs(t, h, "the refused commands")
+	if got := def.wiStatus(t, wiDef); got != defBefore {
+		t.Fatalf("the refused bare-id submit moved %s at the hub: %q -> %q", wiDef, defBefore, got)
+	}
+
+	// The <project>#<seq> slug names the Cell.
+	slugDef, slugAlpha := wiSlug(t, def, wiDef), wiSlug(t, alpha, wiAlpha)
+	if out, code := h.pf(shared, "submit", slugDef); code != 0 {
+		t.Fatalf("submit %s from the shared directory: exit %d (%q)", slugDef, code, out)
+	}
+	if out, code := h.pf(shared, "submit", slugAlpha); code != 0 {
+		t.Fatalf("submit %s from the shared directory: exit %d (%q)", slugAlpha, code, out)
+	}
+	w348WaitJobStatus(t, h, "alpha", wiAlpha, "parked", 30*time.Second)
+	w348WaitTerminal(t, h, def, wiDef, 60*time.Second)
+	if st := def.wiStatus(t, wiDef); st != "wrapped" {
+		t.Fatalf("the default Cell's work item did not wrap: %s (log tail: %s)", st, h.logTail())
+	}
+	w348WantCapsule(t, def, shared, wiDef, "e2e")
+	w348WantCapsule(t, alpha, shared, wiAlpha, "alpha-only")
+
+	out, code = h.pf(shared, "answer", slugAlpha, "--text", "continue", "--by", "usr_root")
+	if code != 0 {
+		t.Fatalf("answer %s from the shared directory: exit %d (%q)", slugAlpha, code, out)
+	}
+	w348WaitTerminal(t, h, alpha, wiAlpha, 60*time.Second)
+	if st := alpha.wiStatus(t, wiAlpha); st != "wrapped" {
+		t.Fatalf("alpha's work item did not wrap after the answer: %s (log tail: %s)", st, h.logTail())
+	}
+	if aside := w348SetAside(t, shared); len(aside) != 0 {
+		t.Fatalf("a Cell set a capsule of the shared directory aside: %v", aside)
+	}
+}
+
+// TestW348SharedDirectoryKill9RestoresBothCells — polyforge#291 under the
+// crash-equals-shutdown rule: with one directory mapped by two Cells
+// (disjoint projects), each Cell's work item parks mid-step on an ask, the
+// Host is killed -9 and relaunched; both jobs are restored parked in their
+// own Cells, neither Cell sets the other's capsule aside, and each answer by
+// its <project>#<seq> from the shared directory runs its item to the end.
+func TestW348SharedDirectoryKill9RestoresBothCells(t *testing.T) {
+	def := newV1Install(t)
+	alpha := newV1Install(t)
+	w113EnsureProject(t, alpha, "alpha-only")
+	plans := t.TempDir()
+	def.planDir, alpha.planDir = plans, plans
+	wiDef := def.newWI(t, "w291 kill9 shared default", w348HoldPlan("hold default through the crash"), nil)
+	wiAlpha := w113NewWI(t, alpha, "alpha-only", "w291 kill9 shared alpha", w348HoldPlan("hold alpha through the crash"))
+	shared := t.TempDir()
+	h := w348NewHost(t)
+	w348WriteHostWithModel(t, h, def.url, def.adminKey, 2, []w348WS{{path: shared, projects: []string{"e2e"}}})
+	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: shared, projects: []string{"alpha-only"}}})
+	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
+
+	slugDef, slugAlpha := wiSlug(t, def, wiDef), wiSlug(t, alpha, wiAlpha)
+	for _, slug := range []string{slugDef, slugAlpha} {
+		if out, code := h.pf(shared, "submit", slug); code != 0 {
+			t.Fatalf("submit %s from the shared directory: exit %d (%q)", slug, code, out)
+		}
+	}
+	w348WaitJobStatus(t, h, "default", wiDef, "parked", 30*time.Second)
+	w348WaitJobStatus(t, h, "alpha", wiAlpha, "parked", 30*time.Second)
+	w348WantCapsule(t, def, shared, wiDef, "e2e")
+	w348WantCapsule(t, alpha, shared, wiAlpha, "alpha-only")
+
+	w348Kill9(t, h)
+	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
+
+	// Each Cell restores its own held job, in place.
+	for _, job := range []struct {
+		profile, wi string
+	}{{"default", wiDef}, {"alpha", wiAlpha}} {
+		j := w348WaitJobStatus(t, h, job.profile, job.wi, "parked", 30*time.Second)
+		if ni, _ := j["needs_input"].(bool); !ni {
+			t.Fatalf("the restored %s job lost its held question: %v", job.profile, j)
+		}
+	}
+	w348WantCapsule(t, def, shared, wiDef, "e2e")
+	w348WantCapsule(t, alpha, shared, wiAlpha, "alpha-only")
+	if aside := w348SetAside(t, shared); len(aside) != 0 {
+		t.Fatalf("a Cell's recovery set a capsule of the shared directory aside: %v (log tail: %s)", aside, h.logTail())
+	}
+
+	for _, slug := range []string{slugDef, slugAlpha} {
+		if out, code := h.pf(shared, "answer", slug, "--text", "continue", "--by", "usr_root"); code != 0 {
+			t.Fatalf("answer %s from the shared directory after the crash: exit %d (%q)", slug, code, out)
+		}
+	}
+	w348WaitTerminal(t, h, def, wiDef, 60*time.Second)
+	w348WaitTerminal(t, h, alpha, wiAlpha, 60*time.Second)
+	if st := def.wiStatus(t, wiDef); st != "wrapped" {
+		t.Fatalf("the default Cell's restored item did not wrap: %s (log tail: %s)", st, h.logTail())
+	}
+	if st := alpha.wiStatus(t, wiAlpha); st != "wrapped" {
+		t.Fatalf("alpha's restored item did not wrap: %s (log tail: %s)", st, h.logTail())
+	}
+	if aside := w348SetAside(t, shared); len(aside) != 0 {
+		t.Fatalf("a capsule of the shared directory was set aside after the answers: %v", aside)
+	}
+}
+
+// TestW348SharedDirectorySameProjectInvalidatesTheNamedCell — polyforge#291:
+// one directory and one project name exactly one Cell. The default Cell maps
+// shared for e2e and alpha maps the same directory (through a symlink) for
+// e2e too: alpha's row is invalid and its reason names the resolved
+// directory and the project, the default Cell is the baseline and still
+// serves, and the invalid Cell makes the directory ambiguous for nothing.
+func TestW348SharedDirectorySameProjectInvalidatesTheNamedCell(t *testing.T) {
+	def := newV1Install(t)
+	alpha := newV1Install(t)
+	shared := t.TempDir()
+	link := filepath.Join(t.TempDir(), "shared-link")
+	if err := os.Symlink(shared, link); err != nil {
+		t.Fatal(err)
+	}
+	h := w348NewHost(t)
+	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: shared, projects: []string{"e2e"}}})
+	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: link, projects: []string{"e2e"}}})
+	h.start(30 * time.Second)
+
+	body := w348ProfilesBody(t, h)
+	rows := w348ProfilesRows(t, body)
+	row := rows["alpha"]
+	if row == nil {
+		t.Fatalf("the conflict report drops alpha: %s", body)
+	}
+	if valid, ok := row["valid"].(bool); !ok || valid {
+		t.Fatalf("alpha maps e2e in the default Cell's directory and must be invalid: %v", row)
+	}
+	reason, _ := row["reason"].(string)
+	want := "workspace " + w348Physical(t, shared) + " maps project(s) e2e in both Cells (a directory's project names one Cell)"
+	if !strings.Contains(reason, want) {
+		t.Fatalf("alpha's reason must name the resolved directory and the project (%q): %q", want, reason)
+	}
+	if drow := rows["default"]; drow == nil || drow["valid"] != true || drow["state"] != "serving" {
+		t.Fatalf("the default Cell is the baseline and must stay valid and serving: %v", drow)
+	}
+	if _, ok := w348IndexProjects(t, body, "alpha", shared); ok {
+		t.Fatalf("the invalid Cell still has a row in the effective index: %s", body)
+	}
+
+	if out := w348RunWant(t, -1, h.env(), "", "--json", "projects", "list"); !strings.Contains(out, "e2e") {
+		t.Fatalf("the default Cell stopped serving beside the invalid alpha: %q", out)
+	}
+	// Only the default Cell maps the directory: the cwd resolves to it.
+	w348WantResolves(t, h, shared, "default")
+}
+
+// TestW348VerifyKeyRouteRefusesAnotherUser (polyforge#286 dev.29 T0): the
+// verify half of TestW348RotateKeyVerifiesBeforeWriting without the `pf
+// cell rotate-key` shell dev.29 drops (owner 12-04 O-a; allowed difference
+// A-C4-6) — the Host's POST /profiles/{p}/verify-key, the station interface
+// the launcher's rotation calls. Another user's key and a key the Hub does
+// not know are refused DAEMON-409, the Cell's file stays byte for byte, and
+// no answer echoes a key; the Cell's own user's key verifies.
+func TestW348VerifyKeyRouteRefusesAnotherUser(t *testing.T) {
+	def := newV1Install(t)
+	alpha := newV1Install(t)
+	rawUser, err := alpha.client.CreateUser(aihubclient.UserCreateRequest{DisplayName: "w348 verify other", Email: "w348-verify-other@invalid", Role: "writer"})
+	if err != nil {
+		t.Fatalf("create another user: %v", err)
+	}
+	var other struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rawUser, &other); err != nil || other.ID == "" {
+		t.Fatalf("create user answer: %s (%v)", rawUser, err)
+	}
+	rawKey, err := alpha.client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: other.ID, Name: "w348-verify-other-key"})
+	if err != nil {
+		t.Fatalf("mint another user's key: %v", err)
+	}
+	var otherKey struct {
+		Plain string `json:"plain"`
+	}
+	if err := json.Unmarshal(rawKey, &otherKey); err != nil || otherKey.Plain == "" {
+		t.Fatalf("mint key answer: %s (%v)", rawKey, err)
+	}
+	h := w348NewHost(t)
+	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
+	cellPath := w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
+	h.start(30 * time.Second)
+	before, err := os.ReadFile(cellPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify := func(key string) (int, string) {
+		body, _ := json.Marshal(map[string]string{"api_key": key})
+		return w348UDS(t, h.sock, "POST", "/profiles/alpha/verify-key", nil, string(body))
+	}
+	for name, key := range map[string]string{"another user's key": otherKey.Plain, "an unknown key": "pfk_w348_unknown_key_value"} {
+		status, body := verify(key)
+		if status != http.StatusConflict || !strings.Contains(body, "DAEMON-409") {
+			t.Fatalf("%s must be refused DAEMON-409: HTTP %d %s", name, status, body)
+		}
+		if strings.Contains(body, key) {
+			t.Fatalf("the refusal of %s echoes the key: %s", name, body)
+		}
+	}
+	if after, err := os.ReadFile(cellPath); err != nil || string(after) != string(before) {
+		t.Fatalf("a refused verification changed alpha's file (%v)", err)
+	}
+	status, body := verify(alpha.adminKey)
+	if status != http.StatusOK || strings.Contains(body, alpha.adminKey) {
+		t.Fatalf("alpha's own user's key must verify without an echo: HTTP %d %s", status, body)
 	}
 }

@@ -1,4 +1,4 @@
-// carries: docs/reference/commands.md, docs/reference/uds-routes.md, docs/install.md, skills/polyforge/verbs/doctor.md, skills/polyforge/verbs/ops.md, skills/polyforge/verbs/supervise.md, docs/upgrade.md, internal/polyforge/supervisor/supervise.go, internal/polyforge/daemon/upgradedrain.go
+// carries: docs/reference/commands.md, docs/reference/uds-routes.md, skills/polyforge/verbs/ops.md, docs/upgrade.md, internal/polyforge/supervisor/supervise.go, internal/polyforge/daemon/upgradedrain.go
 
 package test
 
@@ -10,6 +10,10 @@ package test
 // drain action, the UDS route table names POST /ops/drain, and
 // docs/upgrade.md's appended section is listed in the byte-identity
 // pin's comment (the pin itself is TestW254UpgradeByteIdentical's bar).
+// polyforge#286 dev.29 deletes `pf supervise` and `pf daemon` (the
+// workstation launcher keeps the station running), so the routing skill's
+// supervise fragment and the doctor's container-supervision row are gone
+// and only the ops fragment's drain is pinned on the skill side.
 
 import (
 	"strings"
@@ -23,32 +27,17 @@ func pf160Read(t *testing.T, rel string) string {
 }
 
 func TestPF160SuperviseDocsContract(t *testing.T) {
-	// the commands reference: the Process row names the verb, the verb has
-	// its own section (the marker, the grace, the children), the daemon
-	// section notes the container no-op, and the ops row names the drain
+	// the commands reference: the ops row names the drain. dev.29 removed
+	// `pf supervise` and `pf daemon` (plan-arch §4.2, polyforge#286): the
+	// launcher keeps the station alive, so the commands reference and
+	// docs/install.md no longer carry the verb, its section or the
+	// container exception.
 	commands := pf160Read(t, "docs/reference/commands.md")
 	for _, want := range []string{
-		"`supervise` (run the container process supervisor",
-		"## `pf supervise` — the container process supervisor (polyforge#160)",
-		"`POLYFORGE_SUPERVISOR=container:pf-supervise`",
-		"the `--grace` (default 60s, floor 45s) to finish its shutdown",
-		"`pf daemon ensure` is a successful no-op that starts nothing",
 		"`drain` — `drain --upgrade [--force]`, the Host-level upgrade drain",
 	} {
 		if !strings.Contains(commands, want) {
 			t.Errorf("docs/reference/commands.md lacks %q", want)
-		}
-	}
-
-	// the doctor verb doc: the container pass row and the tmux exemption
-	doctor := pf160Read(t, "skills/polyforge/verbs/doctor.md")
-	for _, want := range []string{
-		"the container supervision marker in its environment (`POLYFORGE_SUPERVISOR=container:…`, what `pf supervise` sets)",
-		"tmux is NOT required — `pf supervise` watches the daemon and the container image carries no tmux",
-		"inside that container `pf daemon ensure` is a successful no-op that starts nothing",
-	} {
-		if !strings.Contains(doctor, want) {
-			t.Errorf("skills/polyforge/verbs/doctor.md lacks %q", want)
 		}
 	}
 
@@ -64,27 +53,10 @@ func TestPF160SuperviseDocsContract(t *testing.T) {
 		}
 	}
 
-	// the supervise verb doc exists and points the operator at the flows
-	supervise := pf160Read(t, "skills/polyforge/verbs/supervise.md")
-	for _, want := range []string{
-		"the container process supervisor (the image's entry point)",
-		"`pf daemon ensure` is a successful no-op under this supervision",
-	} {
-		if !strings.Contains(supervise, want) {
-			t.Errorf("skills/polyforge/verbs/supervise.md lacks %q", want)
-		}
-	}
-
 	// the UDS route table names the new Host route
 	routes := pf160Read(t, "docs/reference/uds-routes.md")
 	if !strings.Contains(routes, "| POST | `/ops/drain` |") {
 		t.Error("docs/reference/uds-routes.md lacks the POST /ops/drain row")
-	}
-
-	// install.md's tmux paragraph names the container exception
-	install := pf160Read(t, "docs/install.md")
-	if !strings.Contains(install, "its image entry point is `pf supervise`") {
-		t.Error("docs/install.md's tmux paragraph lacks the container exception")
 	}
 
 	// upgrade.md: the appended section is the LAST one and the pin's list

@@ -1,0 +1,270 @@
+/* Tool card variants. The shared card frame stays in session-view.css. */
+
+.session-tool-body code,
+.session-tool-args dd,
+.session-tool-path {
+  font-family: var(--pf-font-mono);
+}
+
+.session-tool-body code {
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  color: var(--text);
+}
+
+.session-tool-name {
+  color: var(--muted);
+}
+
+.session-tool-args {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  min-width: 0;
+}
+
+.session-tool-args > div {
+  display: grid;
+  grid-template-columns: minmax(64px, max-content) minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+
+.session-tool-args dt {
+  color: var(--muted);
+}
+
+.session-tool-args dd {
+  max-height: 120px;
+  margin: 0;
+  overflow: auto;
+  color: var(--text);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.session-tool-count,
+.session-tool-delta {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  white-space: nowrap;
+}
+
+.session-tool-count {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--dim);
+  font-weight: var(--pf-ui-medium, 620);
+  line-height: 17px;
+}
+
+.session-tool-count + .session-tool-status,
+.session-tool-delta + .session-tool-status {
+  margin-inline-start: 0;
+}
+
+.session-tool-delta [data-change='add'] {
+  color: var(--green);
+}
+
+.session-tool-delta [data-change='remove'] {
+  color: var(--red);
+}
+
+/* An applied edit reports its counts; only a failed or unconfirmed one needs a status. */
+.session-tool[data-kind='edit'][data-state='success'] .session-tool-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* A path in a card's title reads as pi-web's preview: 11px mono in the muted colour, after the call's name. */
+.session-tool-path {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+/* Each line is a block so a changed line is shaded across the whole width. */
+.session-tool-patch > span {
+  display: block;
+  min-height: 1.6em;
+}
+
+.session-tool-diff [data-change='hunk'],
+.session-tool-diff [data-change='meta'] {
+  color: var(--muted);
+}
+
+:is(.session-tool-plan, .session-tool-steps) {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-inline-start: 22px;
+  color: var(--text);
+}
+
+:is(.session-tool-plan, .session-tool-steps) li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.session-tool-steps {
+  gap: 4px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-tool-pill {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--dim);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 620);
+  line-height: 18px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+:is(.session-tool-plan [data-status='completed'], .session-tool-steps [data-state='success']) .session-tool-pill {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+:is(.session-tool-plan [data-status='in_progress'], .session-tool-steps [data-state='running']) .session-tool-pill {
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+
+.session-tool-steps [data-state='error'] .session-tool-pill {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.session-tool-steps [data-state='unknown'] .session-tool-pill {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.session-tool-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.session-tool-group > h3 {
+  margin: 3px 0 0;
+  color: var(--dim);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-bold, 700);
+}
+
+.session-tool-group > .session-tool + .session-tool {
+  margin-block-start: 0;
+}
+
+/* Running sub-agents above the composer (pi-web's running list; design: spark icon, blue 运行中). */
+.session-running {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 4px;
+  max-height: 80px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.session-running > li {
+  min-width: 0;
+}
+
+.session-view .session-running button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--sub);
+  color: var(--text);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 18px;
+  text-align: start;
+}
+
+.session-view .session-running button:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.session-view .session-running button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.session-running .session-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+
+/* A task, as against a sub-agent: a small badge after its terminal icon. */
+.session-running-kind {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--dim);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
+  line-height: 16px;
+}
+
+.session-running-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-running-state {
+  flex: none;
+  color: var(--blue);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 620);
+  animation: session-running-pulse 1.5s ease-in-out infinite;
+}
+
+.session-running-time {
+  flex: none;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes session-running-pulse {
+  50% { opacity: .45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-running-state {
+    animation: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .session-tool-args > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

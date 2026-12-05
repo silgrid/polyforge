@@ -108,7 +108,7 @@ test("every identity surface uses the display name and the unknown-user placehol
   assert.match(source, /: \(selectedContact\?\.display_name\.trim\(\) \?\? ""\);/, "the contact pane header reads the display name");
   assert.doesNotMatch(source, />\s*\{contact\.id/, "no label renders a contact id");
   assert.doesNotMatch(source, /(title|aria-label)=\{[^}]*(contact\.id|recipient|paneSeed)/, "no title or aria-label carries an id");
-  assert.match(source, /\{composer\}/, "the composer carries no recipient field");
+  assert.match(source, /\) : composer\}/, "the composer carries no recipient field");
 });
 
 test("own bubbles right without attribution; peer bubbles left with a first-of-run avatar and name", () => {
@@ -187,10 +187,26 @@ test("below the floor the panel shows the upgrade state and spawns nothing", () 
 test("a silent contact opens an empty pane; its first send addresses the contact id", () => {
   assert.match(source, /onClick=\{\(\) => \{ if \(!open\) onSelectContact\(contact\); \}\}/, "a contact row selects that contact; re-clicking the open one is a no-op");
   assert.match(source, /const chatOpen = selectedConversation !== null \|\| selectedContact !== null;/, "a contact opens the pane");
-  assert.match(source, /const recipient = selectedConversation \? \(selectedPeer \|\| lastPeer\) : \(selectedContact\?\.id \?\? ""\);/, "the first send addresses the contact id");
+  assert.match(source, /const recipient = messageRecipient\(\{ selectedConversation, conversations, selectedContact, lastPeer \}\);/, "the one pure send address: the first send addresses the contact id");
   // No directory: no /users-style route call, no fetch anywhere in the
   // component (the other tests already pin the no-fetch rule).
   assert.doesNotMatch(source, /"\/users|'\/users|`\/users/);
+});
+
+test("an open group conversation is read-only: no composer, no send, never the last direct peer (polyforge#288)", () => {
+  // the send address is the pure messageRecipient (null for a group), and
+  // the kept peer is tied to its own conversation id
+  assert.match(source, /const \[lastPeer, setLastPeer\] = useState<PolyforgeLastPeer \| null>\(null\);/);
+  assert.match(source, /if \(selectedConversation && selectedPeer\) setLastPeer\(\{ conversation: selectedConversation, peer: selectedPeer \}\);/);
+  assert.doesNotMatch(source, /selectedPeer \|\| lastPeer/, "no bare last-peer fallback survives");
+  // a group swaps the composer for the read-only notice; a null address
+  // never submits and disables the send button
+  assert.match(source, /const groupOpen = selectedRow !== undefined && !isDirectConversation\(selectedRow\);/);
+  assert.match(source, /\{groupOpen \? \(\n        <div data-pf-group-read-only="true"/);
+  assert.match(source, /\{t\("polyforge\.messages\.groupReadOnly"\)\}\n        <\/div>\n      \) : composer\}/);
+  assert.match(source, /if \(sending \|\| recipient === null\) return;/);
+  assert.match(source, /disabled=\{sending \|\| recipient === null\}/);
+  assert.equal(source.split("to: recipient,").length - 1, 1, "one send call site, fed by the pure address alone");
 });
 
 test("opening the tab renders the select-a-conversation empty state and nothing else", () => {

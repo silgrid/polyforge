@@ -12,12 +12,18 @@ import { isPolyforgeTaskId } from "./polyforge-tasks-pure";
 
 export interface PolyforgeConversation {
   id: string;
+  /** "direct" (also a row without `kind`: an AIHub before groups), or
+   *  "group" — any non-direct kind is a group, which pi-web shows read-only. */
   kind: string;
-  /** The peer user id — the send address, never rendered. */
+  /** A direct conversation's peer user id — the send address, never
+   *  rendered. A group has none: it has no single peer to send to. */
   peer?: string;
   /** The peer's display name; absent/empty renders as the unknown-user
    *  placeholder, never an id fallback. */
   peer_name?: string;
+  /** A group's own name (the group row's `name`); "" renders as the
+   *  unknown-user placeholder. Absent on a direct conversation. */
+  name?: string;
   last_seq: number;
   unread: number;
   created_at: string;
@@ -250,11 +256,47 @@ export function appendQuoteBlock(draft: string, text: string): string {
 
 // ---- the Slack-like layout's identity helpers ----
 
-/** The conversation's display name (the peer's), trimmed; "" when absent,
- *  empty or blank. The caller renders the unknown-user placeholder for "" —
- *  never a raw id fallback. Pure. */
+/** The conversation's display name — a direct conversation's peer's, a
+ *  group's own name — trimmed; "" when absent, empty or blank. The caller
+ *  renders the unknown-user placeholder for "" — never a raw id fallback.
+ *  Pure. */
 export function conversationName(conversation: PolyforgeConversation): string {
-  return (conversation.peer_name ?? "").trim();
+  return (isDirectConversation(conversation) ? conversation.peer_name ?? "" : conversation.name ?? "").trim();
+}
+
+/** A direct (单聊) conversation: kind "direct". Every other kind is a group
+ *  (群聊), which pi-web shows read-only. Pure. */
+export function isDirectConversation(conversation: PolyforgeConversation): boolean {
+  return conversation.kind === "direct";
+}
+
+/** The last peer the open direct conversation had, kept so a list poll that
+ *  briefly drops that conversation's row cannot blank a reply's address. */
+export interface PolyforgeLastPeer {
+  conversation: string;
+  peer: string;
+}
+
+/**
+ * The open pane's send address — the user id a send's `to` carries — or
+ * null when pi-web sends nothing from it. An open direct conversation sends
+ * to its peer (while its row is briefly missing from the list, to the peer
+ * kept for that very conversation, never another's); an open silent contact
+ * to its own id. A group conversation has no address: pi-web does not post
+ * into a group, since `pf msg send --to <member>` would turn a group reply
+ * into a private message to one member. Pure.
+ */
+export function messageRecipient(input: {
+  selectedConversation: string | null;
+  conversations: PolyforgeConversation[];
+  selectedContact: PolyforgeContact | null;
+  lastPeer: PolyforgeLastPeer | null;
+}): string | null {
+  const { selectedConversation, conversations, selectedContact, lastPeer } = input;
+  if (selectedConversation === null) return selectedContact?.id || null;
+  const row = conversations.find((conversation) => conversation.id === selectedConversation);
+  if (row) return isDirectConversation(row) && row.peer ? row.peer : null;
+  return lastPeer !== null && lastPeer.conversation === selectedConversation && lastPeer.peer !== "" ? lastPeer.peer : null;
 }
 
 /** The avatar initial: the first code point of the display name, upper-cased
@@ -284,7 +326,7 @@ export function groupConversations(
   const direct: PolyforgeConversation[] = [];
   const groups: PolyforgeConversation[] = [];
   for (const conversation of list) {
-    if (conversation.kind === "direct") direct.push(conversation);
+    if (isDirectConversation(conversation)) direct.push(conversation);
     else groups.push(conversation);
   }
   return { direct, groups };
@@ -338,7 +380,7 @@ export function conversationForContact(
   conversations: PolyforgeConversation[],
   contactId: string,
 ): PolyforgeConversation | null {
-  return conversations.find((conversation) => conversation.kind === "direct" && conversation.peer === contactId) ?? null;
+  return conversations.find((conversation) => isDirectConversation(conversation) && conversation.peer === contactId) ?? null;
 }
 
 /** A mapping's project names as groups use them: trimmed, deduplicated,

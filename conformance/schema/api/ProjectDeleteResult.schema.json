@@ -1,0 +1,26 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ProjectDeleteResult.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "dry_run": {
+      "type": "boolean"
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "work_items": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "dry_run",
+    "id",
+    "name",
+    "work_items"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ProjectDeleteResult",
+  "type": "object"
+}

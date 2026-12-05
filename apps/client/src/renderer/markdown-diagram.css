@@ -1,0 +1,45 @@
+/* ```svg and ```mermaid pictures (MarkdownDiagram.tsx): pi-web's preview card, the code card (session-markdown.css) with
+   the picture under its head in the theme's text colour (svg-sanitize.ts fills with currentColor), 「SVG」 and 源代码 in
+   the head. Theme tokens only, so light and dark both read. */
+
+/* The box around the picture's host: it scrolls sideways when the picture is wider than it may shrink, and nothing the
+   picture's own rules do to the host draws outside it (paint containment also holds a fixed-position host). */
+.svg-picture {
+  max-inline-size: 100%;
+  overflow: auto;
+  contain: paint;
+  color: var(--text);
+}
+
+.session-diagram {
+  max-inline-size: 100%;
+}
+
+/* Under the card's head, on the code's own background, so 源代码 changes only what is under the head. */
+.session-diagram-frame {
+  padding: 12px;
+  background: var(--surface);
+}
+
+.session-diagram-pending {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 源代码 while the picture shows: pi-web's pressed look (.markdown-code-action.is-active). */
+.session-view .session-code-action[data-active],
+.session-code-action[data-active] {
+  background: var(--nav-active);
+  color: var(--text);
+}
+
+/* Why there is no picture: one line between the head and the code, over .session-markdown p's pre-line. */
+.session-code > .session-diagram-note {
+  margin: 0;
+  padding: 8px 13px 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

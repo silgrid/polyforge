@@ -1,0 +1,393 @@
+/* Scoped to SettingsView so the workspace and its other dialogs keep their own styles. Colors, radius, shadow and
+   scrim are the client's tokens (style.css, desktop-surfaces.css); light and dark follow the root's data-theme. */
+.pf-settings {
+  /* 80% of the earlier size (owner, dev.18), then 10% taller (owner, dev.19): of the window less 40px a side, at most
+     1056 wide and 774.4 (704 × 1.1) high, 88% (.8 × 1.1) of the height; in a short window never lower than at the app's
+     minimum window (460px high, 12px margins). The content scrolls. */
+  width: min(1056px, calc((100% - 80px) * .8));
+  height: clamp(min(436px, calc(100dvh - 24px)), calc((100dvh - 80px) * .88), 774.4px);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-dialog-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-dialog-shadow);
+  font: calc(13px * var(--pf-ui-scale, 1))/1.5 var(--font);
+  overflow-wrap: anywhere;
+}
+.pf-settings[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.pf-settings::backdrop { background: var(--desktop-scrim); }
+/* No scrollbar-gutter on the root: a reserved gutter sits outside the backdrop and leaves a bright strip at the right edge. */
+html:has(.pf-settings[open]) { overflow: hidden; }
+/* :where keeps these resets below the shared dialog, button and field rules (desktop-surfaces.css). */
+.pf-settings *, .pf-settings *::before, .pf-settings *::after { box-sizing: border-box; }
+.pf-settings :where(h2, h3, h4, p, dl) { margin: 0; }
+.pf-settings :where(h2, h3, h4, legend) { font-size: inherit; font-weight: var(--pf-ui-medium, 500); }
+.pf-settings :where(button, input, select) { font: inherit; color: inherit; }
+.pf-settings :where(input:not([type='radio'], [type='checkbox']), select) {
+  min-width: 0;
+  min-height: calc(30px * var(--pf-ui-scale, 1));
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.pf-settings :where(select) { min-height: calc(28px * var(--pf-ui-scale, 1)); }
+.pf-settings .pf-settings-content select { background-color: var(--sub); box-shadow: 0 0 2px rgb(0 0 0 / .12); }
+.pf-settings :where(button, input, select):disabled { cursor: not-allowed; opacity: .62; }
+.pf-settings :is(h2, h3)[tabindex='-1']:focus { outline: none; }
+.pf-settings [hidden] { display: none; }
+.pf-settings code, .pf-settings pre { font-family: var(--pf-font-mono); }
+.pf-settings-icon { width: 15px; height: 15px; flex: none; }
+/* The settings bands and navigation are chrome, out of a selection; the pages' values stay copyable. */
+.pf-settings-head, .pf-settings-footer, .pf-settings-categories, .pf-settings-general > nav { user-select: none; }
+.pf-settings-head, .pf-settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 14px;
+  background: var(--sub);
+}
+.pf-settings-head { border-bottom: 1px solid var(--line); }
+.pf-settings-head h2 { display: flex; align-items: center; gap: 10px; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
+.pf-settings-footer { justify-content: end; border-top: 1px solid var(--line); }
+.pf-settings-footer-notes { display: grid; flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-footer-notes p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-settings-feedback:empty { display: none; }
+.pf-settings-remove-cell { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
+.pf-settings-remove-cell code { overflow-wrap: anywhere; }
+/* AIHub 配置: values line up in one column however long a row's description; the Token row continues the rows above it;
+   pf's words for a refused token fold under it. */
+.pf-settings-cell-config .pf-inline-cell { flex-shrink: 0; }
+.pf-settings-row + .pf-settings-rotate { border-top: 1px solid var(--line); }
+.pf-settings-rotate-detail { margin-bottom: 6px; }
+.pf-settings-footer > [data-kind='primary'] { min-width: 68px; }
+/* Hover greys only unselected rows; a selected row keeps its blue (settings-overlay.css list-row). */
+.pf-settings .pf-settings-list-row:not(:disabled, [aria-pressed='true']):hover { background: var(--hover); }
+.pf-settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.pf-settings-layout { display: grid; grid-template-columns: 154px minmax(0, 1fr); min-height: 0; }
+.pf-settings-categories {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  overflow: auto;
+  padding: 10px 8px;
+  border-inline-end: 1px solid var(--line);
+  background: var(--sub);
+}
+.pf-settings-categories button, .pf-settings-list-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  text-align: start;
+}
+.pf-settings-categories button { min-height: 30px; border: 0; border-radius: 5px; padding: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-categories button:not([aria-current]):hover { background: var(--hover); }
+.pf-settings .pf-settings-categories [aria-current], .pf-settings .pf-settings-list-row[aria-pressed='true'] {
+  background: var(--blue-bg); color: var(--blue);
+}
+.pf-settings-content { overflow: auto; padding: 14px 20px 18px; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.pf-settings-scope { display: flex; align-items: center; gap: 6px; }
+.pf-settings .pf-settings-scope { margin-bottom: 5px; }
+.pf-settings-scope, .pf-settings-muted, .pf-settings-empty, .pf-settings small, .pf-settings-page-head p { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings .pf-settings-empty { padding: 6px 0; }
+.pf-settings-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-error, .pf-settings-claude > p:not(:empty) { margin-block: 4px; }
+.pf-settings-page-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 6px 12px; margin-bottom: 10px; }
+/* Every page in the Harness page's style (owner, dev.19): no rule under a page's title; a list of 240px (dev.23) on the left of a
+   rule and the details on its right (@media below); rows without lines between them; sections parted by rules (.pf-settings-group). */
+.pf-settings-content > section > .pf-settings-page-head { margin-bottom: 12px; }
+/* Headings over 13px keep their weight on a 普通屏 too (style.css --pf-ui-medium). */
+.pf-settings-page-head h2 { font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.45; }
+.pf-settings-page-head p { margin-top: 2px; }
+.pf-settings-detail .pf-settings-page-head h2 { font-size: calc(16px * var(--pf-ui-scale, 1)); }
+.pf-settings-detail .pf-settings-page-head .pf-settings-actions { margin-top: 6px; }
+/* The design's 1120px (settings-overlay.css .settings-connection-workspace). */
+.pf-settings-split { display: grid; gap: 16px; max-width: 1120px; }
+.pf-settings-split > * { min-width: 0; }
+.pf-settings-section-head { min-height: 32px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 6px 0; }
+/* The label column is as wide as its longest label, so each label stays on one line. */
+.pf-settings-info { display: grid; grid-template-columns: minmax(80px, max-content) minmax(0, 1fr); gap: 8px 16px; padding: 4px 0 10px; }
+.pf-settings-info dt { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-info dd { margin: 0; }
+/* 主机版本 and its 「检查更新」 on the right; the 28px button reaches into the row gaps instead of heightening the row. */
+.pf-settings-info .pf-settings-version { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: -4px; }
+.pf-settings-list-row { width: 100%; min-height: 42px; padding: 6px 8px; color: var(--text); border: 0; border-radius: 6px; }
+.pf-settings-list-row + .pf-settings-list-row { margin-top: 4px; }
+.pf-settings-general nav .pf-settings-icon { color: var(--muted); }
+.pf-settings-grow { flex: 1; min-width: 0; }
+.pf-settings-grow > small { display: block; margin-top: 1px; }
+.pf-settings-row { display: flex; align-items: center; justify-content: space-between; min-height: 38px; gap: 8px 16px; padding: 7px 0; }
+.pf-settings-row + .pf-settings-row { border-top: 1px solid var(--line); }
+/* A page's sections, as the Harness page's: a rule 16px under the content before it, 12px above the section's head;
+   the first section and one right under a page's title have none. */
+.pf-settings-group { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pf-settings-group:first-child, .pf-settings-page-head + .pf-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
+.pf-settings-group > .pf-settings-section-head { margin-bottom: 4px; }
+.pf-settings-row > span { min-width: 0; }
+.pf-settings-row select { max-width: 55%; }
+.pf-settings-row small { display: block; }
+.pf-settings-theme-options { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 14px; padding: 0 0 8px; min-width: 0; border: 0; }
+.pf-settings-theme-options legend { display: flex; align-items: center; gap: 8px; margin: 12px 0 13px; padding: 0; }
+.pf-settings-theme-options > .pf-inline-error { flex: 1 0 100%; }
+/* Four swatches share a row, a phone's too: a quarter of the row less its share of the three gaps. The column may be
+   narrower than the swatch's content-sized minimum (its aspect ratio over its content's height): on a phone the swatch
+   keeps its width and grows taller instead of spilling past the row. */
+.pf-settings-theme-options label {
+  display: grid; grid-template-columns: minmax(0, 1fr); width: min(136px, calc(25% - 10.5px)); gap: 6px; color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+.pf-settings-theme-options input:checked ~ span { color: var(--blue); }
+.pf-settings-theme-options input:checked + .pf-settings-theme-swatch { border-color: var(--blue); }
+.pf-settings-theme-options input:focus-visible + .pf-settings-theme-swatch { outline: 2px solid var(--blue); outline-offset: 2px; }
+.pf-settings-theme-swatch { --swatch-bg: #edeff3; --swatch-window: #fff; --swatch-detail: #c8d0db; --swatch-accent: #9cbcf2; }
+.pf-settings-theme-swatch[data-swatch='mist'] { --swatch-bg: #d7e4df; --swatch-window: #f4f8f7; --swatch-detail: #afc4ba; --swatch-accent: #9abab4; }
+.pf-settings-theme-swatch[data-swatch='dark'] { --swatch-bg: #25282e; --swatch-window: #353941; --swatch-detail: #747d8b; --swatch-accent: #7b9ed8; }
+/* 跟随系统: the light swatch with its lower right half dark. */
+.pf-settings-theme-swatch[data-swatch='system'] { background: linear-gradient(135deg, #edeff3 50%, #25282e 50%); }
+.pf-settings-theme-swatch { display: grid; padding: 8px; aspect-ratio: 1.65; border: 2px solid var(--line); border-radius: 9px; background: var(--swatch-bg); }
+.pf-settings-theme-swatch > span { display: grid; align-content: center; gap: 4px; border-radius: 5px; padding: 6px 7px 6px 26%; background: linear-gradient(90deg, var(--swatch-detail) 17%, var(--swatch-window) 17%); }
+.pf-settings-theme-swatch i { width: 58%; height: 5px; border-radius: 3px; background: var(--swatch-detail); }
+.pf-settings-theme-swatch i:nth-child(2) { width: 75%; margin-inline-start: auto; background: var(--swatch-accent); }
+.pf-settings-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+/* Boolean settings are the design's switch (settings-overlay.css .settings-switch): a pill track, a round knob, blue when on. */
+.pf-settings .pf-settings-switch {
+  appearance: none;
+  flex: none;
+  display: grid;
+  align-items: center;
+  justify-items: start;
+  width: 33px;
+  height: 19px;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--muted);
+  border-radius: 12px;
+  background: var(--hover);
+  color: var(--muted);
+}
+.pf-settings-switch::before { content: ''; width: 13px; height: 13px; border-radius: 50%; background: currentColor; }
+.pf-settings .pf-settings-switch:checked { justify-items: end; border-color: var(--blue); background: var(--blue); color: var(--surface); }
+.pf-settings .pf-settings-switch:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .pf-settings .pf-settings-switch { appearance: auto; width: 19px; }
+  .pf-settings-switch::before { content: none; }
+}
+.pf-settings-tile { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: var(--blue-bg); color: var(--blue); }
+.pf-settings-tile[data-tone='neutral'] { background: var(--hover); color: var(--dim); }
+.pf-settings-badge { display: inline-block; border-radius: 5px; padding: 2px 7px; color: var(--muted); background: var(--sub); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.pf-settings-badge[data-tone='blue'] { color: var(--blue); background: var(--blue-bg); }
+.pf-settings-badge[data-tone='green'] { color: var(--green); background: var(--green-bg); }
+.pf-settings-badge[data-tone='amber'] { color: var(--amber); background: var(--amber-bg); }
+.pf-settings-badge[data-tone='red'] { color: var(--red); background: var(--red-bg); }
+.pf-settings-harness-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 5px; }
+.pf-settings-harness-line > .pf-settings-grow { flex: 1 1 220px; }
+.pf-settings-harness-install-copy, .pf-settings-harness-connection-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+/* Pi's extensions: one line, the whole reason in the tooltip. */
+.pf-settings-pi-extensions { margin-block: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A failed install or update (FailureReason, read-failure.css): the host's reason in red, flush with the lines around it. */
+.read-failure.pf-settings-failure { margin-top: 0; }
+.pf-settings-failure .read-failure-reason { color: var(--red); }
+/* The install line's actions, right-aligned: the host's npm registry left of 更新 or 初始化, the two on one line 8px apart,
+   the select as tall as the button. A narrow page wraps the actions under the status; the select narrows before the button. */
+.pf-settings-harness-actions { justify-content: end; margin-inline-start: auto; max-width: 100%; }
+.pf-settings-harness-download { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.pf-settings-harness-download > * { flex: none; }
+.pf-settings-harness-download > .pf-settings-npm-registry { flex: 0 1 auto; }
+.pf-settings .pf-settings-npm-registry select { min-width: 7em; max-width: min(100%, 240px); min-height: calc(30px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; }
+.pf-settings-models > .pf-settings-section-head { margin-bottom: 10px; }
+.pf-settings-models > .pf-settings-section-head h3 { font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 650; }
+.pf-settings-model-group {
+  --pf-model-header: var(--sub);
+  --pf-model-accent: var(--line);
+  margin-top: 10px;
+  border: 1px solid var(--pf-model-accent);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.pf-settings-model-group[data-managed] {
+  --pf-model-header: var(--blue-bg);
+  --pf-model-accent: color-mix(in srgb, var(--blue) 25%, var(--line));
+}
+.pf-settings-model-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border-radius: 9px 9px 0 0;
+  border-bottom: 1px solid var(--pf-model-accent);
+  background: var(--pf-model-header);
+}
+.pf-settings-model-group-head .pf-settings-tile { width: 30px; height: 30px; background: var(--surface); }
+.pf-settings-model-group-title { flex: 1 1 95px; min-width: 0; }
+.pf-settings-model-group-title p { font-size: calc(11px * var(--pf-ui-scale, 1)); color: var(--muted); }
+.pf-settings-model-group-title h4 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
+.pf-settings-model-count { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); white-space: nowrap; }
+.pf-settings-model-group-actions { display: flex; }
+.pf-settings-model-list { padding-inline: 12px; }
+.pf-settings-model-list > .pf-settings-empty { padding-block: 12px; }
+.pf-settings-model-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: start; }
+.pf-settings-model-row + .pf-settings-model-row { border-top: 1px solid var(--line); }
+.pf-settings-model-row > button { margin-top: 8px; }
+.pf-settings-model-row summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 46px; padding: 8px 0; }
+.pf-settings-model-row summary::-webkit-details-marker { display: none; }
+.pf-settings-model-row summary .pf-settings-icon { color: var(--muted); }
+.pf-settings-model-row details:not([open]) summary .pf-settings-icon { transform: rotate(-90deg); }
+.pf-settings-model-name { flex: 1 1 100px; min-width: 0; }
+.pf-settings-model-name strong { font-weight: var(--pf-ui-medium, 600); }
+.pf-settings-model-name small { display: block; }
+.pf-settings-model-row details:not([open]) .pf-settings-model-name > :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-settings-model-metadata { display: grid; gap: 10px; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; }
+.pf-settings-model-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.pf-settings-model-fields dt { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.pf-settings-model-fields dd { margin: 2px 0 0; }
+.pf-settings-efforts { grid-column: 1 / -1; }
+.pf-settings-efforts ul { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0; list-style: none; }
+.pf-settings-model-form { display: grid; gap: 10px; }
+.pf-settings-model-form .pf-settings-field input { width: 100%; }
+.pf-settings-effort-options { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.pf-settings-effort-options legend { padding: 0 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-effort-options legend small, .pf-settings-effort-options > small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.pf-settings-effort-options > small { flex-basis: 100%; }
+.pf-settings-effort-options label { display: inline-flex; align-items: center; gap: 4px; }
+.pf-settings-effort-options .pf-settings-effort-default { flex-basis: 100%; }
+.pf-settings-model-error { grid-column: 1 / -1; margin-bottom: 8px; }
+.pf-settings-model-row[data-enabled='false'] .pf-settings-model-name { color: var(--muted); }
+/* 添加连接's two ways (design desktop-surfaces.css #modal .choice): borderless rows with a tile, the label, its hint and an arrow. */
+.pf-settings-choices { display: grid; gap: 2px; }
+.pf-settings-choice { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 5px 7px; border: 0; border-radius: 5px;
+  background: transparent; color: var(--text); text-align: start; }
+.pf-settings-choice:not(:disabled):is(:hover, :focus-visible) { background: var(--hover); }
+.pf-settings-choice .pf-settings-tile { border-radius: 5px; }
+.pf-settings-choice > span:not(.pf-settings-tile) { display: grid; flex: 1 1 auto; min-width: 0; }
+.pf-settings-choice strong { font-weight: var(--pf-ui-medium, 600); }
+.pf-settings-choice small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-choice > .pf-settings-icon { color: var(--dim); }
+.pf-settings-connection-form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.pf-settings-default-fields { border: 1px solid var(--line); border-radius: 9px; padding-inline: 12px; }
+.pf-settings-default-fields > * + * { border-top: 1px solid var(--line); }
+.pf-settings-default-fields > * { padding-block: 9px; }
+.pf-settings-default-fields select { width: 228px; text-overflow: ellipsis; }
+.pf-settings-default-readonly span { margin-inline-start: 8px; color: var(--blue); }
+.pf-settings-claude-form { display: grid; gap: 6px; margin-top: 10px; }
+.pf-settings-claude-form input { flex: 1 1 130px; }
+.pf-settings-terminal { max-height: 220px; overflow: auto; padding: 10px; margin: 8px 0; white-space: pre-wrap; border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
+.pf-settings :is(a, .pf-settings-config summary) { color: var(--blue); }
+.pf-settings-segments { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
+.pf-settings-segments button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 3px 9px; min-height: 26px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-segments [aria-pressed='true'] { border-color: var(--line); background: var(--surface); color: var(--text); }
+.pf-settings-poly-tabs { display: inline-flex; margin: 2px 0 8px; }
+.pf-settings-config { margin-top: 14px; }
+.pf-settings-read-state { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.pf-settings-errors { margin: 6px 0; padding-inline-start: 26px; }
+/* 能力档 (design settings-overlay.css fallback-settings): numbered rows of a bordered grip tile, the candidate and 删除. */
+.pf-settings-candidates { margin: 0; padding-inline-start: 2em; }
+.pf-settings-candidates > li { position: relative; }
+.pf-settings-candidates > li::marker { color: var(--muted); }
+.pf-settings-candidates > li + li { border-top: 1px solid var(--line); }
+.pf-settings-candidate { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 8px; }
+.pf-settings-candidates > li[data-dragging] > .pf-settings-candidate { opacity: .5; background: var(--blue-bg); }
+.pf-settings-candidates > li[data-drop='before'] { box-shadow: inset 0 3px 0 var(--blue); }
+.pf-settings-candidates > li[data-drop='after'] { box-shadow: inset 0 -3px 0 var(--blue); }
+.pf-settings-handle { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--surface); color: var(--dim); cursor: grab; touch-action: none; }
+.pf-settings-handle:hover { background: var(--hover); color: var(--text); }
+.pf-settings-candidates[data-dragging] .pf-settings-handle { cursor: grabbing; }
+.pf-settings-grip { width: 12px; height: 18px; background: radial-gradient(circle, currentColor 1.3px, transparent 1.6px) 0 0 / 6px 6px; forced-color-adjust: none; }
+@media (any-pointer: coarse) { .pf-settings-handle { width: 44px; height: 44px; } }
+/* A candidate's connection beside its model name; 「请先在 Harness 里配置模型连接」 beside its link. */
+.pf-settings-tier-model > .pf-settings-muted { margin-inline-start: 8px; }
+.pf-settings-tier-hint { margin-top: 8px; }
+.pf-settings-tier-hint > p { margin: 0; }
+/* A page's bottom band (design .fallback-page-footer): an explainer sits under the page, at the bottom of the view. */
+.pf-settings-content:has(> section > .pf-settings-page-footer) { display: flex; flex-direction: column; }
+.pf-settings-content > section:has(> .pf-settings-page-footer) { display: flex; flex: 1 0 auto; flex-direction: column; }
+.pf-settings-content > section:has(> .pf-settings-page-footer) > .pf-settings-split { flex: 1 0 auto; }
+.pf-settings-page-footer { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+.pf-settings-help { padding: 8px 12px; background: var(--sub); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-help summary { color: var(--dim); }
+.pf-settings-help p { margin-top: 5px; color: var(--muted); }
+.pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+
+.pf-settings-field { display: grid; min-width: 0; gap: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-field input { min-height: calc(30px * var(--pf-ui-scale, 1)); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+
+.pf-settings-onboarding-body { display: grid; gap: 10px; }
+.pf-settings-onboarding-steps { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; }
+.pf-settings-onboarding-steps li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.pf-settings-onboarding-steps li + li { border-top: 1px solid var(--line); }
+.pf-settings-onboarding-steps :is(h3, p) { margin: 0; }
+.pf-settings-onboarding-steps h3 { display: flex; align-items: center; gap: 6px; font-size: inherit; font-weight: var(--pf-ui-medium, 500); }
+
+@media (max-width: 850px) {
+  .pf-settings-harness-split { gap: 6px; }
+  .pf-settings-harness-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .pf-settings-harness-list .pf-settings-list-row + .pf-settings-list-row { margin-top: 0; }
+}
+@media (min-width: 851px) {
+  .pf-settings-split { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 0; }
+  .pf-settings-split > :first-child { padding-inline-end: 16px; }
+  .pf-settings-split > :last-child { padding-inline-start: 16px; border-inline-start: 1px solid var(--line); }
+}
+@media (max-width: 700px) {
+  .pf-settings { width: calc(100% - 12px); height: calc(100dvh - max(12px, env(safe-area-inset-top) + env(safe-area-inset-bottom))); }
+  .pf-settings-layout { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .pf-settings-categories { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 6px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .pf-settings-categories button { min-height: 36px; gap: 5px; padding-inline: 6px; }
+  .pf-settings-head, .pf-settings-footer { padding: 4px 10px; }
+  .pf-settings-content { padding: 10px 12px 14px; }
+  .pf-settings-general nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .pf-settings-general nav .pf-settings-list-row + .pf-settings-list-row { margin-top: 0; }
+}
+@media (max-width: 440px) {
+  .pf-settings-default-fields .pf-settings-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .pf-settings-default-fields select { width: 100%; max-width: none; }
+  .pf-settings-model-group-head, .pf-settings-model-list { padding-inline: 9px; }
+  .pf-settings-model-group-actions { flex-basis: 100%; justify-content: end; }
+  .pf-settings-onboarding-steps li { flex-wrap: wrap; }
+  .pf-settings-models :is(button, select) { min-height: 36px; }
+}
+/* Cells (design cell-connection.js): folder tiles, a check on the selected Cell, its projects per directory. */
+.pf-settings-cell-projects { margin: 0; padding-inline-start: 1.2em; }
+/* 工作空间: per-Cell project choices, token rotation, sidebar filter. */
+.pf-settings-binding h3 { display: flex; align-items: center; gap: 8px; }
+.pf-settings-project-names { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; list-style: none; }
+.pf-settings-projects { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.pf-settings-projects legend { margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* One project a line (InlineChecks lays its options out in a row). */
+.pf-settings-projects .pf-inline-check-options { display: grid; gap: 4px; }
+.pf-settings-projects .pf-inline-check-options label { display: flex; align-items: start; gap: 8px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-settings-projects label > span { min-width: 0; overflow-wrap: anywhere; }
+.pf-settings-projects label small { display: block; }
+.pf-settings-projects label[data-invalid] { border-color: var(--red); color: var(--red); }
+.pf-settings-projects input { margin-top: 2px; accent-color: var(--blue); }
+/* A project the AIHub maps to another workspace names it; 「从 A 解绑后绑到这里」 sits under the refusal. */
+.pf-settings-projects span[data-taken] { color: var(--muted); }
+.pf-settings-projects .pf-settings-taken { color: var(--red); }
+.pf-settings-conflict { display: grid; gap: 4px; justify-items: start; margin-top: 6px; }
+/* 已停用: each row selects the workspace, 启用 applies at once. */
+.pf-settings-disabled-workspaces { margin-top: 14px; }
+.pf-settings-disabled-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.pf-settings-disabled-row + .pf-settings-disabled-row { margin-top: 4px; }
+.pf-settings-disabled-row > .pf-settings-list-row { flex: 1 1 auto; min-width: 0; color: var(--muted); }
+.pf-settings-enable { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 4px; flex: none; }
+.pf-settings-enable .pf-settings-error { flex-basis: 100%; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-note { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-danger h3 { color: var(--red); }
+.pf-settings-delete-plan { display: grid; gap: 4px; margin: 0 0 4px; padding-inline-start: 1.2em; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-delete-plan code { overflow-wrap: anywhere; }
+.pf-settings-projects + .pf-settings-muted, .pf-settings .desktop-dialog-body > small { display: block; }
+.pf-settings .desktop-field input[aria-invalid] { border-color: var(--red); }

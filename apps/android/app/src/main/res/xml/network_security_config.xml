@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- plan-android §2.6 / A6: cleartext allowed globally (hosts added at runtime cannot be listed here); the app itself
+     only navigates to the hosts the user added. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors><certificates src="system" /></trust-anchors>
+    </base-config>
+</network-security-config>

@@ -96,6 +96,79 @@ type Lane struct {
 	LeaseInterval *LeaseInterval
 	Defaults      *Defaults
 	Steps         []Step
+
+	// nodes are the lane's known keys' value nodes (KeyLine).
+	nodes map[string]*yaml.Node
+}
+
+// KeyLine answers the workflow.yaml line of the lane key's value (0 when
+// the lane does not declare it): the read-only workflow faces point at a
+// key without a second parse of the file.
+func (l *Lane) KeyLine(key string) int {
+	if l == nil {
+		return 0
+	}
+	return nodeLine(l.nodes[key])
+}
+
+// KeyLine answers the workflow.yaml line of the step key's value (0 when
+// the step does not declare it).
+func (s *Step) KeyLine(key string) int {
+	if s == nil {
+		return 0
+	}
+	return nodeLine(s.nodes[key])
+}
+
+// YAMLPath answers the step's YAML path in its workflow.yaml (e.g.
+// `steps[1](check)`), the path every defect of the step names.
+func (s *Step) YAMLPath() string {
+	if s == nil {
+		return ""
+	}
+	return s.path
+}
+
+// nodeLine answers a workflow.yaml node's line (its YAML line is the
+// file's: the lane file has no frontmatter offset), 0 for none.
+func nodeLine(n *yaml.Node) int {
+	if n == nil {
+		return 0
+	}
+	return n.Line
+}
+
+// DefinitionFile answers the definition file step id resolves to for the
+// lane and where it came from: "lane" (its own steps/<id>.md), "shared"
+// (the shared tree's) or "missing" (neither; the path is the lane's own,
+// and the loader reports WFC-190).
+func (l *Lane) DefinitionFile(id string) (path, from string) {
+	return resolvedFrom(stepDefinitionPath(l.Dir, l.Shared, id), filepath.Join(l.Dir, "steps", id+".md"))
+}
+
+// SkillFile answers the skill file name resolves to for the lane and
+// where it came from: "lane", "shared" or "missing" (the path is the
+// lane's own, and the loader reports WFC-200).
+func (l *Lane) SkillFile(name string) (path, from string) {
+	return resolvedFrom(skillPath(l.Dir, l.Shared, name), filepath.Join(l.Dir, SkillsDir, name+".md"))
+}
+
+// Skill reads and judges the skill name of the lane over the shared tree
+// it was loaded with (ReadSkill's read, a user lane's fallback included).
+func (l *Lane) Skill(name string) (*Skill, error) {
+	return readSkill(l.Dir, l.Shared, name)
+}
+
+// resolvedFrom names where a resolved lane file came from: the lane's own
+// path when it exists, else the shared tree's, else missing.
+func resolvedFrom(path, own string) (string, string) {
+	if path != own {
+		return path, "shared"
+	}
+	if _, err := os.Stat(own); err != nil {
+		return own, "missing"
+	}
+	return own, "lane"
 }
 
 // UncountedRewinds is the lane's declared uncounted rewind class
@@ -326,6 +399,7 @@ func (l *loader) load() *Lane {
 	const off = 0 // the YAML's line 1 is the file's
 	lane := &Lane{Dir: l.dir, Shared: l.shared}
 	keys := l.mapping(file, off, root, "", laneKeys, removedKeys["lane"])
+	lane.nodes = keys
 
 	if n, ok := keys["contract"]; !ok {
 		l.at(CodeContractMissing, file, off, root, "contract", "the lane declares no contract version (add `contract: %d`)", ContractVersion)

@@ -1,18 +1,17 @@
-// Package version carries the build-injected version string of the one pf
-// binary (the client, `pf daemon` and the `pf aihub` server).
+// Package version carries the build-injected version string of the AIHub
+// binary, cmd/aihub (the shared server's image and a host Bundle's built-in
+// AIHub, station/aihub/aihub).
 //
 // Un-injected (plain `go build`) builds report "dev". Release builds stamp
-// the git tag at link time — see the Makefile's GO_LDFLAGS and `make release`:
+// the version at link time — see the Makefile's GO_LDFLAGS, `make release`
+// and `make dev-build`:
 //
-//	go build -ldflags "-X github.com/silgrid/polyforge/internal/version.Version=<tag>" ./cmd/pf
+//	go build -ldflags "-X github.com/silgrid/polyforge/internal/version.Version=<tag>" ./cmd/aihub
 //
-// pf prints it via `pf --version` and the server via `pf aihub --version`.
-// The same stamps carry Commit, the source commit of a development-channel
-// build (tools/install.sh --dev → make dev-build, polyforge#136): empty on
-// a release build (an exact tag), the green-tag commit a dev build was cut
-// from otherwise. `pf --json version` reports it in its `commit` field;
-// `pf --version`, `pf version` and `pf doctor`'s `pf build` row show the
-// version, and the doctor row the commit too.
+// `aihub --version` (on a host: `pf aihub --version`) prints it, and an
+// `aihub snapshot` manifest records it. The same stamps carry Commit, the
+// source commit a Bundle build was cut from (make dev-build, the release
+// kit's pf step): empty on a release build (an exact tag).
 package version
 
 // Version is the version string of the build. It defaults to "dev" and is

@@ -1,0 +1,6 @@
+.scope-picker { display: flex; align-items: center; min-width: 0; }
+/* The one scope dropdown (ChoiceSelect, list-filters.css): as wide as its face up to 220px. A crowded row shrinks it with
+   an ellipsis, but not below 8.5em, so a project stays recognisable (at least six characters, owner 2026-12-02); the
+   full name is its tooltip. */
+.scope-picker > .scope-picker-select { flex: 0 1 auto; min-width: min(8.5em, 100%); max-width: 220px; }
+.scope-picker-select .checkbox-select-button:disabled { color: var(--muted); }

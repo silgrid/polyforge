@@ -38,12 +38,7 @@ const project = join(work, "project");
 const publicWs = join(work, "ws-public");
 const SESSION = "e2e-pf-364-master-detail";
 const SESSION_TEXT = "E2E workbench 364 master-detail host session";
-for (const dir of [agentDir, project, publicWs, join(home, ".config", "polyforge")]) mkdirSync(dir, { recursive: true });
-// The default Cell's file, as the stub's `main` list reports it (server and a
-// set api_key): Pi Web reads this file itself only for install.sh's
-// has_config rule, so without it the install card would rightly ask a
-// machine whose key the stub says is set for the host and the key.
-writeFileSync(join(home, ".config", "polyforge", "cli.toml"), 'server = "https://hub-main.example"\napi_key = "e2e-current-key"\n');
+for (const dir of [agentDir, project, publicWs]) mkdirSync(dir, { recursive: true });
 writeHostSession(agentDir, { id: SESSION, cwd: project, text: SESSION_TEXT, timestamp: "2026-11-07T00:00:00.000Z" });
 
 // ---- stub pf: two Cells, the Host and Cell files, lifecycle ----
@@ -239,7 +234,7 @@ try {
     const ceiling = host.locator('input[aria-label="max_concurrent_jobs (host)"]').first();
     assert.ok(await waitForValue(ceiling, "6"), "the Host concurrency is not in the Host pane");
     assert.ok(await host.locator('input[aria-label="daemon_socket (host)"]').first().isVisible(), "a Host-only key is missing from the Host pane");
-    for (const label of ["Polyforge package (global)", "Jobs card stream", "Recent panel writes", "Install / upgrade command"]) {
+    for (const label of ["Polyforge package (global)", "Jobs card stream", "Recent panel writes"]) {
       assert.ok(await host.locator(`section[aria-label="${label}"]`).first().isVisible(), `${label} is not in the Host pane`);
     }
     // none of a Cell's settings in the Host pane

@@ -178,12 +178,10 @@ try {
   // the page opens collapsed (detection details, the read-only
   // folds, the workspace card, the read-outs). Expand every region above the
   // probe first so the geometry below is measured on the configuration's full
-  // height, the probe included. The install block (below the probe, collapsed
-  // while pf is healthy) keeps its default state: the page tail after the
-  // last configured key stays what the owner-confirmed order puts there.
+  // height, the probe included.
   // every pane's regions are expanded — the Host pane's
   // (detection, the read-outs) first, then the default Cell's.
-  const collapsed = content.locator('section:not(.polyforge-config-install) [aria-expanded="false"]:visible');
+  const collapsed = content.locator('section [aria-expanded="false"]:visible');
   await content.locator(".polyforge-config-status [aria-expanded]").first().waitFor({ state: "visible", timeout: NAV_MS });
   for (const key of ["host", "cell:default"]) {
     await selectPane(key);

@@ -1,0 +1,144 @@
+// proxy.ts — the data-plane proxy `ANY /aihub/{path...}` (polyforge#286 dev.29 E5). Go:
+// internal/polyforge/daemon/proxy.go and exclusive.go. Every AIHub business call of the user face reaches the Hub
+// through the routed Cell's effective connection — the AIHub key never leaves the station process. Method, escaped
+// path, query and body are forwarded, status, Content-Type and body answered unchanged; save a work-item create on an
+// `exclusive: true` lane (forwarded with "exclusive": true) and a session memory create (stamped with the Cell's
+// writer, E1's writerstamp, handed in). Only /api/v1/ paths; no retry.
+//
+// Reach: the user face only — the guard (E0) refuses a step or task token DAEMON-403 before the handler ("agents hold
+// no AIHub access").
+
+import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import { gotext } from '@polyforge/pf-core/config';
+import { ERROR_CODES, GoRawJSON, decode, go, marshal } from '@polyforge/pf-core/contract';
+import { PfError } from '@polyforge/pf-core/errors';
+import { LaneSet } from '@polyforge/pf-core/workflow';
+import { stampSessionWriter } from '../step/index.ts';
+import type { CellCore } from './core.ts';
+import { missingCredential } from './drain.ts';
+import { identityConflict, noteHubFailure, noteHubOK } from './heartbeat.ts';
+import { cellPlan } from './reload.ts';
+
+/** Go proxyPrefix. */
+export const ProxyPrefix = '/api/v1/';
+/** Go workItemsCreatePath. */
+export const WorkItemsCreatePath = ProxyPrefix + 'work-items';
+
+/**
+ * E1's session-writer stamp (Go stampSessionWriter, writerstamp.go): the body to forward instead (null = unchanged);
+ * throws PfError DAEMON-400 for a session memory create it cannot stamp. path is the decoded business path.
+ */
+export type SessionWriterStamp = (core: CellCore, method: string, path: string, profile: string, body: Uint8Array) => Uint8Array | null;
+
+/** E1's stamp as the proxy calls it (the routed Cell's machine id and profile): registerCells' default. */
+export const sessionWriterStamp: SessionWriterStamp = (core, method, path, profile, body) => stampSessionWriter(core.machineID, method, path, profile, body);
+
+/** One proxied request (the route's view of it). */
+export interface ProxyRequest {
+  method: string;
+  /** the escaped path below /aihub (Go strings.TrimPrefix(r.URL.EscapedPath(), "/aihub")) */
+  escapedPath: string;
+  /** the decoded path below /aihub (Go strings.TrimPrefix(r.URL.Path, "/aihub")) */
+  path: string;
+  rawQuery: string;
+  contentType: string;
+  body: Uint8Array;
+  signal: AbortSignal;
+}
+
+/** Go serveProxy: forwards one business request through core's connection. */
+export async function serveProxy(core: CellCore, req: ProxyRequest, profile: string, stamp: SessionWriterStamp | null): Promise<EngineResponse> {
+  const q = gotext.goQuote(profile);
+  // the ESCAPED path, byte for byte: the Hub is the one place that decodes a path segment
+  let path = req.escapedPath;
+  if (!path.startsWith(ProxyPrefix)) {
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, `the data-plane proxy forwards ${ProxyPrefix}* paths only (got ${path})`);
+  }
+  let why = identityConflict(core);
+  if (why !== '') throw new PfError(ERROR_CODES.ErrDaemonConflict, `Cell ${q} refuses AIHub business: ${why}`);
+  why = missingCredential(core);
+  if (why !== '') throw new PfError(ERROR_CODES.ErrDaemonConflict, `Cell ${q} refuses AIHub business: ${why}`);
+  let body = req.body;
+  // the session memory create is stamped with the routed Cell's writer before anything is forwarded (E1)
+  if (stamp !== null) {
+    const stamped = stamp(core, req.method, req.path, profile, body);
+    if (stamped !== null) body = stamped;
+  }
+  if (req.rawQuery !== '') path += '?' + req.rawQuery;
+  body = exclusiveCreate(core, req.method, path, body);
+  let fwd;
+  try {
+    fwd = await core.ports.hub.forward(req.method, path, body, req.contentType, { signal: req.signal });
+  } catch (err) {
+    if (req.signal.aborted) throw err;
+    noteHubFailure(core, err);
+    const outcome =
+      req.method !== 'GET' && req.method !== 'HEAD'
+        ? 'the outcome of this side-effecting request is unknown and it was not resent — check the Hub before repeating it'
+        : 'nothing was retried';
+    throw new PfError(
+      ERROR_CODES.ErrDaemonHubUnavailable,
+      `Cell ${q}: its AIHub ${core.server} is unreachable: ${(err as Error).message} — ${outcome}; other Cells are unaffected`,
+    );
+  }
+  if (fwd.status === 401) {
+    // the Hub refuses this Cell's credential: the Cell reads degraded — the answer itself is relayed unchanged
+    noteHubFailure(core, new Error("the AIHub refused this Cell's credential (HTTP 401)"));
+  } else {
+    noteHubOK(core);
+  }
+  const headers: Record<string, string> = {};
+  if (fwd.contentType !== '') headers['content-type'] = fwd.contentType;
+  return { status: fwd.status, headers, body: fwd.body };
+}
+
+const rawMap = go.map(go.raw);
+
+/** Go json.Unmarshal(raw, &s) of one field: the string, or null when it does not decode (absent included). */
+function rawString(v: unknown): string | null {
+  if (!(v instanceof GoRawJSON)) return null;
+  try {
+    return decode(go.string, v.text) ?? '';
+  } catch {
+    return null;
+  }
+}
+
+/** Go exclusiveCreate: body, or for a work-item create on an exclusive lane the body with "exclusive": true. */
+export function exclusiveCreate(core: CellCore, method: string, pathQuery: string, body: Uint8Array): Uint8Array {
+  if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return body;
+  let fields: Record<string, unknown> | null;
+  try {
+    fields = decode(rawMap, gotext.decodeGoString(body)) as Record<string, unknown> | null;
+  } catch {
+    return body;
+  }
+  if (fields === null || fields === undefined) return body;
+  const project = rawString(fields['project']);
+  const bundle = rawString(fields['bundle_name']);
+  if (project === null || bundle === null || project === '' || bundle === '') return body;
+  if (!laneExclusive(core, project, bundle)) return body;
+  fields['exclusive'] = new GoRawJSON('true');
+  try {
+    return gotext.encodeGoString(marshal(rawMap, fields as Record<string, never>));
+  } catch {
+    return body;
+  }
+}
+
+/** Go laneExclusive: the project's lane set loads bundle and it declares `exclusive: true`. */
+export function laneExclusive(core: CellCore, project: string, bundle: string): boolean {
+  if (core.workflowsDir === '') return false;
+  let ws: string;
+  try {
+    ws = cellPlan(core).workspaceFor(project);
+  } catch {
+    ws = '';
+  }
+  try {
+    const { lane, error } = LaneSet.forWorkspace(core.workflowsDir, ws).load(bundle);
+    return error === null && lane !== null && lane.exclusive;
+  } catch {
+    return false;
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/UnclassifiedReport.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "UnclassifiedItem.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "window_days": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "items",
+    "window_days"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.UnclassifiedReport",
+  "type": "object"
+}

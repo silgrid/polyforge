@@ -55,14 +55,55 @@ func IsAcceptanceHeading(line string) bool {
 // position. Fenced code blocks are skipped; the section ends at the next
 // heading of level one or two.
 func AcceptanceItems(doc string, whole bool) (ids []string, found bool) {
+	items, found := acceptanceList(doc, whole)
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	return ids, found
+}
+
+// AcceptanceCriterion is one criterion of an acceptance section: its id
+// (AcceptanceItems'), its text (checkbox stripped) and the step it names
+// as its carrier — the `<criterion> — carried by <step id>` form `pf file
+// create` asks for ("" when it names none).
+type AcceptanceCriterion struct {
+	ID      string
+	Text    string
+	Carrier string
+}
+
+// carrierRe matches a criterion's `carried by <step id>` (the id
+// optionally in backquotes) and captures the id.
+var carrierRe = regexp.MustCompile("(?i:\\bcarried\\s+by)\\s+`?([a-z][a-z0-9-]{0,39})\\b`?")
+
+// AcceptanceCriteria answers the criteria of doc's first acceptance
+// section with the step each names as its carrier (found=false when doc
+// has no acceptance heading) — the same list AcceptanceItems numbers.
+func AcceptanceCriteria(doc string) (items []AcceptanceCriterion, found bool) {
+	items, found = acceptanceList(doc, false)
+	for i := range items {
+		if m := carrierRe.FindStringSubmatch(items[i].Text); m != nil {
+			items[i].Carrier = m[1]
+		}
+	}
+	return items, found
+}
+
+// acceptanceList is the one walk of an acceptance list: each top-level
+// list item's id and text (AcceptanceItems' rules). An item's text takes
+// its continuation lines — the indented lines after it, blank lines
+// between them kept out — joined by a space; an unindented line ends it.
+func acceptanceList(doc string, whole bool) (items []AcceptanceCriterion, found bool) {
 	in := whole
 	found = whole
 	fenced := false
+	cont := false // the line may continue the last item
 	k := 0
 	for _, line := range strings.Split(doc, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			fenced = !fenced
+			cont = false
 			continue
 		}
 		if fenced {
@@ -82,8 +123,16 @@ func AcceptanceItems(doc string, whole bool) (ids []string, found bool) {
 		}
 		m := ListItemRe.FindStringSubmatch(strings.TrimRight(line, " \t\r"))
 		if m == nil {
+			switch {
+			case trimmed == "":
+			case len(items) > 0 && cont && (line[0] == ' ' || line[0] == '\t'):
+				items[len(items)-1].Text += " " + trimmed
+			default:
+				cont = false
+			}
 			continue
 		}
+		cont = true
 		k++
 		text := checkboxRe.ReplaceAllString(strings.TrimSpace(m[1]), "")
 		id := fmt.Sprintf("AC%d", k)
@@ -93,9 +142,9 @@ func AcceptanceItems(doc string, whole bool) (ids []string, found bool) {
 				id = "AC0"
 			}
 		}
-		ids = append(ids, id)
+		items = append(items, AcceptanceCriterion{ID: id, Text: text})
 	}
-	return ids, found
+	return items, found
 }
 
 // AcceptanceSection answers the text of doc's first acceptance section:

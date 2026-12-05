@@ -79,7 +79,7 @@ func TestWebListPagesExactlyOnce(t *testing.T) {
 
 func TestWebListReadableSetNarrowsBeforeThePageCut(t *testing.T) {
 	env := newEnv(t)
-	secret, err := env.Admin.CreateProject(CreateProjectRequest{Name: "secret"})
+	secret, err := env.Admin.CreateProject(CreateProjectRequest{Name: "secret"}, env.UserID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestWebListStatusFilterAndSearch(t *testing.T) {
 	beta := webCreate(t, env, "WEB beta title", "body with NEEDLE inside")
 	webCreate(t, env, "WEB gamma title", "")
 	webCreate(t, env, "WEB delta title", "")
-	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "elsewhere"}); err != nil {
+	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "elsewhere"}, env.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.WIs.Create(CreateRequest{Project: "elsewhere", Goal: "WEB foreign needle", Reporter: env.UserID}); err != nil {
