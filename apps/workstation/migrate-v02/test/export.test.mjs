@@ -11,7 +11,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import {
   ALL_LOCAL, CLAUDE_ID, LONG_REL, PI_ID, PI_ID2, SCHEMA, SENTINEL, STEP_MARKER, V03, gitEnv, gitIn, hostFlags, jsonl, locationFlags,
-  makeV03Host, makeWorkstation, pfCalls, readPackage, runExport, schemaErrors, setStatus, sha,
+  answer, makeV03Host, makeWorkstation, pfCalls, readPackage, runExport, schemaErrors, setStatus, sha,
 } from './export-helpers.mjs';
 import {
   headerBlocks, isCredentialPath, paxRecord, readAihub, scriptSha256, stripUserinfo, verifyPackage,
@@ -487,7 +487,7 @@ describe('external mode (team AIHub)', () => {
     assert.ok(!pkg.tar.includes('secret goal') && !r.stdout.includes('secret goal'), 'no work item content travels');
     const probe = runExport(f, ['probe', ...locationFlags(f)]);
     assert.deepEqual(probe.json.externalWorkItems, expected);
-    assert.ok(pfCalls(f).every(call => /^--json (version|ops status|queue --status (running|paused|blocked) --limit 1000|watch wi_ext[12] --once)$/.test(call)), 'read-only pf only');
+    assert.ok(pfCalls(f).every(call => /^--json (version|ops status|queue --status (running|paused|blocked) --limit 200|watch wi_ext[12] --once)$/.test(call)), 'read-only pf only');
   });
 
   it('offers no database category: choosing one is refused, the selection records them as not offered', () => {
@@ -528,6 +528,26 @@ describe('external mode (team AIHub)', () => {
     assert.ok(!next.members.some(m => m.path.startsWith('files/pf-v02-export/')), 'an export directory is never workspace data');
     const listed = JSON.parse(next.members[0].data).excluded;
     assert.ok(listed.some(e => e.reason === 'export-output' && e.path === join(f.ws, 'pf-v02-export')));
+  });
+
+  it('a project\'s list at pf\'s 200-row cap may be incomplete: hubQueried is false and stderr says why; under the cap it is true', () => {
+    const capped = makeWorkstation(tempRoot('capped'), 'external');
+    const rows = (project, n, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `wi_${project}_${from + i}`, slug: `${project}#${from + i + 100}`,
+      project, status: 'paused', bundle_name: 'develop', session_machine: 'm-other', goal: 'secret goal' }));
+    const held = { id: 'wi_ext1', slug: 'team#7', project: 'team', status: 'paused', bundle_name: 'develop', session_machine: 'm-ext', goal: 'secret goal one' };
+    // the merged list caps each project apart: 150 rows of each of two projects are whole lists
+    answer(capped, ['queue', '--status', 'paused', '--limit', '200'], { items: [held, ...rows('team', 149), ...rows('other', 150)], total: 300 });
+    const whole = runExport(capped, ['probe', ...locationFlags(capped)]);
+    assert.equal(whole.status, 0, whole.stdout + whole.stderr);
+    assert.equal(whole.json.externalWorkItems.hubQueried, true);
+    assert.doesNotMatch(whole.stderr, /200/);
+    answer(capped, ['queue', '--status', 'paused', '--limit', '200'], { items: [held, ...rows('team', 199)], total: 200 });
+    const cut = runExport(capped, ['probe', ...locationFlags(capped)]);
+    assert.equal(cut.status, 0, cut.stdout + cut.stderr);
+    assert.equal(cut.json.externalWorkItems.hubQueried, false);
+    assert.deepEqual(cut.json.externalWorkItems.items.map(item => item.workItemId), ['wi_ext1', 'wi_ext2'], 'the rows read still count');
+    assert.match(cut.stderr, /\[export-v02\] pf queue --status paused answered 200 work items of one project, pf's cap: /);
+    assert.doesNotMatch(cut.stderr, /secret goal|team#/);
   });
 });
 
