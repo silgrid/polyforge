@@ -29,7 +29,7 @@ import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 // task agent's process has none.
 
 const pageSize = 25;
-/** pf queue's largest --limit: a count or a lens=mine read takes at most this many work items of one status. */
+/** pf queue's largest --limit: a count reads at most this many work items of one status. */
 const wideLimit = 200;
 const recentLimit = 20;
 const attentionShown = 8;
@@ -46,7 +46,6 @@ const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
 const bundleName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 /** pf's next_cursor (base64url; never a leading dash) */
 const pfCursor = /^[A-Za-z0-9_][A-Za-z0-9_=-]{0,511}$/;
-const hostCursor = /^[A-Za-z0-9_-]{1,512}$/;
 const statuses: readonly DashboardStatus[] = ['running', 'paused', 'blocked', 'queued'];
 const lenses: readonly DashboardLens[] = ['ops', 'mine'];
 const reasonOrder: readonly AttentionReason[] = ['awaiting', 'stale', 'blocked', 'paused'];
@@ -67,6 +66,7 @@ const text = {
   stopped: '内置 AIHub 未运行。',
   keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
   unsupported: '此 AIHub 版本过旧，不支持大盘，请联系 AIHub 管理员升级。',
+  mineUnsupported: '此 AIHub 版本过旧，不支持「只看我的」，请切换到运维视角，或联系 AIHub 管理员升级。',
   unreadable: '无法读取此 AIHub 的工单。',
   itemMissing: '未找到此工单，或此 AIHub 的密钥无权读取它。',
   itemUnavailable: '无法读取此工单。',
@@ -83,8 +83,9 @@ const builtinDown = new Set(['stopped', 'disabled', 'starting', 'failed']);
 type Read<T> = { value: T; failure?: undefined } | { value?: undefined; failure: ReadFailure };
 /** One list read: its rows, and AIHub's cursor of the page after it ('' at the list's end). */
 type Listed = { rows: Row[]; next: string };
-type ListQuery = { status: DashboardStatus | ''; project: string; bundle: string; summary: boolean; limit: number; after: string };
-type LocalJob = { id: string; slug: string; project: string; step?: string; awaiting?: true };
+/** One `pf queue` read; `mine`: AIHub's own filter by the key's user (`--mine any`, lens=mine). */
+type ListQuery = { status: DashboardStatus | ''; project: string; bundle: string; summary: boolean; limit: number; after: string; mine: boolean };
+type LocalJob = { id: string; slug: string; project: string; step?: string; stepStartedAt?: string; awaiting?: true };
 type Verify = () => void;
 
 /** A Cell ready to read, or why it is not (`issue`). */
@@ -161,20 +162,6 @@ function precedes(a: readonly [string, string], b: readonly [string, string]): b
 }
 const placeOf = (row: Row): [string, string] => [row.createdAt ?? '', row.id];
 
-/** This host's cursor of a lens=mine page: the place of the last row shown. */
-function encodeMine(row: Row): string {
-  return Buffer.from(JSON.stringify(placeOf(row))).toString('base64url');
-}
-
-function decodeMine(cursor: string): [string, string] {
-  let place: unknown;
-  try { place = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')); } catch { throw new HttpError(400, text.cursor); }
-  if (!Array.isArray(place) || place.length !== 2 || typeof place[0] !== 'string' || place[0].length > 64 || !matches(place[1], workItemId)) {
-    throw new HttpError(400, text.cursor);
-  }
-  return [place[0], place[1]];
-}
-
 /** p (0–1) of the values by nearest rank: the ⌈p·n⌉-th smallest. */
 function nearestRank(sorted: readonly number[], p: number): number {
   return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!;
@@ -195,22 +182,27 @@ function gapOf(failures: readonly ReadFailure[]): DashboardGap {
   return { unavailable: `无法读取${parts.join('、')}。`, ...failureReport(failures, '大盘有部分内容读取失败：', 'dashboard') };
 }
 
+/** pf's refusal of a `--mine` read whose answer does not echo it: an AIHub before dev.31 (it ignores `mine=`). */
+const mineIgnored = (failure: ReadFailure) => failure.op === 'queue' && !failure.refusal?.code && Boolean(failure.refusal?.detail.startsWith('queue --mine:'));
+
 /**
  * Why nothing could be read, when one of the failures says so of the whole AIHub: a refused key (any *-401) or an
- * AIHub that predates the summary list or whoami. With `whole`, any failure is an issue (`unavailable` otherwise).
+ * AIHub that predates the summary list, whoami or the `mine` filter (只看我的). With `whole`, any failure is an issue
+ * (`unavailable` otherwise).
  */
 function issueOf(failures: readonly ReadFailure[], whole: boolean): DashboardIssue | undefined {
   if (!failures.length) return;
   const rejected = failures.find(failure => /^[A-Z]+-401$/.test(failure.refusal?.code ?? ''));
-  const old = failures.find(({ op, refusal }) => (op === 'whoami' && refusal?.code === 'HTTP-404') ||
-    (op === 'queue' && refusal?.code === 'CORE-404' && refusal.detail.startsWith('queue --summary:')));
+  const old = failures.find(failure => (failure.op === 'whoami' && failure.refusal?.code === 'HTTP-404') ||
+    (failure.op === 'queue' && failure.refusal?.code === 'CORE-404' && failure.refusal.detail.startsWith('queue --summary:')) || mineIgnored(failure));
   if (!rejected && !old && !whole) return;
   const { reason, detail } = failureReport(failures, '大盘读取失败：', 'dashboard');
   const named = rejected ?? old ?? failures.find(failure => failure.refusal?.code);
   const code = named?.refusal?.code;
   return {
-    reason: rejected ? 'keyRejected' : old ? 'unsupported' : 'unavailable',
-    error: rejected ? text.keyRejected : old ? text.unsupported : `${text.unreadable}${reason ? `（${reason.replace(/。$/, '')}）` : ''}`,
+    reason: rejected ? 'keyRejected' : old ? (mineIgnored(old) ? 'mineUnsupported' : 'unsupported') : 'unavailable',
+    error: rejected ? text.keyRejected : old ? (mineIgnored(old) ? text.mineUnsupported : text.unsupported)
+      : `${text.unreadable}${reason ? `（${reason.replace(/。$/, '')}）` : ''}`,
     ...(code ? { code } : {}), ...(detail ? { detail } : {}),
   };
 }
@@ -271,10 +263,11 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
       : { failure: readFailure('项目列表', '读取项目列表', 'projects list', at(profile), listTimeoutMs, result, '项目列表（items）') };
   });
 
-  /** One page of `pf queue`: every readable project (--readable) or the one named (--project). */
+  /** One page of `pf queue`: every readable project (--readable) or the one named (--project); with `mine`, `--mine any`. */
   const listRead = (profile: string, q: ListQuery, where: string) => shared(['queue', profile, q], keptMs, async (): Promise<Read<Listed>> => {
     const result = await call('queue', profile, async ctx => jsonOf(await queue(ctx, {
       ...(q.project ? { project: q.project } : { readable: true }), summary: q.summary, status: q.status, bundle: q.bundle, limit: q.limit, after: q.after,
+      ...(q.mine ? { mine: 'any' } : {}),
     })), listTimeoutMs);
     const raw = result instanceof PfRefusal ? undefined : record(result);
     // AIHub's Go slice can be null for an empty result, with total 0
@@ -294,9 +287,9 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
       Array.isArray(items) ? '翻页游标（next_cursor）' : '工单列表（items）') };
   });
 
-  /** The status's work items as a count reads them: at most wideLimit, summary rows unless `full`. */
-  const wideRead = (profile: string, status: DashboardStatus, project: string, bundle: string, full: boolean) =>
-    listRead(profile, { status, project, bundle, summary: !full, limit: wideLimit, after: '' }, statusWhere[status]);
+  /** The status's work items as a count reads them: at most wideLimit, summary rows unless `full`; with `mine`, mine only. */
+  const wideRead = (profile: string, status: DashboardStatus, project: string, bundle: string, full: boolean, mine = false) =>
+    listRead(profile, { status, project, bundle, summary: !full, limit: wideLimit, after: '', mine }, statusWhere[status]);
 
   /** This host's engine's jobs of the Cell (`pf ops status`), the first watchedJobs with their step and question (`watch --once`). */
   const localRead = (profile: string) => shared(['local', profile], keptMs, async (): Promise<Read<LocalJob[]>> => {
@@ -316,11 +309,16 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     }).slice(0, wideLimit);
     const states = await Promise.all(jobs.slice(0, watchedJobs).map(async job => {
       const watched = await call('watch', profile, async ctx => wire(protocol.WatchSnapshot, await watchOnce(ctx, { wi: job.id, after: 0 })), readTimeoutMs);
-      return jobState(watched instanceof PfRefusal ? undefined : record(watched), job.id, job.slug);
+      const snapshot = watched instanceof PfRefusal ? undefined : record(watched);
+      const state = jobState(snapshot, job.id, job.slug);
+      // since when the current step runs: its started_at in the same snapshot (执行's 60-minute mark)
+      const stepStartedAt = state?.currentStep ? moment(record(record(record(snapshot?.execution)?.steps)?.[state.currentStep])?.started_at) : undefined;
+      return state && { ...state, ...(stepStartedAt ? { stepStartedAt } : {}) };
     }));
     return { value: jobs.map((job, index): LocalJob => {
       const state = states[index];
-      return { ...job, ...(state?.currentStep ? { step: state.currentStep } : {}), ...(state?.question ? { awaiting: true as const } : {}) };
+      return { ...job, ...(state?.currentStep ? { step: state.currentStep } : {}), ...(state?.stepStartedAt ? { stepStartedAt: state.stepStartedAt } : {}),
+        ...(state?.question ? { awaiting: true as const } : {}) };
     }) };
   });
 
@@ -366,24 +364,23 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
       bound: bound.get(name) ?? [] };
   }
 
-  /** A row with its local job's step and question, when this host's engine runs it. */
+  /** A row with its local job's step (and since when it runs) and question, when this host's engine runs it. */
   const withLocal = (local: Map<string, LocalJob>) => <T extends Row>(row: T): T => {
     const job = local.get(row.id);
-    return job && (job.step || job.awaiting) ? { ...row, local: { ...(job.step ? { step: job.step } : {}), ...(job.awaiting ? { awaiting: true } : {}) } } : row;
+    return job && (job.step || job.awaiting) ? { ...row, local: { ...(job.step ? { step: job.step } : {}),
+      ...(job.step && job.stepStartedAt ? { stepStartedAt: job.stepStartedAt } : {}), ...(job.awaiting ? { awaiting: true } : {}) } } : row;
   };
-
-  const mineOf = (me: ProjectsMe) => (row: Row) => row.reporter === me.id || row.assignee === me.id;
 
   async function overview(target: Target, project: string, lens: DashboardLens, verify: Verify): Promise<DashboardOverview> {
     const { profile } = target;
     const readAt = new Date(now()).toISOString();
-    const read: DashboardStatus[] = lens === 'mine' ? ['running', 'paused', 'blocked'] : [...statuses];
     const empty = { profile, lens, readAt, byProject: {}, attention: [], attentionTotal: 0 };
-    const nullCounts = { running: null, paused: null, blocked: null, ...(lens === 'ops' ? { queued: null } : {}), capped: [] };
+    const nullCounts = { running: null, paused: null, blocked: null, queued: null, capped: [] };
     if (target.issue) return { ...empty, issue: target.issue, counts: { ...nullCounts, awaitingLocal: null } };
     const whoRead = whoamiRead(profile);
+    // lens=mine: AIHub's own filter (mine=any) on the same summary reads
     const [who, listed, bound, local, lists, machines] = await Promise.all([whoRead, projectsRead(profile), boundOf(profile), localRead(profile),
-      Promise.all(read.map(status => wideRead(profile, status, project, '', lens === 'mine'))),
+      Promise.all(statuses.map(status => wideRead(profile, status, project, '', false, lens === 'mine'))),
       whoRead.then(who => who.value?.admin && !who.value.projectScope ? machinesRead(profile) : undefined)]);
     verify();
     const me = who.value;
@@ -391,21 +388,20 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
       outcome?.failure && !(outcome.failure.op === 'machines list' && outcome.failure.refusal?.code === 'AUTH-403') ? [outcome.failure] : []);
     const localJobs = (local.value ?? []).filter(job => !project || job.project === project);
     const awaitingLocal = local.value ? localJobs.filter(job => job.awaiting).length : null;
-    const issue = issueOf(failures, lists.every(list => list.failure) || (lens === 'mine' && !me));
+    const issue = issueOf(failures, lists.every(list => list.failure));
     if (issue) return { ...empty, issue, counts: { ...nullCounts, awaitingLocal } };
 
-    const mine = me && lens === 'mine' ? mineOf(me) : () => true;
     const byStatus = new Map<DashboardStatus, Row[]>();
     const capped: DashboardStatus[] = [];
-    read.forEach((status, index) => {
+    statuses.forEach((status, index) => {
       const value = lists[index]!.value;
       if (!value) return;
-      byStatus.set(status, value.rows.filter(row => (status !== 'queued' || row.bundle) && mine(row)));
+      byStatus.set(status, value.rows.filter(row => status !== 'queued' || row.bundle));
       if (value.next) capped.push(status);
     });
     const sized = (status: DashboardStatus) => byStatus.get(status)?.length ?? null;
     const counts: DashboardOverview['counts'] = { running: sized('running'), paused: sized('paused'), blocked: sized('blocked'),
-      ...(lens === 'ops' ? { queued: sized('queued') } : {}), awaitingLocal, capped };
+      queued: sized('queued'), awaitingLocal, capped };
 
     const clock = now();
     const waits = (byStatus.get('queued') ?? []).flatMap(row => row.updatedAt ? [Math.max(0, (clock - Date.parse(row.updatedAt)) / 1000)] : [])
@@ -415,7 +411,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     const byProject: Record<string, DashboardProjectCounts> = {};
     for (const [status, rows] of byStatus) {
       for (const row of rows) {
-        const entry = byProject[row.project] ??= { running: 0, paused: 0, blocked: 0, ...(lens === 'ops' ? { queued: 0 } : {}) };
+        const entry = byProject[row.project] ??= { running: 0, paused: 0, blocked: 0, queued: 0 };
         entry[status] = (entry[status] ?? 0) + 1;
       }
     }
@@ -480,32 +476,15 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     const { profile } = target;
     const base = { profile, status: q.status, lens: q.lens, readAt: new Date(now()).toISOString() };
     if (target.issue) return { ...base, issue: target.issue };
-    // a summary row does not say who filed or claimed it: lens=mine lists no queued work items (dev.31)
-    if (q.lens === 'mine' && q.status === 'queued') return base;
     const localJobs = q.status === 'queued' ? Promise.resolve(undefined) : localRead(profile);
-    if (q.lens === 'ops') {
-      const [page, local] = await Promise.all([listRead(profile, { status: q.status, project: q.project, bundle: q.bundle,
-        summary: q.status === 'queued', limit: pageSize, after: q.cursor ?? '' }, statusWhere[q.status]), localJobs]);
-      verify();
-      const failures = [page.failure, local?.failure].flatMap(failure => failure ? [failure] : []);
-      if (!page.value) return { ...base, issue: issueOf(failures, true) };
-      const items = page.value.rows.filter(row => q.status !== 'queued' || row.bundle).map(withLocal(new Map(local?.value?.map(job => [job.id, job]))));
-      return { ...base, items, ...(page.value.next ? { nextCursor: page.value.next } : {}), ...gapOf(failures) };
-    }
-    const after = q.cursor === undefined ? undefined : decodeMine(q.cursor);
-    const [who, wide, local] = await Promise.all([whoamiRead(profile), wideRead(profile, q.status, q.project, q.bundle, true), localJobs]);
+    // one page at the AIHub; lens=mine is its own filter (mine=any) on the same read
+    const [page, local] = await Promise.all([listRead(profile, { status: q.status, project: q.project, bundle: q.bundle,
+      summary: q.status === 'queued', limit: pageSize, after: q.cursor ?? '', mine: q.lens === 'mine' }, statusWhere[q.status]), localJobs]);
     verify();
-    const failures = [who.failure, wide.failure, local?.failure].flatMap(failure => failure ? [failure] : []);
-    if (!who.value || !wide.value) return { ...base, issue: issueOf(failures, true) };
-    const rows = wide.value.rows.filter(mineOf(who.value));
-    let rest = rows;
-    if (after) {
-      const at = rows.findIndex(row => row.id === after[1]);
-      rest = at >= 0 ? rows.slice(at + 1) : rows.filter(row => precedes(after, placeOf(row)));
-    }
-    const items = rest.slice(0, pageSize).map(withLocal(new Map(local?.value?.map(job => [job.id, job]))));
-    return { ...base, items, ...(rest.length > pageSize ? { nextCursor: encodeMine(items.at(-1)!) } : {}),
-      ...(wide.value.next ? { capped: true as const } : {}), ...gapOf(failures) };
+    const failures = [page.failure, local?.failure].flatMap(failure => failure ? [failure] : []);
+    if (!page.value) return { ...base, issue: issueOf(failures, true) };
+    const items = page.value.rows.filter(row => q.status !== 'queued' || row.bundle).map(withLocal(new Map(local?.value?.map(job => [job.id, job]))));
+    return { ...base, items, ...(page.value.next ? { nextCursor: page.value.next } : {}), ...gapOf(failures) };
   }
 
   async function item(target: Target, wi: string, verify: Verify): Promise<DashboardItem> {
@@ -562,7 +541,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
           : { value: result };
       }),
       whoamiRead(profile),
-      listRead(profile, { status: '', project: name, bundle: '', summary: true, limit: recentLimit, after: '' }, '项目最近的工单'),
+      listRead(profile, { status: '', project: name, bundle: '', summary: true, limit: recentLimit, after: '', mine: false }, '项目最近的工单'),
       boundOf(profile)]);
     verify();
     if (got.failure) {
@@ -641,8 +620,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     const lens = (q.lens ?? 'ops') as DashboardLens;
     if (part === 'active' && !statuses.includes(q.status as DashboardStatus)) throw new HttpError(400, text.status);
     if (q.bundle !== undefined && !matches(q.bundle, bundleName)) throw new HttpError(400, text.bundle);
-    if (q.cursor !== undefined && !matches(q.cursor, lens === 'ops' ? pfCursor : hostCursor)) throw new HttpError(400, text.cursor);
-    if (lens === 'mine' && q.cursor !== undefined) decodeMine(q.cursor);
+    if (q.cursor !== undefined && !matches(q.cursor, pfCursor)) throw new HttpError(400, text.cursor);
     if ((part === 'item' || part === 'progress') && !matches(q.wi, workItemId)) throw new HttpError(400, text.workItem);
     verify();
     const found = await target(q.profile, verify);

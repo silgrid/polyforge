@@ -137,6 +137,17 @@ test('Pi session: read-only drops edit and write; every non-allow-all point load
   assert.throws(() => compilePiSession(presets.guard, { cwd: 'relative/dir' }), AccessError);
 });
 
+test('Pi session: the write root is the cwd as a plain absolute path, metacharacters and all (the policy compares real paths, never a glob)', T, () => {
+  for (const [cwd, root] of [['/workspace/demo (2)', '/workspace/demo (2)'], ['/w/a[b]{c}*?\\d', '/w/a[b]{c}*?\\d'], ['/workspace/x/', '/workspace/x'],
+    ['/workspace/./y/../z', '/workspace/z']]) {
+    assert.deepEqual(compilePiSession(presets.guard, { cwd }).policy?.writeRoots, [root], cwd);
+  }
+  assert.throws(() => compilePiSession(presets.guard, { cwd: 'demo (2)' }), AccessError);
+  assert.throws(() => compilePiSession(presets.guard, { cwd: '/w/a\u0000b' }), AccessError);
+  // Claude's path rules keep refusing them: there they would read as pattern syntax
+  assert.throws(() => compileStep({ files: 'read-only' }, 'claude', { capsuleDir: '/data/caps/a(b)' }), AccessError);
+});
+
 test('compileStep(undefined) and an all-default declaration leave today\'s step argv byte for byte (claudespawn.ts)', T, () => {
   const base = { settings: claudeIsolationSettings, tools: ClaudeStepTools };
   for (const access of [undefined, {}, { files: 'any', network: 'off', deny: [] }] as const) {

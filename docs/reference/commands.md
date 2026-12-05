@@ -433,6 +433,32 @@ with `--profile` (else `DAEMON-400`). Inside a workflow step or a task
 agent it is refused `DAEMON-403` like every data-plane verb, and the
 station's `/aihub` proxy refuses a step or task token.
 
+## `pf queue --mine` — only my work items
+
+`pf queue … --mine any|reported|assigned|ran` (polyforge#286 dev.31)
+sends `?mine=<value>` with the list query, in every list form —
+`--project P`, `--readable`, and the merged mapping (each project's query
+carries it) — beside `--status`, `--bundle`, `--attr`, `--limit`,
+`--summary` and `--after` as above. AIHub keeps the work items of the
+key's user: `reported` — they filed it (`reporter`); `assigned` — it is
+assigned to them (`assignee`; a claim assigns the claiming machine's
+operator); `ran` — its current session is on a machine they operate (a
+session's machine is cleared when it ends, so only running or paused work
+items); `any` — one of the three. The condition holds together with the
+read gate and the other filters. The answer echoes the value it applied,
+`{items, total, next_cursor, mine}` (`--json` shows it as is). An AIHub
+before dev.31 ignores the unknown parameter and answers every work item
+without `mine`; the verb then fails, exit 1, nothing on stdout — `queue
+--mine: this AIHub does not filter the list by owner (its answer does not
+echo mine=<value>: the AIHub predates the filter) — upgrade the AIHub, or
+list without --mine` — and never shows that list as the caller's. Another
+value, an empty one, or `--ready` beside it is refused before anything is
+sent (`queue: --mine must be any, reported, assigned or ran (got "x")`,
+`queue: --mine cannot be combined with --ready …`); `--mine` without a
+value is a flag error (exit 2). Inside a workflow step or a task agent it
+is refused `DAEMON-403` like every data-plane verb. The host page's AIHub
+dashboard reads 只看我的 this way (`--mine any`).
+
 Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a client
 whose `Accept-Encoding` takes gzip (`Vary: Accept-Encoding` on each); pf's
 aihub client and the daemon's data-plane proxy ask for it through Go's
@@ -760,6 +786,19 @@ restart keeps the operator-paused record paused (no attach, no run) until
 `pf resume` is run again once the Cell admits it. Reads, `pf cancel`,
 `pf pause` and work already running (or recovering from a crash mid-run)
 are unaffected.
+`pf resume <id> --lane-version vN` (polyforge#286 dev.31) first moves a
+**blocked** work item's public-workflow lane pin to version `vN` of that
+workflow — AIHub's `POST /api/v1/work-items/<id>/repin` with the caller's
+own key, the same people as the blocked door; it records a
+`lane_repinned` event (old version → new) — and then resumes it as above,
+so the re-claim runs `vN`. Refused before anything is sent for a work item
+that is not blocked (its pin unchanged); AIHub refuses a pin that is not
+public (`CORE-409`), a version that does not exist (`CORE-404`) or equals
+the current one (`CORE-409`); an AIHub without the workflow registry is
+named too old. It is the one way to move a claimed work item's pin (the
+first claim freezes it); a step agent cannot reach it — the repin goes
+through the station's `/aihub` proxy, which refuses a step or task token
+(`DAEMON-403`).
 The shapes are the verbs' own fragments.
 
 ## `pf task` — one-shot task agents (the re-established #40)

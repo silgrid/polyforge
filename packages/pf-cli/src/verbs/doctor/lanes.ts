@@ -4,13 +4,17 @@
 // lanes load through the one lane loader (fail naming every defect), every
 // mapped workspace's user lanes load (warn naming every defect), and no
 // queued work item of a mapped project is bound to a lane its workspace's
-// lane set does not carry (warn listing each, WFC-123). Skip while the
-// station does not answer. missingLanes, missingLanesText and
-// projectLaneSets are src/shared/lanes.ts.
+// lane set does not carry (warn listing each, WFC-123; a lane neither
+// built-in nor the workspace's is looked up among the project's installed
+// public workflows, dev.31 REG-HOST), and no user lane is shadowed by a
+// public workflow a project of its workspace installs (warn naming each:
+// the install runs, the user lane never does). Skip while the station does
+// not answer. missingLanes, missingLanesText and projectLaneSets are
+// src/shared/lanes.ts.
 
 import { cli, decode, go, type GoType } from '@polyforge/pf-core/contract';
-import { ContractVersion, contractErrorText, LaneSet } from '@polyforge/pf-core/workflow';
-import { missingLanes, missingLanesText, projectLaneSets } from '../../shared/lanes.ts';
+import { ContractVersion, contractErrorText, LaneSet, SourcePublic, type SetLane } from '@polyforge/pf-core/workflow';
+import { hostLaneCache, installsReader, missingLanes, missingLanesText, projectLaneSets, type InstallsOf } from '../../shared/lanes.ts';
 import { proxyClient, type DoctorRun } from './ladder.ts';
 import type { Row } from './report.ts';
 import { errorText } from '@polyforge/pf-core/errors';
@@ -68,6 +72,13 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
     return ['pass', ok + '; the queued work items were not read: ' + r.reachMsg];
   }
   const client = proxyClient(r);
+  const installs = installsReader(async () => client, hostLaneCache(r.env));
+  const shadowed = await shadowedUserLanes(r, root, installs);
+  if (shadowed.length > 0) {
+    warns.push(
+      `${shadowed.length} user lane(s) shadowed by a public workflow their project installs: ${shadowed.join('; ')} — the installed version runs and the user lane never does; rename the user lane (its directory and name) or uninstall the public workflow (pf workflows uninstall <name> --project <p>)`,
+    );
+  }
   const items: cli.WIView[] = [];
   const unread: string[] = [];
   for (const p of r.cfg.mapping.projects()) {
@@ -79,9 +90,44 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
       unread.push(`${p} (${errorText(err)})`);
     }
   }
-  const rows = missingLanes(projectLaneSets(root, r.cfg.mapping), items);
+  const rows = await missingLanes(projectLaneSets(root, r.cfg.mapping), items, installs);
   if (rows !== null) warns.push(missingLanesText(rows));
   if (warns.length > 0) return ['warn', ok + '; ' + warns.join('; ')];
   if (unread.length > 0) return ['pass', ok + '; no queued work item on a missing lane among the projects read — not read: ' + unread.join(', ')];
   return ['pass', ok + '; no queued work item is bound to a missing lane'];
+}
+
+/**
+ * shadowedUserLanes: each mapped workspace's user lane a project mapped to that workspace installs a public workflow
+ * of the same name (and no built-in lane carries the name): "<dir> (project <p> installs <name>@v<N>)". The installs
+ * are read only for a workspace that has user lanes.
+ */
+async function shadowedUserLanes(r: DoctorRun, root: string, installs: InstallsOf): Promise<string[]> {
+  const out: string[] = [];
+  for (const ws of r.cfg.mapping.workspaces()) {
+    let names: SetLane[];
+    try {
+      names = LaneSet.forWorkspace(root, ws).userLanes().filter((l) => !l.shadowed);
+    } catch {
+      continue;
+    }
+    if (names.length === 0) continue;
+    for (const p of r.cfg.mapping.projects()) {
+      let pws = '';
+      try {
+        pws = r.cfg.mapping.workspaceFor(p);
+      } catch {
+        continue;
+      }
+      if (pws !== ws) continue;
+      const inst = await installs(p);
+      if (inst.length === 0) continue;
+      for (const l of LaneSet.forWorkspace(root, ws, inst).userLanes()) {
+        if (l.shadowedBy !== SourcePublic) continue;
+        const i = inst.find((x) => x.name === l.name)!;
+        out.push(`${l.dir} (project ${p} installs ${i.name}@v${i.version})`);
+      }
+    }
+  }
+  return out;
 }

@@ -210,6 +210,18 @@ export function testHost(r: RuntimeCore, ws: string | Record<string, string> = '
       if (ferr !== null) throw refused(wi, ferr.message);
     },
     bundleNotInstalled,
+    // the lane set's resolution (a work item with no pin; the runtime-core suite drives the pinned ones)
+    async resolveLane(project, bundle) {
+      const res = laneSet(project).resolve(bundle);
+      return res.ok ? { dir: res.dir, source: res.source, pin: null, backfill: false } : null;
+    },
+    async refreshInstalls() {},
+    async unconfirmed() {
+      return [];
+    },
+    async laneChanged(_j, source, before, after) {
+      calls.push(`laneChanged ${source} ${before} ${after}`);
+    },
     claimRefused(err) {
       const pe = asPfError(err);
       return pe !== null && pe.httpStatus < 500;

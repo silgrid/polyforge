@@ -11,7 +11,7 @@
 
 import { posix } from 'node:path';
 import { actionsVersion, expandActions } from './actions.ts';
-import { AccessError, absoluteDir } from './normalize.ts';
+import { AccessError, absoluteDir, absolutePath } from './normalize.ts';
 import { validate } from './order.ts';
 import type {
   Access, Degradation, PiPolicyConfig, PiSessionCompiled, PiSessionContext, PiStepCompiled, PiStepPolicy, StepAccess,
@@ -46,7 +46,8 @@ export function compilePiSession(access: Access, ctx: PiSessionContext): PiSessi
     actionsVersion,
     autonomy: access.autonomy,
     files: access.files,
-    writeRoots: access.files === 'any' ? null : access.files === 'read-only' ? [] : [absoluteDir('cwd', ctx.cwd)],
+    // a path the extension compares by its real path, never a glob: a cwd like `/workspace/demo (2)` is fine here
+    writeRoots: access.files === 'any' ? null : access.files === 'read-only' ? [] : [absolutePath('cwd', ctx.cwd)],
     network: access.network,
     confirm: expandActions(access.confirm.filter(a => !access.deny.includes(a))),
     deny: expandActions(access.deny),

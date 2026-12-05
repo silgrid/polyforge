@@ -58,10 +58,11 @@ export function mapCloseErr(err: unknown): { graceful: boolean; ae: PfError | nu
 }
 
 /**
- * Go laneOf: the lane bundle of project's lane set (the built-in lanes and the user lanes of the workspace the
- * project maps to); null when there is no workflows dir or the lane does not load.
+ * Go laneOf: the lane bundle of project's lane set (the built-in lanes, the project's installed public workflows as
+ * last read and the user lanes of the workspace the project maps to); null when there is no workflows dir or the
+ * lane does not load.
  */
-export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan'>, project: string, bundle: string): workflow.Lane | null {
+export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installedLanes'>, project: string, bundle: string): workflow.Lane | null {
   if (cell.workflowsDir === '') return null;
   let ws = '';
   try {
@@ -69,7 +70,7 @@ export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan'>, project: s
   } catch {
     ws = '';
   }
-  const { lane, error } = LaneSet.forWorkspace(cell.workflowsDir, ws).load(bundle);
+  const { lane, error } = LaneSet.forWorkspace(cell.workflowsDir, ws, cell.installedLanes?.(project) ?? []).load(bundle);
   if (error !== null) return null;
   return lane;
 }

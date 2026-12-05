@@ -151,7 +151,7 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
       await rt.loadWorkspace(probe.project);
       // polyforge#175: the installed bundle must load, refused here so `pf submit` sees it directly
       if (probe.bundle_name !== null && probe.bundle_name !== undefined) {
-        await rt.checkBundle(canonical, probe.project, probe.bundle_name);
+        await rt.checkBundle(canonical, probe.project, probe.bundle_name, probe.lane_pin ?? null);
       }
     }
     const placement = probe !== null ? await placementFor(cell, probe, engine) : null;
