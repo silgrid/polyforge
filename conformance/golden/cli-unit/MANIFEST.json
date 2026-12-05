@@ -1,9 +1,9 @@
 {
   "recording": "cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)",
-  "commit": "d1b89f6e21fe45312b11b9663fb53418b2063b97",
-  "describe": "src/v0.3.0-dev.28-1304-gd1b89f6e",
-  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 2f2388e5 + lane/dev30/RE2SUB; TestW286WorkflowsShowShippedLanes runs 1, 3, 4 at 9bc9bda9 (lane/dev30/G9FIX); TestAihubServerVerbHelpOnlyExitGoldens run 3 at 54bcc9b1 (lane/dev30/AIHUBMAINT); TestW286ShowAnUnreadableLaneFile run 3 and TestWorkflowsReadDegradesOneBrokenBundle run 1 on lane/dev30/COMPAT (YAML syntax errors in npm yaml's words); TestConnectionOverridesAreRefused, TestHelpRegistryListsTheExtensionsTopic, TestUsageErrors and TestW17UnknownNamedCellRefusedBeforeTheWire run 1 at 982d1410 (lane/dev30/INTFIX: the Cell wording names the host page)",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286ShowAnUnreadableLaneFile,TestWorkflowsReadDegradesOneBrokenBundle (COMPAT); --only TestConnectionOverridesAreRefused,TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors,TestW17UnknownNamedCellRefusedBeforeTheWire (INTFIX)",
+  "commit": "2bc997a43e34a42c94ef7d7b7614b2a904df8683",
+  "describe": "src/v0.3.0-dev.28-1632-g2bc997a4",
+  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 2f2388e5 + lane/dev30/RE2SUB; TestW286WorkflowsShowShippedLanes runs 1, 3, 4 at 9bc9bda9 (lane/dev30/G9FIX); TestAihubServerVerbHelpOnlyExitGoldens run 3 at 54bcc9b1 (lane/dev30/AIHUBMAINT); TestW286ShowAnUnreadableLaneFile run 3 and TestWorkflowsReadDegradesOneBrokenBundle run 1 on lane/dev30/COMPAT (YAML syntax errors in npm yaml's words); TestConnectionOverridesAreRefused, TestHelpRegistryListsTheExtensionsTopic, TestUsageErrors and TestW17UnknownNamedCellRefusedBeforeTheWire run 1 at 982d1410 (lane/dev30/INTFIX: the Cell wording names the host page); TestAihubServerVerbHelpOnlyExitGoldens run 3 on lane/dev31/AIHUBREC (pf aihub init --user-id, pf aihub check)",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286ShowAnUnreadableLaneFile,TestWorkflowsReadDegradesOneBrokenBundle (COMPAT); --only TestConnectionOverridesAreRefused,TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors,TestW17UnknownNamedCellRefusedBeforeTheWire (INTFIX); --only TestAihubServerVerbHelpOnlyExitGoldens (AIHUBREC)",
   "format": "packages/pf-cli/test/replay/golden.ts (file comment)",
   "files": 355,
   "first_recording": {
