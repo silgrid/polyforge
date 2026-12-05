@@ -1,7 +1,7 @@
 // carries: apps/client/src/main/remote-auth.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AuthNetworkError, authFailure, failureStatus, networkErrorKind, probe, signIn } from '../src/main/remote-auth.ts';
+import { AuthNetworkError, authFailure, failureStatus, networkErrorKind, probe, signIn, tlsMessage } from '../src/main/remote-auth.ts';
 import type { AuthRequest } from '../src/main/remote-auth.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
@@ -82,6 +82,23 @@ test('failures carry the page\'s sentence, the field to fix and the list status'
   assert.deepEqual(authFailure('host-mismatch', '办公室'), { ok: false, code: 'host-mismatch', message: fail.hostMismatch, field: 'origin' });
   assert.deepEqual(['unreachable', 'timeout', 'tls', 'host-mismatch', 'key-rejected', 'not-workstation'].map(code => failureStatus(code as never)),
     ['offline', 'offline', 'offline', 'host-mismatch', undefined, undefined]);
+});
+
+test('a TLS failure names a way to a CA only the host\'s page trusts: 重新取回证书 over a saved SSH target, else the SSH login', () => {
+  const saved = [{ id: 'r-00000000000000a1', name: 'gcp-dev', origin: 'https://gcp-dev.test' },
+    { id: 'r-00000000000000b2', name: '办公室', origin: 'https://office.test' }];
+  const targets = { 'r-00000000000000a1': { host: 'gcp-dev.test', port: 22, user: 'root' } };
+  assert.equal(tlsMessage('gcp-dev', 'https://gcp-dev.test', saved, targets),
+    '无法验证 gcp-dev 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › gcp-dev › 网络，点「重新取回证书」。');
+  // Saved by hand: the add dialog's form takes no saved name or address, so the saved host goes first.
+  assert.equal(tlsMessage('办公室', 'https://office.test', saved, targets),
+    '无法验证 办公室 的 HTTPS 证书：在这台 Mac 的系统中信任它的证书；或在 设置 › 主机 › 这台 Mac 保存的主机 移除「办公室」，' +
+    '再用「添加远程主机 › 新建 Docker 主机」登录这台服务器，在已有主机里选「直接连接」，会经 SSH 取回证书（不重装）。');
+  // An address no saved host has (an add, or a saved host's new address), and every failure that knows no saved host.
+  const unsaved = '无法验证 新主机 的 HTTPS 证书：用「添加远程主机 › 新建 Docker 主机」登录这台服务器，在已有主机里选「直接连接」，' +
+    '会经 SSH 取回证书（不重装）；或在这台 Mac 的系统中信任它的证书。';
+  assert.equal(tlsMessage('新主机', 'https://gcp-dev.test:8443', saved, targets), unsaved);
+  assert.equal(authFailure('tls', '新主机').message, unsaved);
 });
 
 test('a probe omits credentials and says online, host-mismatch or offline', async () => {

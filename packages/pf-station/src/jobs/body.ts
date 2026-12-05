@@ -7,7 +7,7 @@
 // A value of the wrong JSON kind is refused with Go's UnmarshalTypeError text (`json: cannot unmarshal <kind> into
 // Go struct field <Struct>.<path> of type <T>`), an unknown key (strict decode only) with `json: unknown field
 // "<key>"`; the first defect in document order wins, as Go's decoder keeps the first. A syntax error's text is the
-// pf-core parser's, not Go's scanner's (registered as an allowed difference: no CLI sends one).
+// pf-core parser's, not Go's scanner's (a difference from Go: no CLI sends one).
 
 import { ERROR_CODES, OrderedObject, decode, parseOrdered, type GoType } from '@polyforge/pf-core/contract';
 import * as gostd from '@polyforge/pf-core/gostd';
