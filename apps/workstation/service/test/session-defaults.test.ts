@@ -8,13 +8,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import type { Catalog, CatalogModel, HarnessPicks } from '@polyforge/shared';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { pi } from '../adapters/pi.ts';
 import { readConfig } from '../config.ts';
 import type { Adapter } from '../adapters/types.ts';
-import type { Catalog, CatalogModel, Picks } from '../harness-options.ts';
 import { createSessionDefaults } from '../session-defaults.ts';
 import { createStation } from '../station.ts';
+import { SESSION_RULES } from '../adapters/session-rules.ts';
 
 const defaultsPath = '/api/settings/session-defaults';
 const origin = 'https://station.test';
@@ -242,9 +243,10 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.equal(runtime.runtime.effort, undefined);
   assert.equal((await permissions()).active, 'confirm');
   const log = (await readFile(env.PF_STATION_CLAUDE_FIXTURE_LOG, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  // The sub-agent nesting limit every non-restricted Claude start carries (adapters/claude-subagents.ts, owner 12-02) sits in between.
-  assert.deepEqual(log.find(row => row.kind === 'launch').args.slice(7, 15), ['--model', 'opus', '--effort', 'max',
-    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--permission-mode', 'default']);
+  // The sub-agent nesting limit every non-restricted Claude start carries (adapters/claude-subagents.ts, owner 12-02) and
+  // the host's session rules (adapters/session-rules.ts, FILELINK2) sit in between.
+  assert.deepEqual(log.find(row => row.kind === 'launch').args.slice(7, 17), ['--model', 'opus', '--effort', 'max',
+    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', SESSION_RULES, '--permission-mode', 'default']);
 
   await stations[0].close();
   const restarted = await serve();
@@ -366,7 +368,7 @@ test('standalone Effort follows the catalog default in settings and is checked a
   const fast = { id: standard.id, provider: 'other-fixture', name: 'Fast', efforts: ['off'] };
   let defaultModel = standard;
   let activeModel = fast;
-  const configured: Picks[] = [];
+  const configured: HarnessPicks[] = [];
   let closed = 0;
   const adapter: Adapter = {
     available: async () => true,
@@ -415,7 +417,7 @@ test('Claude rechecks saved Effort against the catalog in the session directory 
   const model = { id: 'native', name: 'Native Claude Fixture', efforts: ['high'] };
   const sessionCwd = join(state, 'session');
   let sessionCatalog: Catalog | null = { defaultModel: model, models: [{ ...model, efforts: ['low'] }] };
-  const launched: (Picks | undefined)[] = [];
+  const launched: (HarnessPicks | undefined)[] = [];
   const adapter: Adapter = {
     available: async () => true,
     catalog: async cwd => cwd === sessionCwd ? sessionCatalog : { models: [model], defaultModel: model },

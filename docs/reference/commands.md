@@ -152,7 +152,7 @@ One row per group, exactly as `pf help` prints it:
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
 | Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `--artifact`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--tier <name>`, `--clear-tier`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source, a capability tier expanded through the Host `[step_tiers]` catalog by the next dispatch (an explicit `--models` outranks it; `default` means unset), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts chains and tiers too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its tier riding this daemon's local pending override record; polyforge#270: a models/tier overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `auto`, `max`, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits and automatic claims are refused `DAEMON-409` (an analysis request waits queued) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the station's restart —, and `end-session` — aihub-direct, admin/maintainer), `task` (`list`, `show`, `cancel` — the one-shot analysis tasks; `analysis-write`, a running analysis task's own write), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
-| Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the workstation's settings), `cell` (`list` only: the Host's Cell registry, read-only — below), `workflows` (the read-only workflow face, below) |
+| Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the host page's Settings › AIHub › Connections), `cell` (`list` only: the Host's Cell registry, read-only — below), `workflows` (the read-only workflow face, below) |
 | Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it)), `version` (the verb form of `pf --version`), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
 | Process | `aihub` (run the aihub server, and its local store subcommands — `pf aihub init` the initialization entry, `pf aihub migrate` the embedded schema migrations, `pf aihub snapshot` and `pf aihub restore`, below; `pf aihub …` is handed whole to the Go AIHub binary beside `pf` in the Bundle, `station/aihub/aihub`, before any CLI dispatch — this verb serves `pf help aihub` only) |
 
@@ -570,8 +570,8 @@ only `pf projects delete` below removes data. Deactivation is refused
 still has queued, running, paused or blocked work items — settle the work
 first. Both doors need a project maintainer or an admin; the console's
 project picker restores in place from the marked row, and the CLI is
-`pf projects restore <id-or-name>` (Pi Web's Work › 项目 view still implements
-the same hide/mark/restore, but its rail entry is hidden since polyforge#226).
+`pf projects restore <id-or-name>` (the host page's Settings › AIHub ›
+Projects lists a deactivated project with its marker and offers no restore).
 `pf projects list [--show-deactivated]` (`GET /api/v1/projects`, any key —
 polyforge#290) lists the caller's readable projects: every project for an
 admin key, otherwise the projects the key's user is a member of (any role:
@@ -617,8 +617,8 @@ without an email is `CORE-400`, a `--user-type machine` user needs none),
 and `pf api-keys create --user <id> [--name N]` mints that user's api key
 — its plaintext (`plain` in the answer) is shown exactly once; hand it to
 the user over a private channel. The user enters it, with the AIHub
-address, as a new AIHub connection on its host (a Cell added in the
-workstation's settings). A user cannot mint a key of its own
+address, as a new AIHub connection on its host (a Cell added in
+the host page's Settings › AIHub › Connections). A user cannot mint a key of its own
 (`POST /api/v1/api-keys` is admin-only).
 
 `pf projects members list <id-or-name>` reads the project (`GET
@@ -915,7 +915,8 @@ repo's plan in `report-mechanical.md`, and carried as `tmp_dir` in
 failure output shows (failure signatures keep `<tmp>`). Every progress
 line is said on stderr and, inside a step, appended to the step's progress
 file (`pfstep.progress`, docs/reference/workflow-contract.md "Scripts";
-Pi Web's progress card reads it while a command has not ended): each plan
+follow it with `tail -f` in the host's terminal while a command has not
+ended): each plan
 command opens with `[i/n] <name> (<phase>): <cmd>` and closes with
 `PASS (<duration>)`, `FAIL - exit <n> (<duration>), log <path>`,
 `SKIP - <why>` or `not started - <why>` — gate.py's format. Failing tests are re-run at HEAD with
@@ -1242,7 +1243,8 @@ command's face.
 
 What follows an ask is the daemon's: an ask of the current dispatch that no
 reply closes parks the step **awaiting the owner** — the `awaiting_owner`
-event carries the question verbatim (Pi Web's attention channel), `pf
+event carries the question verbatim (the host page's Work items view and
+panel show it with an answer box), `pf
 watch <wi> --once` prints it as the step's pending question, the job's
 running slot and the step's resources are released, nothing of the
 dispatch is judged (silence, the tool window and T are not counted while
@@ -1453,8 +1455,8 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   `pf watch <wi> --once` lists
   `owner_message` and `delivered` among the events.
 - **Reach.** The daemon's `POST /jobs/{wi}/answer`
-  (docs/reference/uds-routes.md): the owner's `pf` and the workstation's
-  job card; a step or task token is refused `DAEMON-403`.
+  (docs/reference/uds-routes.md): the owner's `pf` and the host page's
+  answer box (Work items view and panel); a step or task token is refused `DAEMON-403`.
 
 ## The commands a step runs — the workflow's scripts
 
@@ -2000,7 +2002,7 @@ Host scope — `cli.toml`'s Host-only keys — and is refused together with
 `--profile`; `--config PATH` addresses that one file only. Every write asks
 the running station to apply the file right after it lands (`POST
 /config/reload`; dev.29 has no separate `reload` subcommand, cut-list M5 — the
-workstation's settings write through the same path). A changed connection
+host page's settings write through the same path). A changed connection
 drains: the reload reports a
 same-identity `api_key` rotation `pending-drain` (the Cell refuses new
 submits and automatic claims `DAEMON-409` naming the pending
@@ -2094,9 +2096,9 @@ the param on the step; class `live`: composed at every dispatch)
 a step-key write needs the running station and the workflows dir it names
 (`CORE-501` otherwise; see the [config page](config.md)).
 
-**Cells.** A Cell is added, repaired, given a new key and removed in the
-workstation's settings, which write its `cli-<profile>.toml` through the
-same writer and validator and have the Host apply it (`POST /profiles`;
+**Cells.** A Cell is added, repaired, given a new key and removed in
+the host page's Settings › AIHub › Connections, which writes its `cli-<profile>.toml` through the
+same writer and validator and has the Host apply it (`POST /profiles`;
 a key is verified against the Cell's AIHub identity first, `POST
 /profiles/{profile}/verify-key` — [UDS routes](uds-routes.md)). The Cell
 lifecycle has no `pf` verb (cut-list O1): the api key never passes through
@@ -2198,10 +2200,11 @@ reads files and the daemon's `GET /status` only; it adds no daemon route. `pf
 doctor`'s `workflow lanes` row runs the same judgement over every mapped
 workspace and lists the queued work items bound to a lane their
 workspace's lane set does not carry (`WFC-123`). A lane directory's
-judgement reads its path's shape alone: Pi Web keeps a custom lane's draft
-in a mirror of a workspace (`<drafts>/<id>/ws/.polyforge/workflows/<lane>/`,
-a workspace no Cell maps), and validate judges it as the user lane it will
-become (polyforge#286).
+judgement reads its path's shape alone: the host page's Workflows view keeps
+each revision of a custom lane's draft in a mirror of a workspace
+(`<drafts>/<id>/rev/<n>/ws/.polyforge/workflows/<lane>/`, a workspace no
+Cell maps), and validate judges it as the user lane it will become
+(polyforge#286).
 
 ### `pf workflows show` — one lane as the loader read it
 
@@ -2671,8 +2674,8 @@ also covers the bare 402 and `payment required`) and before the other
 built-in rows, on an exited dispatch's text and on a live error turn
 alike — never on the driver's own error; no added pattern can pull an
 allowance or auth failure (402/401, quota, insufficient balance) out of
-model class. Both lists are live on reload and editable in Pi Web's
-configuration page (Host region). The transient texts the classification
+model class. Both lists are live on reload and edited with `pf config
+set` (the host page's settings do not edit them). The transient texts the classification
 recognizes include the
 throttles (429 / rate limit / `overloaded` / the gateways' `server
 overload. Please retry later.` and concurrency texts) and the upstream

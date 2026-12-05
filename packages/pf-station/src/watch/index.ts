@@ -12,7 +12,7 @@
 //   - queryLoop: no local entry — it dials out on the Cell's signed machine face.
 // No route here hands out an AIHub credential: the relay and the hub reads run on the Cell's own client.
 
-import type { Cell, Router } from '../routes/index.ts';
+import type { Cell, Route, Router } from '../routes/index.ts';
 import type { WatchDeps } from './deps.ts';
 import { paramsViewRoute } from './paramsview.ts';
 import { RemoteSnapCache, artifactRoute, remoteSnapCap, remoteSnapTTL } from './progresslookup.ts';
@@ -32,15 +32,20 @@ export {
 export { type ExecFace, execFaces } from './watchsnap.ts';
 export { queryLoop } from './query.ts';
 
-/** The watch face's four Cell rows (uds-routes.json; Go daemon.go routes() registrations). */
-export const WATCH_ROUTES = Object.freeze([
-  { method: 'GET', path: '/jobs/{wi}/watch' },
-  { method: 'GET', path: '/jobs/{wi}/params' },
-  { method: 'GET', path: '/jobs/{wi}/artifact' },
-  { method: 'GET', path: '/jobs/{wi}/transcript' },
-] as const);
+/** registerWatch's dependencies plus the face's one relayed-snapshot cache per Cell. */
+interface WatchRouteDeps extends WatchDeps {
+  snapsOf(c: Cell): RemoteSnapCache;
+}
 
-/** Attaches the four watch rows (WATCH_ROUTES) at the Cell layer. */
+/** The watch face's four Cell rows (Go daemon.go routes() registrations). */
+export const WATCH_ROUTES: readonly Route<WatchRouteDeps>[] = Object.freeze([
+  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/watch', handler: (deps) => watchSnapshotRoute(deps, deps.snapsOf) },
+  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/params', handler: paramsViewRoute },
+  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/artifact', handler: artifactRoute },
+  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/transcript', handler: transcriptRoute },
+]);
+
+/** Attaches the four watch rows (WATCH_ROUTES). */
 export function registerWatch(router: Pick<Router, 'registerRoute'>, deps: WatchDeps): void {
   // Go d.remoteSnaps: one relayed-snapshot cache per Cell (per Daemon)
   const caches = new WeakMap<Cell, RemoteSnapCache>();
@@ -50,8 +55,6 @@ export function registerWatch(router: Pick<Router, 'registerRoute'>, deps: Watch
     if (s === undefined) caches.set(c, (s = new RemoteSnapCache(remoteSnapTTL, remoteSnapCap, now)));
     return s;
   };
-  router.registerRoute('GET', '/jobs/{wi}/watch', 'cell', watchSnapshotRoute(deps, snapsOf));
-  router.registerRoute('GET', '/jobs/{wi}/params', 'cell', paramsViewRoute(deps));
-  router.registerRoute('GET', '/jobs/{wi}/artifact', 'cell', artifactRoute(deps));
-  router.registerRoute('GET', '/jobs/{wi}/transcript', 'cell', transcriptRoute(deps));
+  const withCache: WatchRouteDeps = { ...deps, snapsOf };
+  for (const r of WATCH_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(withCache));
 }

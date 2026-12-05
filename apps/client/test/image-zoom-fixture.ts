@@ -1,5 +1,6 @@
-// The image zoom specs' pictures and moves (image-zoom.spec.ts, mobile-image-zoom.spec.ts): a real PNG of any size,
-// tiled so a zoom or a pan shows, the session with a reply that shows images, and the zoomed image's box.
+// The image zoom specs' pictures and moves (image-zoom.spec.ts, mobile-image-zoom.spec.ts, diagram-zoom.spec.ts,
+// mobile-diagram-zoom.spec.ts): a real PNG of any size, tiled so a zoom or a pan shows, the session with a reply that
+// shows images, the zoomed image's box, and how sharp an edge in it is on the screen.
 import { crc32, deflateSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -60,3 +61,26 @@ export async function imageBox(dialog: Locator) {
 /** Where `point` falls in `box`, as fractions of its width and height. */
 export const fraction = (box: { x: number; y: number; width: number; height: number }, point: { x: number; y: number }) =>
   ({ x: (point.x - box.x) / box.width, y: (point.y - box.y) / box.height });
+
+/**
+ * The edge across the screen row at `at` (24 px either side): the contrast between its two sides (0–255) and how many
+ * screen pixels it takes to change from one to the other. A vector picture drawn again at the zoom changes within one
+ * or two; a bitmap blown up blurs it over about as many as it is enlarged.
+ */
+export async function edgeRamp(page: Page, at: { x: number; y: number }) {
+  const shot = await page.screenshot({ clip: { x: Math.round(at.x) - 24, y: Math.round(at.y), width: 48, height: 1 } });
+  return page.evaluate(async source => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${source}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [image.width, image.height];
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, 1);
+    const light = Array.from({ length: image.width }, (_, x) => (data[x * 4] + data[x * 4 + 1] + data[x * 4 + 2]) / 3);
+    const [low, high] = [Math.min(...light), Math.max(...light)];
+    const margin = (high - low) * 0.1;
+    return { contrast: high - low, ramp: light.filter(value => value > low + margin && value < high - margin).length };
+  }, shot.toString('base64'));
+}

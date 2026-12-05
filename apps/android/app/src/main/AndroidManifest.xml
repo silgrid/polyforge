@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- M-BRIDGE: saving into 「下载」 on Android 8–9 (the public Download directory); asked on the first save there.
+         Android 10+ writes MediaStore Downloads without any permission. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <application
         android:name=".PolyforgeApp"
@@ -40,6 +43,17 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the app's embedded Tailscale node (userspace, no VpnService) connected in the background while the user turned on 后台保持连接, so the open host page keeps its connections." />
         </service>
+        <!-- M-BRIDGE: files the share sheet hands to another app (cache/shared/), and on Android 8–9 the saved file
+             「打开」 opens; read access is granted per intent only. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <!-- zxing-android-embedded's own scanning activity is not used (the scanner is embedded in ScanScreen). -->
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" tools:node="remove" />
     </application>

@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { attachPi, PiCommandError, type PiFrames } from '@polyforge/harness/frame';
 import type { PiRecord } from '@polyforge/harness/parse';
 import { piExtensionHandshake, type PiExtensionLaunch } from '@polyforge/harness/picompat';
+import { label, modelRef, piEfforts, sameModel } from '@polyforge/shared';
+import type { HarnessPicks, RuntimeOptions } from '@polyforge/shared';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
-import { label, modelRef, piEfforts, sameModel } from '../harness-options.ts';
-import type { Picks, RuntimeOptions } from '../harness-options.ts';
 import { readPi } from '../settings-service.ts';
 import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
@@ -18,6 +18,7 @@ import type { RestrictedPi } from './pi-restricted.ts';
 import { record } from '../http.ts';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
+import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
@@ -48,8 +49,10 @@ const nativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask
 // In a Bundle the station runs from <release>/station, whose pi-extensions/ holds the extensions; from source the same
 // relative path holds them.
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
-const nativeArgs = (extensions?: PiExtensionLaunch) =>
-  ['--tools', [...nativeTools, ...(extensions?.tools ?? [])].join(','), ...(extensions?.args ?? [])];
+// It also gets the host's session rules (session-rules.ts), with or without the extensions: Pi rebuilds its system
+// prompt for every run, so a compaction never drops them. A restricted or hosted session keeps its own fixed prompt.
+const nativeArgs = (extensions?: PiExtensionLaunch) => ['--tools', [...nativeTools, ...(extensions?.tools ?? [])].join(','),
+  '--append-system-prompt', SESSION_RULES, ...(extensions?.args ?? [])];
 // A hosted-tools session (HostToolsLaunch, the workflow-author session) keeps the operator's models and credentials
 // only: none of their skills, extensions, context files, prompt templates or themes, no built-in tool, and exactly
 // the one extension's tools under the launch's system prompt.
@@ -246,7 +249,7 @@ class PiRuntime implements Runtime {
     return permitted !== undefined && native?.api === 'openai-completions' && native.baseUrl === permitted.baseUrl;
   }
 
-  async configure(picks: Picks): Promise<void> {
+  async configure(picks: HarnessPicks): Promise<void> {
     if (this.restricted && picks.model && !this.restricted.models.some(model => sameModel(model, picks.model))) {
       throw new Error('Model is outside the restricted Pi configuration.');
     }

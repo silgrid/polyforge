@@ -97,7 +97,7 @@ pfc_at "$M" promote 20261202T000000Z-test-0-3-0-dev-26 --confirm 0.3.0-dev.26 > 
 SV=$T/sv
 mkdir -p "$SV/workstation/channel"
 cp -a "$APPS/site" "$SV/site"
-cp "$APPS/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
+cp "$APPS/workstation/channel/envelope.mjs" "$APPS/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
 site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdin closed (no key can be read)
   node "$STAGE_MJS" site --mirror "${2:-$M}" --channel test --out "$1" --run 20261202T000001Z-test-site-0-3-0-dev-26 \
     --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null

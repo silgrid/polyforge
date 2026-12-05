@@ -124,7 +124,6 @@ export function stepRequest(claims: Claims | null, body: string | Uint8Array): R
     identity: claims === null ? { kind: 'user', profile: '' } : { kind: claims.kind, claims },
     cell: { profile: DEFAULT_PROFILE },
     signal: new AbortController().signal,
-    forward: () => Promise.reject(new Error('cell scope')),
   };
 }
 

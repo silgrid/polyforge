@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '@polyforge/shared';
+import type { BackgroundTask, Catalog, HarnessPicks } from '@polyforge/shared';
 import { DeliveryRefused } from './adapters/types.ts';
 import type { Adapter, ImageAttachment, PermissionCapability, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
-import { catalogModel, sameModel, selection } from './harness-options.ts';
-import type { Catalog, Picks } from './harness-options.ts';
 import { toolImages } from './history-images.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
@@ -11,8 +11,7 @@ import { LiveReply } from './live-reply.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
-import { backgroundTask, contextUsage, subagentProjection, subagentWorktree, toolArgs, toolDiff, usageStats } from './tool-projection.ts';
-import type { BackgroundTask } from './tool-projection.ts';
+import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
 
 // `resumeAt` and `cut` belong to a Claude 「从此处编辑」: the runtime starts with a truncating resume, and the history
 // projection is cut before row `cut` once Claude's own output shows it took the new turn; until then the prompt it echoed
@@ -47,6 +46,15 @@ const queuePreviewText = 200;
 const killedExit = /\bexited \((?:SIGKILL|137)\)/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
 const startFailure = () => new HttpError(502, 'Could not start the session runtime.', { accepted: false });
+
+/** A session's model or Effort change: exactly one of the two, valid for the harness (readPicks). */
+function selection(value: unknown, pi: boolean): HarnessPicks {
+  const picks = readPicks(value, pi);
+  if (!picks || Boolean(picks.model) === Boolean(picks.effort)) {
+    throw new HttpError(400, '请选择一个有效的模型或 Effort。', { accepted: false });
+  }
+  return picks;
+}
 
 export class SessionHost {
   private slot?: RuntimeSlot;
@@ -230,7 +238,7 @@ export class SessionHost {
       if (change.effort && !efforts?.includes(change.effort)) {
         throw new HttpError(409, '主机未报告当前模型支持此 Effort。', { accepted: false });
       }
-      const requested: Picks = { ...old, ...change };
+      const requested: HarnessPicks = { ...old, ...change };
       if (selected && old.effort && !selected.efforts?.includes(old.effort)) delete requested.effort;
       const profile = this.session.permissionProfile;
       if (selected && profile && this.adapter.permissionCapability) {
@@ -582,9 +590,10 @@ export class SessionHost {
           return;
         }
         case 'context_usage': {
-          // Each report replaces the last one whole: usage and statistics are one snapshot.
-          const usage = contextUsage(event);
-          const stats = usageStats(event.stats);
+          // Each report replaces the last one whole: usage and statistics are one snapshot, which meta.json keeps under
+          // two keys (store.ts Session.usageStats).
+          const { stats, ...counts } = contextUsage(event) ?? {};
+          const usage = Object.keys(counts).length ? counts : undefined;
           if (!usage && !stats) return;
           if (JSON.stringify([usage, stats]) !== JSON.stringify([this.session.contextUsage, this.session.usageStats])) {
             this.store.update(this.session, { contextUsage: usage, usageStats: stats });

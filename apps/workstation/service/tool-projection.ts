@@ -1,39 +1,10 @@
+import { subagentWorktree } from '@polyforge/shared';
+import type { BackgroundTask, SubagentRun, SubagentTool, ToolArgs, ToolDiff } from '@polyforge/shared';
 import { record } from './http.ts';
 import type { Data } from './http.ts';
 
-// Display-only projections of tool calls. Each field has a byte budget for its
-// JSON encoding, in the style of toolResultText; the native transcript keeps the rest.
-export type ToolArgs = Data;
-/** `removed` is absent for a whole-file write: the content it replaced, if any, is unknown. */
-export type ToolDiff = { patch: string; added: number; removed?: number };
-export type SubagentTool = { name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' };
-/** `startedAt`: when its call started (epoch ms); `background`: it runs on after its call ended. */
-export type SubagentProjection = {
-  status: 'running' | 'completed' | 'failed' | 'stopped';
-  toolCount: number;
-  tools: SubagentTool[];
-  result?: string;
-  startedAt?: number;
-  background?: true;
-};
-/**
- * An isolated Pi sub-agent's git worktree (`Agent{isolation: "worktree"}`, pi-extensions/PROTOCOL.md §11): `agentId` names
- * the agent for `…/background/<agentId>/worktree` on a tool row; `state` is how the extension last reported it (the
- * route reads the live one).
- */
-export type SubagentWorktree = { agentId?: string; path: string; branch: string; state: 'active' | 'kept' | 'removed' };
-export type ContextUsage = { usedTokens?: number; contextWindow?: number };
-export type UsageCategory = { id: string; name: string; tokens: number; kind: 'used' | 'free' | 'buffer' | 'deferred' };
-/**
- * A runtime's session statistics next to its context usage: the model, the auto-compaction threshold (false: off),
- * Claude's estimated context categories, and the session's running token totals with the list-price cost estimate.
- */
-export type UsageStats = {
-  model?: string;
-  autoCompact?: number | false;
-  categories?: UsageCategory[];
-  totals?: { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: number };
-};
+// Display-only projections of tool calls (their shapes: @polyforge/shared session-tools.ts). Each field has a byte
+// budget for its JSON encoding, in the style of toolResultText; the native transcript keeps the rest.
 
 export const argsBudget = 3_072;
 export const subagentArgsBudget = 384;
@@ -202,7 +173,7 @@ export function argumentDiff(toolName: string, input: unknown): string | undefin
   return pairs.flatMap(pair => replacement(pair![0], pair![1])).join('\n');
 }
 
-export function subagentProjection(input: unknown): SubagentProjection | undefined {
+export function subagentProjection(input: unknown): SubagentRun | undefined {
   const value = record(input);
   if (!value || !['running', 'completed', 'failed', 'stopped'].includes(value.status as string) ||
       !count(value.toolCount) || !Array.isArray(value.tools)) return;
@@ -213,8 +184,8 @@ export function subagentProjection(input: unknown): SubagentProjection | undefin
     const args = toolArgs(tool.args, subagentArgsBudget);
     tools.push({ name: tool.name, status: tool.status as SubagentTool['status'], ...(args ? { args } : {}) });
   }
-  const projection: SubagentProjection = {
-    status: value.status as SubagentProjection['status'], toolCount: Math.max(value.toolCount, tools.length), tools,
+  const projection: SubagentRun = {
+    status: value.status as SubagentRun['status'], toolCount: Math.max(value.toolCount, tools.length), tools,
   };
   if (typeof value.result === 'string' && value.result.trim()) {
     const result = value.result.trim();
@@ -225,24 +196,6 @@ export function subagentProjection(input: unknown): SubagentProjection | undefin
   return projection;
 }
 
-/**
- * Background work a runtime reports outside a tool call's own frames: Claude's background Bash and Monitor tasks, and
- * (from the Pi extensions) background commands and sub-agents. `toolKey` names the transcript card it belongs to;
- * `detail` says which detail route can read it.
- */
-export type BackgroundTask = {
-  taskId: string;
-  kind: 'bash' | 'monitor' | 'agent';
-  label: string;
-  status: 'running' | 'completed' | 'failed' | 'stopped';
-  startedAt?: number;
-  toolKey?: string;
-  detail?: 'output' | 'transcript';
-  /** A running Pi sub-agent that takes steers from the page (`POST …/background/<taskId>/steer`). */
-  steerable?: true;
-  /** An isolated Pi sub-agent's worktree (`…/background/<taskId>/worktree`). */
-  worktree?: SubagentWorktree;
-};
 const backgroundLabelLimit = 200;
 
 export function backgroundTask(input: unknown): BackgroundTask | undefined {
@@ -263,51 +216,4 @@ export function backgroundTask(input: unknown): BackgroundTask | undefined {
   return task;
 }
 
-const worktreeStates = new Set(['active', 'kept', 'removed']);
 
-export function subagentWorktree(input: unknown): SubagentWorktree | undefined {
-  const value = record(input);
-  if (!value || typeof value.path !== 'string' || !value.path.startsWith('/') || value.path.length > 4096 || /[\u0000-\u001f]/.test(value.path) ||
-      typeof value.branch !== 'string' || !/^polyforge\/agent-[A-Za-z0-9-]{1,64}$/.test(value.branch) || !worktreeStates.has(value.state as string)) return;
-  return {
-    ...(typeof value.agentId === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.agentId) ? { agentId: value.agentId } : {}),
-    path: value.path, branch: value.branch, state: value.state as SubagentWorktree['state'],
-  };
-}
-
-export function contextUsage(input: unknown): ContextUsage | undefined {
-  const value = record(input);
-  const usage: ContextUsage = {};
-  if (count(value?.usedTokens)) usage.usedTokens = value.usedTokens;
-  if (count(value?.contextWindow) && value.contextWindow > 0) usage.contextWindow = value.contextWindow;
-  return usage.usedTokens === undefined && usage.contextWindow === undefined ? undefined : usage;
-}
-
-const categoryKinds = new Set(['used', 'free', 'buffer', 'deferred']);
-const usageCategoryLimit = 20;
-const label = (value: unknown, limit: number): value is string =>
-  typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\u0000-\u001f]/.test(value);
-
-/** Bounds a `context_usage` event's `stats`: an invalid part is left out, never an error (meta.json reads it too). */
-export function usageStats(input: unknown): UsageStats | undefined {
-  const value = record(input);
-  if (!value) return;
-  const stats: UsageStats = {};
-  if (label(value.model, 200)) stats.model = value.model;
-  if (value.autoCompact === false || (count(value.autoCompact) && value.autoCompact > 0)) stats.autoCompact = value.autoCompact;
-  if (Array.isArray(value.categories)) {
-    const categories = value.categories.slice(0, usageCategoryLimit).flatMap(item => {
-      const row = record(item);
-      return row && label(row.id, 64) && label(row.name, 80) && count(row.tokens) && categoryKinds.has(row.kind as string)
-        ? [{ id: row.id, name: row.name, tokens: row.tokens, kind: row.kind as UsageCategory['kind'] }] : [];
-    });
-    if (categories.length) stats.categories = categories;
-  }
-  const totals = record(value.totals);
-  if (totals && count(totals.input) && count(totals.output) && count(totals.cacheRead) && count(totals.cacheWrite)) {
-    const { input, output, cacheRead, cacheWrite, cost } = totals;
-    stats.totals = { input, output, cacheRead, cacheWrite,
-      ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && cost < 1e9 ? { cost } : {}) };
-  }
-  return Object.keys(stats).length ? stats : undefined;
-}

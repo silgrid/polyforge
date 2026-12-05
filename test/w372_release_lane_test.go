@@ -291,9 +291,12 @@ func TestW372ReleasePreflightReportsEveryMissingPrerequisiteFirst(t *testing.T) 
 
 // w113HostTools are the host tools the restricted-PATH worlds still need:
 // everything the release and the fake world's own stubs use before and
-// besides the audit's own tools (node, sha256sum and tar are prerequisites
-// the preflight itself checks; jq is the fake gh's --jq filter).
-var w113HostTools = []string{"node", "sha256sum", "tar", "sh", "tr", "sed", "cut", "grep", "head", "tail", "wc", "cat", "rm", "mkdir", "cp", "mv", "mktemp", "date", "sort", "awk", "basename", "dirname", "env", "jq"}
+// besides the audit's own tools (node and sha256sum are prerequisites
+// the preflight itself checks; jq is the fake gh's --jq filter). tar is
+// not among them: the preflight stopped requiring it when the pi-web
+// tarball left the release (polyforge#286 dev.30), so a PATH without it
+// must not be a preflight problem.
+var w113HostTools = []string{"node", "sha256sum", "sh", "tr", "sed", "cut", "grep", "head", "tail", "wc", "cat", "rm", "mkdir", "cp", "mv", "mktemp", "date", "sort", "awk", "basename", "dirname", "env", "jq"}
 
 // TestW113ReleasePreflightReportsTheAuditTools: the default dependency audit
 // (the scope engine's own audit command, polyforge#113) puts machine
@@ -503,7 +506,7 @@ func TestW372DeployPreflightCatchesSSHBatchModeBeforeARelease(t *testing.T) {
 	t.Run("a ready target passes read-only", func(t *testing.T) {
 		d := newDeployWorld(t, "v2.2.1")
 		out, err := d.run("", "--preflight")
-		if err != nil || !strings.Contains(out, "deploy: preflight OK for component aihub (target fakehost)") {
+		if err != nil || !strings.Contains(out, "deploy: preflight OK (target fakehost)") {
 			t.Fatalf("want preflight OK: %v\n%s", err, out)
 		}
 		d.assertNothingMutated("v2.2.1")

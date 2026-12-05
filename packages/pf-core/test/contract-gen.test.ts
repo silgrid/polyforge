@@ -1,48 +1,63 @@
-// The generated contract (src/contract/gen/) is exactly what
-// scripts/gen-contract.ts makes of conformance/ today, and agrees with its
-// sources: a schema, layout, error code, crash point, route or PF_* name
-// changed in conformance/ without regenerating is red here (conformance/schema
-// and the tables are frozen from the dev.28 Go pf: their Go writers,
-// conformance/go/{schemagen,contracttables}, went with it, polyforge#286 GS).
+// The generated contract (src/contract/gen/: the Go AIHub's wire types and the
+// error codes) is exactly what scripts/gen-contract.ts makes of conformance/
+// today, and agrees with its sources: a schema, layout or error code changed in
+// conformance/ without regenerating is red here (conformance/schema and the
+// tables are frozen from the dev.28 Go export: their Go writers,
+// conformance/go/{schemagen,contracttables}, went with the Go pf, polyforge#286
+// GS). The hand-maintained rest (cli, protocol, crash points, PF_* names,
+// dev.30 ROUTES) is checked for its own consistency.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  CRASHPOINTS, CRASH_ENV, ERROR_CODES, ERROR_CODE_TABLE, PF_ENV, PfEnv, UDS_ROUTES, api, cli, marshal, protocol,
+  CRASHPOINTS, CRASH_ENV, ERROR_CODES, ERROR_CODE_TABLE, PF_ENV, PfEnv, api, cli, marshal, protocol,
   type GoField, type GoType,
 } from '../src/contract/index.ts';
 import { generate, repoRoot, stale } from '../scripts/gen-contract.ts';
 
 const readJSON = (rel: string) => JSON.parse(readFileSync(join(repoRoot, rel), 'utf8'));
-const modules = { api, cli, protocol } as const;
 
 test('src/contract/gen/ is current (node packages/pf-core/scripts/gen-contract.ts regenerates it)', () => {
   assert.deepEqual(stale(generate()), []);
 });
 
-test('one interface and descriptor per schema file, fields in go-layout.json order with its tag options', () => {
+/** "WorkItem.schema.json" → "WorkItem" (the generator's tsName). */
+const typeName = (f: string) => f.replace(/\.schema\.json$/, '').split('.').map((p) => p[0]!.toUpperCase() + p.slice(1)).join('');
+
+test('one api interface and descriptor per schema file, fields in go-layout.json order with its tag options', () => {
   const layout = readJSON('conformance/tables/go-layout.json').types;
+  const files = readdirSync(join(repoRoot, 'conformance', 'schema', 'api'));
+  assert.equal(api.TYPE_COUNT, files.length);
+  for (const f of files) {
+    const t = (api as Record<string, unknown>)[typeName(f)] as GoType;
+    assert.equal(t?.kind, 'struct', `api.${typeName(f)}`);
+    const fields = t.fields!() as readonly GoField[];
+    const want = layout[`api/${f}`].fields;
+    assert.deepEqual(
+      fields.map((x) => [x.name, Boolean(x.omitempty)]),
+      want.map((x: any) => [x.name, Boolean(x.omitempty)]),
+      `api/${f}`,
+    );
+  }
+  assert.equal(files.length, 65);
+});
+
+test('the hand-maintained cli and protocol: every exported interface has its struct descriptor of the same Go name', () => {
   let n = 0;
-  for (const g of ['api', 'cli', 'protocol'] as const) {
-    const files = readdirSync(join(repoRoot, 'conformance', 'schema', g));
-    assert.equal(modules[g].TYPE_COUNT, files.length, g);
-    for (const f of files) {
-      const name = f.replace(/\.schema\.json$/, '').split('.').map((p) => p[0]!.toUpperCase() + p.slice(1)).join('');
-      const t = (modules[g] as Record<string, unknown>)[name] as GoType;
-      assert.equal(t?.kind, 'struct', `${g}.${name}`);
-      const fields = t.fields!() as readonly GoField[];
-      const want = layout[`${g}/${f}`].fields;
-      assert.deepEqual(
-        fields.map((x) => [x.name, Boolean(x.omitempty)]),
-        want.map((x: any) => [x.name, Boolean(x.omitempty)]),
-        `${g}/${f}`,
-      );
+  for (const [mod, ns] of [['cli', cli], ['protocol', protocol]] as const) {
+    for (const [name, v] of Object.entries(ns)) {
+      const t = v as GoType;
+      if (typeof t !== 'object' || t === null || t.kind !== 'struct') continue;
+      // the Go name, its package dropped when it is the module's own ("modelhealth.Cell" is cli.ModelhealthCell)
+      assert.equal(t.name!.replace(`${mod}.`, '').replace('.', '').toLowerCase(), name.toLowerCase(), `${mod}.${name} is ${t.name}`);
+      const names = (t.fields!() as readonly GoField[]).map((f) => f.name);
+      assert.equal(new Set(names).size, names.length, `${mod}.${name}: a field twice`);
       n++;
     }
   }
-  assert.equal(n, 129);
+  assert.equal(n, 64, 'cli 30 + protocol 34');
 });
 
 // a validator for the schema subset R7 writes (type, required, properties,
@@ -86,16 +101,13 @@ function validate(schema: any, v: unknown, base: string, path: string, errs: str
   }
 }
 
-test("every type's zero value, encoded from its descriptor, validates against its schema (descriptor and schema agree)", () => {
-  for (const g of ['api', 'cli', 'protocol'] as const) {
-    for (const f of readdirSync(join(repoRoot, 'conformance', 'schema', g))) {
-      const schema = readJSON(`conformance/schema/${g}/${f}`);
-      const name = f.replace(/\.schema\.json$/, '').split('.').map((p) => p[0]!.toUpperCase() + p.slice(1)).join('');
-      const t = (modules[g] as Record<string, unknown>)[name] as GoType;
-      const errs: string[] = [];
-      validate(schema, JSON.parse(marshal(t, {})), schema.$id, name, errs);
-      assert.deepEqual(errs, [], `${g}/${f}`);
-    }
+test("every api type's zero value, encoded from its descriptor, validates against its schema (descriptor and schema agree)", () => {
+  for (const f of readdirSync(join(repoRoot, 'conformance', 'schema', 'api'))) {
+    const schema = readJSON(`conformance/schema/api/${f}`);
+    const t = (api as Record<string, unknown>)[typeName(f)] as GoType;
+    const errs: string[] = [];
+    validate(schema, JSON.parse(marshal(t, {})), schema.$id, typeName(f), errs);
+    assert.deepEqual(errs, [], `api/${f}`);
   }
 });
 
@@ -110,26 +122,19 @@ test('error codes: the 41 of error-codes.json, DAEMON-* included', () => {
   assert.ok(ERROR_CODE_TABLE.filter((c) => c.family === 'DAEMON').length >= 12);
 });
 
-test('crash points: the 31 of crashpoints.json, 21 families the TS rewrite keeps (plan-test §1.3)', () => {
-  const doc = readJSON('conformance/schema/crashpoints.json');
+test('crash points: the 31 the Go pf named, 21 the TS rewrite keeps (plan-test §1.3)', () => {
   assert.equal(CRASH_ENV, 'PF_CRASH_AT');
-  assert.deepEqual(CRASHPOINTS.map((p) => p.point), doc.points.map((p: any) => p.point));
+  assert.equal(CRASHPOINTS.length, 31);
+  assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, 31, 'no point twice');
   const ts = CRASHPOINTS.filter((p) => p.ts);
   assert.equal(ts.length, 21);
   const by = (pre: string) => ts.filter((p) => p.package.endsWith(pre)).length;
   assert.deepEqual([by('/driver'), by('/runtime'), by('/daemon'), by('/cli'), by('/cellcfg')], [5, 11, 1, 2, 2]);
 });
 
-test('UDS routes and PF_* names: the Go-extracted tables, with their file:line sites', () => {
-  const routes = readJSON('conformance/tables/uds-routes.json').routes;
-  assert.deepEqual(
-    UDS_ROUTES.map((r) => [r.layer, r.method, r.path, r.pattern, r.handler, r.site]),
-    routes.map((r: any) => [r.layer, r.method, r.path, r.pattern, r.handler, r.site]),
-  );
-  assert.ok(UDS_ROUTES.some((r) => r.layer === 'cell' && r.pattern === 'POST /step/call'));
-  for (const r of UDS_ROUTES) assert.match(r.site, /^internal\/polyforge\/daemon\/[a-z_]+\.go:\d+$/);
-  const env = readJSON('conformance/tables/pf-env.json').vars;
-  assert.deepEqual(PF_ENV.map((v) => [v.name, v.prefix, v.sites.map((s) => s.site + ' ' + s.role)]), env.map((v: any) => [v.name, Boolean(v.prefix), v.sites.map((s: any) => s.site + ' ' + s.role)]));
-  assert.deepEqual(Object.keys(PfEnv), env.map((v: any) => v.name));
+test('PF_* names: each once, as constants, with their dev.28 Go file:line sites', () => {
+  assert.equal(new Set(PF_ENV.map((v) => v.name)).size, PF_ENV.length);
+  assert.deepEqual(Object.keys(PfEnv), PF_ENV.map((v) => v.name));
+  for (const [k, v] of Object.entries(PfEnv)) assert.equal(k, v);
   for (const v of PF_ENV) for (const s of v.sites) assert.match(s.site, /^(internal|cmd)\/.+:\d+$/);
 });

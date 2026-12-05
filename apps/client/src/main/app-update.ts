@@ -3,7 +3,8 @@
 // offered the way the home page installs it: install-mac.sh (in Terminal, or its command copied), or the home page.
 // install-mac.sh checks the same signed manifest, downloads, verifies, quits this app and replaces it. No Squirrel:
 // an ad-hoc signed app cannot update itself that way.
-import { CHANNEL, compareVersions, fetchEnvelope } from './channel.ts';
+import { compareVersions } from '@polyforge/shared';
+import { CHANNEL, fetchEnvelope } from './channel.ts';
 import type { Channel, ChannelFetch } from './channel.ts';
 import type { AppUpdateCheck } from '../shared/local-workstation-bridge.ts';
 

@@ -91,6 +91,8 @@ export const docChDevNull = 'null device';
 export const docChAuditTools = 'audit tools';
 export const docChHostRequires = 'host prerequisites';
 export const docChCommandPath = 'daemon command path';
+/** the station HOME's git identity row (dev.30 GITID) */
+export const docChGitIdentity = 'git identity';
 
 /** The station remedy every row that once named `pf daemon ensure` names instead (dev.29: the daemon verb is gone; C0's DAEMON-410 wording). */
 export const startStation = 'start the station (the workstation launcher runs it)';
