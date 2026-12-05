@@ -73,6 +73,27 @@ test('queue: an AIHub without the summary list is CORE-404 naming that cause', {
   assert.match(ae!.detail, /^queue --summary: this AIHub has no work-item summary list \(GET \/api\/v1\/work-items\/summary answered "work item not found"/);
 });
 
+test('queue readable: one page naming no project, every filter, the limit and the cursor passed through, the body byte for byte', { timeout: 10_000 }, async () => {
+  const summary = 'GET /api/v1/work-items/summary?after=c1&attr=x.y%3Az&bundle=develop&limit=25&status=running';
+  const full = 'GET /api/v1/work-items?status=queued';
+  const { ctx, hubSeen } = fakeCtx({ [summary]: { body: page }, [full]: { body: page } });
+  const raw = await queue(ctx, { readable: true, summary: true, status: 'running', bundle: 'develop', attrs: ['x.y=z'], limit: 25, after: 'c1' });
+  assert.equal(raw?.toString(), page);
+  assert.equal((await queue(ctx, { readable: true, status: 'queued' }))?.toString(), page);
+  assert.deepEqual(hubSeen, [summary, full]);
+  assert.ok(hubSeen.every((k) => !k.includes('project=')), hubSeen.join('\n'));
+});
+
+test('queue readable: refused beside a project or the ready queue before anything is sent; a cursor answer without next_cursor is refused', { timeout: 10_000 }, async () => {
+  const { ctx, hubSeen } = fakeCtx({ 'GET /api/v1/work-items?after=c1': { body: '{"items":[]}' } });
+  await assert.rejects(queue(ctx, { readable: true, project: 'p' }), /^Error: queue: --readable cannot be combined with --project \(it reads every project the key may read\)$/);
+  await assert.rejects(queue(ctx, { readable: true, ready: true }), /^Error: queue: --readable cannot be combined with --ready \(the ready queue is one project's\)$/);
+  await assert.rejects(queue(ctx, { readable: true, project: 'p', ready: true, limit: 5 }), /--readable cannot be combined with --project/);
+  assert.deepEqual(hubSeen, []);
+  await assert.rejects(queue(ctx, { readable: true, after: 'c1' }), /^Error: queue --after: this AIHub does not page/);
+  assert.deepEqual(hubSeen, ['GET /api/v1/work-items?after=c1']);
+});
+
 test('queueItems: every mapped project, a deactivated one skipped, rows marked through the facts', { timeout: 10_000 }, async () => {
   const mapping = planOf({ '/ws/a': ['p', 'gone'] });
   const { ctx, hubSeen } = fakeCtx({

@@ -6,6 +6,7 @@ import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { HostError, hostJson, outcomeUnknown } from './host-login.ts';
+import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import './team-messages.css';
 
 const endpoint = '/api/team-messages';
@@ -698,7 +699,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
                 {attempt.phase === 'unknown' && <button type="button" className="shell-button team-messages-link"
                   disabled={refreshing || sending} onClick={reload}>刷新核对</button>}
               </div>}
-              <textarea rows={2} aria-label={`给 ${active.name} 的消息`} placeholder="写一条消息…" value={draft}
+              <textarea ref={continueMarkdownLists} rows={2} aria-label={`给 ${active.name} 的消息`} placeholder="写一条消息…" value={draft}
                 aria-invalid={oversized || undefined}
                 onChange={event => setDrafts(current => withEntry(current, active.key, event.target.value))} />
               {oversized && <p className="team-messages-feedback" role="status">正文最多 {textLimitBytes} 字节，草稿已保留。</p>}

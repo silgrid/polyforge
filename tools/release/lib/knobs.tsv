@@ -9,7 +9,8 @@
 #   reach  env (whoever sets the process environment: the image, compose, the Mac's docker run) | intent (any app on the
 #          phone, through an exported component) | run-as (the phone's owner with USB debugging: adb run-as/devtools)
 #          | build | none (code only: tests replace a variable)
-#   where  the files that read it, as <root>/<path> (roots: client, workstation, site, android, ios), comma-separated
+#   where  the files that read it, as <root>/<path> (roots: client, workstation, site, android, ios, packages),
+#          comma-separated
 # The release gate (lib/steps/knob-audit.sh) fails on a knob read in the product that is not listed here, on any env
 # knob set in a host image, compose file or the Mac's start arguments, and on a bypass knob reachable in the APK.
 PF_BOOT_TEST_SCALE	env	test	env	workstation/boot/bootloader.mjs	multiplies every bootloader duration; stage 0 strips PF_BOOT_* before stage 1 (bootloader.mjs:366)
@@ -47,3 +48,7 @@ S0Activity	android-component	debug	run-as	android/app/src/s0/kotlin/dev/polyforg
 action	android-extra	debug	run-as	android/app/src/s0/kotlin/dev/polyforge/android/S0Activity.kt	S0Activity extra (not exported): action=load loads a url in the S0 WebView
 url	android-extra	debug	run-as	android/app/src/s0/kotlin/dev/polyforge/android/S0Activity.kt	S0Activity extra for action=load (not exported)
 webview-devtools	marker	debug	run-as	android/app/src/main/kotlin/dev/polyforge/android/WebShell.kt	WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG): the page (cookies included) is inspectable over adb
+finishHandle	marker	test	none	packages/pf-engine/src/driver/loop/start.ts	exported for the driver loop's own tests only (the package entry does not re-export it); code only
+ClaudeBackgroundTools	marker	test	none	packages/pf-engine/src/runtime/spawn/claudespawn.ts	a comment only: Go's test-only tool list is not ported (the TS test carries its own); nothing to switch
+autoAnswerBeforeCommit	marker	test	none	packages/pf-engine/src/seams/driver.ts	driver option: a test hook inside the automatic reply's serialized section; code only (tests pass a function, the station never sets it)
+autoAnswerChecked	marker	test	none	packages/pf-engine/src/seams/driver.ts	driver option: a test hook at every automatic-reply check; code only (tests pass a function, the station never sets it)

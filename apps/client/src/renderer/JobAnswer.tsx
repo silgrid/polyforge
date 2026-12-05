@@ -1,6 +1,7 @@
 import { useId, useSyncExternalStore } from 'react';
 import type { JobAnswerResult, JobQuestion, Transport } from '../shared/contract.ts';
 import { refusalReason, validOwnerText } from '../shared/jobs-wire.ts';
+import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { call } from './transport.ts';
 import { ErrorDetail } from './ui/index.ts';
 import { clockTime, stepLabel } from './WorkStepPreview.tsx';
@@ -184,7 +185,7 @@ export function JobAnswerForm({ answers, target, question, readStartedAt, enable
       </div>
       <small id={`${id}-hint`} className="jobs-answer-hint">Enter 提交，Shift+Enter 换行。</small>
       <div className="jobs-reply-input">
-        <textarea aria-label="答复原文" aria-describedby={`${id}-hint`} rows={2} maxLength={16_000}
+        <textarea ref={continueMarkdownLists} aria-label="答复原文" aria-describedby={`${id}-hint`} rows={2} maxLength={16_000}
           placeholder="给当前步骤发消息…" value={draft?.text ?? ''} readOnly={locked}
           onChange={event => answers.edit(target, question, event.target.value, readStartedAt)}
           onKeyDown={event => {

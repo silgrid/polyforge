@@ -35,22 +35,16 @@ RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
 LINE=0.3.0                                       # the 286 namespace (image tags 286-devN) covers this version line only
 ORIGIN=$PF_RELEASE_LEGACY_ORIGIN                 # the old server of /bundle/dev and /bundle/dev2
 CHANNEL=dev2                                     # the old channel: dev.22-25 images update from /bundle/dev2 (legacy format)
-DEV_FROZEN=0.3.0-dev.13                          # /bundle/dev must stay this, before and after every publish
-# /bundle/dev2 received the old-format double of every release until it was frozen (plan-v2 S4, M-design §5) at the
-# last version published there: from dev.29 the Bundle is the TS pf's, which no dev.22–25 runtime can run (CONTRACT
-# 附录 D6). Frozen, plan_for drops publish-legacy and the old-format smokes smoke-<arch> (their last hop is this release's
-# W/release/dev2, never published now) and preflight asserts both arches of dev2 serve DEV2_FROZEN. Transition code
-# (dev.30 deletes it): publish-legacy, smoke.sh, package.mjs's legacy/ and every DEV2_FROZEN branch.
+DEV_FROZEN=0.3.0-dev.13                          # /bundle/dev must stay this
+# /bundle/dev2 received the old-format double of every release up to dev.28, the last one a dev.22–25 runtime can run
+# (from dev.29 the Bundle is the TS pf's, CONTRACT 附录 D6; plan-v2 S4, M-design §5). The kit no longer builds, smokes
+# or publishes the old format; preflight asserts both arches of /bundle/dev2 still serve DEV2_FROZEN.
 DEV2_FROZEN=0.3.0-dev.28
-# The old-format path's start image (smoke-<arch>, lib/smoke/smoke.py): the last dev.22–25 image, as the dev.25 run
-# recorded it. From M on the last full image updates from the distribution channel, not /bundle/dev2; while dev2 is not
-# frozen every release still reaches dev.22–25 hosts through it (and shows them their migration entry, Settings → 主机「旧版镜像」 from dev.27), so smoke-<arch>
-# starts here once FULL_VERSION is past it (12-03, lane BANNER). Transition code: delete with DEV2_FROZEN.
+# The last dev.22–25 image, as the dev.25 run recorded it: the start of smoke-local's and drill's legacy-adopt (a
+# dev.22–25 volume taken over by this release's image through the local test channel).
 LEGACY_VERSION=0.3.0-dev.25
 LEGACY_IMAGE_amd64=polyforge-workstation-kiri:286-dev25-amd64
-LEGACY_IMAGE_ID_amd64=sha256:e8d2643780018e2991cc68f069f5efe50f3d448002a5dd067927f8131a841ef2
 LEGACY_IMAGE_arm64=polyforge-workstation-kiri:286-dev25-arm64
-LEGACY_IMAGE_ID_arm64=sha256:a9fec466fed897ad73cace6c050872e2eb286b664d04c2e534115a2c4f873678
 # The M image (dev.26: stage 0 version 1 with its seed, level 1), as the dev.26 run recorded it: smoke-bundle upgrades a
 # host of it to this release's real envelope through a local copy of the distribution channel (SEEDLESS). Delete when
 # no M host is left (the owner says so).
@@ -137,35 +131,32 @@ say() { printf '%s\n' "$*"; }
 utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 # ---------------------------------------------------------------- the step plan
-# Every check that can fail a release runs before publish: the smokes upgrade online from a local staging channel
-# serving the signed W/release, so a failed smoke stops the run with /bundle/dev2 untouched.
+# Every check that can fail a release runs before publish-vm: the smokes take this release's signed Bundle from a local
+# copy of the channel, so a failed smoke stops the run with the VM and the mirror untouched.
 # site: only the home page (SITEONLY): stage --site-only builds it from the channel's live envelopes, then the same
 # rehearse and publish-vm; no build, no signing, no envelope, no index, no handoff state.
 # Release types (SEEDLESS, owner 12-03): images carry no Bundle, so the three artefacts go out on their own rhythm:
-#   bundle  frequent: the signed Bundles only (+ /bundle/dev2 while not frozen). Smoked against the images hosts run:
-#           smoke-bundle (the M image and the last seedless image take this release's real envelope from a local copy
-#           of the channel), and the old-format path (smoke-amd64) while dev2 is not frozen. Never publishes a client
-#           app or an APK.
+#   bundle  frequent: the signed Bundles only. Smoked against the images hosts run: smoke-bundle (the M image and the
+#           last seedless image take this release's real envelope from a local copy of the channel). Never publishes a
+#           client app or an APK.
 #   app     the Mac app (on the last image release's image) and the Android APK, each behind its gate (mac's checks,
 #           android-smoke, knob-audit). No Bundle, no image.
 #   image   rare (level bump, stage 0 fix, security): B, both host images, Caddy, the installer, the Mac app with the new
 #           image; every image smoke. The Bundle is packaged as the smokes' input (signed, never staged).
 #   full    image + bundle + app at once (dev.27, the first seedless release).
-plan_for() {   # plan_for MODE: the steps in order (publish-legacy and the old-format smokes only while dev2 is not frozen)
-  local legacy=publish-legacy amd=smoke-amd64 arm=smoke-arm64
-  [[ -z $DEV2_FROZEN ]] || legacy='' amd='' arm=''
+plan_for() {   # plan_for MODE: the steps in order
   case $1 in
     site) echo stage rehearse publish-vm ;;
-    bundle) echo preflight baseline freeze deps verify pf package bundle-check migrate-e2e $amd smoke-bundle knob-audit stage \
-                 gates rehearse $legacy publish-vm prune-vm docker-restore secret-scan handoff ;;
+    bundle) echo preflight baseline freeze deps verify pf package bundle-check migrate-e2e smoke-bundle knob-audit stage \
+                 gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     app) echo preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm \
               docker-restore secret-scan handoff ;;
     image) echo preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer \
                 mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm \
                 docker-restore secret-scan handoff ;;
     full) echo preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy \
-               installer mac smoke-local ssh-e2e drill $amd $arm smoke-bundle android-smoke knob-audit stage \
-               gates rehearse $legacy publish-vm prune-vm docker-restore secret-scan handoff ;;
+               installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage \
+               gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     *) return 1 ;;
   esac
 }
@@ -213,22 +204,21 @@ latest_alias() {
 step_script() {   # step_script STEP [MODE]: the script (and its argument) under lib/steps
   case $1 in
     stage) if [[ ${2:-} == site ]]; then echo 'stage.sh --site-only'; else echo stage.sh; fi ;;
-    smoke-amd64|smoke-arm64) printf 'smoke.sh %s\n' "${1#smoke-}" ;;
     *) printf '%s.sh\n' "$1" ;;
   esac
 }
 step_title() {   # step_title STEP [MODE]
   [[ ${2:-} != site || $1 != stage ]] || { echo '只发主页：用镜像目录里线上签好的 mac/android 信封 build 主页，与线上逐个比较，只上传变了的 site/ 文件（不签名、不读私钥）'; return 0; }
   case $1 in
-    preflight) echo "前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、/bundle/dev 冻结、dev2 ${DEV2_FROZEN:+冻结在 }${DEV2_FROZEN:-未冻结}且本版本更新、频道镜像目录与 VM、caddy 钉值、上次发布状态" ;;
+    preflight) echo "前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、/bundle/dev 冻结在 $DEV_FROZEN、dev2 冻结在 $DEV2_FROZEN、频道镜像目录与 VM、caddy 钉值、上次发布状态" ;;
     baseline) echo '记录 Docker 基线（容器、卷、网络、镜像、在用容器启动时间）' ;;
     freeze) echo '冻结发布提交：git archive HEAD（整仓）→ W/source，记 W/source-commit.txt，算指纹，git diff --name-status 对比上次发布的提交' ;;
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
     verify) echo '核心全量 14 项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/migrate/site 测试；INTEG 门禁记录指纹一致且全 0 则复用）+ build:web' ;;
     verify-installer) echo '安装器测试 WORKSTATION_TEST_REAL_COMPOSE=1' ;;
     pf) echo 'pf 制品：TS pf（快照的 build.mjs，两架构同一份字节）与每架构的 AIHub（W/source.tar 的 make dev-build），workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
-    package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security）+ dev2 老格式（私钥只走 stdin）" ;;
-    bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、老格式 ≡ 组件、禁用文案、导出脚本登记' ;;
+    package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security；私钥只走 stdin）" ;;
+    bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、禁用文案、导出脚本登记' ;;
     migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）；面板五步的浏览器 e2e（真 station）' ;;
     base) echo "基础镜像 B（level $BASE_LEVEL）：已存档就核对复用，没有才构建（ARTIFACTS/base/L$BASE_LEVEL/<arch>/oci）" ;;
     images) echo '无种子主机镜像（两个架构）：FROM B + stage 0（stage0 2），门禁 test-in-image.sh --host（真 dev key，8 道含本地测试频道首启），Env 对比，amd64 导出 zstd' ;;
@@ -239,14 +229,11 @@ step_title() {   # step_title STEP [MODE]
     ssh-e2e) echo 'SSH e2e：DinD 真装主机（本次安装器与镜像，本地频道装本版本 Bundle）与自动安装 Docker' ;;
     drill) echo 'arm64 演练（QEMU）：dev.25 镜像的卷被本版本镜像接管（从本地测试频道取 Bundle），离线 revert 后 dev.25 镜像照常启动' ;;
     smoke-bundle) echo "Bundle 冒烟：本次真实签名信封放进本地频道副本；M 镜像（$M_VERSION）主机在线升级到本版本，现有无种子镜像空卷首启直接装本版本（amd64）" ;;
-    publish-legacy) echo '老格式双发：package.mjs 的 legacy/ 三个文件发到 /bundle/dev2，前后断言 /bundle/dev，在线核对' ;;
     stage) echo '分发频道：items.json → 签信封（私钥只走 stdin）→ 用签好的 mac 信封 build 主页 → 一次上传（PROMOTE.json + 文件）' ;;
     gates) echo "安全门（上传的字节）：密钥扫描（签名私钥只走 stdin、嵌套压缩包、按 sha256 缓存）、信任链与信封、knob-audit、APK、vm-check（只读）、无种子镜像（stage0 $STAGE0）" ;;
     rehearse) echo '分发频道：在镜像目录的一次性副本上用同一个 pf-channel 完整 promote、验签、修剪 dry-run、回退演练' ;;
     publish-vm) echo '分发频道：VM 快照 → rsync 到 incoming → promote → 公网 HTTPS 后检查（含 latest 别名 302，失败即 revert，exit 10）→ 镜像目录同步' ;;
     prune-vm) echo '分发频道：VM 与镜像目录 dry-run 删除清单一致、与独立算出的保留集合不相交，再按清单 sha256 确认修剪' ;;
-    smoke-amd64) echo '在线升级冒烟 amd64：上次 full 镜像经本地临时频道升级到本版本（发布前）' ;;
-    smoke-arm64) echo '在线升级冒烟 arm64（QEMU，本地临时频道，发布前）' ;;
     android-smoke) echo '安卓冷启动冒烟（有 APK 时）：同一源码重建核对发布 APK，x86_64 构建装进全新 Redroid，冷启动、主机列表、手动填写进主机页、撤销清凭据、logcat 无崩溃（≤10 分钟）' ;;
     knob-audit) echo '测试开关审计：产品源码的开关全部登记（lib/knobs.tsv），镜像 Env、compose、Mac 启动参数、发布的 JS 不设也不含，APK 的调试状态与可绕过校验的挂钩' ;;
     docker-restore) echo '清理本次 Docker 资源与 builder，核对容器、卷、网络回到基线' ;;
@@ -260,7 +247,7 @@ step_title() {   # step_title STEP [MODE]
 # and end-to-end runs, which only read what earlier steps built. The run then stops before the next other step, with
 # every failed check listed at once.
 keep_going_step() {
-  case $1 in migrate-e2e|smoke-local|ssh-e2e|drill|smoke-amd64|smoke-arm64|smoke-bundle|android-smoke) return 0 ;; *) return 1 ;; esac
+  case $1 in migrate-e2e|smoke-local|ssh-e2e|drill|smoke-bundle|android-smoke) return 0 ;; *) return 1 ;; esac
 }
 # step_limits STEP: "<timeout> <stall>" seconds for dev-release.sh's watchdog (run_watched): the timeout about 3× the
 # step's longest passing run so far (dev.27 steps.tsv, test/fixtures/dev27-steps.tsv; first builds of B or the v0.2.4
@@ -271,10 +258,10 @@ step_limits() {
     base|images|smoke-local|migrate-e2e) echo 3600 900 ;;
     gates) echo 3600 300 ;;
     publish-vm) echo 3600 600 ;;
-    drill|smoke-arm64|mac) echo 2400 900 ;;
-    deps|verify-installer|pf|ssh-e2e|smoke-amd64) echo 1800 600 ;;
+    drill|mac) echo 2400 900 ;;
+    deps|verify-installer|pf|ssh-e2e) echo 1800 600 ;;
     smoke-bundle|android-smoke|secret-scan) echo 1200 600 ;;
-    preflight|freeze|package|bundle-check|caddy|installer|knob-audit|stage|rehearse|publish-legacy|prune-vm|docker-restore) echo 900 300 ;;
+    preflight|freeze|package|bundle-check|caddy|installer|knob-audit|stage|rehearse|prune-vm|docker-restore) echo 900 300 ;;
     baseline|handoff) echo 300 120 ;;
     *) return 1 ;;
   esac
@@ -324,18 +311,8 @@ assert_dev_frozen() {
     manifest_verified "$pubkey" "$root/bundle/dev/$arch" || { echo "/bundle/dev/$arch 的签名不对" >&2; return 1; }
   done
 }
-# assert_newer_than_channel ROOT VERSION: VERSION is strictly newer than ROOT/bundle/CHANNEL/<arch> for both arches
-# (same version = refused: a run never overwrites a published version).
-assert_newer_than_channel() {
-  local root=$1 version=$2 arch cur order
-  for arch in "${ARCHES[@]}"; do
-    cur=$(manifest_version "$root/bundle/$CHANNEL/$arch") || return 1
-    order=$(version_cmp "$version" "$cur") || { echo "版本格式不对：$version / $cur" >&2; return 1; }
-    [[ $order == 1 ]] || { echo "版本 $version 不比 /bundle/$CHANNEL/$arch 当前的 $cur 新（不允许同号覆盖或回退）" >&2; return 1; }
-  done
-}
-# assert_dev2_frozen ROOT [WANT]: ROOT/bundle/CHANNEL/<arch> is WANT (default DEV2_FROZEN) for both arches (preflight,
-# once dev2 is frozen: it must still serve the last version published there).
+# assert_dev2_frozen ROOT [WANT]: ROOT/bundle/CHANNEL/<arch> is WANT (default DEV2_FROZEN) for both arches (preflight:
+# it must still serve the last version published there).
 assert_dev2_frozen() {
   local root=$1 want=${2:-$DEV2_FROZEN} arch got
   for arch in "${ARCHES[@]}"; do
@@ -343,33 +320,6 @@ assert_dev2_frozen() {
     [[ $got == "$want" ]] || { echo "/bundle/$CHANNEL/$arch 是 $got，冻结值是 $want" >&2; return 1; }
   done
 }
-# publish_action DEST RELEASE VERSION: what publishing RELEASE (a signed release/<channel>/<arch> dir of VERSION) into
-# DEST (public/bundle/<channel>/<arch>) means. Prints "publish" (DEST is older), "skip" (DEST already serves the very
-# same bytes: a resumed publish) or fails (DEST is VERSION with other bytes, or newer).
-publish_action() {
-  local dest=$1 release=$2 version=$3 cur order archive item
-  cur=$(manifest_version "$dest") || return 1
-  order=$(version_cmp "$version" "$cur") || return 1
-  archive=$(jq -er .archive "$release/manifest.json") || { echo "$release/manifest.json 没有 archive" >&2; return 1; }
-  case $order in
-    1)
-      if [[ -e $dest/$archive ]] && ! cmp -s "$dest/$archive" "$release/$archive"; then
-        echo "$dest/$archive 已存在且内容不同，拒绝覆盖" >&2; return 1
-      fi
-      echo publish ;;
-    0)
-      for item in "$archive" manifest.sig manifest.json; do
-        cmp -s "$dest/$item" "$release/$item" || { echo "$dest 已是 $version 但 $item 不同，拒绝同号覆盖" >&2; return 1; }
-      done
-      echo skip ;;
-    *) echo "$dest 当前 $cur 比 $version 新，拒绝回退" >&2; return 1 ;;
-  esac
-}
-
-# extra_hop BOOT BEFORE VERSION: BEFORE (what /bundle/CHANNEL served before this release) when a host seeded with BOOT
-# first updates online to it, as the owners' hosts did between two full releases; nothing when BEFORE is BOOT or VERSION.
-# smoke.sh adds it as a hop, drill.sh as the drill that replays the owner's Mac.
-extra_hop() { [[ $2 == "$1" || $2 == "$3" ]] || printf '%s\n' "$2"; }
 
 # ---------------------------------------------------------------- the Mac package's UPGRADE.md
 # upgrade_template DIR VERSION: DIR/UPGRADE-<VERSION>.md when this release has its own notes, else DIR/UPGRADE.md.
@@ -772,13 +722,6 @@ need_context() {
 }
 
 # ---------------------------------------------------------------- snapshot and Docker helpers
-# dev2_takes_bundle APPS: the product tree's Bundle can still go to /bundle/dev2. A dev.22–25 runtime runs a Bundle's
-# station/src.ts and `pf supervise` itself; a Bundle of the TS pf (APPS/workstation/bundle/build-station.mjs builds its
-# station.mjs; src.ts is a placeholder) would leave those hosts without a station (CONTRACT 附录 D6): freeze dev2 first.
-dev2_takes_bundle() {
-  [[ -n $DEV2_FROZEN || ! -e $1/workstation/bundle/build-station.mjs ]] ||
-    { echo "TS pf 的 Bundle（station.mjs）不能双发 /bundle/$CHANNEL：dev.22–25 的运行时执行 station/src.ts 与 pf supervise（CONTRACT 附录 D6），先冻结 dev2（DEV2_FROZEN）"; return 1; }
-}
 aihub_digest() { grep " $2/aihub\$" "$1/SHA256SUMS" | cut -d ' ' -f1; }   # aihub_digest ARTIFACT_DIR ARCH: <arch>/aihub's sha256
 prune_find_args() {   # the find(1) arguments (run from the snapshot's root) that skip PRUNE_NAMES and PRUNE_PATHS
   local first=1 name
