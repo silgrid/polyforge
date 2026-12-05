@@ -1,7 +1,7 @@
-// carries: apps/workstation/service/workflows.ts apps/workstation/service/pi-extensions/workflow-author/index.ts
+// carries: apps/workstation/service/workflows.ts apps/workstation/service/pi-extensions/workflow-author/index.ts apps/workstation/service/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import type { Data } from '../http.ts';
 import { authorBridge, authorTools, createWorkflows } from '../workflows.ts';
 import { serveRoute, stubScope } from './data-routes.ts';
-import { fixturePf } from './pf-fixture.ts';
+import { fakeStation, ok } from './station-fake.ts';
 
 const origin = 'https://station.test';
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -26,38 +26,47 @@ async function lane(dir: string, files: Record<string, string>) {
 
 const yaml = (name: string, extra = '') =>
   `contract: 1\nname: ${name}\ndescription: ${name} lane\nsteps:\n  - id: work\n    budget: { wall_minutes: 30 }\n${extra}`;
+/** A lane pf refuses to load: it targets a contract this pf does not implement (WFC-101 at line 1). */
+const broken = (name: string) => yaml(name).replace('contract: 1', 'contract: 2');
+/** A step definition pf takes (its front matter names it and says what it does). */
+const definition = (name: string, body: string) => `---\nname: ${name}\ndescription: ${name} step\n---\n${body}\n`;
+/** A test scenario pf runs: a work item whose acceptance criterion the `work` step carries, and the expected end. */
+const scenario = (name: string, final = 'completed') =>
+  `name: ${name}\nwork_item:\n  goal: the work\n  body: |\n    ## Acceptance\n    - AC1 the work is done — carried by work\nexpect:\n  final: ${final}\n`;
 
 /**
- * A host with one registered workspace `ws` (and an unregistered `other`), a built-in lane root holding `develop` and
- * `_shared`, the fake pf, and the workflows route served alone. `custom` is a user lane of ws already published by hand.
+ * A host with one registered workspace `ws` (and an unregistered `other`), a built-in lane root holding `develop`,
+ * `_shared` and `_authoring`, and the workflows route served alone over the in-process station (test/station-fake.ts):
+ * pf's own workflows validate, check, show and simulate judge the lanes, the station's status names the built-in lane
+ * root, and the Cell `cell-a` maps ws to the project `app` (its AIHub answers the queue from `queue`,
+ * `<profile>/<project>/<status>` → items). The Host's [step_tiers] default row gives every step a model. `custom` is a
+ * user lane of ws already published by hand.
  */
-async function fixture(t: TestContext, options: { queue?: Record<string, unknown[]>; daemonDown?: boolean; unavailable?: boolean;
-  extension?: string } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'pf-workflows-'));
+async function fixture(t: TestContext, options: { queue?: Record<string, unknown[]>; extension?: string } = {}) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-workflows-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const ws = join(root, 'ws');
   const other = join(root, 'other');
   const state = join(root, 'state');
   const builtin = join(root, 'release', 'workflows');
-  const bin = join(root, 'bin', 'pf');
-  await mkdir(join(root, 'bin'), { recursive: true });
-  await mkdir(state);
-  await mkdir(other);
-  await copyFile(new URL('./fixtures/pf-workflows.mjs', import.meta.url), bin);
-  await chmod(bin, 0o700);
-  const setFixture = (extra: Record<string, unknown> = {}) => writeFile(join(root, 'bin', 'pf-workflows-fixture.json'),
-    JSON.stringify({ builtin, queue: options.queue ?? {}, daemonDown: options.daemonDown, unavailable: options.unavailable, ...extra }));
-  await setFixture();
-  await lane(join(builtin, 'develop'), { 'workflow.yaml': yaml('develop', '  - id: review\n    skill: lint\n'), 'README.md': '# develop\n',
-    'fragments/notes.md': 'notes\n', 'assets/logo.png': 'binary?' });
-  await lane(join(builtin, '_shared'), { 'steps/work.md': '---\nname: work\ndescription: shared work\n---\nShared work.\n',
-    'steps/review.md': '---\nname: review\ndescription: r\n---\nReview.\n', 'skills/lint.md': '---\nname: lint\n---\nLint.\n' });
+  for (const dir of [ws, other, state]) await mkdir(dir);
+  const station = fakeStation({ root: join(root, 'station'), cells: { default: { toml: '[step_tiers]\ndefault = ["pi:fixture/swift"]' },
+    'cell-a': { server: 'http://cell-a.hub.invalid:1', workspaces: { [ws]: ['app'] } } } });
+  station.route('GET', '/status', ok({ version: 'dev', daemon_id: 'fake-station', workflows_dir: builtin, queue: {}, jobs: [] }));
+  station.hub('GET', '/api/v1/work-items/summary', req => {
+    const items = options.queue?.[`${req.profile}/${req.query.get('project')}/${req.query.get('status')}`] ?? [];
+    return ok({ items, next_cursor: '', total: items.length });
+  });
+  await lane(join(builtin, 'develop'), { 'workflow.yaml': yaml('develop', '  - id: review\n    skill: lint\n').replace('id: work', 'id: plan'),
+    'README.md': '# develop\n', 'fragments/notes.md': 'notes\n', 'assets/logo.png': 'binary?' });
+  await lane(join(builtin, '_shared'), { 'steps/plan.md': '---\nname: plan\ndescription: shared plan\n---\nShared plan.\n',
+    'steps/review.md': '---\nname: review\ndescription: r\n---\nReview.\n', 'skills/lint.md': '---\nname: lint\ndescription: lint\ncommands: []\n---\nLint.\n' });
   await lane(join(builtin, '_authoring'), { 'SKILL.md': '---\nname: workflow-authoring\n---\nAUTHORING-SKILL-BODY\n' });
-  await lane(join(ws, '.polyforge', 'workflows', 'custom'), { 'workflow.yaml': yaml('custom'), 'steps/work.md': '---\nname: work\n---\nCustom.\n' });
+  await lane(join(ws, '.polyforge', 'workflows', 'custom'), { 'workflow.yaml': yaml('custom'), 'steps/work.md': definition('work', 'Custom.') });
   const frames: Data[] = [];
   const sessions = { list: new Map<string, string>(), busy: new Set<string>(), dropped: [] as string[] };
   const { scope } = stubScope([{ workspace: ws, profile: 'cell-a', project: 'app' }], [ws]);
-  const workflows = createWorkflows({ state, pf: fixturePf(bin), extension: 'extension' in options ? options.extension : extension,
+  const workflows = createWorkflows({ state, pf: station.pf, extension: 'extension' in options ? options.extension : extension,
     registered: () => [{ path: ws, name: 'ws' }], scope,
     broadcast: frame => frames.push(frame),
     sessions: {
@@ -67,17 +76,15 @@ async function fixture(t: TestContext, options: { queue?: Record<string, unknown
       drop: id => { sessions.list.delete(id); sessions.dropped.push(id); },
     } });
   const served = await serveRoute(t, workflows.handle);
-  const calls = async () => (await readFile(join(root, 'bin', 'pf-workflows-calls.jsonl'), 'utf8').catch(() => ''))
-    .trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as { argv: string[]; cwd: string });
   const q = (path: string) => `${path}${path.includes('?') ? '&' : '?'}workspace=${encodeURIComponent(ws)}`;
   const create = async (body: Record<string, unknown>) => served.raw('/api/workflow-drafts', { method: 'POST', body: { workspace: ws, ...body } });
-  return { root, ws, other, state, builtin, bin, frames, sessions, workflows, served, calls, q, create, setFixture };
+  return { root, ws, other, state, builtin, station, frames, sessions, workflows, served, q, create };
 }
 
 test('the list names the built-in and custom lanes of a workspace with their validate verdicts and drafts', async t => {
   const f = await fixture(t);
-  await lane(join(f.ws, '.polyforge', 'workflows', 'develop'), { 'workflow.yaml': yaml('develop') });
-  await lane(join(f.ws, '.polyforge', 'workflows', 'broken'), { 'workflow.yaml': `${yaml('broken')}# BROKEN\n` });
+  await lane(join(f.ws, '.polyforge', 'workflows', 'develop'), { 'workflow.yaml': yaml('develop'), 'steps/work.md': definition('work', 'Work.') });
+  await lane(join(f.ws, '.polyforge', 'workflows', 'broken'), { 'workflow.yaml': broken('broken'), 'steps/work.md': definition('work', 'Work.') });
   const draft = await f.create({ name: 'notes', from: { source: 'blank' } });
   assert.equal(draft.status, 201, JSON.stringify(draft.body));
   const list = await f.served.raw(f.q('/api/workflows'));
@@ -92,16 +99,18 @@ test('the list names the built-in and custom lanes of a workspace with their val
   // An unregistered workspace is a 404, a missing one a 400.
   assert.equal((await f.served.raw(`/api/workflows?workspace=${encodeURIComponent(f.other)}`)).status, 404);
   assert.equal((await f.served.raw('/api/workflows')).status, 400);
-  // pf runs in the workspace.
-  assert.ok((await f.calls()).filter(call => call.argv.includes('workflows')).every(call => call.cwd === f.ws));
 });
 
-test('the list says why when the daemon is down and still lists the validated lane set', async t => {
-  const f = await fixture(t, { daemonDown: true });
+test('the list says why when the engine is down: no lane set to judge or list, the drafts still listed', async t => {
+  const f = await fixture(t);
+  const draft = await f.create({ name: 'notes', from: { source: 'blank' } });
+  assert.equal(draft.status, 201, JSON.stringify(draft.body));
+  f.station.down();
   const list = await f.served.raw(f.q('/api/workflows'));
   assert.equal(list.status, 200);
-  assert.match(list.body.issue, /daemon/);
-  assert.deepEqual(list.body.builtin.map((row: Data) => [row.name, row.steps, row.ok]), [['develop', null, true]]);
+  assert.match(list.body.issue, /daemon is not reachable/);
+  assert.deepEqual([list.body.builtin, list.body.custom, list.body.workflowsDir], [[], [], null]);
+  assert.deepEqual(list.body.drafts.map((row: Data) => row.lane), ['notes']);
 });
 
 test('a lane detail carries pf show, the lane texts and every step definition and skill', async t => {
@@ -111,8 +120,8 @@ test('a lane detail carries pf show, the lane texts and every step definition an
   assert.equal(detail.body.show.name, 'develop');
   assert.equal(detail.body.texts['README.md'], '# develop\n');
   assert.equal(detail.body.texts['fragments/notes.md'], 'notes\n');
-  assert.deepEqual(detail.body.definitions.work, { from: 'shared', text: '---\nname: work\ndescription: shared work\n---\nShared work.\n' });
-  assert.deepEqual(detail.body.skills.review, { name: 'lint', from: 'shared', text: '---\nname: lint\n---\nLint.\n' });
+  assert.deepEqual(detail.body.definitions.plan, { from: 'shared', text: '---\nname: plan\ndescription: shared plan\n---\nShared plan.\n' });
+  assert.deepEqual(detail.body.skills.review, { name: 'lint', from: 'shared', text: '---\nname: lint\ndescription: lint\ncommands: []\n---\nLint.\n' });
   assert.equal((await f.served.raw(f.q('/api/workflows/nope'))).status, 404);
   assert.equal((await f.served.raw(f.q('/api/workflows/..%2Fx'))).status, 404);
 });
@@ -132,11 +141,6 @@ test('a draft is a mirror-layout lane whose rev 1 is its source; names may not s
   // The rev lives in the mirror layout pf judges as a user lane of `<draft>/rev/1/ws`.
   const mirror = join(f.state, 'workflows', 'drafts', id, 'rev', '1', 'ws', '.polyforge', 'workflows', 'notes');
   assert.ok((await stat(join(mirror, 'workflow.yaml'))).isFile());
-  // pf judged a staged copy in the same mirror layout before it became rev 1.
-  const staged = new RegExp(`^${join(f.state, 'workflows', 'drafts', id)}/\\.stage-\\w+/ws/\\.polyforge/workflows/notes$`);
-  const validate = (await f.calls()).find(call => call.argv.includes('validate') && staged.test(call.argv.at(-1)!));
-  assert.ok(validate, 'pf validated the staged mirror directory');
-  assert.equal(validate.cwd, f.ws);
   // The rev carries pf show of its mirror (the editor's DAG and step inspector read it).
   assert.equal(blank.body.rev.show.name, 'notes');
   assert.equal(blank.body.rev.show.dir, mirror);
@@ -183,7 +187,7 @@ test('a patch is judged on a copy: only a passing one advances the rev; a stale 
 
   const good = await patch({ baseRev: 1, note: '加一步', files: [
     { path: 'workflow.yaml', op: 'edit', edits: [{ oldText: '  - id: work\n', newText: '  - id: draft\n    budget: { wall_minutes: 10 }\n  - id: work\n' }] },
-    { path: 'steps/draft.md', op: 'create', text: '---\nname: draft\n---\nDraft.\n' }] });
+    { path: 'steps/draft.md', op: 'create', text: definition('draft', 'Draft.') }] });
   assert.equal(good.status, 200, JSON.stringify(good.body));
   assert.equal(good.body.rev.rev, 2);
   assert.equal(good.body.rev.author, 'owner');
@@ -210,13 +214,13 @@ test('a patch is judged on a copy: only a passing one advances the rev; a stale 
   assert.deepEqual(same.body.findings.map((finding: Data) => finding.code), ['WFS-EMPTY']);
 
   // The loader refuses: its WFC errors come back with lane-relative files, and the rev stays.
-  const broken = await patch({ baseRev: 2, note: 'oops', files: [{ path: 'workflow.yaml', op: 'edit', edits: [{ oldText: 'contract: 1', newText: 'contract: 1 # BROKEN' }] }] });
-  assert.equal(broken.status, 422);
-  assert.deepEqual(broken.body.findings.map((finding: Data) => [finding.code, finding.file, finding.line, finding.severity, finding.rule]),
-    [['WFC-150', 'workflow.yaml', 1, 'error', 'load']]);
-  assert.equal(broken.body.head, 2);
-  // The authoring lint refuses too.
-  const lint = await patch({ baseRev: 2, files: [{ path: 'workflow.yaml', op: 'edit', edits: [{ oldText: 'contract: 1', newText: 'contract: 1 # LINTERR' }] }] });
+  const refused = await patch({ baseRev: 2, note: 'oops', files: [{ path: 'workflow.yaml', op: 'edit', edits: [{ oldText: 'contract: 1', newText: 'contract: 2' }] }] });
+  assert.equal(refused.status, 422);
+  assert.deepEqual(refused.body.findings.map((finding: Data) => [finding.code, finding.file, finding.line, finding.severity, finding.rule]),
+    [['WFC-101', 'workflow.yaml', 1, 'error', 'load']]);
+  assert.equal(refused.body.head, 2);
+  // The authoring lint refuses too: a step without its budget.
+  const lint = await patch({ baseRev: 2, files: [{ path: 'workflow.yaml', op: 'edit', edits: [{ oldText: '    budget: { wall_minutes: 30 }\n', newText: '' }] }] });
   assert.equal(lint.status, 422);
   assert.deepEqual(lint.body.findings.filter((finding: Data) => finding.severity === 'error').map((finding: Data) => finding.code), ['WFL-191']);
   assert.deepEqual(f.frames.at(-1), { type: 'workflow-draft', draftId: id, workspace: f.ws, lane: 'notes', change: 'rejected', head: 2, author: 'owner' });
@@ -224,12 +228,12 @@ test('a patch is judged on a copy: only a passing one advances the rev; a stale 
   const view = await f.served.raw(`/api/workflow-drafts/${id}`);
   assert.equal(view.body.draft.head, 2);
   assert.deepEqual(view.body.revs.map((rev: Data) => [rev.rev, rev.author, rev.ok]), [[1, 'import', true], [2, 'owner', true]]);
-  assert.equal(view.body.rejected.findings[0].code, 'WFL-191');
+  assert.deepEqual(view.body.rejected.findings.filter((finding: Data) => finding.severity === 'error').map((finding: Data) => finding.code), ['WFL-191']);
   assert.deepEqual((await readdir(join(f.state, 'workflows', 'drafts', id))).sort(), ['draft.json', 'rejected.json', 'rev']);
   // An older rev reads as it was; a later good patch clears the rejection.
   assert.equal((await f.served.raw(`/api/workflow-drafts/${id}?rev=1`)).body.rev.files.length, 3);
-  const later = await patch({ baseRev: 2, files: [{ path: 'steps/draft.md', op: 'delete' }] });
-  assert.equal(later.status, 200);
+  const later = await patch({ baseRev: 2, files: [{ path: 'README.md', op: 'replace', text: '# notes v2\n' }] });
+  assert.equal(later.status, 200, JSON.stringify(later.body));
   assert.equal((await f.served.raw(`/api/workflow-drafts/${id}`)).body.rejected, null);
   assert.equal((await f.served.raw('/api/workflow-drafts/0123456789abcdef')).status, 404);
 });
@@ -246,11 +250,13 @@ test('a draft over its total size is refused', async t => {
 test('the validator unavailable refuses a patch with 503 and leaves the rev', async t => {
   const f = await fixture(t);
   const id = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
-  await f.setFixture({ unavailable: true });
+  // No engine runs: pf has no built-in lane set to judge a user lane over.
+  f.station.down();
   const reply = await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 1, files: [{ path: 'README.md', op: 'replace', text: 'y\n' }] } });
   assert.equal(reply.status, 503);
   assert.equal(reply.body.code, 'validator-unavailable');
-  await f.setFixture();
+  assert.match(reply.body.error, /no lane set/);
+  f.station.up();
   assert.equal((await f.served.raw(`/api/workflow-drafts/${id}`)).body.draft.head, 1);
 });
 
@@ -262,25 +268,26 @@ test('simulate runs pf on the rev mirror, stores the result with the rev and rep
   assert.equal(auto.body.ok, true);
   assert.equal(auto.body.rev, 1);
   assert.deepEqual(auto.body.simulate.scenarios.map((run: Data) => run.name), ['auto:all-green']);
+  // pf ran the rev's mirror directory.
   const mirror = join(f.state, 'workflows', 'drafts', id, 'rev', '1', 'ws', '.polyforge', 'workflows', 'notes');
-  assert.deepEqual((await f.calls()).filter(call => call.argv.includes('simulate')).at(-1)!.argv, ['--json', 'workflows', 'simulate', mirror, '--auto']);
+  assert.equal(auto.body.simulate.dir, mirror);
   assert.equal((await f.served.raw(`/api/workflow-drafts/${id}`)).body.rev.simulate.scenarios.length, 1);
   assert.equal(f.frames.at(-1)!.change, 'simulated');
 
   const upsert = await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 1,
-    files: [{ path: 'tests/red.yaml', op: 'create', text: 'name: red\n# EXPECTFAIL\n' }, { path: 'tests/green.yaml', op: 'create', text: 'name: green\n' }] } });
-  assert.equal(upsert.status, 200);
+    files: [{ path: 'tests/red.yaml', op: 'create', text: scenario('red', 'blocked') }, { path: 'tests/green.yaml', op: 'create', text: scenario('green') }] } });
+  assert.equal(upsert.status, 200, JSON.stringify(upsert.body));
   const all = await f.served.raw(`/api/workflow-drafts/${id}/simulate`, { method: 'POST', body: { auto: false } });
   assert.equal(all.body.ok, false);
   assert.deepEqual(all.body.simulate.scenarios.map((run: Data) => [run.name, run.ok]), [['green', true], ['red', false]]);
   const one = await f.served.raw(`/api/workflow-drafts/${id}/simulate`, { method: 'POST', body: { scenario: 'tests/green.yaml', auto: false } });
   assert.equal(one.body.ok, true);
   const mirror2 = join(f.state, 'workflows', 'drafts', id, 'rev', '2', 'ws', '.polyforge', 'workflows', 'notes');
-  assert.deepEqual((await f.calls()).filter(call => call.argv.includes('simulate')).at(-1)!.argv,
-    ['--json', 'workflows', 'simulate', mirror2, '--scenario', join(mirror2, 'tests', 'green.yaml')]);
+  assert.deepEqual(one.body.simulate.scenarios.map((run: Data) => run.file), [join(mirror2, 'tests', 'green.yaml')]);
   assert.equal((await f.served.raw(`/api/workflow-drafts/${id}/simulate`, { method: 'POST', body: { scenario: '../x.yaml' } })).status, 400);
   assert.equal((await f.served.raw(`/api/workflow-drafts/${id}/simulate`, { method: 'POST', body: { rev: 1, auto: false } })).status, 400);
-  await f.setFixture({ simulateCrash: true });
+  // The rev no longer loads (its mirror changed on disk): pf refuses to run it.
+  await writeFile(join(mirror2, 'workflow.yaml'), broken('notes'));
   const crash = await f.served.raw(`/api/workflow-drafts/${id}/simulate`, { method: 'POST', body: {} });
   assert.equal(crash.status, 200);
   assert.deepEqual([crash.body.ok, crash.body.simulate], [false, null]);
@@ -294,7 +301,7 @@ test('the list gives each lane its step ids and marks a draft whose head is the 
   const id = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
   const list = async () => (await f.served.raw(f.q('/api/workflows'))).body;
   let body = await list();
-  assert.deepEqual(body.builtin.map((row: Data) => [row.name, row.stepIds]), [['develop', ['work', 'review']]]);
+  assert.deepEqual(body.builtin.map((row: Data) => [row.name, row.stepIds]), [['develop', ['plan', 'review']]]);
   assert.deepEqual(body.custom.map((row: Data) => [row.name, row.stepIds]), [['custom', ['work']]]);
   assert.deepEqual(body.drafts.map((row: Data) => [row.id, row.matchesPublished]), [[id, false]]);
 
@@ -320,7 +327,7 @@ test('publishing needs the reviewed script contents and lands the rev atomically
   const id = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
   const script = 'print("lint")\n';
   const patched = await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 1,
-    files: [{ path: 'scripts/lint.py', op: 'create', text: script }, { path: 'workflow.yaml', op: 'edit', edits: [{ oldText: '    budget', newText: '    hub: { verbs: [wrap] }\n    budget' }] }] } });
+    files: [{ path: 'scripts/lint.py', op: 'create', text: script }, { path: 'workflow.yaml', op: 'edit', edits: [{ oldText: '    budget', newText: '    hub: { verbs: [get] }\n    budget' }] }] } });
   assert.equal(patched.status, 200, JSON.stringify(patched.body));
 
   const preview = await f.served.raw(`/api/workflow-drafts/${id}/publish`);
@@ -329,7 +336,7 @@ test('publishing needs the reviewed script contents and lands the rev atomically
   assert.equal(preview.body.refusal, null);
   assert.equal(preview.body.rev, 2);
   assert.deepEqual(preview.body.review.map((item: Data) => [item.kind, item.path, item.sha256 ?? item.value, item.text]),
-    [['script', 'scripts/lint.py', sha(script), script], ['key', 'steps[0].hub.verbs', 'wrap', undefined]]);
+    [['key', 'steps[0](work).hub.verbs', 'get', undefined], ['script', 'scripts/lint.py', sha(script), script]]);
   assert.deepEqual(preview.body.target, { exists: false, contentHash: null, version: null, editing: false });
   assert.deepEqual(preview.body.diff.map((file: Data) => [file.path, file.status]),
     [['README.md', 'added'], ['scripts/lint.py', 'added'], ['steps/work.md', 'added'], ['workflow.yaml', 'added']]);
@@ -386,7 +393,7 @@ test('a publish whose rev fails the checks now, or that would take another lane,
   const f = await fixture(t);
   const copy = await f.create({ name: 'my-develop', from: { source: 'builtin', lane: 'develop' } });
   await writeFile(join(f.state, 'workflows', 'drafts', copy.body.draft.id, 'rev', '1', 'ws', '.polyforge', 'workflows', 'my-develop', 'workflow.yaml'),
-    `${yaml('my-develop')}# LINTERR\n`);
+    yaml('my-develop').replace('id: work', 'id: plan').replace('    budget: { wall_minutes: 30 }\n', ''));
   const preview = await f.served.raw(`/api/workflow-drafts/${copy.body.draft.id}/publish`);
   assert.equal(preview.body.ok, false);
   assert.match(preview.body.refusal, /校验/);
@@ -429,9 +436,10 @@ test('deleting a custom lane lists its unfinished work items, needs the confirma
   assert.deepEqual(preview.body.workItems.map((row: Data) => [row.id, row.status, row.profile, row.project]),
     [['wi_1', 'queued', 'cell-a', 'app'], ['wi_3', 'blocked', 'cell-a', 'app']]);
   assert.deepEqual(preview.body.queueIssues, []);
-  const queueCalls = (await f.calls()).filter(call => call.argv.includes('queue'));
-  assert.deepEqual(queueCalls.map(call => call.argv.slice(0, 2)), Array(4).fill(['--profile', 'cell-a']));
-  assert.deepEqual(queueCalls.map(call => call.argv[call.argv.indexOf('--status') + 1]).sort(), ['blocked', 'paused', 'queued', 'running']);
+  // One summary read per unfinished status, through the Cell that maps the workspace.
+  const reads = f.station.seen.filter(line => line.includes('/aihub/api/v1/work-items/summary'));
+  assert.deepEqual(reads.map(line => line.split('|')[0]), Array(4).fill('cell-a'));
+  assert.deepEqual(reads.map(line => new URLSearchParams(line.slice(line.indexOf('?') + 1)).get('status')).sort(), ['blocked', 'paused', 'queued', 'running']);
 
   const remove = (expect: string, headers: Record<string, string> = { origin }) =>
     f.served.raw(f.q(`/api/workflows/custom?expect=${expect}`), { method: 'DELETE', headers });
@@ -479,14 +487,14 @@ test('the diff route compares two revs or a rev with the published lane', async 
   const f = await fixture(t);
   const id = (await f.create({ name: 'custom', from: { source: 'workspace', lane: 'custom' } })).body.draft.id;
   await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 1,
-    files: [{ path: 'steps/work.md', op: 'replace', text: '---\nname: work\n---\nChanged.\n' }, { path: 'README.md', op: 'create', text: 'r\n' }] } });
+    files: [{ path: 'steps/work.md', op: 'replace', text: definition('work', 'Changed.') }, { path: 'README.md', op: 'create', text: 'r\n' }] } });
   const published = await f.served.raw(`/api/workflow-drafts/${id}/diff`);
   assert.equal(published.status, 200);
   assert.equal(published.body.from, 'published');
   assert.equal(published.body.to, 2);
   assert.deepEqual(published.body.files.map((file: Data) => [file.path, file.status, file.added, file.removed]),
     [['README.md', 'added', 1, 0], ['steps/work.md', 'modified', 1, 1]]);
-  assert.equal(published.body.files[1].patch, '@@ -1,4 +1,4 @@\n ---\n name: work\n ---\n-Custom.\n+Changed.');
+  assert.equal(published.body.files[1].patch, '@@ -2,4 +2,4 @@\n name: work\n description: work step\n ---\n-Custom.\n+Changed.');
   const revs = await f.served.raw(`/api/workflow-drafts/${id}/diff?from=2&to=1`);
   assert.deepEqual(revs.body.files.map((file: Data) => [file.path, file.status]), [['README.md', 'removed'], ['steps/work.md', 'modified']]);
   const empty = await f.served.raw(`/api/workflow-drafts/${id}/diff?from=empty&to=1`);
@@ -503,8 +511,8 @@ test('the wf_* bridge reads the draft and the built-in tree, patches through the
   assert.match(listed.text, /^草稿 notes · rev 1/);
   assert.match(listed.text, /steps\/work\.md/);
   assert.match((await call('wf_list', { path: 'builtin' })).text, /develop/);
-  assert.match((await call('wf_list', { path: '_shared/steps' })).text, /work\.md/);
-  assert.equal((await call('wf_read', { path: '_shared/steps/work.md' })).text, '---\nname: work\ndescription: shared work\n---\nShared work.\n');
+  assert.match((await call('wf_list', { path: '_shared/steps' })).text, /plan\.md/);
+  assert.equal((await call('wf_read', { path: '_shared/steps/plan.md' })).text, '---\nname: plan\ndescription: shared plan\n---\nShared plan.\n');
   assert.equal((await call('wf_read', { path: 'builtin/develop/README.md' })).text, '# develop\n');
   assert.match((await call('wf_read', { path: 'workflow.yaml' })).text, /^contract: 1/);
   for (const path of ['builtin/../../../etc/passwd', '_shared/../../../etc/passwd', '../draft.json', '/etc/passwd', 'builtin/develop/../../_authoring/../../../x']) {
@@ -523,13 +531,13 @@ test('the wf_* bridge reads the draft and the built-in tree, patches through the
   assert.equal(ok.ok, true);
   assert.match(ok.text, /^rev 2 → 3 ✓/);
   assert.deepEqual(ok.details, { kind: 'workflow-patch', draftId: id, accepted: true, rev: 3, findings: [{ code: 'WFL-164', file: 'workflow.yaml',
-    message: 'the lane requires acceptance and has no test scenario', severity: 'warning', rule: 'S6' }] });
+    message: 'the lane requires acceptance and has no test scenario (tests/<name>.yaml): no criterion\'s carrier was judged', severity: 'warning', rule: 'S6' }] });
   assert.deepEqual(f.frames.at(-1), { type: 'workflow-draft', draftId: id, workspace: f.ws, lane: 'notes', change: 'rev', head: 3, author: 'ai' });
-  const rejected = await call('wf_apply_patch', { base_rev: 3, note: 'x', files: [{ path: 'workflow.yaml', op: 'edit', edits: [{ oldText: 'contract: 1', newText: 'contract: 1 # BROKEN' }] }] });
-  assert.match(rejected.text, /^被拒（rev 仍为 3）：1 个错误\nWFC-150 workflow\.yaml:1 steps\[0\] — broken fixture/);
+  const rejected = await call('wf_apply_patch', { base_rev: 3, note: 'x', files: [{ path: 'workflow.yaml', op: 'edit', edits: [{ oldText: 'contract: 1', newText: 'contract: 2' }] }] });
+  assert.match(rejected.text, /^被拒（rev 仍为 3）：1 个错误\nWFC-101 workflow\.yaml:1 contract — the lane targets contract 2/);
   assert.equal(rejected.details.accepted, false);
   assert.match((await call('wf_apply_patch', { base_rev: 1, files: [{ path: 'README.md', op: 'replace', text: 'z' }] })).text, /^冲突：草稿已是 rev 3/);
-  const test1 = await call('wf_test_upsert', { base_rev: 3, name: 'green', yaml: 'name: green\n' });
+  const test1 = await call('wf_test_upsert', { base_rev: 3, name: 'green', yaml: scenario('green') });
   assert.match(test1.text, /^rev 3 → 4 ✓/);
   assert.equal((await call('wf_test_upsert', { base_rev: 4, name: '../x', yaml: 'x' })).ok, false);
   assert.match((await call('wf_validate')).text, /^rev 4：校验通过/);

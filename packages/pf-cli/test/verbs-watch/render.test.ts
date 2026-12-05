@@ -32,6 +32,19 @@ test('TestOnceNamesTheWIBySlug', T, () => {
   assert.match(formatOnce(snap, now, 8), /^step: {7}grill \(in_progress, running 4m12s\)$/m);
 });
 
+test('the step line names a running age only while the step runs (G9: "merge (done, running 2m18s)")', T, () => {
+  const s = running('wi_1', 'merge');
+  s.execution!.workflow_status = 'completed';
+  s.execution!.steps!.merge!.status = 'done';
+  assert.match(formatOnce(s, now, 8), /^step: {7}merge \(done\)$/m);
+  // a blocked workflow parks its in_progress step: waiting on the owner, not running
+  s.execution!.workflow_status = 'blocked';
+  s.execution!.steps!.merge!.status = 'in_progress';
+  assert.match(formatOnce(s, now, 8), /^step: {7}merge \(in_progress\)$/m);
+  s.execution!.workflow_status = 'running';
+  assert.match(formatOnce(s, now, 8), /^step: {7}merge \(in_progress, running 4m12s\)$/m);
+});
+
 test('TestSubmittedButUnregisteredWIShowsQueuedNotAnError', T, () => {
   const snap: protocol.WatchSnapshot = { work_item: 'wi_1', known: false, events: null, last_seq: 0 };
   const once = formatOnce(snap, new Date(), 8);
@@ -121,7 +134,10 @@ test('render.go edges: ages, the 60-rune cut, safeID, the overlay event suffix, 
   const out = formatOnce(s, now, 2);
   assert.match(out, /^holder: {5}m_1_$/m);
   assert.match(out, /^last signal: 2h02m ago$/m); // 7325 s
-  assert.match(out, /^step: {7}build \(in_progress, running 0s\)$/m); // a start after now: 0s
+  // the workflow is not running (its status is the 70-x edge): the step line carries no running age
+  assert.match(out, /^step: {7}build \(in_progress\)$/m);
+  s.execution!.workflow_status = 'running';
+  assert.match(formatOnce(s, now, 2), /^step: {7}build \(in_progress, running 0s\)$/m); // a start after now: 0s
   assert.match(out, new RegExp(`^workflow: {3}${'x'.repeat(60)}…$`, 'm'));
   assert.match(out, new RegExp(`^status: {5}${'x'.repeat(60)}…$`, 'm'));
   assert.ok(out.endsWith('events:\n  #2 2026-10-12T10:00:00Z b\n  #3 t override_set step=build aspect=models value=m1 by=u\n'), out);

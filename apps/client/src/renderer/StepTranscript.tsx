@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { TranscriptEntry, TranscriptPage, TranscriptRead } from '../shared/jobs-wire.ts';
+import { whenShown } from './poll.ts';
 import { Button, ErrorDetail } from './ui/index.ts';
 import './step-transcript.css';
 
@@ -154,7 +155,8 @@ export function StepTranscript({ source, step, startable = false }: { source: Tr
     let initial: ReadonlySet<number> | undefined;
     let started = false;
     setView({ entries, loading: true });
-    const schedule = (ms: number) => { timer = window.setTimeout(() => { timer = undefined; void load(); }, ms); };
+    // The next read once `ms` passed, deferred while the page is hidden (poll.ts).
+    const schedule = (ms: number) => { timer = window.setTimeout(() => { timer = undefined; whenShown(() => void load(), controller.signal); }, ms); };
     async function load() {
       if (busy || controller.signal.aborted) return;
       busy = true;

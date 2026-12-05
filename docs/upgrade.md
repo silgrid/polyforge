@@ -2401,3 +2401,71 @@ values (`pf config unset transient_error_patterns`). Already back,
 `pf config unset <key>` still works on dev.29, and the station starts its
 engine at its next retry (30 s, doubling to 5 min). A value that is valid
 RE2 loads on dev.29 and is matched as a regex again.
+
+## v0.3.0, AIHub upkeep: a weekly full gc of every work-item repo and the snapshot retention (polyforge#286, dev.30)
+
+An AIHub server now looks after its own disk ([the command
+reference](reference/commands.md), "`pf aihub` upkeep"):
+
+- **The bare repos.** The hourly janitor used to run `git gc --auto`,
+  which never packs a single work item's small repo (its loose-object
+  threshold is far above what one holds), so `git/` grew unpacked. Now
+  every repo gets a full `git gc` at least once a week: each pass takes
+  the repos whose last full gc is about a week old, or that never had
+  one, oldest first and one at a time, at most the share that brings
+  every repo round within the week (757 repos: five an hour). A gc past
+  10 minutes is killed, logged and retried by a later pass; each gc logs
+  the repo's size before and after. A repo's last full gc time is a new
+  `pf-last-full-gc` file inside it.
+- **The database snapshots.** After each `pf backup` has written its new
+  `backups/aihub-<time>.db`, the server removes the older snapshots of
+  that name shape beyond the newest three, the new one always kept. The
+  count is the new server flag `--backup-keep` (default 3). Nothing is
+  removed at start-up or after a failed snapshot, and no other file in
+  `backups/` is touched.
+
+What changes on an existing server:
+
+- **The first `pf backup` after the upgrade removes the surplus older
+  snapshots**: every `aihub-<time>.db` in `backups/` beyond the newest
+  three, counting the one it has just written. Before that first backup,
+  copy elsewhere any older snapshot that must be kept, or start the
+  server with a larger `--backup-keep`.
+- In the first week after the upgrade the janitor gives every repo its
+  first full gc, a few per hour; the log carries one size line per repo
+  and `git/` shrinks (a sample of 13 repos from a production server went
+  from 766 MB to 451 MB).
+- No SQL, no configuration change, no change to the HTTP face.
+
+A rollback to dev.29 needs nothing: the older server ignores the
+`pf-last-full-gc` files, its janitor goes back to `git gc --auto` and it
+keeps every new snapshot again; snapshots already removed do not come
+back.
+
+## v0.3.0, a model that keeps failing temporarily is switched; a `stack=none` close runs its commands (polyforge#286, dev.30)
+
+Two behaviour changes a running work item may meet after the upgrade
+(owner rulings of 2026-12-05). No SQL, no config key and no on-disk shape
+changes.
+
+- **Three temporary failures in a row switch the model.** A step whose
+  dispatch dies of a rate limit or an unavailable upstream still retries
+  the same model after 1 s, then 2 s; the third such death in a row on one
+  model now switches to the step's next candidate at once, in a new
+  conversation whose prompt names the switch (`switch_model`,
+  `candidate_switched` in the event log). The backoff starts over on the
+  new model, and the last candidate keeps retrying, its backoff doubling to
+  at most 3 min, as every transient did before. A one-shot task — the
+  pre-submit analysis — follows the same rule: it no longer moves on at the
+  first temporary failure, and on its last candidate it backs off until its
+  wall budget ends; an analysis capped that way is re-queued once.
+  Model-class failures and stuck verdicts still move on at once.
+- **A repository pinning `stack=none` closes its build without asking.**
+  Its conf declares no analyzer, so the conf's own commands are its whole
+  selection: the develop build close runs and judges them like a light
+  selection instead of recording `incomplete` and stopping at the owner.
+  An unpinned repository with no analyzer still stops.
+
+Rolling back to dev.29 needs no step of its own: dev.29 reads every state
+dev.30 wrote, and a step dev.30 switched continues on its new model under
+dev.29's rule (a transient failure retried on that model, never switched).

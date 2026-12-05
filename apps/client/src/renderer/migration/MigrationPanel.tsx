@@ -9,6 +9,7 @@ import type { SshTarget } from '../../shared/client-app-bridge.ts';
 import { clientApp } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
 import { copyText } from '../clipboard.ts';
+import { usePoll } from '../poll.ts';
 import { Button, Field, toast } from '../ui/index.ts';
 import {
   bridgeError, downloadKit, migrationApi, migrationBridge, MigrationError, relayAnswer, relayRequest, sameOriginRequest, settleBridge,
@@ -519,27 +520,16 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
 
   // ④ While a transfer moves and the page shows: its job every second.
   const pollKey = job && activeTarget && visible && moving(job.status) ? `${activeTarget.key}:${job.id}` : undefined;
-  useEffect(() => {
-    if (!pollKey || !activeTarget || !job) return;
-    let current = true;
-    let reading = false;
+  usePoll(async signal => {
+    if (!activeTarget || !job) return;
     const { api, key, name } = activeTarget;
-    const id = job.id;
-    const tick = async () => {
-      if (reading || document.visibilityState !== 'visible') return;
-      reading = true;
-      try {
-        const next = await api.get(id);
-        if (current) { setPollError(undefined); take(key, next); }
-      } catch (error) {
-        if (current) setPollError(copy.transfer.pollFailed(failureText(error, { name })));
-      } finally { reading = false; }
-    };
-    const timer = window.setInterval(() => void tick(), pollMs);
-    const shown = () => { if (document.visibilityState === 'visible') void tick(); };
-    document.addEventListener('visibilitychange', shown);
-    return () => { current = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', shown); };
-  }, [pollKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    try {
+      const next = await api.get(job.id);
+      if (!signal.aborted) { setPollError(undefined); take(key, next); }
+    } catch (error) {
+      if (!signal.aborted) setPollError(copy.transfer.pollFailed(failureText(error, { name })));
+    }
+  }, pollKey ? pollMs : undefined, [pollKey], false);
 
   function cancel() {
     if (!job || !activeTarget) return;

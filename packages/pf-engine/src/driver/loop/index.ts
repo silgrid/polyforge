@@ -23,6 +23,7 @@ export {
   ClassifiedByBuiltin,
   ClassifiedByAdded,
   ClassifiedByFallback,
+  classifyExitFacts,
   fact,
   takeUnbooked,
 } from './supervision.ts';

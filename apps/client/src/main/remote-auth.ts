@@ -39,20 +39,24 @@ export function networkErrorKind(message: string): AuthNetworkError['kind'] {
   return 'unreachable';
 }
 
+/** What Electron's network stack answered: the bytes, and every header named in lower case (its first value). */
+export type NetAnswer = { status: number; body: Buffer; headers: Record<string, string> };
+
 /**
- * An AuthRequest to `${origin}${path}` through Electron's network stack in `profile`, the host's partition: the
- * system trust store as the page uses it, and the partition's cookies. `origin` makes Chromium send the Origin header
- * and count the request same-origin (Sec-Fetch-Site), which the host requires of a POST or DELETE. `signal` abandons
- * the request (the page's dialog closed): it is aborted at once and fails as unreachable. A body over `maxBody` bytes
- * fails as unreachable too (64 KiB; the migration relay reads up to 1 MiB, main/migration.ts).
+ * One request to `${origin}${path}` through Electron's network stack in `profile`, the host's partition: the system
+ * trust store as the page uses it, and the partition's cookies ('include' sends and stores them, 'omit' neither).
+ * `origin` makes Chromium send the Origin header and count the request same-origin (Sec-Fetch-Site), which the host
+ * requires of a POST or DELETE; `body` is JSON. `signal` abandons the request (the page's dialog closed): it is aborted at
+ * once and fails as unreachable. A body over `maxBody` bytes fails as unreachable too. Fails with an AuthNetworkError.
  */
-export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth', signal?: AbortSignal,
-  maxBody = defaultMaxBody): AuthRequest {
-  return ({ method, body, credentials, timeout }) => new Promise((resolve, reject) => {
+export function netCall(net: Pick<Net, 'request'>, profile: Session, origin: string, path: string, { method, body, credentials, timeout, maxBody, signal }: {
+  method: 'GET' | 'POST' | 'DELETE'; body?: string; credentials: 'include' | 'omit'; timeout: number; maxBody: number; signal?: AbortSignal;
+}): Promise<NetAnswer> {
+  return new Promise((resolve, reject) => {
     let request: ClientRequest;
     let done = false;
     const abandon = () => finish(new AuthNetworkError('unreachable', 'Abandoned.'));
-    const finish = (error?: AuthNetworkError, value?: { status: number; body: string; retryAfter?: string }) => {
+    const finish = (error?: AuthNetworkError, value?: NetAnswer) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
@@ -82,9 +86,9 @@ export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: 
         else chunks.push(chunk);
       });
       response.on('end', () => {
-        const header = response.headers['retry-after'];
-        const retryAfter = Array.isArray(header) ? header[0] : header;
-        finish(undefined, { status: response.statusCode, body: Buffer.concat(chunks).toString('utf8'), ...(retryAfter && { retryAfter }) });
+        const headers: Record<string, string> = {};
+        for (const [name, value] of Object.entries(response.headers)) headers[name.toLowerCase()] = Array.isArray(value) ? value[0] : String(value);
+        finish(undefined, { status: response.statusCode, body: Buffer.concat(chunks), headers });
       });
       response.on('error', () => finish(new AuthNetworkError('unreachable')));
     });
@@ -94,6 +98,19 @@ export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: 
       request.end(body);
     } else request.end();
   });
+}
+
+/**
+ * An AuthRequest to `${origin}${path}` through netCall: the body as text, the host's retry-after. A body over `maxBody`
+ * bytes fails as unreachable (64 KiB; the migration relay reads up to 1 MiB, main/migration.ts).
+ */
+export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth', signal?: AbortSignal,
+  maxBody = defaultMaxBody): AuthRequest {
+  return async ({ method, body, credentials, timeout }) => {
+    const answer = await netCall(net, profile, origin, path, { method, body, credentials, timeout, maxBody, signal });
+    const retryAfter = answer.headers['retry-after'];
+    return { status: answer.status, body: answer.body.toString('utf8'), ...(retryAfter && { retryAfter }) };
+  };
 }
 
 function json(text: string): unknown {
