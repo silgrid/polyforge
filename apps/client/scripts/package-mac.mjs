@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { accessSync, constants, copyFileSync, createReadStream, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, copyFileSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KIRI_ARCHIVE, KIRI_VERSION } from '../src/main/kiri-pin.mjs';
-import { readBase } from '../../workstation/kiri/start.mjs';
+import { KIRI_ARCHIVE, KIRI_VERSION, MIN_BASE_LEVEL } from '../src/main/kiri-pin.mjs';
 import { buildDmg, dmgContents, dmgTools, fileSha256, sameTree, treeOf } from './mac-dmg.mjs';
 
 const run = (command, args) => execFileSync(command, args, { stdio: 'inherit' });
@@ -39,18 +38,18 @@ if (!macOS) accessSync(resolve(rcodesign), constants.X_OK);
 // The DMG beside the zip (mac-dmg.mjs): hdiutil on macOS, PF_DMG_TOOLS on Linux.
 const dmgTool = dmgTools(process.env, process.platform);
 
-// The packager supplies the host image as export-base.mjs wrote it (base.json, the trusted manifest, and base.tar.zst,
-// the seedless image: base + stage 0 only, boot/CONTRACT.md 附录 B; the first start downloads the channel's Bundle, so
-// the app ships no Bundle and its first launch needs the network) and the Kiri runtime with them: an image without the
-// runtime would list 本机 on every Mac and only ever say that the package has no runtime.
-const baseDir = process.env.PF_KIRI_BASE_DIR;
+// The local host's files: start.mjs and the Kiri runtime, with release.json naming this release (the version the menu's
+// 「检查更新…」 compares, src/main/channel.ts appRelease) and the lowest base level the app runs (kiri-pin.mjs). No host
+// image (MACSPLIT, dev.31): the app downloads the channel's base/arm64 on its first start and on 「升级镜像」
+// (src/main/host-base.ts), and the seedless image downloads the channel's Bundle in turn, so the first launch needs the
+// network. Without PF_KIRI_RUNTIME_ARCHIVE and PF_APP_RELEASE the package has no local host.
 const runtimeArchive = process.env.PF_KIRI_RUNTIME_ARCHIVE;
-if (!baseDir !== !runtimeArchive) throw new Error('PF_KIRI_BASE_DIR and PF_KIRI_RUNTIME_ARCHIVE go together.');
-const kiriFiles = baseDir ? [
-  [fileURLToPath(new URL('../../workstation/kiri/start.mjs', import.meta.url)), 'start.mjs'],
-  [resolve(baseDir, 'base.json'), 'base/base.json'],
-  [resolve(baseDir, 'base.tar.zst'), 'base/base.tar.zst'],
-] : [];
+const appRelease = process.env.PF_APP_RELEASE;
+if (!appRelease !== !runtimeArchive) throw new Error('PF_APP_RELEASE and PF_KIRI_RUNTIME_ARCHIVE go together.');
+if (appRelease !== undefined && !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(appRelease)) {
+  throw new Error('PF_APP_RELEASE must be a release version such as 0.3.0-dev.31.');
+}
+const kiriFiles = runtimeArchive ? [[fileURLToPath(new URL('../../workstation/kiri/start.mjs', import.meta.url)), 'start.mjs']] : [];
 const runtime = runtimeArchive ? {
   version: KIRI_VERSION,
   archive: KIRI_ARCHIVE,
@@ -68,18 +67,6 @@ if (runtime && runtimeArchive) {
 }
 for (const [source] of kiriFiles) {
   if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing Kiri file: ${source}`);
-}
-if (baseDir) {
-  // The pair start.mjs checks on the user's Mac, checked here first: a mismatch would only fail the first start there.
-  const base = await readBase(resolve(baseDir, 'base.json'));
-  // Only a seedless image (stage 0 version 2 or later, its label copied into base.json by export-base.mjs).
-  if (!(base.stage0 >= 2)) throw new Error('base.json must name a seedless host image (stage0 2 or later): rebuild the image and export it again.');
-  const archive = resolve(baseDir, 'base.tar.zst');
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(archive)) hash.update(chunk);
-  if (lstatSync(archive).size !== base.size || hash.digest('hex') !== base.sha256) {
-    throw new Error('base.tar.zst must match the size and SHA-256 in base.json.');
-  }
 }
 
 const { version, build: { productName } } = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -119,6 +106,7 @@ try {
       copyFileSync(source, join(kiri, name), constants.COPYFILE_FICLONE);
     }
     if (runtime) writeFileSync(join(kiri, 'runtime.json'), JSON.stringify(runtime) + '\n', { flag: 'wx' });
+    writeFileSync(join(kiri, 'release.json'), JSON.stringify({ version: appRelease, minBaseLevel: MIN_BASE_LEVEL }) + '\n', { flag: 'wx' });
   }
 
   // Sign the finished bundle after electron-builder has applied all packaging changes.

@@ -18,6 +18,7 @@ import { gunzipSync } from 'node:zlib';
 import { WriteRefused } from '../../../client/src/shared/contract.ts';
 import { PiWeb } from '../../../client/src/shared/pi-web.ts';
 import { agentEvent, sse } from '../../../client/src/shared/wire.ts';
+import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
 import { DeliveryRefused } from '../adapters/types.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
@@ -287,8 +288,8 @@ test('session permission profiles validate scope and persist requested separatel
   const pi = fakeAdapter();
   const claude = fakeAdapter();
   const start = claude.adapter.start;
-  claude.adapter.permissionCapability = async () => ({ profiles: ['confirm'] });
-  claude.adapter.start = async (input) => ({ ...await start(input), permissionProfile: () => input.permissionProfile });
+  claude.adapter.accessCapability = async () => ({ refusal: access => access.enforce === 'hard' ? '此环境尚未验证项目内授权和只读。' : undefined });
+  claude.adapter.start = async (input) => ({ ...await start(input), access: () => input.access });
   const { api, raw, close } = await serve(t, config, pi.adapter, claude.adapter);
   await api.authenticate(authorization);
   const cookie = await stationCookie(raw);
@@ -337,7 +338,7 @@ test('session permission profiles validate scope and persist requested separatel
   const newCookie = await stationCookie(restarted.raw);
   assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), pending);
   assert.equal((await resume(restarted.raw, id, newCookie)).status, 200);
-  assert.equal(claude.calls.starts[0].permissionProfile, 'confirm');
+  assert.equal(claude.calls.starts[0].access, presets.ask);
   assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), { ...initial, requested: 'confirm', active: 'confirm' });
   assert.equal((await resume(restarted.raw, id, newCookie)).status, 200);
   assert.equal(claude.calls.starts.length, 1);
@@ -357,12 +358,14 @@ test('an idle runtime that needs a restart releases its old permission profile b
   const pi = fakeAdapter();
   const start = pi.adapter.start;
   let ready = true;
-  pi.adapter.permissionCapability = async (cwd, _requested, stateDir) => {
+  pi.adapter.accessCapability = async (cwd, _requested, stateDir) => {
     assert.equal(cwd, workspace);
     assert.ok(stateDir?.endsWith('/runtime'));
-    return ready ? { profiles: ['read-only', 'workspace'] } : { profiles: [], reason: 'No compatible model' };
+    // the isolated profiles but its asking one, while a compatible model is selected
+    return { refusal: access => sameAccess(access, allowAll) ? undefined : !ready ? 'No compatible model'
+      : access.autonomy === 'ask' ? 'Not here' : undefined };
   };
-  pi.adapter.start = async input => ({ ...await start(input), permissionProfile: () => input.permissionProfile });
+  pi.adapter.start = async input => ({ ...await start(input), access: () => input.access });
   const { api, raw } = await serve(t, config, pi.adapter);
   await api.authenticate(authorization);
   const cookie = await stationCookie(raw);
@@ -394,7 +397,7 @@ test('an idle runtime that needs a restart releases its old permission profile b
   assert.equal(pi.calls.starts.length, 1);
   pi.calls.starts[0].onExit();
   assert.equal((await resume(raw, id, cookie)).status, 200);
-  assert.equal(pi.calls.starts[1].permissionProfile, 'workspace');
+  assert.equal(pi.calls.starts[1].access, presets.workspace);
   assert.equal((await jsonOf(await get())).active, 'workspace');
   ready = false;
   const clear = await set(null);
@@ -403,7 +406,7 @@ test('an idle runtime that needs a restart releases its old permission profile b
   assert.equal(pi.calls.closes, 2);
   pi.calls.starts[1].onExit();
   assert.equal((await resume(raw, id, cookie)).status, 200);
-  assert.equal(pi.calls.starts[2].permissionProfile, undefined);
+  assert.equal(pi.calls.starts[2].access, undefined);
 });
 
 test('a permission change waits while the session runs, its native background tasks included, then restarts the runtime', { timeout: 10_000 }, async t => {
@@ -412,7 +415,7 @@ test('a permission change waits while the session runs, its native background ta
   let tasksRunning = false;
   const claude = fakeAdapter({ isNativeBusy: () => nativeBusy });
   const originalStart = claude.adapter.start;
-  claude.adapter.permissionCapability = async () => ({ profiles: ['confirm'] });
+  claude.adapter.accessCapability = async () => ({ refusal: access => access.enforce === 'hard' ? '此环境尚未验证项目内授权和只读。' : undefined });
   claude.adapter.start = async input => ({ ...await originalStart(input), permissionsBusy: () => tasksRunning });
   const { api, raw } = await serve(t, config, fakeAdapter().adapter, claude.adapter);
   await api.authenticate(authorization);
