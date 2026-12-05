@@ -10,7 +10,7 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 import { gostd } from '@polyforge/pf-core';
-import { asError, WrappedError } from '@polyforge/pf-core/errors';
+import { asError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import type { driver } from '../../seams/index.ts';
 import {
@@ -25,7 +25,7 @@ import {
   type StepDead,
   type Thresholds,
 } from '../../supervise/index.ts';
-import { ExitedError, teardownBoundMs, type FinalLookRun } from '../prompt/index.ts';
+import { ExitedError, tailLine, teardownBoundMs, type FinalLookRun } from '../prompt/index.ts';
 import {
   emit,
   FailEndedWithoutResult,
@@ -193,11 +193,6 @@ export function classifyTextWith(text: string, exited: boolean, rules: driver.Te
 
 const trimSpace = gostd.trimSpace;
 
-/** Go: the error's Error() text. */
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /**
  * Go: classifyWaitFailureWith — maps a wait rejection (not a cancellation) onto a failure cause over the additional
  * rules (null = the built-in rows only): [cause, exitCode, detail, source, errText]. The added rules apply only to
@@ -225,13 +220,33 @@ export function classifyWaitFailureWith(
     }
     return [cause, ee.exitCode, ee.message, source, source !== '' ? text : ''];
   }
-  const msg = errText(err);
+  const msg = errorText(err);
   if (isHostError(err)) return [FailExitHost, -1, msg, '', ''];
   let [cause, source] = classifyTextWith(msg, false, null);
   let text = '';
   if (cause === '') [cause, source] = [FailExitOther, ''];
   else if (source !== '') text = msg;
   return [cause, -1, msg, source, text];
+}
+
+/**
+ * classifyExitFacts (G9FIX): the failure cause of a task run's exit facts — the exit path's classification a step's
+ * death gets (classifyWaitFailureWith over an ExitedError: the stderr tail's last lines, then the harness's last
+ * error texts, each once), over rules (null = the built-in rows only). The station binds it to the task runner.
+ */
+export function classifyExitFacts(
+  f: { exitCode: number; signal: string; stderrTail: string; lastErrors: readonly string[]; turnError: boolean; turnOK: boolean },
+  rules: driver.TextRules | null,
+): string {
+  const parts: string[] = [];
+  for (const t of [tailLine(f.stderrTail), ...f.lastErrors]) {
+    const v = trimSpace(t);
+    if (v !== '' && !parts.includes(v)) parts.push(v);
+  }
+  const exited = new ExitedError({
+    step: 'task', exitCode: f.exitCode, signal: f.signal, lastError: parts.join(' | '), turnError: f.turnError, turnOK: f.turnOK,
+  });
+  return classifyWaitFailureWith(exited, rules)[0];
 }
 
 /**
@@ -303,7 +318,7 @@ export function isHostError(err: unknown): boolean {
     if (typeof code === 'string' && hostErrnos.has(code)) return true;
     if (typeof e !== 'object') break;
   }
-  return hostPatterns.test(errText(err));
+  return hostPatterns.test(errorText(err));
 }
 
 // ---------------------------------------------------------------------------
@@ -689,7 +704,7 @@ export async function failDispatch(
   detail: string,
   dead: StepDead | null,
   classifiedBy: string,
-  errorText: string,
+  failureText: string,
 ): Promise<boolean> {
   addUnbookedUntil(d, stepID, since, until);
   const f: StepFailure = {
@@ -698,13 +713,13 @@ export async function failDispatch(
     exitCode,
     wallMs: takeUnbooked(d, stepID),
     classifiedBy,
-    errorText: truncateRunes(errorText, maxErrorTextRunes),
+    errorText: truncateRunes(failureText, maxErrorTextRunes),
   };
   // the tree hash is read BEFORE the transition takes the driver's lock; a hash error records none
   try {
     f.treeHash = await treeHashSeams.fn(d.wi.capsuleDir);
   } catch (herr) {
-    process.stderr.write(`driver: ${d.wi.id}: step ${stepID} tree hash unavailable (recording none): ${errText(herr)}\n`);
+    process.stderr.write(`driver: ${d.wi.id}: step ${stepID} tree hash unavailable (recording none): ${errorText(herr)}\n`);
   }
   announceEnd(d, stepID, n, OutcomeExitedWithoutResult, exitCode, byteCut(detail, 500));
   try {

@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { normalizeServer } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import type { CellCore } from './core.ts';
 import { readIdentity, writeEffective } from './files.ts';
 import { heartbeatRequest } from './heartbeat.ts';
@@ -27,11 +27,6 @@ export const KeyRemovedOutcome =
 
 const conflict = (detail: string) => new PfError(ERROR_CODES.ErrDaemonConflict, detail);
 const internal = (detail: string) => new PfError(ERROR_CODES.ErrDaemonInternal, detail);
-
-/** Go err.Error(). */
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /** Go pendingChange: the Cell's pending connection change ("" = none). */
 export function pendingChange(core: CellCore): string {
@@ -78,7 +73,7 @@ export async function checkConnectionChange(core: CellCore, newServer: string, n
   try {
     next = normalizeServer(newServer);
   } catch (err) {
-    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errText(err));
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errorText(err));
   }
   if (next !== cur) {
     throw conflict(
@@ -96,7 +91,7 @@ export async function checkConnectionChange(core: CellCore, newServer: string, n
     try {
       await writeEffective(core.dataDir, { apiKey: effective, pendingAPIKey: '' });
     } catch (err) {
-      throw internal('config reload: persist the dropped rotation: ' + errText(err));
+      throw internal('config reload: persist the dropped rotation: ' + errorText(err));
     }
     core.pendingKey = '';
     core.connNotice = '';
@@ -108,10 +103,10 @@ export async function checkConnectionChange(core: CellCore, newServer: string, n
   }
   const { user, recorded, verr } = await keyUsers(core, newServer, newKey);
   if (verr !== null) {
-    setConnNotice(core, "the file's api_key is not adopted: its identity could not be verified (" + errText(verr) + ')');
+    setConnNotice(core, "the file's api_key is not adopted: its identity could not be verified (" + errorText(verr) + ')');
     throw conflict(
       "config reload: the new api_key's identity could not be verified (" +
-        errText(verr) +
+        errorText(verr) +
         ') — an unverified key is never taken for the same user; nothing was applied, retry once the Hub answers',
     );
   }
@@ -126,7 +121,7 @@ export async function checkConnectionChange(core: CellCore, newServer: string, n
     try {
       await writeEffective(core.dataDir, { apiKey: newKey, pendingAPIKey: '' });
     } catch (err) {
-      throw internal('config reload: persist the connection: ' + errText(err));
+      throw internal('config reload: persist the connection: ' + errorText(err));
     }
     core.ports.hub.setAPIKey(newKey);
     core.effectiveKey = newKey;
@@ -139,7 +134,7 @@ export async function checkConnectionChange(core: CellCore, newServer: string, n
   try {
     await writeEffective(core.dataDir, { apiKey: core.effectiveKey, pendingAPIKey: newKey });
   } catch (err) {
-    throw internal('config reload: persist the pending change: ' + errText(err));
+    throw internal('config reload: persist the pending change: ' + errorText(err));
   }
   return 'pending: same-identity api_key rotation drains — new submits wait, the Cell switches by itself once idle';
 }
@@ -177,11 +172,11 @@ export async function verifyCandidateKey(core: CellCore, key: string): Promise<s
   try {
     normalizeServer(core.server);
   } catch (err) {
-    throw conflict('verify-key: this Cell has no AIHub server to verify a credential against (' + errText(err) + '); nothing was changed');
+    throw conflict('verify-key: this Cell has no AIHub server to verify a credential against (' + errorText(err) + '); nothing was changed');
   }
   const { user, recorded, verr } = await keyUsers(core, core.server, key);
   if (verr !== null) {
-    throw conflict('verify-key: the AIHub did not verify the new api_key (' + errText(verr) + ') — an unverified key is never taken; nothing was changed');
+    throw conflict('verify-key: the AIHub did not verify the new api_key (' + errorText(verr) + ') — an unverified key is never taken; nothing was changed');
   }
   if (recorded !== '' && user !== recorded) {
     throw conflict(
@@ -196,7 +191,7 @@ async function recordKeyRemoval(core: CellCore, effective: string): Promise<stri
   try {
     await writeEffective(core.dataDir, { apiKey: effective, pendingAPIKey: '' });
   } catch (err) {
-    throw internal('config reload: persist the dropped rotation: ' + errText(err));
+    throw internal('config reload: persist the dropped rotation: ' + errorText(err));
   }
   core.pendingKey = '';
   core.connNotice =
@@ -234,7 +229,7 @@ export async function adoptFileKey(core: CellCore): Promise<void> {
     try {
       outcome = await checkConnectionChange(core, core.server, key);
     } catch (err) {
-      core.ports.log(`daemon: Cell ${core.profile} keeps its effective api_key: ${errText(err)}`);
+      core.ports.log(`daemon: Cell ${core.profile} keeps its effective api_key: ${errorText(err)}`);
       return;
     }
     if (outcome !== '') core.ports.log(`daemon: Cell ${core.profile}: ${outcome}`);
@@ -268,7 +263,7 @@ export async function maybeSwitchConnection(core: CellCore): Promise<void> {
     try {
       await writeEffective(core.dataDir, { apiKey: pending, pendingAPIKey: '' });
     } catch (err) {
-      core.ports.log(`daemon: persist the switched connection (the next tick retries): ${errText(err)}`);
+      core.ports.log(`daemon: persist the switched connection (the next tick retries): ${errorText(err)}`);
       return;
     }
     core.ports.hub.setAPIKey(pending);

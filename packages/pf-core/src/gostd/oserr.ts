@@ -5,6 +5,8 @@
 // `<op> <old> <new>: <strerror>` for a *os.LinkError (rename); a refusal
 // text that embeds `%v` of such an error must carry the same words.
 
+import { errorText } from '../errors/index.ts';
+
 /** glibc strerror texts Go's syscall.Errno.Error() answers on linux, by Node's error code. */
 const STRERROR: Readonly<Record<string, string>> = {
   EPERM: 'operation not permitted',
@@ -59,7 +61,7 @@ export function isNotExist(err: unknown): boolean {
 
 /** The strerror text of err (the error's own message when its code is not in the table or it has none). */
 export function strerror(err: unknown): string {
-  return errnoText(errnoCode(err)) ?? (err instanceof Error ? err.message : String(err));
+  return errnoText(errnoCode(err)) ?? errorText(err);
 }
 
 /** A Go *fs.PathError text: `<op> <path>: <strerror>`. */

@@ -11,12 +11,12 @@ import {
 } from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, marshalIndent, type api } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { clone } from '../../gitops/index.ts';
 import { nowStamp, type JobCore, type RuntimeCore } from '../state/index.ts';
 import { writeEpicChildren } from './epicchildren.ts';
 import {
-  errText, logf, nanoStamp36, walk,
+  logf, nanoStamp36, walk,
 } from './goutil.ts';
 import { mkdirAllAsync, clean, parseInt, trimSpace, renameAsync, pathError } from '@polyforge/pf-core/gostd';
 import type { SceneHost } from './host.ts';
@@ -49,7 +49,7 @@ export async function prepareCapsule(r: RuntimeCore, signal: AbortSignal | null,
     await clone(signal, o);
   } catch (err) {
     // aihub creates the bare repo at claim, so a clone failure is never "nothing published yet".
-    throw new PfError(ERROR_CODES.ErrDaemonCapsuleClone, `capsule clone failed: ${errText(err)}`, undefined, { cause: err });
+    throw new PfError(ERROR_CODES.ErrDaemonCapsuleClone, `capsule clone failed: ${errorText(err)}`, undefined, { cause: err });
   }
 }
 
@@ -86,7 +86,7 @@ export async function quarantineCapsule(capsuleDir: string, gitDir: string): Pro
       try {
         await sceneSeams.rename(movedGit, gitDir);
       } catch (rerr) {
-        throw new Error(`quarantine split the scene: repointing the worktree failed (${errText(err)}) and restoring the git-dir from ${movedGit} failed (${errText(rerr)})`, { cause: err });
+        throw new Error(`quarantine split the scene: repointing the worktree failed (${errorText(err)}) and restoring the git-dir from ${movedGit} failed (${errorText(rerr)})`, { cause: err });
       }
     }
     throw new WrappedError('quarantine of the capsule failed, git-dir restored: ', err);
@@ -99,7 +99,7 @@ export async function quarantineCapsule(capsuleDir: string, gitDir: string): Pro
       try {
         await sceneSeams.rename(movedGit, gitDir);
       } catch (rerr) {
-        throw new Error(`quarantine split the scene: moving the worktree failed (${errText(err)}) and restoring the git-dir from ${movedGit} failed (${errText(rerr)})`, { cause: err });
+        throw new Error(`quarantine split the scene: moving the worktree failed (${errorText(err)}) and restoring the git-dir from ${movedGit} failed (${errorText(rerr)})`, { cause: err });
       }
       await repointWorktree(capsuleDir, movedGit, gitDir).catch(() => {});
     }
@@ -233,14 +233,14 @@ export async function ensureWorkItemFile(r: RuntimeCore, j: JobCore): Promise<vo
     try {
       item = await r.hub.getWorkItem(j.wi);
     } catch (err) {
-      logf(`runtime: ${j.wi}: work-item.json missing and aihub lookup failed: ${errText(err)}`);
+      logf(`runtime: ${j.wi}: work-item.json missing and aihub lookup failed: ${errorText(err)}`);
       return;
     }
   }
   try {
     await writeWorkItemDoc(j, item);
   } catch (err) {
-    logf(`runtime: ${j.wi}: work-item.json repair failed: ${errText(err)}`);
+    logf(`runtime: ${j.wi}: work-item.json repair failed: ${errorText(err)}`);
   }
 }
 

@@ -16,7 +16,7 @@ import type { capsule, config } from '@polyforge/pf-core';
 import { DefaultTierName, Pi, normalizeModels, parseCandidate, stepModelSourcesWithTier, stepTierNameProblem, type TieredModelSource } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { WorkflowFile, load as loadLane, paramValueProblem, type Lane, type Step as LaneStep } from '@polyforge/pf-core/workflow';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { effectiveSkips, loadWorkflowGraph, readSkippedSteps, type StepSpec, type Workflow } from '@polyforge/pf-engine/driver/state';
 import {
   OverridePostureBlocked,
@@ -34,7 +34,7 @@ import {
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeStrict } from './body.ts';
-import { StatusBlocked, StatusPaused, StatusQueued, errText, laneOf, resolveWI } from './daemon.ts';
+import { StatusBlocked, StatusPaused, StatusQueued, laneOf, resolveWI } from './daemon.ts';
 import { ctxOf, type JobsCell, type JobsDeps, type JobsEngine } from './deps.ts';
 import { queuedLaneOf, queuedOverrideView } from './paramsview.ts';
 import { loadExecution, readExecutionFile } from './watchsnap.ts';
@@ -146,7 +146,7 @@ export async function laneGraph(scene: OverrideScene): Promise<Workflow> {
   try {
     return await loadWorkflowGraph(dir);
   } catch (err) {
-    throw conflict(errText(err));
+    throw conflict(errorText(err));
   }
 }
 
@@ -450,7 +450,7 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
         'exactly one action per request: models (set), clear_models, tier (set), clear_tier, skip (true/false), param (set) or clear_param',
       );
     }
-    const operator = (r.operator ?? '') !== '' ? r.operator! : (req.headers['x-pf-user'] ?? '');
+    const operator = r.operator ?? '';
     const scene = await resolveOverrideScene(cell, wi, item, engine);
     // polyforge#79: a queued work item's write is the attrs-key face (params) or the local pending record (tier)
     if (scene.posture === OverridePostureQueued) {
@@ -530,7 +530,7 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
       try {
         norm = normalizeModels(r.models!);
       } catch (e) {
-        return answerError(ERROR_CODES.ErrDaemonBadInput, 'models: ' + errText(e));
+        return answerError(ERROR_CODES.ErrDaemonBadInput, 'models: ' + errorText(e));
       }
       const acceptable = await piModelsAcceptable(cell.harnessRoot);
       for (const c of norm) {

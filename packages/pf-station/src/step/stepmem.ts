@@ -64,12 +64,7 @@ export async function forwardMemorySearchQuery(cell: StepCell, q: QueryGet, proj
   if (gostd.trimSpace(get('q')) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'a query (q) is required');
   const v = new gostd.GoValues().set('project', project).set('q', get('q')).set('excerpt', '120');
   for (const k of ['type', 'tags', 'limit', 'match']) if (get(k) !== '') v.set(k, get(k));
-  let raw: Uint8Array | null;
-  try {
-    raw = await hubOf(cell).doRaw('GET', '/api/v1/memories/search?' + v.encode());
-  } catch (e) {
-    return answerErrorOf(e);
-  }
+  const raw: Uint8Array | null = await hubOf(cell).doRaw('GET', '/api/v1/memories/search?' + v.encode());
   return answerRawJSON(raw);
 }
 
@@ -87,12 +82,7 @@ export async function forwardMemoryRead(cell: StepCell, id: string, project: str
     if (ae !== null && ae.httpStatus < 500) return answerError(ERROR_CODES.ErrMemNotFound, 'memory ' + id + ' not found in project ' + project);
     return answerErrorOf(err);
   };
-  let hub: StepHub;
-  try {
-    hub = hubOf(cell);
-  } catch (e) {
-    return answerErrorOf(e);
-  }
+  const hub: StepHub = hubOf(cell);
   let meta: Buffer | null;
   try {
     meta = await hub.doRaw('GET', '/api/v1/memories/' + gostd.pathEscape(id));
@@ -100,12 +90,7 @@ export async function forwardMemoryRead(cell: StepCell, id: string, project: str
     return fail(e);
   }
   const entry = parseIDs(meta);
-  let proj: { id?: string; project_id?: string };
-  try {
-    proj = parseIDs(await hub.doRaw('GET', '/api/v1/projects/' + gostd.pathEscape(project)), true);
-  } catch (e) {
-    return answerErrorOf(e);
-  }
+  const proj = parseIDs(await hub.doRaw('GET', '/api/v1/projects/' + gostd.pathEscape(project)), true);
   if (!entry.project_id || entry.project_id !== (proj.id ?? '')) return fail(new PfError(ERROR_CODES.ErrMemNotFound, ''));
   let body: Buffer;
   try {
@@ -188,12 +173,7 @@ export async function stepRememberAs(cell: StepCell, j: StepJob, req: StepRememb
     writer_kind: 'step',
     writer_details: { work_item: j.wi, step: j.step, attempt: j.attempt, model: model === '' ? null : model },
   };
-  let hub: StepHub;
-  try {
-    hub = hubOf(cell);
-  } catch (e) {
-    return answerErrorOf(e);
-  }
+  const hub: StepHub = hubOf(cell);
   let stored: Buffer | null;
   try {
     stored = await hub.doRaw('POST', '/api/v1/memories', body);

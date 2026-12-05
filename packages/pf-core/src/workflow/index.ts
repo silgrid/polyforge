@@ -8,7 +8,6 @@
 
 export * from './contract.ts';
 export * from './registry.ts';
-export * from './schema.ts';
 export * from './workflow.ts';
 export * from './load.ts';
 export * from './skill.ts';

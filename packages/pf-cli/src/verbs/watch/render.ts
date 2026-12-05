@@ -5,6 +5,7 @@
 // events. Agent-authored text is stripped of control characters; ids are
 // reduced to a safe charset.
 
+import { StepInProgress, WorkflowStatusRunning } from '@polyforge/pf-core/capsule';
 import { parseRFC3339Nano, trimSpace } from '@polyforge/pf-core/gostd';
 import { decode, go, GoRawJSON, type protocol } from '@polyforge/pf-core/contract';
 import { leaseKeysText, leaseProjectionLine } from '../../shared/wi.ts';
@@ -66,7 +67,10 @@ export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: numb
       const st = mapGet(ex.steps, cur);
       if (st !== undefined) {
         line += ' (' + clean(st.status ?? '');
-        const age = ageSince(st.started_at ?? '', now);
+        // the age since its start reads "running" only while the step runs: a done step, or one a blocked
+        // workflow parks, shows its status alone
+        const runs = st.status === StepInProgress && (ex.workflow_status ?? '') === WorkflowStatusRunning;
+        const age = runs ? ageSince(st.started_at ?? '', now) : null;
         if (age !== null) line += ', running ' + formatAgeNs(age);
         line += ')';
       }

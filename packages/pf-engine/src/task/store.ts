@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { isNotExist, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { decode, marshal } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { RetentionAgeMs, RetentionMaxEntries, Task } from './task.ts';
 
 /** The report store root under the station's data dir. */
@@ -22,10 +22,6 @@ const zeroTimeNs = -62135596800n * 1_000_000_000n;
 /** A record's created_at as Unix nanoseconds (Go compares time.Time instants, never the text). */
 export function createdNs(t: Task): bigint {
   return (t.created_at ? parseRFC3339Nano(t.created_at) : null) ?? zeroTimeNs;
-}
-
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /** Go Store: the task report store. */
@@ -53,12 +49,12 @@ export class Store {
     try {
       raw = marshal(Task, t);
     } catch (err) {
-      throw new PfError('', `task report ${t.id}: ${errText(err)}`, undefined, { cause: err });
+      throw new PfError('', `task report ${t.id}: ${errorText(err)}`, undefined, { cause: err });
     }
     try {
       await writeAsync(this.#path(t.id), Buffer.from(raw), 0o600);
     } catch (err) {
-      throw new PfError('', `task report ${t.id}: ${errText(err)}`, undefined, { cause: err });
+      throw new PfError('', `task report ${t.id}: ${errorText(err)}`, undefined, { cause: err });
     }
   }
 
@@ -74,7 +70,7 @@ export class Store {
     try {
       return decode(Task, raw);
     } catch (err) {
-      throw new PfError('', `task report ${id}: unreadable: ${errText(err)}`, undefined, { cause: err });
+      throw new PfError('', `task report ${id}: unreadable: ${errorText(err)}`, undefined, { cause: err });
     }
   }
 

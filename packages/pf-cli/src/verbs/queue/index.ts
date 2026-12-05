@@ -26,9 +26,9 @@ import {
 } from './ops.ts';
 import { markNeedsInteraction, MemoryPage, QueueDoc, QueueSummaryDoc, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
 
-// the ops (F1 calls queue, recall and memoryShow directly)
-export { cancel, memoryRedact, memoryShow, queue, queueItems, readMemory, recall, remember } from './ops.ts';
-export type { MemoryShown, QueueInput, RecallInput, RememberInput } from './ops.ts';
+// the ops (F1 calls queue, recall and readMemory directly)
+export { cancel, memoryRedact, queue, queueItems, readMemory, recall, remember } from './ops.ts';
+export type { QueueInput, RecallInput, RememberInput } from './ops.ts';
 export { markNeedsInteraction, renderMemoryPage, renderWITable, type WIView } from './render.ts';
 // the shared pieces the ops' callers render and check with (one copy: src/shared)
 export {

@@ -12,6 +12,7 @@ import { Claude, claudeSubagentFiles, of, validSessionID } from '@polyforge/pf-c
 import { copyReadonly } from '../../sessionjsonl/index.ts';
 import { clean, goQuote, pathError } from '@polyforge/pf-core/gostd';
 import { sessionPathFor } from '../core/index.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /**
  * Go: SyncSubagentTranscripts — best-effort (failures written to process.stderr, never a rejection): one claude
@@ -45,7 +46,7 @@ export async function syncSubagentTranscripts(claudeConfigDir: string, capsuleDi
       try {
         await copyIfChanged(src, join(dir, basename(src)));
       } catch (err) {
-        process.stderr.write(`runtime: subagent sync: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.stderr.write(`runtime: subagent sync: ${errorText(err)}\n`);
       }
     }
   }

@@ -134,9 +134,6 @@ export const Keys: readonly Key[] = Object.freeze([
   k('agent_language', 'daemon', ScopeCell, ClassLive),
   k('source', 'model', ScopeCell, ClassRestartOnly),
   k('workspace', 'workspace', ScopeCell, ClassNextClaim),
-  k('models', 'summarize', ScopeCell, ClassLive),
-  k('language', 'summarize', ScopeCell, ClassLive),
-  k('interval_sec', 'summarize', ScopeCell, ClassLive),
   k('memory_policy', 'memory_policy', ScopeCell, ClassNextClaim),
 ].map((x) => Object.freeze(x)));
 

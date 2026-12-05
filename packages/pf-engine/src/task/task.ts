@@ -4,8 +4,8 @@
 // encoding/json bytes through the descriptors below), the fixed budgets, id minting and the list's bounded prompt
 // and report lines. A task is spawned only by the station's own analysis queue (polyforge#72): `pf task spawn` and
 // POST /task/spawn are gone (cut-list D10), so is the read-only tool profile with its `read_only_tools` /
-// `synchronous` record keys (TS-SPLIT §9.1 E-4 — omitempty, so a dev.28 reader sees false; a record that still
-// carries them reads fine and is written back without them).
+// `synchronous` record keys (TS-SPLIT §9.1 E-4 — omitempty, so a reader rolled back to dev.29 sees false; a record
+// that still carries them reads fine and is written back without them).
 //
 // Not ported (no caller left): ParseDuration/ParseTokens (the spawn verb and route, D10), Task.Summary and
 // SummaryTailChars (the decision feed, D1), Task.Age (the CLI's list renders its own, C5).

@@ -27,9 +27,9 @@ import { go, decode, marshalIndent, type GoType } from '@polyforge/pf-core/contr
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { DirDownloads, MaxBlobBytes, OversizeManifest } from '@polyforge/pf-core/capsule';
 import { fields, compareGo, formatRFC3339NanoUTC, isNotExist } from '@polyforge/pf-core/gostd';
-import { errText } from './exec.ts';
 import { seams } from './seams.ts';
 import { optsEnv, pushedRef, type Opts } from './gitops.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** The event raised when a chain commit leaves files out for their size (body: files, limit, manifest). */
 export const EventChainOversizeLeftOut = 'chain_oversize_left_out';
@@ -418,7 +418,7 @@ const refusedBlobRe = /\b([0-9a-f]{40}(?:[0-9a-f]{24})?) \(([0-9]+) bytes\)/g;
  * each refused blob is looked up in the unpushed range.
  */
 export async function diagnoseOversize(o: Opts, perr: Error): Promise<Error> {
-  const msg = errText(perr);
+  const msg = errorText(perr);
   const loc = blobLimitRe.exec(msg);
   if (!loc) return perr;
   const limit = Number(loc[1]);

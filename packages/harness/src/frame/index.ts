@@ -18,13 +18,12 @@ export {
   goSignalName,
   attachStdio,
 } from './process.ts';
-export { PiRpcArgs, type PiCommand, PiCommandError, type PiFrames, attachPi } from './pi.ts';
+export { type PiCommand, PiCommandError, type PiFrames, attachPi } from './pi.ts';
 export {
   ClaudeStreamOutputArgs,
   ClaudeStreamInputArgs,
   ClaudeLifecycleCompleted,
   claudeUserMessage,
-  ClaudeControlError,
   type ClaudeFrames,
   attachClaude,
 } from './claude.ts';

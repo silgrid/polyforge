@@ -23,7 +23,7 @@ import {
 } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { WorkflowFile, asLoadError, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
 import { clearIndexLocks, commitPush, head, push, pushTaskWIP, type Opts as GitOpts } from '../../gitops/index.ts';
 import type { runtime as seams } from '../../seams/index.ts';
@@ -95,7 +95,7 @@ export async function syncLiveTranscriptOf(r: Runtime, capsuleDir: string): Prom
   try {
     await recoverSeams.syncLiveTranscript(r, capsuleDir);
   } catch (err) {
-    logf(`runtime: transcript sync before commit failed: ${errText(err)}`);
+    logf(`runtime: transcript sync before commit failed: ${errorText(err)}`);
   }
 }
 
@@ -127,7 +127,7 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
   try {
     await writeCapsuleGitignore(j.capsuleDir);
   } catch (err) {
-    logf(`runtime: ${j.wi}: capsule .gitignore rewrite failed: ${errText(err)}`);
+    logf(`runtime: ${j.wi}: capsule .gitignore rewrite failed: ${errorText(err)}`);
   }
   // v2 terminal wiring (#99): the driver's Run returning IS its completion signal; translate the capsule's terminal
   // workflow_status into the WI's close before any recovery machinery runs.
@@ -220,7 +220,7 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
         await persistLog(r, j.wi);
         return;
       }
-      logf(`runtime: ${j.wi}: engine relaunch failed: ${errText(err)}`);
+      logf(`runtime: ${j.wi}: engine relaunch failed: ${errorText(err)}`);
       j.recoverFails++;
       const fails = j.recoverFails;
       await persistLog(r, j.wi);
@@ -240,10 +240,10 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
 /** logTerminalClose (recover.go:266): a terminal close that did not finish here (parked, or failed and retried). */
 function logTerminalClose(j: JobCore, what: string, err: unknown): void {
   if (closeParked(j)) {
-    logf(`runtime: ${j.wi}: terminal ${what} parked: the driver Run outlived its bounded teardown; the close finishes once that Run exits: ${errText(err)}`);
+    logf(`runtime: ${j.wi}: terminal ${what} parked: the driver Run outlived its bounded teardown; the close finishes once that Run exits: ${errorText(err)}`);
     return;
   }
-  logf(`runtime: ${j.wi}: terminal ${what} failed (record kept sealing, retrying): ${errText(err)}`);
+  logf(`runtime: ${j.wi}: terminal ${what} failed (record kept sealing, retrying): ${errorText(err)}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -379,7 +379,7 @@ export async function dispatchWorkspace(r: Runtime, project: string): Promise<Wo
   } catch (err) {
     throw new PfError(
       ERROR_CODES.ErrDaemonWorkspaceYaml,
-      `the workspace yaml of project ${gostd.goQuote(project)} does not load, so the dispatch cannot compose its step (fix it, then pf resume): ${errText(err)}`,
+      `the workspace yaml of project ${gostd.goQuote(project)} does not load, so the dispatch cannot compose its step (fix it, then pf resume): ${errorText(err)}`,
     );
   }
 }
@@ -430,7 +430,7 @@ export async function recovered(r: Runtime, j: JobCore, h: AgentHandle, cause: s
   try {
     await persist(r);
   } catch (err) {
-    logf(`runtime: ${j.wi}: state persist failed: ${errText(err)}`);
+    logf(`runtime: ${j.wi}: state persist failed: ${errorText(err)}`);
   }
   send(r, { kind: RTRecovered, spawn_n: spawnN, work_item: j.wi, agent_pid: pid, detail: cause, session_id: j.sessionID });
 }
@@ -731,7 +731,7 @@ export async function killAgentTree(r: Runtime, j: JobCore): Promise<void> {
     try {
       await terminateAgentHandle(h, recoverSeams.cleanupBoundMs);
     } catch (err) {
-      logf(`runtime: ${j.wi}: driver handle teardown incomplete: ${errText(err)} (old Run still alive; the caller parks)`);
+      logf(`runtime: ${j.wi}: driver handle teardown incomplete: ${errorText(err)} (old Run still alive; the caller parks)`);
       throw err;
     }
     if (j.agent === h) j.agent = null;
@@ -781,10 +781,6 @@ export function tryTransition(j: JobCore, to: JobState): Error | null {
 /** One stderr line (Go's fmt.Fprintf(os.Stderr, …)). */
 export function logf(line: string): void {
   process.stderr.write(line + '\n');
-}
-
-export function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 export function asErr(err: unknown): Error {

@@ -25,7 +25,7 @@
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
-import { errText, exitCode, type GitResult } from './exec.ts';
+import { exitCode, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';
 import {
   carrierEnv,
@@ -47,6 +47,7 @@ import {
 } from './gitops.ts';
 import { fields } from '@polyforge/pf-core/gostd';
 import { escapeIgnore } from './oversize.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** The scratch ref namespace carrying each task repo's uncommitted work across a re-claim. */
 export const TaskWIPNamespace = 'refs/pf-wip/';
@@ -123,7 +124,7 @@ async function pushTaskWIP0(o: Opts, keep: boolean, chainOK: boolean): Promise<S
     try {
       cred = await credentialEnv(o);
     } catch (err) {
-      process.stderr.write(`gitops: ${o.workItemID}: task WIP lane skipped (credential prep failed): ${errText(err)}\n`);
+      process.stderr.write(`gitops: ${o.workItemID}: task WIP lane skipped (credential prep failed): ${errorText(err)}\n`);
       for (const s of srcs) failed.push(s.name);
       return { want, failed };
     }
@@ -132,7 +133,7 @@ async function pushTaskWIP0(o: Opts, keep: boolean, chainOK: boolean): Promise<S
       try {
         env = await carrierEnv(o, reposDir);
       } catch (err) {
-        process.stderr.write(`gitops: ${o.workItemID}: task WIP lane skipped: ${errText(err)}\n`);
+        process.stderr.write(`gitops: ${o.workItemID}: task WIP lane skipped: ${errorText(err)}\n`);
         for (const s of srcs) failed.push(s.name);
         return { want, failed };
       }

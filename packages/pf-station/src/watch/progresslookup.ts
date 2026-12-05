@@ -15,10 +15,10 @@
 // face read. The relay runs on the Cell's own signed machine face: no credential leaves the station.
 
 import { ERROR_CODES, api, decode, marshal, protocol } from '@polyforge/pf-core/contract';
-import { asPfError, PfError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError, errorText } from '@polyforge/pf-core/errors';
 import { gostd } from '@polyforge/pf-core';
 import { stepOriginRefusal } from '../guard/index.ts';
-import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
+import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { contextOf, type WatchCell, type WatchCtx, type WatchDeps } from './deps.ts';
 import { readArtifact } from './query.ts';
 import { holdsWI, queryGet, queryValues } from './util.ts';
@@ -149,7 +149,7 @@ export async function maybeRemoteSnapshot(
   try {
     remote = decode(protocol.WatchSnapshot, raw) ?? ({} as protocol.WatchSnapshot);
   } catch (e) {
-    throw new PfError(ERROR_CODES.ErrDaemonInternal, 'relayed snapshot is unreadable: ' + (e instanceof Error ? e.message : String(e)));
+    throw new PfError(ERROR_CODES.ErrDaemonInternal, 'relayed snapshot is unreadable: ' + errorText(e));
   }
   remote.holder_machine = ans.holder_machine;
   snaps.put(it, remote);
@@ -188,11 +188,7 @@ export function artifactRoute(deps: WatchDeps): RouteHandler {
     if (holdsWI(cell, canonical) || holdsWI(cell, wi)) {
       const c = cell.rt.resolve(canonical);
       if (c !== '') canonical = c;
-      try {
-        return answerJSON(200, marshal(api.ArtifactAnswer, await readArtifact(ctx, canonical, rel)));
-      } catch (e) {
-        return answerErrorOf(e);
-      }
+      return answerJSON(200, marshal(api.ArtifactAnswer, await readArtifact(ctx, canonical, rel)));
     }
     // 2. aihub could not resolve the work item.
     if (item === null) return answerError(ERROR_CODES.ErrCoreNotFound, `work item ${wi} is unknown or unreadable at aihub`);
@@ -205,12 +201,7 @@ export function artifactRoute(deps: WatchDeps): RouteHandler {
     if (client === null || !cell.faceAvailable()) {
       return answerError(ERROR_CODES.ErrCoreUnsupported, 'this machine cannot relay a cross-machine artifact query');
     }
-    let ans: api.QueryAnswerBody;
-    try {
-      ans = await client.progressQuery(item.id, rel);
-    } catch (e) {
-      return answerErrorOf(e);
-    }
+    const ans: api.QueryAnswerBody = await client.progressQuery(item.id, rel);
     if (ans.local) {
       // This machine is the holder but holds no local job/capsule.
       return answerError(ERROR_CODES.ErrCoreNotFound, `work item ${canonical} is not held by machine ${cell.machineID}`);

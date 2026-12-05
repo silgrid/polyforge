@@ -22,8 +22,7 @@ import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import { extensionsPointer } from '../../kernel/command.ts';
 import { compareGo } from '@polyforge/pf-core/gostd';
 import { capRows, type Row } from './report.ts';
-
-const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** Go unmappedProjectKeys: cfg's project keys not among mapped. */
 export function unmappedProjectKeys(cfg: WorkspaceConfig | null, mapped: readonly string[]): string[] {
@@ -43,7 +42,7 @@ function bundlesOf(set: LaneSet): ReturnType<typeof bundles> {
 export function workspaceYamlCheck(m: Plan, dirs: Map<string, string[]> | null, catalog: Catalog, workflowsDir: string, daemonUp: boolean): Row {
   const fails: string[] = [];
   const { bad } = bundlesOf(new LaneSet(workflowsDir, ''));
-  const badBundles = [...bad].map(([name, err]) => `bundle ${name}: ${errText(err)}`).sort(compareGo);
+  const badBundles = [...bad].map(([name, err]) => `bundle ${name}: ${errorText(err)}`).sort(compareGo);
   let present = 0;
   let withSteps = 0;
   const stale: string[] = [];
@@ -62,7 +61,7 @@ export function workspaceYamlCheck(m: Plan, dirs: Map<string, string[]> | null, 
     try {
       cfg = loadWorkspaceYAML(ws);
     } catch (err) {
-      fails.push(errText(err));
+      fails.push(errorText(err));
       continue;
     }
     const mapped = dirs?.get(resolvePath(ws));
@@ -80,7 +79,7 @@ export function workspaceYamlCheck(m: Plan, dirs: Map<string, string[]> | null, 
         // only the workspace's user lanes are unknown: the built-in lanes still answer
         unjudged.push(`${pathFor(ws)}: its step keys are not judged — ${err.message} (the \`workflow lanes\` row)`);
       } else {
-        fails.push(`${pathFor(ws)}: the installed workflows are unreadable, so the step keys cannot be checked: ${errText(err)}`);
+        fails.push(`${pathFor(ws)}: the installed workflows are unreadable, so the step keys cannot be checked: ${errorText(err)}`);
         continue;
       }
     }
@@ -101,7 +100,7 @@ export function workspaceYamlCheck(m: Plan, dirs: Map<string, string[]> | null, 
           try {
             stepResolutionHarnesses(r);
           } catch (err) {
-            fails.push(errText(err));
+            fails.push(errorText(err));
             continue;
           }
           if ((r.models ?? []).length > 0 && isPlaceholder(r.models![0]!)) {

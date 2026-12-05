@@ -123,12 +123,6 @@ export const QueueSummaryDoc = go.struct<{ items: QueueSummaryRow[] | null; tota
   go.field('lanes_missing', go.slice(LaneMissing), 'omitempty'),
 ]);
 
-/** The list answer of one project (itemList[WIView]) plus the paged answer's cursor. */
-export const WIPage = go.struct<{ items?: WIView[] | null; next_cursor?: string | null }>('cli.wiPage', () => [
-  go.field('items', go.slice(cli.WIView)),
-  go.field('next_cursor', go.ptr(go.string)),
-]);
-
 /** memoryPage: the browse-mode answer (the page, aihub's total, the next page's cursor). */
 export interface MemoryPage {
   items?: MemorySearchHit[] | null;

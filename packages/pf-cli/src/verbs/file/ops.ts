@@ -11,7 +11,7 @@
 
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { api, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
-import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { confirmAnalysisSection } from '@polyforge/pf-core/workflow';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
@@ -249,7 +249,7 @@ export const analysisEnqueue: Op<{ wiID: string; project: string }, AnalysisEnqu
   try {
     out = await callEngine(ctx.engine, 'POST', '/analysis/enqueue', { body: { work_item_id: wiID, project } });
   } catch (err) {
-    return { state: 'failed', taskID: '', detail: err instanceof Error ? err.message : String(err) };
+    return { state: 'failed', taskID: '', detail: errorText(err) };
   }
   try {
     const res = decode(EnqueueAnswer, text(out)) ?? {};

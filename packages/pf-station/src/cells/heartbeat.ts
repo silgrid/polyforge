@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { version } from '@polyforge/pf-cli/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { api } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { StateClaiming, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import type { CellCore, CellJob } from './core.ts';
 import { missingCredential } from './drain.ts';
@@ -38,7 +38,7 @@ export async function heartbeatLoop(core: CellCore, signal: AbortSignal): Promis
       noteHeartbeat(core, '', err);
       failStreak++;
       delay = nextHeartbeatDelay(base, failStreak);
-      core.ports.log(`daemon: heartbeat failed (${failStreak} consecutive): ${errText(err)}; retry in ${gostd.formatDurationMs(delay)}`);
+      core.ports.log(`daemon: heartbeat failed (${failStreak} consecutive): ${errorText(err)}; retry in ${gostd.formatDurationMs(delay)}`);
     }
   }
 }
@@ -91,8 +91,8 @@ export function identityConflict(core: CellCore): string {
 /** Go noteHeartbeat: one outcome (err null = success). */
 export function noteHeartbeat(core: CellCore, operator: string, err: unknown): void {
   if (err !== null && err !== undefined) {
-    core.hb.last = 'error: ' + errText(err);
-    if (hubFailure(err)) core.hb.degraded = errText(err);
+    core.hb.last = 'error: ' + errorText(err);
+    if (hubFailure(err)) core.hb.degraded = errorText(err);
     return;
   }
   core.hb.last = 'ok';
@@ -129,7 +129,7 @@ export function liveWIIDs(jobs: readonly CellJob[]): string[] {
 
 /** Go noteHubFailure: a failed Hub round trip (the proxy's transport error). */
 export function noteHubFailure(core: CellCore, err: unknown): void {
-  core.hb.degraded = errText(err);
+  core.hb.degraded = errorText(err);
 }
 
 /** Go noteHubOK. */
@@ -151,9 +151,3 @@ export function hubFailure(err: unknown): boolean {
   if (pe === null) return true;
   return pe.httpStatus === 401 || pe.httpStatus >= 500;
 }
-
-/** Go err.Error(). */
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-

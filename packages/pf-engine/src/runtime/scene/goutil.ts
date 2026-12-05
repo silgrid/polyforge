@@ -7,11 +7,6 @@ import type { Stats } from 'node:fs';
 import * as path from 'node:path';
 import { compareGo, pathError } from '@polyforge/pf-core/gostd';
 
-/** Go's %v of an error (the message), or String(x) of anything else thrown. */
-export function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 /** os.RemoveAll: nil for a missing path. */
 export async function removeAll(p: string): Promise<void> {
   try {

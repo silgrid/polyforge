@@ -20,7 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
 import { HttpError, json } from '../http.ts';
-import { checkSpace, conversationOptions, createImportV02Upload, exportKit, exportMessage, exportTitle, importMessage, importTitle,
+import { checkSpace, conversationOptions, createImportV02Upload, exportKit, exportMessage, exportTitle, guideText, importMessage, importTitle,
   kitFile, landPackage, packageFileName, packagePath } from '../import-v02-upload.ts';
 import type { ImportV02Deps, LandInput } from '../import-v02-upload.ts';
 import { linkSessionSkills, skillTargets } from '../session-skills.ts';
@@ -43,6 +43,8 @@ async function kitSource(root: string) {
   await mkdir(join(kit, 'skills', 'export-v02'), { recursive: true });
   await writeFile(join(kit, 'export-v02.mjs'), '#!/usr/bin/env node\nconsole.log("export");\n');
   await writeFile(join(kit, 'skills', 'export-v02', 'SKILL.md'), '---\nname: export-v02\n---\nRun export-v02.mjs beside this file.\n');
+  // The Bundle's own guide (the 「数据迁移」 page's step ① too).
+  await writeFile(join(kit, 'export-guide.json'), readFileSync(new URL('../../migrate-v02/export-guide.json', import.meta.url)));
   return kit;
 }
 
@@ -281,7 +283,7 @@ test('checkSpace: the rest of the transfer, the import\'s own copy and 1 GiB hea
   assert.equal(packageFileName('...'), 'package');
 });
 
-test('the export kit: the Bundle\'s script and skill as export-v02/ in a tar.gz, made once per directory', async t => {
+test('the export kit: the Bundle\'s script, skill and guide (使用说明.txt) as export-v02/ in a tar.gz, made once per directory', { timeout: 60_000 }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-import-v02-kit-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const kit = await kitSource(root);
@@ -289,12 +291,27 @@ test('the export kit: the Bundle\'s script and skill as export-v02/ in a tar.gz,
   assert.ok(made);
   assert.equal(made.sha256, sha(made.bytes));
   assert.equal(kitFile, 'export-v02-kit.tar.gz');
-  // GNU tar (as in the v0.2.4 image) unpacks exactly the two files under export-v02/.
+  // GNU tar (as in the v0.2.4 image) unpacks exactly the three files under export-v02/.
   const out = join(root, 'out');
   await mkdir(out);
   writeFileSync(join(root, kitFile), made.bytes);
   execFileSync('tar', ['-xzf', join(root, kitFile), '-C', out]);
-  assert.deepEqual(readdirSync(join(out, 'export-v02')).sort(), ['SKILL.md', 'export-v02.mjs']);
+  assert.deepEqual(readdirSync(join(out, 'export-v02')).sort(), ['SKILL.md', 'export-v02.mjs', '使用说明.txt']);
+  // 使用说明.txt is the guide's every word: each old environment's numbered steps and commands, the page's words for the sha256.
+  const guide = JSON.parse(readFileSync(join(kit, 'export-guide.json'), 'utf8'));
+  const text = readFileSync(join(out, 'export-v02', '使用说明.txt'), 'utf8');
+  assert.equal(text, guideText(guide));
+  assert.equal(guide.environments.length, 3);
+  for (const environment of guide.environments) {
+    assert.ok(text.includes(`【${environment.label}】`), environment.label);
+    environment.steps.forEach((step: { text: string; code?: string; hint?: string }, at: number) => {
+      assert.ok(text.includes(`${at + 1}. ${step.text.replaceAll('{file}', kitFile)}`), step.text);
+      if (step.code) assert.ok(text.includes(`   ${step.code.replaceAll('{file}', kitFile).replaceAll('{sha256}', guide.sha256)}`), step.code);
+      if (step.hint) assert.ok(text.includes(`   ${step.hint}`), step.hint);
+    });
+    for (const note of environment.notes) assert.ok(text.includes(`· ${note}`), note);
+  }
+  assert.doesNotMatch(text, /\{(?:file|sha256)\}|工作站|客户端|宿主机|Cell/);
   assert.equal(readFileSync(join(out, 'export-v02', 'export-v02.mjs'), 'utf8'), readFileSync(join(kit, 'export-v02.mjs'), 'utf8'));
   assert.equal(readFileSync(join(out, 'export-v02', 'SKILL.md'), 'utf8'), readFileSync(join(kit, 'skills', 'export-v02', 'SKILL.md'), 'utf8'));
   // The Bundle's files never change under a running station: the same bytes every time.

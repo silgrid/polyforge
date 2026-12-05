@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
-import { Migrations, RELAY_REQUEST_LIMIT, RELAY_RESPONSE_LIMIT, relayRoute } from '../src/main/migration.ts';
+import { Migrations, netDownload, RELAY_REQUEST_LIMIT, RELAY_RESPONSE_LIMIT, relayRoute } from '../src/main/migration.ts';
 import type { MigrationHost } from '../src/main/migration.ts';
 import { AuthNetworkError, authFailure, netRequest } from '../src/main/remote-auth.ts';
 import type { AuthRequest } from '../src/main/remote-auth.ts';
@@ -65,6 +65,8 @@ test('the relay table: every route of A.1 the page may send, with its timeout; a
     ['POST', `/api/migrations/${id}/cancel`, 30_000],
     ['POST', `/api/migrations/${id}/retry`, 30_000],
     ['POST', `/api/migrations/${id}/import`, 30_000],
+    // 「把导出工具装进这个容器」: the target host runs it over its ssh to the source.
+    ['POST', `/api/migrations/${id}/kit`, 60_000],
   ];
   for (const [method, path, timeout] of allowed) assert.deepEqual(relayRoute(method, path), { timeout }, `${method} ${path}`);
   const refused: [unknown, unknown][] = [
@@ -187,8 +189,8 @@ test('an unknown host is not found; this Mac\'s host when the app has none', asy
   await assert.rejects(migrations.relay(hidden, 42, { method: 'GET', path: '/api/migrations' }), { message: REFUSED });
 });
 
-/** Electron's net with one canned response of `size` bytes, in chunks of 64 KiB. */
-function fakeNet(size: number) {
+/** Electron's net with one canned response of `size` bytes, in chunks of 64 KiB, with `headers`. */
+function fakeNet(size: number, headers: Record<string, string | string[]> = {}) {
   const requests: object[] = [];
   return {
     requests,
@@ -199,7 +201,7 @@ function fakeNet(size: number) {
           setHeader() {}, abort() {},
           end() {
             setImmediate(() => {
-              const response = Object.assign(new EventEmitter(), { statusCode: 200, headers: {} });
+              const response = Object.assign(new EventEmitter(), { statusCode: 200, headers });
               request.emit('response', response);
               for (let sent = 0; sent < size; sent += 65_536) response.emit('data', Buffer.alloc(Math.min(65_536, size - sent), 0x61));
               response.emit('end');
@@ -226,4 +228,24 @@ test('netRequest reads up to its maxBody: 64 KiB by default, more when asked', a
     method: 'GET', url: 'https://b.example/api/migrations', session: {}, origin: 'https://b.example', credentials: 'include',
     redirect: 'error', cache: 'no-store',
   });
+});
+
+test('netRequest passes the host\'s retry-after on; netDownload keeps the bytes and every header, named in lower case', { timeout: 10_000 }, async () => {
+  const call = { method: 'GET' as const, credentials: 'include' as const, timeout: 5000 };
+  const limited = fakeNet(2, { 'retry-after': ['30', '60'] });
+  assert.deepEqual(await netRequest(limited.net as never, {} as never, 'https://b.example')(call), { status: 200, body: 'aa', retryAfter: '30' });
+  const plain = fakeNet(2);
+  assert.deepEqual(await netRequest(plain.net as never, {} as never, 'https://b.example')(call), { status: 200, body: 'aa' });
+  const kit = fakeNet(70_000, { 'X-Kit-Sha256': 'abc', 'set-cookie': ['a=1', 'b=2'] });
+  const got = await netDownload(kit.net as never, {} as never, 'https://b.example')('/api/migrations/kit', 70_000, 5000);
+  assert.equal(got.status, 200);
+  assert.ok(Buffer.isBuffer(got.body));
+  assert.equal(got.body.length, 70_000);
+  assert.deepEqual(got.headers, { 'x-kit-sha256': 'abc', 'set-cookie': 'a=1' });
+  assert.deepEqual(kit.requests[0], {
+    method: 'GET', url: 'https://b.example/api/migrations/kit', session: {}, origin: 'https://b.example', credentials: 'include',
+    redirect: 'error', cache: 'no-store',
+  });
+  await assert.rejects(netDownload(fakeNet(70_001).net as never, {} as never, 'https://b.example')('/api/migrations/kit', 70_000, 5000),
+    { message: 'Response too large.' });
 });

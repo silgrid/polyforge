@@ -11,10 +11,9 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  AmbiguityError, DaemonKeyError, DuplicateError, HostSet, Plan, TableKeyError, UnknownKeyError, asError, dataDir,
+  AmbiguityError, DaemonKeyError, DuplicateError, HostSet, Plan, UnknownKeyError, asError, dataDir,
   defaultConfigPath, defaultServer, loadCellFile, loadConfig, memoryPolicyFor, parseConfigText, parseDaemonTable,
-  resolveContainerEngine, summarizeLane, validateConfigForDaemon, zeroDaemonSettings, DefaultSummarizeIntervalSec,
-  DefaultSummarizeLanguage, type Config,
+  resolveContainerEngine, validateConfigForDaemon, zeroDaemonSettings, type Config,
 } from '../src/config/index.ts';
 import { formatDuration } from '../src/gostd/duration.ts';
 
@@ -239,44 +238,6 @@ const tablesWS = '/ws/alpha';
 const tablesConfig = (extra: string) => `server = "http://127.0.0.1:1"\n\n[workspace."${tablesWS}"]\nprojects = ["alpha", "beta"]\n` + extra;
 const parseTables = (extra: string): Config => parseConfigText('/tmp/cli.toml', tablesConfig(extra));
 
-test('TestSummarizeTableParses', () => {
-  const cfg = parseTables('\n[summarize]\nmodels = ["pi:m-a", "claude:m-b"]\nlanguage = "  Chinese "\ninterval_sec = 120\n');
-  assert.deepEqual(cfg.summarize, { models: ['pi:m-a', 'claude:m-b'], language: 'Chinese', intervalSec: 120 });
-  assert.deepEqual(summarizeLane(cfg.summarize), { models: ['pi:m-a', 'claude:m-b'], language: 'Chinese', intervalSec: 120 });
-});
-
-test('TestSummarizeOptionalDefaultsAndAbsentTable', () => {
-  let cfg = parseTables('\n[summarize]\nmodels = ["pi:m-a"]\n');
-  const lane = summarizeLane(cfg.summarize);
-  assert.deepEqual([lane.language, lane.intervalSec], [DefaultSummarizeLanguage, DefaultSummarizeIntervalSec]);
-  cfg = parseTables('');
-  assert.equal(cfg.summarize, null);
-  assert.equal(summarizeLane(cfg.summarize).models, null);
-});
-
-test('TestSummarizeTableRefusals', () => {
-  const cases: [string, string, string][] = [
-    ['no models', '\n[summarize]\nlanguage = "English"\n', 'line 6: [summarize]: `models` is mandatory (the table\'s keys are models, language, interval_sec; remove the table to turn the summarize lane off)'],
-    ['empty models', '\n[summarize]\nmodels = []\n', 'line 7: [summarize] models: is empty — name at least one `<harness>:<model>` candidate, or remove the table'],
-    ['unprefixed', '\n[summarize]\nmodels = ["m-a"]\n', 'line 7: [summarize] models: item 0: "m-a" needs a harness prefix (pi:… or claude:…)'],
-    ['repeat', '\n[summarize]\nmodels = ["pi:a", "pi:a"]\n', 'item 1: repeats "pi:a"'],
-    ['empty language', '\n[summarize]\nmodels = ["pi:a"]\nlanguage = "  "\n', 'line 8: [summarize] language: is empty — name a language, or remove the key (absent = 中文)'],
-    ['unquoted language', '\n[summarize]\nmodels = ["pi:a"]\nlanguage = English\n', 'language: must be a quoted single-line string (e.g. "English")'],
-    ['interval zero', '\n[summarize]\nmodels = ["pi:a"]\ninterval_sec = 0\n', 'interval_sec: must be an unquoted integer in 10-3600 (seconds; absent = 60)'],
-    ['interval high', '\n[summarize]\nmodels = ["pi:a"]\ninterval_sec = 3601\n', '10-3600'],
-    ['interval quoted', '\n[summarize]\nmodels = ["pi:a"]\ninterval_sec = "60"\n', '10-3600'],
-    ['unknown key', '\n[summarize]\nmodels = ["pi:a"]\nharness = "pi"\n', 'harness: unknown key (the [summarize] table carries only models, language, interval_sec)'],
-    ['duplicate key', '\n[summarize]\nmodels = ["pi:a"]\nmodels = ["pi:b"]\n', 'duplicate key'],
-    ['duplicate table', '\n[summarize]\nmodels = ["pi:a"]\n[summarize]\nmodels = ["pi:b"]\n', 'line 8: duplicate [summarize] table (first at line 6)'],
-    ['flat key in table', '\n[summarize]\nmodels = ["pi:a"]\nserver = "x"\n', 'server: a top-level key: move it above the [summarize] header'],
-  ];
-  for (const [name, body, want] of cases) {
-    const err = errorOf(() => parseTables(body));
-    assert.ok(err.message.includes(want) && err.message.includes('/tmp/cli.toml'), `${name}: ${err.message}`);
-  }
-  assert.ok(errorOf(() => parseTables('\n[summarize]\nmodels = ["m-a"]\n')) instanceof TableKeyError);
-});
-
 test('TestMemoryPolicyFamilyParses', () => {
   const cfg = parseTables(`
 [memory_policy."${tablesWS}".default]
@@ -317,8 +278,8 @@ test('TestMemoryPolicyFamilyRefusals', () => {
 
 test('TestMultilineArrayEqualsOneLine', () => {
   const multi = parseTables(`
-[summarize]
-models = [
+[step_tiers]
+main = [
   "pi:m-a",  # a comment
   "claude:m-b",
 ]
@@ -330,24 +291,25 @@ record = [
 ]
 `);
   const one = parseTables(`
-[summarize]
-models = ["pi:m-a", "claude:m-b"]
+[step_tiers]
+main = ["pi:m-a", "claude:m-b"]
 
 [memory_policy."${tablesWS}".default]
 record = ["Process logs, step outputs, full spec/plan, diffs", "Owner decisions # not a comment"]
 `);
-  assert.deepEqual(multi.summarize, one.summarize);
+  assert.deepEqual(multi.stepTiers, one.stepTiers);
+  assert.deepEqual(one.stepTiers?.get('main'), ['pi:m-a', 'claude:m-b']);
   assert.deepEqual(multi.memoryPolicy, one.memoryPolicy);
   assert.equal(multi.memoryPolicy!.get(tablesWS)!.get('default')!.record!.length, 2);
 });
 
 test('TestGrammarStaysStrict', () => {
   const cases: [string, string, string][] = [
-    ['escape', '\n[summarize]\nmodels = ["pi:a\\\\b"]\n', 'escapes'],
-    ['inline table', '\n[summarize]\nmodels = { a = 1 }\n', 'line 7: inline tables are not supported (models)'],
+    ['escape', '\n[step_tiers]\nmain = ["pi:a\\\\b"]\n', 'escapes'],
+    ['inline table', '\n[step_tiers]\nmain = { a = 1 }\n', 'line 7: inline tables are not supported (main)'],
     ['unknown table', '\n[other]\nx = "y"\n', 'unknown section'],
-    ['unterminated', '\n[summarize]\nmodels = [\n  "pi:a",\n', 'line 7: unterminated array (no closing `]`)'],
-    ['missing comma', '\n[summarize]\nmodels = ["pi:a" "pi:b"]\n', 'one quoted string expected, got "\\"pi:a\\" \\"pi:b\\""'],
+    ['unterminated', '\n[step_tiers]\nmain = [\n  "pi:a",\n', 'line 7: unterminated array (no closing `]`)'],
+    ['missing comma', '\n[step_tiers]\nmain = ["pi:a" "pi:b"]\n', 'one quoted string expected, got "\\"pi:a\\" \\"pi:b\\""'],
   ];
   for (const [name, body, want] of cases) {
     const err = errorOf(() => parseTables(body));
@@ -571,4 +533,18 @@ test('mapping errors keep their type through the loader (errors.As)', () => {
   assert.ok(asError(err, AmbiguityError) instanceof AmbiguityError);
   assert.equal(err.message, 'config /tmp/cli.toml: project "p" is mapped under two workspaces (/a and /b) — the project→workspace inverse must be a function; keep it in exactly one [workspace] section');
   assert.ok(Plan.empty().isEmpty());
+});
+
+test('a [summarize] table is accepted and ignored (the summarize lane is cut, dev.30 D4): its values are never read', () => {
+  for (const body of [
+    '\n[summarize]\nmodels = ["pi:m-a", "claude:m-b"]\nlanguage = "  Chinese "\ninterval_sec = 120\n',
+    '\n[summarize]\nlanguage = "English"\n',
+    '\n[summarize]\nmodels = ["m-a"]\ninterval_sec = 0\nharness = "pi"\n',
+  ]) {
+    const cfg = parseTables(body);
+    assert.equal(Object.hasOwn(cfg, 'summarize'), false, body);
+    assert.deepEqual(cfg.mapping.workspaces(), [tablesWS], body);
+  }
+  // the file grammar is unchanged: a second table is still refused
+  assert.ok(errorOf(() => parseTables('\n[summarize]\nmodels = ["pi:a"]\n[summarize]\nmodels = ["pi:b"]\n')).message.includes('line 8: duplicate [summarize] table (first at line 6)'));
 });

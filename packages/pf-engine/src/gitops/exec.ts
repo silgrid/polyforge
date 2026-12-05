@@ -49,11 +49,6 @@ export function wrapError(prefix: string, err: Error): Error {
   return new WrappedError(prefix, err);
 }
 
-/** errText is Go's err.Error() for any thrown value. */
-export function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /** runGit runs git once; timeoutMs 0 = unbounded. */
 export function runGit(timeoutMs: number, env: readonly string[] | null, dir: string, ...args: string[]): Promise<GitResult> {
   return runGitCtx(null, timeoutMs, env, dir, ...args);

@@ -2,8 +2,8 @@
 // C8; Go: internal/polyforge/cli/step_tiers.go stepTierCatalogCovers,
 // stepTiersCatalogCheck; polyforge#143, #286). Every candidate the user
 // wrote — the workspace yaml's steps.<project>.<step>.models and
-// tiers.<project>.<tier>.models, and the [summarize] models — is named in
-// the Host's [step_tiers] catalog. Outside it warns, never fails (the
+// tiers.<project>.<tier>.models — is named in the Host's [step_tiers]
+// catalog. Outside it warns, never fails (the
 // catalog is a tier layer a workspace list outranks, not an admission
 // rule). An empty catalog skips; a placeholder is the yaml row's finding; a
 // catalog tier no installed lane declares (`default` excepted) is
@@ -64,7 +64,6 @@ export function stepTiersCatalogCheck(r: DoctorRun): Row {
     for (const [project, keys] of cfg.models ?? []) for (const [step, list] of keys) for (const cand of list) note(`steps.${project}.${step}`, cand);
     for (const [project, tiers] of cfg.tiers ?? []) for (const [tier, list] of tiers) for (const cand of list) note(`tiers.${project}.${tier}`, cand);
   }
-  if (r.cfg.summarize !== null) for (const cand of r.cfg.summarize.models ?? []) note('summarize.models', cand);
   let info = '';
   if (r.status.workflows_dir !== '') {
     const laneTiers = new Set<string>();

@@ -130,12 +130,7 @@ export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): 
   if ('answer' in decoded) return decoded.answer;
   const wi = decoded.v.work_item_id ?? '';
   if (gostd.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: work_item_id is required');
-  let item: api.WorkItem;
-  try {
-    item = await face.ports.hub.getWorkItem(wi);
-  } catch (err) {
-    return answerErrorOf(err);
-  }
+  const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
   const running = await runningAnalysisTask(face, item.id);
   // Go's drainGate section: the re-check and the registration, no await between them
   const [code, detail] = analysisRedoRefusal(face, item, running);

@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ConfigLive, configClassOf, configSchema, loadFileConfig, MaxSummarizeIntervalSec, MinSummarizeIntervalSec, writeLockDir } from '@polyforge/pf-core/config';
+import { loadFileConfig, writeLockDir } from '@polyforge/pf-core/config';
 import { asPfError } from '@polyforge/pf-core/errors';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { cellAdd, cellList, cellRemove, cellRotateKey, checkFileExpectation, expectsAbsent, parseConfigWriteArgs } from '../../src/verbs/config/index.ts';
@@ -61,7 +61,7 @@ test('TestExpectsAbsent (the --expect-hash half; the wire-null half is K-3)', T,
   assert.equal(expectsAbsent({ hash: 'absent', hashSet: true }), true);
   assert.equal(expectsAbsent({ hash: 'a'.repeat(64), hashSet: true }), false);
   assert.equal(expectsAbsent({ hash: '', hashSet: false }), false);
-  assert.throws(() => parseConfigWriteArgs(['summarize.models', '--expect-state', '{"file_sha256":null}']), /unknown option "--expect-state"/);
+  assert.throws(() => parseConfigWriteArgs(['claude_bin', '--expect-state', '{"file_sha256":null}']), /unknown option "--expect-state"/);
 });
 
 /** Go's w22WorkspaceCtx: a cli.toml mapping a workspace (alpha, beta), a station naming the lanes' dir. */
@@ -102,13 +102,6 @@ test('TestWorkspaceUnsetOnAbsentYamlWritesNothing', T, async () => {
   assert.equal(r.stderr, 'pf: CORE-409: the workspace yaml is absent; creating it needs --expect-hash absent\n');
 });
 
-test('TestSummarizeSchemaUsesWorkspaceBounds', T, () => {
-  const s = configSchema('summarize.interval_sec')!;
-  assert.equal(s.min, MinSummarizeIntervalSec);
-  assert.equal(s.max, MaxSummarizeIntervalSec);
-  for (const k of ['summarize.models', 'summarize.language', 'summarize.interval_sec']) assert.equal(configClassOf(k), ConfigLive);
-});
-
 // ---------------------------------------------------------------------------
 // verbs_config_test.go (the goldens of the steps.* tests replay in golden.test.ts)
 
@@ -131,17 +124,13 @@ test('TestConfigSetNotifiesDaemonAfterReleasingTheWriterFlock (the F16 lock dir 
   assert.equal(r.stdout, 'claude_bin: applied (live)\n');
 });
 
-test('TestConfigSetWritesSummarizeAndPolicyTables', T, async () => {
+test('TestConfigSetWritesPolicyTables (summarize.* are unknown keys, dev.30 D4)', T, async () => {
   const { env, ws, cfg } = await w22();
   const set = (...a: string[]) => runPf(['--config', cfg, 'config', 'set', ...a], env);
-  const read = () => readFileSync(cfg, 'utf8');
-  assert.equal((await set('summarize.models', 'pi:a,claude:b')).code, 0);
-  assert.equal((await set('summarize.language', 'Japanese')).code, 0);
-  let r = await set('summarize.interval_sec', '9');
-  assert.ok(r.code !== 0 && r.stderr.includes('interval_sec'), r.stderr);
-  r = await set('summarize.language', 'x', '--cwd', ws);
-  assert.ok(r.code !== 0 && r.stderr.includes('summarize.language'), r.stderr);
-  assert.ok(read().includes('[summarize]\nmodels = ["pi:a", "claude:b"]\nlanguage = "Japanese"\n'), read());
+  const before = readFileSync(cfg, 'utf8');
+  let r = await set('summarize.models', 'pi:a,claude:b');
+  assert.ok(r.code !== 0 && r.stderr.includes('config: unknown key "summarize.models"'), r.stderr);
+  assert.equal(readFileSync(cfg, 'utf8'), before, 'a refused key writes nothing');
   r = await set('memory_policy.alpha.record', '["a, b"]');
   assert.ok(r.code !== 0 && r.stderr.includes('--workspace'), r.stderr);
   r = await set('memory_policy.gamma.record', '["x"]', '--workspace', ws);
@@ -158,8 +147,8 @@ test('TestConfigSetWritesSummarizeAndPolicyTables', T, async () => {
   }
   r = await runPf(['--config', cfg, 'config', 'unset', 'memory_policy.alpha.record', '--workspace', ws], env);
   assert.equal(r.code, 0, r.stderr);
-  const after = read();
-  assert.ok(!after.includes('a, b') && after.includes('language = "Japanese"') && after.includes('.default]\nskip = []'), after);
+  const after = readFileSync(cfg, 'utf8');
+  assert.ok(!after.includes('a, b') && !after.includes('[summarize]') && after.includes('.default]\nskip = []'), after);
   assert.equal(existsSync(join(ws, '.polyforge.yaml')), false, 'a cli.toml write touched the workspace yaml');
 });
 

@@ -13,6 +13,7 @@ import * as gostd from '@polyforge/pf-core/gostd';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { RecalledMemory, type JobCore, type RuntimeCore } from './core.ts';
 import { nowStamp } from './state.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** the snapshot's default hit count (Config.recallTopK) */
 export const defaultRecallTopK = 10;
@@ -78,7 +79,7 @@ export async function writeRecalledMemories(r: RuntimeCore, j: JobCore, now?: ()
       for (const h of hits ?? []) snap.items.push({ id: h.id, type: h.type, title: h.title, excerpt: h.excerpt });
       if (snap.items.length === 0) snap.notice = 'no memories matched the claim query';
     } catch (err) {
-      snap.notice = 'memory search failed: ' + (err instanceof Error ? err.message : String(err));
+      snap.notice = 'memory search failed: ' + errorText(err);
     }
   }
   try {

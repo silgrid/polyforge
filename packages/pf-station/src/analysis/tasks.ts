@@ -14,7 +14,7 @@
 
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
   ErrLimit,
   ErrNotFound,
@@ -60,7 +60,7 @@ export function taskWorkDir(face: AnalysisFace, project: string): string {
 
 /** Go taskErr: a manager error's typed wire answer (the manager's own errors carry no code). */
 export function taskErr(err: unknown): EngineResponse {
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg = errorText(err);
   if (err instanceof ErrLimit) return answerError(ERROR_CODES.ErrDaemonConflict, msg);
   if (err instanceof ErrNotFound) return answerError(ERROR_CODES.ErrDaemonNotFound, msg);
   if (err instanceof ErrNotRunning) return answerError(ERROR_CODES.ErrDaemonConflict, msg);

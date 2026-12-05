@@ -27,18 +27,13 @@ export interface Skill {
   body: GoStr;
 }
 
-/** skillPath over an explicit shared tree. */
+/** The skill file of name for the lane at dir, its shared tree at shared (own, else shared, else own). */
 export function skillPathIn(dir: string, shared: string, name: string): string {
   const own = join(dir, SkillsDir, name + '.md');
   if (!statFails(own, true)) return own;
   const sharedSkill = join(shared, SkillsDir, name + '.md');
   if (!statFails(sharedSkill, false)) return sharedSkill;
   return own;
-}
-
-/** SkillPath: the skill file of name for the lane at dir (own, else shared, else own). */
-export function skillPath(dir: string, name: string): string {
-  return skillPathIn(dir, siblingShared(dir), name);
 }
 
 /** A skill file's defect at a dispatch-time read: `.message` is Go's error text. */

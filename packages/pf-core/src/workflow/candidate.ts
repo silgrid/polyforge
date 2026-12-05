@@ -29,11 +29,6 @@ export function validEffort(e: string): boolean {
   return Efforts.includes(e);
 }
 
-/** EffortsOf: the effort levels harness h accepts (null outside the set). */
-export function effortsOf(h: string): readonly string[] | null {
-  return harnessEfforts.get(h) ?? null;
-}
-
 function accepts(h: string, e: string): boolean {
   return (harnessEfforts.get(h) ?? []).includes(e);
 }
