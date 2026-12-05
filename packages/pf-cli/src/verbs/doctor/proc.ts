@@ -14,29 +14,12 @@
 import { execFile, spawn } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
+import { envObject, environ, lookPathSync, startErrorText } from '@polyforge/pf-core/exec';
 import { goList } from '@polyforge/pf-core/gostd';
 
 /** taskrepo hardening: every program a repository's config can name is pinned to none (or git's own default ssh). */
 export const hardening = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.sshCommand=ssh', '-c', 'diff.external='];
-
-/** The environment as Go's os.Environ() list. */
-export function environ(env: Readonly<Record<string, string | undefined>>): string[] {
-  const out: string[] = [];
-  for (const [k, v] of Object.entries(env)) if (v !== undefined) out.push(`${k}=${v}`);
-  return out;
-}
-
-/** A Go `KEY=VALUE` list as a Node env object (a later duplicate wins, as os/exec reads it). */
-function envObject(list: readonly string[]): Record<string, string> {
-  const o: Record<string, string> = {};
-  for (const kv of list) {
-    const i = kv.indexOf('=');
-    if (i <= 0) continue;
-    o[kv.slice(0, i)] = kv.slice(i + 1);
-  }
-  return o;
-}
 
 /** taskrepo.Env: base minus every GIT_* and LC_ALL, plus GIT_CONFIG_NOSYSTEM=1, GIT_TERMINAL_PROMPT=0, LC_ALL=C. */
 export function gitEnv(base: readonly string[]): string[] {
@@ -45,37 +28,11 @@ export function gitEnv(base: readonly string[]): string[] {
   return out;
 }
 
-/** An executable regular file at p. */
-function executable(p: string): boolean {
-  try {
-    const st = statSync(p);
-    return st.isFile() && (st.mode & 0o111) !== 0;
-  } catch {
-    return false;
-  }
-}
-
 /** taskrepo.lookPath: the first executable regular file named name in an absolute directory of the env's last PATH=, else name. */
 function gitLookPath(name: string, env: readonly string[]): string {
   let path = '';
   for (const kv of env) if (kv.startsWith('PATH=')) path = kv.slice(5);
-  for (const d of path.split(delimiter)) {
-    if (!isAbsolute(d)) continue;
-    const p = join(d, name);
-    if (executable(p)) return p;
-  }
-  return name;
-}
-
-/** Go exec.LookPath over a PATH value: the resolved path, or null (Go's "executable file not found in $PATH"). */
-export function lookPath(name: string, pathValue: string): string | null {
-  if (name.includes('/')) return executable(name) ? name : null;
-  for (let dir of pathValue.split(delimiter)) {
-    if (dir === '') dir = '.';
-    const p = join(dir, name);
-    if (executable(p)) return dir === '.' ? './' + name : p;
-  }
-  return null;
+  return lookPathSync(name, path) ?? name;
 }
 
 /** One finished child: stdout, stderr and Go's error text ("" = exit status 0). */
@@ -92,18 +49,16 @@ export interface ProcResult {
   exited: boolean;
 }
 
-/** Go's exec start error for a missing program / working directory. */
+/** Go's exec start error: a missing working directory reads as chdir's, else startErrorText. */
 function startError(prog: string, dir: string, e: NodeJS.ErrnoException): string {
-  if (e.code === 'ENOENT') {
+  if (e.code === 'ENOENT' && dir !== '') {
     try {
-      if (dir !== '') statSync(dir);
+      statSync(dir);
     } catch {
       return `chdir ${dir}: no such file or directory`;
     }
-    return prog.includes('/') ? `fork/exec ${prog}: no such file or directory` : `exec: ${JSON.stringify(prog)}: executable file not found in $PATH`;
   }
-  if (e.code === 'EACCES') return `fork/exec ${prog}: permission denied`;
-  return e.message;
+  return startErrorText(prog, e);
 }
 
 /**
@@ -112,7 +67,7 @@ function startError(prog: string, dir: string, e: NodeJS.ErrnoException): string
  * deadline, as exec.CommandContext). Never rejects.
  */
 export function runProc(prog: string, args: readonly string[], opts: { dir: string; env: readonly string[]; timeoutMs: number; selfPath: string }): Promise<ProcResult> {
-  const resolved = prog.includes('/') ? prog : lookPath(prog, opts.selfPath);
+  const resolved = prog.includes('/') ? prog : lookPathSync(prog, opts.selfPath);
   if (resolved === null) {
     return Promise.resolve({ stdout: '', stderr: '', err: `exec: ${JSON.stringify(prog)}: executable file not found in $PATH`, exitCode: -1, timedOut: false, exited: false });
   }
@@ -175,7 +130,7 @@ export interface BoundedResult {
  */
 export function runBounded(argv: readonly string[], opts: { dir: string; env: readonly string[]; timeoutMs: number; selfPath: string; merged: boolean }): Promise<BoundedResult> {
   const prog = argv[0]!;
-  const resolved = prog.includes('/') ? prog : lookPath(prog, opts.selfPath);
+  const resolved = prog.includes('/') ? prog : lookPathSync(prog, opts.selfPath);
   if (resolved === null) {
     return Promise.resolve({ out: '', errOut: '', err: `exec: ${JSON.stringify(prog)}: executable file not found in $PATH`, exitCode: -1, timedOut: false, exited: false });
   }

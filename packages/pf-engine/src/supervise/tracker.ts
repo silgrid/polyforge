@@ -14,6 +14,7 @@
 // can never mutate the tracker's state through a snapshot. JS runs one
 // handler at a time, so Go's mutex has no counterpart.
 
+import { PiSubagentTool } from '@polyforge/harness/parse';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { WakeUp, type StepStarted, type Thresholds } from './contract.ts';
 import type { ExitInfo, OutputKind, Sink } from './translator.ts';
@@ -27,12 +28,8 @@ import {
   type WaitCall,
 } from './wait.ts';
 
-/**
- * pi's subagent extension tool name (Go: pi.go piSubagentTool). It lives here
- * because the tracker's sub-agent set needs it and the harness package depends
- * on supervise, not the other way round; the pi translator imports it.
- */
-export const PiSubagentTool = 'subagent';
+// pi's subagent extension tool name (Go: pi.go piSubagentTool): spelled in harness, whose pi translator emits it.
+export { PiSubagentTool };
 
 /** One tool execution in flight. */
 export interface ToolRun {

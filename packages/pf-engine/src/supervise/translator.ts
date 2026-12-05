@@ -9,6 +9,8 @@
 //
 // Durations are milliseconds (number), per the dev.29 coding conventions.
 
+import { GranularityMessage } from '@polyforge/harness/parse';
+
 /**
  * How finely a harness reports model output. It drives the default silence
  * bound X (2.4): token-level harnesses emit output while the model thinks, so
@@ -17,15 +19,11 @@
  */
 export type Granularity = 'token' | 'message';
 
-export const GranularityToken: Granularity = 'token';
-export const GranularityMessage: Granularity = 'message';
-
 /** One piece of model output. */
 export type OutputKind = 'thinking' | 'text' | 'toolcall';
 
-export const OutputThinking: OutputKind = 'thinking';
-export const OutputText: OutputKind = 'text';
-export const OutputToolCall: OutputKind = 'toolcall';
+// The values are spelled once, in harness (whose translators emit them; harness takes only types from here).
+export { GranularityToken, GranularityMessage, OutputThinking, OutputText, OutputToolCall } from '@polyforge/harness/parse';
 
 /**
  * The process-exit signal: the exit code and the last error text the process

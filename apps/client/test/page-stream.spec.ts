@@ -47,8 +47,8 @@ async function split(pane: Locator) {
 
 /** Opening Shell starts a terminal in HOME (`~`). */
 async function startTerminal(page: Page) {
-  await page.getByRole('button', { name: 'Shell', exact: true }).click();
-  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  await page.getByRole('button', { name: '终端', exact: true }).click();
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('status')).toHaveText('已连接');
   await expect(shell.locator('.xterm-rows')).toContainText('~ $');
   return shell;
@@ -105,7 +105,7 @@ test('outside a secure context (plain HTTP on another address) the page signs in
   await expect(selected(page).locator('article[data-role="user"]').filter({ hasText: '非安全上下文里发送' })).toBeVisible();
   await expect(selected(page).locator('[data-streaming]')).toContainText('流式');
   const shell = await startTerminal(page);
-  await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
+  await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true }).click();

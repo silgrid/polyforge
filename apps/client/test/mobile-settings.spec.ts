@@ -97,7 +97,7 @@ test.describe('in the page, a phone browser', () => {
     await level(page, '终端', '设置 › 界面', '返回设置列表');
     // The page's own title is the head's: said once.
     await expect(settings(page).getByRole('heading', { name: '终端', level: 2 })).toHaveCount(1);
-    await expect(settings(page).getByRole('heading', { name: 'Shell 面板', level: 3 })).toBeVisible();
+    await expect(settings(page).getByRole('heading', { name: '终端面板', level: 3 })).toBeVisible();
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
     await level(page, '设置', undefined, '关闭设置');

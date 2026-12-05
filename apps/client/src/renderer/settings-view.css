@@ -99,6 +99,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-page-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; }
 .pf-settings-page-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
   font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.45; }
+/* The title's state badge (ui.tsx StatusBadge in PageHead) is small text: not the title's 500 on a 普通屏 (ui-type). */
+.pf-settings-page-head h2 > .pf-settings-badge { font-weight: var(--pf-ui-medium, 500); }
 .pf-settings-page-head p { margin-top: 2px; }
 /* The page's one notice place: the first notice, then 「另有 N 条」. */
 .pf-settings-notices { display: grid; gap: 4px; margin-bottom: 10px; }

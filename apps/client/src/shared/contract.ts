@@ -1,5 +1,6 @@
 import type {
-  BackgroundTask, BindingConflict, BindingError, ContextUsage, HarnessOptions, HarnessPicks, InitResult, SubagentRun, SubagentWorktree,
+  BackgroundTask, BindingConflict, BindingError, ContextUsage, HarnessOptions, HarnessPicks, InitResult, SessionCommands, SubagentRun,
+  SubagentWorktree,
   ToolArgs, ToolDiff, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex,
 } from '@polyforge/shared';
 
@@ -270,6 +271,12 @@ type Operations = {
   status: [{ key: string; id: string }, Lease];
   harnessOptions: [{ key: string; id: string; catalog?: boolean }, HarnessOptions];
   configureHarness: [{ key: string; id: string; change: HarnessPicks }, HarnessOptions];
+  /**
+   * What the composer's 「/」 palette lists besides the page's own commands: the Harness's commands and skills for this
+   * session; `unavailable` says why it offers none (a restricted permission profile). A Pi session's own Pi answers,
+   * so the host starts it for the question.
+   */
+  sessionCommands: [{ key: string; id: string }, SessionCommands];
   /** `editOf`: 「从此处编辑」, the history row id of the user message the session continues from before. */
   /**
    * `requestId`: the send's request ID (the host runs one request ID once); `retry`: the send went before and its outcome
