@@ -328,10 +328,12 @@ async function closeJob(ctx: JobsCtx, signal: AbortSignal, spelled: string, reas
   const wi = await canonWI(ctx.cell, spelled); // a slug spelling closes the canonical job (F2)
   const ji = rt.info(wi);
   if (ji === null && !rt.busy(wi)) return noJobClose(ctx, wi);
-  // a repeat pause of a RETAINED paused job is the graceful idempotency answer
-  if (reason === reasonPaused && ji !== null && ji.state === StatePaused) {
-    return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji.slug, outcome: 'already_paused', status: ji.state });
-  }
+  // a repeat pause of a RETAINED paused job is the graceful idempotency answer; one whose pause has not settled
+  // (its SessionEnd(paused) never landed) goes through the runtime's stop first, which settles it (S3)
+  const repeatPause = reason === reasonPaused && ji !== null && ji.state === StatePaused;
+  const alreadyPaused = (): EngineResponse =>
+    answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji!.slug, outcome: 'already_paused', status: StatePaused });
+  if (repeatPause && ji.pauseSettled) return alreadyPaused();
   // the agent's death in this close is expected: the monitor's suppression is armed before the teardown starts
   ctx.cell.obs?.markClosing(wi);
   try {
@@ -343,6 +345,7 @@ async function closeJob(ctx: JobsCtx, signal: AbortSignal, spelled: string, reas
     if (graceful) return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji!.slug, outcome: 'already_terminal' });
     return answerErrorOf(ae);
   }
+  if (repeatPause) return alreadyPaused();
   return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji?.slug ?? '', outcome: 'sealed', reason });
 }
 

@@ -13,6 +13,7 @@ import { bridgeFailure, clientApp, remoteInstallBridge, settle, settleRemote, us
 import type { ClientHosts } from '../client-workstations.ts';
 import { copyText } from '../clipboard.ts';
 import { localBridge } from '../LocalUpdateStatus.tsx';
+import { phoneShell } from '../mobile-shell.ts';
 import { ConfirmDialog, toast } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
@@ -100,7 +101,8 @@ export function SettingsWorkstations({ props, target = {}, navigate }: { props: 
     {local && workstation && <><ExportData /><LocalHostKey /></>}
     {/* A Mac app without the host bridge (0.3.0 dev builds). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）. */}
     {!hosts && clientApp() && <p className="pf-settings-muted pf-settings-host-old">{copy.oldApp}</p>}
-    {connected && props.onSignOut && <SignOut onSignOut={props.onSignOut} />}
+    {/* A phone app signs in itself (owner Q1): its page has no 「退出此浏览器」. */}
+    {connected && props.onSignOut && !phoneShell() && <SignOut onSignOut={props.onSignOut} />}
     {editable && hosts?.removeCurrent && <RemoveCurrent row={editable} remove={hosts.removeCurrent} />}
   </>;
 }

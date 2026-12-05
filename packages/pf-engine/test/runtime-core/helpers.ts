@@ -503,6 +503,9 @@ export function testLifecycle(r: Runtime): TestLifecycle {
     async resumePaused() {
       throw new Error('test lifecycle: resumePaused');
     },
+    async repeatPause(j) {
+      calls.push(`repeatPause ${j.wi}`);
+    },
     async syncLiveTranscript() {},
   };
   return lc;

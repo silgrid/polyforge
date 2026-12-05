@@ -344,6 +344,44 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	}
 }
 
+// TestDeleteProjectCascadesComments (polyforge#286 dev.30 S6): a work
+// item's comment thread belongs to the work item (wi_comments references
+// work_items), so a delete that passes the checks takes it along — a
+// comment and a reply to it on a terminal ticket — instead of failing the
+// transaction on the foreign key (the CORE-500 "FOREIGN KEY constraint
+// failed" the dev.29 live comparison met after an AddComment). The
+// sibling project's thread stays.
+func TestDeleteProjectCascadesComments(t *testing.T) {
+	env := deleteEnv(t)
+	wi := driveTo(t, env, "doomed", "commented terminal ticket", api.StatusWrapped)
+	first, err := env.WIs.AddComment(wi, env.UserID, api.AddCommentRequest{Body: "a comment"})
+	if err != nil {
+		t.Fatalf("comment: %v", err)
+	}
+	if _, err := env.WIs.AddComment(wi, env.UserID, api.AddCommentRequest{Body: "a reply", ReplyTo: first.ID}); err != nil {
+		t.Fatalf("reply: %v", err)
+	}
+	keeper := execWI(t, env, "alpha", "keeper commented ticket")
+	if _, err := env.WIs.AddComment(keeper, env.UserID, api.AddCommentRequest{Body: "keeper comment"}); err != nil {
+		t.Fatalf("keeper comment: %v", err)
+	}
+	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_comments WHERE work_item_id=?`, wi); n != 2 {
+		t.Fatalf("pre-delete comments: %d, want 2", n)
+	}
+	if _, _, err := env.Admin.DeleteProject("doomed", env.UserID, false); err != nil {
+		t.Fatalf("delete a project whose ticket carries comments: %v", err)
+	}
+	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_comments WHERE work_item_id=?`, wi); n != 0 {
+		t.Fatalf("the cascade left the deleted ticket's comments: %d remain", n)
+	}
+	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_comments WHERE work_item_id=?`, keeper); n != 1 {
+		t.Fatalf("the cascade touched the sibling project's comments: %d remain, want 1", n)
+	}
+	if err := env.DB.QueryRow(`PRAGMA foreign_key_check`).Scan(new(int)); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("foreign_key_check is not clean: %v", err)
+	}
+}
+
 // TestDeleteProjectReplayConverges: a delete requested again after a
 // completed delete answers CORE-404 (nothing resurrected), and still
 // exactly one audit row exists (only performed deletions are recorded).
