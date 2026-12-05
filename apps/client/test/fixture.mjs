@@ -79,7 +79,9 @@ const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !
 
 // The host's built-in AIHub (workstation/service/host-aihub.ts, GET/POST /api/host/aihub). `reset({ aihub })` takes
 // `{ view, refuse?, slow?, settings? }`: `view` the route's answer as it starts (supported, identity, enabled, state, …);
-// `refuse` `{ start?, stop? }` each `{ code, running?, pending? }` answered 409 once; `slow` a start answers 202 and runs
+// `refuse` `{ <action>? }` each `{ code, running?, pending? }` answered 409 once; dev.31's restore, delete and purge
+// (their keys matched as the route matches them) move the store into quarantine (an aside answered with the view),
+// empty the snapshots, or drop the named quarantine entries; `slow` a start answers 202 and runs
 // until /__fixture/aihub `{ settle: true }`. Without `aihub` the route answers 404, as a host before it. `settings` (any
 // reset) answers GET /api/settings as the station's settings read (cells, canAddCells, issues); without it, a host with
 // no AIHub yet (`{ cells: [] }`).
@@ -116,7 +118,11 @@ function createAihub(options, settings) {
     const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
     if (request.headers.origin !== own) return send(response, { error: 'Workstation Origin required.', ok: false, outcome: 'refused' }, 403);
     const action = input?.action;
-    if (action !== 'start' && action !== 'stop') return send(response, { error: 'Expected action start or stop.', ok: false, outcome: 'refused' }, 400);
+    const keys = Object.keys(input ?? {}).sort().join(',');
+    const valid = (['start', 'stop', 'delete'].includes(action) && keys === 'action') ||
+      (action === 'restore' && keys === 'action,snapshot' && typeof input.snapshot === 'string') ||
+      (action === 'purge' && keys === 'action,names' && Array.isArray(input.names) && input.names.length > 0);
+    if (!valid) return send(response, { error: 'Expected action start, stop, delete, restore or purge.', ok: false, outcome: 'refused' }, 400);
     if (view.pending) return send(response, { error: '内置 AIHub 正在启动，请等它结束。', code: 'operation-in-progress' }, 409);
     if (action === 'start' && view.identity === 'foreign') refuse.start ??= { code: 'aihub-default-cell-taken' };
     const refusal = refuse[action];
@@ -126,6 +132,17 @@ function createAihub(options, settings) {
         ...refusal }, 409);
     }
     delete view.refused;
+    if (action === 'restore' || action === 'delete') {
+      const aside = action === 'restore' ? `20261205T010203Z-before-${input.snapshot}` : '20261205T010204Z-deleted';
+      view.quarantine = [...view.quarantine ?? [], { name: aside, createdAt: '2026-12-05T01:02:03Z' }];
+      if (action === 'delete') view.snapshots = [];
+      return send(response, { ...view, aside });
+    }
+    if (action === 'purge') {
+      view.quarantine = (view.quarantine ?? []).filter(item => !input.names.includes(item.name));
+      if (!view.quarantine.length) delete view.quarantine;
+      return send(response, view);
+    }
     if (action === 'stop') {
       Object.assign(view, { enabled: false, state: 'stopped' });
       follow();
@@ -427,7 +444,42 @@ function createProjectsHub(options = {}, aihub, created) {
     if (project && input.members) project.members = input.members.map(([id, role]) => ({ id, role }));
     if (project && input.repos) project.repos = structuredClone(input.repos);
   }
-  return { route, usersRoute, mutate };
+  // A project's installs of public workflows (the AIHub workflow registry; workstation/service/workflows.ts
+  // /api/workflow-installs): polyforge on the default AIHub installed team-review v1 (v2 published since) and old-flow
+  // (its author deleted it). An install plan is the diff between the two versions; an upgrade re-pins two work items.
+  const installs = new Map([['default\0polyforge', new Map([['team-review', 1], ['old-flow', 1]])]]);
+  const latest = { 'team-review': 2, 'old-flow': 1 };
+  const installRow = (name, version) => ({ name, version, latest: latest[name], status: name === 'old-flow' ? 'deleted' : 'active',
+    contentHash: `h-${name}-${version}`, installedBy: 'usr_me', installedAt: '2026-12-03T09:00:00Z' });
+  function workflowsRoute(request, response, method, pathname, searchParams, input) {
+    const profile = searchParams.get('profile') ?? input?.profile;
+    const project = searchParams.get('project') ?? input?.project;
+    const rows = installs.get(`${profile}\0${project}`) ?? new Map();
+    installs.set(`${profile}\0${project}`, rows);
+    if (pathname === '/api/workflow-installs/plan') {
+      const name = searchParams.get('name');
+      const version = Number(searchParams.get('version'));
+      const from = rows.has(name) ? installRow(name, rows.get(name)) : null;
+      return send(response, { profile, project, name, version, contentHash: `h-${name}-${version}`, status: 'active', latest: latest[name] ?? version, from,
+        looser: [], review: [], blockers: [], queued: 4, diff: from?.version === version ? [] : [{ path: 'steps/check.md', status: 'added', patch: '@@ -0,0 +1,1 @@\n+# check', added: 1, removed: 0 }] });
+    }
+    if (method === 'GET') return send(response, { profile, project, registry: 'ok', installs: [...rows].map(([name, version]) => installRow(name, version)) });
+    if (method === 'PUT') {
+      const from = rows.get(input.name);
+      rows.set(input.name, input.version);
+      return send(response, { ok: true, profile, project, install: installRow(input.name, input.version),
+        repinned: from !== undefined && from !== input.version && input.repinUnclaimed ? ['wi_7', 'wi_8'] : [] });
+    }
+    if (method === 'DELETE') {
+      const name = searchParams.get('name');
+      const version = rows.get(name);
+      rows.delete(name);
+      return send(response, { ok: true, profile, project, removed: installRow(name, version) });
+    }
+    return send(response, { error: 'Unsupported fixture workflow-installs endpoint' }, 404);
+  }
+
+  return { route, usersRoute, mutate, workflowsRoute };
 }
 
 // 数据迁移 (workstation/service/migrations.ts, lanes/D29/MIGX-SVC/interface.md): each host's jobs.
@@ -744,6 +796,12 @@ export function createFixture({ tls, assets } = {}) {
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer;
   let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
+  // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it) or
+  // `{ dropSelf: true }` (the page's own stream missing from the answer).
+  let debugOptions;
+  // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
+  // that the HTTP/1.1 hint reads); none by default, as a host before it.
+  let loginStreams;
   let previewPorts; // 预览's list (GET /api/preview/ports, workstation/service/preview.ts): `previewPorts`, none by default
   // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
@@ -793,6 +851,7 @@ export function createFixture({ tls, assets } = {}) {
     });
     // The workstation's failed start precondition, as GET /api/sessions reports it.
     stationIssue = options.stationIssue;
+    loginStreams = options.loginStreams;
     historyImages = new Map();
     for (const image of options.historyImages ?? []) keepImage(image.session, image);
     if (options.pagination && rows.has('seed-pi')) rows.get('seed-pi').older = [user('更早的 Pi 记录')];
@@ -826,6 +885,7 @@ export function createFixture({ tls, assets } = {}) {
     };
     jobQuestion = { id: 'ask-1', step: 'build', question: '请确认下一步。', askedAt: '2026-11-29T12:00:00Z' };
     workItemPage = options.workItemPage ?? 50;
+    debugOptions = options.debug ?? {};
     previewPorts = options.previewPorts ?? [];
   }
   reset();
@@ -852,6 +912,26 @@ export function createFixture({ tls, assets } = {}) {
     for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value });
   };
   let pageSerial = 0;
+  // The host's 调试 snapshot (workstation/service/debug-snapshot.ts) from this fixture's streams, all of one login, and
+  // its sessions running or watched.
+  function debugSnapshot(self) {
+    const now = Date.now();
+    const mine = [...streams].filter(([id]) => !(debugOptions.dropSelf && id === self)).map(([id, page]) => {
+      const channels = [...page.channels.values()];
+      const watches = channels.filter(channel => channel.session).length;
+      return { self: id === self, openedAt: page.openedAt, lastWriteAt: now, watches, terminals: channels.length - watches, queuedBytes: 0 };
+    });
+    const running = [...streams.values()].flatMap(page => [...page.channels.values()].filter(channel => channel.terminal)).length;
+    const idle = { dispatching: false, delivering: false, controlling: false, forking: false };
+    const sessions = [...rows.values()].filter(row => (row.harness === 'pi' || row.harness === 'claude') && (row.running || watchers(row.id).length))
+      .map(row => ({ id: row.id, harness: row.harness, kind: 'chat', runtime: row.running ? 'ready' : 'none', runtimeSince: row.running ? now - 1_000 : null,
+        starts: row.running ? 1 : 0, turn: row.running ? 'running' : 'idle', turnSince: row.running ? now - 1_000 : null, abortRequested: false, queued: 0,
+        tools: 0, awaitingInput: row.dialog ? 1 : 0, background: 0, watchers: watchers(row.id).length, busy: idle, journal: { head: 0, kept: 0, bytes: 0 },
+        lastEvent: null, lastExit: null }));
+    return { version: 1, now, service: { startedAt: now - 3_600_000, maintenance: false },
+      streams: { max: 64, heartbeatMs: 10_000, maxQueuedBytes: 4 * 1024 * 1024, total: mine.length, others: 0, opened: pageSerial, refused: 0, cut: 0, mine },
+      terminals: { running, detached: 0, max: 8 }, sessions: { rows: sessions, omitted: 0 } };
+  }
   function streamRoute(response, method, pathname, input) {
     // Every page's terminals, as the workstation counts them and closes them all before an update.
     if (pathname === '/api/workstation/terminals' && (method === 'GET' || method === 'DELETE')) {
@@ -867,10 +947,10 @@ export function createFixture({ tls, assets } = {}) {
     }
     if (pathname === '/api/stream' && method === 'GET') {
       const id = `page-${++pageSerial}`;
-      streams.set(id, { response, channels: new Map() });
+      streams.set(id, { response, channels: new Map(), openedAt: Date.now() });
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       response.on('close', () => streams.delete(id));
-      event(response, { type: 'stream', id });
+      event(response, { type: 'stream', id, ...(loginStreams !== undefined && { mine: loginStreams }) });
       return true;
     }
     const [, id, action] = /^\/api\/stream\/([\w-]+)\/(watch|shell|close)$/.exec(pathname) ?? [];
@@ -1229,6 +1309,8 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname.startsWith('/api/')) {
         // The call trace records the workstation commands; saving UI state is not one of them.
         if (pathname !== '/api/client-state') calls.push({ method, pathname, type: input?.type, harness: input?.harness, action: input?.action,
+          ...(pathname === '/api/host/aihub' && input?.snapshot !== undefined ? { snapshot: input.snapshot } : {}),
+          ...(pathname === '/api/host/aihub' && input?.names !== undefined ? { names: input.names } : {}),
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, channel: input?.channel } : {}),
           ...(input?.type === 'extension_ui_response' || pathname === '/api/polyforge/answer' ? { answer: input } : {}) });
@@ -1248,6 +1330,11 @@ export function createFixture({ tls, assets } = {}) {
         // write in the write error contract.
         if (!auth) return json(response, { error: '主机登录已失效，请重新登录。', accepted: false,
           ...(method !== 'GET' && method !== 'HEAD' ? { ok: false, outcome: 'refused' } : {}) }, 401);
+        if (pathname === '/api/workstation/debug') {
+          if (debugOptions.absent) return json(response, { error: 'Not found.' }, 404);
+          if (method !== 'GET') return json(response, { error: 'Method not allowed.' }, 405);
+          return json(response, debugSnapshot(searchParams.get('stream')));
+        }
         if (pathname === '/api/client-state') {
           if (method === 'GET') return json(response, { state: clientState });
           if (method !== 'PATCH' || !input || typeof input !== 'object' || Array.isArray(input)) return json(response, { error: 'Invalid client state' }, 400);
@@ -1341,6 +1428,9 @@ export function createFixture({ tls, assets } = {}) {
         if (pathname === '/api/settings' && method === 'GET') return json(response, settingsRead);
         if (pathname === '/api/settings/projects' || pathname.startsWith('/api/settings/projects/')) {
           return projectsHub.route(request, response, method, pathname, searchParams, input);
+        }
+        if (pathname === '/api/workflow-installs' || pathname === '/api/workflow-installs/plan') {
+          return projectsHub.workflowsRoute(request, response, method, pathname, searchParams, input);
         }
         if (pathname === '/api/settings/users' || pathname.startsWith('/api/settings/users/')) {
           return projectsHub.usersRoute(request, response, method, pathname, searchParams, input);

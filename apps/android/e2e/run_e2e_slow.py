@@ -520,7 +520,7 @@ def main():
                 T.hs("nodes", "delete", "--identifier", str(n["id"]), "--force", check_rc=False)
         for s in stations:
             s.stop()
-        E.run(["adb", "-s", "127.0.0.1:15555", "forward", "--remove", f"tcp:{E.CDP_PORT}"])
+        E.run(["adb", "-s", E.SERIAL, "forward", "--remove", f"tcp:{E.CDP_PORT}"])
     res = E.results
     with open(os.path.join(E.OUT, "e2e-slow-result.json"), "w") as f:
         json.dump({"expect": args.expect, "rate": args.rate, "compress": args.compress, "summary": summary, "passed": sum(r["ok"] for r in res),

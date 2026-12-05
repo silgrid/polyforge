@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '@polyforge/shared';
-import type { BackgroundTask, Catalog, HarnessPicks, SessionCommand, SessionCommands } from '@polyforge/shared';
+import type { BackgroundTask, Catalog, DebugSessionRow, HarnessPicks, SessionCommand, SessionCommands } from '@polyforge/shared';
+import { allowAll, compileClaudeSession, sameAccess } from '@polyforge/harness/access';
+import type { Access } from '@polyforge/harness/access';
 import { DeliveryRefused } from './adapters/types.ts';
-import type { Adapter, ImageAttachment, Runtime } from './adapters/types.ts';
+import type { AccessCapability, Adapter, ImageAttachment, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
 import { toolImages } from './history-images.ts';
 import { HttpError, record, refused } from './http.ts';
 import type { Data } from './http.ts';
 import { LiveReply } from './live-reply.ts';
-import { accessFromProfile, needsAttestation, profileCapability, rollbackProfile } from './permissions.ts';
-import type { PermissionProfile } from './permissions.ts';
+import { needsAttestation, permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
@@ -28,8 +29,9 @@ const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_e
 // `saved` is the call's last stored row. A sub-agent that outlives its call appends one final row. `startedAt` is when
 // the call's first frame arrived (epoch ms).
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
-// `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe).
-type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data; reply?: LiveReply };
+// `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe). `since`: when it was
+// asked for, then when it started (the 调试 panel's, debug()).
+type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data; reply?: LiveReply; since: number };
 type Dialog = { nativeId: string; event: Data; expiresAt?: number };
 /** `seq`: the event's place in the session's journal; a watch's replay of the session's state comes without one. */
 type Listener = (event: Data, seq?: number) => void;
@@ -41,12 +43,14 @@ type Listener = (event: Data, seq?: number) => void;
 export const journalEvents = 2000;
 export const journalBytes = 2 * 1024 * 1024;
 
-const claudePermissionScope = '按需确认沿用 Claude 原生规则。';
+const claudeRules = '规则已下发，由 Claude 执行。';
 const queuePreviewItems = 20;
 const queuePreviewText = 200;
 // The adapters word an unexpected exit `<harness> exited (<signal or code>)`: SIGKILL, or 137 from a wrapper whose child
 // was killed, is what the kernel's OOM killer leaves (host-memory.ts tells the pages when it was).
 const killedExit = /\bexited \((?:SIGKILL|137)\)/;
+/** An event type the 调试 panel shows as it is; any other reads `other`. */
+const plainEventType = /^[a-z_]{1,40}$/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
 const restrictedCommands = '受限权限档的会话不提供扩展命令与技能。';
 const startFailure = () => new HttpError(502, 'Could not start the session runtime.', { accepted: false });
@@ -79,6 +83,12 @@ export class SessionHost {
   private readonly dialogs = new Map<string, Dialog>();
   // The runtime's background work still running, by task id. It lives no longer than the runtime that runs it.
   private readonly background = new Map<string, BackgroundTask>();
+  // The 调试 panel's (debug()), each only assigned on a path that already runs: when the runtime last became starting,
+  // ready or retiring; how many starts; the last event and the last exit.
+  private runtimeAt?: number;
+  private starts = 0;
+  private lastEvent?: { type: string; at: number };
+  private lastExit?: { at: number; killed: boolean };
 
   /** `onKilled`: the runtime was killed (SIGKILL), so the host's memory events are read at once rather than at the next poll. */
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string, onKilled?: () => void) {
@@ -112,6 +122,32 @@ export class SessionHost {
 
   /** Whether the live runtime still runs background work (it ends with the runtime). */
   get backgroundRunning(): boolean { return this.background.size > 0; }
+
+  /**
+   * The 调试 panel's row (debug-snapshot.ts): states, counts and times from this host's own fields, read without a call
+   * and changing nothing — not `held` (it asks the runtime for its options), not expireDialogs (it publishes); the queue's
+   * two counts, never its previews. `watchers` counts the listeners: event-stream.ts's watches are the only subscribers,
+   * so another subscriber needs a count of its own here.
+   */
+  debug(): DebugSessionRow {
+    const { slot, turn } = this;
+    const runtime = !slot ? 'none' : slot.retiring ? 'retiring' : slot.runtime ? 'ready' : slot.starting ? 'starting' : 'none';
+    const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : 0;
+    return {
+      id: this.session.id, harness: this.session.harness, kind: this.session.kind === 'workflow-author' ? 'workflow-author' : 'chat',
+      runtime, runtimeSince: runtime === 'none' ? null : this.runtimeAt ?? null, starts: this.starts,
+      turn: !turn ? 'idle' : turn.started ? 'running' : 'waiting', turnSince: turn?.since ?? null,
+      abortRequested: turn?.abortRequested ?? false,
+      queued: count(turn?.queue?.steeringCount) + count(turn?.queue?.followUpCount),
+      tools: [...turn?.tools.values() ?? []].filter(call => !call.ended).length,
+      awaitingInput: [...this.dialogs.values()].filter(dialog => this.dialogActive(dialog)).length,
+      background: this.background.size, watchers: this.listeners.size,
+      busy: { dispatching: this.dispatching, delivering: this.delivering, controlling: this.controlling, forking: this.forkLock !== undefined },
+      journal: { head: this.seq, kept: this.journal.length, bytes: this.journalSize },
+      lastEvent: this.lastEvent ? { ...this.lastEvent } : null,
+      lastExit: this.lastExit ? { ...this.lastExit } : null,
+    };
+  }
 
   /**
    * Stops the session before it is deleted, as pi-web's delete shuts its session down first: its runtime — the turn, an
@@ -150,7 +186,7 @@ export class SessionHost {
    */
   async commands(verify: () => void): Promise<SessionCommands> {
     this.authorizeCommand();
-    if (this.session.kind || needsAttestation(this.session.harness, this.session.permissionProfile)) {
+    if (this.session.kind || needsAttestation(this.session.access)) {
       return { commands: [], unavailable: restrictedCommands };
     }
     let commands: SessionCommand[];
@@ -202,39 +238,39 @@ export class SessionHost {
     return this.permissionsSnapshot(capability);
   }
 
-  private async permissionCapability(requested = this.session.requested): Promise<{ profiles: PermissionProfile[]; reason?: string }> {
-    if (!this.adapter.accessCapability) return { profiles: [] };
+  /** What the adapter can start for this session with `requested`; undefined when it reports nothing (only 全部放行). */
+  private async permissionCapability(requested = this.session.requested): Promise<AccessCapability | undefined> {
     try {
-      const capability = await this.adapter.accessCapability(this.session.cwd, requested, this.store.runtimeDir(this.session.id));
-      return profileCapability(this.session.harness, capability);
+      return await this.adapter.accessCapability?.(this.session.cwd, requested, this.store.runtimeDir(this.session.id));
     } catch {
-      return { profiles: [] };
+      return undefined;
     }
   }
 
-  private permissionsSnapshot({ profiles: available, reason: unavailableReason }: { profiles: PermissionProfile[]; reason?: string }) {
-    const requested = this.session.permissionProfile;
+  /**
+   * GET/POST /api/sessions/<id>/permissions: the requested point and the one the runtime confirmed, worded for this
+   * harness, the five presets and whether each can start here, and what to say about the pair.
+   */
+  private permissionsSnapshot(capability: AccessCapability | undefined) {
+    const harness = this.session.harness;
+    const requested = this.session.access ?? allowAll;
     const runtime = this.slot?.runtime;
-    const active = this.slot?.retiring ? undefined : rollbackProfile(this.session.harness, runtime?.access?.());
-    let reason: string;
-    if (this.session.harness === 'pi' && !available.length) {
-      reason = unavailableReason ?? 'Pi 运行环境未通过隔离检查。';
-    } else if (!available.length) {
-      reason = unavailableReason ?? 'Claude 暂无可用的权限档。';
-    } else {
-      const state = requested && !available.includes(requested) ? '已请求的权限档不可用。' : requested && requested !== active
-        ? runtime && !this.slot?.retiring ? '运行时未确认已请求的权限档。' : '下次启动会话时生效。' : '';
-      const scope = this.session.harness === 'pi'
-        ? '文件经隔离进程处理，模型请求仍发往已配置端点。'
-        : claudePermissionScope + (available.includes('workspace') || available.includes('read-only')
-          ? '其余权限档只用隔离文件工具，模型请求仍发往已配置端点。'
-          : unavailableReason ?? '此环境尚未验证项目内授权和只读。');
-      reason = state + scope;
-    }
-    return { requested, active, available, reason };
+    const active = this.slot?.retiring ? undefined : runtime?.access?.();
+    const refusal = permissionRefusal(harness, requested, capability);
+    const pending = active ? !sameAccess(requested, active) : !sameAccess(requested, allowAll);
+    const state = refusal ? `已请求的权限不可用：${refusal}`
+      : pending ? runtime && !this.slot?.retiring ? '运行时未确认已请求的权限。' : '下次启动会话时生效。' : '';
+    // Claude echoes its mode and the tools a deny removed, never its ask/deny rules themselves.
+    const rules = harness === 'claude' && active && active.enforce === 'soft' && compileClaudeSession(active).permissions
+      ? claudeRules : '';
+    const reason = state + rules;
+    return {
+      requested: permissionChoice(harness, requested), active: active ? permissionChoice(harness, active) : null,
+      presets: permissionPresets(harness, capability), ...(reason ? { reason } : {}),
+    };
   }
 
-  async configurePermissions(profile: PermissionProfile | undefined, verify: () => void) {
+  async configurePermissions(access: Access, verify: () => void) {
     verify();
     this.authorizeCommand();
     const slot = this.slot;
@@ -245,16 +281,16 @@ export class SessionHost {
     verify();
     this.authorizeCommand();
     if (this.slot !== slot || this.session.requested !== picks || this.optionsSnapshot().locked || runtime?.permissionsBusy?.()) throw this.busy();
-    const snapshot = this.permissionsSnapshot(capability);
-    if (profile && !snapshot.available.includes(profile)) {
-      throw new HttpError(409, '此权限档不可用。', { ...snapshot, accepted: false });
-    }
-    if (!profile && !snapshot.requested) return snapshot;
+    const refusal = permissionRefusal(this.session.harness, access, capability);
+    if (refusal) throw new HttpError(409, refusal, { ...this.permissionsSnapshot(capability), reason: refusal, accepted: false });
+    const requested = this.session.access ?? allowAll;
+    const active = this.slot?.retiring ? undefined : runtime?.access?.();
+    if (sameAccess(requested, allowAll) && sameAccess(access, allowAll)) return this.permissionsSnapshot(capability);
     this.controlling = true;
     try {
-      if (snapshot.requested !== profile) this.store.update(this.session, { permissionProfile: profile });
-      // A runtime takes its profile at launch: one running with another stops, and the next prompt starts it anew.
-      if (runtime && slot && (!profile || snapshot.active !== profile)) this.interrupt(slot, 'The permission profile will apply on the next launch.');
+      if (!sameAccess(requested, access)) this.store.update(this.session, { access });
+      // A runtime takes its point at launch: one running with another stops, and the next prompt starts it anew.
+      if (runtime && slot && !(active && sameAccess(active, access))) this.interrupt(slot, 'The permission profile will apply on the next launch.');
     } finally { this.controlling = false; }
     return this.permissionsSnapshot(capability);
   }
@@ -297,15 +333,14 @@ export class SessionHost {
       }
       const requested: HarnessPicks = { ...old, ...change };
       if (selected && old.effort && !selected.efforts?.includes(old.effort)) delete requested.effort;
-      const profile = this.session.permissionProfile;
-      if (selected && profile && this.adapter.accessCapability) {
+      const access = this.session.access;
+      if (selected && access && this.adapter.accessCapability) {
         const capability = await this.permissionCapability(requested);
         verify();
         this.authorizeCommand();
         if (slot !== this.slot || this.turn || runtime?.options?.().busy || this.status().awaitingInput) throw this.busy();
-        if (!capability.profiles.includes(profile)) {
-          throw new HttpError(409, capability.reason ?? '此模型与当前权限档不兼容。', { accepted: false });
-        }
+        const refusal = permissionRefusal(this.session.harness, access, capability);
+        if (refusal) throw new HttpError(409, refusal, { accepted: false });
       }
       if (runtime) {
         if (!runtime.configure) throw new HttpError(409, '运行时不支持修改选项。', { accepted: false });
@@ -380,7 +415,7 @@ export class SessionHost {
     const stateDir = this.store.runtimeDir(this.session.id);
     const wasInterrupted = this.session.inFlight;
     this.store.update(this.session, { inFlight: true });
-    const turn: Turn = { started: false, abortRequested: false, tools: new Map() };
+    const turn: Turn = { started: false, abortRequested: false, tools: new Map(), since: Date.now() };
     this.turn = turn;
     this.dispatching = true;
     void this.dispatch(slot, turn, text, images, stateDir, wasInterrupted);
@@ -483,6 +518,8 @@ export class SessionHost {
 
   private start(slot: RuntimeSlot, stateDir: string): Promise<Runtime> {
     this.slot = slot;
+    this.starts++;
+    this.runtimeAt = Date.now();
     slot.starting = this.initialize(slot, stateDir).finally(() => { slot.starting = undefined; });
     return slot.starting;
   }
@@ -492,12 +529,13 @@ export class SessionHost {
     try {
       runtime = await this.adapter.start({
         id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
-        access: accessFromProfile(this.session.harness, this.session.permissionProfile), ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
+        access: this.session.access, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),
         saveImage: image => this.store.saveImage(this.session.id, image),
         onEvent: event => this.onEvent(slot, event),
         onExit: error => {
           const killed = killedExit.test(error?.message ?? '');
+          this.lastExit = { at: Date.now(), killed };
           if (killed) this.onKilled?.();
           this.interrupt(slot, killed ? killedMessage : 'Runtime exited before the prompt completed.', true);
         },
@@ -515,6 +553,7 @@ export class SessionHost {
       throw startFailure();
     }
     slot.runtime = runtime;
+    this.runtimeAt = Date.now();
     return runtime;
   }
 
@@ -528,6 +567,7 @@ export class SessionHost {
         return;
       }
       turn.started = true;
+      turn.since = Date.now();
       await runtime.prompt(text, images);
     } catch (error) {
       if (this.turn === turn) {
@@ -619,7 +659,7 @@ export class SessionHost {
           if (!this.turn?.started) {
             const queued = this.turn;
             if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
-            this.turn = { started: true, abortRequested: false, tools: new Map() };
+            this.turn = { started: true, abortRequested: false, tools: new Map(), since: Date.now() };
             if (queued && !queued.abortRequested) {
               this.publish({ type: 'prompt_error', errorMessage: 'A native turn is already running. The prompt was not sent.' });
             }
@@ -788,7 +828,10 @@ export class SessionHost {
     if (exited) {
       this.slot = undefined;
       slot.exited?.();
-    } else slot.retiring = true;
+    } else {
+      slot.retiring = true;
+      this.runtimeAt = Date.now();
+    }
     const running = this.turn !== undefined;
     this.turn = undefined;
     for (const id of this.dialogs.keys()) this.closeDialog(id);
@@ -805,6 +848,7 @@ export class SessionHost {
   }
 
   private publish(event: Data): void {
+    this.lastEvent = { type: typeof event.type === 'string' && plainEventType.test(event.type) ? event.type : 'other', at: Date.now() };
     const seq = ++this.seq;
     const size = JSON.stringify(event).length;
     this.journal.push({ seq, event, size });

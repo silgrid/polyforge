@@ -127,6 +127,9 @@ test('the host, pane, rail and terminal menus close on Esc (focus back on the bu
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '终端', exact: true }).click();
   const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('tab', { name: /^终端 1/ })).toBeVisible();
+  // A terminal that becomes ready takes the focus (WorkspaceShell.tsx, terminal-ready): wait for it, or it lands in the
+  // middle of the loop below and closes whichever menu is open (seen under load, serial and parallel alike).
+  await expect(shell.locator('.xterm-helper-textarea')).toBeFocused();
   const menus = {
     host: page.locator('details.shell-station-menu'),
     pane: selected(page).locator('details.pane-layout-menu'),

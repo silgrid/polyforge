@@ -27,6 +27,7 @@ function source(over: Partial<CellEnvSource> = {}): CellEnvSource & { path: stri
     cellTargets: null,
     containerEngine: '',
     apiKey: () => 'hub-key',
+    env: process.env,
     ...over,
   };
   return s;
@@ -64,19 +65,22 @@ test('TestStepEnvIsTheCommandPathSource: the step env and the command env read t
     s.path = '/moved/bin';
     assert.equal(cellStepEnv(s).commandPath, '/moved/bin');
     assert.equal(commandEnv(s).PATH, '/moved/bin');
-    assert.ok(!Object.values(commandEnv(s, { ...process.env, LEAK: 'hub-key' })).includes('hub-key'), 'the command env carries no secret value');
+    assert.ok(!Object.values(commandEnv({ ...s, env: { ...process.env, LEAK: 'hub-key' } })).includes('hub-key'), 'the command env carries no secret value');
   });
 });
 
-test("TestCommandPathUnsetIsTheDaemonsOwnPATH: unset, the commands run under the station's PATH and a step adds none", T, async () => {
-  await withEnv({ PATH: '/daemon/own/bin:' + process.env.PATH }, async () => {
-    const s = source();
-    assert.equal(commandPathNow(s), process.env.PATH);
-    assert.equal(commandEnv(s).PATH, process.env.PATH);
+test("command_path unset: the commands and a step run under the PATH of the environment the station hands its engine, never the process's own", T, async () => {
+  // the station's engine environment: mise's shims first (apps/workstation/service/src.ts withMiseShims) and its directories
+  const engineEnv = { ...process.env, PATH: '/engine/mise/shims:/usr/bin:/bin', MISE_DATA_DIR: '/engine/mise' };
+  await withEnv({ PATH: '/process/own/bin:' + process.env.PATH }, async () => {
+    const s = source({ env: engineEnv });
+    assert.equal(commandPathNow(s), engineEnv.PATH);
+    assert.equal(commandEnv(s).PATH, engineEnv.PATH);
+    assert.equal(commandEnv(s).MISE_DATA_DIR, '/engine/mise');
     const env = cellStepEnv(s);
     assert.equal(env.commandPath, '');
     assert.equal(await stepPath(env, 'pi'), '');
-    assert.equal(await stepPathNow(s), process.env.PATH);
+    assert.equal(await stepPathNow(s), engineEnv.PATH);
   });
 });
 

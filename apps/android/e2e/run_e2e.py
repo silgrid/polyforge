@@ -7,7 +7,9 @@ lost login (no page reload), revocation, removal on the phone, file chooser, col
     python3 -I e2e/run_e2e.py --work <dir> [--apk <redroid apk>] [--skip-web-build]
 
 Needs: s0/redroid.sh up (container pf286-d26-redroid, adb on 127.0.0.1:15555), Node 24, the toolchain env
-(~/.local/pf286-android-env.sh) for adb. Stations listen on the Redroid network's gateway 172.31.226.1 only.
+(~/.local/pf286-android-env.sh) for adb. Stations listen on the Redroid network's gateway 172.31.226.1 only. Another lab
+(s0/redroid.sh with REDROID_PREFIX, REDROID_NET and ADB_PORT) is named by the same three variables: PF_REDROID_PREFIX,
+PF_REDROID_NET (the /24's first three octets) and ADB_PORT; PF_E2E_CDP_PORT moves the DevTools forward (default 9333).
 Exit 0 only if every step passed. Writes <work>/out/{e2e-result.json,shots/*.png,logcat.txt,station-*.log}.
 Tickets, credentials, keys and cookie values are never printed.
 """
@@ -28,9 +30,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 V = os.path.dirname(ROOT)
 PKG = "dev.polyforge.android"
-ADB = ["adb", "-s", "127.0.0.1:15555"]
-GW = "172.31.226.1"
-CDP_PORT = 9333
+# The Redroid lab (s0/redroid.sh): its container name prefix, its /24 and adb's loopback port — the dev.26 lab's by default.
+PREFIX = os.environ.get("PF_REDROID_PREFIX", "pf286-d26-redroid")
+NET_BASE = os.environ.get("PF_REDROID_NET", "172.31.226")
+SERIAL = f"127.0.0.1:{os.environ.get('ADB_PORT', '15555')}"
+ADB = ["adb", "-s", SERIAL]
+GW = f"{NET_BASE}.1"
+CDP_PORT = int(os.environ.get("PF_E2E_CDP_PORT", "9333"))
 VERSION = "0.3.0-dev.30"
 
 ap = argparse.ArgumentParser()
@@ -193,7 +199,7 @@ def cdp(expr, gesture=False):
     pid = adb("shell", "pidof", PKG).strip()
     if not pid:
         raise RuntimeError("app not running")
-    run(["adb", "-s", "127.0.0.1:15555", "forward", f"tcp:{CDP_PORT}", f"localabstract:webview_devtools_remote_{pid}"])
+    run(["adb", "-s", SERIAL, "forward", f"tcp:{CDP_PORT}", f"localabstract:webview_devtools_remote_{pid}"])
     cmd = ["node", os.path.join(HERE, "cdp.mjs"), str(CDP_PORT), expr] + (["--gesture"] if gesture else [])
     for _ in range(10):
         r = run(cmd)
@@ -343,7 +349,7 @@ def main():
         with open(os.path.join(OUT, "logcat.txt"), "w") as f:
             f.write(adb("logcat", "-d", "-s", "PF-SHELL", "AndroidRuntime", "chromium"))
         a.stop(); b.stop()
-        run(["adb", "-s", "127.0.0.1:15555", "forward", "--remove", f"tcp:{CDP_PORT}"])
+        run(["adb", "-s", SERIAL, "forward", "--remove", f"tcp:{CDP_PORT}"])
     with open(os.path.join(OUT, "e2e-result.json"), "w") as f:
         json.dump({"passed": sum(r["ok"] for r in results), "failed": sum(not r["ok"] for r in results), "steps": results}, f, indent=2, ensure_ascii=False)
     failed = [r for r in results if not r["ok"]]

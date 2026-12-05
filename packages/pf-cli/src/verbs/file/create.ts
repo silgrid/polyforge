@@ -17,14 +17,14 @@ import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/p
 import { bundles, candidates, HostFileName, type CwdCandidate, type Plan } from '@polyforge/pf-core/config';
 import { cli as clic, decode, go, GoRawJSON, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { hasAnalysis, LaneSet, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
+import { hasAnalysis, LaneSet, requiresAcceptance, type InstalledLane, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';
 import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import { goList, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 import type { OpContext, RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
-import { readHostFacts } from '../../shared/lanes.ts';
+import { hostLaneCache, installsReader, readHostFacts } from '../../shared/lanes.ts';
 import { checkPlacementProject, unboundProjectRequired } from '../../shared/placement.ts';
 import { analysisEnqueue, fileCreate } from './ops.ts';
 import { renderWIDetail } from './render.ts';
@@ -182,7 +182,7 @@ export async function stationWorkflowsDir(cli: CliContext): Promise<string | nul
  * project's workspace over the installed lanes; null on every unreadable
  * shape (unknown or torn bundle, unreadable root).
  */
-export function laneFor(workflowsDir: string, plan: Plan, project: string, bundle: string): Lane | null {
+export function laneFor(workflowsDir: string, plan: Plan, project: string, bundle: string, installed: readonly InstalledLane[] = []): Lane | null {
   let ws = '';
   try {
     ws = plan.workspaceFor(project);
@@ -190,7 +190,7 @@ export function laneFor(workflowsDir: string, plan: Plan, project: string, bundl
     ws = '';
   }
   try {
-    return bundles(LaneSet.forWorkspace(workflowsDir, ws), bundle).lanes.get(bundle) ?? null;
+    return bundles(LaneSet.forWorkspace(workflowsDir, ws, installed), bundle).lanes.get(bundle) ?? null;
   } catch {
     return null;
   }
@@ -206,7 +206,11 @@ async function laneOfCreate(cli: CliContext, project: string, bundle: string): P
   } catch {
     return null;
   }
-  return laneFor(dir, routed.plan, project, bundle);
+  const lane = laneFor(dir, routed.plan, project, bundle);
+  if (lane !== null) return lane;
+  // a lane neither built-in nor the workspace's: the project's installed public workflows (dev.31 REG-HOST)
+  const installed = await installsReader(() => cli.aihub(), hostLaneCache(cli.env), { fetch: true })(project);
+  return installed.length === 0 ? null : laneFor(dir, routed.plan, project, bundle, installed);
 }
 
 /** The acceptance-carrier advisory's line (Go warnAcceptanceCarrier): "" when the lane has no steps or requires no acceptance. */

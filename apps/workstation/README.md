@@ -112,15 +112,19 @@ docker update --cpus 4 --memory 8g --memory-swap 8g "$station"
 - 启动：安装时带 `--aihub`，或以后在设置页启动。带 `--aihub` 时，安装器在健康检查通过后执行 `docker exec --user <主机用户 UID:GID> <station> node /opt/polyforge/bootstrap/bundle.mjs aihub start`，再输出 `AIHub: running` 或 `AIHub: failed <代码>`，这一行紧挨在最后一行 `Resources:` 之前。代码取自启动器 stderr 的最后一行；如果最后一行不是固定代码，或者找不到 station 容器，就记为 `aihub-start-failed`。内置 AIHub 启动失败不算安装失败：主机照常可用，可以之后在设置页重试。
 - 不带 `--aihub` 时，安装器不碰内置 AIHub。开关状态由启动器保存在 `station/aihub/state.json` 里，重装和升级都沿用；停止也不删数据。
 - 管理员：内置 AIHub 第一次启动时创建。显示名取 `--aihub-owner`，默认是主机用户在服务器上的用户名（`getent passwd`；没有 passwd 条目时为 `uid<N>`）；重跑不带 `--aihub-owner` 时沿用上次给过的显示名。安装器把显示名和登录名分别写进 `install.override.yaml` 的 `PF_STATION_OWNER_NAME` 和 `PF_STATION_OWNER_LOGIN`。管理员建好之后再改这两个值不会影响他（显示名可以用 `pf users patch` 改）。安装器还写入 `PF_STATION_STATE_HOST`，即 `station/` 在宿主机上的路径，设置页据此显示数据位置。Linux 上不写 `PF_STATION_AIHUB_DEFAULT`，所以容器第一次启动时内置 AIHub 是关的。
-- 数据在 `<data-dir>/station/aihub/`：`data/` 是 AIHub 的数据库和 git 仓库，`snapshots/` 是升级前拍的快照。
+- 数据在 `<data-dir>/station/aihub/`：`data/` 是 AIHub 的数据库和 git 仓库，`snapshots/` 是升级前拍的快照，`quarantine/` 是恢复、回退、升级失败或删除时挪开的旧数据（从不自动删除，只能在设置页清空），`trash/` 是正在清空的条目。
+- 设置 → AIHub → 连接 → 内置 AIHub 的页末「危险操作」（dev.31）：「从快照恢复…」（选一份快照；当前数据挪进隔离区，快照之后写入的内容不在恢复后的数据里；有工单在跑时拒绝）、「删除数据…」（项目、工单、记忆和快照全部挪进隔离区，之后是同一管理员的空 AIHub；原来运行就在空库上重启，停着就继续停）、「清空隔离区…」（永久删除）。删除和清空要输入页面显示的主机名。隔离区那一行有「知道了」和「清理…」。
+- 非正常停止后的检查：内置 AIHub 被 kill -9、崩溃或主机断电后，下次启动前启动器先跑 `pf aihub check`（SQLite 的 quick_check，最多 10 分钟）。查出损坏就保持停止（`aihub-integrity-failed`），设置页直接给「从快照恢复…」（没有快照时给「删除数据…」）；不自动恢复，也没有「仍然启动」。超过 10 分钟照常启动并给一行提示。正常停止的启动不检查。
+- 密钥被拒时自动重发：每次启动后和运行中每 10 分钟，启动器经主机的 pf 套接字以 `default` Cell 查一次身份；内置 AIHub 拒绝这把 key（401）时，停下它、用同一管理员重发同名 key 并重新绑定。一天最多 3 次、两次至少隔 10 分钟；仍被拒就显示「故障」（`aihub-key-rejected`），停止再启动会重新计数。key 只在 `cli.toml` 和临时的 `.issue/key`（0600），不进日志。
+- 换了 key 而主机上还有停着的 job（等答复、暂停）时（dev.31）：重发或删除数据之后，内置 AIHub 已经拒绝旧 key，主机在几秒内改用新 key，不再等这些 job 结束。重发时库没变，job 照常继续，等答复的照样可以答复。删除数据之后，这些 job 的工单在新库里不存在：主机把它们从 job 列表里去掉（本地 job 释放；胶囊改名为 `<胶囊>.quarantined.<时间>` 留在原处，内容不删；不向 AIHub 发任何请求，也不重试），主机日志写一行 `has no work item <工单>`，该工单的事件日志记一条 `work_item_gone`。
 
 备份（其余数据见下文「重装、停机与故障」）：
 
 - 最简单：先 `docker stop` 主机容器，复制整个数据目录，再重跑安装命令启动。
-- 在线备份（内置 AIHub 运行中）：`docker exec "$station" pf backup` 只备份数据库，写到 `station/aihub/data/backups/`。之后再复制同目录下的 `git/`。
+- 在线备份（内置 AIHub 运行中）：`docker exec "$station" pf backup` 只备份数据库：经 `default` Cell 请内置 AIHub 用 `VACUUM INTO` 写一份一致的副本 `station/aihub/data/backups/aihub-<UTC>.db`，只留最新 3 份（dev.31 在真实主机上核对过：容器的默认用户执行即可，输出 `snapshot written: aihub-<UTC>.db`）。之后再复制同目录下的 `git/`。删除数据时 `backups/` 随 `data/` 一起进隔离区。
 - 不要直接复制运行中的 `aihub.db`：数据库开着 WAL，复制出来的文件可能是撕裂的。`snapshots/` 不必备份。
 
-从快照手工恢复（页面说「请按主机文档从快照恢复」或「请按主机文档手工恢复」时；设置页没有恢复按钮）：
+从快照恢复（dev.31 起设置页「危险操作」里就有，下面是主机终端里的同一件事）：
 
 - 快照由启动器拍，在 `station/aihub/snapshots/`：升级 Bundle 前拍 `<UTC>-<旧版本>-to-<新版本>`，在 Bundle 切换之外迁移数据前拍 `<UTC>-enable-<版本>`；升级提交或迁移成功后只留最新两份。
 - 恢复也由启动器做，不必先停内置 AIHub：`default` Cell 还有待办或运行中的工单时拒绝；否则停下内置 AIHub，把当前的库移到 `station/aihub/quarantine/<UTC>-before-<快照名>/`（不删除），换回快照。内置 AIHub 原本开着就接着启动（快照比当前版本旧时先迁移），原本关着就保持关。
@@ -132,11 +136,37 @@ project=pf-station-替换为安装输出的项目名
 station=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station)
 docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub status
 docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub restore <快照名>
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub delete
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub purge <隔离区条目>...
 ```
 
 - 两条命令以 root 执行时先变成主机用户（见「主机用户」），都在 stdout 输出一行状态 JSON。`aihub status` 的 `snapshots` 列出可用快照 `[{name, createdAt, kind, from?, to?}]`（`kind` 为 `upgrade` 或 `enable`），`<快照名>` 填其中一个 `name`；数据库未通过完整性检查时选最新一份。
-- 恢复成功退出 0，输出的就是恢复后的状态：`state` 为 `running`（原本开着）或 `stopped`（原本关着），`quarantine` 里多了 `<UTC>-before-<快照名>`，设置 → AIHub 的卡片也随之显示隔离区那一行。以后随时可用 `aihub status` 再看。
-- 失败退出 1，stderr 最后一行是原因码：`aihub-busy`（前一行是 `{"running":n,"pending":m}`，等这些工单结束再试）；`daemon-idle-unconfirmed`（读不到引擎状态，稍后再试）；`aihub-snapshot-invalid`（没有这份快照或它不完整）；`operation-in-progress`（另一项启停或更新还在进行）；`restart-required`（上一次更新还没恢复完，先重启主机，见「重装、停机与故障」）；`aihub-restore-required`（恢复没做完，内置 AIHub 保持停止，数据保留未动；`station/aihub/restore.json` 记着这次恢复，内置 AIHub 下次启动前，启动器用同一快照把它续完）。
+- 恢复成功退出 0，输出的就是恢复后的状态：`state` 为 `running`（原本开着）或 `stopped`（原本关着），`aside` 是这次挪开的条目（`<UTC>-before-<快照名>`，同一秒已有同名时是 `<UTC>-2-before-…`），`quarantine` 里多了它。以后随时可用 `aihub status` 再看。`aihub delete` 同样输出状态和 `aside`（`<UTC>-deleted`）；`aihub purge` 收 1–20 个 `quarantine` 里的名字，永久删除。
+- 失败退出 1，stderr 最后一行是原因码：`aihub-busy`（前一行是 `{"running":n,"pending":m}`，等这些工单结束再试）；`daemon-idle-unconfirmed`（读不到引擎状态，稍后再试）；`aihub-snapshot-invalid`（没有这份快照或它不完整）；`aihub-snapshot-newer`（这份快照来自更高版本，当前 pf 读不了，数据未改动）；`aihub-snapshot-space`（磁盘放不下恢复，数据未改动）；`aihub-restore-failed`（pf 在动数据之前失败，数据未改动，看 `station/aihub/aihub.log`）；`aihub-quarantine-invalid`（purge 的名字不是隔离区条目）；`aihub-delete-unfinished`（删除的改名没做完，内置 AIHub 保持停止；已挪走的部分在 `quarantine/<UTC>-deleted.partial/`，下次 `aihub start` 先把删除做完）；`operation-in-progress`（另一项启停或更新还在进行）；`restart-required`（上一次更新还没恢复完，先重启主机，见「重装、停机与故障」）；`aihub-restore-required`（恢复没做完，内置 AIHub 保持停止，数据保留未动；`station/aihub/restore.json` 记着这次恢复，内置 AIHub 下次启动前，启动器用同一快照把它续完）。
+
+从隔离区手工找回数据（设置页没有这个入口，OD-AR D-7）：隔离区的每个条目都是一个完整的数据目录（删除的条目里是 `data/` 和 `snapshots/`）。在服务器上：
+
+```bash
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub stop
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub status   # 记下 quarantine 里要找回的名字
+# 以主机用户把当前 data/ 挪开（不要删），再把条目换回来；删除的条目用 <名字>/data，其余条目就是 <名字> 本身
+docker exec --user <主机用户 UID:GID> "$station" sh -c 'cd /var/lib/polyforge/station/aihub && mv data quarantine/$(date -u +%Y%m%dT%H%M%SZ)-before-manual && mv quarantine/<名字>/data data'
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
+```
+
+- 只在内置 AIHub 停着时换目录；`start` 会照常检查 schema（数据比当前 pf 旧就先迁移，比当前 pf 新就拒绝 `aihub-schema-newer`）。管理员要和 `state.json` 记的是同一个用户 id（同一台主机删除出来的条目都是），否则启动报 `aihub-identity-mismatch`。
+- dev.31 删除过数据之后回退到 dev.30：dev.31 带 dev.30 不认识的 `deploy/sql` 版本（v0.3.1），删除前的库和删除后的空库都已是这个版本，升级前拍的快照又随删除进了 `quarantine/<UTC>-deleted/snapshots/`。所以内置 AIHub **开着**时在线回退直接被拒（`revert-no-snapshot`，什么都不改）；**停着**时回退能成功，但在 dev.30 上启动内置 AIHub 会拒绝（`aihub-schema-newer`）。只把隔离区里的 `data/` 换回来也不行：它同样是 v0.3.1。要回到 dev.30 并带上升级前那一刻的数据，先在 dev.31 上 `aihub stop`，回退，然后在 dev.30 上把快照挪回、去掉默认 Cell 里删除时签发的 key（快照里没有它）、恢复并启动——dev.30 启动时为同一管理员重发一把 key 并绑定（按 dev.30 启动器读码，未在真主机上演练）：
+
+  ```bash
+  docker exec --user <主机用户 UID:GID> "$station" sh -c 'cd /var/lib/polyforge/station/aihub && mkdir -p snapshots && mv quarantine/<UTC>-deleted/snapshots/<UTC>-<dev.30 版本>-to-<dev.31 版本> snapshots/'
+  docker exec --user <主机用户 UID:GID> "$station" pf config unset api_key
+  docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub restore <UTC>-<dev.30 版本>-to-<dev.31 版本>
+  docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
+  ```
+
+  快照之后（升级后到删除前）写的内容不在里面，它们留在隔离区的 `data/` 里，只有 dev.31 读得了。
+- 删除被打断（挪完数据、还没建空库时被杀）之后，先让 dev.31 启动一次再回退：dev.31 每次启动先把删除做完，做不完就让内置 AIHub 保持停止（`aihub-delete-unfinished`），绝不在剩下的东西上启动。要是没经过 dev.31 启动就离线回退了：dev.30 看到 hub 开着会自己启动它，在空目录上建一个新 id 的管理员并改写 `state.json`，绑定被拒（`aihub-identity-failed`）；再升回 dev.31 时删除做不完（`data/` 已被 dev.30 新建），内置 AIHub 停在 `aihub-delete-unfinished`。数据不丢——原来的库在 `quarantine/<UTC>-deleted.partial/data/`——但要手工处理：停 hub，把 dev.30 建的 `data/` 挪进隔离区，把 `state.json` 的 `identity.userId` 改回原来的管理员 id（`quarantine/<UTC>-deleted.partial/data/` 里那个库的用户），再 `aihub start`，dev.31 会做完删除并为原管理员建空库。
+- dev.31 因 401 重发过 key（删除也会签发新 key）之后再回退 dev.30、且回退恢复了升级前的快照时，快照里没有这把新 key：dev.30 上内置 AIHub 照常运行，但拒绝 `default` Cell 的 key（`AUTH-401`），dev.30 不会自动重发；再升到 dev.31 后第一次启动就会重发恢复，或在 dev.30 上 `pf config unset api_key` 后停止再启动内置 AIHub，让 dev.30 重发。
 
 ### 对外访问
 

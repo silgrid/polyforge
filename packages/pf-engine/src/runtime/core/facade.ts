@@ -32,13 +32,14 @@ export function runtimeFacade(r: Runtime): seams.RuntimeFacade {
     canonicalID: (wi) => canonicalID(r, wi),
     start: (signal, wi, opts) => start(r, signal, wi, opts),
     loadWorkspace: (project) => loadWorkspace(r, project),
-    checkBundle: (wi, project, bundle) => checkBundle(r, wi, project, bundle),
+    checkBundle: (wi, project, bundle, pin) => checkBundle(r, wi, project, bundle, pin ?? null),
     refusedBundles: (pairs) => refusedBundles(r, pairs),
     stop: (signal, wi, reason) => stop(r, signal, wi, reason),
     driverAnswerHandle: (wi) => driverAnswerHandle(r, wi),
     saveTaskWIP: (signal, wi) => r.lc.saveTaskWIPOf(signal, wi),
     restart: (signal) => r.lc.restart(signal),
     resumePaused: (signal, wi) => r.lc.resumePaused(signal, wi),
+    reverifyHeld: (signal) => r.lc.reverifyHeld(signal),
     // Runtime.ApplyStepOverride (stepoverrides.go:212): one turn of the canonical id's actor
     applyStepOverride: (signal, wi, ch) => {
       const id = overrideTarget(r, wi);

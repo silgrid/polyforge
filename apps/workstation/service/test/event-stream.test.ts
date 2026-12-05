@@ -13,7 +13,7 @@ import { heartbeatMs, maxStreamWatches } from '../event-stream.ts';
 import { journalBytes, journalEvents } from '../host.ts';
 import { createStation } from '../station.ts';
 
-type Frame = { type?: string; id?: string; channel?: string; seq?: number; event?: Record<string, unknown>; end?: true };
+type Frame = { type?: string; id?: string; mine?: number; channel?: string; seq?: number; event?: Record<string, unknown>; end?: true };
 const password = 'event-stream-fixture';
 
 // The turns held by `hold`, by session: the test speaks for their runtime.
@@ -81,7 +81,7 @@ async function fixture(t: TestContext) {
   const prompt = async (cookie: string, id: string, message: string) => {
     assert.equal((await post(`/api/agent/${id}`, { type: 'prompt', message }, cookie)).status, 200);
   };
-  /** One page's stream: its id, its frames (heartbeats skipped) and its short requests. */
+  /** One page's stream: its id, its first frame's `mine`, its frames (heartbeats skipped) and its short requests. */
   async function page(cookie: string) {
     const controller = new AbortController();
     const response = await fetch(`${origin}/api/stream`, { headers: { cookie }, signal: controller.signal });
@@ -108,9 +108,15 @@ async function fixture(t: TestContext) {
       }
       assert.fail(`The stream ended after ${JSON.stringify(seen)}`);
     }
-    return { id, next, read, request, abort: () => controller.abort() };
+    return { id, mine: first.mine, next, read, request, abort: () => controller.abort() };
   }
-  return { origin, post, login, session, prompt, page };
+  /** The login's streams as the 调试 snapshot counts them. */
+  const streamsOf = async (cookie: string) => {
+    const response = await fetch(`${origin}/api/workstation/debug`, { headers: { cookie } });
+    assert.equal(response.status, 200);
+    return ((await response.json()) as { streams: { mine: unknown[] } }).streams.mine.length;
+  };
+  return { origin, post, login, session, prompt, page, streamsOf };
 }
 
 const settled = (channel: string) => (frame: Frame) => frame.channel === channel && frame.event?.type === 'agent_settled';
@@ -192,6 +198,28 @@ test('each window has its own stream: channels never cross, and another login fi
   await f.prompt(cookie, id, 'reopened');
   assert.equal((await first.request('watch', { channel: 'pane', session: id })).status, 200);
   assert.equal((await first.next())?.event?.type, 'connected');
+});
+
+test("the first frame counts the login's streams open then, this one included; another login's never count", { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const [cookie, other] = [await f.login(), await f.login()];
+  const pages = [await f.page(cookie), await f.page(cookie)];
+  assert.deepEqual(pages.map(page => page.mine), [1, 2]);
+  const foreign = await f.page(other);
+  assert.equal(foreign.mine, 1);
+  pages.push(await f.page(cookie));
+  assert.equal(pages[2].mine, 3);
+  assert.equal(await f.streamsOf(cookie), 3);
+  // A page that went away counts no more once the host saw its stream close.
+  pages[0].abort();
+  let left = 3;
+  for (let i = 0; i < 100 && left !== 2; i++) {
+    left = await f.streamsOf(cookie);
+    if (left !== 2) await delay(20);
+  }
+  assert.equal(left, 2);
+  assert.equal((await f.page(cookie)).mine, 3);
+  assert.equal((await f.page(other)).mine, 2);
 });
 
 test('a login is required, logout ends its streams, and a closed stream leaves nothing behind', async t => {

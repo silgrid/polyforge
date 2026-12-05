@@ -610,7 +610,8 @@ live_index_version() {
   jq -er .payload "$f" | base64 -d | jq -er .version
 }
 # site_only_guard CW: CW (W/channel) is a site-only stage and nothing else: plan.json siteOnly, no files, pointers only
-# site/<path>; PROMOTE.json items only those same site/ paths; upload/ holds PROMOTE.json and files/site/** only.
+# site/<path>; PROMOTE.json items only those same site/ paths, its remove only plan.json's site.remove (site/ paths);
+# upload/ holds PROMOTE.json and files/site/** only.
 # Prints what sneaked in and fails otherwise. dev-release.sh site runs it before rehearse and before publish-vm.
 site_only_guard() {
   local cw=$1 re='^site/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}(/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}){0,7}$' bad
@@ -619,26 +620,28 @@ site_only_guard() {
   bad=$(jq -r --arg re "$re" '(.files // {} | keys[]), (.pointers // {} | keys[] | select(test($re) | not))' "$cw/plan.json") ||
     { echo '只发主页：plan.json 读不了' >&2; return 1; }
   [[ -z $bad ]] || { echo "只发主页：plan.json 里有非主页条目：$bad" >&2; return 1; }
-  bad=$(jq -r --arg re "$re" '.items[].path | select(test($re) | not)' "$cw/upload/PROMOTE.json") ||
+  bad=$(jq -r --arg re "$re" '(.items[].path, (.remove // [])[]) | select(test($re) | not)' "$cw/upload/PROMOTE.json") ||
     { echo '只发主页：PROMOTE.json 读不了' >&2; return 1; }
   [[ -z $bad ]] || { echo "只发主页：PROMOTE.json 里有非主页条目：$bad" >&2; return 1; }
   [[ $(jq -cS '[.items[].path] | sort' "$cw/upload/PROMOTE.json") == "$(jq -cS '.pointers | keys | sort' "$cw/plan.json")" ]] ||
     { echo '只发主页：PROMOTE.json 与 plan.json 的路径不同' >&2; return 1; }
+  [[ $(jq -cS '.remove // [] | sort' "$cw/upload/PROMOTE.json") == "$(jq -cS '.site.remove // [] | map("site/" + .) | sort' "$cw/plan.json")" ]] ||
+    { echo '只发主页：PROMOTE.json 的 remove 与 plan.json 的 site.remove 不同' >&2; return 1; }
   bad=$(cd "$cw/upload" && find . -mindepth 1 ! -path ./PROMOTE.json ! -path ./files ! -path ./files/site ! -path './files/site/*')
   [[ -z $bad ]] || { echo "只发主页：upload/ 里有主页以外的东西：$bad" >&2; return 1; }
-  bad=$(cd "$cw/upload" && find files/site -mindepth 1 ! -type f ! -type d)
+  [[ ! -e $cw/upload/files/site ]] || bad=$(cd "$cw/upload" && find files/site -mindepth 1 ! -type f ! -type d)
   [[ -z $bad ]] || { echo "只发主页：upload/ 里有非普通文件：$bad" >&2; return 1; }
 }
-# vm_helpers_current STATUS_JSON: the VM's pf-channel and pf-channel-ssh (a `pf-channel status --json`) are the kit's
+# vm_helpers_current STATUS_JSON: the VM's pf-channel, pf-channel-ssh and pf-vm-selfcheck (a `pf-channel status --json`) are the kit's
 # bytes (preflight's vm_ready, publish-vm). Otherwise names the ones that differ and the remedy: an older pf-channel
 # refuses what this kit stages (dev.31: the base/arm64 series), so the first release after a kit change reinstalls them.
 vm_helpers_current() {
   local h vm kit bad=''
-  for h in pf-channel pf-channel-ssh; do
+  for h in pf-channel pf-channel-ssh pf-vm-selfcheck; do
     vm=$(jq -r --arg h "$h" '.helpers[$h] // "无"' "$1" 2> /dev/null) kit=$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)
     [[ $vm == "$kit" ]] || bad+="${bad:+、}$h（VM ${vm:0:12}，kit ${kit:0:12}）"
   done
-  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel 与 pf-channel-ssh（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
+  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
 }
 # vm_room STATUS_JSON UPLOAD_DIR: the VM (a `pf-channel status --json`) has room for UPLOAD_DIR: disk_free_bytes >= 2 x
 # its bytes + 1 GiB (plan v1 §4.2: the upload lands in incoming/, promote links it into place; the margin keeps the
@@ -895,46 +898,28 @@ exporter_registered() {
   fi
   echo "export-v02.mjs：上次 ${last:-（没有）}，本次 $now（相同或已登记）"
 }
-# ---------------------------------------------------------------- the integration gate record (owner 12-04)
-# gate_fingerprint COMMIT SRC: what a gate result holds for, one "key<TAB>value" line each: the commit, the root
-# lockfile, Node, npm, Go, Playwright (the installed playwright-core and the browsers under PLAYWRIGHT_BROWSERS_PATH).
-# SRC is the installed snapshot's root. precheck.sh --gates records it; the verify step computes its own.
+# ---------------------------------------------------------------- the integration gate record (owner 12-04, 12-05)
+# gate_fingerprint COMMIT SRC: what a gate result holds for, one "key<TAB>value" line each: the commit, then the
+# toolchain (lib/toolchain-fingerprint.sh, its one definition: root lockfile, Node, npm, Go, Playwright and its
+# browsers under PLAYWRIGHT_BROWSERS_PATH). SRC is the installed snapshot's root. precheck.sh --gates records it; the
+# verify step computes its own; a check's earlier result is reused per check (lib/verify-items.sh verify_plan).
 gate_fingerprint() {
-  local commit=$1 src=$2 lock pw browsers
-  lock=$(sha256sum "$src/package-lock.json" 2> /dev/null | cut -d ' ' -f1)
-  pw=$(jq -r .version "$src/node_modules/playwright-core/package.json" 2> /dev/null)
-  browsers=$(find "$PLAYWRIGHT_BROWSERS_PATH" -mindepth 1 -maxdepth 1 -printf '%f\n' 2> /dev/null | LC_ALL=C sort | paste -sd, -)
-  printf 'commit\t%s\n' "$commit"
-  printf 'lock\t%s\n' "${lock:--}"
-  printf 'node\t%s\n' "$(node --version 2> /dev/null || echo -)"
-  printf 'npm\t%s\n' "$(npm --version 2> /dev/null || echo -)"
-  printf 'go\t%s\n' "$(go version 2> /dev/null || echo -)"
-  printf 'playwright\t%s %s\n' "${pw:--}" "${browsers:--}"
+  printf 'commit\t%s\n' "$1"
+  bash "$LIB/toolchain-fingerprint.sh" "$2"
 }
 # gate_record_write RECORD FINGERPRINT_FILE CODES WORK: RECORD, written whole (tmp + rename): the fingerprint lines,
-# recorded <UTC>, work <WORK>, then "item<TAB>name<TAB>rc<TAB>log" per line of CODES (exit-codes.tsv).
+# recorded <UTC>, work <WORK>, then "item<TAB>name<TAB>rc<TAB>log<TAB>from" per line of CODES (exit-codes.tsv; from:
+# run, or the record the result was reused from).
 gate_record_write() {
   local rec=$1 tmp
   mkdir -p "$(dirname -- "$rec")" || return 1
   tmp=$(dirname -- "$rec")/.$(basename -- "$rec").tmp
   { cat "$2"; printf 'recorded\t%s\nwork\t%s\n' "$(utc)" "$4"
-    awk -F '\t' '{ printf "item\t%s\t%s\t%s\n", $1, $2, $5 }' "$3"; } > "$tmp" && mv -f "$tmp" "$rec"
+    awk -F '\t' '{ printf "item\t%s\t%s\t%s\t%s\n", $1, $2, $5, ($6 == "" ? "run" : $6) }' "$3"; } > "$tmp" && mv -f "$tmp" "$rec"
 }
-# gate_record_reusable RECORD FINGERPRINT: RECORD holds exactly FINGERPRINT (gate_fingerprint's text) and every
-# VERIFY_ITEMS check once, each with exit code 0. Prints why not.
-gate_record_reusable() {
-  local rec=$1 fp=$2 name rc have
-  [[ -f $rec ]] || { echo "没有门禁记录 $rec"; return 1; }
-  have=$(grep -vE '^(#|item	|recorded	|work	)' "$rec")
-  if [[ $have != "$fp" ]]; then
-    echo "指纹不同：$(diff <(printf '%s\n' "$have") <(printf '%s\n' "$fp") | grep '^[<>]' | sed 's/^</记录/; s/^>/本次/' | tr '\t\n' ' ;')"
-    return 1
-  fi
-  [[ $(grep -c '^item	' "$rec") == "${#VERIFY_ITEMS[@]}" ]] || { echo "记录的子项数不是 ${#VERIFY_ITEMS[@]}"; return 1; }
-  for name in "${VERIFY_ITEMS[@]}"; do
-    rc=$(awk -F '\t' -v s="$name" '$1 == "item" && $2 == s { n++; rc = $3 } END { if (n == 1) print rc }' "$rec")
-    [[ $rc == 0 ]] || { echo "记录里 $name 的退出码是 ${rc:-缺或重复}"; return 1; }
-  done
+# gate_record_rc RECORD NAME: NAME's exit code in RECORD when it is there exactly once, else nothing.
+gate_record_rc() {
+  awk -F '\t' -v s="$2" '$1 == "item" && $2 == s { n++; rc = $3 } END { if (n == 1) print rc }' "$1" 2> /dev/null
 }
 
 # cleanup_prefix PREFIX: remove the containers, volumes and networks whose names start with PREFIX (this run's,

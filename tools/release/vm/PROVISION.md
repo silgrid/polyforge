@@ -23,15 +23,19 @@ Kit for the Polyforge distribution channel VM (plan-distribution v1 §9, v2 §4)
 ## Agent steps
 
 ```
-vm/provision.sh     # idempotent; rerun after any change in vm/files or vm/site; prints and checks helper sha256s
-vm/vm-check.sh      # read-only; exit 0 = no FAIL (WARN allowed)
-vm/channel-e2e.sh   # the S1 proof on the real VM, channel `test` only (see below)
+vm/provision.sh            # idempotent; rerun after any change in vm/files or vm/site; prints and checks helper sha256s
+vm/vm-check.sh             # read-only; exit 0 = no FAIL (WARN allowed)
+vm/channel-e2e.sh          # the S1 proof on the real VM, channel `test` only (see below)
+vm/restore-from-mirror.sh  # a new VM's channel from the mirror (dev.31, below: Rebuild from the mirror)
 ```
 
-All three read the VM, its host key, the hosts, the publishing account and the keys from the release config outside the
+All of them read the VM, its host key, the hosts, the publishing account and the keys from the release config outside the
 kit (`lib/config.sh`, template `config/release.env.example`: `PF_RELEASE_VM_HOST`, `PF_RELEASE_VM_HOSTKEY`,
 `PF_RELEASE_VM_PUB_USER`, `PF_RELEASE_VM_PUB_KEY`, `PF_RELEASE_VM_ROOT_KEY`, `PF_RELEASE_VM_SSH_ALLOW_FROM`, the origins);
-`provision.sh` passes the account name to `remote-provision.sh` (`PUB_USER`).
+`provision.sh` passes the account name to `remote-provision.sh` (`PUB_USER`). Root's ssh in `provision.sh` and
+`restore-from-mirror.sh` (`vm/lib/root-ssh.sh`, dev.31) trusts only the pinned host key: ssh-keyscan's key must have
+`PF_RELEASE_VM_HOSTKEY`'s fingerprint and goes into a known_hosts file of that run; no user ssh config, no agent identity
+(the user's ~/.ssh is not read or written).
 
 `provision.sh` refuses a changed host key, then on the VM:
 
@@ -51,6 +55,9 @@ kit (`lib/config.sh`, template `config/release.env.example`: `PF_RELEASE_VM_HOST
   here; `*.json` no-cache, everything else immutable — exactly the channel's naming (pointers are `.json`, artifacts
   carry their version); stable `latest` URLs (below) answer 302 with no-cache;
 - sshd drop-in `10-pf.conf`: root by key only, no password / keyboard-interactive, `MaxAuthTries 3`;
+- the daily self-check (dev.31, below): `/usr/local/bin/pf-vm-selfcheck` (the kit's bytes, compared like the helpers),
+  `pf-vm-check.service` rendered with `User=<PF_RELEASE_VM_PUB_USER>`, `pf-vm-check.timer` enabled, `/etc/pf-vm-check.env`
+  (the hosts, dl enabled), and one run at once so the result is there before the timer's first;
 - ufw mirrors the cloud firewall.
 
 Rescue if SSH is lost (e.g. the dev machine egress IP changes): Cloud Assistant or VNC in the console, then fix the firewall rule and ufw.
@@ -82,7 +89,7 @@ bytes; every word is checked against a fixed pattern for its position, then `pf-
 |---|---|
 | `rsync --server …` (not `--sender`) | `rrsync -wo -no-del /srv/polyforge/incoming`: upload only, no reads, no deletes |
 | `ping` | `pong` |
-| `status [--json] [--verify]` | text (vm-check) or JSON: pointers with versions, files with ledger sha256 (`--verify` rehashes), unknown files, site, incoming, ledger rows/sha/append-only, helper sha256s, lock, disk (used %; JSON also `disk_free_bytes`, the bytes the publishing account may still write, which publish-vm needs ≥ 2 × the upload + 1 GiB, dev.31) |
+| `status [--json] [--verify]` | text (vm-check) or JSON: pointers with versions, files with ledger sha256 (`--verify` rehashes), unknown files, site, incoming, ledger rows/sha/append-only, helper sha256s (pf-channel, pf-channel-ssh, pf-vm-selfcheck), the last daily self-check (JSON `selfcheck`: time, ok, failed), lock (used %; JSON also `disk_free_bytes`, the bytes the publishing account may still write, which publish-vm needs ≥ 2 × the upload + 1 GiB, dev.31) |
 | `ledger` | the ledger, verbatim |
 | `promote RUN --dry-run` / `--confirm VERSION` | see below |
 | `prune CHANNEL --dry-run` / `--confirm SHA256` | plan v2 §4.3; SHA256 of the dry-run deletion list |
@@ -107,6 +114,11 @@ reverts), 75 locked. Every writing verb holds the flock.
   Then, in plan v2 §4.4 order (blobs → deps → base → bundle → installer → mac → android → index → site): immutables are
   hard-linked into place (`link(2)` never replaces a name) and made 0444; pointers and site files are written to a temp
   name and renamed over (old and new content kept in `pointers/`). One ledger row per change, fsynced.
+  dev.31 (b8): PROMOTE.json may also name `remove`, site paths a page build no longer writes; each is deleted last,
+  only when the ledger's last row for it is a write of the bytes on disk (pf-channel published it; the provisioned
+  placeholder or a hand-placed file is refused), its content kept in `pointers/` (revert --snapshot restores it), one
+  ledger row each (`pruned` = the time). A run may only remove (no items). An older pf-channel ignores `remove`: the
+  helper sha256 check stops a dev.31 kit before it reaches one.
 - **prune**: per (channel, series) keep the newest 5 versions ∪ live ∪ previous live; plus files the kept installers
   pin (base, deps) and blobs any kept bundle references (across arches). Never: `manifest.json`, `index.json`, files
   outside `dl/channels`, unknown names. Deletes manifests, then artifacts, then blobs; one ledger row each.
@@ -148,6 +160,32 @@ Caddyfile has no `latest.dmg`, so the home page's DMG button would get 404).
 - Tests: `test/channel/test_pf_channel.py` (class `Aliases`), `test/channel/test_latest_caddy.py` (real Caddy and the
   real Caddyfile in a netns), `test/channel/pipeline-test.sh` (alias on the fake VM and the mirror across publish,
   failed post-check revert, resume, snapshot revert, `refresh-aliases` through the forced command).
+
+### Daily self-check (dev.31, B7)
+
+`pf-vm-check.timer` (02:30 UTC, ±15 min, caught up after a day off) starts `pf-vm-check.service`: `pf-vm-selfcheck` as
+the publishing account, read only (`ProtectSystem=strict`, its one writable place the StateDirectory
+`/var/lib/pf-vm-check`). It checks what the VM alone can see: disk ≤ 70 %, Caddy active, each site's certificate on
+127.0.0.1:443 (SNI, the system trust store) valid ≥ 14 days and the page answering 200 (dl only once its DNS points here),
+the ledger append-only, every published file = the ledger (`status --verify`), no unknown files or leftover uploads
+(WARN), a held lock (a publish running: WARN, files unjudged). FAIL lines go to the journal at err priority
+(`journalctl -u pf-vm-check -p err`); the result is `/var/lib/pf-vm-check/last.json`, which `pf-channel status --json`
+reports as `selfcheck` and `vm/vm-check.sh` turns into one line: FAIL when missing, failed, unreadable or older than 26 h.
+The checks needing the dev machine (DNS, the pointers' signatures, the forced command, the helpers against the kit) stay
+in vm-check. No alerting beyond that: the release session sees it at the next vm-check (gates step ⑤) or preflight.
+
+### Rebuild from the mirror (dev.31, B6)
+
+The mirror equals the VM after every publish, so a lost VM is rebuilt from it: a new machine with the owner steps above,
+`vm/provision.sh` (the new host key in `PF_RELEASE_VM_HOSTKEY`), `vm/restore-from-mirror.sh` (`--dry-run` first), then
+`vm/vm-check.sh` and the DNS records. The script checks the VM's three tools are the kit's, the mirror is clean (lock free,
+every file = its ledger, nothing unknown) and the VM is fresh (empty ledger, no channel file; there is no --force), sends
+a tar of the mirror's `dl/channels`, `dl/keys`, `site`, `pointers`, `latest` and `ledger.tsv` over root's ssh into
+`files/remote-restore.sh` (owner the publishing account, files 0444, the ledger 0644 and append-only again; `dl/speedtest`
+and `incoming/` stay as provisioned), and passes only when the VM's `status --json --verify` equals the mirror's (each
+channel's pointers, files and unknown files, site, keys, latest aliases, the ledger's sha256). The ledger is the mirror's:
+rows only the old VM had (the S1 `test` runs) are gone, harmless (test versions never repeat). Drill: a local container
+standing in for a freshly provisioned VM (dev.31 RELTOOLS handoff); the drill on a real new VM is the owner's.
 
 ### Publishing from the dev machine
 

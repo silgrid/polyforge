@@ -21,7 +21,7 @@
 
 import { capsule, gostd } from '@polyforge/pf-core';
 import { type AihubClient } from '@polyforge/pf-core/aihub';
-import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType, type api } from '@polyforge/pf-core/contract';
 import { WrappedError, asPfError } from '@polyforge/pf-core/errors';
 import type { Sink } from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
@@ -294,6 +294,9 @@ function deepEqualJSON(a: unknown, b: unknown): boolean {
   return ka.every((k) => Object.hasOwn(b, k) && deepEqualJSON((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
+/** The pin a bind of project's work item to lane writes (the Cell's lanePin); null when none resolves. */
+export type LanePinOf = (project: string, lane: string) => Promise<api.LanePin | null>;
+
 /** The client the sink writes through: the Cell's (Go stepHubSink.client). */
 type SinkHub = Pick<AihubClient, 'listWorkItems' | 'createWorkItem' | 'writeAttrs' | 'getWorkItem'>;
 
@@ -302,14 +305,16 @@ type SinkHub = Pick<AihubClient, 'listWorkItems' | 'createWorkItem' | 'writeAttr
  * work item filed idempotently by its key's body line (fileKeyed), and the signed attrs write, tolerating its own
  * repeat.
  */
-export function stepHubSink(hub: SinkHub | StepHub | null): Sink {
+export function stepHubSink(hub: SinkHub | StepHub | null, lanePin: LanePinOf | null = null): Sink {
   const client = (): SinkHub => {
     if (hub === null) throw new Error("this daemon's aihub client cannot make a step's hub writes");
     return hub;
   };
   return {
+    // a step's filing pins its lane as the station's create proxy does (dev.31 REG-HOST; none resolves: no pin)
     async file(_signal, op) {
-      return fileKeyed(client(), op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null);
+      const pin = lanePin === null || !op.lane ? null : await lanePin(op.project ?? '', op.lane).catch(() => null);
+      return fileKeyed(client(), op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null, pin);
     },
     /**
      * Writes op's attrs key through AIHub's signed PATCH /work-items/{id}/attrs. A fence refusal (CORE-409) whose

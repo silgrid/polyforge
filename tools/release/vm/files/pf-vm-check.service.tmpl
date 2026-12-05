@@ -1,0 +1,23 @@
+# Managed by vm/provision.sh: remote-provision.sh renders __PUB_USER__ (the publishing account) into
+# /etc/systemd/system/pf-vm-check.service. The VM's daily self-check (pf-vm-selfcheck, B7 dev.31): read only, as the
+# publishing account; the result in /var/lib/pf-vm-check/last.json (StateDirectory), which `pf-channel status --json`
+# reports and vm/vm-check.sh checks from the dev machine. FAIL lines go to the journal at err priority.
+[Unit]
+Description=Polyforge distribution VM daily self-check
+After=network-online.target caddy.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__PUB_USER__
+EnvironmentFile=/etc/pf-vm-check.env
+ExecStart=/usr/local/bin/pf-vm-selfcheck
+StateDirectory=pf-vm-check
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+TimeoutStartSec=1h
+Nice=10
+IOSchedulingClass=idle

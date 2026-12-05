@@ -7,8 +7,8 @@ import { claudeCommands, label, sessionCommands, usageStats } from '@polyforge/s
 import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/shared';
 import { DeliveryRefused } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
-import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
-import type { PermissionProfile } from '../permissions.ts';
+import { allowAll, claudeEchoMismatches, compileClaudeSession, sameAccess } from '@polyforge/harness/access';
+import type { ClaudePermissionRules } from '@polyforge/harness/access';
 import { claudeTranscript } from './claude-fork.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
@@ -196,6 +196,17 @@ type Approval = {
   timer: ReturnType<typeof setTimeout>;
 };
 
+/**
+ * The subagent arguments (claude-subagents.ts) with a point's rules joined into their one `--settings`, or given a
+ * `--settings` of their own: Claude takes one inline settings object, and the rules must not drop the subagent env.
+ */
+export function withPermissionRules(args: readonly string[], permissions: ClaudePermissionRules | undefined): string[] {
+  if (!permissions) return [...args];
+  const at = args.indexOf('--settings');
+  if (at === -1) return [...args, '--settings', JSON.stringify({ permissions })];
+  return args.with(at + 1, JSON.stringify({ ...JSON.parse(args[at + 1]!), permissions }));
+}
+
 function childEnv(): NodeJS.ProcessEnv {
   // Claude's tools find the owner's mise toolchains first (mise-shims.ts); `pf` there starts from the compile cache.
   const env: NodeJS.ProcessEnv = { ...withMiseShims(process.env), ...nodeCompileCacheEnv() };
@@ -207,16 +218,16 @@ function childEnv(): NodeJS.ProcessEnv {
 
 async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime> {
   if (!uuid.test(input.id)) throw new Error('Claude requires the workstation session UUID');
-  // The point's dev.30 path: 全部放行 → bypassPermissions; 按需确认 → the native default mode; 项目内隔离 / 只读隔离 → the
-  // restricted profile. Any other point is refused.
-  const point = input.access === undefined || sameAccess(input.access, allowAll) ? undefined : input.access;
-  const profile: PermissionProfile | undefined = point === undefined ? undefined : sameAccess(point, presets.ask) ? 'confirm'
-    : sameAccess(point, presets.workspace) ? 'workspace' : sameAccess(point, presets['read-only']) ? 'read-only' : undefined;
-  if (point !== undefined && profile === undefined) throw new Error('Unsupported Claude permission point');
-  const restrictedProfile = profile === 'workspace' || profile === 'read-only' ? profile : undefined;
-  if (profile) input.authorizePermissionApplication?.();
+  // The session's point compiled (@polyforge/harness/access, auth-model §2.1): the permission mode with the host's prompt
+  // flags, the rules for an inline --settings, what the init frame must echo; a hard point keeps the restricted profile.
+  // 全部放行 compiles to dev.30's flags and no rule: its launch is dev.30's byte for byte and nothing is checked.
+  const access = input.access ?? allowAll;
+  const native = sameAccess(access, allowAll);
+  const compiled = compileClaudeSession(access);
+  const mode = compiled.permissionMode;
+  if (!native) input.authorizePermissionApplication?.();
   const selected = await select();
-  const restricted = restrictedProfile ? await prepareRestrictedClaude(input, restrictedProfile, selected ?? '') : undefined;
+  const restricted = compiled.restricted ? await prepareRestrictedClaude(input, compiled.restricted, selected ?? '') : undefined;
   const executable = restricted?.bin ?? selected;
   if (!executable) throw new Error('Claude executable not found.');
   const cwd = restricted?.cwd ?? input.cwd;
@@ -226,7 +237,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const resume = restricted ? restricted.transcript : (await claudeTranscript(input.id))?.size ? input.id : undefined;
   try {
     if (input.resumeAt !== undefined && !resume) throw new Error('A truncating resume needs a Claude transcript');
-    if (profile) input.authorizePermissionApplication?.();
+    if (!native) input.authorizePermissionApplication?.();
   } catch (error) { await restricted?.dispose(); throw error; }
   // Native stderr can contain provider diagnostics or credentials. Report only exit status.
   // Owner ruling: a session without a profile runs with full native permissions (no per-command
@@ -237,13 +248,15 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const launch = harnessLaunch(executable, [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     ...claudeOptionArgs(input.requested),
-    // 设置 → Harness → 子代理 (claude-subagents.ts), read at each start. A restricted profile has no Agent tool (`--tools ''`).
-    ...(restricted ? [] : claudeSubagentArgs(readClaudeSubagents())),
+    // 设置 → Harness → 子代理 (claude-subagents.ts), read at each start, and the point's rules in the same --settings. A
+    // restricted profile has no Agent tool (`--tools ''`) and no rule.
+    ...(restricted ? [] : withPermissionRules(claudeSubagentArgs(readClaudeSubagents()), compiled.permissions)),
     // The host's session rules (session-rules.ts), the text Pi's native start appends too. A restricted profile reaches
     // no file outside its workspace and keeps its own fixed prompt.
     ...(restricted ? [] : ['--append-system-prompt', SESSION_RULES]),
-    '--permission-mode', profile ? 'default' : 'bypassPermissions',
-    '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio',
+    // --permission-mode <mode> --permission-prompts host --permission-prompt-tool stdio on every mode: an explicit ask
+    // rule prompts even under bypassPermissions (防误操作), through the host's dialog.
+    ...compiled.args.slice(0, compiled.args.includes('--settings') ? compiled.args.indexOf('--settings') : undefined),
     resume ? '--resume' : '--session-id', resume ?? input.id,
     ...(input.resumeAt !== undefined ? ['--resume-session-at', input.resumeAt] : []),
     ...(restricted?.args ?? []),
@@ -276,12 +289,14 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let interruptTimer: ReturnType<typeof setTimeout> | undefined;
   let model: string | undefined;
   let effort: string | undefined;
-  let permissionProfile: PermissionProfile | undefined;
+  // Whether Claude confirmed the point: a restricted profile's tool list in the init frame; any other point's mode in
+  // the launch's set_permission_mode reply and in each init frame, whose tools then lack every tool a deny removed.
+  let verified = false;
+  let echoed = false;
   // The names the last init frame listed after 「/」 (each turn starts with one), less those the palette never offers
   // (claudeCommands); its skills are among them.
   let listed: SessionCommand[] | undefined;
   const restrictedTools: readonly string[] = restricted ? workspaceToolNames(restricted.profile) : [];
-  let confirmSelected = false;
   let optionRequest: { id: string; finish: (error?: Error, value?: Frame) => void } | undefined;
   let replyAt = 0;
   const blocks = new Map<number, string>();
@@ -715,7 +730,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (!restricted) return presentRequest(nativeId, request);
     const server = record(request.mcp_server);
     const toolName = typeof request.tool_name === 'string' ? request.tool_name : '';
-    const action = permissionProfile === restricted.profile && server.name === workspaceServer && server.source === 'dynamic' &&
+    const action = verified && server.name === workspaceServer && server.source === 'dynamic' &&
       !request.agent_id && restrictedTools.includes(toolName)
       ? workspaceRequest(restricted.profile, toolName.slice(`mcp__${workspaceServer}__`.length), request.input) : undefined;
     const outside = () => void respond(nativeId, request.tool_use_id,
@@ -739,7 +754,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     }
     const approval: Approval = {
       nativeId, toolUseId: request.tool_use_id, background: !!request.agent_id,
-      input: request.input, title: approvalTitle(request, request.input), updates: restricted || confirmSelected ? [] : sessionUpdates(request),
+      input: request.input, title: approvalTitle(request, request.input), updates: native ? sessionUpdates(request) : [],
       questions: ask, answers: new Map(), step: 0, freeText: false, expiresAt: Date.now() + permissionTimeout,
       timer: setTimeout(() => {
         void refuse(approval, 'Workstation denied this: no answer within the permission timeout').catch(fail);
@@ -907,7 +922,16 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
           fail(new Error('Claude 未确认受限权限档的工具清单。'));
           return;
         }
-        permissionProfile = restricted.profile;
+        verified = true;
+      } else if (!native) {
+        // The point's echo: a removed tool listed, or another mode in the launch's first init frame, ends the session; a
+        // later change of mode (Claude entering plan mode, say) leaves the point unconfirmed, as below.
+        const wrong = claudeEchoMismatches(compiled.expect, raw);
+        if (wrong.some(item => item !== 'permissionMode') || (!echoed && wrong.length)) {
+          fail(new Error(`Claude 未按下发的权限启动（${wrong.join('、')}）。`));
+          return;
+        }
+        echoed = true;
       }
       reportModel(raw.model);
       if (Array.isArray(raw.slash_commands)) {
@@ -916,13 +940,13 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
           Array.isArray(raw.terminal_slash_commands) ? raw.terminal_slash_commands : []);
       }
       askUsage = summaryUsage(raw.claude_code_version);
-    } else if (restricted && !permissionProfile && (raw.type === 'result' || raw.type === 'assistant')) {
+    } else if (restricted && !verified && (raw.type === 'result' || raw.type === 'assistant')) {
       fail(new Error('Claude 未确认受限权限档已启用。'));
       return;
     }
     if (raw.type === 'system' && (raw.subtype === 'init' || raw.subtype === 'status') &&
-        typeof raw.permissionMode === 'string' && raw.permissionMode !== 'default') {
-      permissionProfile = undefined;
+        typeof raw.permissionMode === 'string' && raw.permissionMode !== mode) {
+      verified = false;
       if (restricted) { fail(new Error('Claude 超出了受限权限档。')); return; }
     }
     if (raw.type === 'system' && raw.subtype === 'init') wake();
@@ -984,20 +1008,20 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
   try { await once(child, 'spawn'); }
   catch (error) { await restricted?.dispose(); throw error; }
-  // 按需确认 takes effect once Claude echoes the native default mode it was launched in.
-  if (profile === 'confirm') {
+  // A soft point (按需确认, 防误操作, …) takes effect once Claude echoes the mode it was launched in; its rules are not
+  // echoed (the page says Claude enforces what was sent), the tools a deny removed are checked in each init frame.
+  if (!native && !restricted) {
     try {
       input.authorizePermissionApplication?.();
-      const unconfirmed = () => { permissionProfile = undefined; };
-      await configureOption({ subtype: 'set_permission_mode', mode: 'default' }, unconfirmed, reply => {
-        if (reply.mode !== 'default') {
+      const unconfirmed = () => { verified = false; };
+      await configureOption({ subtype: 'set_permission_mode', mode }, unconfirmed, reply => {
+        if (reply.mode !== mode) {
           unconfirmed();
           throw new Error('Claude did not echo the requested permission mode');
         }
-        confirmSelected = true;
-        permissionProfile = 'confirm';
+        verified = true;
       });
-      if (closing || exited || permissionProfile !== 'confirm') throw new Error('Claude permission mode is no longer confirmed');
+      if (closing || exited || !verified) throw new Error('Claude permission mode is no longer confirmed');
       input.authorizePermissionApplication?.();
     } catch (error) {
       if (!exited) {
@@ -1015,8 +1039,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
 
   return {
-    // The launch's point once Claude confirmed it; a launch without one is not checked (bypassPermissions, dev.30).
-    access: () => closing || exited ? undefined : point === undefined ? allowAll : permissionProfile === profile ? point : undefined,
+    // The launch's point once Claude confirmed it; 全部放行 is not checked (bypassPermissions, as dev.30).
+    access: () => closing || exited ? undefined : native ? allowAll : verified ? access : undefined,
     permissionsBusy: () => nativeTasks.size > 0,
     commands: async () => closing || exited ? undefined : listed,
     options: () => ({ model: model ? { id: model } : undefined, effort, busy: Boolean(turn || interrupt || approvals.size || optionRequest) }),

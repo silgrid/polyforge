@@ -3,7 +3,7 @@
 // validate, show, check, simulate (D2e: the simulate engine is
 // @polyforge/pf-engine/simulate, its module loaded only when the
 // subcommand runs) and, since dev.31 (REG-CLI), the AIHub workflow
-// registry's publish, clone, install, uninstall and delete, the listing's
+// registry's publish, clone, install, uninstall, widen and delete, the listing's
 // --public and --project groups and `show <name>@v<N>`. Reach: the local
 // operator and Pi Web through `pf`; a step agent is refused like every
 // management verb (stepctx: DAEMON-403 before any wire call; the station's
@@ -16,8 +16,8 @@
 // document (its descriptor encodes it as the CLI does); for the registry:
 // workflowsPublishPlan / workflowsPublish, workflowsCloneSource /
 // workflowsClone, workflowsInstallPlan / workflowsInstall,
-// workflowsUninstall, workflowsDelete, workflowsCatalog, workflowsInstalls
-// and workflowsShowPublic — each typed in and out, a refusal a PfError (an
+// workflowsUninstall, workflowsDelete, workflowsWiden, workflowsCatalog,
+// workflowsInstalls and workflowsShowPublic — each typed in and out, a refusal a PfError (an
 // AIHub without the registry: extra.reason REGISTRY_ABSENT) or a plain Error
 // naming the local check.
 
@@ -31,18 +31,18 @@ import { runWorkflowsValidate } from './validate.ts';
 import { runWorkflowsPublish } from './publish.ts';
 import { runWorkflowsClone } from './clone.ts';
 import { runWorkflowsInstall, runWorkflowsUninstall } from './install.ts';
-import { runWorkflowsDelete } from './registry.ts';
+import { runWorkflowsDelete, runWorkflowsWiden } from './registry.ts';
 
 export { workflowsValidate, workflowsValidateFor, ValidateReportT, type ValidateReport, type LaneReport, type WorkflowsValidateInput } from './validate.ts';
 export { workflowsShow, workflowsShowFor, ShowDocT, type ShowDoc, type WorkflowsShowInput, type ShowRoots } from './show.ts';
 export { workflowsCheck, workflowsCheckFor, checkReportJSON, lintCodes, type CheckReport, type WorkflowsCheckInput } from './check.ts';
 export { WorkflowsDocT, fillWorkflows, fillEffective, fillRegistry, workflowsList, type WorkflowsDoc } from './list.ts';
 export { workflowsShowPublic, SourcePublic, type ShowPublic } from './show.ts';
-export { workflowsPublishPlan, workflowsPublish, publishDocOf, reviewText, FileDiffT, type WorkflowsPublishInput, type PublishPlan, type PublishFile } from './publish.ts';
+export { workflowsPublishPlan, workflowsPublish, publishScopeProblem, publishDocOf, reviewText, FileDiffT, type WorkflowsPublishInput, type PublishPlan, type PublishFile } from './publish.ts';
 export { workflowsCloneSource, workflowsClone, renamed, type CloneSource, type CloneResult, type WorkflowsCloneInput } from './clone.ts';
 export { workflowsInstallPlan, workflowsInstall, type InstallPlan, type WorkflowsInstallInput } from './install.ts';
 export {
-  workflowsCatalog, workflowsInstalls, workflowsUninstall, workflowsDelete, readPublicVersion, judgeLane, laneSummary, parseRef, parseVersion,
+  workflowsCatalog, workflowsInstalls, workflowsUninstall, workflowsDelete, workflowsWiden, scopeText, inProject, readPublicVersion, judgeLane, laneSummary, confirmHere, parseRef, parseVersion,
   refText, derivedFromProblem, looserRefusal, registryRefusal, reasonOf, REGISTRY_ABSENT, registryAbsentText, type VersionRef, type PublicVersion, type HostLanes,
 } from './registry.ts';
 export { diffFiles, unifiedPatch, type FileDiff } from './diff.ts';
@@ -59,15 +59,17 @@ const usage =
   'pf workflows show <lane|lane-dir|name@vN> [--cwd <dir>]\n' +
   'pf [--json] workflows check <lane-dir> [--scenarios <dir>] [--cwd <dir>]\n' +
   'pf workflows simulate <lane-dir> [--scenario <file|dir>] [--auto]\n' +
-  'pf [--json] workflows publish <lane-dir> [--base vN] [--derived-from <record>] [--dry-run]\n' +
+  'pf [--json] workflows publish <lane-dir> (--project <p> | --global) [--derived-from <record>] [--dry-run]\n' +
+  'pf [--json] workflows publish <lane-dir> --base vN [--dry-run]\n' +
   'pf [--json] workflows clone <name>[@vN] --as <new-name> --out <dir> [--yes]\n' +
   'pf [--json] workflows install <name>[@vN] --project <p> [--no-repin] [--yes] [--dry-run]\n' +
   'pf [--json] workflows uninstall <name> --project <p>\n' +
+  'pf [--json] workflows widen <name> --yes\n' +
   'pf [--json] workflows delete <name> --yes\n\n' +
   'The listing: every installed lane\'s steps, candidates and each mapped project\'s\n' +
   'effective chain (with --cwd, the workspace\'s user lanes too); --public adds\n' +
-  'AIHub\'s public workflows, --project <p> that project\'s installs (each with\n' +
-  'its newest version and status).\n' +
+  'AIHub\'s workflows you can see (global ones, and your projects\' own), --project\n' +
+  '<p> that project\'s installs (each with its scope, newest version and status).\n' +
   'validate: the daemon\'s own lane loader judges each lane (its workflow.yaml; a lane\n' +
   'still a workflow.md is refused with its rewrite) — with no lane directory,\n' +
   'the lane set of the workspace (--workspace, else the mapped workspace holding the\n' +
@@ -85,21 +87,26 @@ const usage =
   'through the real execution driver over in-process stub steps in a temporary\n' +
   'capsule — no daemon, no aihub, no repository, no lane script run — and prints\n' +
   'each run\'s timeline; a scenario whose expect: does not hold exits 1.\n' +
-  'The AIHub workflow registry (public workflows: a global name, immutable versions,\n' +
-  'per-project installs; the built-in lanes stay in the host Bundle):\n' +
+  'The AIHub workflow registry (a name unique across the AIHub, a scope — global, or\n' +
+  'one project\'s — immutable versions, per-project installs; the built-in lanes stay\n' +
+  'in the host Bundle):\n' +
   'publish: judges a lane directory as a claiming host will (validate + check over\n' +
   'this host\'s built-in shared tree), prints the whole diff against the newest\n' +
   'version and the review list, and uploads it as the next version — a new name\n' +
-  'takes no --base, a new version names the newest one it was reviewed against;\n' +
-  'only the original publisher adds versions; --dry-run sends nothing.\n' +
+  'takes its scope (--project <p>: only that project sees it and it is installed\n' +
+  'there; --global) and no --base, a new version names the newest one it was\n' +
+  'reviewed against and keeps the scope; only the original publisher adds\n' +
+  'versions; --dry-run sends nothing.\n' +
   'clone: a built-in lane of this host or a public version (a deleted one too)\n' +
   'written as <dir>/<new-name>/, a new workflow of yours; it prints the publish\n' +
   'that creates the name with its derivation record. install: makes a version\n' +
   'choosable by the project\'s new work items (an upgrade too) and re-pins its\n' +
   'unclaimed work items unless --no-repin. clone and install judge the version on\n' +
   'this host and refuse access looser than the default unless --yes.\n' +
-  'uninstall: removes the project\'s install. delete: tombstones a workflow (its\n' +
-  'publisher or an admin); versions stay readable, pinned work items still run.';
+  'a project workflow installs in its own project only. uninstall: removes the\n' +
+  'project\'s install. widen: makes a project workflow global (its publisher; no\n' +
+  'way back). delete: tombstones a workflow (its publisher or an admin); versions\n' +
+  'stay readable, pinned work items still run.';
 
 export const workflowsVerb: Verb = {
   usage,
@@ -109,14 +116,15 @@ export const workflowsVerb: Verb = {
     fs.string('scenarios', '', 'check: the directory of test scenarios the acceptance carriers are judged over (default <lane-dir>/tests)');
     fs.string('scenario', '', 'simulate: a test scenario file, or a directory of them (*.yaml)');
     fs.bool('auto', false, 'simulate: add the generated scenarios (all green, each gate failing once, rewinds exhausted, each skippable step skipped, each human-mergeable step by a person)');
-    fs.string('project', '', 'the listing: add this project\'s installs; install, uninstall: the project the install belongs to');
+    fs.string('project', '', 'the listing: add this project\'s installs; install, uninstall: the project the install belongs to; publish: a new workflow scoped to this project');
+    fs.bool('global', false, 'publish: a new workflow every key sees (the global scope)');
     fs.bool('public', false, 'the listing: add AIHub\'s public workflows');
     fs.string('base', '', 'publish: the newest version the new one was reviewed against (vN; a new workflow takes none)');
     fs.string('derived-from', '', 'publish: the derivation record clone printed (a new workflow only)');
     fs.bool('dry-run', false, 'publish, install: print the review and send nothing');
     fs.string('as', '', 'clone: the new workflow\'s name');
     fs.string('out', '', 'clone: the directory the clone lands under (<dir>/<new-name>/)');
-    fs.bool('yes', false, 'clone, install: confirm access looser than the default; delete: confirm the delete');
+    fs.bool('yes', false, 'clone, install: confirm access looser than the default; widen, delete: confirm it');
     fs.bool('no-repin', false, 'install: keep the project\'s unclaimed work items on the version they are pinned to');
   },
   async run(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
@@ -140,6 +148,8 @@ export const workflowsVerb: Verb = {
           return runWorkflowsUninstall(cli, fs, args.slice(1));
         case 'delete':
           return runWorkflowsDelete(cli, fs, args.slice(1));
+        case 'widen':
+          return runWorkflowsWiden(cli, fs, args.slice(1));
       }
     }
     if (stringFlag(fs, 'workspace') !== '') throw new Error('workflows: --workspace belongs to `pf workflows validate`');

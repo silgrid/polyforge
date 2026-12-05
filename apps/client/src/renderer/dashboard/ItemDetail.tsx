@@ -1,4 +1,5 @@
-// A work item's read-only detail (design v1 §5.3, v2 §5): its AIHub row, and its steps — this host's own job read every
+// A work item's read-only detail (design v1 §5.3, v2 §5): its AIHub row, its current step on any machine (dev.31: its
+// host's live summary — step, harness and model, another machine's waiting question), and its steps — this host's own job read every
 // 30 s, another machine's read once when the owner asks (the AIHub relays it, with a quota). The only ways out are
 // jumps: 「去答复 ›」, 「在「工单」中打开 ›」, 「去设置 › 工作空间」.
 import { useEffect, useRef, useState } from 'react';
@@ -8,7 +9,7 @@ import { jobDetail, listFailure, workflowSteps } from '../../shared/jobs-wire.ts
 import { dateMinute } from '../format.ts';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { Button } from '../ui/index.ts';
-import { itemNumber, itemTitle, machineLabel, sinceText, timeText } from './model.ts';
+import { itemNumber, itemTitle, machineLabel, modelText, sinceText, stepText, timeText, unreportedText } from './model.ts';
 import { Loading, ReadError, SettingsJump, Tag } from './parts.tsx';
 import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
@@ -86,6 +87,8 @@ export function ItemDetail({ profile, row, now, project, onBack, onAnswer, onOpe
     ['项目', shown.project], ['工作流', shown.bundle ?? '—'], ['优先级', shown.priority ?? '—'], ['提单人', shown.reporter ?? '—'],
     ['认领者', shown.assignee ?? '—'], ['创建', at(shown.createdAt)], ['更新', at(shown.updatedAt)], ['认领机器', machineLabel(shown) ?? '—'],
     ['开始', at(shown.startedAt)], ['已运行', sinceText(shown.startedAt, now) ?? '—'],
+    ['当前步骤', (shown.live && stepText(shown.live, stepLabel)) ?? unreportedText(shown) ?? '—'],
+    ['harness · 模型', modelText(shown.live) ?? '—'],
     ['等待依赖', shown.waitingFor?.length ? shown.waitingFor.map(wait => `${wait.slug}（${statusLabel(wait.status)}）`).join('、') : '—'],
     ['落地锁排位', shown.landingLock?.positions.length ? shown.landingLock.positions.map(lock => `${lock.repo} ${lock.branch} 第 ${lock.position} 位`).join('；') : '—'],
     ['子工单', shown.childCount ? `${shown.childCount} 张` : '—'],
@@ -99,6 +102,8 @@ export function ItemDetail({ profile, row, now, project, onBack, onAnswer, onOpe
     {read.error && <ReadError error={read.error} retry={read.refresh} what="无法读取工单详情" />}
     {!item && !read.error && <Loading what="工单详情" />}
     <dl className="dash-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    {/* another machine's waiting question; this host's own job shows its question with its steps, below */}
+    {!local && shown.live?.question !== undefined && <p className="dash-question"><strong>等待答复：</strong>{shown.live.question}</p>}
     {shown.content?.trim() && <><h4>正文</h4><p className="dash-prose">{shown.content}</p></>}
     <h4>步骤</h4>
     {local ? progress.value ? <Steps progress={progress.value} /> : progress.error

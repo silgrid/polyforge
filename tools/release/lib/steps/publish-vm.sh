@@ -7,7 +7,8 @@
 #  3. promote --dry-run must cover the paths and bytes the rehearsal did (a resume skips some); promote --confirm VERSION.
 #     exit 1 = refused, nothing changed → this step fails; any other failure → revert to vm-before.json, exit 10.
 #  4. Over public HTTPS (DL_ORIGIN): every new pointer is byte-identical to the stage and verifies with DIST_PUBKEY;
-#     every home page file (SITE_ORIGIN) is byte-identical to the stage; every new file downloads with its sha256;
+#     every home page file (SITE_ORIGIN) is byte-identical to the stage, every one it removed (plan site.remove)
+#     answers 404; every new file downloads with its sha256;
 #     every new pointer of a series with a stable URL (LATEST: mac, android, installer, base/amd64) has its
 #     …/<series>/latest answering 302 to exactly the file that pointer's signed payload names (common.sh latest_alias).
 #     A failure reverts to vm-before.json, exit 10 (as deploy.sh's rollback).
@@ -121,6 +122,13 @@ post_check() {
     curl --http1.1 -fsS --max-time 30 -o "$post/s" "$url" || { echo "取不到 $url"; return 1; }
     cmp -s "$post/s" "$CW/upload/files/$rel" || { echo "$url 与 stage 不同"; return 1; }
     printf 'site ok     %s %s\n' "$url" "$(jq -r --arg r "$rel" '.pointers[$r]' "$CW/plan.json")"
+  done
+  # Home page files this run removed (b8): gone over SITE_ORIGIN too.
+  for rel in $(jq -r '.site.remove // [] | .[]' "$CW/plan.json"); do
+    url=$SITE_ORIGIN/$rel
+    code=$(curl --http1.1 -sS --max-time 30 -o /dev/null -w '%{http_code}' "$url") || { echo "取不到 $url"; return 1; }
+    [[ $code == 404 ]] || { echo "$url 删除后答 $code，应为 404"; return 1; }
+    printf 'site gone   %s\n' "$url"
   done
   for rel in $(jq -r '.files | keys[]' "$CW/plan.json"); do
     url=$DL_ORIGIN/${rel#dl/}

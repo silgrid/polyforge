@@ -60,7 +60,8 @@ exec node --conditions=source --disable-warning=ExperimentalWarning --disable-wa
 
 /**
  * B's files, copied into a container at /srv/b: node, the service and what it imports — the workspace packages
- * (packages/*) linked under node_modules by their names, as npm links them in this tree — Pi, the model stand-in.
+ * (packages/*) linked under node_modules by their names, as npm links them in this tree, and the registry packages
+ * they depend on (pf-core's yaml since dev.30), copied whole with theirs — Pi, the model stand-in.
  */
 function stagePayload(dir) {
   mkdirSync(join(dir, 'bin'), { recursive: true });
@@ -70,10 +71,22 @@ function stagePayload(dir) {
   for (const rel of ['apps/workstation/service', 'apps/client/src/shared', ...packages]) {
     cpSync(join(repo, rel), join(dir, 'repo', rel), { recursive: true, filter: source => !source.includes('node_modules') });
   }
+  const manifest = path => JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'));
+  const workspace = new Set();
   for (const rel of packages) {
-    const link = join(dir, 'repo', 'node_modules', JSON.parse(readFileSync(join(repo, rel, 'package.json'), 'utf8')).name);
+    const name = manifest(join(repo, rel)).name;
+    workspace.add(name);
+    const link = join(dir, 'repo', 'node_modules', name);
     mkdirSync(dirname(link), { recursive: true });
     symlinkSync(relative(dirname(link), join(dir, 'repo', rel)), link);
+  }
+  const pending = ['apps/workstation/service', ...packages].flatMap(rel => Object.keys(manifest(join(repo, rel)).dependencies ?? {}));
+  for (const copied = new Set(); pending.length > 0;) {
+    const name = pending.pop();
+    if (workspace.has(name) || copied.has(name)) continue;
+    copied.add(name);
+    cpSync(join(repo, 'node_modules', name), join(dir, 'repo', 'node_modules', name), { recursive: true, dereference: true });
+    pending.push(...Object.keys(manifest(join(repo, 'node_modules', name)).dependencies ?? {}));
   }
   cpSync(process.env.PF_MIGX_PI, join(dir, 'pi'), { recursive: true, verbatimSymlinks: true });
   cpSync(join(here, '..', 'models.mjs'), join(dir, 'models.mjs'));

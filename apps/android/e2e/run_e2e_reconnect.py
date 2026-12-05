@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """AND4 end to end on the local Redroid: what the embedded-node shell does when the network moves under it, when the app
-idles in the foreground, goes to the background, when the host's tailnet path breaks, when the host answers 503
-remote-reconnecting, and the 「后台保持连接」 foreground service. Every scenario measures, from logcat and the page itself:
+idles in the foreground, goes to the background, when the host's tailnet path breaks, when the host restarts, when the
+host answers 503 remote-reconnecting, and the 「后台保持连接」 foreground service. Every scenario measures, from logcat and the page itself:
 how many recovery flows ran (old builds: 「重连中」 overlay, `reconnect (…)`; new: `conn: recovery start`), whether the page
 was reloaded (a marker set in the page through DevTools survives only if not), and whether the page still works after.
 
     python3 -I e2e/run_e2e_reconnect.py --work <dir> --s0-work <AND S0 work dir> [--apk <redroid apk>] [--skip-web-build]
-        [--scenarios second,lp,flap,eth,idle:20,bg:2,bg:15,outage,unavailable,keepalive] [--expect new|baseline]
+        [--scenarios second,lp,flap,eth,idle:20,bg:2,bg:15,outage,restart,unavailable,keepalive] [--expect new|baseline]
 
 Network lab (e2e/netlab, test only): a second Ethernet network eth1 on its own Docker network with a DHCP server, kept
 up by NetHold (app_process, like a phone keeps cellular up beside Wi-Fi); validation probes pointed at valsrv.py, which
 fails eth0's probes on demand, so NetworkMonitor marks eth0 unvalidated and the default network moves to eth1 and back
 while both stay connected (the Wi-Fi + 5G flap). Two DOCKER-USER rules let eth1 reach the tailnet test hosts; they are
-removed at the end. `--expect baseline` records what an old build does (evidence) without judging it.
+removed at the end; the second network, its DHCP container and the two rules are set up only when a scenario uses eth1
+(second, flap). `--expect baseline` records what an old build does (evidence) without judging it.
+The lab is run_e2e.py's (PF_REDROID_PREFIX, PF_REDROID_NET, ADB_PORT); PF_REDROID_NET2 is the second network's /24
+(default 172.31.227) and PF_E2E_VALSRV_PORT the probe stub's port (default 30199).
 Exit 0 only if every check passed (with --expect new).
 """
 import argparse
@@ -31,7 +34,7 @@ ap.add_argument("--work", required=True)
 ap.add_argument("--s0-work", required=True)
 ap.add_argument("--apk", default=os.path.join(ROOT, "app/build/outputs/apk/redroid/app-redroid.apk"))
 ap.add_argument("--skip-web-build", action="store_true")
-ap.add_argument("--scenarios", default="second,lp,flap,eth,idle:20,bg:2,bg:15,outage,unavailable,keepalive")
+ap.add_argument("--scenarios", default="second,lp,flap,eth,idle:20,bg:2,bg:15,outage,restart,unavailable,keepalive")
 ap.add_argument("--expect", default="new", choices=["new", "baseline"])
 args = ap.parse_args()
 
@@ -56,9 +59,12 @@ E.SHOTS = os.path.join(E.OUT, "shots-reconnect")
 os.makedirs(E.SHOTS, exist_ok=True)
 PKG, adb, check, log, shot = E.PKG, E.adb, E.check, E.log, E.shot
 NEW = args.expect == "new"
-NET2, NET2_SUBNET, DHCP = "pf286-d26-redroid-net2", "172.31.227.0/24", "pf286-d26-redroid-dhcp2"
-REDROID = "pf286-d26-redroid"
-VALSRV_PORT = 30199
+NET2_BASE = os.environ.get("PF_REDROID_NET2", "172.31.227")
+NET2, NET2_SUBNET, DHCP = f"{E.PREFIX}-net2", f"{NET2_BASE}.0/24", f"{E.PREFIX}-dhcp2"
+REDROID = E.PREFIX
+VALSRV_PORT = int(os.environ.get("PF_E2E_VALSRV_PORT", "30199"))
+# the scenarios that bring the second network eth1 up
+NET2_SCENARIOS = {"second", "flap"}
 BAD = os.path.join(E.WORK, "valsrv-bad")
 LAB = os.path.join(HERE, "netlab")
 summary = []
@@ -75,7 +81,7 @@ def root(cmd):
 def adb_back():
     """adb rides on eth0: after a network change, reconnect; if eth0 lost its network (eth1 won), fix it from docker exec."""
     for i in range(3):
-        sh(["adb", "disconnect", "127.0.0.1:15555"]); sh(["adb", "connect", "127.0.0.1:15555"])
+        sh(["adb", "disconnect", E.SERIAL]); sh(["adb", "connect", E.SERIAL])
         if adb("shell", "echo", "ok").strip() == "ok":
             return True
         if i == 1:
@@ -121,28 +127,31 @@ class Lab:
         adb("push", os.path.join(out, "classes.dex"), "/data/local/tmp/nettool.dex", check_rc=True)
 
     def iptables(self, op):
-        rules = [f"-s {NET2_SUBNET} -d 172.31.226.0/24", f"-s 172.31.226.0/24 -d {NET2_SUBNET}"]
+        rules = [f"-s {NET2_SUBNET} -d {E.NET_BASE}.0/24", f"-s {E.NET_BASE}.0/24 -d {NET2_SUBNET}"]
         cmd = "apk add -q iptables >/dev/null 2>&1; " + "; ".join(f"iptables-nft {op} DOCKER-USER {r} -j ACCEPT" for r in rules)
         r = sh(["docker", "run", "--rm", "--privileged", "--net", "host", "alpine", "sh", "-c", cmd])
         return r.returncode == 0
 
-    def up(self):
-        if sh(["docker", "network", "inspect", NET2]).returncode != 0:
-            sh(["docker", "network", "create", "--subnet", NET2_SUBNET, NET2])
-        if NET2 not in sh(["docker", "inspect", "-f", "{{json .NetworkSettings.Networks}}", REDROID]).stdout:
-            sh(["docker", "network", "connect", "--ip", "172.31.227.20", NET2, REDROID])
-        if sh(["docker", "inspect", DHCP]).returncode != 0:
-            sh(["docker", "run", "-d", "--name", DHCP, "--network", NET2, "--ip", "172.31.227.2", "--cap-add", "NET_ADMIN",
-                "--cap-add", "NET_RAW", "alpine", "sh", "-c",
-                "apk add -q dnsmasq && exec dnsmasq --no-daemon --port=0 --dhcp-range=172.31.227.100,172.31.227.150,255.255.255.0,1h "
-                "--dhcp-option=3,172.31.227.1 --dhcp-option=6,8.8.8.8"])
-            time.sleep(15)
-        self.rules = self.iptables("-I")
+    def up(self, net2):
+        """The probe stub and NetTool always; the second network eth1 (its Docker network, DHCP container and the two
+        DOCKER-USER rules) only when `net2` (a scenario uses it)."""
+        if net2:
+            if sh(["docker", "network", "inspect", NET2]).returncode != 0:
+                sh(["docker", "network", "create", "--subnet", NET2_SUBNET, NET2])
+            if NET2 not in sh(["docker", "inspect", "-f", "{{json .NetworkSettings.Networks}}", REDROID]).stdout:
+                sh(["docker", "network", "connect", "--ip", f"{NET2_BASE}.20", NET2, REDROID])
+            if sh(["docker", "inspect", DHCP]).returncode != 0:
+                sh(["docker", "run", "-d", "--name", DHCP, "--network", NET2, "--ip", f"{NET2_BASE}.2", "--cap-add", "NET_ADMIN",
+                    "--cap-add", "NET_RAW", "alpine", "sh", "-c",
+                    f"apk add -q dnsmasq && exec dnsmasq --no-daemon --port=0 --dhcp-range={NET2_BASE}.100,{NET2_BASE}.150,255.255.255.0,1h "
+                    f"--dhcp-option=3,{NET2_BASE}.1 --dhcp-option=6,8.8.8.8"])
+                time.sleep(15)
+            self.rules = self.iptables("-I")
         if os.path.exists(BAD):
             os.remove(BAD)
         self.valsrv = subprocess.Popen([sys.executable, os.path.join(LAB, "valsrv.py"), str(VALSRV_PORT), BAD],
                                        stdout=subprocess.DEVNULL, stderr=open(os.path.join(E.OUT, "valsrv.log"), "a"))
-        url = f"http://172.31.226.1:{VALSRV_PORT}"
+        url = f"http://{E.GW}:{VALSRV_PORT}"
         for k, v in (("captive_portal_http_url", "/generate_204"), ("captive_portal_https_url", "/gen_https_204"),
                      ("captive_portal_fallback_url", "/fb"), ("captive_portal_other_fallback_urls", "/fb2")):
             adb("shell", "settings", "put", "global", k, url + v)
@@ -302,7 +311,7 @@ def sc_flap(origin):
     time.sleep(5)
     set_marker("flap"); t0 = now_dev()
     # eth0 fails validation → the default moves to eth1 (eth0 stays connected, held)
-    open(BAD, "w").write("172.31.226.20\n")
+    open(BAD, "w").write(f"{E.NET_BASE}.20\n")
     LAB_.report("eth0")
     to1 = LAB_.wait_default("eth1", 40)
     adb_back()
@@ -312,7 +321,7 @@ def sc_flap(origin):
     LAB_.wait_validated("eth0", 30)
     time.sleep(10)
     # eth1 fails validation → back to eth0; then eth1 validates again (both up, eth0 default)
-    open(BAD, "w").write("172.31.227.\n")
+    open(BAD, "w").write(f"{NET2_BASE}.\n")
     LAB_.report("eth1")
     to0 = LAB_.wait_default("eth0", 40)
     adb_back()
@@ -325,16 +334,18 @@ def sc_flap(origin):
     LAB_.release("eth0")
 
 
-def sc_eth(origin):
-    """A real outage: eth0 down for 4 s (no other network), as Wi-Fi → nothing → Wi-Fi."""
+def sc_eth(origin, down_s=4):
+    """A real outage: eth0 down for `down_s` seconds (default 4; no other network), as Wi-Fi → nothing → Wi-Fi; the
+    page must come back without a tap."""
+    name = "eth" if down_s == 4 else f"eth{down_s}"
     LAB_.release_eth1(); time.sleep(3)
-    set_marker("eth"); t0 = now_dev()
+    set_marker(name); t0 = now_dev()
     # eth1 down meanwhile, else it becomes the default and eth0 (adb) is torn down when it comes back
-    root("nohup sh -c \"ip link set eth1 down; sleep 1; ip link set eth0 down; sleep 4; ip link set eth0 up\" >/dev/null 2>&1 &")
-    time.sleep(20)
+    root(f"nohup sh -c \"ip link set eth1 down; sleep 1; ip link set eth0 down; sleep {down_s}; ip link set eth0 up\" >/dev/null 2>&1 &")
+    time.sleep(16 + down_s)
     adb_back()
     time.sleep(8)
-    measure("eth", t0, origin, "eth", expect_recoveries=0, allow_more=True)
+    measure(name, t0, origin, name, expect_recoveries=0, allow_more=True)
 
 
 def sc_idle(origin, minutes):
@@ -385,6 +396,31 @@ def sc_outage(origin):
           err is not None and ok and any(re.search(r"conn: .*recovery start", ln) for ln in ls) and any(re.search(r"conn: .*→ failed", ln) for ln in ls),
           json.dumps({"error": (err.get("text") or "")[:60] if err is not None else None, "afterRetry": ok}, ensure_ascii=False))
     shot("outage-c-after-retry")
+
+
+def sc_restart(station, down_s=15):
+    """The host restarts: its station process stops for `down_s` seconds and starts again on the same state, key and
+    port, while the tailnet path (node, forwarder) stays up — a station crash or a Bundle switch the launcher restarts.
+    No network event reaches the shell, so the page reconnects by itself: kept (no reload), its device login still
+    good, no error state from the shell, working within a minute of the host's return."""
+    origin = station.origin
+    set_marker("restart"); t0 = now_dev()
+    station.stop()
+    time.sleep(down_s)
+    shot("restart-a-host-down")
+    err_down = E.find(desc="web-error")
+    station.start()
+    back = time.time()
+    st = page_ok(origin, 60)
+    took = time.time() - back
+    shot("restart-b-host-back")
+    row = measure("restart", t0, origin, "restart", expect_recoveries=0, allow_more=True,
+                  extra={"downSeconds": down_s, "secondsToWork": round(took, 1)})
+    if NEW:
+        check("restart: no shell error state while the host restarts, the page works again within 60 s of its return",
+              err_down is None and st is not None and E.find(desc="web-error") is None,
+              json.dumps({"errorWhileDown": err_down is not None, "works": st is not None, "seconds": round(took, 1)}))
+    return row
 
 
 def sc_unavailable(origin):
@@ -490,7 +526,8 @@ def main():
     a = T.TailnetStation("ts", 30192, "e2e-key-ts-" + os.urandom(6).hex(), T.TS_ORIGIN)
     a.start()
     try:
-        check("lab: second network, probe stub, eth1 route", LAB_.up())
+        net2 = any(s.partition(":")[0] in NET2_SCENARIOS for s in args.scenarios.split(","))
+        check(f"lab: probe stub{', second network, eth1 route' if net2 else ''}", LAB_.up(net2))
         T.start_forwarder(T.FWD, "station", a.port, "-unavailable-file /state/unavailable")
         setup()
         url = a.pairing_url()
@@ -502,7 +539,7 @@ def main():
         for s in args.scenarios.split(","):
             name, _, n = s.partition(":")
             log(f"scenario {s}")
-            simple = {"second": sc_second, "lp": sc_lp, "flap": sc_flap, "eth": sc_eth, "outage": sc_outage, "unavailable": sc_unavailable}
+            simple = {"second": sc_second, "lp": sc_lp, "flap": sc_flap, "outage": sc_outage, "unavailable": sc_unavailable}
             try:
                 if name in simple:
                     simple[name](a.origin)
@@ -512,6 +549,10 @@ def main():
                     sc_bg(a.origin, int(n))
                 elif name == "keepalive":
                     sc_keepalive(a.origin, int(n) if n else 12)
+                elif name == "restart":
+                    sc_restart(a, int(n) if n else 15)
+                elif name == "eth":
+                    sc_eth(a.origin, int(n) if n else 4)
                 else:
                     raise ValueError(f"unknown scenario {s}")
             except Exception as e:  # noqa: BLE001

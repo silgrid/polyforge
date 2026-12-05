@@ -120,6 +120,17 @@ test('TestClaudeTokenPrecedence (zero-credential half): no inherited ANTHROPIC_*
   for (const name of Object.keys(cmd.env)) assert.ok(!name.startsWith('ANTHROPIC_'), name);
 });
 
+test('command_path unset: a claude step\'s PATH and mise directories are those of the environment the station hands the runtime', T, async (t) => {
+  await claudeHome(t);
+  setEnv(t, { MISE_DATA_DIR: undefined });
+  const baseEnv = { ...process.env, PATH: `/fake/mise/shims:${process.env.PATH ?? ''}`, MISE_DATA_DIR: '/fake/mise', CLAUDECODE: '1' };
+  const cmd = await claude({ baseEnv: () => baseEnv, stepEnv: () => ({ commandPath: '', pfDir: '', python: '', cell: 'default', cellServer: '',
+    deployEnv: '', cellTargets: null, containerEngine: '' }) }).buildCmd({ capsuleDir: '/c', harnessSession: testSession }, 'pfst_x');
+  assert.equal(cmd.env.PATH, baseEnv.PATH);
+  assert.equal(cmd.env.MISE_DATA_DIR, '/fake/mise');
+  assert.equal('CLAUDECODE' in cmd.env, false, 'the claude rule still drops the inherited marker');
+});
+
 test('TestClaudeEnvStripsInheritedClaudeCode: markers, switches and CLAUDE_CONFIG_DIR never inherited; the adapter own once', T, async (t) => {
   await claudeHome(t);
   setEnv(t, {

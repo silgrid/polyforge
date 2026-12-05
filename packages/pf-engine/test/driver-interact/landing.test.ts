@@ -29,7 +29,7 @@ import {
   releaseLeaseForAsk,
   watchLease,
 } from '../../src/driver/interact/index.ts';
-import { EventLog, needs, readExec, spec, tempDir, testEnv, testLane, waitUntil, type TestEnv } from './helpers.ts';
+import { EventLog, needs, readExec, rfc, spec, tempDir, testEnv, testLane, waitUntil, type TestEnv } from './helpers.ts';
 import { FakeSpawner, done, gateFAIL, type FakeEntry } from './runkit.ts';
 
 const gate = needs('D2c');
@@ -547,4 +547,49 @@ test('TestLandingLockEventContract', { timeout: 30_000, skip: gate }, async (t) 
   );
   const raw = marshal(go.any, log.events);
   assert.ok(!raw.includes('TOKEN_SENTINEL') && !raw.includes('error') && !raw.includes('token'), `an event leaked the raw error or a token: ${raw}`);
+});
+
+// polyforge#286 dev.31 TESTGAP (the simulate parity's finding): a gate inside the interval that asks the owner gives
+// the lease back once the driver parks on the question — not after the ask warm window, during which a resident
+// process would keep every other work item of the repositories off the landing lock. The answered gate is dispatched
+// again only once the lease is held again (it resumes in place: a gate's ask writes no re-entry).
+test('TestLandingGateAskKeepsNoWarmWindow', { timeout: 30_000, skip: gate }, async (t) => {
+  const dir = await tempDir(t);
+  const sp = new FakeSpawner([]);
+  const log = new EventLog();
+  const fl = new FakeLander();
+  const wf = testLane(4, spec('build'), spec('sync'), { id: 'merge', gate: true });
+  wf.lockInterval = { enter: 'sync', exit: 'merge' };
+  const d = await newDriver({
+    wi: { id: 'wi_land', capsuleDir: dir, bundleName: 'b' },
+    execPath: join(dir, capsule.ExecutionJSON),
+    workflow: wf,
+    spawner: sp,
+    log: log.logger,
+    intervalLeases: fl,
+    link: null,
+    sleep: async () => {},
+    askPollMs: 5,
+    limits: { askWarmWindowMs: 60_000 },
+  });
+  const heldAtMerge: boolean[] = [];
+  sp.script = [done(), done(), { hold: true, cancelErr: new Error('the asking step went idle') },
+    { ...done(), act: () => void heldAtMerge.push(fl.held) }];
+  const running = run(d, sig());
+  await waitUntil('the merge dispatch', () => sp.spawns.length === 3);
+  const spawnN = sp.spawnAt(2).spawnN ?? 0;
+  const askAt = rfc(Date.now());
+  await capsule.appendAsk(dir, { at: askAt, step: 'merge', spawn: spawnN, kind: capsule.AskKindAsk, text: 'a person decides the merge' });
+  const asked = Date.now();
+  await waitUntil('the lease given back for the question', () => fl.releases === 1);
+  assert.ok(Date.now() - asked < 5_000, `the lease went back ${Date.now() - asked} ms after the ask (warm window 60 s)`);
+  assert.equal(sp.runs[2]!.term, true, 'the asking process is ended, not kept warm');
+  assert.equal(fl.held, false, 'nothing held while the person decides');
+  assert.ok(log.of(EvLeaseReleased).some((e) => e.body.reason === 'ask'), 'released for the ask');
+  await capsule.appendAsk(dir, { at: rfc(Date.now() + 1), step: 'merge', spawn: spawnN, kind: capsule.AskKindReply, ask_at: askAt, text: 'merged by hand', by: 'owner' });
+  await running;
+  assert.deepEqual(sp.dispatched().map((s) => s.split('@')[0]), ['build', 'sync', 'merge', 'merge'], 'the gate resumes in place');
+  assert.deepEqual(heldAtMerge, [true], 'the answered gate runs only under the lease taken again');
+  assert.equal(fl.holds, 2, 'the lease taken again after the answer');
+  assert.equal((await readExec(d.execPath)).workflow_status, 'completed');
 });

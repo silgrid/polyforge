@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onPhone } from '../src/renderer/mobile-shell.ts';
-import { lane, listWorkflows, readHistory, readHistoryVersion, rollbackDraft } from '../src/renderer/workflow-client.ts';
+import { createDraft, installWorkflow, lane, listWorkflows, publishDraft, readPublicVersion } from '../src/renderer/workflow-client.ts';
 import type { Lane, LaneStep } from '../src/renderer/workflow-client.ts';
 import { accessSummary, accessText, patchOutcome, patchSummary, patchSummaryText, reviewChecklist, rewindEdges, simulationTrace, timeline } from '../src/renderer/workflow-model.ts';
 import type { SimEvent, SimRun } from '../src/renderer/workflow-model.ts';
@@ -184,53 +184,53 @@ test('the editor is read-only on a phone only (WorkflowsView: onPhone): a narrow
   assert.equal(onPhone(screen(700, 'coarse')), true);
 });
 
-// ---- History and rollback ----
+// ---- AIHub: public workflows, versions, installs ----
 
-test('the history lists a lane\'s versions and reads one; a rollback asks for a draft of the lane from that version', async t => {
+test('the list carries each AIHub with its public workflows, tombstones and project installs, and the lanes to migrate', async t => {
+  let reply = Response.json({});
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => reply) as typeof fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const row = { name: 'notes', status: 'active', latest: 3, publisher: 'Owner', publisherId: 'usr_owner', derivedFrom: null, publishedAt: 't',
+    deletedAt: null, mine: true, canDelete: true, drafts: ['d1'] };
+  reply = Response.json({ workspace: '/w', builtin: [], local: [], drafts: [], migration: [{ lane: 'old', published: [] }, { lane: '' }],
+    hubs: [{ profile: 'team', builtin: false, registry: 'ok', me: { id: 'usr_owner', admin: false }, catalog: [row], deleted: [{ ...row, name: 'gone', status: 'deleted' }],
+      projects: [{ project: 'app', installs: [{ name: 'notes', version: 1, latest: 3, status: 'active', contentHash: 'h', installedBy: 'u', installedAt: 't' }] }] },
+    { profile: 'default', builtin: true, registry: 'absent', issue: '这个 AIHub 不支持公共工作流（版本过旧）。', me: null, catalog: [], deleted: [], projects: [] }] });
+  const list = await listWorkflows('/w');
+  assert.deepEqual(list.migration, [{ lane: 'old', published: [] }]);
+  assert.deepEqual(list.hubs.map(hub => [hub.profile, hub.builtin, hub.registry, hub.catalog.map(item => item.name), hub.deleted.map(item => item.status)]),
+    [['team', false, 'ok', ['notes'], ['deleted']], ['default', true, 'absent', [], []]]);
+  assert.deepEqual(list.hubs[0].projects[0].installs.map(item => [item.name, item.version, item.latest]), [['notes', 1, 3]]);
+  assert.equal(list.hubs[1].issue, '这个 AIHub 不支持公共工作流（版本过旧）。');
+});
+
+test('a public version, an install and a publish say exactly what was reviewed', async t => {
   const calls: { url: string; init: RequestInit }[] = [];
   let reply = Response.json({});
   const original = globalThis.fetch;
   globalThis.fetch = (async (url: string, init: RequestInit) => { calls.push({ url, init }); return reply; }) as typeof fetch;
   t.after(() => { globalThis.fetch = original; });
+  reply = Response.json({ version: { version: 1, contentHash: 'h1', publishedAt: 't' }, latest: 2, status: 'deleted', files: { 'workflow.yaml': 'name: x\n' },
+    diff: [{ path: 'README.md', status: 'added', patch: '', added: 1, removed: 0 }] });
+  const view = await readPublicVersion('team', 'x', 1);
+  assert.equal(calls[0].url, '/api/public-workflows/x/versions/1?profile=team');
+  assert.deepEqual([view.version.version, view.latest, view.status, view.files], [1, 2, 'deleted', [{ path: 'workflow.yaml', text: 'name: x\n' }]]);
 
-  reply = Response.json({ lane: 'notes', workspace: '/w/a b', versions: [{ version: 2, contentHash: 'h2', at: 5, draftId: 'd1', rev: 3 },
-    { version: 1, contentHash: 'h1', at: 4, deleted: true }] });
-  assert.deepEqual(await readHistory('notes', '/w/a b'), [
-    { version: 2, at: 5, contentHash: 'h2', draftId: 'd1', rev: 3, deleted: false },
-    { version: 1, at: 4, contentHash: 'h1', draftId: null, rev: null, deleted: true },
-  ]);
-  assert.equal(calls[0].url, '/api/workflows/notes/history?workspace=%2Fw%2Fa+b');
+  reply = Response.json({ install: { name: 'x', version: 2, latest: 2, status: 'active' }, repinned: ['wi_1'] });
+  const done = await installWorkflow({ profile: 'team', project: 'app', name: 'x', version: 2, repinUnclaimed: true, confirmRelaxations: false });
+  assert.deepEqual([calls[1].url, calls[1].init.method, JSON.parse(String(calls[1].init.body))], ['/api/workflow-installs', 'PUT',
+    { profile: 'team', project: 'app', name: 'x', version: 2, repinUnclaimed: true, confirmRelaxations: false }]);
+  assert.deepEqual([done.install.version, done.repinned], [2, ['wi_1']]);
 
-  reply = Response.json({ lane: 'notes', workspace: '/w/a b', version: { version: 1, contentHash: 'h1', at: 4, deleted: true },
-    files: { 'workflow.yaml': 'name: notes\n', 'README.md': '# notes\n' }, current: { contentHash: 'h2', version: 2 },
-    diff: [{ path: 'README.md', status: 'modified', patch: '@@ -1 +1 @@\n-# notes\n+# v2', added: 1, removed: 1 }] });
-  assert.deepEqual(await readHistoryVersion('notes', '/w/a b', 1), {
-    version: { version: 1, at: 4, contentHash: 'h1', draftId: null, rev: null, deleted: true },
-    files: [{ path: 'README.md', text: '# notes\n' }, { path: 'workflow.yaml', text: 'name: notes\n' }],
-    current: { contentHash: 'h2', version: 2 },
-    diff: [{ path: 'README.md', status: 'modified', patch: '@@ -1 +1 @@\n-# notes\n+# v2', added: 1, removed: 1 }],
-  });
-  assert.equal(calls[1].url, '/api/workflows/notes/history/1?workspace=%2Fw%2Fa+b');
-  assert.equal(calls[1].init.method, 'GET');
+  reply = Response.json({ ok: true, lane: 'x', profile: 'team', version: 3 });
+  const published = await publishDraft('d'.repeat(16), { rev: 4, profile: 'team', base: 2, contentHash: 'sha256:a', reviewHash: 'r' } as Parameters<typeof publishDraft>[1]);
+  assert.deepEqual(JSON.parse(String(calls[2].init.body)), { rev: 4, profile: 'team', base: 2, contentHash: 'sha256:a', reviewHash: 'r' });
+  assert.deepEqual(published, { lane: 'x', profile: 'team', version: 3 });
 
-  reply = Response.json({ draft: { id: 'f'.repeat(16), lane: 'notes', workspace: '/w/a b', head: 1, editing: true,
-    base: { source: 'history', lane: 'notes', version: 1 } }, rev: { rev: 1, author: 'import', files: [], findings: [] }, revs: [] }, { status: 201 });
-  const draft = await rollbackDraft('/w/a b', 'notes', 1);
-  assert.equal(calls[2].url, '/api/workflow-drafts');
-  assert.equal(calls[2].init.method, 'POST');
-  assert.deepEqual(JSON.parse(String(calls[2].init.body)), { workspace: '/w/a b', name: 'notes', from: { source: 'history', lane: 'notes', version: 1 } });
-  assert.equal(draft.restoredFrom, 1);
-  assert.equal(draft.editing, true);
-});
-
-test('the list carries the deleted custom lanes, each with the version its delete kept', async t => {
-  let reply = Response.json({});
-  const original = globalThis.fetch;
-  globalThis.fetch = (async () => reply) as typeof fetch;
-  t.after(() => { globalThis.fetch = original; });
-  reply = Response.json({ workspace: '/w', builtin: [], custom: [], drafts: [],
-    deleted: [{ name: 'notes', version: 3, at: 9 }, { name: '', version: 1, at: 1 }, { name: 'old', version: 0 }] });
-  assert.deepEqual((await listWorkflows('/w')).deleted, [{ name: 'notes', version: 3, at: 9 }]);
-  reply = Response.json({ workspace: '/w', builtin: [], custom: [], drafts: [] });
-  assert.deepEqual((await listWorkflows('/w')).deleted, []);
+  reply = Response.json({ draft: { id: 'f'.repeat(16), lane: 'x', workspace: '/w', head: 1, editing: true, derivedFrom: null,
+    base: { source: 'public', profile: 'team', name: 'x', version: 2 } }, rev: { rev: 1, author: 'import', files: [], findings: [] }, revs: [] }, { status: 201 });
+  const draft = await createDraft({ workspace: '/w', name: 'x', from: { source: 'public', profile: 'team', name: 'x' } });
+  assert.deepEqual(JSON.parse(String(calls[3].init.body)), { workspace: '/w', name: 'x', from: { source: 'public', profile: 'team', name: 'x' } });
+  assert.deepEqual([draft.editing, draft.base, draft.derivedFrom], [true, { source: 'public', profile: 'team', name: 'x', version: 2 }, null]);
 });

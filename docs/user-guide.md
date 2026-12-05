@@ -34,6 +34,15 @@ on your Mac, or a Linux remote host the app adds — the
 host-installed `pf` any more (dev.29): no install one-liner, no native
 `pf` on macOS. A host runs the host Bundle; its launcher keeps three
 components alive — the **station**, the built-in AIHub and tailscaled.
+The built-in AIHub's Settings › AIHub › Connections page ends in its
+danger zone (危险操作, dev.31): restore it from a snapshot (the current data moves to
+quarantine), delete its data (data and snapshots move to quarantine; an
+empty AIHub for the same administrator; type the host's name to confirm)
+and purge the quarantine (for good; type the host's name). After a hub
+that did not stop cleanly the launcher checks its database before it
+serves it again; a damaged one stays stopped and the page offers the
+restore. A key the hub refuses (401) is reissued automatically, at most
+three times a day.
 The station is the host's one resident process: the workstation service
 plus the execution engine, which this guide calls **the daemon** (the
 name survives in `daemon.sock`, the `PF_DAEMON_*` variables and the

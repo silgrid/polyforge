@@ -6,7 +6,7 @@
 //   models.json          COPY (source mode kept), only when the source has one
 //   agents/              station-owned embed (agents/worker.md)
 //   extensions/subagent/ station-owned embed (the subagent tool)
-//   extensions/guard/    station-owned embed (the step guard: index.ts, rules.ts)
+//   extensions/guard/    station-owned embed (the step guard: index.ts, rules.ts, access.ts, match.ts)
 //
 // and nothing else: no settings.json, no other extension. The allowlisted members are refreshed before every spawn;
 // everything else is pruned only at station start (syncStepAgentDir). Sessions live in the sibling

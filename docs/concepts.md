@@ -209,7 +209,10 @@ file is not effective until the Host applies it). A connection change
 never changes a Cell's identity: a new server or user is a new profile; a
 same-identity key rotation is **pending** and the Cell **drains** — no new
 submits or automatic claims, nothing killed — until it is **safe idle** (no
-job record of any state, nothing queued), then switches by itself. Concurrency is two-level: the Host ceiling bounds
+job record of any state, nothing queued), then switches by itself — at once
+when the AIHub already refuses the old key, after which a job whose work
+item that AIHub no longer has is released (`docs/reference/config.md`,
+connection-change). Concurrency is two-level: the Host ceiling bounds
 the sum of every Cell's running jobs, a Cell's optional
 ceiling bounds its own; Cells with queued work start round-robin (no
 weights, no preemption), a job waiting for a human with no live process
@@ -248,8 +251,12 @@ forwards to it: `pf aihub init` creates the store's owner with the identity the
 host passes and records the store's schema set (`schema.json`),
 `pf aihub migrate` applies the schema migrations the binary embeds,
 `pf aihub snapshot` and `pf aihub restore` keep a copy to fall back to
-around an upgrade, and the server refuses to start on a store whose
-recorded set differs from its own. A deployed team AIHub is unchanged
+around an upgrade, `pf aihub check` runs the quick integrity check before a
+store whose last server did not stop cleanly is served again, and the
+server refuses to start on a store whose recorded set differs from its
+own. The host's settings restore it from a snapshot, delete its data (to
+quarantine, an empty store for the same administrator) and purge the
+quarantine. A deployed team AIHub is unchanged
 ([commands: `pf aihub migrate`](reference/commands.md#pf-aihub-migrate--the-embedded-schema-migrations)).
 
 ### Repo mapping
@@ -315,12 +322,19 @@ step with no file of its own falls back to the shared
 — user lanes, `<workspace>/.polyforge/workflows/<name>/` — which the work
 items of its projects resolve beside the installed ones (never in place of
 one: [workflow contract](reference/workflow-contract.md#user-lanes)).
+A team shares a bundle as a public workflow: published to its AIHub, a
+version installed per project; a work item on it carries a pin to that
+version (written when it is bound to the lane, frozen by its first claim),
+and whichever machine claims it fetches the pinned version by its content
+hash into its own lane cache — a machine installs nothing itself
+([workflow contract](reference/workflow-contract.md#pinned-lanes-and-public-workflows)).
 Authoring a custom bundle is
 [bundles: the bundle-authoring chapter](bundles.md).
 
 A bundle can also be shared through AIHub's workflow registry: the name
-and its versions live in AIHub (a public workflow — its name global, its
-versions immutable, only its original publisher adds one), the choice
+and its versions live in AIHub (a published workflow — its name unique
+across the AIHub, its scope one project's or global, its versions
+immutable, only its original publisher adds one), the choice
 lives in the project (an install of one version), the pin lives on the
 work item (the version it binds, frozen at its first claim), and the run
 happens on whichever host claims it, which fetches the pinned version by
@@ -1051,7 +1065,10 @@ is a work item like any other (`pf watch <batch> --once`,
 The act of taking a queued work item for execution: `pf submit <id>`
 asks the local daemon to claim it, which clones the capsule from
 aihub's revision chain, restores progress, and starts (or resumes) the
-driver. One live session holds a work item at a time; a dead or stuck
+driver. The claim runs the lane the work item's pin names (a public
+workflow's pinned version, fetched by hash if this machine lacks it);
+a machine that cannot carry it refuses the claim and the work item stays
+queued. One live session holds a work item at a time; a dead or stuck
 holder is fenced by ending its session, after which any machine claims
 the work item again with a plain submit.
 

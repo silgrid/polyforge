@@ -25,9 +25,11 @@
 #                       import-v02.mjs's KNOWN_EXPORTER_SHAS
 #  8. 集成门禁         only with --gates (owner 12-04): the verify step's 14 checks (lib/verify-items.sh, the very same
 #                       commands) on an archive of HEAD (the checkout must be clean), dependencies installed as the deps
-#                       step does (common.sh snapshot_deps); the record GATE_RECORDS/<commit>.txt (fingerprint: commit,
-#                       root lockfile, Node, npm, Go, Playwright; each check's exit code and log) is written whatever the
-#                       result; a release of that commit with that fingerprint reuses it when all 14 are 0
+#                       step does (common.sh snapshot_deps); a check an earlier record's result still holds for is
+#                       reused (owner 12-05, verify_plan: same toolchain, 0 there, none of its inputs changed since;
+#                       GATE_REUSE=0 runs all), the others run (test-browser beside the rest, verify_items_run); the
+#                       record GATE_RECORDS/<commit>.txt (fingerprint: commit and toolchain; each check's exit code, log
+#                       and where it came from) is written whatever the result; the verify step reuses it per check
 # Usage: precheck.sh [--product-root DIR] [--client-out DIR] [--work DIR] [--gates]
 #                    [--ui-host ORIGIN --ui-session ID --ui-version VERSION < password]
 #   --product-root  default this checkout's apps/ (lib/common.sh APPS); --gates always uses this checkout's HEAD
@@ -133,14 +135,16 @@ gate_run() {   # the verify step's 14 checks on an archive of HEAD; writes the r
   snapshot_deps "$g/source" "$g/deps" || { echo "依赖安装失败（$g/deps-*.log）"; return 1; }
   VERIFY_OUT=$g/verify
   : > "$VERIFY_OUT/exit-codes.tsv"
-  for name in "${VERIFY_ITEMS[@]}"; do verify_item "$name" "$g/source" "$g"; done
+  verify_plan "$commit" "$g/source" "$g/plan.tsv"
+  verify_plan_apply "$g/plan.tsv"
+  (( ${#VERIFY_TO_RUN[@]} == 0 )) || verify_items_run "$g/source" "$g" "${VERIFY_TO_RUN[@]}"
   [[ $(release_head) == "$commit" ]] || { echo "HEAD 在门禁运行中变了（$commit → $(release_head)）：不写记录"; return 1; }
   gate_fingerprint "$commit" "$g/source" > "$g/fingerprint.txt"
   gate_record_write "$GATE_RECORDS/$commit.txt" "$g/fingerprint.txt" "$VERIFY_OUT/exit-codes.tsv" "$g" || return 1
   echo "门禁记录：$GATE_RECORDS/$commit.txt"
   while IFS=$'\t' read -r name rc _; do (( rc == 0 )) || failed+=("$name=$rc"); done < "$VERIFY_OUT/exit-codes.tsv"
   (( ${#failed[@]} == 0 )) || { echo "失败：${failed[*]}（发布不会复用这份记录）"; return 1; }
-  echo "14 项全 0：发布 $commit 时 verify 复用这份记录（指纹一致时）"
+  echo "14 项全 0（$(grep -c $'\treuse\t' "$g/plan.tsv") 项复用）：发布时 verify 按项复用这份记录"
 }
 if (( gates )); then
   item 8 '集成门禁（verify 的 14 项，记录供发布复用）' gate_run

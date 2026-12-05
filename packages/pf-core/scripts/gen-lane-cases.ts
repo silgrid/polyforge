@@ -8,7 +8,8 @@
 // set (user lanes, shadowing, unreadable roots).
 //
 //   node packages/pf-core/scripts/gen-lane-cases.ts
-//   PF_WRITE_LANE_DUMPS=1 GOWORK=off go test ./conformance/go/lanedump
+//   (cd packages/pf-core && PF_RECORD_GOLDEN=1 node --conditions=source --test test/workflow-dumps.test.ts)
+//   GOWORK=off go test ./conformance/go/lanedump   (the Go loader against the recorded dumps)
 
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

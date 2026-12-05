@@ -5,6 +5,7 @@
 // its task manager through newTaskManager (tasks.ts), which binds the analysis hooks.
 
 import type { workflow } from '@polyforge/pf-core';
+import type { api } from '@polyforge/pf-core/contract';
 import type { Config, Manager, Slots } from '@polyforge/pf-engine/task';
 import type { Cell } from '../routes/index.ts';
 import type { StepHub } from '../step/index.ts';
@@ -41,7 +42,8 @@ export interface AnalysisPorts {
   /** Go d.plan().WorkspaceFor: the project's mapped workspace; throws for an unmapped project */
   workspaceFor(project: string): string;
   /** Go d.laneOf: the lane bundle of project's lane set; null when there is no workflows dir or it does not load */
-  laneOf(project: string, bundle: string): workflow.Lane | null;
+  /** the lane of project's work item on bundle — by its pin when it has one (dev.31 REG-HOST) */
+  laneOf(project: string, bundle: string, pin?: api.LanePin | null): workflow.Lane | null;
   /** Go d.claimRepoNames: the repo names a claim of wi clones (its repo_inventory, else the project's); null = unread */
   claimRepoNames(wi: string, project: string): Promise<string[] | null>;
   /** Go d.rt.StepTiersCatalog: the Host [step_tiers] catalog (tier → ordered candidates); null/empty = none */

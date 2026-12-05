@@ -12,7 +12,9 @@ import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf, ReadFailure } from './station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
+import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
 import { protocol } from '@polyforge/pf-core/contract';
+import { installedLanes, laneCacheRoot } from '@polyforge/pf-core/workflow';
 import { answer as answerOp, opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
 import { analysisEnqueue, analysisWanted, checkPlacementProject, fileCreate, fileShow, laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
@@ -39,8 +41,9 @@ const readTimeout = 10_000;
 // instead of being cut off first. Every other read keeps readTimeout.
 const listTimeout = 65_000;
 /**
- * How long a Cell's `pf ops status` answer is shared: the pages poll every list, view and page, and each of them reads
- * the Cell's jobs. A read started within this window of another is that read (a job list at most this old).
+ * How long a Cell's `pf ops status` read in flight is shared: the page asks several lists and views at once, and each
+ * of them reads the Cell's jobs. A request that arrives while a read started within this window runs shares it; a read
+ * that settled is never reused, so a job claimed after it shows at the next request (the jobs panel reads once on open).
  */
 const jobsShare = 5_000;
 /** The work-item statuses of the AIHub (internal/common/api). */
@@ -542,7 +545,17 @@ async function createWork(ctx: OpContext, cli: CliContext, input: { project: str
   const dir = await stationWorkflowsDir(cli);
   let lane = null;
   if (dir !== null) {
-    try { lane = laneFor(dir, (await cli.routedCellMapping()).plan, project, bundle); } catch { lane = null; }
+    try {
+      const { plan } = await cli.routedCellMapping();
+      lane = laneFor(dir, plan, project, bundle);
+      // A lane neither built-in nor the workspace's: the project's installed public workflows over this host's lane
+      // cache (dev.31; as pf file create reads it — a lane not cached here reads as missing, i.e. requiring acceptance).
+      if (lane === null) {
+        const rows = (await (await cli.aihub()).projectWorkflows(project).catch(() => null))?.installs ?? null;
+        const installed = installedLanes(rows, laneCacheRoot(dataDir(userHomeDir())));
+        if (installed.length) lane = laneFor(dir, plan, project, bundle, installed);
+      }
+    } catch { lane = null; }
   }
   if (analysisWanted(lane, req)) await analysisEnqueue(ctx, { wiID: id, project });
   return created;
@@ -647,7 +660,7 @@ function transcriptPage(raw: Data | undefined, wi: string) {
 export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
   /**
    * `listTimeoutMs`: the time limit of the queue and task-list reads (listTimeout); `jobsShareMs`: how long a Cell's ops
-   * status read is shared (jobsShare; 0 = never). Tests change them.
+   * status read in flight is shared (jobsShare; 0 = never). Tests change them.
    */
   { listTimeoutMs = listTimeout, jobsShareMs = jobsShare }: { listTimeoutMs?: number; jobsShareMs?: number } = {}): RouteHandler {
   const answering = new Set<string>();
@@ -832,18 +845,14 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     return failed(readFailure(cell.profile, '读取执行步骤', 'watch', cell, readTimeout, result, '可读的执行快照（work_item、known 与 execution）'));
   }
 
-  /** Each Cell's ops status read, shared within jobsShareMs of its start; `signal` is the end of the request that started it. */
+  /** Each Cell's ops status read in flight; `signal` is the end of the request that started it. */
   const opsReads = new Map<string, { at: number; read: Promise<Run>; signal: AbortSignal | undefined }>();
-  const jobList = (result: Run) => {
-    const ops = decoded(result);
-    return record(ops?.queue) !== undefined && Array.isArray(ops?.jobs);
-  };
 
   /**
-   * The Cell's `pf ops status`: one read for every request within jobsShareMs of its start, whatever its projects in
-   * scope. A refusal or an answer without the job list is dropped once it settles, never shared later. The read carries
-   * the end of the request that started it (requestAborted): when that request ended while the read waited for a slot,
-   * a request still waiting reads again.
+   * The Cell's `pf ops status`: a request that arrives while one started within jobsShareMs runs shares it, whatever
+   * its projects in scope; once settled — answer or refusal — it is dropped, so no request ever gets a job list from
+   * before it arrived and was read. The read carries the end of the request that started it (requestAborted): when
+   * that request ended while the read waited for a slot, a request still waiting reads again.
    */
   async function opsStatusOf(cell: Cell): Promise<Run> {
     const mine = reading.getStore();
@@ -853,7 +862,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
       if (!entry || now - entry.at >= jobsShareMs) {
         const started = { at: now, read: run(cell, 'ops status', async ctx => jsonOf(await opsStatus(ctx))), signal: mine };
         const drop = () => { if (opsReads.get(cell.profile) === started) opsReads.delete(cell.profile); };
-        started.read.then(result => { if (!jobList(result)) drop(); }, drop);
+        started.read.then(drop, drop);
         opsReads.set(cell.profile, entry = started);
       }
       try {

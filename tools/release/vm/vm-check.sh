@@ -33,6 +33,21 @@ cert_days() {
   echo $(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
 }
 
+# selfcheck_verdict SUMMARY NOW: one line on the VM's daily self-check (SUMMARY: status --json's selfcheck), exit 1 when it
+# is missing, failed, unreadable or older than 26 hours.
+selfcheck_verdict() {
+  local s=$1 t age
+  [ -n "$s" ] || { echo "daily self-check: no result on the VM (pf-vm-check.timer not installed: run vm/provision.sh)"; return 1; }
+  if jq -e 'has("error")' <<<"$s" >/dev/null; then echo "daily self-check: unreadable ($(jq -r .error <<<"$s"))"; return 1; fi
+  t=$(jq -r .time <<<"$s")
+  age=$(( ($2 - $(date -d "$t" +%s 2>/dev/null || echo 0)) / 3600 ))
+  if [ "$(jq -r .ok <<<"$s")" != true ]; then
+    echo "daily self-check failed at $t: $(jq -r '.failed | join(", ")' <<<"$s") (on the VM: journalctl -u pf-vm-check -p err)"; return 1
+  fi
+  [ "$age" -le 26 ] || { echo "daily self-check: the last one is ${age} h old ($t): pf-vm-check.timer not running?"; return 1; }
+  echo "daily self-check ok at $t"
+}
+
 check_host() {
   local h=$1 probe=$2 days
   check "$h resolves to $VM_IP" resolves_here "$h"
@@ -77,6 +92,7 @@ check "caddy active" grep -qx 'caddy=active' <<<"$status"
 # Channel tooling (S1): the installed helpers are the kit's, the ledger is append-only, nothing is locked or left over.
 check "pf-channel installed = kit" grep -qx "pf_channel_sha256=$(sha256sum "$here/files/pf-channel" | cut -d ' ' -f1)" <<<"$status"
 check "pf-channel-ssh installed = kit" grep -qx "pf_channel_ssh_sha256=$(sha256sum "$here/files/pf-channel-ssh" | cut -d ' ' -f1)" <<<"$status"
+check "pf-vm-selfcheck installed = kit" grep -qx "pf_vm_selfcheck_sha256=$(sha256sum "$here/files/pf-vm-selfcheck" | cut -d ' ' -f1)" <<<"$status"
 check "ledger.tsv append-only (chattr +a)" grep -qx 'ledger_append_only=1' <<<"$status"
 check "pf-channel lock free" grep -qx 'lock=free' <<<"$status"
 check "$PUB_USER ledger answers (header first)" test "$("${pub[@]}" ledger 2>/dev/null | head -n 1)" = "$(printf '# path\tsha256\tkind\tversion\tpublished\tpruned\trun')"
@@ -85,6 +101,9 @@ sjson=$("${pub[@]}" status --json --verify 2>/dev/null)
 json_ok() { jq -e '.schema == 1' <<<"$sjson" >/dev/null 2>&1; }
 check "$PUB_USER status --json parses" json_ok
 if [ "$(jq '.incoming | length' <<<"$sjson" 2>/dev/null)" = 0 ]; then pass "incoming empty"; else warn "incoming holds runs: $(jq -c .incoming <<<"$sjson" 2>/dev/null)"; fi
+# The VM's daily self-check (B7, dev.31: pf-vm-check.timer runs pf-vm-selfcheck; vm/provision.sh installs it and runs it
+# once): its last result as status --json reports it, ok and at most 26 hours old.
+if msg=$(selfcheck_verdict "$(jq -c '.selfcheck // empty' <<<"$sjson" 2>/dev/null)" "$(date +%s)"); then pass "$msg"; else fail "$msg"; fi
 unk=$(jq -r '[.channels[]?.unknown[]?] | length' <<<"$sjson" 2>/dev/null)
 if [ "$unk" = 0 ]; then pass "no unknown files under dl/channels"; else warn "unknown files under dl/channels: $unk"; fi
 check "$PUB_USER prune --dry-run answers (read-only)" bash -c '"$@" prune test --dry-run 2>/dev/null | jq -e ".channel == \"test\"" >/dev/null' _ "${pub[@]}"
