@@ -115,6 +115,9 @@ case "$1" in
     c="$S/container"; [ -n "$FAKE_BAD_IMG" ] && [ "$(cat "$c")" = "$FAKE_BAD_IMG" ] && exit 1
     shift 2; f="$S/img/$(key "$(cat "$c")")"; ver "$f" "$@"; exit $? ;;
   cp)
+    # FAKE_ON_CP_SEED=<dir>: a verified backup dir appears while step 2
+    # runs - after the plan, before step 5's retention
+    [ -z "${FAKE_ON_CP_SEED:-}" ] || { mkdir -p "$FAKE_ON_CP_SEED"; : > "$FAKE_ON_CP_SEED/.verified"; }
     c="$S/container"; f="$S/img/$(key "$(cat "$c")")"; v=$(sed -n 2p "$f"); lay=$(sed -n 4p "$f")
     # the copied binary answers like the path it came from (a dual image
     # has both /pf and /aihub)

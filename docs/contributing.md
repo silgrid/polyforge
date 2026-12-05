@@ -398,8 +398,8 @@ items that merged.
   the top-level guides one by one, the Chinese pages `docs/zh/*.md`,
   `docs/reference/*.md`, and the design
   docs `docs/design/polyforge-vnext/*.md` and its `archive/*.md`. They leave
-  out `docs/upgrade.md` (append-only, and a test pins its sha256: any byte
-  changed moves that pin in the same commit) and the design directory's
+  out `docs/upgrade.md` (append-only: a test pins its frozen prefix, and
+  only a section appended at its end passes) and the design directory's
   `tools/` (the xrefs check is a fast gate, which a micro change must not
   rewrite).
   Its `micro_check=` lines run the doc-reading tests that the

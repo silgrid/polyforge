@@ -7,8 +7,7 @@ package test
 // guidance blocks and the new row, the user guide's doctor paragraph
 // names both, the workflow contract's part 2 states the rule that rides
 // beside the prohibited actions, and docs/upgrade.md gains one appended
-// section (the byte-identity pin beside it moves in the same commit, as
-// the AGENTS.md append rule demands). The doctor verb doc's own row and
+// section (the AGENTS.md append rule). The doctor verb doc's own row and
 // section landed with the code (u2); this test pins them too, so a later
 // doc drift fails here.
 
