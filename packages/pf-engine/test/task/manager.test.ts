@@ -10,8 +10,8 @@ import { join } from 'node:path';
 import { candidateString, conciseRule, stepProhibitedActions, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { ScratchDir, ScratchRawDir, ScratchTasksDir } from '@polyforge/pf-core/layout';
 import {
-  DefaultLimit, ErrClosed, ErrLimit, ErrNotFound, ErrNotRunning, ErrorCancelled, Manager, Slots, StateCapped,
-  StateCompleted, StateFailed, StateInterrupted, StateRunning, Store, StuckError, promptSummary, validID,
+  DefaultLimit, ErrClosed, ErrLimit, ErrNotFound, ErrNotRunning, ErrorCancelled, ErrorTransientCapped, Manager, RunFailure,
+  Slots, StateCapped, StateCompleted, StateFailed, StateInterrupted, StateRunning, Store, StuckError, promptSummary, validID,
   type RunSpec, type Task,
 } from '../../src/task/index.ts';
 import { aborted, eventually, fakeRunner, newTestManager, scratchSection, sleep, tempDir, waitState } from './helpers.ts';
@@ -580,4 +580,84 @@ test('W72: close() racing spawn 100 times — no task after close, no write afte
   }
   // the race is real: some spawns issued before close() started (and were interrupted), some were refused
   assert.ok(startedTotal > 0 && refusedEarly > 0, `started ${startedTotal}, refused before commit ${refusedEarly}`);
+});
+
+// G9FIX (polyforge#286 dev.30, owner ruling 2026-12-05): a task walks its candidates by the step's rule — a
+// transient failure retries the same candidate after the backoff and the third in a row moves on; a model-class
+// failure (and every other one) moves on at once; the last candidate keeps backing off until the wall budget ends.
+const transient = (cause = 'upstream_transient') => new RunFailure('pi failed: exit status 1: 503 Service Temporarily Unavailable', cause);
+
+test('G9FIX: a transient failure retries the same candidate twice, the third in a row moves on', opts, async (t) => {
+  const ran: string[] = [];
+  const waits: number[] = [];
+  const { m } = await newTestManager(t, fakeRunner((_s, spec) => {
+    ran.push(candidateString(spec.candidate));
+    return spec.candidate.model === 'p/glm' ? { err: transient(ran.length === 2 ? 'rate_limited' : 'upstream_transient') } : { report: 'ok', tokens: 3 };
+  }), ['pi:p/glm', 'pi:p/gpt'], { sleep: async (ms) => void waits.push(ms) });
+  const done = await waitState(m, (await m.spawn({ project: 'p', prompt: 'hi' })).id, StateCompleted);
+  assert.deepEqual(ran, ['pi:p/glm', 'pi:p/glm', 'pi:p/glm', 'pi:p/gpt']);
+  assert.deepEqual(waits, [1_000, 2_000], 'the backoff ladder before the switch; none after the third');
+  assert.equal(done.report, 'ok');
+  assert.deepEqual(done.attempts?.map((a) => [a.candidate, a.cause]), [
+    ['pi:p/glm', 'upstream_transient'], ['pi:p/glm', 'rate_limited'], ['pi:p/glm', 'upstream_transient'],
+  ]);
+});
+
+test('G9FIX: a model-class or unclassified failure moves on at once, no wait', opts, async (t) => {
+  const ran: string[] = [];
+  const waits: number[] = [];
+  const { m } = await newTestManager(t, fakeRunner((_s, spec) => {
+    ran.push(candidateString(spec.candidate));
+    if (spec.candidate.model === 'p/a') return { err: new RunFailure('pi failed: unknown model p/a', 'exit_model_class') };
+    if (spec.candidate.model === 'p/b') return { err: new Error('boom') };
+    return { report: 'ok', tokens: 1 };
+  }), ['pi:p/a', 'pi:p/b', 'pi:p/c'], { sleep: async (ms) => void waits.push(ms) });
+  await waitState(m, (await m.spawn({ project: 'p', prompt: 'hi' })).id, StateCompleted);
+  assert.deepEqual(ran, ['pi:p/a', 'pi:p/b', 'pi:p/c']);
+  assert.deepEqual(waits, []);
+});
+
+test('G9FIX: the last candidate keeps backing off on transient failures until the wall budget ends, capped as such', opts, async (t) => {
+  const waits: number[] = [];
+  let runs = 0;
+  const { m } = await newTestManager(t, fakeRunner(() => {
+    runs++;
+    return { err: transient() };
+  }), ['pi:p/glm'], {
+    sleep: (ms, signal) => {
+      waits.push(ms);
+      return new Promise<void>((r) => {
+        const tm = setTimeout(r, 20);
+        signal.addEventListener('abort', () => (clearTimeout(tm), r()), { once: true });
+      });
+    },
+  });
+  const done = await waitState(m, (await m.spawn({ project: 'p', prompt: 'hi', max_duration_ns: 400e6 })).id, StateCapped);
+  assert.ok(runs >= 4, `the one candidate retried past the switch streak: ${runs} runs`);
+  assert.deepEqual(waits.slice(0, 4), [1_000, 2_000, 4_000, 8_000], 'the ladder keeps climbing on the last candidate');
+  assert.equal(done.error, ErrorTransientCapped);
+  assert.equal(done.truncated, true);
+  assert.ok((done.attempts ?? []).every((a) => a.cause === 'upstream_transient'));
+});
+
+test('G9FIX: a wall cap with any non-transient outcome, or one reached while a model answered, is a plain cap', opts, async (t) => {
+  // the switched candidate answers (tokens flow) when the budget ends: real work, not a transient outage
+  const { m } = await newTestManager(t, fakeRunner(async (signal, spec, progress) => {
+    if (spec.candidate.model === 'p/glm') return { err: transient() };
+    progress?.(5);
+    await aborted(signal);
+    return { report: 'partial', tokens: 5 };
+  }), ['pi:p/glm', 'pi:p/gpt'], { sleep: async () => {} });
+  const done = await waitState(m, (await m.spawn({ project: 'p', prompt: 'hi', max_duration_ns: 300e6 })).id, StateCapped);
+  assert.equal(done.error ?? '', '');
+  // a stuck verdict among the attempts makes the cap no transient one either
+  let n = 0;
+  const { m: m2 } = await newTestManager(t, fakeRunner(async (signal) => {
+    n++;
+    if (n === 1) return { err: new StuckError('model_hung', 'no token for 5m') };
+    await aborted(signal);
+    return {};
+  }), ['pi:p/a', 'pi:p/b'], { sleep: async () => {} });
+  const done2 = await waitState(m2, (await m2.spawn({ project: 'p', prompt: 'hi', max_duration_ns: 300e6 })).id, StateCapped);
+  assert.equal(done2.error ?? '', '');
 });

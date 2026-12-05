@@ -309,6 +309,8 @@ export class CellEngine implements Cell {
       }),
       resolve: async (project) => (await d.facade.taskModels(project))[0],
       limits: () => d.liveLimits(),
+      // a task's failures are classified by the step's own rules (G9FIX), the Host's added patterns included
+      textRules: () => d.#textRules(),
       now: () => host.now(),
     });
     const rtMsgs = new Queue<protocol.RTMsg>();

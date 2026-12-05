@@ -27,6 +27,9 @@ import {
   EnvNodeCompileCache, claudeIsolationArgs, claudeIsolationEnv, claudeToolArgs, readClaudeSettingsEnv, startHarness,
   withEnv, type Derivation, type HarnessCmd,
 } from '../runtime/spawn/index.ts';
+import { classifyWaitFailureWith } from '../driver/loop/supervision.ts';
+import { ExitedError, tailLine } from '../driver/prompt/index.ts';
+import type { driver } from '../seams/index.ts';
 import type { TokenIssuer } from '../seams/token.ts';
 import { contextUsage, newContextReader } from '../sessionjsonl/index.ts';
 import { Link, fillDefaults, judgeTask, silenceFor, type Cause, type Defaults, type StepDead } from '../supervise/index.ts';
@@ -59,6 +62,24 @@ export interface RunSpec {
   limits: Defaults;
   /** called with the attempt's context usage whenever a stream record changes it (a fresh value each call) */
   onContext?: ((u: protocol.ContextUsage | null) => void) | null;
+  /** the Host's added failure-classification rules, read for this attempt (null = the built-in rows only) */
+  textRules?: driver.TextRules | null;
+}
+
+/**
+ * RunFailure (G9FIX): a run that ended without a usable result, with the failure class the step's own classifier
+ * gave its exit (driver/loop/supervision.ts classifyWaitFailureWith over the same exit facts a step's death carries:
+ * the exit status, the stderr tail, the harness's last error and error turn). The manager walks the candidates by it
+ * (supervise/failover.ts): a transient class retries the same candidate, anything else moves on.
+ */
+export class RunFailure extends PfError {
+  readonly failureCause: string;
+
+  constructor(message: string, failureCause: string) {
+    super('', message);
+    this.name = 'RunFailure';
+    this.failureCause = failureCause;
+  }
 }
 
 /**
@@ -337,11 +358,26 @@ export class ExecRunner implements Runner {
     }
     if (capped || signal.aborted) return { result: res, err: null };
     const werr = waitError(info);
+    let failed = '';
     if (werr !== '') {
       const detail = info.stderrTail;
-      return { result: res, err: new PfError('', detail !== '' ? `${cmd.bin} failed: ${werr}: ${detail}` : `${cmd.bin} failed: ${werr}`) };
+      failed = detail !== '' ? `${cmd.bin} failed: ${werr}: ${detail}` : `${cmd.bin} failed: ${werr}`;
+    } else if (res.tokens === 0) {
+      failed = `${candidateString(c)} reported no token usage, so the task cannot be measured`;
     }
-    if (res.tokens === 0) return { result: res, err: new PfError('', `${candidateString(c)} reported no token usage, so the task cannot be measured`) };
-    return { result: res, err: null };
+    if (failed === '') return { result: res, err: null };
+    // the step's classification of the same exit facts (G9FIX): which class this failure is
+    const snap = tracker.snapshot(new Date());
+    const parts: string[] = [];
+    for (const t of [tailLine(info.stderrTail), snap.exit?.lastError ?? '', snap.lastError]) {
+      const v = t.trim();
+      if (v !== '' && !parts.includes(v)) parts.push(v);
+    }
+    const exited = new ExitedError({
+      step: 'task', spawnN: spec.attempt, exitCode: info.code, signal: info.signal, lastError: parts.join(' | '),
+      turnError: snap.turnError, turnOK: snap.turnEnded && !snap.turnError,
+    });
+    const [cause] = classifyWaitFailureWith(exited, spec.textRules ?? null);
+    return { result: res, err: new RunFailure(failed, cause) };
   }
 }
