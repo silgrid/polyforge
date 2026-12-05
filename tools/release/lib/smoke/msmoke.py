@@ -294,11 +294,13 @@ class Smoke:
                f'type=bind,src={self.info["srv"]},dst=/srv,readonly', CADDY, 'caddy', 'file-server', '--root', '/srv',
                '--listen', ':8080')
 
-    def station(self, label, image, state, workspace, channel=None):
+    def station(self, label, image, state, workspace, channel=None, legacy=False):
+        """A host of IMAGE on the two volumes; this release's image starts as dev.31's apps start a host (privileged,
+        root entering, smokelib.HOST_START), an older one (legacy) as its own app started it."""
         name = f'{self.prefix}-{label}'
         self.names.append(name)
         st = Station(name, image, state, workspace, self.net, channel_json=channel, platform=self.a.platform,
-                     extra=['-e', 'PF_STATION_OWNER_NAME=smoke'])
+                     extra=['-e', 'PF_STATION_OWNER_NAME=smoke'], legacy=legacy)
         st.start()
         return st
 
@@ -471,7 +473,7 @@ for dirpath, dirs, files in sorted(os.walk(root)):
     def legacy_volume(self, label):
         """A dev.25 volume: the old image's first boot, its AIHub started, a marker; then the container stopped."""
         state, ws = self.volume_pair(label)
-        old = self.station(f'{label}-old', self.a.old_image, state, ws)
+        old = self.station(f'{label}-old', self.a.old_image, state, ws, legacy=True)
         self.wait_login(old)
         code, out, err = self.cli(old, 'aihub', 'start', timeout=900)
         deadline = time.monotonic() + 300
@@ -546,7 +548,7 @@ for dirpath, dirs, files in sorted(os.walk(root)):
         out = json.loads(lines[-1]) if lines else {}
         check('revert (offline): bundle.mjs revert in a --network none container → reverted', proc.returncode == 0 and out.get('status') == 'reverted',
               f'{proc.returncode} {out} {proc.stderr[-400:]}')
-        back = self.station('ro-back', self.a.old_image, state, ws)
+        back = self.station('ro-back', self.a.old_image, state, ws, legacy=True)
         cookie = self.wait_login(back)
         settings = back.settings(cookie)
         check(f'revert (offline): the {self.a.old_version} image boots the volume again, Bundle {self.a.old_version}',
@@ -570,7 +572,8 @@ for dirpath, dirs, files in sorted(os.walk(root)):
                        'keyId': a.key_id, 'publicKeyPem': pem}, handle)
         os.chmod(cj, 0o644)
         state, ws = self.volume_pair('cu')
-        st = self.station('cu', a.image, state, ws, cj)
+        # the M image (its seed) is a dev.26 host as its app started it; a seedless image starts as dev.31's apps do
+        st = self.station('cu', a.image, state, ws, cj, legacy=bool(a.seed_version))
         s = self.running(st)
         first = a.seed_version or a.version
         check(f'channel-upgrade: {a.image} first boot runs {first}' + (' (its seed)' if a.seed_version else ' (downloaded from the channel copy)'),
