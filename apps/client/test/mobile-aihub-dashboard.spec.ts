@@ -324,4 +324,3 @@ test('less stacked on a phone: filters two to a row, a card\'s field one line, a
   expect(link.bottom).toBeLessThanOrEqual(title.bottom + 2);
   await noOverflow(page);
 });
-
