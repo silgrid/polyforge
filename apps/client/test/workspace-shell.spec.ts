@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/workspace-shell.css apps/workstation/service/workspace-shell.ts apps/workstation/service/event-stream.ts apps/client/src/shared/page-stream.ts apps/client/src/renderer/settings/SettingsVersionPopover.tsx apps/client/src/renderer/settings/SettingsShell.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/clipboard.ts apps/workstation/service/client-state.ts
+// carries: apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/workspace-shell.css apps/workstation/service/workspace-shell.ts apps/workstation/service/event-stream.ts apps/client/src/shared/page-stream.ts apps/client/src/renderer/settings/SettingsVersionPopover.tsx apps/client/src/renderer/settings/SettingsInterface.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/clipboard.ts apps/workstation/service/client-state.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -582,7 +582,7 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
     await expect(settings.getByRole('radio', { name: '方块' })).toBeChecked();
     await expect(settings.getByRole('switch', { name: '光标闪烁' })).toBeChecked();
     await expect(settings.getByRole('combobox', { name: '字体', exact: true })).toHaveValue('system');
-    await expect(settings.getByRole('combobox', { name: '字号' })).toHaveValue('13');
+    await expect(settings.getByRole('slider', { name: '字号' })).toHaveValue('13');
     await history.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('shell-settings.png') });
 
@@ -598,7 +598,8 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
     await settings.getByRole('switch', { name: '光标闪烁' }).uncheck();
     // A bigger size fits fewer columns: the host's terminal is resized at once.
     const before = f.sizes().at(-1)!;
-    await settings.getByRole('combobox', { name: '字号' }).selectOption('18');
+    // 字号 is a slider (C10): it writes once it comes to rest.
+    await settings.getByRole('slider', { name: '字号' }).fill('18');
     await expect.poll(() => f.sizes().at(-1)!.cols).toBeLessThan(before.cols);
     expect(f.sizes().at(-1)!.rows).toBeLessThan(before.rows);
     await expect.poll(() => f.rows.evaluate(rows => getComputedStyle(rows).fontSize)).toBe('18px');

@@ -2,12 +2,11 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { Harness } from '../shared/contract.ts';
 import type { CatalogModel, ModelRef } from '../shared/harness-options.ts';
-import { sameModel } from '../shared/harness-options.ts';
+import { effortLabel, sameModel } from '../shared/harness-options.ts';
 import type { useSessionOptions } from './useSessionOptions.ts';
 import './session-model-controls.css';
 
-const effortNames: Record<string, string> = { off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' };
-const effortName = (value?: string) => value ? effortNames[value] ?? value : '未报告';
+const effortName = (value?: string) => value ? effortLabel(value) : '未报告';
 const modelKey = ({ id, provider }: ModelRef) => JSON.stringify([provider, id]);
 const findModel = (models: CatalogModel[], ref?: ModelRef) => models.find(model => sameModel(model, ref)) ??
   models.find(model => model.resolvedModel && model.resolvedModel === ref?.id);

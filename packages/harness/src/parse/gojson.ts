@@ -25,9 +25,6 @@ export function goTruncateBytes(s: string, n: number): string {
   return bytes.subarray(0, start).toString('utf8') + '\ufffd'.repeat(n - start);
 }
 
-/** Go strings.Join(parts, sep) — Array.prototype.join, named for the ports' readability. */
-export const goJoin = (parts: readonly string[], sep: string): string => parts.join(sep);
-
 function skipWs(t: string, i: number): number {
   for (; i < t.length; i++) {
     const c = t.charCodeAt(i);

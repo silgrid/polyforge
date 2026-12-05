@@ -418,15 +418,15 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await toDefaults.click();
     await expect(page.getByRole('region', { name: '默认值', exact: true })).toBeInViewport();
 
-    // The three-step guide opens from 使用偏好 and hands over to the settings pages.
-    await dialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '使用偏好', exact: true }).click();
-    await dialog.getByRole('button', { name: '打开引导' }).click();
-    const guide = page.getByRole('dialog', { name: '首次使用' });
-    await expect(guide.getByRole('listitem')).toHaveCount(3);
-    await expect(guide.getByRole('heading', { level: 3 })).toHaveText(['1. 连接主机已完成', '2. 连接账号或 API', '3. 打开第一个会话']);
-    await expect(guide.getByRole('button', { name: '新建会话' })).toBeDisabled();
-    await guide.getByRole('button', { name: '管理连接' }).click();
-    await expect(guide).toBeHidden();
+    // 入门's three steps are drawn on 使用偏好 itself (S2): no guide dialog, and its steps go to the settings pages.
+    const nav = dialog.getByRole('navigation', { name: '设置分类' });
+    await nav.getByRole('button', { name: '使用偏好', exact: true }).click();
+    const steps = dialog.getByRole('region', { name: '入门', exact: true });
+    await expect(steps.locator('.pf-settings-row-label')).toHaveText(['1. 连接主机 已完成', '2. 连接账号或 API', '3. 打开第一个会话']);
+    await expect(steps.getByRole('button', { name: '新建会话' })).toBeDisabled();
+    await steps.getByRole('button', { name: '管理连接' }).click();
+    await expect(page.getByRole('dialog', { name: '首次使用' })).toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Harness', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 });
 

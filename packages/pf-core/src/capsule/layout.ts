@@ -2,8 +2,8 @@
 // (polyforge#286 dev.29 B3; Go: internal/common/capsule/capsule.go,
 // epicchildren.go). The capsule is a git worktree whose history is the
 // revision chain; the records below are its JSON files, and their bytes are
-// frozen at dev.28 (plan-arch §4.1): a capsule one implementation wrote
-// resumes under the other. Each record is a TS interface keyed by the JSON
+// frozen (at dev.28, plan-arch §4.1; kept for a rollback to dev.29): a
+// capsule one release wrote resumes under the other. Each record is a TS interface keyed by the JSON
 // field names (absent = the Go zero value) and a Go type descriptor of the
 // same name for @polyforge/pf-core/contract's marshal/decode, field order
 // and omitempty as Go declares them (conformance/tables/capsule-vectors.json).
@@ -68,8 +68,6 @@ export const RewindLockCycle = 'landing';
 export const MaxBlobBytes = 16 << 20;
 /** The pre-receive blob size limit of the task-repo carrier refs (100 MiB). */
 export const MaxTaskBlobBytes = 100 << 20;
-/** The git smart-HTTP proxy's request body cap: exactly 1 GiB. */
-export const MaxGitRequestBodyBytes = 2 ** 30;
 
 /** An int / int64 field's value (a bigint only outside the safe range). */
 export type GoInt = number | bigint;

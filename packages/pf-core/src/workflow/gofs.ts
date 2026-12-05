@@ -312,16 +312,6 @@ export function lstat(path: string): GoStat {
   }
 }
 
-/** The error os.Stat answers (null when it succeeds). */
-export function statErr(path: string): GoPathError | null {
-  try {
-    fs.statSync(path);
-    return null;
-  } catch (e) {
-    return pathError('stat', path, e);
-  }
-}
-
 /** os.ReadFile. */
 export function readFile(path: string): Uint8Array {
   try {

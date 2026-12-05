@@ -16,5 +16,3 @@ export const OutcomeIntent: Outcome = 'intent';
 
 /** The step result the transitions route (K0 seams; Go: result.go:30). */
 export type StepResult = driver.StepResult;
-/** The owner's move a hand-off citing the owner carries (K0 seams; Go: intent.go:45). */
-export type StepIntent = driver.StepIntent;

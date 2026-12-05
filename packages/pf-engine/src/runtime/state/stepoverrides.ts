@@ -22,13 +22,13 @@
 
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decode, go, marshalIndent, type protocol } from '@polyforge/pf-core/contract';
+import { decode, go, marshalIndent } from '@polyforge/pf-core/contract';
 import {
   Execution, ExecutionJSON, StepInProgress, DirWorkflows, StepOverride, parseRFC3339Nano, readStepOverrides, writeStepOverrides,
   type ParamOverride, type StepOverrides,
 } from '@polyforge/pf-core/capsule';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { contractErrorText, load as loadLane, type ContractError } from '@polyforge/pf-core/workflow';
 import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
@@ -120,10 +120,6 @@ function outcome(posture: string, more: Partial<OverrideOutcome> = {}): Override
 /** restart.go:634 conflict: the DAEMON-409 refusal. */
 function conflict(detail: string): PfError {
   return new PfError('DAEMON-409', detail);
-}
-
-function msg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /** A key set on a plain object as an own property (a "__proto__" step id stays data). */
@@ -253,7 +249,7 @@ export async function applyOverrideScene(
   }
   if (res.err) {
     out.published = false;
-    out.note = `the overlay is written and its commit stands locally, but the chain push failed: ${msg(res.err)} — the next publish retries it`;
+    out.note = `the overlay is written and its commit stands locally, but the chain push failed: ${errorText(res.err)} — the next publish retries it`;
   } else if (!res.pushed) {
     out.published = false;
     out.note = 'the overlay is written and committed; the push reported nothing sent';
@@ -287,7 +283,7 @@ export async function mutatePending(r: RuntimeCore, wi: string, ch: OverrideChan
     try {
       ov = await readStepOverrides(ch.sealedDir!);
     } catch (err) {
-      throw conflict(`the sealed capsule's overlay record does not read: ${msg(err)}`);
+      throw conflict(`the sealed capsule's overlay record does not read: ${errorText(err)}`);
     }
     const e = ov.steps && Object.hasOwn(ov.steps, step) ? ov.steps[step] : null;
     if (e) {
@@ -396,7 +392,7 @@ export async function mutateOverlay(capDir: string, ch: OverrideChange, now?: ()
   try {
     ov = await readStepOverrides(capDir);
   } catch (err) {
-    throw conflict(`the overlay record of this capsule does not read: ${msg(err)}`);
+    throw conflict(`the overlay record of this capsule does not read: ${errorText(err)}`);
   }
   const steps = (ov.steps ??= {});
   const res = applyAspect(steps, ch, false, now);
@@ -404,7 +400,7 @@ export async function mutateOverlay(capDir: string, ch: OverrideChange, now?: ()
   try {
     await writeStepOverrides(capDir, ov);
   } catch (err) {
-    throw new PfError('DAEMON-500', `writing the overlay record failed (nothing was applied): ${msg(err)}`);
+    throw new PfError('DAEMON-500', `writing the overlay record failed (nothing was applied): ${errorText(err)}`);
   }
   return res;
 }
@@ -450,11 +446,6 @@ export function tapOverride(r: RuntimeCore, wi: string, ch: OverrideChange, post
   if (param !== '') body['param'] = param;
   if (ch.tier) body['tier'] = ch.tier;
   r.cfg.eventTap?.(wi, kind, body);
-}
-
-/** equalCandidates: two chains naming the same candidates in order (nil equals empty). */
-export function equalCandidates(a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean {
-  return sameChain(a, b ?? []);
 }
 
 // ---------------------------------------------------------------------------
@@ -617,7 +608,7 @@ export async function publish(
     res = { sha: '', pushed: false, timings: { commitMs: 0, pushMs: 0 }, err: err as Error };
   }
   if (res.err || !res.pushed) {
-    process.stderr.write(line(res.err ? msg(res.err) : '<nil>'));
+    process.stderr.write(line(res.err ? errorText(res.err) : '<nil>'));
     return false;
   }
   return true;
@@ -678,7 +669,7 @@ export function persistPendingOverrides(r: RuntimeCore, wi: string, entries: Rec
     try {
       m = await readPendingOverrides(r);
     } catch (err) {
-      process.stderr.write(`runtime: ${wi}: re-reading the pending overlay record to drop an invalid tier failed (it is re-judged at the next claim): ${msg(err)}\n`);
+      process.stderr.write(`runtime: ${wi}: re-reading the pending overlay record to drop an invalid tier failed (it is re-judged at the next claim): ${errorText(err)}\n`);
       return;
     }
     if (Object.keys(entries).length === 0) m.delete(wi);
@@ -686,7 +677,7 @@ export function persistPendingOverrides(r: RuntimeCore, wi: string, entries: Rec
     try {
       await writePendingOverrides(r, m);
     } catch (err) {
-      process.stderr.write(`runtime: ${wi}: persisting the pending overlay record without an invalid tier failed (it is re-judged at the next claim): ${msg(err)}\n`);
+      process.stderr.write(`runtime: ${wi}: persisting the pending overlay record without an invalid tier failed (it is re-judged at the next claim): ${errorText(err)}\n`);
     }
   });
 }
@@ -811,7 +802,7 @@ export function clearPendingOverrides(r: RuntimeCore, wi: string): Promise<void>
     try {
       await writePendingOverrides(r, m);
     } catch (err) {
-      process.stderr.write(`runtime: ${wi}: pending step-override record cleanup failed: ${msg(err)}\n`);
+      process.stderr.write(`runtime: ${wi}: pending step-override record cleanup failed: ${errorText(err)}\n`);
     }
   });
 }

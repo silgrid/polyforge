@@ -22,7 +22,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ClaudeStreamInputArgs, ClaudeStreamOutputArgs, attachClaude } from '@polyforge/harness/frame';
 import { gotext } from '@polyforge/pf-core/config';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import type { Params, Spawner } from '../../spawn/index.ts';
 import { fillDefaults } from '../../supervise/index.ts';
@@ -154,7 +154,7 @@ function syntaxOffset(err: unknown, raw: string): number {
 function goPathErrorText(op: string, path: string, err: unknown): string {
   const code = (err as NodeJS.ErrnoException).code ?? '';
   const text = ({ EACCES: 'permission denied', EISDIR: 'is a directory', ENOTDIR: 'not a directory', ELOOP: 'too many levels of symbolic links', EIO: 'input/output error' } as Record<string, string>)[code];
-  return `${op} ${path}: ${text ?? (err instanceof Error ? err.message : String(err))}`;
+  return `${op} ${path}: ${text ?? errorText(err)}`;
 }
 
 /** Go: envBashDefaultTimeout / envBashMaxTimeout — Claude Code's Bash tool timeout variables. */
