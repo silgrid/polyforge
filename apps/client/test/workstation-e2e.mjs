@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer as httpServer, request } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -53,11 +53,29 @@ function engineStatus(socketPath) {
   });
 }
 
+/** One request of the owner's own pf on the engine's unix socket (no token: the default Cell): the status and JSON answer. */
+function engineCall(socketPath, method, path, body) {
+  return new Promise((resolve, reject) => {
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    const headers = { connection: 'close', ...(data === undefined ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) }) };
+    const req = request({ socketPath, method, path, headers }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => text += chunk);
+      res.on('end', () => {
+        try { resolve({ status: res.statusCode, json: JSON.parse(text) }); } catch { reject(new Error(`engine ${method} ${path}: ${res.statusCode} ${text}`)); }
+      });
+    });
+    req.on('error', reject);
+    req.end(data);
+  });
+}
+
 // The station runs its engine in process (polyforge#286 dev.29 F1): every pf call of the pages is the real TS pf over
 // the real engine's Router, and each Cell's AIHub business reaches a fake AIHub here. Each Cell has its own AIHub (the
 // engine refuses two Cells on one AIHub server, and one directory's project in two Cells) with its own projects:
-// default runs polyforge's work item, memory-e2e keeps sandbox's memory, messages-e2e holds the team conversation of
-// teamroom, the project the test binds it to.
+// default runs polyforge's work items (its key is an AIHub admin's), memory-e2e keeps sandbox's memory, messages-e2e
+// holds the team conversation of teamroom, the project the test binds it to.
 const owner = 'usr_e2e';
 const peer = 'usr_colleague';
 const conversation = 'conv_fixture1';
@@ -71,8 +89,36 @@ const displayNames = { [peer]: '测试同事' };
 const memoryItem = { id: 'mem_fixture1', project_id: 'prj_fixture1', title: '部署检查表', type: 'doc.design', updated_at: '2026-11-29T12:00:00Z' };
 // Running at AIHub and held by no Cell of this station: the engine judges it held by another machine.
 const workRow = { id: 'wi_fixture1', slug: 'polyforge#286', project: 'polyforge', goal: '验证工单与运行侧栏', status: 'running',
-  bundle_name: 'quick-fix', created_at: '2026-11-29T16:00:00Z' };
+  bundle_name: 'quick-fix', created_at: '2026-11-29T16:00:00Z', content: '# 工单正文\n验证工单详情来自主机。' };
 const initialMessage = { id: 'msg_fixture1', seq: 1, sender_id: peer, conversation_id: conversation, created_at: createdAt, text: '请确认主机升级安排。' };
+
+// The AIHub 大盘's work items (polyforge, the default Cell), filed when its part of the run starts: one for this station's
+// own engine to claim — its fix step asks the owner a question —, 26 running on another machine (with workRow and the
+// claimed one, 28: two pages of 执行), one paused on a machine whose heartbeat stopped, one blocked, two waiting to be
+// claimed and one registered ticket without a workflow, which no queue counts.
+const remoteMachine = 'm-remote-1';
+const staleMachine = 'm-remote-2';
+const stepQuestion = '请确认：要继续修复吗？';
+const claimableItem = 'wi_dash301';
+function dashboardItems(now) {
+  const ago = minutes => new Date(now - minutes * 60_000).toISOString();
+  const row = (n, status, goal, more = {}) => ({ id: `wi_dash${n}`, slug: `polyforge#${n}`, project: 'polyforge', project_id: 'prj_polyforge', goal,
+    content: `# ${goal}\n大盘端到端的工单。`, status, bundle_name: 'develop', attrs: null, labels: [], priority: 'P2', reporter: peer,
+    created_at: `2026-11-30T10:${String(n % 60).padStart(2, '0')}:00Z`, updated_at: ago(5), ...more });
+  const held = (machine, minutes) => ({ assignee: peer, session_machine: machine, session_started_at: ago(minutes) });
+  return [
+    row(301, 'queued', '本机认领后等待答复', { bundle_name: 'fixture-lane', reporter: owner, created_at: ago(1), updated_at: ago(1) }),
+    ...Array.from({ length: 26 }, (_, index) => row(401 + index, 'running', `他机运行 ${index + 1}`,
+      { ...held(remoteMachine, 60 + index), ...(index < 2 ? { reporter: owner } : {}) })),
+    row(310, 'paused', '持有机器失联的暂停工单', { ...held(staleMachine, 600), updated_at: ago(300) }),
+    row(311, 'blocked', '等待处理的受阻工单', { updated_at: ago(200) }),
+    row(312, 'queued', '等待认领一', { updated_at: ago(10) }),
+    row(313, 'queued', '等待认领二', { updated_at: ago(40) }),
+    row(314, 'queued', '只登记的工单', { bundle_name: null }),
+  ];
+}
+/** The fake AIHub's cursor of the page that ends with the work item `id`. */
+const hubCursor = id => Buffer.from(id).toString('base64url');
 
 /** One fake AIHub's answer to a request of `cell`'s engine: [status, JSON body] or [status, text, content type]. */
 function hubAnswer(hubs, cell, method, path, query, body) {
@@ -81,8 +127,13 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   const missing = what => [404, { code: 'CORE-404', detail: `${what} not found` }];
   let match;
   // The engine's heartbeat (the station's machine row; no machine_face_version: no cross-machine face).
-  if (method === 'POST' && path === '/api/v1/machines/heartbeat') return [200, { registered: true, machine_id: JSON.parse(body).machine_id, operator_id: owner }];
-  if (method === 'GET' && path === '/api/v1/me') return [200, { id: owner, display_name: 'E2E', user_type: 'human', role: 'member' }];
+  if (method === 'POST' && path === '/api/v1/machines/heartbeat') {
+    hubs.beats[cell] = JSON.parse(body);
+    return [200, { registered: true, machine_id: hubs.beats[cell].machine_id, operator_id: owner }];
+  }
+  if (method === 'GET' && path === '/api/v1/me') {
+    return [200, { id: owner, display_name: 'E2E', user_type: 'human', role: cell === 'default' ? 'admin' : 'member' }];
+  }
   if (method === 'GET' && path === '/api/v1/projects') {
     return [200, { items: projects.map(({ members, ...row }) => ({ ...row, status: 'active' })), total: projects.length }];
   }
@@ -102,14 +153,44 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   if (method === 'GET' && cell === 'memory-e2e' && path === `/api/v1/memories/${memoryItem.id}`) {
     return query.get('format') === 'content' ? [200, '确认主机健康后再切换。', 'text/plain; charset=utf-8'] : [200, memoryItem];
   }
-  // Work items: default runs one work item of polyforge.
-  if (method === 'GET' && path === '/api/v1/work-items/summary') {
-    const items = cell === 'default' && query.get('project') === 'polyforge' && (!query.get('status') || query.get('status') === workRow.status) ? [workRow] : [];
-    return [200, { items, total: items.length, next_cursor: '' }];
+  // Work items: default holds hubs.items. Its lists filter by project, status and workflow, newest first, `limit` a
+  // page with the cursor of the next; a summary row says neither who filed or claimed the work item nor where it runs.
+  const full = path === '/api/v1/work-items';
+  if (method === 'GET' && (full || path === '/api/v1/work-items/summary')) {
+    const wanted = (name, value) => !query.get(name) || query.get(name) === value;
+    const found = cell !== 'default' ? [] : hubs.items.filter(row => wanted('project', row.project) && wanted('status', row.status) &&
+      wanted('bundle', row.bundle_name)).sort((a, b) => a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : (a.id < b.id ? 1 : -1));
+    const rest = found.slice(query.get('after') ? found.findIndex(row => hubCursor(row.id) === query.get('after')) + 1 : 0);
+    const page = rest.slice(0, Number(query.get('limit') ?? rest.length));
+    const summary = ({ content, reporter, assignee, session_machine, session_started_at, attrs, labels, project_id, ...row }) => row;
+    return [200, { items: full ? page : page.map(summary), total: found.length, next_cursor: rest.length > page.length ? hubCursor(page.at(-1).id) : '' }];
   }
-  if (method === 'GET' && cell === 'default' && path.startsWith('/api/v1/work-items/') &&
-    [workRow.id, encodeURIComponent(workRow.slug)].includes(path.slice('/api/v1/work-items/'.length))) {
-    return [200, { ...workRow, content: '# 工单正文\n验证工单详情来自主机。' }];
+  if (cell === 'default' && (match = /^\/api\/v1\/work-items\/([^/]+)(\/claim|\/session-verify)?$/.exec(path))) {
+    const row = hubs.items.find(item => [item.id, encodeURIComponent(item.slug)].includes(match[1]));
+    if (row && method === 'GET' && !match[2]) return [200, row];
+    // The engine's claim: the work item runs on its machine from now on (no repos to clone, no session fingerprint to compare).
+    if (row?.status === 'queued' && method === 'POST' && match[2] === '/claim') {
+      const { machine_id } = JSON.parse(body);
+      const at = new Date().toISOString();
+      Object.assign(row, { status: 'running', assignee: owner, session_machine: machine_id, session_started_at: at, updated_at: at });
+      return [200, { claim: { work_item_id: row.id, session_fingerprint: '', machine_id, bundle_name: row.bundle_name, claimed_at: at, repos: [] }, work_item: row }];
+    }
+    // The engine's check that the session it runs is still the work item's.
+    if (row?.status === 'running' && method === 'POST' && match[2] === '/session-verify') {
+      return [200, { work_item_id: row.id, matches: true, status: row.status, clean_pause: false }];
+    }
+  }
+  // Machines, an admin's read: the Cell's station as its last heartbeat told it, and every other machine that holds a
+  // work item — staleMachine's heartbeat stopped a quarter of an hour ago.
+  if (method === 'GET' && cell === 'default' && path === '/api/v1/machines') {
+    const { machine_id: station, runtime_version, mode, launcher, role } = hubs.beats[cell];
+    const machines = [...new Set([station, ...hubs.items.flatMap(row => row.session_machine ?? [])])].map(id => {
+      const age = id === staleMachine ? 900 : id === station ? 5 : 20;
+      return { id, operator_id: id === station ? owner : peer, ...(id === station ? { runtime_version, mode, launcher, role } : { runtime_version: 'dev', role: 'runner' }),
+        live_wi_ids: hubs.items.filter(row => row.session_machine === id).map(row => row.id),
+        last_heartbeat_at: new Date(Date.now() - age * 1000).toISOString(), heartbeat_age_seconds: age, stale: id === staleMachine };
+    });
+    return [200, { machines, stale_after_seconds: 180, count: machines.length }];
   }
   // Team messages: only messages-e2e has conversations.
   if (cell === 'messages-e2e') {
@@ -135,10 +216,10 @@ function hubAnswer(hubs, cell, method, path, query, body) {
 /**
  * One fake AIHub per Cell on its own loopback port. `requests` logs every request (`<cell> <METHOD> <path>?<query>
  * <body>`) for the assertions on what the engine sent, `keys` each Cell's Authorization headers, `unexpected` the
- * requests no fixture answers.
+ * requests no fixture answers, `items` the default Cell's work items and `beats` each Cell's last heartbeat.
  */
 async function startHubs() {
-  const hubs = { urls: {}, servers: [], requests: [], keys: new Set(), sent: [], unexpected: [] };
+  const hubs = { urls: {}, servers: [], requests: [], keys: new Set(), sent: [], unexpected: [], items: [workRow], beats: {} };
   for (const cell of Object.keys(hubProjects)) {
     const server = httpServer((req, res) => {
       let body = '';
@@ -160,12 +241,13 @@ async function startHubs() {
 
 /**
  * The Host file (the default Cell) and the two named Cells' files, as `pf cell add` leaves them: each its AIHub and
- * key, the default Cell the review tier; default and memory-e2e already map `project`, messages-e2e maps nothing yet.
+ * key, the default Cell the review tier and — as saving its key in 设置 leaves it — the key's user, who answers its
+ * jobs' questions; default and memory-e2e already map `project`, messages-e2e maps nothing yet.
  */
 async function writeCells(configDir, hubs, project) {
   const workspace = projects => `[workspace.${JSON.stringify(project)}]\nprojects = ${JSON.stringify(projects)}\n`;
   await mkdir(configDir, { recursive: true });
-  await writeFile(join(configDir, 'cli.toml'), `server = "${hubs.urls.default}"\napi_key = "fixture-key-default"\n\n` +
+  await writeFile(join(configDir, 'cli.toml'), `server = "${hubs.urls.default}"\napi_key = "fixture-key-default"\nuser_id = "${owner}"\n\n` +
     `[step_tiers]\nreview = ["pi:test-model"]\n\n${workspace(['polyforge'])}`, { mode: 0o600 });
   await writeFile(join(configDir, 'cli-memory-e2e.toml'), `server = "${hubs.urls['memory-e2e']}"\napi_key = "fixture-key-memory"\n\n` +
     workspace(['sandbox']), { mode: 0o600 });
@@ -185,6 +267,53 @@ async function prepareLanes(lanes) {
   assert.match(source, /^name: micro$/m, 'the micro lane names itself micro');
   await writeFile(lane, source.replace(/^name: micro$/m, 'name: fixture-lane'));
   return (source.match(/^  - id: /gm) ?? []).length;
+}
+
+/**
+ * What the engine starts for a step in place of pi (--pi-bin; pi's RPC frames on stdio): at the step's first prompt it
+ * asks the owner stepQuestion — `pf step ask`'s one call, POST /step/call with the step's token — and ends its turn; a
+ * message steered into it afterwards (the owner's answer) it shows as taken, as pi does, and then keeps its turn open. A
+ * resumed session asks nothing.
+ */
+async function prepareStepHarness(root) {
+  const script = join(root, 'step-pi.mjs');
+  const bin = join(root, 'step-pi');
+  await writeFile(script, `import { request } from 'node:http';
+import { createInterface } from 'node:readline';
+const say = frame => process.stdout.write(JSON.stringify(frame) + '\\n');
+const started = id => say({ id, type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } });
+function ask(text) {
+  return new Promise((resolve, reject) => {
+    const body = JSON.stringify({ verb: 'ask', args: { text } });
+    const call = request({ socketPath: process.env.PF_DAEMON_SOCKET, path: '/step/call', method: 'POST', headers: { connection: 'close',
+      authorization: 'Bearer ' + process.env.PF_STEP_TOKEN, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, res => {
+      res.resume();
+      res.on('end', () => res.statusCode === 200 ? resolve() : reject(new Error('pf step ask: HTTP ' + res.statusCode)));
+    });
+    call.on('error', reject);
+    call.end(body);
+  });
+}
+const lines = createInterface({ input: process.stdin });
+lines.on('line', async line => {
+  const command = JSON.parse(line);
+  if (command.type !== 'prompt') return;
+  if (command.streamingBehavior === 'steer') {
+    say({ type: 'agent_start' });
+    say({ type: 'message_start', message: { role: 'user', content: [{ type: 'text', text: command.message }] } });
+    started(command.id);
+    return;
+  }
+  started(command.id);
+  say({ type: 'agent_start' });
+  if (process.argv.includes('--session')) return;
+  await ask(${JSON.stringify(stepQuestion)});
+  say({ type: 'agent_end', messages: [] });
+});
+lines.on('close', () => process.exit(0));
+`);
+  await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`, { mode: 0o700 });
+  return bin;
 }
 
 async function prepareFixtures(root) {
@@ -356,6 +485,8 @@ async function run() {
   const data = join(root, 'data');
   const socket = join(root, 'station.sock');
   const laneDir = join(root, 'workflows');
+  // Where the engine's capsules clone from and push to (--git-remote-base): one bare repository per work item it claims.
+  const gitRemotes = join(root, 'hub-git');
   const claudeConfig = join(home, '.claude');
   const piConfig = join(home, '.pi', 'agent');
   const claudeLog = join(root, 'claude.jsonl');
@@ -383,6 +514,14 @@ async function run() {
     hubs = await startHubs();
     await writeCells(configDir, hubs, project);
     const laneSteps = await prepareLanes(laneDir);
+    const stepHarness = await prepareStepHarness(root);
+    // The engine runs git for a capsule: git alone joins the station's PATH, and the capsule's commits get an author.
+    const git = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    await mkdir(join(root, 'bin'));
+    await symlink(git, join(root, 'bin', 'git'));
+    const claimable = join(gitRemotes, `${claimableItem}.git`);
+    execFileSync(git, ['init', '--bare', '--quiet', claimable], { timeout });
+    execFileSync(git, ['--git-dir', claimable, 'symbolic-ref', 'HEAD', 'refs/heads/main'], { timeout });
     execFileSync('npm', ['run', 'build:web', '--', '--outDir', web], {
       cwd: clientDir, stdio: 'inherit', timeout: 60_000,
     });
@@ -420,9 +559,11 @@ async function run() {
     // engine in process; ready once the pages listen and the engine's socket answers GET /status.
     async function startService() {
       const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
-        '--config', join(configDir, 'cli.toml'), '--data-dir', data, '--workflows-dir', laneDir], {
+        '--config', join(configDir, 'cli.toml'), '--data-dir', data, '--workflows-dir', laneDir, '--git-remote-base', gitRemotes,
+        '--pi-bin', stepHarness], {
         cwd: serviceDir, stdio: ['ignore', 'pipe', 'pipe'], env: {
-          PATH: dirname(process.execPath),
+          PATH: `${dirname(process.execPath)}:${join(root, 'bin')}`,
+          GIT_AUTHOR_NAME: 'E2E', GIT_AUTHOR_EMAIL: 'e2e@example.invalid', GIT_COMMITTER_NAME: 'E2E', GIT_COMMITTER_EMAIL: 'e2e@example.invalid',
           HOME: home,
           XDG_CONFIG_HOME: join(home, '.config'),
           POLYFORGE_DATA_DIR: data,
@@ -949,7 +1090,7 @@ async function run() {
     // Opening the conversation acknowledges the newest shown message through POST …/read; reading is pure.
     await check.poll(() => hubs.requests.filter(line => line.startsWith('messages-e2e POST /api/v1/messages/ack ')))
       .toEqual([`messages-e2e POST /api/v1/messages/ack ${JSON.stringify({ conversation_id: conversation, seq: 1 })}`]);
-    // The page knows its owner from the Cell's AIHub (whoami): no Cell file names a user_id.
+    // The page knows its owner from the Cell's AIHub (whoami): this Cell's file names no user_id.
     assert.ok(hubs.requests.includes('messages-e2e GET /api/v1/me'));
     await check(page.getByRole('button', { name: '团队消息', exact: true })).not.toHaveAccessibleDescription(/未读/);
     await team.getByRole('button', { name: '引用到会话草稿', exact: true }).click();
@@ -1090,6 +1231,184 @@ async function run() {
         console.log('PASS claude 从此处编辑 refuses a first prompt and keeps the draft and the history');
       }
     }
+
+    // The left rail's AIHub page against this station and its AIHub (design v1 §11 A10, v2 §15 B2). The work items are
+    // filed now; the station's own engine claims one (what `pf submit` sends: POST /jobs/<wi>/claim) and its fix step
+    // asks the owner a question, so the dashboard has a job of this host that waits for an answer.
+    const filed = dashboardItems(Date.now());
+    const localItem = filed[0];
+    hubs.items.push(...filed);
+    const claimed = await engineCall(socket, 'POST', `/jobs/${localItem.id}/claim`, {});
+    assert.deepEqual([claimed.status, claimed.json.state], [200, 'claimed'], JSON.stringify(claimed.json));
+    const engineJobs = async () => (await engineCall(socket, 'GET', '/status')).json.jobs.map(job => [job.work_item_id, job.status]);
+    await expect.poll(engineJobs, { timeout: 60_000 }).toEqual([[localItem.id, 'needs_input']]);
+    const stationMachine = (await engineCall(socket, 'GET', '/status')).json.machine_id;
+
+    const dashReads = [];
+    const noteDashRead = sent => {
+      const { pathname } = new URL(sent.url());
+      if (pathname.startsWith('/api/dashboard')) dashReads.push(`${sent.method()} ${pathname}`);
+    };
+    page.on('request', noteDashRead);
+    const dashMark = hubs.requests.length;
+    // What the station sent its AIHub since then that is not a read, the engine's own heartbeat and session check aside.
+    const hubWrites = () => hubs.requests.slice(dashMark).filter(line => line.startsWith('default ') && !line.startsWith('default GET ') &&
+      !line.startsWith('default POST /api/v1/machines/heartbeat ') && !line.startsWith(`default POST /api/v1/work-items/${localItem.id}/session-verify `));
+    const rail = page.getByRole('complementary', { name: '会话导航', exact: true });
+    const dash = page.getByRole('main', { name: 'AIHub', exact: true });
+    const dashTab = name => dash.getByRole('navigation', { name: 'AIHub 子页', exact: true }).getByRole('button', { name, exact: true });
+    const metric = name => dash.getByRole('region', { name, exact: true }).locator('.dash-metric-value');
+    const lens = dash.getByRole('group', { name: '视角', exact: true });
+    const dashList = dash.getByRole('table', { name: '执行列表', exact: true });
+    const dashRows = dashList.locator('tbody tr:not(.dash-group)');
+    const dashStatus = name => dash.getByRole('group', { name: '状态', exact: true }).getByRole('button', { name });
+    const pager = dash.locator('.dash-pager');
+    const dashSettings = page.getByRole('dialog', { name: '设置', exact: true });
+    const dashSettingsAt = dashSettings.getByRole('navigation', { name: '设置分类', exact: true }).locator('[aria-current="page"]');
+    // Nothing on the page writes: no operation button, none named for a change, and none of the words a page may not say.
+    const expectReadOnly = async () => {
+      await check(dash.locator('.dash-loading')).toHaveCount(0);
+      await check(dash.locator('.dash-op')).toHaveCount(0);
+      await check(dash.getByRole('button', { name: /保存|删除|添加|新建|编辑|修改|创建|提交/ })).toHaveCount(0);
+      const text = await dash.innerText();
+      for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.ok(!text.includes(word), `the AIHub page says ${word}`);
+    };
+
+    // 运行态势: the page opens on the first AIHub, and — its key being an AIHub admin's — on 运维视角.
+    await rail.getByRole('button', { name: 'AIHub', exact: true }).click();
+    await check(dash.getByRole('combobox', { name: 'AIHub', exact: true })).toHaveValue('default');
+    await check(dash.getByText('以 E2E 身份（管理员）')).toBeVisible();
+    await check(lens.getByRole('button', { name: '运维视角', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await check(dashTab('运行态势')).toHaveAttribute('aria-current', 'page');
+    await check(metric('运行中')).toHaveText('28');
+    await check(metric('排队深度')).toHaveText('2');
+    await check(metric('排队已等待')).toHaveText(/^p50 1\d 分钟$/);
+    await check(dash.getByRole('region', { name: '排队已等待', exact: true })).toContainText(/p95 4\d 分钟/);
+    await check(metric('等待答复')).toHaveText('1');
+    await check(metric('机器失联')).toHaveText('1');
+    const attention = dash.getByRole('region', { name: /^需要关注/ });
+    await check(attention.getByRole('heading')).toHaveText('需要关注（3）');
+    await check(attention.locator('.dash-row .dash-ref')).toHaveText(['#301', '#310', '#311']);
+    await check(attention.locator('li').nth(0).locator('.dash-tag')).toHaveText(['本机待答']);
+    await check(attention.locator('li').nth(1).locator('.dash-tag')).toHaveText(['持有机器已失联', '暂停']);
+    await check(attention.locator('li').nth(2).locator('.dash-tag')).toHaveText(['受阻']);
+    await check(attention.locator('li').nth(0).getByRole('button', { name: '去答复 ›', exact: true })).toBeVisible();
+    const byProject = dash.getByRole('region', { name: '项目分布', exact: true }).getByRole('row', { name: /^polyforge/ });
+    await check(byProject.getByRole('cell')).toHaveText(['28', '2', '1', '已绑定']);
+    await expectReadOnly();
+
+    // 执行: 25 work items a page; the second page is read with the AIHub's own cursor of the first.
+    await dashTab('执行').click();
+    await check(dashStatus(/^运行中/)).toHaveText('运行中 28');
+    await check(dashRows).toHaveCount(25);
+    await check(pager.locator('span')).toHaveText('第 1–25 条，共 28 条');
+    const localRow = dashList.getByRole('row', { name: /#301/ });
+    await check(localRow.locator('td[data-label="机器"]')).toHaveText('本机');
+    await check(localRow.locator('td[data-label="步骤"]')).not.toHaveText('—');
+    await check(localRow.locator('.dash-tag')).toHaveText(['本机待答']);
+    await check(dashList.locator('td[data-label="机器"]').filter({ hasText: remoteMachine })).toHaveCount(24);
+    await pager.getByRole('button', { name: '下一页', exact: true }).click();
+    await check(pager.locator('span')).toHaveText('第 26–28 条，共 28 条');
+    await check(dashRows).toHaveCount(3);
+    await check(dashList.getByRole('row', { name: /#286/ })).toBeVisible();
+    const runningIds = hubs.items.filter(item => item.status === 'running').sort((a, b) => a.created_at < b.created_at ? 1 : -1).map(item => item.id);
+    const pageReads = hubs.requests.slice(dashMark).filter(line => line.startsWith('default GET /api/v1/work-items?'))
+      .map(line => new URL(line.split(' ')[2], 'http://hub.invalid').searchParams);
+    assert.deepEqual(pageReads.filter(query => query.get('limit') === '25' && query.get('status') === 'running').map(query => query.get('after')),
+      [null, hubCursor(runningIds[24])]);
+    await pager.getByRole('button', { name: '上一页', exact: true }).click();
+    await check(dashRows).toHaveCount(25);
+    await expectReadOnly();
+    await dashStatus(/^暂停/).click();
+    await check(dashRows).toHaveCount(1);
+    await check(dashRows.locator('.dash-ref')).toHaveText(['#310']);
+    await check(dashRows.locator('td[data-label="机器"]')).toHaveText(staleMachine);
+    await check(dashRows.locator('.dash-tag')).toHaveText(['失联']);
+    await dashStatus(/^受阻/).click();
+    await check(dashRows.locator('.dash-ref')).toHaveText(['#311']);
+    // The queue lists what can run, the longest wait first: the registered ticket #314 has no workflow.
+    await dashStatus(/^排队/).click();
+    await check(dashStatus(/^排队/)).toHaveText('排队（可执行） 2');
+    await check(dashRows.locator('.dash-ref')).toHaveText(['#313', '#312']);
+    await expectReadOnly();
+
+    // 执行池: an admin's key reads every machine — this station (its heartbeat), the other one and the stale one.
+    await dashTab('执行池').click();
+    const machines = dash.getByRole('table', { name: '机器', exact: true });
+    const machineRow = id => machines.getByRole('row').filter({ has: page.getByRole('rowheader', { name: id, exact: true }) });
+    await check(dash.locator('.dash-summary')).toContainText('3 台机器 · 失联 1');
+    await check(machineRow(staleMachine).locator('td[data-label="心跳"]')).toHaveText(/^失联 /);
+    await check(machineRow(remoteMachine).locator('td[data-label="正在执行"]')).toHaveText('26 张 ›');
+    await expectReadOnly();
+    // 「N 张 ›」 shows 执行 narrowed to that machine: this station holds the one it claimed.
+    await machineRow(stationMachine).getByRole('button', { name: '1 张 ›', exact: true }).click();
+    await check(dashTab('执行')).toHaveAttribute('aria-current', 'page');
+    await check(dashRows.locator('.dash-ref')).toHaveText(['#301']);
+    await dash.getByRole('button', { name: `清除「仅看：机器：${stationMachine}」`, exact: true }).click();
+    await check(dashRows).toHaveCount(25);
+
+    // 项目: the project's members, where this host maps it and its latest work items; changes are 「去设置 ›」.
+    await dashTab('项目').click();
+    await dash.getByRole('navigation', { name: '项目列表', exact: true }).getByRole('button', { name: /^polyforge/ }).click();
+    const projectDetail = dash.getByRole('region', { name: '项目详情', exact: true });
+    await check(projectDetail).toContainText('我的角色 维护者 · 成员 1 · 仓库 0');
+    await check(projectDetail.locator('.dash-bind .dash-good')).toHaveText(project);
+    await check(projectDetail.getByRole('heading', { name: '最近工单（20）', exact: true })).toBeVisible();
+    await expectReadOnly();
+    await projectDetail.getByRole('button', { name: '去设置 › 项目', exact: true }).click();
+    await check(dashSettingsAt).toHaveText('项目');
+    await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
+    await dash.getByRole('button', { name: '管理 AIHub 连接 ›', exact: true }).click();
+    await check(dashSettingsAt).toHaveText('连接');
+    await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
+
+    // 只看我的: what the key's user filed or was assigned — the claimed work item and two of the other machine's.
+    await dashTab('运行态势').click();
+    await lens.getByRole('button', { name: '只看我的', exact: true }).click();
+    await check(dash.getByText('只看我的：我提的、指派给我的、在我的机器上跑的。', { exact: true })).toBeVisible();
+    await check(metric('我的运行中')).toHaveText('3');
+    await check(metric('待我答复')).toHaveText('1');
+    await expectReadOnly();
+    await lens.getByRole('button', { name: '运维视角', exact: true }).click();
+    await check(metric('运行中')).toHaveText('28');
+
+    // A10: 执行 › 运行中 → the work item's read-only detail → 「去答复 ›」.
+    await dashTab('执行').click();
+    await dashStatus(/^运行中/).click();
+    await localRow.getByRole('button').click();
+    const dashDetail = dash.getByRole('region', { name: '工单详情', exact: true });
+    await check(dashDetail.getByRole('heading', { level: 3 })).toHaveText('#301 本机认领后等待答复');
+    await check(dashDetail).toContainText('大盘端到端的工单。');
+    await check(dashDetail.locator('.dash-steps li[aria-current="step"]')).toHaveCount(1);
+    await check(dashDetail.locator('.dash-question')).toHaveText(`等待答复：${stepQuestion}`);
+    await expectReadOnly();
+    // Up to here the page only read: every /api/dashboard* request was a GET, each of the six routes was asked, and the
+    // station asked the AIHub for nothing but reads (its engine's own heartbeat and session check aside).
+    page.off('request', noteDashRead);
+    assert.deepEqual([...new Set(dashReads)].sort(), ['GET /api/dashboard', 'GET /api/dashboard/active', 'GET /api/dashboard/item',
+      'GET /api/dashboard/machines', 'GET /api/dashboard/progress', 'GET /api/dashboard/project']);
+    assert.deepEqual(hubWrites(), []);
+    console.log('PASS the AIHub page reads this station\'s AIHub: 运行态势, 执行 with the AIHub\'s cursor, 执行池, 项目, both lenses and 去设置, GET only');
+
+    // The answer is given where every answer is: the side panel's 工单, opened at this work item; the engine hands it to
+    // the step's live process, which shows it took it.
+    await dashDetail.getByRole('button', { name: '去答复 ›', exact: true }).click();
+    const jobsPanel = page.getByRole('complementary', { name: '工单', exact: true });
+    await check(jobsPanel.getByText(stepQuestion, { exact: true })).toBeVisible();
+    await jobsPanel.getByRole('textbox', { name: '答复原文', exact: true }).fill('继续修复。');
+    const replied = await postResponse(page, '/api/polyforge/answer', null,
+      () => jobsPanel.getByRole('button', { name: '提交答复', exact: true }).click());
+    assert.equal(replied.status(), 200);
+    assert.deepEqual(replied.request().postDataJSON(), { wi: localItem.id, profile: 'default', text: '继续修复。' });
+    const { ack } = await replied.json();
+    assert.deepEqual([ack.kind, ack.step, ack.delivered], ['reply', 'fix', true]);
+    await check(jobsPanel.getByRole('status').getByText('已记录答复 · 已投递', { exact: true })).toBeVisible();
+    // The answer went to this station's engine, never to the AIHub.
+    assert.deepEqual(hubWrites(), []);
+    await jobsPanel.getByRole('button', { name: '关闭工单栏', exact: true }).click();
+    await rail.getByRole('button', { name: new RegExp(`^${exchanges[1].prompt} `) }).first().click();
+    await check(page.getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
+    console.log('PASS 去答复 opens the side panel at the work item; its answer reaches the step and the receipt says 已投递 (A10)');
 
     await page.goto(`${origin}/app/`);
     // The reload reopens this workstation's last panes and tabs.
