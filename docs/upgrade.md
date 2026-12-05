@@ -3372,3 +3372,21 @@ from a public workflow (its marker says `source: public`, which dev.30
 does not read) continues across a dev.30 restart from that snapshot; a
 re-claim on dev.30 stays queued. Work items on built-in lanes run as
 before. No transition code.
+## v0.3.0, a step that asks inside the landing-lock interval gives the lock back at once (polyforge#286, dev.31)
+
+A step inside its lane's `landing_lock` interval (develop's and epic's
+sync … merge) that asks the owner (`pf step ask`) no longer keeps its
+process resident for `ask_warm_window`: the process is ended once the
+question stands, and the landing lock of the work item's repositories is
+released while the owner decides, as for a step that holds declared
+resources. Before, the lock stayed held for the whole warm window (default
+15 minutes) and every other work item of the same repositories waited at
+its sync step (`merge_lock_queued`) until the window ended; the common case
+is the human-merge mode (`steps.<project>.merge.by: human`), whose merge
+step asks the person. The owner's reply resumes the step's session in a new
+dispatch, which takes the lock again first: a gate resumes in place, a
+non-gate step re-enters at the interval's `enter` step, as before.
+
+No file, socket message or table changed. Rolling back to dev.30 needs
+nothing: dev.30's daemon keeps an asking step's process for the warm window
+again, and the lock with it. No transition code.

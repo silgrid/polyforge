@@ -1354,7 +1354,11 @@ watch <wi> --once` prints it as the step's pending question, the job's
 running slot and the step's resources are released, nothing of the
 dispatch is judged (silence, the tool window and T are not counted while
 the owner is asked), and the process stays resident for the warm window
-(`[daemon] ask_warm_window`, default `15m`). The owner's reply — `pf
+(`[daemon] ask_warm_window`, default `15m`) — except a dispatch that holds
+declared resources or the landing lock (a step inside the lane's
+`landing_lock` interval): its process is ended at once, the lock is
+released while the owner decides, and the reply resumes the session in a
+new dispatch that takes the lock again first. The owner's reply — `pf
 answer <wi> --text "<words>"`, or the job card's input box — reaches the
 same session through the owner-message relay (below). A process that
 exits with **neither** a hand-off **nor** an open ask is resumed in the
