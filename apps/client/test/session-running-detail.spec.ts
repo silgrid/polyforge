@@ -298,7 +298,7 @@ test('a page that joins a woken turn already running shows its notice row as it 
   await expect(notice).toHaveCount(1);
 });
 
-test('Settings → Harness → Pi says the extensions are on, not checked yet, or in one line why they are off', async ({ page, request }) => {
+test('Settings → Harness → Pi says the extensions are on, not checked yet, or why they are off, all in plain view', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.7.0' }, claude: 'missing' } } })).ok()).toBe(true);
   // The host reports them with the harness installs (GET /api/harnesses), which the Harness page reads on entering it.
   let extensions: object | undefined = { state: 'pending' };
@@ -326,11 +326,12 @@ test('Settings → Harness → Pi says the extensions are on, not checked yet, o
     await openHarness();
   };
   await openHarness();
-  // Before the first native Pi session the host has not checked them.
+  // Before the first native Pi session the host has not checked them; when it will is said on the line (a touch screen
+  // has no tooltip, dev.30 C9).
   const line = install.locator('.pf-settings-pi-extensions');
-  await expect(line).toHaveText('子代理、后台任务 · 尚未检测');
+  await expect(line).toHaveText('子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）');
   await expect(line).toHaveClass(/pf-settings-muted/);
-  await expect(line).toHaveAttribute('title', '主机在启动第一个 Pi 会话时检测扩展。');
+  await expect(line).not.toHaveAttribute('title');
 
   await reopen({ state: 'enabled' });
   await expect(line).toHaveText('子代理、后台任务 · 已启用');
@@ -345,16 +346,13 @@ test('Settings → Harness → Pi says the extensions are on, not checked yet, o
   await expect(install.getByRole('status')).toHaveText('已安装 · 1.7.0');
   await expect(line).toHaveCount(0);
 
-  // A failed self-check or start: the host's reason, on one line, whole in the tooltip.
+  // A failed self-check or start: the host's reason, whole on the page (it wraps), not only in a tooltip.
   const reason = 'Failed to load extension "pi-extensions/subagents/index.ts": ParseError: Unexpected token in subagents/index.ts at line 12, column 7';
   await reopen({ state: 'degraded', reason });
   await expect(line).toHaveText(`子代理、后台任务 · 降级：${reason}`);
   await expect(line).toHaveClass(/pf-settings-error/);
-  await expect(line).toHaveAttribute('title', `子代理、后台任务 · 降级：${reason}`);
-  const shape = await line.evaluate(node => ({ height: node.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(node).lineHeight) || 18,
-    clipped: node.scrollWidth > node.clientWidth }));
-  expect(shape.height).toBeLessThan(shape.lineHeight * 1.5);
-  expect(shape.clipped).toBe(true);
+  await expect(line).not.toHaveAttribute('title');
+  expect(await line.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(false);
 });
 
 test('the Pi extensions line follows the host without a page reload: entering Settings → Harness reads it again', async ({ page, request }) => {
@@ -378,7 +376,7 @@ test('the Pi extensions line follows the host without a page reload: entering Se
     await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
   };
   await openHarness();
-  await expect(line).toHaveText('子代理、后台任务 · 尚未检测');
+  await expect(line).toHaveText('子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）');
   await page.keyboard.press('Escape');
   await expect(settings).toHaveCount(0);
 
