@@ -1,11 +1,11 @@
 {
   "recording": "cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)",
-  "commit": "1258343db8f95e9c04268c008af31d49af39f0bd",
-  "describe": "src/v0.3.0-dev.28-1062-g1258343d",
-  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 2f2388e5 + lane/dev30/RE2SUB; TestW286WorkflowsShowShippedLanes runs 1, 3, 4 at 9bc9bda9 (lane/dev30/G9FIX); TestAihubServerVerbHelpOnlyExitGoldens run 3 at 54bcc9b1 (lane/dev30/AIHUBMAINT)",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW51ConfigGetListKey,TestAihubFaceVerbExitCodeGoldens,TestD30QueueReadable,TestW286WorkflowsShowShippedLanes,TestAihubServerVerbHelpOnlyExitGoldens",
+  "commit": "982d1410047697989917db042d83f84fabce60a5",
+  "describe": "src/v0.3.0-dev.28-1272-g982d1410",
+  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at ae8d9193 + lane/dev30/INTFIX (the Cell wording names the host page)",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestConnectionOverridesAreRefused,TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors,TestW17UnknownNamedCellRefusedBeforeTheWire",
   "format": "packages/pf-cli/test/replay/golden.ts (file comment)",
-  "files": 356,
+  "files": 355,
   "first_recording": {
     "recording": "cli-unit (PFTS plan-test R2)",
     "commit": "ad1177242e63841ef0c847f03c764ffa95bc4628",

@@ -81,7 +81,7 @@ from them. The CLI stamps the resolved Cell as the `X-PF-Profile`
 header on every Cell-scoped daemon request; an unknown profile fails
 explicitly and nothing is sent to any other Cell: `pf: DAEMON-404: unknown
 profile "<p>": no Cell is configured under that name — expected
-<config dir>/cli-<p>.toml (add the Cell in the workstation's settings,
+<config dir>/cli-<p>.toml (add the Cell in the host page's 设置 › AIHub › 连接,
 which writes that file)`. Inside a step or task the CLI sends no header and
 refuses `--profile` (`DAEMON-403`): the station routes an agent to the
 Cell that owns its work item or task, by the agent's token. `pf help`
@@ -2115,7 +2115,7 @@ plane (`[execution disabled: …]`) when there is one. It needs the running
 station (no station is the socket's dial error, exit 1) and, like every
 management verb, is refused inside a step or task (`DAEMON-403`). Any other
 action is refused before anything is read or sent:
-`pf: cell: unknown action "add" (only list: Cells are added, changed and removed in the workstation's settings)`
+`pf: cell: unknown action "add" (only list: Cells are added, changed and removed in the host page's 设置 › AIHub › 连接)`
 (exit 1). The v0.2 → v0.3 migration scripts read the registry with it.
 
 ## `pf workflows` — the installed lanes, read-only; `validate`
