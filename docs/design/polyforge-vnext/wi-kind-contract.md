@@ -23,13 +23,22 @@
   becomes a registry ticket and no longer appears in any ready-queue segment).
   The digest key is deleted from the updatable-key set (polyforge#149 B9): a
   PATCH carrying it is rejected whole with `CORE-400` (unknown / not
-  updatable).
+  updatable). `lane_pin` (polyforge#286 dev.31) is updatable inside the same
+  window under the same gate: an object pins, `null` unpins, and a PATCH that
+  changes `bundle_name` (rename or unbind) without `lane_pin` clears the old
+  lane's pin (rebinding the same name keeps it).
 - **Landing rule (create and PATCH share one code path)**: the bundle
-  reference is `bundle_name` itself, no digest (no stand-in is derived and no
-  explicit pin accepted); `repo_inventory` (frozen at ticket creation,
-  `reference.md#§2.1`) is untouched by PATCH.
+  reference is `bundle_name` itself, no digest (no stand-in is derived);
+  `repo_inventory` (frozen at ticket creation, `reference.md#§2.1`) is
+  untouched by PATCH. The pinned lane is the separate, optional `lane_pin`
+  (polyforge#286 dev.31, the workflow registry): `{source, name, version?,
+  hash?}`, its `name` the `bundle_name`, accepted on create and in an
+  in-window PATCH and checked the same way on both (a public pin must be the
+  project's current install of an active workflow); the full rules are
+  `reference.md#§4.1`.
 - **Response surface**: the WI views (GET detail / list / queue entry) carry
-  `bundle_name` (an existing field, shape unchanged).
+  `bundle_name` (an existing field, shape unchanged), and `lane_pin` once one
+  is written.
 
 ## 2. R2 window semantics (frozen at first claim) <!-- §2 -->
 
@@ -37,7 +46,11 @@
   row and no `session_claimed` event; after a force-end the session row is
   emptied but the claim event remains, so the freeze holds). Inside the window
   all three PATCH directions are accepted: NULL→X (attach), X→Y (rename),
-  X→NULL (unbind).
+  X→NULL (unbind). The window and its refusals below govern `lane_pin`
+  exactly as `bundle_name` (one gate); the first claim may still write the
+  pin of a ticket that has none (the claim body's `lane_pin`, inside the
+  claim's transaction), and after the first claim only the explicit repin of
+  a blocked ticket (`POST /work-items/{id}/repin`) moves it.
 - A non-empty `waiting_on` does **not** by itself refuse an in-window PATCH
   (whether the ticket shows in the ready queue is a queue-filter question,
   not an immutability question).
