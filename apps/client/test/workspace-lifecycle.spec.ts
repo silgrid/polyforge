@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/shared/workspace-wire.ts, apps/client/src/shared/workspaces.ts
+// carries: apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/shared/workspace-wire.ts, packages/shared/src/workspaces.ts
 // A workspace's life after it is added: 停用 and 启用 in Settings (the sidebar's menu opens it there; pf and the folder untouched), a
 // project the AIHub maps elsewhere refused by name with a one-step 「从 A 解绑后绑到这里」, and deleting for good from
 // Settings behind the typed name, its sessions kept as read-only history under 「已删除的工作空间」.

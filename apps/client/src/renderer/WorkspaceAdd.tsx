@@ -6,11 +6,11 @@
 // 「详情」. The dialog closes on ×, Esc and 取消 at any time (owner 12-03): its reads stop there, a write it started (the
 // add, a pf init) goes on, and once the dialog is gone a toast says how it ended.
 import { useEffect, useRef, useState } from 'react';
+import { takenProjects } from '@polyforge/shared';
+import type { Binding, CellRef, InitResult, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import type { ProjectCandidates, Transport, WorkspaceAdded } from '../shared/contract.ts';
 import { validFolderName } from '../shared/workspace-wire.ts';
-import { takenProjects } from '../shared/workspaces.ts';
-import type { Binding, CellRef, InitResult, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex } from '../shared/workspaces.ts';
 import { aihubName, projectLabel } from './aihub-label.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { call } from './transport.ts';

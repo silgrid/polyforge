@@ -4,18 +4,19 @@
 // mappings whose directory the workstation has not registered. 「＋ 添加工作空间」 at the list's end opens the sidebar's
 // dialog over 设置. A workspace reads as its host location.
 import { useEffect, useRef, useState } from 'react';
+import { newProjectName, takenProjects } from '@polyforge/shared';
+import type {
+  BindingConflict, BuiltinState, CellRef, HostAihub, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex,
+} from '@polyforge/shared';
 import type { BindingResult, ProjectCandidates } from '../../shared/contract.ts';
 import { errorText } from '../../shared/contract.ts';
 import { validProjectName } from '../../shared/workspace-wire.ts';
-import { takenProjects } from '../../shared/workspaces.ts';
-import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex } from '../../shared/workspaces.ts';
 import { aihubName, mappedProjects } from '../aihub-label.ts';
 import { hostLocation, InitResults, RevealInFinder, takenText, topFolder } from '../WorkspaceAdd.tsx';
 import { Dialog, ErrorDetail, Field, toast, useClosed } from '../ui/index.ts';
 import { GroupField, InlineAdd, InlineChecks, InlineField, InlineSwitch } from './inline.tsx';
-import type { HostAihub } from './aihub-client.ts';
 import { writeProject } from './projects-client.ts';
-import { newProjectName, suggestedProject } from './aihub-first-use.ts';
+import { suggestedProject } from './aihub-first-use.ts';
 import { builtinBadge } from './SettingsAihub.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, ReadState, Row, Section, SectionHead, StatusBadge, useSettingsAction } from './ui.tsx';

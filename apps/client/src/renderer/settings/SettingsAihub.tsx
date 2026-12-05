@@ -4,9 +4,10 @@
 // 「此主机还没有 AIHub」. The status comes from GET /api/host/aihub (aihub-client.ts). While the host's quarantine holds a
 // store a revert or a failed upgrade replaced (never deleted), one line says where it went (AHREV, owner D4).
 import type { ReactNode } from 'react';
+import type { HostAihub } from '@polyforge/shared';
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
 import { EmptyState, ErrorDetail } from '../ui/index.ts';
-import type { HostAihub, HostAihubRead } from './aihub-client.ts';
+import type { HostAihubRead } from './aihub-client.ts';
 import { ConfirmAction, useConfirm } from './confirm-action.tsx';
 import { Button, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, StatusBadge, useSettingsAction } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
