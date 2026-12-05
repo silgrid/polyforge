@@ -128,7 +128,7 @@ export const commands: readonly Command[] = [
   own('version', GroupDiag, 'Print the build version of this pf binary', true, async () => (await import('./version.ts')).versionVerb),
   row('init', GroupDiag, 'config', "Give a workspace its local layout: scratch/, the layout section of AGENTS.md (else CLAUDE.md), the default memory_policy block in the routed Cell's config file", true),
   row('config', GroupMgmt, 'config', 'Read and write the Host and Cell config files (the one supported writer) and reload the daemon', true),
-  row('workflows', GroupMgmt, 'workflows', 'List the installed workflow lanes (read-only JSON), show one, validate, lint or simulate lanes', true),
+  row('workflows', GroupMgmt, 'workflows', 'List the installed workflow lanes (read-only JSON), show one, validate, lint or simulate lanes; publish, clone, install, uninstall or delete public workflows (AIHub)', true),
   own('aihub', GroupProcess, 'Run the aihub server on the service host (main.go intercepts `pf aihub` before CLI dispatch; this verb serves `pf help aihub` only)', false, async () => (await import('./aihub.ts')).aihubVerb),
 ];
 
