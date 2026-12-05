@@ -21,7 +21,7 @@ Linux 主机以运行安装器的用户（UID:GID）运行，见「[主机用户
 
 在目标 Linux amd64 机器上，从安装包解开的目录 `polyforge-host-installer/` 运行（`package-installer.sh` 生成，见下文「安装包」）：其中有 `install-workstation.sh`、`compose.linux.yaml`、`Caddyfile.linux`、`segfetch.sh`、`image.json` 和 `channel.json`。需要 Bash、GNU Coreutils、`flock`、`curl`、能访问本机 `/var/run/docker.sock` 的 Docker CLI（Docker Engine 23 或更新）和 Docker Compose v2，不需要 sudo。主机镜像由安装包的 `image.json` 按 sha256 钉住，见「[主机镜像](#主机镜像)」。
 
-主页给出的命令先核对安装包的 sha256，再解包运行（sha256 来自签名的 installer 清单，plan-distribution v2 §3.1、§4.2）：
+主页只提供应用，不给主机安装命令。手工安装时从下载站的 installer 目录取安装包，先按同目录频道签名清单 `installer/manifest.json`（base64 的 `payload` 是含 `file`、`sha256` 的 JSON）核对 sha256，再解包运行（plan-distribution v2 §3.1、§4.2）：
 
 ```bash
 curl -fsSLo pfi.tgz https://dl.polyforge.silgrid.ai/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.26.tar.gz \

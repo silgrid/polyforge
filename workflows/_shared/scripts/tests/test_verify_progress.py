@@ -2,8 +2,8 @@
 the plan opens with gate.py's start line ``[i/n] name (phase): cmd`` and
 closes with a PASS / FAIL / SKIP end line — on stderr and, inside a step,
 in the step's progress file (<capsule>/runtime-state/progress/<step>.log),
-the same lines, where Pi Web's progress card reads them while the command
-runs."""
+the same lines, where a reader follows them (`tail -f` in the host's
+terminal) while the command runs."""
 
 import os
 import re
