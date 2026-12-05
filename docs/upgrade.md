@@ -3597,6 +3597,15 @@ Because the shims come first, a step whose command names a tool mise also
 provides runs mise's version — `node` too, when mise has one. Set
 `command_path` to keep a step off the shims.
 
+`pf doctor`'s `daemon command path` row names a missing tool mise has
+installed (`$MISE_DATA_DIR/installs/<tool>`, or its shim) as mise's, and
+its fix is mise's shims directory first in `command_path` (`pf config set
+command_path '<shims>:…'`), or, with the key set, removing it — no longer
+a bare "set `command_path` to a PATH that holds them", which led to a
+tool's own version directory being written into it. Such a directory
+stops working at mise's next version; replace it with the shims directory,
+or unset the key.
+
 Rolling back to dev.30 needs nothing: nothing is stored. A dev.30 station
 runs its steps under its own `PATH` again.
 
