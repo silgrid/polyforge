@@ -14,6 +14,8 @@ export type ImageJobSink = {
   version(version: string): void;
   phase(phase: ImageUpgradePhase): void;
   lines(lines: string[]): void;
+  /** The installer moved the HTTP host to HTTPS: where to, and why the app could not follow (ImageUpgradeJob.moved). */
+  moved(moved: NonNullable<ImageUpgradeJob['moved']>): void;
 };
 /** The upgrade itself: resolves with its outcome (a refusal before the run included). */
 export type ImageJobLaunch = (sink: ImageJobSink) => Promise<SshResult<{ version: string }>>;
@@ -58,6 +60,7 @@ export class ImageUpgradeJobs {
         job.lines = [...job.lines, ...lines].slice(-maxLines);
         changed();
       },
+      moved: moved => { if (mine()) { job.moved = { ...moved }; changed(); } },
     };
     const finish = (result: SshResult<{ version: string }>) => {
       if (!mine()) return;

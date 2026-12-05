@@ -6,6 +6,9 @@
 // this process: it goes to addHost / updateHost, never to the page or a log. ssh2 loads on first use.
 // The image upgrade of a saved host is not the page's: it is a job of this process (image-upgrade-jobs.ts, one per host)
 // with a session of its own (owner jobOwner), so closing Settings or reloading the window leaves it running.
+// A saved HTTP host the installer moved to HTTPS on the same host and port (install-workstation.sh, dev.31: a host
+// published on a non-loopback address is HTTPS only) is followed: after its image upgrade the job reads the front's
+// CA and moves the saved host to the new address; a host upgraded otherwise moves when it is connected over SSH once.
 import { randomBytes } from 'node:crypto';
 import type { App, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
@@ -15,7 +18,7 @@ import type {
   InstallerSource, WorkstationId, WorkstationInstall, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import {
-  authorizedKeyCommand, compareHostVersions, dockerInstallOffer, dockerInstallScript, HOST_VERSION,
+  authorizedKeyCommand, compareHostVersions, dockerInstallOffer, dockerInstallScript, HOST_VERSION, httpsMove,
   installAddressIssue, installerError, installerOutcome, installPathIssue, installPlanIssue, keyIssue, nameIssue, normalizeInstallPath, osFamily, parseOrigin,
   parseOsRelease, parseRemoteMarker, parseSshTarget, REMOTE_MARKER, remoteIssueFailure, resourceIssue, ROOT_AUTHORIZED_KEYS,
   shellPath, shellQuote, sshAuthIssue, sshImageUpgradeScript, sshInstallScript, validAihubOwner,
@@ -312,12 +315,16 @@ export function cancelScript(pgid: number): string {
   return `kill -INT -${pgid}\n`;
 }
 
-/** The host's login route seen from the server itself: the HTTP status, or 000. */
+/**
+ * The host's login route seen from the server itself: the HTTP status, or 000. A name resolves to the server's own
+ * loopback; an IPv6 address (in brackets) is reached as it is, curl's --resolve taking no IPv6 name.
+ */
 export function probeScript(plan: Pick<WorkstationInstall, 'scheme' | 'host' | 'port'>): string {
   const authority = `${plan.host}:${plan.port}`;
+  const resolve = plan.host.startsWith('[') ? '' : `--resolve ${shellQuote(`${authority}:127.0.0.1`)} `;
   return [
     'export LC_ALL=C',
-    `curl -${plan.scheme === 'https' ? 'k' : ''}sS -o /dev/null -w '%{http_code}' --max-time 10 --resolve ${shellQuote(`${authority}:127.0.0.1`)} ` +
+    `curl -${plan.scheme === 'https' ? 'k' : ''}sS -o /dev/null -w '%{http_code}' --max-time 10 ${resolve}` +
       `${shellQuote(`${plan.scheme}://${authority}/api/web-auth`)} </dev/null 2>/dev/null`,
     '',
   ].join('\n');
@@ -382,6 +389,11 @@ export function reportFacts(report: Report): HostFacts {
 }
 
 type SavedHost = { id: WorkstationId; name: string; origin: string };
+
+/** The saved host at `origin`: the one saved there, else the HTTP one the installer moved there (httpsMove). */
+function savedAt<T extends SavedHost>(saved: readonly T[], origin: string): T | undefined {
+  return saved.find(row => row.origin === origin) ?? saved.find(row => httpsMove(row.origin, origin));
+}
 /** The hosts, and each one's Compose project by container (for startExisting). */
 type FoundHosts = { hosts: ExistingHost[]; projects: Map<string, string> };
 
@@ -424,7 +436,7 @@ export function reportHosts(report: Report, appVersion: string | undefined, save
       : typeof workingDir === 'string' ? workingDir.replace(/\/\.pf-station$/, '') : '';
     if (!dataDir) continue;
     const version = (tags.get(typeof image === 'string' ? image : '') ?? []).map(hostTagVersion).find(Boolean);
-    const savedId = saved.find(row => row.origin === origin)?.id;
+    const savedId = savedAt(saved, origin)?.id;
     hosts.push({
       container: id, origin, dataDir,
       ...(bind && workspace?.Type === 'bind' && typeof workspace.Source === 'string' && { workspaceDir: workspace.Source }),
@@ -604,8 +616,11 @@ export type RemoteInstallDeps = {
    */
   addHost(input: { name: string; origin: string; key: string; install?: WorkstationInstall; ca?: string }, options?: { open?: boolean }):
     Promise<WorkstationResult<{ id: WorkstationId }>>;
-  /** main/index.ts updateHost: a new key (and an HTTPS host's CA) for a saved host, then open it (`open: true`) or not. */
-  updateHost(id: WorkstationId, change: { key: string; ca?: string }, options: { open: boolean }): Promise<WorkstationResult>;
+  /**
+   * main/index.ts updateHost: a new key (and an HTTPS host's CA) for a saved host, then open it (`open: true`) or not.
+   * `origin`: the HTTPS address the installer moved an HTTP host to (httpsMove), with its CA; the key may stay.
+   */
+  updateHost(id: WorkstationId, change: { key?: string; origin?: string; ca?: string }, options: { open: boolean }): Promise<WorkstationResult>;
   /** main/index.ts: saves `ca` as the saved host `id`'s CA and applies it to its partition at once (fetchHostCa). */
   trustCa?(id: WorkstationId, ca: string): Promise<WorkstationResult>;
   /** Sends a run's event to the page that started it. */
@@ -983,14 +998,15 @@ export class RemoteInstaller {
 
   /**
    * Adds the host (or gives a saved one the key) and opens it, unless `open` is false; remembers the SSH target for the
-   * settings. An HTTPS host's `ca` goes with it.
+   * settings. An HTTPS host's `ca` goes with it. A saved HTTP host the installer moved to this address moves with it.
    */
   private async open(session: Session, input: { name: string; origin: string; key: string; install?: WorkstationInstall; ca?: string },
     open = true) {
-    const saved = this.deps.saved().find(row => row.origin === input.origin);
+    const saved = savedAt(this.deps.saved(), input.origin);
     let result: WorkstationResult<{ id: WorkstationId }>;
     if (saved) {
-      const updated = await this.deps.updateHost(saved.id, { key: input.key, ...(input.ca && { ca: input.ca }) }, { open });
+      const moved = saved.origin !== input.origin ? { origin: input.origin } : {};
+      const updated = await this.deps.updateHost(saved.id, { key: input.key, ...moved, ...(input.ca && { ca: input.ca }) }, { open });
       result = updated.ok ? { ok: true, id: saved.id } : updated;
     } else result = await this.deps.addHost(input, { open });
     if (result.ok) {
@@ -1176,9 +1192,39 @@ export class RemoteInstaller {
               if (!started.ok) { connection.end(); resolve(started); }
             });
         });
-        return await ended;
+        const result = await ended;
+        // An HTTP host may have moved to HTTPS, whatever the exit (going back to the previous image stays on HTTPS);
+        // a cancelled run (the app quits) is not followed.
+        if (host.origin.startsWith('http://') && (result.ok || result.code !== 'cancelled')) {
+          const moved = await this.followMove(session, host, container.dataDir).catch(() => undefined);
+          if (moved) sink.moved(moved);
+        }
+        return result;
       } finally { if (!handed) connection.end(); }
     } finally { this.sessions.delete(session.id); }
+  }
+
+  /**
+   * After the image upgrade of the saved HTTP host `host`: its station, found again by data directory over a new login,
+   * says where it is now. Moved by the installer to HTTPS on the same host and port (httpsMove), the front's CA is read
+   * and the saved host follows (updateHost: the new address and CA, checked by a sign-in, its shown page opened there);
+   * `error` says why it could not. Undefined when it did not move, or the server cannot be read to tell.
+   */
+  private async followMove(session: Session, host: SavedHost, dataDir: string): Promise<{ origin: string; error?: string } | undefined> {
+    const login = await this.keyLogin(session);
+    if (!login.ok) return undefined;
+    const { connection } = login;
+    try {
+      const found = await this.found(session, connection);
+      if ('ok' in found) return undefined;
+      const station = found.found.hosts.find(item => item.dataDir === dataDir);
+      if (!station || !httpsMove(host.origin, station.origin)) return undefined;
+      const compose = found.found.projects.get(station.container);
+      const ca = compose ? await this.readCa(connection, { project: compose }, 3) : failure('remote-failed', { message: installerCopy.noCa });
+      if ('ok' in ca) return { origin: station.origin, error: ca.message };
+      const updated = await this.deps.updateHost(host.id, { origin: station.origin, ca: ca.pem }, { open: false });
+      return updated.ok ? { origin: station.origin } : { origin: station.origin, error: updated.message };
+    } finally { connection.end(); }
   }
 
   async installDocker(owner: number, id: unknown, options: unknown): Promise<SshResult<{ run: string }>> {

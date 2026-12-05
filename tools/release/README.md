@@ -128,15 +128,16 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 
 - **拓扑**：一个 Docker 网络 `PFX tse2e-net`，所有容器都用本版本 amd64 镜像派生的测试镜像（`PFXtchan-testkey`），不拉别的镜像。
   - `-hs`：Headscale，TLS :443（测试 CA），内嵌 DERP，不用外部 DERP 表；用户 owner 和 other。
-  - `-host`：按 smokelib 的方式起主机，再加站点的测试开关 `PF_STATION_TAILSCALE_PKGS`（镜像副本，签名照常用钉住的根公钥校验）、`PF_STATION_TAILSCALE_LOGIN_SERVER`、`PF_STATION_TAILSCALE_SERVE=http`。
+  - `-host`：按 smokelib 的方式起主机，但主 origin 是 HTTPS（`PF_STATION_ORIGIN=https://PFX tse2e-front`，与 Linux 主机一样：dev.31 起发布在回环以外的主机只走 HTTPS），再加站点的测试开关 `PF_STATION_TAILSCALE_PKGS`（镜像副本，签名照常用钉住的根公钥校验）、`PF_STATION_TAILSCALE_LOGIN_SERVER`、`PF_STATION_TAILSCALE_SERVE=http`。
+  - `-front`：主机的 HTTPS 前端，扮演 `Caddyfile.linux` 里 Caddy 的角色：同一测试镜像里的 node 在 :443 终结 TLS（测试 CA 签的 `-front` 证书），原样转发 Host 和 Origin 到 `-host:30141`，主机服务不在时回 502；发布到本机回环，脚本信任测试 CA 经它访问主 origin。
   - `-stage`：`msmoke.py prepare` 的本地测试频道（新格式，`/good/channels/test`）：本版本 Bundle 作为 V.1，一次性密钥签名；主机用同一密钥重签种子的测试镜像，所以 Bundle 升级是 stage 0 真实的试运行。
   - `-phone-a`、`-phone-b`：用户态 tailscaled，分别以 owner、other 用 preauth key 入网，SOCKS5 发布到本机回环。
-  - `-host-root`：Linux 安装器的 root 主机（`--user 0:0`、`PF_STATION_USER=0:0`）。
+  - `-host-root`：Linux 安装器的 root 主机（`--user 0:0`、`PF_STATION_USER=0:0`），主 origin 仍是回环上的普通 HTTP。
 - **断言**（每项一行 PASS/FAIL，第一个 FAIL 即停）：
   1. enable：先放一个改坏的 tarball 签名，必须 verify-failed；换回真签名后安装、waiting-login、Headscale 批准登录链接、connected 且有地址；
   2. phone-a 经 tailnet 名：用主机密钥登录（Cookie 属性）、SSE 首帧与终端输出事件都 < 1 s、同源写 200、四种跨源写 403；phone-b（另一个 Tailscale 登录，含伪造 `Tailscale-User-Login`）403；
   3. allowTailnet 打开后 phone-b 能到登录页，关回去又 403；
-  4. phone-a 经 tailnet 调 `/api/host/update` 升级主机：upgraded；tailscaled 随切换重启（M-design Q4，前后各一个进程），过程中没有 401/403，升级后仍登录、新 SSE 首帧 < 1 s；
+  4. 主机页经 HTTPS（主 origin，过 `-front`）调 `/api/host/update` 升级主机：upgraded；tailscaled 随切换重启（M-design Q4，前后各一个进程）；切换期间 HTTPS 页和经 tailnet 轮询的 phone-a 都没有 401/403（前端的 502、tailnet 名带 Retry-After 的 503 允许），升级后两边都仍登录、新 SSE 首帧 < 1 s；tailnet origin 仍能过闸门到达该路由（不带版本的 POST 由路由自己回 400）。登录时主 origin 的 Cookie 带 `Secure`；
   5. kill -9 tailscaled：启动器拉起新进程，phone-a 重新连上；
   6. disable：tailnet 名被拒（手机连不上、站点对该 Host 403），登录与地址保留；再 enable 不需要登录；logout 后 GET 不再有地址和登录，再 enable 要完整登录；
   7. 每次连上后读 serve 配置：代理到 ingress，没有 AllowFunnel；
@@ -306,4 +307,4 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 - 冒烟和 smoke-local 用固定端口 30143、30144，靠重任务锁串行。不要与其他占用这两个端口的运行同时跑。对外访问 e2e 只发布到 127.0.0.1 的随机端口。
 - package 前要求快照指纹不变。如果测试在快照里写了 node_modules、out、.cache、test-results（与 `apps/client/release`）以外的文件，这一步会失败，并给出漂移清单 `W/snapshot-drift.txt`。
 - 没有纳入流程的项（owner 的清单里没有）：Linux 真装（linux-real-install）、真实 Pi 下的 service 全量、Pi 扩展冒烟、arm64 权限 probe。Kiri 本机冒烟（client `test:local`）自 dev.25 起在 verify 里跑。
-- 主机更新路由（`/api/host/update`）只在 HTTP 上验：冒烟的主机按 Mac 的方式以 HTTP origin 运行，路由要求 Origin 等于这个 origin；HTTPS 前置只在 smoke-local 里有，而那里的主机首启从本地频道装的就是本版本，发布前没有更新的版本可升。冒烟里真跑的两次（同版本、频道没有的版本）都不重启主机；带重启的路由升级要从下一个版本的冒烟开始（那时起点主机已有路由）。
+- 主机更新路由（`/api/host/update`）：冒烟的主机按 Mac 的方式以 HTTP origin 运行，真跑的两次（同版本、频道没有的版本）都不重启主机；带重启的真实升级在对外访问 e2e 的第 4 项里，经 HTTPS 主 origin（`-front` 扮演 Caddy）发起，dev.31 起即在 HTTPS 下验证（之前只在 HTTP 上验）。`-front` 是测试镜像里的 node，不是 Caddy 本身；Caddy 前端的握手（IP 证书、`default_sni`）由 smoke-local 的 `--https` 和 ssh-e2e 的 HTTPS 安装覆盖。
