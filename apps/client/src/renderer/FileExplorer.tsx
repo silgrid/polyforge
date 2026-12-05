@@ -9,6 +9,7 @@ import { fileIdeLayout, scrollIntoContainer } from './file-ide-layout.ts';
 import { fileIcon } from './file-types.ts';
 import type { FileIconName } from './file-types.ts';
 import { FileView } from './FileView.tsx';
+import { usePhone } from './mobile-shell.ts';
 import type { FileReveal } from './open-in-files.ts';
 import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
 import { SidebarResize } from './SidebarResize.tsx';
@@ -176,8 +177,10 @@ function foldersTo(path: string, kind: FileReveal['kind']) {
 // is collapsed, so the open tab survives a reopen.
 //
 // Two layouts (file-ide-layout.ts), picked by the panel's measured width: wide, the tree on the left (its own header, a
-// draggable divider, hidable) and the file tabs with the open file on the right, as an IDE; narrow and on a phone, one
-// column where the tree is the pinned first tab. Both share the open tabs, the expanded folders and the marked row.
+// draggable divider, hidable) and the file tabs with the open file on the right, as an IDE; narrow, one column where the
+// tree is the pinned first tab. Both share the open tabs, the expanded folders and the marked row. A phone (usePhone:
+// the phone apps, a phone's browser) has no tabs: a whole-screen page of one level at a time — the tree under its folder's
+// header, then a file under its own (FileView.tsx), then its editor — that 返回 and the back gesture step out of.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
   tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
   onRevealDone }: {
@@ -228,7 +231,8 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const layout = session ? fileIdeLayout(panelWidth, viewport, treeWidth) : { split: false } as const;
+  const phone = usePhone();
+  const layout = session && !phone ? fileIdeLayout(panelWidth, viewport, treeWidth) : { split: false } as const;
 
   // The tree marks the file shown last, also while the tree itself is shown.
   const [lastFile, setLastFile] = useState<string>();
@@ -243,7 +247,10 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   useLayoutEffect(() => {
     if (!focusTab.current) return;
     focusTab.current = false;
-    aside.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    // A phone has no tabs: a file's 返回, or back on the tree the row of the file left.
+    const target = !phone ? '[role="tab"][aria-selected="true"]' : active === tree ? '.file-explorer-row[aria-current="true"]'
+      : '.file-phone-head button';
+    aside.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }, [active]);
 
   const expanded = new Set(paths);
@@ -381,14 +388,17 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     downloading={downloading} onDownload={path => void download(path)} reveal={revealRow} /></nav>;
   const fileView = session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision}
     onInsert={onInsert} downloading={downloading.has(active)} onDownload={() => void download(active)}
-    target={target?.path === active ? target : undefined} />;
+    target={target?.path === active ? target : undefined} phone={phone ? { active: !hidden, back: () => {
+      focusTab.current = true;
+      onTabsChange({ paths: open.paths, active: tree });
+    } } : undefined} />;
   const panel = (content: ReactNode) => <div id={panelId} className="file-explorer-panel"
     role={activeIndex >= 0 ? 'tabpanel' : undefined} aria-labelledby={activeIndex >= 0 ? sidePanelTabId(panelId, activeIndex) : undefined}>
     {content}
   </div>;
 
   return <aside ref={aside} className="shell-sidepanel shell-files-panel" aria-label="文件" hidden={hidden}
-    data-layout={layout.split ? 'split' : undefined} onKeyDown={event => {
+    data-layout={layout.split ? 'split' : undefined} data-phone={phone || undefined} onKeyDown={event => {
       // Ctrl/⌘+S anywhere in the panel (its tabs, the tree) saves the shown file; the file view handles its own first.
       if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
@@ -414,7 +424,21 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
         {panel(fileView || <div className="shell-panel-empty"><FileTypeIcon name="file" />
           <p>{treeHidden ? '未打开文件。' : '在左侧文件树中选择文件。'}</p></div>)}
       </div>
-    </div> : <>
+    </div> : phone ? <>
+      {/* The tree's header: its folder over the folder's path, 刷新文件, 关闭文件栏. A file has its own (FileView). */}
+      {active === tree && <header className="file-phone-head">
+        <div className="file-phone-title"><h2>{session?.label ?? '文件'}</h2>{session?.cwd && <span title={session.cwd}>{session.cwd}</span>}</div>
+        {refresh}
+        <button type="button" className="shell-button shell-icon-button" aria-label="关闭文件栏" title="关闭文件栏" onClick={onClose}>
+          <Icon name="close" /></button>
+      </header>}
+      <div id={panelId} className="file-explorer-panel">
+        <div className="file-explorer-body" hidden={active !== tree}>
+          {treeNav || <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}
+        </div>
+        {fileView}
+      </div>
+    </> : <>
       {header(refresh)}
       {panel(<>
         <div className="file-explorer-body" hidden={active !== tree}>

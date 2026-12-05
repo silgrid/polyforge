@@ -16,8 +16,8 @@ import type { HostFile } from './file-edit-fixture.ts';
 declare global {
   interface Window {
     __pfBack?: () => boolean;
-    __saves: { url?: string; name: string; mime: string }[];
-    __saveAnswer: unknown;
+    __fileSaves: { url?: string; name: string; mime: string }[];
+    __fileSaveAnswer: unknown;
   }
 }
 
@@ -25,6 +25,8 @@ const explorer = (page: Page) => page.getByRole('complementary', { name: '文件
 const tree = (page: Page) => explorer(page).getByRole('navigation', { name: '项目文件树' });
 const row = (page: Page, name: string) => tree(page).getByRole('button', { name, exact: true });
 const button = (page: Page, name: string) => explorer(page).getByRole('button', { name, exact: true });
+/** The file's ⋯ (a <summary>, which has no button role). */
+const more = (page: Page) => explorer(page).locator('summary[aria-label="更多操作"]');
 const toolbar = (page: Page) => explorer(page).getByRole('toolbar', { name: '编辑工具' });
 const editor = (page: Page, name: string) => explorer(page).getByRole('textbox', { name: `编辑 ${name}`, exact: true });
 const confirmDiscard = (page: Page) => page.getByRole('dialog', { name: '放弃未保存的修改？' });
@@ -35,12 +37,12 @@ const hostFiles = (): Record<string, HostFile> => ({ 'plan.md': { text: plan }, 
 
 /**
  * The Android app's bridge: platform, version and the back button (mobile-shell.spec.ts), with `saveFile` when `saves`:
- * it records each call and answers window.__saveAnswer.
+ * it records each call and answers window.__fileSaveAnswer.
  */
 async function phoneApp(page: Page, saves: boolean) {
   await page.addInitScript(saves => {
-    window.__saves = [];
-    window.__saveAnswer = { ok: true };
+    window.__fileSaves = [];
+    window.__fileSaveAnswer = { ok: true };
     Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
       platform: 'android', version: '0.3.0-test',
       onBack(listener: () => boolean) {
@@ -49,8 +51,8 @@ async function phoneApp(page: Page, saves: boolean) {
       },
       ...saves ? {
         async saveFile(source: { url?: string }, name: string, mime: string) {
-          window.__saves.push({ url: source.url, name, mime });
-          return window.__saveAnswer;
+          window.__fileSaves.push({ url: source.url, name, mime });
+          return window.__fileSaveAnswer;
         },
       } : {},
     }) });
@@ -74,8 +76,11 @@ async function routeDownloads(page: Page, files: Record<string, HostFile>) {
 
 /** Signs in, opens the seeded Pi session and its files page (the phone app's hidden files tool shown first). */
 async function openFiles(page: Page) {
+  // A stylesheet of this origin's (the page's CSP refuses inline styles).
+  await page.route('**/__test/show-files.css', route => route.fulfill({ contentType: 'text/css',
+    body: ":root[data-shell] .shell-side-tool[data-tool='files'] { display: flex !important; }" }));
   await page.goto('/');
-  await page.addStyleTag({ content: ":root[data-shell] .shell-side-tool[data-tool='files'] { display: flex !important; }" });
+  await page.addStyleTag({ url: '/__test/show-files.css' });
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -127,9 +132,8 @@ test('in the phone app the files page goes tree → file → editor, and back st
   await expect(tree(page)).toBeHidden();
   await expect(explorer(page).getByRole('heading', { name: '计划', level: 1 })).toBeVisible();
   await expect(explorer(page).getByRole('textbox')).toHaveCount(0);
-  for (const name of ['返回文件列表', '编辑', '更多操作']) {
-    const control = await box(button(page, name));
-    expect(control.x + control.width, name).toBeLessThanOrEqual(width);
+  for (const control of await Promise.all([box(button(page, '返回文件列表')), box(button(page, '编辑')), box(more(page))])) {
+    expect(control.x + control.width).toBeLessThanOrEqual(width);
   }
   await shot(page, 'mfiles-02-view');
   expect(await back(page)).toBe(true);
@@ -211,20 +215,21 @@ test('the editor\'s tools keep the keyboard up: 撤销, 重做, 缩进 and 减�
   await expect(input).toBeFocused();
   const tool = (name: string) => toolbar(page).getByRole('button', { name, exact: true });
 
+  // One typed character is one step of the browser's undo (how it groups longer typing is its own).
   await page.keyboard.press('End');
-  await page.keyboard.type(' // 答案');
-  await expect(input).toHaveValue('export const answer = 42; // 答案\n');
+  await page.keyboard.type('!');
+  await expect(input).toHaveValue('export const answer = 42;!\n');
   await tool('撤销').tap();
   await expect(input).toHaveValue('export const answer = 42;\n');
   await expect(input).toBeFocused();
   await tool('重做').tap();
-  await expect(input).toHaveValue('export const answer = 42; // 答案\n');
+  await expect(input).toHaveValue('export const answer = 42;!\n');
   await expect(input).toBeFocused();
   await tool('缩进').tap();
-  await expect(input).toHaveValue(/^[ \t]+export const answer = 42; \/\/ 答案\n$/);
+  await expect(input).toHaveValue(/^[ \t]+export const answer = 42;!\n$/);
   await expect(input).toBeFocused();
   await tool('减少缩进').tap();
-  await expect(input).toHaveValue('export const answer = 42; // 答案\n');
+  await expect(input).toHaveValue('export const answer = 42;!\n');
   await expect(input).toBeFocused();
   await shot(page, 'mfiles-05-tools');
 });
@@ -240,7 +245,7 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await row(page, 'plan.md').tap();
 
   // ⋯: the other view, 下载, 插入到草稿, 复制路径; back closes the menu before it leaves the file.
-  await button(page, '更多操作').tap();
+  await more(page).tap();
   const menu = explorer(page).getByRole('menu', { name: '更多操作' });
   await expect(menu.getByRole('menuitem')).toHaveText(['显示源码', '下载', '插入到草稿', '复制路径']);
   for (const item of await menu.getByRole('menuitem').all()) expect((await box(item)).height).toBeGreaterThanOrEqual(44);
@@ -250,34 +255,34 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await expect(explorer(page).getByRole('heading', { name: 'plan.md', level: 2 })).toBeVisible();
 
   // 显示源码 shows the text read-only; 显示预览 renders it again.
-  await button(page, '更多操作').tap();
+  await more(page).tap();
   await menu.getByRole('menuitem', { name: '显示源码', exact: true }).tap();
   await expect(explorer(page).locator('.file-code')).toContainText('- 第一步');
   await expect(explorer(page).getByRole('textbox')).toHaveCount(0);
-  await button(page, '更多操作').tap();
+  await more(page).tap();
   await menu.getByRole('menuitem', { name: '显示预览', exact: true }).tap();
   await expect(explorer(page).getByRole('heading', { name: '计划', level: 1 })).toBeVisible();
 
-  await button(page, '更多操作').tap();
+  await more(page).tap();
   await menu.getByRole('menuitem', { name: '下载', exact: true }).tap();
-  await expect.poll(() => page.evaluate(() => window.__saves)).toEqual([
+  await expect.poll(() => page.evaluate(() => window.__fileSaves)).toEqual([
     { url: `/api/sessions/seed-pi/file-download?${new URLSearchParams({ path: 'plan.md' })}`, name: 'plan.md', mime: '' },
   ]);
   // The app tells (Android's 「已存到「下载」 · 打开」, the iPhone's share sheet): the page adds nothing.
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
   await expect(explorer(page).getByText('已开始下载')).toHaveCount(0);
 
-  await page.evaluate(() => { window.__saveAnswer = { ok: false, code: 'failed', message: '无法写入文件，未能保存。' }; });
-  await button(page, '更多操作').tap();
+  await page.evaluate(() => { window.__fileSaveAnswer = { ok: false, code: 'failed', message: '无法写入文件，未能保存。' }; });
+  await more(page).tap();
   await menu.getByRole('menuitem', { name: '下载', exact: true }).tap();
   await expect(explorer(page).getByRole('alert')).toHaveText('无法下载 plan.md：无法写入文件，未能保存。');
   await expect(explorer(page).getByRole('alert')).toBeInViewport();
   await shot(page, 'mfiles-07-save-failed');
   // A closed share sheet says nothing.
-  await page.evaluate(() => { window.__saveAnswer = { ok: false, code: 'cancelled', message: '已取消。' }; });
-  await button(page, '更多操作').tap();
+  await page.evaluate(() => { window.__fileSaveAnswer = { ok: false, code: 'cancelled', message: '已取消。' }; });
+  await more(page).tap();
   await menu.getByRole('menuitem', { name: '下载', exact: true }).tap();
-  await expect.poll(() => page.evaluate(() => window.__saves.length)).toBe(3);
+  await expect.poll(() => page.evaluate(() => window.__fileSaves.length)).toBe(3);
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
   expect(downloads).toBe(0);
 });
@@ -288,7 +293,7 @@ test('in a phone\'s browser 「⋯ → 下载」 hands the file to the browser\'
   await routeDownloads(page, files);
   await openFiles(page);
   await row(page, 'plan.md').tap();
-  await button(page, '更多操作').tap();
+  await more(page).tap();
   const [download] = await Promise.all([page.waitForEvent('download'),
     explorer(page).getByRole('menu', { name: '更多操作' }).getByRole('menuitem', { name: '下载', exact: true }).tap()]);
   expect(download.suggestedFilename()).toBe('plan.md');
