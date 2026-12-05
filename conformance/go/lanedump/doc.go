@@ -11,9 +11,13 @@
 // The cases are the built-in lanes under workflows/, the WFC fixtures
 // under internal/common/workflow/testdata/, and the synthetic lanes of
 // conformance/golden/workflows/load-cases.json (written by
-// packages/pf-core/scripts/gen-lane-cases.ts). The outputs are
+// packages/pf-core/scripts/gen-lane-cases.ts). The dumps,
 // conformance/golden/workflows/load-dumps.txt (one `<case>\t<json>` line
-// each) and conformance/tables/workflow-func-vectors.json, written by
+// each), are the TS loader's since dev.30 (packages/pf-core/test/
+// workflow-dumps.test.ts records them); this package holds the Go loader to
+// them case by case, a YAML syntax error compared up to its "yaml: " (npm
+// yaml words it since dev.30 COMPAT) and the cases of goDiverges apart.
+// conformance/tables/workflow-func-vectors.json is written by
 // `PF_WRITE_LANE_DUMPS=1 GOWORK=off go test ./conformance/go/lanedump` and
 // pinned by the same test without the switch. With PF_LANE_DUMP_IN set the
 // test instead dumps the cases of that file into PF_LANE_DUMP_OUT (the
