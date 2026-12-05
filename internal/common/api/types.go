@@ -44,6 +44,10 @@ type WorkItem struct {
 	// epic 3/3): this ticket's own queue state only. Omitted when a reader
 	// or a hub that predates it has no evidence; never a hub main status.
 	LeaseProjection *LeaseProjection `json:"landing_lock,omitempty"`
+	// LanePin is the work item's pinned lane (polyforge#286 dev.31, the
+	// workflow registry, workflows.go): omitted when none was written, and
+	// by an AIHub or a store that predates it.
+	LanePin *LanePin `json:"lane_pin,omitempty"`
 }
 
 // WorkItemSummary is one row of the work-item summary list (GET
@@ -62,13 +66,21 @@ type WorkItemSummary struct {
 	Status      string  `json:"status"`
 	Priority    string  `json:"priority"`
 	ParentID    *string `json:"parent_id"`
-	BundleName  *string `json:"bundle_name"`
-	CreatedAt   string  `json:"created_at"`
-	UpdatedAt   string  `json:"updated_at"`
-	ClosedAt    *string `json:"closed_at"`
+	// Reporter and Assignee (polyforge#286 dev.31) say whose work item it
+	// is — what ?mine= narrows by.
+	Reporter   string  `json:"reporter"`
+	Assignee   *string `json:"assignee"`
+	BundleName *string `json:"bundle_name"`
+	CreatedAt  string  `json:"created_at"`
+	UpdatedAt  string  `json:"updated_at"`
+	ClosedAt   *string `json:"closed_at"`
 	// SessionFingerprint is the public handle of the work item's current
-	// session (omitted without one) — never the secret or its hash.
+	// session (omitted without one) — never the secret or its hash;
+	// SessionMachine and SessionStartedAt (dev.31) are where and since when
+	// that session runs.
 	SessionFingerprint string           `json:"session_fingerprint,omitempty"`
+	SessionMachine     string           `json:"session_machine,omitempty"`
+	SessionStartedAt   string           `json:"session_started_at,omitempty"`
 	LeaseProjection    *LeaseProjection `json:"landing_lock,omitempty"`
 	// WaitingFor is the full list's derived waiting_for: the unfinished
 	// blockers of a queued work item (omitted when it waits on nobody).
@@ -350,6 +362,10 @@ type MachineHeartbeat struct {
 	Role       string          `json:"role,omitempty"`
 	Force      bool            `json:"force,omitempty"`
 	Capability *CapabilityCard `json:"capability,omitempty"`
+	// Live is the station's live summary (fleet.go, polyforge#286 dev.31):
+	// sent only to an AIHub whose heartbeat answer carried
+	// TelemetryVersion; absent = this machine reports none.
+	Live *MachineLive `json:"live,omitempty"`
 }
 
 // MachineHeartbeatResult is the heartbeat answer (the daemon heartbeats
@@ -367,6 +383,9 @@ type MachineHeartbeatResult struct {
 	Superseded         bool   `json:"superseded,omitempty"`
 	SupersededBy       string `json:"superseded_by,omitempty"`
 	InteractiveRefused string `json:"interactive_refused,omitempty"`
+	// TelemetryVersion (fleet.go): this AIHub keeps the live summary a
+	// heartbeat carries; absent (an older AIHub) = send none.
+	TelemetryVersion int `json:"telemetry_version,omitempty"`
 }
 
 // MachineStatus is one GET /api/v1/machines row (admin read face): the
@@ -430,6 +449,11 @@ type SessionClaimRequest struct {
 	WorkItemID string `json:"work_item_id"`
 	SessionID  string `json:"session_id"`
 	MachineID  string `json:"machine_id"`
+	// LanePin (polyforge#286 dev.31) backfills the pin of a work item
+	// created without one: written inside the claim's own transaction
+	// only on its FIRST claim and only while the work item has no pin
+	// (validated as a create's pin); otherwise ignored.
+	LanePin *LanePin `json:"lane_pin,omitempty"`
 }
 
 // ForceEndSessionRequest is the admin/maintainer force-end body (reason

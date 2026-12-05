@@ -4,7 +4,7 @@
 // declares them). The request bodies the client shares with AIHub are
 // @polyforge/pf-core/contract's api types.
 
-import { go, type GoType } from '../contract/index.ts';
+import { api, go, type GoType } from '../contract/index.ts';
 
 /** The work-item create body. */
 export interface CreateWorkItemRequest {
@@ -23,6 +23,8 @@ export interface CreateWorkItemRequest {
   after?: string[] | null;
   /** needs bundle_name: refuse the create while another of the project's work items on the bundle is unfinished */
   exclusive?: boolean;
+  /** the pinned lane (polyforge#286 dev.31): its name is bundle_name; a public pin must be the project's current install */
+  lane_pin?: api.LanePin | null;
 }
 export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('aihubclient.CreateWorkItemRequest', () => [
   go.field('project', go.string),
@@ -37,6 +39,7 @@ export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('a
   go.field('repo_inventory', go.raw, 'omitempty'),
   go.field('after', go.slice(go.string), 'omitempty'),
   go.field('exclusive', go.bool, 'omitempty'),
+  go.field('lane_pin', go.ptr(api.LanePin), 'omitempty'),
 ]);
 
 /** One entry of a work item's event history (`?include=events`). */
@@ -68,6 +71,24 @@ export interface WorkItemFilter {
   attrs?: string[] | null;
   limit?: number;
   after?: string;
+  /**
+   * the caller's own work items (polyforge#286 dev.31): reported, assigned,
+   * ran or any. The answer echoes it in its "mine" field; an AIHub before
+   * it ignores the parameter and echoes nothing — the caller refuses then.
+   */
+  mine?: string;
+}
+
+/**
+ * A GET /api/v1/fleet/live query (polyforge#286 dev.31): empty fields are
+ * left off. project narrows the jobs to one project (name or id), mine to
+ * the caller's own (as WorkItemFilter.mine, echoed alike), machine to one
+ * machine id.
+ */
+export interface FleetLiveQuery {
+  project?: string;
+  mine?: string;
+  machine?: string;
 }
 
 /** One lease acquisition cycle the station owns; the grant token is deliberately absent. */

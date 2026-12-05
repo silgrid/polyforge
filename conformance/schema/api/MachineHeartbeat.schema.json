@@ -18,6 +18,16 @@
     "launcher": {
       "type": "string"
     },
+    "live": {
+      "anyOf": [
+        {
+          "$ref": "MachineLive.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "live_wi_ids": {
       "items": {
         "type": "string"

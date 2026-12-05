@@ -102,9 +102,10 @@ export const QueueSummaryRow: GoType<QueueSummaryRow> = go.struct<QueueSummaryRo
 export function summaryRow(it: WIView): QueueSummaryRow {
   return {
     id: it.id ?? '', slug: it.slug ?? '', seq: it.seq ?? 0, project: it.project ?? '', goal: it.goal ?? '', status: it.status ?? '',
-    priority: it.priority ?? '', parent_id: it.parent_id ?? null, bundle_name: it.bundle_name ?? null, created_at: it.created_at ?? '',
-    updated_at: it.updated_at ?? '', closed_at: it.closed_at ?? null, session_fingerprint: it.session_fingerprint ?? '',
-    landing_lock: it.landing_lock ?? null, waiting_for: it.waiting_for ?? null, content_facts: contentFacts(it), child_count: it.child_count ?? 0,
+    priority: it.priority ?? '', parent_id: it.parent_id ?? null, reporter: it.reporter ?? '', assignee: it.assignee ?? null,
+    bundle_name: it.bundle_name ?? null, created_at: it.created_at ?? '', updated_at: it.updated_at ?? '', closed_at: it.closed_at ?? null,
+    session_fingerprint: it.session_fingerprint ?? '', session_machine: it.session_machine ?? '',
+    session_started_at: it.session_started_at ?? '', landing_lock: it.landing_lock ?? null, waiting_for: it.waiting_for ?? null, content_facts: contentFacts(it), child_count: it.child_count ?? 0,
     acceptance_missing: it.acceptance_missing ?? false, analysis_missing: it.analysis_missing ?? false,
     analysis_unconfirmed: it.analysis_unconfirmed ?? false, child_failed: it.child_failed ?? false, cell: it.cell ?? '',
   };

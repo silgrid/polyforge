@@ -264,7 +264,13 @@ before a failed one is production state `partial`, still a
 failure. Every run, one target or several, refuses a target running a
 foreign version line — a running version with a pre-release suffix this
 repo has no tag for (another fork's build): its schema and rollback are
-unknown here, so it is handled by hand (`not_changed`).
+unknown here, so it is handled by hand (`not_changed`). The one exception
+is a development version (`vX.Y.Z-dev.N`, this repository's own channel)
+deployed by hand before `release.sh --channel dev` existed (the shared
+AIHubs' v0.3.0-dev.25): `--running-image <image ID>` names the image the
+container must run, from that deploy's record, and any other image refuses
+(transition, deleted once no shared AIHub runs such a build). A dev release
+carries its tag, so it passes like any release.
 
 Both procedures check their machine before anything is published.
 `release.sh` runs a preflight after computing the version and before its
@@ -300,8 +306,12 @@ retired `v2.4.0`…`v2.20.x` dirs below the running version. An ordinary
 downgrade (`v0.3.0` → `v0.2.4`, `v0.2.2` → `v0.2.0`, `v2.20.22` → `v0.1.9`) still needs
 `--force` and is still refused across a schema change. A
 `deploy/sql/<version>` dir runs only when the target tag is that version
-or later: a pre-release target (`v0.3.0-dev.N`) sorts below `v0.3.0`, so
-it would skip `deploy/sql/v0.3.0` — deploy the AIHub at the release tag.
+or later: a pre-release target sorts below its core release, so
+`v0.3.0-<name>.N` skips `deploy/sql/v0.3.0`. A development target
+`vX.Y.Z-dev.N` is the exception: a dev build carries the schema its core
+release is building, so when the running version is below `vX.Y.Z` and the
+target's tree has `deploy/sql/vX.Y.Z`, that dir (read from the target's
+tree) is one more candidate, and its probe decides like every other's.
 
 A suffixed release version `vX.Y.Z-<name>.N` is ordered by SemVer 2.0
 precedence wherever the product compares versions — `deploy.sh`'s
@@ -379,6 +389,38 @@ how a failed run resumes are in
 [tools/release/README.md](../../tools/release/README.md) (in Chinese). The
 one-line installer's local development channel this section used to
 describe is removed together with the host-installed `pf`.
+
+The shared AIHub of a development version does not come from
+`dev-release.sh`: `.polyforge/release.sh --channel dev --version
+vX.Y.Z-dev.N --commit <sha>` releases it, and `.polyforge/deploy.sh`
+deploys it like any release — still the only two entry points. The dev
+release publishes what a formal release does (the annotated tag, the image
+`ghcr.io/silgrid/polyforge-aihub:<tag>`, a GitHub release with the same
+three assets, marked a pre-release) and runs the same checks, except three
+that belong to the formal main line: it reads no green-batch pins (its notes
+say its test evidence is the dev channel's own release gates), it runs no
+PR-only check (the dev line's first parents are lane merges), and its
+version is `--version`, which must rank above every other dev tag and every
+plain tag of the unified line on origin. Its release object is `--commit`:
+a clean release worktree detached at that commit, the commit already on a
+branch of origin (a tag push would publish it otherwise); the binary is
+built from `git archive` of the commit. Publishing is public and cannot be
+undone: `--dry-run` runs every check and the build and stops before the
+claim, printing what it would publish; a real run needs `--confirm <the
+version again>`. The formal path never reads a dev tag, and `--verify`
+audits formal releases only.
+
+A deploy deletes a backup only by name (owner ruling 2026-12-05): step 5
+keeps `BACKUP_KEEP` verified `aihub-backup-*` directories on the server and
+locally (default 3; `all` keeps every one, set in the environment or the
+deploy configuration file), and when the plan would delete any, the plan —
+`--dry-run` included — lists them with the exact `--confirm-prune
+<name>,...` flag, and a real deploy refuses before any change until that
+flag names each one; step 5 then deletes only directories of that
+confirmed plan. For a target from v0.3.0-dev.30 on, the plan also names the
+AIHub's own snapshots under `<data>/backups` that its next `pf backup` would
+remove (the AIHub keeps the newest `--backup-keep`, default 3); the deploy
+itself takes and removes none.
 
 ## The test gate
 
