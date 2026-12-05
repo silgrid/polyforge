@@ -17,11 +17,6 @@ function rfc3339Nano(t: Date): string {
   return gostd.formatRFC3339NanoUTC(BigInt(t.getTime()) * 1_000_000n);
 }
 
-/** Go's sort.Strings order: byte-wise (UTF-8) comparison. */
-function byteCompare(a: string, b: string): number {
-  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
-}
-
 /** Whether a step spec declares something to hold (Go: Resources non-nil and Heavy() or any lock). */
 function declares(r: workflow.Resources | null | undefined): r is workflow.Resources {
   return r !== null && r !== undefined && (r.heavy() || (r.locks ?? []).length > 0);
@@ -113,7 +108,7 @@ export async function priority(d: DriverCore): Promise<string> {
 export async function takeMergeLocks(d: DriverCore, signal: AbortSignal, keys: readonly string[]): Promise<() => void> {
   const forge = d.cfg.forge ?? null;
   if (forge === null) throw new Error('this daemon has no forge binding: the per-repo merge lock cannot be taken');
-  const ordered = [...new Set(keys)].sort(byteCompare);
+  const ordered = [...new Set(keys)].sort(gostd.compareGo);
   const held: (() => void)[] = [];
   const release = (): void => {
     for (let i = held.length - 1; i >= 0; i--) held[i]!();

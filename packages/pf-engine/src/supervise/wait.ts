@@ -79,22 +79,6 @@ export function isBashTool(name: string): boolean {
   return /^[bB][aA][sSſ][hH]$/u.test(name);
 }
 
-/** strings.Fields: the words between runs of Go white space. */
-function goFields(s: string): string[] {
-  const out: string[] = [];
-  let word = '';
-  for (const ch of s) {
-    if (gostd.isGoSpace(ch.codePointAt(0)!)) {
-      if (word !== '') out.push(word);
-      word = '';
-    } else {
-      word += ch;
-    }
-  }
-  if (word !== '') out.push(word);
-  return out;
-}
-
 /**
  * Go: leadingSleep — the duration (ns, Go's time.Duration) of a command that
  * starts with `sleep <N>`: N is a non-negative decimal number with an optional
@@ -127,7 +111,7 @@ export function leadingSleep(cmd: string): bigint | null {
     }
     rest = rest.slice(0, i);
   }
-  const ops = goFields(rest);
+  const ops = gostd.fields(rest);
   if (ops.length === 0) return null;
   let secs = 0;
   for (const op of ops) {

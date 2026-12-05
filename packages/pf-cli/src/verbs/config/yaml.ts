@@ -19,7 +19,7 @@ import * as gostd from '@polyforge/pf-core/gostd';
 import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';
 import { checkExpectation, expectsAbsent, type ConfigExpectation } from './cas.ts';
-import { put, readErrorText, sha256Hex } from './common.ts';
+import { put, sha256Hex } from './common.ts';
 import { configDaemon, type ConfigScope } from './scope.ts';
 import { loadConfigView } from './view.ts';
 import { dirProjects } from '../../shared/mapping.ts';
@@ -52,7 +52,7 @@ export async function runWorkspaceWrite(cli: CliContext, sc: ConfigScope, set: b
   try {
     old = gostd.readGoText(path);
   } catch (err) {
-    if ((err as { code?: string }).code !== 'ENOENT') throw new Error(`workspace ${path}: ${readErrorText(path, err)}`);
+    if ((err as { code?: string }).code !== 'ENOENT') throw new Error(`workspace ${path}: ${gostd.readFileError(path, err).message}`);
     oldExists = false;
   }
   // unsetting a key of a yaml that does not exist writes nothing (no empty file is made)

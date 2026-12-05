@@ -11,7 +11,7 @@
 
 import { DefaultTierName, isPlaceholder, loadWorkspaceYAML, bundles, parseCandidate, type Catalog, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import { LaneSet } from '@polyforge/pf-core/workflow';
-import { byteCompare } from './gofs.ts';
+import { compareGo } from '@polyforge/pf-core/gostd';
 import type { DoctorRun } from './ladder.ts';
 import { capRows, type Row } from './report.ts';
 
@@ -77,11 +77,11 @@ export function stepTiersCatalogCheck(r: DoctorRun): Row {
       }
       for (const lane of lanes.values()) for (const tier of lane.defaults?.tiers?.keys() ?? []) laneTiers.add(tier);
     }
-    const extra = [...catalog.keys()].filter((t) => t !== DefaultTierName && !laneTiers.has(t)).sort(byteCompare);
+    const extra = [...catalog.keys()].filter((t) => t !== DefaultTierName && !laneTiers.has(t)).sort(compareGo);
     if (extra.length > 0) info = `; catalog tier(s) no installed lane declares (information only, never a warn): ${extra.join(', ')}`;
   }
   if (warns.length > 0) {
-    warns.sort(byteCompare);
+    warns.sort(compareGo);
     return [
       'warn',
       `${warns.length} of ${checked} user-written candidate(s) are not in the [step_tiers] catalog: ${capRows(warns).join(', ')} — a warn, never a fail (a workspace's own list outranks the catalog and still runs; the catalog is the Host's tier layer, not an admission rule): add each with \`pf config set step_tiers.<tier> '["…"]' --host\`, or drop the yaml entry to let the catalog govern${info}`,

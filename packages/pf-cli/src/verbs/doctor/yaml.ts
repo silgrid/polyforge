@@ -20,7 +20,7 @@ import {
 } from '@polyforge/pf-core/config';
 import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import { extensionsPointer } from '../../kernel/command.ts';
-import { byteCompare } from './gofs.ts';
+import { compareGo } from '@polyforge/pf-core/gostd';
 import { capRows, type Row } from './report.ts';
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -43,7 +43,7 @@ function bundlesOf(set: LaneSet): ReturnType<typeof bundles> {
 export function workspaceYamlCheck(m: Plan, dirs: Map<string, string[]> | null, catalog: Catalog, workflowsDir: string, daemonUp: boolean): Row {
   const fails: string[] = [];
   const { bad } = bundlesOf(new LaneSet(workflowsDir, ''));
-  const badBundles = [...bad].map(([name, err]) => `bundle ${name}: ${errText(err)}`).sort(byteCompare);
+  const badBundles = [...bad].map(([name, err]) => `bundle ${name}: ${errText(err)}`).sort(compareGo);
   let present = 0;
   let withSteps = 0;
   const stale: string[] = [];
@@ -94,7 +94,7 @@ export function workspaceYamlCheck(m: Plan, dirs: Map<string, string[]> | null, 
       stale.push(pathFor(ws) + ': ' + k);
     }
     const { lanes } = bundlesOf(set);
-    const names = [...lanes.keys()].sort(byteCompare);
+    const names = [...lanes.keys()].sort(compareGo);
     for (const project of m.projectsOf(ws) ?? []) {
       for (const name of names) {
         for (const r of resolveSteps(name, lanes.get(name)!, cfg, project, null, catalog) ?? []) {

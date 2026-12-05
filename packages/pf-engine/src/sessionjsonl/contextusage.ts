@@ -7,8 +7,8 @@
 import { open } from 'node:fs/promises';
 import { compact, decode, go, GoRawJSON, marshal, type GoType, type protocol } from '@polyforge/pf-core/contract';
 import { type GoInt } from '@polyforge/pf-core/capsule';
-import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
-import { fixDecoded, goBytes, goInt, goLen, goString, goTrimSpace, int64, int64OfFloat, rawOf } from './goio.ts';
+import { decodeGoString, goLen, encodeGoString, parseRFC3339Nano, trimSpace } from '@polyforge/pf-core/gostd';
+import { fixDecoded, goInt, int64, int64OfFloat, rawOf } from './goio.ts';
 
 /**
  * The context-window usage a transcript shows: the tokens the conversation
@@ -449,7 +449,7 @@ export class ContextReader {
    * string (its bytes are gostd.encodeGoString's).
    */
   feed(line: Uint8Array | string): Context {
-    this.#foldLine(typeof line === 'string' ? goBytes(line) : line);
+    this.#foldLine(typeof line === 'string' ? encodeGoString(line) : line);
     return this.#fold.context();
   }
 
@@ -478,7 +478,7 @@ export class ContextReader {
   }
 
   #foldLine(line: Uint8Array): void {
-    const text = goTrimSpace(goString(line));
+    const text = trimSpace(decodeGoString(line));
     if (text === '' || text[0] !== '{') return;
     const rec = recordOf(text);
     if (rec) this.#fold.add(rec);

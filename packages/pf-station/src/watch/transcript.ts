@@ -24,7 +24,7 @@ import { timeline } from '@polyforge/pf-engine/sessionjsonl';
 import { stepOriginRefusal } from '../guard/index.ts';
 import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { contextOf, type WatchCtx, type WatchDeps } from './deps.ts';
-import { parseInt64, pidAlive, queryGet, queryValues, stepDispatchLive, wireInt } from './util.ts';
+import { pidAlive, queryGet, queryValues, stepDispatchLive, wireInt } from './util.ts';
 
 /** Go strconv.Quote (fmt %q), on Go's own Unicode tables. */
 const goQuote = gostd.goQuote;
@@ -75,7 +75,7 @@ export function parseTranscriptQuery(v: Map<string, string[]>): [TranscriptQuery
   const num = (key: string, min: bigint, max: bigint): [bigint | null, Error | null] => {
     const s = queryGet(v, key);
     if (s === '') return [null, null];
-    const n = parseInt64(s);
+    const n = gostd.parseInt64(s);
     if (n === null || n < min || n > max) return [null, new Error(`${key}=${goQuote(s)}: want an integer in [${min}, ${max}]`)];
     return [n, null];
   };
@@ -146,7 +146,7 @@ export async function transcriptCapsule(ctx: WatchCtx, wi: string, item: api.Wor
   } catch {
     throw new PfError(ERROR_CODES.ErrCoreNotFound, `work item ${wi}: project ${goQuote(item.project)} is not mapped on this machine`);
   }
-  const dir = goJoin(ws, 'capsules', ctx.fns.pathName(item.slug, wi));
+  const dir = gostd.join(ws, 'capsules', ctx.fns.pathName(item.slug, wi));
   let isDir = false;
   try {
     isDir = (await stat(dir)).isDirectory();
@@ -196,7 +196,7 @@ export async function readTranscript(dir: string, live: LiveFn | null, running: 
     entries = await capsule.readSpawnJournal(dir);
   } catch (e) {
     const path = join(dir, capsule.DirRuntimeState, capsule.SpawnJournalFile);
-    throw new Error(`transcript: the capsule spawn journal is unreadable: ${readFileErrorText(path, e)}`, { cause: e });
+    throw new Error(`transcript: the capsule spawn journal is unreadable: ${gostd.readFileError(path, e).message}`, { cause: e });
   }
   if (entries.length === 0) return ans;
   const latest = entries.length - 1;
@@ -329,7 +329,7 @@ export function dispatchStart(e: Journal): bigint | null {
 export async function capsuleTranscript(dir: string, e: Journal): Promise<string> {
   const transcript = e.transcript ?? '';
   if (transcript === '') return '';
-  const base = goBase(transcript);
+  const base = gostd.base(transcript);
   if (base === '.' || base === '..' || base === '/') return '';
   const sess = join(dir, capsule.DirSession);
   try {
@@ -357,44 +357,4 @@ async function isRegularFile(p: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/** filepath.Base: the last element, trailing slashes dropped; "." for "", "/" for slashes only. */
-function goBase(p: string): string {
-  if (p === '') return '.';
-  let s = p;
-  while (s.length > 0 && s.endsWith('/')) s = s.slice(0, -1);
-  if (s === '') return '/';
-  return s.slice(s.lastIndexOf('/') + 1);
-}
-
-/** filepath.Join: path.join without the trailing slash Node keeps from the last element. */
-function goJoin(...parts: string[]): string {
-  const j = join(...parts);
-  return j.length > 1 && j.endsWith('/') ? j.slice(0, -1) : j;
-}
-
-/** glibc strerror texts (Go syscall.Errno.Error on linux) of the errors os.ReadFile can meet. */
-const STRERROR: Readonly<Record<string, string>> = {
-  EACCES: 'permission denied',
-  EPERM: 'operation not permitted',
-  EISDIR: 'is a directory',
-  ENOTDIR: 'not a directory',
-  ELOOP: 'too many levels of symbolic links',
-  ENAMETOOLONG: 'file name too long',
-  EIO: 'input/output error',
-  EMFILE: 'too many open files',
-  ENFILE: 'too many open files in system',
-  ENXIO: 'no such device or address',
-  EINVAL: 'invalid argument',
-};
-
-/**
- * os.ReadFile's *fs.PathError text: a directory fails at the read (`read <path>: is a directory`), anything else at
- * the open (`open <path>: <strerror>`); an errno outside STRERROR keeps Node's message.
- */
-function readFileErrorText(path: string, err: unknown): string {
-  const code = (err as NodeJS.ErrnoException | null)?.code ?? '';
-  const text = STRERROR[code] ?? (err instanceof Error ? err.message : String(err));
-  return `${code === 'EISDIR' ? 'read' : 'open'} ${path}: ${text}`;
 }

@@ -171,6 +171,11 @@ export function trimRightASCII(s: string, cutset: string): string {
   return s.slice(0, end);
 }
 
+/** strings.Fields: the runs of non-space characters. */
+export function fields(s: string): string[] {
+  return s.split(/[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/).filter((x) => x !== '');
+}
+
 /** strings.ContainsAny. */
 export function containsAny(s: string, chars: string): boolean {
   for (const c of chars) if (s.includes(c)) return true;
@@ -283,7 +288,7 @@ function hexPad(n: number, w: number): string {
 export const compareGo: (a: string, b: string) => number = compareKeys;
 
 /** sort.Strings on a copy. */
-export function sortedGo(list: readonly string[]): string[] {
+export function sortedGo(list: Iterable<string>): string[] {
   return [...list].sort(compareGo);
 }
 

@@ -33,9 +33,7 @@ import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import {
-  GoPathError,
   SharedDir,
-  isNotExist,
   readDefinition,
   readSkill,
   renderDefinition,
@@ -73,13 +71,6 @@ function wrap(prefix: string, err: unknown): Error {
 /** A Go string's text: a byte string decoded (invalid UTF-8 as U+FFFD), a string as is. */
 function goText(s: workflow.GoStr | Uint8Array): string {
   return typeof s === 'string' ? s : new TextDecoder().decode(s);
-}
-
-/** A Node fs failure as Go's *PathError text (`<op> <path>: <errno text>`). */
-function pathError(op: string, path: string, e: unknown): Error {
-  const err = e as NodeJS.ErrnoException;
-  if (typeof err?.code !== 'string') return e instanceof Error ? e : new Error(String(e));
-  return new GoPathError(err.syscall === 'read' ? 'read' : op, path, err.code, err.errno);
 }
 
 /** Writes one line to the station's stderr (Go: fmt.Fprintf(os.Stderr, …)). */
@@ -1038,7 +1029,7 @@ export async function stepHeader(bundleDir: string): Promise<string> {
     try {
       raw = await readFile(path);
     } catch (e) {
-      throw wrap(`the step header ${SharedDir}/${name}.md: `, pathError('open', path, e));
+      throw wrap(`the step header ${SharedDir}/${name}.md: `, gostd.fsError('open', path, e));
     }
     parts.push(gostd.trimSpace(goText(raw)));
   }
@@ -1060,7 +1051,7 @@ export async function readStepDefinition(
   try {
     def = readDefinition(bundleDir, stepID, vars ?? null, params ?? null);
   } catch (e) {
-    if (isNotExist(e)) {
+    if (gostd.isNotExist(e)) {
       throw wrap(
         `driver: step definition for ${gostd.goQuote(stepID)} unreadable (expected ${dirStepDefs + '/' + stepID + '.md'} under the bundle, or ${'../' + SharedDir + '/' + dirStepDefs + '/' + stepID + '.md'} beside it): `,
         e,

@@ -12,9 +12,8 @@ import { api, go, type GoType } from '@polyforge/pf-core/contract';
 import { dataDir } from '@polyforge/pf-core/config';
 import { privateKeyFromSeed, publicKeyRaw } from '@polyforge/pf-core/machinesign';
 import { parseCommandArgs, subFlags, type Verb } from '../../kernel/index.ts';
-import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
+import { goQuote, readFileError, trimSpace } from '@polyforge/pf-core/gostd';
 import { finish, finishAs, finishLine, finishOrRaw, itemList, printJSON } from '../../render/index.ts';
-import { errnoText } from '../../transport/index.ts';
 import {
   apiKeysCreate, apiKeysList, apiKeysRevoke, backup, machinesList, machinesRekey, usersCreate, usersGet, usersList, usersPatch, usersSearch, whoami,
 } from './ops.ts';
@@ -180,8 +179,7 @@ export function publicKeyFromFile(path: string): string {
   try {
     raw = readFileSync(path);
   } catch (e) {
-    const code = (e as NodeJS.ErrnoException).code;
-    throw new Error(`read ${path}: ${code === 'EISDIR' ? `read ${path}: is a directory` : `open ${path}: ${errnoText(code)}`}`, { cause: e });
+    throw new Error(`read ${path}: ${readFileError(path, e).message}`, { cause: e });
   }
   const text = trimSpace(raw.toString('utf8'));
   if (/^(?:[0-9a-fA-F]{2})*$/.test(text) && text.length === 64) return publicKeyRaw(privateKeyFromSeed(Buffer.from(text, 'hex'))).toString('base64');

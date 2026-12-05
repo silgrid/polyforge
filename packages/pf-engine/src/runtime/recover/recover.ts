@@ -464,7 +464,7 @@ export const blockedReasonNoteMax = 500;
 /** blockedWorkflowNote (recover.go:541): the hub note of a workflow the driver parked blocked. */
 export async function blockedWorkflowNote(capsuleDir: string): Promise<string> {
   const note = 'workflow blocked: the owner holds the next move (resume / cancel)';
-  let reason = goTrimSpace((await capsuleExecution(capsuleDir)).blocked_reason ?? '');
+  let reason = gostd.trimSpace((await capsuleExecution(capsuleDir)).blocked_reason ?? '');
   if (reason === '') return note;
   const rs = [...reason];
   if (rs.length > blockedReasonNoteMax) reason = rs.slice(0, blockedReasonNoteMax).join('') + '…';
@@ -604,7 +604,7 @@ export function stepEnded(r: Runtime, wi: string): (signal: AbortSignal) => Prom
 export async function sweepStepEscapees(r: Runtime, wi: string): Promise<Error | null> {
   const { report, err } = await cleanup({ wiID: wi, daemonID: r.cfg.machineID ?? '' }, recoverSeams.cleanupBoundMs);
   if (err !== null) {
-    logf(`runtime: ${wi}: step-end escapee sweep incomplete: ${err.message} (warnings: ${goStrings(report.warnings)})`);
+    logf(`runtime: ${wi}: step-end escapee sweep incomplete: ${err.message} (warnings: ${gostd.goList(report.warnings ?? [])})`);
     return new WrappedError('step-end escapee sweep incomplete: ', err);
   }
   return null;
@@ -753,7 +753,7 @@ export async function killAgentTree(r: Runtime, j: JobCore): Promise<void> {
     daemonID: r.cfg.machineID ?? '',
     capsuleDir: j.capsuleDir,
   }, recoverSeams.cleanupBoundMs);
-  if (err !== null) logf(`runtime: ${j.wi}: agent tree cleanup incomplete: ${err.message} (warnings: ${goStrings(report.warnings)})`);
+  if (err !== null) logf(`runtime: ${j.wi}: agent tree cleanup incomplete: ${err.message} (warnings: ${gostd.goList(report.warnings ?? [])})`);
   r.tokens?.revokeWI(j.wi);
 }
 
@@ -789,16 +789,6 @@ export function errText(err: unknown): string {
 
 export function asErr(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
-}
-
-/** Go's %v of a []string. */
-function goStrings(xs: readonly string[] | null | undefined): string {
-  return '[' + (xs ?? []).join(' ') + ']';
-}
-
-/** strings.TrimSpace (ASCII and Unicode white space at both ends). */
-function goTrimSpace(s: string): string {
-  return s.replace(/^[\s\u0085]+|[\s\u0085]+$/gu, '');
 }
 
 function sleep(ms: number): Promise<void> {

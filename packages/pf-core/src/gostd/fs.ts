@@ -18,7 +18,7 @@ import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { decodeGoString, fsPath } from './text.ts';
-import { GoOSError, errnoCode, linkError, pathError } from './oserr.ts';
+import { GoOSError, errnoCode, linkError, pathError, readFileError } from './oserr.ts';
 import { clean } from './filepath.ts';
 
 /** os.Lstat (throws Go's "lstat <path>: …"). */
@@ -49,8 +49,16 @@ export function readFile(p: string): Buffer {
   try {
     return fs.readFileSync(fsPath(p));
   } catch (err) {
-    const syscall = (err as { syscall?: unknown }).syscall;
-    throw pathError(syscall === 'read' ? 'read' : 'open', p, err);
+    throw readFileError(p, err);
+  }
+}
+
+/** os.ReadFile on fs/promises (throws Go's "open <path>: …" or "read <path>: …"). */
+export async function readFileAsync(p: string): Promise<Buffer> {
+  try {
+    return await fsp.readFile(fsPath(p));
+  } catch (err) {
+    throw readFileError(p, err);
   }
 }
 

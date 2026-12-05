@@ -28,9 +28,9 @@ import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import { StepCallsJSONL, type GoInt } from '@polyforge/pf-core/capsule';
-import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
+import { decodeGoString, encodeGoString, formatRFC3339NanoUTC, writeAllAsync, isNotExist, trimSpace, pathError } from '@polyforge/pf-core/gostd';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { GoPathError, KeyedLock, big, checkAny, goBytes, goInt, goString, goTrimSpace, int64, isNotExist, normalizeDecoded, scanLines, writeAll } from '../sessionjsonl/goio.ts';
+import { KeyedLock, big, checkAny, goInt, int64, normalizeDecoded, scanLines } from '../sessionjsonl/goio.ts';
 import { Op } from './ops.ts';
 import { VerbHandoff } from './handoff.ts';
 
@@ -184,20 +184,20 @@ export async function append(capsuleDir: string, l: LineInit, opts: AppendOption
     const out: Line = { ...l, seq: goInt(int64(seq + 1n)), at: l.at ? l.at : stampOf((opts.now ?? (() => new Date()))()) };
     let raw: Buffer;
     try {
-      raw = goBytes(marshal(Line, out));
+      raw = encodeGoString(marshal(Line, out));
     } catch (e) {
       throw new WrappedError('stepcall: ', e);
     }
     try {
       await mkdir(dirname(p), { recursive: true, mode: 0o755 });
     } catch (e) {
-      throw new WrappedError('stepcall: ', new GoPathError('mkdir', dirname(p), e));
+      throw new WrappedError('stepcall: ', pathError('mkdir', dirname(p), e));
     }
     let fh;
     try {
       fh = await open(p, 'a+', 0o644);
     } catch (e) {
-      throw new WrappedError('stepcall: ', new GoPathError('open', p, e));
+      throw new WrappedError('stepcall: ', pathError('open', p, e));
     }
     try {
       // a torn trailing line (a crash mid-append) must not swallow this one
@@ -208,14 +208,14 @@ export async function append(capsuleDir: string, l: LineInit, opts: AppendOption
         if (r && r.bytesRead === 1 && last[0] !== 0x0a) raw = Buffer.concat([Buffer.from('\n'), raw]);
       }
       try {
-        await writeAll(fh, p, Buffer.concat([raw, Buffer.from('\n')]));
+        await writeAllAsync(fh, p, Buffer.concat([raw, Buffer.from('\n')]));
       } catch (e) {
         throw new WrappedError('stepcall: ', e);
       }
       try {
         await fh.sync();
       } catch (e) {
-        throw new WrappedError('stepcall: ', new GoPathError('sync', p, e));
+        throw new WrappedError('stepcall: ', pathError('sync', p, e));
       }
     } finally {
       await fh.close().catch(() => {});
@@ -226,7 +226,7 @@ export async function append(capsuleDir: string, l: LineInit, opts: AppendOption
 
 /** One ledger line's bytes as Read takes them: trimmed, decoded, kept only with a seq and a kind. */
 function parseLine(b: Buffer): Line | null {
-  const text = goTrimSpace(goString(b));
+  const text = trimSpace(decodeGoString(b));
   if (text === '') return null;
   let l: Line | undefined;
   try {
@@ -281,7 +281,7 @@ export async function read(capsuleDir: string): Promise<Line[]> {
     fh = await open(p, 'r');
   } catch (e) {
     if (isNotExist(e)) return [];
-    throw new LedgerReadError(new GoPathError('open', p, e), []);
+    throw new LedgerReadError(pathError('open', p, e), []);
   }
   const out: Line[] = [];
   try {

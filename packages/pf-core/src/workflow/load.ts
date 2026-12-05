@@ -12,7 +12,7 @@
 // empty Map), a nil pointer null; Go maps are Maps; a Go int is a GoInt
 // (a number, or a bigint beyond 2^53).
 
-import { goQuote } from '../gostd/text.ts';
+import { goQuote, trimSpace, sortedGo } from '../gostd/text.ts';
 import {
   Decoder, MappingNode, ScalarNode, SequenceNode, decodeBool, decodeInt, unmarshal, unmarshalNode, y, YAMLError, type Node,
 } from '../yaml/index.ts';
@@ -23,9 +23,11 @@ import {
   CodeSkill, CodeStepID, CodeUnknownKey, ContractVersion, UpgradeSection, asLoadError, sortErrors, type ContractError,
 } from './contract.ts';
 import {
-  base, bytesOf, clean, GoPathError, goStr, isAbs, join, lstat, readFile,
-  sortedStrings, trimRightBytes, trimSpace, trimSpaceBytes, type GoStr,
+  bytesOf, goStr, lstat, trimRightBytes, trimSpaceBytes, type GoStr,
 } from './gofs.ts';
+import { base, clean, isAbs, join } from '../gostd/filepath.ts';
+import { GoOSError } from '../gostd/oserr.ts';
+import { readFile } from '../gostd/fs.ts';
 import {
   AcceptanceNone, AcceptanceRequired, AdmissionHeavy, AdmissionNone, DefaultUncountedRewinds, HubVerbs, LockBar,
   LockBarRemovedHint, LockMerge, MaxToolMinutes, ParamName, ParamNameSrc, SkillsDir, budgetKeys, defKeys,
@@ -326,7 +328,7 @@ export class Loader {
     try {
       raw = readFile(file);
     } catch (e) {
-      if (!(e instanceof GoPathError)) throw e;
+      if (!(e instanceof GoOSError)) throw e;
       err = e;
     }
     if (err !== null && !oldErr) return this.contract4(old);
@@ -500,7 +502,7 @@ export class Loader {
         continue;
       }
       if (!lane.defaults.tiers.has(s.modelTier)) {
-        this.at(CodeModelCandidate, file, off, s.node('model_tier'), yjoin(s.yamlPath(), 'model_tier'), `model_tier ${goQuote(s.modelTier)} is not a tier of defaults.tiers (${sortedStrings(lane.defaults.tiers.keys()).join(', ')})`);
+        this.at(CodeModelCandidate, file, off, s.node('model_tier'), yjoin(s.yamlPath(), 'model_tier'), `model_tier ${goQuote(s.modelTier)} is not a tier of defaults.tiers (${sortedGo(lane.defaults.tiers.keys()).join(', ')})`);
       }
     }
   }
@@ -512,7 +514,7 @@ export class Loader {
     try {
       raw = readFile(file);
     } catch (e) {
-      if (!(e instanceof GoPathError)) throw e;
+      if (!(e instanceof GoOSError)) throw e;
     }
     if (raw !== null) {
       const fm = splitFrontmatter(raw);
@@ -591,7 +593,7 @@ export class Loader {
         continue;
       }
       if (!known.has(k.value)) {
-        this.at(CodeUnknownKey, file, off, k, p, `this lane uses key ${goQuote(k.value)}, which this pf (workflow contract ${ContractVersion}) does not know: upgrade pf — a newer release may define it (the keys this pf takes here: ${sortedStrings(known.keys()).join(', ')})`);
+        this.at(CodeUnknownKey, file, off, k, p, `this lane uses key ${goQuote(k.value)}, which this pf (workflow contract ${ContractVersion}) does not know: upgrade pf — a newer release may define it (the keys this pf takes here: ${sortedGo(known.keys()).join(', ')})`);
         continue;
       }
       out.set(k.value, v);
@@ -1096,7 +1098,7 @@ export class Loader {
     try {
       raw = readFile(path);
     } catch (e) {
-      if (!(e instanceof GoPathError)) throw e;
+      if (!(e instanceof GoOSError)) throw e;
       this.at(CodeDefinitionMissing, path, 0, null, '', `definition ${goQuote(s.id)} resolves to no file (want ${'steps/' + s.id + '.md'} under the lane, or ${this.sharedRel('steps/' + s.id + '.md')}): ${e.message}`);
       return null;
     }
@@ -1130,7 +1132,7 @@ export class Loader {
     try {
       raw = readFile(path);
     } catch (e) {
-      if (!(e instanceof GoPathError)) throw e;
+      if (!(e instanceof GoOSError)) throw e;
       this.at(CodeSkill, path, 0, null, '', `skill ${goQuote(s.skill)} resolves to no file (want ${SkillsDir + '/' + s.skill + '.md'} under the lane, or ${this.sharedRel(SkillsDir + '/' + s.skill + '.md')}): ${e.message}`);
       return;
     }
@@ -1158,7 +1160,7 @@ export function laneFileText(dir: string, rel: string): GoStr {
     try {
       st = lstat(p);
     } catch (e) {
-      if (!(e instanceof GoPathError)) throw e;
+      if (!(e instanceof GoOSError)) throw e;
       throw new LaneFileError(`${goQuote(rel)} resolves to no file of the lane: ${e.message}`);
     }
     if (st.isSymlink) {
@@ -1169,7 +1171,7 @@ export function laneFileText(dir: string, rel: string): GoStr {
   try {
     return goStr(readFile(p));
   } catch (e) {
-    if (!(e instanceof GoPathError)) throw e;
+    if (!(e instanceof GoOSError)) throw e;
     throw new LaneFileError(`${goQuote(rel)} is unreadable: ${e.message}`);
   }
 }
@@ -1209,7 +1211,7 @@ function renderDefinitionRaw(shared: string, raw: Uint8Array, vars: ReadonlyMap<
     const idx = indexOfAscii(raw, '{{' + name + '}}');
     return idx < 0 ? 0 : lineAt(raw, idx);
   };
-  const varNames = sortedStrings(vars?.keys() ?? []);
+  const varNames = sortedGo(vars?.keys() ?? []);
   for (const name of varNames) {
     if (!statFails(sharedFragmentIn(shared, name), false)) {
       problems.push({ line: 0, varName: name, msg: `var ${goQuote(name)} shadows the fragment ${SharedDir}/${name}.md` });
@@ -1232,7 +1234,7 @@ function renderDefinitionRaw(shared: string, raw: Uint8Array, vars: ReadonlyMap<
     try {
       text = readFile(sharedFragmentIn(shared, name));
     } catch (e) {
-      if (!(e instanceof GoPathError)) throw e;
+      if (!(e instanceof GoOSError)) throw e;
       missing.add(name);
       return null;
     }
@@ -1240,7 +1242,7 @@ function renderDefinitionRaw(shared: string, raw: Uint8Array, vars: ReadonlyMap<
     values.set(name, t);
     return t;
   });
-  for (const name of sortedStrings(missing)) {
+  for (const name of sortedGo(missing)) {
     problems.push({ line: lineOf(name), varName: '', msg: `{{${name}}} resolves to no var or param of the step and no fragment ${SharedDir}/${name}.md` });
   }
   for (const name of varNames) {
@@ -1301,7 +1303,7 @@ export function parseDefinition(path: string, id: string, raw: Uint8Array): { de
     const hint = removedDef.get(k.value);
     if (seen.has(k.value)) l.at(CodeDefinitionFront, path, off, k, k.value, 'duplicate key');
     else if (hint !== undefined) l.at(CodeDefinitionFront, path, off, k, k.value, hint);
-    else if ((defKeys.get(k.value)?.type ?? '') === '') l.at(CodeDefinitionFront, path, off, k, k.value, `unknown key (a definition takes ${sortedStrings(defKeys.keys()).join(', ')})`);
+    else if ((defKeys.get(k.value)?.type ?? '') === '') l.at(CodeDefinitionFront, path, off, k, k.value, `unknown key (a definition takes ${sortedGo(defKeys.keys()).join(', ')})`);
     else keys.set(k.value, v);
     seen.add(k.value);
   }

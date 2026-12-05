@@ -17,7 +17,8 @@ import { go, type GoType } from '@polyforge/pf-core/contract';
 import { Lane, LaneSet, Step, type GoInt } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/index.ts';
 import { readHostFacts, stepsWritable, type DaemonFacts } from '../../shared/lanes.ts';
-import { cwdWorkspace, emitJSON, errText, goSliceV, nonNil, S, sortedKeys, strs } from './common.ts';
+import { cwdWorkspace, emitJSON, errText, nonNil, S, sortedKeys, strs } from './common.ts';
+import { goList } from '@polyforge/pf-core/gostd';
 
 /** effectiveChain: one effective chain and the level it came from. */
 export interface EffectiveChain {
@@ -120,7 +121,7 @@ export function bareStep(id: string): WorkflowStep {
 /** runWorkflows: the listing (args: the positionals; none allowed). */
 export async function runWorkflows(cli: CliContext, cwdFlag: string, args: string[]): Promise<void> {
   if (args.length !== 0) {
-    throw new Error(`workflows: unexpected arguments ${goSliceV(args)} (the listing takes only --cwd <dir>; the subcommands are \`validate\`, \`show\`, \`check\` or \`simulate\`)`);
+    throw new Error(`workflows: unexpected arguments ${goList(args)} (the listing takes only --cwd <dir>; the subcommands are \`validate\`, \`show\`, \`check\` or \`simulate\`)`);
   }
   const doc: WorkflowsDoc = {
     workflows_dir: '', daemon_reachable: false, reason: '', workspace: null, projects: [], project_cells: null,

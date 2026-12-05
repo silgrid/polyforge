@@ -10,7 +10,7 @@
 
 import { realpath, readFile, readdir, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { capsule, gostd, workflow } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import * as taskrepo from '@polyforge/pf-engine/taskrepo';
@@ -20,11 +20,6 @@ import { answerError, answerJSON } from '../routes/index.ts';
 import { decodeArgs } from './args.ts';
 import { stepRound, type StepCall } from './stepcall.ts';
 import type { StepCell } from './types.ts';
-
-/** Go sort.Strings order: UTF-8 bytes. */
-function byteCompare(a: string, b: string): number {
-  return Buffer.compare(Buffer.from(a), Buffer.from(b));
-}
 
 /** Go fmt's %q. */
 const q = gostd.goQuote;
@@ -224,13 +219,6 @@ async function fastCheckRefusal(sc: StepCall, spec: StepSpec): Promise<string> {
   return `step ${spec.id} hands off done only with a passing check of each repo it changed (the lane's ${keys.join(', ')}): ${problems.join('; ')} — then hand off again`;
 }
 
-/** The go os.PathError text of a Node fs failure (op as Go's call names it). */
-function pathErrorText(op: string, path: string, e: unknown): string {
-  const err = e as NodeJS.ErrnoException;
-  if (typeof err?.code === 'string') return new workflow.GoPathError(err.syscall === 'read' ? 'read' : op, path, err.code, err.errno).message;
-  return (e as Error).message;
-}
-
 /** A pf-step-result/1 file as the done gate reads it. */
 interface ProofResult {
   schema?: string;
@@ -275,14 +263,14 @@ async function proofProblem(sc: StepCall, pr: ProofSpec, name: string, head: str
     real = await realpath(abs);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return `repos/${name}: no ${pr.label} at ${rel}; ${run}`;
-    return notResult('unreadable path: ' + pathErrorText('lstat', abs, e));
+    return notResult('unreadable path: ' + gostd.fsError('lstat', abs, e).message);
   }
   if (!insideCapsule(sc.j.capsuleDir, real)) return notResult('the path leaves the capsule');
   let text: string;
   try {
     text = gostd.decodeGoString(await readFile(real));
   } catch (e) {
-    return notResult(pathErrorText('open', real, e));
+    return notResult(gostd.fsError('open', real, e).message);
   }
   let r: ProofResult;
   try {
@@ -436,7 +424,7 @@ async function stamp(
   // starts): commits made before the round are never this section's
   const starts = roundStarts(sc, round);
   const repos: stepcall.RepoChange[] = [];
-  for (const n of Object.keys(heads).sort(byteCompare)) {
+  for (const n of Object.keys(heads).sort(gostd.compareGo)) {
     const start = starts?.[n] ?? '';
     const end = heads[n]!;
     repos.push({ repo: n, start, end, stat: await diffStat(join(reposDir, n), start, end, l) });
@@ -490,7 +478,7 @@ export async function handoffUsage(
     } catch {
       items = [];
     }
-    items.sort((x, y) => byteCompare(x.name, y.name));
+    items.sort((x, y) => gostd.compareGo(x.name, y.name));
     for (const item of items) {
       if (item.isDirectory() || !item.name.endsWith('.jsonl')) continue;
       paths.push(join(dir, item.name));
@@ -539,7 +527,7 @@ export async function evidencePaths(capsuleDir: string, paths: readonly string[]
   try {
     root = await realpath(capsuleDir);
   } catch (e) {
-    throw new Error('the capsule root is unreadable: ' + pathErrorText('lstat', capsuleDir, e));
+    throw new Error('the capsule root is unreadable: ' + gostd.fsError('lstat', capsuleDir, e).message);
   }
   const out: string[] = [];
   for (const p of paths) {

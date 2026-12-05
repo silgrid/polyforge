@@ -4,6 +4,7 @@
 
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { command, ctxError, environ, ExitError, isDeadline } from '../taskrepo/taskrepo.ts';
+import { formatDurationMs } from '@polyforge/pf-core/gostd';
 
 export { ctxError, environ, isDeadline };
 
@@ -53,28 +54,6 @@ export function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** goDuration is time.Duration.String for a whole number of milliseconds. */
-export function goDuration(ms: number): string {
-  if (ms === 0) return '0s';
-  const neg = ms < 0;
-  let v = Math.abs(Math.round(ms));
-  let out: string;
-  if (v < 1000) {
-    out = `${v}ms`;
-  } else {
-    const h = Math.floor(v / 3_600_000);
-    v -= h * 3_600_000;
-    const m = Math.floor(v / 60_000);
-    v -= m * 60_000;
-    const whole = Math.floor(v / 1000);
-    const frac = v % 1000;
-    let s = String(whole);
-    if (frac > 0) s += '.' + String(frac).padStart(3, '0').replace(/0+$/, '');
-    out = h > 0 ? `${h}h${m}m${s}s` : m > 0 ? `${m}m${s}s` : `${s}s`;
-  }
-  return neg ? '-' + out : out;
-}
-
 /** runGit runs git once; timeoutMs 0 = unbounded. */
 export function runGit(timeoutMs: number, env: readonly string[] | null, dir: string, ...args: string[]): Promise<GitResult> {
   return runGitCtx(null, timeoutMs, env, dir, ...args);
@@ -106,7 +85,7 @@ export async function runGitCtx(
   const r = await cmd.run();
   let err = r.err;
   if (err && sig?.aborted) {
-    err = isDeadline(sig) ? wrapError(`timed out after ${goDuration(timeoutMs)}: `, err) : wrapError('canceled: ', err);
+    err = isDeadline(sig) ? wrapError(`timed out after ${formatDurationMs(timeoutMs)}: `, err) : wrapError('canceled: ', err);
   }
   if (err) {
     let msg = r.stderr.trim();

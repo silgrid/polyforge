@@ -39,16 +39,3 @@ export function readAPIKey(stdin: Reader, stderr: Writer): string {
   const nl = all.indexOf('\n');
   return (nl < 0 ? all : all.slice(0, nl + 1)).replace(/[\r\n]+$/, '');
 }
-
-const STRERROR: Record<string, string> = {
-  EACCES: 'permission denied', EPERM: 'operation not permitted', ENOENT: 'no such file or directory', ENOTDIR: 'not a directory',
-  EISDIR: 'is a directory', ELOOP: 'too many levels of symbolic links', ENAMETOOLONG: 'file name too long', EMFILE: 'too many open files',
-  EIO: 'input/output error',
-};
-
-/** os.ReadFile's error text: `open <path>: <strerror>` (a directory: `read <path>: is a directory`). */
-export function readErrorText(path: string, err: unknown): string {
-  const code = (err as { code?: string }).code ?? '';
-  if (code === 'EISDIR') return `read ${path}: is a directory`;
-  return `open ${path}: ${STRERROR[code] ?? (err as Error).message}`;
-}

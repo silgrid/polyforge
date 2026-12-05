@@ -41,10 +41,10 @@ import { PfError } from '@polyforge/pf-core/errors';
 import { ERROR_CODES, decode } from '@polyforge/pf-core/contract';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { CapsuleJSON, DirRepos, GitignoreContent, Identity } from '@polyforge/pf-core/capsule';
-import { byteCompare } from '../taskrepo/taskrepo.ts';
 import { cEnv, ctxError, environ, errText, exitCode, isDeadline, runGitCtx, wrapError, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';
 import { diagnoseOversize, guardStagedTree, leaveOutOversize, announceOversize, infoExcludePath } from './oversize.ts';
+import { compareGo, fields, isNotExist } from '@polyforge/pf-core/gostd';
 
 export { cEnv };
 
@@ -359,11 +359,6 @@ export function uncheckedOutPath(msg: string): string {
   return p;
 }
 
-/** fields is Go's strings.Fields (split around runs of white space). */
-export function fields(s: string): string[] {
-  return s.split(/[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/).filter((x) => x !== '');
-}
-
 // ---------------------------------------------------------------------------
 // The chain lane
 
@@ -549,7 +544,7 @@ export interface CarrierSrc {
 /** readDirSorted answers a directory's entries in Go's os.ReadDir order (by name, bytewise). */
 async function readDirSorted(dir: string): Promise<import('node:fs').Dirent[]> {
   const ents = await fsp.readdir(dir, { withFileTypes: true });
-  return ents.sort((a, b) => byteCompare(a.name, b.name));
+  return ents.sort((a, b) => compareGo(a.name, b.name));
 }
 
 /**
@@ -708,10 +703,6 @@ async function lstatOrNull(p: string): Promise<import('node:fs').Stats | null> {
   } catch {
     return null;
   }
-}
-
-function isNotExist(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException)?.code === 'ENOENT';
 }
 
 /**
@@ -1387,7 +1378,7 @@ export async function clearIndexLocks(workItemID: string, gitDir: string, capsul
       const reposDir = path.join(capsuleDir, DirRepos);
       let names: string[] = [];
       try {
-        names = (await fsp.readdir(reposDir)).sort(byteCompare);
+        names = (await fsp.readdir(reposDir)).sort(compareGo);
       } catch {
         // no repos/
       }

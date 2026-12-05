@@ -10,7 +10,7 @@ import { basename, join, normalize } from 'node:path';
 import { ensureSubagentDir, readSpawnJournal, type SpawnJournalEntry } from '@polyforge/pf-core/capsule';
 import { Claude, claudeSubagentFiles, of, validSessionID } from '@polyforge/pf-core/harness';
 import { copyReadonly } from '../../sessionjsonl/index.ts';
-import { GoPathError, goQuote } from '../../sessionjsonl/goio.ts';
+import { pathError, goQuote } from '@polyforge/pf-core/gostd';
 import { sessionPathFor } from '../core/index.ts';
 
 /**
@@ -60,7 +60,7 @@ export async function copyIfChanged(src: string, dst: string): Promise<void> {
   try {
     si = await lstat(src, { bigint: true });
   } catch (err) {
-    throw new GoPathError('lstat', src, err);
+    throw pathError('lstat', src, err);
   }
   if (!si.isFile()) throw new Error(`${src} is not a regular file`);
   let di;

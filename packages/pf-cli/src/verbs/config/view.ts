@@ -121,7 +121,7 @@ export function daemonValue(d: DaemonSettings, key: string): string {
     case 'max_concurrent_bars':
       return posInt(d.maxConcurrentBars);
     case 'bar_load_threshold':
-      return d.barLoadThreshold > 0 ? formatFloatG(d.barLoadThreshold) : '';
+      return d.barLoadThreshold > 0 ? gostd.formatFloatG(d.barLoadThreshold) : '';
     case 'command_path':
       return d.commandPath;
     case 'cell_max_concurrent_jobs':
@@ -165,7 +165,7 @@ export function daemonDefault(key: string): string {
     case 'max_concurrent_bars':
       return String(DefaultMaxConcurrentBars);
     case 'bar_load_threshold':
-      return formatFloatG(defaultBarLoadThreshold());
+      return gostd.formatFloatG(defaultBarLoadThreshold());
     case 'agent_language':
       return DefaultLanguage;
     case 'ask_auto_reply_enabled':
@@ -180,28 +180,6 @@ export function daemonDefault(key: string): string {
       return gostd.formatDuration(DefaultSlowModelP90LatencyNs);
   }
   return '';
-}
-
-/** strconv.FormatFloat(v, 'g', -1, 64): the shortest digits; %e when the exponent is < -4 or >= 21 → Go uses 6 for shortest. */
-export function formatFloatG(v: number): string {
-  if (!Number.isFinite(v)) return v > 0 ? '+Inf' : v < 0 ? '-Inf' : 'NaN';
-  if (v === 0) return Object.is(v, -0) ? '-0' : '0';
-  const e = v.toExponential(); // shortest round-trip digits, e.g. "1.5e+6"
-  const [mant, expText] = e.split('e') as [string, string];
-  const exp = Number(expText);
-  if (exp < -4 || exp >= 6) {
-    const sign = exp < 0 ? '-' : '+';
-    const abs = String(Math.abs(exp)).padStart(2, '0');
-    return `${mant}e${sign}${abs}`;
-  }
-  const digits = mant.replace('-', '').replace('.', '');
-  const neg = v < 0 ? '-' : '';
-  if (exp >= 0) {
-    const intPart = digits.slice(0, exp + 1).padEnd(exp + 1, '0');
-    const frac = digits.slice(exp + 1);
-    return neg + intPart + (frac === '' ? '' : '.' + frac);
-  }
-  return neg + '0.' + '0'.repeat(-exp - 1) + digits;
 }
 
 /** Go summarizeValueOf: one summarize key's effective value and source. */

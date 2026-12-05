@@ -14,9 +14,9 @@ import { lstatSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { commit, version } from '../../kernel/version.ts';
 import { docChAuditTools, docChBuild, docChDevNull, docChPython, type DoctorCheck } from './report.ts';
-import { goModeString, PathError } from './gofs.ts';
+import { goModeString } from './gofs.ts';
 import { runProc } from './proc.ts';
-import { goQuote } from '@polyforge/pf-core/gostd';
+import { goQuote, pathError } from '@polyforge/pf-core/gostd';
 
 // ---- pf build ----------------------------------------------------------------
 
@@ -142,7 +142,7 @@ export function devNullCheck(path: string): DoctorCheck {
     st = lstatSync(path, { bigint: true });
   } catch (e) {
     c.status = 'fail';
-    c.detail = `${path} cannot be read: ${new PathError('lstat', path, e).message}` + fix;
+    c.detail = `${path} cannot be read: ${pathError('lstat', path, e).message}` + fix;
     return c;
   }
   if (!st.isCharacterDevice()) {

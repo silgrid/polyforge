@@ -28,9 +28,19 @@ import { command } from '../../taskrepo/index.ts';
 import type { runtime } from '../../seams/index.ts';
 import type { JobCore, RuntimeCore } from '../state/index.ts';
 import {
-  byteCompare, cut, errText, fields, goQuote, isNotExist, logf, mkdirAll, nanoStamp36, pathError, readFile, removeAll,
-  rename, trimSpace,
+  cut, errText, logf, nanoStamp36, removeAll,
 } from './goutil.ts';
+import {
+  compareGo,
+  fields,
+  goQuote,
+  isNotExist,
+  mkdirAllAsync,
+  pathError,
+  readFileAsync,
+  renameAsync,
+  trimSpace,
+} from '@polyforge/pf-core/gostd';
 import type { SceneHost } from './host.ts';
 import { keptContractSnapshot } from './materialize.ts';
 import { gitTask, taskGitEnv } from './repos.ts';
@@ -82,7 +92,7 @@ interface adoptMeta {
 export const adoptSeams = {
   publish: (signal: AbortSignal | null, o: Opts, message: string): Promise<CommitPushResult> => commitPush(signal, o, message),
   pushRefs: (signal: AbortSignal | null, o: Opts, store: string, refs: string[]): Promise<void> => pushStoreRefs(signal, o, store, refs),
-  rename: (from: string, to: string): Promise<void> => rename(from, to),
+  rename: (from: string, to: string): Promise<void> => renameAsync(from, to),
   remove: (p: string): Promise<void> => removeAll(p),
 };
 
@@ -99,7 +109,7 @@ export async function sweepAdoptResidue(dataDir: string): Promise<void> {
   const root = path.join(dataDir, adoptDir);
   let names: string[];
   try {
-    names = (await fsp.readdir(root)).sort(byteCompare);
+    names = (await fsp.readdir(root)).sort(compareGo);
   } catch (err) {
     if (isNotExist(err)) return;
     throw pathError('open', root, err);
@@ -144,7 +154,7 @@ export async function stageAdopt(r: RuntimeCore, host: SceneHost, signal: AbortS
   }
   if (!regular) throw bad(`the bundle ${bundle} is not a readable file (${serr === null ? '<nil>' : errText(serr)})`);
   const root = path.join(r.cfg.dataDir ?? '', adoptDir);
-  await mkdirAll(root, 0o700);
+  await mkdirAllAsync(root, 0o700);
   let tmp: string;
   try {
     tmp = await fsp.mkdtemp(path.join(root, '.staging-'));
@@ -260,7 +270,7 @@ async function judgeAdoptLane(r: RuntimeCore, host: SceneHost, signal: AbortSign
   if ((r.cfg.workflowsDir ?? '') === '') {
     if (meta.exec !== null) {
       for (const id of stepIDs(steps)) if (done(id)) stepsDone.push(id);
-      stepsDone.sort(byteCompare);
+      stepsDone.sort(compareGo);
     }
     return;
   }
@@ -280,7 +290,7 @@ async function judgeAdoptLane(r: RuntimeCore, host: SceneHost, signal: AbortSign
     const cur = meta.exec.current_step ?? '';
     if (cur !== '' && !declared.has(cur) && (steps === null || stepOf(steps, cur) === null)) missing.push(cur);
     if (missing.length > 0) {
-      missing.sort(byteCompare);
+      missing.sort(compareGo);
       throw unfit(`the execution record names step(s) ${missing.join(', ')} the installed lane does not have`, { missing_steps: missing });
     }
   }
@@ -323,7 +333,7 @@ async function snapshotContract(signal: AbortSignal | null, store: string, meta:
   const tmp = await fsp.mkdtemp(path.join(path.dirname(store), '.lane-'));
   try {
     const laneDir = path.join(tmp, meta.lane);
-    await mkdirAll(laneDir, 0o700);
+    await mkdirAllAsync(laneDir, 0o700);
     await fsp.writeFile(path.join(laneDir, WorkflowFile), raw, { mode: 0o600 });
     return keptContractSnapshot(laneDir);
   } finally {
@@ -403,7 +413,7 @@ async function writeShallowBoundary(signal: AbortSignal | null, dst: string): Pr
     }
   }
   if (boundary.length === 0) return;
-  boundary.sort(byteCompare);
+  boundary.sort(compareGo);
   await fsp.writeFile(path.join(dst, 'shallow'), boundary.join('\n') + '\n', { mode: 0o644 });
 }
 
@@ -442,8 +452,8 @@ async function readAdoptStore(signal: AbortSignal | null, store: string): Promis
     if (ref.startsWith(TaskCarrierNamespace)) (m.taskRefs ??= []).push(ref.slice(TaskCarrierNamespace.length));
     else if (ref.startsWith(TaskWIPNamespace)) (m.wipRefs ??= []).push(ref.slice(TaskWIPNamespace.length));
   }
-  m.taskRefs?.sort(byteCompare);
-  m.wipRefs?.sort(byteCompare);
+  m.taskRefs?.sort(compareGo);
+  m.wipRefs?.sort(compareGo);
   return m;
 }
 
@@ -543,7 +553,7 @@ async function rewriteExecutionIdentity(capsuleDir: string, wi: string): Promise
   const p = path.join(capsuleDir, ExecutionJSON);
   let raw: string;
   try {
-    raw = (await readFile(p)).toString('utf8');
+    raw = (await readFileAsync(p)).toString('utf8');
   } catch (err) {
     if (isNotExist(err)) return;
     throw err;

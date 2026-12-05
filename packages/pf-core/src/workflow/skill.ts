@@ -6,10 +6,12 @@
 // that resolves nowhere, a frontmatter outside that closed set or an empty
 // body is WFC-200.
 
-import { goQuote } from '../gostd/text.ts';
+import { goQuote, trimSpace, sortedGo } from '../gostd/text.ts';
 import { ScalarNode, SequenceNode, type Node } from '../yaml/index.ts';
 import { CodeSkill, type ContractError } from './contract.ts';
-import { bytesOf, join, readFile, sortedStrings, trimSpace, trimSpaceBytes, type GoStr } from './gofs.ts';
+import { bytesOf, trimSpaceBytes, type GoStr } from './gofs.ts';
+import { join } from '../gostd/filepath.ts';
+import { readFile } from '../gostd/fs.ts';
 import { decodeDefinition, Loader } from './load.ts';
 import { SkillsDir, skillKeys } from './registry.ts';
 import { siblingShared, statFails } from './workflow.ts';
@@ -84,7 +86,7 @@ export function parseSkill(path: string, name: string, raw: Uint8Array): { skill
     const k = root!.content[i]!;
     const v = root!.content[i + 1]!;
     if (seen.has(k.value)) l.at(CodeSkill, path, off, k, k.value, 'duplicate key');
-    else if ((skillKeys.get(k.value)?.type ?? '') === '') l.at(CodeSkill, path, off, k, k.value, `unknown key (a skill takes ${sortedStrings(skillKeys.keys()).join(', ')})`);
+    else if ((skillKeys.get(k.value)?.type ?? '') === '') l.at(CodeSkill, path, off, k, k.value, `unknown key (a skill takes ${sortedGo(skillKeys.keys()).join(', ')})`);
     else keys.set(k.value, v);
     seen.add(k.value);
   }

@@ -19,7 +19,6 @@ import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { PfError } from '@polyforge/pf-core/errors';
 import { childrenBranchTarget, validBranchName, type Lane } from '@polyforge/pf-core/workflow';
 import type { JobCore, RuntimeCore } from './core.ts';
-import { isNotExist } from './state.ts';
 
 /** The fixed file's shape: a sub-ticket's target and parent, or an epic's own checkout. */
 export interface targetBranchRecord {
@@ -75,7 +74,7 @@ export async function fixTargetBranch(r: RuntimeCore, j: JobCore, lanes: LaneRea
   try {
     raw = await readFile(path, 'utf8');
   } catch (err) {
-    if (!isNotExist(err)) throw targetBranchErr(j, `${TargetBranchJSON} is unreadable: ${msg(err)}`);
+    if (!gostd.isNotExist(err)) throw targetBranchErr(j, `${TargetBranchJSON} is unreadable: ${msg(err)}`);
   }
   if (raw !== null) {
     let fixed: targetBranchRecord | null | undefined;

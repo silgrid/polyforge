@@ -19,7 +19,8 @@
 import { lstatSync, rmSync } from 'node:fs';
 import { posix } from 'node:path';
 import { join } from 'node:path';
-import { isNotExist, PathError, walkDir } from './gofs.ts';
+import { walkDir } from './gofs.ts';
+import { isNotExist, pathError } from '@polyforge/pf-core/gostd';
 import type { Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 
@@ -122,7 +123,7 @@ export async function probe(env: Env, root: string, rel: string): Promise<Target
       st = lstatSync(cur);
     } catch (e) {
       if (isNotExist(e)) return null;
-      throw new PathError('lstat', cur, e);
+      throw pathError('lstat', cur, e);
     }
     if (st.isSymbolicLink()) return { rel, size: 0, skip: 'a symlinked path component' };
     if (!st.isDirectory()) return { rel, size: 0, skip: 'not a directory' };
@@ -139,7 +140,7 @@ export async function probe(env: Env, root: string, rel: string): Promise<Target
       try {
         size += lstatSync(p).size;
       } catch (x) {
-        return new PathError('lstat', p, x);
+        return pathError('lstat', p, x);
       }
     }
     return undefined;
@@ -155,7 +156,7 @@ export function remove(root: string, rel: string): void {
     if (!lstatSync(root).isDirectory()) throw new Error(`openat ${root}: not a directory`);
   } catch (e) {
     if (e instanceof Error && !('code' in e)) throw e;
-    throw new PathError('openat', root, e);
+    throw pathError('openat', root, e);
   }
   // os.Root refuses a name that leaves the root: an absolute path or a ".." component
   if (rel.startsWith('/') || rel.split('/').includes('..')) throw new Error(`openat ${rel}: path escapes from parent`);
@@ -167,14 +168,14 @@ export function remove(root: string, rel: string): void {
       st = lstatSync(cur);
     } catch (e) {
       if (isNotExist(e)) return; // RemoveAll of a missing path is no error
-      throw new PathError('lstat', cur, e);
+      throw pathError('lstat', cur, e);
     }
     if (st.isSymbolicLink() && cur !== join(root, rel)) throw new Error(`openat ${rel}: path escapes from parent`);
-    if (!st.isDirectory() && cur !== join(root, rel)) throw new PathError('openat', rel, Object.assign(new Error(), { code: 'ENOTDIR' }));
+    if (!st.isDirectory() && cur !== join(root, rel)) throw pathError('openat', rel, Object.assign(new Error(), { code: 'ENOTDIR' }));
   }
   try {
     rmSync(join(root, rel), { recursive: true, force: true });
   } catch (e) {
-    throw new PathError('unlinkat', rel, e);
+    throw pathError('unlinkat', rel, e);
   }
 }

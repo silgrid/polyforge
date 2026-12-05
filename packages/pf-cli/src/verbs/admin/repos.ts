@@ -11,8 +11,7 @@
 import { readFileSync } from 'node:fs';
 import type { api } from '@polyforge/pf-core/contract';
 import { type Reader } from '../../kernel/index.ts';
-import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
-import { errnoText } from '../../transport/index.ts';
+import { goQuote, readFileError, trimSpace } from '@polyforge/pf-core/gostd';
 
 /**
  * Go parseRepoRefs: "name=url[,name=url...]" → the wire's list. An empty
@@ -40,8 +39,7 @@ function readFileText(path: string): string {
   try {
     return readFileSync(path, 'utf8');
   } catch (e) {
-    const code = (e as NodeJS.ErrnoException).code;
-    throw new Error(code === 'EISDIR' ? `read ${path}: is a directory` : `open ${path}: ${errnoText(code)}`, { cause: e });
+    throw new Error(readFileError(path, e).message, { cause: e });
   }
 }
 

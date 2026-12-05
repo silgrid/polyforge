@@ -1,13 +1,14 @@
 // goio.ts — the Go I/O and encoding/json behaviour the step-ledger readers
 // share (polyforge#286 dev.29 D3a; internal to pf-engine's stepcall,
-// pendingwrites and sessionjsonl, not exported from a module index): Go's
-// *PathError text, bufio.Scanner's line scan with its token bound, a full
-// write, a per-key async mutex, json.Unmarshal into interface{} (numbers
-// range-checked as Go does) and int64 arithmetic.
+// pendingwrites and sessionjsonl, not exported from a module index):
+// bufio.Scanner's line scan with its token bound, a per-key async mutex,
+// json.Unmarshal into interface{} (numbers range-checked as Go does) and
+// int64 arithmetic. Go strings, the *PathError text and a full write are
+// pf-core gostd's.
 
 import type { FileHandle } from 'node:fs/promises';
 import { decode, go, GoJSONError, GoRawJSON } from '@polyforge/pf-core/contract';
-import * as gostd from '@polyforge/pf-core/gostd';
+import { pathError } from '@polyforge/pf-core/gostd';
 
 // ---- Go strings -------------------------------------------------------------
 //
@@ -18,17 +19,6 @@ import * as gostd from '@polyforge/pf-core/gostd';
 // kept and written byte for byte as Go keeps it. A JSON string *decoded*
 // from such text is what encoding/json makes of it: each invalid byte one
 // U+FFFD (fixDecoded / normalizeDecoded).
-
-/** string(b): the bytes as a lossless Go string. */
-export const goString: (b: Uint8Array) => string = gostd.decodeGoString;
-/** []byte(s): the inverse of goString. */
-export const goBytes: (s: string) => Buffer = gostd.encodeGoString;
-/** strings.TrimSpace. */
-export const goTrimSpace: (s: string) => string = gostd.trimSpace;
-/** strconv.Quote (fmt's %q of a string). */
-export const goQuote: (s: string) => string = gostd.goQuote;
-/** len(s): the UTF-8 byte length (an escaped invalid byte counts 1). */
-export const goLen: (s: string) => number = gostd.goLen;
 
 const ESCAPED_BYTE = /(?<![\ud800-\udbff])[\udc80-\udcff]/g;
 
@@ -54,54 +44,6 @@ export function normalizeDecoded<T>(v: T): T {
     else out[key] = val;
   }
   return out as T;
-}
-
-// ---- Go's os errors ---------------------------------------------------------
-
-/** syscall.Errno's text for the errnos a file reader meets. */
-const ERRNO_TEXT: Record<string, string> = {
-  ENOENT: 'no such file or directory',
-  EACCES: 'permission denied',
-  EPERM: 'operation not permitted',
-  EISDIR: 'is a directory',
-  ENOTDIR: 'not a directory',
-  EEXIST: 'file exists',
-  ENOSPC: 'no space left on device',
-  EROFS: 'read-only file system',
-  ELOOP: 'too many levels of symbolic links',
-  ENAMETOOLONG: 'file name too long',
-  EIO: 'input/output error',
-  EMFILE: 'too many open files',
-  ENFILE: 'too many open files in system',
-  EBADF: 'bad file descriptor',
-  EINVAL: 'invalid argument',
-  EFBIG: 'file too large',
-  EDQUOT: 'disk quota exceeded',
-};
-
-/**
- * Go's *fs.PathError: "<op> <path>: <errno text>". `code` keeps the Node
- * errno code (`ENOENT` is what errors.Is(err, fs.ErrNotExist) asks), `cause`
- * the Node error.
- */
-export class GoPathError extends Error {
-  readonly op: string;
-  readonly path: string;
-  readonly code: string | undefined;
-  constructor(op: string, path: string, cause: unknown) {
-    const code = (cause as NodeJS.ErrnoException | null)?.code;
-    const text = (code && ERRNO_TEXT[code]) || (cause instanceof Error ? cause.message : String(cause));
-    super(`${op} ${path}: ${text}`, { cause });
-    this.name = 'GoPathError';
-    this.op = op;
-    this.path = path;
-    this.code = code;
-  }
-}
-
-/** errors.Is(err, fs.ErrNotExist) over a Node or Go-shaped error. */
-export function isNotExist(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
 // ---- bufio.Scanner ----------------------------------------------------------
@@ -136,7 +78,7 @@ export async function scanLines(fh: FileHandle, path: string, maxToken: number, 
     try {
       ({ bytesRead: n } = await fh.read(chunk, 0, chunk.length, null));
     } catch (e) {
-      throw new GoPathError('read', path, e);
+      throw pathError('read', path, e);
     }
     if (n === 0) break;
     let data = chunk.subarray(0, n);
@@ -161,20 +103,6 @@ export async function scanLines(fh: FileHandle, path: string, maxToken: number, 
 
 function dropCR(b: Buffer): Buffer {
   return b.length > 0 && b[b.length - 1] === 0x0d ? b.subarray(0, b.length - 1) : b;
-}
-
-/** os.File.Write: every byte written (a short write continues). */
-export async function writeAll(fh: FileHandle, path: string, data: Uint8Array): Promise<void> {
-  let off = 0;
-  while (off < data.length) {
-    let n: number;
-    try {
-      ({ bytesWritten: n } = await fh.write(data, off, data.length - off, null));
-    } catch (e) {
-      throw new GoPathError('write', path, e);
-    }
-    off += n;
-  }
 }
 
 // ---- a per-key mutex --------------------------------------------------------

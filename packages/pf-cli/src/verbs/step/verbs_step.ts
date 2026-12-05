@@ -31,7 +31,7 @@ import type { EngineTransport, RawJSON } from '../../kernel/op.ts';
 import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
 import { finishAs, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith, recallTypeFilter } from '../../shared/memory.ts';
-import { callEngine, errnoText } from '../../transport/index.ts';
+import { callEngine } from '../../transport/index.ts';
 
 /**
  * capsule.MaxAskBytes (internal/common/capsule/asks.go): the bound of one
@@ -368,13 +368,6 @@ function batchOps(raw: GoRawJSON): GoRawJSON[] {
 
 // ---- argument readers --------------------------------------------------------
 
-/** os.ReadFile's *PathError text: "<op> <path>: <strerror>" (open, or read for a directory). */
-function readFileErr(path: string, e: unknown): string {
-  const err = e as NodeJS.ErrnoException;
-  const op = err.syscall === 'read' ? 'read' : 'open';
-  return `${op} ${path}: ${err.code === 'EISDIR' ? 'is a directory' : errnoText(err.code)}`;
-}
-
 /**
  * readAtArg: @file reads the file (relative to the cwd), "-" reads stdin
  * (at most 1 MiB), anything else is the text itself when inline is
@@ -387,7 +380,7 @@ export function readAtArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string, 
     try {
       return gostd.decodeGoString(readFileSync(isAbsolute(path) ? path : goJoin(cli.cwd, path)));
     } catch (e) {
-      throw new Error(`${what}: ${readFileErr(path, e)}`, { cause: e });
+      throw new Error(`${what}: ${gostd.readFileError(path, e).message}`, { cause: e });
     }
   }
   if (inline) return v;

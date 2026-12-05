@@ -8,7 +8,7 @@
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
+import { isNotExist, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { decode, marshal } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import { RetentionAgeMs, RetentionMaxEntries, Task } from './task.ts';
@@ -26,10 +26,6 @@ export function createdNs(t: Task): bigint {
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-function isNotExist(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
 /** Go Store: the task report store. */

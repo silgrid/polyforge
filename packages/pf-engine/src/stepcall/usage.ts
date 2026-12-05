@@ -7,8 +7,8 @@
 import { open } from 'node:fs/promises';
 import { compareKeys, decode, go, type GoType } from '@polyforge/pf-core/contract';
 import { type GoInt } from '@polyforge/pf-core/capsule';
-import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
-import { fixDecoded, goInt, goString, int64, scanLines } from '../sessionjsonl/goio.ts';
+import { decodeGoString, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
+import { fixDecoded, goInt, int64, scanLines } from '../sessionjsonl/goio.ts';
 
 /** The usage of one dispatch's transcripts. Counts are int64 (number when safe, else bigint). */
 export interface UsageSummary {
@@ -100,7 +100,7 @@ export async function readUsage(paths: readonly string[] | null | undefined, inc
       await scanLines(fh, path, MaxUsageLineBytes, (line) => {
         let rec: UsageRec | undefined;
         try {
-          rec = decode(recT, goString(line));
+          rec = decode(recT, decodeGoString(line));
         } catch {
           return;
         }

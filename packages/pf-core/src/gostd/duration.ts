@@ -141,3 +141,8 @@ function fmtFrac(v: bigint, prec: number): [string, bigint] {
   }
   return [print ? '.' + digits : '', v];
 }
+
+/** time.Duration.String of a millisecond count (a fraction carries the nanoseconds, rounded). */
+export function formatDurationMs(ms: number): string {
+  return formatDuration(BigInt(Math.round(ms * 1e6)));
+}

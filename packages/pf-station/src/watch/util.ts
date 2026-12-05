@@ -38,15 +38,6 @@ export function queryGet(q: Map<string, string[]>, key: string): string {
   return q.get(key)?.[0] ?? '';
 }
 
-const INT64_MIN = -(1n << 63n);
-const INT64_MAX = (1n << 63n) - 1n;
-
-/** Go strconv.ParseInt(s, 10, 64): a sign, then decimal digits only; null for a syntax or range error. */
-export function parseInt64(s: string): bigint | null {
-  if (!/^[+-]?[0-9]+$/.test(s)) return null;
-  const n = BigInt(s);
-  return n < INT64_MIN || n > INT64_MAX ? null : n;
-}
 
 /** A bigint the wire carries: a number while it is safe, else the bigint itself (gojson encodes either exactly). */
 export function wireInt(n: bigint): number {

@@ -79,7 +79,7 @@ export class UnmappedMidflightError extends Error {
   readonly project: string;
   constructor(wi: string, project: string) {
     super(
-      `work item ${wi}: mid-flight project ${goQuote(project)} is not in the [workspace] mapping — the capsule is NOT relocated and the work item is not recoverable until its workspace is re-added to the mapping in the config, then \`pf resume ${wi}\` (or restart the daemon) (\`pf doctor\` checks the mapping)`,
+      `work item ${wi}: mid-flight project ${gostd.goQuote(project)} is not in the [workspace] mapping — the capsule is NOT relocated and the work item is not recoverable until its workspace is re-added to the mapping in the config, then \`pf resume ${wi}\` (or restart the daemon) (\`pf doctor\` checks the mapping)`,
     );
     this.name = 'UnmappedMidflightError';
     this.wi = wi;
@@ -460,7 +460,7 @@ export async function fence(r: Runtime, j: JobCore): Promise<void> {
   }
   if (!v.matches) {
     await notOurs(r, j, v);
-    throw conflict(`the session no longer holds ${j.wi} (current holder ${goQuote(v.current_fingerprint ?? '')}); the local record was released`);
+    throw conflict(`the session no longer holds ${j.wi} (current holder ${gostd.goQuote(v.current_fingerprint ?? '')}); the local record was released`);
   }
   j.verified = true;
 }
@@ -520,7 +520,7 @@ export async function notOurs(r: Runtime, j: JobCore, v: api.SessionVerifyRespon
       return;
     }
     default:
-      logf(`runtime: ${j.wi}: held by session ${goQuote(v.current_fingerprint ?? '')} — local tree killed, capsule quarantined, record dropped (no hub transition)`);
+      logf(`runtime: ${j.wi}: held by session ${gostd.goQuote(v.current_fingerprint ?? '')} — local tree killed, capsule quarantined, record dropped (no hub transition)`);
       return supersede(r, j, 'session_released', '', v.current_fingerprint ?? '');
   }
 }
@@ -604,7 +604,7 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
       return '';
     }
     await notOurs(r, j, v);
-    throw conflict(`the session no longer holds ${wi} (current holder ${goQuote(v.current_fingerprint ?? '')}); the local record was released`);
+    throw conflict(`the session no longer holds ${wi} (current holder ${gostd.goQuote(v.current_fingerprint ?? '')}); the local record was released`);
   }
   j.verified = true;
   if (r.signal.aborted) {
@@ -809,7 +809,7 @@ export async function blockUnrecoverable(r: Runtime, j: JobCore, cause: Error): 
   if (cause instanceof UnmappedMidflightError) {
     kind = EventProjectUnmapped;
     body['project'] = cause.project;
-    detail = `project ${goQuote(cause.project)} is not in the daemon's [workspace] mapping — re-add it to the config, then \`pf resume ${j.wi}\``;
+    detail = `project ${gostd.goQuote(cause.project)} is not in the daemon's [workspace] mapping — re-add it to the config, then \`pf resume ${j.wi}\``;
   } else if (cause instanceof SessionVerifyOutageError) {
     kind = EventSessionVerifyOutage;
     detail = cause.message;
@@ -857,7 +857,3 @@ function asError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
-/** Go's %q of a string. */
-function goQuote(s: string): string {
-  return gostd.goQuote(s);
-}

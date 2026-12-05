@@ -42,7 +42,7 @@ import { stepOriginRefusal } from '../guard/index.ts';
 import { answerError, answerErrorOf, answerJSON, type Cell, type RouteHandler } from '../routes/index.ts';
 import { contextOf, watchFunctions, type WatchCell, type WatchCtx, type WatchDeps, type WatchFns } from './deps.ts';
 import { maybeRemoteSnapshot, wouldRemote, type RemoteSnapCache } from './progresslookup.ts';
-import { own, parseInt64, queryGet, queryValues } from './util.ts';
+import { own, queryGet, queryValues } from './util.ts';
 
 // ---------------------------------------------------------------------------
 // GET /jobs/{wi}/watch?after=<seq>
@@ -54,7 +54,7 @@ export function watchSnapshotRoute(deps: WatchDeps, snapsOf: (c: Cell) => Remote
     let after = 0;
     const s = queryGet(q, 'after');
     if (s !== '') {
-      const n = parseInt64(s);
+      const n = gostd.parseInt64(s);
       if (n === null || n < 0n) return answerError(ERROR_CODES.ErrDaemonBadInput, 'after must be a non-negative integer cursor');
       // a cursor past every seq answers no events either way (seqs stay far below 2^53)
       after = Number(n);

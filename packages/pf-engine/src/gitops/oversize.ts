@@ -26,11 +26,10 @@ import { pipeline } from 'node:stream/promises';
 import { go, decode, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { DirDownloads, MaxBlobBytes, OversizeManifest } from '@polyforge/pf-core/capsule';
-import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
-import { byteCompare } from '../taskrepo/taskrepo.ts';
+import { fields, compareGo, formatRFC3339NanoUTC, isNotExist } from '@polyforge/pf-core/gostd';
 import { errText } from './exec.ts';
 import { seams } from './seams.ts';
-import { fields, optsEnv, pushedRef, type Opts } from './gitops.ts';
+import { optsEnv, pushedRef, type Opts } from './gitops.ts';
 
 /** The event raised when a chain commit leaves files out for their size (body: files, limit, manifest). */
 export const EventChainOversizeLeftOut = 'chain_oversize_left_out';
@@ -90,10 +89,6 @@ export const oversizeBlockEnd = '# pf-oversize:end';
 export function infoExcludePath(o: Opts): string {
   const gitDir = o.gitDir !== '' ? o.gitDir : path.join(o.capsuleDir, '.git');
   return path.join(gitDir, 'info', 'exclude');
-}
-
-function isNotExist(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException)?.code === 'ENOENT';
 }
 
 /** readOversizeBlock answers info/exclude's lines outside the oversize block and the paths the block holds. */
@@ -253,7 +248,7 @@ export async function leaveOutOversize(o: Opts, env: readonly string[] | null, f
     force.add(p);
   }
   candidates.delete('');
-  const paths = [...candidates].sort(byteCompare);
+  const paths = [...candidates].sort(compareGo);
 
   const { prior, exists: manifestExists } = await readOversizeManifest(dir);
   const files: OversizeFile[] = [];
@@ -467,7 +462,7 @@ export async function diagnoseOversize(o: Opts, perr: Error): Promise<Error> {
       if (c.blob === blob) found.push({ path: c.path, blob, size: sizes.get(blob)!, commit: c.commit });
     }
     if (found.length === 0) found = [{ path: '', blob, size: sizes.get(blob)! }];
-    found.sort((a, b) => byteCompare(a.path, b.path));
+    found.sort((a, b) => compareGo(a.path, b.path));
     blobs.push(...found);
   }
   return new OversizeRefusal(limit, rng, blobs, perr);

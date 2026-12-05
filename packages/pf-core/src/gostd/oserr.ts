@@ -93,10 +93,23 @@ export function linkError(op: string, oldPath: string, newPath: string, err: unk
 }
 
 /**
- * os.ReadFile's error: it opens then reads, so a directory (EISDIR, which
- * Node reports from the read) is `read <path>: is a directory`, anything
- * else from the open `open <path>: …`.
+ * A Node fs failure as Go's *fs.PathError, the op the one the failing call
+ * names: Node's syscall when it is read, stat or lstat (os.ReadFile fails in
+ * its read for a directory, a Stat in its stat), else op. An error without an
+ * errno code is answered as it is.
+ */
+export function fsError(op: string, path: string, err: unknown): Error {
+  if (errnoCode(err) === '') return err instanceof Error ? err : new Error(String(err));
+  const sys = (err as { syscall?: unknown }).syscall;
+  return pathError(sys === 'read' || sys === 'stat' || sys === 'lstat' ? sys : op, path, err);
+}
+
+/**
+ * os.ReadFile's error: it opens then reads, so a failed read (a directory:
+ * EISDIR, which Node reports from the read) is `read <path>: …`, anything
+ * else the open's `open <path>: …`.
  */
 export function readFileError(path: string, err: unknown): GoOSError {
-  return pathError(errnoCode(err) === 'EISDIR' ? 'read' : 'open', path, err);
+  const read = errnoCode(err) === 'EISDIR' || (err as { syscall?: unknown } | null)?.syscall === 'read';
+  return pathError(read ? 'read' : 'open', path, err);
 }

@@ -27,7 +27,6 @@ import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { stationToken } from '../../kernel/stepctx.ts';
 import { finishAs } from '../../render/index.ts';
 import { callEngine, newProxyClient } from '../../transport/index.ts';
-import { readErrorText } from './common.ts';
 
 /** The directory the Cell files live in: the Host file's (Go: filepath.Dir(DefaultConfigPath())). */
 function cellDir(ctx: OpContext): string {
@@ -181,7 +180,7 @@ export const cellRotateKey: Op<CellRotateKeyInput, RotateKeyResult> = async (ctx
     cur = gostd.readGoText(path);
   } catch (err) {
     if ((err as { code?: string }).code === 'ENOENT') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
-    throw new Error(`cell rotate-key: ${readErrorText(path, err)}`, { cause: err });
+    throw new Error(`cell rotate-key: ${gostd.readFileError(path, err).message}`, { cause: err });
   }
   const key = gostd.trimSpace(input.apiKey);
   if (key === '') throw new Error('cell rotate-key: an api key is required on stdin — nothing was written');

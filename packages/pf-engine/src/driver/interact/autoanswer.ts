@@ -11,7 +11,7 @@ import { decode } from '@polyforge/pf-core/contract';
 import { at as crashAt } from '@polyforge/pf-core/crashpoint';
 import { DefaultAskAutoReplyTimeout } from '../../supervise/index.ts';
 import { emit, limits, now, stamp, type DriverCore } from '../state/index.ts';
-import { errText, goDurationString } from './internal.ts';
+import { errText } from './internal.ts';
 
 /** Go: strings.TrimSpace. */
 const trim = (s: string): string => gostd.trimSpace(s);
@@ -145,7 +145,7 @@ export function isAutoAnswerSeparator(c: string): boolean {
  * truncated to the second, as Go's Duration text) and one numbered line per recommendation.
  */
 export function autoAnswerReplyText(recommendations: readonly string[], elapsedMs: number): string {
-  let b = `自动：按推荐（超时 ${goDurationString(truncSecondMs(elapsedMs))}，owner ${autoAnswerAuthorizationDate} 授权）`;
+  let b = `自动：按推荐（超时 ${gostd.formatDurationMs(truncSecondMs(elapsedMs))}，owner ${autoAnswerAuthorizationDate} 授权）`;
   recommendations.forEach((rec, i) => {
     b += `\n${i + 1}. ${rec}`;
   });
@@ -297,8 +297,8 @@ export function autoAnswerEventBody(
     question_id: reply.ask_at ?? '',
     at: reply.at ?? '',
     by: capsule.AutoAnswerBy,
-    elapsed: goDurationString(truncSecondMs(elapsedMs)),
-    timeout: goDurationString(timeoutMs),
+    elapsed: gostd.formatDurationMs(truncSecondMs(elapsedMs)),
+    timeout: gostd.formatDurationMs(timeoutMs),
     recommendations: recommendations === null ? null : [...recommendations],
   };
 }

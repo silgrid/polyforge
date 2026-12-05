@@ -143,6 +143,12 @@ export function parseInt(s: string, base: number, bitSize: number): { v: bigint;
   return { v: neg ? -u.v : u.v, err: null };
 }
 
+/** strconv.ParseInt(s, 10, 64): null on a syntax or range error. */
+export function parseInt64(s: string): bigint | null {
+  const r = parseInt(s, 10, 64);
+  return r.err === null ? r.v : null;
+}
+
 /** strconv.Atoi on a 64-bit platform: null on error. A value beyond 2^53 comes back as the nearest double. */
 export function atoi(s: string): number | null {
   const r = parseInt(s, 10, 64);
