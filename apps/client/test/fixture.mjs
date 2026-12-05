@@ -761,6 +761,9 @@ export function createFixture({ tls, assets } = {}) {
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer;
   let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
+  // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it) or
+  // `{ dropSelf: true }` (the page's own stream missing from the answer).
+  let debugOptions;
   let previewPorts; // 预览's list (GET /api/preview/ports, workstation/service/preview.ts): `previewPorts`, none by default
   // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
@@ -843,6 +846,7 @@ export function createFixture({ tls, assets } = {}) {
     };
     jobQuestion = { id: 'ask-1', step: 'build', question: '请确认下一步。', askedAt: '2026-11-29T12:00:00Z' };
     workItemPage = options.workItemPage ?? 50;
+    debugOptions = options.debug ?? {};
     previewPorts = options.previewPorts ?? [];
   }
   reset();
@@ -869,6 +873,26 @@ export function createFixture({ tls, assets } = {}) {
     for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value });
   };
   let pageSerial = 0;
+  // The host's 调试 snapshot (workstation/service/debug-snapshot.ts) from this fixture's streams, all of one login, and
+  // its sessions running or watched.
+  function debugSnapshot(self) {
+    const now = Date.now();
+    const mine = [...streams].filter(([id]) => !(debugOptions.dropSelf && id === self)).map(([id, page]) => {
+      const channels = [...page.channels.values()];
+      const watches = channels.filter(channel => channel.session).length;
+      return { self: id === self, openedAt: page.openedAt, lastWriteAt: now, watches, terminals: channels.length - watches, queuedBytes: 0 };
+    });
+    const running = [...streams.values()].flatMap(page => [...page.channels.values()].filter(channel => channel.terminal)).length;
+    const idle = { dispatching: false, delivering: false, controlling: false, forking: false };
+    const sessions = [...rows.values()].filter(row => (row.harness === 'pi' || row.harness === 'claude') && (row.running || watchers(row.id).length))
+      .map(row => ({ id: row.id, harness: row.harness, kind: 'chat', runtime: row.running ? 'ready' : 'none', runtimeSince: row.running ? now - 1_000 : null,
+        starts: row.running ? 1 : 0, turn: row.running ? 'running' : 'idle', turnSince: row.running ? now - 1_000 : null, abortRequested: false, queued: 0,
+        tools: 0, awaitingInput: row.dialog ? 1 : 0, background: 0, watchers: watchers(row.id).length, busy: idle, journal: { head: 0, kept: 0, bytes: 0 },
+        lastEvent: null, lastExit: null }));
+    return { version: 1, now, service: { startedAt: now - 3_600_000, maintenance: false },
+      streams: { max: 64, heartbeatMs: 10_000, maxQueuedBytes: 4 * 1024 * 1024, total: mine.length, others: 0, opened: pageSerial, refused: 0, cut: 0, mine },
+      terminals: { running, detached: 0, max: 8 }, sessions: { rows: sessions, omitted: 0 } };
+  }
   function streamRoute(response, method, pathname, input) {
     // Every page's terminals, as the workstation counts them and closes them all before an update.
     if (pathname === '/api/workstation/terminals' && (method === 'GET' || method === 'DELETE')) {
@@ -884,7 +908,7 @@ export function createFixture({ tls, assets } = {}) {
     }
     if (pathname === '/api/stream' && method === 'GET') {
       const id = `page-${++pageSerial}`;
-      streams.set(id, { response, channels: new Map() });
+      streams.set(id, { response, channels: new Map(), openedAt: Date.now() });
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       response.on('close', () => streams.delete(id));
       event(response, { type: 'stream', id });
@@ -1267,6 +1291,11 @@ export function createFixture({ tls, assets } = {}) {
         // write in the write error contract.
         if (!auth) return json(response, { error: '主机登录已失效，请重新登录。', accepted: false,
           ...(method !== 'GET' && method !== 'HEAD' ? { ok: false, outcome: 'refused' } : {}) }, 401);
+        if (pathname === '/api/workstation/debug') {
+          if (debugOptions.absent) return json(response, { error: 'Not found.' }, 404);
+          if (method !== 'GET') return json(response, { error: 'Method not allowed.' }, 405);
+          return json(response, debugSnapshot(searchParams.get('stream')));
+        }
         if (pathname === '/api/client-state') {
           if (method === 'GET') return json(response, { state: clientState });
           if (method !== 'PATCH' || !input || typeof input !== 'object' || Array.isArray(input)) return json(response, { error: 'Invalid client state' }, 400);

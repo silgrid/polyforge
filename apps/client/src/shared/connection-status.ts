@@ -1,7 +1,9 @@
 // The page's one connection state (polyforge#286 CONN-BAR, frozen in lanes/D29/CONN-BAR/interface.md): every link that
 // talks to the host (the event stream, short requests, each session pane, each terminal, the Android app's shell, the
 // system's network) reports only "down" or "up" here; the one bar at the top of the page (renderer/ConnectionBar.tsx)
-// reads the union. No place draws its own network notice. Plain TS, no DOM: shared/ and renderer/ both report.
+// reads the union. No place draws its own network notice. Plain TS, no DOM: shared/ and renderer/ both report. The one
+// link that does not report is the 调试 panel's own read (renderer/debug/DebugPanel.tsx): with the connection pool full it
+// times out too, and the panel must not change what the page shows.
 
 export type ConnectionSource = 'stream' | 'request' | 'session' | 'terminal' | 'shell' | 'browser';
 
