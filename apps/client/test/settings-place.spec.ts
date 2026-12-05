@@ -56,8 +56,8 @@ test.afterAll(async () => {
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const current = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类' }).locator('[aria-current="page"]');
 
-async function openAt(page: Page, place: Record<string, unknown>) {
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { settings: settingsRead, projects } })).ok()).toBe(true);
+async function openAt(page: Page, place: Record<string, unknown>, hub = projects) {
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { settings: settingsRead, projects: hub } })).ok()).toBe(true);
   expect((await page.request.post(`${origin}/api/web-auth`, { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto(`${origin}/?place=${encodeURIComponent(JSON.stringify(place))}`);
   // The first page load transforms the settings modules on demand.
@@ -85,8 +85,19 @@ test('{ page: projects, cell, project } opens that AIHub\'s project; the same na
   await expect(settings(page).getByRole('region', { name: '项目详情', exact: true }).getByRole('heading', { name: 'delta', exact: true })).toBeVisible();
 });
 
-test('a page no row lists yet lands on the page standing in for it: { page: users } on AIHub › 连接', async ({ page }) => {
+test('{ page: users } for a host that is no AIHub\'s admin lands on AIHub › 连接, the group\'s first page', async ({ page }) => {
   test.setTimeout(90_000);
   await openAt(page, { page: 'users' });
   await expect(current(page)).toHaveText('连接');
+  await expect(settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '用户', exact: true })).toHaveCount(0);
+});
+
+test('{ page: users, cell } for an AIHub admin opens 用户 on that AIHub, once the host says who its key is', async ({ page }) => {
+  test.setTimeout(90_000);
+  const admin = { cells: projects.cells.map(cell => ({ ...cell, me: 'usr_root' })) };
+  await openAt(page, { page: 'users', cell: 'team' }, admin);
+  await expect(current(page)).toHaveText('用户');
+  await expect(settings(page).getByRole('group', { name: 'AIHub', exact: true }).getByRole('button', { name: 'AIHub team' }))
+    .toHaveAttribute('aria-pressed', 'true');
+  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team · 团队共享');
 });

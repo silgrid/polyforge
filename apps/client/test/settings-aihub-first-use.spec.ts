@@ -70,20 +70,22 @@ test('first use: one prompt names the built-in AIHub and its administrator, and 
   await open(page, firstUse());
   await expect(intro(page)).toBeVisible();
   await expect(intro(page)).toContainText('管理员 张三');
-  await expect(intro(page)).toContainText('数据保存在此主机');
+  await expect(intro(page)).toContainText('数据只存此主机');
   await expect(intro(page)).toContainText('新建项目并绑定');
+  // Its button is a secondary one (K16): the page's one primary is not a pointer elsewhere.
+  await expect(intro(page).getByRole('button', { name: '去绑定工作空间', exact: true })).toHaveAttribute('data-kind', 'secondary');
   await shoot(page, testInfo, 'prompt');
-  // The 项目 tab shows it too; the 工作空间 tab is the next step itself, so the prompt there has no button to it.
+  // 连接 alone shows it (K16): not 项目, not 工作空间 (the next step itself).
   await tab(page, '项目').click();
-  await expect(intro(page)).toBeVisible();
   const group = settings(page).getByRole('navigation', { name: '项目列表' }).getByRole('region', { name: '内置 AIHub', exact: true });
   await expect(group.getByText('还没有项目')).toBeVisible();
-  await expect(group.getByText('也可以在「工作空间」里为一个目录一键「新建项目并绑定」。')).toBeVisible();
+  await expect(intro(page)).toHaveCount(0);
+  await expect(group.getByText('也可以在「工作空间」里一键「新建项目并绑定」。')).toBeVisible();
+  await tab(page, 'AIHub').click();
   await intro(page).getByRole('button', { name: '去绑定工作空间', exact: true }).click();
   await expect(tab(page, '工作空间')).toHaveAttribute('aria-current', 'page');
-  await expect(intro(page)).toBeVisible();
-  await expect(intro(page).getByRole('button', { name: '去绑定工作空间', exact: true })).toHaveCount(0);
   await expect(builtinBinding(page).getByRole('button', { name: '新建项目 work 并绑定', exact: true })).toBeVisible();
+  await expect(intro(page)).toHaveCount(0);
 });
 
 test('the prompt is dismissed once per host: 「不再提示」 is kept by the host, not the browser', async ({ page }) => {
@@ -94,7 +96,7 @@ test('the prompt is dismissed once per host: 「不再提示」 is kept by the h
     .toMatchObject({ dismissed: true });
   // Signed in again (as another browser profile would be; its saved UI state is the host's): still dismissed.
   await open(page, {}, 'AIHub', false);
-  await expect(settings(page).getByRole('heading', { name: 'AIHub', exact: true })).toBeVisible();
+  await expect(settings(page).getByRole('heading', { name: '连接', exact: true })).toBeVisible();
   await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' })).toContainText('运行中');
   await expect(intro(page)).toHaveCount(0);
 });

@@ -343,3 +343,39 @@ test('工作空间 names a stop under way as the AIHub tab does: 正在停止, n
   await tab(page, 'AIHub').click();
   await expect(detail(page).getByRole('heading', { name: /^内置 AIHub/ }).locator('.pf-settings-badge')).toHaveText('正在停止');
 });
+
+// 连接's AIHub details (dev.30): its name and state as the title, the config file a row (K26), removal in 危险操作 behind a
+// confirm whose refusal stays in it (K17, CU8), and the mappings each with 「编辑 ›」 to its workspace.
+test('a team AIHub\'s details: 配置文件 a row, 编辑 › to a mapping\'s workspace, and 移除 in 危险操作 behind a confirm that keeps its refusal', async ({ page }, testInfo) => {
+  await open(page, { settings: { cells: [builtinCell(), cell('public', { server: 'https://hub.example.test/',
+    configPath: '/home/pf/.config/polyforge/cli-public.toml', workspaces: ['/fixture/work'] })], canAddCells: true, canWriteCells: true },
+  aihub: { view: running }, workspaces: { cells: [{ profile: 'public', state: 'serving', configHash: 'sha-p' }],
+    list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['web'] }] }] } });
+  await list(page).getByRole('button').filter({ hasText: 'public' }).click();
+  await expect(detail(page).getByRole('heading', { name: /^AIHub public/ })).toContainText('运行中');
+  await expect(fact(page, '配置文件')).toHaveText('/home/pf/.config/polyforge/cli-public.toml');
+  await expect(detail(page).getByText('查看配置位置')).toHaveCount(0);
+  await expect(detail(page).getByText(/运行 · .* 排队/)).toHaveCount(0);
+  const danger = detail(page).getByRole('region', { name: '危险操作', exact: true });
+  const remove = danger.getByRole('button', { name: '移除 AIHub', exact: true });
+  await expect(remove).toHaveAttribute('data-kind', 'secondary');
+  await expect(remove).toHaveAttribute('data-size', 'small');
+  await shoot(page, testInfo, 'team-details');
+  await remove.click();
+  const confirm = page.getByRole('dialog', { name: '移除 AIHub public？' });
+  await expect(confirm.getByRole('listitem')).toHaveText(['停止此 AIHub，删除地址、密钥和映射。', '本机历史保留，可在终端彻底清除。',
+    '有工单或任务时会被拒绝，不做更改。']);
+  await expect(confirm.getByText('pf cell cleanup public --confirm public')).toBeHidden();
+  await expect(confirm.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
+  // The fixture has no remove route: the host's refusal stays in the dialog, which stays open.
+  await confirm.getByRole('button', { name: '移除', exact: true }).click();
+  await expect(confirm.getByRole('alert')).not.toHaveText('');
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  // 编辑 › opens the mapping's workspace on 工作空间.
+  const mappings = detail(page).getByRole('region', { name: '工作空间映射', exact: true });
+  await expect(mappings).toContainText('web');
+  await mappings.getByRole('button', { name: '编辑 ›', exact: true }).click();
+  await expect(tab(page, '工作空间')).toHaveAttribute('aria-current', 'page');
+  await expect(settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('heading', { name: 'work', exact: true })).toBeVisible();
+});

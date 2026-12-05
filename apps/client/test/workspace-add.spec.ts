@@ -156,7 +156,7 @@ test('添加工作空间 closes on 取消, × or Esc while it adds or retries pf
   await cancel.click();
   await expect(dialog(page)).toHaveCount(0);
   held.release();
-  await expect(toastBox).toHaveText('已添加工作空间 新项目，部分初始化失败，可在它的菜单里「重新初始化」');
+  await expect(toastBox).toHaveText('已添加工作空间 新项目，部分初始化失败，可在「设置 › 工作空间」重新初始化');
   const added = rail(page).getByTitle('/fixture/新项目', { exact: true });
   await expect(added).toBeVisible();
   // Listed, but the group open before stays open: the closed dialog moves nothing.
@@ -211,7 +211,7 @@ test('linking AIHub projects: AIHub.项目 choices from each writable AIHub, a h
   // Only serving or degraded AIHubs whose config the workstation can read; names read AIHub.项目.
   await expect(picker.getByRole('checkbox')).toHaveCount(4);
   await expect(picker.locator('label')).toHaveText(['default.polyforge主仓库', 'default.sandbox', 'default.ghost', 'team.docs']);
-  await expect(picker).toContainText('AIHub manual 未提供项目列表，添加后可在「设置 → 工作空间」里填写。');
+  await expect(picker).toContainText('AIHub manual 未提供项目列表，添加后可在「设置 › 工作空间」里填写。');
   await expect(picker).not.toContainText('locked');
   await expect(picker).not.toContainText('broken');
 
@@ -231,7 +231,7 @@ test('linking AIHub projects: AIHub.项目 choices from each writable AIHub, a h
   // pf refused team's mapping: the workspace is added all the same, and the result says what is left to do.
   await expect(dialog(page).getByRole('status').first()).toHaveText('已添加工作空间 linked。');
   const unlinked = dialog(page).getByRole('region', { name: '未关联的项目' });
-  await expect(unlinked).toContainText('以下 AIHub 的项目未能关联，原因见各行；处理后可在「设置 → 工作空间」里重新绑定：');
+  await expect(unlinked).toContainText('以下 AIHub 的项目未能关联，原因见各行；处理后可在「设置 › 工作空间」重新绑定：');
   await expect(unlinked.getByRole('alert')).toContainText('AIHub team 未关联。');
   await unlinked.getByText('详情').click();
   await expect(unlinked).toContainText('CORE-400: config team: [workspace."/fixture/linked"] refused by fixture');
@@ -328,4 +328,56 @@ test('the dialog in light and dark', async ({ page }, testInfo) => {
     await expect(dialog(page).getByRole('group', { name: 'AIHub 项目' })).toContainText('AIHub manual 未提供项目列表');
     await dialog(page).screenshot({ path: testInfo.outputPath(`workspace-add-${colorScheme}.png`) });
   }
+});
+
+// XDLG3: the dialog's reads stop when it closes. The folders and the project lists (each may wait up to 65 s for its
+// AIHub) are held at the browser; Esc closes the dialog and the browser drops them.
+test('closing the dialog stops its reads: the folders and each AIHub\'s project list are dropped, not left to time out', async ({ page }) => {
+  await reset(page, { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] });
+  await page.goto('/');
+  await signIn(page);
+  const dropped = (path: string) => page.waitForEvent('requestfailed', request => request.method() === 'GET'
+    && new URL(request.url()).pathname === path && request.failure()?.errorText === 'net::ERR_ABORTED');
+  // The project list never answers.
+  await page.route(url => url.pathname === '/api/workspaces/projects', () => new Promise<void>(() => {}));
+  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await nameField(page).fill('gamma');
+  await linkBox(page).check();
+  await expect(dialog(page).getByRole('group', { name: 'AIHub 项目' })).toContainText('正在读取');
+  const projects = dropped('/api/workspaces/projects');
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await projects;
+
+  // The folders never answer: closing with × drops that read too.
+  await page.unroute(url => url.pathname === '/api/workspaces/projects');
+  await page.route(url => url.pathname === '/api/workspaces/folders', () => new Promise<void>(() => {}));
+  const folderRead = dropped('/api/workspaces/folders');
+  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await mode(page, '选择已有文件夹').click();
+  await expect(folders(page).getByRole('status')).toHaveText('正在读取文件夹…');
+  await dialog(page).getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await folderRead;
+});
+
+// S12: 设置 › 工作空间 adds one too, with the same dialog over 设置; once it closes, 设置 shows the new workspace.
+test('「＋ 添加工作空间」 at the end of 设置\'s list opens the dialog over 设置, which then shows the new workspace', async ({ page }) => {
+  await reset(page);
+  await page.goto('/');
+  await signIn(page);
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '工作空间', exact: true }).click();
+  const list = settings.getByRole('navigation', { name: '工作空间列表' });
+  await list.getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await expect(dialog(page)).toBeVisible();
+  await expect(settings).toBeVisible();
+  await nameField(page).fill('gamma');
+  await addButton(page).click();
+  await expect(dialog(page).getByRole('status')).toContainText('已添加工作空间 gamma');
+  await dialog(page).getByRole('button', { name: '完成', exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(settings.getByRole('region', { name: '工作空间详情' }).getByRole('heading', { name: 'gamma', exact: true })).toBeVisible();
+  await expect(list.getByRole('button', { name: /^gamma/ })).toHaveAttribute('aria-pressed', 'true');
 });
