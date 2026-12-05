@@ -1,6 +1,6 @@
 # Polyforge 主机 v0.3.0
 
-Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（`boot/bootloader.mjs`）、启动脚本、`segfetch.mjs`、`channel.json` 和 `base.json`。镜像不带 Bundle（stage 0 第 2 版起无种子，[契约附录 B](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf` 与 stage 1，`launcher/`），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
+Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（`boot/bootloader.mjs`）、启动脚本、`segfetch.mjs`、`channel.json` 和 `base.json`。镜像不带 Bundle（stage 0 第 2 版起无种子，[契约附录 B](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf` 与 stage 1，`launcher/`），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
 
 ## 持久化与 harness
 

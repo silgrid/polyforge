@@ -7,7 +7,8 @@
 // until a state, kill -9 the hub or tailscaled, list tailscaled's pids, ask it its BackendState (once, or while
 // background commands run), send one raw line to the control socket, list <state>/tailscale, read boot-state, or wait
 // for a file to appear, or ask the station's pf socket (engine) — and prints every step's outcome with how long its
-// command took.
+// command took. With FIXTURE_PROXY=1 the channel's origin is http://channel.invalid:<port>, which only a proxy in this
+// namespace (proxy.mjs) resolves, every bundle.mjs gets HTTP_PROXY, and the proxy's log is printed as `proxied`.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -15,6 +16,7 @@ import { createServer, request } from 'node:http';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { startProxy } from './proxy.mjs';
 
 const [bootstrap, files, state, plan] = process.argv.slice(2);
 const channel = createServer(async (req, res) => {
@@ -25,9 +27,11 @@ const channel = createServer(async (req, res) => {
   catch { res.writeHead(404).end(); }
 });
 await new Promise(resolve => channel.listen(0, '127.0.0.1', resolve));
+const proxy = process.env.FIXTURE_PROXY === '1' ? await startProxy(undefined, { hosts: { 'channel.invalid': '127.0.0.1' } }) : null;
 const base = JSON.parse(await readFile(join(files, 'channel-base.json'), 'utf8'));
-await writeFile(join(bootstrap, 'channel.json'), JSON.stringify({ ...base, origins: [`http://127.0.0.1:${channel.address().port}`] }));
-const env = { ...process.env, PF_STATION_STATE: state, POLYFORGE_DATA_DIR: join(state, 'polyforge-data'),
+await writeFile(join(bootstrap, 'channel.json'), JSON.stringify({ ...base,
+  origins: [`http://${proxy ? 'channel.invalid' : '127.0.0.1'}:${channel.address().port}`] }));
+const env = { ...process.env, ...(proxy && { HTTP_PROXY: proxy.url }), PF_STATION_STATE: state, POLYFORGE_DATA_DIR: join(state, 'polyforge-data'),
   XDG_CONFIG_HOME: join(state, 'polyforge-config'), PF_STATION_ORIGIN: process.env.FIXTURE_ORIGIN ?? 'https://station.example.test:8443/',
   PF_STATION_PASSWORD: 'fixture password', PF_LAUNCHER_TEST_BOOTSTRAP: bootstrap };
 const bundle = join(bootstrap, 'bundle.mjs');
@@ -209,4 +213,5 @@ for (const step of JSON.parse(plan)) {
   else out.push({ step: step.args.join(' '), ...(await cli(step.args)) });
 }
 channel.close();
-process.stdout.write(JSON.stringify({ out, diagnostics }));
+await proxy?.close();
+process.stdout.write(JSON.stringify({ out, diagnostics, ...(proxy && { proxied: proxy.log }) }));

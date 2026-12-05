@@ -36,22 +36,56 @@ const engine = join(installedBundle, 'Contents', 'MacOS', 'kiri');
 const token = 'k'.repeat(43);
 const cookie = `pi_web_session=${token}`;
 let password;
-const baseDir = join(kiri, 'base');
-const archive = join(baseDir, 'base.tar.zst');
-// The app's host image as export-base.mjs writes it (base.json, base.tar.zst); the fixture Docker already has the
-// image, so start.mjs never reads the archive. base.json's version is this package's release: 「检查更新…」 compares it
-// and 「新建 Docker 主机」 asks the channel for that release's installer (installer-source.ts).
+// This package's release (Resources/kiri/release.json): 「检查更新…」 compares it and 「新建 Docker 主机」 asks the channel
+// for that release's installer (installer-source.ts). The app carries no host image (MACSPLIT, dev.31): the image it
+// downloaded earlier is userData/host-base (main/host-base.ts: base.json and <sha256>.tar.zst); the fixture Docker
+// already has it, so start.mjs never reads the archive.
 const release = '0.3.0-dev.26';
+const hostBaseDir = join(scratch, 'user-data', 'host-base');
+const baseRaw = Buffer.from('synthetic docker save');
+const baseArchive = zstdCompressSync(baseRaw);
+const baseSha = createHash('sha256').update(baseArchive).digest('hex');
+const archive = join(hostBaseDir, `${baseSha}.tar.zst`);
 async function writeBase() {
-  const raw = Buffer.from('synthetic docker save');
-  const archive = zstdCompressSync(raw);
-  await mkdir(baseDir, { recursive: true });
-  await writeFile(join(baseDir, 'base.tar.zst'), archive);
-  await writeFile(join(baseDir, 'base.json'), JSON.stringify({
-    schema: 1, platform: 'linux/arm64', version: release, level: 1, imageId,
-    sha256: createHash('sha256').update(archive).digest('hex'), size: archive.length, rawSize: raw.length,
+  await writeFile(join(kiri, 'release.json'), JSON.stringify({ version: release, minBaseLevel: 1 }));
+  await mkdir(hostBaseDir, { recursive: true });
+  await writeFile(archive, baseArchive);
+  await writeFile(join(hostBaseDir, 'base.json'), JSON.stringify({
+    schema: 1, platform: 'linux/arm64', version: '0.3.0-dev.30', level: 1, imageId, sha256: baseSha, size: baseArchive.length,
+    rawSize: baseRaw.length, stage0: 2,
   }));
 }
+// The channel the app downloads its host image from, as files under FIXTURE_CHANNEL (fixture.cjs serves them for
+// dl.polyforge.silgrid.ai, ranges included; without FIXTURE_CHANNEL that host does not answer: no network). Its
+// envelopes are signed with a throwaway key under the embedded key's id, which fixture.cjs lets verify: the real
+// verification and its refusals are unit-tested (test/host-base.test.ts).
+const channelKey = (await import('node:crypto')).generateKeyPairSync('ed25519');
+const channelFixture = `
+  {
+    const crypto = require('node:crypto');
+    const realVerify = crypto.verify;
+    const testKey = crypto.createPublicKey(${JSON.stringify(channelKey.publicKey.export({ type: 'spki', format: 'pem' }))});
+    crypto.verify = (algorithm, data, key, signature) => realVerify(algorithm, data, key, signature) || realVerify(algorithm, data, testKey, signature);
+    const { protocol, net } = require('electron');
+    const { existsSync, readFileSync } = require('node:fs');
+    globalThis.fixtureChannel = [];
+    globalThis.fixtureRanges = [];
+    app.whenReady().then(() => protocol.handle('https', request => {
+      const url = new URL(request.url);
+      if (url.host !== 'dl.polyforge.silgrid.ai') return net.fetch(request, { bypassCustomProtocolHandlers: true });
+      globalThis.fixtureChannel.push(url.pathname);
+      if (!process.env.FIXTURE_CHANNEL) throw new Error('no network');
+      const file = path.join(process.env.FIXTURE_CHANNEL, url.pathname);
+      if (!existsSync(file)) return new Response('not found', { status: 404 });
+      const bytes = readFileSync(file);
+      const range = /^bytes=(\\d+)-(\\d+)$/.exec(request.headers.get('range') ?? '');
+      if (!range) return new Response(bytes);
+      globalThis.fixtureRanges.push(range[0]);
+      const from = Number(range[1]), to = Math.min(Number(range[2]), bytes.length - 1);
+      return new Response(bytes.subarray(from, to + 1), { status: 206, headers: { 'content-range': 'bytes ' + from + '-' + to + '/' + bytes.length } });
+    }));
+  }
+`;
 const overrides = ['DOCKER_CONFIG', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY', 'DOCKER_API_VERSION', 'DOCKER_DEFAULT_PLATFORM', 'KIRI_SOCKET'];
 const fixtureScript = resolve('../workstation/kiri/fixtures/docker.mjs');
 const startScript = resolve('../workstation/kiri/start.mjs');
@@ -221,6 +255,7 @@ try {
   await writeFile(join(appPath, 'fixture.cjs'), `
     ${fakeAppleRuntime}
     ${engineEnvRecorder}
+    ${channelFixture}
     Object.defineProperty(app, 'isPackaged', { value: true });
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     Object.defineProperty(process, 'arch', { value: 'arm64' });
@@ -280,8 +315,8 @@ try {
   await expect(launcher.getByRole('heading', { name: '正在启动本机' })).toBeVisible();
   // start.mjs waits for the service to answer: the launcher shows the second of three steps.
   const progress = launcher.getByRole('progressbar', { name: '正在启动本机' });
-  await expect(progress).toHaveAttribute('aria-valuetext', '第 2 步，共 3 步：启动主机容器');
-  await expect(launcher.getByText('第 2 步，共 3 步 · 启动主机容器')).toBeVisible();
+  await expect(progress).toHaveAttribute('aria-valuetext', '第 3 步，共 4 步：启动主机容器');
+  await expect(launcher.getByText('第 3 步，共 4 步 · 启动主机容器')).toBeVisible();
   await expect(launcher.getByLabel('主机地址')).toBeHidden();
   // While it starts the view's one button is 「取消」.
   await expect(launcher.getByRole('button')).toHaveText(['取消']);
@@ -336,7 +371,7 @@ try {
     const local = window => window.evaluate(() => Object.keys(window.polyforgeLocalWorkstation ?? {}).sort());
     assert.deepEqual(await local(page),
       ['checkAppUpdate', 'copyHostKey', 'exportData', 'hostKey', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal',
-        'revealExport', 'revealWorkspace', 'setResources', 'update']);
+        'revealExport', 'revealWorkspace', 'setResources', 'update', 'upgradeImage']);
     assert.deepEqual(await local(launcher), []);
     const macHome = join(scratch, 'mac home');
     const kiriWorkspace = join(macHome, 'Kiri', 'polyforge-kiri-workstation', 'workspace');
@@ -469,6 +504,7 @@ try {
       // process's net (no network here: it fails, and the page offers no new Docker host). Its verification is unit-tested.
       await app.evaluate(({ protocol }) => {
         globalThis.fixtureChannel = [];
+        protocol.unhandle('https');
         protocol.handle('https', request => {
           globalThis.fixtureChannel.push(new URL(request.url).pathname);
           return new Response('not found', { status: 404 });
@@ -864,14 +900,75 @@ try {
     const other = await bridge('restartLocal');
     assert.equal(other.ok, false);
     assert.equal(other.engine, 'other');
-    assert.match(other.message, /你自己安装的 Kiri/);
+    assert.match(other.message, /你自己的 Kiri 应用/);
     assert.deepEqual((await stops()).length, 1);
     assert.deepEqual((await daemonLog()).at(-1), { event: 'start', pid: theirs });
     process.kill(theirs, 0);
     await quit();
     process.kill(theirs, 'SIGTERM');
   }
-  console.log('PASS: bundled initialization and retry, explicit connection settings, signed runtime installation, headless Kiri start and resume, Docker context safety, automatic loopback login, Kiri limits and engine restart, and cleanup');
+  // MACSPLIT (dev.31): Settings → 主机 →「升级镜像」 on this Mac. The channel's base/arm64 pointer names a new image; the
+  // app downloads it by ranges, checks it, stops the host and starts it on the new image (start.mjs: a trial, loaded into
+  // Kiri, committed in host-image.json), and the stored base is the new one. Kiri keeps its images here (stateful fixture).
+  {
+    const { sign } = await import('node:crypto');
+    const channelDir = join(scratch, 'channel');
+    const nextImage = `sha256:${'c'.repeat(64)}`;
+    const nextRaw = Buffer.from('synthetic docker save of the next image'.repeat(40));
+    const nextArchive = zstdCompressSync(nextRaw);
+    const nextSha = createHash('sha256').update(nextArchive).digest('hex');
+    const dir = join(channelDir, 'channels', 'dev', 'base', 'arm64');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'polyforge-base-0.3.0-dev.31-arm64.tar.zst'), nextArchive);
+    const payload = Buffer.from(JSON.stringify({ schema: 2, kind: 'base', channel: 'dev', version: '0.3.0-dev.31', published: '2026-12-05T00:00:00Z',
+      platform: 'linux/arm64', level: 1, stage0: 2, security: false, imageId: nextImage, rawSize: nextRaw.length,
+      file: 'polyforge-base-0.3.0-dev.31-arm64.tar.zst', size: nextArchive.length, sha256: nextSha }));
+    await writeFile(join(dir, 'manifest.json'), JSON.stringify({ key: 'dev-1a312310322d2bf5', payload: payload.toString('base64'),
+      signature: sign(null, payload, channelKey.privateKey).toString('base64') }));
+    await configure({ images: [{ id: imageId }], loadImage: nextImage, password });
+    app = await electron.launch({ ...launchOptions, env: { ...launchOptions.env, FIXTURE_CHANNEL: channelDir } });
+    await app.firstWindow();
+    await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
+    const local = await pageWhere(url => url === `${origin}/app/`);
+    // The stored image runs: this start reads nothing of base/arm64 (the page asks for its installer, as before).
+    const baseReads = () => app.evaluate(() => globalThis.fixtureChannel.filter(path => path.includes('/base/')));
+    assert.deepEqual(await baseReads(), []);
+    const loads = serverRequests.filter(([, path]) => path === '/app/').length;
+    void local.evaluate(() => window.polyforgeLocalWorkstation.upgradeImage()).catch(() => {});
+    await expect.poll(async () => JSON.parse(await readFile(join(scratch, 'user-data', 'host-image.json'), 'utf8')).current, { timeout: 60_000 })
+      .toBe(nextImage);
+    await expect.poll(() => serverRequests.filter(([, path]) => path === '/app/').length, { timeout: 30_000 }).toBeGreaterThan(loads);
+    assert.deepEqual(await baseReads(),
+      ['/channels/dev/base/arm64/manifest.json', '/channels/dev/base/arm64/polyforge-base-0.3.0-dev.31-arm64.tar.zst']);
+    assert.deepEqual(await app.evaluate(() => globalThis.fixtureRanges), [`bytes=0-${nextArchive.length - 1}`]);
+    const upgradeCalls = await calls();
+    // After the start's own run: the host stops, Kiri loads the new image, and it runs.
+    let at = upgradeCalls.findIndex(call => call.args.slice(0, 2).join(' ') === 'run --detach');
+    for (const verb of ['container stop', 'load --input', 'run --detach']) {
+      at = upgradeCalls.findIndex((call, i) => i > at && call.args.slice(0, 2).join(' ') === verb);
+      assert.ok(at > 0, `${verb} after the previous step`);
+    }
+    assert.equal(upgradeCalls.find(call => call.args[0] === 'load').hash, createHash('sha256').update(nextRaw).digest('hex'));
+    assert.equal(upgradeCalls.filter(call => call.args[0] === 'run' && call.args[1] === '--detach').at(-1).args.at(-1), nextImage);
+    assert.deepEqual(JSON.parse(await readFile(join(hostBaseDir, 'base.json'), 'utf8')), { schema: 1, platform: 'linux/arm64',
+      version: '0.3.0-dev.31', level: 1, imageId: nextImage, sha256: nextSha, size: nextArchive.length, rawSize: nextRaw.length, stage0: 2 });
+    assert.deepEqual((await (await import('node:fs/promises')).readdir(hostBaseDir)).sort(), ['base.json', `${nextSha}.tar.zst`].sort());
+    await quit();
+
+    // A first start (nothing stored) without network: it says the first start needs the network and to retry.
+    await rm(hostBaseDir, { recursive: true, force: true });
+    await configure();
+    app = await electron.launch(launchOptions);
+    const offline = await app.firstWindow();
+    await expect(status(offline)).toContainText('首次启动需要联网', { timeout: 30_000 });
+    await expect(status(offline)).toContainText('重试');
+    await expect(retryButton(offline)).toBeEnabled();
+    assert.deepEqual(await app.evaluate(() => globalThis.fixtureChannel.filter(path => path.includes('/base/'))),
+      ['/channels/dev/base/arm64/manifest.json']);
+    assert.ok(!(await calls()).some(call => call.args[0] === 'run'));
+    await quit();
+  }
+  console.log('PASS: bundled initialization and retry, explicit connection settings, signed runtime installation, headless Kiri start and resume, Docker context safety, automatic loopback login, Kiri limits and engine restart, the host image from the channel (upgrade, offline first start), and cleanup');
 } catch (error) {
   await evidence.fail(error);
   throw error;

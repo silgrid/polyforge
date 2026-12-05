@@ -2738,3 +2738,269 @@ heartbeat answer carries no `telemetry_version`, so the host sends no `live`;
 the older AIHub ignores `mine=` and answers no `mine`, and a client that
 asked for `mine` refuses such an answer rather than show the unfiltered list.
 Rolling back needs nothing: no data to migrate or undo.
+
+## v0.3.0, the AIHub workflow registry: public workflows, project installs, a work item's lane pin (polyforge#286, dev.31)
+
+AIHub now stores the workflows users publish. A public workflow has one
+global name (the lane name rule, `^[a-z][a-z0-9-]{0,39}$`), the user who
+first published it, and immutable versions v1, v2, …; each version keeps
+the lane directory's files (the authoring layout only: `workflow.yaml`,
+`README.md`, `steps|skills|fragments/<file>.md`, `tests/<file>.yaml`,
+`scripts/<file>.py`; at most 200 files, 256 KiB a file, 1 MiB in all) and
+their content hash. A project installs one version of a workflow, which
+lets its new work items choose it; a work item records the lane it will
+run as `lane_pin` (`{source, name, version, hash}`), written when it binds
+its lane and frozen at its first claim, like `bundle_name`. The built-in
+lanes never enter AIHub: they ship with the host Bundle.
+
+Who may do what: reading is open to every key; publishing a new name
+needs a human user whose key is not scoped to a project, and only that
+first publisher adds versions; deleting (a tombstone — the name is never
+reused, every version stays readable, a work item pinned to it keeps
+running, a new work item can no longer choose it) is the publisher's or
+a global admin's; installing, upgrading and uninstalling are a project
+writer's. A step agent reaches none of it: a step process holds no AIHub
+key and the station's `/aihub` proxy refuses a step or task agent. The
+routes and their errors (existing codes only) are listed in
+`docs/design/polyforge-vnext/reference.md` §4.1, from `/workflows` on.
+
+The tables and the column ship as `deploy/sql/v0.3.1` (purely additive,
+one transaction, run-once by its probe — `0` once the three tables and
+`work_items.lane_pin` exist):
+
+```sql
+-- deploy/sql/v0.3.1/upgrade.sql — the AIHub workflow registry (polyforge#286 dev.31).
+CREATE TABLE IF NOT EXISTS workflows (
+  name              TEXT PRIMARY KEY,
+  publisher_user_id TEXT NOT NULL REFERENCES users(id),
+  derived_from      TEXT,
+  status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
+  created_at        TEXT NOT NULL,
+  deleted_at        TEXT,
+  deleted_by        TEXT REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS workflow_versions (
+  name           TEXT NOT NULL REFERENCES workflows(name),
+  version        INTEGER NOT NULL CHECK (version >= 1),
+  content_hash   TEXT NOT NULL,
+  contract       INTEGER NOT NULL,
+  built_against  TEXT NOT NULL DEFAULT '',
+  manifest       TEXT NOT NULL,
+  archive        BLOB NOT NULL,
+  size           INTEGER NOT NULL,
+  policy_summary TEXT,
+  published_at   TEXT NOT NULL,
+  PRIMARY KEY (name, version),
+  UNIQUE (name, content_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_versions_hash ON workflow_versions(content_hash);
+CREATE TABLE IF NOT EXISTS workflow_installs (
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  name         TEXT NOT NULL,
+  version      INTEGER NOT NULL,
+  installed_by TEXT NOT NULL REFERENCES users(id),
+  installed_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, name),
+  FOREIGN KEY (name, version) REFERENCES workflow_versions(name, version)
+);
+ALTER TABLE work_items ADD COLUMN lane_pin TEXT;
+```
+
+The directory is named for the release that applies it to a shared
+AIHub, v0.3.1, while this section belongs to the v0.3.0 batch.
+`.polyforge/deploy.sh` runs it only at the v0.3.1 tag's deploy: a dev
+target such as `v0.3.0-dev.31` probes only its core directory,
+`deploy/sql/v0.3.0`. Until then a shared AIHub runs the new binary
+without the registry: its start creates the three tables, empty (the
+server's schema is `CREATE TABLE IF NOT EXISTS`), but never the column,
+and on such a store every registry route answers the router's plain-text
+404, as an older AIHub does — `pf` and the pages read that as "this
+AIHub does not support public workflows (too old)". A work-item create
+carrying `lane_pin` is accepted without it, a PATCH of `lane_pin` is
+refused as an unpatchable field, and work items read without it. The
+v0.3.1 window then adds the column; the tables it creates `IF NOT
+EXISTS` are already there. A host's built-in AIHub takes the directory
+at once, through `pf aihub migrate` in the Bundle runtime's transaction
+(snapshot → migrate → start).
+
+Rolling back:
+
+- A shared AIHub whose v0.3.1 deploy fails after the switch runs the
+  version's `rollback.sql` in the same window before the old image
+  starts: the three tables and `work_items.lane_pin` are dropped, and
+  with them whatever was published, installed or pinned in the failed
+  window. A later downgrade across v0.3.1 is refused by `deploy.sh`.
+- A shared AIHub that ran the dev.31 binary before v0.3.1 and goes back
+  to a dev.30 binary keeps the three empty tables; dev.30 never names
+  them, so nothing changes for it.
+- A host's built-in AIHub going back to dev.30: the dev.30 `pf` does not
+  embed v0.3.1, refuses the store as `aihub-schema-newer`, and the
+  launcher restores the snapshot taken before the upgrade, moving the
+  replaced store to `quarantine/<UTC>-before-<snapshot>`. The public
+  workflows published, the installs made and the pins written after the
+  upgrade leave the live store with it: they can only be recovered by
+  hand from that quarantine directory.
+- A dev.30 host reading a dev.31 AIHub ignores `lane_pin` on a work item
+  (an unknown field); what it does with a work item pinned to a public
+  workflow is the host's (its own section).
+## v0.3.0, hosts report what they run to the AIHub; `pf fleet live` reads the whole fleet (polyforge#286, dev.31)
+
+Once its AIHub answers the machine heartbeat with `telemetry_version: 1`,
+each Cell's station adds a `live` summary to every heartbeat: its jobs as
+`GET /status` shows them (state, step and round, harness, model and
+effort, when the step's dispatch started, a rate-limit backoff as
+`throttled`, the context percent, and a waiting question with a summary of
+at most 200 characters), its slots and its drain. A heartbeat still goes
+every 60 s; a change of a job's state, step or question now sends the next
+one early, 5 s after the change and at least 5 s after the previous one,
+so a Cell beats at most 130 times in 600 s. A summary the station cannot
+read never holds the heartbeat back: the beat goes without it.
+
+`pf fleet live [--project P] [--mine any|reported|assigned|ran] [--machine
+M] [--json]` is a new read-only data-plane verb: the fleet's running jobs,
+steps, models, waiting questions and (for an AIHub admin) every reporting
+machine's slots, from `GET /api/v1/fleet/live`. `pf ops` still manages
+this host. Against an AIHub without the view the verb fails naming it;
+with `--mine`, an answer that does not echo it is refused.
+
+Every dispatch end — a hand-off, a failure, a cancellation, an ask the
+owner holds — now writes one `dispatch_ended` event to the station's local
+events log, with its step, outcome, cause, candidate, start, end and the
+tokens of its transcripts. It stays on the host; nothing reports it. The
+work-item page's step record lists it as 「本次派发结束」.
+
+Rolling back to dev.30 needs nothing: no file format, socket message or
+table changed. A dev.30 AIHub ignores the heartbeat's `live` field and
+answers no `telemetry_version`, so a dev.31 host stops sending it at the
+next beat; a dev.30 host never sends it, and the dev.31 AIHub leaves its
+machine out of the live view. A dev.30 station reads an events log holding
+`dispatch_ended` lines like any other event (an unknown kind is listed by
+its name). A dev.30 pf has no `pf fleet`.
+## v0.3.0, an upgrade downloads only the changed components; the host's channel requests go through a proxy (polyforge#286, dev.31)
+
+An upgrade no longer fetches all four component ZIPs: a component whose
+signed tree a release already installed on the host has (the running one,
+the previous one) is copied from that release directory once its tree is
+recomputed and matches; only the changed components are downloaded. The
+staged release is still checked against all four signed trees, so the
+switch, its checks and its rollback are unchanged.
+
+The host's channel requests read `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`
+(and their lower-case forms, which win) from the container's environment,
+by the rules of Node's own `proxyEnv`: an https origin through a CONNECT
+tunnel, an http origin as a request to the proxy, a `NO_PROXY` match
+directly. This covers `check` and the manifest and ZIPs of an upgrade, and,
+once the host image carries dev.31's stage 0, the first boot of an empty
+volume. A proxy URL Node cannot parse fails as `download-proxy-invalid`
+(`channel-unavailable` for `check`); the URL and any user:pass in it never
+reach a log or an error. The installers do not pass these variables
+themselves.
+
+Rolling back to dev.30 needs nothing: release directories and
+`.release.json` keep their shape, so a dev.30 launcher reads a release
+installed this way like any other; it downloads all four ZIPs again on its
+next upgrade and ignores the proxy variables. A host image built before
+dev.31 keeps its stage 0, which installs a first Bundle without the proxy.
+
+## v0.3.0, a dev server inside the host opens at `/preview/<port>/` (polyforge#286, dev.31)
+
+The host page previews what an agent builds. Nothing to do on upgrade: no
+setting, no on-disk shape and no SQL changed, and the HTTPS front (Caddy),
+对外访问 (`tailscale serve`) and the Mac app need no change, since the
+preview rides the host's own address.
+
+- **`/preview/<port>/…` on the host** forwards to a server listening on
+  that TCP port inside the host, WebSocket (hot reload) included, after the
+  host login. Refused: ports below 1024, the host's own services (30141,
+  8420, the station's own port and anything the station process listens
+  on) and a listener of another user than the host service's. The path is
+  forwarded with its prefix, so the dev server must serve under the base
+  `/preview/<port>/` (Vite `--base /preview/<port>/`); one that cannot
+  take a base does not load there. An upload through it is held to the
+  host's 30 s request timeout; an answer or a WebSocket is not.
+- **The page**: 「预览」 under the left rail's AIHub (in the drawer on a
+  phone) lists the ports with their command and folder and opens one in a
+  new tab; a reply's `/preview/<port>/` and a dev server's
+  `http://localhost:<port>/preview/<port>/` are links to it. The Mac app
+  opens a preview in a window of its own with the host's login. The
+  Android app hands it to a Chrome custom tab, which asks for the host
+  login once.
+- **Interactive sessions** get a second session rule: serve a preview
+  under `/preview/<port>/` and give that path as the link. Work-item steps
+  do not get it.
+- A test or script that lists the rail's links finds 「预览」 after AIHub.
+
+Rolling back to dev.30: its host answers `/preview/` with 404 and its page
+has no 「预览」; nothing else needs a step.
+
+## v0.3.0, pf publishes, clones and installs public workflows (polyforge#286, dev.31)
+
+`pf workflows` gains the AIHub workflow registry's subcommands. `publish
+<lane-dir>` judges a lane the way a claiming host will and uploads it as a
+public workflow's next version (a new name takes no `--base`, a new version
+names the newest one it was reviewed against); `clone <name>[@vN] --as
+<new-name> --out <dir>` writes a built-in lane or a public version as a new
+workflow of yours and prints the publish that creates it; `install
+<name>[@vN] --project <p>` makes a version choosable by the project's new
+work items, upgrades it, and re-pins the project's unclaimed work items
+unless `--no-repin`; `uninstall` and `delete` take an install or a
+workflow away. Clone and install refuse access looser than the default
+unless `--yes`. The listing reads AIHub only when asked: `--public` adds
+the public catalog, `--project <p>` the project's installs with their newer
+versions; `show <name>@vN` reads a public version. Without these the
+listing's output is unchanged. The routing skill's new `workflow` verb
+routes these intents (17 routing verbs). The commands reference has the
+flags and refusals.
+
+On an AIHub that predates the registry — or one whose store lacks the
+v0.3.1 schema — every registry subcommand is refused `HTTP-404: this AIHub
+does not support public workflows (its version is too old)`, and the
+listing's `--public`/`--project` put that sentence in `registry_reason`;
+nothing else changes. Upgrade the AIHub first (server before client).
+
+Rolling back to dev.30 needs nothing for pf: these subcommands write no
+host file of their own. A clone is an ordinary lane directory, which dev.30
+reads like any user lane under `.polyforge/workflows/`; a staging directory
+an interrupted clone leaves (`_pf-clone-*`) is skipped by every lane set,
+dev.30's included. A dev.30 pf has no registry subcommand and its routing
+skill no `workflow` verb.
+## v0.3.0, the Mac app downloads its host image from the channel; 「升级镜像」 works on the Mac (polyforge#286, dev.31)
+
+The Mac app no longer carries the host image. Its package holds the local
+host's start script, the Kiri runtime and `Resources/kiri/release.json` (the
+release, and the lowest base level the app runs: 1). The arm64 image is a
+channel artifact like the Linux one: `base/arm64/manifest-<v>.json` (signed,
+kind `base`, platform `linux/arm64`) and its
+`polyforge-base-<v>-arm64.tar.zst`, kept like `base/amd64` (the newest five,
+the live one and the previous live one) and without a `latest` address.
+
+The first start of the app downloads the channel's live arm64 base into
+`~/Library/Application Support/polyforge-client/host-base/` by ranged
+segments, checks its size and sha256 against the signed pointer and only then
+runs it; a broken download resumes on 「重试」. That first start needs the
+network (it always did: the image downloads the newest Bundle on an empty
+volume); offline it stops at the launcher's second step, 「准备主机镜像」, and
+says so. Later starts run the stored image without reading the channel. A
+stored image below the app's lowest base level asks 「本机镜像需要升级」 before
+the app downloads another one. Settings › 主机 › 此主机 on this Mac checks the
+channel's arm64 base (`GET /api/host/image/check` reads `base/arm64` on a Mac
+now, no longer the `mac-app` envelope's `baseLevel`) and, when it offers a new
+image, 「升级镜像」 downloads it, stops the host and starts it on the new image;
+an image that fails the health check gives way to the previous one, as an
+image that came with a new app did.
+
+Upgrading from dev.30: the first start of the dev.31 app downloads the
+channel's arm64 base and starts the existing volumes on it on trial; sessions,
+credentials, workspaces and the built-in AIHub stay. The `mac-app` envelope
+still names `baseLevel`, `stage0` and `image` (now those of the arm64 base the
+app pairs with), so a dev.30 host page on a Mac reads it as before.
+
+Releasing: pf-channel on the distribution VM learns the `base/arm64` series.
+Reinstall it with `tools/release/vm/provision.sh` before the first dev.31
+release; preflight and publish-vm stop until the VM's copy matches the kit.
+
+Rolling back to dev.30: install the dev.30 app; it carries its own image and
+starts the volumes on it on trial as before (`host-image.json` keeps its
+format), and ignores `host-base/`, which may be deleted. A dev.30 host page
+reads the `mac-app` envelope's `baseLevel` again. A dev.30 pf-channel lists
+the `base/arm64` files as unknown names and never prunes them.

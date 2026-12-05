@@ -4,6 +4,8 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { LocalStartStep } from '../launcher/bridge.ts';
+import { HostBaseError } from './host-base.ts';
+import type { BaseManifest, BaseProgress, HostBase } from './host-base.ts';
 import { bundledEngine, engineResources, kiriDocker, readyRuntime, runtimeFiles } from './kiri-runtime.ts';
 import type { Runtime } from './kiri-runtime.ts';
 import { describeResources, kiriEnv, limitsApplied, listDaemons, readSavedLimits, saveResources, stopDaemons,
@@ -20,8 +22,9 @@ import { rollbackReason, updateRefusal } from '../shared/bundle-update-reasons.t
 import type { UpdateResult } from './local-update.ts';
 
 const execute = promisify(execFile);
-// start.mjs with the app's host image: its trusted manifest and its `docker image save` archive (kiri/export-base.mjs).
-const kiriFiles = ['start.mjs', 'base/base.json', 'base/base.tar.zst'];
+// start.mjs and release.json (this release, scripts/package-mac.mjs). The host image is not in the app (MACSPLIT,
+// dev.31): host-base.ts downloads the channel's arm64 base into userData/host-base.
+const kiriFiles = ['start.mjs', 'release.json'];
 // The seedless host image downloads the channel's Bundle on its first start (boot/CONTRACT.md 附录 B2): an offline first
 // start fails here, so the message says so (start.mjs's own reason never reaches the UI).
 const startFailure = '无法启动本机，请检查本地运行环境后重试。首次启动需要联网：主机要从分发频道下载最新的 Bundle。';
@@ -91,14 +94,20 @@ function liveId(value: unknown) {
 }
 
 /**
- * startLocal's options (workstation/kiri/start.mjs): the bundled base image, this Mac's host-image.json, the Kiri
- * runtime, the password and the owner. The built-in AIHub starts by default on the Mac (plan P2); a state volume that
- * already has its aihub/state.json keeps what it says.
+ * startLocal's options (workstation/kiri/start.mjs): the downloaded base image (host-base.ts: its trusted base.json
+ * and archive), this Mac's host-image.json, the Kiri runtime, the password and the owner. The built-in AIHub starts by
+ * default on the Mac (plan P2); a state volume that already has its aihub/state.json keeps what it says.
  */
-export function localStartOptions(kiri: string, userData: string, runtime: Runtime, password: string,
+export function localStartOptions(base: { base: string; archive: string }, userData: string, runtime: Runtime, password: string,
   owner: MacOwner | undefined) {
-  return { base: join(kiri, 'base', 'base.json'), archive: join(kiri, 'base', 'base.tar.zst'),
-    hostImage: join(userData, 'host-image.json'), ...runtime, password, owner, aihubDefault: true };
+  return { base: base.base, archive: base.archive, hostImage: join(userData, 'host-image.json'), ...runtime, password, owner,
+    aihubDefault: true };
+}
+
+/** 「正在下载主机镜像 <v>：12 MB / 480 MB」 */
+export function downloadText({ version, received, total }: BaseProgress) {
+  const mb = (bytes: number) => `${Math.floor(bytes / 1024 ** 2)} MB`;
+  return `正在下载主机镜像 ${version}：${mb(received)} / ${mb(total)}`;
 }
 
 /** `docker --context kiri ARGS` with the app's child environment: trimmed stdout. */
@@ -175,6 +184,10 @@ export function refusedUpdate(reason: unknown, fallback: string): UpdateResult {
 const cancelled: UpdateResult = { status: 'cancelled', message: '' };
 type ConfirmUpdate = (version: string, signal: AbortSignal) => Promise<boolean>;
 type Phase = (phase: LocalUpdatePhase) => void;
+/** A start's step; `detail` is the image download's progress line. */
+type Step = (step: LocalStartStep, detail?: string) => void;
+/** Asked before a start downloads another image because the stored one is below the app's lowest base level. */
+type AskImageUpgrade = (current: number, lowest: number) => Promise<boolean>;
 type Update = { controller: AbortController; switching: boolean; done?: Promise<UpdateResult> };
 type Export = { controller: AbortController; done: Promise<LocalExportResult> };
 type Launch = { ready: Promise<void>; controller: AbortController; password: string;
@@ -190,11 +203,13 @@ export class LocalWorkstation {
   private readonly userData: string;
   private readonly home: string;
   private readonly supported: boolean;
+  private readonly hostBase: HostBase;
 
-  constructor(resourcesPath: string, userData: string, home: string, supported: boolean) {
+  constructor(resourcesPath: string, userData: string, home: string, supported: boolean, hostBase: HostBase) {
     this.userData = userData;
     this.home = home;
     this.supported = supported;
+    this.hostBase = hostBase;
     this.directory = join(resourcesPath, 'kiri');
   }
 
@@ -223,8 +238,12 @@ export class LocalWorkstation {
     return null;
   }
 
-  /** Starts the owned container. `step` hears 'runtime' and then 'container'; the caller's own 'interface' step follows. */
-  async start(step: (step: LocalStartStep) => void = () => {}): Promise<boolean> {
+  /**
+   * Starts the owned container. `step` hears 'runtime', 'image' (with the download's progress while one runs) and
+   * 'container'; the caller's own 'interface' step follows. `ask` is asked before a start replaces a stored image below
+   * the app's lowest base level (host-base.ts ensure).
+   */
+  async start(step: Step = () => {}, ask: AskImageUpgrade = async () => false): Promise<boolean> {
     if (this.launch) throw new Error('本机正在启动、运行或停止。');
     const unavailable = this.unavailable();
     if (unavailable) throw new Error(unavailable);
@@ -232,6 +251,16 @@ export class LocalWorkstation {
     step('runtime');
     const ready = this.readyEngine(controller.signal, true).then(async runtime => {
       launch.runtime = runtime;
+      // The image: the stored one, or the channel's (a first start, or one below the app's lowest base level).
+      step('image');
+      let shown = 0;
+      const base = await this.hostBase.ensure({ ask, signal: controller.signal, progress: progress => {
+        const now = Date.now();
+        if (now - shown < 250 && progress.received < progress.total) return;
+        shown = now;
+        step('image', downloadText(progress));
+      } });
+      controller.signal.throwIfAborted();
       launch.password = await localSecret(this.userData);
       const owner = await macOwner();
       controller.signal.throwIfAborted();
@@ -241,7 +270,7 @@ export class LocalWorkstation {
       // Once Docker starts, wait for the owned container ID so close() can stop it safely. The owner names the
       // built-in AIHub's administrator; it rides the Docker CLI's environment like the password.
       const live = liveId(await startKiri(this.directory,
-        localStartOptions(this.directory, this.userData, runtime, launch.password, owner)));
+        localStartOptions(this.hostBase.files(base), this.userData, runtime, launch.password, owner)));
       launch.id = live.id;
       this.image = live.image;
     });
@@ -250,11 +279,13 @@ export class LocalWorkstation {
     try {
       await ready;
       return !launch.closing;
-    } catch {
+    } catch (error) {
       if (launch.closing) return false;
       launch.password = '';
       this.launch = undefined;
-      throw new Error(startFailure);
+      // The image's own reasons (no network on a first start, a refused download, an image below the app's level) say
+      // what to do; anything else is the general sentence.
+      throw new Error(error instanceof HostBaseError ? error.message : startFailure);
     }
   }
 
@@ -321,9 +352,11 @@ export class LocalWorkstation {
       const next = await this.readyEngine(signal, false);
       launch.runtime = next;
       const owner = await macOwner();
+      const base = await this.hostBase.stored();
+      if (!base) throw new Error('The stored host image is gone.');
       signal.throwIfAborted();
       const live = liveId(await startKiri(this.directory,
-        localStartOptions(this.directory, this.userData, next, launch.password, owner)));
+        localStartOptions(this.hostBase.files(base), this.userData, next, launch.password, owner)));
       launch.id = live.id;
       this.image = live.image;
     })();
@@ -380,6 +413,68 @@ export class LocalWorkstation {
 
   cancelUpdate() {
     if (this.canCancelUpdate) this.launch?.update?.controller.abort();
+  }
+
+  /**
+   * 设置 › 主机 › 此主机 ›「升级镜像」 on this Mac (MACSPLIT, dev.31; the page asked first): the channel's arm64 base
+   * replaces the stored one (host-base.ts: download, resume, sha256), then the host restarts on it through start.mjs, a
+   * trial: an image that fails the health gate gives way to the previous one ('rolled-back'). Busy like an update (no
+   * start, update, export, restart or stop meanwhile); quitting cancels the download, never the restart.
+   */
+  upgradeImage(phase: Phase): Promise<UpdateResult> {
+    const launch = this.launch;
+    if (launch?.export) return Promise.resolve({ status: 'failed', message: '正在导出数据，请在导出完成后再升级镜像。' });
+    if (!launch?.id || !launch.runtime || launch.closing || launch.update || launch.restart) return Promise.resolve(cancelled);
+    const update: Update = { controller: new AbortController(), switching: false };
+    launch.update = update;
+    return update.done = this.runImageUpgrade(launch, launch.id, launch.runtime, update, phase).finally(() => {
+      launch.update = undefined;
+    });
+  }
+
+  private async runImageUpgrade(launch: Launch, id: string, runtime: Runtime, update: Update, phase: Phase): Promise<UpdateResult> {
+    const signal = update.controller.signal;
+    let base: BaseManifest;
+    try {
+      phase({ step: 'checking', text: '正在检查本机镜像…' });
+      const [stored, offer] = await Promise.all([this.hostBase.stored(), this.hostBase.latest()]);
+      if (stored?.imageId === offer.base.imageId) {
+        // Already on it, or it ran and start.mjs went back to the previous image (held back until another one comes).
+        return this.image === 'reverted' || this.image === 'held'
+          ? { status: 'failed', message: WORKSTATION_COPY.localImage.held.detail } : { status: 'unchanged', message: '本机镜像已是最新。' };
+      }
+      let shown = 0;
+      base = await this.hostBase.install(offer, { signal, progress: progress => {
+        const now = Date.now();
+        if (now - shown < 250 && progress.received < progress.total) return;
+        shown = now;
+        phase({ step: 'downloading', text: `${downloadText(progress)}…` });
+      } });
+    } catch (error) {
+      if (signal.aborted) return cancelled;
+      return { status: 'failed', message: error instanceof HostBaseError ? error.message : '无法升级本机镜像，请检查网络后重试。' };
+    }
+    // The stored base is the new one now: whatever happens below, the next start runs it (on trial).
+    update.switching = true;
+    phase({ step: 'installing', text: `正在用新镜像 ${base.version} 重启本机，服务会短暂中断…` });
+    try {
+      await verifyContext(runtime);
+      await docker(runtime, stopArgs(id), undefined, STOP_TIMEOUT_MS);
+    } catch {
+      return { status: 'failed', message: `无法停止本机：新镜像 ${base.version} 已下载，下次启动本机时换用。` };
+    }
+    launch.id = undefined;
+    try {
+      const owner = await macOwner();
+      const live = liveId(await startKiri(this.directory,
+        localStartOptions(this.hostBase.files(base), this.userData, runtime, launch.password, owner)));
+      launch.id = live.id;
+      this.image = live.image;
+    } catch {
+      return { status: 'recovery-required', message: '本机换用新镜像后没能启动，请重新打开本机。' };
+    }
+    if (this.image === 'reverted') return { status: 'rolled-back', message: WORKSTATION_COPY.image.localRolledBack };
+    return { status: 'switched', message: WORKSTATION_COPY.image.localDone(base.version) };
   }
 
   private async runUpdate(launch: Launch, id: string, runtime: Runtime, update: Update,
