@@ -218,9 +218,10 @@ func TestW241GuideCoreConceptsNamed(t *testing.T) {
 // TestW241GuideChatPathPrimary: the chat-agent path is the guide's
 // primary path — ask in natural language in the harness (pi or Claude
 // Code) and let the routing skill map the words to the verb, with human
-// decisions handled in pi-web's Polyforge panel (the statusline progress
-// face it replaced was retired); the terminal pf verbs are
-// the reference form.
+// decisions handled in the host page's Work items panel (polyforge#286
+// dev.30: it replaced pi-web's Polyforge panel, which left with Pi Web,
+// as that panel had replaced the retired statusline progress face); the
+// terminal pf verbs are the reference form.
 func TestW241GuideChatPathPrimary(t *testing.T) {
 	norm := w241Norm(w241ReadGuide(t))
 	for _, c := range []struct{ what, re string }{
@@ -228,7 +229,7 @@ func TestW241GuideChatPathPrimary(t *testing.T) {
 		{"the pi harness", `(?i)\bpi\b`},
 		{"the Claude Code harness", `(?i)claude\s+code`},
 		{"the routing skill", `(?i)\bskill`},
-		{"where decisions are handled (the Polyforge panel)", `(?i)polyforge\s+panel`},
+		{"where decisions are handled (the host page's Work items panel)", `(?i)work\s+items\s+panel`},
 	} {
 		if !regexp.MustCompile(c.re).MatchString(norm) {
 			t.Fatalf("the chat-agent path is the guide's primary instruction — ask in natural language in the harness and let the routing skill route, covering both harnesses the skill installs into and the panel that handles decisions; the guide never shows %s", c.what)

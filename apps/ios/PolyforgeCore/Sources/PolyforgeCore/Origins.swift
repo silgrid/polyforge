@@ -182,6 +182,15 @@ public enum Origins {
         return u.path.hasPrefix("/app/") && !p.contains("%2f") && !p.contains("%5c")
     }
 
+    /// M-BRIDGE: a route of the active host a file may be saved from (saveFile's URL, an <a download>, an attachment):
+    /// its own origin, a path under /api/ without dot segments or encoded separators, no user info.
+    public static func hostRoute(active: String?, url: String) -> Bool {
+        guard let active, let u = URLParts.parse(url), u.userInfo == nil, origin(url) == active else { return false }
+        let p = u.path.lowercased()
+        return u.path.hasPrefix("/api/") && !u.path.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0 == "." || $0 == ".." })
+            && !p.contains("%2e") && !p.contains("%2f") && !p.contains("%5c")
+    }
+
     /// A link the page opens that may go to Safari: http(s) only (no javascript:, file:, custom schemes).
     public static func externalAllowed(_ url: String) -> Bool {
         guard let u = URLParts.parse(url) else { return false }
