@@ -4,10 +4,9 @@
 // it with ↑↓ and chooses with Tab or Enter; on a phone Enter breaks the line and a tap chooses.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, Request, TestInfo } from '@playwright/test';
-import { openComposerSession, text } from './composer-layout.ts';
+import { idlePlaceholder, openComposerSession, phoneIdlePlaceholder, text } from './composer-layout.ts';
 
 export type Kind = 'keys' | 'touch';
-export const idlePlaceholder = '消息…输入 / 使用命令，输入 @ 查找文件';
 const box = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const palette = (page: Page) => page.locator('.composer-menu[data-menu="slash"]');
 const fileMenu = (page: Page) => page.locator('.composer-menu[data-menu="at"]');
@@ -52,7 +51,7 @@ async function checkPlaced(page: Page, menu: Locator) {
 export async function checkSlashPalette(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
   await openComposerSession(page, request);
   const message = box(page);
-  await expect(message).toHaveAttribute('placeholder', idlePlaceholder);
+  await expect(message).toHaveAttribute('placeholder', kind === 'touch' ? phoneIdlePlaceholder : idlePlaceholder);
   await expect(palette(page)).toHaveCount(0);
 
   // Opening: the page's own commands, then the session's by source, each group with its count.
