@@ -75,7 +75,8 @@ export const CHECK_APP_UPDATE = 'local-workstation:check-app-update';
 /**
  * Page → main (MACSPLIT, dev.31): 「升级镜像」 on this Mac's own host, after the page's confirmation. The main process
  * downloads the channel's arm64 base, checks it and restarts the host on it (main/local-workstation.ts upgradeImage); the
- * steps and the outcome reach the page as an update's (onUpdatePhase, onUpdateResult). Only the owned local page.
+ * steps and the outcome reach the page as an update's (onUpdatePhase, onUpdateResult). Only the owned local page; a
+ * step agent cannot reach it (Electron IPC of the Mac app, no station or AIHub route).
  */
 export const UPGRADE_LOCAL_IMAGE = 'local-workstation:upgrade-image';
 /** The app update check's outcome, for the page's line under 「镜像版本」. */
