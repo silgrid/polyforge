@@ -55,15 +55,14 @@ stage 0 在状态卷中保存下载的 release 和生效版本，先等 `pf` dae
 
 ## 基础镜像与信任来源
 
-Mac 应用随包带一个主机镜像（plan-v2 §3.1，F14）：镜像里只有 base 与 stage 0，**没有 Bundle**（契约附录 B）：第一次启动（空卷）要联网，stage 0 从分发频道下载最新 Bundle，启动器的健康门在 `state: installing` 期间顺延（同试运行，上限 2000 秒），一直下载失败则报「The first start needs the network …」（应用里统一显示「无法启动本机…首次启动需要联网…」）。`base.json` 另带 `stage0`（`export-base.mjs` 从镜像 label 读）。应用把它和启动器放在 `Polyforge.app/Contents/Resources/kiri/`：
+Mac 的主机镜像（dev.31 起，MACSPLIT，owner 2026-12-03）**不在应用里**：发布把 arm64 镜像作为分发频道的 `base/arm64` 发出（`tools/release` 的 images 步骤用 `export-base.mjs` 导出，签名信封 `base/arm64/manifest-<v>.json`，保留规则同 `base/amd64`），Mac 应用首次启动和「升级镜像」时下载、按信封核对 sha256 后存到 `~/Library/Application Support/polyforge-client/host-base/`（`client/src/main/host-base.ts`：`base.json` 与 `<sha256>.tar.zst`），再交给启动器。应用里的 `Polyforge.app/Contents/Resources/kiri/` 只有 `start.mjs`（本目录的启动器，只依赖 Node 内置模块）、Kiri 运行时和 `release.json`（本包的发布版本与要求的最低 base level）。镜像里只有 base 与 stage 0，**没有 Bundle**（契约附录 B）：第一次启动（空卷）要联网，stage 0 从分发频道下载最新 Bundle，启动器的健康门在 `state: installing` 期间顺延（同试运行，上限 2000 秒），一直下载失败则报「The first start needs the network …」（应用里统一显示「无法启动本机…首次启动需要联网…」）。`base.json` 另带 `stage0`（`export-base.mjs` 从镜像 label 读）。启动器读的两样：
 
 | 文件 | 内容 |
 |---|---|
-| `start.mjs` | 本目录的启动器，只依赖 Node 内置模块 |
-| `base/base.json` | 受信任的清单，见下表 |
-| `base/base.tar.zst` | `docker image save`（按镜像 ID）的 zstd 压缩 |
+| `base.json` | 受信任的清单，见下表（Mac 应用由频道信封的 payload 写成） |
+| `base.tar.zst`（应用里是 `<sha256>.tar.zst`） | `docker image save`（按镜像 ID）的 zstd 压缩 |
 
-用 `node workstation/kiri/export-base.mjs IMAGE VERSION NEW_OUTPUT_DIRECTORY` 生成这两个文件（需要 Docker CLI 和 `zstd`）。它只接受 `linux/arm64`、带 label `ai.silgrid.polyforge.base=1` 与 `ai.silgrid.polyforge.base.level=<正整数>` 的镜像（基础镜像 B 的 label，上层镜像继承），按 inspect 得到的 ID 导出（导出期间 tag 被改也不会换成别的镜像），`zstd -19` 压缩后再用 Node 自带的 zstd 解回、核对与导出的字节相同（start.mjs 用的是同一个解码器），最后写 `base.json`（0600）。输出目录必须不存在，失败时整个删除。退出码：0 成功（stdout 一行 `{"manifest","archive"}`），1 失败，2 用法错误。打包时把 `PF_KIRI_BASE_DIR` 指向这个目录（`client/scripts/package-mac.mjs` 先用 start.mjs 的同一套规则读 `base.json`，再核对归档的大小与 SHA-256）。
+用 `node workstation/kiri/export-base.mjs IMAGE VERSION NEW_OUTPUT_DIRECTORY` 生成这两个文件（需要 Docker CLI 和 `zstd`）。它只接受 `linux/arm64`、带 label `ai.silgrid.polyforge.base=1` 与 `ai.silgrid.polyforge.base.level=<正整数>` 的镜像（基础镜像 B 的 label，上层镜像继承），按 inspect 得到的 ID 导出（导出期间 tag 被改也不会换成别的镜像），`zstd -19` 压缩后再用 Node 自带的 zstd 解回、核对与导出的字节相同（start.mjs 用的是同一个解码器），最后写 `base.json`（0600）。输出目录必须不存在，失败时整个删除。退出码：0 成功（stdout 一行 `{"manifest","archive"}`），1 失败，2 用法错误。发布的 images 步骤用它导出 arm64 镜像，归档改名为频道文件 `polyforge-base-<v>-arm64.tar.zst`，`base.json` 加上 `manifestDigest` 作为该文件的描述；频道信封的 payload 带同样的 `level`、`stage0`、`imageId`、`sha256`、`size`、`rawSize`。
 
 `base.json`（键正好这 8 个）：
 
@@ -78,7 +77,7 @@ Mac 应用随包带一个主机镜像（plan-v2 §3.1，F14）：镜像里只有
 | `size` | `base.tar.zst` 的字节数（≤ 2 GiB） |
 | `rawSize` | 解压后 tar 的字节数（≤ 8 GiB） |
 
-信任只来自应用包：清单与归档都在签名的应用里，启动器只认清单里的镜像 ID，从不读 Kiri 报告的 tag（Kiri 的 `docker load` 是否保留 tag 未验证）。把任意归档与它自带的清单交给启动器无法建立信任。
+信任来自频道的签名：Mac 应用用内嵌的频道公钥验过 `base/arm64` 信封，按其中的 `sha256`、`size` 核对下载的归档后才写 `base.json`（与本机主机密码同在应用的 userData，同一信任边界）；启动器只认清单里的镜像 ID，从不读 Kiri 报告的 tag（Kiri 的 `docker load` 是否保留 tag 未验证）。把任意归档与它自带的清单交给启动器无法建立信任。
 
 Kiri 里已有 `imageId`（`image inspect` 报告同一 ID 且平台为 `linux/arm64`）就直接用，不读归档。没有时：打开归档（必须是普通文件、大小等于 `size`），边算压缩字节的 SHA-256 边解压，写进私有临时目录（0700）里的 tar（0600），解出的字节数超过 `rawSize` 立即中止；SHA-256 与 `rawSize` 都相符才交给 `docker load --input`，随后删除临时目录，再 inspect 核对 ID 和平台。之后一律按 ID 运行并禁用拉取。
 
@@ -96,7 +95,7 @@ Pi 和 Claude Code 的配置使用默认位置 `~/.pi/agent`、`~/.claude` 和 `
 node workstation/kiri/start.mjs /path/to/base.json /path/to/base.tar.zst /path/to/host-image.json [PORT]
 ```
 
-退出码：0 已启动，stdout 一行 JSON（`container`、`origin`、`url`、`image`）；1 失败（stderr 一行原因，不含密码；没有容器在运行）；2 用法错误。Mac 应用不走 CLI，而是在 Electron 的 Node 里调用 `startLocal({ base, archive, hostImage, dockerPath, endpoint, password, owner, aihubDefault })`（`client/src/main/local-workstation.ts` 的 `localStartOptions`），`hostImage` 是 `~/Library/Application Support/polyforge-client/host-image.json`。
+退出码：0 已启动，stdout 一行 JSON（`container`、`origin`、`url`、`image`）；1 失败（stderr 一行原因，不含密码；没有容器在运行）；2 用法错误。Mac 应用不走 CLI，而是在 Electron 的 Node 里调用 `startLocal({ base, archive, hostImage, dockerPath, endpoint, password, owner, aihubDefault })`（`client/src/main/local-workstation.ts` 的 `localStartOptions`），`hostImage` 是 `~/Library/Application Support/polyforge-client/host-image.json`，`base`、`archive` 是同目录下 `host-base/` 里存的镜像（dev.31 起，见上「基础镜像与信任来源」）。启动器的试运行与回退照旧：换来的新镜像（首次下载或「升级镜像」）没通过健康门就回到上一镜像（`reverted`），之后同一镜像不再试（`held`），直到频道有别的镜像。
 
 默认发布到 `127.0.0.1:30143`，容器端口为 `30141/tcp`。启动器确认 CLI 报告的回环映射，再过健康门。Docker 管理员可以读取容器环境中的密码。
 

@@ -2861,7 +2861,9 @@ M] [--json]` is a new read-only data-plane verb: the fleet's running jobs,
 steps, models, waiting questions and (for an AIHub admin) every reporting
 machine's slots, from `GET /api/v1/fleet/live`. `pf ops` still manages
 this host. Against an AIHub without the view the verb fails naming it;
-with `--mine`, an answer that does not echo it is refused.
+with `--mine`, an answer that does not echo it is refused. The routing
+skill routes "what is running across the team" to it (`verbs/fleet.md`;
+18 routing verbs).
 
 Every dispatch end — a hand-off, a failure, a cancellation, an ask the
 owner holds — now writes one `dispatch_ended` event to the station's local
@@ -2932,3 +2934,106 @@ preview rides the host's own address.
 
 Rolling back to dev.30: its host answers `/preview/` with 404 and its page
 has no 「预览」; nothing else needs a step.
+
+## v0.3.0, pf publishes, clones and installs public workflows (polyforge#286, dev.31)
+
+`pf workflows` gains the AIHub workflow registry's subcommands. `publish
+<lane-dir>` judges a lane the way a claiming host will and uploads it as a
+public workflow's next version (a new name takes no `--base`, a new version
+names the newest one it was reviewed against); `clone <name>[@vN] --as
+<new-name> --out <dir>` writes a built-in lane or a public version as a new
+workflow of yours and prints the publish that creates it; `install
+<name>[@vN] --project <p>` makes a version choosable by the project's new
+work items, upgrades it, and re-pins the project's unclaimed work items
+unless `--no-repin`; `uninstall` and `delete` take an install or a
+workflow away. Clone and install refuse access looser than the default
+unless `--yes`. The listing reads AIHub only when asked: `--public` adds
+the public catalog, `--project <p>` the project's installs with their newer
+versions; `show <name>@vN` reads a public version. Without these the
+listing's output is unchanged. The routing skill's new `workflow` verb
+routes these intents (17 routing verbs). The commands reference has the
+flags and refusals.
+
+On an AIHub that predates the registry — or one whose store lacks the
+v0.3.1 schema — every registry subcommand is refused `HTTP-404: this AIHub
+does not support public workflows (its version is too old)`, and the
+listing's `--public`/`--project` put that sentence in `registry_reason`;
+nothing else changes. Upgrade the AIHub first (server before client).
+
+Rolling back to dev.30 needs nothing for pf: these subcommands write no
+host file of their own. A clone is an ordinary lane directory, which dev.30
+reads like any user lane under `.polyforge/workflows/`; a staging directory
+an interrupted clone leaves (`_pf-clone-*`) is skipped by every lane set,
+dev.30's included. A dev.30 pf has no registry subcommand and its routing
+skill no `workflow` verb.
+## v0.3.0, the Mac app downloads its host image from the channel; 「升级镜像」 works on the Mac (polyforge#286, dev.31)
+
+The Mac app no longer carries the host image. Its package holds the local
+host's start script, the Kiri runtime and `Resources/kiri/release.json` (the
+release, and the lowest base level the app runs: 1). The arm64 image is a
+channel artifact like the Linux one: `base/arm64/manifest-<v>.json` (signed,
+kind `base`, platform `linux/arm64`) and its
+`polyforge-base-<v>-arm64.tar.zst`, kept like `base/amd64` (the newest five,
+the live one and the previous live one) and without a `latest` address.
+
+The first start of the app downloads the channel's live arm64 base into
+`~/Library/Application Support/polyforge-client/host-base/` by ranged
+segments, checks its size and sha256 against the signed pointer and only then
+runs it; a broken download resumes on 「重试」. That first start needs the
+network (it always did: the image downloads the newest Bundle on an empty
+volume); offline it stops at the launcher's second step, 「准备主机镜像」, and
+says so. Later starts run the stored image without reading the channel. A
+stored image below the app's lowest base level asks 「本机镜像需要升级」 before
+the app downloads another one. Settings › 主机 › 此主机 on this Mac checks the
+channel's arm64 base (`GET /api/host/image/check` reads `base/arm64` on a Mac
+now, no longer the `mac-app` envelope's `baseLevel`) and, when it offers a new
+image, 「升级镜像」 downloads it, stops the host and starts it on the new image;
+an image that fails the health check gives way to the previous one, as an
+image that came with a new app did.
+
+Upgrading from dev.30: the first start of the dev.31 app downloads the
+channel's arm64 base and starts the existing volumes on it on trial; sessions,
+credentials, workspaces and the built-in AIHub stay. The `mac-app` envelope
+still names `baseLevel`, `stage0` and `image` (now those of the arm64 base the
+app pairs with), so a dev.30 host page on a Mac reads it as before.
+
+Releasing: pf-channel on the distribution VM learns the `base/arm64` series.
+Reinstall it with `tools/release/vm/provision.sh` before the first dev.31
+release; preflight and publish-vm stop until the VM's copy matches the kit.
+
+Rolling back to dev.30: install the dev.30 app; it carries its own image and
+starts the volumes on it on trial as before (`host-image.json` keeps its
+format), and ignores `host-base/`, which may be deleted. A dev.30 host page
+reads the `mac-app` envelope's `baseLevel` again. A dev.30 pf-channel lists
+the `base/arm64` files as unknown names and never prunes them.
+
+## v0.3.0, a lane step declares what its tools may touch (`access`); dev.30 refuses a lane that does (polyforge#286, dev.31)
+
+A step and a lane's `defaults` take a new optional key, `access`, with three
+keys: `files` (`any`, the default; `workspace`; `read-only` — the task
+repositories under `repos/` stay untouched, `artifacts/` stays writable),
+`network` (`off`, the default; `open` offers the step its harness's web tools)
+and `deny` (actions refused with a reason: `push`, `destructive`, `install` or
+`cmd:<glob>`). Each key comes from the step's own map, else `defaults.access`;
+a `deny` list replaces the lane's whole. `autonomy`, `confirm` and `enforce`
+— a session's keys — are refused in a lane (`WFC-112`, the message saying how
+to rewrite them), and so is any other key under `access`. The workflow
+contract's "access keys" section says what each value does at a dispatch.
+
+Nothing changes for a lane that does not declare it: the shipped lanes declare
+none, the contract version stays 1 and nothing drains. What reads differently
+around it: `pf workflows check` lists `access.network: open` among the
+high-risk keys a person reviews before publishing; `pf workflows show` prints
+a step's `access` (and `defaults.access`) where one is declared and nothing
+otherwise; and the `WFC-111` of an unknown step or `defaults` key lists
+`access` among the keys this pf takes. The host page's workflow editor shows a
+step's access in the step table and the inspector; it is edited in
+workflow.yaml like any other key.
+
+Rolling back to dev.30 fails closed for a user lane that declares `access`:
+dev.30 does not know the key, refuses the lane (`WFC-111`), and its work items
+stay queued — a claim of a work item on a refused lane is refused. Delete the
+key from the lane before going back. A work item a dev.31 host already claimed
+on such a lane keeps the key in its capsule's lane snapshot; dev.30 parks it
+blocked, kind `contract`, naming the key, and a resume parks it again —
+upgrade again, or cancel it and file it anew.

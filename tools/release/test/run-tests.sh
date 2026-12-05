@@ -1375,7 +1375,7 @@ needles.update(["TRAFFIC_LIGHT_ROW_HEIGHT = 48;", "const BUTTON = { width: 16, h
                 "TRAFFIC_LIGHT_POSITION = { x: 12, y: (TRAFFIC_LIGHT_ROW_HEIGHT - BUTTON.height) / 2 }"])
 open(f"{d}/out/main/index.js", "w").write("\n".join(sorted(needles)))
 open(f"{d}/out/main/ssh-session-X.js", "w").write('require("cpu-features") sshcrypto.node ssh-ed25519')
-open(f"{d}/out/preload/local-workstation.js", "w").write("onHostUpdateRequest")
+open(f"{d}/out/preload/local-workstation.js", "w").write("onHostUpdateRequest upgradeImage")
 open(f"{d}/package.json", "w").write('{"name": "polyforge-client", "version": "0.3.0"}')
 PY
 ok 'verify-mac.py --static：客户端构建带齐全部标记 → 0' python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json"

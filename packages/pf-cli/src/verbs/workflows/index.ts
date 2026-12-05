@@ -43,7 +43,7 @@ export { workflowsCloneSource, workflowsClone, renamed, type CloneSource, type C
 export { workflowsInstallPlan, workflowsInstall, type InstallPlan, type WorkflowsInstallInput } from './install.ts';
 export {
   workflowsCatalog, workflowsInstalls, workflowsUninstall, workflowsDelete, readPublicVersion, judgeLane, laneSummary, parseRef, parseVersion,
-  refText, derivedFromProblem, registryRefusal, reasonOf, REGISTRY_ABSENT, registryAbsentText, type VersionRef, type PublicVersion, type HostLanes,
+  refText, derivedFromProblem, looserRefusal, registryRefusal, reasonOf, REGISTRY_ABSENT, registryAbsentText, type VersionRef, type PublicVersion, type HostLanes,
 } from './registry.ts';
 export { diffFiles, unifiedPatch, type FileDiff } from './diff.ts';
 

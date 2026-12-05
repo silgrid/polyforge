@@ -23,6 +23,7 @@ import { APP_NAME, applicationMenu, nameApp } from './app-menu.ts';
 import { createAppUpdate } from './app-update.ts';
 import { appRelease, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
+import { HostBase } from './host-base.ts';
 import { createStage } from './host-stage.ts';
 import { hostCa, HostPartitions } from './host-trust.ts';
 import type { HostNetwork, ProxyMode } from './host-trust.ts';
@@ -109,10 +110,12 @@ const bundledLocal = supportsLocal && existsSync(join(process.resourcesPath, 'ki
 const localLauncherUrl = `${launcherUrl}${LOCAL_LAUNCHER_SEARCH}`;
 const startupLauncherUrl = bundledLocal ? localLauncherUrl : launcherUrl;
 const userData = app.getPath('userData');
-const local = new LocalWorkstation(process.resourcesPath, userData, app.getPath('home'), supportsLocal);
-/** This package's release (its bundled base.json): the version 「检查更新…」 compares and the installer it offers. */
+/** This package's release (Resources/kiri/release.json): the version 「检查更新…」 compares and the installer it offers. */
 const release = bundledLocal ? appRelease(process.resourcesPath) : undefined;
 const channelFetch = webFetch((url, init) => net.fetch(url, init));
+// This Mac's host image, downloaded from the channel (MACSPLIT, dev.31) through the system proxy like every channel read.
+const hostBase = new HostBase({ dir: join(userData, 'host-base'), envelopeFetch: channelFetch, rangeFetch: (url, init) => net.fetch(url, init) });
+const local = new LocalWorkstation(process.resourcesPath, userData, app.getPath('home'), supportsLocal, hostBase);
 const remotes = new RemoteWorkstations(userData);
 // Read once; a damaged list is set aside and the launcher says so.
 const remotesLoaded = remotes.load().catch(error => {
@@ -709,8 +712,22 @@ function openHost(id: WorkstationId, from: 'page' | 'launcher'): Promise<Worksta
 
 // ---- The local host ----
 
-function localStep(step: LocalStartStep) {
-  if (onLauncherPage()) launcher!.webContents.send(STATUS, LOCAL_STARTING, true, step);
+function localStep(step: LocalStartStep, detail?: string) {
+  if (onLauncherPage()) launcher!.webContents.send(STATUS, LOCAL_STARTING, true, step, detail);
+}
+
+/**
+ * A start found a stored host image below this app's lowest base level (kiri-pin.mjs MIN_BASE_LEVEL): ask before it
+ * downloads the channel's and restarts on it (the same points as the page's 「升级镜像」).
+ */
+async function askImageUpgrade(current: number, lowest: number): Promise<boolean> {
+  const answer = await appUpdateDialog({
+    type: 'question', message: '本机镜像需要升级',
+    detail: `本机镜像是 base level ${current}，这个版本的 Polyforge 需要 base level ${lowest} 或更高。升级会从分发频道下载新镜像并用它启动本机：` +
+      '数据保留，失败会自动回到当前镜像；容器里自行用 apt 装的软件会丢失。',
+    buttons: ['取消', '升级镜像'], defaultId: 1, cancelId: 0,
+  });
+  return answer.response === 1 && !quitting;
 }
 
 /** Opens a new page on the running local host; it signs in, loads and shows itself. Returns the page at once. */
@@ -744,7 +761,7 @@ function noteImageOutcome() {
 
 async function startLocal(): Promise<ConnectResult> {
   try {
-    if (!await local.start(localStep)) return { error: '' };
+    if (!await local.start(localStep, askImageUpgrade)) return { error: '' };
     noteImageOutcome();
     localStep('interface');
     try {
@@ -1322,7 +1339,7 @@ ipcMain.on(WINDOW_FULL_SCREEN, event => {
 registerLocalIpc(local, () => {
   const owned = ownedHost();
   return quitting || currentId !== LOCAL_ID || !owned || !stage ? undefined : { contents: owned.contents, window: stage.window };
-}, () => updateLocalWorkstation(), () => appUpdate.check());
+}, () => updateLocalWorkstation(), () => appUpdate.check(), () => upgradeLocalImage());
 // Synchronous, from the local page's preload on each load: the update outcome waiting for that page, once.
 ipcMain.on(LOCAL_UPDATE_PENDING, event => {
   const pending = pendingUpdate;
@@ -1373,6 +1390,38 @@ async function updateLocalWorkstation() {
       await reloadSignedIn(local, contents, () => quitting || ownedHost() !== current || !local.running,
         () => { pendingUpdate = { contents, result: finish.result }; });
     } catch { showSettings('本机服务重启后无法登录。请重试。'); }
+  }
+}
+
+/**
+ * Settings → 主机 →「升级镜像」 on this Mac's own host (MACSPLIT; the page asked first): local.upgradeImage's steps and
+ * outcome reach the page as an update's; a restart on the new image (or back on the previous one) signs the page in again
+ * and reloads it with the outcome, as an update that switched does.
+ */
+async function upgradeLocalImage() {
+  const current = ownedHost();
+  if (!current || !stage || currentId !== LOCAL_ID || quitting || !local.running || local.updating) return;
+  const { contents } = current;
+  const tell = (channel: string, value: LocalUpdatePhase | LocalUpdateResult) => {
+    if (!quitting && ownedHost() === current && !contents.isDestroyed()) contents.send(channel, value);
+  };
+  const result = await local.upgradeImage(phase => {
+    refreshUpdateMenu();
+    tell(LOCAL_UPDATE_PHASE, phase);
+  });
+  refreshUpdateMenu();
+  if (quitting || current !== ownedHost()) return;
+  const finish = finishUpdate(result);
+  if (finish.action === 'recover') {
+    showSettings(finish.message);
+  } else if (finish.action === 'notify') {
+    tell(LOCAL_UPDATE_RESULT, finish.result);
+  } else {
+    tell(LOCAL_UPDATE_PHASE, { step: 'reloading', text: '正在刷新主机界面…' });
+    try {
+      await reloadSignedIn(local, contents, () => quitting || ownedHost() !== current || !local.running,
+        () => { pendingUpdate = { contents, result: finish.result }; });
+    } catch { showSettings('本机重启后无法登录。请重试。'); }
   }
 }
 

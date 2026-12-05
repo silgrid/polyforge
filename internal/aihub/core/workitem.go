@@ -734,11 +734,11 @@ func diagnoseR2Window(q queryRower, wiID string) error {
 	}
 	if session.Valid && session.String != "" {
 		return Fail(api.ErrCoreBadInput, "IMMUTABLE",
-			"bundle_name froze at first claim (session %s holds the work item)", fp.String)
+			"the lane (bundle_name, lane_pin) froze at first claim (session %s holds the work item)", fp.String)
 	}
 	if status != api.StatusQueued {
 		return Fail(api.ErrCoreBadInput, "IMMUTABLE",
-			"bundle_name is only patchable while queued and never claimed (R2 window); the work item is %s", status)
+			"the lane (bundle_name, lane_pin) is only patchable while queued and never claimed (R2 window); the work item is %s", status)
 	}
 	var claims int
 	if err := q.QueryRow(`SELECT COUNT(*) FROM wi_events
@@ -747,7 +747,7 @@ func diagnoseR2Window(q queryRower, wiID string) error {
 	}
 	if claims > 0 {
 		return Fail(api.ErrCoreBadInput, "IMMUTABLE",
-			"bundle_name froze at first claim (a session_claimed event exists)")
+			"the lane (bundle_name, lane_pin) froze at first claim (a session_claimed event exists)")
 	}
 	return nil
 }
