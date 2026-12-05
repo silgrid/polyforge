@@ -920,7 +920,7 @@ func TestDeployV031RegistrySQL(t *testing.T) {
 			if err != nil {
 				t.Fatalf("deploy failed: %v\n%s", err, out)
 			}
-			wantProbe := "upgrade SQL v0.3.1: not yet applied (probe: 4)"
+			wantProbe := "upgrade SQL v0.3.1: not yet applied (probe: 5)"
 			if withTables {
 				wantProbe = "upgrade SQL v0.3.1: not yet applied (probe: 1)"
 			}

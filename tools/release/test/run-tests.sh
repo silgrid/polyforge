@@ -7,6 +7,9 @@
 # from the ok/no wrappers, which shellcheck does not follow.
 # shellcheck disable=SC2016,SC2119,SC2120
 set -uo pipefail
+# The kit's run-time knobs never come from the caller's environment: a GATE_REUSE=0 meant for the gates (run-g.sh uses
+# the same name) or a VERIFY_* left in a shell would change what the verify cases see. Cases that need one set it.
+unset GATE_REUSE VERIFY_ONLY VERIFY_PARALLEL VERIFY_PARALLEL_MAX_LOAD VERIFY_BROWSER_WORKERS
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT

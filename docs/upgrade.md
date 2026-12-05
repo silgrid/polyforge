@@ -2739,11 +2739,12 @@ the older AIHub ignores `mine=` and answers no `mine`, and a client that
 asked for `mine` refuses such an answer rather than show the unfiltered list.
 Rolling back needs nothing: no data to migrate or undo.
 
-## v0.3.0, the AIHub workflow registry: public workflows, project installs, a work item's lane pin (polyforge#286, dev.31)
+## v0.3.0, the AIHub workflow registry: published workflows, project installs, a work item's lane pin (polyforge#286, dev.31)
 
-AIHub now stores the workflows users publish. A public workflow has one
-global name (the lane name rule, `^[a-z][a-z0-9-]{0,39}$`), the user who
-first published it, and immutable versions v1, v2, …; each version keeps
+AIHub now stores the workflows users publish. A published workflow has a
+name unique across the AIHub (the lane name rule,
+`^[a-z][a-z0-9-]{0,39}$`), the user who first published it, a scope —
+global, or one project — and immutable versions v1, v2, …; each version keeps
 the lane directory's files (the authoring layout only: `workflow.yaml`,
 `README.md`, `steps|skills|fragments/<file>.md`, `tests/<file>.yaml`,
 `scripts/<file>.py`; at most 200 files, 256 KiB a file, 1 MiB in all) and
@@ -2753,20 +2754,33 @@ run as `lane_pin` (`{source, name, version, hash}`), written when it binds
 its lane and frozen at its first claim, like `bundle_name`. The built-in
 lanes never enter AIHub: they ship with the host Bundle.
 
-Who may do what: reading is open to every key; publishing a new name
-needs a human user whose key is not scoped to a project, and only that
-first publisher adds versions; deleting (a tombstone — the name is never
-reused, every version stays readable, a work item pinned to it keeps
-running, a new work item can no longer choose it) is the publisher's or
-a global admin's; installing, upgrading and uninstalling are a project
-writer's. A step agent reaches none of it: a step process holds no AIHub
+The scope is chosen at the first publish and belongs to the workflow, not
+to a version. A global workflow is readable by every key. A project
+workflow is readable only by that project's readers (its members, viewers
+included, and a global admin; not a key scoped to another project) —
+to anyone else it answers exactly as a name that does not exist — and it
+installs in its own project only; publishing it installs it there. A
+scope only widens: the original publisher can make a project workflow
+global, never the reverse. A project hard delete takes the project's
+project workflows with every version (they are installed and pinned in
+that project only); a widened one stays, and the freed name can be
+published again.
+
+Who may do what: publishing a new name needs a human user whose key is
+not scoped to a project — and, for a project workflow, the write right on
+that project; only that first publisher adds versions or widens the
+scope; deleting (a tombstone — the name is never reused, every version
+stays readable, a work item pinned to it keeps running, a new work item
+can no longer choose it) is the publisher's or a global admin's, and for
+a project workflow also that project's maintainer's; installing,
+upgrading and uninstalling are a project writer's. A step agent reaches none of it: a step process holds no AIHub
 key and the station's `/aihub` proxy refuses a step or task agent. The
 routes and their errors (existing codes only) are listed in
 `docs/design/polyforge-vnext/reference.md` §4.1, from `/workflows` on.
 
 The tables and the column ship as `deploy/sql/v0.3.1` (purely additive,
-one transaction, run-once by its probe — `0` once the three tables and
-`work_items.lane_pin` exist):
+one transaction, run-once by its probe — `0` once the three tables,
+`workflows.project_id` and `work_items.lane_pin` exist):
 
 ```sql
 -- deploy/sql/v0.3.1/upgrade.sql — the AIHub workflow registry (polyforge#286 dev.31).
@@ -2775,6 +2789,7 @@ CREATE TABLE IF NOT EXISTS workflows (
   publisher_user_id TEXT NOT NULL REFERENCES users(id),
   derived_from      TEXT,
   status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
+  project_id        TEXT REFERENCES projects(id),
   created_at        TEXT NOT NULL,
   deleted_at        TEXT,
   deleted_by        TEXT REFERENCES users(id)
