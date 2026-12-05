@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { allowAll, sameAccess } from '@polyforge/harness/access';
 import type { Catalog, CatalogModel, HarnessPicks } from '@polyforge/shared';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { pi } from '../adapters/pi.ts';
@@ -268,9 +269,10 @@ test('concurrent field saves compose, authorization is checked before commit and
   const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
   const service = createSessionDefaults({ state, cwd: state, adapters: {
     pi: { ...unstarted, catalog: async () => ({ models: [model, unsupported] }),
-      permissionCapability: async (_cwd, requested) => requested?.model?.id === model.id
-        ? { profiles: ['read-only', 'workspace'] } : { profiles: [], reason: 'Select a supported model' } },
-    claude: { ...unstarted, permissionCapability: async () => ({ profiles: ['confirm'] }) },
+      // the isolated profiles but its asking one, on the supported model only
+      accessCapability: async (_cwd, requested) => ({ refusal: access => sameAccess(access, allowAll) ? undefined
+        : requested?.model?.id !== model.id ? 'Select a supported model' : access.autonomy === 'ask' ? 'Not here' : undefined }) },
+    claude: { ...unstarted, accessCapability: async () => ({ refusal: access => access.enforce === 'hard' ? 'Not here' : undefined }) },
   } });
   const selectPi = { harness: 'pi', field: 'model', value: JSON.stringify(['fixture', 'native-model']) };
   let checks = 0;
@@ -299,7 +301,7 @@ function damagedDefaults(t: TestContext, state: string) {
   const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
   const service = createSessionDefaults({ state, cwd: state, adapters: {
     pi: { ...unstarted, catalog: async () => ({ models: [model] }) },
-    claude: { ...unstarted, permissionCapability: async () => ({ profiles: ['confirm'] }) },
+    claude: { ...unstarted, accessCapability: async () => ({ refusal: access => access.enforce === 'hard' ? 'Not here' : undefined }) },
   } });
   const stderr = t.mock.method(process.stderr, 'write', () => true);
   return {
@@ -390,7 +392,7 @@ test('standalone Effort follows the catalog default in settings and is checked a
   await saveEffort('high');
   const requested = service.initialOptions('pi')?.requested;
   assert.deepEqual(requested, { effort: 'high' });
-  const resume = () => service.adapters.pi.start({ id: 'existing', cwd: state, stateDir: state, requested, onExit: noop, onEvent: noop });
+  const resume = () => service.adapters.pi.start({ id: 'existing', cwd: state, stateDir: state, requested, access: undefined, onExit: noop, onEvent: noop });
   await assert.rejects(resume(), { status: 409 });
   assert.deepEqual(configured.splice(0), [{}]);
   assert.equal(closed, 1);
@@ -430,7 +432,7 @@ test('Claude rechecks saved Effort against the catalog in the session directory 
   await service.write({ harness: 'claude', field: 'effort', value: 'high' }, noop);
   const requested = service.initialOptions('claude')?.requested;
   assert.deepEqual(requested, { effort: 'high' });
-  const resume = () => service.adapters.claude.start({ id: 'existing', cwd: sessionCwd, stateDir: state, requested, onExit: noop, onEvent: noop });
+  const resume = () => service.adapters.claude.start({ id: 'existing', cwd: sessionCwd, stateDir: state, requested, access: undefined, onExit: noop, onEvent: noop });
   await assert.rejects(resume(), { status: 409 });
   sessionCatalog = null;
   await assert.rejects(resume(), { status: 409 });

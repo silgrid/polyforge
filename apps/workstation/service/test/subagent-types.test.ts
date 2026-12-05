@@ -164,7 +164,7 @@ test('a native Claude start passes the compiled types as --agents; nothing when 
   async function agentsArg(): Promise<string | undefined> {
     const before = (await launches()).length;
     const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ id: randomUUID(), cwd, stateDir, onEvent: noop, onExit });
+    const runtime = await claude.start({ id: randomUUID(), cwd, stateDir, access: undefined, onEvent: noop, onExit });
     const deadline = Date.now() + 5000;
     while ((await launches()).length === before && Date.now() < deadline) await pause(10);
     runtime.close();

@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# mac (app, image, full): the ad-hoc signed Mac package from the snapshot client. It ships only the seedless host
-# image (no Bundle: its first start downloads the channel's, so the first launch needs the network):
-#  image/full  this release's arm64 host image, kiri/export-base.mjs IMAGE VERSION DIR → base.json (stage0 from the
-#              image label) + base.tar.zst, archived for good as ARTIFACTS/image/<v>/arm64 (an app run packages on it);
-#  app         the last image release's archive (FULL_VERSION); base.json copied with version = this release (the app
-#              reads its own version from base.json, MCL), the archive hard-linked, imageId/sha/size unchanged;
-# no Developer ID, then
-#  verify-mac.py (Info.plist, Resources/kiri = start.mjs + base/ = the export, app.asar = the snapshot build, the M
-#  wording, blockmap, signature);
+# mac (app, image, full): the ad-hoc signed Mac package from the snapshot client. It ships no host image (MACSPLIT,
+# dev.31): Resources/kiri is start.mjs, the Kiri runtime and release.json (PF_APP_RELEASE = this release, the version the
+# app compares; the lowest base level it runs, kiri-pin.mjs MIN_BASE_LEVEL); the app downloads the channel's base/arm64
+# on its first start and on 「升级镜像」, and that seedless image downloads the channel's Bundle, so the first launch needs
+# the network. W/mac-base.json names the arm64 base the app pairs with ({version, level, imageId, stage0}: the mac-app
+# envelope's baseLevel, stage0 and image, which dev.30 stations and the home page read):
+#  image/full  this run's export (images.sh: W/host/polyforge-base-<v>-arm64.json);
+#  app         the channel's live base/arm64 pointer in the mirror, verified (live_mac_base, lib/common.sh);
+# its level must reach the app's lowest base level. No Developer ID, then
+#  verify-mac.py (Info.plist, Resources/kiri = start.mjs + runtime + release.json and no base, app.asar = the snapshot
+#  build, the M wording, blockmap, signature);
 #  test:desktop on the out/ package:mac built;
 #  W/delivery: Polyforge-<v>-arm64.zip (hard link; the channel's mac/ file and install-mac.sh's download),
 #  Polyforge-<v>-arm64.dmg (hard link; the same signed app for the home page's browser download, owner 2026-12-03:
@@ -21,7 +23,6 @@ set -euo pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_context
 
-if [[ $MODE == app ]]; then image=${FULL_IMAGE_arm64:-<last-full arm64>}; else image=$(host_tag arm64); fi
 client=$P/client
 client_version=$(jq -r .version "$client/package.json" 2> /dev/null || jq -r .version "$APPS/client/package.json")
 built_zip=polyforge-client_${client_version}_mac_arm64-kiri-bundled-adhoc.zip
@@ -29,33 +30,30 @@ delivered_zip=Polyforge-$VERSION-arm64.zip
 built_dmg=${built_zip%.zip}.dmg
 delivered_dmg=Polyforge-$VERSION-arm64.dmg
 
-# 1. The base: the seedless arm64 host image (stage0 STAGE0), base.json with the release's version.
-run rm -rf "$W/kiri-base"
-archive=$(mac_base_dir "$( [[ $MODE == app ]] && echo "${FULL_VERSION:-<last-full>}" || echo "$VERSION")")
+# 1. The arm64 base the app pairs with (W/mac-base.json); its level reaches the app's lowest base level.
+run rm -f "$W/mac-base.json"
 if [[ $MODE == app ]]; then
-  check "上次镜像发布的 Mac 存档 $archive 在" test -f "$(dryval "$archive/base.json" echo "$archive/base.json")"
-  run mkdir -p "$W/kiri-base"
-  run link_into "$archive/base.tar.zst" "$W/kiri-base/base.tar.zst"
-  note "W/kiri-base/base.json ← $archive/base.json，version 改为 $VERSION（应用版本；镜像 ID、sha、大小不变）"
-  dry || jq --arg v "$VERSION" '.version = $v' "$archive/base.json" > "$W/kiri-base/base.json"
-else
-  run_in "$P" "$L/mac-export-base.log" flock "$HEAVY_LOCK" node workstation/kiri/export-base.mjs "$image" "$VERSION" "$W/kiri-base"
-  check "base.json 的镜像是 $image" test "$(dryval x jq -r .imageId "$W/kiri-base/base.json")" = "$(dryval x docker image inspect --format '{{.Id}}' "$image")"
-  note "存档 $archive ← W/kiri-base（base.json、base.tar.zst；已有则必须逐字节相同）"
+  note "W/mac-base.json ← 频道 ${DIST_CHANNEL:-?} 上线的 base/arm64（镜像目录 $MIRROR_ROOT，验签：key id、频道、kind base、linux/arm64）"
   if ! dry; then
-    if [[ -d $archive ]]; then cmp -s "$archive/base.tar.zst" "$W/kiri-base/base.tar.zst" || die "$archive 已有别的字节"
-    else mkdir -p "${archive%/*}" && cp -a "$W/kiri-base" "$archive.new" && chmod 0444 "$archive.new"/* && mv -T "$archive.new" "$archive"; fi
+    live_mac_base "$MIRROR_ROOT" "$DIST_CHANNEL" > "$W/mac-base.json" || die "频道 $DIST_CHANNEL 没有可用的 arm64 base（Mac 应用首次启动要下载它）"
   fi
+else
+  export_json=$W/host/polyforge-base-$VERSION-arm64.json
+  note "W/mac-base.json ← W/host/${export_json##*/}（本次 images 的 arm64 导出）"
+  dry || jq -c '{version, level, imageId, stage0}' "$export_json" > "$W/mac-base.json" || die "没有 $export_json（images 步骤的 arm64 导出）"
+  check "配对的 arm64 base 是本次的：版本 $VERSION、level $BASE_LEVEL、stage0 $STAGE0" \
+    test "$(dryval x jq -r '[.version, .level, .stage0] | map(tostring) | join(" ")' "$W/mac-base.json")" = "$(dryval x echo "$VERSION $BASE_LEVEL $STAGE0")"
 fi
-check "base.json 是 linux/arm64、版本 $VERSION、level $BASE_LEVEL、stage0 $STAGE0（无种子镜像）" test "$(dryval x jq -r '[.platform, .version, .level, .stage0] | map(tostring) | join(" ")' "$W/kiri-base/base.json")" = \
-  "$(dryval x echo "linux/arm64 $VERSION $BASE_LEVEL $STAGE0")"
-check 'base.tar.zst 的 sha 与 base.json 一致' test "$(dryval x sha256sum "$W/kiri-base/base.tar.zst" | cut -d ' ' -f1)" = "$(dryval x jq -r .sha256 "$W/kiri-base/base.json")"
+min_base() { node --input-type=module -e 'process.stdout.write(String((await import(process.argv[1])).MIN_BASE_LEVEL))' "$1/src/main/kiri-pin.mjs"; }
+min_level=$(min_base "$client" 2> /dev/null || min_base "$APPS/client")
+check "配对的 arm64 base 的 level 不低于应用要求的最低 base level $min_level" \
+  test "$(dryval "$min_level" jq -r .level "$W/mac-base.json")" -ge "$min_level"
 
 # 2. The package.
 check '产品名 Polyforge' test "$(jq -r .build.productName "$client/package.json" 2> /dev/null || echo Polyforge)" = Polyforge
 run rm -rf "$client/release" "$client/out"
 mac_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE
-  "PF_KIRI_BASE_DIR=$W/kiri-base" "PF_KIRI_RUNTIME_ARCHIVE=$KIRI_RUNTIME_ARCHIVE" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
+  "PF_APP_RELEASE=$VERSION" "PF_KIRI_RUNTIME_ARCHIVE=$KIRI_RUNTIME_ARCHIVE" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
 run_in "$client" "$L/mac-preflight.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac -- --preflight
 run_in "$client" "$L/mac-package.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac
 check "$built_zip 已生成" test -s "$client/release/$built_zip"
@@ -64,7 +62,7 @@ check "$built_dmg 已生成，sha256 与 .sha256 一致" bash -c 'cd "$1" && sha
 
 # 3. Checks on the package.
 run rm -rf "$W/mac-verify" "$W/mac-verify-asar"
-run_to "$L/mac-verify.log" env RCODESIGN="$RCODESIGN" python3 -I "$LIB/smoke/verify-mac.py" "$W" "$image" "$built_zip" "$VERSION"
+run_to "$L/mac-verify.log" env RCODESIGN="$RCODESIGN" python3 -I "$LIB/smoke/verify-mac.py" "$W" "$built_zip" "$VERSION"
 run_to "$L/mac-test-desktop.log" flock "$HEAVY_LOCK" bash "$LIB/run-desktop-smoke.sh" packaged "$client" "$W/desktop-mac"
 
 # 4. The delivery directory.
