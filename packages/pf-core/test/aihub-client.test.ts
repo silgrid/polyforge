@@ -3,10 +3,10 @@
 // client against the same raw-TCP capture server: the same calls put the
 // same requests on the wire (method, request URI, headers, body bytes,
 // machine signature — the vector's own clock and lease nonce are replayed)
-// and make the same results of the same canned answers. Also: Go's net/url
-// escaping and Values.Encode, time.Duration.String, the lease journal, and
-// the transport behaviors a vector cannot carry (the 32 MiB bound, the
-// timeout, a refused connection).
+// and make the same results of the same canned answers. Also: the lease
+// journal, and the transport behaviors a vector cannot carry (the 32 MiB
+// bound, the timeout, a refused connection). (Its url, values and durations
+// vectors pin pf-core gostd: test/gostd-vectors.test.ts.)
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,18 +17,7 @@ import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import { decode, go, GoRawJSON, marshal } from '../src/contract/index.ts';
-import {
-  AihubClient,
-  AihubTransportError,
-  durationString,
-  GoValues,
-  LeaseJournal,
-  LeaseJournalEntry,
-  pathEscape,
-  pathUnescape,
-  queryEscape,
-  queryUnescape,
-} from '../src/aihub/index.ts';
+import { AihubClient, AihubTransportError, LeaseJournal, LeaseJournalEntry } from '../src/aihub/index.ts';
 import { privateKeyFromSeed } from '../src/machinesign/index.ts';
 import { invoke, type Call } from './aihub-invoke.ts';
 
@@ -190,38 +179,6 @@ test('aihub client: every Go vector — same requests on the wire, same results'
     if (cap.queue.length) bad.push(`${v.name}: ${cap.queue.length} canned responses left over`);
   }
   assert.equal(bad.length, 0, bad.join('\n\n'));
-});
-
-test('aihub client: net/url escaping and unescaping are Go’s', () => {
-  for (const v of file.url) {
-    assert.equal(pathEscape(v.in), v.path_escape, `PathEscape ${JSON.stringify(v.in)}`);
-    assert.equal(queryEscape(v.in), v.query_escape, `QueryEscape ${JSON.stringify(v.in)}`);
-    const pu = (() => {
-      try {
-        return pathUnescape(v.in).toString('base64');
-      } catch {
-        return null;
-      }
-    })();
-    assert.equal(pu, v.path_unescape, `PathUnescape ${JSON.stringify(v.in)}`);
-    const qu = (() => {
-      try {
-        return queryUnescape(v.in).toString('base64');
-      } catch {
-        return null;
-      }
-    })();
-    assert.equal(qu, v.query_unescape, `QueryUnescape ${JSON.stringify(v.in)}`);
-  }
-  for (const v of file.values) {
-    const q = new GoValues();
-    for (const [k, x] of v.pairs ?? []) q.add(k, x);
-    assert.equal(q.encode(), v.encode, JSON.stringify(v.pairs));
-  }
-});
-
-test('aihub client: time.Duration.String', () => {
-  for (const v of file.durations) assert.equal(durationString(BigInt(v.ns)), v.want, v.ns);
 });
 
 test('aihub client: the lease journal writes and reads as Go’s', async () => {

@@ -8,7 +8,7 @@
 //   - rewind (to an agent step before this one): the owner's send-back path (ownerrewind.ts);
 //   - waive (a `waivable: true` gate's FAIL): no rewind, no charge, the next step (waive.ts).
 
-import { capsule, config } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import type { DriverCore } from './core.ts';
 import { stamp } from './driver.ts';
 import { applyOwnerRewindLocked } from './ownerrewind.ts';
@@ -85,7 +85,7 @@ export function applyIntentLocked(
       return;
     }
   }
-  throw new Error(`driver: intent kind ${config.gotext.goQuote(inn.kind)} is not one a cancel or rewind hand-off carries`);
+  throw new Error(`driver: intent kind ${gostd.goQuote(inn.kind)} is not one a cancel or rewind hand-off carries`);
 }
 
 /**
@@ -106,7 +106,7 @@ export function applyGateFailIntentLocked(
   if (inn === null) return false;
   if (msg === null) throw new Error('driver: a waive write carries the owner message it rests on');
   if (inn.kind !== IntentWaive) {
-    throw new Error(`driver: intent kind ${config.gotext.goQuote(inn.kind)} is not one a gate's fail carries`);
+    throw new Error(`driver: intent kind ${gostd.goQuote(inn.kind)} is not one a gate's fail carries`);
   }
   const by = (msg.by ?? '') === '' ? 'owner' : msg.by!;
   info.extra.push({

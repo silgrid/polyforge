@@ -6,7 +6,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { GoRawJSON, decode, go, marshal } from '@polyforge/pf-core/contract';
 import type { TestContext } from 'node:test';
 import type { driver } from '../../src/seams/index.ts';
@@ -302,7 +302,7 @@ export async function seedAutoAnswerCapsule(
 
 /** time.Time.UTC().Format(time.RFC3339Nano) of epoch milliseconds. */
 export function rfc(ms: number): string {
-  return capsule.formatRFC3339NanoUTC(BigInt(ms) * 1_000_000n);
+  return gostd.formatRFC3339NanoUTC(BigInt(ms) * 1_000_000n);
 }
 
 /** Go: autoReplies — the automatic replies to askAt. */

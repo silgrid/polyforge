@@ -13,8 +13,7 @@ import { ContractVersion, contractErrorText, LaneSet } from '@polyforge/pf-core/
 import { missingLanes, missingLanesText, projectLaneSets } from '../../shared/lanes.ts';
 import { proxyClient, type DoctorRun } from './ladder.ts';
 import type { Row } from './report.ts';
-
-const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** render.go itemList[WIView]. */
 const WIList: GoType<{ items: cli.WIView[] | null }> = go.struct('cli.itemList[WIView]', () => [go.field('items', go.slice(cli.WIView))]);
@@ -28,7 +27,7 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
   try {
     builtin = new LaneSet(root, '').lanes();
   } catch (err) {
-    return ['fail', `the lane set ${root} is unreadable: ${errText(err)}`];
+    return ['fail', `the lane set ${root} is unreadable: ${errorText(err)}`];
   }
   const bad: string[] = [];
   for (const l of builtin) for (const e of l.errors) bad.push(contractErrorText(e));
@@ -47,7 +46,7 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
     try {
       lanes = LaneSet.forWorkspace(root, ws).userLanes();
     } catch (err) {
-      userBad.push(`the user lanes of ${ws} are unreadable: ${errText(err)}`);
+      userBad.push(`the user lanes of ${ws} are unreadable: ${errorText(err)}`);
       continue;
     }
     for (const l of lanes) {
@@ -77,7 +76,7 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
       const l = decode(WIList, (raw ?? Buffer.from('null')).toString('utf8'));
       items.push(...(l?.items ?? []));
     } catch (err) {
-      unread.push(`${p} (${errText(err)})`);
+      unread.push(`${p} (${errorText(err)})`);
     }
   }
   const rows = missingLanes(projectLaneSets(root, r.cfg.mapping), items);

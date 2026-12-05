@@ -6,7 +6,7 @@
 import { api, cli, go, type GoType } from '@polyforge/pf-core/contract';
 import { contentFactsOf, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import type { Writer } from '../../kernel/flag.ts';
-import { goTrimSpace } from '../../kernel/gostd.ts';
+import { trimSpace } from '@polyforge/pf-core/gostd';
 import { MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
 import { LaneMissing } from '../../shared/lanes.ts';
 import { leaseProjectionLine, waitingText } from '../../shared/wi.ts';
@@ -36,7 +36,7 @@ export function markNeedsInteraction(items: WIView[], laneOf: (project: string, 
   for (const it of items) {
     const facts = contentFacts(it);
     const bundle = it.bundle_name;
-    const laneRequires = it.status === 'queued' && bundle !== null && bundle !== undefined && goTrimSpace(bundle) !== '' &&
+    const laneRequires = it.status === 'queued' && bundle !== null && bundle !== undefined && trimSpace(bundle) !== '' &&
       requiresAcceptance(laneOf(it.project ?? '', bundle));
     it.acceptance_missing = laneRequires && !facts.acceptance;
     it.analysis_missing = laneRequires && !facts.analysis;
@@ -121,12 +121,6 @@ export const QueueSummaryDoc = go.struct<{ items: QueueSummaryRow[] | null; tota
   go.field('items', go.slice(QueueSummaryRow)),
   go.field('total', go.int),
   go.field('lanes_missing', go.slice(LaneMissing), 'omitempty'),
-]);
-
-/** The list answer of one project (itemList[WIView]) plus the paged answer's cursor. */
-export const WIPage = go.struct<{ items?: WIView[] | null; next_cursor?: string | null }>('cli.wiPage', () => [
-  go.field('items', go.slice(cli.WIView)),
-  go.field('next_cursor', go.ptr(go.string)),
 ]);
 
 /** memoryPage: the browse-mode answer (the page, aihub's total, the next page's cursor). */

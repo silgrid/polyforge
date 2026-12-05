@@ -11,12 +11,12 @@
 //
 // Not ported (TS-SPLIT §9.1, cut-list Y1): the append observer (SetObserver, E-1: only modelhealth and the decision
 // feed registered one), ReadEventsDir (E-2: only modelhealth read it), Newest (no caller), and the kinds
-// EvRetiredEnvIgnored / EvModelUnhealthy (E-3: their writers are gone; dev.28 still reads files without them).
+// EvRetiredEnvIgnored / EvModelUnhealthy (E-3: their writers are gone; dev.28 still reads files without them), and
+// EvConfigReload / EvConfigReloadFailed (dev.30 D5: nothing read them; dev.29 reads an event file without them).
 
 import { appendFile, lstat, mkdir, readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathEscape } from '@polyforge/pf-core/aihub';
-import { formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
+import { formatRFC3339NanoUTC, isNotExist, pathEscape } from '@polyforge/pf-core/gostd';
 import { decode, go, GoRawJSON, marshal, protocol } from '@polyforge/pf-core/contract';
 import type { driver } from '../seams/index.ts';
 
@@ -50,10 +50,6 @@ export const EvSubmitRejected = 'submit_rejected';
 export const EvSubmitDropped = 'submit_dropped';
 /** v2 §6: written into every WI the station recovered or parked after restart reconciliation. */
 export const EvDaemonRestarted = 'daemon_restarted';
-/** Station-scope: a successful cli.toml reload (key names only). */
-export const EvConfigReload = 'config_reload';
-/** Station-scope: a refused reload (key names only). */
-export const EvConfigReloadFailed = 'config_reload_failed';
 /** Station-scope: a workspace user lane the lane loader refuses. */
 export const EvUserLaneRefused = 'user_lane_refused';
 
@@ -286,6 +282,3 @@ export async function readEventsFile(path: string): Promise<protocol.EventEntry[
   return out;
 }
 
-function isNotExist(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
-}

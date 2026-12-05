@@ -67,25 +67,6 @@ export function envNames(environ: readonly string[]): string[] {
   return [...seen].sort(byteOrder);
 }
 
-/**
- * The names (never values) a clean station environment must not carry: every ANTHROPIC_*, and every
- * other non-allow-listed name that looks like a credential (ending in TOKEN, KEY or SECRET, or
- * containing PASSWORD/PASSWD; case-insensitive). Sorted, deduplicated. `pf doctor`'s reader (C8).
- */
-export function suspectDaemonEnv(names: readonly string[]): string[] {
-  const out = new Set<string>();
-  for (const n of names) {
-    if (out.has(n) || daemonEnvAllowed(n)) continue;
-    const up = n.toUpperCase();
-    if (up.startsWith('ANTHROPIC_') || credentialLooking(up)) out.add(n);
-  }
-  return [...out].sort(byteOrder);
-}
-
-function credentialLooking(up: string): boolean {
-  return ['TOKEN', 'KEY', 'SECRET'].some((s) => up.endsWith(s)) || up.includes('PASSWORD') || up.includes('PASSWD');
-}
-
 /** The name of one KEY=VALUE entry (Go's strings.Cut: the whole entry when it has no "="). */
 function cutName(kv: string): string {
   const i = kv.indexOf('=');

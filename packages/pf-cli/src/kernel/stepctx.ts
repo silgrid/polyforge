@@ -11,14 +11,14 @@
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import { GroupData, GroupMgmt, type Command } from './command.ts';
-import { goTrimSpace } from './gostd.ts';
+import { trimSpace } from '@polyforge/pf-core/gostd';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
 export const stepMarkerEnv = 'PF_WI_ID';
 export const stepDaemonIDEnv = 'PF_DAEMON_ID';
 
-const trim = (v: string | undefined): string => goTrimSpace(v ?? '');
+const trim = (v: string | undefined): string => trimSpace(v ?? '');
 
 /** Go stepWorkItem: PF_WI_ID when both markers are set, else "". */
 export function stepWorkItem(env: Env): string {

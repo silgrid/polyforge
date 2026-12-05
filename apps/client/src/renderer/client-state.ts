@@ -49,6 +49,8 @@ export type ClientState = ShellPreferences & {
   paneLayout?: unknown;
   /** The workspace the data views' ScopePicker last picked; it falls back to it when the current session has none. */
   dataWorkspace?: string;
+  /** The 设置 page shown last, where 设置 opens next (S17); App checks it against the pages it has. */
+  settingsPage?: string;
   /** Sidebar filter (see ./session-filter.ts): keywords hiding a session by name or first message, case-insensitive. */
   sessionHideRules: readonly string[];
   /** Lists the sessions the rules hide as well. */
@@ -90,6 +92,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   }
   if (isRecord(saved.paneLayout)) result.paneLayout = saved.paneLayout;
   if (typeof saved.dataWorkspace === 'string' && saved.dataWorkspace.startsWith('/')) result.dataWorkspace = saved.dataWorkspace;
+  if (typeof saved.settingsPage === 'string' && /^[a-z]{1,32}$/.test(saved.settingsPage)) result.settingsPage = saved.settingsPage;
   const rules = strings(saved.sessionHideRules);
   if (rules) result.sessionHideRules = hideRules(rules);
   if (typeof saved.showFilteredSessions === 'boolean') result.showFilteredSessions = saved.showFilteredSessions;

@@ -5,7 +5,7 @@
 // DaemonEnv's answer, asserted where a case carries such a name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { daemonEnvAllowed, envNames, suspectDaemonEnv } from '../../src/runtime/proc/env.ts';
+import { daemonEnvAllowed, envNames } from '../../src/runtime/proc/env.ts';
 import { stepEnv } from '../../src/runtime/proc/stepenv.ts';
 
 /** KEY=VALUE entries as an environment record (the first of a repeated name wins, as in DaemonEnv). */
@@ -55,10 +55,7 @@ test('TestDaemonEnvCarriesTheDockerEngineSelection', { timeout: 10_000 }, () => 
     'DOCKER_HOST=tcp://10.0.0.5:2376', 'DOCKER_TLS_VERIFY=1']);
 });
 
-test('TestSuspectDaemonEnv', { timeout: 10_000 }, () => {
-  const got = suspectDaemonEnv(['PATH', 'HOME', 'ANTHROPIC_MODEL', 'anthropic_x', 'FOO_TOKEN', 'API_KEY', 'MY_SECRET',
-    'DB_PASSWORD', 'KEYBOARD', 'TOKENIZER_DIR', 'POLYFORGE_SUPERVISOR', 'FOO_TOKEN']);
-  assert.deepEqual(got, ['ANTHROPIC_MODEL', 'API_KEY', 'DB_PASSWORD', 'FOO_TOKEN', 'MY_SECRET', 'anthropic_x']);
+test('envNames: sorted, deduplicated names', { timeout: 10_000 }, () => {
   assert.deepEqual(envNames(['B=1', 'A=2', 'B=3']), ['A', 'B']);
 });
 

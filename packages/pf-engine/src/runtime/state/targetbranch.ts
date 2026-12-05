@@ -14,12 +14,11 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TargetBranchJSON } from '@polyforge/pf-core/capsule';
 import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { childrenBranchTarget, validBranchName, type Lane } from '@polyforge/pf-core/workflow';
 import type { JobCore, RuntimeCore } from './core.ts';
-import { isNotExist } from './state.ts';
 
 /** The fixed file's shape: a sub-ticket's target and parent, or an epic's own checkout. */
 export interface targetBranchRecord {
@@ -46,10 +45,6 @@ function displayName(slug: string, id: string): string {
   return slug !== '' ? slug : id;
 }
 
-function msg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /** targetBranchErr: the typed refusal of a claim that cannot fix its target branch (DAEMON-507). */
 export function targetBranchErr(j: JobCore, detail: string): PfError {
   return new PfError('DAEMON-507', `work item ${j.wi}: the sub-ticket's target branch could not be fixed: ${detail}`);
@@ -59,7 +54,7 @@ async function writeRecord(j: JobCore, path: string, rec: targetBranchRecord): P
   try {
     await writeAsync(path, Buffer.from(marshal(targetBranchRecord, rec) + '\n'), 0o644);
   } catch (err) {
-    throw targetBranchErr(j, `${TargetBranchJSON} cannot be written: ${msg(err)}`);
+    throw targetBranchErr(j, `${TargetBranchJSON} cannot be written: ${errorText(err)}`);
   }
 }
 
@@ -75,14 +70,14 @@ export async function fixTargetBranch(r: RuntimeCore, j: JobCore, lanes: LaneRea
   try {
     raw = await readFile(path, 'utf8');
   } catch (err) {
-    if (!isNotExist(err)) throw targetBranchErr(j, `${TargetBranchJSON} is unreadable: ${msg(err)}`);
+    if (!gostd.isNotExist(err)) throw targetBranchErr(j, `${TargetBranchJSON} is unreadable: ${errorText(err)}`);
   }
   if (raw !== null) {
     let fixed: targetBranchRecord | null | undefined;
     try {
       fixed = decode(targetBranchRecord, raw);
     } catch (err) {
-      throw targetBranchErr(j, `${TargetBranchJSON} does not parse: ${msg(err)}`);
+      throw targetBranchErr(j, `${TargetBranchJSON} does not parse: ${errorText(err)}`);
     }
     if (fixed?.checkout) return fixed.checkout;
     return fixed?.target ?? '';
@@ -97,7 +92,7 @@ export async function fixTargetBranch(r: RuntimeCore, j: JobCore, lanes: LaneRea
     try {
       lane = await lanes.readLane(j.project, j.bundleName);
     } catch (err) {
-      throw targetBranchErr(j, `the item's own lane ${j.bundleName} does not load: ${msg(err)}`);
+      throw targetBranchErr(j, `the item's own lane ${j.bundleName} does not load: ${errorText(err)}`);
     }
     if (lane?.epic) {
       if (lane.childrenBranch === '') {
@@ -105,7 +100,7 @@ export async function fixTargetBranch(r: RuntimeCore, j: JobCore, lanes: LaneRea
       }
       const checkout = childrenBranchTarget(lane.childrenBranch, j.item.seq, j.item.project);
       if (!validBranchName(checkout)) {
-        throw targetBranchErr(j, `the lane ${j.bundleName} names the checkout branch ${gotext.goQuote(checkout)} for this epic, which is not a legal git branch name`);
+        throw targetBranchErr(j, `the lane ${j.bundleName} names the checkout branch ${gostd.goQuote(checkout)} for this epic, which is not a legal git branch name`);
       }
       await writeRecord(j, path, { checkout });
       return checkout;
@@ -123,20 +118,20 @@ export async function fixSubTicketBranch(r: RuntimeCore, j: JobCore, path: strin
   try {
     parent = await r.hub.getWorkItem(parentID);
   } catch (err) {
-    throw targetBranchErr(j, `the parent ${parentID} cannot be read: ${msg(err)}`);
+    throw targetBranchErr(j, `the parent ${parentID} cannot be read: ${errorText(err)}`);
   }
   const bundle = parent.bundle_name ?? '';
   if (bundle === '') return '';
   const who = displayName(parent.slug, parent.id);
   const { lane, error } = await lanes.laneSetLoad(parent.project, bundle);
-  if (error) throw targetBranchErr(j, `the lane ${bundle} of the parent ${who} does not load: ${msg(error)}`);
+  if (error) throw targetBranchErr(j, `the lane ${bundle} of the parent ${who} does not load: ${errorText(error)}`);
   if (!lane) {
     throw targetBranchErr(j, `the lane ${bundle} of the parent ${who} is not in this daemon's lane set (nothing is claimed; re-bind the parent to an installed lane)`);
   }
   if (lane.childrenBranch === '') return '';
   const target = childrenBranchTarget(lane.childrenBranch, parent.seq, parent.project);
   if (!validBranchName(target)) {
-    throw targetBranchErr(j, `the lane ${bundle} of the parent ${who} names the branch ${gotext.goQuote(target)}, which is not a legal git branch name`);
+    throw targetBranchErr(j, `the lane ${bundle} of the parent ${who} names the branch ${gostd.goQuote(target)}, which is not a legal git branch name`);
   }
   await writeRecord(j, path, { target, parent: who });
   return target;

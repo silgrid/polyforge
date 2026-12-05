@@ -22,4 +22,3 @@ export { y, type YType, type YField, type YKind } from './types.ts';
 export { zeroOf as zeroValue } from './decode.ts';
 export { GoUint, GoAnyMap, type GoValue } from './values.ts';
 export { GoTime } from './gotime.ts';
-export { goQuote } from './goquote.ts';

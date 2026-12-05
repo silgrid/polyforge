@@ -4,7 +4,7 @@
 // the current one are archived and reset and the rewind ledger records it with who, when, from, to and why. Its
 // class is the owner class: it never counts toward max_rewinds.
 
-import { capsule, config } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import type { DriverCore } from './core.ts';
 import { stamp } from './driver.ts';
 import {
@@ -60,7 +60,7 @@ export function checkOwnerRewindLocked(d: DriverCore, req: capsule.OwnerRewindRe
   }
   const targets = ownerRewindTargets(d.workflow, d.exec) ?? [];
   if (targets.includes(req.to)) return;
-  const q = config.gotext.goQuote;
+  const q = gostd.goQuote;
   let why = `step ${q(req.to)} is not an agent step before the current step ${q(d.exec.current_step ?? '')}`;
   if ((d.exec.current_step ?? '') === '') why = 'no step has started yet, so there is nothing to send back';
   else if (d.workflow.step(req.to) === null) why = `step ${q(req.to)} is not in this work item's workflow`;

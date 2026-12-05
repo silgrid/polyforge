@@ -9,6 +9,7 @@
 // Reach: station code only; no route serves it.
 
 import type { JobQueue, QEntry } from './modes.ts';
+import { compareGo } from '@polyforge/pf-core/gostd';
 
 /** The face of one serving Cell the Host gate reads (Go: the *Daemon fields hostslots.go reads). */
 export interface SlotCell {
@@ -18,11 +19,6 @@ export interface SlotCell {
   executionDisabled(): string;
   /** Go d.q */
   readonly q: JobQueue;
-}
-
-/** Go's string order (byte-wise over UTF-8, as sort.Strings and `<` on Go strings). */
-function byteCompare(a: string, b: string): number {
-  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 }
 
 /** Go hostSlots: the Host's ceiling over every Cell's execution slots. */
@@ -56,7 +52,7 @@ export class HostSlots {
       // a Cell whose execution plane is closed keeps its queue but takes no turn: its turn would starve every other
       if (c.executionDisabled() === '' && c.q.startable() && !cellFull(c)) startable.push(c.profile());
     }
-    startable.sort(byteCompare);
+    startable.sort(compareGo);
     if (busy >= this.#max || cellFull(d)) return null;
     const turn = nextTurn(startable, this.#last);
     if (turn !== '' && turn !== d.profile()) return null;
@@ -74,6 +70,6 @@ function cellFull(d: SlotCell): boolean {
 /** Go nextTurn: the first startable profile after last (wrapping); startable is sorted; "" = nobody can start. */
 export function nextTurn(startable: readonly string[], last: string): string {
   if (startable.length === 0) return '';
-  for (const p of startable) if (byteCompare(p, last) > 0) return p;
+  for (const p of startable) if (compareGo(p, last) > 0) return p;
   return startable[0]!;
 }

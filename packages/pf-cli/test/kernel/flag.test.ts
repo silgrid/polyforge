@@ -2,15 +2,16 @@
 // (conformance/tables/c0-flag-vectors.json, written by
 // conformance/go/c0xval): every vector's argv through Parse and through
 // cli.go's parseCommandArgs gives the same error text, output, rest,
-// values and visited set; PrintDefaults is byte-identical; strconv.Quote
-// and time.Duration's parse/print agree.
+// values and visited set; PrintDefaults is byte-identical. (Its quote and
+// durations vectors pin pf-core gostd: pf-core test/gostd-vectors.test.ts.)
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FlagHelpError, FlagSet, KVList, OptString, StringList, parseCommandArgs, goQuote, parseGoDuration, formatGoDuration } from '../../src/kernel/flag.ts';
+import { FlagHelpError, FlagSet, KVList, OptString, StringList, parseCommandArgs } from '../../src/kernel/flag.ts';
 import { repoRoot, Sink } from './helpers.ts';
+import { parseDuration } from '@polyforge/pf-core/gostd';
 
 interface Def {
   kind: string;
@@ -33,8 +34,6 @@ const file = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'c0
   sets: { name: string; defs: Def[] | null }[];
   defaults: Record<string, string>;
   cases: Case[];
-  quote: [string, string][];
-  durations: [string, string][];
 };
 
 function build(name: string, out: Sink): FlagSet {
@@ -45,7 +44,7 @@ function build(name: string, out: Sink): FlagSet {
       case 'string': fs.string(d.name, d.def, d.usage); break;
       case 'int': fs.int(d.name, Number(d.def), d.usage); break;
       case 'int64': fs.int64(d.name, Number(d.def), d.usage); break;
-      case 'duration': fs.duration(d.name, Number(parseGoDuration(d.def)) / 1e6, d.usage); break;
+      case 'duration': fs.duration(d.name, Number(parseDuration(d.def)) / 1e6, d.usage); break;
       case 'optString': fs.var(new OptString(), d.name, d.usage); break;
       case 'stringList': fs.var(new StringList(), d.name, d.usage); break;
       case 'kvList': fs.var(new KVList(), d.name, d.usage); break;
@@ -99,10 +98,3 @@ test('flag: every vector parses as Go’s flag (Parse and parseCommandArgs)', { 
   assert.equal(bad.length, 0, bad.join('\n\n'));
 });
 
-test('flag: strconv.Quote and time.Duration agree with Go', { timeout: 10_000 }, () => {
-  for (const [s, want] of file.quote) assert.equal(goQuote(s), want, JSON.stringify(s));
-  for (const [s, want] of file.durations) {
-    const ns = parseGoDuration(s);
-    assert.equal(ns === null ? 'error' : formatGoDuration(ns), want, JSON.stringify(s));
-  }
-});

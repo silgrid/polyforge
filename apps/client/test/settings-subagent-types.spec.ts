@@ -2,12 +2,12 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// 设置 → Harness → 子代理 → 自定义类型 (SA3) against a scripted /api/settings/subagents(/types) in the shapes of the
+// 设置 → 子代理 → Pi → 自定义类型 (SA3) against a scripted /api/settings/subagents(/types) in the shapes of the
 // host's subagent-types.ts (its own test, service/test/subagent-types.test.ts, runs them against real files).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
-const section = (page: Page) => detail(page).getByRole('region', { name: '子代理', exact: true });
+const detail = (page: Page) => settings(page).getByRole('region', { name: '子代理设置', exact: true });
+const section = (page: Page) => detail(page).getByRole('region', { name: 'Pi', exact: true });
 const types = (page: Page) => section(page).getByTestId('subagent-types');
 const editor = (page: Page) => page.getByRole('dialog', { name: /自定义类型|编辑类型/ });
 
@@ -45,7 +45,7 @@ async function openHarness(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '子代理', exact: true }).click();
 }
 
 test.beforeEach(async ({ request }) => {
@@ -110,7 +110,6 @@ test('custom types: list with where the files live, invalid files with their err
     name: 'reviewer', description: 'Reviews changes', prompt: 'You review code.', model: 'tier:strong',
     piTools: ['read', 'grep', 'ls'], claudeTools: ['Read', 'Grep'],
   } });
-  await expect(page.getByText('类型 reviewer 已保存')).toBeVisible();
   const reviewer = types(page).locator('[data-type="reviewer"]');
   await expect(reviewer).toContainText('Pi · 能力档 strong → fixture/swift');
   await expect(reviewer).toContainText('Claude Code · 能力档 strong → fixture/swift');

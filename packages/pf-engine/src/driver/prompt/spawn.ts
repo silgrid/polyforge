@@ -26,18 +26,14 @@ import {
   OversizeManifest,
   SpawnJournalEntry,
   SpawnJournalFile,
-  formatRFC3339NanoUTC,
-  parseRFC3339Nano,
   readSpawnJournal,
 } from '@polyforge/pf-core/capsule';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import {
-  GoPathError,
   SharedDir,
-  isNotExist,
   readDefinition,
   readSkill,
   renderDefinition,
@@ -75,13 +71,6 @@ function wrap(prefix: string, err: unknown): Error {
 /** A Go string's text: a byte string decoded (invalid UTF-8 as U+FFFD), a string as is. */
 function goText(s: workflow.GoStr | Uint8Array): string {
   return typeof s === 'string' ? s : new TextDecoder().decode(s);
-}
-
-/** A Node fs failure as Go's *PathError text (`<op> <path>: <errno text>`). */
-function pathError(op: string, path: string, e: unknown): Error {
-  const err = e as NodeJS.ErrnoException;
-  if (typeof err?.code !== 'string') return e instanceof Error ? e : new Error(String(e));
-  return new GoPathError(err.syscall === 'read' ? 'read' : op, path, err.code, err.errno);
 }
 
 /** Writes one line to the station's stderr (Go: fmt.Fprintf(os.Stderr, …)). */
@@ -168,7 +157,7 @@ export class StepSpawnAdapter implements driver.StepSpawner {
     const wi = this.wi;
     const stepID = sp.stepID ?? '';
     const spec = this.workflow.step(stepID);
-    if (spec === null) throw new Error(`driver: step ${gotext.goQuote(stepID)} is not in the workflow bundle`);
+    if (spec === null) throw new Error(`driver: step ${gostd.goQuote(stepID)} is not in the workflow bundle`);
     // the definition at this dispatch's final param values (polyforge#78): the prompt carries it, and the rendered
     // copy a sub-agent is pointed at is rewritten to match
     const def = await readStepDefinition(this.bundleDir, stepID, spec.vars, sp.params);
@@ -425,7 +414,7 @@ export class StepSpawnAdapter implements driver.StepSpawner {
         try {
           await copyReadonly(src, t);
         } catch (e) {
-          stderr(`driver: ${this.wi.id}: copy the previous claude session for reference: ${e instanceof Error ? e.message : String(e)}`);
+          stderr(`driver: ${this.wi.id}: copy the previous claude session for reference: ${errorText(e)}`);
         }
       }
     }
@@ -490,7 +479,7 @@ export class StepSpawnAdapter implements driver.StepSpawner {
   async appendSpawnJournal(p: Params, stepID: string, token: string, language: string, pid: number, startedAt: string): Promise<void> {
     const now = this.now !== null ? this.now() : new Date();
     const entry: capsule.SpawnJournalEntry = {
-      at: formatRFC3339NanoUTC(BigInt(now.getTime()) * 1_000_000n),
+      at: gostd.formatRFC3339NanoUTC(BigInt(now.getTime()) * 1_000_000n),
       work_item: p.workItemID ?? '',
       step_id: stepID,
       spawn_token: token,
@@ -645,7 +634,7 @@ export class AdapterStepRun implements driver.StepRun, driver.MetaRun, RelayRun,
     let turnOK = false;
     const parts: string[] = [];
     const add = (t: string | undefined): void => {
-      const s = gotext.trimSpace(t ?? '');
+      const s = gostd.trimSpace(t ?? '');
       if (s !== '' && !parts.includes(s)) parts.push(s);
     };
     const er = this.handle as Partial<ExitReporter>;
@@ -716,7 +705,7 @@ export class AdapterStepRun implements driver.StepRun, driver.MetaRun, RelayRun,
       await this.handle.terminate(teardownBoundMs);
     } catch (e) {
       stderr(
-        `driver: step ${this.sp.stepID ?? ''} spawn ${this.sp.spawnN ?? 0} teardown after its hand-off failed (the hand-off is recorded): ${e instanceof Error ? e.message : String(e)}`,
+        `driver: step ${this.sp.stepID ?? ''} spawn ${this.sp.spawnN ?? 0} teardown after its hand-off failed (the hand-off is recorded): ${errorText(e)}`,
       );
     }
     return res;
@@ -864,11 +853,11 @@ export function assembleStepPrompt(p: PromptParts): string {
   b += harness.conciseRule();
   // 3. how a step runs, and the hand-off body
   b += '\n';
-  b += gotext.trimSpace(p.stepHeader ?? '');
+  b += gostd.trimSpace(p.stepHeader ?? '');
   b += '\n';
   // 4. the step definition
   b += '\n' + definitionHeading + '\n\n';
-  b += gotext.trimSpace(p.definition ?? '');
+  b += gostd.trimSpace(p.definition ?? '');
   b += '\n';
   // 5. the skill
   b += p.skill ?? '';
@@ -958,7 +947,7 @@ export function paramsChangedSection(changed: ReadonlyMap<string, string> | null
   b +=
     'These step params changed since the dispatch this conversation continues. Their new values replace the ones your instructions were written with ' +
     '(they are also this dispatch\'s `' + EnvParamPrefix + '<NAME>` environment):\n\n';
-  for (const name of gotext.sortedGo([...changed.keys()])) b += `- \`${name}\`: \`${changed.get(name)!}\`\n`;
+  for (const name of gostd.sortedGo([...changed.keys()])) b += `- \`${name}\`: \`${changed.get(name)!}\`\n`;
   return b;
 }
 
@@ -1000,7 +989,7 @@ export function ewrResumeReminder(p: PromptParts): string {
 /** Go: renderSkill — part 5, the `# Skill` section ("" when the step declares none or its body is blank). */
 export function renderSkill(sk: workflow.Skill | null | undefined): string {
   if (!sk) return '';
-  const body = gotext.trimSpace(goText(sk.body));
+  const body = gostd.trimSpace(goText(sk.body));
   if (body === '') return '';
   let b = '\n' + skillHeading + '\n\n';
   b +=
@@ -1050,9 +1039,9 @@ export async function stepHeader(bundleDir: string): Promise<string> {
     try {
       raw = await readFile(path);
     } catch (e) {
-      throw wrap(`the step header ${SharedDir}/${name}.md: `, pathError('open', path, e));
+      throw wrap(`the step header ${SharedDir}/${name}.md: `, gostd.fsError('open', path, e));
     }
-    parts.push(gotext.trimSpace(goText(raw)));
+    parts.push(gostd.trimSpace(goText(raw)));
   }
   return parts.join('\n\n');
 }
@@ -1072,16 +1061,16 @@ export async function readStepDefinition(
   try {
     def = readDefinition(bundleDir, stepID, vars ?? null, params ?? null);
   } catch (e) {
-    if (isNotExist(e)) {
+    if (gostd.isNotExist(e)) {
       throw wrap(
-        `driver: step definition for ${gotext.goQuote(stepID)} unreadable (expected ${dirStepDefs + '/' + stepID + '.md'} under the bundle, or ${'../' + SharedDir + '/' + dirStepDefs + '/' + stepID + '.md'} beside it): `,
+        `driver: step definition for ${gostd.goQuote(stepID)} unreadable (expected ${dirStepDefs + '/' + stepID + '.md'} under the bundle, or ${'../' + SharedDir + '/' + dirStepDefs + '/' + stepID + '.md'} beside it): `,
         e,
       );
     }
-    throw wrap(`driver: step definition for ${gotext.goQuote(stepID)}: `, e);
+    throw wrap(`driver: step definition for ${gostd.goQuote(stepID)}: `, e);
   }
   const body = goText(def.body);
-  if (body === '') throw new Error(`driver: step definition for ${gotext.goQuote(stepID)} is empty`);
+  if (body === '') throw new Error(`driver: step definition for ${gostd.goQuote(stepID)} is empty`);
   return body;
 }
 
@@ -1120,8 +1109,8 @@ export async function capsuleReclaimed(capsuleRoot: string, recordedAt: string):
     return true;
   }
   if (!m?.completed_at) return true;
-  const claim = parseRFC3339Nano(m.completed_at);
-  const attempt = parseRFC3339Nano(recordedAt);
+  const claim = gostd.parseRFC3339Nano(m.completed_at);
+  const attempt = gostd.parseRFC3339Nano(recordedAt);
   if (claim === null || attempt === null) return true;
   return claim > attempt;
 }
@@ -1139,10 +1128,10 @@ export async function usableTranscript(path: string): Promise<boolean> {
 
 /** Go: tailLine — a stderr tail reduced to its last three non-empty lines, " | "-joined, at most its last 500 bytes. */
 export function tailLine(tail: string): string {
-  const lines = gotext.trimSpace(tail).split('\n');
+  const lines = gostd.trimSpace(tail).split('\n');
   const keep: string[] = [];
   for (let i = lines.length - 1; i >= 0 && keep.length < 3; i--) {
-    const l = gotext.trimSpace(lines[i]!);
+    const l = gostd.trimSpace(lines[i]!);
     if (l !== '') keep.unshift(l);
   }
   const out = keep.join(' | ');

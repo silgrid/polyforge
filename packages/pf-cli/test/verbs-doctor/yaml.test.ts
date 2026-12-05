@@ -35,19 +35,19 @@ async function catalogEnv(catalog: string, yaml: string, lanes: string) {
 }
 
 test('TestW85bNotInCatalogWarns', T, async () => {
-  const catalog = '\n[step_tiers]\ndefault = ["pi:in-catalog"]\ncheap = ["pi:effort-model:high"]\nextra = ["pi:extra-only"]\n\n[summarize]\nmodels = ["pi:sum-model"]\n';
+  const catalog = '\n[step_tiers]\ndefault = ["pi:in-catalog"]\ncheap = ["pi:effort-model:high"]\nextra = ["pi:extra-only"]\n\n[summarize]\nmodels = ["pi:sum-model"]\n'; // [summarize] is read no more (dev.30 D4)
   const yaml = 'steps:\n  polyforge:\n    fix: { models: [pi:in-catalog:high, pi:effort-model, pi:other, pi:example-placeholder] }\ntiers:\n  polyforge:\n    cheap: { models: [pi:tier-cand] }\n';
   const lanes = 'defaults:\n  model_candidates: [pi:lane-default]\n  tiers:\n    cheap: [pi:lane-cheap]\nsteps:\n  - { id: fix }\n  - { id: probe, model_tier: cheap }\n  - { id: bare }\n';
   const m = await catalogEnv(catalog, yaml, lanes);
   const { status, detail } = find((await doctorJSON(m.env)).doc, 'step tiers catalog');
   assert.equal(status, 'warn', detail);
-  for (const w of ['pi:effort-model', 'pi:other', 'pi:tier-cand', 'pi:sum-model', 'steps.polyforge.fix', 'tiers.polyforge.cheap', 'summarize.models']) assert.ok(detail.includes(w), w);
-  assert.ok(!detail.includes('pi:in-catalog') && !detail.includes('pi:example-placeholder'), detail);
+  for (const w of ['pi:effort-model', 'pi:other', 'pi:tier-cand', 'steps.polyforge.fix', 'tiers.polyforge.cheap']) assert.ok(detail.includes(w), w);
+  assert.ok(!detail.includes('pi:in-catalog') && !detail.includes('pi:example-placeholder') && !detail.includes('summarize'), detail);
   assert.ok(detail.includes('extra') && detail.includes('no installed lane declares'), detail);
   for (const x of ['pi:lane-cheap', 'pi:lane-default', 'steps.polyforge.probe', 'steps.polyforge.bare']) assert.ok(!detail.includes(x), x);
   // byte-level: sorted warns, the counted candidates (the placeholder never counts)
   assert.ok(
-    detail.startsWith('4 of 5 user-written candidate(s) are not in the [step_tiers] catalog: steps.polyforge.fix → pi:effort-model, steps.polyforge.fix → pi:other, summarize.models → pi:sum-model, tiers.polyforge.cheap → pi:tier-cand — a warn, never a fail'),
+    detail.startsWith('3 of 4 user-written candidate(s) are not in the [step_tiers] catalog: steps.polyforge.fix → pi:effort-model, steps.polyforge.fix → pi:other, tiers.polyforge.cheap → pi:tier-cand — a warn, never a fail'),
     detail,
   );
   assert.ok(detail.endsWith('; catalog tier(s) no installed lane declares (information only, never a warn): extra'), detail);

@@ -2,6 +2,7 @@
 // (FileView). The sanitiser (svg-sanitize.ts, DOMPurify) and mermaid (mermaid-render.ts) load on first use.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
+import { PictureZoom } from './ImageZoom.tsx';
 import { saveFile } from './save-file.ts';
 import type { SvgFailure, SvgPicture } from './svg-sanitize.ts';
 import './markdown-diagram.css';
@@ -111,14 +112,18 @@ export const useSvgPicture = (code: string) => usePicture(code, 'svg', false);
 /**
  * A picture in a shadow root of its own (svg-sanitize.ts), the host the accessible image. The box around it scrolls
  * sideways when the picture is wider than it may shrink, and holds whatever the picture's own rules do to the host.
+ * A click (or Enter) on the picture zooms it (ImageZoom.tsx), mounted again from the same sanitised picture.
  */
 export function PictureView({ picture, label }: { picture: Extract<Picture, { mount: unknown }>; label: string }) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (host.current) picture.mount(host.current);
   }, [picture]);
-  return <div className="svg-picture" tabIndex={0}>
-    <div ref={host} className="svg-picture-host" role="img" aria-label={picture.title || label} />
+  const name = picture.title || label;
+  return <div className="svg-picture">
+    <PictureZoom picture={picture} label={name} className="svg-picture-zoom">
+      <div ref={host} className="svg-picture-host" role="img" aria-label={name} />
+    </PictureZoom>
   </div>;
 }
 

@@ -7,6 +7,8 @@
 // DefineDaemonFlags set (test/dev knobs and the [daemon]-table overrides). Go flag syntax: `-name` or `--name`,
 // `--name=value` or `--name value`, a bool takes only `--name` / `--name=false`; durations are Go duration strings.
 
+import { parseBool, parseDuration, parseInt } from '@polyforge/pf-core/gostd';
+
 /** The parsed launch: every Go DefineDaemonFlags flag, durations in ms (0 = the documented default). */
 export interface EngineLaunch {
   /** --config: the Host file (default ~/.config/polyforge/cli.toml) */
@@ -108,31 +110,17 @@ const FLAGS: ReadonlyMap<string, { kind: Kind; key: StrKey | NumKey | 'auto' }> 
   ['heartbeat-every', { kind: 'duration', key: 'heartbeatEveryMs' }],
 ]);
 
-/** Go strconv.ParseBool. */
-function parseBool(s: string): boolean | null {
-  if (['1', 't', 'T', 'TRUE', 'true', 'True'].includes(s)) return true;
-  if (['0', 'f', 'F', 'FALSE', 'false', 'False'].includes(s)) return false;
-  return null;
+/** Go strconv.ParseInt(s, 0, 64) as a number: null on an error or beyond the safe integers. */
+function parseInt0(s: string): number | null {
+  const r = parseInt(s, 0, 64);
+  const n = Number(r.v);
+  return r.err === null && Number.isSafeInteger(n) ? n : null;
 }
 
-/** Go strconv.ParseInt(s, 0, 64): sign, 0x/0o/0b/0 prefixes, underscores only with a prefix. */
-function parseInt0(s: string): number | null {
-  const m = /^([+-]?)(0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|0[0-7_]*|[1-9][0-9]*)$/.exec(s);
-  if (!m) return null;
-  let body = m[2]!;
-  let radix = 10;
-  if (/^0[xX]/.test(body)) (radix = 16), (body = body.slice(2));
-  else if (/^0[oO]/.test(body)) (radix = 8), (body = body.slice(2));
-  else if (/^0[bB]/.test(body)) (radix = 2), (body = body.slice(2));
-  else if (body.length > 1 && body.startsWith('0')) (radix = 8), (body = body.slice(1));
-  if (body.includes('_')) {
-    if (radix === 10 || body.startsWith('_') || body.endsWith('_') || body.includes('__')) return null;
-    body = body.replaceAll('_', '');
-  }
-  if (body === '') return null;
-  const v = Number.parseInt(body, radix);
-  if (!Number.isSafeInteger(v)) return null;
-  return m[1] === '-' ? -v : v;
+/** Go time.ParseDuration in ms, or null. */
+function parseDurationMs(s: string): number | null {
+  const ns = parseDuration(s);
+  return ns === null ? null : Number(ns) / 1e6;
 }
 
 /** Parses the engine argv (the flags only; no subcommand). Throws EngineUsageError on an unknown flag, a bad value or a positional argument. */
@@ -173,7 +161,7 @@ export function parseEngineArgs(argv: readonly string[]): EngineLaunch {
       }
       if (def.kind === 'string') out[def.key as StrKey] = value;
       else {
-        const n = def.kind === 'int' ? parseInt0(value) : parseDurationOrNull(value);
+        const n = def.kind === 'int' ? parseInt0(value) : parseDurationMs(value);
         if (n === null) throw new EngineUsageError(`invalid value ${JSON.stringify(value)} for flag -${name}: parse error`);
         out[def.key as NumKey] = n;
       }
@@ -185,39 +173,9 @@ export function parseEngineArgs(argv: readonly string[]): EngineLaunch {
   return out;
 }
 
-const UNIT_NS: Readonly<Record<string, number>> = { ns: 1, us: 1e3, 'µs': 1e3, 'μs': 1e3, ms: 1e6, s: 1e9, m: 60e9, h: 3600e9 };
-
-/** Go time.ParseDuration in ms, or null. */
-function parseDurationOrNull(s: string): number | null {
-  let rest = s;
-  let neg = false;
-  if (rest.startsWith('-') || rest.startsWith('+')) {
-    neg = rest[0] === '-';
-    rest = rest.slice(1);
-  }
-  if (rest === '0') return 0;
-  if (rest === '') return null;
-  let ns = 0;
-  while (rest !== '') {
-    const m = /^([0-9]*)(?:\.([0-9]*))?/.exec(rest)!;
-    const whole = m[1]!;
-    const frac = m[2];
-    if (whole === '' && (frac === undefined || frac === '')) return null;
-    rest = rest.slice(m[0].length);
-    const u = /^[^0-9.]+/.exec(rest);
-    if (!u) return null; // a number without a unit
-    const unit = UNIT_NS[u[0]];
-    if (unit === undefined) return null;
-    rest = rest.slice(u[0].length);
-    ns += Number(whole || '0') * unit + (frac ? Number(`0.${frac}`) * unit : 0);
-  }
-  const ms = ns / 1e6;
-  return neg ? -ms : ms;
-}
-
 /** Parses a Go duration string ("90m", "1h30m", "500ms", "-1s", "0") into ms; throws EngineUsageError. */
 export function parseGoDuration(s: string): number {
-  const v = parseDurationOrNull(s);
+  const v = parseDurationMs(s);
   if (v === null) throw new EngineUsageError(`time: invalid duration ${JSON.stringify(s)}`);
   return v;
 }

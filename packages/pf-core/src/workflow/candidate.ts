@@ -5,8 +5,7 @@
 // own copies (cut-list: settings-service.ts, work-items.ts,
 // subagent-settings.ts).
 
-import { goQuote } from '../yaml/goquote.ts';
-import { trimSpace } from './gofs.ts';
+import { goQuote, trimSpace } from '../gostd/text.ts';
 
 /** The closed harness set. */
 export const Pi = 'pi';
@@ -28,11 +27,6 @@ const harnessEfforts: ReadonlyMap<string, readonly string[]> = new Map([
 /** ValidEffort: whether e is a word of the closed effort set. */
 export function validEffort(e: string): boolean {
   return Efforts.includes(e);
-}
-
-/** EffortsOf: the effort levels harness h accepts (null outside the set). */
-export function effortsOf(h: string): readonly string[] | null {
-  return harnessEfforts.get(h) ?? null;
 }
 
 function accepts(h: string, e: string): boolean {

@@ -135,7 +135,7 @@ function tmp(t: { after: (fn: () => void) => void }): string {
   return d;
 }
 
-test('the kind vocabulary is the oracle\'s, less the two cut kinds (TS-SPLIT §9.1 E-3)', TIMEOUT, () => {
+test('the kind vocabulary is the oracle\'s, less the cut kinds (TS-SPLIT §9.1 E-3; the reload pair, dev.30 D5)', TIMEOUT, () => {
   const [a] = runGo([{ op: 'kinds' }]);
   const oracle = new Set<string>(a!.kinds);
   const ts = new Set(
@@ -143,9 +143,9 @@ test('the kind vocabulary is the oracle\'s, less the two cut kinds (TS-SPLIT §9
       .filter(([k]) => /^Ev[A-Z]/.test(k))
       .map(([, v]) => v as string),
   );
-  assert.equal(ts.size, 20);
+  assert.equal(ts.size, 18);
   for (const k of ts) assert.ok(oracle.has(k), `TS kind ${k} is not in the oracle`);
-  assert.deepEqual([...oracle].filter((k) => !ts.has(k)).sort(), ['model_unhealthy', 'retired_env_ignored']);
+  assert.deepEqual([...oracle].filter((k) => !ts.has(k)).sort(), ['config_reload', 'config_reload_failed', 'model_unhealthy', 'retired_env_ignored']);
 });
 
 test('Go writes events/, TS reads it: every entry, cursor and last seq agree', TIMEOUT, async (t) => {

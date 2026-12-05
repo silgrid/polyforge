@@ -14,10 +14,11 @@ import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '@polyforge/pf-core/capsule';
-import { gotext, loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GoTyped, go, api, protocol } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
-import { PfError, WrappedError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import { CodeLaneMissing, LaneSet, SharedDir, WorkflowFile, type Lane } from '@polyforge/pf-core/workflow';
 import { readFile } from 'node:fs/promises';
 import {
@@ -392,7 +393,7 @@ export async function probeWorkItem(r: Runtime, wi: string): Promise<api.WorkIte
     probe = await r.hub.getWorkItem(wi);
   } catch (err) {
     if (claimRefused(err)) throw new WrappedError(`runtime: ${wi}: work-item probe refused (not claiming): `, err);
-    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: work-item probe failed (not claiming; retry later): ${errText(err)}`);
+    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: work-item probe failed (not claiming; retry later): ${errorText(err)}`);
   }
   if (!probe || !probe.project) throw new Error(`runtime: ${wi}: work-item probe answered no project (not claiming)`);
   if (!probe.id) throw new Error(`runtime: ${wi}: work-item probe answered no id (not claiming)`);
@@ -421,11 +422,11 @@ export async function claim(r: Runtime, signal: AbortSignal | null, spelling: st
       // entry (the only copy of the secret) is kept and the retry replays it
       throw new PfError(
         ERROR_CODES.ErrDaemonHubUnavailable,
-        `${id}: claim answer lost (claiming journal kept; the retry replays the same claim): ${errText(err)}`,
+        `${id}: claim answer lost (claiming journal kept; the retry replays the same claim): ${errorText(err)}`,
       );
     }
     // a replay of a claim whose verify matched: the session is open at the hub under our secret — end it blocked
-    if (replay) return abandonClaim(r, bare, asErr(err), 'the replayed claim of an open session was refused: ' + errText(err));
+    if (replay) return abandonClaim(r, bare, asErr(err), 'the replayed claim of an open session was refused: ' + errorText(err));
     // the hub refused: the claim never opened, nothing can dangle
     await clearClaimingSession(r, id, sessionID);
     throw err;
@@ -443,7 +444,7 @@ export async function claim(r: Runtime, signal: AbortSignal | null, spelling: st
     try {
       await appendAsk(j.capsuleDir, opts.ownerMessage);
     } catch (err) {
-      note = 'the owner message that woke the work item was not recorded: ' + errText(err);
+      note = 'the owner message that woke the work item was not recorded: ' + errorText(err);
       sceneErr = asErr(err);
     }
   }
@@ -480,7 +481,7 @@ export async function claimIntent(r: Runtime, id: string): Promise<[sessionID: s
       if (!claimRefused(verr)) {
         throw new PfError(
           ERROR_CODES.ErrDaemonHubUnavailable,
-          `${id}: verify of the journaled claim failed (claiming journal kept; retry later): ${errText(verr)}`,
+          `${id}: verify of the journaled claim failed (claiming journal kept; retry later): ${errorText(verr)}`,
         );
       }
     }
@@ -523,7 +524,7 @@ export async function claimPlaceholder(
     await loadWorkspace(r, resp.work_item.project);
   } catch (werr) {
     const ae = asPfError(werr);
-    return abandonClaim(r, bare, asErr(werr), ae !== null && ae.detail !== '' ? ae.detail : errText(werr));
+    return abandonClaim(r, bare, asErr(werr), ae !== null && ae.detail !== '' ? ae.detail : errorText(werr));
   }
   // the manual `pf submit --models` list is station-local: a submit that carries one records it; a re-claim
   // carries none and the engine reads the recorded one back at every dispatch (Go's read-back here is unused)
@@ -572,7 +573,7 @@ export async function claimPlaceholder(
     try {
       await checkBundle(r, j.wi, j.project, j.bundleName);
     } catch (ferr) {
-      return abandonClaim(r, j, asErr(ferr), errText(ferr));
+      return abandonClaim(r, j, asErr(ferr), errorText(ferr));
     }
   }
   const ctl = new AbortController();
@@ -592,25 +593,25 @@ export async function claimScene(r: Runtime, signal: AbortSignal, j: JobCore, c:
   try {
     await coreSeams.prepareCapsule(r, signal, j);
   } catch (err) {
-    return { note: 'prepare capsule: ' + errText(err), err: asErr(err) };
+    return { note: 'prepare capsule: ' + errorText(err), err: asErr(err) };
   }
   // an exported capsule chain staged by `pf submit --adopt-capsule` is grafted into the fresh clone and published first
   try {
     await coreSeams.adoptStaged(r, r.scene, signal, j);
   } catch (err) {
-    return { note: errText(err), err: asErr(err) };
+    return { note: errorText(err), err: asErr(err) };
   }
   try {
     await verifySealedHead(r, signal, j, c);
   } catch (err) {
-    return { note: errText(err), err: asErr(err) };
+    return { note: errorText(err), err: asErr(err) };
   }
   try {
     await coreSeams.materialize(r, r.scene, signal, j);
   } catch (err) {
     // a typed task-repo clone failure (DAEMON-507) keeps its detail as the close note
     const ae = asPfError(err);
-    const note = ae !== null && ae.code === ERROR_CODES.ErrDaemonSpawnFail && ae.detail !== '' ? ae.detail : errText(err);
+    const note = ae !== null && ae.code === ERROR_CODES.ErrDaemonSpawnFail && ae.detail !== '' ? ae.detail : errorText(err);
     return { note, err: asErr(err) };
   }
   return { note: '', err: null };
@@ -658,7 +659,7 @@ export async function finishClaim(r: Runtime, signal: AbortSignal | null, j: Job
     dropJob(r, j);
     // nothing runs behind the shutdown: the claim is deferred like any the shutdown caught
     if (isErr(err, errEngineStopped)) throw claimDeferredError(j.wi);
-    return abandonClaim(r, j, asErr(err), 'driver start: ' + errText(err));
+    return abandonClaim(r, j, asErr(err), 'driver start: ' + errorText(err));
   }
   transition(j, StateRunning);
   // the start settled: the journal entry has done its job once the RUNNING record is durable
@@ -671,7 +672,7 @@ export async function finishClaim(r: Runtime, signal: AbortSignal | null, j: Job
 export function unmappedProjectError(project: string): PfError {
   return new PfError(
     ERROR_CODES.ErrDaemonUnmappedProject,
-    `project ${gotext.goQuote(project)} is not in the [workspace] mapping of this machine — the claim is refused before any capsule is created; add the project to a [workspace."<path>"] section in the config (\`pf doctor\` checks the mapping)`,
+    `project ${gostd.goQuote(project)} is not in the [workspace] mapping of this machine — the claim is refused before any capsule is created; add the project to a [workspace."<path>"] section in the config (\`pf doctor\` checks the mapping)`,
   );
 }
 
@@ -688,7 +689,7 @@ export async function loadWorkspace(r: Runtime, project: string): Promise<Worksp
   } catch (err) {
     throw new PfError(
       ERROR_CODES.ErrDaemonWorkspaceYaml,
-      `the workspace yaml of project ${gotext.goQuote(project)} refused the claim before it was made (the work item stays queued): ${errText(err)}`,
+      `the workspace yaml of project ${gostd.goQuote(project)} refused the claim before it was made (the work item stays queued): ${errorText(err)}`,
     );
   }
 }
@@ -703,7 +704,7 @@ export async function checkBundle(r: Runtime, wi: string, project: string, bundl
   if (bundle === SharedDir) {
     throw new PfError(
       ERROR_CODES.ErrDaemonWorkspaceYaml,
-      refused + `${gotext.goQuote(SharedDir)} holds the shared step definitions and is not a workflow bundle`,
+      refused + `${gostd.goQuote(SharedDir)} holds the shared step definitions and is not a workflow bundle`,
     );
   }
   let ferr: unknown = null;
@@ -714,7 +715,7 @@ export async function checkBundle(r: Runtime, wi: string, project: string, bundl
     ferr = err;
   }
   if (ferr === null && lane === null) ferr = bundleNotInstalled(r, project, bundle);
-  if (ferr !== null) throw new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml, refused + errText(ferr));
+  if (ferr !== null) throw new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml, refused + errorText(ferr));
 }
 
 /** LaneMissingDetail (runtime.go:1252): the WFC-123 refusal text of a lane the set does not carry. */
@@ -778,7 +779,7 @@ export async function abandonClaim(r: Runtime, j: JobCore, origErr: Error, note:
   try {
     await r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status: StatusBlocked, note });
   } catch (err) {
-    process.stderr.write(`runtime: ${j.wi}: session-end(blocked) after failed start failed (kept end_pending, retrying): ${errText(err)}\n`);
+    process.stderr.write(`runtime: ${j.wi}: session-end(blocked) after failed start failed (kept end_pending, retrying): ${errorText(err)}\n`);
     if (!(await pendingClose(r, j, note))) throw origErr; // the secret is not durable elsewhere: the journal keeps it
   }
   await clearClaimingSession(r, j.wi, j.sessionID);
@@ -831,13 +832,13 @@ export async function verifySealedHead(r: Runtime, signal: AbortSignal, j: JobCo
     }
     throw new PfError(
       ERROR_CODES.ErrDaemonSealedHeadMismatch,
-      `continue refused: the work item was sealed blocked by this machine (${gotext.goQuote(sealedMachine)}) at capsule head ${sealedHead}, but neither the aihub capsule (at ${gotext.goQuote(at_)}) nor any quarantined capsule of it on this machine holds that commit — accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
+      `continue refused: the work item was sealed blocked by this machine (${gostd.goQuote(sealedMachine)}) at capsule head ${sealedHead}, but neither the aihub capsule (at ${gostd.goQuote(at_)}) nor any quarantined capsule of it on this machine holds that commit — accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
     );
   }
   if (atHead) return;
   throw new PfError(
     ERROR_CODES.ErrDaemonSealedHeadMismatch,
-    `continue refused: the work item was sealed blocked by machine ${gotext.goQuote(sealedMachine)} at capsule head ${sealedHead}, but the aihub capsule this daemon cloned is at ${gotext.goQuote(at_)} (${herr === null ? '<nil>' : errText(herr)}) — the sealing daemon's last push did not land; continue it on ${gotext.goQuote(sealedMachine)}, accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
+    `continue refused: the work item was sealed blocked by machine ${gostd.goQuote(sealedMachine)} at capsule head ${sealedHead}, but the aihub capsule this daemon cloned is at ${gostd.goQuote(at_)} (${herr === null ? '<nil>' : errorText(herr)}) — the sealing daemon's last push did not land; continue it on ${gostd.goQuote(sealedMachine)}, accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
   );
 }
 
@@ -902,13 +903,13 @@ export async function closeClaim(r: Runtime, j: JobCore, reason: string): Promis
   try {
     await coreSeams.quarantineCapsule(j.capsuleDir, j.git.gitDir);
   } catch (err) {
-    process.stderr.write(`runtime: ${j.wi}: quarantine of the closed claim's capsule failed (scene left in place): ${errText(err)}\n`);
+    process.stderr.write(`runtime: ${j.wi}: quarantine of the closed claim's capsule failed (scene left in place): ${errorText(err)}\n`);
   }
   try {
     await r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status, note });
   } catch (err) {
     process.stderr.write(
-      `runtime: ${j.wi}: session-end(${status}) of the claim failed (kept end_pending; retried with backoff up to the chain's bound, or parked on a typed 4xx refusal): ${errText(err)}\n`,
+      `runtime: ${j.wi}: session-end(${status}) of the claim failed (kept end_pending; retried with backoff up to the chain's bound, or parked on a typed 4xx refusal): ${errorText(err)}\n`,
     );
     if (await pendingClose(r, j, note)) await clearClaimingSession(r, j.wi, j.sessionID);
     throw new WrappedError(
@@ -959,7 +960,7 @@ export async function supersede(r: Runtime, j: JobCore, kind: string, detail: st
   try {
     await coreSeams.quarantineCapsule(j.capsuleDir, j.git.gitDir);
   } catch (err) {
-    process.stderr.write(`runtime: ${j.wi}: superseded capsule quarantine failed (scene left in place): ${errText(err)}\n`);
+    process.stderr.write(`runtime: ${j.wi}: superseded capsule quarantine failed (scene left in place): ${errorText(err)}\n`);
   }
   dropJob(r, j);
   await persistLog(r, j.wi);
@@ -1005,7 +1006,7 @@ export async function stopOp(r: Runtime, signal: AbortSignal | null, j: JobCore,
       try {
         await stopOp(r, r.signal, j, reason, j.state === StateSealing, note);
       } catch (perr) {
-        process.stderr.write(`runtime: ${j.wi}: parked ${reason} close resumed and failed: ${errText(perr)}\n`);
+        process.stderr.write(`runtime: ${j.wi}: parked ${reason} close resumed and failed: ${errorText(perr)}\n`);
       }
     });
   }
@@ -1034,7 +1035,7 @@ export async function stopOp(r: Runtime, signal: AbortSignal | null, j: JobCore,
     await coreSeams.sealReadOnly(j.capsuleDir);
   } catch (err) {
     // a scene-preservation wart, not a seal failure: loud, non-fatal
-    process.stderr.write(`runtime: ${j.wi}: read-only seal incomplete: ${errText(err)}\n`);
+    process.stderr.write(`runtime: ${j.wi}: read-only seal incomplete: ${errorText(err)}\n`);
   }
   transition(j, StateDone);
   dropJob(r, j);
@@ -1062,11 +1063,11 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
       perr = err;
     }
     if (perr !== null) {
-      process.stderr.write(`runtime: ${j.wi}: final push failed after retries: ${errText(perr)}\n`);
+      process.stderr.write(`runtime: ${j.wi}: final push failed after retries: ${errorText(perr)}\n`);
       // one durable push_failed event per sealing series
       const noted = j.sealPushFailNoted;
       j.sealPushFailNoted = true;
-      if (!noted) tap(r, j.wi, 'push_failed', pushFailedBody({ phase: 'seal', reason, error: errText(perr) }, perr));
+      if (!noted) tap(r, j.wi, 'push_failed', pushFailedBody({ phase: 'seal', reason, error: errorText(perr) }, perr));
       finalReason = FinishBlocked;
       note = refusedPushNote(perr, note);
       chainOK = false;
@@ -1082,7 +1083,7 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
     try {
       attrs = await wrapAttrs(j.capsuleDir);
     } catch (aerr) {
-      process.stderr.write(`runtime: ${j.wi}: ${errText(aerr)} — closing blocked instead of wrapping without it\n`);
+      process.stderr.write(`runtime: ${j.wi}: ${errorText(aerr)} — closing blocked instead of wrapping without it\n`);
       finalReason = FinishBlocked;
       note = handOffUnreadableNote(asErr(aerr));
     }
@@ -1114,7 +1115,7 @@ export async function wrapAttrs(capsuleDir: string): Promise<Record<string, unkn
   let n = 0;
   for (const [name, value] of pendingWrapAttrs(lines)) {
     if (name === attrWaivers) {
-      process.stderr.write(`runtime: ${capsuleDir}: a step's wrap-attrs ${gotext.goQuote(attrWaivers)} is dropped: the daemon writes the waivers\n`);
+      process.stderr.write(`runtime: ${capsuleDir}: a step's wrap-attrs ${gostd.goQuote(attrWaivers)} is dropped: the daemon writes the waivers\n`);
       continue;
     }
     Object.defineProperty(attrs, name, { value: value ?? null, enumerable: true, writable: true, configurable: true });
@@ -1167,7 +1168,7 @@ export async function finishPause(r: Runtime, j: JobCore): Promise<void> {
       try {
         await finishPause(r, j);
       } catch (perr) {
-        process.stderr.write(`runtime: ${j.wi}: parked pause resumed and failed: ${errText(perr)}\n`);
+        process.stderr.write(`runtime: ${j.wi}: parked pause resumed and failed: ${errorText(perr)}\n`);
       }
     });
   }
@@ -1195,8 +1196,8 @@ export async function pauseNetwork(r: Runtime, j: JobCore): Promise<void> {
     perr = err;
   }
   if (perr !== null) {
-    process.stderr.write(`runtime: ${j.wi}: pause seal push failed after retries (local commit stands): ${errText(perr)}\n`);
-    tap(r, j.wi, 'push_failed', pushFailedBody({ phase: 'pause-seal', reason: FinishPaused, error: errText(perr) }, perr));
+    process.stderr.write(`runtime: ${j.wi}: pause seal push failed after retries (local commit stands): ${errorText(perr)}\n`);
+    tap(r, j.wi, 'push_failed', pushFailedBody({ phase: 'pause-seal', reason: FinishPaused, error: errorText(perr) }, perr));
   }
   await r.lc.saveTaskWIP(j, true, perr === null);
   await r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status: StatusPaused, clean_pause: true });
@@ -1271,12 +1272,7 @@ function ctxErr(signal: AbortSignal): Error {
 
 /** The stderr line of a best-effort claim write that threw. */
 function bestEffort(wi: string, what: string, err: unknown): void {
-  process.stderr.write(`runtime: ${wi}: ${what} write failed: ${errText(err)}\n`);
-}
-
-/** err.Error(): a thrown value's message. */
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  process.stderr.write(`runtime: ${wi}: ${what} write failed: ${errorText(err)}\n`);
 }
 
 /** A thrown value as an Error. */

@@ -13,11 +13,12 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf-core/layout';
-import { formatGoDuration } from '../../kernel/gostd.ts';
+import { formatDuration } from '@polyforge/pf-core/gostd';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { environ, runBounded } from './proc.ts';
 import { docChHostRequires, row, type DoctorCheck, type Row } from './report.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** one probe's and one engine call's bound (a test seam) */
 export const hostRequiresSeams = { timeoutMs: 30_000 };
@@ -131,7 +132,7 @@ async function hostRequiresOf(engine: string, clone: string, env: Readonly<Recor
 /** encoding/json's syntax error text for the common cases (empty input, trailing garbage). */
 function goJSONSyntax(text: string, e: unknown): string {
   if (text.trim() === '') return 'unexpected end of JSON input';
-  return e instanceof Error ? e.message : String(e);
+  return errorText(e);
 }
 
 /**
@@ -146,7 +147,7 @@ export async function probeHostRequire(clone: string, stepPath: string, probe: s
     if (line === '') line = '(no output)';
     return [line, ''];
   }
-  if (r.timedOut) return [line, `timed out after ${formatGoDuration(BigInt(timeoutMs) * 1_000_000n)}`];
+  if (r.timedOut) return [line, `timed out after ${formatDuration(BigInt(timeoutMs) * 1_000_000n)}`];
   if (r.exited) {
     let v = `exited ${r.exitCode}`;
     if (line !== '') v += ': ' + line;
