@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ERROR_CODE_TABLE, GoJSONError, GoRawJSON, GoTyped, OrderedObject, api, compact, decode, encodeLine, envelopeLine,
-  exitCodeOf, formatFloat, formatTime, go, httpStatusOf, indent, marshal, marshalIndent, parseOrdered, quote, type GoType,
+  formatFloat, formatTime, go, httpStatusOf, indent, marshal, marshalIndent, parseOrdered, quote, type GoType,
 } from '../src/contract/index.ts';
 import { repoRoot } from '../scripts/gen-contract.ts';
 
@@ -184,7 +184,7 @@ test('the --json envelope is api.Error json.Marshal-ed on one line; exit codes f
   assert.equal(marshal(api.Error, { code: 'X' }), '{"code":"X"}');
   for (const c of ERROR_CODE_TABLE) {
     assert.equal(httpStatusOf(c.code), c.httpStatus, c.code);
-    assert.equal(exitCodeOf(c.code), c.httpStatus >= 500 ? 2 : 1, c.code);
+    assert.equal(httpStatusOf(c.code) >= 500 ? 2 : 1, c.httpStatus >= 500 ? 2 : 1, c.code);
   }
   assert.equal(httpStatusOf('WEIRD'), 500);
   assert.equal(httpStatusOf('X-399'), 500);

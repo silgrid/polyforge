@@ -7,6 +7,7 @@ import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ModelSourceShared } from '@polyforge/pf-core/config';
 import type { cli } from '@polyforge/pf-core/contract';
+import { errorText } from '@polyforge/pf-core/errors';
 import { claudeConfigDir, claudeStepEnv, readClaudeSettingsEnv } from '@polyforge/pf-engine/runtime/spawn';
 import { compareVersions } from '@polyforge/shared';
 import { contains } from './config.ts';
@@ -506,7 +507,7 @@ async function claudeConfigFacts(root: string, ccDir: string, cl: cli.HarnessSta
   try {
     read = await readClaudeSettingsEnv(ccDir);
   } catch (error) {
-    cl.settings_warning = `${error instanceof Error ? error.message : String(error)} — claude steps are refused until it is fixed`;
+    cl.settings_warning = `${errorText(error)} — claude steps are refused until it is fixed`;
     return;
   }
   if (!read) return;

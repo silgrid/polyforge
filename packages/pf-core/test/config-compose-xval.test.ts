@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import {
-  bundles, composeCandidates, composeCandidatesWithTier, composeStepParams, composeStepParamsWithOverlay, isPlaceholder,
+  bundles, composeCandidatesWithTier, composeStepParams, composeStepParamsWithOverlay, isPlaceholder,
   missingTaskModelsError, normalizeModels, resolveSteps, stepModelSourcesWithTier, stepParamSources, stepResolutionHarnesses,
   taskModels, type StepResolution,
 } from '../src/config/compose.ts';
@@ -101,7 +101,7 @@ function tsCompose(o: Op): Answer {
     lane_errors: laneErrors,
     lists: obj(lists),
     fallbacks: fallbacks === null ? null : fallbacks.map((f) => ({ step: f.step, tier: f.tier, reason: f.reason, next_source: f.nextSource, scope: f.scope })),
-    plain: obj(composeCandidates(fm, cfg, project, manual)),
+    plain: obj(composeCandidatesWithTier(fm, cfg, project, manual, {}, null).lists),
     sources: obj(stepModelSourcesWithTier(fm, cfg, project, manual, ov, catalog), (s) => ({
       models: s.models, source: s.source, from_overlay: s.fromOverlay, tier_governs: s.tierGoverns, tier_fallback: s.tierFallback,
     })),

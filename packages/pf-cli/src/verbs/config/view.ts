@@ -1,14 +1,14 @@
 // view.ts — one load of a config file and its effective values (polyforge#286
 // dev.29 C4; Go: internal/polyforge/cli/verbs_config.go configView,
 // loadConfigView, flatValue, daemonValue, daemonListValue, daemonDefault,
-// summarizeValueOf, memoryPolicyList, fileFact).
+// memoryPolicyList, fileFact).
 
 import { dirname, join } from 'node:path';
 import { GoTyped, go } from '@polyforge/pf-core/contract';
 import {
   cellFileName, defaultDaemonSocket, DefaultKey, DefaultLanguage, DefaultMaxConcurrentBars, DefaultProfile, defaultBarLoadThreshold,
-  defaultMemoryPolicy, defaultServer, DefaultSummarizeIntervalSec, DefaultSummarizeLanguage, gotext, loadFileConfig, parseConfigText,
-  parseConfigTOML, readConfigText, resolveContainerEngine, type Config, type DaemonSettings, type KV, type SummarizeSettings, type WorkspaceSection,
+  defaultMemoryPolicy, defaultServer, gotext, loadFileConfig, parseConfigText,
+  parseConfigTOML, readConfigText, resolveContainerEngine, type Config, type DaemonSettings, type KV, type WorkspaceSection,
 } from '@polyforge/pf-core/config';
 import { formatGoDuration } from '../../kernel/flag.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -202,22 +202,6 @@ export function formatFloatG(v: number): string {
     return neg + intPart + (frac === '' ? '' : '.' + frac);
   }
   return neg + '0.' + '0'.repeat(-exp - 1) + digits;
-}
-
-/** Go summarizeValueOf: one summarize key's effective value and source. */
-export function summarizeValueOf(s: SummarizeSettings | null, key: string): { value: unknown; source: string } {
-  switch (key) {
-    case 'summarize.models':
-      if (s === null) return { value: null, source: 'default' };
-      return { value: [...s.models], source: 'file' };
-    case 'summarize.language':
-      if (s === null || s.language === '') return { value: DefaultSummarizeLanguage, source: 'default' };
-      return { value: s.language, source: 'file' };
-    case 'summarize.interval_sec':
-      if (s === null || s.intervalSec === 0) return { value: DefaultSummarizeIntervalSec, source: 'default' };
-      return { value: s.intervalSec, source: 'file' };
-  }
-  return { value: null, source: 'default' };
 }
 
 const policyListEntryType = go.struct<{ record: string[]; skip: string[]; declared: boolean }>('cli.policyListEntry', () => [

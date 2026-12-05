@@ -18,6 +18,7 @@ import { defaultTools, inPlace, keyArgs, keygen, keyscan, lastLine, parsePeek, p
 import type { ManifestSummary, Outcome, Place, Probe, SshFailure, SshTools, Target } from './migration-ssh.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 import type { RouteHandler } from './workspace-index.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // 数据迁移 on the target host B (lanes/D29/MIGX-DESIGN/design.md, owner 12-04; interface lanes/D29/MIGX-SVC/interface.md):
 // /api/migrations and the jobs behind it. A job belongs to this host: its state, its one-time private key and its bytes
@@ -275,7 +276,7 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
       try { await work(abort.signal, meter); }
       catch (error) {
         if (!abort.signal.aborted && jobs.get(job.id) === job && occupying.has(job.status)) {
-          try { save(job, { status: 'failed', error: { code: 'internal', message: error instanceof Error ? error.message : String(error) } }); }
+          try { save(job, { status: 'failed', error: { code: 'internal', message: errorText(error) } }); }
           catch { /* the state directory is gone: nothing to record */ }
         }
       } finally {

@@ -6,9 +6,9 @@
 // refs/pf-wip/*) into the work item's hub repo with the session credential,
 // so the claim restores the task repos from the hub as any re-claim does.
 
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { errText } from './exec.ts';
+
 import { seams } from './seams.ts';
 import { carrierProtocolFlags, carrierTmpFlags, credentialEnv, hubEnv, lock, type Opts } from './gitops.ts';
 
@@ -31,7 +31,7 @@ export async function pushStoreRefs(signal: AbortSignal | null, o: Opts, store: 
       try {
         env = await hubEnv(o, false, cred.additions);
       } catch (err) {
-        throw new PfError(ERROR_CODES.ErrGitInternal, errText(err));
+        throw new PfError(ERROR_CODES.ErrGitInternal, errorText(err));
       }
       for (const ref of refs) {
         const args = [...carrierTmpFlags(store), ...carrierProtocolFlags(o), 'push', '--no-recurse-submodules', o.remoteURL, ref + ':' + ref];
