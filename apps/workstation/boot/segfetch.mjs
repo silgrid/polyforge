@@ -19,6 +19,8 @@
 //   A 4xx answer other than 408 and 429 is final (owner ruling 12-02): it fails at once as download-http-status.
 // - a segment answered with 200, or a 206 whose Content-Range differs from the request, drops to one stream.
 // - redirects are refused (never followed, never retried).
+// - the proxy variables are read as Node's own http(s).Agent `proxyEnv` reads them (see requestAgent below): an https:
+//   origin goes through a CONNECT tunnel, an http: one as an absolute-form request; NO_PROXY matches go directly.
 // - the parts are joined in order into <dest>.d/<sha256>/out while hashing; size and sha256 are checked, the file
 //   is fsynced and renamed onto dest. dest is never written before that. A mismatch deletes everything and runs one
 //   plain stream once more; a second mismatch fails.
@@ -52,6 +54,7 @@ export const reasons = Object.freeze([
   'download-digest-mismatch', // sha256 differs, also after one more plain stream
   'download-io', // local file system error
   'download-aborted', // the caller's AbortSignal fired
+  'download-proxy-invalid', // a proxy variable Node cannot parse (its value, with any user:pass, is never shown)
 ]);
 
 export class SegfetchError extends Error {
@@ -63,6 +66,24 @@ export class SegfetchError extends Error {
 }
 
 const fail = code => new SegfetchError(code);
+
+const proxyVariables = ['https_proxy', 'HTTPS_PROXY', 'http_proxy', 'HTTP_PROXY', 'no_proxy', 'NO_PROXY'];
+
+/**
+ * The Agent of one request family ('http:' or 'https:'): keep-alive off, so each request is its own TCP connection
+ * (through a proxy: its own tunnel), and TLS offers only ALPN 'http/1.1'. The proxy comes from `env` the way Node's own
+ * http(s).Agent option `proxyEnv` reads it (Node 24.5 and later; every base level has 24.22.2): https_proxy, then
+ * HTTPS_PROXY for https: origins, http_proxy, then HTTP_PROXY for http: ones; no_proxy / NO_PROXY entries `*`, host,
+ * host:port, `.suffix`, `*.suffix` and IPv4 ranges go directly; a proxy URL that is not http(s) is ignored. A proxy URL
+ * Node cannot parse throws download-proxy-invalid: Node's own error would quote the URL with its user:pass.
+ */
+export function requestAgent(protocol, { env = process.env, maxSockets = Infinity } = {}) {
+  const proxyEnv = Object.fromEntries(proxyVariables.filter(name => typeof env[name] === 'string').map(name => [name, env[name]]));
+  try {
+    return protocol === 'https:' ? new https.Agent({ keepAlive: false, maxSockets, ALPNProtocols: ['http/1.1'], proxyEnv })
+      : new http.Agent({ keepAlive: false, maxSockets, proxyEnv });
+  } catch { throw fail('download-proxy-invalid'); }
+}
 // 4xx except 408 (request timeout) and 429 (too many requests) will not change on a retry.
 const finalStatus = code => code >= 400 && code < 500 && code !== 408 && code !== 429;
 const statusFailure = code => new SegfetchError('download-http-status', finalStatus(code));
@@ -126,7 +147,7 @@ function writer(file, flags) {
 class Download {
   constructor(options) {
     const { urls, size, sha256, dest, connections = 10, maxSize = 256 * MiB, signal, onProgress,
-      stallMs = 30_000, backoffMs = defaultBackoff } = options;
+      stallMs = 30_000, backoffMs = defaultBackoff, proxyEnv = process.env } = options;
     const list = (Array.isArray(urls) ? urls : [urls]).map(url => {
       const parsed = new URL(url);
       if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error();
@@ -136,8 +157,10 @@ class Download {
         !/^[0-9a-f]{64}$/.test(sha256) || typeof dest !== 'string' || !dest || !Number.isSafeInteger(connections) ||
         connections < 1 || connections > 64 || !Number.isSafeInteger(stallMs) || stallMs < 1 ||
         !Number.isSafeInteger(maxSize) || !Array.isArray(backoffMs) ||
-        !backoffMs.every(ms => Number.isSafeInteger(ms) && ms >= 0)) throw new Error();
+        !backoffMs.every(ms => Number.isSafeInteger(ms) && ms >= 0) || typeof proxyEnv !== 'object' || !proxyEnv) throw new Error();
     Object.assign(this, { urls: list, size, sha256, dest, connections, maxSize, onProgress, stallMs, backoffMs });
+    this.agents = {};
+    for (const { protocol } of list) this.agents[protocol] ??= requestAgent(protocol, { env: proxyEnv, maxSockets: connections + 1 });
     this.controller = new AbortController();
     this.signal = signal ? AbortSignal.any([signal, this.controller.signal]) : this.controller.signal;
     this.userSignal = signal;
@@ -169,11 +192,8 @@ class Download {
   // One HTTP/1.1 request on its own TCP connection, with an idle timeout; resolves with the response head.
   request(url, headers, signal) {
     const transport = url.protocol === 'https:' ? https : http;
-    const agent = url.protocol === 'https:'
-      ? (this.httpsAgent ??= new https.Agent({ keepAlive: false, maxSockets: this.connections + 1, ALPNProtocols: ['http/1.1'] }))
-      : (this.httpAgent ??= new http.Agent({ keepAlive: false, maxSockets: this.connections + 1 }));
     return new Promise((resolve, reject) => {
-      const req = transport.request(url, { method: 'GET', agent, signal,
+      const req = transport.request(url, { method: 'GET', agent: this.agents[url.protocol], signal,
         headers: { 'accept-encoding': 'identity', 'user-agent': 'polyforge-segfetch/1', ...headers } });
       this.stats.connectionsOpened++;
       req.setTimeout(this.stallMs, () => req.destroy(fail('download-stalled')));
@@ -375,8 +395,7 @@ class Download {
       throw fail(code);
     } finally {
       this.controller.abort();
-      this.httpAgent?.destroy();
-      this.httpsAgent?.destroy();
+      for (const agent of Object.values(this.agents)) agent.destroy();
     }
   }
 }
@@ -388,11 +407,13 @@ class Download {
  *
  * @param {{urls: string|string[], size: number, sha256: string, dest: string, connections?: number, maxSize?: number,
  *   signal?: AbortSignal, onProgress?: (p: {received: number, total: number, bytesPerSecond: number}) => void,
- *   stallMs?: number, backoffMs?: number[]}} options
+ *   stallMs?: number, backoffMs?: number[], proxyEnv?: object}} options  `proxyEnv`: where the proxy variables are read
+ *   (default process.env), see requestAgent
  */
 export async function segfetch(options) {
   let download;
-  try { download = new Download(options ?? {}); } catch { throw fail('download-input-invalid'); }
+  try { download = new Download(options ?? {}); }
+  catch (error) { throw error instanceof SegfetchError ? error : fail('download-input-invalid'); }
   return download.run();
 }
 

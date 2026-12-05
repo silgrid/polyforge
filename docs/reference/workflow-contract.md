@@ -93,7 +93,7 @@ at once, each with its code, file, line and YAML path.
 | `epic` | bool, default `false` ([Properties](#properties)): the lane's own work items are epics — each works on the children branch of its own seq (`children_branch`, which the lane must declare with the key, `WFC-112` otherwise) and merges into the origin's default branch; a built-in lane and a user lane alike; any other value is `WFC-112` |
 | `resume_reset` | a step id, one string (`WFC-112` any other shape): the step an owner-resumed epic's changed-children marker resets the lane to ([Properties](#properties)) — required when the lane declares `epic`, refused without it, and it must name a step of this lane; a built-in lane and a user lane alike |
 | `landing_lock` | a map holding `enter` and `exit` ([landing_lock keys](#landing_lock-keys)): the closed step interval in which the daemon holds the server landing lease of the ticket's repositories at its target branch; optional — absent means no interval and today's behaviour |
-| `defaults` | a map holding `model_candidates` and `tiers` |
+| `defaults` | a map holding `model_candidates`, `tiers` and `access` ([defaults keys](#defaults-keys)) |
 | `steps` | a non-empty list of step entries, in execution order (`WFC-113` missing or empty) |
 
 ### defaults keys
@@ -102,6 +102,7 @@ at once, each with its code, file, line and YAML path.
 |---|---|
 | `model_candidates` | a list of `<harness>:<model>[:<effort>]` candidates (`WFC-198`): the chain's last level — the workspace yaml's `steps.<project>.default.models` and then the Host `[step_tiers]` catalog's `default` row outrank it (polyforge#286; [config.md](config.md), "`steps:`") |
 | `tiers` | `{<tier>: [<candidates>]}`: the lane's tier→model table a step's `model_tier` names (`WFC-198`). The Host `[step_tiers]` catalog's row of the same tier outranks it (polyforge#286), the workspace yaml's `tiers.<project>.<tier>.models` outranks both and a step's own yaml key outranks all three ([config.md](config.md), "Tiers") |
+| `access` | a map holding `files`, `network` and `deny` ([access keys](#access-keys)); default none: the lane's layer under every step's own `access` — a step takes each key it does not declare itself from here |
 
 ### Step keys
 
@@ -111,6 +112,7 @@ process runs.
 | Key | Rule |
 |---|---|
 | `id` | string, required, `^[a-z][a-z0-9-]{0,39}$`, unique (`WFC-130`) |
+| `access` | a map holding `files`, `network` and `deny` ([access keys](#access-keys)); default none: the step's tool surface — which files its file tools may write, whether it gets the web tools, which actions are refused. Each key comes from the nearest layer that declares it: this map, else `defaults.access`, else the built-in default (files `any`, network `off`, no deny — the tool surface a step has without the key). `autonomy`, `confirm` and `enforce` are a session's keys and `WFC-112` here, the message saying how to rewrite them |
 | `gate` | bool; only a gate may hand off `fail` |
 | `on_fail` | `{target}`, only on a gate (`WFC-140`) |
 | `waivable` | bool, default false; only a gate declaring `waivable: true` may hand off `waive` (`WFC-112` on a non-gate) |
@@ -237,6 +239,41 @@ never auto-answered, and a restart keeps the original T0.
 | `attrs` | the top-level attrs keys this step may write with `pf step hub attrs <wi> --set <key>`, a list of keys (`^[a-z][a-z0-9_]{0,63}$`), each at most once; default none (`WFC-112`). Listing one grants the step `attrs`; the daemon refuses a write of any key not listed (`DAEMON-403`) |
 
 For example, the integrate lane's revert step: `hub: { verbs: [get, batch], attrs: [integration] }`.
+
+### access keys
+
+A step's `access` and the lane's `defaults.access` take the same three
+keys; the loader refuses anything else with `WFC-112`.
+
+| Key | Rule |
+|---|---|
+| `files` | `any`, `workspace` or `read-only` (`WFC-112` otherwise); the built-in default `any`: where the step's file tools may write — `workspace` inside its capsule, `read-only` never under the capsule's `repos/` (`artifacts/` stays writable, so a hand-off and its evidence are still written) |
+| `network` | `open` or `off` (`WFC-112` otherwise); the built-in default `off`: `open` offers the step its harness's web tools (Claude's WebFetch and WebSearch; a Pi step has none, so the value changes nothing there). The model endpoint is not network here |
+| `deny` | a list of actions, each at most once (`WFC-112` for another shape or a repeated action): a built-in action class — `push` (a remote write: git push, gh pr create/merge, gh release create), `destructive` (rm -r, git reset --hard, git clean, git branch -D and the like) or `install` (installing a package) — or `cmd:<glob>`, a command glob with `*` its only wildcard, matched command segment by command segment (`cmd:` with no command, or a glob holding a control character, is `WFC-112`; the glob is kept trimmed, its blank runs folded to one space). A refused action ends its tool call with the reason; a layer's list replaces the next layer's whole — a step's `deny: []` drops the lane's |
+
+A session's other keys have no meaning in a step, each refused with its
+rewrite: `autonomy` (a step runs unattended and asks nobody before it acts
+— delete it; to keep a step from an action, list the action in `deny`),
+`confirm` (nobody answers a step's confirmation — move its actions to
+`deny`, or delete it) and `enforce` (a step has no hard isolation: the
+isolated worker runs no shell, and a step needs one). Every value is soft:
+`files` and `network` hold the step's file and web tools only, a shell
+command goes around them, and `deny` matches a command's usual spellings,
+so the key keeps an honest step from an accident rather than enclosing it.
+The key is lane text like any other — generic action classes and command
+globs, no project's names.
+
+For example:
+
+```yaml
+defaults:
+  access: { network: off }
+steps:
+  - id: review
+    access: { files: read-only, deny: [push] }
+  - id: build
+    access: { deny: [push, "cmd:docker push *"] }
+```
 
 ### budget keys
 
@@ -600,7 +637,7 @@ step. A one-shot task agent is started the same way with `PF_TASK_ID` and
 its own token, `PF_TASK_TOKEN` (`pftk_…`). A step's own copy of any of them
 never reaches it. `TMPDIR` is `<capsule>/artifacts/downloads/tmp/`, created before the harness starts; failure to create it rejects the spawn rather than falling back to shared `/tmp`. A tool or configuration that explicitly overwrites `TMPDIR` is outside this daemon guarantee. The complete variable table is in [Scripts](#scripts), while this section describes process inheritance and `PATH`.
 
-A pi step process also loads the daemon-owned step guard from its dedicated agent directory (`extensions/guard/`, polyforge#214): before a `bash` tool call runs, the guard blocks a command that starts a background job this call does not wait for (`&` with no later `wait` or `kill` in the same call, `nohup`, `setsid`, `disown`) or sleeps more than 3 s in one go — the tool result is an error whose text starts with `step guard: blocked` and names the sanctioned shape (foreground with a logged exit code, or a bounded wait inside the same call). In the `build` step (every lane whose step id is `build`) it also blocks a whole-suite test command — a full-phase test command of the repository's own `verify-scope --full --json` declaration at the command's effective directory, run against the whole tree — with the reason naming the written fast-check form (`fast_checks.py --repo <name> --close-scoped …`, run from the capsule root) and the test runner's own name filter; a command the declaration puts in a cheaper phase (fast, scoped or a base setup), a `fast_checks.py` command, and a targeted or filtered test run pass, and a projection that cannot be read fails open. After an `edit` or `write` of a `.go`/`.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.mjs`/`.cjs`/`.py`/`.json` file, a fast syntax check of that file runs and its finding is appended to the tool result; the check never blocks or fails the edit, and a type without a checker is returned untouched. Claude steps run no guard (`--safe-mode` skips hooks; `claude` is out of scope).
+A pi step process also loads the daemon-owned step guard from its dedicated agent directory (`extensions/guard/`, polyforge#214): before a `bash` tool call runs, the guard blocks a command that starts a background job this call does not wait for (`&` with no later `wait` or `kill` in the same call, `nohup`, `setsid`, `disown`) or sleeps more than 3 s in one go — the tool result is an error whose text starts with `step guard: blocked` and names the sanctioned shape (foreground with a logged exit code, or a bounded wait inside the same call). In the `build` step (every lane whose step id is `build`) it also blocks a whole-suite test command — a full-phase test command of the repository's own `verify-scope --full --json` declaration at the command's effective directory, run against the whole tree — with the reason naming the written fast-check form (`fast_checks.py --repo <name> --close-scoped …`, run from the capsule root) and the test runner's own name filter; a command the declaration puts in a cheaper phase (fast, scoped or a base setup), a `fast_checks.py` command, and a targeted or filtered test run pass, and a projection that cannot be read fails open. After an `edit` or `write` of a `.go`/`.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.mjs`/`.cjs`/`.py`/`.json` file, a fast syntax check of that file runs and its finding is appended to the tool result; the check never blocks or fails the edit, and a type without a checker is returned untouched. Claude steps run no guard (`--safe-mode` skips hooks; `claude` is out of scope); what a step's tools may touch is declared by its lane's [`access`](#access-keys).
 
 ### The prompt
 

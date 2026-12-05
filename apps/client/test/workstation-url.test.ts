@@ -1,7 +1,7 @@
 // carries: apps/client/src/main/workstation-url.ts, apps/client/src/shared/client-app-bridge.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isPageBlob, isTailscaleLoginPage, workstationOrigin } from '../src/main/workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isPageBlob, isPreviewPage, isTailscaleLoginPage, workstationOrigin } from '../src/main/workstation-url.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
 const { err } = WORKSTATION_COPY;
@@ -121,4 +121,16 @@ test('a page blob is a blob: URL its host\'s own page made: same scheme, host an
     'blob:https://other.example/x', 'blob:http://host.example.ts.net/x', 'blob:https://host.example.ts.net:8443/x', 'blob:null/x',
     'blob:https://user:pw@host.example.ts.net/x', `${origin}/app/x.png`, 'data:image/png;base64,iVBORw0KGgo=', 'not a url', '',
   ]) assert.equal(isPageBlob(origin, address), false, address);
+});
+
+test('a preview the Mac app opens in a window of its own: the host\'s own /preview/<port>/ pages only (dev.31 PREVIEW)', () => {
+  const origin = 'https://office.example.com:8443';
+  for (const address of [`${origin}/preview/5173/`, `${origin}/preview/5173/src/main.ts?t=1#x`, 'http://127.0.0.1:30141/preview/65535/']) {
+    assert.equal(isPreviewPage(address.startsWith('http://') ? 'http://127.0.0.1:30141' : origin, address), true, address);
+  }
+  for (const address of [`${origin}/preview/5173`, `${origin}/preview/0/`, `${origin}/preview/05173/`, `${origin}/preview/abc/`,
+    `${origin}/app/`, `${origin}/api/preview/ports`, `${origin}/preview/5173%2f..%2fapp/`, 'https://evil.example.com:8443/preview/5173/',
+    'https://office.example.com/preview/5173/', `https://user@office.example.com:8443/preview/5173/`, `blob:${origin}/preview/5173/`]) {
+    assert.equal(isPreviewPage(origin, address), false, address);
+  }
 });

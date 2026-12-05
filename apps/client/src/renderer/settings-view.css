@@ -297,7 +297,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* A phone (SettingsView data-phone, mobile-shell.ts usePhone; dev.30 M-SETTINGS after the M-DESIGN phone screens): the
    whole screen, two levels. The head is ← and the level's title (19/500), a page's path under it; the first level lists
    the navigation's groups as cards of 48px rows (a titled group under its title, the others untitled); the second is
-   the page. The safe areas and an iPhone's keyboard (--pf-keyboard-inset, app-shell.css) pad it. */
+   the page; a page that lists objects has a third, one object (dev.31 PHONESET). The safe areas and an iPhone's
+   keyboard (--pf-keyboard-inset, app-shell.css) pad it. */
 .pf-settings[data-phone] {
   inset: 0;
   width: 100%;
@@ -333,6 +334,37 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-settings-categories button:active { background: var(--hover); }
 .pf-settings-nav-go { display: inline-flex; margin-inline-start: auto; color: var(--muted); }
 .pf-settings-nav-go .pf-settings-icon { transform: rotate(-90deg); }
+/* A row's value (nav.tsx summary, dev.31 PHONESET) at its right before the chevron, one line, cut short when long. */
+.pf-settings[data-phone] .pf-settings-nav-summary {
+  min-width: 0;
+  max-width: 55%;
+  margin-inline-start: auto;
+  overflow: hidden;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pf-settings-nav-summary + .pf-settings-nav-go { margin-inline-start: 0; }
+/* A page that lists objects (ui.tsx useDetailLevel): on a phone its rows go a level deeper — a chevron at their right,
+   no row marked as the one shown (it shows a level deeper, not beside). Harness's choice of Pi or Claude Code is such a
+   list too: a card of 48px rows across the page, each saying its install. */
+.pf-settings[data-phone] .pf-settings-list-row[aria-pressed='true'],
+.pf-settings[data-phone] .pf-settings-harness-list button[aria-pressed='true'] { background: transparent; color: var(--text); }
+.pf-settings[data-phone] .pf-settings-list-row > .pf-settings-icon { display: none; }
+.pf-settings[data-phone] :is(.pf-settings-list-row, .pf-settings-harness-list button)::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline: 6px 4px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.pf-settings[data-phone] .pf-settings-harness-list:not([hidden]) { display: grid; width: 100%; border-radius: 12px; background: var(--surface); }
+.pf-settings[data-phone] .pf-settings-harness-list button { min-height: 48px; padding: 4px 12px 4px 14px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
+.pf-settings[data-phone] .pf-settings-harness-list button + button { border-inline-start: 0; border-top: 1px solid var(--line); }
+.pf-settings[data-phone] .pf-settings-harness-list small { margin-inline-start: auto; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-settings[data-phone] .pf-settings-content { padding: 12px 16px 24px; scrollbar-gutter: auto; }
 /* A phone's rows (the design's rule, owner may overrule): a narrow control — a switch, a value, buttons — on the
    label's line at its right; a wide one — a text field, a drop-down, a slider, segments — under the label across the

@@ -1,5 +1,6 @@
-// Exports the Mac's host image for Polyforge.app (plan-v2 §3.1, F14): base.tar.zst (`docker image save` by image ID,
-// zstd) and base.json, the trusted manifest start.mjs checks the archive against (kiri/README.md 「基础镜像与信任来源」).
+// Exports the Mac's host image (plan-v2 §3.1, F14): base.tar.zst (`docker image save` by image ID, zstd) and base.json,
+// the manifest start.mjs checks the archive against (kiri/README.md 「基础镜像与信任来源」). Since MACSPLIT (dev.31) the
+// release's images step publishes them as the channel's base/arm64 file, which the Mac app downloads (no app carries it).
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
