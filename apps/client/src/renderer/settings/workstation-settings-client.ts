@@ -379,6 +379,14 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     }
     update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === input.id ? { ...row, [field]: value } : row) }));
   } : undefined;
+  const onSetCellModelSource: SettingsViewProps['onSetCellModelSource'] = current?.snapshot?.canWriteCells ? async input => {
+    const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-model-source', ...input });
+    const source = result.source;
+    if (result.kind !== 'cell-model-source' || result.id !== input.id || (source ?? null) !== input.source) {
+      throw new Error('无法确认模型凭据来源写入结果。');
+    }
+    update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === input.id ? { ...row, modelSource: input.source } : row) }));
+  } : undefined;
   const onAddCell: SettingsViewProps['onAddCell'] = active && !loading && !error && current?.snapshot?.canAddCells === true ? async input => {
     const cell = await addCell(input);
     update(snapshot => ({ ...snapshot, cells: [...(snapshot.cells ?? []).filter(row => row.id !== cell.id), cell] }));
@@ -414,6 +422,7 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     onAddCell,
     onSetCellLimit,
     onSetCellTimeout,
+    onSetCellModelSource,
     onRotateCellKey,
     onRemoveCell,
   };

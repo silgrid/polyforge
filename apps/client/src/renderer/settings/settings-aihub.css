@@ -14,3 +14,19 @@
 .pf-aihub-empty .desktop-empty { min-height: 220px; }
 .pf-settings-binding[data-builtin-down] .pf-inline-checks { opacity: .55; }
 .pf-projects-builtin-start { margin-top: 6px; }
+/* A confirm dialog's points (confirm-action.tsx): at most three short lines. */
+.pf-settings-confirm { display: grid; gap: 4px; margin: 0 0 6px; padding-inline-start: 18px; }
+.pf-settings-confirm li { overflow-wrap: anywhere; }
+.pf-settings-path { overflow-wrap: anywhere; }
+/* 用户 (SettingsUsers.tsx): the AIHub choice, one row a user, the key shown once. */
+.pf-users-hubs { width: fit-content; margin-bottom: 8px; }
+.pf-users-list { margin: 0; padding: 0; list-style: none; }
+.pf-users-row + .pf-users-row { border-top: 1px solid var(--line); }
+.pf-users-row .pf-settings-grow small { overflow-wrap: anywhere; }
+.pf-users-key { display: grid; gap: 6px; margin-bottom: 8px; }
+.pf-users-key p { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-users-key-text { overflow-wrap: anywhere; user-select: all; }
+/* 工作空间 (SettingsWorkspaces.tsx): one card per AIHub a workspace binds projects of; 「＋ 添加工作空间」 under the list. */
+.pf-settings-binding + .pf-settings-binding { margin-top: 8px; }
+.pf-settings-binding-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: 600; }
+.pf-settings .pf-settings-workspace-add { margin-top: 6px; }

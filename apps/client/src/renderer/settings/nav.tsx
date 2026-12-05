@@ -5,10 +5,11 @@ import { SettingsDevices } from './SettingsDevices.tsx';
 import { SettingsEnvironment } from './SettingsEnvironment.tsx';
 import { SettingsGitHub } from './SettingsGitHub.tsx';
 import { SettingsModels } from './SettingsModels.tsx';
-import { SettingsPolyforge } from './SettingsPolyforge.tsx';
+import { cellsNotices, SettingsPolyforge } from './SettingsPolyforge.tsx';
 import { SettingsRemote } from './SettingsRemote.tsx';
 import { SettingsSubagentsPage } from './SettingsSubagents.tsx';
 import { SettingsTiers } from './SettingsTiers.tsx';
+import { adminCells } from './SettingsUsers.tsx';
 import { SettingsWorkstations } from './SettingsWorkstations.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import type { IconName, PageNotice } from './ui.tsx';
@@ -82,10 +83,13 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       render: ({ props, navigate }) => <SettingsTiers props={props} onOpenHarness={() => navigate('models')} /> },
   ] },
   { id: 'aihub', title: 'AIHub', pages: [
-    { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', notices: engine,
+    { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', read: props => props.polyforgeSettingsRead, notices: cellsNotices,
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="cells" target={target} navigate={navigate} /> },
     { id: 'projects', label: '项目', icon: 'person', mount: 'aihub', notices: engine,
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="projects" target={target} navigate={navigate} /> },
+    // An AIHub admin's page only (owner W:859): listed once the host's key reads admin on some AIHub.
+    { id: 'users', label: '用户', icon: 'key', mount: 'aihub', notices: engine, shown: props => adminCells(props).length > 0,
+      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="users" target={target} navigate={navigate} /> },
   ] },
   { id: 'workspaces', pages: [
     { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', notices: engine,
@@ -94,10 +98,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
 ];
 
 /** A page no row lists yet, and the page an opening at it lands on until one does. */
-const unlisted: Partial<Record<SettingsPage, SettingsPage>> = {
-  // AIHub › 用户: SETPAGE-AIHUB lists it and deletes this line.
-  users: 'cells',
-};
+const unlisted: Partial<Record<SettingsPage, SettingsPage>> = {};
 
 /** The groups and pages listed for these props. */
 export function visibleNav(props: SettingsViewProps): SettingsNavGroup[] {

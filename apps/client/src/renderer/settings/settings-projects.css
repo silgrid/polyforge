@@ -35,3 +35,7 @@ code.pf-projects-repo-url { padding-block: 5px; overflow-wrap: anywhere; color: 
 .pf-projects-repo-note { margin: -2px 0 0; padding-bottom: 6px; overflow-wrap: anywhere; }
 .pf-settings .pf-projects-repo-note .pf-inline-input { min-height: calc(26px * var(--pf-ui-scale, 1)); padding-block: 3px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings .pf-projects-repo-note .pf-inline-input:focus { color: var(--text); }
+/* A row's 「删除」/「移除」 keeps its distance from the row's everyday controls (K18). */
+.pf-settings .pf-projects-remove { margin-inline-start: 12px; color: var(--muted); }
+.pf-projects-issue { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.pf-projects-issue > .desktop-error { flex: 0 1 auto; }

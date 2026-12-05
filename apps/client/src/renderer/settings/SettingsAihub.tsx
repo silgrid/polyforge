@@ -1,14 +1,15 @@
-// 设置 → Polyforge → AIHub: the host's built-in AIHub (polyforge#286 P1). pf runs it as the `default` Cell on
-// localhost:8420 inside the host; the page names it 「内置 AIHub」, lists it first with its state, shows its details and
-// starts or stops it (a stop asks first). With no other AIHub and the built-in one never started, the tab is the empty
-// state 「此主机还没有 AIHub」. The status comes from GET /api/host/aihub (aihub-client.ts). While the host's quarantine
-// holds a store a revert or a failed upgrade replaced (never deleted), one line says where it went (AHREV, owner D4).
-import { useState } from 'react';
+// 设置 › AIHub › 连接: the host's built-in AIHub (polyforge#286 P1). pf runs it as the `default` Cell on localhost:8420
+// inside the host; the page names it 「内置 AIHub」, lists it first with its state, shows its details and starts or stops
+// it (a stop asks first). With no other AIHub and the built-in one never started, the page is the empty state
+// 「此主机还没有 AIHub」. The status comes from GET /api/host/aihub (aihub-client.ts). While the host's quarantine holds a
+// store a revert or a failed upgrade replaced (never deleted), one line says where it went (AHREV, owner D4).
 import type { ReactNode } from 'react';
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
-import { ConfirmDialog, EmptyState, ErrorDetail } from '../ui/index.ts';
+import { EmptyState, ErrorDetail } from '../ui/index.ts';
 import type { HostAihub, HostAihubRead } from './aihub-client.ts';
-import { Button, Icon, SectionHead, useSettingsAction } from './ui.tsx';
+import { ConfirmAction, useConfirm } from './confirm-action.tsx';
+import { Button, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, StatusBadge, useSettingsAction } from './ui.tsx';
+import type { BadgeTone } from './ui.tsx';
 import './settings-aihub.css';
 
 /** The list row's id: no Cell id can take it (Cell ids are [a-z0-9-]). */
@@ -19,13 +20,13 @@ const builtinAddress = '仅主机内部 · localhost:8420';
 const stateText: Record<HostAihub['state'], string> = {
   running: '运行中', starting: '启动中', stopped: '已停止', failed: '故障', disabled: '未启用', unknown: '状态未知',
 };
-const stateTone: Partial<Record<HostAihub['state'], string>> = { running: 'blue', starting: 'amber', failed: 'red' };
+const stateTone: Partial<Record<HostAihub['state'], BadgeTone>> = { running: 'blue', starting: 'amber', failed: 'red' };
 
 /**
  * The badge of the built-in AIHub: an action under way first, then its state (the live read's, or the workspace index's
  * cached one).
  */
-export function builtinBadge(hub: Pick<HostAihub, 'state' | 'pending'> | undefined): { text: string; tone?: string } {
+export function builtinBadge(hub: Pick<HostAihub, 'state' | 'pending'> | undefined): { text: string; tone?: BadgeTone } {
   if (!hub) return { text: stateText.unknown };
   if (hub.pending === 'start') return { text: '启动中', tone: 'amber' };
   if (hub.pending === 'stop') return { text: '正在停止', tone: 'amber' };
@@ -35,10 +36,18 @@ export function builtinBadge(hub: Pick<HostAihub, 'state' | 'pending'> | undefin
 /** Whether the built-in AIHub runs or is meant to (a stop applies), as opposed to a start. */
 const stoppable = (hub: HostAihub) => hub.enabled && (hub.state === 'running' || hub.state === 'starting' || hub.state === 'failed');
 
+/** An image too old for the built-in AIHub: one line, the way to a newer one under 「了解更多」. */
+function OutdatedNote() {
+  return <div className="pf-settings-note" role="note">
+    主机镜像过旧，不支持内置 AIHub，请先更新主机。
+    <LearnMore>Mac 本机：安装新版 Polyforge 应用。Linux 主机：用新的主机安装包运行 <code>install-workstation.sh --upgrade</code>。</LearnMore>
+  </div>;
+}
+
 /** Where the hub keeps its data, in the owner's words. */
 function dataLocation(hub: HostAihub | undefined, local: boolean): ReactNode {
   if (hub?.dataPath) return <code>{hub.dataPath}</code>;
-  return local ? '本机数据卷 · aihub/data，导出数据时一并备份' : '主机数据目录 · station/aihub/data';
+  return local ? '本机数据卷 · aihub/data' : '主机数据目录 · station/aihub/data';
 }
 
 function bytes(value: number | undefined) {
@@ -71,7 +80,7 @@ function snapshotText(hub: HostAihub) {
  */
 function quarantineText(hub: HostAihub): string | undefined {
   const newest = [...hub.quarantine ?? []].sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '')).at(-1);
-  return newest && `上次回退或升级失败时，已恢复升级前的快照；之后写入的工单、记忆移到了隔离区（${newest.name}），没有删除。`;
+  return newest && `回退后较新的数据已移到隔离区（${newest.name}），未删除。`;
 }
 
 /** The row at the top of the AIHub list. */
@@ -83,43 +92,37 @@ export function BuiltinRow({ hub, current, projects, onSelect }: {
     <span className="pf-settings-tile" data-tone="neutral"><Icon name="computer" /></span>
     <span className="pf-settings-grow">{builtinName}
       <small>{builtinAddress}{projects === undefined ? '' : ` · ${projects} 个项目`}</small></span>
-    <span className="pf-settings-badge" data-tone={badge.tone}>{badge.text}</span>
+    <StatusBadge label={badge.text} tone={badge.tone} />
     {current && <Icon name="check" />}
   </button>;
 }
 
-/** 启动 and 停止: a stop asks first. `onDone` after either answered. */
-function StartStop({ hub, read, connected, local }: { hub: HostAihub; read: HostAihubRead; connected: boolean; local: boolean }) {
+/** 「运行」: 启动 or 停止 at the section head; a stop asks first (its confirm key is red: it pauses the hub's work, K5). */
+function StartStop({ hub, read, connected }: { hub: HostAihub; read: HostAihubRead; connected: boolean }) {
   const action = useSettingsAction();
-  const [confirming, setConfirming] = useState(false);
+  const confirm = useConfirm();
   const stop = stoppable(hub);
   const busy = action.pending || Boolean(hub.pending);
-  const block = !connected ? '未连接主机。' : !hub.supported ? aihubReason(hub.reason === 'launcher-outdated' ? hub.reason : 'not-supervised')
+  const outdated = hub.reason === 'launcher-outdated' && !hub.supported;
+  const block = !connected ? '未连接主机。' : !hub.supported ? (outdated ? undefined : aihubReason('not-supervised'))
     : hub.state === 'unknown' ? '内置 AIHub 的状态未知，请刷新后再试。'
-    : !stop && hub.identity === 'foreign' ? `默认连接已指向 ${hub.defaultServer ?? '另一个 AIHub'}，请先把它改成命名 AIHub，再启动内置 AIHub。` : undefined;
-  return <section className="pf-settings-group pf-aihub-switch" aria-label={stop ? '停止内置 AIHub' : '启动内置 AIHub'}>
-    <SectionHead title={stop ? '停止内置 AIHub' : '启动内置 AIHub'} actions={hub.pending
-      // This page's own start or stop under way: one disabled button says which.
-      ? <Button disabled>{hub.pending === 'start' ? '正在启动…' : '正在停止…'}</Button>
-      : stop ? <Button disabled={busy || Boolean(block)} onClick={() => { action.clearError(); setConfirming(true); }}>
-        {action.pending ? '正在停止…' : '停止'}</Button>
-      : <Button kind="primary" disabled={busy || Boolean(block)} onClick={() => void action.run(() => read.change('start'))}>
-        {action.pending ? '正在启动…' : '启动'}</Button>} />
-    <p className="pf-settings-muted">{stop ? '停止后该 AIHub 的项目和工单暂不可用，数据保留，随时可以再启动。'
-      : hub.state === 'stopped' ? '已停止，数据保留。启动后恢复项目和工单。'
-      : '在这台主机上启动一个只属于你的 AIHub：管理员是你，项目和工单只保存在此主机。'}</p>
+    : !stop && hub.identity === 'foreign' ? `默认连接指向 ${hub.defaultServer ?? '另一个 AIHub'}，改成命名 AIHub 后才能启动。` : undefined;
+  const button = hub.pending
+    // This page's own start or stop under way: one disabled button says which.
+    ? <Button disabled>{hub.pending === 'start' ? '正在启动…' : '正在停止…'}</Button>
+    : stop ? <Button disabled={busy || Boolean(block)} onClick={confirm.open}>停止</Button>
+    : <Button kind="primary" disabled={busy || Boolean(block) || outdated} onClick={() => void action.run(() => read.change('start'))}>
+      {action.pending ? '正在启动…' : '启动'}</Button>;
+  return <Section title="运行" scope="host" className="pf-aihub-switch" actions={button}>
+    <Help>{stop ? '停止后项目和工单暂不可用，数据保留。'
+      : hub.state === 'stopped' ? '已停止，数据保留；启动后恢复项目和工单。'
+      : '启动只属于你的 AIHub：你是管理员，数据只存此主机。'}</Help>
+    {outdated && <OutdatedNote />}
     {block && <p className="pf-settings-note" role="note">{block}</p>}
     {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
-    {confirming && <ConfirmDialog title="停止内置 AIHub？" confirmLabel="停止" onCancel={() => setConfirming(false)} onConfirm={() => {
-      setConfirming(false);
-      void action.run(() => read.change('stop'));
-    }} message={<ul className="pf-aihub-confirm">
-      <li>该 AIHub 的项目和工单暂不可用，数据保留。</li>
-      <li>工作空间里绑定它的项目暂时读不到；再启动后恢复。</li>
-      <li>数据位置：{dataLocation(hub, local)}</li>
-      <li>还有待办或运行中的工单时会被拒绝，不做任何更改。</li>
-    </ul>} />}
-  </section>;
+    {confirm.shown && <ConfirmAction title="停止内置 AIHub？" confirmLabel="停止" onClose={confirm.close}
+      work={() => read.change('stop')} points={['项目和工单暂不可用，数据保留。', '绑定它的工作空间暂时读不到项目。', '有工单在跑时会被拒绝，不做更改。']} />}
+  </Section>;
 }
 
 /** The built-in AIHub's details (§7.1); `config` is the default Cell's concurrency and timeouts, when pf lists it. */
@@ -128,31 +131,24 @@ export function BuiltinDetails({ read, connected, local, config }: {
 }) {
   const hub = read.data;
   const badge = builtinBadge(hub);
+  const quarantine = hub && quarantineText(hub);
   return <>
-    <SectionHead title={builtinName} actions={<span className="pf-settings-badge" data-tone={badge.tone}>{badge.text}</span>} />
-    <p className="pf-settings-muted">此主机自带的 AIHub：你的个人项目、工单和记忆只保存在这里，与团队 AIHub 的数据互不相通。</p>
-    {!hub ? <div className="pf-settings-read-state">
-      {read.loading ? <p className="pf-settings-muted" role="status">正在读取内置 AIHub…</p>
-        : <ErrorDetail className="pf-settings-error" detail={read.error}>无法读取内置 AIHub 的状态。</ErrorDetail>}
-      {!read.loading && connected && <Button onClick={() => void read.refresh()}>重试</Button>}
-    </div> : <>
-      <dl className="pf-settings-info" aria-label="内置 AIHub 信息">
-        <dt>状态</dt><dd>{badge.text}{hub.state === 'stopped' ? ' · 数据保留' : ''}</dd>
-        <dt>管理员</dt><dd>{hub.admin ? `${hub.admin.displayName}${hub.admin.login ? `（${hub.admin.login}）` : ''}` : '首次启动时创建'}</dd>
-        <dt>地址</dt><dd>{builtinAddress}</dd>
-        <dt>数据位置</dt><dd>{dataLocation(hub, local)}</dd>
-        <dt>占用</dt><dd>{hub.usage ? `数据 ${bytes(hub.usage.dataBytes)} · 快照 ${bytes(hub.usage.snapshotBytes)}` : '未知'}</dd>
-        <dt>最近快照</dt><dd>{snapshotText(hub)}</dd>
-      </dl>
-      {quarantineText(hub) && <p className="pf-settings-note pf-aihub-quarantine" role="note">{quarantineText(hub)}</p>}
-      {(hub.state === 'failed' || hub.state === 'unknown') && hub.reason && <div className="pf-aihub-failure" role="alert">
-        <p>{aihubReason(hub.reason)}</p>
-      </div>}
-      {hub.log?.length ? <details className="pf-settings-config pf-aihub-log" open={hub.state === 'failed'}>
-        <summary>日志末尾（{hub.log.length} 行）</summary><pre>{hub.log.join('\n')}</pre>
-      </details> : null}
-      {hub.refused && <p className="pf-settings-error" role="alert">{aihubReason(hub.refused.code, hub.refused)}</p>}
-      <StartStop hub={hub} read={read} connected={connected} local={local} />
+    <PageHead title={builtinName} badge={{ label: badge.text, tone: badge.tone }} description="本机自带：个人项目和工单只存本机，不与团队 AIHub 互通。" />
+    {!hub ? <ReadState loading={read.loading} error={read.loading ? undefined : '无法读取内置 AIHub 的状态。'} detail={read.error}
+      what="内置 AIHub" onRetry={connected ? () => void read.refresh() : undefined} /> : <>
+      <Section title="概况" scope="host">
+        <Row label="管理员">{hub.admin ? `${hub.admin.displayName}${hub.admin.login ? `（${hub.admin.login}）` : ''}` : '首次启动时创建'}</Row>
+        <Row label="地址">{builtinAddress}</Row>
+        <Row label="数据位置" help={local && !hub.dataPath ? '导出数据时一并备份。' : undefined}>{dataLocation(hub, local)}</Row>
+        <Row label="占用">{hub.usage ? `数据 ${bytes(hub.usage.dataBytes)} · 快照 ${bytes(hub.usage.snapshotBytes)}` : '未知'}</Row>
+        <Row label="最近快照" help={quarantine}>{snapshotText(hub)}</Row>
+        {(hub.state === 'failed' || hub.state === 'unknown') && hub.reason && <ErrorDetail className="pf-settings-error">{aihubReason(hub.reason)}</ErrorDetail>}
+        {hub.log?.length ? <details className="pf-settings-learn-more pf-aihub-log" open={hub.state === 'failed'}>
+          <summary>日志末尾（{hub.log.length} 行）</summary><pre>{hub.log.join('\n')}</pre>
+        </details> : null}
+        {hub.refused && <p className="pf-settings-error" role="alert">{aihubReason(hub.refused.code, hub.refused)}</p>}
+      </Section>
+      <StartStop hub={hub} read={read} connected={connected} />
     </>}
     {config}
   </>;
@@ -170,9 +166,10 @@ export function AihubEmpty({ read, connected, addBlocked, onAdd }: {
         {action.pending ? '正在启动…' : '启动内置 AIHub'}</Button>}
       <Button disabled={!connected || Boolean(addBlocked)} onClick={onAdd}>添加外部 AIHub</Button>
     </>}>
-      {supported ? '启动内置 AIHub，在这台主机上管理你自己的项目和工单；或添加团队的外部 AIHub。' : '添加团队的外部 AIHub 后，就能在这台主机上领取和管理工单。'}
+      {supported ? '启动内置 AIHub 管理自己的项目，或添加团队的外部 AIHub。' : '添加团队的外部 AIHub 后，就能在此主机领取工单。'}
     </EmptyState>
-    {read.data?.reason === 'launcher-outdated' && <p className="pf-settings-note" role="note">{aihubReason('launcher-outdated')}</p>}
+    {read.data?.reason === 'launcher-outdated' && <OutdatedNote />}
+    {addBlocked && connected && <Help>{addBlocked}</Help>}
     {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
   </section>;
 }
