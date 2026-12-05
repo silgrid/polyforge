@@ -704,7 +704,7 @@ func TestReleaseScriptDigestFileFeedsDeployPreflight(t *testing.T) {
 	}
 	d := newDeployWorld(t, "v1.2.0")
 	d.release("v1.2.0", true, digOld, digOld)
-	for _, f := range []string{"aihub-image.digest", "silgrid-pi-web-v1.2.1.tgz", "SHA256SUMS"} {
+	for _, f := range []string{"aihub-image.digest", "SHA256SUMS"} {
 		b, err := os.ReadFile(filepath.Join(produced, f))
 		if err != nil {
 			t.Fatal(err)

@@ -943,8 +943,8 @@ with its own credentials (a step agent holds none) once the step hands off
   (`--mark-green`). The gate runs with `--keep-going`: every command runs,
   never stopping at the first failing one, so one red batch records every
   failing command and its triage sees them all at once. A repository that
-  declares parallel groups in its `.polyforge/verify-scope.conf` — this
-  project's Go bar and pi-web bar are two — runs them side by side, each
+  declares parallel groups in its `.polyforge/verify-scope.conf` (this
+  project declares one, its Go bar) runs them side by side, each
   group's commands in plan order in a container of its own; the progress
   lines of two groups interleave, the results and the summary stay in plan
   order, and a repository that declares no group runs exactly as before. A red gate is triaged by `gate.py --triage`: each
