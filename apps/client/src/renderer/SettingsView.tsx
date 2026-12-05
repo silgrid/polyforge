@@ -8,7 +8,6 @@ import { useResolvedTheme } from './ui/theme.ts';
 import './settings-view.css';
 
 export type * from './settings/types.ts';
-export { SettingsOnboarding } from './settings/SettingsOnboarding.tsx';
 export { useWorkstationSettings } from './settings/workstation-settings-client.ts';
 export { settingsPageOf } from './settings/nav.tsx';
 

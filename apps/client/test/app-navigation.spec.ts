@@ -119,6 +119,65 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await expect(shell).toBeHidden();
 });
 
+// CU4: the four <details> menus (host, pane layout, a rail row's 「⋯」, the terminal's 「+」 place) share one rule: Esc closes
+// the menu and puts the focus back on its button; the focus leaving it closes it too.
+test('the host, pane, rail and terminal menus close on Esc (focus back on the button) and when the focus leaves', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: 'Shell', exact: true }).click();
+  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  await expect(shell.getByRole('tab', { name: /^终端 1/ })).toBeVisible();
+  const menus = {
+    host: page.locator('details.shell-station-menu'),
+    pane: selected(page).locator('details.pane-layout-menu'),
+    rail: rail(page).locator('details.shell-group-menu').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') }),
+    terminal: shell.locator('details.workspace-shell-menu'),
+  };
+  for (const [name, menu] of Object.entries(menus)) {
+    const summary = menu.locator('summary');
+    // A rail row's 「⋯」 shows while its row is hovered.
+    const open = async () => {
+      if (name === 'rail') await rail(page).locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') }).hover();
+      await summary.click();
+    };
+    await open();
+    await expect(menu, name).toHaveAttribute('open', '');
+    await page.keyboard.press('Escape');
+    await expect(menu, name).not.toHaveAttribute('open');
+    await expect(summary, name).toBeFocused();
+    await open();
+    await expect(menu, name).toHaveAttribute('open', '');
+    await composer(page).click();
+    await expect(menu, name).not.toHaveAttribute('open');
+  }
+});
+
+// Owner 12-05 (dev30-backlog §3): the sidebar's top block is as tall as the toolbar and the session tab bar together, so
+// its bottom line continues the tab bar's; one interface font size up keeps them together.
+test('the sidebar\'s top block ends where the session tab bar ends, at the default and a larger interface font', async ({ page }, testInfo) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const bottom = async (selector: string) => { const box = (await page.locator(selector).first().boundingBox())!; return box.y + box.height; };
+  for (const step of ['default', 'larger'] as const) {
+    if (step === 'larger') {
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.style.setProperty('--pf-ui-scale', String(Number(getComputedStyle(root).getPropertyValue('--pf-ui-scale') || 1) + 1 / 12));
+      });
+    }
+    const brand = await bottom('.shell-brand');
+    const tabs = await bottom('.conversation-pane[data-selected="true"] .pane-tabbar');
+    expect(Math.abs(brand - tabs), step).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath(`rail-top-${step}.png`), clip: { x: 0, y: 0, width: 760, height: 160 } });
+  }
+  // A phone-wide window: the sidebar is a drawer over the page, its top block still ending on the tab bar's line.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await expect(rail(page)).toBeVisible();
+  expect(Math.abs(await bottom('.shell-brand') - await bottom('.conversation-pane[data-selected="true"] .pane-tabbar'))).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath('rail-top-390.png'), clip: { x: 0, y: 0, width: 390, height: 160 } });
+});
+
 test('sidebar plus opens a tab directly in the selected pane and preserves navigation ownership', async ({ page }) => {
   await signIn(page);
   const dialog = page.getByRole('dialog');
@@ -236,12 +295,13 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
 
     await rail(page).getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
+    // 外观 holds the sizes and the layout (S3); a choice of a few short options is segments (C10).
     await settings.getByRole('slider', { name: '对话字号' }).fill('18');
-    await settings.getByLabel('会话宽度').selectOption('narrow');
-    await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
-    await settings.getByLabel('发送快捷键').selectOption('modifier');
+    await settings.getByRole('group', { name: /^会话宽度/ }).getByRole('radio', { name: '窄', exact: true }).check();
     await settings.getByRole('slider', { name: '窗格最小宽度' }).press('Home');
     await settings.getByRole('switch', { name: '紧凑列表' }).check();
+    await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+    await settings.getByRole('group', { name: /^发送快捷键/ }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
     await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['外观', '使用偏好', '终端', '此主机',
@@ -266,7 +326,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   });
 });
 
-// 设置 → 外观 → 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 carries the same ↺ (back to 640).
+// 设置 › 外观 › 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 (外观 › 布局) carries the same ↺ (back to 640).
 test('the chat font size slider steps by keyboard, sizes the conversation as it moves, persists, and resets to 14', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -323,7 +383,7 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect.poll(bodySize).toBe('14px');
   await expect.poll(async () => (await savedState(page)).chatFontSize).toBe('14');
 
-  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+  // 窗格最小宽度 is on 外观 › 布局 as well, beside the font sizes.
   const width = settings.getByRole('slider', { name: '窗格最小宽度' });
   const resetWidth = settings.getByRole('button', { name: '重置窗格最小宽度', exact: true });
   await expect(width).toHaveValue('640');
@@ -422,7 +482,6 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('slider', { name: '对话字号' }).fill('18');
-  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
   await settings.getByRole('switch', { name: '紧凑列表' }).check();
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
   await page.getByRole('separator', { name: '调整会话导航宽度', exact: true }).press('End');

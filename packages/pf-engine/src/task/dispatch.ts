@@ -17,7 +17,7 @@
 import { access, constants, realpath, stat } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import type { protocol } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { candidateString, effortArgs, of as harnessOf, type Candidate } from '@polyforge/pf-core/harness';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { attachOnce, type Stdio } from '@polyforge/harness/frame';
@@ -59,6 +59,33 @@ export interface RunSpec {
   limits: Defaults;
   /** called with the attempt's context usage whenever a stream record changes it (a fresh value each call) */
   onContext?: ((u: protocol.ContextUsage | null) => void) | null;
+}
+
+/** The exit facts of one failed run the classifier reads — the ones a step's death carries (G9FIX). */
+export interface RunExitFacts {
+  exitCode: number;
+  signal: string;
+  stderrTail: string;
+  /** the harness's last error texts (its exit record's, then its stream's), "" when none */
+  lastErrors: string[];
+  turnError: boolean;
+  turnOK: boolean;
+}
+
+/**
+ * RunFailure (G9FIX): a run that ended without a usable result, with the failure class the step's own classifier
+ * gave its exit facts (the station's ExecRunnerOptions.classify: the driver loop's classifyExitFacts, the Host's added
+ * patterns included; "" with none bound). The manager walks the candidates by it (supervise/failover.ts): a
+ * transient class retries the same candidate, anything else moves on.
+ */
+export class RunFailure extends PfError {
+  readonly failureCause: string;
+
+  constructor(message: string, failureCause: string) {
+    super('', message);
+    this.name = 'RunFailure';
+    this.failureCause = failureCause;
+  }
 }
 
 /**
@@ -153,13 +180,14 @@ export interface ExecRunnerOptions {
   nodeCompileCacheDir?: string;
   /** the station's environment stepEnv filters (default process.env) */
   baseEnv?: (() => Readonly<Record<string, string | undefined>>) | null;
+  /**
+   * classifies a failed run's exit facts into the step's failure cause (G9FIX: the station binds the driver's one
+   * classifier, the driver loop's classifyExitFacts, over the Host's live added patterns); null = unclassified ("")
+   */
+  classify?: ((f: RunExitFacts) => string) | null;
 }
 
 const noResult = (): RunResult => ({ report: '', tokens: 0, tokenCapped: false });
-
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /**
  * Go's `start <bin>: <err>` of a harness that could not be started, its cause in os/exec's words: a missing path is
@@ -169,7 +197,7 @@ function startError(bin: string, err: unknown): PfError {
   let cause: unknown = err;
   while (cause instanceof Error && cause.cause !== undefined && (cause as NodeJS.ErrnoException).code === undefined) cause = cause.cause;
   const code = (cause as NodeJS.ErrnoException | null)?.code;
-  let text = errText(cause);
+  let text = errorText(cause);
   if (code === 'ENOENT') {
     text = bin.includes('/') ? `fork/exec ${bin}: no such file or directory` : `exec: ${JSON.stringify(bin)}: executable file not found in $PATH`;
   } else if (code === 'EACCES') {
@@ -337,11 +365,22 @@ export class ExecRunner implements Runner {
     }
     if (capped || signal.aborted) return { result: res, err: null };
     const werr = waitError(info);
+    let failed = '';
     if (werr !== '') {
       const detail = info.stderrTail;
-      return { result: res, err: new PfError('', detail !== '' ? `${cmd.bin} failed: ${werr}: ${detail}` : `${cmd.bin} failed: ${werr}`) };
+      failed = detail !== '' ? `${cmd.bin} failed: ${werr}: ${detail}` : `${cmd.bin} failed: ${werr}`;
+    } else if (res.tokens === 0) {
+      failed = `${candidateString(c)} reported no token usage, so the task cannot be measured`;
     }
-    if (res.tokens === 0) return { result: res, err: new PfError('', `${candidateString(c)} reported no token usage, so the task cannot be measured`) };
-    return { result: res, err: null };
+    if (failed === '') return { result: res, err: null };
+    // the step's classification of the same exit facts (G9FIX): which class this failure is
+    const snap = tracker.snapshot(new Date());
+    const cause = o.classify
+      ? o.classify({
+        exitCode: info.code, signal: info.signal, stderrTail: info.stderrTail, lastErrors: [snap.exit?.lastError ?? '', snap.lastError],
+        turnError: snap.turnError, turnOK: snap.turnEnded && !snap.turnError,
+      })
+      : '';
+    return { result: res, err: new RunFailure(failed, cause) };
   }
 }

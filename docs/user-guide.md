@@ -41,15 +41,15 @@ name survives in `daemon.sock`, the `PF_DAEMON_*` variables and the
 in the host's terminal.
 
 A host joining an existing team connects to the team's AIHub from the
-host's settings (Settings › Polyforge › AIHub › Add AIHub, with your
+host's settings (Settings › AIHub › Connections › Add AIHub, with your
 personal key). A new machine registers itself: when the key's user is a
 member of any project (or a global admin), the daemon's first signed
 heartbeat registers it; a refused heartbeat is AUTH-403 (no project
 membership, or the machine id is another operator's) or AUTH-401
 (signature or clock).
 
-Then map a workspace to the projects you work in: Settings › Polyforge ›
-Workspaces, or the one supported command-line writer,
+Then map a workspace to the projects you work in: Settings › Workspaces,
+or the one supported command-line writer,
 `pf config set '[workspace."<path>"]' projects=a,b,c`. Until a Cell
 (cli.toml or a `cli-*.toml` beside it) has a real mapping every Cell is
 unbound: the station still serves the reads (`pf recall --project P`,
@@ -71,7 +71,7 @@ the workstation's settings too; either asks the station to apply the
 write right after it.
 
 Upgrading a host is a Bundle update — the launcher's transaction; a
-host's updates show on Settings › General › Host. The dev.28 → dev.29
+host's updates show on Settings › Host › This host. The dev.28 → dev.29
 steps and the server-side schema story are [upgrade.md](upgrade.md).
 
 ## Daily use in your harness

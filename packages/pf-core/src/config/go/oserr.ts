@@ -4,6 +4,8 @@
 // "remove", …) and `<op> <old> <new>: <strerror>` for a *LinkError (rename);
 // a refusal text that embeds `%v` of such an error must carry the same words.
 
+import { errorText } from '../../errors/index.ts';
+
 /** glibc strerror texts Go's syscall.Errno.Error() answers on linux. */
 const STRERROR: Record<string, string> = {
   ENOENT: 'no such file or directory',
@@ -44,7 +46,7 @@ export function strerror(err: unknown): string {
   const code = errnoCode(err);
   const text = STRERROR[code];
   if (text !== undefined) return text;
-  return err instanceof Error ? err.message : String(err);
+  return errorText(err);
 }
 
 /** A Go *fs.PathError text: `<op> <path>: <strerror>`. */

@@ -144,9 +144,6 @@
  "ops_drain": [
   "TestUpgradeDrainVerb"
  ],
- "ops_models": [
-  "TestOpsStatusModelHealthSummary"
- ],
  "override_tier": [
   "TestOverrideTierCLI"
  ],

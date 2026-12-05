@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { harnessLabel } from '../shared/contract.ts';
 import type { Session } from '../shared/contract.ts';
+import { menuClosing } from './details-menu.ts';
 import { InlineField } from './settings/inline.tsx';
 import { absoluteTime, relativeTime, useNow } from './session-time.ts';
 
@@ -21,15 +22,7 @@ type RailMenuItem = { label: string; run: () => void; disabled?: boolean; danger
  */
 export function RailMenu({ label, items, note, icon: Icon }: { label: string; items: RailMenuItem[]; note?: string; icon: RailIcon }) {
   const ref = useRef<HTMLDetailsElement>(null);
-  return <details ref={ref} className="shell-group-menu" onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-  }} onKeyDown={event => {
-    if (event.key === 'Escape' && event.currentTarget.open) {
-      event.preventDefault();
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector('summary')?.focus();
-    }
-  }}>
+  return <details ref={ref} className="shell-group-menu" {...menuClosing}>
     <summary className="shell-button shell-icon-button" aria-label={label} title={label}><Icon name="more" /></summary>
     <div className="shell-group-popover" role="menu" aria-label={label}>
       {items.map(item => <button key={item.label} type="button" role="menuitem" className="shell-button" disabled={item.disabled}

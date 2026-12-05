@@ -781,3 +781,59 @@ test('the reply box continues a Markdown list on Enter and an empty item ends it
   await expect(box).toHaveValue('- 远端连接\n- 工单问答\n');
   expect(posts()).toEqual([]);
 });
+
+// Owner 12-05 (dev30-backlog §3): one toolbar row, the AIHub picker before 「N 位联系人」 and 刷新团队消息 at its right end;
+// on a phone (390, 360 px) too, nothing running past the panel.
+for (const width of [1440, 390, 360]) {
+  test(`the AIHub picker, the contact count and 刷新团队消息 share one toolbar row (${width} px)`, async ({ page }, testInfo) => {
+    if (width < 1440) await page.setViewportSize({ width, height: 800 });
+    await signIn(page);
+    await toggle(page).click();
+    await expect(row(page, '周遥')).toBeVisible();
+    const box = async (target: ReturnType<Page['locator']>) => (await target.boundingBox())!;
+    const middle = (rect: { y: number; height: number }) => rect.y + rect.height / 2;
+    const bar = await box(panel(page).locator('.team-messages-toolbar'));
+    const picker = await box(scopeButton(panel(page), 'AIHub'));
+    const count = await box(panel(page).getByText('3 位联系人', { exact: true }));
+    const refresh = await box(panel(page).getByRole('button', { name: '刷新团队消息', exact: true }));
+    for (const item of [picker, count, refresh]) {
+      expect(Math.abs(middle(item) - middle(bar))).toBeLessThanOrEqual(2);
+      expect(item.x).toBeGreaterThanOrEqual(bar.x);
+      expect(item.x + item.width).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
+    }
+    expect(picker.x + picker.width).toBeLessThanOrEqual(count.x);
+    expect(count.x + count.width).toBeLessThan(refresh.x);
+    expect(bar.x + bar.width - (refresh.x + refresh.width)).toBeLessThanOrEqual(8);
+    expect(await panel(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await panel(page).screenshot({ path: testInfo.outputPath(`team-messages-toolbar-${width}.png`) });
+  });
+}
+
+/** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */
+async function setVisibility(page: Page, state: 'hidden' | 'visible') {
+  await page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value === 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+}
+
+// CU10 (owner 12-04): a hidden page polls nothing; shown again, it reads at once instead of waiting for the next 15 s.
+test('a hidden page does not read the inbox; shown again, it reads at once', async ({ page }) => {
+  await page.clock.install();
+  await page.reload();
+  await signIn(page);
+  await toggle(page).click();
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
+  const listReads = () => calls.filter(call => call.method === 'GET' && call.path === endpoint).length;
+  await setVisibility(page, 'hidden');
+  const before = listReads();
+  index.find(item => item.id === zhouId)!.unread = 3;
+  await page.clock.fastForward(45_000);
+  await page.waitForTimeout(500);
+  expect(listReads()).toBe(before);
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
+  await setVisibility(page, 'visible');
+  await expect.poll(listReads, { timeout: 3_000 }).toBeGreaterThan(before);
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
+});

@@ -43,8 +43,6 @@ export const defaultInstallTimeouts: InstallTimeouts = {
 export type InstallStep = 'resolve' | 'download' | 'verify' | 'extract' | 'check';
 /** What an install reports while it runs (the page's progress). */
 export type InstallProgress = { step: InstallStep; version?: string; received?: number; total?: number };
-/** The route's fixed reason codes for a failed install, a StepFailure's reason (host-remote.ts). */
-export type InstallReason = 'download-failed' | 'verify-failed' | 'install-failed';
 
 export function validVersion(value: unknown): value is string {
   return typeof value === 'string' && versionPattern.test(value);

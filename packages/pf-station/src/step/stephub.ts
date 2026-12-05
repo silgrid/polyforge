@@ -23,7 +23,7 @@ import { capsule } from '@polyforge/pf-core';
 import { pathEscape, GoValues, type AihubClient } from '@polyforge/pf-core/aihub';
 import { gotext } from '@polyforge/pf-core/config';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError, asPfError } from '@polyforge/pf-core/errors';
+import { WrappedError, asPfError } from '@polyforge/pf-core/errors';
 import type { Sink } from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
@@ -32,7 +32,7 @@ import { decodeArgs } from './args.ts';
 import { fileKeyed } from './keyedfile.ts';
 import { hubOf } from './stepmem.ts';
 import type { StepCall } from './stepcall.ts';
-import type { DriverReadings, StepCell, StepHub, StepJob } from './types.ts';
+import type { DriverReadings, StepHub, StepJob } from './types.ts';
 
 /** Go laneHubAllow: the production whitelist — the calling step's hub verbs in the capsule's lane snapshot. */
 export async function laneHubAllow(driver: Pick<DriverReadings, 'laneGraph'>, j: StepJob): Promise<string[] | null> {

@@ -2,9 +2,8 @@
 // the Go tests of internal/polyforge/workspace case by case — each test's
 // title carries its Go test name:
 //
-//   compose_test.go            9/9   (TestSummarizeSettingsLane runs against
-//                                     memorypolicy.ts's summarizeLane, where
-//                                     the SummarizeSettings block lives)
+//   compose_test.go            8/9   (TestSummarizeSettingsLane went with the
+//                                     summarize settings, dev.30 D4)
 //   tier_precedence_test.go    1/1
 //   tiers_test.go              4/4
 //   task_models_test.go        4/4
@@ -24,7 +23,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import {
-  composeCandidates, composeCandidatesWithTier, composeStepParams, composeStepParamsWithOverlay, DefaultTierName,
+  composeCandidatesWithTier, composeStepParams, composeStepParamsWithOverlay, DefaultTierName,
   isPlaceholder, missingTaskModelsError, normalizeModels, PlaceholderPrefix, resolveSteps, bundles,
   stepModelSourcesWithTier, stepParamSources, stepResolutionHarnesses, taskModels,
   type Catalog, type StepResolution,
@@ -32,7 +31,6 @@ import {
 import {
   bundlelessKey, DefaultKey, FileName, loadWorkspaceYAML, staleKeys, StaleKeyHint, TaskKey, type WorkspaceConfig,
 } from '../src/config/wsyaml.ts';
-import { summarizeLane } from '../src/config/memorypolicy.ts';
 import {
   CodeDefinitionMissing, ContractVersion, Lane, LaneSet, load, loadStrict, MaxParamValueBytes, Step, UpgradeSection,
 } from '../src/workflow/index.ts';
@@ -98,7 +96,7 @@ const cat = (o: Obj<string[]>): Map<string, string[]> => mapOf(o);
 const testBundle = () =>
   bundleWith(['prov/weak-a'], [step('grill'), step('fix', { modelCandidates: ['prov/flash'] }), step('release'), step('verification')]);
 
-const compose = (fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: string[] | null) => composeCandidates(fm, cfg, project, manual);
+const compose = (fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: string[] | null) => composeCandidatesWithTier(fm, cfg, project, manual, {}, null).lists;
 
 function writeYaml(content: string): string {
   const ws = tempDir('b2-compose-ws-');
@@ -250,18 +248,6 @@ test('TestResolveStepsHarnessPerCandidate', () => {
   const msg = errText(() => stepResolutionHarnesses(bad));
   assert.ok(msg.includes('p/b/s: candidate 1 (test): "x/y" needs a harness prefix'), msg);
   assert.equal(msg, 'p/b/s: candidate 1 (test): "x/y" needs a harness prefix (pi:… or claude:…)');
-});
-
-test('TestSummarizeSettingsLane (memorypolicy.ts summarizeLane)', () => {
-  assert.deepStrictEqual(summarizeLane(null), { models: null, language: '中文', intervalSec: 60 });
-  const s = { models: ['pi:s1', 'claude:s2'], language: '', intervalSec: 0 };
-  const r = summarizeLane(s);
-  assert.deepStrictEqual(r, { models: ['pi:s1', 'claude:s2'], language: '中文', intervalSec: 60 });
-  r.models![0] = 'x';
-  assert.equal(s.models[0], 'pi:s1', 'Lane must answer a copy');
-  const d = summarizeLane({ models: ['pi:s'], language: 'English', intervalSec: 10 });
-  assert.equal(d.language, 'English');
-  assert.equal(d.intervalSec, 10);
 });
 
 // ---- tier_precedence_test.go ----

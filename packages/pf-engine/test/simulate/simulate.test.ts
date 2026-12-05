@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  acceptanceCriteria, laneDirs, load as loadLane, PrinciplesFile, SharedDir, splitFrontmatter, WorkflowFile, type Lane,
+  acceptanceCriteria, laneDirs, load as loadLane, SharedDir, splitFrontmatter, WorkflowFile, type Lane,
 } from '@polyforge/pf-core/workflow';
 import { writeLane } from '../driver-state/helpers.ts';
 import * as simulate from '../../src/simulate/index.ts';
@@ -348,7 +348,7 @@ test('TestDocsScenarioExampleRuns', { timeout: 60_000 }, async () => {
   const root = join(tempDir(), 'workflows');
   const laneDir = join(root, 'apidocs');
   for (const d of [join(laneDir, 'steps'), join(root, SharedDir)]) mkdirSync(d, { recursive: true });
-  writeFileSync(join(root, SharedDir, PrinciplesFile), 'principles\n');
+  writeFileSync(join(root, SharedDir, 'principles.md'), 'principles\n');
   const steps = /^steps:/m;
   const contract = /^contract:/m;
   const scriptRe = /^script:/m;

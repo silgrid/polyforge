@@ -542,8 +542,10 @@ export type MigrationFailureCode =
   | 'ssh-failed'
   // saveKit: the save panel was dismissed; the bytes do not match B's X-Kit-SHA256.
   | 'cancelled' | 'kit-corrupt'
-  // This Mac's Docker and files (local*, pumpLocal, cancelLocal).
-  | 'no-local-host' | 'engine-missing' | 'container-missing' | 'container-stopped' | 'not-package' | 'docker-failed' | 'state';
+  // This Mac's Docker and files (local*, pumpLocal, cancelLocal, installKit).
+  | 'no-local-host' | 'engine-missing' | 'container-missing' | 'container-stopped' | 'not-package' | 'docker-failed' | 'state'
+  // installKit: the install script failed in the container (`detail`: its last stderr line).
+  | 'install-failed';
 
 /** A failure comes back as a value; a refused sender or argument rejects the promise instead (REFUSED). */
 export type MigrationFailure = {
@@ -556,7 +558,7 @@ export type MigrationFailure = {
   body?: unknown;
   /** connectSaved: the job B made before a later step failed; the page shows it (and may cancel or retry it). */
   jobId?: string;
-  /** 'ssh-failed', 'docker-failed': the last stderr line. */
+  /** 'ssh-failed', 'docker-failed', 'install-failed': the last stderr line. */
   detail?: string;
   /** 'rate-limited': seconds. */
   retryAfter?: number;
@@ -611,6 +613,12 @@ export type ClientMigration = {
   pumpLocal(input: { jobId: string; engine: LocalSourceKind; container?: string; path: string }): Promise<MigrationResult>;
   /** Stops the job's pump, then POST /api/migrations/<jobId>/cancel on this Mac's host; B's answer as relay's. Shown page only. */
   cancelLocal(jobId: string): Promise<MigrationRelayResult>;
+  /**
+   * 「把导出工具装进这个容器」 (dev.30): this Mac's host's export kit into a running container of `engine`, as its default user:
+   * Pi's and Claude Code's skills directories get export-v02 (`installed`: their paths in the container). Shown page only.
+   * A Mac app of dev.29 has no such member: the page checks for it before offering the button.
+   */
+  installKit(input: { engine: LocalEngineId; container: string }): Promise<MigrationResult<{ installed: string[] }>>;
 };
 
 /** The migration channels, for the host preload and the main process only. */
@@ -624,4 +632,5 @@ export const CLIENT_MIGRATION = {
   localPackages: 'client-migration:local-packages',
   pumpLocal: 'client-migration:pump-local',
   cancelLocal: 'client-migration:cancel-local',
+  installKit: 'client-migration:install-kit',
 } as const satisfies Record<keyof ClientMigration, string>;

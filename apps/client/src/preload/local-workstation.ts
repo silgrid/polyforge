@@ -105,6 +105,7 @@ if (process.isMainFrame) {
     localPackages: input => ipcRenderer.invoke(migrationChannel.localPackages, input),
     pumpLocal: input => ipcRenderer.invoke(migrationChannel.pumpLocal, input),
     cancelLocal: jobId => ipcRenderer.invoke(migrationChannel.cancelLocal, jobId),
+    installKit: input => ipcRenderer.invoke(migrationChannel.installKit, input),
   };
   const client: ClientAppBridge = {
     ...(chrome && { windowChrome: chrome }),

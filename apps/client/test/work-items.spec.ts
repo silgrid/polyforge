@@ -2463,6 +2463,33 @@ test('右栏的工单链接只用一次：目标不在列表里时不切换标�
   await expect(jobs.getByRole('button', { name: '返回列表', exact: true })).toHaveCount(0);
 });
 
+// CU6: the 工单 pane's list notes, as the work page's and the memory page's: a read under way is a polite status, a failed
+// read an alert, 刷新 reads again, and nothing to list a plain note (no alert, no status).
+test('右栏工单列表的提示：读取中是状态，失败是警示，刷新后重读，空列表是普通提示', async ({ page }) => {
+  await mock(page, { pane: true });
+  let answer: 'held' | 'empty' = 'held';
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => url.pathname === '/api/polyforge/cards', async route => {
+    if (answer === 'empty') return route.fulfill({ json: { pfPresent: true, cards: [] } });
+    await held;
+    return route.fulfill({ status: 500, json: { error: '主机读取工单失败。' } });
+  });
+  await page.goto(url + '?pane=1');
+  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  await expect(jobs.getByRole('status').filter({ hasText: '正在读取工单列表…' })).toBeVisible();
+  await expect(jobs.getByRole('alert')).toHaveCount(0);
+  release();
+  await expect(jobs.getByRole('alert')).toBeVisible();
+  await expect(jobs.getByText('正在读取工单列表…')).toHaveCount(0);
+  answer = 'empty';
+  await jobs.getByRole('button', { name: '刷新工单', exact: true }).click();
+  const empty = jobs.getByText('暂无活动工单', { exact: true });
+  await expect(empty).toBeVisible();
+  await expect(jobs.getByRole('alert')).toHaveCount(0);
+  await expect(jobs.getByRole('status').filter({ hasText: '暂无活动工单' })).toHaveCount(0);
+});
+
 test('右栏刷新：任务详情刷新时保持显示，两个刷新按钮都不抢走焦点', async ({ page }) => {
   const { requests } = await mock(page, { pane: true });
   let gate: Promise<void> | undefined;

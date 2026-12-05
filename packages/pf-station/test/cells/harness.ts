@@ -85,7 +85,6 @@ export interface FakeRuntime {
   upgradeRefusal: Error | null;
   file: () => Config;
   conflict: (p: Plan) => string;
-  events: { kind: string; body: Record<string, unknown> }[];
   logs: string[];
   queriesStarted: number;
   userLanesReported: number;
@@ -129,9 +128,6 @@ export function fakePorts(hub: CellHub, live: LiveState, rt: FakeRuntime, newHub
     crossCellConflict: (p) => rt.conflict(p),
     reportUserLanes: () => {
       rt.userLanesReported++;
-    },
-    appendEvent: async (_wi, kind, body) => {
-      rt.events.push({ kind, body });
     },
     startQueries: () => {
       rt.queriesStarted++;
@@ -202,7 +198,6 @@ export function testCell(o: TestCellOptions): TestCell {
     upgradeRefusal: null,
     file: () => file,
     conflict: () => '',
-    events: [],
     logs: [],
     queriesStarted: 0,
     userLanesReported: 0,

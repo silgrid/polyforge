@@ -8,6 +8,7 @@ import { errorText } from '../shared/contract.ts';
 import type { Event, TerminalCommand, Transport } from '../shared/contract.ts';
 import { randomUuid } from '../shared/wire.ts';
 import { copyText } from './clipboard.ts';
+import { menuClosing } from './details-menu.ts';
 import { terminalFontFamily } from './shell-preferences.ts';
 import type { TerminalPreferences } from './shell-preferences.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
@@ -46,7 +47,7 @@ const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const copyKeys = mac ? '⌘C' : 'Ctrl+C';
 const pasteKeys = mac ? '⌘V' : 'Ctrl+V';
 
-/** What a terminal takes from 设置 → 常规 → 使用偏好 → 终端. */
+/** What a terminal takes from 设置 › 界面 › 终端. */
 function terminalOptions(preferences: TerminalPreferences) {
   return {
     scrollback: preferences.terminalScrollback, cursorStyle: preferences.terminalCursorStyle, cursorBlink: preferences.terminalCursorBlink,
@@ -518,7 +519,7 @@ function keepTabs(station: string, tabs: Tab[]) {
  */
 export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences }: {
   session?: Session; transport: Transport; connection?: string; station: string; onClose: () => void; hidden: boolean;
-  /** 设置 → 常规 → 使用偏好 → 终端; a change applies to the running terminals at once. */
+  /** 设置 › 界面 › 终端; a change applies to the running terminals at once. */
   preferences: TerminalPreferences;
 }) {
   const panelId = useId();
@@ -566,15 +567,7 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
   const actions = connection && <>
     <button type="button" className="shell-button shell-icon-button" aria-label="新建终端" title={full ? fullTitle : '新建终端（主目录）'}
       disabled={full} onClick={() => create()}>{plusIcon}</button>
-    <details ref={menu} className="shell-group-menu workspace-shell-menu" onBlur={event => {
-      if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-    }} onKeyDown={event => {
-      if (event.key === 'Escape' && event.currentTarget.open) {
-        event.preventDefault();
-        event.currentTarget.open = false;
-        event.currentTarget.querySelector('summary')?.focus();
-      }
-    }}>
+    <details ref={menu} className="shell-group-menu workspace-shell-menu" {...menuClosing}>
       <summary className="shell-button shell-icon-button" aria-label="新建终端的位置" title="新建终端的位置">{chevronIcon}</summary>
       <div className="shell-group-popover" role="menu" aria-label="新建终端的位置">
         <button type="button" role="menuitem" className="shell-button" disabled={full} title={full ? fullTitle : undefined}

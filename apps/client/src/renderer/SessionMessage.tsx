@@ -2,7 +2,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import type { MouseEvent } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { Message, ReplyStamp } from '../shared/contract.ts';
-import { copyText } from './clipboard.ts';
+import { CopyButton } from './CopyButton.tsx';
+import { BackIcon } from './ui/icons.tsx';
 import { HistoryImages } from './HistoryImages.tsx';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
@@ -12,7 +13,6 @@ import type { RateTier, StreamRateStart } from './stream-token-rate.ts';
 import type { FilePreview, SentAttachment } from './session-upload.ts';
 
 const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const copiedMs = 1_500;
 /** What a tap on a message presses itself, rather than showing or hiding the message's actions. */
 const pressable = 'a, button, input, textarea, select, summary, label, [role="button"]';
 
@@ -177,19 +177,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   fork?: 'ready' | 'locked' | 'busy';
 }) {
   const assistant = value.role === 'assistant';
-  const [copied, setCopied] = useState(false);
   const sent = assistant ? undefined : sentAttachments(value.text);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), copiedMs);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  async function copy() {
-    try {
-      await copyText(value.text);
-      setCopied(true);
-    } catch { onError('复制失败，请手动复制。'); }
-  }
   // pi-web's message actions: 复制 · 从此处编辑 · 新会话 · time under a prompt; 复制 · time under a turn's answer.
   const time = value.timestamp !== undefined && (!assistant || final) && !streaming
     ? <time dateTime={new Date(value.timestamp).toISOString()}>{messageTime.format(value.timestamp)}</time> : null;
@@ -227,12 +215,11 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
       {sent.attachments.map(item => <li key={item.path}><AttachmentRecord attachment={item} sessionId={sessionId} /></li>)}
     </ul>}
     {(canCopy || time || edit || fork) && <div className="session-message-actions" role="group" aria-label="消息操作">
-      {canCopy && <button className="session-plain" type="button" title="复制消息" data-copied={copied || undefined} onClick={() => void copy()}>
-        <SessionIcon name={copied ? 'check' : 'copy'} />{copied ? '已复制' : '复制'}</button>}
+      {canCopy && <CopyButton className="session-plain" title="复制消息" text={value.text} onFailed={() => onError('复制失败，请手动复制。')} />}
       {edit && actions && (edit === 'editing'
         ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={actions.cancelEdit}><SessionIcon name="close" />取消</button>
         : <button className="session-plain" type="button" title="从此处编辑，此会话内创建分支" disabled={edit === 'locked'}
-          onClick={() => actions.edit(value)}><SessionIcon name="back" />从此处编辑</button>)}
+          onClick={() => actions.edit(value)}><BackIcon className="session-icon" strokeWidth={16 / 15} />从此处编辑</button>)}
       {fork && actions && value.entryId !== undefined && <button className="session-plain" type="button"
         title={fork === 'busy' ? '正在创建新会话…' : '新会话，从此处创建独立副本'} disabled={fork !== 'ready'} data-active={fork === 'busy' || undefined}
         onClick={() => actions.fork(value.entryId!)}>

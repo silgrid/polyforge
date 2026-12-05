@@ -22,8 +22,6 @@ export {
   EvSubmitRejected,
   EvSubmitDropped,
   EvDaemonRestarted,
-  EvConfigReload,
-  EvConfigReloadFailed,
   EvUserLaneRefused,
   EventsDir,
   HistoryCap,

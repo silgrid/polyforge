@@ -454,8 +454,14 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
       scheduleRecovery();
     }
 
-    /** Back in view: reconnect now, not after the rest of the backoff. */
+    /** The status read is due: 2.5 s after the last one while the session runs, 30 s otherwise. */
+    function syncDue() {
+      return Date.now() - lastSync >= (current.running ? 2_500 : 30_000);
+    }
+
+    /** Back in view: reconnect now, not after the rest of the backoff; read the status now if a read is due (poll.ts). */
     function onVisibility() {
+      if (!closed && document.visibilityState === 'visible' && !streamFailed && syncDue()) void sync();
       if (closed || document.visibilityState !== 'visible' || !streamFailed) return scheduleRecovery();
       clearTimeout(retryTimer);
       retryTimer = undefined;
@@ -744,8 +750,9 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     document.addEventListener('visibilitychange', onVisibility);
     const unsubscribeQueue = subscribeConnection(() => { if (!connectionSnapshot().down) void flush(); });
     void readHistory().then(() => sync());
+    // The status while the page is visible; a hidden page reads nothing (poll.ts).
     const timer = setInterval(() => {
-      if (Date.now() - lastSync >= (current.running ? 2_500 : 30_000)) void sync();
+      if (document.visibilityState === 'visible' && syncDue()) void sync();
     }, 2_500);
 
     api.current = {

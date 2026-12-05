@@ -18,7 +18,7 @@ import { lstat, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { capsule, config } from '@polyforge/pf-core';
 import { ERROR_CODES, GO_ZERO_TIME, decode, marshal, protocol, type api } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import { timeline } from '@polyforge/pf-engine/sessionjsonl';
 import { stepOriginRefusal } from '../guard/index.ts';
@@ -395,6 +395,6 @@ const STRERROR: Readonly<Record<string, string>> = {
  */
 function readFileErrorText(path: string, err: unknown): string {
   const code = (err as NodeJS.ErrnoException | null)?.code ?? '';
-  const text = STRERROR[code] ?? (err instanceof Error ? err.message : String(err));
+  const text = STRERROR[code] ?? errorText(err);
   return `${code === 'EISDIR' ? 'read' : 'open'} ${path}: ${text}`;
 }

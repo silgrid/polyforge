@@ -5,7 +5,7 @@
 import { ERROR_CODES, type api } from '@polyforge/pf-core/contract';
 import type { workflow } from '@polyforge/pf-core';
 import { LaneSet } from '@polyforge/pf-core/workflow';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import type { JobsCell } from './deps.ts';
 
 /** Go api.Status* (reference.md §2.1). */
@@ -51,10 +51,10 @@ export function terminalStatus(s: string): boolean {
  * passes through, anything else is DAEMON-500.
  */
 export function mapCloseErr(err: unknown): { graceful: boolean; ae: PfError | null } {
-  if (errText(err).includes('no active job')) return { graceful: true, ae: null };
+  if (errorText(err).includes('no active job')) return { graceful: true, ae: null };
   const ae = asPfError(err);
   if (ae !== null) return { graceful: false, ae };
-  return { graceful: false, ae: new PfError(ERROR_CODES.ErrDaemonInternal, errText(err)) };
+  return { graceful: false, ae: new PfError(ERROR_CODES.ErrDaemonInternal, errorText(err)) };
 }
 
 /**
@@ -94,7 +94,3 @@ export function isError(err: unknown, sentinel: Error): boolean {
   return false;
 }
 
-/** Go err.Error(): the text a refusal quotes (a PfError's message is Go's "CODE: detail"). */
-export function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}

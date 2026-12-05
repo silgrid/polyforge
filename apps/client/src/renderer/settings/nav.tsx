@@ -59,7 +59,7 @@ const engine = (props: SettingsViewProps) => [props.issues?.engine ? { id: 'engi
 export const settingsNav: readonly SettingsNavGroup[] = [
   { id: 'interface', title: '界面', pages: [
     { id: 'appearance', label: '外观', icon: 'moon', render: ({ props }) => <AppearancePage props={props} /> },
-    { id: 'preferences', label: '使用偏好', icon: 'settings', render: ({ props }) => <PreferencesPage props={props} /> },
+    { id: 'preferences', label: '使用偏好', icon: 'settings', render: ({ props, navigate }) => <PreferencesPage props={props} navigate={navigate} /> },
     { id: 'terminal', label: '终端', icon: 'terminal', render: ({ props }) => <TerminalPage props={props} /> },
   ] },
   { id: 'host', title: '主机', pages: [

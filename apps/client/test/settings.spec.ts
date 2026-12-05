@@ -233,21 +233,20 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(theme.getByRole('status')).toHaveCount(0);
   await settings(page).getByText('浅色', { exact: true }).click();
   await expect(settings(page).getByRole('button', { name: /^(保存|取消)$/ })).toHaveCount(0);
-  // The Shell panel's terminal settings are a page of their own: 设置 › 界面 › 终端 (dev.30).
+  // The Shell panel's terminal settings are a page of their own: 设置 › 界面 › 终端 (dev.30); its 字号 is a slider as
+  // every font size (C10).
   await category(page, '终端').click();
-  const terminal = settings(page).locator('.pf-settings-group').filter({ has: page.getByRole('heading', { name: 'Shell', exact: true }) });
+  const terminal = settings(page).getByRole('region', { name: 'Shell 面板', exact: true });
   await expect(terminal.getByRole('textbox', { name: '历史行数' })).toBeVisible();
   await expect(terminal.getByRole('group', { name: /^光标样式/ }).getByRole('radio', { name: '方块' })).toBeVisible();
   await expect(terminal.getByRole('switch', { name: '光标闪烁' })).toBeVisible();
   await expect(terminal.getByRole('combobox', { name: '字体', exact: true })).toBeVisible();
-  await expect(terminal.getByRole('combobox', { name: '字号' })).toBeVisible();
-  // Boolean preferences are switches: a pill that turns blue when on, operable with Space.
-  const preferences = category(page, '使用偏好');
-  await preferences.click();
-  // The send key is the desktop's: on a phone Enter always breaks the line (owner 2026-12-05).
-  await expect(settings(page).locator('.pf-settings-row').filter({ has: page.getByLabel('发送快捷键', { exact: true }) }))
-    .toContainText('手机上回车总是换行，用发送按钮发送。');
-  const compact = settings(page).getByRole('switch', { name: '紧凑列表' });
+  await expect(terminal.getByRole('slider', { name: '字号' })).toHaveValue('13');
+  await expect(terminal.getByRole('combobox', { name: '字号' })).toHaveCount(0);
+  // Boolean preferences are switches: a pill that turns blue when on, operable with Space. 紧凑列表 is a layout choice,
+  // on 外观 › 布局 beside 会话宽度 and 窗格最小宽度 (S3).
+  await category(page, '外观').click();
+  const compact = settings(page).getByRole('region', { name: '布局', exact: true }).getByRole('switch', { name: '紧凑列表' });
   await expect(compact).not.toBeChecked();
   await expect(compact).toHaveCSS('appearance', 'none');
   await expect(compact).toHaveCSS('border-radius', '12px');
@@ -258,18 +257,20 @@ test('opens the general, Harness and version surfaces with honest availability',
   await page.keyboard.press('Space');
   await expect(compact).not.toBeChecked();
   // A selected row keeps its blue under the pointer; an unselected one turns grey.
+  const preferences = category(page, '使用偏好');
+  await preferences.click();
+  // The send key is the desktop's: on a phone Enter always breaks the line (owner 2026-12-05).
+  await expect(settings(page).getByRole('group', { name: /^发送快捷键/ })).toContainText('手机上回车总是换行，用发送按钮发送。');
   await preferences.hover();
   await expect(preferences).toHaveCSS('background-color', blueBg);
   await expect(preferences).toHaveCSS('color', blue);
   await page.screenshot({ path: info.outputPath('client-settings-preferences.png') });
-  // App opens the first-use guide in place of Settings; its connection step returns to the Harness page.
-  await settings(page).getByRole('button', { name: '打开引导', exact: true }).click();
-  const guide = page.getByRole('dialog', { name: '首次使用' });
-  await expect(guide).toBeVisible();
-  await expect(settings(page)).toBeHidden();
-  await expect(guide.getByRole('listitem').first()).toContainText('已完成');
-  await guide.getByRole('button', { name: '管理连接', exact: true }).click();
-  await expect(guide).toBeHidden();
+  // 入门 draws its steps in place (S2): the host is connected, and its connection step goes to the Harness page.
+  const steps = settings(page).getByRole('region', { name: '入门', exact: true });
+  await expect(steps.locator('.pf-settings-row').first()).toContainText('已完成');
+  await expect(settings(page).getByRole('button', { name: '打开引导', exact: true })).toHaveCount(0);
+  await steps.getByRole('button', { name: '管理连接', exact: true }).click();
+  await expect(settings(page)).toBeVisible();
   await expect(category(page, 'Harness')).toHaveAttribute('aria-current', 'page');
   await category(page, 'Harness').click();
   await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true })).toHaveCount(1);
@@ -2102,11 +2103,13 @@ test('each section says once where its changes are written', async ({ page }) =>
     .locator('.pf-settings-scope-tag');
   // 外观 and 使用偏好 are the shown host's client state: another host has its own, every device on this one shares it.
   await category(page, '外观').click();
-  for (const title of ['主题', '字体与排版']) await expect(scopeOf(title), title).toHaveText('此主机');
+  for (const title of ['主题', '字号', '布局']) await expect(scopeOf(title), title).toHaveText('此主机');
   await category(page, '使用偏好').click();
   for (const title of ['对话', '侧栏']) await expect(scopeOf(title), title).toHaveText('此主机');
-  // The guide writes nothing.
-  await expect(scopeOf('入门与演示')).toHaveCount(0);
+  // 入门 writes nothing.
+  await expect(scopeOf('入门')).toHaveCount(0);
+  await category(page, '终端').click();
+  await expect(scopeOf('Shell 面板')).toHaveText('此主机');
   await expect(dialog.locator('.pf-settings-scope')).toHaveCount(0);
   // Harness writes Pi's and Claude Code's own configuration on the host, which they use outside Polyforge as well.
   await category(page, 'Harness').click();
@@ -2123,7 +2126,7 @@ test('a preference the host did not store says why under it and shows no check',
   });
   await signIn(page);
   await openSettings(page);
-  await category(page, '使用偏好').click();
+  await category(page, '外观').click();
   const dialog = settings(page);
   const compact = dialog.getByRole('switch', { name: /^紧凑列表/ });
   const saved = dialog.getByRole('status', { name: '已保存' });
