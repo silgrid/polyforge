@@ -156,9 +156,10 @@ export class Workstation {
     return result;
   }
 
-  async call(action: unknown, input: unknown) {
+  /** `signal` stops the workspace reads that take one (the index, its folders, a Cell's projects). */
+  async call(action: unknown, input: unknown, signal?: AbortSignal) {
     try {
-      return { ok: true as const, value: await this.perform(action, record(input)) };
+      return { ok: true as const, value: await this.perform(action, record(input), signal) };
     } catch (error) {
       return { ok: false as const, error: errorText(error), ...(error instanceof CommandOutcomeUnknown ? { outcomeUnknown: true as const } : {}),
         ...(error instanceof AnswerLost ? { answerLost: true as const } : {}),
@@ -166,7 +167,7 @@ export class Workstation {
     }
   }
 
-  private async perform(action: unknown, input: Record<string, unknown>) {
+  private async perform(action: unknown, input: Record<string, unknown>, signal?: AbortSignal) {
     if (action === 'disconnect') return this.close();
     if (action === 'connect') return this.connect(input);
     const state = this.active;
@@ -198,7 +199,7 @@ export class Workstation {
       for (const session of list.sessions) state.sessions.set(session.id, session);
       return list;
     }
-    const workspace = this.workspaceAction(state.api, action, input);
+    const workspace = this.workspaceAction(state.api, action, input, signal);
     if (workspace) {
       const result = await workspace;
       if (this.active !== state) throw new Error('主机连接已切换。');
@@ -447,7 +448,7 @@ export class Workstation {
   }
 
   /** A workspace action's request; undefined for any other action. */
-  private workspaceAction(api: PiWeb, action: unknown, input: Record<string, unknown>) {
+  private workspaceAction(api: PiWeb, action: unknown, input: Record<string, unknown>, signal?: AbortSignal) {
     const path = () => {
       if (!validWorkspacePath(input.path)) throw new Error('工作空间路径无效。');
       return input.path;
@@ -457,8 +458,8 @@ export class Workstation {
       return input.profile;
     };
     switch (action) {
-      case 'workspaces': return api.workspaces();
-      case 'workspaceFolders': return api.workspaceFolders();
+      case 'workspaces': return api.workspaces(signal);
+      case 'workspaceFolders': return api.workspaceFolders(signal);
       case 'addWorkspace': {
         const { name, create, bindings } = input;
         if (!validFolderName(name)) throw new Error('名称须为 1–64 个字符，不含斜杠、反斜杠、引号或控制字符，也不能以 . 开头。');
@@ -493,7 +494,7 @@ export class Workstation {
         return api.deleteWorkspace(path(), confirmName, hashes as Record<string, string>);
       }
       case 'initWorkspace': return api.initWorkspace(path(), input.profile === null ? null : profile());
-      case 'workspaceProjects': return api.workspaceProjects(profile());
+      case 'workspaceProjects': return api.workspaceProjects(profile(), signal);
       case 'bindWorkspace': {
         const { projects, expectHash, release } = input;
         if (!Array.isArray(projects) || projects.length > 64 || !projects.every(validProjectName) || new Set(projects).size !== projects.length) {
