@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { encode } from 'uqr';
 import { qrPath } from '../src/renderer/settings/qr.ts';
-import { compareVersions, hostnamePattern, hostRemoteOf, remoteMoving, remoteReason } from '../src/renderer/settings/remote-client.ts';
+import { hostnamePattern, hostRemoteOf, remoteMoving, remoteReason } from '../src/renderer/settings/remote-client.ts';
 
 test('the route\'s status is read field by field; links must be https (the address may be http), unknown fields drop', () => {
   const view = {
@@ -45,13 +45,10 @@ test('each reason code reads as a sentence; an unknown one is named', () => {
   assert.equal(remoteReason('tailnet-on-fire'), '对外访问操作未完成（tailnet-on-fire）。');
 });
 
-test('hostnames are DNS labels; versions compare numerically', () => {
+test('hostnames are DNS labels', () => {
   for (const name of ['polyforge', 'polyforge-gcp-dev', 'a', '0', 'a'.repeat(63)]) assert.match(name, hostnamePattern);
   for (const name of ['', '-polyforge', 'polyforge-', 'Polyforge', 'poly_forge', 'poly.forge', 'a'.repeat(64), 'polyforge '])
     assert.doesNotMatch(name, hostnamePattern, name);
-  assert.ok(compareVersions('1.104.7', '1.106.2') < 0);
-  assert.ok(compareVersions('1.110.0', '1.99.9') > 0);
-  assert.equal(compareVersions('1.104', '1.104.0'), 0);
 });
 
 test('the QR code\'s path draws exactly the encoded dark modules, quiet zone included', () => {

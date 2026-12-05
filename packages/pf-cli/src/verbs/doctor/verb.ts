@@ -18,7 +18,8 @@
 import { marshal } from '@polyforge/pf-core/contract';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import { padRunes, type FlagSet } from '../../kernel/flag.ts';
+import { type FlagSet } from '../../kernel/flag.ts';
+import { padRunes } from '@polyforge/pf-core/gostd';
 import { out } from '../../render/index.ts';
 import { runDoctorChecks } from './ladder.ts';
 import { DoctorReport, type DoctorCheck, type DoctorSection } from './report.ts';

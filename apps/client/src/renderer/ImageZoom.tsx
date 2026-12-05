@@ -3,7 +3,9 @@
 // pointer, a double click or tap switches between the fit and a closer look, a drag pans the zoomed image without
 // losing it, and Esc, × or a click beside the image closes it, focus back on the image. 「打开原图」 shows the image in a
 // window of its own and 「下载」 saves it under its name. The phone apps have no such window, and save through their own
-// saveFile (dev.30): there the one action is 「保存」, shown only where the app offers saveFile.
+// saveFile (save-file.ts, dev.30): there the one action is 「保存」, shown only where the app offers saveFile.
+// A ```svg or ```mermaid picture and an .svg file (MarkdownDiagram.tsx, owner 2026-12-05) zoom the same way as the
+// sanitised SVG itself, never a bitmap of it: as wide as the window, sharp at any zoom; their card's 「SVG」 saves them.
 // After pi-web's ImagePreview (pi-web/components/ImagePreview.tsx): a <dialog> shown modal, the close button focused.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
@@ -11,8 +13,9 @@ import { createPortal } from 'react-dom';
 import { errorText } from '../shared/contract.ts';
 import { fetchWithLogin } from './host-login.ts';
 import { clampView, dataImage, fitView, imageFileName, isDoubleTap, isZoomed, pinchView, toggleView, wheelView } from './image-zoom.ts';
-import type { Frame, ImageMime, Point, Size, View } from './image-zoom.ts';
+import type { Frame, ImageMime, ImageSize, Point, View } from './image-zoom.ts';
 import { phoneShell } from './mobile-shell.ts';
+import { appSavesFiles, blobLifetimeMs, saveFile } from './save-file.ts';
 import './image-zoom.css';
 
 const copy = {
@@ -23,11 +26,12 @@ const copy = {
   offline: '无法连接主机。', notImage: '主机返回的不是图片。', refused: (status: number) => `主机未返回图片（HTTP ${status}）。`,
 };
 const imageTypes = new Set<string>(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-/** How long an opened or downloaded image's blob URL lives: the new window or the download has long read it by then. */
-const blobLifetimeMs = 60_000;
 
 /** The image to zoom: its address (a data URL, or the host's own), the name a download takes, and its type when known. */
 export type ZoomImage = { src: string; alt?: string; name?: string; mime?: ImageMime };
+/** A vector picture to zoom: it mounts itself into a host, sanitised, as it does in the page (MarkdownDiagram.tsx). */
+export type ZoomPicture = { mount: (host: HTMLElement) => void };
+type Shown = { image: ZoomImage } | { picture: ZoomPicture };
 
 /** The image's bytes as a blob of its type: decoded from its data URL, else read from the host. */
 async function imageBlob(image: ZoomImage): Promise<Blob> {
@@ -52,9 +56,6 @@ async function imageBlob(image: ZoomImage): Promise<Blob> {
   return new Blob([await response.arrayBuffer()], { type });
 }
 
-/** Whether this page's phone app saves files itself: its bridge's saveFile (dev.30 M-BRIDGE). */
-const appSaves = () => typeof (window as Window & { polyforgeClient?: { saveFile?: unknown } }).polyforgeClient?.saveFile === 'function';
-
 function Icon({ path }: { path: string }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
     aria-hidden="true"><path d={path} /></svg>;
@@ -62,15 +63,19 @@ function Icon({ path }: { path: string }) {
 
 /**
  * The open zoom. The stage fills the window; its padding is the frame the image fits into (under the toolbar, inside
- * the safe areas). The view moves by transform only: translate to the image's corner, then scale from it.
+ * the safe areas). The view moves by transform only: translate to the image's corner, then scale from it (a picture is
+ * painted again at the scale, so it stays sharp).
  */
-function ZoomDialog({ image, label, trigger, onClose }: {
-  image: ZoomImage; label: string; trigger: RefObject<HTMLButtonElement | null>; onClose: () => void;
+function ZoomDialog({ shown, label, trigger, onClose }: {
+  shown: Shown; label: string; trigger: RefObject<HTMLButtonElement | null>; onClose: () => void;
 }) {
+  const image = 'image' in shown ? shown.image : undefined;
+  const picture = 'picture' in shown ? shown.picture : undefined;
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const pictureHost = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const [natural, setNatural] = useState<Size>();
+  const [natural, setNatural] = useState<ImageSize>();
   const [frame, setFrame] = useState<Frame>();
   const [view, setView] = useState<View>();
   const [failed, setFailed] = useState(false);
@@ -86,9 +91,10 @@ function ZoomDialog({ image, label, trigger, onClose }: {
   const press = useRef<{ blank: boolean; moved: boolean }>(undefined);
   const lastTap = useRef<{ time: number; point: Point }>(undefined);
   const blob = useRef<Promise<Blob>>(undefined);
-  const readBlob = () => blob.current ??= imageBlob(image);
+  // An image's only: 「打开原图」 and 「下载」 (a phone app's 「保存」) show for an image, never for a picture.
+  const readBlob = () => blob.current ??= imageBlob(image!);
   const inApp = phoneShell() !== undefined;
-  const actions = { original: !inApp, save: !inApp || appSaves() };
+  const actions = { original: image !== undefined && !inApp, save: image !== undefined && (!inApp || appSavesFiles()) };
 
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -120,6 +126,17 @@ function ZoomDialog({ image, label, trigger, onClose }: {
     return () => observer.disconnect();
   }, []);
 
+  // A picture, once the dialog shows: mounted at its size in the page (width max-content, image-zoom.css), which is
+  // then its own size.
+  useLayoutEffect(() => {
+    const host = pictureHost.current;
+    if (!picture || !host) return;
+    picture.mount(host);
+    const { width, height } = host.getBoundingClientRect();
+    if (width > 0 && height > 0) setNatural({ width, height, vector: true });
+    else setFailed(true);
+  }, []);
+
   // A new frame (the window resized, the phone turned) or the image's size once loaded: the fit again, else the same
   // zoom kept in sight.
   useLayoutEffect(() => {
@@ -146,7 +163,7 @@ function ZoomDialog({ image, label, trigger, onClose }: {
 
   // The host's image is read while the zoom is open, so 「打开原图」 opens it within the click's user activation.
   useEffect(() => {
-    if (!dataImage(image.src) && actions.original) readBlob().catch(() => undefined);
+    if (image && !dataImage(image.src) && actions.original) readBlob().catch(() => undefined);
   }, []);
 
   const point = (event: { clientX: number; clientY: number }): Point => {
@@ -227,19 +244,13 @@ function ZoomDialog({ image, label, trigger, onClose }: {
     }
   }
 
-  async function download() {
+  async function download(image: ZoomImage) {
     setNotice('');
     try {
       const bytes = await readBlob();
-      const url = URL.createObjectURL(bytes);
-      // Inside the dialog: the page behind a modal dialog is inert.
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = imageFileName(image.name ?? image.alt, bytes.type);
-      link.hidden = true;
-      dialog.current!.append(link);
-      try { link.click(); } finally { link.remove(); }
-      setTimeout(() => URL.revokeObjectURL(url), blobLifetimeMs);
+      // A browser's <a download> inside the dialog: the page behind a modal dialog is inert.
+      const saved = await saveFile({ bytes }, imageFileName(image.name ?? image.alt, bytes.type), bytes.type, { container: dialog.current! });
+      if (!saved.ok && saved.code !== 'cancelled') setNotice(`${copy.downloadFailed}：${saved.message}`);
     } catch (error) {
       blob.current = undefined;
       setNotice(`${copy.downloadFailed}：${errorText(error)}`);
@@ -247,6 +258,9 @@ function ZoomDialog({ image, label, trigger, onClose }: {
   }
 
   const zoomed = Boolean(view && natural && frame && isZoomed(view, natural, frame));
+  const placed = natural && view ? {
+    width: natural.width, height: natural.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+  } : undefined;
   return <dialog ref={dialog} className="image-zoom" aria-label={label ? `${copy.dialog}：${label}` : copy.dialog}
     // Esc, and a phone app's back (mobile-shell.ts closeDialog), cancel; the zoom closes itself.
     onCancel={event => { event.preventDefault(); onClose(); }}
@@ -263,18 +277,18 @@ function ZoomDialog({ image, label, trigger, onClose }: {
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}
       onClick={event => { if (event.target === event.currentTarget && press.current?.blank && !press.current.moved) onClose(); }}>
       {failed ? <p className="image-zoom-notice" role="alert">{copy.failed}</p>
-        : <img className="image-zoom-image" src={image.src} alt={image.alt || label} draggable={false} data-loading={!view || undefined}
-          style={natural && view ? {
-            width: natural.width, height: natural.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-          } : undefined}
+        : image ? <img className="image-zoom-image" src={image.src} alt={image.alt || label} draggable={false}
+          data-loading={!view || undefined} style={placed}
           onLoad={event => setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-          onError={() => setFailed(true)} />}
+          onError={() => setFailed(true)} />
+        : <div ref={pictureHost} className="image-zoom-image image-zoom-picture" role="img" aria-label={label}
+          data-loading={!view || undefined} style={placed} />}
     </div>
     <div className="image-zoom-bar" role="toolbar" aria-label={copy.actions}>
-      {actions.original && <button type="button" className="image-zoom-action" title={copy.originalHint} onClick={() => void openOriginal()}>
-        <Icon path="M14 4h6v6m0-6-9 9m7 1v6H4V6h6" />{copy.original}</button>}
-      {actions.save && <button type="button" className="image-zoom-action" title={inApp ? copy.saveHint : copy.downloadHint}
-        onClick={() => void download()}><Icon path="M12 4v11m-5-5 5 5 5-5M5 20h14" />{inApp ? copy.save : copy.download}</button>}
+      {image && actions.original && <button type="button" className="image-zoom-action" title={copy.originalHint}
+        onClick={() => void openOriginal()}><Icon path="M14 4h6v6m0-6-9 9m7 1v6H4V6h6" />{copy.original}</button>}
+      {image && actions.save && <button type="button" className="image-zoom-action" title={inApp ? copy.saveHint : copy.downloadHint}
+        onClick={() => void download(image)}><Icon path="M12 4v11m-5-5 5 5 5-5M5 20h14" />{inApp ? copy.save : copy.download}</button>}
       <button ref={closeButton} type="button" className="image-zoom-action image-zoom-close" aria-label={copy.close} title={copy.closeHint}
         onClick={onClose}><Icon path="m6 6 12 12M18 6 6 18" /></button>
     </div>
@@ -283,17 +297,28 @@ function ZoomDialog({ image, label, trigger, onClose }: {
 }
 
 /**
- * An image a click (or Enter) zooms: `children` (the image as the page shows it) inside a button. The zoom renders into
- * the body, so it can open from inside a paragraph or a list.
+ * What a click (or Enter) zooms: `children` (it as the page shows it) inside a button. The zoom renders into the body,
+ * so it can open from inside a paragraph or a list.
  */
-export function ImageZoom({ children, className, ...image }: ZoomImage & { children: ReactNode; className?: string }) {
+function Zoom({ shown, label, className, children }: { shown: Shown; label: string; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const label = image.alt?.trim() || image.name?.trim() || '';
   return <>
     <button ref={trigger} type="button" className={className ? `image-zoom-trigger ${className}` : 'image-zoom-trigger'}
       aria-label={label ? `${copy.open}：${label}` : copy.openPlain} aria-haspopup="dialog" title={copy.hint}
       onClick={() => setOpen(true)}>{children}</button>
-    {open && createPortal(<ZoomDialog image={image} label={label} trigger={trigger} onClose={() => setOpen(false)} />, document.body)}
+    {open && createPortal(<ZoomDialog shown={shown} label={label} trigger={trigger} onClose={() => setOpen(false)} />, document.body)}
   </>;
+}
+
+/** An image a click zooms: `children` is the image as the page shows it. */
+export function ImageZoom({ children, className, ...image }: ZoomImage & { children: ReactNode; className?: string }) {
+  return <Zoom shown={{ image }} label={image.alt?.trim() || image.name?.trim() || ''} className={className}>{children}</Zoom>;
+}
+
+/** A vector picture a click zooms (MarkdownDiagram.tsx's PictureView): `children` is the picture as the page shows it. */
+export function PictureZoom({ picture, label, children, className }: {
+  picture: ZoomPicture; label: string; children: ReactNode; className?: string;
+}) {
+  return <Zoom shown={{ picture }} label={label} className={className}>{children}</Zoom>;
 }

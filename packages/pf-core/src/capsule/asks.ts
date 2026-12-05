@@ -10,8 +10,8 @@ import { mkdir, open, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decode, go, marshal, type GoType } from '../contract/index.ts';
 import { WrappedError } from '../errors/index.ts';
-import { goDecodeUTF8, goTrimSpace } from './gotext.ts';
-import { parseRFC3339Nano } from './gotime.ts';
+import { goDecodeUTF8, trimSpace } from '../gostd/text.ts';
+import { parseRFC3339Nano } from '../gostd/time.ts';
 import { StepInProgress, WorkflowStatusRunning, type Execution, type GoInt } from './layout.ts';
 
 /** The capsule-relative path of the ask record. */
@@ -125,7 +125,7 @@ export async function readAsks(capsuleDir: string): Promise<AskLine[]> {
     if (end - start >= MAX_LINE) throw new AsksReadError('asks: bufio.Scanner: token too long', out);
     let lineEnd = end;
     if (lineEnd > start && raw[lineEnd - 1] === 0x0d) lineEnd--;
-    const line = goTrimSpace(goDecodeUTF8(raw.subarray(start, lineEnd)));
+    const line = trimSpace(goDecodeUTF8(raw.subarray(start, lineEnd)));
     start = next;
     if (line === '') continue;
     let l: AskLine | undefined;

@@ -4,7 +4,7 @@
 // place: the argument parser, the rendered key lists and the reload outcomes
 // derive from configKeyDefs.
 
-import { goQuote, trimSpace } from './go/text.ts';
+import { goQuote, trimSpace } from '../gostd/text.ts';
 import { parseSectionHeader, StepTiersSection } from './toml.ts';
 import { stepTierName } from './tables.ts';
 import { LangEN, LangZhCN } from './daemon.ts';

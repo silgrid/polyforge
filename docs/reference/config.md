@@ -47,8 +47,8 @@ one AIHub identity domain (one server, one user) with its own workspaces,
 queue, tasks, machine identity and execution state. A Cell is a unit of
 state isolation, never a sandbox: every Cell runs inside the one Host
 process. Cells and their keys are added, repaired, rotated and removed in
-the workstation's settings (the Cell lifecycle has no `pf` verb, cut-list O1; `pf cell list` only reads the registry), which
-write these files through the same writer as `pf config`.
+the host page's Settings › AIHub › Connections (the Cell lifecycle has no `pf` verb, cut-list O1; `pf cell list` only reads the registry), which
+writes these files through the same writer as `pf config`.
 
 - `~/.config/polyforge/cli.toml` is the one **Host file**: the Host keys
   and the `default` Cell's keys.
@@ -104,7 +104,7 @@ one partition; `packages/pf-core/src/config/cellcfg.ts` owns it):
 | `source` | `[model]` | Cell | restart-only | pi model-credential declaration of a named Cell: `shared-default` or an absolute directory. Each named Cell has its own harness root (`cells/<profile>`, or `<harness_root>/cells/<profile>`) with its own `step-agent`, `step-agent-sessions` and `summarize-cwd`. `shared-default` syncs the pi minimal set (`auth.json`, `models.json`) from the default Cell's source; a directory must be absolute and carry a readable `auth.json`. Claude has no per-Cell credential: every Cell's claude steps run on the operator's default Claude config, `~/.claude` of the daemon's user (polyforge#292). No declaration, or an unusable one, keeps the Cell's execution plane disabled with the reason on `GET /status`/`GET /profiles` (its data plane still serves). The default Cell keeps syncing from the Host `operator_agent_dir`. |
 | `[workspace."<path>"]` | table | Cell | next-claim | the Cell's repo mapping |
 | `[memory_policy."<path>"."<entry>"]` | table family | Cell | next-claim | wrap-summary policy |
-| `step_tiers.<tier>` | `[step_tiers]` | Host-only | live | the step tier catalog (polyforge#143): one row per tier, its ordered `<harness>:<model>[:<effort>]` candidates — a level of every step's model chain (polyforge#286: a step naming the tier runs on its row, a step naming none on the `default` row, wherever the workspace yaml names no list of its own — [the precedence](#steps--model-candidates-per-project-and-step)) and the machine-level list doctor checks a workspace's user-written candidates against; Pi Web shows it in the 步骤能力档 column and edits one model's tier through the right-side drawer (polyforge#258 T3): every step re-reads the catalog with its CAS hash, moves the identity add-before-remove and unsets a vacated tier; direct edits still go through `pf config set step_tiers.<tier> … --host` (85b2). Tier names follow the lane tier grammar and are not limited to a lane's `tiers`; the conventional `default` tier carries the mainline models. [Section](#step_tiers--the-step-tier-catalog) |
+| `step_tiers.<tier>` | `[step_tiers]` | Host-only | live | the step tier catalog (polyforge#143): one row per tier, its ordered `<harness>:<model>[:<effort>]` candidates — a level of every step's model chain (polyforge#286: a step naming the tier runs on its row, a step naming none on the `default` row, wherever the workspace yaml names no list of its own — [the precedence](#steps--model-candidates-per-project-and-step)) and the machine-level list doctor checks a workspace's user-written candidates against; the host page's Settings › Step tiers lists every tier and edits one tier's ordered candidates, each write naming the list it read and refused when the stored list changed since; direct edits still go through `pf config set step_tiers.<tier> … --host` (85b2). Tier names follow the lane tier grammar and are not limited to a lane's `tiers`; the conventional `default` tier carries the mainline models. [Section](#step_tiers--the-step-tier-catalog) |
 
 The CLI resolves a Cell-scoped command's Cell from `--profile`, then
 `PF_PROFILE`, then the cwd matched against the Host's effective workspace
@@ -157,7 +157,7 @@ files (the whole Host set) as well, so a file and a running mapping that
 disagree (a hand edit not reloaded, a refused reload) refuse by the
 stricter of the two.
 A write of any Cell's mapping — `pf config set|unset '[workspace."<path>"]'`
-in `cli.toml` or a `cli-<profile>.toml`, or the workstation's settings adding a Cell with its workspace — is judged by the same rules against the other
+in `cli.toml` or a `cli-<profile>.toml`, or the host page's settings adding a Cell with its workspace — is judged by the same rules against the other
 Cells' files on disk before anything lands: a write that would add a
 conflict with another Cell (a named Cell invalid on its own is not
 compared) is refused `DAEMON-409`, exit 1, and no file changes —
@@ -196,7 +196,7 @@ workspace, `projects = ["..."]` under each:
 
 ```toml
 [workspace."/srv/team/workspaces/main"]
-projects = ["polyforge", "pi-web"]
+projects = ["polyforge", "webapp"]
 
 [workspace."/home/you/ws2"]
 projects = ["demo"]
@@ -337,7 +337,7 @@ A bad value, an unknown key or a duplicate is refused naming the file,
 the line and the key (`config …: line N: [daemon] step_timeout: "soon"
 is not a Go duration`); a Host file that does not load keeps the station's
 engine from starting. Change a key with `pf config set <key> <value>` or
-the workstation's settings — never a hand edit: each write asks the
+the host page's settings — never a hand edit: each write asks the
 station to apply it right after the write (dev.29 has no separate reload
 verb, cut-list M5), so the live keys apply without a restart, the
 next-claim and restart-only keys are reported as described below, and
@@ -368,9 +368,9 @@ the adapter's own switches another value, or sets `CLAUDE_CONFIG_DIR`),
 step), `sandbox` (`pf doctor` warns when it is on), `apiKeyHelper` and the
 like. A step's native session lands in
 `~/.claude/projects/<capsule path>/` beside the operator's own. The
-guided writer is Pi Web's account page, which puts the credential into
-the env block of `~/.claude/settings.json` through the adapter's gated
-write, other keys kept (polyforge#142, 85a2).
+guided writer is the host page's Settings › Harness (a Claude model
+connection), which puts the gateway's address and key into the env block
+of `~/.claude/settings.json`, other keys kept (polyforge#142, 85a2).
 The running daemon applies a changed `claude_bin` on the reload
 (`pf config` notifies it); no restart is needed unless the daemon was
 started with an explicit `--claude-bin` flag, which pins the value and is
@@ -455,7 +455,7 @@ whole `[workspace]` section for a section key), every other byte —
 comments, blank lines, order — survives. Writes are crash-atomic (temp
 file, fsync, rename; an existing mode is kept, a new file is `0600`) and
 concurrent writers — `pf config` and the station's own writes for the
-workstation's settings, one write path — serialize on a lock directory
+host page's settings, one write path — serialize on a lock directory
 beside the file (`<file>.wlock`, a workspace yaml's `.polyforge.wlock`;
 created atomically, it records its holder's pid, process start time and
 boot id, a holder that no longer runs is stale and taken over, and it is
@@ -489,7 +489,7 @@ a JSON list of strings. `pf config get` refuses all three families and points at
 (`printf '%s\n' "$KEY" | pf config set api_key`; a tty prompts with echo
 off), never on argv, and no `get`/`list`/error/event ever emits the
 value. `pf config set api_key` writes first and the reload then judges the
-key; the workstation's key rotation (its settings, and the launcher's key
+key; a key rotation (the host page's settings, and the launcher's key
 binding) has the Host verify the key against the Cell's AIHub identity
 first (`POST /profiles/{profile}/verify-key`,
 [uds-routes](uds-routes.md)), so a refused key never reaches the file. A write whose result the shared validator refuses (an unusable
@@ -506,7 +506,7 @@ Reload classes (one class per key):
 | --- | --- | --- |
 | live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, the whole `[step_tiers]` catalog | applied in the running daemon (the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; every dispatch's composition reads the catalog — its rows are levels of every step's chain and a per-ticket capability tier expands through it — so a Host reload swaps the live snapshot and the next dispatch uses the new tiers with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`, `pf workflows`) take the new value too) |
 | next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed; removing the Cell's last mapping closes its execution plane at once — refused while the Cell holds work — and the first mapping opens it again, the `[workspace]` outcome's `detail` saying which; a mapping that would conflict with another serving Cell's live mapping is refused `DAEMON-409`, nothing applied — [Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
-| connection-change | `server`, `api_key` | identity-stable: a changed `server` is refused ("create a new profile"; nothing applied); a changed `api_key` is verified with one heartbeat first — a different Hub user is refused, an unverifiable key is not taken for the same user (refused, retry later); a verified same-identity rotation is reported `pending-drain`: the Cell refuses new submits and automatic claims (`DAEMON-409` naming the pending connection rotation; nothing is queued — an analysis request waits queued) until it is safe-idle (no job record of any state, nothing queued or in flight, no running one-off task), then switches by itself with no second reload. Each admission's pending check and its enqueue or slot reservation are one step against the switch's idle decision, so an admission is either refused or seen by the switch, which then waits. The effective and pending credential are persisted in the Cell's `effective-connection.json` (0600, never echoed); the record is written at the Cell's first start. Every assembly (Host start, a Cell added or repaired in the workstation's settings) checks the file's normalized `server` against the Cell's recorded identity (`identity.json`): another server refuses the Cell with the new-profile route (an invalid default Cell blocks the Host start). A Host restart starts on the effective key and treats a differing file `api_key` as a pending change through the same identity check — a newer file value never switches the Cell's user nor bypasses the idle gate; one that is not adopted is reported on `GET /profiles`. An `api_key` removed from the file (`pf config unset api_key`, or a hand edit) is never shadowed by the persisted copy: a reload reports it `pending-restart` and on `GET /profiles`, drops a pending rotation, and the running Cell keeps its effective key until the Host restarts; the next start deletes the record and the Cell holds no credential — a named Cell is invalid (`api_key is not set`), the default Cell reads degraded naming the missing key, claims nothing and the proxy refuses its business (`DAEMON-409`); a key of the same Hub user set later is taken at once on reload (`applied`: nothing on the Hub to drain). A heartbeat answered for another Hub user than the recorded one degrades the Cell (claims stop) and the data-plane proxy refuses business on it (`DAEMON-409`) |
+| connection-change | `server`, `api_key` | identity-stable: a changed `server` is refused ("create a new profile"; nothing applied); a changed `api_key` is verified with one heartbeat first — a different Hub user is refused, an unverifiable key is not taken for the same user (refused, retry later); a verified same-identity rotation is reported `pending-drain`: the Cell refuses new submits and automatic claims (`DAEMON-409` naming the pending connection rotation; nothing is queued — an analysis request waits queued) until it is safe-idle (no job record of any state, nothing queued or in flight, no running one-off task), then switches by itself with no second reload. Each admission's pending check and its enqueue or slot reservation are one step against the switch's idle decision, so an admission is either refused or seen by the switch, which then waits. The effective and pending credential are persisted in the Cell's `effective-connection.json` (0600, never echoed); the record is written at the Cell's first start. Every assembly (Host start, a Cell added or repaired in the host page's settings) checks the file's normalized `server` against the Cell's recorded identity (`identity.json`): another server refuses the Cell with the new-profile route (an invalid default Cell blocks the Host start). A Host restart starts on the effective key and treats a differing file `api_key` as a pending change through the same identity check — a newer file value never switches the Cell's user nor bypasses the idle gate; one that is not adopted is reported on `GET /profiles`. An `api_key` removed from the file (`pf config unset api_key`, or a hand edit) is never shadowed by the persisted copy: a reload reports it `pending-restart` and on `GET /profiles`, drops a pending rotation, and the running Cell keeps its effective key until the Host restarts; the next start deletes the record and the Cell holds no credential — a named Cell is invalid (`api_key is not set`), the default Cell reads degraded naming the missing key, claims nothing and the proxy refuses its business (`DAEMON-409`); a key of the same Hub user set later is taken at once on reload (`applied`: nothing on the Hub to drain). A heartbeat answered for another Hub user than the recorded one degrades the Cell (claims stop) and the data-plane proxy refuses business on it (`DAEMON-409`) |
 | restart-only | `daemon_socket`, `harness_root`, `operator_agent_dir`, `python`, `container_engine` | reported pending; the running station keeps its value and its next start applies it |
 | CLI-only | `user_id` | never read by the station |
 
@@ -616,7 +616,7 @@ degradations). Its `write_capable` is the running station's own fact
 several Cells map, `projects` is the union of their projects there and
 `project_cells` names each project's Cell.
 
-After a successful write `pf config` (and the workstation's settings)
+After a successful write `pf config` (and the host page's settings)
 asks the running station to apply it (`POST /config/reload`); there is no
 file watcher and no separate reload verb (cut-list M5), so a hand edit
 takes effect with the next write through either writer or at the next
@@ -640,8 +640,8 @@ since is valid (or delete it).
 
 The step tiers' model-candidate catalog (polyforge#143, 85b): the one
 machine-level list of which models each step tier runs, defined once in
-the Host file so the daemon, `pf doctor`, `pf workflows` and Pi Web's
-step-tier page (85b2) all read the same answer.
+the Host file so the daemon, `pf doctor`, `pf workflows` and the host
+page's Settings › Step tiers (85b2) all read the same answer.
 Host-only and `live`: the table lives in `cli.toml`, a named Cell's file
 refuses it (every Cell's steps read the Host's), and
 `pf config set step_tiers.*` needs no daemon restart.
@@ -662,9 +662,9 @@ catalog tier no installed lane declares is fine (doctor reports it as
 information), and the conventional `default` tier is where the mainline
 models go — the tier of every step that names none. The
 candidates are stored per harness: a model's id differs between
-harnesses, and pf cannot express "apply to every harness" — Pi Web (85b2)
-expands that per harness before it writes, and reads the per-harness
-entries back as a set.
+harnesses, and pf cannot express "apply to every harness" — a model meant
+for every harness is listed once per harness (Settings › Step tiers picks
+each candidate with its harness).
 
 **Every step resolves through it** (polyforge#286): configured once on
 the machine, the catalog serves every workspace that configures no list

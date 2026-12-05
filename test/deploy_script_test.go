@@ -96,6 +96,36 @@ func TestDeployConfirmMissingOrMismatchRefusedBeforeAnyWork(t *testing.T) {
 	}
 }
 
+// TestDeployComponentFlagGone (polyforge#286 dev.30): the aihub service
+// host is the only thing deploy.sh deploys, so the --component flag that
+// once chose between it and the retired pi-web component is gone - any
+// spelling of it is an unknown flag (exit 2) refused before any work, and
+// the preflight's verdict line names no component.
+func TestDeployComponentFlagGone(t *testing.T) {
+	for name, args := range map[string][]string{
+		"version":   {"v2.3.0", "--confirm", "v2.3.0", "--component", "aihub"},
+		"equals":    {"v2.3.0", "--confirm", "v2.3.0", "--component=aihub"},
+		"preflight": {"--preflight", "--component", "aihub"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newReadyWorld(t)
+			out, err := d.run("", args...)
+			if exitCode(err) != 2 || !strings.Contains(out, "deploy: unknown flag --component") {
+				t.Fatalf("want exit 2 + unknown flag --component, got %v\n%s", err, out)
+			}
+			if got := d.logOf("log-ssh") + d.logOf("log-gh") + d.logOf("log-docker"); got != "" {
+				t.Errorf("network/tool work happened before the refusal:\n%s", got)
+			}
+			d.assertNothingMutated("v2.2.1")
+		})
+	}
+	d := newReadyWorld(t)
+	out, err := d.run("", "--preflight")
+	if err != nil || !strings.Contains(out, "deploy: preflight OK (target fakehost)") || strings.Contains(out, "component") {
+		t.Fatalf("the preflight verdict names the target and no component: %v\n%s", err, out)
+	}
+}
+
 func TestDeployDryRunNeedsNoConfirmAndTakesNoLock(t *testing.T) {
 	d := newReadyWorld(t)
 	out, err := d.run("", "v2.3.0", "--dry-run", "--confirm", "v2.3.0")

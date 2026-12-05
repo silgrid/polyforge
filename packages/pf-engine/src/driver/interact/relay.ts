@@ -11,8 +11,7 @@
 // happened; TS's d.relay queue holds it, so relayTake drops (silently, without an answer) a request whose sender
 // already gave up.
 
-import { capsule } from '@polyforge/pf-core';
-import { gotext } from '@polyforge/pf-core/config';
+import { capsule, gostd } from '@polyforge/pf-core';
 import type { protocol } from '@polyforge/pf-core/contract';
 import { at as crashAt } from '@polyforge/pf-core/crashpoint';
 import type { driver } from '../../seams/index.ts';
@@ -152,10 +151,10 @@ export class OwnerMessageError extends WrappedError {
  * more than capsule.MaxOwnerMessageBytes UTF-8 bytes.
  */
 export function validateOwnerMessage(text: string): void {
-  if (gotext.trimSpace(text) === '') {
+  if (gostd.trimSpace(text) === '') {
     throw wrapText(`driver: ${ErrInvalidOwnerMessage.message}: an owner message needs text`, ErrInvalidOwnerMessage);
   }
-  const n = gotext.goLen(text);
+  const n = gostd.goLen(text);
   if (n > capsule.MaxOwnerMessageBytes) {
     throw wrapText(`driver: ${ErrInvalidOwnerMessage.message}: an owner message is at most ${capsule.MaxOwnerMessageBytes} bytes (got ${n})`, ErrInvalidOwnerMessage);
   }
@@ -163,7 +162,7 @@ export function validateOwnerMessage(text: string): void {
 
 /** The refusal of the daemon's reserved automatic-reply identity as a normal answer's author. */
 function reservedIdentity(by: string): Error {
-  return wrapText(`driver: ${ErrInvalidOwnerMessage.message}: ${gotext.goQuote(by)} is the daemon's reserved automatic-reply identity; a normal answer may not record it`, ErrInvalidOwnerMessage);
+  return wrapText(`driver: ${ErrInvalidOwnerMessage.message}: ${gostd.goQuote(by)} is the daemon's reserved automatic-reply identity; a normal answer may not record it`, ErrInvalidOwnerMessage);
 }
 
 /**
@@ -257,7 +256,7 @@ export async function ownerMessage(d: DriverCore, signal: AbortSignal, text: str
   const { status, cur, st } = state;
   if (status === StatusBlocked) {
     throw new OwnerMessageError(
-      `driver: ${ErrParked.message} (step ${gotext.goQuote(cur)}): the message wakes it through the park's door`,
+      `driver: ${ErrParked.message} (step ${gostd.goQuote(cur)}): the message wakes it through the park's door`,
       zeroAck(),
       { cause: ErrParked },
     );
@@ -266,7 +265,7 @@ export async function ownerMessage(d: DriverCore, signal: AbortSignal, text: str
     throw new OwnerMessageError(`driver: the workflow is ${status}; no step agent to talk to`, zeroAck());
   }
   if (cur === '' || st === null || st.status !== capsule.StepInProgress || Number(st.dispatch ?? 0) === 0) {
-    throw new OwnerMessageError(`driver: no step agent is running or waiting for the owner (step ${gotext.goQuote(cur)})`, zeroAck());
+    throw new OwnerMessageError(`driver: no step agent is running or waiting for the owner (step ${gostd.goQuote(cur)})`, zeroAck());
   }
   const step = cur;
   const n = Number(st.dispatch);

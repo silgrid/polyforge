@@ -9,11 +9,22 @@
 
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
-import { pathError, pathErrorText } from '../config/go/oserr.ts';
+import { pathError, pathErrorText } from '../gostd/oserr.ts';
+import { base, dir } from '../gostd/filepath.ts';
 import {
-  base, closeQuiet, createTemp, createTempAsync, dir, fsPath, mkdirAll, mkdirAllAsync, removeQuiet, removeQuietAsync,
-  rename, renameAsync, writeAll, writeAllAsync,
-} from './goos.ts';
+  closeQuiet,
+  createTemp,
+  createTempAsync,
+  mkdirAll,
+  mkdirAllAsync,
+  removeQuiet,
+  removeQuietAsync,
+  rename,
+  renameAsync,
+  writeAll,
+  writeAllAsync,
+} from '../gostd/fs.ts';
+import { fsPath } from '../gostd/text.ts';
 
 /**
  * ErrDirSync marks a post-rename failure: the file was replaced but the

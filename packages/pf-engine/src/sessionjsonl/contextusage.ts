@@ -6,8 +6,9 @@
 
 import { open } from 'node:fs/promises';
 import { compact, decode, go, GoRawJSON, marshal, type GoType, type protocol } from '@polyforge/pf-core/contract';
-import { parseRFC3339Nano, type GoInt } from '@polyforge/pf-core/capsule';
-import { fixDecoded, goBytes, goInt, goLen, goString, goTrimSpace, int64, int64OfFloat, rawOf } from './goio.ts';
+import { type GoInt } from '@polyforge/pf-core/capsule';
+import { decodeGoString, goLen, encodeGoString, parseRFC3339Nano, trimSpace } from '@polyforge/pf-core/gostd';
+import { fixDecoded, goInt, int64, int64OfFloat, rawOf } from './goio.ts';
 
 /**
  * The context-window usage a transcript shows: the tokens the conversation
@@ -445,10 +446,10 @@ export class ContextReader {
    * Folds one complete JSONL record line and answers what has been folded so
    * far (polyforge#230): the entry a live stream uses. A malformed, torn or
    * empty line is skipped exactly as read skips it. A string line is a Go
-   * string (its bytes are gotext.encodeGoString's).
+   * string (its bytes are gostd.encodeGoString's).
    */
   feed(line: Uint8Array | string): Context {
-    this.#foldLine(typeof line === 'string' ? goBytes(line) : line);
+    this.#foldLine(typeof line === 'string' ? encodeGoString(line) : line);
     return this.#fold.context();
   }
 
@@ -477,7 +478,7 @@ export class ContextReader {
   }
 
   #foldLine(line: Uint8Array): void {
-    const text = goTrimSpace(goString(line));
+    const text = trimSpace(decodeGoString(line));
     if (text === '' || text[0] !== '{') return;
     const rec = recordOf(text);
     if (rec) this.#fold.add(rec);

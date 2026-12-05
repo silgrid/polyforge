@@ -13,10 +13,9 @@
 #     deploy is redeployed by running this script again with the same
 #     version, never by cutting a new release of the same commit.
 #
-# Scope: one component, chosen by --component: aihub (the default and the
-# only one - every invocation without --component means it), the aihub
-# SERVICE HOST: everything below describes it. (The pi-web component left
-# with pi-web/ in polyforge#286 dev.30.)
+# Scope: the aihub SERVICE HOST, the one thing this script deploys:
+# everything below describes it. (The --component flag that chose it left
+# with the pi-web component in polyforge#286 dev.30.)
 # Reach: the release workflow's deploy step and a human operator; both need
 # --confirm <version>.
 # Hosts are out of scope: a host's own AIHub and pf ship inside its Bundle
@@ -138,8 +137,7 @@
 #     no v0.2.x release remains a deploy or rollback target.
 #
 # Usage:
-#   .polyforge/deploy.sh <version> --confirm <version> [--component aihub] [--dry-run] [--force]
-#     --component  aihub, the default and only component (see Scope above).
+#   .polyforge/deploy.sh <version> --confirm <version> [--dry-run] [--force]
 #     --confirm  REQUIRED for a real deploy; must equal <version>. There is
 #                deliberately no prompt and no --yes.
 #     --dry-run  steps 0-1 run for real (strictly read-only on the server),
@@ -164,7 +162,7 @@
 #   11  deploy failed AND the rollback failed: production state is uncertain;
 #       loud manual instructions are printed.  deployed=UNKNOWN previous=<old> attempted=<version>
 #
-# Several deploy targets (polyforge#76, --component aihub only): a step
+# Several deploy targets (polyforge#76): a step
 # process carries PF_CELL_TARGETS, one "<profile>\t<server>\t<deploy
 # configuration file>" line per serving Cell of this machine. Every Cell
 # whose deploy configuration file exists is one deploy target; with fewer
@@ -231,7 +229,7 @@
 #   covers aihub's one-time memory content migration at its first start)
 #   LOCK_WAIT_SECS=20
 #
-# --preflight [--component aihub]: a READ-ONLY check of
+# --preflight: a READ-ONLY check of
 # this machine and the deploy target, run BEFORE a release is published (the
 # release workflow's release step runs it first), so a missing prerequisite
 # fails a release lane before a version is claimed instead of after it (#283:
@@ -245,10 +243,9 @@
 # that mutates).
 set -eu
 
-USAGE="usage: .polyforge/deploy.sh <version> --confirm <version> [--component aihub] [--dry-run] [--force]
-       .polyforge/deploy.sh --preflight [--component aihub]"
+USAGE="usage: .polyforge/deploy.sh <version> --confirm <version> [--dry-run] [--force]
+       .polyforge/deploy.sh --preflight"
 TAG=""
-COMPONENT="aihub"
 DRY=""
 PREFLIGHT=""
 FORCE=""
@@ -267,27 +264,19 @@ while [ $# -gt 0 ]; do
       if [ $# -lt 1 ]; then echo "deploy: --confirm needs a value (the version again)" >&2; echo "$USAGE" >&2; exit 2; fi
       CONFIRM="$1"; CONFIRM_SET=1; shift ;;
     --confirm=*) CONFIRM="${a#--confirm=}"; CONFIRM_SET=1 ;;
-    --component)
-      if [ $# -lt 1 ]; then echo "deploy: --component needs a value (aihub)" >&2; echo "$USAGE" >&2; exit 2; fi
-      COMPONENT="$1"; shift ;;
-    --component=*) COMPONENT="${a#--component=}" ;;
     --yes|-y) echo "deploy: --yes is not allowed - confirm with --confirm <version>" >&2; exit 2 ;;
-    -*) echo "deploy: unknown flag $a (use --confirm <version>, --component aihub, --dry-run, --force)" >&2; exit 2 ;;
+    -*) echo "deploy: unknown flag $a (use --confirm <version>, --dry-run, --force)" >&2; exit 2 ;;
     *)
       if [ -n "$TAG" ]; then echo "deploy: more than one version given" >&2; exit 2; fi
       TAG="$a" ;;
   esac
 done
 if [ -n "$PREFLIGHT" ]; then
-  if [ -n "$TAG$CONFIRM_SET$DRY$FORCE" ]; then echo "deploy: --preflight takes no version and no other flag than --component" >&2; echo "$USAGE" >&2; exit 2; fi
+  if [ -n "$TAG$CONFIRM_SET$DRY$FORCE" ]; then echo "deploy: --preflight takes no version and no other flag" >&2; echo "$USAGE" >&2; exit 2; fi
 elif [ -z "$TAG" ]; then
   echo "$USAGE" >&2
   exit 2
 fi
-case "$COMPONENT" in
-  aihub) ;;
-  *) echo "deploy: unknown component \"$COMPONENT\" (aihub)" >&2; echo "$USAGE" >&2; exit 2 ;;
-esac
 if [ -z "$PREFLIGHT" ]; then
 case "$TAG" in
   v[0-9]*.[0-9]*.[0-9]*) ;;
@@ -348,7 +337,7 @@ _tc_differs() {
 # script (PF_DEPLOY_ONE=1 marks it) that carries only its own Cell's
 # facts (PF_CELL, PF_CELL_SERVER, PF_DEPLOY_ENV) and reads only its own
 # Cell's configuration - one target's values can never reach another's.
-if [ "$COMPONENT" = aihub ] && [ -n "${PF_CELL_TARGETS:-}" ] && [ -z "${PF_DEPLOY_ONE:-}" ]; then
+if [ -n "${PF_CELL_TARGETS:-}" ] && [ -z "${PF_DEPLOY_ONE:-}" ]; then
   _mt_rows=""
   while IFS='	' read -r _mt_p _mt_s _mt_e; do
     [ -n "$_mt_p" ] || continue
@@ -479,7 +468,7 @@ fi
 # set wins over the file. The file itself is PF_DEPLOY_ENV's when the daemon
 # of the work item's Cell started the step (that Cell's deploy configuration);
 # it must exist or the deploy REFUSES here - before ANY network work, --dry-run
-# and --preflight included, both components alike: a Cell never falls back to
+# and --preflight included: a Cell never falls back to
 # another Cell's configuration.
 DEPLOY_ENV="${HOME:-}/.config/polyforge/deploy.env"
 if [ -n "${PF_DEPLOY_ENV:-}" ]; then
@@ -590,10 +579,10 @@ if [ -n "$PREFLIGHT" ]; then
     fi
   fi
   if [ -n "$PF_PROBLEMS" ]; then
-    echo "deploy: preflight FAILED for component $COMPONENT (read-only check; nothing was touched) - fix these before releasing:$PF_PROBLEMS" >&2
+    echo "deploy: preflight FAILED (read-only check; nothing was touched) - fix these before releasing:$PF_PROBLEMS" >&2
     exit 1
   fi
-  echo "deploy: preflight OK for component $COMPONENT${AIHUB_HOST:+ (target $AIHUB_HOST)}"
+  echo "deploy: preflight OK${AIHUB_HOST:+ (target $AIHUB_HOST)}"
   exit 0
 fi
 

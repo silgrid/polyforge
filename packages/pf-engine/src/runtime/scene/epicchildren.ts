@@ -17,7 +17,7 @@ import type { capsule } from '@polyforge/pf-core';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType, type api } from '@polyforge/pf-core/contract';
 import { PfError, errorText } from '@polyforge/pf-core/errors';
 import type { JobCore, RuntimeCore } from '../state/index.ts';
-import { isNotExist, readFile } from './goutil.ts';
+import { isNotExist, readFileAsync } from '@polyforge/pf-core/gostd';
 import type { SceneHost } from './host.ts';
 
 /** childWrapAttr is the hub attrs key a wrapped child's landing record lives under (copied VERBATIM). */
@@ -41,7 +41,7 @@ export async function writeEpicChildren(r: RuntimeCore, host: SceneHost, j: JobC
   let existing = false;
   let raw: string | null = null;
   try {
-    raw = (await readFile(p)).toString('utf8');
+    raw = (await readFileAsync(p)).toString('utf8');
   } catch (err) {
     if (!isNotExist(err)) throw epicChildrenErr(j, `${ChildrenJSON} is unreadable: ${errorText(err)}`);
   }

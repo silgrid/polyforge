@@ -1,4 +1,4 @@
-import type { CatalogModel, ModelRef } from '../shared/harness-options.ts';
+import type { CatalogModel, ModelRef } from '@polyforge/shared';
 
 const claudeFamilies: Record<string, string> = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 

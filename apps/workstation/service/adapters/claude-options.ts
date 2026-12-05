@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
-import { claudeEfforts, label, modelRef } from '../harness-options.ts';
-import type { Catalog, CatalogModel, Picks } from '../harness-options.ts';
+import { claudeEfforts, label, modelRef } from '@polyforge/shared';
+import type { Catalog, CatalogModel, HarnessPicks } from '@polyforge/shared';
 import { record } from '../http.ts';
 
-export function claudeOptionArgs(requested: Picks | undefined): string[] {
+export function claudeOptionArgs(requested: HarnessPicks | undefined): string[] {
   return [...(requested?.model ? ['--model', requested.model.id] : []),
     ...(requested?.effort ? ['--effort', requested.effort] : [])];
 }

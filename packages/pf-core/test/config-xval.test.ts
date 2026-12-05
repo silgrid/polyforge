@@ -40,7 +40,7 @@ import {
   type Config, type Entry, type IndexEntry, type Party,
 } from '../src/config/index.ts';
 import { editConfigText } from './config-edit-text.ts';
-import { decodeGoString, encodeGoString, goQuote } from '../src/config/go/text.ts';
+import { decodeGoString, encodeGoString, goQuote } from '../src/gostd/text.ts';
 import { WorkspaceError, loadWorkspaceYAMLBytes, projectKeys, type WorkspaceConfig } from '../src/config/wsyaml.ts';
 
 const T = { timeout: 120_000 };

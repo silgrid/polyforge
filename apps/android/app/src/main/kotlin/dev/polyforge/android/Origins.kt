@@ -128,6 +128,19 @@ object Origins {
         return path.startsWith("/app/") && !Regex("%(2f|5c)", RegexOption.IGNORE_CASE).containsMatchIn(path)
     }
 
+    /**
+     * M-BRIDGE: a route of the active host a file may be saved from: its own origin, a path under /api/ without dot
+     * segments or encoded separators, no user info. Anything else (another host, the page itself) is refused.
+     */
+    fun hostRoute(activeOrigin: String?, url: String): Boolean {
+        if (activeOrigin == null) return false
+        val u = try { URI(url) } catch (_: Exception) { return false }
+        if (u.rawUserInfo != null || origin(url) != activeOrigin) return false
+        val path = u.rawPath ?: return false
+        return path.startsWith("/api/") && path.split('/').none { it == "." || it == ".." } &&
+            !Regex("%(2e|2f|5c)", RegexOption.IGNORE_CASE).containsMatchIn(path)
+    }
+
     /** A link the page opens that may go to the system browser: http(s) only (no intent:, file:, javascript:…). */
     fun externalAllowed(url: String): Boolean {
         val scheme = try { URI(url).scheme?.lowercase() } catch (_: Exception) { null }

@@ -8,7 +8,8 @@
 import { decode, go, quote, type GoType } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { CliContext } from '../kernel/context.ts';
-import { FlagSet, goQuote, parseCommandArgs, type Writer } from '../kernel/flag.ts';
+import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import type { RawJSON } from '../kernel/op.ts';
 import { memoryAuthor, orDash, out } from '../render/index.ts';
 

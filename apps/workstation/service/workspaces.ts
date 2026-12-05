@@ -1,6 +1,11 @@
 import { constants } from 'node:fs';
 import { access, chmod, lstat, mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
+import { matchWorkspace } from '@polyforge/shared';
+import type {
+  Binding, BindingConflict, BindingError, BuiltinState, CellRef, CellState, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder,
+  WorkspaceFolders, WorkspaceIndex,
+} from '@polyforge/shared';
 import { cellRows, fileHash, readCellConfig, readRegistry } from './cells.ts';
 import { contains } from './config.ts';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
@@ -10,11 +15,7 @@ import type { Data } from './http.ts';
 import { pfReason } from './pf-run.ts';
 import type { Pf, PfCall, PfResult } from './pf-run.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
-import { matchWorkspace } from './workspace-index.ts';
-import type {
-  Binding, BindingConflict, BindingError, BuiltinState, CellRef, CellState, InitResult, Pair, RouteHandler, Workspace, WorkspaceActivity,
-  WorkspaceDeletePlan, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex, WorkspaceScope,
-} from './workspace-index.ts';
+import type { Pair, RouteHandler, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
 
 // The workstation's workspace registry: which directories under the root are
 // workspaces, their names, sidebar order and whether one is disabled (停用), and
