@@ -58,9 +58,13 @@ export type DraftRow = { id: string; lane: string; head: number; ok: boolean; up
   published: { profile: string; version: number } | null;
   /** Its head is exactly what it published last: nothing in it is unpublished. */
   matchesPublished: boolean };
-/** A public workflow of an AIHub (its newest version); `canDelete`: the page's key is its publisher's or an admin's. */
+/**
+ * A public workflow of an AIHub (its newest version). `scope`: global (every team member sees it) or one project's
+ * (`project`: only that project's readers see it, only that project installs it). `canDelete`: the page's key is its
+ * publisher's, an admin's, or for a project workflow that project's maintainer's.
+ */
 export type PublicRow = { name: string; status: 'active' | 'deleted'; latest: number; publisher: string; publisherId: string; derivedFrom: string | null;
-  publishedAt: string; deletedAt: string | null; mine: boolean; canDelete: boolean; drafts: string[] };
+  publishedAt: string; deletedAt: string | null; mine: boolean; canDelete: boolean; drafts: string[]; scope: 'global' | 'project'; project: string | null };
 /** A project's install: the version its new work items pin; `latest` > `version` is a newer version, status deleted its author's delete. */
 export type InstallRow = { name: string; version: number; latest: number; status: 'active' | 'deleted'; contentHash: string; installedBy: string; installedAt: string };
 export type ProjectInstalls = { project: string; installs: InstallRow[]; issue?: string };
@@ -110,6 +114,12 @@ export type Looser = { step: string; key: string; value: string };
  */
 export type PublishPreview = {
   rev: number; profile: string; profiles: { profile: string; builtin: boolean }[]; name: string; base: number; version: number; exists: boolean;
+  /**
+   * Who sees it: one project's (`project`; published there and installed into it in the same step) or global. A new
+   * workflow's scope is chosen (`projects`: the workspace's projects on that AIHub, the first the default); a new
+   * version keeps its workflow's.
+   */
+  scope: 'global' | 'project'; project: string | null; projects: string[];
   status: string; publisher: string; latest: number; contentHash: string; reviewHash: string; derivedFrom: string | null; looser: Looser[];
   ok: boolean; blockers: string[]; findings: Finding[]; review: ReviewItem[]; diff: FileDiff[];
 };
@@ -280,7 +290,8 @@ function publicRow(value: unknown): PublicRow {
   if (typeof row.name !== 'string' || !row.name) throw garbled();
   return { name: row.name, status: row.status === 'deleted' ? 'deleted' : 'active', latest: count(row.latest), publisher: text(row.publisher),
     publisherId: text(row.publisherId), derivedFrom: text(row.derivedFrom) || null, publishedAt: text(row.publishedAt),
-    deletedAt: text(row.deletedAt) || null, mine: row.mine === true, canDelete: row.canDelete === true, drafts: strings(row.drafts) };
+    deletedAt: text(row.deletedAt) || null, mine: row.mine === true, canDelete: row.canDelete === true, drafts: strings(row.drafts),
+    scope: row.scope === 'project' && text(row.project) ? 'project' : 'global', project: row.scope === 'project' && text(row.project) ? text(row.project) : null };
 }
 
 function installRow(value: unknown): InstallRow {
@@ -360,6 +371,8 @@ function publishPreview(value: unknown): PublishPreview {
     rev: count(row.rev), profile: row.profile, profiles: list(row.profiles).map(record).flatMap(item => text(item.profile)
       ? [{ profile: text(item.profile), builtin: item.builtin === true }] : []),
     name: text(row.name), base: count(row.base), version: count(row.version), exists: row.exists === true, status: text(row.status),
+    scope: row.scope === 'project' && text(row.project) ? 'project' : 'global', project: row.scope === 'project' && text(row.project) ? text(row.project) : null,
+    projects: strings(row.projects),
     publisher: text(row.publisher), latest: count(row.latest), contentHash: row.contentHash, reviewHash: row.reviewHash,
     derivedFrom: text(row.derivedFrom) || null, looser: loosers(row.looser), ok: row.ok === true, blockers: strings(row.blockers),
     findings: findings(row.findings), review: review(row.review), diff: fileDiffs(row.diff),
@@ -429,6 +442,11 @@ export async function readPublicWorkflow(profile: string, name: string, options:
 export async function readPublicVersion(profile: string, name: string, version: number, signal?: AbortSignal): Promise<PublicVersionView> {
   const row = await request(`/api/public-workflows/${encodeURIComponent(name)}/versions/${version}?${new URLSearchParams({ profile })}`, { signal });
   return { version: versionRow(row.version), latest: count(row.latest), status: text(row.status), files: textFiles(row.files), diff: fileDiffs(row.diff) };
+}
+
+/** Widens a project workflow to global (its publisher only; there is no narrowing back). */
+export async function widenPublicWorkflow(profile: string, name: string): Promise<void> {
+  await request(`/api/public-workflows/${encodeURIComponent(name)}/widen?${new URLSearchParams({ profile })}`, { method: 'POST', body: {} });
 }
 
 /** Deletes (tombstones) a public workflow: its publisher or an admin, its name typed as the confirmation. */
@@ -525,9 +543,13 @@ export async function patchDraft(id: string, input: { baseRev: number; path: str
   } });
 }
 
-/** The publish review of the head for the AIHub `profile` (the draft's own, else the workspace's first, by default). */
-export async function readPublishPreview(id: string, profile: string | undefined, signal?: AbortSignal): Promise<PublishPreview> {
-  return publishPreview(await request(`${at(id)}/publish${profile ? `?${new URLSearchParams({ profile })}` : ''}`, { signal }));
+/**
+ * The publish review of the head for the AIHub `profile` (the draft's own, else the workspace's first, by default) and,
+ * for a new workflow, the scope chosen (a project of the workspace's by default; global only when chosen).
+ */
+export async function readPublishPreview(id: string, target: { profile?: string; scope?: 'global' | 'project'; project?: string }, signal?: AbortSignal): Promise<PublishPreview> {
+  const query = new URLSearchParams(Object.entries(target).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
+  return publishPreview(await request(`${at(id)}/publish${query.size ? `?${query}` : ''}`, { signal }));
 }
 
 export const publishPreviewOf = publishPreview;
@@ -540,6 +562,7 @@ export const migrationPreviewOf = (value: unknown): MigrationPreview => {
 export async function publishDraft(id: string, preview: PublishPreview): Promise<{ lane: string; profile: string; version: number }> {
   const row = await request(`${at(id)}/publish`, { method: 'POST', body: {
     rev: preview.rev, profile: preview.profile, base: preview.base, contentHash: preview.contentHash, reviewHash: preview.reviewHash,
+    scope: preview.scope, ...(preview.project ? { project: preview.project } : {}),
   } });
   if (typeof row.lane !== 'string') throw garbled();
   return { lane: row.lane, profile: text(row.profile), version: count(row.version) };

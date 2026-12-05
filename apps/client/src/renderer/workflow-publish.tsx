@@ -19,9 +19,11 @@ import { DiffView, finalLabel, Findings, scenarioLabel } from './workflow-parts.
  * says how it ended.
  */
 export function PublishReview({ draft, onClose, onPublished }: {
-  draft: Draft; onClose: () => void; onPublished: (lane: string, version: number, profile: string) => void;
+  draft: Draft; onClose: () => void; onPublished: (lane: string, version: number, profile: string, installed: string) => void;
 }) {
   const [profile, setProfile] = useState<string>();
+  // A new workflow's scope: a project of the workspace's (the host's default, the first) unless global is chosen.
+  const [scope, setScope] = useState<{ scope: 'global' | 'project'; project?: string }>();
   const [preview, setPreview] = useState<PublishPreview>();
   const [profiles, setProfiles] = useState<PublishPreview['profiles']>([]);
   const [readError, setReadError] = useState<{ text: string; absent: boolean }>();
@@ -36,13 +38,13 @@ export function PublishReview({ draft, onClose, onPublished }: {
     setReadError(undefined);
     setConfirmed(new Set());
     setReviewed(false);
-    readPublishPreview(draft.id, profile, controller.signal).then(value => {
+    readPublishPreview(draft.id, { profile, ...scope }, controller.signal).then(value => {
       if (controller.signal.aborted) return;
       setPreview(value);
       setProfiles(value.profiles);
     }, error => { if (!controller.signal.aborted) setReadError({ text: errorText(error), absent: registryAbsent(error) }); });
     return () => controller.abort();
-  }, [draft.id, profile, attempt]);
+  }, [draft.id, profile, scope?.scope, scope?.project, attempt]);
 
   const items = preview ? reviewChecklist(preview.review) : [];
   // The simulation shown is the one of the rev under review, if it ran.
@@ -64,8 +66,9 @@ export function PublishReview({ draft, onClose, onPublished }: {
     setState({ sending: true });
     try {
       const result = await publishDraft(draft.id, preview);
-      if (closed.current) toast(`已发布 ${result.lane} v${result.version}`);
-      else onPublished(result.lane, result.version, result.profile);
+      const installed = preview.scope === 'project' && preview.base === 0 && preview.project ? `并安装到项目 ${preview.project}` : '';
+      if (closed.current) toast(`已发布 ${result.lane} v${result.version}${installed}`);
+      else onPublished(result.lane, result.version, result.profile, installed);
     } catch (error) {
       if (closed.current) {
         toast(error instanceof HostError && error.code === 'stale-preview' ? `草稿或 AIHub 上的版本在审阅期间变了，${draft.lane} 没有发布。`
@@ -100,8 +103,18 @@ export function PublishReview({ draft, onClose, onPublished }: {
     </> : !preview ? <p className="wf-muted" role="status">正在重新校验并生成发布预览…</p> : <>
       <p className="wf-muted">发布到 {hub} 的公共工作流 <code>{preview.name}</code>：{preview.exists
         ? `新版本 v${preview.version}，基于 v${preview.base}（发布者 ${preview.publisher || '-'}）。`
-        : '新的公共工作流，第一个版本 v1。'}名字在 AIHub 上全局唯一，版本发布后不可修改，只有原发布者能加版本。
-        发布不改动任何项目：项目安装或升级到这个版本后，新工单才会用它。</p>
+        : '新的公共工作流，第一个版本 v1。'}名字在 AIHub 上唯一，版本发布后不可修改，只有原发布者能加版本。</p>
+      {preview.exists ? <p className="wf-muted">范围：{preview.project ? `项目 ${preview.project}（新版本沿用）` : '全局（新版本沿用）'}。
+        项目安装或升级到这个版本后，新工单才会用它。</p>
+        : <fieldset className="wf-publish-section wf-scope"><legend>范围</legend>
+          <label className="wf-review-all"><input type="radio" name="wf-scope" checked={preview.scope === 'project'} disabled={Boolean(state.sending) || !preview.projects.length}
+            onChange={() => setScope({ scope: 'project', project: preview.project ?? preview.projects[0] })} />
+            项目{preview.projects.length > 1 ? '' : preview.projects[0] ? ` ${preview.projects[0]}` : '（这个工作空间在该 AIHub 上没有映射项目）'}：只有项目成员看得到，发布后同时安装到这个项目</label>
+          {preview.scope === 'project' && preview.projects.length > 1 && <select aria-label="项目" value={preview.project ?? ''} disabled={Boolean(state.sending)}
+            onChange={event => setScope({ scope: 'project', project: event.target.value })}>{preview.projects.map(item => <option key={item} value={item}>{item}</option>)}</select>}
+          <label className="wf-review-all"><input type="radio" name="wf-scope" checked={preview.scope === 'global'} disabled={Boolean(state.sending)}
+            onChange={() => setScope({ scope: 'global' })} />全局：{hub} 上所有人看得到，各项目自行安装</label>
+        </fieldset>}
       {preview.derivedFrom && preview.base === 0 && <p className="wf-muted">派生自 <code>{preview.derivedFrom}</code></p>}
       {state.stale && <p className="wf-error" role="alert">草稿或 AIHub 上的版本在审阅期间变了，下面是新的预览，请重新审阅。</p>}
       {preview.blockers.map(item => <p key={item} className="wf-error" role="alert">不能发布：{item}</p>)}

@@ -28,6 +28,12 @@ const searchIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" s
 const plusIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"
   aria-hidden="true"><path d="M8 3.4v9.2M3.4 8h9.2" /></svg>;
 
+/** The workspace's projects on `hub` a public workflow may be installed into: a project workflow only into its own project. */
+export function installable(hub: HubView, name: string): string[] {
+  const row = [...hub.catalog, ...hub.deleted].find(item => item.name === name);
+  return hub.projects.map(project => project.project).filter(project => !row?.project || row.project === project);
+}
+
 /** Why nothing can be published from a workspace: no AIHub mapped, or none that supports public workflows. */
 export function publishBlockedBy(hubs: readonly HubView[]): string | undefined {
   if (!hubs.length) return '这个工作空间没有映射 AIHub，无法发布。';
@@ -218,7 +224,9 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                           {hubs.map(hub => <section key={hub.profile} aria-label={`公共目录 ${hubName(hub)}`}>
                             <h2>公共目录{severalHubs || hub.builtin ? ` · ${hubName(hub)}` : ''}</h2>
                             {hub.registry !== 'ok' ? <p className="wf-muted" role="note">{hub.issue}</p>
-                              : hub.catalog.filter(row => matches(row.name)).length ? <ul>{hub.catalog.filter(row => matches(row.name)).map(row => publicButton(hub, row))}</ul>
+                              : hub.catalog.filter(row => matches(row.name)).length ? scopeGroups(hub, hub.catalog.filter(row => matches(row.name))).map(group =>
+                                <div key={group.key} className="wf-group" data-scope={group.key}><h3>{group.label}</h3>
+                                  <ul>{group.rows.map(row => publicButton(hub, row))}</ul></div>)
                                 : <p className="wf-muted">{term ? '没有匹配的公共工作流' : '这个 AIHub 还没有公共工作流'}</p>}
                           </section>)}
                           <section aria-label="本地工作流"><h2>本地 · 仅本主机</h2>
@@ -244,7 +252,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                         onEdit={phone ? undefined : version => setCreating({ name: selection.name,
                           from: { source: 'public', profile: selectedHub.profile, name: selection.name, version } })}
                         onInstall={phone ? undefined : version => setInstalling({ hub: selectedHub, name: selection.name, version })}
-                        onDeleted={phone ? undefined : refresh} />
+                        onChanged={phone ? undefined : refresh} />
                       : list && <EmptyState>选择一个工作流查看它的步骤图、步骤与文档。</EmptyState>}
                   </div>
                 </div>
@@ -260,12 +268,27 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
         refresh();
       }} />}
     {installing && workspace && <InstallDialog profile={installing.hub.profile} hub={hubName(installing.hub)} name={installing.name}
-      version={installing.version} projects={installing.hub.projects.map(project => project.project)} workspace={workspace}
+      version={installing.version} projects={installable(installing.hub, installing.name)} workspace={workspace}
       onClose={() => setInstalling(undefined)} onDone={() => { setInstalling(undefined); refresh(); }} />}
     {migrating && workspace && list && <MigrateLane workspace={workspace} lane={migrating}
       hubs={hubs.filter(hub => hub.registry === 'ok' && !list.migration.find(row => row.lane === migrating)?.published.includes(hub.profile))}
       onClose={() => setMigrating(undefined)} onDone={() => { setMigrating(undefined); refresh(); }} />}
   </main>;
+}
+
+/**
+ * A catalog by scope: the global workflows, then each project's (the workspace's own projects first, 「本项目」); an AIHub
+ * lists only the project workflows the page's key may read.
+ */
+function scopeGroups(hub: HubView, rows: readonly PublicRow[]) {
+  const mapped = hub.projects.map(project => project.project);
+  const projects = [...new Set(rows.flatMap(row => row.project ? [row.project] : []))]
+    .sort((a, b) => Number(mapped.includes(b)) - Number(mapped.includes(a)) || a.localeCompare(b));
+  return [
+    ...rows.some(row => row.scope === 'global') ? [{ key: 'global', label: '全局', rows: rows.filter(row => row.scope === 'global') }] : [],
+    ...projects.map(project => ({ key: `project:${project}`, label: `${mapped.includes(project) ? '本项目' : '项目'} · ${project}`,
+      rows: rows.filter(row => row.project === project) })),
+  ];
 }
 
 type Origin = string;

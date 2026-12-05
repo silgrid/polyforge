@@ -6,7 +6,8 @@ import type { Adapter, HostToolsLaunch } from './adapters/types.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import type { DefaultCell } from './host-aihub.ts';
-import { readWhoami, whoamiOf } from './projects.ts';
+import { projectOf, readWhoami, whoamiOf } from './projects.ts';
+import { projectsGet } from '@polyforge/pf-cli/verbs/admin';
 import { registryAbsent } from '@polyforge/pf-core/aihub';
 import type { api } from '@polyforge/pf-core/contract';
 import { asPfError } from '@polyforge/pf-core/errors';
@@ -67,8 +68,10 @@ const publishTimeoutMs = 60_000;
 const queuePages = 5;
 /** A Cell's profile name (pf-core validName). */
 const profilePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
-/** A public workflow's tombstone status (api/workflows.go). */
+/** A public workflow's tombstone status and its two scopes (api/workflows.go). */
 const WorkflowDeleted = 'deleted';
+const ScopeGlobal = 'global';
+const ScopeProject = 'project';
 /** What the page says of an AIHub without the workflow registry (an older one): publish and install are greyed out. */
 export const registryAbsentText = '这个 AIHub 不支持公共工作流（版本过旧）。';
 
@@ -553,17 +556,35 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     return cell?.identity === 'builtin' ? 'default' : undefined;
   }
 
-  type Me = { id: string; admin: boolean } | null;
+  /** The page key's user on an AIHub; `maintains`: the projects it maintains (a project workflow's maintainer may delete it). */
+  type Me = { id: string; admin: boolean; maintains: string[] } | null;
   async function meOn(profile: string, cwd: string): Promise<Me> {
     const who = whoamiOf(await readWhoami(pf, { profile, cwd }, registryTimeoutMs));
-    return 'me' in who ? { id: who.me.id, admin: who.me.admin } : null;
+    return 'me' in who ? { id: who.me.id, admin: who.me.admin, maintains: [] } : null;
   }
+  /** The projects of `names` the user maintains (projects get: its members and their roles); one unreadable counts as not. */
+  async function maintained(profile: string, cwd: string, names: readonly string[], me: Me): Promise<string[]> {
+    if (!me || !names.length) return [];
+    const who = { id: me.id, displayName: me.id, kind: 'human' as const, admin: me.admin };
+    const rows = await Promise.all(names.map(async project => {
+      const got = await settled(pf.cell('projects get', { profile, cwd }, async ctx => jsonOf(await projectsGet(ctx, { project })), { timeoutMs: registryTimeoutMs }));
+      return !(got instanceof PfRefusal) && projectOf(got, who)?.row.myRole === 'maintainer' ? [project] : [];
+    }));
+    return rows.flat();
+  }
+  /**
+   * A public workflow as the page lists it: its scope (global, or one project's — a project workflow only its project's
+   * readers see), and whether the page key may delete it — its publisher, an admin, or for a project workflow that
+   * project's maintainer (AIHub decides; the page only offers).
+   */
   function publicRow(workflow: api.Workflow, me: Me) {
     const mine = me !== null && me.id === workflow.publisher_user_id;
+    const project = workflow.scope === ScopeProject ? workflow.project || workflow.project_id || '' : null;
     return { name: workflow.name, status: workflow.status, latest: workflow.latest_version, publisher: workflow.publisher_name || workflow.publisher_user_id,
       publisherId: workflow.publisher_user_id, derivedFrom: workflow.derived_from ?? null, createdAt: workflow.created_at,
       publishedAt: workflow.latest?.published_at ?? '', deletedAt: workflow.deleted_at ?? null, mine,
-      canDelete: workflow.status !== WorkflowDeleted && (mine || me?.admin === true) };
+      scope: project === null ? ScopeGlobal : ScopeProject, project,
+      canDelete: workflow.status !== WorkflowDeleted && (mine || me?.admin === true || (project !== null && me?.maintains.includes(project) === true)) };
   }
   const installRow = (install: api.WorkflowInstall) => ({ name: install.name, version: install.version, latest: install.latest_version,
     status: install.status, contentHash: install.content_hash, installedBy: install.installed_by, installedAt: install.installed_at });
@@ -588,6 +609,8 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       return { ...base, registry: absent(catalog) ? 'absent' : 'unavailable', issue: absent(catalog) ? registryAbsentText : `无法读取公共工作流：${catalog.reason()}`,
         me, catalog: [], deleted: [], projects: hub.projects.map(project => ({ project, installs: [] })) };
     }
+    const scoped = [...new Set((catalog.workflows ?? []).flatMap(workflow => workflow.scope === ScopeProject && workflow.project ? [workflow.project] : []))];
+    if (me) me.maintains = await maintained(hub.profile, ws, scoped, me);
     const rows = (catalog.workflows ?? []).map(workflow => publicRow(workflow, me));
     const projects = await Promise.all(hub.projects.map(async project => {
       const { registry: _registry, ...read } = await installsOf(hub.profile, project, ws);
@@ -637,6 +660,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       onHub('workflows show', profile, cwd, async cli => readPublicVersion(await cli.aihub(), { name, version }), judgeTimeoutMs),
       meOn(profile, cwd),
     ]).catch(error => { throw hubError(error, '无法读取公共工作流'); });
+    if (me && read.workflow.scope === ScopeProject && read.workflow.project) me.maintains = await maintained(profile, cwd, [read.workflow.project], me);
     const show = record(shown);
     if (!show || !Array.isArray(show.steps)) throw new HttpError(502, '无法读取公共工作流：pf 的输出无法识别。');
     const texts = textsOf(read.files);

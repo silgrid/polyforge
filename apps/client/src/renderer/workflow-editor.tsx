@@ -191,9 +191,9 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
         </details>
       </div>
     </div>
-    {publishing && <PublishReview draft={draft} onClose={() => setPublishing(false)} onPublished={(name, version, profile) => {
+    {publishing && <PublishReview draft={draft} onClose={() => setPublishing(false)} onPublished={(name, version, profile, installed) => {
       setPublishing(false);
-      toast(`已发布 ${name} v${version}`);
+      toast(`已发布 ${name} v${version}${installed}`);
       onPublished(name, profile);
     }} />}
     {discarding && <ConfirmDialog title="放弃草稿？" danger confirmLabel="放弃" busy={discarding.busy}
