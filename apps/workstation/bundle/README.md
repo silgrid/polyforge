@@ -102,7 +102,7 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.29 --channel dev --arch 
 - 必须有 `export-v02.mjs`、`import-v02.mjs`、`manifest.schema.json`、`skills/export-v02/SKILL.md`、`skills/import-v02/SKILL.md`。
 - import 规则同 launcher：只能是 `node:` 内置模块或另一个收录的迁移文件。
 
-pf 的 skill（polyforge、output-format）和两个 Pi 扩展只在 Bundle 里，镜像不带。工作站每次启动时，把 `station/skills/<名字>` 链接到 `~/.claude/skills/<名字>` 和 `~/.pi/agent/skills/<名字>`：目标已经是运维自己的目录，或者是指向别处的链接时，不替换，并在设置 → Polyforge → Cells 给出提示；新 Bundle 不再带某个 skill 时，工作站删掉自己为它建的链接，运维自己的不动。Pi 扩展只在原生 Pi 会话里用 `pi -e station/pi-extensions/<id>/index.ts` 加载，随 Bundle 一起切换和回退。`station/package.json` 的 `type: module` 让 `station/src.ts` 按 ESM 加载。
+pf 的 skill（polyforge、output-format）和 Pi 扩展（bg-tasks、subagents、session-rules）只在 Bundle 里，镜像不带。工作站每次启动时，把 `station/skills/<名字>` 链接到 `~/.claude/skills/<名字>` 和 `~/.pi/agent/skills/<名字>`：目标已经是运维自己的目录，或者是指向别处的链接时，不替换，并在设置 → Polyforge → Cells 给出提示；新 Bundle 不再带某个 skill 时，工作站删掉自己为它建的链接，运维自己的不动。Pi 扩展只在原生 Pi 会话里用 `pi -e station/pi-extensions/<id>/index.ts` 加载，随 Bundle 一起切换和回退。`station/package.json` 的 `type: module` 让 `station/src.ts` 按 ESM 加载。
 
 `service/*.ts` 不再单独进 Bundle：station 的代码都在 `station.mjs` 里。`station.mjs` 里每个 service 模块的 `import.meta.url` 仍指向它在 `station/` 下原来的位置（例如 `adapters/pi.ts` 找 `../pi-extensions/`），所以上面这些按路径打开的文件留在原处。
 

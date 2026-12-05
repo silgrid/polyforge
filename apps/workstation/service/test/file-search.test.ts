@@ -3,6 +3,9 @@
 // path ends with the given path at a segment boundary (files.ts searchSessionFiles) — what a reply's file link falls back
 // to when its path is not found where it says. Read-only, limited to the working directory, capped in matches and in
 // entries scanned; never follows a symlink, skips .git and node_modules, and leaves out what it cannot read.
+// GET /api/sessions/<id>/workspace-search?path=: the same lookup in the host's other registered workspaces, or the
+// workspace an absolute path lies in (searchWorkspaces, FILELINK2); the file routes then read that workspace's folder
+// by its place id (workspacePlaceId).
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
@@ -15,7 +18,8 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
-import { searchSessionFiles } from '../files.ts';
+import { searchSessionFiles, searchWorkspaces, workspacePlaceId } from '../files.ts';
+import type { WorkspacePlace } from '../files.ts';
 import { createStation } from '../station.ts';
 
 const password = 'fixture only';
@@ -114,13 +118,101 @@ test('the search leaves out a folder it cannot read and goes on', linux, async t
   assert.equal(found.truncated, false);
 });
 
-async function station(t: TestContext) {
+/** Two more registered workspaces beside the session's: osp-wx and gmi-ws, the owner's case (FILELINK2). */
+async function workspaces(t: TestContext) {
+  const found = await tree(t);
+  const { workspace } = found;
+  const osp = join(workspace, 'osp-wx');
+  const gmi = join(workspace, 'gmi-ws');
+  const put = async (folder: string, path: string, text = path) => {
+    await mkdir(dirname(join(folder, path)), { recursive: true });
+    await writeFile(join(folder, path), text);
+  };
+  await mkdir(osp, { recursive: true });
+  await mkdir(gmi, { recursive: true });
+  const place = (path: string, name: string): WorkspacePlace => ({ id: workspacePlaceId(path), name, path });
+  const places = [place(found.cwd, 'project'), place(osp, 'osp-wx'), place(gmi, 'gmi-ws')];
+  return { ...found, osp, gmi, places, putIn: put };
+}
+
+test('the workspace search finds a relative path in the other registered workspaces, .repo too, each match with its workspace', linux, async t => {
+  const { workspace, cwd, osp, gmi, places, put, putIn } = await workspaces(t);
+  await putIn(gmi, '.repo/ieops-datachain/kv-indexer/Cargo.toml');
+  await putIn(osp, 'notes/Cargo.toml');
+  // The session's directory was searched already (file-search): its files are not offered again.
+  await put('ieops-datachain/kv-indexer/Cargo.toml');
+  const gmiPlace = { workspace: workspacePlaceId(gmi), name: 'gmi-ws', root: gmi };
+  assert.deepEqual(await searchWorkspaces(workspace, places, query('ieops-datachain/kv-indexer/Cargo.toml'), cwd), {
+    path: 'ieops-datachain/kv-indexer/Cargo.toml', truncated: false,
+    matches: [{ ...gmiPlace, path: '.repo/ieops-datachain/kv-indexer/Cargo.toml' }] });
+  // Several: each with its workspace, in the order given (the station puts the session's own workspace first).
+  assert.deepEqual((await searchWorkspaces(workspace, places, query('Cargo.toml'), cwd)).matches, [
+    { workspace: workspacePlaceId(osp), name: 'osp-wx', root: osp, path: 'notes/Cargo.toml' },
+    { ...gmiPlace, path: '.repo/ieops-datachain/kv-indexer/Cargo.toml' },
+  ]);
+  assert.deepEqual(await searchWorkspaces(workspace, places, query('routing_host.rs'), cwd), { path: 'routing_host.rs', matches: [], truncated: false });
+  // Relative paths are names the file routes take: no climbing out, no absolute form of them.
+  for (const path of ['../gmi-ws/x.rs', 'a//b', 'src/', '']) {
+    await assert.rejects(searchWorkspaces(workspace, places, query(path), cwd), { status: 400 }, JSON.stringify(path));
+  }
+});
+
+test('the workspace search never leaves the registered workspaces: no symlink followed, an unreadable workspace left out', linux, async t => {
+  const { base, workspace, cwd, osp, gmi, places, putIn } = await workspaces(t);
+  await mkdir(join(base, 'outside', 'secret'), { recursive: true });
+  await writeFile(join(base, 'outside', 'secret', 'keys.toml'), 'outside');
+  await symlink(join(base, 'outside'), join(osp, 'linked'));
+  await symlink(join(base, 'outside', 'secret', 'keys.toml'), join(gmi, 'keys.toml'));
+  assert.deepEqual((await searchWorkspaces(workspace, places, query('secret/keys.toml'), cwd)).matches, []);
+  assert.deepEqual((await searchWorkspaces(workspace, places, query('keys.toml'), cwd)).matches, []);
+  // A workspace outside the host root, or replaced by a symlink to elsewhere, is not read; the others still are.
+  await putIn(gmi, 'lib/main.rs');
+  const outside = { id: workspacePlaceId(join(base, 'outside')), name: 'outside', path: join(base, 'outside') };
+  await rename(osp, join(workspace, 'osp-moved'));
+  await symlink(join(base, 'outside'), osp);
+  await writeFile(join(base, 'outside', 'main.rs'), 'outside');
+  assert.deepEqual((await searchWorkspaces(workspace, [outside, ...places], query('main.rs'), cwd)).matches,
+    [{ workspace: workspacePlaceId(gmi), name: 'gmi-ws', root: gmi, path: 'lib/main.rs' }]);
+});
+
+test('the workspace search shares its match cap and its time across the workspaces and says the list is cut short', linux, async t => {
+  const { workspace, cwd, osp, gmi, places, putIn } = await workspaces(t);
+  for (const folder of [osp, gmi]) for (let index = 0; index < 3; index += 1) await putIn(folder, `m${index}/config.ts`);
+  const capped = await searchWorkspaces(workspace, places, query('config.ts'), cwd, { matches: 4, scanned: 1_000 });
+  assert.equal(capped.truncated, true);
+  assert.deepEqual(capped.matches.map(match => `${match.name}:${match.path}`),
+    ['osp-wx:m0/config.ts', 'osp-wx:m1/config.ts', 'osp-wx:m2/config.ts', 'gmi-ws:m0/config.ts']);
+  // Out of time before the first workspace: nothing listed, and said so.
+  assert.deepEqual(await searchWorkspaces(workspace, places, query('config.ts'), cwd, undefined, -1),
+    { path: 'config.ts', matches: [], truncated: true });
+});
+
+test('an absolute path names the innermost registered workspace holding it, its path below that folder', linux, async t => {
+  const { base, workspace, cwd, gmi, places } = await workspaces(t);
+  const inner = join(gmi, '.repo', 'nested');
+  const all = [...places, { id: workspacePlaceId(inner), name: 'nested', path: inner }];
+  const at = async (path: string) => (await searchWorkspaces(workspace, all, query(path), cwd)).matches;
+  assert.deepEqual(await at(join(gmi, '.repo/ieops-datachain/kv-indexer/Cargo.toml')),
+    [{ workspace: workspacePlaceId(gmi), name: 'gmi-ws', root: gmi, path: '.repo/ieops-datachain/kv-indexer/Cargo.toml' }]);
+  assert.deepEqual(await at(`${gmi}/./a/../.repo/nested/x.rs`), [{ workspace: workspacePlaceId(inner), name: 'nested', root: inner, path: 'x.rs' }]);
+  // The session's own directory is a registered workspace like any (the page opens it there before asking).
+  assert.deepEqual(await at(join(cwd, 'src/a.rs')), [{ workspace: workspacePlaceId(cwd), name: 'project', root: cwd, path: 'src/a.rs' }]);
+  assert.deepEqual(await at(gmi), [{ workspace: workspacePlaceId(gmi), name: 'gmi-ws', root: gmi, path: '' }]);
+  // Outside every workspace, `..` included: nothing; the disk is not read for it.
+  for (const path of [join(base, 'outside', 'x.rs'), `${gmi}-other/x.rs`, `${gmi}/../outside/x.rs`, '/etc/passwd', '/']) {
+    assert.deepEqual(await at(path), [], path);
+  }
+});
+
+async function station(t: TestContext, more: { path: string; name: string }[] = []) {
   const { base, workspace, cwd, put } = await tree(t);
   const state = join(base, 'state');
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
     PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(base, 'absent-pf') });
+  for (const { path } of more) await mkdir(join(workspace, path), { recursive: true });
   await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1,
-    workspaces: [{ path: cwd, name: 'project', addedAt: '2026-12-04T00:00:00.000Z' }] }), { mode: 0o600 });
+    workspaces: [{ path: cwd, name: 'project', addedAt: '2026-12-04T00:00:00.000Z' },
+      ...more.map(({ path, name }) => ({ path: join(workspace, path), name, addedAt: '2026-12-05T00:00:00.000Z' }))] }), { mode: 0o600 });
   const server = createStation(config, { pi: idle, claude: idle });
   server.server.listen(0, '127.0.0.1');
   t.after(() => server.close());
@@ -175,4 +267,47 @@ test('GET file-search answers the session\'s matches behind the host login, and 
   const moved = await search('indexer/traits.rs');
   assert.equal(moved.status, 403);
   assert.doesNotMatch(moved.body, new RegExp(base));
+});
+
+test('GET workspace-search answers the other workspaces\' matches behind the host login; the file routes then read that folder', linux, async t => {
+  const { workspace, put, id, cookie, fetchAll } = await station(t, [{ path: 'gmi-ws', name: 'gmi-ws' }]);
+  const gmi = join(workspace, 'gmi-ws');
+  await mkdir(join(gmi, '.repo', 'ieops-datachain', 'kv-indexer'), { recursive: true });
+  await writeFile(join(gmi, '.repo', 'ieops-datachain', 'kv-indexer', 'Cargo.toml'), '[package]\nname = "kv-indexer"\n');
+  await put('src/lib.rs');
+  const search = (path: string, headers: Record<string, string> = { cookie }, session = id) =>
+    fetchAll(`/api/sessions/${session}/workspace-search${query(path)}`, { headers });
+  const place = workspacePlaceId(gmi);
+  const found = await search('ieops-datachain/kv-indexer/Cargo.toml');
+  assert.equal(found.status, 200, found.body);
+  assert.deepEqual(JSON.parse(found.body), { path: 'ieops-datachain/kv-indexer/Cargo.toml', truncated: false,
+    matches: [{ workspace: place, name: 'gmi-ws', root: gmi, path: '.repo/ieops-datachain/kv-indexer/Cargo.toml' }] });
+  assert.deepEqual(JSON.parse((await search(join(gmi, 'README.md'))).body).matches, [{ workspace: place, name: 'gmi-ws', root: gmi, path: 'README.md' }]);
+  assert.deepEqual(JSON.parse((await search('/etc/passwd')).body).matches, []);
+  assert.equal((await search('Cargo.toml', {})).status, 401);
+  assert.equal((await search('Cargo.toml', { cookie }, 'missing')).status, 404);
+  // A workspace's place id reads files, not a session's searches.
+  assert.equal((await search('Cargo.toml', { cookie }, place)).status, 404);
+
+  // The files panel reads, downloads and saves below the workspace's folder by its place id.
+  const file = '.repo/ieops-datachain/kv-indexer/Cargo.toml';
+  const listing = await fetchAll(`/api/sessions/${place}/files${query('.repo/ieops-datachain')}`, { headers: { cookie } });
+  assert.equal(listing.status, 200, listing.body);
+  assert.deepEqual(JSON.parse(listing.body).entries.map((entry: { path: string }) => entry.path), ['.repo/ieops-datachain/kv-indexer']);
+  const preview = await fetchAll(`/api/sessions/${place}/file-preview${query(file)}`, { headers: { cookie } });
+  assert.equal(preview.status, 200, preview.body);
+  const { text, version, writable } = JSON.parse(preview.body);
+  assert.equal(text, '[package]\nname = "kv-indexer"\n');
+  assert.equal(writable, true);
+  const download = await fetchAll(`/api/sessions/${place}/file-download${query(file)}`, { headers: { cookie } });
+  assert.equal(download.status, 200);
+  assert.equal(download.body, text);
+  const saved = await fetchAll(`/api/sessions/${place}/file-text${query(file)}`, { method: 'PUT', body: '[package]\n',
+    headers: { cookie, origin, 'sec-fetch-site': 'same-origin', 'content-type': 'text/plain; charset=utf-8', 'if-match': `"${version}"` } });
+  assert.equal(saved.status, 200, saved.body);
+  // Still no way out: a path that climbs, an id no registered workspace has, a session route the id does not open.
+  assert.equal((await fetchAll(`/api/sessions/${place}/files${query('../project')}`, { headers: { cookie } })).status, 400);
+  assert.equal((await fetchAll(`/api/sessions/${workspacePlaceId(join(workspace, 'other'))}/files`, { headers: { cookie } })).status, 404);
+  assert.equal((await fetchAll(`/api/sessions/${place}/uploads?name=a.txt`, { method: 'POST', body: 'x',
+    headers: { cookie, origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream' } })).status, 404);
 });
