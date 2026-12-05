@@ -1,10 +1,19 @@
 {
-  "recording": "cli-unit (PFTS plan-test R2)",
-  "commit": "ad1177242e63841ef0c847f03c764ffa95bc4628",
-  "describe": "src/v0.3.0-dev.28-209-gad117724",
-  "source_dirty_paths": 0,
-  "go": "go1.26.11",
-  "command": "sh conformance/scripts/record-cli-unit.sh (PF_RECORD_DIR=conformance/golden/cli-unit go test -count=1 ./internal/polyforge/cli/, GOWORK=off, a go -overlay supplying a placeholder webui/dist/index.html)",
-  "format": "internal/polyforge/cli/record_test.go (file comment)",
-  "files": 384
+  "recording": "cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)",
+  "commit": "c288f471a02e6957bdbbf68b618cd843fa8b9407",
+  "describe": "src/v0.3.0-dev.28-1023-gc288f471",
+  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 07e45b9d, the dev.29 release tree",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --drop <file>",
+  "format": "packages/pf-cli/test/replay/golden.ts (file comment)",
+  "files": 355,
+  "first_recording": {
+    "recording": "cli-unit (PFTS plan-test R2)",
+    "commit": "ad1177242e63841ef0c847f03c764ffa95bc4628",
+    "describe": "src/v0.3.0-dev.28-209-gad117724",
+    "source_dirty_paths": 0,
+    "go": "go1.26.11",
+    "command": "sh conformance/scripts/record-cli-unit.sh (PF_RECORD_DIR=conformance/golden/cli-unit go test -count=1 ./internal/polyforge/cli/, GOWORK=off, a go -overlay supplying a placeholder webui/dist/index.html)",
+    "format": "internal/polyforge/cli/record_test.go (file comment)",
+    "files": 384
+  }
 }

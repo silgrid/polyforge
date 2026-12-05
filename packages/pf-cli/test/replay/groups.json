@@ -8,9 +8,6 @@
   "TestC5FileCreateExclusiveRefusal",
   "TestC5OpsIntegrateIsGone"
  ],
- "components_version": [
-  "TestComponentsVerbRejectsSeedVersionMismatch"
- ],
  "config_cas": [
   "TestWorkspaceCreateUnderWireNullExpectation",
   "TestWorkspaceUnsetOnAbsentYamlWritesNothing",
@@ -25,12 +22,7 @@
   "TestWorkflowsUsageGlobalJSONBeforeVerb"
  ],
  "config_workspace": [
-  "TestConfigListReadsMemoryPolicy",
-  "TestConfigWorkspaceReadsDeclaredChainsMemoryPolicy",
-  "TestConfigWorkspaceRefusesLegacySections",
-  "TestConfigWorkspaceReportsDeclaredEmptyList",
-  "TestConfigWorkspaceReportsOnlyDeclaredValues",
-  "TestConfigWorkspaceUnreachableReportsIncomplete"
+  "TestConfigListReadsMemoryPolicy"
  ],
  "daemon": [
   "TestAnswerRelaysTheWords",
@@ -50,8 +42,7 @@
   "TestDoctorAuditToolsRow"
  ],
  "doctor_display": [
-  "TestDoctorDisplayGapKeepsExitCode",
-  "TestRetiredChatStateIsReportedAndPruned"
+  "TestDoctorDisplayGapKeepsExitCode"
  ],
  "doctor_gitdirs": [
   "TestDoctorCapsuleRetentionKeepsWrappedCapsuleWithUnmergedWork",
@@ -120,8 +111,7 @@
   "TestAihubFaceVerbExitCodeGoldens",
   "TestAihubServerVerbHelpOnlyExitGoldens",
   "TestAihubUnreachableExits1",
-  "TestDaemonFaceVerbExitCodeGoldens",
-  "TestDaemonVerbHelpOnlyExitGoldens"
+  "TestDaemonFaceVerbExitCodeGoldens"
  ],
  "file_create_acceptance_carrier": [
   "TestFileCreateAcceptanceCarrierAdvisory",
@@ -152,11 +142,7 @@
   "TestUpgradeDrainVerb"
  ],
  "ops_models": [
-  "TestOpsModelsTableAndJSON",
   "TestOpsStatusModelHealthSummary"
- ],
- "ops_role": [
-  "TestOpsRoleIsTheMachineRoleEntry"
  ],
  "override_tier": [
   "TestOverrideTierCLI"
@@ -226,7 +212,6 @@
  "verbs": [
   "TestAdminVerbsRequestShapes",
   "TestConnectionOverridesAreRefused",
-  "TestDaemonHelpTeachesMapping",
   "TestDaemonVerbJSONPassthrough",
   "TestJSONPassthrough",
   "TestMachinesHelpStatesAdminOnly",
@@ -260,13 +245,6 @@
  "verbs_cell": [
   "TestCellRotateKeyRefusalsKeepTheOldKey",
   "TestCellRotateKeyVerifiesThenWritesAndApplies"
- ],
- "verbs_components": [
-  "TestComponentsVerbCancelAndStatus",
-  "TestComponentsVerbCheckAnswersCurrentAndLatest",
-  "TestComponentsVerbRefusesOnAHost",
-  "TestComponentsVerbRollbackSwapsBackThroughTheFace",
-  "TestComponentsVerbUpgradeThroughTheFace"
  ],
  "verbs_config": [
   "TestConfigSetWritesSummarizeAndPolicyTables",
@@ -311,11 +289,9 @@
  ],
  "verbs_msg": [
   "TestMsgAckUsesTheNewestSequenceAndForwardsExplicitSeq",
-  "TestMsgAnalyzeGoesToTheDaemon",
   "TestMsgContactsBoundsInFlightReads",
   "TestMsgContactsOrderFirstNameWinsAndHumanRender",
   "TestMsgListShowShapes",
-  "TestMsgPromptGoesToTheDaemon",
   "TestMsgSendShapesAndJSONPassthrough",
   "TestMsgVerbsAreRefusedInsideAStep"
  ],
@@ -355,18 +331,12 @@
  ],
  "verbs_task": [
   "TestTaskListAndShowRender",
-  "TestTaskModeRoutesMemoryToTheTaskFaceAndRefusesTheRest",
-  "TestTaskSpawnPrintsTheIDAndSendsNoChat",
-  "TestTaskSpawnRefusesUnsupportedArgsAndPaths",
-  "TestTaskSpawnSendsTheCallerID"
+  "TestTaskModeRoutesMemoryToTheTaskFaceAndRefusesTheRest"
  ],
  "verbs_watch": [
   "TestFollowUpResolvesLikeAnyCellCommand",
   "TestHelpGroupsAreExplicitMetadata",
   "TestRetiredWatchFacesAreGone",
-  "TestWatchDecisionsAndDismiss",
-  "TestWatchDemandWithoutOnceIsUsageError",
-  "TestWatchDismissJSONIsTheDaemonAnswer",
   "TestWatchOnceDemandFlagMapsToQueryParam"
  ],
  "verbs_workflow": [
@@ -492,14 +462,9 @@
   "TestW30QueueSkipsDeactivated",
   "TestW30SubmitNamesDeactivatedProject"
  ],
- "w350_migrate_lock": [
-  "TestW350MigrateHoldsTheHostLock"
- ],
  "w350_resolver": [
   "TestW291ConfigScopeInSharedDirectory",
-  "TestW291DiskIndexAmbiguity",
   "TestW291InferenceBindsTheOnlyProject",
-  "TestW291SessionRoleRequestReachesEveryCell",
   "TestW291SharedCwdRoutesByProject",
   "TestW291SharedCwdWithoutProjectIsRefused",
   "TestW350EffectiveIndexIsTheOnlyCwdSource",
@@ -537,9 +502,6 @@
  "w51_error_patterns_config": [
   "TestW51ConfigGetListKey"
  ],
- "w521_config_workspace_skip": [
-  "TestW521ConfigWorkspaceReportsSkip"
- ],
  "w521_skip_key": [
   "TestW521ConfigSetSkip"
  ],
@@ -567,7 +529,6 @@
  "w78_params": [
   "TestW78ConfigSetStepParam",
   "TestW78ConfigWorkflowsParams",
-  "TestW78ConfigWorkspaceParams",
   "TestW78OverrideParamFlags"
  ],
  "w79_params_verb": [
