@@ -1,7 +1,8 @@
 // contractblock.ts — Go: internal/polyforge/driver/contractblock.go (polyforge#286 dev.29 D2b): a capsule whose lane
-// snapshot targets a workflow contract version this station does not implement parks blocked with kind `contract`
-// — one write naming both versions and the upgrade section — and runs nothing (the start, D2c); a resume parks it
-// again (the wake, D2d); the watch face (E) renders the kind.
+// snapshot this station cannot run as it stands parks blocked with kind `contract` — one write naming why — and runs
+// nothing (the start, D2c); a resume parks it again (the wake, D2d); the watch face (E) renders the kind. The
+// snapshot targets another workflow contract version (the reason names both and the upgrade section), or (dev.30
+// PARKKEY) its only defects are keys this pf does not know — a newer pf claimed the work item before a rollback.
 
 import { readFile } from 'node:fs/promises';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
@@ -9,10 +10,10 @@ import { Execution } from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { CodeContractMissing, CodeContractVersion, ContractVersion, UpgradeSection, load } from '@polyforge/pf-core/workflow';
+import { CodeUnknownKey, ContractVersion, UpgradeSection, foreignSnapshot, load } from '@polyforge/pf-core/workflow';
 import { StatusBlocked, capsuleIDFor, marshalExecution } from '../state/index.ts';
 
-/** Go: BlockerKindContract — the blocked kind of a capsule whose lane snapshot targets another contract version. */
+/** Go: BlockerKindContract — the blocked kind of a capsule whose lane snapshot this station cannot run as it stands. */
 export const BlockerKindContract = 'contract';
 
 /** Go: contractReasonPrefix — starts the blocked reason of a contract block (contractBlocked recognizes it). */
@@ -27,21 +28,29 @@ export function contractBlocked(reason: string): boolean {
   return reason.startsWith(contractReasonPrefix);
 }
 
+/** unknownKeysShown bounds the unknown keys a contract block names (the hub note keeps 500 runes of the reason). */
+const unknownKeysShown = 3;
+
 /**
- * Go: snapshotContractMismatch — the contract block's reason when the lane snapshot at bundleDir targets a contract
- * version other than workflow.ContractVersion ("" when it does not).
+ * Go: snapshotContractMismatch — the contract block's reason when the lane snapshot at bundleDir cannot run here as
+ * it stands ("" when it can, or when its defects are not only unknown keys): it targets a contract version other
+ * than workflow.ContractVersion, or carries keys this pf does not know (foreignSnapshot).
  */
 export async function snapshotContractMismatch(bundleDir: string): Promise<string> {
-  const { lane, errors } = load(bundleDir);
-  for (const e of errors) {
-    if (e.code !== CodeContractMissing && e.code !== CodeContractVersion) continue;
-    const got = lane !== null ? lane.contract : 0;
+  const f = foreignSnapshot(load(bundleDir));
+  if (f === null) return '';
+  if (f.code === CodeUnknownKey) {
+    const more = f.keys.length - unknownKeysShown;
+    const keys = f.keys.slice(0, unknownKeysShown).join(', ') + (more > 0 ? ` and ${more} more` : '');
     return (
-      `${contractReasonPrefix}the capsule's lane snapshot targets workflow contract ${got}, this daemon implements contract ${ContractVersion} (${e.code}); ` +
-      `it cannot run here — see docs/upgrade.md, section ${gostd.goQuote(UpgradeSection)}`
+      `${contractReasonPrefix}the capsule's lane snapshot uses keys this pf (workflow contract ${ContractVersion}) does not know: ${keys} (${f.code}) — ` +
+      'a newer pf claimed the work item; it cannot run here: upgrade pf, or cancel the work item and file it again'
     );
   }
-  return '';
+  return (
+    `${contractReasonPrefix}the capsule's lane snapshot targets workflow contract ${f.contract}, this daemon implements contract ${ContractVersion} (${f.code}); ` +
+    `it cannot run here — see docs/upgrade.md, section ${gostd.goQuote(UpgradeSection)}`
+  );
 }
 
 /**

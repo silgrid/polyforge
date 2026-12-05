@@ -70,8 +70,9 @@ export async function wakeOf(capsuleDir: string, ex: capsule.Execution | null): 
     w.kind = WakeCleanupFailed;
     return w;
   }
-  // a park of the previous contract (made before the upgrade, whatever its reason): the claim the wake ends in would
-  // only park it `contract`, the message never reaching a step
+  // a park over a snapshot this pf cannot run (another contract — a park made before the upgrade —, or a newer pf's
+  // keys after a rollback; whatever its reason): the claim the wake ends in would only park it `contract`, the
+  // message never reaching a step
   const why = await capsuleContractMismatch(capsuleDir);
   if (why !== '') {
     w.kind = WakeCannotStart;
@@ -104,8 +105,9 @@ export function cannotStartRefusal(wi: string, w: Wake): string {
 }
 
 /**
- * Go: capsuleContractMismatch — the contract park's reason when the capsule's lane snapshot targets another
- * workflow contract ("" when it does not, or the snapshot cannot be found).
+ * Go: capsuleContractMismatch — the contract park's reason when the capsule's lane snapshot cannot run on this pf
+ * (snapshotContractMismatch: another workflow contract, or keys this pf does not know; "" when it can, or the
+ * snapshot cannot be found).
  */
 export async function capsuleContractMismatch(capsuleDir: string): Promise<string> {
   if (capsuleDir === '') return '';
