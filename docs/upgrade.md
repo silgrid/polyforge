@@ -2677,3 +2677,41 @@ removes none.
 
 Rolling back to dev.29 needs nothing: no stored shape or SQL changed. dev.29's
 deploy.sh prunes without asking and knows neither new flag.
+
+## v0.3.0, a just-removed AIHub can be added again; the v0.2 export reads the team AIHub; a submit and an unbind no longer cross (polyforge#286, dev.31)
+
+设置 › AIHub › 连接 refused to add an AIHub under the name of one removed
+a moment ago (still listed as removed) with 409 `此 AIHub 名称或地址已在注册表中。`;
+it is added again now, and pf restores the Cell over its kept state
+directory (which pf still refuses when that directory belongs to another
+AIHub). A listed name, or an address a listed Cell serves, is refused as
+before.
+
+The v0.2 export (`export-v02.mjs` 1.1.1) asked pf for `queue --limit
+1000`, which pf v0.2.4 and v0.3 both refuse, so every external-mode
+package said `hubQueried: false` and listed only the work items the old
+daemon still held. It asks for 200 now and lists the team AIHub's running,
+paused and blocked work items this machine worked on. A project's list
+that comes back at 200 rows may hold more: the package then says
+`hubQueried: false` and stderr names the list, and the import asks the
+team AIHub itself, as it always did for such a package. A package from
+1.1.0 imports as before.
+
+The host service lets at most 128 pf calls wait for a slot: one more is
+refused at once with 429 `主机正忙：已有 128 个 pf 调用在排队，请稍后重试。`.
+A memory or team-message read, a team-message read mark or group change,
+and a settings write whose page has gone leave pf's queue and never run,
+as the work-item reads already did. The work-item lists share a Cell's
+`pf ops status` for 5 s.
+
+Removing a Cell's last workspace is refused (`DAEMON-409`, naming `N
+submit(s) being queued`) while a submit or automatic claim is writing its
+queue entry, and a submit that passed its first check before the
+execution plane closed is refused `DAEMON-409 execution is disabled on
+this Cell: no workspace configured …` instead of waiting on a plane that
+never takes it.
+
+Rolling back to dev.30 needs nothing: no file, socket message or table
+changed. A dev.30 service queues every pf call again and reads the jobs
+anew for each list; a dev.30 station queues such a submit on the closed
+plane again, where it waits until a workspace is mapped.
