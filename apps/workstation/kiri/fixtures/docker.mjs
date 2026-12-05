@@ -29,6 +29,19 @@ const knownContainer = id => id === fixture.container || (stateful && Object.has
 // Stage 0 in a one-shot container: offline[image][command] = { code, stdout }, or a list of them answered in turn.
 const offlineCommand = args.includes('--entrypoint') && args.includes('/opt/polyforge/bootstrap/bundle.mjs');
 if (contextFlag !== '--context' || context !== 'kiri' || call.overridesPresent) process.exit(2);
+// start.mjs's handover of the volumes to root (handScript in a one-shot container, unnamed: `fail: 'run'` is about the
+// others): done unless `handed: false`, until a `hand` run that `handFail` does not fail (exit 1) records it in
+// `${calls}.handed`.
+if (args[0] === 'run' && args[args.indexOf('--entrypoint') + 1] === '/bin/sh' && args.at(-4) === 'hand') {
+  if (stateful && !state.images[args[args.indexOf('--entrypoint') + 2]]) process.exit(125);
+  const handed = fixture.handed !== false || existsSync(`${fixture.calls}.handed`);
+  if (!handed && args.at(-1) === 'hand') {
+    if (fixture.handFail) process.exit(1);
+    writeFileSync(`${fixture.calls}.handed`, '');
+  }
+  console.log(handed || args.at(-1) === 'hand' ? 'handed' : 'unhanded');
+  process.exit(0);
+}
 if (args[0] === fixture.fail) {
   process.stderr.write(`fixture docker diagnostic ${process.env.PF_STATION_PASSWORD ?? ''}\n`);
   process.exit(1);

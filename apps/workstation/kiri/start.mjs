@@ -24,11 +24,12 @@ const volumeTargets = Object.freeze({ state: '/var/lib/polyforge/station', works
 // Stage 0 in the image (workstation/boot/CONTRACT.md §I1.1), run with the image's own Node.
 const stage0 = ['/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs'];
 const entrypoint = '/opt/polyforge/bootstrap/enter-station.sh';
-// The host container runs privileged and is entered as root (dev.31), so enter-station.sh starts the container
-// engine's gate (engine-gate.mjs, Kiri inside the host) before it becomes the station user; that user is the image's
-// own node (1000:1000, base/Containerfile), so enter-station.sh rewrites neither passwd nor ownership and the state
-// volume keeps node's files. The one-shot stage 0 runs (offlineArgs) stay as they were: node, not privileged.
-const stationUser = '1000:1000';
+// The Mac's host user is root (dev.31), as an SSH-installed Linux host's (README 主机用户): the container runs
+// privileged and is entered as root with PF_STATION_USER=0:0, so enter-station.sh starts the container engine's gate
+// (engine-gate.mjs, Kiri inside the host) and stays root, with root's passwd home moved to HOME; IS_SANDBOX=1 lets
+// Claude Code bypass permissions as root. The volumes are Kiri's named volumes inside its VM, so nothing on macOS
+// becomes root's. The one-shot stage 0 runs (offlineArgs) are root too, not privileged.
+const stationUser = '0:0';
 // Every host image carries the base image's label (workstation/kiri/base/Containerfile); only those are collected.
 const baseLabel = 'ai.silgrid.polyforge.base=1';
 const hostLabel = 'ai.silgrid.polyforge.host=1';
@@ -286,11 +287,14 @@ async function writeHostImage(path, value) {
 
 // ---- stage 0 in a one-shot container and in the running one (workstation/boot/CONTRACT.md §I1.18) ----
 
-/** `docker run --rm --network none` of `image` with the state volume only, running stage 0 with `args`. */
+/**
+ * `docker run --rm --network none` of `image` with the state volume only, running stage 0 with `args` as the host user
+ * (the volume holds root's 0600 files).
+ */
 export function offlineArgs(image, args) {
-  return ['run', '--rm', '--network', 'none', '--init', '--platform', platform, '--pull', 'never',
+  return ['run', '--rm', '--network', 'none', '--init', '--user', stationUser, '--platform', platform, '--pull', 'never',
     '--mount', `type=volume,src=${volumes.state},dst=${volumeTargets.state}`,
-    '--entrypoint', entrypoint, image, ...stage0, ...args];
+    '--env', `PF_STATION_USER=${stationUser}`, '--entrypoint', entrypoint, image, ...stage0, ...args];
 }
 
 const lastLine = text => text.split('\n').filter(Boolean).at(-1) ?? '';
@@ -344,6 +348,67 @@ async function containerRunning(docker, container) {
   catch { return false; }
 }
 
+// ---- the volumes become the host user's (dev.31) ----
+
+/**
+ * Transition code (dev.31): before dev.31 the Mac's host user was the image's node (1000:1000), so an older volume
+ * holds node's files, and root's git refuses a repository another user owns ("dubious ownership"), root's ssh a
+ * ~/.ssh/config. Before a container runs, node's files in both volumes are handed to root once, as
+ * install-workstation.sh's hand_station hands station/ to a new host user: the workspace volume first, then the state
+ * volume's content, the state volume's own directory last. Its owner 0:0 marks the handover done, so one cut short
+ * (the app quit, the Mac lost power) is redone whole on the next start; chown is idempotent. The container engine's
+ * data (state/containers/home and lib: image layers keep their own owners) is left alone. Delete after the first
+ * formal v0.3.0 tag is released and every Mac that ran an earlier build has started once on dev.31 or later.
+ *
+ * `sh -c handScript hand STATE WORKSPACE MODE` prints `handed` (exit 0) once the state directory is 0:0; otherwise
+ * MODE `check` prints `unhanded` and MODE `hand` hands the files over, then prints `handed` — or `busy`, changing
+ * nothing, while a host runs on the volume (its stage 0 holds components/supervisor.lock, kiri/boot-station.sh) or
+ * another handover does.
+ */
+export const handScript = `set -eu
+state=$1 workspace=$2
+if [ "$(stat -c %u:%g "$state")" = 0:0 ]; then echo handed; exit 0; fi
+if [ "$3" = check ]; then echo unhanded; exit 0; fi
+mkdir -p "$state/components"
+exec 9>>"$state/components/supervisor.lock"
+flock --nonblock 9 || { echo busy; exit 0; }
+find "$workspace" -xdev -uid 1000 -exec chown -h 0:0 {} +
+find "$state" -xdev -mindepth 1 \\( -path "$state/containers/home" -o -path "$state/containers/lib" \\) -prune -o -uid 1000 -exec chown -h 0:0 {} +
+chown -h 0:0 "$state"
+echo handed
+`;
+// One handover walks both volumes: a large workspace takes minutes; past this the start fails and the next one goes on.
+const handTimeoutMs = 1_800_000;
+
+/** `docker run --rm --network none` of `image` as root with both volumes, running handScript in `mode`. */
+export function handArgs(image, mode) {
+  return ['run', '--rm', '--network', 'none', '--init', '--user', '0:0', '--platform', platform, '--pull', 'never',
+    ...Object.entries(volumeTargets).flatMap(([key, target]) => ['--mount', `type=volume,src=${volumes[key]},dst=${target}`]),
+    '--entrypoint', '/bin/sh', image, '-c', handScript, 'hand', volumeTargets.state, volumeTargets.workspace, mode];
+}
+
+/**
+ * Hands the volumes to root unless that is done (handScript). The app shows a line for the stderr line
+ * `kiri-start hand-volumes` (client/src/main/local-workstation.ts) and its own sentence for
+ * `kiri-start hand-volumes-failed`; a failure throws before any container runs on the volumes.
+ */
+async function handVolumes(docker, image) {
+  const run = async (mode, timeout) => {
+    try {
+      const { code, stdout } = await docker.result(handArgs(image, mode), timeout);
+      return code === 0 ? lastLine(stdout) : null;
+    } catch { return null; }
+  };
+  let answer = await run('check', 120_000);
+  if (answer === 'unhanded') {
+    process.stderr.write('kiri-start hand-volumes\n');
+    answer = await run('hand', handTimeoutMs);
+  }
+  if (answer === 'handed') return;
+  process.stderr.write('kiri-start hand-volumes-failed\n');
+  throw new Error('Could not hand the volumes to the host user (root); start again to go on with it.');
+}
+
 // ---- the container ----
 
 async function runLocal(docker, { imageId, origin, port, password, owner, aihubDefault }) {
@@ -351,7 +416,7 @@ async function runLocal(docker, { imageId, origin, port, password, owner, aihubD
   const container = await docker(['run', '--detach', '--rm', '--init', '--privileged', '--user', '0:0', '--name', containerName,
     '--label', hostLabel, '--platform', platform, '--pull', 'never', '--publish', `${host}:${port}:${containerPort}/tcp`,
     ...Object.entries(volumeTargets).flatMap(([key, target]) => ['--mount', `type=volume,src=${volumes[key]},dst=${target}`]),
-    '--env', `PF_STATION_ORIGIN=${origin}`, '--env', `PF_STATION_USER=${stationUser}`,
+    '--env', `PF_STATION_ORIGIN=${origin}`, '--env', `PF_STATION_USER=${stationUser}`, '--env', 'IS_SANDBOX=1',
     ...Object.keys(station).flatMap(key => ['--env', key]), imageId], station);
   if (!containerID.test(container)) throw new Error('Kiri did not return a container ID.');
   return container;
@@ -400,14 +465,16 @@ async function stopLocal(docker, container) {
 }
 
 /**
- * Runs `imageId` and passes the gate, or stops the container again and throws; the error's `ran` says whether a
- * container of this image ran on the volumes (a `docker run` that failed, e.g. on a running container of the same
- * name, did not).
+ * Hands the volumes to root (handVolumes), runs `imageId` and passes the gate, or stops the container again and
+ * throws; the error's `ran` says whether a container of this image ran on the volumes (a failed handover, or a
+ * `docker run` that failed, e.g. on a running container of the same name, did not).
  */
 async function launch(docker, options, imageId, gate) {
   let container;
-  try { container = await runLocal(docker, { ...options, imageId }); }
-  catch (error) { throw Object.assign(error, { ran: false }); }
+  try {
+    await handVolumes(docker, imageId);
+    container = await runLocal(docker, { ...options, imageId });
+  } catch (error) { throw Object.assign(error, { ran: false }); }
   try {
     const ports = await docker(['container', 'inspect', '--format', '{{json .NetworkSettings.Ports}}', container]);
     verifyPublish(JSON.parse(ports), options.port);
