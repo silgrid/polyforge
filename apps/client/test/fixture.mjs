@@ -725,6 +725,16 @@ function createMigrations(options = {}, startSession) {
   return { route, control, read };
 }
 
+/**
+ * The renderer as the Playwright web server built it (playwright.config.ts CLIENT_FIXTURE_ASSETS), for a spec's own
+ * fixture server: built once per run, before any spec, so no spec's hook builds it again.
+ */
+export function fixtureAssets() {
+  const assets = process.env.CLIENT_FIXTURE_ASSETS;
+  if (!assets) throw new Error('CLIENT_FIXTURE_ASSETS is not set: run the spec through playwright.config.ts, whose web server builds the renderer');
+  return assets;
+}
+
 export function createFixture({ tls, assets } = {}) {
   const makeServer = tls ? listener => httpsServer(tls, listener) : httpServer;
   let projectsHub; // 设置 → 项目 (createProjectsHub)
