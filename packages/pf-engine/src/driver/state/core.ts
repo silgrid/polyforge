@@ -139,6 +139,20 @@ export interface DriverCore {
   leaseReentry: boolean;
   /** the interval's hold cycles this driver made (memory-only across a restart) */
   leaseHolds: number;
+  /** the dispatch in flight, as its dispatch_ended event names it (null = none since the last end) */
+  dispatch: DispatchFacts | null;
+}
+
+/** One dispatch's facts from its start, for the dispatch_ended event at its end (polyforge#286 dev.31 FLEET). */
+export interface DispatchFacts {
+  step: string;
+  spawnN: number;
+  round: number;
+  harness: string;
+  model: string;
+  effort: string;
+  candidate: string;
+  startedAt: Date;
 }
 
 /** What newDriverCore needs; the rest of DriverCore starts at Go's zero value (as driver.go:381 New builds it). */
@@ -192,6 +206,7 @@ export function newDriverCore(init: DriverCoreInit): DriverCore {
     leaseHold: null,
     leaseReentry: false,
     leaseHolds: 0,
+    dispatch: null,
   };
 }
 
