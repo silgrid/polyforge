@@ -8,8 +8,8 @@ export type ErrorDetailProps = {
   children: ReactNode;
   /** The workstation's or pf's own wording, folded under 「详情」; omitted or equal to the sentence shows no fold. */
   detail?: string;
-  /** `alert` for a failure (default), `status` for a polite note. */
-  role?: 'alert' | 'status';
+  /** `alert` for a failure (default), `status` for a polite note, `note` for a reason beside a sentence that already announced it. */
+  role?: 'alert' | 'status' | 'note';
   className?: string;
 };
 

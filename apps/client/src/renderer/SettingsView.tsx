@@ -171,7 +171,8 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
         <PageNotices notices={[
           props.issues?.station ? { id: 'station', tone: 'error', role: 'note', content: props.issues.station } : undefined,
           ...row.notices?.(props) ?? [],
-          read && (read.loading || read.error) ? { id: 'read', tone: read.error ? 'error' : 'note',
+          // ReadState announces itself (an alert, or a status while it reads): the notice around it is no second alert.
+          read && (read.loading || read.error) ? { id: 'read', tone: read.error ? 'error' : 'note', role: 'note',
             content: <ReadState loading={read.loading} error={read.error} what="主机设置"
               onRetry={props.onRefreshSettings && (() => void props.onRefreshSettings?.())} /> } : undefined,
         ]} />

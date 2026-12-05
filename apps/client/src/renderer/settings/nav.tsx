@@ -108,9 +108,6 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   ] },
 ];
 
-/** A page no row lists yet, and the page an opening at it lands on until one does. */
-const unlisted: Partial<Record<SettingsPage, SettingsPage>> = {};
-
 /** The groups and pages listed for these props. */
 export function visibleNav(props: SettingsViewProps): SettingsNavGroup[] {
   return settingsNav.map(group => ({ ...group, pages: group.pages.filter(page => page.shown?.(props) ?? true) }))
@@ -119,13 +116,13 @@ export function visibleNav(props: SettingsViewProps): SettingsNavGroup[] {
 
 /** A remembered page's id, when the navigation knows it. */
 export function settingsPageOf(value: unknown): SettingsPage | undefined {
-  return typeof value === 'string' && (settingsNav.some(group => group.pages.some(page => page.id === value)) || value in unlisted)
+  return typeof value === 'string' && settingsNav.some(group => group.pages.some(page => page.id === value))
     ? value as SettingsPage : undefined;
 }
 
 /**
  * The row an opening at `page` lands on: that page when listed; one not listed for these props, the first listed page
- * of its group; one no row lists yet, the page standing in for it; nothing given, the first page.
+ * of its group; nothing given, the first page.
  */
 export function landingPage(page: SettingsPage | undefined, groups: readonly SettingsNavGroup[]): SettingsNavPage {
   const rows = groups.flatMap(group => group.pages);
@@ -133,6 +130,5 @@ export function landingPage(page: SettingsPage | undefined, groups: readonly Set
   if (listed) return listed;
   const group = settingsNav.find(item => item.pages.some(row => row.id === page));
   const sibling = group && groups.find(item => item.id === group.id)?.pages[0];
-  const standIn = page && unlisted[page];
-  return sibling ?? (standIn && rows.find(row => row.id === standIn)) ?? rows[0];
+  return sibling ?? rows[0];
 }

@@ -60,7 +60,7 @@ async function expectLeftOf(select: Locator, button: Locator) {
   expect(Math.abs(left.height - right.height)).toBeLessThanOrEqual(1);
 }
 
-/** What 「复制详情」 copies: navigator.clipboard.writeText is recorded on the page. */
+/** What a failure's 「详情 → 复制」 copies: navigator.clipboard.writeText is recorded on the page. */
 async function recordCopies(page: Page) {
   await page.evaluate(() => {
     const copies: string[] = [];
@@ -159,16 +159,17 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect(harnessOption(page, 'pi')).toContainText('安装失败');
   await page.getByRole('button', { name: '打开 Harness 设置', exact: true }).click();
   await expect(pi.getByRole('status')).toHaveText('安装失败');
-  await expect(pi.getByRole('alert')).toHaveText(reason);
+  await expect(pi.getByRole('alert').locator('> p')).toHaveText(reason);
   const copies = await recordCopies(page);
-  await pi.getByRole('button', { name: '复制详情', exact: true }).click();
+  await pi.getByText('详情', { exact: true }).click();
+  await pi.getByRole('button', { name: '复制', exact: true }).click();
   await expect(pi.getByText('已复制', { exact: true })).toBeVisible();
   expect(await copies()).toEqual([`${reason}\n${detail}`]);
   // After a failed install the page's 「刷新」 reads the installs again.
   const reads = (await harnessCalls(page, 'GET')).length;
   await checkButton.click();
   await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(reads + 1);
-  await expect(pi.getByRole('alert')).toHaveText(reason);
+  await expect(pi.getByRole('alert').locator('> p')).toHaveText(reason);
   expect(await harnessCalls(page, 'POST')).toHaveLength(2);
   await pi.getByRole('button', { name: '重试安装 Pi' }).click();
   await expect.poll(async () => (await harnessCalls(page, 'POST')).map(call => call.harness)).toEqual(['pi', 'claude', 'pi']);
@@ -374,7 +375,8 @@ test('keeps session creation available when an update fails and the old version 
   await expect(pi.getByRole('alert')).toHaveText('更新失败，当前版本仍可用。');
   await expect(pi.locator('.pf-settings-failure')).toContainText(reason);
   const copies = await recordCopies(page);
-  await pi.getByRole('button', { name: '复制详情', exact: true }).click();
+  await pi.getByText('详情', { exact: true }).click();
+  await pi.getByRole('button', { name: '复制', exact: true }).click();
   expect(await copies()).toEqual([`${reason}\n步骤：版本检查（期望 1.1.0）\n命令：~/.local/bin/pi --offline --version`]);
   await expect(pi.getByRole('button', { name: '重试安装 Pi' })).toHaveCount(0);
   await expect(update).toBeEnabled();
@@ -522,18 +524,19 @@ test('「已复制」 stays with the failure it copied: the other harness\'s fai
   await pi.getByRole('button', { name: '初始化 Pi', exact: true }).click();
   await expect(pi.getByRole('status')).toHaveText('安装中…');
   await finish(page, 'pi', 'Pi 安装失败。', undefined, 'Pi 的详情');
-  await expect(pi.getByRole('alert')).toHaveText('Pi 安装失败。');
+  await expect(pi.getByRole('alert').locator('> p')).toHaveText('Pi 安装失败。');
   await harnessButton(page, 'Claude Code').click();
   await claude.getByRole('button', { name: '初始化 Claude Code', exact: true }).click();
   await expect(claude.getByRole('status')).toHaveText('安装中…');
   await finish(page, 'claude', 'Claude Code 安装失败。', undefined, 'Claude Code 的详情');
-  await expect(claude.getByRole('alert')).toHaveText('Claude Code 安装失败。');
+  await expect(claude.getByRole('alert').locator('> p')).toHaveText('Claude Code 安装失败。');
   await harnessButton(page, 'Pi').click();
   const copies = await recordCopies(page);
-  await pi.getByRole('button', { name: '复制详情', exact: true }).click();
+  await pi.getByText('详情', { exact: true }).click();
+  await pi.getByRole('button', { name: '复制', exact: true }).click();
   await expect(pi.getByText('已复制', { exact: true })).toBeVisible();
   expect(await copies()).toEqual(['Pi 安装失败。\nPi 的详情']);
   await harnessButton(page, 'Claude Code').click();
-  await expect(claude.getByRole('alert')).toHaveText('Claude Code 安装失败。');
+  await expect(claude.getByRole('alert').locator('> p')).toHaveText('Claude Code 安装失败。');
   await expect(claude.getByText('已复制', { exact: true })).toHaveCount(0);
 });
