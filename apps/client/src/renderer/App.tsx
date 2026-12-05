@@ -146,8 +146,12 @@ const FileExplorer = lazyView(() => import('./FileExplorer.tsx').then(module => 
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
     <LoadState className="lazy-load-state" what="文件" failed={failed} />
   </aside>);
-// The 调试 panel (desktop: the top bar's icon; a phone: 设置 › 主机 › 调试), one mounted at a time.
-const DebugPanel = lazyView(() => import('./debug/DebugPanel.tsx').then(module => module.DebugPanel), pageState('调试'));
+// The 调试 panel (desktop: the top bar's icon; a phone: 设置 › 主机 › 调试), one mounted at a time. Its stand-in takes the
+// panel's place (the desktop's a fixed layer too), so loading it moves nothing.
+const DebugPanel = lazyView(() => import('./debug/DebugPanel.tsx').then(module => module.DebugPanel),
+  ({ variant }, failed) => <section className="debug-panel" data-variant={variant} aria-label={loadCopy.name('调试', failed)}>
+    <LoadState className="lazy-load-state" what="调试" failed={failed} />
+  </section>);
 const WorkstationDialog = lazyView(() => import('./settings/WorkstationDialog.tsx').then(module => module.WorkstationDialog),
   ({ onClose }, failed) => <LoadDialog view={WORKSTATION_COPY.dialog.addTitle} failed={failed} onClose={onClose} />);
 
