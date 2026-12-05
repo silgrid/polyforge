@@ -758,6 +758,19 @@ restart keeps the operator-paused record paused (no attach, no run) until
 `pf resume` is run again once the Cell admits it. Reads, `pf cancel`,
 `pf pause` and work already running (or recovering from a crash mid-run)
 are unaffected.
+`pf resume <id> --lane-version vN` (polyforge#286 dev.31) first moves a
+**blocked** work item's public-workflow lane pin to version `vN` of that
+workflow — AIHub's `POST /api/v1/work-items/<id>/repin` with the caller's
+own key, the same people as the blocked door; it records a
+`lane_repinned` event (old version → new) — and then resumes it as above,
+so the re-claim runs `vN`. Refused before anything is sent for a work item
+that is not blocked (its pin unchanged); AIHub refuses a pin that is not
+public (`CORE-409`), a version that does not exist (`CORE-404`) or equals
+the current one (`CORE-409`); an AIHub without the workflow registry is
+named too old. It is the one way to move a claimed work item's pin (the
+first claim freezes it); a step agent cannot reach it — the repin goes
+through the station's `/aihub` proxy, which refuses a step or task token
+(`DAEMON-403`).
 The shapes are the verbs' own fragments.
 
 ## `pf task` — one-shot task agents (the re-established #40)

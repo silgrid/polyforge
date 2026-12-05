@@ -311,6 +311,12 @@ step with no file of its own falls back to the shared
 — user lanes, `<workspace>/.polyforge/workflows/<name>/` — which the work
 items of its projects resolve beside the installed ones (never in place of
 one: [workflow contract](reference/workflow-contract.md#user-lanes)).
+A team shares a bundle as a public workflow: published to its AIHub, a
+version installed per project; a work item on it carries a pin to that
+version (written when it is bound to the lane, frozen by its first claim),
+and whichever machine claims it fetches the pinned version by its content
+hash into its own lane cache — a machine installs nothing itself
+([workflow contract](reference/workflow-contract.md#pinned-lanes-and-public-workflows)).
 Authoring a custom bundle is
 [bundles: the bundle-authoring chapter](bundles.md).
 
@@ -1038,7 +1044,10 @@ is a work item like any other (`pf watch <batch> --once`,
 The act of taking a queued work item for execution: `pf submit <id>`
 asks the local daemon to claim it, which clones the capsule from
 aihub's revision chain, restores progress, and starts (or resumes) the
-driver. One live session holds a work item at a time; a dead or stuck
+driver. The claim runs the lane the work item's pin names (a public
+workflow's pinned version, fetched by hash if this machine lacks it);
+a machine that cannot carry it refuses the claim and the work item stays
+queued. One live session holds a work item at a time; a dead or stuck
 holder is fenced by ending its session, after which any machine claims
 the work item again with a plain submit.
 
