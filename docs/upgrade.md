@@ -3726,3 +3726,43 @@ overwrite a newer success.
 The host is unchanged: nothing to do on it. The app ships in the same APK as
 this release's other Android changes. Rolling back to the dev.30 app brings
 the old list back; nothing stored changes.
+
+## v0.3.0, a host health check in Settings, and system packages installed into the host container on demand (polyforge#286, dev.31)
+
+设置 → 主机 → 健康检查 (after 此主机) checks the host on a click. The host
+runs the Bundle's own `pf --json doctor` — the same checks `pf doctor` gives
+in a terminal, which stays as it was — and asks the origins its installs
+download from once (the Ubuntu archive or USTC's mirror, Harness's npm
+registry, GitHub, the update channel). The page lists doctor's rows together
+with what the other settings pages already know (system packages, the host
+image, the built-in AIHub, the container engine, remote access): 需要处理
+first, each with a Chinese title, one sentence and its fix — a page to open,
+全部重装, or a `pf doctor --prune-…` command to copy — and doctor's own words
+under 详情. New routes `GET/POST /api/host/health` and
+`GET/POST /api/host/system-packages`, a host login only; a step agent cannot
+reach them.
+
+设置 → 主机 → 开发环境 → 系统软件包 installs Ubuntu packages (Debian package
+names) with apt-get into the host container itself, not onto the data
+volume: after the container is rebuilt (an image upgrade, a reinstall — a
+Bundle update does not rebuild it) they are gone. The names asked for, and the
+switch 「主机启动后自动重装」, stay in `station/system-packages.json` on the
+state volume. With the switch on (the default) the host, once it has started,
+reinstalls in the background what the list names and the container lacks —
+never on the start's path, no part of its health gate, one attempt; a failure
+(offline: `apt-get update --error-on=any` fails) shows on that page and in
+健康检查, and 全部重装 retries. The sources follow 开发环境's 下载源 (国内镜像:
+mirrors.ustc.edu.cn; 官方源: archive/security.ubuntu.com, ports.ubuntu.com on
+arm64), signed by the image's Ubuntu keyring. Only a host that runs as root
+installs (a Linux host whose installer ran as root; the Mac's own host once it
+runs as root). On another the page says how to switch: rerun the installer as
+root — logged in as root, not through sudo — with the same `--data-dir` and
+`--upgrade`; `station/` is handed to root once, sessions and data stay. There
+is no privilege helper. The image is unchanged (base level 4 keeps
+build-essential; it may leave the base image only once system packages are
+proven on both architectures, the hosts that compile run as root, and a
+release rebuilds B anyway — then as a new level, saying so here).
+
+Rolling back to a dev.30 Bundle: `station/system-packages.json` is left on the
+volume and not read; packages already installed stay until the container is
+rebuilt; the two pages and routes go with the Bundle.
