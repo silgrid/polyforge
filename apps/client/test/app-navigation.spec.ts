@@ -152,6 +152,32 @@ test('the host, pane, rail and terminal menus close on Esc (focus back on the bu
   }
 });
 
+// Owner 12-05 (dev30-backlog §3): the sidebar's top block is as tall as the toolbar and the session tab bar together, so
+// its bottom line continues the tab bar's; one interface font size up keeps them together.
+test('the sidebar\'s top block ends where the session tab bar ends, at the default and a larger interface font', async ({ page }, testInfo) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const bottom = async (selector: string) => { const box = (await page.locator(selector).first().boundingBox())!; return box.y + box.height; };
+  for (const step of ['default', 'larger'] as const) {
+    if (step === 'larger') {
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.style.setProperty('--pf-ui-scale', String(Number(getComputedStyle(root).getPropertyValue('--pf-ui-scale') || 1) + 1 / 12));
+      });
+    }
+    const brand = await bottom('.shell-brand');
+    const tabs = await bottom('.conversation-pane[data-selected="true"] .pane-tabbar');
+    expect(Math.abs(brand - tabs), step).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath(`rail-top-${step}.png`), clip: { x: 0, y: 0, width: 760, height: 160 } });
+  }
+  // A phone-wide window: the sidebar is a drawer over the page, its top block still ending on the tab bar's line.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await expect(rail(page)).toBeVisible();
+  expect(Math.abs(await bottom('.shell-brand') - await bottom('.conversation-pane[data-selected="true"] .pane-tabbar'))).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath('rail-top-390.png'), clip: { x: 0, y: 0, width: 390, height: 160 } });
+});
+
 test('sidebar plus opens a tab directly in the selected pane and preserves navigation ownership', async ({ page }) => {
   await signIn(page);
   const dialog = page.getByRole('dialog');
