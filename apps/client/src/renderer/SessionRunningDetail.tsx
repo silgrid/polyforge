@@ -7,6 +7,7 @@ import { SessionIcon } from './SessionIcon.tsx';
 import { agentLabel, toolStateLabel, toolTitle } from './SessionTools.tsx';
 import { elapsed, fullLog, logLimit, mergeLog } from './session-running.ts';
 import type { LogRange } from './session-running.ts';
+import { useNow } from './session-time.ts';
 import { call } from './transport.ts';
 import { WorktreePanel } from './SubagentWorktree.tsx';
 import './session-running-detail.css';
@@ -247,7 +248,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, task
   const running = task.status === 'running';
   const agent = task.kind === 'agent';
   const target = { key: connectionKey, id: sessionId, taskId: task.taskId };
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow(1_000, running);
   const [endedAt, setEndedAt] = useState<number>();
   const [profile, setProfile] = useState<string>();
   const [transcript, setTranscript] = useState<BackgroundTranscript>();
@@ -263,9 +264,6 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, task
       return;
     }
     setEndedAt(undefined);
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
   }, [running]);
 
   // Focus moves into the drawer when it opens and back to the opener when it closes.
