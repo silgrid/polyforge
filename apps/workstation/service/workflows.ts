@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { Adapter, HostToolsLaunch } from './adapters/types.ts';
 import { HttpError, json, readJson, record } from './http.ts';
@@ -10,7 +11,10 @@ import { projectOf, readWhoami, whoamiOf } from './projects.ts';
 import { projectsGet } from '@polyforge/pf-cli/verbs/admin';
 import { registryAbsent } from '@polyforge/pf-core/aihub';
 import type { api } from '@polyforge/pf-core/contract';
+import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
 import { asPfError } from '@polyforge/pf-core/errors';
+import { confirmLaneRelaxations, relaxationKey, unconfirmedRelaxations } from '@polyforge/pf-core/workflow';
+import { stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import type { CliContext } from '@polyforge/pf-cli/kernel';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import {
@@ -68,6 +72,8 @@ const publishTimeoutMs = 60_000;
 const queuePages = 5;
 /** A Cell's profile name (pf-core validName). */
 const profilePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** A work item named in a request: its wi_ ID or its slug (<project>#<n>). */
+const workRefPattern = /^(?:wi_[A-Za-z0-9]{1,64}|[A-Za-z0-9][A-Za-z0-9_.-]{0,127}#[1-9]\d{0,9})$/;
 /** A public workflow's tombstone status and its two scopes (api/workflows.go). */
 const WorkflowDeleted = 'deleted';
 const ScopeGlobal = 'global';
@@ -781,6 +787,60 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     });
   }
 
+  // ---- confirming a pinned public version's looser access on this host (OD-AM15) ----
+
+  /**
+   * A work item's pinned public version as this host judges it: its looser keys (`<step>.<key>=<value>`) and those this
+   * host has not confirmed — a claim here ends the work item blocked until they are. No public pin: nothing to confirm.
+   */
+  async function laneConfirmation(profile: string, wi: string, cwd: string) {
+    if (!workRefPattern.test(wi)) throw notFound('工单不存在。');
+    return onHub('workflows confirm', profile, cwd, async cli => {
+      const hub = await cli.aihub();
+      const pin = (await hub.getWorkItem(wi)).lane_pin;
+      if (!pin || pin.source !== 'public' || !pin.version || !pin.hash) return { wi, status: '', pin: null, looser: [] as string[], unconfirmed: [] as string[] };
+      const root = await stationWorkflowsDir(cli);
+      if (root === null) throw new Error('主机没有给出内置工作流目录，无法判断放宽项。');
+      const read = await readPublicVersion(hub, { name: pin.name, version: pin.version });
+      if (read.version.content_hash !== pin.hash) throw new Error(`${pin.name}@v${pin.version} 的内容与工单钉住的不符。`);
+      const stage = await mkdtemp(join(tmpdir(), 'pf-confirm-'));
+      let looser: string[];
+      try {
+        const dir = join(stage, pin.name);
+        await writeFiles(dir, textsOf(read.files));
+        looser = (judgeLane(dir, root).summary?.looser ?? []).map(relaxationKey);
+      } finally { await rm(stage, { recursive: true, force: true }); }
+      return { wi, pin: { name: pin.name, version: pin.version, hash: pin.hash }, looser,
+        unconfirmed: await unconfirmedRelaxations(dataDir(userHomeDir()), pin.hash, looser) };
+    }, judgeTimeoutMs).catch(error => { throw hubError(error, '无法读取工单钉住的工作流'); });
+  }
+
+  /**
+   * 确认并继续: records the keys of the pinned version on this host (never in AIHub; the version reviewed is the one
+   * still pinned, else 409 `stale-preview`), then resumes the blocked work item.
+   */
+  async function confirmLane(input: Data, cwd: string) {
+    const profile = profileOf(input.profile);
+    if (typeof input.wi !== 'string') throw notFound('工单不存在。');
+    const wi = input.wi;
+    const current = await laneConfirmation(profile, wi, cwd);
+    const keys = Array.isArray(input.keys) ? input.keys.filter((key): key is string => typeof key === 'string') : [];
+    if (!current.pin || input.hash !== current.pin.hash || !keys.length || keys.some(key => !current.looser.includes(key))) {
+      throw refuse(409, 'stale-preview', '工单钉住的版本或它的放宽项变了，请刷新后重新确认。', { confirmation: current });
+    }
+    const pin = current.pin;
+    await pf.local('workflows confirm', { cwd }, () => confirmLaneRelaxations(dataDir(userHomeDir()), { hash: pin.hash, name: pin.name, version: pin.version, keys,
+      by: 'host page' }), { timeoutMs: judgeTimeoutMs }).catch(error => { throw hubError(error, '没有记下确认', true); });
+    const resumed = await settled(resumeBlocked(profile, wi, cwd));
+    broadcast({ type: 'workflows', profile, lane: pin.name, change: 'confirmed' });
+    return { ok: true, wi, confirmed: keys, resumed: !(resumed instanceof PfRefusal), ...(resumed instanceof PfRefusal ? { resumeError: resumed.reason() } : {}) };
+  }
+
+  /** Resumes a blocked work item (pf resume): TODO decided by main — see handoff. */
+  async function resumeBlocked(profile: string, wi: string, cwd: string): Promise<unknown> {
+    throw new PfRefusal('resume', { detail: `请运行 pf resume ${wi}`, declined: true });
+  }
+
   // ---- one-time migration of the lanes dev.30's editor published (transition code) ----
 
   /**
@@ -1435,6 +1495,16 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
         return reply(200, await uninstall(query, cwd));
       }
       throw new HttpError(405, 'Method not allowed.');
+    }
+    // 确认并继续: a blocked work item's pinned public version, its looser access confirmed on this host, then resumed.
+    if (path === '/api/workflow-confirmations') {
+      const cwd = url.searchParams.has('workspace') ? workspaceOf(url) : state;
+      if (method === 'GET') return reply(200, await laneConfirmation(profileOf(url.searchParams.get('profile')), url.searchParams.get('wi') ?? '', cwd));
+      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+      needOrigin();
+      const input = await readJson(req, 8192);
+      verify();
+      return reply(200, await confirmLane(input, typeof input.workspace === 'string' ? registeredWorkspace(input.workspace) : state));
     }
     // The one-time migration of a lane dev.30's editor published (transition code: goes with editorPublished).
     if (path === '/api/workflow-migrations') {

@@ -616,6 +616,38 @@ test('a step looser than the default access (OD-AM15): a clone and an install ar
   assert.deepEqual([...f.registry.installs.values()].map(row => [row.name, row.version]), [['net-x', 1]]);
 });
 
+test('确认并继续: a blocked work item\'s pinned public version names the looser keys this host has not confirmed; confirming records them here', async t => {
+  const f = await fixture(t);
+  const open = { 'workflow.yaml': yaml('net-x', '    access: { network: open }\n'), 'steps/work.md': definition('work', 'Fetch.') };
+  const hash = f.registry.seed('net-x', open, 'usr_other').content_hash;
+  const item = (wi: string, pin: unknown) => ({ id: wi, slug: `app#${wi.slice(-1)}`, seq: 1, project: 'app', goal: 'g', status: 'blocked', priority: 'normal',
+    reporter: 'usr_owner', bundle_name: 'net-x', created_at: '2026-12-05T00:00:00Z', updated_at: '2026-12-05T00:00:00Z', lane_pin: pin });
+  f.station.hub('GET', '/api/v1/work-items/{wi}', req => {
+    const wi = req.path.split('/')[4];
+    return ok(wi === 'wi_built1' ? item(wi, { source: 'builtin', name: 'develop' }) : item(wi, { source: 'public', name: 'net-x', version: 1, hash }));
+  });
+  const read = (wi: string) => f.served.raw(`/api/workflow-confirmations?profile=cell-a&wi=${wi}`);
+  const first = await read('wi_pub1');
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.deepEqual([first.body.pin, first.body.looser, first.body.unconfirmed],
+    [{ name: 'net-x', version: 1, hash }, ['work.network=open'], ['work.network=open']]);
+  assert.deepEqual((await read('wi_built1')).body.pin, null);
+  assert.equal((await read(encodeURIComponent('not a ref'))).status, 404);
+
+  const confirm = (body: Record<string, unknown>, headers: Record<string, string> = { origin }) =>
+    f.served.raw('/api/workflow-confirmations', { method: 'POST', headers, body: { profile: 'cell-a', wi: 'wi_pub1', hash, keys: ['work.network=open'], ...body } });
+  assert.equal((await confirm({}, {})).status, 403);
+  assert.equal((await confirm({ hash: 'sha256:' + '0'.repeat(64) })).body.code, 'stale-preview');
+  assert.equal((await confirm({ keys: ['other.network=open'] })).body.code, 'stale-preview');
+  const done = await confirm({});
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual(done.body.confirmed, ['work.network=open']);
+  // Recorded on this host (the Host data dir), never in AIHub: nothing is left to confirm.
+  const record = JSON.parse(await readFile(join(f.station.env.POLYFORGE_DATA_DIR, 'lane-confirmations.json'), 'utf8'));
+  assert.deepEqual(record.confirmed.map((row: Data) => [row.hash, row.name, row.version, row.keys, row.by]), [[hash, 'net-x', 1, ['work.network=open'], 'host page']]);
+  assert.deepEqual((await read('wi_pub1')).body.unconfirmed, []);
+});
+
 test('the migration offers the local lanes dev.30\'s editor published, reading its history only, and publishes and installs one once', async t => {
   const f = await fixture(t);
   const history = join(f.state, 'workflows', 'history', sha(f.ws).slice(0, 16));
