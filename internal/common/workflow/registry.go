@@ -42,7 +42,7 @@ var laneKeys = map[string]keySpec{
 	"resume_reset":      {Type: "string: the step id an owner-resumed epic's changed-children marker resets the lane to — required when the lane declares epic, refused without it, and it must name a step of this lane (WFC-112 otherwise)", Schema: pattern(idPattern.String())},
 	"landing_lock":      {Type: "map {enter, exit} (default none): the lane-declared landing-lock interval — the closed step range in which the daemon holds the server landing lease of the ticket's repositories at its target branch, acquired before the enter step first dispatches and released when the exit step is done or the workflow leaves the interval; enter is the re-entry point after a release", Schema: object(landingLockKeys)},
 	"exclusive":         {Type: "bool (default false): one unfinished work item per project on the lane — a create on it reaches aihub exclusive, refused while another is not wrapped, failed or canceled", Schema: jsonSchema{"type": "boolean"}},
-	"defaults":          {Type: "map {model_candidates, tiers}", Schema: object(defaultsKeys)},
+	"defaults":          {Type: "map {model_candidates, tiers, access}", Schema: object(defaultsKeys)},
 	"steps":             {Type: "[]step, required, non-empty", Required: true, Schema: jsonSchema{"type": "array", "minItems": 1, "items": object(stepKeys)}},
 }
 
@@ -60,6 +60,7 @@ var landingLockKeys = map[string]keySpec{
 
 // defaultsKeys is the closed key set of `defaults`.
 var defaultsKeys = map[string]keySpec{
+	"access":           {Type: "map {files, network, deny} (default none): every step's access key the step does not declare itself", Schema: object(accessKeys)},
 	"model_candidates": {Type: "[]<harness>:<model>[:<effort>]", Schema: candidates()},
 	"tiers":            {Type: "map <tier> -> []<harness>:<model>[:<effort>]; the table a step's model_tier names", Schema: jsonSchema{"type": "object", "propertyNames": pattern(idPattern.String()), "additionalProperties": candidates()}},
 }
@@ -69,6 +70,7 @@ var defaultsKeys = map[string]keySpec{
 // contract 4): what it reads, checks and hands off is its definition's
 // and its skill's text, not a key.
 var stepKeys = map[string]keySpec{
+	"access":           {Type: "map {files, network, deny} (default none): the step's tool surface — each key from the nearest layer that declares it: this map, else defaults.access, else the built-in default (files any, network off, no deny); autonomy, confirm and enforce are a session's keys (WFC-112 with the rewrite)", Schema: object(accessKeys)},
 	"id":               {Type: "string, required, ^[a-z][a-z0-9-]{0,39}$, unique", Required: true, Schema: pattern(idPattern.String())},
 	"gate":             {Type: "bool", Schema: jsonSchema{"type": "boolean"}},
 	"on_fail":          {Type: "map {target}, gate only", Schema: object(onFailKeys)},
@@ -118,6 +120,37 @@ var (
 		"locks":     {Type: "[]merge: the task repos' per-repo merge locks", Schema: jsonSchema{"type": "array", "items": jsonSchema{"enum": []string{LockMerge}}, "uniqueItems": true}},
 	}
 )
+
+// accessKeys is the closed key set of `access` (a step's and
+// `defaults.access`; auth-model §4.1): the three keys a step may declare.
+// The values are @polyforge/harness/access's (its loader test holds the
+// sets equal); the step compiler there turns the composed map into the
+// harness's arguments.
+var accessKeys = map[string]keySpec{
+	"files":   {Type: "any|workspace|read-only (the built-in default any): where the step's file tools may write — workspace: inside its capsule; read-only: never under the capsule's repos/ (artifacts/ stays writable); a shell command goes around it", Schema: jsonSchema{"enum": AccessFilesScopes}},
+	"network": {Type: "open|off (the built-in default off): open offers the step its harness's web tools (Claude's WebFetch and WebSearch; Pi has none); the model endpoint is no network here, and a shell reaches the network either way", Schema: jsonSchema{"enum": AccessNetworkValues}},
+	"deny":    {Type: "[]push|destructive|install|cmd:<glob>, each at most once (default none): the actions refused with a reason — a built-in action class or a command glob (`*` its only wildcard, matched command segment by segment; the glob trimmed and its blank runs folded to one space); a layer's list replaces the next layer's whole", Schema: jsonSchema{"type": "array", "items": jsonSchema{"anyOf": []jsonSchema{{"enum": AccessActionClasses}, pattern(`^cmd:.*\S`)}}, "uniqueItems": true}},
+}
+
+// The access values: the files scopes, the network values, the built-in
+// action classes and the prefix of a command-glob action.
+var (
+	AccessFilesScopes   = []string{"any", "workspace", "read-only"}
+	AccessNetworkValues = []string{"open", "off"}
+	AccessActionClasses = []string{"push", "destructive", "install"}
+)
+
+// AccessCmdPrefix starts a command-glob action (`cmd:<glob>`).
+const AccessCmdPrefix = "cmd:"
+
+// AccessSessionOnlyHints are the authorization keys only a session takes,
+// each with the rewrite a step declaring it is refused with (WFC-112): a
+// step runs unattended, and phase 2 gives a step no hard isolation.
+var AccessSessionOnlyHints = map[string]string{
+	"autonomy": "autonomy is a session's key, not a step's: a step runs unattended and asks nobody before it acts — delete it (to keep a step from an action, list the action in deny)",
+	"confirm":  "confirm is a session's key, not a step's: a step runs unattended and nobody answers a confirmation — move its actions to deny, or delete it",
+	"enforce":  "enforce is a session's key, not a step's: a step has no hard isolation (the isolated worker runs no shell, and a step needs one) — delete it; files and network hold a step's file and web tools only",
+}
 
 // The resources values. LockBar is no value of contract 4: the loader
 // refuses it with its rewrite, LockBarRemovedHint.
@@ -293,16 +326,23 @@ func keySets() []keySet {
 		{"fast_check_proof", fastCheckProofKeys},
 		{"facts_proof", fastCheckProofKeys},
 		{"on_fail", onFailKeys}, {"resources", resourcesKeys}, {"hub", hubKeys},
-		{"budget", budgetKeys}, {"definition", defKeys}, {"skill", skillKeys},
+		{"access", accessKeys}, {"budget", budgetKeys}, {"definition", defKeys}, {"skill", skillKeys},
 	}
 }
 
 // enumValues answers the closed values a key's schema allows: its enum,
-// or its array items' enum (none when its values are open).
+// or its array items' enum, an anyOf's enums among them (access.deny: the
+// action classes beside the open cmd: glob); none when its values are
+// open.
 func enumValues(s jsonSchema) []string {
 	if items, ok := s["items"].(jsonSchema); ok {
 		s = items
 	}
 	vs, _ := s["enum"].([]string)
+	alts, _ := s["anyOf"].([]jsonSchema)
+	for _, a := range alts {
+		more, _ := a["enum"].([]string)
+		vs = append(vs, more...)
+	}
 	return vs
 }

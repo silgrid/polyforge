@@ -131,13 +131,37 @@ export const landingLockKeys = new Map<string, KeySpec>([
   ["exit", spec("string, required: the same step or a later one, the interval's last step", true, pattern(idPatternSrc))],
 ]);
 
+/** The access values: the files scopes, the network values, the built-in action classes (harness/access's sets). */
+export const AccessFilesScopes: readonly string[] = ['any', 'workspace', 'read-only'];
+export const AccessNetworkValues: readonly string[] = ['open', 'off'];
+export const AccessActionClasses: readonly string[] = ['push', 'destructive', 'install'];
+
+/** AccessCmdPrefix starts a command-glob action (`cmd:<glob>`). */
+export const AccessCmdPrefix = 'cmd:';
+
+/** AccessSessionOnlyHints: the authorization keys only a session takes, each with the rewrite a step declaring it is refused with (WFC-112). */
+export const AccessSessionOnlyHints: ReadonlyMap<string, string> = new Map([
+  ["autonomy", "autonomy is a session's key, not a step's: a step runs unattended and asks nobody before it acts — delete it (to keep a step from an action, list the action in deny)"],
+  ["confirm", "confirm is a session's key, not a step's: a step runs unattended and nobody answers a confirmation — move its actions to deny, or delete it"],
+  ["enforce", "enforce is a session's key, not a step's: a step has no hard isolation (the isolated worker runs no shell, and a step needs one) — delete it; files and network hold a step's file and web tools only"],
+]);
+
+/** accessKeys: the closed key set of `access` (a step's and `defaults.access`; auth-model §4.1). */
+export const accessKeys = new Map<string, KeySpec>([
+  ["files", spec("any|workspace|read-only (the built-in default any): where the step's file tools may write — workspace: inside its capsule; read-only: never under the capsule's repos/ (artifacts/ stays writable); a shell command goes around it", false, {"enum": AccessFilesScopes})],
+  ["network", spec("open|off (the built-in default off): open offers the step its harness's web tools (Claude's WebFetch and WebSearch; Pi has none); the model endpoint is no network here, and a shell reaches the network either way", false, {"enum": AccessNetworkValues})],
+  ["deny", spec("[]push|destructive|install|cmd:<glob>, each at most once (default none): the actions refused with a reason — a built-in action class or a command glob (`*` its only wildcard, matched command segment by segment; the glob trimmed and its blank runs folded to one space); a layer's list replaces the next layer's whole", false, {"type": "array", "items": {"anyOf": [{"enum": AccessActionClasses}, pattern("^cmd:.*\\S")]}, "uniqueItems": true})],
+]);
+
 export const defaultsKeys = new Map<string, KeySpec>([
+  ["access", spec("map {files, network, deny} (default none): every step's access key the step does not declare itself", false, object(accessKeys))],
   ["model_candidates", spec("[]<harness>:<model>[:<effort>]", false, candidates())],
   ["tiers", spec("map <tier> -> []<harness>:<model>[:<effort>]; the table a step's model_tier names", false, {"type": "object", "propertyNames": pattern(idPatternSrc), "additionalProperties": candidates()})],
 ]);
 
 /** stepKeys: the closed key set of one `steps` entry. */
 export const stepKeys = new Map<string, KeySpec>([
+  ["access", spec("map {files, network, deny} (default none): the step's tool surface — each key from the nearest layer that declares it: this map, else defaults.access, else the built-in default (files any, network off, no deny); autonomy, confirm and enforce are a session's keys (WFC-112 with the rewrite)", false, object(accessKeys))],
   ["id", spec("string, required, ^[a-z][a-z0-9-]{0,39}$, unique", true, pattern(idPatternSrc))],
   ["gate", spec("bool", false, {"type": "boolean"})],
   ["on_fail", spec("map {target}, gate only", false, object(onFailKeys))],
@@ -173,7 +197,7 @@ export const laneKeys = new Map<string, KeySpec>([
   ["resume_reset", spec("string: the step id an owner-resumed epic's changed-children marker resets the lane to — required when the lane declares epic, refused without it, and it must name a step of this lane (WFC-112 otherwise)", false, pattern(idPatternSrc))],
   ["landing_lock", spec("map {enter, exit} (default none): the lane-declared landing-lock interval — the closed step range in which the daemon holds the server landing lease of the ticket's repositories at its target branch, acquired before the enter step first dispatches and released when the exit step is done or the workflow leaves the interval; enter is the re-entry point after a release", false, object(landingLockKeys))],
   ["exclusive", spec("bool (default false): one unfinished work item per project on the lane — a create on it reaches aihub exclusive, refused while another is not wrapped, failed or canceled", false, {"type": "boolean"})],
-  ["defaults", spec("map {model_candidates, tiers}", false, object(defaultsKeys))],
+  ["defaults", spec("map {model_candidates, tiers, access}", false, object(defaultsKeys))],
   ["steps", spec("[]step, required, non-empty", true, {"type": "array", "minItems": 1, "items": object(stepKeys)})],
 ]);
 
