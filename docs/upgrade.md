@@ -2901,3 +2901,34 @@ Rolling back to dev.30 needs nothing: release directories and
 installed this way like any other; it downloads all four ZIPs again on its
 next upgrade and ignores the proxy variables. A host image built before
 dev.31 keeps its stage 0, which installs a first Bundle without the proxy.
+
+## v0.3.0, a dev server inside the host opens at `/preview/<port>/` (polyforge#286, dev.31)
+
+The host page previews what an agent builds. Nothing to do on upgrade: no
+setting, no on-disk shape and no SQL changed, and the HTTPS front (Caddy),
+对外访问 (`tailscale serve`) and the Mac app need no change, since the
+preview rides the host's own address.
+
+- **`/preview/<port>/…` on the host** forwards to a server listening on
+  that TCP port inside the host, WebSocket (hot reload) included, after the
+  host login. Refused: ports below 1024, the host's own services (30141,
+  8420, the station's own port and anything the station process listens
+  on) and a listener of another user than the host service's. The path is
+  forwarded with its prefix, so the dev server must serve under the base
+  `/preview/<port>/` (Vite `--base /preview/<port>/`); one that cannot
+  take a base does not load there. An upload through it is held to the
+  host's 30 s request timeout; an answer or a WebSocket is not.
+- **The page**: 「预览」 under the left rail's AIHub (in the drawer on a
+  phone) lists the ports with their command and folder and opens one in a
+  new tab; a reply's `/preview/<port>/` and a dev server's
+  `http://localhost:<port>/preview/<port>/` are links to it. The Mac app
+  opens a preview in a window of its own with the host's login. The
+  Android app hands it to a Chrome custom tab, which asks for the host
+  login once.
+- **Interactive sessions** get a second session rule: serve a preview
+  under `/preview/<port>/` and give that path as the link. Work-item steps
+  do not get it.
+- A test or script that lists the rail's links finds 「预览」 after AIHub.
+
+Rolling back to dev.30: its host answers `/preview/` with 404 and its page
+has no 「预览」; nothing else needs a step.
