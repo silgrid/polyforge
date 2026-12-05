@@ -48,8 +48,8 @@ export function looserKeys(lane: Pick<Lane, 'steps'>): RelaxedKey[] {
 /** One Cell's installs and pinned-version fetches. */
 export class PublicLanes {
   readonly #o: PublicLanesOptions;
-  readonly #known = new Map<string, { lanes: InstalledLane[]; atMs: number }>();
-  readonly #refreshing = new Map<string, Promise<InstalledLane[]>>();
+  readonly #known = new Map<string, { lanes: InstalledLane[]; atMs: number; registry: boolean }>();
+  readonly #refreshing = new Map<string, Promise<{ lanes: InstalledLane[]; registry: boolean }>>();
 
   constructor(o: PublicLanesOptions) {
     this.#o = o;
@@ -77,7 +77,15 @@ export class PublicLanes {
    * is listed all the same: its lane does not load, so a claim on it is refused with the reason). Rejects a failed
    * read; an AIHub without the registry has none.
    */
-  refresh(project: string): Promise<InstalledLane[]> {
+  async refresh(project: string): Promise<InstalledLane[]> {
+    return (await this.fresh(project)).lanes;
+  }
+
+  /**
+   * fresh: refresh's read, and whether AIHub has the registry at all — an AIHub without it (or with a store that
+   * lacks its tables) refuses a re-bind naming a lane_pin, so a bind pins only over a present registry.
+   */
+  fresh(project: string): Promise<{ lanes: InstalledLane[]; registry: boolean }> {
     let p = this.#refreshing.get(project);
     if (p === undefined) {
       p = this.#read(project).finally(() => this.#refreshing.delete(project));
@@ -86,13 +94,15 @@ export class PublicLanes {
     return p;
   }
 
-  async #read(project: string): Promise<InstalledLane[]> {
+  async #read(project: string): Promise<{ lanes: InstalledLane[]; registry: boolean }> {
     let rows: api.WorkflowInstall[];
+    let registry = true;
     try {
       rows = (await this.#o.hub.projectWorkflows(project)).installs ?? [];
     } catch (err) {
       if (!registryAbsent(err)) throw err;
       rows = [];
+      registry = false;
     }
     const lanes = installedLanes(rows, this.#o.cache.root);
     for (const l of lanes) {
@@ -102,8 +112,8 @@ export class PublicLanes {
         this.#o.log?.(`daemon: the public workflow ${l.name}@v${l.version} of project ${JSON.stringify(project)} was not fetched: ${errorText(err)}`);
       }
     }
-    this.#known.set(project, { lanes, atMs: this.#now() });
-    return lanes;
+    this.#known.set(project, { lanes, atMs: this.#now(), registry });
+    return { lanes, registry };
   }
 
   /** fetch: the lane directory of the public version hash of lane name — the cache's, else fetched from AIHub by hash. */

@@ -176,6 +176,8 @@
   "TestResumeAcceptLostWorkRefusedWhenNotBlocked",
   "TestResumeAcceptLostWorkRidesTheDoor",
   "TestResumeAcceptLostWorkSealSurvivesIsAnError",
+  "TestResumeLaneVersionRefusedWhenNotBlocked",
+  "TestResumeLaneVersionRepinsBeforeTheDoor",
   "TestResumeWithoutAcceptLostWorkSendsThePlainDoor"
  ],
  "resume_paused_guidance": [

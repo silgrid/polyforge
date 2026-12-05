@@ -831,16 +831,19 @@ export class CellEngine implements Cell {
 
   /**
    * lanePin (dev.31 REG-HOST, workflow-design §5.3 rule 1): the pin a bind of project's work item to lane writes —
-   * the lane set over the project's installs read fresh (a failed read: the last one) resolves it; null when this
-   * host cannot resolve the lane (the bind then goes on with no pin, as before: its first claim backfills one).
+   * the lane set over the project's installs read now resolves it; null when this host cannot resolve the lane, the
+   * read fails, or AIHub has no registry (it refuses a re-bind naming a pin) — the bind then goes on with no pin, as
+   * before, and its first claim backfills one where AIHub keeps pins.
    */
   async lanePin(project: string, lane: string): Promise<api.LanePin | null> {
     if (this.cfg.workflowsDir === '' || lane === '') return null;
     let installed: workflow.InstalledLane[];
     try {
-      installed = await this.publicLanes.refresh(project);
+      const read = await this.publicLanes.fresh(project);
+      if (!read.registry) return null;
+      installed = read.lanes;
     } catch {
-      installed = this.publicLanes.known(project);
+      return null;
     }
     let ws = '';
     try {
