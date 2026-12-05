@@ -1459,7 +1459,7 @@ func (m *AdminManager) RestoreProject(idOrName string) (*api.Project, error) {
 }
 
 // DeleteProject hard-deletes a project and everything it owns — work
-// items, events, dependency edges, memories (with their FTS rows),
+// items, events, comments, dependency edges, memories (with their FTS rows),
 // memberships and revoked project-scoped api keys — in ONE SQLite
 // transaction, recording one admin_audit row. The checks and the
 // cascade run inside that same transaction (no check-then-act gap):
@@ -1577,6 +1577,7 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 		`DELETE FROM memory_fts WHERE mem_id IN (SELECT id FROM memories WHERE project_id=?1)`,
 		`DELETE FROM memories WHERE project_id=?1`,
 		`DELETE FROM wi_events WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
+		`DELETE FROM wi_comments WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
 		`DELETE FROM wi_dependencies WHERE blocking_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)
 			OR blocked_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
 		`DELETE FROM work_items WHERE project_id=?1`,
