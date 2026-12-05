@@ -2843,6 +2843,39 @@ Rolling back:
 - A dev.30 host reading a dev.31 AIHub ignores `lane_pin` on a work item
   (an unknown field); what it does with a work item pinned to a public
   workflow is the host's (its own section).
+## v0.3.0, hosts report what they run to the AIHub; `pf fleet live` reads the whole fleet (polyforge#286, dev.31)
+
+Once its AIHub answers the machine heartbeat with `telemetry_version: 1`,
+each Cell's station adds a `live` summary to every heartbeat: its jobs as
+`GET /status` shows them (state, step and round, harness, model and
+effort, when the step's dispatch started, a rate-limit backoff as
+`throttled`, the context percent, and a waiting question with a summary of
+at most 200 characters), its slots and its drain. A heartbeat still goes
+every 60 s; a change of a job's state, step or question now sends the next
+one early, 5 s after the change and at least 5 s after the previous one,
+so a Cell beats at most 130 times in 600 s. A summary the station cannot
+read never holds the heartbeat back: the beat goes without it.
+
+`pf fleet live [--project P] [--mine any|reported|assigned|ran] [--machine
+M] [--json]` is a new read-only data-plane verb: the fleet's running jobs,
+steps, models, waiting questions and (for an AIHub admin) every reporting
+machine's slots, from `GET /api/v1/fleet/live`. `pf ops` still manages
+this host. Against an AIHub without the view the verb fails naming it;
+with `--mine`, an answer that does not echo it is refused.
+
+Every dispatch end — a hand-off, a failure, a cancellation, an ask the
+owner holds — now writes one `dispatch_ended` event to the station's local
+events log, with its step, outcome, cause, candidate, start, end and the
+tokens of its transcripts. It stays on the host; nothing reports it. The
+work-item page's step record lists it as 「本次派发结束」.
+
+Rolling back to dev.30 needs nothing: no file format, socket message or
+table changed. A dev.30 AIHub ignores the heartbeat's `live` field and
+answers no `telemetry_version`, so a dev.31 host stops sending it at the
+next beat; a dev.30 host never sends it, and the dev.31 AIHub leaves its
+machine out of the live view. A dev.30 station reads an events log holding
+`dispatch_ended` lines like any other event (an unknown kind is listed by
+its name). A dev.30 pf has no `pf fleet`.
 ## v0.3.0, an upgrade downloads only the changed components; the host's channel requests go through a proxy (polyforge#286, dev.31)
 
 An upgrade no longer fetches all four component ZIPs: a component whose
