@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="Polyforge 是团队级多智能体协作平台：工单走标准工作流，智能体执行每一步，个人和团队进度一目了然。客户端支持 Mac、Android，iPhone 用浏览器。">
-<title>Polyforge — 团队按标准工作流，和智能体一起开发</title>
+<meta name="description" content="Polyforge 是多智能体协作平台：一个人、一个团队或多台云主机，工单都走标准工作流，智能体执行每一步，进度一目了然。Mac、Android 有应用，iPhone 用浏览器。">
+<title>Polyforge — 按标准工作流，和智能体一起开发（单人 · 团队 · 云端）</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script src="/copy.js" defer></script>
@@ -16,6 +16,7 @@
   <div class="wrap bar-inner">
     <a class="brand" href="/"><img src="/favicon.svg" alt="" width="26" height="26"><span>Polyforge</span></a>
     <nav aria-label="主导航">
+      <a href="#modes">用法</a>
       <a href="#how">工作流</a>
       <a href="#progress">进度</a>
       <a href="#features">平台</a>
@@ -31,11 +32,11 @@
   <div class="wrap hero-grid">
     <div class="hero-copy">
       <p class="eyebrow"><span class="dot" aria-hidden="true"></span>{{channelLabel}} {{version}}<span class="eb-date"> · {{published}}</span></p>
-      <h1 id="hero-title">团队按标准工作流，<br>和智能体一起开发</h1>
-      <p class="lead">团队级多智能体协作平台：工单走标准工作流，个人和团队进度一目了然。</p>
+      <h1 id="hero-title">一个人、一个团队，<br>或一支云端智能体军团</h1>
+      <p class="lead">都按同一套标准工作流，和智能体一起交付。</p>
       <div class="actions">
         <a class="button primary big" href="{{macPrimaryUrl}}" download><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>下载 Mac 版</a>
-        <a class="button big" href="#how">看看团队怎么用</a>
+        <a class="button big" href="#modes">看看三种用法</a>
       </div>
       <div class="cmd hero-cmd">
         <span class="ps" aria-hidden="true">$</span><code id="install-cmd">{{installCmd}}</code>
@@ -71,6 +72,55 @@
         </div>
       </div>
     </figure>
+  </div>
+</section>
+
+<section id="modes" class="section alt" aria-labelledby="modes-title">
+  <div class="wrap">
+    <h2 id="modes-title">三种用法</h2>
+    <div class="modes">
+      <article class="mode">
+        <div class="f-head">
+          <svg class="f-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.5c0-4 3.2-6.6 7.2-6.6s7.2 2.6 7.2 6.6"/></svg>
+          <h3>单人使用</h3>
+        </div>
+        <p>装在自己的 Mac 或一台 Linux 主机上，用主机自带的 AIHub：个人项目、工单和记忆都留在本机，不需要服务器。</p>
+        <div class="mode-start">
+          <p>怎么开始</p>
+          <ul>
+            <li><a href="#download">下载 Mac 版</a></li>
+            <li><a href="#platforms">在 Linux 主机上安装</a></li>
+          </ul>
+        </div>
+      </article>
+      <article class="mode">
+        <div class="f-head">
+          <svg class="f-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.1"/><circle cx="17" cy="9.5" r="2.5"/><path d="M2.8 20c0-3.5 2.8-5.9 6.2-5.9s6.2 2.4 6.2 5.9M15.6 14.4c3.1-.5 5.6 1.6 5.6 5"/></svg>
+          <h3>团队协作</h3>
+        </div>
+        <p>连上团队 AIHub，工单、记忆和团队消息全员共享；按标准工作流分工、审批，手机上也能回答提问。</p>
+        <div class="mode-start">
+          <p>怎么开始</p>
+          <ul>
+            <li><a href="{{docs}}/install.md#the-shared-team-aihub" target="_blank" rel="noopener noreferrer">部署团队 AIHub</a></li>
+          </ul>
+        </div>
+      </article>
+      <article class="mode">
+        <div class="f-head">
+          <svg class="f-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 13.5h10.3a3.6 3.6 0 0 0 .3-7.2 5.4 5.4 0 0 0-10.3-1A4.1 4.1 0 0 0 7.2 13.5z"/><rect x="3.5" y="16" width="7" height="4.5" rx="1"/><rect x="13.5" y="16" width="7" height="4.5" rx="1"/></svg>
+          <h3>云端智能体军团</h3>
+        </div>
+        <p>在多台云主机上同时开工：用 Mac 或手机统一管理多台主机，多张工单并行交给智能体执行，人只在关键节点审批。</p>
+        <div class="mode-start">
+          <p>怎么开始</p>
+          <ul>
+            <li><a href="#platforms">在云主机上安装</a></li>
+            <li><a href="{{docs}}/zh/getting-started.md#3-可选添加-linux-远程主机" target="_blank" rel="noopener noreferrer">连接远程主机</a></li>
+          </ul>
+        </div>
+      </article>
+    </div>
   </div>
 </section>
 
@@ -122,7 +172,7 @@
 
 <section id="features" class="section" aria-labelledby="features-title">
   <div class="wrap">
-    <h2 id="features-title">每个部分，都是为了让团队按流程协作</h2>
+    <h2 id="features-title">每个部分，都是为了让工作按流程推进</h2>
     <div class="features">
       <article class="feature">
         <div class="f-head">
@@ -234,14 +284,14 @@
           <article id="windows" class="platform platform-soon">
             <header class="p-head">
               <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M12 3.5v17M3.5 12h17"/></svg>
-              <div><h4>Windows <span class="soon">即将推出</span></h4><p class="p-sub">Windows 桌面客户端</p></div>
+              <div><h4>Windows <span class="soon">即将推出</span></h4><p class="p-sub">Windows 桌面应用</p></div>
             </header>
           </article>
 
           <article id="linux" class="platform platform-soon">
             <header class="p-head">
               <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4M6.5 7.5l2.5 2-2.5 2M11 11.5h4"/></svg>
-              <div><h4>Linux <span class="soon">即将推出</span></h4><p class="p-sub">Linux 桌面客户端</p></div>
+              <div><h4>Linux <span class="soon">即将推出</span></h4><p class="p-sub">Linux 桌面应用</p></div>
             </header>
           </article>
 
@@ -262,7 +312,7 @@
             <p class="note">主机低于 0.3.0-dev.27：扫网址码并输入主机密钥</p>
           </article>
         </div>
-        <p class="note hosts-note">Linux 服务器可在客户端里用向导添加为远程主机。</p>
+        <p class="note hosts-note">Linux 服务器可在应用里用向导添加为远程主机。</p>
       </section>
     </div>
 
