@@ -5,6 +5,7 @@ import { SettingsDevices } from './SettingsDevices.tsx';
 import { SettingsEnvironment } from './SettingsEnvironment.tsx';
 import { SettingsGitHub } from './SettingsGitHub.tsx';
 import { SettingsGitIdentity } from './SettingsGitIdentity.tsx';
+import { SettingsHealth } from './SettingsHealth.tsx';
 import { harnessSummary, SettingsModels } from './SettingsModels.tsx';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './SettingsPolyforge.tsx';
 import { SettingsRemote } from './SettingsRemote.tsx';
@@ -94,6 +95,9 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   { id: 'host', title: '主机', category: { id: 'host', label: '主机', icon: 'computer', kind: 'list' }, pages: [
     { id: 'workstation', label: '此主机', icon: 'computer', read: props => props.polyforgeSettingsRead, summary: props => props.workstation?.name,
       render: ({ props, target, navigate }) => <SettingsWorkstations props={props} target={target} navigate={navigate} /> },
+    // 健康检查 (dev.31 HEALTH): the shown host's pf doctor and its components in one list, each with its fix.
+    { id: 'health', label: '健康检查', icon: 'check',
+      render: ({ props, navigate }) => <SettingsHealth connected={connected(props)} cells={props.cells} navigate={navigate} /> },
     // The Mac app's saved hosts (owner Q3): a list kept on this Mac, so only where its host bridge is.
     { id: 'hosts', label: '这台 Mac 保存的主机', icon: 'grid', shown: () => Boolean(workstationsBridge()),
       render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },

@@ -1,0 +1,328 @@
+// carries: apps/workstation/service/system-packages.ts
+// 开发环境 › 系统软件包 against fake apt-get, dpkg and dpkg-query (shell scripts that keep what they did in their
+// directory): a root host installs and records, a rebuilt container lists what is missing and the start reinstalls it
+// once in the background, an offline update fails with the page's sentence, names are checked, a host not running as
+// root or not inside the host container installs nothing.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { HttpError } from '../http.ts';
+import { createSystemPackages, listFile } from '../system-packages.ts';
+import type { SystemPackagesView } from '../system-packages.ts';
+
+const linux = { skip: process.platform !== 'linux' && 'needs Linux (unix sockets, sh)', timeout: 30_000 };
+const verify = () => {};
+
+/** Fake apt-get, dpkg and dpkg-query in `dir`; they read and write files there (installed, offline, stall, unknown, calls). */
+function fakeTools(dir: string) {
+  const at = (name: string) => join(dir, name);
+  writeFileSync(at('installed'), '');
+  writeFileSync(at('calls'), '');
+  writeFileSync(at('apt-get'), `#!/bin/sh
+D='${dir}'
+printf 'apt-get %s\\n' "$*" >> "$D/calls"
+for a in "$@"; do case "$a" in Dir::Etc::SourceList=*) cp "\${a#Dir::Etc::SourceList=}" "$D/sources.list";; esac; done
+printf 'env %s\\n' "$(env | cut -d= -f1 | sort | tr '\\n' ' ')" >> "$D/calls"
+case " $* " in
+  *" update "*)
+    if [ -e "$D/stall" ]; then sleep 30; fi
+    if [ -e "$D/offline" ]; then
+      echo "E: Failed to fetch https://mirrors.ustc.edu.cn/ubuntu/dists/noble/InRelease  Temporary failure resolving 'mirrors.ustc.edu.cn'" >&2
+      exit 100
+    fi
+    echo 'Fetched 1024 B in 0s'; exit 0;;
+esac
+seen=0
+for a in "$@"; do
+  if [ "$seen" = 1 ]; then
+    if grep -qx "$a" "$D/unknown" 2>/dev/null; then echo "E: Unable to locate package $a" >&2; exit 100; fi
+  elif [ "$a" = -- ]; then seen=1; fi
+done
+seen=0
+for a in "$@"; do
+  if [ "$seen" = 1 ]; then echo "$a" >> "$D/installed"; echo "Setting up $a (1.0) ..."; elif [ "$a" = -- ]; then seen=1; fi
+done
+exit 0
+`);
+  writeFileSync(at('dpkg'), `#!/bin/sh\nprintf 'dpkg %s\\n' "$*" >> '${dir}/calls'\nexit 0\n`);
+  writeFileSync(at('dpkg-query'), `#!/bin/sh
+D='${dir}'
+missing=0
+shift; shift
+for name in "$@"; do
+  if grep -qx "$name" "$D/installed" "$D/image" 2>/dev/null; then printf '%s|ii |1.0\\n' "$name"
+  else echo "dpkg-query: no packages found matching $name" >&2; missing=1; fi
+done
+exit $missing
+`);
+  for (const name of ['apt-get', 'dpkg', 'dpkg-query']) chmodSync(at(name), 0o755);
+  return {
+    bin: { aptGet: at('apt-get'), dpkg: at('dpkg'), dpkgQuery: at('dpkg-query') },
+    calls: () => readFileSync(at('calls'), 'utf8').split('\n').filter(Boolean),
+    installed: () => readFileSync(at('installed'), 'utf8').split('\n').filter(Boolean),
+    sources: () => readFileSync(at('sources.list'), 'utf8'),
+    set: (name: 'offline' | 'stall' | 'unknown' | 'image', content = '') => writeFileSync(at(name), content),
+    clear: (name: 'offline' | 'stall') => rm(at(name), { force: true }),
+    wipe: () => writeFileSync(at('installed'), ''),
+  };
+}
+
+async function fixture(t: TestContext, { uid = 0, supervised = true, list, arch = 'x64', ubuntu = true, mirror }:
+  { uid?: number; supervised?: boolean; list?: object; arch?: string; ubuntu?: boolean; mirror?: 'official' | 'china' } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'pf-system-packages-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  const tools = join(root, 'tools');
+  await mkdir(join(state, 'components'), { recursive: true });
+  await mkdir(tools);
+  const bootstrap = join(root, 'bundle.mjs');
+  await writeFile(bootstrap, '');
+  if (supervised) {
+    const server = createServer();
+    server.listen(join(state, 'components', 'control.sock'));
+    await once(server, 'listening');
+    t.after(() => new Promise<void>(done => server.close(() => done())));
+  }
+  const osRelease = join(root, 'os-release');
+  await writeFile(osRelease, ubuntu ? 'NAME="Ubuntu"\nID=ubuntu\nVERSION_CODENAME=noble\nUBUNTU_CODENAME=noble\n' : 'ID=alpine\n');
+  const keyring = join(root, 'ubuntu-archive-keyring.gpg');
+  await writeFile(keyring, '');
+  if (list) await writeFile(join(state, listFile), `${JSON.stringify(list)}\n`);
+  if (mirror) await writeFile(join(state, 'host-env.json'), `${JSON.stringify({ mirror })}\n`);
+  const fake = fakeTools(tools);
+  const packages = createSystemPackages({ state, bootstrap, uid, platform: 'linux', arch, osRelease, keyring, bin: fake.bin,
+    env: { PATH: '/usr/bin:/bin', HOME: '/root', HTTPS_PROXY: 'http://proxy.test:3128', PF_STATION_PASSWORD: 'secret',
+      ANTHROPIC_API_KEY: 'sk-test' }, tmp: root });
+  t.after(() => packages.close());
+  return { root, state, fake, packages };
+}
+
+async function until(read: () => Promise<SystemPackagesView>, done: (view: SystemPackagesView) => boolean, ms = 15_000) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const view = await read();
+    if (done(view)) return view;
+    if (Date.now() > deadline) throw new Error(`timed out: ${JSON.stringify(view)}`);
+    await delay(25);
+  }
+}
+
+async function refused(promise: Promise<unknown>): Promise<HttpError> {
+  try { await promise; } catch (error) {
+    assert.ok(error instanceof HttpError, String(error));
+    return error;
+  }
+  throw new Error('not refused');
+}
+
+const settled = (view: SystemPackagesView) => view.job !== undefined && view.job.state !== 'running';
+const savedList = (state: string) => JSON.parse(readFileSync(join(state, listFile), 'utf8'));
+
+test('a root host installs the names a page gives with apt-get, then records the names (not their dependencies)', linux, async t => {
+  const { state, fake, packages } = await fixture(t);
+  const empty = await packages.view();
+  assert.deepEqual([empty.support, empty.auto, empty.mirror, empty.packages, empty.missing, empty.job],
+    ['ok', true, 'china', [], [], undefined]);
+  const started = await packages.act({ action: 'install', names: ['build-essential', 'libssl-dev'] }, verify);
+  assert.deepEqual([started.job?.state, started.job?.action, started.job?.trigger, started.job?.names],
+    ['running', 'install', 'page', ['build-essential', 'libssl-dev']]);
+  const done = await until(() => packages.view(), settled);
+  assert.equal(done.job?.state, 'done', JSON.stringify(done.job));
+  assert.deepEqual(done.packages, [{ name: 'build-essential', installed: true, version: '1.0' },
+    { name: 'libssl-dev', installed: true, version: '1.0' }]);
+  assert.deepEqual(done.missing, []);
+  assert.ok(done.job?.log.includes('Setting up libssl-dev (1.0) ...'), JSON.stringify(done.job?.log));
+  assert.deepEqual(savedList(state), { schema: 1, auto: true, packages: ['build-essential', 'libssl-dev'] });
+  // dpkg repairs an interrupted run first, then apt-get update fails on any fetch error, then install after `--`.
+  const calls = fake.calls().filter(line => !line.startsWith('env '));
+  assert.equal(calls[0], 'dpkg --configure -a');
+  assert.match(calls[1], /^apt-get -o Dir::Etc::SourceList=\S+ -o Dir::Etc::SourceParts=\S+ update --error-on=any$/);
+  assert.match(calls[2], /^apt-get -o Dir::Etc::SourceList=\S+ -o Dir::Etc::SourceParts=\S+ install -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- build-essential libssl-dev$/);
+  assert.equal(calls.length, 3);
+  // The sources the station writes: 国内镜像 (host-env.json's default) for amd64, three suites, Ubuntu's keyring.
+  const sources = fake.sources();
+  for (const suite of ['noble', 'noble-updates', 'noble-security']) {
+    assert.match(sources, new RegExp(`^deb \\[signed-by=\\S+ubuntu-archive-keyring\\.gpg\\] https://mirrors\\.ustc\\.edu\\.cn/ubuntu ${suite} main restricted universe multiverse$`, 'm'));
+  }
+  // apt-get gets a fixed environment and the proxy; no service secret.
+  const env = fake.calls().find(line => line.startsWith('env '))!;
+  assert.match(env, /\bDEBIAN_FRONTEND\b/);
+  assert.match(env, /\bHTTPS_PROXY\b/);
+  assert.doesNotMatch(env, /PF_STATION_PASSWORD|ANTHROPIC_API_KEY/);
+  // The sources list was a scratch file: gone after the job.
+  assert.equal(existsSync(calls[1].split(' ')[2].slice('Dir::Etc::SourceList='.length)), false);
+  // A name already on the list is not listed twice.
+  await packages.act({ action: 'install', names: ['libssl-dev', 'pkg-config'] }, verify);
+  await until(() => packages.view(), view => settled(view) && view.job?.names.includes('pkg-config') === true);
+  assert.deepEqual(savedList(state).packages, ['build-essential', 'libssl-dev', 'pkg-config']);
+  assert.equal(packages.busy, false);
+});
+
+test('official sources: archive and security for amd64, ports for arm64', linux, async t => {
+  const amd = await fixture(t, { mirror: 'official' });
+  await amd.packages.act({ action: 'install', names: ['make'] }, verify);
+  await until(() => amd.packages.view(), settled);
+  assert.match(amd.fake.sources(), /^deb \[signed-by=\S+\] http:\/\/archive\.ubuntu\.com\/ubuntu noble main restricted universe multiverse$/m);
+  assert.match(amd.fake.sources(), /^deb \[signed-by=\S+\] http:\/\/archive\.ubuntu\.com\/ubuntu noble-updates main/m);
+  assert.match(amd.fake.sources(), /^deb \[signed-by=\S+\] http:\/\/security\.ubuntu\.com\/ubuntu noble-security main/m);
+  const arm = await fixture(t, { mirror: 'official', arch: 'arm64' });
+  await arm.packages.act({ action: 'install', names: ['make'] }, verify);
+  await until(() => arm.packages.view(), settled);
+  assert.equal(arm.fake.sources().match(/http:\/\/ports\.ubuntu\.com\/ubuntu-ports noble/g)?.length, 3);
+  const armChina = await fixture(t, { arch: 'arm64' });
+  await armChina.packages.act({ action: 'install', names: ['make'] }, verify);
+  await until(() => armChina.packages.view(), settled);
+  assert.equal(armChina.fake.sources().match(/https:\/\/mirrors\.ustc\.edu\.cn\/ubuntu-ports noble/g)?.length, 3);
+});
+
+test('a rebuilt container lists what is missing; the start reinstalls it once in the background, and 全部重装 does the same', linux, async t => {
+  const { state, fake, packages } = await fixture(t, { list: { schema: 1, auto: true, packages: ['build-essential', 'jq'] } });
+  fake.set('image', 'jq\n');
+  const before = await packages.view();
+  assert.deepEqual(before.missing, ['build-essential']);
+  assert.deepEqual(before.packages.map(row => [row.name, row.installed]), [['build-essential', false], ['jq', true]]);
+  packages.startup();
+  const reinstalled = await until(() => packages.view(), settled);
+  assert.deepEqual([reinstalled.job?.state, reinstalled.job?.action, reinstalled.job?.trigger, reinstalled.job?.names],
+    ['done', 'reinstall', 'start', ['build-essential']]);
+  assert.deepEqual(reinstalled.missing, []);
+  // Once per station: a second call does nothing.
+  const installs = fake.calls().filter(line => / install /.test(line)).length;
+  packages.startup();
+  await delay(100);
+  assert.equal(fake.calls().filter(line => / install /.test(line)).length, installs);
+  // The list keeps what the page asked for; a reinstall adds nothing.
+  assert.deepEqual(savedList(state).packages, ['build-essential', 'jq']);
+  // 全部重装 after another rebuild; with nothing missing it runs nothing.
+  fake.wipe();
+  const again = await packages.act({ action: 'reinstall' }, verify);
+  assert.deepEqual([again.job?.trigger, again.job?.names], ['page', ['build-essential']]);
+  await until(() => packages.view(), view => settled(view) && view.missing.length === 0);
+  const count = fake.calls().length;
+  const nothing = await packages.act({ action: 'reinstall' }, verify);
+  assert.equal(nothing.job?.trigger, 'page');
+  assert.equal(fake.calls().length, count);
+});
+
+test('the start does nothing with the switch off, an empty list or nothing missing', linux, async t => {
+  const off = await fixture(t, { list: { schema: 1, auto: false, packages: ['jq'] } });
+  off.packages.startup();
+  const empty = await fixture(t);
+  empty.packages.startup();
+  const present = await fixture(t, { list: { schema: 1, auto: true, packages: ['jq'] } });
+  present.fake.set('image', 'jq\n');
+  present.packages.startup();
+  await delay(200);
+  for (const run of [off, empty, present]) {
+    assert.deepEqual(run.fake.calls().filter(line => !line.startsWith('env ') && !line.startsWith('dpkg-query')), []);
+    assert.equal((await run.packages.view()).job, undefined);
+  }
+  assert.equal((await off.packages.view()).auto, false);
+});
+
+test('offline: the update fails (--error-on=any) with the page\'s sentence, nothing is installed and the start does not retry', linux, async t => {
+  const { fake, packages } = await fixture(t, { list: { schema: 1, auto: true, packages: ['build-essential'] } });
+  fake.set('offline');
+  packages.startup();
+  const failed = await until(() => packages.view(), settled);
+  assert.equal(failed.job?.state, 'failed');
+  assert.equal(failed.job?.step, 'update');
+  assert.equal(failed.job?.error, '主机解析不了 mirrors.ustc.edu.cn 的地址（DNS），没能更新 Ubuntu 软件源。请检查主机网络或代理后重试。');
+  assert.match(failed.job?.detail ?? '', /Temporary failure resolving 'mirrors\.ustc\.edu\.cn'/);
+  assert.deepEqual(failed.missing, ['build-essential']);
+  assert.equal(fake.calls().filter(line => / update /.test(line)).length, 1);
+  assert.equal(fake.calls().some(line => / install /.test(line)), false);
+  packages.startup();
+  await delay(100);
+  assert.equal(fake.calls().filter(line => / update /.test(line)).length, 1);
+  // The last job's failure stays until the next job.
+  await delay(50);
+  assert.equal((await packages.view()).job?.state, 'failed');
+});
+
+test('names: options, versions, paths, capitals, an empty or too long list and extra keys are 400; an unknown package is the page\'s sentence', linux, async t => {
+  const { state, fake, packages } = await fixture(t);
+  for (const names of [['--version'], ['-y'], ['gcc=13'], ['gcc/noble'], ['./x.deb'], ['Gcc'], ['g'], [], ['a'.repeat(65)],
+    Array.from({ length: 33 }, (_, i) => `p${i}x`), 'gcc', [1]]) {
+    const refusal = await refused(packages.act({ action: 'install', names }, verify));
+    assert.equal(refusal.status, 400, JSON.stringify(names));
+  }
+  assert.equal((await refused(packages.act({ action: 'install', names: ['gcc'], extra: 1 }, verify))).status, 400);
+  assert.equal((await refused(packages.act({ action: 'nope' }, verify))).status, 400);
+  assert.equal((await refused(packages.act({ action: 'auto', on: 'yes' }, verify))).status, 400);
+  assert.deepEqual(fake.calls(), []);
+  fake.set('unknown', 'nosuch-pkg\n');
+  await packages.act({ action: 'install', names: ['make', 'nosuch-pkg'] }, verify);
+  const failed = await until(() => packages.view(), settled);
+  assert.deepEqual([failed.job?.state, failed.job?.step, failed.job?.error], ['failed', 'install', 'Ubuntu 软件源里没有 nosuch-pkg。']);
+  assert.equal(existsSync(join(state, listFile)), false);
+});
+
+test('a host that does not run as root lists its packages but installs nothing, and says how to switch', linux, async t => {
+  const { fake, packages } = await fixture(t, { uid: 1000, list: { schema: 1, auto: true, packages: ['jq'] } });
+  const view = await packages.view();
+  assert.deepEqual([view.support, view.reason, view.missing], ['not-root', 'not-root', ['jq']]);
+  assert.match(view.message ?? '', /^装系统软件包需要以 root 运行的主机。/);
+  assert.match(view.message ?? '', /--upgrade/);
+  for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.ok(!view.message?.includes(word), word);
+  for (const input of [{ action: 'install', names: ['jq'] }, { action: 'reinstall' }]) {
+    const refusal = await refused(packages.act(input, verify));
+    assert.deepEqual([refusal.status, refusal.extra.code], [409, 'not-root']);
+  }
+  packages.startup();
+  await delay(100);
+  assert.deepEqual(fake.calls().filter(line => !line.startsWith('dpkg-query')), []);
+  // The list itself may still be edited.
+  const forgot = await packages.act({ action: 'forget', name: 'jq' }, verify);
+  assert.deepEqual(forgot.packages, []);
+});
+
+test('outside the host container, or on a system that is not Ubuntu, nothing is run', linux, async t => {
+  const outside = await fixture(t, { supervised: false });
+  const view = await outside.packages.view();
+  assert.deepEqual([view.support, view.reason], ['unsupported', 'not-supervised']);
+  assert.equal((await refused(outside.packages.act({ action: 'install', names: ['jq'] }, verify))).extra.code, 'not-supervised');
+  const alpine = await fixture(t, { ubuntu: false });
+  assert.deepEqual([(await alpine.packages.view()).support, (await alpine.packages.view()).reason], ['unsupported', 'not-ubuntu']);
+  for (const run of [outside, alpine]) assert.deepEqual(run.fake.calls(), []);
+});
+
+test('cancel stops apt-get; one job at a time; forget and the switch edit the list', linux, async t => {
+  const { state, fake, packages } = await fixture(t, { list: { schema: 1, auto: true, packages: ['jq', 'make'] } });
+  fake.set('stall');
+  await packages.act({ action: 'install', names: ['curl'] }, verify);
+  await until(() => packages.view(), view => view.job?.step === 'update');
+  assert.equal(packages.busy, true);
+  assert.deepEqual((await refused(packages.act({ action: 'reinstall' }, verify))).extra.code, 'operation-in-progress');
+  assert.deepEqual((await refused(packages.act({ action: 'forget', name: 'jq' }, verify))).extra.code, 'operation-in-progress');
+  const cancelled = await packages.act({ action: 'cancel' }, verify);
+  assert.equal(cancelled.job?.state, 'cancelled');
+  assert.equal(packages.busy, false);
+  assert.deepEqual(savedList(state).packages, ['jq', 'make']);
+  assert.deepEqual((await refused(packages.act({ action: 'cancel' }, verify))).extra.code, 'no-job');
+  await fake.clear('stall');
+  const forgot = await packages.act({ action: 'forget', name: 'jq' }, verify);
+  assert.deepEqual(forgot.packages.map(row => row.name), ['make']);
+  const off = await packages.act({ action: 'auto', on: false }, verify);
+  assert.equal(off.auto, false);
+  assert.deepEqual(savedList(state), { schema: 1, auto: false, packages: ['make'] });
+  assert.equal((await refused(packages.act({ action: 'forget', name: 'nope' }, verify))).extra.code, 'not-listed');
+});
+
+test('an unreadable list counts as empty with the switch on, and is replaced by the next write', linux, async t => {
+  const { state, packages } = await fixture(t);
+  await writeFile(join(state, listFile), '{not json');
+  const view = await packages.view();
+  assert.deepEqual([view.packages, view.auto], [[], true]);
+  await writeFile(join(state, listFile), JSON.stringify({ schema: 1, auto: true, packages: ['ok-name', '--bad', 'BAD', 7] }));
+  assert.deepEqual((await packages.view()).packages.map(row => row.name), ['ok-name']);
+  await packages.act({ action: 'auto', on: false }, verify);
+  assert.deepEqual(savedList(state), { schema: 1, auto: false, packages: ['ok-name'] });
+});

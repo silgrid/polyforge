@@ -7,6 +7,7 @@ import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { InlineRadio } from './inline.tsx';
 import { SettingsContainers } from './SettingsContainers.tsx';
+import { SettingsSystemPackages } from './SettingsSystemPackages.tsx';
 import { Button, Empty, failureDetail, Icon, LearnMore, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import { hostJson } from '../host-login.ts';
@@ -101,8 +102,8 @@ const mirrorChoices = [{ value: 'china', label: '国内镜像' }, { value: 'offi
  * 设置 › 主机 › 开发环境: the shown host's Python, Node.js, Go, Java and Rust through mise (workstation/service/host-env.ts).
  * One operation runs on the host at a time and keeps running when the page closes; its log streams in (host-wide
  * `host-env` frames on the page's event stream, and the status read every 1.5 s while it runs). A host without mise
- * (an image before base image B) shows 「需要更新主机镜像」 and nothing can be changed. The container engine follows
- * (SettingsContainers.tsx).
+ * (an image before base image B) shows 「需要更新主机镜像」 and nothing can be changed. System packages
+ * (SettingsSystemPackages.tsx) and the container engine (SettingsContainers.tsx) follow.
  */
 export function SettingsEnvironment({ connected }: { connected: boolean }) {
   const [status, setStatus] = useState<Status>();
@@ -284,7 +285,7 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
           onChange={value => setMirror(value as Mirror)}
           description={status.mirror === 'china' ? '国内镜像加速 Node、Python、Go、Rust；Java 走官方源。' : '官方源：各语言官网与 GitHub。'} />
         <LearnMore>国内镜像：Node.js 用 npmmirror，Go 用中科大（USTC），Python 用 npmmirror 的 python-build-standalone，Rust 用 rsproxy.cn；Java 没有国内镜像。
-          官方源：nodejs.org、dl.google.com、GitHub（Python、Java）、static.rust-lang.org。</LearnMore>
+          官方源：nodejs.org、dl.google.com、GitHub（Python、Java）、static.rust-lang.org。系统软件包同样跟随这里：中科大的 Ubuntu 镜像，或 archive.ubuntu.com。</LearnMore>
       </Section>}
       <Section title="工具链" scope="host" actions={<Button size="small" icon={<Icon name="refresh" />} disabled={!connected || reading || Boolean(pending)}
         onClick={() => { setFailure(undefined); void load(); }}>刷新</Button>}>
@@ -298,7 +299,8 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
         {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.reason}</ErrorDetail>}
       </Section>
     </>}
-    {/* Kiri (SettingsContainers.tsx): its own route and reads, under the toolchains. */}
+    {/* 系统软件包 (SettingsSystemPackages.tsx) and Kiri (SettingsContainers.tsx): their own routes and reads, under the toolchains. */}
+    <SettingsSystemPackages connected={connected} />
     <SettingsContainers connected={connected} />
     <ConfirmActionDialog action={removing} confirmLabel="删除" onConfirm={remove}
       title={removing.subject ? `删除 ${removing.subject.tool.label} ${shortVersion(removing.subject.version)}？` : ''}

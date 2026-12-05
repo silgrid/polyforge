@@ -253,7 +253,7 @@ export class Workstation {
       return stream.command(terminal as string, terminalCommand(input));
     }
     if (action === 'openTerminal') {
-      // Without `id` the terminal starts in HOME; with one, in that session's directory.
+      // Without `id` the terminal starts in the workspace root; with one, in that session's directory.
       const session = input.id === undefined ? undefined : validId(input.id) ? state.sessions.get(input.id) : undefined;
       if (input.id !== undefined && !session) throw new Error('会话不在当前主机的列表中。');
       return this.openTerminal(state, session, input);

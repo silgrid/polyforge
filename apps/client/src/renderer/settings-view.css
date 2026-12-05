@@ -188,6 +188,28 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-theme-swatch > span { display: grid; align-content: center; gap: 4px; border-radius: 5px; padding: 6px 7px 6px 26%; background: linear-gradient(90deg, var(--swatch-detail) 17%, var(--swatch-window) 17%); }
 .pf-settings-theme-swatch i { width: 58%; height: 5px; border-radius: 3px; background: var(--swatch-detail); }
 .pf-settings-theme-swatch i:nth-child(2) { width: 75%; margin-inline-start: auto; background: var(--swatch-accent); }
+/* 终端面板's 主题 (SettingsInterface.tsx TerminalThemeOptions): each palette a small screen in its own colours (--pf-tt-*),
+   its name under it, as many to a row as fit; the chosen one framed in blue as 主题's swatches. */
+.pf-terminal-themes.pf-settings-row { align-items: start; }
+.pf-terminal-themes.pf-settings-row > legend { padding-top: 6px; }
+.pf-terminal-theme-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 12px; padding: 2px 0; }
+.pf-terminal-theme-options label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
+.pf-terminal-theme-options input:checked ~ span:last-child { color: var(--blue); }
+.pf-terminal-theme-options input:checked + .pf-terminal-theme-preview { border-color: var(--blue); }
+.pf-terminal-theme-options input:focus-visible + .pf-terminal-theme-preview { outline: 2px solid var(--blue); outline-offset: 2px; }
+.pf-terminal-theme-preview {
+  display: grid; gap: 1px; padding: 6px 8px 7px; overflow: hidden; border: 2px solid var(--line); border-radius: 7px;
+  background: var(--pf-tt-bg); color: var(--pf-tt-fg); font-family: var(--pf-font-mono); font-size: calc(10px * var(--pf-ui-scale, 1));
+  line-height: 1.45; white-space: nowrap;
+}
+.pf-terminal-theme-preview > span { overflow: hidden; text-overflow: clip; }
+.pf-terminal-theme-preview b, .pf-terminal-theme-preview em { font-style: normal; font-weight: inherit; }
+.pf-terminal-theme-preview b { color: var(--pf-tt-green); }
+.pf-terminal-theme-preview em { color: var(--pf-tt-blue); }
+/* The cursor after the prompt: a block in the cursor's colour. */
+.pf-terminal-theme-preview > span:first-child > i { display: inline-block; width: .6em; height: 1.1em; margin-inline-start: .3em; vertical-align: -.2em; background: var(--pf-tt-cursor); }
+.pf-terminal-theme-ansi { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; margin-top: 4px; }
+.pf-terminal-theme-ansi i { height: 6px; border-radius: 1px; }
 .pf-settings-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 /* Boolean settings are the design's switch (settings-overlay.css .settings-switch): a pill track, a round knob, blue when on. */
 .pf-settings .pf-settings-switch {
@@ -439,6 +461,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-inline-cell { width: 100%; }
 .pf-settings[data-phone] .pf-inline-instant .pf-inline-range { flex: 1 1 auto; width: auto; }
 .pf-settings[data-phone] .pf-inline-segments { display: flex; }
+/* 终端面板's 主题 is wide: its previews under the label across the row, two or three to a row. */
+.pf-settings[data-phone] .pf-terminal-themes.pf-settings-row { grid-template-columns: minmax(0, 1fr); }
+.pf-settings[data-phone] .pf-terminal-themes.pf-settings-row > .pf-terminal-theme-options { justify-self: stretch; justify-content: normal; text-align: start; }
 .pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: inherit; }
 .pf-settings[data-phone] .pf-settings-info { grid-template-columns: minmax(0, auto) minmax(0, auto); column-gap: 12px; }
 .pf-settings[data-phone] .pf-settings-info dd { justify-self: end; text-align: end; }

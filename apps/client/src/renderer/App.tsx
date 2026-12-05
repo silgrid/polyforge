@@ -1659,7 +1659,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {/* Keyed by the connection only: another panel, a collapsed panel or another session leaves its terminal running. */}
         <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
-          transport={transport} connection={connection?.key} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)} />
+          transport={transport} connection={connection?.key} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)}
+          theme={shownTheme} />
       </div>
     </div></OpenInFilesContext.Provider>
     {mobileNav && <button className="shell-nav-scrim" aria-label="关闭会话导航" onClick={closeMobileNav} />}

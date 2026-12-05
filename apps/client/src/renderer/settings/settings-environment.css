@@ -22,3 +22,5 @@
 .pf-settings-env-log { max-height: 260px; min-height: 80px; margin: 0; padding: 8px 10px; overflow: auto; border-radius: 6px;
   border: 1px solid var(--line); background: var(--surface); font: calc(11.5px * var(--pf-ui-scale, 1))/1.45 var(--pf-font-mono);
   white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 系统软件包 (SettingsSystemPackages.tsx): the names field takes the row's room; the list rows as the installed versions'. */
+.pf-settings-env-install .pf-settings-env-packages { flex: 1 1 260px; }

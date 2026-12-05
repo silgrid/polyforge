@@ -3727,6 +3727,106 @@ The host is unchanged: nothing to do on it. The app ships in the same APK as
 this release's other Android changes. Rolling back to the dev.30 app brings
 the old list back; nothing stored changes.
 
+## v0.3.0, a phone terminal's 选择文字 copies any part of its text (polyforge#286, dev.31)
+
+On a phone a finger cannot drag a terminal's selection: until now only a
+double-tapped word (复制) or the rows on the screen (复制全部可见内容) could be
+copied. The terminal's long-press menu now has 「选择文字」:
+
+- It covers the terminal with its whole buffer as plain text — the
+  scrollback and the screen, a long line the terminal wrapped joined again —
+  in the terminal's font, size and colours, opened at its end.
+- The text is selected the phone's own way: a long press brings the system's
+  selection handles and its 复制 menu. 「复制所选」 copies the part selected,
+  「复制全部」 all of it; the status line says 「已复制 N 行」.
+- It is a snapshot (its bar says 「快照 · 不随终端更新」): what the terminal
+  prints after it opened is not in it. 「关闭」 or the back gesture closes it.
+  The soft keyboard goes down while it is open and comes back on closing
+  only if it was up before.
+
+The desktop is unchanged (a mouse drags a selection). Nothing to do on the
+host; rolling back to dev.30 removes the menu item, nothing stored changes.
+
+## v0.3.0, a terminal opened outside a session starts in the workspace root (polyforge#286, dev.31)
+
+The terminal panel's first terminal, 「+」 and 「在工作空间根目录新建终端」 (the
+item that said 「在主目录新建终端」) start a terminal in the host's workspace root
+(`PF_STATION_WORKSPACE`, `/workspace` in the image), where every workspace
+is, instead of HOME. `HOME` itself does not change: dotfiles, git and ssh
+settings and the harnesses' configuration stay in
+`/var/lib/polyforge/station/home`, and `cd` without an argument still goes
+there. 「在会话目录新建终端」 is unchanged; the tab's tooltip names
+「工作空间根目录」 for a terminal outside a session.
+
+If the workspace root is missing or replaced, the terminal does not start:
+the tab shows 「工作空间根目录不可用，终端未启动。」 with 「重新启动」, which tries
+again once the root is back. Nothing to do on the host; rolling back to
+dev.30 starts new terminals in HOME again.
+
+## v0.3.0, the terminal takes a colour theme chosen in Settings (polyforge#286, dev.31)
+
+Settings › 界面 › 终端 › 终端面板 has a new last row, 主题: ten choices,
+each a small preview drawn in its own colours (a prompt, a listing and the
+16 ANSI colours). 默认 is the terminal as it was and stays the default, so
+a terminal nobody configures looks the same; 跟随界面 takes GitHub Light
+while the page is 浅色 or 雾青 and 默认 while it is 深色, and changes with
+the page's theme; One Dark, Dracula, Nord, Solarized Dark, Solarized
+Light, Gruvbox Dark, Tokyo Night and GitHub Light carry their upstream
+terminal colours (sources and licences beside the table in
+`apps/client/src/renderer/terminal-themes.ts`, and in `NOTICE`), except
+that upstream Solarized has one text colour equal to its background in
+each palette, changed here for readability: Solarized Dark's bright black
+is base01 and Solarized Light's bright white base1. A choice repaints every
+open terminal at once, and the panel around it — its background, the
+line an ended or reconnecting terminal shows and its buttons — takes the
+palette's colours instead of the fixed dark ones.
+
+The choice is kept with the rest of the page's state on the host, as the
+client-state key `terminalTheme`; no other stored or sent shape changes.
+
+Rollback: a dev.30 page ignores the key (it reads only the keys it knows)
+and draws its terminals in the old colours; the key stays in the host's
+`client-state.json` untouched, and the next dev.31 page picks it up again.
+## v0.3.0, a host health check in Settings, and system packages installed into the host container on demand (polyforge#286, dev.31)
+
+设置 → 主机 → 健康检查 (after 此主机) checks the host on a click. The host
+runs the Bundle's own `pf --json doctor` — the same checks `pf doctor` gives
+in a terminal, which stays as it was — and asks the origins its installs
+download from once (the Ubuntu archive or USTC's mirror, Harness's npm
+registry, GitHub, the update channel). The page lists doctor's rows together
+with what the other settings pages already know (system packages, the host
+image, the built-in AIHub, the container engine, remote access): 需要处理
+first, each with a Chinese title, one sentence and its fix — a page to open,
+全部重装, or a `pf doctor --prune-…` command to copy — and doctor's own words
+under 详情. New routes `GET/POST /api/host/health` and
+`GET/POST /api/host/system-packages`, a host login only; a step agent cannot
+reach them.
+
+设置 → 主机 → 开发环境 → 系统软件包 installs Ubuntu packages (Debian package
+names) with apt-get into the host container itself, not onto the data
+volume: after the container is rebuilt (an image upgrade, a reinstall — a
+Bundle update does not rebuild it) they are gone. The names asked for, and the
+switch 「主机启动后自动重装」, stay in `station/system-packages.json` on the
+state volume. With the switch on (the default) the host, once it has started,
+reinstalls in the background what the list names and the container lacks —
+never on the start's path, no part of its health gate, one attempt; a failure
+(offline: `apt-get update --error-on=any` fails) shows on that page and in
+健康检查, and 全部重装 retries. The sources follow 开发环境's 下载源 (国内镜像:
+mirrors.ustc.edu.cn; 官方源: archive/security.ubuntu.com, ports.ubuntu.com on
+arm64), signed by the image's Ubuntu keyring. Only a host that runs as root
+installs (a Linux host whose installer ran as root; the Mac's own host once it
+runs as root). On another the page says how to switch: rerun the installer as
+root — logged in as root, not through sudo — with the same `--data-dir` and
+`--upgrade`; `station/` is handed to root once, sessions and data stay. There
+is no privilege helper. The image is unchanged (base level 4 keeps
+build-essential; it may leave the base image only once system packages are
+proven on both architectures, the hosts that compile run as root, and a
+release rebuilds B anyway — then as a new level, saying so here).
+
+Rolling back to a dev.30 Bundle: `station/system-packages.json` is left on the
+volume and not read; packages already installed stay until the container is
+rebuilt; the two pages and routes go with the Bundle.
+
 ## v0.3.0, Settings goes back to dev.29's layout, with the owner's eight settings improvements (polyforge#286, dev.31)
 
 The desktop's Settings dialog looks as it did in dev.29 again; what dev.30
