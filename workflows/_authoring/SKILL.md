@@ -128,9 +128,9 @@ These are stricter than the contract and hold for every lane you write:
 - These keys are high-risk and listed for the person's review:
   `hub.verbs`, `hub.attrs`, `resources.locks`, `exclusive`,
   `landing_lock`, `human_mergeable`, `waivable`,
-  `fast_check_proof.command`, `facts_proof.command`, and an `access` value
-  wider than the default (`network: open`). Add one only when the flow
-  needs it, and say why.
+  `fast_check_proof.command`, `facts_proof.command`, and
+  `access.network` set to `open` (wider than the default `off`). Add one
+  only when the flow needs it, and say why.
 - Put a `protected_stop` step before every step that lands work (one
   holding the merge lock, a human-mergeable one, the landing interval's
   exit) when the owner must approve it.
