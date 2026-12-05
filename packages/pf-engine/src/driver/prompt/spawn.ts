@@ -58,6 +58,7 @@ import {
 import { DefaultLanguage, LangZhCN, isLanguage, labelsOf } from '../../stepcall/index.ts';
 import { GranularityToken, TransientSwitchStreak, type Link, type Tracker, type Translator } from '../../supervise/index.ts';
 import { loadWorkflow, treeHashSeams, type Workflow } from '../state/index.ts';
+import { accessFact, accessRestatement, sameAccessRecord, stepAccessRecord } from './access.ts';
 import { ledgerHandoff, renderStepOrderLines } from './handoff.ts';
 import { newDeliveryWatch, renderOwnerMessages, type DeliveryWatch, type RelayRun } from './relay.ts';
 import { newPiSubagentRecorder } from './subagentrec.ts';
@@ -185,6 +186,12 @@ export class StepSpawnAdapter implements driver.StepSpawner {
       language: this.liveLanguage(),
       harness: sp.harness ?? '',
     };
+    // the step's access in effect on this harness (polyforge#286 dev.31): part 1 states it, the journal line records it
+    try {
+      parts.access = stepAccessRecord(spec.access, harness.of(sp.harness), wi.capsuleDir);
+    } catch (e) {
+      throw wrap(`driver: ${wi.id}/${stepID}: access: `, e);
+    }
     // the step's skill (the lane snapshot's markdown, the loader judged it)
     if (spec.skill) {
       let sk: workflow.Skill;
@@ -241,6 +248,8 @@ export class StepSpawnAdapter implements driver.StepSpawner {
         // told — a value changed since is stated in its first message
         parts.language = dispatchLanguage(prev.language);
         parts.paramsChanged = changedParams(prev.params, sp.params);
+        // an access changed since is restated, as the pi capability is
+        parts.accessChanged = !sameAccessRecord(prev.access, parts.access);
       } else {
         parts.reference = await this.referenceTranscript(prev);
       }
@@ -338,6 +347,8 @@ export class StepSpawnAdapter implements driver.StepSpawner {
       toolWindowMs: sp.toolWindowMs ?? 0,
       params: sp.params ?? null,
     };
+    const access = this.workflow.step(stepID)?.access;
+    if (access !== undefined) p.access = access;
     const taps: ((line: string) => void)[] = [];
     if (translator !== null) taps.push((line) => translator.feed(line));
     // the owner-message relay's delivery proof rides the same stream
@@ -356,7 +367,8 @@ export class StepSpawnAdapter implements driver.StepSpawner {
     }
     const token = spawnToken(handle, spawnN);
     const language = parts.language ?? '';
-    p.journal = (pid, startedAt) => this.appendSpawnJournal(p, stepID, token, language, pid, startedAt);
+    const accessRecord = parts.access ?? null;
+    p.journal = (pid, startedAt) => this.appendSpawnJournal(p, stepID, token, language, pid, startedAt, accessRecord);
     let proc: Handle;
     try {
       proc = await this.spawner.spawn(signal, p);
@@ -474,9 +486,13 @@ export class StepSpawnAdapter implements driver.StepSpawner {
 
   /**
    * Go: appendSpawnJournal — appends one spawn identity line (runtime-state/spawn-journal.jsonl, B3's
-   * capsule.SpawnJournalEntry bytes), repairing a torn tail first, then fsyncs.
+   * capsule.SpawnJournalEntry bytes), repairing a torn tail first, then fsyncs. access: the dispatch's access in
+   * effect (stepAccessRecord; null — an undeclared step — writes no `access` key).
    */
-  async appendSpawnJournal(p: Params, stepID: string, token: string, language: string, pid: number, startedAt: string): Promise<void> {
+  async appendSpawnJournal(
+    p: Params, stepID: string, token: string, language: string, pid: number, startedAt: string,
+    access: capsule.SpawnAccess | null = null,
+  ): Promise<void> {
     const now = this.now !== null ? this.now() : new Date();
     const entry: capsule.SpawnJournalEntry = {
       at: gostd.formatRFC3339NanoUTC(BigInt(now.getTime()) * 1_000_000n),
@@ -494,6 +510,7 @@ export class StepSpawnAdapter implements driver.StepSpawner {
       language,
       params: p.params ? Object.fromEntries(p.params) : null,
       round: p.round ?? 0,
+      access,
     };
     const blob = Buffer.from(marshal(SpawnJournalEntry, entry) + '\n', 'utf8');
     const path = join(this.wi.capsuleDir, DirRuntimeState, SpawnJournalFile);
@@ -778,6 +795,10 @@ export interface PromptParts {
   transientSwitch?: { from: string; to: string } | null;
   /** the step params whose value changed since the dispatch a resumed conversation continues (null = none) */
   paramsChanged?: ReadonlyMap<string, string> | null;
+  /** the step's access in effect (stepAccessRecord; null = the step declares none: no access fact) */
+  access?: capsule.SpawnAccess | null;
+  /** a resume whose access differs from the one its conversation was told: restate it (accessRestatement) */
+  accessChanged?: boolean;
 }
 
 /** Part headings (the step header and the prohibited actions carry their own). */
@@ -828,7 +849,8 @@ export const materializeMarkerRel = 'sync/materialized.json';
 
 /** Go: assembleStepPrompt — the six fixed parts in order, or a resume's short forms. */
 export function assembleStepPrompt(p: PromptParts): string {
-  const piCapability = p.piCapability ?? '';
+  // a resume restates its verified pi capability and, when it changed, its access
+  const piCapability = (p.piCapability ?? '') + (p.accessChanged ? accessRestatement(p.access) : '');
   if (p.shortMessageResume) {
     // the owner's words continue the conversation they were written to: exactly what a live delivery sends — and
     // the params that changed since, when any did
@@ -888,6 +910,10 @@ export function dispatchPart(p: PromptParts): string {
     b +=
       "\nThe lane's step order as it stands for this dispatch — a step marked skipped never dispatches, and the last-step note marks the step that owes the work item's wrap summary and the published delivery. The opening of `artifacts/handoff.md` carries the claim-time copy; this one is current:\n\n";
     b += renderStepOrderLines(p.stepOrder, labelsOf(dispatchLanguage(p.language)));
+  }
+  // the step's access (polyforge#286 dev.31), so a refused call is not retried
+  if (p.access) {
+    b += '\n' + accessFact(p.access) + '\n';
   }
   if (p.noSubagents) {
     b += '\n' + p.noSubagents + '\n';

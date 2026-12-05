@@ -5,6 +5,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
+import type { StepAccess } from '@polyforge/harness/access';
 import { capsule, workflow } from '@polyforge/pf-core';
 import { decode, go } from '@polyforge/pf-core/contract';
 import { rewindArchive } from './driver.ts';
@@ -41,6 +42,11 @@ export interface StepSpec {
   wrapAttrs?: string[] | null;
   fastCheckProof?: workflow.FastCheckProof | null;
   factsProof?: workflow.FastCheckProof | null;
+  /**
+   * The step's access (polyforge#286 dev.31): the lane's `access`, its defaults layered in by the loader; undefined
+   * = no layer declares one (today's tool surface). The spawn adapter compiles it at every dispatch.
+   */
+  access?: StepAccess;
 }
 
 /** The fields of a Workflow (its constructor's argument; absent = Go's zero value). */
