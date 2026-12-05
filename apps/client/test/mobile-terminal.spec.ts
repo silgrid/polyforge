@@ -444,6 +444,9 @@ test('设置 › 终端 › 主题 on a phone: the previews run under the label,
     expect(previews[1].top).toBe(previews[0].top);
     for (const preview of previews) expect(preview.height).toBeGreaterThanOrEqual(44);
     await page.screenshot({ path: info.outputPath('phone-terminal-themes.png') });
+    // The previews' text is 11px or more (ui-type.spec.ts) and every line fits its preview: nothing is cut off.
+    expect(await themes.locator('.pf-terminal-theme-preview > span').evaluateAll(lines =>
+      lines.filter(line => parseFloat(getComputedStyle(line).fontSize) < 11 || line.scrollWidth > line.clientWidth).length)).toBe(0);
     await themes.getByText('Nord', { exact: true }).tap();
     await expect(themes.getByRole('radio', { name: 'Nord', exact: true })).toBeChecked();
     await expect.poll(() => f.rows.evaluate(rows => getComputedStyle(rows).color)).toBe('rgb(216, 222, 233)');
