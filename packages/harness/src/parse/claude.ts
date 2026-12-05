@@ -23,8 +23,8 @@
 //	{"type":"control_request"|"control_response"|"control_cancel_request",...}   the host protocol (HX2)
 
 import type { ExitInfo, Granularity, Sink, Translator } from '@polyforge/pf-engine/supervise';
-import { GranularityToken, OutputText, OutputThinking, OutputToolCall } from './supervise.ts';
-import { goShapeFits, goTrimSpace, goTruncateBytes, rawElements, rawMember, type GoShape } from './gojson.ts';
+import { GranularityToken, OutputText, OutputThinking, OutputToolCall, fedRecord } from './supervise.ts';
+import { goTrimSpace, goTruncateBytes, rawElements, rawMember, type GoShape } from './gojson.ts';
 
 /** A JSON object as parsed. */
 export type Frame = Record<string, unknown>;
@@ -243,13 +243,9 @@ export class ClaudeTranslator implements Translator {
   }
 
   feed(line: string): void {
-    const rec = decodeClaude(line);
-    if (rec === null) return;
     const sink = this.#sink;
-    if (!rec.json || rec.type === '' || !goShapeFits(rec.raw, claudeRecordShape)) {
-      sink.noise();
-      return;
-    }
+    const rec = fedRecord(decodeClaude(line), claudeRecordShape, sink);
+    if (rec === null) return;
     if (rec.parentToolUseId !== '') {
       switch (rec.type) {
         case 'system': case 'rate_limit_event':

@@ -21,7 +21,7 @@ import { StateRunning, type Task } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, type RouteRequest } from '../routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';
-import { decodeBody } from './body.ts';
+import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
 
 /** Go analysisWriteAttempts: the CAS retry bound (a third refusal is answered; the task retries on its next draft). */
@@ -47,9 +47,7 @@ export async function taskAnalysisWriteRoute(face: AnalysisFace, req: RouteReque
   const wi = tk.spec.analysis_of ?? '';
   if (tk.state !== StateRunning || wi === '') return refused();
   if (id.claims.wi !== '' && id.claims.wi !== wi) return refused();
-  const decoded = decodeBody(WriteRequest, req.body);
-  if ('answer' in decoded) return decoded.answer;
-  const content = decoded.v.content ?? '';
+  const content = decodeBody(WriteRequest, req.body).content ?? '';
   if (gostd.trimSpace(content) === '') {
     return answerError(ERROR_CODES.ErrDaemonBadInput, "analysis-write: the draft content is required (the CLI's --content takes text, @file or -)");
   }

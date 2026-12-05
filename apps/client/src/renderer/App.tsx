@@ -1507,7 +1507,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                 choose: harness => switchHarness(row, pane.id, harness),
                 onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
-              onManageConnections={() => openSettings('models', { harness: row.harness === 'claude' ? 'claude' : 'pi', section: 'auth' })} />
+              onManageConnections={() => openSettings('models', { harness: row.harness === 'claude' ? 'claude' : 'pi', section: 'auth' })}
+              onNewSession={canCreate ? () => newSession(pane.id) : undefined} />
               : <main className="shell-empty" data-split={panes.length > 1}>
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>
                 <h1>{connection ? (panes.length > 1 ? '在此窗格打开会话' : '选择会话') : '连接主机'}</h1>

@@ -24,9 +24,9 @@
 // A provider failure rides the ordinary records as message.stopReason == "error" + message.errorMessage.
 
 import type { ExitInfo, Granularity, Sink, Translator } from '@polyforge/pf-engine/supervise';
-import { GranularityToken, OutputText, OutputThinking, OutputToolCall, PiSubagentTool } from './supervise.ts';
+import { GranularityToken, OutputText, OutputThinking, OutputToolCall, PiSubagentTool, fedRecord } from './supervise.ts';
 import { boundedArgs, type Frame } from './claude.ts';
-import { goShapeFits, goTrimSpace, rawMember, type GoShape } from './gojson.ts';
+import { goTrimSpace, rawMember, type GoShape } from './gojson.ts';
 
 const isObject = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
 const obj = (value: unknown): Frame => isObject(value) ? value : {};
@@ -148,13 +148,9 @@ export class PiTranslator implements Translator {
   }
 
   feed(line: string): void {
-    const rec = decodePi(line);
-    if (rec === null) return;
     const sink = this.#sink;
-    if (!rec.json || rec.type === '' || !goShapeFits(rec.raw, piRecordShape)) {
-      sink.noise();
-      return;
-    }
+    const rec = fedRecord(decodePi(line), piRecordShape, sink);
+    if (rec === null) return;
     switch (rec.type) {
       case 'agent_start':
         sink.alive();
