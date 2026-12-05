@@ -1,5 +1,5 @@
 // A work item's read-only detail (design v1 §5.3, v2 §5): its AIHub row, its current step on any machine (dev.31: its
-// host's live summary — step, harness and model, a waiting question), and its steps — this host's own job read every
+// host's live summary — step, harness and model, another machine's waiting question), and its steps — this host's own job read every
 // 30 s, another machine's read once when the owner asks (the AIHub relays it, with a quota). The only ways out are
 // jumps: 「去答复 ›」, 「在「工单」中打开 ›」, 「去设置 › 工作空间」.
 import { useEffect, useRef, useState } from 'react';
@@ -102,7 +102,8 @@ export function ItemDetail({ profile, row, now, project, onBack, onAnswer, onOpe
     {read.error && <ReadError error={read.error} retry={read.refresh} what="无法读取工单详情" />}
     {!item && !read.error && <Loading what="工单详情" />}
     <dl className="dash-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-    {shown.live?.question !== undefined && <p className="dash-question"><strong>等待答复：</strong>{shown.live.question}</p>}
+    {/* another machine's waiting question; this host's own job shows its question with its steps, below */}
+    {!local && shown.live?.question !== undefined && <p className="dash-question"><strong>等待答复：</strong>{shown.live.question}</p>}
     {shown.content?.trim() && <><h4>正文</h4><p className="dash-prose">{shown.content}</p></>}
     <h4>步骤</h4>
     {local ? progress.value ? <Steps progress={progress.value} /> : progress.error
