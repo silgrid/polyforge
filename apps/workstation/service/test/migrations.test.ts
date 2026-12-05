@@ -4,7 +4,7 @@
 // cancel and cleanup, the one-transfer slot, the space check, recovery after a restart, mac-local, the kit, 「导入」.
 // The source machine is this machine behind a fake ssh (migrations-fixture.ts).
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -370,6 +370,69 @@ test('the kit: 404 kit-missing without the Bundle files; the same gzip as the ex
   assert.match(got.headers.get('content-disposition')!, /filename="export-v02-kit.tar.gz"/);
   const list = await b.ok('GET', '/api/migrations');
   assert.deepEqual(list.kit, { file: 'export-v02-kit.tar.gz', size: got.body.bytes.length, sha256: sha(got.body.bytes) });
+});
+
+test('the kit into a running container (POST <id>/kit): both skills directories, the old copy replaced whole, a failure keeps it', { timeout: 60_000 }, async t => {
+  const b = await setup(t);
+  const job = await b.ready();
+  b.container('old');
+  const kitPath = `/api/migrations/${job.id}/kit`;
+  // No export kit on this host: nothing to install.
+  assert.deepEqual([(await b.call('POST', kitPath, { container: 'old' })).status, (await b.call('POST', kitPath, { container: 'old' })).body.code], [404, 'kit-missing']);
+  const kit = join(b.root, 'migrate-v02');
+  mkdirSync(join(kit, 'skills', 'export-v02'), { recursive: true });
+  writeFileSync(join(kit, 'export-v02.mjs'), 'console.log("export");\n');
+  writeFileSync(join(kit, 'skills', 'export-v02', 'SKILL.md'), '---\nname: export-v02\n---\n');
+  await b.restart({ kit });
+  const pi = join(b.home, '.pi', 'agent', 'skills');
+  const claude = join(b.home, '.claude', 'skills');
+  // An older copy in Pi's directory, with a file the kit does not have: replaced whole.
+  mkdirSync(join(pi, 'export-v02'), { recursive: true });
+  writeFileSync(join(pi, 'export-v02', 'SKILL.md'), 'old');
+  writeFileSync(join(pi, 'export-v02', 'stale.txt'), 'old');
+  const installed = await b.ok('POST', kitPath, { container: 'old' });
+  assert.deepEqual(installed, { installed: [join(pi, 'export-v02'), join(claude, 'export-v02')] });
+  for (const dir of [pi, claude]) {
+    assert.deepEqual(readdirSync(join(dir, 'export-v02')).sort(), ['SKILL.md', 'export-v02.mjs'], dir);
+    assert.equal(readFileSync(join(dir, 'export-v02', 'export-v02.mjs'), 'utf8'), 'console.log("export");\n');
+    assert.deepEqual(readdirSync(dir), ['export-v02'], `${dir}: no temporary directory left`);
+  }
+  assert.match(b.log(), /docker exec -i 'old' sh -c /);
+  // The job did not move: still choosing its package.
+  assert.equal((await b.ok('GET', `/api/migrations/${job.id}`)).job.status, 'ready');
+
+  // The second rename fails (a stand-in mv refuses Claude Code's copy once): both old copies come back, no temporary directory stays.
+  writeFileSync(join(pi, 'export-v02', 'SKILL.md'), 'pi kept');
+  writeFileSync(join(claude, 'export-v02', 'SKILL.md'), 'claude kept');
+  const realMv = execFileSync('sh', ['-c', 'command -v mv'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(b.bin, 'mv'), `#!/bin/sh\nfor a; do last=$a; done\ncase "$last" in */.claude/skills/export-v02) [ -e "$CTL/mvfail" ] && { rm -f "$CTL/mvfail"; echo "mv: cannot move: Read-only file system" >&2; exit 1; };; esac\nexec ${realMv} "$@"\n`, { mode: 0o755 });
+  b.flag('mvfail');
+  const refused = await b.call('POST', kitPath, { container: 'old' });
+  assert.deepEqual([refused.status, refused.body.code], [502, 'install-failed']);
+  assert.equal(refused.body.error, '装不进这个容器：mv: cannot move: Read-only file system');
+  assert.equal(existsSync(join(b.ctl, 'mvfail')), false, 'the stand-in mv refused once');
+  assert.deepEqual([readFileSync(join(pi, 'export-v02', 'SKILL.md'), 'utf8'), readFileSync(join(claude, 'export-v02', 'SKILL.md'), 'utf8')], ['pi kept', 'claude kept']);
+  assert.deepEqual([readdirSync(pi), readdirSync(claude)], [['export-v02'], ['export-v02']]);
+  // No tar in the container: the old copies stay as they were, nothing half-written.
+  writeFileSync(join(b.bin, 'tar'), '#!/bin/sh\necho "sh: tar: not found" >&2\nexit 127\n', { mode: 0o755 });
+  const noTar = await b.call('POST', kitPath, { container: 'old' });
+  assert.deepEqual([noTar.status, noTar.body.code], [502, 'install-failed']);
+  assert.match(noTar.body.error, /tar/);
+  assert.deepEqual([readFileSync(join(pi, 'export-v02', 'SKILL.md'), 'utf8'), readFileSync(join(claude, 'export-v02', 'SKILL.md'), 'utf8')], ['pi kept', 'claude kept']);
+  assert.deepEqual([readdirSync(pi), readdirSync(claude)], [['export-v02'], ['export-v02']]);
+
+  // Refusals: a stopped or missing container, a job not logged in, docker denied, a bad body, a wrong method.
+  b.container('stopped', { running: false });
+  const stopped = await b.call('POST', kitPath, { container: 'stopped' });
+  assert.deepEqual([stopped.status, stopped.body.code], [409, 'container-stopped']);
+  assert.equal((await b.call('POST', kitPath, { container: 'gone' })).body.code, 'container-missing');
+  for (const body of [{}, { container: '-rf' }, { container: 'old', extra: 1 }]) assert.equal((await b.call('POST', kitPath, body)).body.code, 'invalid');
+  assert.equal((await b.call('GET', kitPath)).status, 405);
+  const { job: fresh } = await b.ok('POST', '/api/migrations', { workspace: b.ws, source: b.sshSource() });
+  assert.equal((await b.call('POST', `/api/migrations/${fresh.id}/kit`, { container: 'old' })).body.code, 'state');
+  b.flag('docker-denied');
+  const denied = await b.ready();
+  assert.equal((await b.call('POST', `/api/migrations/${denied.id}/kit`, { container: 'old' })).body.code, 'docker-denied');
 });
 
 test('the list names the workspaces a package can go to: the page on another host reads them only through this route', async t => {
