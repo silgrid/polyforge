@@ -168,7 +168,8 @@ async function shoot(page: Page, info: TestInfo, name: string) {
 test.use({ viewport: { width: 1280, height: 1000 } });
 
 test('「镜像版本」 replaces 「主机版本」: base.json\'s version and base level, the Bundle beside it; a newer full release alone is no image update @host30', async ({ page }, info) => {
-  await fakeApp(page, { rows: [localRow, { ...office, current: false }] });
+  // A remote host shown (this Mac's own host has no image check, Q11).
+  await fakeApp(page, { rows: [{ ...localRow, current: false }, office] });
   const asked = await imageRoutes(page, { image: mImage, host: linux },
     [{ image: mImage, host: linux, latest: latest(), update: { available: false, reasons: [] }, bundle: { latest: '0.3.0-dev.27', requiredBase: 1, blocked: null } }]);
   await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.26' } }));

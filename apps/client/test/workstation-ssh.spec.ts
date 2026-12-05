@@ -1051,8 +1051,8 @@ test('Settings → 主机 on a remote host installed over SSH: its limits in pla
   await memory.fill('');
   await memory.press('Enter');
   const ask = page.getByRole('dialog', { name: resources.applyTitle });
-  await expect(ask).toContainText('改为 CPU 6 核、内存 22.4 GiB，立即生效。不会重启主机容器，进行中的会话和终端不受影响。');
-  await expect(ask).not.toContainText('调低了内存上限');
+  await expect(ask).toContainText('改为 CPU 6 核、内存 22.4 GiB，立即生效。不会重启主机容器，会话和终端不受影响。');
+  await expect(ask).not.toContainText('容器会重启');
   // 取消 sends nothing and puts the saved values back.
   await ask.getByRole('button', { name: '取消' }).click();
   await expect(ask).toHaveCount(0);
@@ -1083,7 +1083,8 @@ test('Settings → 主机 on a remote host: applying says what restarts, shows p
   await memory.press('Enter');
   const ask = page.getByRole('dialog', { name: resources.applyTitle });
   await expect(ask).toContainText('改为 CPU 6 核、内存 16 GiB，立即生效。');
-  await expect(ask).toContainText('调低了内存上限：如果主机当前用的内存超过 16 GiB，系统会结束主机里的进程，主机容器随之重启，进行中的会话和终端会中断；没有超过时不会重启。');
+  // T-H14: what a lower memory limit may restart, in one point.
+  await expect(ask).toContainText('用量超过 16 GiB 时容器会重启，会话中断。');
   await expect(ask).not.toContainText(resources.applyLive);
   await shoot(page, info, 'settings-resources-remote-confirm');
   await ask.getByRole('button', { name: resources.apply }).click();

@@ -18,8 +18,10 @@ const connected = {
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const card = (page: Page) => settings(page).getByRole('region', { name: '对外访问', exact: true });
 const main = (page: Page) => card(page).getByRole('region', { name: 'Tailscale', exact: true });
+/** The connection's own row: its switch and its state's badge (the version row has badges of its own). */
+const connection = (page: Page) => main(page).getByRole('group', { name: 'Tailscale 连接', exact: true });
 /** A row of the Tailscale section by its label. */
-const rowOf = (page: Page, label: string) => main(page).locator('.pf-settings-row', { has: page.locator('.pf-settings-row-label', { hasText: label }) });
+const rowOf = (page: Page, label: string) => main(page).locator('.pf-settings-row', { has: page.locator('.pf-settings-row-label', { hasText: new RegExp(`^${label}$`) }) });
 const versions = (page: Page) => card(page).getByRole('group', { name: 'Tailscale 版本', exact: true });
 const power = (page: Page) => main(page).getByRole('switch', { name: '开启对外访问', exact: true });
 type Remote = { view: Record<string, unknown>; posts: Record<string, unknown>[] };
@@ -124,7 +126,7 @@ test('first use: the hostname, then install, start, the login link and its QR co
   const install = main(page).getByRole('group', { name: 'Tailscale 安装进度', exact: true });
   await expect(install.getByText(/正在下载 Tailscale 1\.104\.7：12\.0 MB \/ 39\.5 MB · 已用 2 秒/)).toBeVisible();
   await expect(install.getByRole('progressbar', { name: '下载进度' })).toHaveAttribute('aria-valuenow', '30');
-  await expect(main(page).getByText('正在安装', { exact: true })).toBeVisible();
+  await expect(connection(page).getByText('正在安装', { exact: true })).toBeVisible();
   await expect(install.getByRole('button', { name: '取消并关闭' })).toBeVisible();
   await expect(power(page)).toBeChecked();
   await expect(power(page)).toBeDisabled();
@@ -280,7 +282,7 @@ test('the states the host waits in or stops at: approval, HTTPS, re-login, error
   await expect(main(page).getByRole('textbox', { name: '主机名' })).toHaveValue('polyforge-gcp');
   await shoot(page, testInfo, 'error');
   await main(page).getByRole('button', { name: '重试' }).click();
-  await expect(main(page).getByText('正在安装', { exact: true })).toBeVisible();
+  await expect(connection(page).getByText('正在安装', { exact: true })).toBeVisible();
   expect((await fixture(page)).posts).toEqual([{ action: 'enable', hostname: 'polyforge-gcp' }]);
 
   // A code the page does not know is named.
@@ -315,7 +317,7 @@ test('the version row offers 更新 for a newer release and requires it below th
   await expect(update).toHaveAttribute('data-kind', 'primary');
   await shoot(page, testInfo, 'update-required');
   await update.click();
-  await expect(main(page).getByText('正在更新', { exact: true })).toBeVisible();
+  await expect(connection(page).getByText('正在更新', { exact: true })).toBeVisible();
   await expect(versions(page).getByText('正在更新', { exact: true })).toBeVisible();
   await expect(main(page).getByText(/正在下载 Tailscale 1\.106\.2/)).toBeVisible();
   await expect(main(page).getByText('装好后接着登录 Tailscale。')).toHaveCount(0);
