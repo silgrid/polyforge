@@ -9,6 +9,7 @@ import type { Adapter } from './adapters/types.ts';
 import { Auth, sameOrigin } from './auth.ts';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from './claude-account.ts';
 import { createClientState, maxClientStateRequestBytes } from './client-state.ts';
+import { createDashboardRoute } from './dashboard.ts';
 import { createDevices } from './devices.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
@@ -102,7 +103,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const routes: RouteHandler[] = [workspaces.handle, createMemoryRoute(pf, workspaces.scope),
     createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope),
     // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs.
-    createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell })];
+    createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }),
+    // The AIHub 大盘 reads one Cell's AIHub as its key may read it, not a workspace's pairs (dashboard.ts).
+    createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell })];
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
   // removed device's streams, terminals and Claude logins end at once.
