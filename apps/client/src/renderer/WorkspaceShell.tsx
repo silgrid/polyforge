@@ -861,7 +861,7 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
   </>;
 
   const shown = tabs.findIndex(tab => tab.n === active);
-  return <aside className="shell-sidepanel shell-shell-panel workspace-shell" aria-label="Shell" hidden={hidden} data-phone={phone || undefined}>
+  return <aside className="shell-sidepanel shell-shell-panel workspace-shell" aria-label="终端" hidden={hidden} data-phone={phone || undefined}>
     <SidePanelTabs label="终端" panelId={panelId} active={String(active ?? '')} onSelect={id => setActive(Number(id))} onClose={close}
       tabs={tabs.map(tab => ({
         id: String(tab.n), label: `终端 ${tab.n}`, closeLabel: `关闭终端 ${tab.n}（结束其中的进程）`,
@@ -869,7 +869,7 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
         badge: <span className="workspace-shell-dot" data-status={tab.status === 'reconnecting' ? 'connecting' : tab.status} role="img"
           aria-label={statusLabel[tab.status]} />,
       }))}
-      actions={actions} closeIcon={closeIcon} collapseLabel="关闭 Shell 栏" onCollapse={onClose} />
+      actions={actions} closeIcon={closeIcon} collapseLabel="关闭终端栏" onCollapse={onClose} />
     <div id={panelId} className="workspace-shell-panel" role="tabpanel"
       {...(shown >= 0 ? { 'aria-labelledby': sidePanelTabId(panelId, shown) } : { 'aria-label': '终端' })}>
       {connection && tabs.map(tab => <TerminalRun key={tab.run} tab={tab} active={tab.n === active} shown={!hidden && tab.n === active}

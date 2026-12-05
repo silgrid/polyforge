@@ -235,7 +235,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   // The Shell panel's terminal settings are a page of their own: 设置 › 界面 › 终端 (dev.30); its 字号 is a slider as
   // every font size (C10).
   await category(page, '终端').click();
-  const terminal = settings(page).getByRole('region', { name: 'Shell 面板', exact: true });
+  const terminal = settings(page).getByRole('region', { name: '终端面板', exact: true });
   await expect(terminal.getByRole('textbox', { name: '历史行数' })).toBeVisible();
   await expect(terminal.getByRole('group', { name: /^光标样式/ }).getByRole('radio', { name: '方块' })).toBeVisible();
   await expect(terminal.getByRole('switch', { name: '光标闪烁' })).toBeVisible();
@@ -2084,7 +2084,7 @@ test('each section says once where its changes are written', async ({ page }) =>
   // 入门 writes nothing.
   await expect(scopeOf('入门')).toHaveCount(0);
   await category(page, '终端').click();
-  await expect(scopeOf('Shell 面板')).toHaveText('此主机');
+  await expect(scopeOf('终端面板')).toHaveText('此主机');
   await expect(dialog.locator('.pf-settings-scope')).toHaveCount(0);
   // Harness writes Pi's and Claude Code's own configuration on the host, which they use outside Polyforge as well.
   await category(page, 'Harness').click();

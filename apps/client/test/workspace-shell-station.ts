@@ -57,7 +57,7 @@ export async function station(page: Page) {
     return response.status;
   }, fixturePassword);
   expect(login).toBe(200);
-  const shell = page.getByRole('complementary', { name: 'Shell' });
+  const shell = page.getByRole('complementary', { name: '终端' });
   return {
     root, first, second, home, ids, requests, shell, dropStreams: server.dropStreams,
     streams: () => streams,

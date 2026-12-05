@@ -2513,8 +2513,13 @@ takes the same invocation without `--component`.
 
 ## v0.3.0, a dropped terminal is kept 30 minutes; the terminal on a phone (polyforge#286, dev.30)
 
-Two changes to the host page's terminal (Shell). No route, no stream
-message, no on-disk shape and no SQL changed.
+Three changes to the host page's terminal. No route, no stream message, no
+on-disk shape and no SQL changed.
+
+- **「Shell」 is called 「终端」**: the top bar's tool, the panel and its
+  close button (「关闭终端栏」), and the 设置 › 界面 › 终端 section
+  (「终端面板」), as the phone design and the settings page call it. A
+  script or test that finds them by name must use the new names.
 
 - **A terminal no page holds is kept 30 minutes instead of 5** (owner
   ruling of 2026-12-04, the same on a desktop and a phone). When its page's

@@ -278,7 +278,7 @@ test('A−/A+ in the 44 px tab bar resize this panel\'s text between 10 and 20 p
   try {
     await connect(page, f);
     expect((await f.shell.locator('.side-tabs-head').boundingBox())!.height).toBe(44);
-    for (const name of ['新建终端', '缩小字号', '放大字号', '关闭 Shell 栏']) {
+    for (const name of ['新建终端', '缩小字号', '放大字号', '关闭终端栏']) {
       expect((await f.shell.getByRole('button', { name, exact: true }).boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
     }
     const before = f.sizes().at(-1)!;

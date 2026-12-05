@@ -31,10 +31,10 @@ test('Shell starts a terminal in HOME when shown; tabs run side by side and keep
     await expect(f.screen).not.toContainText('SECOND_TAB');
 
     // Collapsing the panel or selecting another session leaves them running: nothing closes, nothing reopens.
-    await f.shell.getByRole('button', { name: '关闭 Shell 栏' }).click();
+    await f.shell.getByRole('button', { name: '关闭终端栏' }).click();
     await expect(f.shell).toBeHidden();
     await page.getByRole('button', { name: '会话二' }).click();
-    await page.getByRole('button', { name: '打开 Shell' }).click();
+    await page.getByRole('button', { name: '打开终端' }).click();
     await expect(f.tab(1)).toHaveAttribute('aria-selected', 'true');
     await expect(f.screen).toContainText(f.home);
     expect(f.closes()).toEqual([]);
@@ -189,8 +189,8 @@ test('an update asks before it closes the running terminals; closing the last ta
     // The last tab closed: no terminal starts by itself, even when Shell is shown again.
     await f.shell.getByRole('button', { name: '关闭终端 1（结束其中的进程）' }).click();
     await expect(f.shell.getByRole('tab')).toHaveCount(0);
-    await f.shell.getByRole('button', { name: '关闭 Shell 栏' }).click();
-    await page.getByRole('button', { name: '打开 Shell' }).click();
+    await f.shell.getByRole('button', { name: '关闭终端栏' }).click();
+    await page.getByRole('button', { name: '打开终端' }).click();
     await expect(f.shell.getByText('没有打开的终端', { exact: false })).toBeVisible();
     expect(f.opened()).toHaveLength(1);
     await f.shell.locator('.workspace-shell-empty').getByRole('button', { name: '新建终端' }).click();
@@ -222,8 +222,8 @@ test('the cursor shows and blinks under the page\'s CSP, and comes back when She
     await page.screenshot({ path: info.outputPath('cursor.png') });
 
     // Away, the cursor is an outline; shown again, the terminal takes the keyboard and its cursor blinks.
-    await f.shell.getByRole('button', { name: '关闭 Shell 栏' }).click();
-    await page.getByRole('button', { name: '打开 Shell' }).click();
+    await f.shell.getByRole('button', { name: '关闭终端栏' }).click();
+    await page.getByRole('button', { name: '打开终端' }).click();
     await expect(f.shell.locator('.workspace-shell-run:not([hidden]) .xterm-helper-textarea')).toBeFocused();
     await expect(f.cursor).toHaveClass(/xterm-cursor-blink/);
     await f.command("printf 'TYPED_%s\\n' AFTER");

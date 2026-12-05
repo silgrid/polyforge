@@ -98,7 +98,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   expect(await page.evaluate(() => window.__pfBackSubscriptions)).toBe(1);
   // The phone apps offer the files panel and the terminal too (dev.30 M-NAV): the top bar's five tools.
   await expect(tool(page, '文件')).toBeVisible();
-  await expect(tool(page, 'Shell')).toBeVisible();
+  await expect(tool(page, '终端')).toBeVisible();
   await expect(tool(page, '工单')).toBeVisible();
   // Nor the page's own host menu: the app's host list switches hosts (AND2).
   await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
@@ -279,7 +279,7 @@ test('the Android shell\'s top bar holds five finger-wide tools; files and the t
     const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
     await expect(tools).toHaveCount(5);
     expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-      .toEqual(['工单', '团队消息', '文件', 'Shell', expect.stringMatching(/^切换(深色|浅色)主题$/)]);
+      .toEqual(['工单', '团队消息', '文件', '终端', expect.stringMatching(/^切换(深色|浅色)主题$/)]);
     const width = page.viewportSize()!.width;
     for (const button of await tools.all()) {
       await expect(button).toBeVisible();
@@ -299,8 +299,8 @@ test('the Android shell\'s top bar holds five finger-wide tools; files and the t
     await expect(files).toBeHidden();
     await expect(tool(page, '文件')).toBeFocused();
 
-    await tool(page, 'Shell').click();
-    const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+    await tool(page, '终端').click();
+    const shell = page.getByRole('complementary', { name: '终端', exact: true });
     await expect(shell.getByRole('status')).toHaveText('已连接');
     expect((await shell.boundingBox())!.width).toBe(width);
     await fitsWidth(page);
