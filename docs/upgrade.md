@@ -2861,7 +2861,9 @@ M] [--json]` is a new read-only data-plane verb: the fleet's running jobs,
 steps, models, waiting questions and (for an AIHub admin) every reporting
 machine's slots, from `GET /api/v1/fleet/live`. `pf ops` still manages
 this host. Against an AIHub without the view the verb fails naming it;
-with `--mine`, an answer that does not echo it is refused.
+with `--mine`, an answer that does not echo it is refused. The routing
+skill routes "what is running across the team" to it (`verbs/fleet.md`;
+18 routing verbs).
 
 Every dispatch end — a hand-off, a failure, a cancellation, an ask the
 owner holds — now writes one `dispatch_ended` event to the station's local
