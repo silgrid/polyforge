@@ -49,7 +49,8 @@ chmod 755 /usr/local/bin/systemctl`);
   const login = await core.connect(1, { ...target, auth: { method: 'password', password: 'e2e-pass' }, trust });
   assert.equal(login.ok, true, JSON.stringify(login));
   const session = (login as { session: string }).session;
-  const plan = { scheme: 'http', host: '10.0.0.9', port: 18080, dataDir: '/srv/pf/data', workspaceDir: '/srv/pf/workspace' } as const;
+  // HTTPS (dev.31, HTTPS-HOST): a host on a non-loopback address is HTTPS only; this run installs none, the plan only feeds the precheck.
+  const plan = { scheme: 'https', host: '10.0.0.9', port: 18443, dataDir: '/srv/pf/data', workspaceDir: '/srv/pf/workspace' } as const;
 
   step('precheck without Docker: Ubuntu with systemd → 「自动安装 Docker」 offered; the Docker-dependent checks wait');
   const before = await core.precheck(1, session, plan);

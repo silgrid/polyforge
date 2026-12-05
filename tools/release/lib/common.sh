@@ -174,15 +174,11 @@ stage_kinds() {
 stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }   # stages_kind MODE KIND
 builds_images() { [[ $1 == image || $1 == full ]]; }              # B, host images, Caddy, installer: last-full.env
 in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }              # in_plan MODE STEP
-# mac_base_dir VERSION: the Mac export (export-base.mjs: base.json + base.tar.zst) of the host image VERSION built,
-# archived by the mac step of image/full runs up to dev.30. Since MACSPLIT (dev.31) no run writes it (the app carries no
-# image; an app run pairs with the channel's live base/arm64, live_mac_base): its one reader, preflight's
-# mac_archive_ok, goes with RELTOOLS, and this helper with it.
-mac_base_dir() { printf '%s/image/%s/arm64\n' "$ARTIFACTS" "$1"; }
 # live_mac_base ROOT CHANNEL: the arm64 host image an app run's Mac app pairs with (MACSPLIT: the image is the channel's
 # base/arm64, which the app downloads): the live base/arm64 pointer of a pf-channel root (the mirror), verified with
 # PUBKEY (key id DEV_KEY_ID, channel, kind base, platform linux/arm64); prints {version, level, imageId, stage0}
-# (stage0 absent = 1) as one JSON line, the shape of W/mac-base.json.
+# (stage0 absent = 1) as one JSON line, the shape of W/mac-base.json. Callers: the mac step (app) and preflight (app,
+# with P = the checkout's apps/).
 live_mac_base() {
   local pointer=$1/dl/channels/$2/base/arm64/manifest.json payload
   [[ -f $pointer ]] || { echo "$pointer 不存在：频道 $2 还没有 arm64 base（先发一次 image 或 full）" >&2; return 1; }
@@ -238,7 +234,7 @@ step_title() {   # step_title STEP [MODE]
     images) echo '无种子主机镜像（两个架构）：FROM B + stage 0（stage0 2），门禁 test-in-image.sh --host（真 dev key，8 道含本地测试频道首启），Env 对比，amd64 导出 zstd' ;;
     caddy) echo 'Caddy 镜像：zstd docker save 存档（不可变），核对镜像 ID 与来源 digest' ;;
     installer) echo 'Linux 主机安装包：package-installer.sh --base --caddy --caddy-source --channel' ;;
-    mac) echo 'Mac 包（只带镜像，首启联网下载 Bundle）：image/full 用本次 arm64 镜像 export-base 并存档，app 用上次镜像发布的存档；package:mac、verify-mac、test:desktop、交付目录' ;;
+    mac) echo 'Mac 包（不带主机镜像：首次启动从频道下载 base/arm64，再联网下载 Bundle）：配对的 arm64 base 在 image/full 是本次 images 的导出，在 app 是频道上线的 base/arm64（验签）；package:mac、verify-mac、test:desktop、交付目录' ;;
     smoke-local) echo 'smoke-local：安装包里的 http/https/http-remote、aihub（本地频道装本版本 Bundle）、upgrade、rollback-broken、legacy-adopt（dev.25 起点）、revert，对外访问 e2e（amd64，本地测试频道）' ;;
     ssh-e2e) echo 'SSH e2e：DinD 真装主机（本次安装器与镜像，本地频道装本版本 Bundle）与自动安装 Docker' ;;
     drill) echo 'arm64 演练（QEMU）：dev.25 镜像的卷被本版本镜像接管（从本地测试频道取 Bundle），离线 revert 后 dev.25 镜像照常启动' ;;

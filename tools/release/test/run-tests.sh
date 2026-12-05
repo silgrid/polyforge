@@ -267,10 +267,10 @@ for arch in arm64 amd64; do
 done
 cp -a "$T/pf-frozen" "$T/pf-moved"
 release "$T/pf-moved/public/bundle/dev2/amd64" 0.3.0-dev.27 amd64
-preflight_dry() {   # preflight_dry DATA_DIR: preflight's dry-run output (bundle 0.3.0-dev.29) on that release data
+preflight_dry() {   # preflight_dry DATA_DIR [MODE [MIRROR]]: preflight's dry-run output (MODE, default bundle; 0.3.0-dev.29) on that release data
   sed -e "s#^PF_RELEASE_DATA_DIR=.*#PF_RELEASE_DATA_DIR=$1#" -e "s#^PF_RELEASE_PUBLIC_KEY=.*#PF_RELEASE_PUBLIC_KEY=$T/test-public.pem#" \
-    "$T/release.env" > "$T/pf-dry.env" && chmod 600 "$T/pf-dry.env"
-  env PF_RELEASE_CONFIG="$T/pf-dry.env" DRY=1 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l DIST_CHANNEL=dev \
+    -e "s#^PF_RELEASE_MIRROR=.*#PF_RELEASE_MIRROR=${3:-$T/no-mirror}#" "$T/release.env" > "$T/pf-dry.env" && chmod 600 "$T/pf-dry.env"
+  env PF_RELEASE_CONFIG="$T/pf-dry.env" DRY=1 MODE="${2:-bundle}" VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l DIST_CHANNEL=dev \
     bash "$LIB/steps/preflight.sh" 2>&1
 }
 PFZ=$(preflight_dry "$T/pf-frozen")
@@ -280,6 +280,24 @@ ok 'preflight（dry-run）：/bundle/dev 照旧断言；不再比本版本与 de
   [[ $1 == *"✓ /bundle/dev 仍是 0.3.0-dev.13"* && $1 != *"新于 /bundle/dev2"* && $1 == *"新于频道 dev 的全部上线系列"* ]]' _ "$PFZ"
 ok 'preflight（dry-run）：dev2 的 amd64 不是冻结值 → ✗，说出哪个架构是什么版本' bash -c '
   [[ $1 == *"✗ /bundle/dev2 仍冻结在 0.3.0-dev.28"*"/bundle/dev2/amd64 是 0.3.0-dev.27"* ]]' _ "$(preflight_dry "$T/pf-moved")"
+# MACSPLIT (dev.31): no run archives the Mac export as ARTIFACTS/image/<v>/arm64 any more (the app carries no image; an
+# app run pairs with the channel's live base/arm64), so preflight no longer asks for it and the helper naming it is gone.
+ok 'preflight（dry-run，app）：不再要上次镜像发布的 Mac 镜像存档 ARTIFACTS/image/<v>/arm64（MACSPLIT）' bash -c '
+  [[ $1 == *"运行 app 0.3.0-dev.29"* && $1 != *"Mac 镜像存档"* && $1 != *"/image/"*"/arm64"* ]]' _ "$(preflight_dry "$T/pf-frozen" app)"
+no 'common.sh：mac_base_dir 已删（唯一的读者 preflight 的 mac_archive_ok 随 MACSPLIT 删掉）' declare -F mac_base_dir
+# ... it asks for the channel's live base/arm64 instead (live_mac_base, the checkout's envelope.mjs: no freeze yet). The
+# kit's pinned DEV_KEY_ID is not the throwaway key's, so here only the refusals: no pointer, and a pointer that does
+# not verify (envelope.mjs found and run, not a missing module).
+ok 'preflight（dry-run，app）：频道还没有 base/arm64 → ✗，说先发一次 image 或 full' bash -c '
+  [[ $1 == *"✗ 频道 dev 有验过签的 base/arm64"*"还没有 arm64 base（先发一次 image 或 full）"* ]]' _ "$(preflight_dry "$T/pf-frozen" app)"
+PFM=$T/pf-mirror/root   # the mirror's pf-channel root (common.sh MIRROR_ROOT of PF_RELEASE_MIRROR=$T/pf-mirror)
+mkdir -p "$PFM/dl/channels/dev/base/arm64"
+jq -cn '{schema: 2, kind: "base", channel: "dev", version: "0.3.0-dev.30", published: "2026-12-05T00:00:00Z", platform: "linux/arm64",
+  level: 3, stage0: 2, imageId: "sha256:\("a" * 64)", file: "polyforge-base-0.3.0-dev.30-arm64.tar.zst", size: 1, sha256: ("b" * 64)}' > "$T/pf-mirror/payload.json"
+node "$APPS/workstation/channel/envelope.mjs" sign --name dev "$T/pf-mirror/payload.json" "$PFM/dl/channels/dev/base/arm64/manifest.json" < "$T/test-private.pem" > /dev/null
+ok 'preflight（dry-run，app）：base/arm64 的签名不是 dev 钉住的 key id → ✗ 验签失败（用的是 checkout 的 envelope.mjs）' bash -c '
+  [[ $1 == *"✗ 频道 dev 有验过签的 base/arm64"*"验签失败"* && $1 != *"Cannot find module"* && $1 != *"/w/source/"* ]]' _ "$(preflight_dry "$T/pf-frozen" app "$T/pf-mirror")"
+ok 'step_title mac：应用不带镜像，配对频道的 base/arm64；不再说存档' bash -c '[[ $1 == *"不带"*"镜像"* && $1 == *"base/arm64"* && $1 != *"存档"* && $1 != *export-base* ]]' _ "$(step_title mac)"
 # A session Pi Web 0.1.14 started carries NODE_ENV=production (npm ci then skips devDependencies): the two entry points
 # drop it before their first command — a readlink that records its environment comes first on PATH.
 mkdir -p "$T/envbin"
@@ -398,6 +416,15 @@ ok 'ssh-e2e（dry-run）：本地频道镜像 → 测试安装包（同一 packa
   (( ${#up} < ${#pkg} && ${#pkg} < ${#real} && ${#real} < ${#down} ))' _ "$SE" "$LOCAL_CHANNEL_SUBNET"
 ok 'ssh-e2e：real.ts 要求 EXPECT_BUNDLE 并核对装好主机的 bundle.mjs status 的 running.version' bash -c '
   grep -q "EXPECT_BUNDLE" "$1" && grep -q "running.version\|running?.version" "$1"' _ "$LIB/smoke/ssh/real.ts"
+# Node 24 strips the smokes' types itself: no --experimental-transform-types (the smokes and the client modules they
+# import use no enum, namespace or parameter property). Without the env they parse, then stop at their first assert.
+ok 'ssh-e2e（dry-run）：两个冒烟用 Node 自带的去类型运行，不带 --experimental-transform-types' bash -c '
+  [[ $1 == *"node --disable-warning=ExperimentalWarning $2/smoke/ssh/real.ts"* && $1 == *"node --disable-warning=ExperimentalWarning $2/smoke/ssh/docker-install.ts"* &&
+     $1 != *experimental-transform-types* ]]' _ "$SE" "$LIB"
+for f in real docker-install; do
+  ok "ssh-e2e：$f.ts 在 Node 自带的去类型下能解析（缺环境变量时停在第一个断言）" bash -c '
+    out=$(env -i PATH="$PATH" node --disable-warning=ExperimentalWarning "$1" 2>&1); [[ $out == *"SRC is required"* ]]' _ "$LIB/smoke/ssh/$f.ts"
+done
 
 # ---------------------------------------------------------------- ssh-e2e's precheck line, the client's own sentence
 # real.ts asserts the precheck's `user` line for its root login: it must be the one the client builds
@@ -407,6 +434,29 @@ eq 'ssh-e2e 断言的预检「容器用户」一行与客户端为 root 登录�
   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --input-type=module -e \
   'const { WORKSTATION_COPY } = await import(process.argv[1]); process.stdout.write(WORKSTATION_COPY.check.user.login("0"))' \
   "$APPS/client/src/shared/workstation-copy.ts"
+
+# HTTPS-HOST (dev.31): a host published on a non-loopback address is HTTPS only (install-workstation.sh refuses --scheme
+# http unless it binds loopback; the client's installPlanIssue follows it), so every install plan the ssh-e2e smokes
+# give names https or a loopback host; real.ts's hosts are all HTTPS, the Caddy image the package pins in the server
+# before the first install.
+ssh_plans_https() {   # ssh_plans_https FILE...: each file has an install plan literal, every one https or loopback
+  local f line n
+  for f; do
+    n=0
+    while IFS= read -r line; do
+      [[ $line =~ scheme:\ \'(https?)\',\ host:\ ([^,]+), ]] || continue
+      n=$((n + 1))
+      [[ ${BASH_REMATCH[1]} == https || ${BASH_REMATCH[2]} =~ ^\'(127\.|::1|localhost) ]] || { echo "$f: http 计划、非回环地址：$line"; return 1; }
+    done < "$f"
+    (( n > 0 )) || { echo "$f 里没有安装计划"; return 1; }
+  done
+}
+ok 'ssh-e2e：real.ts 与 docker-install.ts 的安装计划都是 https（非回环地址只能用 HTTPS，HTTPS-HOST）' \
+  ssh_plans_https "$LIB/smoke/ssh/real.ts" "$LIB/smoke/ssh/docker-install.ts"
+ok 'ssh-e2e：real.ts 在第一次安装之前把 Caddy 镜像载入服务器（HTTPS 主机的前端）' bash -c '
+  load=$(grep -n "docker exec -i \${name} docker load\`, .load., caddyTar" "$1" | head -n 1 | cut -d: -f1)
+  first=$(grep -n "await core.install(" "$1" | head -n 1 | cut -d: -f1)
+  [[ -n $load && -n $first ]] && (( load < first ))' _ "$LIB/smoke/ssh/real.ts"
 
 # ---------------------------------------------------------------- verify and mac (dry-run)
 VF=$(DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)

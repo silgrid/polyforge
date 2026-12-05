@@ -7,6 +7,7 @@
 #  - the old server, which no release changes: /bundle/dev still DEV_FROZEN (files, signatures), /bundle/dev2 still
 #    DEV2_FROZEN on both arches (files), online the same bytes as the files;
 #  - the distribution channel: DIST_CHANNEL given, VERSION newer than every live series and the index in the mirror;
+#    app: the mirror's live base/arm64 verifies (the arm64 host image the Mac app pairs with, MACSPLIT);
 #    a real run also asks the VM (read only, the publishing account's forced command): helpers = kit, no lock, mirror = VM, TLS ≥ 14 days;
 #  - full: Caddy pinned consistently (CADDY_IMAGE's local ID = CADDY_IMAGE_ID, its repo digest = CADDY_SOURCE's, the
 #    archived file's record = both; compose.linux.yaml names no digest of its own any more), base image B archived or
@@ -153,14 +154,10 @@ apk_source_ok() {   # app/full: a pinned APK carries its source archive (android
 m_image_ok() {   # smoke-bundle's M start image (common.sh M_*) is here with its recorded ID
   [[ $(docker image inspect --format '{{.Id}}' "$M_IMAGE_amd64" 2> /dev/null) == "$M_IMAGE_ID_amd64" ]] || { echo "$M_IMAGE_amd64 不在或 ID 不是 $M_IMAGE_ID_amd64"; return 1; }
 }
-mac_archive_ok() {   # app: the last image release's Mac export is archived, intact and seedless (stage0 ≥ 2)
-  local dir
-  dir=$(mac_base_dir "${FULL_VERSION:-?}")
-  [[ -f $dir/base.json && -f $dir/base.tar.zst ]] || { echo "$dir 没有 base.json/base.tar.zst（先发一次 image 或 full）"; return 1; }
-  [[ $(sha256sum "$dir/base.tar.zst" | cut -d ' ' -f1) == "$(jq -r .sha256 "$dir/base.json")" ]] || { echo "$dir 的 base.tar.zst 与 base.json 不符"; return 1; }
-  jq -e '.stage0 >= 2' "$dir/base.json" > /dev/null || { echo "$dir 的镜像不是无种子镜像（stage0 < 2）"; return 1; }
-  echo "Mac 镜像存档 $dir（$(jq -r '"\(.version) L\(.level) stage0 \(.stage0)"' "$dir/base.json")）"
-}
+# mac_base_live: app: the channel's live base/arm64 in the mirror verifies (key id, channel, kind base, linux/arm64): the
+# arm64 host image the Mac app pairs with (MACSPLIT; the mac step reads it again). Read with the checkout's envelope.mjs:
+# the freeze has not run yet.
+mac_base_live() { P=$APPS live_mac_base "$MIRROR_ROOT" "$DIST_CHANNEL"; }
 images_recorded() {
   local arch image id
   for arch in "${ARCHES[@]}"; do
@@ -194,7 +191,7 @@ verdict "/bundle/$CHANNEL 仍冻结在 $DEV2_FROZEN（两个架构的文件）" 
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
 verdict '上次 full 发布的状态（冒烟起点镜像）' state_full
 verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL（level-1 主机照常收到）" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
-[[ $MODE != app ]] || verdict '上次镜像发布的 Mac 镜像存档（app 用它打包）' mac_archive_ok
+[[ $MODE != app ]] || verdict "频道 ${DIST_CHANNEL:-?} 有验过签的 base/arm64（Mac 应用配对的主机镜像，镜像目录 $MIRROR_ROOT）" mac_base_live
 ! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 app/full 发布）' apk_source_ok
 if builds_images "$MODE"; then
   verdict "caddy 钉值一致（记录 $ARTIFACTS/caddy/caddy.json、compose.linux.yaml 无别的 digest）" caddy_static
