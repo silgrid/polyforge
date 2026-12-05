@@ -80,7 +80,7 @@ export function analysisRedoRefusal(face: AnalysisFace, item: api.WorkItem, runn
   if (item.status !== StatusQueued && item.status !== StatusBlocked) {
     return [conflict, 'analysis redo: ' + name + ' is ' + item.status + ' — only a queued or blocked (unclaimed) ticket can have its analysis redone; a claimed, running, paused or terminal ticket is refused'];
   }
-  if (!requiresAcceptance(face.ports.laneOf(item.project, bundle))) {
+  if (!requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null))) {
     return [conflict, 'analysis redo: ' + name + "'s lane does not require a pre-submit analysis — there is nothing to redo"];
   }
   if (face.ports.jobHeld(item.id)) {

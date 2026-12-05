@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { encodeWorkflowArchive, workflowArchiveHash, type WorkflowArchiveFile } from '@polyforge/pf-core/aihub';
@@ -266,5 +267,72 @@ test('a pinned version this credential cannot read (AIHub 404): no pre-claim ref
     assert.equal(fs.existsSync(join(pr.rig.ws, 'capsules', wi)), false, 'no capsule was made');
   } finally {
     await pr.done();
+  }
+});
+
+test('a workspace pin whose lane was edited since the bind: the first claim runs it as it stands and records lane_changed (bound → now)', T, async () => {
+  const wi = 'wi_wsdrift';
+  const pr = await pinRig(wi, {});
+  try {
+    const dir = join(pr.rig.ws, '.polyforge', 'workflows', 'mine');
+    for (const f of laneFiles('mine')) {
+      fs.mkdirSync(join(dir, f.path, '..'), { recursive: true });
+      fs.writeFileSync(join(dir, f.path), f.bytes);
+    }
+    const bound = 'sha256:' + '0'.repeat(64); // the content the bind recorded; edited since
+    pr.hub.bundle = 'mine';
+    pr.hub.items.set(wi, workItem(wi, { bundle_name: 'mine', lane_pin: { source: 'workspace', name: 'mine', hash: bound } }));
+    await start(pr.rig.r, null, wi, {});
+    assert.equal(pr.rig.toOB.drain().at(-1)?.kind, RTStarted, 'it runs');
+    const now = laneDirHash(dir);
+    const ev = pr.rig.events.filter((e) => e.kind === 'lane_changed');
+    assert.equal(ev.length, 1, JSON.stringify(pr.rig.events.map((e) => e.kind)));
+    assert.deepEqual([ev[0]!.body['before'], ev[0]!.body['after'], ev[0]!.body['source']], [bound, now, 'workspace']);
+    assert.equal(laneDirHash(join(jobOf(pr.rig.r, wi)!.capsuleDir, 'workflows', 'mine')), now, 'the snapshot is the lane as it stands');
+  } finally {
+    await pr.done();
+  }
+  // bound and current alike: no event
+  const w2 = 'wi_wssame';
+  const p2 = await pinRig(w2, {});
+  try {
+    const dir = join(p2.rig.ws, '.polyforge', 'workflows', 'mine');
+    for (const f of laneFiles('mine')) {
+      fs.mkdirSync(join(dir, f.path, '..'), { recursive: true });
+      fs.writeFileSync(join(dir, f.path), f.bytes);
+    }
+    p2.hub.bundle = 'mine';
+    p2.hub.items.set(w2, workItem(w2, { bundle_name: 'mine', lane_pin: { source: 'workspace', name: 'mine', hash: laneDirHash(dir) } }));
+    await start(p2.rig.r, null, w2, {});
+    assert.equal(p2.rig.events.filter((e) => e.kind === 'lane_changed').length, 0);
+  } finally {
+    await p2.done();
+  }
+});
+
+test('the installs a synchronous reader sees are read at most once per TTL, a failing or 404 read included (an AIHub without the route)', { timeout: 10_000 }, async () => {
+  for (const fail of [new PfError('CORE-404', 'no such route'), new Error('connect ECONNREFUSED'), new PfError('HTTP-404', '404 page not found')]) {
+    let reads = 0;
+    let now = 1_000_000;
+    const dir = fs.mkdtempSync(join(tmpdir(), 'reghost-ttl-'));
+    try {
+      const pl = new PublicLanes({
+        hub: { projectWorkflows: async () => { reads++; throw fail; }, workflowArchive: async () => Buffer.alloc(0) },
+        cache: new LaneCache(join(dir, 'lanes')),
+        dataDir: dir,
+        now: () => now,
+      });
+      for (let i = 0; i < 20; i++) {
+        assert.deepEqual(pl.known('proj'), []);
+        await new Promise((r) => setImmediate(r));
+      }
+      assert.equal(reads, 1, `${fail.message}: one read within the TTL`);
+      now += 61_000;
+      pl.known('proj');
+      await new Promise((r) => setImmediate(r));
+      assert.equal(reads, 2, `${fail.message}: read again after the TTL`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 });

@@ -12,9 +12,14 @@ import type { api } from '@polyforge/pf-core/contract';
 import { registryAbsent } from '@polyforge/pf-core/aihub';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
-  installedLanes, relaxationKey, unconfirmedRelaxations, type InstalledLane, type Lane, type LaneCache, type RelaxedKey,
+  SourcePublic, installedLanes, laneDirHash, relaxationKey, unconfirmedRelaxations, type InstalledLane, type Lane, type LaneCache,
+  type RelaxedKey,
 } from '@polyforge/pf-core/workflow';
 import { summarizeLane } from '@polyforge/harness/access';
+import { existsSync } from 'node:fs';
+import * as fsp from 'node:fs/promises';
+import { join } from 'node:path';
+import { ExecutionJSON, WorkflowStatusCompleted, WorkflowStatusFailedGate } from '@polyforge/pf-core/capsule';
 
 /** How long a project's installs serve the synchronous readers before a background refresh. */
 export const installsTTLMs = 60_000;
@@ -33,8 +38,8 @@ export interface PublicLanesOptions {
   cache: LaneCache;
   /** the Host data dir: this host's relaxation confirmations live there */
   dataDir: string;
-  /** the content hashes local unfinished capsules pin (never evicted) */
-  keep?: () => Iterable<string>;
+  /** the content hashes the host's unfinished capsules pin, every Cell's (never evicted; read only when evicting) */
+  keep?: () => Iterable<string> | Promise<Iterable<string>>;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -69,6 +74,80 @@ export class PinUnreadable extends Error {
 function notFound(err: unknown): boolean {
   const ae = asPfError(err);
   return ae !== null && (ae.code === 'CORE-404' || ae.code === 'HTTP-404');
+}
+
+/** The fields of a capsule's completion marker the cache keep reads (materialize.ts writes it). */
+interface MarkerFields {
+  bundle_name?: string;
+  source?: string;
+}
+
+/**
+ * capsulePins: the content hashes of the public lane snapshots in the capsules under roots (each `<workspace>/capsules`)
+ * whose workflow has not ended (execution.json's workflow_status is not completed or failed_gate) — a blocked work
+ * item's capsule, sealed and out of the runtime's table, included.
+ */
+export async function capsulePins(roots: readonly string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const root of roots) {
+    let names: string[];
+    try {
+      names = await fsp.readdir(root);
+    } catch {
+      continue;
+    }
+    for (const n of names) {
+      const cap = join(root, n);
+      let m: MarkerFields;
+      try {
+        m = JSON.parse(await fsp.readFile(join(cap, 'sync', 'materialized.json'), 'utf8')) as MarkerFields;
+      } catch {
+        continue;
+      }
+      if (m.source !== SourcePublic || !m.bundle_name) continue;
+      try {
+        const ex = JSON.parse(await fsp.readFile(join(cap, ExecutionJSON), 'utf8')) as { workflow_status?: string };
+        if (ex.workflow_status === WorkflowStatusCompleted || ex.workflow_status === WorkflowStatusFailedGate) continue;
+      } catch {
+        // no execution record yet: the claim is under way — kept
+      }
+      try {
+        out.push(laneDirHash(join(cap, 'workflows', m.bundle_name)));
+      } catch {
+        // no readable snapshot: nothing to keep
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * cellPins: one Cell's share of the host's keep set — the public pins of the jobs in its runtime table (a restored
+ * job, which carries no claim answer, by its capsule snapshot) and capsulePins over its workspaces' capsules.
+ */
+export async function cellPins(jobs: Iterable<{ item: api.WorkItem | null; capsuleDir: string; bundleName: string }>, capsuleRoots: readonly string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const j of jobs) {
+    const pin = j.item?.lane_pin ?? null;
+    if (pin?.source === SourcePublic && pin.hash) {
+      out.push(pin.hash);
+      continue;
+    }
+    if (j.capsuleDir === '' || j.bundleName === '') continue;
+    try {
+      out.push(laneDirHash(join(j.capsuleDir, 'workflows', j.bundleName)));
+    } catch {
+      // no snapshot: nothing to keep
+    }
+  }
+  out.push(...(await capsulePins(capsuleRoots)));
+  return out;
+}
+
+/** hostPins: the host's keep set — every serving Cell's share (one Cell's failure keeps the others'). */
+export async function hostPins(cells: readonly (() => Promise<string[]>)[]): Promise<string[]> {
+  const parts = await Promise.all(cells.map((c) => c().catch(() => [] as string[])));
+  return parts.flat();
 }
 
 /** One Cell's installs and pinned-version fetches. */
@@ -133,9 +212,17 @@ export class PublicLanes {
     try {
       rows = (await this.#o.hub.projectWorkflows(project)).installs ?? [];
     } catch (err) {
-      if (!registryAbsent(err)) throw err;
-      rows = [];
-      registry = false;
+      if (registryAbsent(err)) {
+        rows = [];
+        registry = false;
+      } else if (asPfError(err)?.code === 'CORE-404') {
+        rows = []; // a project this credential does not read: it installs nothing it could run
+      } else {
+        // a failed read is remembered too: the synchronous readers ask again after installsTTLMs, not on every call
+        const prev = this.#known.get(project);
+        this.#known.set(project, { lanes: prev?.lanes ?? [], atMs: this.#now(), registry: prev?.registry ?? true });
+        throw err;
+      }
     }
     const lanes = installedLanes(rows, this.#o.cache.root);
     for (const l of lanes) {
@@ -150,12 +237,28 @@ export class PublicLanes {
   }
 
   /**
+   * cachedDir: the lane directory of a public version when the cache holds it; null otherwise, a fetch started in the
+   * background (a synchronous reader — the drain, the analysis queue — reads it on its next turn).
+   */
+  cachedDir(name: string, hash: string): string | null {
+    let dir: string;
+    try {
+      dir = this.#o.cache.dir(hash, name);
+    } catch {
+      return null;
+    }
+    if (existsSync(join(dir, 'workflow.yaml'))) return dir;
+    this.fetch(name, hash).catch((err: unknown) => this.#o.log?.(`daemon: the public workflow ${name} (${hash}) was not fetched: ${errorText(err)}`));
+    return null;
+  }
+
+  /**
    * fetch: the lane directory of the public version hash of lane name — the cache's, else fetched from AIHub by hash
    * with this Cell's credential; AIHub's not-found answer rejects PinUnreadable (version names it in the reason).
    */
   async fetch(name: string, hash: string, version?: number): Promise<string> {
     try {
-      return await this.#o.cache.ensure(hash, name, (h) => this.#o.hub.workflowArchive(h), this.#o.keep?.() ?? []);
+      return await this.#o.cache.ensure(hash, name, (h) => this.#o.hub.workflowArchive(h), this.#o.keep ?? []);
     } catch (err) {
       if (notFound(err)) throw new PinUnreadable({ name, version, hash }, err);
       throw err;

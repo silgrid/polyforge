@@ -21,7 +21,7 @@ import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefus
 import { sweepAskpass, sweepCarrierTemps } from '@polyforge/pf-engine/gitops';
 import { ErrClaimClosed, bundleKey, fill, isClaimDeferred, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { CauseOperatorAttach, lifecycleCause, recoverLifecycle, terminateAgentHandle } from '@polyforge/pf-engine/runtime/recover';
-import { PublicLanes, sweepAdoptResidue } from '@polyforge/pf-engine/runtime/scene';
+import { PublicLanes, cellPins, sweepAdoptResidue } from '@polyforge/pf-engine/runtime/scene';
 import {
   claudeConfigDir,
   defaultSpawner,
@@ -126,6 +126,8 @@ export interface HostServices {
   dataDir: string;
   /** the Host's cache of public workflow versions (dev.31 REG-HOST), shared by every Cell */
   laneCache: workflow.LaneCache;
+  /** the hashes every serving Cell's unfinished capsules pin: the cache never evicts them (read when it evicts) */
+  pinnedHashes(): Promise<string[]>;
   log(line: string): void;
   now(): Date;
 }
@@ -208,7 +210,7 @@ export class CellEngine implements Cell {
       hub: this.hub,
       cache: host.laneCache,
       dataDir: host.dataDir,
-      keep: () => this.#pinnedHashes(),
+      keep: () => host.pinnedHashes(),
       log: (line) => host.log(line),
     });
     this.jobsCell = this.#makeJobsCell();
@@ -261,7 +263,7 @@ export class CellEngine implements Cell {
       execDisabledRefusal: () => this.execDisabledRefusal(),
       drainRefusal: () => drainRefusal(this.core),
       workspaceFor: (project) => this.plan().workspaceFor(project),
-      laneOf: (project, bundle) => laneOf(this.jobsCell, project, bundle),
+      laneOf: (project, bundle, pin) => laneOf(this.jobsCell, project, bundle, pin ?? null),
       claimRepoNames: (wi, project) => claimRepoNamesOf(this.hub, wi, project),
       stepTiersCatalog: () => {
         const m = this.hostLive().getStepTiers();
@@ -451,6 +453,7 @@ export class CellEngine implements Cell {
       },
       plan: () => this.plan(),
       installedLanes: (project: string) => this.publicLanes.known(project),
+      publicLaneDir: (name: string, hash: string) => this.publicLanes.cachedDir(name, hash),
       runSignal: () => this.runCtl.signal,
       shuttingDown: () => this.modes.shuttingDown(),
       drainRefusal: () => drainRefusal(this.core),
@@ -523,7 +526,7 @@ export class CellEngine implements Cell {
       loadFile: () => host.loadFile(this.profile),
       crossCellConflict: (plan) => host.crossCellConflict(this.profile, plan),
       reportUserLanes: () => void this.reportUserLanes(),
-      lanePin: (project, bundle) => this.lanePin(project, bundle),
+      laneBinding: (project, bundle) => this.laneBinding(project, bundle),
       liveJobs: () => this.liveJobs(),
       liveSlots: () => this.liveSlots(),
       startQueries: () => {
@@ -578,7 +581,7 @@ export class CellEngine implements Cell {
       limitsFunc: () => this.liveLimits(),
       textRulesFunc: () => this.#textRules(),
       admission: cellAdmission(this.verifyQ),
-      hubWrites: stepHubSink(this.hub, (project, lane) => this.lanePin(project, lane)),
+      hubWrites: stepHubSink(this.hub, async (project, lane) => (await this.laneBinding(project, lane)).pin),
       forge: cellForge({ commandEnv: () => this.commandEnvLines(), leases: intervalLeasesOf(this.leases), wi, capsuleDir }),
       intervalLeases: intervalLeasesOf(this.leases),
       ownerWait: inp.ownerWait ?? null,
@@ -806,7 +809,7 @@ export class CellEngine implements Cell {
       const bundle = it.bundle_name;
       if (!bundle) continue; // registration tickets never execute
       const content = it.content ?? '';
-      if ((!workflow.hasAcceptance(content) || !workflow.hasAnalysis(content) || workflow.analysisUnconfirmed(content)) && requiresAcceptance(laneOf(this.jobsCell, it.project, bundle))) continue;
+      if ((!workflow.hasAcceptance(content) || !workflow.hasAnalysis(content) || workflow.analysisUnconfirmed(content)) && requiresAcceptance(laneOf(this.jobsCell, it.project, bundle, it.lane_pin ?? null))) continue;
       const key = bundleKey(it.project, bundle, it.lane_pin ?? null);
       const berr = badBundles.get(key);
       if (berr !== undefined) {
@@ -836,20 +839,21 @@ export class CellEngine implements Cell {
   }
 
   /**
-   * lanePin (dev.31 REG-HOST, workflow-design §5.3 rule 1): the pin a bind of project's work item to lane writes —
-   * the lane set over the project's installs read now resolves it; null when this host cannot resolve the lane, the
-   * read fails, or AIHub has no registry (it refuses a re-bind naming a pin) — the bind then goes on with no pin, as
-   * before, and its first claim backfills one where AIHub keeps pins.
+   * laneBinding (dev.31 REG-HOST, workflow-design §5.3 rule 1): what a bind of project's work item to lane carries —
+   * the lane set over the project's installs read now resolves its pin and its `exclusive` declaration. No pin when
+   * this host cannot resolve the lane, the read fails, or AIHub has no registry (it refuses a re-bind naming a pin) —
+   * the bind then goes on as before, and its first claim backfills one where AIHub keeps pins.
    */
-  async lanePin(project: string, lane: string): Promise<api.LanePin | null> {
-    if (this.cfg.workflowsDir === '' || lane === '') return null;
+  async laneBinding(project: string, lane: string): Promise<workflow.LaneBinding> {
+    const none: workflow.LaneBinding = { pin: null, exclusive: false };
+    if (this.cfg.workflowsDir === '' || lane === '') return none;
     let installed: workflow.InstalledLane[];
     try {
       const read = await this.publicLanes.fresh(project);
-      if (!read.registry) return null;
+      if (!read.registry) return none;
       installed = read.lanes;
     } catch {
-      return null;
+      return none;
     }
     let ws = '';
     try {
@@ -858,30 +862,24 @@ export class CellEngine implements Cell {
       ws = '';
     }
     try {
-      return workflow.pinFor(workflow.LaneSet.forWorkspace(this.cfg.workflowsDir, ws, installed), lane);
+      return workflow.bindingFor(workflow.LaneSet.forWorkspace(this.cfg.workflowsDir, ws, installed), lane);
     } catch {
-      return null;
+      return none;
     }
   }
 
-  /** The public versions this Cell's unfinished capsules pin (the lane cache never evicts them). */
-  #pinnedHashes(): string[] {
-    const out: string[] = [];
-    for (const j of this.rt?.jobs.values() ?? []) {
-      const pin = j.item?.lane_pin ?? null;
-      if (pin?.source === workflow.SourcePublic && pin.hash) {
-        out.push(pin.hash);
-        continue;
-      }
-      // a job restored from runtime-state.json carries no claim answer: its capsule snapshot's hash stands in
-      if (j.capsuleDir === '' || j.bundleName === '') continue;
-      try {
-        out.push(workflow.laneDirHash(join(j.capsuleDir, 'workflows', j.bundleName)));
-      } catch {
-        // no snapshot: nothing to keep
-      }
+  /**
+   * pinnedHashes: this Cell's share of the host's lane-cache keep set — its runtime's jobs and the unfinished capsules
+   * of its workspaces (a blocked work item's included), public lanes only. The Host unions every serving Cell's.
+   */
+  pinnedHashes(): Promise<string[]> {
+    let roots: string[] = [];
+    try {
+      roots = this.plan().workspaces().map((ws) => join(ws, 'capsules'));
+    } catch {
+      roots = [];
     }
-    return out;
+    return cellPins(this.rt?.jobs.values() ?? [], roots);
   }
 
   /** Go reportUserLanes: a refused user lane is recorded once per lane and defect set. */

@@ -143,6 +143,11 @@ function hubAnswer(hubs, cell, method, path, query, body) {
     return row ? [200, { contacts: row.members.filter(member => member.user_id !== owner).map(member => ({ id: member.user_id, display_name: displayNames[member.user_id] })) }]
       : missing(`project ${match[1]}`);
   }
+  // The workflow registry (dev.31): the station reads a project's installs when it claims a work item filed with no
+  // lane pin and for the lane reads of its drain — this AIHub has the registry and no project installs anything.
+  if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)\/workflows$/.exec(path))) {
+    return project(match[1]) ? [200, { installs: [] }] : missing(`project ${match[1]}`);
+  }
   if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)$/.exec(path))) {
     const row = project(match[1]);
     return row ? [200, { ...row, status: 'active' }] : missing(`project ${match[1]}`);

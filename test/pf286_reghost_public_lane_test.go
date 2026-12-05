@@ -591,3 +591,35 @@ func TestPF286RegHostProjectWorkflowRunsOnItsProject(t *testing.T) {
 		t.Fatalf("a capsule exists for a claim of an unreadable version (%v)", err)
 	}
 }
+
+// TestPF286RegHostSubmitJudgesThePinnedVersion (review S2): pf submit's acceptance check reads the version a work
+// item is pinned to, not the project's current install — a work item pinned to v1 (acceptance: none) and listing no
+// criterion is submitted after the project upgrades to v2 (acceptance required) without re-pinning it, and runs v1.
+func TestPF286RegHostSubmitJudgesThePinnedVersion(t *testing.T) {
+	inst := newV1Install(t)
+	v1 := publishLane(t, inst, pubLane, 0, pubLaneFiles(t, inst, pubLane, "acceptance: none\n"))
+	installLane(t, inst, pubLane, 0, false)
+	d := newV1Daemon(t, inst)
+	d.start()
+	out := pfViaStation(t, d, "--json", "file", "create", "--project", v1Project, "--goal", "reghost: judged by its pinned version", "--bundle", pubLane, "--content", "no criterion listed\n")
+	var w struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &w); err != nil || w.ID == "" {
+		t.Fatalf("file create answered %q: %v", out, err)
+	}
+	inst.setPlan(t, w.ID, twoSteps)
+	inst.trackWI(w.ID)
+	t.Cleanup(func() { killOrphans(w.ID) })
+	samePinAs(t, "filed on v1", wiPin(t, inst, w.ID), 1, v1.ContentHash)
+	publishLane(t, inst, pubLane, 1, pubLaneFiles(t, inst, pubLane, "")) // v2: acceptance required (the default)
+	if res := installLane(t, inst, pubLane, 2, false); len(res.Repinned) != 0 {
+		t.Fatalf("an upgrade without repin_unclaimed re-pinned %v", res.Repinned)
+	}
+	samePinAs(t, "after the upgrade", wiPin(t, inst, w.ID), 1, v1.ContentHash)
+	pfViaStation(t, d, "submit", w.ID) // no --allow-no-acceptance: v1 asks for none
+	inst.waitWIStatus(t, w.ID, "wrapped", 120*time.Second)
+	if got := dirLaneHash(t, filepath.Join(d.capsuleDir(w.ID), "workflows", pubLane)); got != v1.ContentHash {
+		t.Fatalf("the work item ran %s, want the pinned %s", got, v1.ContentHash)
+	}
+}
