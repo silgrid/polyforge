@@ -22,12 +22,16 @@ if dry; then exit 0; fi
 find "$W" "$L" \( -path '*/test-results/*' -o -path '*/desktop-smoke/*' -o -path "$W/tmp/*" \) \( -name key.pem -o -name ca-key.pem \) -delete
 key_body() { grep -v -- '-----' "$KEY"; }
 key_patterns() { key_body; echo 'PRIVATE KEY-----'; }
+# Unpacked copies of what ships are skipped like bundle/ and host/: station/ (android-smoke's and migrate-e2e's copy of
+# the station component, byte for byte the Bundle's, whose code carries the PEM armor as a regex; the artifact pass
+# scans the component itself), and Playwright's raw trace resources (.playwright-artifacts-*: the page tests' fixture
+# passwords). dev.30: both appeared once android-smoke ran for real and a failed page test kept its trace.
 exclude=(--exclude-dir=source --exclude-dir=web --exclude-dir=release --exclude-dir=node_modules --exclude-dir=bundle
   --exclude-dir=bundle-check --exclude-dir=pf-artifact --exclude-dir=pf-src --exclude-dir='image-*' --exclude-dir=desktop
   --exclude-dir=desktop-mac --exclude-dir=mac-verify --exclude-dir=mac-verify-asar --exclude-dir=installer-x
   --exclude-dir=channel-before --exclude-dir=smoke-pkg --exclude-dir=host
   --exclude-dir=host-arm64 --exclude-dir=caddy --exclude-dir=launcher-broken --exclude-dir=pf-broken
-  --exclude-dir=gsrc --exclude-dir=v024src --exclude='fakepi-*'
+  --exclude-dir=gsrc --exclude-dir=v024src --exclude='fakepi-*' --exclude-dir=station --exclude-dir='.playwright-artifacts-*'
   --exclude='*.zip' --exclude='*.dmg' --exclude='*.tar' --exclude='*.tar.gz' --exclude='*.tar.zst' --exclude='*.png' --exclude='*.blockmap')
 key=$(grep -rlF -f <(key_patterns) "${exclude[@]}" "$L" "$W" 2> /dev/null)
 say "私钥命中（日志、脚本）：${key:-无}"
