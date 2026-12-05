@@ -13,7 +13,7 @@ import { Queue } from '../../src/supervise/index.ts';
 import { EvJobStopped } from '../../src/observe/events.ts';
 import { newObserve } from '../../src/observe/observe.ts';
 import { RTStarted, type PushFunc } from '../../src/observe/monitor.ts';
-import { AgentTable, FakeHandle, SEC, T, eventsOf, pushed, sleep, soon, tempDir, writeExec } from './fake.ts';
+import { AgentTable, FakeHandle, SEC, T, cleanup, eventsOf, pushed, sleep, soon, tempDir, writeExec } from './fake.ts';
 
 /** Resolves when p settles, or reports false after ms (Go: select on a channel with time.After). */
 async function settlesWithin(p: Promise<unknown>, ms: number): Promise<boolean> {
@@ -41,7 +41,7 @@ test('TestReleaseDrainsTheInFlightPushAndStopsTheMonitor', T, async (t) => {
   const o = await newObserve({ rt, ob, agent: agents.lookup, dataDir: tempDir(t), pollIntervalMs: 5, pushFunc: push });
   const ctl = new AbortController();
   const done = o.run(ctl.signal);
-  t.after(async () => {
+  cleanup(t, async () => {
     unblock(); // TS: a failed assertion must not leave the push (and the monitor's exit, hence the run) hanging
     ctl.abort();
     await done;

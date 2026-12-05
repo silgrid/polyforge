@@ -10,7 +10,7 @@ import type { protocol } from '@polyforge/pf-core/contract';
 import { Queue } from '../../src/supervise/index.ts';
 import { newObserve } from '../../src/observe/observe.ts';
 import { OBNeedsRecovery, RTStarted } from '../../src/observe/monitor.ts';
-import { AgentTable, FakeHandle, SEC, T, soon, tempDir } from './fake.ts';
+import { AgentTable, FakeHandle, SEC, T, cleanup, soon, tempDir } from './fake.ts';
 
 const wiName = (i: number): string => `wi_${String(i).padStart(3, '0')}`;
 
@@ -22,7 +22,7 @@ test('TestRecoveryBurstNeverDropped', T, async (t) => {
   const o = await newObserve({ rt, ob, agent: agents.lookup, dataDir: tempDir(t), pollIntervalMs: 5 });
   const ctl = new AbortController();
   const done = o.run(ctl.signal);
-  t.after(async () => {
+  cleanup(t, async () => {
     ctl.abort();
     await done;
   });
