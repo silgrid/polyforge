@@ -1,5 +1,6 @@
 // 设置 → 对外访问 → 手机: the host's paired phones through its device routes (workstation/service/devices.ts). The shapes are
-// those routes'; the Bundle ships the service alone, so the two are kept in step by hand and by the tests on each side.
+// those routes' answers as the page reads them (the service builds them from its own records), kept in step by the tests
+// on each side.
 import { fetchWithLogin } from '../host-login.ts';
 
 export type PairedDevice = {

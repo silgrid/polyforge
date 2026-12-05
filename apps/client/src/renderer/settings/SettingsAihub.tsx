@@ -5,9 +5,10 @@
 // holds a store a revert or a failed upgrade replaced (never deleted), one line says where it went (AHREV, owner D4).
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import type { HostAihub } from '@polyforge/shared';
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
 import { ConfirmDialog, EmptyState, ErrorDetail } from '../ui/index.ts';
-import type { HostAihub, HostAihubRead } from './aihub-client.ts';
+import type { HostAihubRead } from './aihub-client.ts';
 import { Button, Icon, SectionHead, useSettingsAction } from './ui.tsx';
 import './settings-aihub.css';
 

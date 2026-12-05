@@ -1,8 +1,10 @@
 import { descriptionChars, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/shared';
-import type { ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsIssue, ProjectsMe } from '@polyforge/shared';
+import type {
+  AihubState, ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsIssue, ProjectsMe,
+} from '@polyforge/shared';
 import { cellRows, readRegistry, serverUrl } from './cells.ts';
 import { isProfile, isProject } from './data-scope.ts';
-import type { AihubState, DefaultCell } from './host-aihub.ts';
+import type { DefaultCell } from './host-aihub.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import { declined, pfReason } from './pf-run.ts';

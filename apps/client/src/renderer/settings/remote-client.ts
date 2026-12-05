@@ -1,6 +1,7 @@
 // 设置 → 常规 → 对外访问: the host's Tailscale private mode through its route GET/POST /api/host/remote (the station's
-// host-remote route). The shapes are that route's; the Bundle ships the service alone, so the two are kept in step by hand
-// and by the tests on each side. Read once connected, polled while a state is on its way to another.
+// host-remote route). The shapes are that route's answers as the page reads them (the service builds them from its own
+// job and launcher state), kept in step by the tests on each side. Read once connected, polled while a state is on its way
+// to another.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithLogin } from '../host-login.ts';
 

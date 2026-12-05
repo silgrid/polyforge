@@ -4,7 +4,9 @@
 // whose directory the workstation has not registered. A workspace reads as its host location.
 import { useEffect, useRef, useState } from 'react';
 import { newProjectName, takenProjects } from '@polyforge/shared';
-import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex } from '@polyforge/shared';
+import type {
+  BindingConflict, BuiltinState, CellRef, HostAihub, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex,
+} from '@polyforge/shared';
 import type { BindingResult, ProjectCandidates } from '../../shared/contract.ts';
 import { errorText } from '../../shared/contract.ts';
 import { validProjectName } from '../../shared/workspace-wire.ts';
@@ -12,7 +14,6 @@ import { aihubName, mappedProjects } from '../aihub-label.ts';
 import { hostLocation, InitResults, RevealInFinder, takenText, topFolder } from '../WorkspaceAdd.tsx';
 import { Dialog, ErrorDetail, Field, toast, useClosed } from '../ui/index.ts';
 import { GroupField, InlineAdd, InlineChecks, InlineField, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
-import type { HostAihub } from './aihub-client.ts';
 import { writeProject } from './projects-client.ts';
 import { suggestedProject } from './aihub-first-use.ts';
 import { builtinBadge } from './SettingsAihub.tsx';

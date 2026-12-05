@@ -1,8 +1,7 @@
+import { newProjectName } from '@polyforge/shared';
+import type { HostAihub, WorkspaceIndex } from '@polyforge/shared';
 // The built-in AIHub's first use (plan-builtin-aihub §7.4, §7.5, P2), the parts without a page: when the first-use
 // prompt shows (AihubIntro.tsx) and the project name 「新建项目〈目录名〉并绑定」 offers (SettingsWorkspaces.tsx).
-import { newProjectName } from '@polyforge/shared';
-import type { WorkspaceIndex } from '@polyforge/shared';
-import type { HostAihub } from './aihub-client.ts';
 
 /**
  * The built-in AIHub's Cell while it is in its first use: it runs (no start or stop under way, not a foreign default

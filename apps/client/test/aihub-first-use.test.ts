@@ -1,9 +1,8 @@
 // carries: apps/client/src/renderer/settings/aihub-first-use.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { HostAihub, WorkspaceIndex } from '@polyforge/shared';
 import { firstUseProfile, suggestedProject } from '../src/renderer/settings/aihub-first-use.ts';
-import type { HostAihub } from '../src/renderer/settings/aihub-client.ts';
-import type { WorkspaceIndex } from '@polyforge/shared';
 
 const hub: HostAihub = { supported: true, identity: 'builtin', enabled: true, state: 'running', dataPath: null, snapshots: [],
   admin: { userId: 'usr_owner', displayName: '张三' } };
