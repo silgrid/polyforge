@@ -88,3 +88,19 @@ test('a failure leaves the panel alone and carries the words the caller may show
   assert.deepEqual(await resolveOpenInFiles(request('a.ts'), session, host([], [], 0).probe),
     { ok: false, reason: 'unavailable', message: '无法连接主机，未能打开 a.ts。' });
 });
+
+test('a path in another registered workspace is read through that workspace\'s place id, its failures naming the workspace', async () => {
+  const session = { id: 's1', cwd: '/work/repo' };
+  const workspace = { id: 'workspace-gmi', name: 'gmi-ws', path: '/work/gmi-ws' };
+  const files = host(['.repo/x/Cargo.toml']);
+  assert.deepEqual(await resolveOpenInFiles({ sessionId: 's1', path: '.repo/x/Cargo.toml', workspace, line: 3 }, session, files.probe),
+    { ok: true, kind: 'file', path: '.repo/x/Cargo.toml' });
+  assert.deepEqual(await resolveOpenInFiles({ sessionId: 's1', path: 'gone.toml', workspace }, session, files.probe),
+    { ok: false, reason: 'missing', message: '工作空间 gmi-ws 里找不到 gone.toml。' });
+  assert.deepEqual(await resolveOpenInFiles({ sessionId: 's1', path: '/work/repo/a.ts', workspace }, session, files.probe),
+    { ok: false, reason: 'outside', message: '/work/repo/a.ts 不在工作空间 gmi-ws 内。' });
+  assert.deepEqual(files.asked, ['workspace-gmi:.repo/x/Cargo.toml', 'workspace-gmi:gone.toml']);
+  // The click's session must still be shown: the files panel switches for it.
+  assert.deepEqual(await resolveOpenInFiles({ sessionId: 's1', path: 'a.ts', workspace }, undefined, files.probe),
+    { ok: false, reason: 'no-session', message: '该会话没有在窗格中打开，无法在文件栏中显示 a.ts。' });
+});

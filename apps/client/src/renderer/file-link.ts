@@ -1,10 +1,11 @@
-// A reply's file paths (polyforge#286 dev.29 FILELINK): which of its Markdown links and inline code name a file, and how a
-// click finds that file before the files panel opens it (open-in-files.ts). As pi-web's MarkdownBody, a link whose href is
-// a local path opens in the app rather than a new tab; unlike it, inline code that reads as a path is a link too (owner
-// 2026-12-04: the paths a reply names should open), and the line a path carries (`:12`, `:12:3`, `#L12`) is kept. Plain
-// text is never scanned for paths. Nothing here asks the host while a reply renders: a path is found on its click.
+// A reply's file paths (polyforge#286 dev.29 FILELINK, dev.30 FILELINK2): which of its Markdown links and inline code
+// name a file, and how a click finds that file — in any registered workspace of the host — before the files panel
+// opens it (open-in-files.ts). As pi-web's MarkdownBody, a link whose href is a local path opens in the app rather than
+// a new tab; unlike it, inline code that reads as a path is a link too (owner 2026-12-04: the paths a reply names should
+// open), and the line a path carries (`:12`, `:12:3`, `#L12`) is kept. Plain text is never scanned for paths. Nothing
+// here asks the host while a reply renders: a path is found on its click.
 import { sessionRelativePath } from './open-in-files.ts';
-import type { OpenInFilesRequest, OpenInFilesResult } from './open-in-files.ts';
+import type { FilesWorkspace, OpenInFilesRequest, OpenInFilesResult } from './open-in-files.ts';
 
 export type FileLinkTarget = { path: string; line?: number; column?: number };
 
@@ -158,83 +159,95 @@ export function searchSuffix(path: string): string | undefined {
 
 /** The session a reply belongs to: its directory (the files panel's root) and its workspace's root. */
 export type FileLinkPlace = { sessionId: string; cwd: string; root: string };
+/** A file a link may name: below the session directory, or below another registered workspace's folder. */
+export type FileMatch = { path: string; workspace?: FilesWorkspace };
 export type FileSearchResult = { matches: string[]; truncated: boolean } | { error: string };
+/** The host's workspace-search: files found in the registered workspaces, each with its workspace. */
+export type WorkspaceSearchResult = { matches: Required<FileMatch>[]; truncated: boolean } | { error: string };
 export type FileLinkOutcome =
-  | { kind: 'opened'; path: string }
-  | { kind: 'choose'; matches: string[]; truncated: boolean }
+  | { kind: 'opened'; path: string; workspace?: FilesWorkspace }
+  | { kind: 'choose'; matches: FileMatch[]; truncated: boolean }
   | { kind: 'message'; text: string };
 export type FileLinkDeps = {
   open: (request: OpenInFilesRequest) => Promise<OpenInFilesResult>;
   /** The host's file-search route below the session directory. */
   search: (sessionId: string, path: string) => Promise<FileSearchResult>;
+  /** The host's workspace-search route: an absolute path's workspace, or a relative path in the other workspaces. */
+  searchWorkspaces: (sessionId: string, path: string) => Promise<WorkspaceSearchResult>;
   /** The search starts (it may take a moment). */
   searching?: () => void;
 };
 
-/**
- * A miss, said as such. `above`: the path read from the workspace root, outside the session directory — the files panel
- * reads only the session directory (open-in-files.ts), so that reading is named rather than looked up.
- */
-const notFound = (path: string, truncated = false, above?: string) => {
-  const cut = truncated ? '（文件太多，只查找了一部分）' : '';
-  return above ? `会话目录里找不到 ${path}${cut}；工作空间根下的 ${above} 在会话目录之外，文件栏只能打开会话目录里的文件。`
-    : `工作空间里找不到 ${path}${cut}。`;
-};
+const cutShort = (truncated: boolean) => truncated ? '（文件太多，只查找了一部分）' : '';
 
 /**
- * What a click on a file link does. An absolute path opens only inside the session directory. A relative one is tried
- * from the session directory, then from the workspace root (when the session runs below it), and else looked up by its
- * suffix in the session directory: one match opens, several are offered, none is said. A failure that is not about the
- * path (the host, the session) is said in the files panel's words and ends the attempt.
+ * What a click on a file link does (FILELINK2: every registered workspace of the host, not only the session's). An
+ * absolute path opens in the session directory when it lies there, else in the registered workspace holding it; outside
+ * them it is refused. A relative one is tried from the session directory, then from the workspace root (in that
+ * workspace when the root's reading leaves the session directory), then looked up by its suffix in the session
+ * directory and at last in the host's other workspaces: one match opens, several are offered with their workspaces,
+ * none is said. A failure that is not about the path (the host, the session) is said in the files panel's words and
+ * ends the attempt.
  */
 export async function resolveFileLink(place: FileLinkPlace, target: FileLinkTarget, deps: FileLinkDeps): Promise<FileLinkOutcome> {
   const { path, line, column } = target;
-  const request = (relative: string): OpenInFilesRequest =>
-    ({ sessionId: place.sessionId, path: relative, ...line && { line }, ...column && { column } });
-  const attempt = async (relative: string): Promise<FileLinkOutcome | undefined> => {
-    const result = await deps.open(request(relative));
-    if (result.ok) return { kind: 'opened', path: result.path };
+  const attempt = async ({ path: relative, workspace }: FileMatch): Promise<FileLinkOutcome | undefined> => {
+    const result = await deps.open({ sessionId: place.sessionId, path: relative, ...workspace && { workspace },
+      ...line && { line }, ...column && { column } });
+    if (result.ok) return { kind: 'opened', path: result.path, ...workspace && { workspace } };
     if (result.reason !== 'missing' && result.reason !== 'outside' && result.reason !== 'invalid') {
       return { kind: 'message', text: result.message };
     }
   };
+  const nowhere = (truncated = false): FileLinkOutcome => ({ kind: 'message', text: `本主机的工作空间里都找不到 ${path}${cutShort(truncated)}。` });
+  const failed = (error: string): FileLinkOutcome => ({ kind: 'message', text: `无法在本主机的工作空间里查找 ${path}：${error}` });
+  /** The registered workspace an absolute path lies in, as the host's workspace-search names it; an error said. */
+  const holder = async (absolute: string): Promise<Required<FileMatch> | FileLinkOutcome | undefined> => {
+    const found = await deps.searchWorkspaces(place.sessionId, absolute);
+    return 'error' in found ? failed(found.error) : found.matches[0];
+  };
 
   if (path.startsWith('/')) {
     const relative = sessionRelativePath(place.cwd, path);
-    if ('reason' in relative) {
-      if (relative.reason === 'invalid') return { kind: 'message', text: `无法识别的文件路径：${path}` };
-      return { kind: 'message', text: 'path' in sessionRelativePath(place.root, path)
-        ? `${path} 不在会话目录内，文件栏只能打开会话目录里的文件。` : `${path} 不在工作空间内，未打开。` };
-    }
-    return await attempt(relative.path) ?? { kind: 'message', text: notFound(path) };
+    if ('path' in relative) return await attempt(relative) ?? nowhere();
+    if (relative.reason === 'invalid') return { kind: 'message', text: `无法识别的文件路径：${path}` };
+    const match = await holder(path);
+    if (!match) return { kind: 'message', text: `${path} 不在本主机的工作空间里，文件栏只打开工作空间里的文件。` };
+    return 'kind' in match ? match : await attempt(match) ?? nowhere();
   }
 
   const tried = new Set<string>();
   const below = place.root !== place.cwd && 'path' in sessionRelativePath(place.root, place.cwd);
   const fromRoot = below ? `${place.root.replace(/\/$/, '')}/${path}` : undefined;
-  // The workspace root's reading when it lies outside the session directory, for the miss's words.
-  let above: string | undefined;
   for (const candidate of fromRoot ? [path, fromRoot] : [path]) {
     const relative = sessionRelativePath(place.cwd, candidate);
     if ('reason' in relative) {
+      // The root's reading outside the session directory opens in the workspace (the files panel switches to it).
       const normal = sessionRelativePath('/', candidate);
-      if (candidate === fromRoot && relative.reason === 'outside' && 'path' in sessionRelativePath(place.root, candidate) && 'path' in normal) {
-        above = `/${normal.path}`;
-      }
+      if (candidate !== fromRoot || relative.reason !== 'outside' || !('path' in sessionRelativePath(place.root, candidate)) || !('path' in normal)) continue;
+      const match = await holder(`/${normal.path}`);
+      if (match && 'kind' in match) return match;
+      const outcome = match && await attempt(match);
+      if (outcome) return outcome;
       continue;
     }
     if (tried.has(relative.path)) continue;
     tried.add(relative.path);
-    const outcome = await attempt(relative.path);
+    const outcome = await attempt(relative);
     if (outcome) return outcome;
   }
 
   const suffix = searchSuffix(path);
-  if (!suffix) return { kind: 'message', text: notFound(path, false, above) };
+  // A folder is not looked up by suffix.
+  if (!suffix) return { kind: 'message', text: `工作空间里找不到 ${path}。` };
   deps.searching?.();
-  const found = await deps.search(place.sessionId, suffix);
-  if ('error' in found) return { kind: 'message', text: `无法在工作空间里查找 ${path}：${found.error}` };
-  if (!found.matches.length) return { kind: 'message', text: notFound(path, found.truncated, above) };
-  if (found.matches.length > 1) return { kind: 'choose', matches: found.matches, truncated: found.truncated };
-  return await attempt(found.matches[0]) ?? { kind: 'message', text: notFound(path, false, above) };
+  const own = await deps.search(place.sessionId, suffix);
+  if ('error' in own) return failed(own.error);
+  if (own.matches.length > 1) return { kind: 'choose', matches: own.matches.map(match => ({ path: match })), truncated: own.truncated };
+  if (own.matches.length) return await attempt({ path: own.matches[0] }) ?? nowhere();
+  const others = await deps.searchWorkspaces(place.sessionId, suffix);
+  if ('error' in others) return failed(others.error);
+  if (others.matches.length > 1) return { kind: 'choose', matches: others.matches, truncated: others.truncated };
+  if (others.matches.length) return await attempt(others.matches[0]) ?? nowhere();
+  return nowhere(own.truncated || others.truncated);
 }

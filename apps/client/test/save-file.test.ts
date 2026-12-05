@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clipboardReadable, readClipboardText, saveFile } from '../src/renderer/save-file.ts';
+import { appSavesFiles, clipboardReadable, readClipboardText, saveFile } from '../src/renderer/save-file.ts';
 import type { AppFileResult, AppFileSource } from '../src/shared/client-app-bridge.ts';
 
 /** A container with just what saveFile's <a download> uses: the link it appends, clicks and removes. */
@@ -63,6 +63,11 @@ test('with the app\'s saveFile the app gets the source, name and type, and no li
   assert.deepEqual(await saveFile({ url: '/api/x' }, 'x', '', { container, bridge }), answer);
   answer = { ok: false, code: 'cancelled', message: '已取消。' };
   assert.deepEqual(await saveFile({ bytes }, 'x', '', { container, bridge }), answer);
+});
+
+test('the app saves files itself only where its bridge has saveFile (an image\'s 「保存」 shows there)', { timeout: 5_000 }, () => {
+  assert.equal(appSavesFiles({ saveFile: async () => ({ ok: true }) }), true);
+  assert.equal(appSavesFiles({}), false);
 });
 
 test('粘贴 reads through the app\'s readClipboard where it has one, else the browser\'s clipboard', async () => {

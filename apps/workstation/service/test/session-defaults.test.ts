@@ -15,6 +15,7 @@ import { readConfig } from '../config.ts';
 import type { Adapter } from '../adapters/types.ts';
 import { createSessionDefaults } from '../session-defaults.ts';
 import { createStation } from '../station.ts';
+import { SESSION_RULES } from '../adapters/session-rules.ts';
 
 const defaultsPath = '/api/settings/session-defaults';
 const origin = 'https://station.test';
@@ -242,9 +243,10 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.equal(runtime.runtime.effort, undefined);
   assert.equal((await permissions()).active, 'confirm');
   const log = (await readFile(env.PF_STATION_CLAUDE_FIXTURE_LOG, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  // The sub-agent nesting limit every non-restricted Claude start carries (adapters/claude-subagents.ts, owner 12-02) sits in between.
-  assert.deepEqual(log.find(row => row.kind === 'launch').args.slice(7, 15), ['--model', 'opus', '--effort', 'max',
-    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--permission-mode', 'default']);
+  // The sub-agent nesting limit every non-restricted Claude start carries (adapters/claude-subagents.ts, owner 12-02) and
+  // the host's session rules (adapters/session-rules.ts, FILELINK2) sit in between.
+  assert.deepEqual(log.find(row => row.kind === 'launch').args.slice(7, 17), ['--model', 'opus', '--effort', 'max',
+    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', SESSION_RULES, '--permission-mode', 'default']);
 
   await stations[0].close();
   const restarted = await serve();
