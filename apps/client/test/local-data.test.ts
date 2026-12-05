@@ -258,20 +258,22 @@ test('an already paused host, an unusable folder or an existing name exports not
 });
 
 // The helper's own script, run with this host's bash and GNU tar on /from and /to stand-ins: the built-in AIHub's
-// snapshots and tailscaled's state (对外访问's node identity) stay out; the hub's data and quarantine, the rest of
-// state/tailscale and workspace paths of the same names go in.
-test('the copy leaves out state/aihub/snapshots and state/tailscale/state and nothing else', { skip: process.platform !== 'linux' && 'needs GNU tar' }, async () => {
+// snapshots, tailscaled's state (对外访问's node identity) and the container engine's directory (its binaries, images,
+// volumes and layers) stay out; the hub's data and quarantine, the rest of state/tailscale and workspace paths of the
+// same names go in.
+test('the copy leaves out state/aihub/snapshots, state/tailscale/state and state/containers and nothing else', { skip: process.platform !== 'linux' && 'needs GNU tar' }, async () => {
   const f = await fixture();
   await f.run();
   const copy = f.state.calls.filter(args => args[0] === 'run')[1];
   const script = copy[copy.indexOf('-euc') + 1];
   const from = join(f.home, 'from');
   const to = join(f.home, 'to');
-  const left = ['state/aihub/snapshots/20261202T000000Z-enable-0.3.0/aihub.db', 'state/tailscale/state/tailscaled.state'];
+  const left = ['state/aihub/snapshots/20261202T000000Z-enable-0.3.0/aihub.db', 'state/tailscale/state/tailscaled.state',
+    'state/containers/engine.json', 'state/containers/bin/0.3.0/kiri', 'state/containers/lib/layers/sha256-0', 'state/containers/home/volumes/data'];
   const files = [...left, 'state/aihub/data/aihub.db',
     'state/aihub/quarantine/20261202T000000Z-enable-0.3.0/aihub.db', 'state/polyforge-config/polyforge/cli.toml',
     'state/tailscale/station.json', 'state/tailscale/remote.json', 'state/tailscale/current', 'state/tailscale/bin/1.104.7/tailscale',
-    'workspace/demo/state/aihub/snapshots/notes.md', 'workspace/demo/state/tailscale/state/notes.md'];
+    'workspace/demo/state/aihub/snapshots/notes.md', 'workspace/demo/state/tailscale/state/notes.md', 'workspace/demo/state/containers/notes.md'];
   for (const name of files) {
     await mkdir(join(from, name, '..'), { recursive: true });
     await writeFile(join(from, name), name);

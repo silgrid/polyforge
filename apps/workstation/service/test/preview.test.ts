@@ -212,10 +212,10 @@ test('addresses: a malformed port is 400, /preview/<port> moves to its slash, a 
   assert.match(closed.text, /--base \/preview\//);
 });
 
-test('the deny table: privileged ports, the ingress, the station, the built-in AIHub and the station process\'s own listeners', T, async t => {
+test('the deny table: privileged ports, the ingress, the station, the built-in AIHub, the container engine and the station process\'s own listeners', T, async t => {
   const { port, get } = await station(t);
-  const cases: [number, RegExp][] = [[80, /1024 以下的端口不转发/], [1023, /1024 以下的端口不转发/],
-    [30141, /主机自身的服务端口/], [30142, /主机自身的服务端口/], [8420, /主机自身的服务端口/], [port, /主机自身的服务端口/]];
+  const cases: [number, RegExp][] = [[80, /1024 以下的端口不转发/], [443, /1024 以下的端口不转发/], [1023, /1024 以下的端口不转发/],
+    [30141, /主机自身的服务端口/], [30142, /主机自身的服务端口/], [8420, /主机自身的服务端口/], [47391, /主机自身的服务端口/], [port, /主机自身的服务端口/]];
   for (const [denied, why] of cases) {
     const reply = await get(`/preview/${denied}/`);
     assert.equal(reply.status, 403, String(denied));

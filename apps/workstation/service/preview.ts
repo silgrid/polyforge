@@ -26,8 +26,12 @@ import type { RouteHandler } from './workspace-index.ts';
 // reaches the station over its socket), so this route answers it 401; it needs none either, since a step runs inside
 // the same host and opens localhost:<port> directly. The same holds for GET /api/preview/ports.
 
-/** The launcher's container ingress (launcher/common.mjs ingressPort) and the built-in AIHub (launcher/hub.mjs hubPort). */
-export const hostPorts = [30141, 8420] as const;
+/**
+ * The launcher's container ingress (launcher/common.mjs ingressPort), the built-in AIHub (launcher/hub.mjs hubPort) and
+ * the container engine's own listeners (Kiri, 设置 › 开发环境 › 容器引擎: 80 and 443 for its container names — below 1024,
+ * so refused as privileged first — and 47391, its build image cache).
+ */
+export const hostPorts = [30141, 8420, 80, 443, 47391] as const;
 
 const cookieName = 'pi_web_session';
 const previewPath = /^\/preview\/([1-9][0-9]{0,4})(\/.*)?$/;
