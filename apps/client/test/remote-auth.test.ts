@@ -63,6 +63,10 @@ test('each answer of the host maps to the code the page acts on', async () => {
     ['refused', [new AuthNetworkError('unreachable')], authFailure('unreachable', '办公室')],
     ['redirected', [new AuthNetworkError('redirect')], authFailure('not-workstation', '办公室')],
     ['POST timeout', [signedOut, new AuthNetworkError('timeout')], authFailure('timeout', '办公室')],
+    // A saved HTTP address whose port the installer gave to the HTTPS front (dev.31): connect over SSH once.
+    ['HTTPS front on the HTTP address', [{ status: 400, body: 'Client sent an HTTP request to an HTTPS server.\n' }],
+      { ok: false, code: 'not-workstation', message: fail.movedToHttps('办公室') }],
+    ['another 400', [{ status: 400, body: 'Bad Request' }], authFailure('not-workstation', '办公室')],
   ];
   for (const [label, answers, expected] of cases) {
     const { request } = host(...answers);
@@ -73,6 +77,11 @@ test('each answer of the host maps to the code the page acts on', async () => {
 test('a 200 that left no login cookie is no login', async () => {
   const { request } = host(signedOut, loggedIn);
   assert.deepEqual(await sign(request, true, cookie(false)), authFailure('not-workstation', '办公室'));
+});
+
+test('a host moved to HTTPS says how to follow it: the add dialog\'s SSH login, 直接连接, no reinstall', () => {
+  assert.equal(fail.movedToHttps('办公室'),
+    '办公室 已改用 HTTPS（远程主机升级镜像后只走 HTTPS）：用「添加远程主机 › 新建 Docker 主机」登录这台服务器，在已有主机里选「直接连接」，会经 SSH 取回证书并改好保存的地址（不重装）。');
 });
 
 test('failures carry the page\'s sentence, the field to fix and the list status', () => {
@@ -106,6 +115,7 @@ test('a probe omits credentials and says online, host-mismatch or offline', asyn
   assert.equal(await probe(online.request), 'online');
   assert.deepEqual(online.calls, [{ method: 'GET', credentials: 'omit', timeout: 5000 }]);
   assert.equal(await probe(host({ status: 403, body: {} }).request), 'host-mismatch');
+  assert.equal(await probe(host({ status: 400, body: 'Client sent an HTTP request to an HTTPS server.\n' }).request), 'offline');
   for (const answer of [new AuthNetworkError('unreachable'), new AuthNetworkError('timeout'), new AuthNetworkError('tls'),
     { status: 200, body: 'not json' }, { status: 502, body: '' }, { status: 401, body: {} }]) {
     assert.equal(await probe(host(answer).request), 'offline');

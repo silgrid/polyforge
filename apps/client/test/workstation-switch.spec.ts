@@ -283,27 +283,36 @@ test('「新建 Docker 主机」 builds the install command from the form and ad
   await expect(command).toHaveCount(0);
   await add.getByLabel('工作空间目录').fill('/srv/repos');
 
-  // A pasted full address sets the protocol and the port on blur; plain HTTP is allowed anywhere, with a warning.
+  // A pasted full address sets the protocol and the port on blur; plain HTTP only on a loopback host (dev.31: a host
+  // published on another address is HTTPS only), with a warning.
+  const protocol = add.getByRole('combobox', { name: '协议', exact: true });
   await address.fill('http://office2.example.com:8080');
   await address.blur();
-  await expect(add.getByRole('combobox', { name: '协议', exact: true })).toHaveValue('http');
+  await expect(protocol).toHaveValue('http');
   await expect(address).toHaveValue('office2.example.com');
   await expect(port).toHaveValue('8080');
   await expect(add.getByText('HTTP 会明文传输密钥，只适合内网或 VPN。')).toBeVisible();
+  await expect(add.getByRole('alert')).toHaveText('远程主机只能用 HTTPS；HTTP 只用于 localhost、127.0.0.0/8 或 ::1。');
+  await expect(command).toHaveCount(0);
+  await address.fill('localhost');
   await expect(add.getByRole('alert')).toHaveCount(0);
-  await expect(command).toContainText("--scheme http --host 'office2.example.com' --port 8080 --data-dir '/srv/other/data' --workspace-dir '/srv/repos'");
+  await expect(command).toContainText("--scheme http --host 'localhost' --port 8080 --data-dir '/srv/other/data' --workspace-dir '/srv/repos'");
+  await protocol.selectOption('https');
+  await address.fill('office2.example.com');
+  await expect(add.getByRole('alert')).toHaveCount(0);
+  await expect(command).toContainText("--scheme https --host 'office2.example.com' --port 8080 --data-dir '/srv/other/data' --workspace-dir '/srv/repos'");
   // A path, an address already added and this Mac's own address are refused.
   for (const [typed, problem] of [['office2.example.com:8080/app', '主机地址须为根地址，不含路径、参数或凭据。'],
     ['https://office.example.com:8443', '已添加这个连接地址。'], ['http://127.0.0.1:30143', '这是本机的地址。']]) {
     await address.fill(typed);
     await expect(add.getByRole('alert')).toHaveText(problem);
   }
-  await address.fill('http://office2.example.com:8080');
+  await address.fill('https://office2.example.com:8080');
 
   // 「测试」 saves nothing and says what the host answered.
   await add.getByRole('button', { name: '测试', exact: true }).click();
   await expect(add.getByRole('status').filter({ hasText: '测试通过' })).toHaveText('测试通过：主机可访问，密钥有效。');
-  expect(await named(page, 'test')).toEqual([[{ origin: 'http://office2.example.com:8080', key: generatedKey }]]);
+  expect(await named(page, 'test')).toEqual([[{ origin: 'https://office2.example.com:8080', key: generatedKey }]]);
   await setResults(page, { test: { ok: false, code: 'unreachable', message: '新办公室 当前离线。' } });
   await add.getByRole('button', { name: '测试', exact: true }).click();
   await expect(add.getByRole('alert')).toHaveText('新办公室 当前离线。');
@@ -311,8 +320,8 @@ test('「新建 Docker 主机」 builds the install command from the form and ad
 
   await add.getByRole('button', { name: '添加并打开' }).click();
   await expect(add).toHaveCount(0);
-  expect(await named(page, 'add')).toEqual([[{ name: '新办公室', origin: 'http://office2.example.com:8080', key: generatedKey,
-    install: { scheme: 'http', host: 'office2.example.com', port: 8080, dataDir: '/srv/other/data', workspaceDir: '/srv/repos' } }]]);
+  expect(await named(page, 'add')).toEqual([[{ name: '新办公室', origin: 'https://office2.example.com:8080', key: generatedKey,
+    install: { scheme: 'https', host: 'office2.example.com', port: 8080, dataDir: '/srv/other/data', workspaceDir: '/srv/repos' } }]]);
   // The page keeps no key: not in its storage, the host's saved UI state or the console.
   const stored = await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]));
   expect(stored).not.toContain(generatedKey);
