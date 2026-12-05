@@ -82,7 +82,7 @@ bytes; every word is checked against a fixed pattern for its position, then `pf-
 |---|---|
 | `rsync --server …` (not `--sender`) | `rrsync -wo -no-del /srv/polyforge/incoming`: upload only, no reads, no deletes |
 | `ping` | `pong` |
-| `status [--json] [--verify]` | text (vm-check) or JSON: pointers with versions, files with ledger sha256 (`--verify` rehashes), unknown files, site, incoming, ledger rows/sha/append-only, helper sha256s, lock, disk |
+| `status [--json] [--verify]` | text (vm-check) or JSON: pointers with versions, files with ledger sha256 (`--verify` rehashes), unknown files, site, incoming, ledger rows/sha/append-only, helper sha256s, lock, disk (used %; JSON also `disk_free_bytes`, the bytes the publishing account may still write, which publish-vm needs ≥ 2 × the upload + 1 GiB, dev.31) |
 | `ledger` | the ledger, verbatim |
 | `promote RUN --dry-run` / `--confirm VERSION` | see below |
 | `prune CHANNEL --dry-run` / `--confirm SHA256` | plan v2 §4.3; SHA256 of the dry-run deletion list |

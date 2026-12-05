@@ -14,7 +14,7 @@ import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, Inline
 import { SETTINGS_TERMS } from './terms.ts';
 import type { SettingsCatalogModel, SettingsHarnessChange, SettingsHarnessDefaults, SettingsModel, SettingsModelConnection,
   SettingsModelMetadata, SettingsViewProps } from './types.ts';
-import { Button, Empty, Help, Icon, PageHead, Row, Section, StatusBadge, useSettingsAction } from './ui.tsx';
+import { Button, Empty, Help, Icon, PageHead, Row, Section, StatusBadge, useDetailLevel, useSettingsAction } from './ui.tsx';
 import { invalidateSessionOptions } from '../useSessionOptions.ts';
 import { usePhone } from '../mobile-shell.ts';
 
@@ -28,7 +28,9 @@ const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '�
  * full width), then its four sections, each a Section of ui.tsx that openSettings('models', { harness, section }) can
  * open at: 'install' 安装状态, 'auth' 授权状态（登录）, 'models' 模型列表管理, 'defaults' 默认值. One 「刷新」 at the page's
  * head reads everything the page shows again (the installs, Claude Code's login, the host's settings with the catalogs,
- * the connections and the defaults): those are one read on the host, so no section has a refresh of its own.
+ * the connections and the defaults): those are one read on the host, so no section has a refresh of its own. On a
+ * phone (dev.31 PHONESET) Pi and Claude Code are a list, each row its install, and the one picked shows a level deeper
+ * under its name; the page's head and its 「刷新」 are the list's.
  */
 
 function configuredModel(model: SettingsModel, entry?: SettingsCatalogModel): SettingsModel {
@@ -173,6 +175,13 @@ function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boo
   };
 }
 
+/** Harness's value in 设置's list on a phone (nav.tsx summary): how many are installed, once the installs are read. */
+export function harnessSummary(props: SettingsViewProps) {
+  if (!props.harnessSetup?.rows) return;
+  const ready = harnesses.filter(harness => installationState(props.harnessSetup, harness).state === 'ready').length;
+  return ready ? `已安装 ${ready} 个` : installationLabels.missing;
+}
+
 /**
  * Why an install or update failed, in the host's one line; under 「详情」 the rest it reported (the failed step, its error
  * and the end of npm's output, credentials masked) with 「复制」: what the owner sends when asking why.
@@ -205,6 +214,8 @@ export function SettingsModels({ props, active, harness: initial = 'pi', claudeP
   const { workstation, harnessSetup: setup, onAddConnection, onEditConnection, onRemoveConnection, onTestConnection, onSetProviderKey, onProbeModels,
     onSetModels, onSetModelEnabled, onSetModelMetadata, onChangeHarnessDefault, onRefreshSettings, sessionDefaultsRead } = props;
   const label = harnessLabel(harness);
+  // On a phone, Pi and Claude Code are a list; one shows a level deeper under its name (ui.tsx useDetailLevel).
+  const level = useDetailLevel(label);
   const { state } = installationState(setup, harness);
   const claudeReady = installationState(setup, 'claude').state === 'ready';
   // The installs are read again on entering this page, and whenever the window gets the focus back (say after installing
@@ -286,19 +297,20 @@ export function SettingsModels({ props, active, harness: initial = 'pi', claudeP
   const removeConnection = saved(onRemoveConnection);
   const setProviderKey = saved(onSetProviderKey);
   return <div ref={page}>
-    <PageHead title="Harness" description="改的是 Pi / Claude Code 自己的配置，直接使用它们时也生效。"
+    {!level.detail && <PageHead title="Harness" description="改的是 Pi / Claude Code 自己的配置，直接使用它们时也生效。"
       actions={onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
-        aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>} />
-    <nav className="pf-settings-harness-list" aria-label="Harness 列表">
+        aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>} />}
+    <nav className="pf-settings-harness-list" aria-label="Harness 列表" hidden={level.detail}>
       {harnesses.map(id => {
         const { state: status, updating } = installationState(setup, id);
         const name = harnessLabel(id);
-        const note = updating ? '更新中…' : status && status !== 'ready' ? installationLabels[status] : undefined;
+        // A phone's list says every install, 已安装 too; a desktop's choice only what is not ready.
+        const note = updating ? '更新中…' : status && (level.list || status !== 'ready') ? installationLabels[status] : undefined;
         return <button key={id} type="button" aria-label={name} aria-controls={detailId} aria-pressed={harness === id}
-          onClick={() => selectHarness(id)}>{name}{note && <small>{note}</small>}</button>;
+          onClick={() => { selectHarness(id); level.open(); }}>{name}{note && <small>{note}</small>}</button>;
       })}
     </nav>
-    <div id={detailId} role="region" className="pf-settings-harness-detail" aria-label="Harness 详情" data-harness={harness}>
+    <div id={detailId} role="region" className="pf-settings-harness-detail" aria-label="Harness 详情" data-harness={harness} hidden={level.list}>
       <Section id="install" title="安装状态" scope="host">
         <HarnessInstallation harness={harness} setup={setup} connected={Boolean(workstation?.connected)}
           extensions={harness === 'pi' ? setup?.piExtensions : undefined} />
