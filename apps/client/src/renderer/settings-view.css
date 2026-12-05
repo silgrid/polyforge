@@ -257,26 +257,13 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-efforts { grid-column: 1 / -1; }
 .pf-settings-efforts ul { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0; list-style: none; }
 .pf-settings-model-form { display: grid; gap: 10px; }
-.pf-settings-model-form .pf-settings-field input { width: 100%; }
 .pf-settings-effort-options { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .pf-settings-effort-options legend { padding: 0 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-effort-options legend small, .pf-settings-effort-options > small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pf-settings-effort-options > small { flex-basis: 100%; }
 .pf-settings-effort-options label { display: inline-flex; align-items: center; gap: 4px; }
 .pf-settings-effort-options .pf-settings-effort-default { flex-basis: 100%; }
-.pf-settings-model-error { grid-column: 1 / -1; margin-bottom: 8px; }
 .pf-settings-model-row[data-enabled='false'] .pf-settings-model-name { color: var(--muted); }
-/* 添加连接's two ways (design desktop-surfaces.css #modal .choice): borderless rows with a tile, the label, its hint and an arrow. */
-.pf-settings-choices { display: grid; gap: 2px; }
-.pf-settings-choice { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 5px 7px; border: 0; border-radius: 5px;
-  background: transparent; color: var(--text); text-align: start; }
-.pf-settings-choice:not(:disabled):is(:hover, :focus-visible) { background: var(--hover); }
-.pf-settings-choice .pf-settings-tile { border-radius: 5px; }
-.pf-settings-choice > span:not(.pf-settings-tile) { display: grid; flex: 1 1 auto; min-width: 0; }
-.pf-settings-choice strong { font-weight: var(--pf-ui-medium, 600); }
-.pf-settings-choice small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-choice > .pf-settings-icon { color: var(--dim); }
-.pf-settings-connection-form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
 .pf-settings-default-fields { border: 1px solid var(--line); border-radius: 9px; padding-inline: 12px; }
 .pf-settings-default-fields > * + * { border-top: 1px solid var(--line); }
 .pf-settings-default-fields > * { padding-block: 9px; }
@@ -292,7 +279,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-poly-tabs { display: inline-flex; margin: 2px 0 8px; }
 .pf-settings-config { margin-top: 14px; }
 .pf-settings-read-state { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.pf-settings-errors { margin: 6px 0; padding-inline-start: 26px; }
 /* 能力档 (design settings-overlay.css fallback-settings): numbered rows of a bordered grip tile, the candidate and 删除. */
 .pf-settings-candidates { margin: 0; padding-inline-start: 2em; }
 .pf-settings-candidates > li { position: relative; }
@@ -321,9 +307,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-help summary { color: var(--dim); }
 .pf-settings-help p { margin-top: 5px; color: var(--muted); }
 .pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
-
-.pf-settings-field { display: grid; min-width: 0; gap: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-field input { min-height: calc(30px * var(--pf-ui-scale, 1)); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 
 .pf-settings-onboarding-body { display: grid; gap: 10px; }
 .pf-settings-onboarding-steps { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; }
@@ -364,7 +347,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-cell-projects { margin: 0; padding-inline-start: 1.2em; }
 /* 工作空间: per-Cell project choices, token rotation, sidebar filter. */
 .pf-settings-binding h3 { display: flex; align-items: center; gap: 8px; }
-.pf-settings-project-names { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; list-style: none; }
 .pf-settings-projects { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .pf-settings-projects legend { margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* One project a line (InlineChecks lays its options out in a row). */
