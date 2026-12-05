@@ -34,6 +34,13 @@ const shortcuts = choices([['enter', 'Enter'], ['modifier', 'Ctrl / ⌘ + Enter'
 const themeChoices = [['system', '跟随系统'], ['light', '浅色'], ['mist', '雾青'], ['dark', '深色']] as const;
 type ThemeChoice = NonNullable<SettingsPreferences['theme']>;
 
+/** 外观's value in 设置's list on a phone (nav.tsx summary): the theme chosen. */
+export const appearanceSummary = (props: SettingsViewProps) =>
+  themeChoices.find(([choice]) => choice === props.preferences?.theme)?.[1];
+/** 终端's value in 设置's list on a phone: its font size. */
+export const terminalSummary = (props: SettingsViewProps) =>
+  props.preferences?.terminalFontSize === undefined ? undefined : `字号 ${props.preferences.terminalFontSize}`;
+
 /** 主题 as swatches, applied on change; a refusal goes back to the saved theme and says why. */
 function ThemeOptions({ value, onChange }: { value?: ThemeChoice; onChange?: (theme: ThemeChoice) => void | Promise<void> }) {
   const theme = useInstant(value, onChange && ((next?: ThemeChoice) => onChange(next ?? 'system')));

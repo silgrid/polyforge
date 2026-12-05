@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEnvelope, keyIdFor } from '../../channel/envelope.mjs';
 import { releaseTrees as referenceTrees } from '../../boot/test/vectors/tree-digest.mjs';
+import { proxyVariables } from './proxy.mjs';
 
 export const here = dirname(fileURLToPath(import.meta.url));
 export const launcherDir = join(here, '..');
@@ -448,9 +449,11 @@ export async function committedVolume(state, version, files) {
 
 /** Runs a driver script inside a private network (and mount) namespace; resolves its JSON stdout. */
 export async function inNamespace(script, args, env, { mount = false } = {}) {
+  const inherited = { ...process.env };
+  for (const name of proxyVariables) delete inherited[name]; // a run that wants a proxy says so (driver.mjs FIXTURE_PROXY)
   const child = spawn('unshare', ['--map-root-user', '--net', ...(mount ? ['--mount'] : []), 'sh', '-c',
     'ip link set lo up && exec "$0" "$@"', process.execPath, script, ...args],
-  { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  { env: { ...inherited, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });
   const code = await new Promise(resolve => child.once('exit', resolve));
@@ -471,6 +474,7 @@ export async function reexecInNamespace(url, test) {
   test(`${file.split('/').pop()} in a private network and mount namespace`, { skip: skipHub }, async t => {
     const env = { ...process.env, LAUNCHER_TEST_NETNS: '1' };
     delete env.NODE_TEST_CONTEXT;
+    for (const name of proxyVariables) delete env[name]; // a case that wants a proxy sets its own
     const child = spawn('unshare', ['--map-root-user', '--net', '--mount', 'sh', '-c', 'ip link set lo up && exec "$0" "$@"',
       process.execPath, '--test-reporter=spec', file], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';

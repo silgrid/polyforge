@@ -1,5 +1,5 @@
 import {
-  app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, session, shell, WebContentsView,
+  app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, session, shell, WebContentsView,
 } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
@@ -46,7 +46,7 @@ import {
   windowOptions,
 } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
-import { allowsAppNavigation, allowsPermission, isPageBlob, isTailscaleLoginPage, workstationOrigin } from './workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, isPageBlob, isPreviewPage, isTailscaleLoginPage, workstationOrigin } from './workstation-url.ts';
 
 if (process.platform === 'darwin') {
   // Chromium keeps the key that encrypts its on-disk stores (cookies and the like) in the macOS keychain, as
@@ -85,6 +85,25 @@ function lockImageWindow(window: Electron.BrowserWindow, url: string) {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => { if (event.url !== url) event.preventDefault(); });
   window.webContents.on('will-attach-webview', event => event.preventDefault());
+}
+
+/**
+ * A host's preview (dev.31 PREVIEW: renderer preview-link.ts, PreviewDialog.tsx) in a window of its own: the host page's
+ * session, so its login reaches /preview/<port>/, and no preload, so the dev server's page gets no bridge. It stays on
+ * that host's /preview/ pages; a new window it asks for opens the same way, anything else is refused.
+ */
+function openPreview(origin: string, profile: Electron.Session, url: string) {
+  const window = new BrowserWindow({ width: 1200, height: 800, title: '预览', autoHideMenuBar: true,
+    webPreferences: { ...isolatedPreferences, session: profile } });
+  const contents = window.webContents;
+  contents.setWindowOpenHandler(({ url: next }) => {
+    if (isPreviewPage(origin, next)) openPreview(origin, profile, next);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', event => { if (!isPreviewPage(origin, event.url)) event.preventDefault(); });
+  contents.on('will-redirect', event => { if (event.isMainFrame && !isPreviewPage(origin, event.url)) event.preventDefault(); });
+  contents.on('will-attach-webview', event => event.preventDefault());
+  void window.loadURL(url);
 }
 const supportsLocal = app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64';
 const bundledLocal = supportsLocal && existsSync(join(process.resourcesPath, 'kiri'));
@@ -565,6 +584,8 @@ function createHostView(id: WorkstationId, origin: string): HostView {
     // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and 「下载安卓 App」 (设置 › 主机 ›
     // 手机, the pairing page) to the Android app's download page, each address exactly; nothing else leaves the app.
     if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
+    // A dev server's preview on this host (/preview/<port>/): the browser has no login there, so it opens in the app.
+    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url);
     if (url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });

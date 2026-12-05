@@ -15,7 +15,7 @@ import './settings-aihub.css';
 
 /** The list row's id: no Cell id can take it (Cell ids are [a-z0-9-]). */
 export const builtinRowId = ':builtin';
-const builtinName = '内置 AIHub';
+export const builtinName = '内置 AIHub';
 const builtinAddress = '仅主机内部 · localhost:8420';
 
 const stateText: Record<HostAihub['state'], string> = {
