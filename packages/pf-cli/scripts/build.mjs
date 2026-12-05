@@ -5,7 +5,8 @@
 // packages bundled from their TypeScript sources (export condition
 // "source"), each lane's verb module included through the kernel's glob
 // import and initialized only when its verb runs. The version and the
-// source commit are stamped like Go's -ldflags -X.
+// source commit are stamped like Go's -ldflags -X. The second line opens
+// the license notice of the third-party code bundled (third-party.mjs).
 //
 //   node scripts/build.mjs [--outfile F] [--version V] [--commit C] [--shebang PATH] [--metafile F]
 //
@@ -17,6 +18,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { alias, notice } from './third-party.mjs';
 
 const pkg = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
@@ -52,8 +54,10 @@ const result = await build({
   format: 'esm',
   target: 'node24',
   conditions: ['source'],
+  alias,
   define: { __PF_VERSION__: JSON.stringify(values.version), __PF_COMMIT__: JSON.stringify(values.commit) },
-  banner: { js: `#!${values.shebang}` },
+  // the shebang, then the license notice of the third-party code bundled (third-party.mjs)
+  banner: { js: `#!${values.shebang}\n${notice()}` },
   footer: { js: 'boot();\nawait main(process.argv.slice(2));' },
   minifyWhitespace: true,
   minifySyntax: true,
