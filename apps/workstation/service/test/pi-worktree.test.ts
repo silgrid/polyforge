@@ -32,6 +32,16 @@ const startTime = (pid: number) => {
   return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
 };
 
+/**
+ * A Pi executable that only answers `--offline --version`: the routes need a Pi session to exist, never a Pi run, so
+ * whether the host has a real `pi` on its PATH (an image has none: ensure_session answers 503) must not matter.
+ */
+async function stubPi(dir: string): Promise<string> {
+  const path = join(dir, 'pi');
+  await writeFile(path, '#!/bin/sh\necho 0.0.0-stub\n', { mode: 0o755 });
+  return path;
+}
+
 /** A private HOME and a workstation root with one isolated agent's record (its worktree made by the extension's code). */
 async function isolated(t: TestContext, record: Record<string, unknown> = {}) {
   const { root, repo, head } = await workstation(t);
@@ -213,10 +223,11 @@ test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method,
   await mkdir(state);
   Object.assign(process.env, { HOME: home, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret' });
   const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'pending' }) };
+  const pi = await stubPi(dir);
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
   const station = createStation({ password, origin, state, workspace: root, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
-    { pi: createPiAdapter(undefined, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
+    { pi: createPiAdapter(() => pi, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
   t.after(() => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');
@@ -233,8 +244,13 @@ test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method,
   const login = await send('/api/web-auth', { password });
   cookie = login.headers.getSetCookie()[0]!.split(';', 1)[0]!;
   await login.body?.cancel();
-  const { sessionId } = await (await send('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: root })).json() as { sessionId: string };
-  const { sessionId: claude } = await (await send('/api/agent/new', { type: 'ensure_session', harness: 'claude', cwd: root })).json() as { sessionId: string };
+  const ensure = async (harness: string) => {
+    const reply = await send('/api/agent/new', { type: 'ensure_session', harness, cwd: root });
+    assert.equal(reply.status, 200, `ensure_session ${harness}`);
+    return (await reply.json() as { sessionId: string }).sessionId;
+  };
+  const sessionId = await ensure('pi');
+  const claude = await ensure('claude');
   const id = randomUUID();
   const agentDir = join(home, '.pi', 'agent', 'polyforge', 'subagents', sessionId, id);
   await mkdir(agentDir, { recursive: true });
@@ -285,10 +301,11 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   await mkdir(state);
   Object.assign(process.env, { HOME: home, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret' });
   const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'pending' }) };
+  const pi = await stubPi(dir);
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
   const station = createStation({ password, origin, state, workspace: root, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
-    { pi: createPiAdapter(undefined, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
+    { pi: createPiAdapter(() => pi, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
   t.after(() => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');
@@ -300,8 +317,11 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   const login = await send('/api/web-auth', { password });
   cookie = login.headers.getSetCookie()[0]!.split(';', 1)[0]!;
   await login.body?.cancel();
-  const session = async (harness = 'pi') =>
-    (await (await send('/api/agent/new', { type: 'ensure_session', harness, cwd: root })).json() as { sessionId: string }).sessionId;
+  const session = async (harness = 'pi') => {
+    const reply = await send('/api/agent/new', { type: 'ensure_session', harness, cwd: root });
+    assert.equal(reply.status, 200, `ensure_session ${harness}`);
+    return (await reply.json() as { sessionId: string }).sessionId;
+  };
   /** An ended agent of `sessionId`: with a kept worktree, one already removed, or none. */
   const agent = async (sessionId: string, worktree: 'kept' | 'gone' | 'none') => {
     const agentId = randomUUID();
