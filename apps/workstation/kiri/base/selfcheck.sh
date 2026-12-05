@@ -99,6 +99,17 @@ curl_out=$(curl --version) || fail 'curl --version'
 [[ $(head -n 1 <<< "$curl_out") == 'curl '* ]] || fail "curl --version: $curl_out"
 grep -q '^Protocols:.* https' <<< "$curl_out" || fail 'curl without https'
 printf 'git=%s\nssh=%s\nunzip=%s\ncurl=%s\n' "$(git --version)" "$(ssh -V 2>&1)" "$(unzip -v | head -n 1)" "$(head -n 1 <<< "$curl_out")"
+# build-essential (level 4): gcc, g++, make and the C library headers; a C and a C++ file compile, link and run, and
+# make drives a build (in the scratch directory, nothing left behind).
+for tool in gcc g++ cc c++ make; do command -v "$tool" > /dev/null || fail "$tool missing (build-essential)"; done
+mkdir "$scratch/cc"
+printf '#include <stdio.h>\nint main(void) { puts("cc-ok"); return 0; }\n' > "$scratch/cc/hello.c"
+printf '#include <iostream>\nint main() { std::cout << "cxx-ok" << std::endl; }\n' > "$scratch/cc/hello.cc"
+# shellcheck disable=SC2016 # make's own variables.
+printf 'all: hello hello-cxx\nhello: hello.c\n\t$(CC) -o $@ $<\nhello-cxx: hello.cc\n\t$(CXX) -o $@ $<\n' > "$scratch/cc/Makefile"
+make -s -C "$scratch/cc" CC=cc CXX=c++ > /dev/null || fail 'make with cc and c++'
+[[ $("$scratch/cc/hello") == cc-ok && $("$scratch/cc/hello-cxx") == cxx-ok ]] || fail 'compiled programs do not run'
+printf 'gcc=%s\nmake=%s\n' "$(gcc --version | head -n 1)" "$(make --version | head -n 1)"
 
 # --- mise, run with a scratch HOME and data directories so nothing lands in HOME
 [[ $(stat -c '%u:%g %a' /usr/local/bin/mise) == '0:0 755' ]] || fail 'mise owner/mode'

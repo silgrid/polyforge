@@ -23,8 +23,9 @@ ARG GO_SHA256_AMD64=9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c7
 ARG GO_SHA256_ARM64=6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e
 # requires.base of a Bundle manifest is compared with this integer (plan v2 O4; M = 1). Level 2 (dev.27): the same
 # packages with the Ubuntu updates and security pockets applied at build time (apt-get upgrade below). Level 3
-# (dev.29): curl and govulncheck added. Bundles keep requires.base 1, so level-1 images (dev.26) still run them.
-ARG PF_BASE_LEVEL=3
+# (dev.29): curl and govulncheck added. Level 4 (dev.31): build-essential (gcc, g++, make, libc6-dev). Bundles keep
+# requires.base 1, so level-1 images (dev.26) still run them.
+ARG PF_BASE_LEVEL=4
 
 # Downloads, checked against the pins by BuildKit itself (ADD --checksum) before anything uses them.
 FROM scratch AS dl-amd64
@@ -107,13 +108,15 @@ LABEL ai.silgrid.polyforge.base="1" \
 # (launcher/release.mjs:146). unzip: launcher/release.mjs:147 (`unzip -tq`) and the seed stage of
 # kiri/Containerfile. openssh-client: git over ssh. libatomic1: Node 26 and later, as mise installs them for the
 # user (ENV lane, dev.26), link against libatomic.so.1, which ubuntu:24.04 does not ship. curl (level 3, owner
-# 2026-12-04): HTTP from the terminal and the agents' shells.
+# 2026-12-04): HTTP from the terminal and the agents' shells. build-essential (level 4, owner 2026-12-05): gcc, g++,
+# make and libc6-dev for projects whose checks or native modules compile C (a project's doctor asking for gcc and
+# make; pip packages with C extensions, cgo, Rust's linker), without its recommends (no manpages, no fakeroot).
 # bash, util-linux (flock, setpriv), bsdutils (script), tar, gzip, mawk, findutils come with ubuntu:24.04.
 # apt-get upgrade (level 2): the pinned ubuntu:24.04 snapshot ages; every B build takes the archive's security and
 # updates pockets of its build day (R archives B per level and reuses it, so a refresh is a new level).
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
- && apt-get install -y --no-install-recommends ca-certificates curl git libatomic1 openssh-client python3 unzip \
+ && apt-get install -y --no-install-recommends build-essential ca-certificates curl git libatomic1 openssh-client python3 unzip \
  && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log /var/cache/debconf/*-old
 COPY --from=prep /out/ /
 # govulncheck (level 3): the dependency-audit gate's Go surface (docs/contributing.md, "Dependency-audit gate"); the
