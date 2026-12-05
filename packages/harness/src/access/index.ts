@@ -28,6 +28,7 @@ export type {
   Availability,
   AccessProblem,
   ExpandedAction,
+  ActionHit,
   ClaudePermissionMode,
   ClaudePermissionRules,
   ClaudeRestrictedProfile,
@@ -73,3 +74,15 @@ export {
   sameAccess,
   presetOf,
 } from './normalize.ts';
+
+export { atLeastAsStrict, stricter, meet, validate, layerStep, forUnattended } from './order.ts';
+
+export { capabilities, available } from './capabilities.ts';
+
+export { actionsVersion, actionGlobs, expandAction, expandActions, globMatches, commandSegments, matchCommand } from './actions.ts';
+
+export { compileClaudeSession, claudeEchoMismatches, compileClaudeStep, applyClaudeStep } from './claude.ts';
+
+export { EnvStepAccess, piSessionTools, piReadOnlyTools, compilePiSession, compilePiStep } from './pi.ts';
+
+export { stepDefaults, compileStep, relaxations, summarizeLane } from './step.ts';
