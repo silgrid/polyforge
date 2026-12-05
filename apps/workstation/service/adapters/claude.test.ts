@@ -11,7 +11,8 @@ import { agentEvent } from '../../../client/src/shared/wire.ts';
 import { claude } from './fixtures/claude-adapter.ts';
 import { DeliveryRefused } from './types.ts';
 import type { Runtime, RuntimeInput } from './types.ts';
-import type { PermissionProfile } from '../permissions.ts';
+import { allowAll, presets } from '@polyforge/harness/access';
+import type { Access } from '@polyforge/harness/access';
 import { projectNotice } from '../store.ts';
 import { SESSION_RULES } from './session-rules.ts';
 
@@ -60,10 +61,10 @@ async function environment(t: TestContext, replay = '', permission = '') {
   await copyFile(fixture, executable);
   await chmod(executable, 0o700);
   const id = randomUUID();
-  async function launch(permissionProfile?: PermissionProfile, saveImage?: RuntimeInput['saveImage']) {
+  async function launch(access?: Access, saveImage?: RuntimeInput['saveImage']) {
     const events: Frame[] = [];
     const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ id, cwd, stateDir, permissionProfile, onEvent: event => events.push(event), onExit,
+    const runtime = await claude.start({ id, cwd, stateDir, access, onEvent: event => events.push(event), onExit,
       ...(saveImage ? { saveImage } : {}) });
     children.push({ runtime, exit });
     const event = async (type: string, from = 0) => {
@@ -141,14 +142,14 @@ test('Claude runs on the station\'s own Node when its command is a Node script; 
 test('native default launches with bypassPermissions; confirm uses the native default receipt, preserves the host dialog, and reapplies on native resume', testOptions, async t => {
   const h = await environment(t);
   const native = await h.launch();
-  assert.equal(native.runtime.permissionProfile!(), undefined);
+  assert.equal(native.runtime.access!(), allowAll);
   await native.runtime.prompt('hello');
   await native.event('agent_settled');
   await native.close();
 
   // A profile takes effect at launch: the next start of the session asks for it.
-  const live = await h.launch('confirm');
-  assert.equal(live.runtime.permissionProfile!(), 'confirm');
+  const live = await h.launch(presets.ask);
+  assert.equal(live.runtime.access!(), presets.ask);
   await live.runtime.prompt('approve');
   const request = await live.event('extension_ui_request');
   assert.deepEqual(request.options, ['允许一次', '拒绝']);
@@ -156,11 +157,11 @@ test('native default launches with bypassPermissions; confirm uses the native de
   await live.event('agent_settled');
   await live.runtime.prompt('permission-drift');
   await live.event('agent_settled', live.events.findIndex(event => event.type === 'agent_settled') + 1);
-  assert.equal(live.runtime.permissionProfile!(), undefined);
+  assert.equal(live.runtime.access!(), undefined);
   await live.close();
 
-  const resumed = await h.launch('confirm');
-  assert.equal(resumed.runtime.permissionProfile!(), 'confirm');
+  const resumed = await h.launch(presets.ask);
+  assert.equal(resumed.runtime.access!(), presets.ask);
   await resumed.runtime.prompt('recall');
   await resumed.event('agent_settled');
   const records = await h.records();
@@ -177,8 +178,8 @@ test('native default launches with bypassPermissions; confirm uses the native de
 
 test('every native start, confirm too, appends the host\'s session rules to Claude\'s system prompt: the text Pi\'s native start appends', testOptions, async t => {
   const h = await environment(t);
-  for (const profile of [undefined, 'confirm'] as const) {
-    const live = await h.launch(profile);
+  for (const access of [undefined, presets.ask]) {
+    const live = await h.launch(access);
     await live.runtime.prompt('hello');
     await live.event('agent_settled');
     await live.close();
@@ -208,7 +209,7 @@ test('reported Claude tasks hold the session\'s permissions after the parent tur
 for (const behavior of ['refuse', 'mismatch', 'no-echo', 'missing']) {
   test(`Claude confirm requires a matching success receipt with the correct mode at launch (${behavior})`, testOptions, async t => {
     const h = await environment(t, '', behavior);
-    await assert.rejects(h.launch('confirm'), behavior === 'refuse' ? /refused/ : /did not echo|timed out/);
+    await assert.rejects(h.launch(presets.ask), behavior === 'refuse' ? /refused/ : /did not echo|timed out/);
     assert.deepEqual(turns(await h.records()).map(frame => frame.type), ['control_request']);
   });
 }

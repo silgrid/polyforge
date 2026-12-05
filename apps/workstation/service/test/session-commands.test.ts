@@ -137,11 +137,11 @@ test('a session under a restricted permission profile offers none of the Harness
   let listed = 0;
   const restricted = (): Adapter => ({
     available: async () => true,
-    permissionCapability: async () => ({ profiles: ['confirm', 'workspace', 'read-only'] }),
+    accessCapability: async () => ({ refusal: () => undefined }),
     commands: async () => { listed++; return [{ name: 'review', source: 'command' }]; },
     async start(input) {
       starts.push(input);
-      return { prompt: async () => {}, abort: async () => {}, close() {}, permissionProfile: () => input.permissionProfile,
+      return { prompt: async () => {}, abort: async () => {}, close() {}, access: () => input.access,
         commands: async () => { listed++; return [{ name: 'review', source: 'extension' }]; } };
     },
   });
