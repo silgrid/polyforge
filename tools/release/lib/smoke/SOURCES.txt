@@ -44,3 +44,6 @@
 #   (start.mjs, the Kiri runtime, release.json = the release and MIN_BASE_LEVEL, no base/; the paired arm64 base,
 #   W/mac-base.json, reaches that level) and the main bundle's base/arm64, host-base, release.json and
 #   local-workstation:upgrade-image wording instead of base/base.json.
+# dev.31 (PREVIEW's preview window, fixed in MACSPLIT): verify-mac.py lets main/index.ts openPreview be the one other
+#   BrowserWindow, locked: the host page's session with the isolated preferences and no preload, opened only after
+#   isPreviewPage (same origin, /preview/<port>/), navigations, redirects and new windows kept to such pages, no webview.

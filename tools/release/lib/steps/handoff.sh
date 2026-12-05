@@ -35,10 +35,12 @@ changes() {   # the git diff --name-status against the last release's commit, co
       "$(cut -c1 "$W/source-changes-vs-last.txt" | LC_ALL=C sort | uniq -c | awk '{ printf "%s%s %s", sep, $2, $1; sep = "，" }')"
   else echo '没有可比的提交'; fi
 }
-verify_from() {   # where the verify step's 14 checks came from
+verify_from() {   # where the verify step's 14 checks came from: reused per check (reused-from.txt: name, commit, record)
   # shellcheck disable=SC2016  # literal backticks: Markdown code
-  if [[ -f $L/verify/reused-from.txt ]]; then printf '复用 INTEG 门禁记录 `%s`（记录于 %s，指纹一致、14 项全 0）' \
-    "$(cat "$L/verify/reused-from.txt")" "$(sed -n 's/^recorded\t//p' "$(cat "$L/verify/reused-from.txt")" 2> /dev/null)"
+  if [[ -f $L/verify/reused-from.txt ]]; then
+    awk -F '\t' -v all="${#VERIFY_ITEMS[@]}" '{ n[$2]++; names[$2] = names[$2] " " $1; rec[$2] = $3; total++ }
+      END { for (c in n) { printf "%s%d 项复用自 `%s`（门禁记录 `%s`：%s）", sep, n[c], substr(c, 1, 12), rec[c], substr(names[c], 2); sep = "；" }
+            printf "；%d 项本次运行", all - total }' "$L/verify/reused-from.txt"
   else echo '本次运行'; fi
 }
 pf_sha() { [[ -f $W/pf-artifact/SHA256SUMS ]] && grep " $1\$" "$W/pf-artifact/SHA256SUMS" | cut -d ' ' -f1 || echo -; }   # pf_sha amd64/pf
@@ -140,7 +142,7 @@ done
   step_rows
   if [[ -f $L/verify/exit-codes.tsv ]]; then   # a name's last line counts (--resume verify --only appends)
     echo
-    echo "核心验证（L/verify/exit-codes.tsv，14 项来自$(verify_from)）：$(awk -F '\t' '!($1 in rc) { order[++n] = $1 } { rc[$1] = $2 }
+    echo "核心验证（L/verify/exit-codes.tsv，14 项：$(verify_from)）：$(awk -F '\t' '!($1 in rc) { order[++n] = $1 } { rc[$1] = $2 }
       END { for (i = 1; i <= n; i++) printf "%s %s；", order[i], rc[order[i]] }' "$L/verify/exit-codes.tsv")"
   fi
   if [[ -f $W/gates/report.txt ]]; then   # the six security gates (gates step, RELFLOW A)
