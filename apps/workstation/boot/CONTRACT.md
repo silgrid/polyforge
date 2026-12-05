@@ -21,7 +21,8 @@
 |---|---|---|
 | `bundle.mjs` | stage 0 本体（0444） | — |
 | `boot-station.sh` | 容器 CMD：取锁后 `exec /opt/polyforge/node/bin/node --disable-warning=ExperimentalWarning /opt/polyforge/bootstrap/bundle.mjs boot`；以 `pf` 名调用时 `exec … bundle.mjs run-pf "$@"` | — |
-| `enter-station.sh` | ENTRYPOINT，root → `PF_STATION_USER`（与 dev.25 相同，不改） | — |
+| `enter-station.sh` | ENTRYPOINT，root → `PF_STATION_USER`（与 dev.25 相同）；dev.31 起，特权容器里以 root 进入且设了 `PF_STATION_USER`（含 `0:0`）时，降权前先在独立会话里起 `engine-gate.mjs` | — |
+| `engine-gate.mjs` | dev.31 起：容器引擎 Kiri 的 root 启动门（`/run/polyforge/engine.sock`，属 station 用户、0600），只为 stage 1 的 `launcher/container-engine.mjs` 运行状态卷上已安装的 `kiri daemon` | —（S0 不用） |
 | `channel.json` | 新格式（§I6.2） | 只读 `channel`、`keyId`、`publicKeyPem` |
 | `base.json` | `{"level":1,"version":"0.3.0-dev.26","platform":"linux/arm64","node":"24.22.2","mise":"2026.12.0"}` | 读 `level`（正整数）、`version`、`platform` |
 | `seed/` | 一个完整 release 树（§I2.1），含 `.release.json` | 首启安装、种子候选、foster、兜底 CLI |

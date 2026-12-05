@@ -13,6 +13,7 @@ import { bootRelease, diagnostic, Failure, ingressPort, newer, paths, reasonOf, 
   writeAtomic } from './common.mjs';
 import { engineIdentity, engineRequest, engineWatchMs, idleStatus, ingress, listen, startStation, stationRequest, stationRetryMs,
   statusReady, stopStation, terminate, untilReady } from './components.mjs';
+import { containerEngine } from './container-engine.mjs';
 import { controlServer } from './control.mjs';
 import { openHealth } from './health.mjs';
 import { commitHub, hubAddress, hubPaths, hubRetryable, hubSnapshotFits, hubStartAnswerMs, hubStopMs, listQuarantine,
@@ -85,6 +86,8 @@ async function supervise() {
   // a tailscale command never wait on each other.
   let tsOperation;
   const halted = () => stopping || !!switching;
+  // Kiri, the container engine (container-engine.mjs): tailscaled's rules, through the image's engine gate.
+  const engine = containerEngine(location, { halted });
 
   function shutdown() {
     if (stopping) return;
@@ -103,6 +106,7 @@ async function supervise() {
     void Promise.allSettled([
       Promise.resolve(operation).catch(() => {}).then(() => stopStation(station, location)).catch(() => {}).then(stopHub),
       Promise.resolve(tsOperation).catch(() => {}).then(stopTailscaled),
+      engine.stop(),
     ]).finally(() => process.exit(0));
   }
   process.once('SIGTERM', shutdown);
@@ -307,6 +311,7 @@ async function supervise() {
     control?.close();
     await stop().catch(() => {});
     await stopTailscaled().catch(() => {});
+    await engine.stop().catch(() => {});
     if (fail) {
       diagnostic(fail);
       await health.fail(fail);
@@ -376,6 +381,7 @@ async function supervise() {
     await boot();
     publish();
     if (readRemote(location).enabled) tsLocked(() => ensureTailscaled('boot')).catch(() => {});
+    engine.boot();
   }
 
   // Stops all three components for a switch (§I1.22 obligation 3); returns whether the hub was running before.
@@ -386,6 +392,7 @@ async function supervise() {
     await stop();
     await stopTailscaled();
     ts.phase = 'stopped';
+    await engine.stop();
     return hubRan;
   }
 
@@ -777,6 +784,7 @@ async function supervise() {
       const action = { start: () => tailscaleStart(input.hostname), stop: tailscaleStop, restart: tailscaleRestart }[input.action];
       return tsLocked(action);
     }
+    if (input.command === 'containers') return engine.dispatch(input);
     throw new Failure('invalid-command');
   }
 
@@ -858,6 +866,7 @@ async function supervise() {
   }
   // tailscaled starts beside the station, never in its way.
   if (readRemote(location).enabled) tsLocked(() => ensureTailscaled('boot')).catch(() => {});
+  engine.boot();
   // 30141 is the container ingress: Kiri publishes it on host loopback, the Linux install on loopback or to its
   // HTTPS front. Only the stable relay needs this container interface.
   await listen(frontend.proxy, ingressPort, '0.0.0.0');
