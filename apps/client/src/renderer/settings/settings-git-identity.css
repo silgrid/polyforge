@@ -1,0 +1,8 @@
+/* 设置 › 主机 › Git 身份 (SettingsGitIdentity.tsx). */
+.pf-settings-git-identity { display: flex; flex-direction: column; gap: 8px; }
+.pf-git-identity-notice { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
+.pf-git-identity-rules, .pf-git-identity-manual { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pf-git-identity-rules > li { display: flex; align-items: flex-start; gap: 8px; }
+.pf-git-identity-rules > li > :first-child { flex: 1 1 auto; min-width: 0; }
+.pf-git-identity-manual > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; overflow-wrap: anywhere; }
+.pf-git-identity-conditions { min-width: 0; }
