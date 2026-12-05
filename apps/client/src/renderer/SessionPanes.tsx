@@ -6,7 +6,7 @@ import { listPanes, maxPanes, minSize, placePanes } from './pane-layout.ts';
 import type { Pane, PaneAction, PaneLayout, Split } from './pane-layout.ts';
 import './session-panes.css';
 
-type PaneIcon = ComponentType<{ name: 'session' | 'plus' | 'grid' | 'close' | 'arrow' | 'chevron' | 'check' }>;
+type PaneIcon = ComponentType<{ name: 'plus' | 'grid' | 'close' | 'arrow' | 'chevron' | 'check' }>;
 type Props = {
   layout: PaneLayout;
   dispatch: Dispatch<PaneAction>;
@@ -110,7 +110,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ic
               event.preventDefault();
               onOpen(pane.tabs[next], pane.id);
               focusTab(next);
-            }}><Icon name="session" /><span>{row.title}</span></button>
+            }}><span>{row.title}</span></button>
           <button type="button" className="shell-button shell-icon-button pane-tab-close" aria-label={`关闭 ${row.title}`}
             title={`关闭 ${row.title}`} tabIndex={row.id === pane.active ? 0 : -1} onClick={() => closeTab(index)}><Icon name="close" /></button>
         </div>)}

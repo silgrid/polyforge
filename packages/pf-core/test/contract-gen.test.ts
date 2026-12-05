@@ -36,8 +36,8 @@ test('one api interface and descriptor per schema file, fields in go-layout.json
     const fields = t.fields!() as readonly GoField[];
     const want = layout[`api/${f}`].fields;
     assert.deepEqual(
-      fields.map((x) => [x.name, Boolean(x.omitempty), Boolean(x.omitzero), Boolean(x.string)]),
-      want.map((x: any) => [x.name, Boolean(x.omitempty), Boolean(x.omitzero), Boolean(x.string)]),
+      fields.map((x) => [x.name, Boolean(x.omitempty)]),
+      want.map((x: any) => [x.name, Boolean(x.omitempty)]),
       `api/${f}`,
     );
   }

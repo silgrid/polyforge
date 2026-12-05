@@ -3,8 +3,8 @@
 // instant (polyforge#286 dev.29 B1/B3; one parser since dev.30 GOSTD),
 // ported from src/time/format.go; Copyright The Go Authors, BSD-style
 // license. Pinned by conformance/tables/capsule-vectors.json
-// (awaiting_since) and yaml-vectors.json. Instants are bigint nanoseconds
-// since the Unix epoch.
+// (awaiting_since) and test/yaml-leaf.test.ts. Instants are bigint
+// nanoseconds since the Unix epoch.
 //
 // time.Parse with the RFC3339Nano layout tries a strict fast path and falls
 // back to the general layout parser, which takes more: a one-digit hour, a

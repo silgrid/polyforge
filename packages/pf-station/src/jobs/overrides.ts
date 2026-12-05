@@ -10,7 +10,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { ERROR_CODES, GoRawJSON, compareKeys, decode, go, marshal, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoRawJSON, decode, go, marshal, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
 import { CapsuleJSON, DirWorkflows, ExecutionJSON, Identity, StepDone, StepInProgress, StepPending, StepSkipped, readStepOverrides } from '@polyforge/pf-core/capsule';
 import type { capsule, config } from '@polyforge/pf-core';
 import { DefaultTierName, Pi, normalizeModels, parseCandidate, stepModelSourcesWithTier, stepTierNameProblem, type TieredModelSource } from '@polyforge/pf-core/config';
@@ -201,7 +201,7 @@ export function fillRow(row: protocol.OverrideStepView, e: capsule.StepOverride 
   for (const [name, p] of Object.entries(e.params ?? {})) {
     if (p && !p.cleared) (row.params ??= []).push({ name, value: p.value ?? '', by: p.by ?? '', at: p.at ?? '' });
   }
-  row.params?.sort((a, b) => compareKeys(a.name, b.name));
+  row.params?.sort((a, b) => gostd.compareGo(a.name, b.name));
 }
 
 const noAspects: PendingAspects = { models: false, tier: false, skip: false, params: false };
@@ -351,7 +351,7 @@ async function guardStartedLastStep(scene: OverrideScene, wf: Workflow, spec: St
 
 /** Go sortedStepTiers: a catalog's tier names in order. */
 function sortedStepTiers(catalog: ReadonlyMap<string, readonly string[]>): string[] {
-  return [...catalog.keys()].sort(compareKeys);
+  return [...catalog.keys()].sort(gostd.compareGo);
 }
 
 /** Go tierWriteProblem: the refusal a written capability tier takes (the lane tier grammar, then the catalog); null = accepted. */
@@ -734,7 +734,7 @@ function queuedParamAnswer(
 ): protocol.OverrideWriteResult {
   const row: protocol.OverrideStepView = { id: step, skippable: spec.skippable, can_override_models: false };
   const params = merged.get(step);
-  for (const name of [...(params?.keys() ?? [])].sort(compareKeys)) {
+  for (const name of [...(params?.keys() ?? [])].sort(gostd.compareGo)) {
     (row.params ??= []).push({ name, value: params!.get(name)!.value, by: operator });
   }
   return { work_item: wi, changed, posture: OverridePostureQueued, published: false, note, step: row };

@@ -27,10 +27,12 @@
 .pane-tabbar { position: relative; display: flex; min-width: 0; border-bottom: 1px solid var(--line); background: var(--sub); user-select: none; }
 .pane-workspace[data-split='true'] .conversation-pane[data-selected='true'][data-session=''] .pane-tabbar { border-bottom-color: var(--blue); }
 .pane-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+/* At most 180 px at interface scale 1, growing with the scale as the tab's 12 px type does; a shorter title keeps its
+   own width (owner 2026-12-05: 22vw made a tab up to 374 px in a 1700 px window). A phone's is narrower, below. */
 .pane-tab {
   display: flex;
   flex: 0 0 auto;
-  max-width: min(clamp(175px, 22vw, 420px), 100%);
+  max-width: min(calc(180px * var(--pf-ui-scale, 1)), 100%);
   padding-inline-end: 2px;
   border-inline-end: 1px solid var(--line);
   border-top: 2px solid transparent;
@@ -40,7 +42,6 @@
 .pane-tab-select {
   display: flex;
   align-items: center;
-  gap: 5px;
   min-width: 0;
   padding: 4px 7px;
   border: 0;
@@ -50,7 +51,7 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .pane-tab-select span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pane-tab-select .shell-icon, .pane-tab-close .shell-icon { width: 12px; height: 12px; }
+.pane-tab-close .shell-icon { width: 12px; height: 12px; }
 .pane-tab-select[aria-selected='true'] { color: inherit; }
 .pane-tab-select:focus-visible, .pane-tabbar .shell-icon-button:focus-visible { outline-offset: -2px; }
 .pane-tab-close { width: 24px; min-height: 0; flex: none; color: var(--dim); }
@@ -124,7 +125,9 @@
 @media (pointer: coarse) {
   .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { width: 34px; min-height: 38px; }
 }
-/* A phone's 36 px tab bar (app-shell.css, owner 2026-12-03): its buttons 85% too, 38 → 32 px. */
+/* A phone's 36 px tab bar (app-shell.css, owner 2026-12-03): its buttons 85% too, 38 → 32 px. Its tabs at most 140 px
+   at scale 1 (owner 2026-12-05): a 390 px bar shows two and a bit, so the rest reads as more to scroll to. */
 @media (max-width: 700px) and (pointer: coarse) {
   .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { min-height: 32px; }
+  .pane-tab { max-width: min(calc(140px * var(--pf-ui-scale, 1)), 100%); }
 }

@@ -1,7 +1,8 @@
 // wsyaml.ts — the workspace-level per-project settings file `.polyforge.yaml`
 // as ONE strict-schema loader (Go: internal/polyforge/workspace/workspace.go,
-// polyforge#286 dev.29 B2), over lane B1's yaml.v3 port (src/yaml) so every
-// refusal — the yaml.v3 parse errors included — reads byte for byte as Go's.
+// polyforge#286 dev.29 B2), over src/yaml's yaml.v3 node trees so every
+// refusal reads as Go's — but a YAML syntax error, in npm yaml's words
+// since dev.30 COMPAT.
 //
 // The grammar is closed:
 //

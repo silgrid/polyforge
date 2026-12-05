@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { installMobileShell } from '../src/renderer/mobile-shell.ts';
 import { WorkflowsView } from '../src/renderer/WorkflowsView.tsx';
 import { ToastHost } from '../src/renderer/ui/index.ts';
 import '../src/renderer/style.css';
@@ -39,4 +40,6 @@ function Fixture() {
   </div>;
 }
 
+// As main.tsx does: a phone app (its user agent token) is known before the page renders.
+installMobileShell();
 createRoot(document.getElementById('root')!).render(<Fixture />);

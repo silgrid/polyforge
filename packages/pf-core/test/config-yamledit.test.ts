@@ -4,7 +4,9 @@
 // conformance/tables/b2-yamledit-vectors.json (written by Go's own editor,
 // see internal/polyforge/cli/b2_yamledit_vectors_test.go) replayed byte for
 // byte. Strings in the file carry invalid UTF-8 bytes as lone surrogates
-// U+DC80–U+DCFF, the form text.ts's decodeGoString gives a Go string.
+// U+DC80–U+DCFF, the form text.ts's decodeGoString gives a Go string. Since
+// dev.30 COMPAT a YAML syntax error is npm yaml's: a refusal carrying one is
+// compared up to its "yaml: " (the typed-decode texts stay Go's).
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,6 +22,8 @@ type Json = any;
 const V: Json = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'b2-yamledit-vectors.json'), 'utf8'));
 
 const q = (s: unknown): string => JSON.stringify(s);
+/** A refusal with a YAML syntax error's text cut (npm yaml words them; a typed decode's "unmarshal errors" stays). */
+const syntax = (m: string | null): string | null => m?.replace(/yaml: (?!unmarshal errors)[\s\S]*$/, 'yaml: <syntax error>') ?? null;
 
 function key(project: string, step: string, leaf = '', param = ''): StepKey {
   return { project, step, leaf, param };
@@ -56,7 +60,7 @@ function check<T>(t: TestContext, name: string, list: T[] | undefined, fn: (v: T
 /**
  * KNOWN: the deviations from Go this module inherits; each lives in a
  * building block it imports, not here.
- * - tagBytes: lane B1's yaml port reads a node's strings with goString,
+ * - tagBytes: src/yaml reads a node's strings with goString,
  *   which maps invalid UTF-8 to U+FFFD; a tag whose %-escapes spell invalid
  *   UTF-8 (`!%C0%AF`, `!<%ED%A0%80>`) is re-marshalled by expandFlow as
  *   `%EF%BF%BD…` where Go writes the original bytes back.
@@ -64,10 +68,20 @@ function check<T>(t: TestContext, name: string, list: T[] | undefined, fn: (v: T
  *   TextEncoder, so an invalid byte (a lone surrogate) counts 3 bytes where
  *   Go's len counts 1: a value within Go's 256-byte bound that holds
  *   invalid bytes may be refused here as over it.
+ * - refusedTag: src/yaml (dev.30 COMPAT) refuses the verbatim `!<!>` and a
+ *   flow tag running into `,` (see refusedTag below), so expandFlow leaves
+ *   such a flow entry as it is where Go expanded it.
  */
 const KNOWN = {
   // the vectors whose Go output re-marshals such a tag (an expanded flow entry)
   tagBytes: (out: string): boolean => /\n {8}t: !(%C0%AF|<%ED%A0%80>) x\n/.test(out),
+  // dev.30 COMPAT refuses what yaml.v3 read and npm yaml would read otherwise: the verbatim `!<!>` (yaml.v3: `!`)
+  // and a flow tag running into `,` (yaml.v3: tag characters, another structure); a flow entry holding one, which
+  // Go expanded, is left unexpanded
+  refusedTag: (text: string, out: string): boolean => {
+    const m = /!<!>|![\w!]*,\S/.exec(text);
+    return m !== null && !out.includes(text.slice(text.lastIndexOf('\n', m.index) + 1, text.indexOf('\n', m.index)));
+  },
   paramBytes: (v: Json): boolean => v.leaf === StepLeafParams && v.raw === '\udcff'.repeat(86),
 };
 
@@ -152,7 +166,7 @@ test('vectors: editStepsYAML', (t) => {
     const got = editStepsYAML(texts[v.text]!, key(v.project, v.step, v.leaf, v.param), v.value, v.set);
     if (got === v.out) return null;
     return `text ${v.text} ${q(texts[v.text])} ${v.set ? 'set' : 'unset'} ${q([v.project, v.step, v.leaf, v.param])} ${q(v.value)}:\n  got ${q(got)}\n  Go  ${q(v.out)}`;
-  }, (v: Json) => KNOWN.tagBytes(v.out));
+  }, (v: Json) => KNOWN.tagBytes(v.out) || KNOWN.refusedTag(texts[v.text]!, v.out));
 });
 
 test('vectors: stepLeafValue', (t) => {
@@ -160,7 +174,7 @@ test('vectors: stepLeafValue', (t) => {
     let got: string | undefined;
     const err = refusal(() => { got = stepLeafValue(v.key, v.leaf, v.raw); });
     const want = v.err ?? null;
-    if (err !== want) return `${q(v.key)} ${q(v.raw)}: refusal ${q(err)}, Go ${q(want)}`;
+    if (syntax(err) !== syntax(want)) return `${q(v.key)} ${q(v.raw)}: refusal ${q(err)}, Go ${q(want)}`;
     if (err === null && got !== v.value) return `${q(v.key)} ${q(v.raw)}: got ${q(got)}, Go ${q(v.value)}`;
     if (err === null && (v.leaf === '' || v.leaf === StepLeafModels) && stepValue(v.raw) !== v.value) {
       return `${q(v.raw)}: stepValue ${q(stepValue(v.raw))}, Go ${q(v.value)}`;
@@ -174,7 +188,7 @@ test('vectors: parseModelList (and quotedList over its items)', (t) => {
     let got: string[] | undefined;
     const err = refusal(() => { got = parseModelList(v.raw); });
     const want = v.err ?? null;
-    if (err !== want) return `${q(v.raw)}: refusal ${q(err)}, Go ${q(want)}`;
+    if (syntax(err) !== syntax(want)) return `${q(v.raw)}: refusal ${q(err)}, Go ${q(want)}`;
     if (err !== null) return null;
     if (q(got) !== q(v.items)) return `${q(v.raw)}: items ${q(got)}, Go ${q(v.items)}`;
     const quoted = stepValue(v.raw);

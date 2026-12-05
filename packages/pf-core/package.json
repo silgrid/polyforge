@@ -25,5 +25,8 @@
     "test:unit": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "check:mutants": "node scripts/check-mutants.ts"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
   }
 }

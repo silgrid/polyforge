@@ -31,6 +31,8 @@ export const WORKSTATION_COPY = {
     refused: '已拒绝',
     revoked: '已移除',
     revokedHint: `在「添加${TERM.host}…」里重新配对`,
+    /** The app's switchHost threw (outside its contract, which answers a failure with its own sentence). */
+    switchFailed: (reason: string) => `切换${TERM.host}失败：${reason}`,
   },
   dialog: {
     addTitle: `添加${TERM.remote}`,

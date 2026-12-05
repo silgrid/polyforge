@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { ComponentType, RefObject } from 'react';
 import type { AppHost, ClientWorkstation } from '../shared/client-app-bridge.ts';
+import { errorText } from '../shared/contract.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { PhoneHosts } from './app-hosts.ts';
 import type { ClientHosts } from './client-workstations.ts';
@@ -70,7 +71,13 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
     let result;
     if (phone) {
       setPhoneOpening(row as AppHost);
-      try { result = await phone.switchTo(id); } finally { setPhoneOpening(undefined); }
+      try {
+        result = await phone.switchTo(id);
+      } catch (error) {
+        result = { ok: false as const, code: 'failed' as const, message: menu.switchFailed(errorText(error)) };
+      } finally {
+        setPhoneOpening(undefined);
+      }
     } else {
       result = await hosts!.open(row as ClientWorkstation);
       if (!result) return;

@@ -3,7 +3,7 @@ import { errorText } from '../shared/contract.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
 import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { useClientState } from './client-state.ts';
-import { phoneShell } from './mobile-shell.ts';
+import { usePhone } from './mobile-shell.ts';
 import { Button, ConfirmDialog, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { HostError } from './host-login.ts';
 import { createDraft, deletePreview, deletePreviewOf, deleteWorkflow, listWorkflows, stalePreview } from './workflow-client.ts';
@@ -19,30 +19,18 @@ type ConnectionAction = { label: string; run: () => void };
 type Selection = { kind: 'lane'; source: WorkflowRow['source']; name: string } | { kind: 'draft'; id: string };
 /** The lane name rule of the host and the authoring skill (WFS §0). */
 const laneName = /^[a-z][a-z0-9-]{0,39}$/;
-/** Narrower than this the editor is read-only (the conversation and the preview need both columns). */
-const editorWidth = 900;
 
 const searchIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"
   strokeLinejoin="round" aria-hidden="true"><path d="M7 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm3-1 3 3" /></svg>;
 const plusIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"
   aria-hidden="true"><path d="M8 3.4v9.2M3.4 8h9.2" /></svg>;
 
-function useNarrow() {
-  const query = `(max-width: ${editorWidth - 1}px)`;
-  const [narrow, setNarrow] = useState(() => Boolean(phoneShell()) || window.matchMedia(query).matches);
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    const update = () => setNarrow(Boolean(phoneShell()) || media.matches);
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, [query]);
-  return narrow;
-}
-
 /**
  * 工作流 (dev.28 WF design §2): the lanes a workspace's work items can run — the built-in ones, read-only, and the
  * workspace's own (自定义, `<ws>/.polyforge/workflows/<lane>/`, runnable on this host only) — and the drafts the host keeps
- * for them. A draft opens the editor: the AI conversation beside its live DAG, checks, tests and the publish review.
+ * for them. A draft opens the editor: the AI conversation beside its live DAG, checks, tests and the publish review. A
+ * phone (the phone apps, or a browser at the phone layout; owner 12-04 Q4) only reads: no new lane, copy, edit, delete or
+ * rollback, and a draft opens read-only; a narrow desktop window or a tablet edits like a wide one.
  */
 export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, workspaces, initialWorkspace, renderChat }: {
   blocked?: string; connectionAction?: ConnectionAction;
@@ -70,7 +58,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   const previewRead = useRef<AbortController>(undefined);
   useEffect(() => () => previewRead.current?.abort(), []);
   const closed = useClosed();
-  const narrow = useNarrow();
+  const phone = usePhone();
   const label = useId();
   const page = useRef<HTMLElement>(null);
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
@@ -191,7 +179,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
         : workspaces && !workspaces.length ? <EmptyState actions={onAddWorkspace && <Button onClick={onAddWorkspace}>添加工作空间</Button>}>
           尚未添加工作空间：自定义工作流放在工作空间里，内置工作流也按工作空间查看本机生效的模型。</EmptyState>
           : !workspace ? <p className="wf-muted" role="status">正在读取工作空间…</p>
-            : editing ? <WorkflowEditor key={selection.id} draftId={selection.id} readOnly={narrow} renderChat={renderChat}
+            : editing ? <WorkflowEditor key={selection.id} draftId={selection.id} readOnly={phone} renderChat={renderChat}
               onBack={() => { setSelection(undefined); refresh(); }}
               onGone={() => {
                 // The draft may be gone after the owner left it (a discard that ended late): only its own selection goes.
@@ -206,7 +194,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                     <h1>工作流</h1>
                     <p>工单按工作流执行。内置工作流只读；自定义工作流放在所选工作空间里，仅本主机可执行。</p>
                   </div>
-                  {!narrow && list && <Button kind="primary" className="work-create-open" icon={plusIcon}
+                  {!phone && list && <Button kind="primary" className="work-create-open" icon={plusIcon}
                     onClick={() => setCreating({ name: '', from: { source: 'blank' } })}>新建自定义工作流</Button>}
                 </header>
                 {list?.issue && <div className="work-notice"><p role="note">{list.issue}</p></div>}
@@ -233,9 +221,10 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                   <div className="work-detail wf-detail-pane">
                     {selectedRow ? <WorkflowDetail key={`${selectedRow.source}:${selectedRow.name}`} row={selectedRow} workspace={workspace}
                       onBack={() => setSelection(undefined)} draftOpen={selectedRow.drafts.length > 0}
-                      onCopy={narrow ? undefined : () => setCreating({ name: `${selectedRow.name}-copy`, from: { source: selectedRow.source, lane: selectedRow.name } })}
-                      onEdit={narrow || selectedRow.source !== 'workspace' || selectedRow.shadowed ? undefined : () => void edit(selectedRow)}
-                      onDelete={narrow || selectedRow.source !== 'workspace' ? undefined : () => void openDelete(selectedRow)} />
+                      onCopy={phone ? undefined : () => setCreating({ name: `${selectedRow.name}-copy`, from: { source: selectedRow.source, lane: selectedRow.name } })}
+                      onEdit={phone || selectedRow.source !== 'workspace' || selectedRow.shadowed ? undefined : () => void edit(selectedRow)}
+                      onDelete={phone || selectedRow.source !== 'workspace' ? undefined : () => void openDelete(selectedRow)}
+                      onRestored={phone || selectedRow.shadowed ? undefined : id => { setSelection({ kind: 'draft', id }); refresh(); }} />
                       : list && <EmptyState>选择一个工作流查看它的步骤图、步骤与文档。</EmptyState>}
                   </div>
                 </div>
