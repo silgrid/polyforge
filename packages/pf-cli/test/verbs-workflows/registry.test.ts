@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodeWorkflowArchive, encodeWorkflowArchive } from '@polyforge/pf-core/aihub';
-import { contentHash, loadUser } from '@polyforge/pf-core/workflow';
+import { contentHash } from '@polyforge/pf-core/workflow';
 import { summarizeLane } from '@polyforge/harness/access';
 import { FakeRegistry, laneFiles, pf, sent, startBench, writeLane, type Bench } from './registry-fake.ts';
 
@@ -351,16 +351,7 @@ test('a step or a task agent is refused every registry subcommand (DAEMON-403) b
 
 // ---- access looser than the default (OD-AM15) ----------------------------------------------
 
-test('looser access: clone and install wait for the operator\'s confirmation (self-activating once the lane key `access` loads)', T, async (t) => {
-  const probe = writeLane(join((await import('node:os')).tmpdir(), `d31-regcli-probe-${process.pid}`), 'probe', {
-    ...laneFiles('probe'), 'workflow.yaml': 'contract: 1\nname: probe\ndescription: d\nsteps:\n  - id: work\n    budget: { wall_minutes: 30 }\n    access: { network: open }\n',
-  });
-  const loads = loadUser(probe, join(probe, '..', '_shared')).errors.length === 0;
-  (await import('node:fs')).rmSync(join(probe, '..'), { recursive: true, force: true });
-  if (!loads) {
-    t.skip('the lane key `access` does not load yet (AUTH-STEP-KEY): the gate is held by looserRefusal\'s unit test');
-    return;
-  }
+test('looser access: clone and install wait for the operator\'s confirmation', T, async () => {
   await withBench(async (b) => {
     const files = { ...laneFiles('open'), 'workflow.yaml': 'contract: 1\nname: open\ndescription: d\nsteps:\n  - id: work\n    budget: { wall_minutes: 30 }\n    access: { network: open }\n' };
     b.reg.seed('open', archiveOf(files));
