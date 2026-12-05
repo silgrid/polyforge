@@ -353,7 +353,7 @@ async function containerRunning(docker, container) {
 /**
  * Transition code (dev.31): before dev.31 the Mac's host user was the image's node (1000:1000), so an older volume
  * holds node's files, and root's git refuses a repository another user owns ("dubious ownership"), root's ssh a
- * ~/.ssh/config. Before a container runs, node's files in both volumes are handed to root once, as
+ * ~/.ssh/config. Before a new container runs, node's files in both volumes are handed to root once, as
  * install-workstation.sh's hand_station hands station/ to a new host user: the workspace volume first, then the state
  * volume's content, the state volume's own directory last. Its owner 0:0 marks the handover done, so one cut short
  * (the app quit, the Mac lost power) is redone whole on the next start; chown is idempotent. The container engine's
@@ -391,7 +391,7 @@ export function handArgs(image, mode) {
 /**
  * Hands the volumes to root unless that is done (handScript). The app shows a line for the stderr line
  * `kiri-start hand-volumes` (client/src/main/local-workstation.ts) and its own sentence for
- * `kiri-start hand-volumes-failed`; a failure throws before any container runs on the volumes.
+ * `kiri-start hand-volumes-failed`; a failure throws before the new container runs.
  */
 async function handVolumes(docker, image) {
   const run = async (mode, timeout) => {

@@ -3845,7 +3845,7 @@ Before dev.31 the Mac's host user was the image's `node` (1000:1000), so
 an existing volume holds node's files; root reads and writes them, but
 root's git refuses a repository another user owns (`detected dubious
 ownership`) and root's ssh refuses another user's `~/.ssh/config`. So
-before it starts a container, `start.mjs` checks the volumes in a
+before it runs a new container, `start.mjs` checks the volumes in a
 one-shot root container of the same image and, until the state volume's
 own directory belongs to `0:0`, hands every file of uid 1000 in both
 volumes to root: the workspace volume first, then the state volume's
@@ -3861,7 +3861,8 @@ about 0.7 s for 100,000 files and 5.8 s for 1,000,000; Kiri's VM disk on
 a Mac is slower. It has its own 30-minute limit; a handover that does not
 finish starts no container and the page says
 「本机数据没能全部交给新的主机用户 root，本机没有启动。点「重试」会接着做完（已交接的不再重做）；仍失败时请退出 Polyforge 后重新打开再试。」.
-Every later start costs one more short one-shot container (the check).
+Every new container costs one more short one-shot container (the check);
+starting the kept container (below) checks nothing.
 Turning the Mac's host user back into `node` some day would need the
 same handover the other way; nothing does that now.
 

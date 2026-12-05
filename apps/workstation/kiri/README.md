@@ -133,10 +133,10 @@ Kiri 0.3.0 的这些行为在特权容器里用真 Kiri 核过（`--restart unle
 
 Mac 本机的主机用户是 root（owner 12-05）：两个卷都是 Kiri 虚拟机里的命名卷，macOS 上不会留下属 root 的文件；主机里可以直接 `apt` 装系统包；与经 SSH 安装（第一期为 root）的 Linux 主机一致。终端里 `id` 是 `uid=0(root)`，家目录仍是 `HOME`（状态卷上）；`IS_SANDBOX=1` 让 Claude Code 在 root 下照常跳过权限确认（服务、Pi Web 和终端继承它，与 Linux 的 root 主机相同）。
 
-dev.31 之前 Mac 的主机用户是镜像的 `node`（1000:1000），老卷里的文件都属 `node`。root 读写它们没有问题，但 root 的 git 拒绝别人的仓库（`detected dubious ownership`），root 的 ssh 拒绝别人的 `~/.ssh/config`（`Bad owner or permissions`）。所以 `start.mjs` 每次起容器前，先用同一镜像起一个一次性容器（`handArgs`：`--network none`、root、两个卷）检查；状态卷目录还不属 `0:0` 时，把卷里 uid 1000 的文件一次性交给 root（`handScript`）。顺序是：先工作区卷，再状态卷的内容，最后才改状态卷目录本身。目录的属主 `0:0` 就是「已完成」标记，所以中途被打断（应用退出、断电）的交接下次启动会整段重做，chown 可以重做。容器引擎的数据（`containers/home`、`containers/lib`，镜像层自带属主）不动；别的 uid 的文件不动。交接拿着 stage 0 的监督锁（`components/supervisor.lock`）做：有主机正在用这对卷时回答 `busy`，什么都不改。这一步与 Linux 安装器换主机用户时的 `hand_station` 同一做法，属过渡代码：第一个正式 v0.3.0 发布、所有跑过更早版本的 Mac 都在 dev.31 或更新的版本上启动过一次之后删除（`start.mjs` 注释同此）。
+dev.31 之前 Mac 的主机用户是镜像的 `node`（1000:1000），老卷里的文件都属 `node`。root 读写它们没有问题，但 root 的 git 拒绝别人的仓库（`detected dubious ownership`），root 的 ssh 拒绝别人的 `~/.ssh/config`（`Bad owner or permissions`）。所以 `start.mjs` 每次新建容器前（下文「容器退出只停不删」：启动保留下来的容器时不做），先用同一镜像起一个一次性容器（`handArgs`：`--network none`、root、两个卷）检查；状态卷目录还不属 `0:0` 时，把卷里 uid 1000 的文件一次性交给 root（`handScript`）。顺序是：先工作区卷，再状态卷的内容，最后才改状态卷目录本身。目录的属主 `0:0` 就是「已完成」标记，所以中途被打断（应用退出、断电）的交接下次启动会整段重做，chown 可以重做。容器引擎的数据（`containers/home`、`containers/lib`，镜像层自带属主）不动；别的 uid 的文件不动。交接拿着 stage 0 的监督锁（`components/supervisor.lock`）做：有主机正在用这对卷时回答 `busy`，什么都不改。这一步与 Linux 安装器换主机用户时的 `hand_station` 同一做法，属过渡代码：第一个正式 v0.3.0 发布、所有跑过更早版本的 Mac 都在 dev.31 或更新的版本上启动过一次之后删除（`start.mjs` 注释同此）。
 
 - 用户看到的：交接期间，启动页第 3 步「启动主机容器」下面显示「正在把本机数据交给新的主机用户 root（只做一次，数据多时要几分钟）…」（`start.mjs` 在 stderr 写一行 `kiri-start hand-volumes`，应用只认这一行）。交接单独有 30 分钟上限；失败（或 `busy`）时不起容器，stderr 写 `kiri-start hand-volumes-failed`，启动页显示「本机数据没能全部交给新的主机用户 root，本机没有启动。点「重试」会接着做完（已交接的不再重做）；仍失败时请退出 Polyforge 后重新打开再试。」。
-- 耗时随文件数增长：本机（amd64 服务器，Docker overlay2）实测 10 万个文件约 0.7 秒，100 万个文件约 5.8 秒（`smoke-exec-user.sh`，`SMOKE_FROM_NODE=1 SMOKE_FILES=…`）；Mac 上 Kiri 虚拟机的磁盘更慢，需要以真机为准。之后每次启动只多一次检查容器。
+- 耗时随文件数增长：本机（amd64 服务器，Docker overlay2）实测 10 万个文件约 0.7 秒，100 万个文件约 5.8 秒（`smoke-exec-user.sh`，`SMOKE_FROM_NODE=1 SMOKE_FILES=…`）；Mac 上 Kiri 虚拟机的磁盘更慢，需要以真机为准。之后每次新建容器只多一次检查容器，启动保留下来的容器不检查。
 - 新卷：Docker 在卷还空着时会把镜像里同名目录的属主（`node`）复制到卷上，所以新工作区卷的根目录在主机第一次启动后可能仍属 `node`。这不影响使用：root 照常写，git 只看仓库自己的目录。
 - 以后若要把 Mac 的主机用户改回 `node`，卷里 root 的文件要再整体改属主一次；现在没有这段代码。
 
