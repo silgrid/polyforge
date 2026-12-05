@@ -731,10 +731,11 @@ try {
   assert.equal(office.pages.some(request => request.url === '/outside'), false);
   assert.equal(office.pages.some(request => request.url === '/app/redirect'), true);
 
-  // 设置 → GitHub's device-code page, the version popover's release notes and 设置 → 对外访问's Tailscale login page, all
-  // target=_blank links, go to the system browser (shell.openExternal, recorded here instead); any other address, a near
-  // miss included, opens nowhere.
-  const external = ['https://github.com/login/device', 'https://github.com/silgrid/polyforge/releases', 'https://login.tailscale.com/a/1f2e3d4c5b6a'];
+  // 设置 → GitHub's device-code page, the version popover's release notes, 设置 → 对外访问's Tailscale login page and
+  // 「下载安卓 App」 (设置 › 主机 › 手机, the pairing page), all target=_blank links, go to the system browser
+  // (shell.openExternal, recorded here instead); any other address, a near miss included, opens nowhere.
+  const external = ['https://github.com/login/device', 'https://github.com/silgrid/polyforge/releases', 'https://login.tailscale.com/a/1f2e3d4c5b6a',
+    'https://polyforge.silgrid.ai/#android'];
   assert.equal(await app.evaluate(({ shell }) => {
     globalThis.desktopSmokeExternal = [];
     const record = async url => { globalThis.desktopSmokeExternal.push(url); };
@@ -755,13 +756,14 @@ try {
     'http://github.com/login/device', 'https://github.com.example.com/login/device', 'https://example.com/',
     'http://login.tailscale.com/a/1f2e3d4c5b6a', 'https://login.tailscale.com.example.com/a/1f2e3d4c5b6a',
     'https://evil.login.tailscale.com/a/1f2e3d4c5b6a', 'https://user@login.tailscale.com/a/1f2e3d4c5b6a',
-    'https://login.tailscale.com:8443/a/1f2e3d4c5b6a']]);
-  assert.deepEqual(linkResults, Array(13).fill(true));
+    'https://login.tailscale.com:8443/a/1f2e3d4c5b6a', 'https://polyforge.silgrid.ai/', 'https://polyforge.silgrid.ai/#android-old',
+    'http://polyforge.silgrid.ai/#android', 'https://polyforge.silgrid.ai/download#android']]);
+  assert.deepEqual(linkResults, Array(18).fill(true));
   // Each allowed address twice, the link's and window.open's, in whatever order they arrive; nothing else.
   await expect.poll(async () => (await app.evaluate(() => globalThis.desktopSmokeExternal)).sort())
     .toEqual([...external, ...external].sort());
   await delay(300);
-  assert.equal((await app.evaluate(() => globalThis.desktopSmokeExternal)).length, 6);
+  assert.equal((await app.evaluate(() => globalThis.desktopSmokeExternal)).length, 8);
   assert.equal((await windowState(app)).length, windowsBefore);
   assert.deepEqual(await visible(app), [officeApp]);
 
@@ -999,7 +1001,7 @@ try {
   }
   await quit(app);
   for (const end of tunnels) end.destroy();
-  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an HTTPS host internal CA read over SSH and trusted in its partition only, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
+  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an HTTPS host internal CA read over SSH and trusted in its partition only, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site, Android app download) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
 } catch (error) {
   await evidence.fail(error);
   throw error;

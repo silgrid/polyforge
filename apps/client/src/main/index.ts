@@ -12,7 +12,7 @@ import {
   WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { ConnectResult, LauncherWorkstation, LocalStartStep } from '../launcher/bridge.ts';
-import { CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
+import { androidDownloadUrl, CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
 } from '../shared/client-app-bridge.ts';
@@ -555,10 +555,10 @@ function createHostView(id: WorkstationId, origin: string): HostView {
 
   contents.setWindowOpenHandler(({ url }) => {
     // An image of the page in a window of its own (imageWindow); the version popover links to the public release notes,
-    // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and the old channel's notice to
-    // the home page; nothing else leaves the app.
+    // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and 「下载安卓 App」 (设置 › 主机 ›
+    // 手机, the pairing page) to the Android app's download page, each address exactly; nothing else leaves the app.
     if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
-    if (url === releasesUrl || url === githubDeviceUrl || isTailscaleLoginPage(url)) void shell.openExternal(url);
+    if (url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   contents.on('did-create-window', (window, { url }) => lockImageWindow(window, url));

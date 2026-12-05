@@ -3,9 +3,10 @@
 // what the installer or `apksigner verify --print-certs` prints. The release keystore does not exist yet (the owner
 // creates it offline, A12): until then `certificateSha256` is null and the page says the app is not released. Set it
 // with the first signed APK; it never changes after that (Android only upgrades an app signed by the same certificate).
+import { androidDownloadUrl } from '../../shared/client-app-bridge.ts';
 
 export const androidApp: { downloadUrl: string; certificateSha256: string | null } = {
-  downloadUrl: 'https://polyforge.silgrid.ai/#android',
+  downloadUrl: androidDownloadUrl,
   certificateSha256: null,
 };
 
