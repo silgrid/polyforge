@@ -4,13 +4,15 @@
 #       bundle-envelope ×2  W/bundle/<arch>/manifest-<v>.json as package.mjs signed it (uploaded as is) + its components
 #     by release type (common.sh stage_kinds: bundle → envelopes; app → mac + android; image → base, deps, installer,
 #     key, mac; full → all), every image/app envelope with stage0 and security (SECURITY), as IMGUPD reads them:
-#       base       W/host/polyforge-base-<v>-amd64.tar.zst (the amd64 seedless host image; level, stage0, security,
-#                  rawSize, imageId, manifestDigest, node, mise; no seedBundle: the image carries none)
+#       base ×2    arch amd64: W/host/polyforge-base-<v>-amd64.tar.zst (the Linux seedless host image) and arch arm64:
+#                  W/host/polyforge-base-<v>-arm64.tar.zst (the Mac's, which the app downloads since MACSPLIT), each
+#                  with level, stage0, security, rawSize, imageId, manifestDigest, node, mise (no seedBundle: the image
+#                  carries none); amd64's from the installer manifest, arm64's from images.sh's arm64 .json
 #       deps       W/caddy/<caddy file> (deps/amd64/, pinned by the installer)
 #       installer  W/installer/polyforge-host-installer-v<v>.tar.gz with its base (+ stage0) and caddy pins
 #                  (package-installer.sh's .manifest.json) and security
 #       mac-app    W/delivery/Polyforge-<v>-arm64.zip (arch arm64, minMacOS 14.0, signing adhoc, baseLevel, stage0,
-#                  security, image {version, imageId} from the app's W/kiri-base/base.json) and its DMG
+#                  security, image {version, imageId} of the arm64 base the app pairs with, mac.sh's W/mac-base.json) and its DMG
 #                  W/delivery/Polyforge-<v>-arm64.dmg (stage.mjs: payload dmg {file, size, sha256}; owner 2026-12-03)
 #       key        keys/public.pem as dl/keys/dev.pem (already published: the same bytes are skipped)
 #     android-apk  app/full only, when ARTIFACTS/android/<v>/android.json exists (android_item, lib/common.sh): that APK
@@ -147,7 +149,7 @@ site=()
 if (( release_run )); then
   check "主页构建 $SITE_BUILDER 存在" test -f "$SITE_BUILDER"
   site=(--site-builder "$SITE_BUILDER")
-  note "W/channel-input/items.json（$MODE：$(stage_kinds "$MODE")）← $(stages_kind "$MODE" bundle-envelope && printf 'bundle-envelope ×2 ')$(stages_kind "$MODE" image && printf 'base、deps（caddy）、installer、key ')$(stages_kind "$MODE" mac && printf 'mac-app ')；每个信封带 stage0 $STAGE0、security $SECURITY"
+  note "W/channel-input/items.json（$MODE：$(stage_kinds "$MODE")）← $(stages_kind "$MODE" bundle-envelope && printf 'bundle-envelope ×2 ')$(stages_kind "$MODE" image && printf 'base ×2（amd64、arm64）、deps（caddy）、installer、key ')$(stages_kind "$MODE" mac && printf 'mac-app ')；每个信封带 stage0 $STAGE0、security $SECURITY"
   if stages_kind "$MODE" android; then note "android-apk ← $ARTIFACTS/android/$VERSION/android.json（存在时；sha256 与大小先核对）"
   else note "android-apk：$MODE 不发客户端（APK 只随 app/full，且都过 android-smoke）"; fi
 fi
@@ -171,8 +173,16 @@ if (( release_run )) && ! dry; then
     [[ $stage0 == "$STAGE0" ]] || die "amd64 镜像的 label ai.silgrid.polyforge.stage0 是 '${stage0}'，应为 $STAGE0"
     items+=("$(jq -cn --arg f "$W/host/polyforge-base-$VERSION-amd64.tar.zst" --slurpfile m "$manifest" --argjson l "$labels" \
       --argjson s0 "$STAGE0" --argjson sec "$security" \
-      '{kind: "base", file: $f, payload: {level: $m[0].base.level, stage0: $s0, security: $sec, rawSize: $m[0].base.rawSize,
+      '{kind: "base", arch: "amd64", file: $f, payload: {level: $m[0].base.level, stage0: $s0, security: $sec, rawSize: $m[0].base.rawSize,
         imageId: $m[0].base.imageId, manifestDigest: $m[0].base.manifestDigest, node: $l["ai.silgrid.polyforge.base.node"],
+        mise: $l["ai.silgrid.polyforge.base.mise"]}}')")
+    # The Mac's (MACSPLIT): images.sh's arm64 export; its labels from the arm64 image.
+    arm=$W/host/polyforge-base-$VERSION-arm64
+    labels_arm=$(jq -c '.[0].Config.Labels' "$W/image-arm64/inspect.json")
+    [[ $(jq -r '.stage0' "$arm.json") == "$STAGE0" ]] || die "arm64 镜像的 stage0 不是 $STAGE0（$arm.json）"
+    items+=("$(jq -cn --arg f "$arm.tar.zst" --slurpfile b "$arm.json" --argjson l "$labels_arm" --argjson s0 "$STAGE0" --argjson sec "$security" \
+      '{kind: "base", arch: "arm64", file: $f, payload: {level: $b[0].level, stage0: $s0, security: $sec, rawSize: $b[0].rawSize,
+        imageId: $b[0].imageId, manifestDigest: $b[0].manifestDigest, node: $l["ai.silgrid.polyforge.base.node"],
         mise: $l["ai.silgrid.polyforge.base.mise"]}}')")
     items+=("$(jq -cn --arg f "$W/caddy/$(jq -r .file "$W/caddy/caddy.json")" '{kind: "deps", file: $f}')")
     items+=("$(jq -cn --arg f "$W/installer/$(jq -r .file "$manifest")" --slurpfile m "$manifest" --argjson s0 "$STAGE0" --argjson sec "$security" \
@@ -180,8 +190,8 @@ if (( release_run )) && ! dry; then
     items+=("$(jq -cn --arg f "$PUBKEY" --arg n "$DIST_CHANNEL.pem" '{kind: "key", file: $f, name: $n}')")
   fi
   if stages_kind "$MODE" mac; then
-    # The app's image: this run's (image/full) or the last image release's archive (app), read from the app's base.json.
-    macbase=$W/kiri-base/base.json
+    # The arm64 base the app pairs with (mac.sh: this run's export, or the channel's live base/arm64 in an app run).
+    macbase=$W/mac-base.json
     items+=("$(jq -cn --arg f "$W/delivery/Polyforge-$VERSION-arm64.zip" --arg d "$W/delivery/Polyforge-$VERSION-arm64.dmg" --slurpfile b "$macbase" --argjson sec "$security" \
       '{kind: "mac-app", file: $f, dmg: $d, payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc", baseLevel: $b[0].level,
         stage0: ($b[0].stage0 // 1), security: $sec, image: {version: $b[0].version, imageId: $b[0].imageId}}}')")
