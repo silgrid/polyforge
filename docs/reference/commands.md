@@ -712,7 +712,9 @@ own sub-agents). A task runs in the background; `pf task show <id>`
 the report) reads it. The `--json` documents of `task list` and `task show` carry
 durations as integer **nanoseconds** in `max_duration_ns` and
 `wall_consumed_ns`; the field name states the unit, while the human output
-keeps Go durations (`20m0s`). Each `task list --json` row carries
+keeps Go durations (`20m0s`). While a task runs, `wall_consumed_ns` (and
+`show`'s `wall:` line) is the time since its start, read anew at every
+`list` and `show`; a finished task keeps the value its end recorded. Each `task list --json` row carries
 `prompt_summary` — the prompt's first non-empty line, at most 120 code points
 (empty for an empty prompt) — and no full prompt or report; `task show`
 carries both. Each row also carries `reporter` and

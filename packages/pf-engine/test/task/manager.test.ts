@@ -65,6 +65,29 @@ test('TestManagerRotationFailedAndCapped', opts, async (t) => {
   assert.equal(done.report, 'partial');
 });
 
+test('a running task answers its wall time so far in show and list (G9: `task show` printed wall 0s while it ran)', opts, async (t) => {
+  let clock = Date.UTC(2026, 11, 5, 1, 0, 0);
+  let release = () => {};
+  const block = new Promise<void>((r) => (release = r));
+  const { m } = await newTestManager(t, fakeRunner(async (signal) => {
+    await Promise.race([block, aborted(signal)]); // a failed assertion closes the manager: the run ends with it
+    return { report: 'done', tokens: 1 };
+  }), ['pi:a/b'], { now: () => new Date(clock) });
+  const tk = await m.spawn({ project: 'p', prompt: 'hi' });
+  clock += 95_250; // 1m35.25s later
+  const shown = await m.show(tk.id);
+  assert.equal(shown.state, StateRunning);
+  assert.equal(shown.wall_consumed_ns, 95_250_000_000);
+  assert.equal((await m.list()).find((x) => x.id === tk.id)?.wall_consumed_ns, 95_250_000_000);
+  // the stored record of a running task is not rewritten by a read
+  const stored = JSON.parse(await import('node:fs/promises').then((f) => f.readFile(join(m.cfg.store.dir(), tk.id + '.json'), 'utf8'))) as Task;
+  assert.equal(stored.wall_consumed_ns, 0);
+  clock += 4_750;
+  release();
+  const done = await waitState(m, tk.id, StateCompleted);
+  assert.equal(done.wall_consumed_ns, 100_000_000_000);
+});
+
 test('TestManagerWallCapCancelAndLimit', opts, async (t) => {
   let release = () => {};
   const block = new Promise<void>((r) => (release = r));

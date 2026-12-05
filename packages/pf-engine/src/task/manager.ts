@@ -471,11 +471,25 @@ export class Manager {
     }
   }
 
+  /**
+   * A live entry's answer: a copy whose wall time is the time since its start while it runs (G9: show printed 0s
+   * until the end). The entry itself and the stored record are left alone: #finish writes the final value.
+   */
+  #liveCopy(e: Entry): Task {
+    const t = cloneTask(e.t);
+    if (t.state !== StateRunning) return t;
+    const started = t.started_at ? parseRFC3339Nano(t.started_at) : null;
+    if (started === null) return t;
+    const ns = BigInt(this.#now().getTime()) * 1_000_000n - started;
+    t.wall_consumed_ns = ns > 0n ? Number(ns) : 0;
+    return t;
+  }
+
   /** Go List: every known task newest first — the stored records overlaid with this manager's running ones. */
   async list(): Promise<Task[]> {
     const stored = await this.cfg.store.list();
     const live = new Map<string, Task>();
-    for (const [id, e] of this.#tasks) live.set(id, cloneTask(e.t));
+    for (const [id, e] of this.#tasks) live.set(id, this.#liveCopy(e));
     const out: Task[] = [];
     for (const t of stored) {
       const l = live.get(t.id);
@@ -494,7 +508,7 @@ export class Manager {
   /** Go Show: one task (the live record while it runs, else the store's); ErrNotFound. */
   async show(id: string): Promise<Task> {
     const e = this.#tasks.get(id);
-    if (e) return cloneTask(e.t);
+    if (e) return this.#liveCopy(e);
     const t = await this.cfg.store.load(id);
     if (t === null) throw new ErrNotFound();
     return t;
