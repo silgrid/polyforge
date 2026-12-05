@@ -38,7 +38,7 @@ async function refusal(promise: Promise<unknown>): Promise<PfRefusal> {
   assert.fail('the call answered');
 }
 
-test('at most pfConcurrency calls run at once service-wide; the calls beyond wait their turn instead of failing', T, async t => {
+test('at most pfConcurrency calls run at once service-wide; the calls beyond wait their turn (under pfQueueLimit) instead of failing', T, async t => {
   assert.equal(pfConcurrency, 8);
   const { pf, root } = station(t);
   let current = 0;
