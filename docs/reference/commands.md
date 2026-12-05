@@ -537,7 +537,10 @@ database) and rsync `git/` alongside it, as `deploy.sh` does. There is
 no backup-only mode: `deploy.sh`'s online backup (snapshot, rsync
 catch-up, consistency check, off-host copy) runs only as part of a
 deploy, so an ad-hoc full backup is these manual steps (or a copy of the
-whole data dir while aihub is stopped).
+whole data dir while aihub is stopped). The server keeps only the newest
+three `aihub-<time>.db` snapshots in `backups/` (`pf aihub --backup-keep`,
+[below](#pf-aihub-upkeep--the-repos-weekly-gc-and-the-snapshot-retention)):
+copy one off the server to keep it longer.
 
 `pf projects delete <id-or-name> [--yes]` (`DELETE /api/v1/projects/{id}`,
 admin only) hard-deletes a project and everything it owns — work items, events,
@@ -2417,6 +2420,35 @@ then finds the restored `D` locked). An opener that finds `D` gone with
 `D.restore` present — a restore killed between the renames — is refused
 `aihub-restore-interrupted` and creates nothing at `D` (it never starts on
 a new empty store there); the same `pf aihub restore` command finishes it.
+
+## `pf aihub` upkeep — the repos' weekly gc and the snapshot retention
+
+A running AIHub server looks after two things on its own disk:
+
+- **The bare repos' gc.** Every work item's bare repo (`git/<wi>.git`)
+  gets a full `git gc` at least once a week. The janitor runs a pass every
+  `--git-janitor-period` (default `1h`); each pass takes the repos whose
+  last full gc is about a week old, or that never had one, oldest first —
+  at most the share of all repos that brings every one round within the
+  week (757 repos at the hourly default: five a pass) — and gc's them one
+  at a time. A gc running past 10 minutes is killed (its whole process
+  group), logged and skipped; a later pass retries it after the repos
+  still waiting their turn. A repo where git's own gc is already running
+  (a push can start one) is not forced: it is skipped the same way. Each
+  gc logs one line with the repo's size on disk before and after
+  (`git janitor: full gc <wi>.git: <before> -> <after> bytes in <time>`).
+  The time of a repo's last full gc is the `pf-last-full-gc` file inside
+  it; git ignores the file, and gc changes no ref's value. Pushes go on
+  during a gc under git's own locks. A server stopping kills a gc in
+  flight.
+- **The database snapshot retention.** After each `pf backup`
+  (`POST /api/v1/admin/backup`) has written its new
+  `backups/aihub-<time>.db`, the server removes the older snapshots of
+  that name shape beyond the newest `--backup-keep` (default `3`), by the
+  time in their names; the snapshot just written always stays. Nothing
+  is removed at start-up or when a snapshot fails to write, and no other
+  file under `backups/` is touched. `--backup-keep` below 1 is refused
+  (exit 2).
 
 ## The station's engine — what the daemon became (dev.29)
 
