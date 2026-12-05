@@ -21,7 +21,7 @@ test('the image runs as node; the Linux installer and the Mac start enter it as 
   assert.doesNotMatch(await read('../compose.linux.yaml'), /^\s*user:/m);
   assert.match(await read('../install-workstation.sh'), /printf '%s\\n' '    user: "0:0"'/);
   const start = await read('./start.mjs');
-  assert.match(start, /'--privileged', '--user', '0:0'/);
+  assert.match(start, /'--privileged', '--user', stationUser,/);
   assert.match(start, /const stationUser = '0:0';/);
 });
 

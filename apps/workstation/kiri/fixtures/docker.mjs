@@ -99,35 +99,61 @@ if (stateful) {
       process.exit(0);
     }
     case 'image rm':
-      if (Object.values(state.containers).some(c => c.running && c.image === args[2])) process.exit(1);
+      // A container keeps its image, running or stopped (Docker's and Kiri's `image rm` without --force).
+      if (Object.values(state.containers).some(c => c.image === args[2])) process.exit(1);
       delete state.images[args[2]];
       save();
       console.log(`Deleted: ${args[2]}`);
       process.exit(0);
     case 'run --detach': {
+      // Containers are kept until `container rm` (start.mjs runs no --rm): one name, one container.
       if (process.env.PF_STATION_PASSWORD !== fixture.password) process.exit(2);
       const image = args.at(-1);
-      if (!state.images[image] || Object.values(state.containers).some(c => c.running)) process.exit(125);
+      const name = args[args.indexOf('--name') + 1];
+      if (!state.images[image] || Object.values(state.containers).some(c => c.running || c.name === name)) process.exit(125);
       const id = fixture.containers?.[state.runs] ?? fixture.container;
       state.runs += 1;
-      state.containers[id] = { image, running: !(fixture.exits ?? []).includes(image) };
+      const config = args.find(arg => arg.startsWith('ai.silgrid.polyforge.config='))?.slice('ai.silgrid.polyforge.config='.length);
+      state.containers[id] = { image, name, config, running: !(fixture.exits ?? []).includes(image) };
       save();
       console.log(id);
       process.exit(0);
     }
     case 'container inspect': {
+      if (args[3].startsWith('{{.Id}} {{.State.Running}} ')) {
+        const found = Object.entries(state.containers).find(([, c]) => c.name === args.at(-1));
+        if (!found) process.exit(1);
+        console.log(`${found[0]} ${found[1].running} ${found[1].config ?? '<no value>'}`);
+        process.exit(0);
+      }
       const container = state.containers[args.at(-1)];
-      if (args[3] === '{{.State.Running}}' || args[3] === '{{.Id}}') {
-        if (!container?.running) process.exit(1);
-        console.log(args[3] === '{{.Id}}' ? args.at(-1) : 'true');
+      if (args[3] === '{{.State.Running}}') {
+        if (!container) process.exit(1);
+        console.log(String(container.running));
         process.exit(0);
       }
       break;
+    }
+    case 'container start': {
+      const container = state.containers[args.at(-1)];
+      if (!container || fixture.startFail) process.exit(1);
+      container.running = !(fixture.exits ?? []).includes(container.image);
+      save();
+      console.log(args.at(-1));
+      process.exit(0);
     }
     case 'container stop': {
       const container = state.containers[args.at(-1)];
       if (!container) process.exit(1);
       container.running = false;
+      save();
+      console.log(args.at(-1));
+      process.exit(0);
+    }
+    case 'container rm': {
+      const container = state.containers[args.at(-1)];
+      if (!container || container.running) process.exit(1);
+      delete state.containers[args.at(-1)];
       save();
       console.log(args.at(-1));
       process.exit(0);
@@ -164,12 +190,12 @@ switch (args.slice(0, 2).join(' ')) {
     console.log(fixture.container);
     break;
   case 'container inspect':
+    // start.mjs looks the host container up by name: here there is none, so every start runs a new one.
+    if (args[3].startsWith('{{.Id}} {{.State.Running}} ')) process.exit(1);
     // The client's data export (client/src/main/local-data.ts) reads the pause state and the volume mounts.
     if (args[3] === '{{json .State.Paused}}') console.log(JSON.stringify(existsSync(paused)));
     // start.mjs's health gate asks whether the container still runs (an image without stage 0 answers no status).
     else if (args[3] === '{{.State.Running}}') console.log(args.at(-1) === fixture.container ? 'true' : 'false');
-    // start.mjs's stopLocal waits for `--rm` to remove a stopped container: here it is gone at once.
-    else if (args[3] === '{{.Id}}') process.exit(1);
     else if (args[3].includes('.Mounts')) {
       console.log(JSON.stringify([`/${fixture.containerName ?? 'polyforge-kiri-workstation'}`, fixture.imageId, true, existsSync(paused), [
         { Type: 'volume', Name: 'polyforge-kiri-state', Destination: '/var/lib/polyforge/station', RW: true },

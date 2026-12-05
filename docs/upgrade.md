@@ -3702,7 +3702,7 @@ volume changes. A dev.30 Bundle runs on a level-4 image as on any other
 (its `requires.base` is 1); its 开发环境 page still says the compiler is
 missing.
 
-## v0.3.0, the Mac's local host runs as root; volumes from before are handed to root once (polyforge#286, dev.31)
+## v0.3.0, the Mac's local host runs as root, its volumes from before are handed to root once, and its container is kept when it stops (polyforge#286, dev.31)
 
 The Mac app's `start.mjs` now starts the local host with
 `--privileged --user 0:0 --env PF_STATION_USER=0:0 --env IS_SANDBOX=1`:
@@ -3740,11 +3740,55 @@ Every later start costs one more short one-shot container (the check).
 Turning the Mac's host user back into `node` some day would need the
 same handover the other way; nothing does that now.
 
+The host container is kept, as Compose keeps a Linux host's: no `--rm`
+any more, and `--restart unless-stopped`. Quitting the app stops it
+(`docker stop --time 90`, as before) and it stays there, stopped; the
+next start of the same configuration only starts it again. Its label
+`ai.silgrid.polyforge.config` is the SHA-256 of its `docker run`
+arguments and the station environment's values (the password and the
+owner included; the label holds only the digest). A start whose
+configuration differs — another image (an image upgrade, a trial, a
+return to the previous image), another argument, user, password or
+owner — stops and removes the old container, hands the volumes over if
+needed and runs a new one; 重启本机 (Kiri's limits) and an app update that
+changes no argument start the kept one. A kept container that cannot
+start, or one that fails the health gate, is stopped and removed, and the
+next start makes a new one. Image collection still never forces: the
+image of a kept container stays until the container is replaced.
+
+A behaviour change comes with the restart policy: a container the app
+left running — after an app crash or a power loss — is started again by
+Kiri when its engine starts (the app's next start), and the app then
+takes it over through the same health gate instead of failing on its
+name as before. A container stopped by the app's quit stays stopped.
+
 Rolling back to dev.30 within the dev.31 app — the Bundle's 「版本回退」
 or an image that fails its health gate and goes back to the previous
 one — keeps root: the dev.31 `start.mjs` starts whatever image runs, and
 a dev.30 Bundle runs as root as it does on an SSH-installed Linux host.
-Starting the local host from the dev.30 Mac app instead runs it as
-`node` with no root at all: it cannot enter the state volume's root-owned
-directory (`0700`), so the host does not start (「无法启动本机…」) and
-nothing on the volumes changes.
+Starting the local host from the dev.30 Mac app instead fails, and
+nothing on the volumes changes: its `docker run --rm --name
+polyforge-kiri-workstation` meets the stopped container of that name
+(a name conflict), and without it the dev.30 host runs as `node` with no
+root at all and cannot enter the state volume's root-owned directory
+(`0700`); the page says 「无法启动本机…」. To recover:
+
+1. The simplest: install the dev.31 (or a later) Polyforge again. Nothing
+   else is needed; the data is as it was.
+2. To use the dev.30 app anyway: open it once (it starts Kiri, then says
+   it cannot start the host) and quit it; paste these three commands into
+   the Mac's Terminal — the app's own docker, the stopped container
+   removed, root's files in both volumes handed back to `node`
+   (1000:1000) except the container engine's data, which may take a few
+   minutes — then open the dev.30 app again:
+
+   ```sh
+   D="$HOME/Library/Application Support/polyforge-client/kiri-runtime/Kiri.app/Contents/Resources/bin/docker"
+   "$D" --context kiri rm -f polyforge-kiri-workstation
+   "$D" --context kiri run --rm --network none --user 0:0 --entrypoint /bin/sh \
+     --mount type=volume,src=polyforge-kiri-state,dst=/s --mount type=volume,src=polyforge-kiri-workspace,dst=/w \
+     "$("$D" --context kiri image ls --no-trunc --filter label=ai.silgrid.polyforge.base=1 --format '{{.ID}}' | head -n 1)" \
+     -c 'find /w /s -xdev \( -path /s/containers/home -o -path /s/containers/lib \) -prune -o -uid 0 -exec chown -h 1000:1000 {} +'
+   ```
+
+   Back on dev.31 later, its first start hands the volumes to root again.

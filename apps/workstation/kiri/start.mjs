@@ -412,13 +412,59 @@ async function handVolumes(docker, image) {
 
 // ---- the container ----
 
-async function runLocal(docker, { imageId, origin, port, password, owner, aihubDefault }) {
-  const station = stationEnv(password, owner, aihubDefault);
-  const container = await docker(['run', '--detach', '--rm', '--init', '--privileged', '--user', '0:0', '--name', containerName,
-    '--label', hostLabel, '--platform', platform, '--pull', 'never', '--publish', `${host}:${port}:${containerPort}/tcp`,
+/**
+ * The host container is kept (dev.31, as Compose keeps a Linux host's): no --rm; Kiri restarts it unless it was stopped
+ * (`--restart unless-stopped`: the app's quit stops it, so it stays stopped; one the app left running, e.g. after a
+ * crash, starts again with the engine). Its label `ai.silgrid.polyforge.config` is the SHA-256 of its `docker run`
+ * arguments and the station environment's values (password and owner included, so only a digest is shown): a start
+ * of the same configuration starts the stopped container or takes over the running one, and any other — another image
+ * (a trial, a revert), argument, password or owner — stops and removes it and runs a new one.
+ */
+const configLabel = 'ai.silgrid.polyforge.config';
+
+/** The `docker run` arguments of the host container, with its configuration label, and the label's value. */
+function runArgs({ imageId, origin, port }, station) {
+  const args = ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', stationUser,
+    '--name', containerName, '--label', hostLabel, '--platform', platform, '--pull', 'never',
+    '--publish', `${host}:${port}:${containerPort}/tcp`,
     ...Object.entries(volumeTargets).flatMap(([key, target]) => ['--mount', `type=volume,src=${volumes[key]},dst=${target}`]),
     '--env', `PF_STATION_ORIGIN=${origin}`, '--env', `PF_STATION_USER=${stationUser}`, '--env', 'IS_SANDBOX=1',
-    ...Object.keys(station).flatMap(key => ['--env', key]), imageId], station);
+    ...Object.keys(station).flatMap(key => ['--env', key]), imageId];
+  const config = createHash('sha256').update(JSON.stringify([args, station])).digest('hex');
+  args.splice(args.indexOf(hostLabel) + 1, 0, '--label', `${configLabel}=${config}`);
+  return { args, config };
+}
+
+/** The container named `polyforge-kiri-workstation`: `{ id, running, config }`, or null when there is none. */
+async function findLocal(docker) {
+  try {
+    const [id, running, config] = (await docker(['container', 'inspect', '--format',
+      `{{.Id}} {{.State.Running}} {{index .Config.Labels "${configLabel}"}}`, containerName], undefined, 10_000)).split(' ');
+    return containerID.test(id) ? { id, running: running === 'true', config } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The host container for `options.imageId`: the kept one when its configuration matches (started when it is stopped;
+ * one that cannot start is replaced), otherwise a new one, run after the old one is stopped and removed and the
+ * volumes are handed to root (handVolumes: only before a new container).
+ */
+async function hostContainer(docker, options) {
+  const station = stationEnv(options.password, options.owner, options.aihubDefault);
+  const { args, config } = runArgs(options, station);
+  const found = await findLocal(docker);
+  if (found?.config === config) {
+    if (found.running) return found.id;
+    try {
+      await docker(['container', 'start', found.id], undefined, 60_000);
+      return found.id;
+    } catch { /* Replaced below. */ }
+  }
+  if (found) await removeLocal(docker, found.id);
+  await handVolumes(docker, options.imageId);
+  const container = await docker(args, station);
   if (!containerID.test(container)) throw new Error('Kiri did not return a container ID.');
   return container;
 }
@@ -455,33 +501,36 @@ async function waitHealthy(docker, container, origin, { healthMs, trialCapMs, st
   throw new Error('The workstation did not become healthy on its loopback port.');
 }
 
-/** Stops the container (stage 0 gets its 90 s stop grace, CONTRACT §I1.10) and waits until `--rm` removed it. */
-async function stopLocal(docker, container) {
+/**
+ * Stops the container (stage 0 gets its 90 s stop grace, CONTRACT §I1.10; a stop by hand keeps Kiri from restarting it)
+ * and removes it, so the next start runs a new one.
+ */
+async function removeLocal(docker, container) {
   try { await docker(['container', 'stop', '--time', '90', container], undefined, 120_000); }
-  catch { process.stderr.write('Could not stop the new Kiri container. Check its status in the kiri context.\n'); }
-  for (const until = performance.now() + 30_000; performance.now() < until; await delay(250)) {
-    try { await docker(['container', 'inspect', '--format', '{{.Id}}', container]); }
-    catch { return; }
+  catch {
+    process.stderr.write('Could not stop the Kiri container. Check its status in the kiri context.\n');
+    return;
   }
+  try { await docker(['container', 'rm', container], undefined, 30_000); }
+  catch { process.stderr.write('Could not remove the stopped Kiri container; the next start replaces it.\n'); }
 }
 
 /**
- * Hands the volumes to root (handVolumes), runs `imageId` and passes the gate, or stops the container again and
- * throws; the error's `ran` says whether a container of this image ran on the volumes (a failed handover, or a
- * `docker run` that failed, e.g. on a running container of the same name, did not).
+ * Starts the host container of `imageId` (hostContainer: the kept one, or a new one on volumes handed to root) and passes
+ * the gate, or stops and removes it and throws; the error's `ran` says whether a container of this image ran on the
+ * volumes (a failed handover, or a `docker run` that failed, e.g. on a container of that name that could not be
+ * removed, did not).
  */
 async function launch(docker, options, imageId, gate) {
   let container;
-  try {
-    await handVolumes(docker, imageId);
-    container = await runLocal(docker, { ...options, imageId });
-  } catch (error) { throw Object.assign(error, { ran: false }); }
+  try { container = await hostContainer(docker, { ...options, imageId }); }
+  catch (error) { throw Object.assign(error, { ran: false }); }
   try {
     const ports = await docker(['container', 'inspect', '--format', '{{json .NetworkSettings.Ports}}', container]);
     verifyPublish(JSON.parse(ports), options.port);
     await waitHealthy(docker, container, options.origin, gate);
   } catch (error) {
-    await stopLocal(docker, container);
+    await removeLocal(docker, container);
     throw Object.assign(error, { ran: true });
   }
   return container;
