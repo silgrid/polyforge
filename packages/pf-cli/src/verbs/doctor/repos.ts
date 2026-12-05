@@ -10,12 +10,12 @@
 // one remediation sentence, and a unit whose cover cannot be read is a skip
 // note — never a faked green. Warn-only; never writes, never fetches.
 
-import { join, normalize } from 'node:path';
+import { join } from 'node:path';
 import { isRepoClone } from '@polyforge/pf-core/layout';
 import { asPfError } from '@polyforge/pf-core/errors';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { readDir } from './gofs.ts';
-import { isNotExist } from '@polyforge/pf-core/gostd';
+import { clean, isNotExist } from '@polyforge/pf-core/gostd';
 import { proxyClient, type DoctorRun, type Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, type Row } from './report.ts';
@@ -76,14 +76,6 @@ export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit
     }
   }
   return units;
-}
-
-/** filepath.Clean of an absolute or relative path. */
-function clean(p: string): string {
-  if (p === '') return '.';
-  let c = normalize(p);
-  if (c.length > 1 && c.endsWith('/')) c = c.slice(0, -1);
-  return c;
 }
 
 /** Go cloneWorktreeDirs: every `worktree <path>` row of `git worktree list --porcelain`, cleaned. */

@@ -20,7 +20,7 @@
 // imports only what the kernel already loaded, plus pf-core's stepmem.
 
 import { readFileSync } from 'node:fs';
-import { isAbsolute, posix } from 'node:path';
+import { isAbsolute } from 'node:path';
 import { compact, decode, go, GoRawJSON, api, type GoType } from '@polyforge/pf-core/contract';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { check as stepmemCheck } from '@polyforge/pf-core/stepmem';
@@ -102,12 +102,6 @@ const HandoffAnswer: GoType<{ step?: string; round?: number | bigint; spawn?: nu
   go.field('path', go.string),
 ]);
 
-/** filepath.Join(dir, p) for an absolute dir: joined and Cleaned (no trailing slash). */
-function goJoin(dir: string, p: string): string {
-  const j = posix.normalize(dir + '/' + p);
-  return j.length > 1 && j.endsWith('/') ? j.slice(0, -1) : j;
-}
-
 async function stepHandoff(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step handoff');
   const status = f.string('status', '', 'done | fail | blocked | cancel | waive | rewind');
@@ -122,7 +116,7 @@ async function stepHandoff(cli: CliContext, args: string[]): Promise<void> {
   const text = readAtArg(cli, 'step handoff --body', body.value, false);
   let paths: string[] | null = null;
   for (let p of evidence.items) {
-    if (p !== '' && !isAbsolute(p)) p = goJoin(cli.cwd, p);
+    if (p !== '' && !isAbsolute(p)) p = gostd.join(cli.cwd, p);
     (paths ??= []).push(p);
   }
   const raw = await call(cli, 'handoff', { status: status.value, body: text, evidence: paths, to: to.value, per_owner: perOwner.value, reason: reason.value });
@@ -378,7 +372,7 @@ export function readAtArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string, 
   if (v.startsWith('@')) {
     const path = v.slice(1);
     try {
-      return gostd.decodeGoString(readFileSync(isAbsolute(path) ? path : goJoin(cli.cwd, path)));
+      return gostd.decodeGoString(readFileSync(isAbsolute(path) ? path : gostd.join(cli.cwd, path)));
     } catch (e) {
       throw new Error(`${what}: ${gostd.readFileError(path, e).message}`, { cause: e });
     }

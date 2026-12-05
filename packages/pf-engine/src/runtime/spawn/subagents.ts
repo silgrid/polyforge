@@ -6,11 +6,11 @@
 // by the driver from the step's stdout (driver/subagentrec, D2b): nothing of pi's is copied here.
 
 import { lstat } from 'node:fs/promises';
-import { basename, join, normalize } from 'node:path';
+import { basename, join } from 'node:path';
 import { ensureSubagentDir, readSpawnJournal, type SpawnJournalEntry } from '@polyforge/pf-core/capsule';
 import { Claude, claudeSubagentFiles, of, validSessionID } from '@polyforge/pf-core/harness';
 import { copyReadonly } from '../../sessionjsonl/index.ts';
-import { pathError, goQuote } from '@polyforge/pf-core/gostd';
+import { clean, goQuote, pathError } from '@polyforge/pf-core/gostd';
 import { sessionPathFor } from '../core/index.ts';
 
 /**
@@ -76,8 +76,3 @@ export async function copyIfChanged(src: string, dst: string): Promise<void> {
   await copyReadonly(src, dst);
 }
 
-/** filepath.Clean: path.normalize without its kept trailing separator. */
-function clean(p: string): string {
-  const n = normalize(p);
-  return n.length > 1 && n.endsWith('/') ? n.slice(0, -1) : n;
-}

@@ -13,10 +13,10 @@
 // from liveTranscript to the locator, and a Date argument carries milliseconds.
 
 import { lstat, readdir, realpath } from 'node:fs/promises';
-import { dirname, join, normalize } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { capsule } from '@polyforge/pf-core';
 import { DirSession, readSpawnJournal, type SpawnJournalEntry } from '@polyforge/pf-core/capsule';
-import { goQuote, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
+import { clean, goQuote, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { Claude, locateClaudeSession, of } from '@polyforge/pf-core/harness';
 import { copyReadonly } from '../../sessionjsonl/index.ts';
 import { sessionPathFor } from '../core/index.ts';
@@ -250,12 +250,6 @@ function lastEntry(entries: readonly SpawnJournalEntry[]): SpawnJournalEntry {
 /** strings.ContainsAny(token, `/\`). */
 function namesPath(token: string): boolean {
   return token.includes('/') || token.includes('\\');
-}
-
-/** filepath.Clean: path.normalize without its kept trailing separator. */
-function clean(p: string): string {
-  const n = normalize(p);
-  return n.length > 1 && n.endsWith('/') ? n.slice(0, -1) : n;
 }
 
 /** filepath.EvalSymlinks: Go answers "." for ""; everything else is realpath (see the header). */
