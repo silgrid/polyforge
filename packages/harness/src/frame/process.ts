@@ -192,9 +192,12 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** The log a frame writes to when StdioOptions.log is not given: one line on stderr. */
+export const stderrLog = (text: string): void => void process.stderr.write(text + '\n');
+
 /** Attaches the harness-neutral frames to proc; every complete non-blank stdout line goes to onLine. */
 export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void, o: StdioOptions = {}): Stdio {
-  const log = o.log ?? ((text: string) => void process.stderr.write(text + '\n'));
+  const log = o.log ?? stderrLog;
   const maxLine = o.maxLineBytes ?? MaxLineBytes;
   const keepHead = o.stderrKeep === 'head';
   const stderrMax = o.stderrBytes ?? StderrTailBytes;
@@ -365,4 +368,12 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
     done: () => done,
     exitInfo: info,
   };
+}
+
+/** attachStdio for a harness whose stdout lines decode to records: each record (decode's null = none) goes to onRecord with its line. */
+export function attachRecords<R>(proc: HarnessProcess, decode: (line: string) => R | null, onRecord: (record: R, line: string) => void, o: StdioOptions = {}): Stdio {
+  return attachStdio(proc, (line) => {
+    const record = decode(line);
+    if (record !== null) onRecord(record, line);
+  }, o);
 }
