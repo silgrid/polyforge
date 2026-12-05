@@ -530,6 +530,33 @@ test('installing reviews the version judged here, installs exactly it, upgrades 
   assert.deepEqual([again.status, again.body.code], [404, 'CORE-404']);
 });
 
+test('a step looser than the default access (OD-AM15): a clone and an install are written only once confirmed; the publish review lists it', async t => {
+  const f = await fixture(t);
+  const open = { 'workflow.yaml': yaml('net-x', '    access: { network: open }\n'), 'steps/work.md': definition('work', 'Fetch.') };
+  f.registry.seed('net-x', open, 'usr_other');
+  const looser = [{ step: 'work', key: 'network', value: 'open' }];
+  const refused = await f.create({ name: 'my-net', from: { source: 'public', profile: 'cell-a', name: 'net-x' } });
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.deepEqual([refused.body.code, refused.body.looser], ['relaxations', looser]);
+  assert.deepEqual(await readdir(join(f.state, 'workflows', 'drafts')), []);
+  const clone = await f.create({ name: 'my-net', from: { source: 'public', profile: 'cell-a', name: 'net-x' }, confirmRelaxations: true });
+  assert.equal(clone.status, 201, JSON.stringify(clone.body));
+  // Its publish review names the looser key (AIHub keeps the summary; whoever installs or clones it confirms it).
+  const preview = await f.served.raw(`/api/workflow-drafts/${clone.body.draft.id}/publish`);
+  assert.deepEqual(preview.body.looser, looser);
+
+  const plan = await f.served.raw('/api/workflow-installs/plan?profile=cell-a&project=app&name=net-x&version=1');
+  assert.deepEqual([plan.status, plan.body.looser, plan.body.blockers], [200, looser, []]);
+  const put = (body: Record<string, unknown>) => f.served.raw('/api/workflow-installs', { method: 'PUT', headers: { origin },
+    body: { profile: 'cell-a', project: 'app', name: 'net-x', version: 1, ...body } });
+  const unconfirmed = await put({});
+  assert.equal(unconfirmed.status, 409, JSON.stringify(unconfirmed.body));
+  assert.match(unconfirmed.body.error, /looser than the default access/);
+  assert.equal(f.registry.installs.size, 0);
+  assert.equal((await put({ confirmRelaxations: true })).status, 200);
+  assert.deepEqual([...f.registry.installs.values()].map(row => [row.name, row.version]), [['net-x', 1]]);
+});
+
 test('the migration offers the local lanes dev.30\'s editor published, reading its history only, and publishes and installs one once', async t => {
   const f = await fixture(t);
   const history = join(f.state, 'workflows', 'history', sha(f.ws).slice(0, 16));
