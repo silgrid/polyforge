@@ -40,7 +40,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 export const FORMAT = 'pf-v02-export/1';
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 const SCRIPT = fileURLToPath(import.meta.url);
 
 const OPEN_STATUSES = ['queued', 'running', 'paused', 'blocked'];
@@ -335,12 +335,16 @@ export function daemonStatus(ctx) {
 
 const printable = ({ machineIds, ...daemon }) => daemon;
 const WATCH_LIMIT = 50;
+// The largest `queue --limit` pf takes (v0.2.4 and v0.3 alike refuse anything over it, nothing sent). The list has no
+// next page in v0.2.4 (no --after; its total is the page's length), and a merged list caps each project apart.
+const QUEUE_LIMIT = 200;
 
 /**
  * External mode: the unfinished work items this machine worked on, as metadata for the import's resume candidates (no
  * goal, no content). Read-only pf only: the team AIHub's running/paused/blocked lists (`pf --json queue`), kept when
  * this daemon holds the session (its job or session_machine) or the workspace still has the capsule directory; the
- * current step from `pf --json watch <id> --once`. `hubQueried` is false when a list could not be read.
+ * current step from `pf --json watch <id> --once`. `hubQueried` is false when a list could not be read, or when one
+ * project's list came back at pf's cap (it may hold more): the rows read still count, and stderr says which list.
  */
 export function externalWorkItems(ctx, daemon) {
   const machines = new Set(daemon.machineIds ?? []);
@@ -351,8 +355,18 @@ export function externalWorkItems(ctx, daemon) {
   const items = [];
   const seen = new Set();
   for (const status of ['running', 'paused', 'blocked']) {
-    const answer = runPfJson(ctx, ['queue', '--status', status, '--limit', '1000']);
+    const answer = runPfJson(ctx, ['queue', '--status', status, '--limit', String(QUEUE_LIMIT)]);
     if (!Array.isArray(answer?.items)) { hubQueried = false; continue; }
+    const perProject = new Map();
+    for (const row of answer.items) {
+      const project = String(row?.project ?? row?.project_id ?? '');
+      perProject.set(project, (perProject.get(project) ?? 0) + 1);
+    }
+    if ([...perProject.values()].some(n => n >= QUEUE_LIMIT)) {
+      hubQueried = false;
+      log(`pf queue --status ${status} answered ${QUEUE_LIMIT} work items of one project, pf's cap: that list may hold more, ` +
+        'so the import asks the team AIHub again (hubQueried=false)');
+    }
     for (const row of answer.items) {
       if (typeof row?.id !== 'string' || !row.id || seen.has(row.id)) continue;
       const slug = typeof row.slug === 'string' && row.slug ? row.slug : null;

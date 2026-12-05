@@ -2034,7 +2034,8 @@ entry) or a whole `[workspace."<path>"]` section (`projects=a,b,c`).
 data plane serves, its execution plane closes at once (`execution_disabled`
 on `GET /status` / `GET /profiles`, stderr notes it), refused `DAEMON-409`
 naming the work while the Cell holds any (a job record of any state, a
-queued or claiming submit, a running task) — and the next section opens it
+queued or claiming submit, a submit still writing its queue entry, a
+running task) — and the next section opens it
 with no restart ([config](config.md#workspacepath--the-repo-mapping)).
 Every Cell of the machine may be unbound: the station runs all the same
 and it serves every Cell's reads. A
