@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { count, readCellConfig } from './cells.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
-import type { Pf } from './pf-run.ts';
+import type { Pf } from './station-pf.ts';
 import { askSupervisor, bundleBootstrap, bundleSupervised, hostRoute, stationLauncher } from './supervisor.ts';
 
 // The host's built-in AIHub (polyforge#286 P1): `pf aihub` run by the Bundle bootstrap's supervisor as its third
@@ -264,9 +264,9 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
   /** The default Cell's identity from state.json and pf, shared for a second. */
   function identity(fresh = false) {
     if (!fresh && identityRead && performance.now() - identityRead.at < cacheMs) return identityRead.value;
-    const value = readCellConfig(pf, cwd, 'default', fresh).then(result => {
-      const facts = defaultCellFacts(result.kind === 'json' ? record(result.value) : undefined);
-      const found = defaultCellIdentity(readBuiltinRecord(state), result.kind === 'json' ? facts : {});
+    const value = readCellConfig(pf, cwd, 'default', fresh).catch(() => undefined).then(config => {
+      const facts = defaultCellFacts(config);
+      const found = defaultCellIdentity(readBuiltinRecord(state), config ? facts : {});
       return { ...(found ? { identity: found } : {}), ...(found === 'foreign' && facts.server ? { server: facts.server } : {}) };
     });
     identityRead = { at: performance.now(), value };

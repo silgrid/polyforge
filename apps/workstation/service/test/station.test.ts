@@ -24,7 +24,8 @@ import { readConfig } from '../config.ts';
 import { createStation } from '../station.ts';
 import { SessionStore } from '../store.ts';
 import { maxUploadBytes } from '../uploads.ts';
-import { fixturePf } from './pf-fixture.ts';
+import { versionJSON } from '@polyforge/pf-cli/kernel';
+import { settingsStation } from './settings-station.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
@@ -1646,11 +1647,9 @@ test('Cell creation, token rotation and removal require an operator cookie, trus
   const { config, root, workspace } = await setup(t);
   const bin = join(root, 'fake-pf');
   const configHome = join(root, 'config');
-  await mkdir(join(configHome, 'polyforge'), { recursive: true });
-  await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), bin);
-  await chmod(bin, 0o700);
+  const pfStation = settingsStation(workspace, configHome);
   config.pf = bin;
-  config.pfCalls = fixturePf(bin);
+  config.pfCalls = pfStation.pf;
   const environment = { XDG_CONFIG_HOME: configHome };
   const previous = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
   Object.assign(process.env, environment);
@@ -1677,7 +1676,7 @@ test('Cell creation, token rotation and removal require an operator cookie, trus
     assert.equal(result.status, 403);
     assert.doesNotMatch(await result.text(), /fixture-add-key/);
   }
-  assert.ok(!existsSync(join(workspace, 'calls.jsonl')));
+  assert.ok(!pfStation.seen.some(line => line.startsWith('|POST /profiles')));
 
   const settings = await raw('/api/settings', { headers: { cookie } });
   assert.equal(settings.status, 200);
@@ -1705,33 +1704,31 @@ test('Cell creation, token rotation and removal require an operator cookie, trus
   assert.equal(rotated.status, 200);
   const rotatedBody = await rotated.text();
   assert.doesNotMatch(rotatedBody, /fixture-rotated-key/);
-  assert.deepEqual(JSON.parse(rotatedBody), { kind: 'cell-rotate-key', id: 'default', status: 'pending-drain',
-    detail: 'pending: same-identity api_key rotation drains' });
+  assert.deepEqual(JSON.parse(rotatedBody), { kind: 'cell-rotate-key', id: 'default', status: 'unchanged', detail: '' });
   assert.equal(await readFile(join(workspace, 'rotate-stdin.log'), 'utf8'), 'fixture-rotated-key\n');
-  const argv = (await readFile(join(workspace, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[]);
-  assert.deepEqual(argv.at(-1), ['--json', 'cell', 'rotate-key', 'default']);
-  assert.ok(!argv.flat().some(arg => arg.includes('fixture-rotated-key')));
-  // Rotation is not gated by a pf capability list: the settings read reports none, though the fake pf's version names some.
+  assert.deepEqual(pfStation.seen.slice(-2).map(line => line.replace(/ \{.*/, '')), ['|POST /profiles/default/verify-key', '|POST /profiles']);
+  // Rotation is not gated by a pf capability list: the settings read reports none.
   const after = await jsonOf(await raw('/api/settings', { headers: { cookie } }));
-  assert.equal(after.version, 'v0.2.27');
+  assert.equal(after.version, JSON.parse(versionJSON()).version);
   assert.equal('capabilities' in after, false);
 
   // Removing a Cell deletes its file: the same explicit Origin.
   const remove = (id: string, headers: Record<string, string>) => raw('/api/settings/config', {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ kind: 'cell-remove', id }),
   });
-  const calls = () => readFile(join(workspace, 'calls.jsonl'), 'utf8');
+  const removals = () => pfStation.seen.filter(line => line === '|POST /profiles {"profile":"second"}').length;
+  const added = removals();
   for (const headers of headerSets({ cookie }, { cookie, origin: 'https://evil.test' }, { cookie, origin, 'sec-fetch-site': 'cross-site' })) {
     assert.equal((await remove('second', headers)).status, 403);
   }
   const refusedDefault = await remove('default', { cookie, origin, 'sec-fetch-site': 'same-origin' });
   assert.equal(refusedDefault.status, 400);
   assert.match((await jsonOf(refusedDefault)).error, /默认 AIHub 不能移除/);
-  assert.doesNotMatch(await calls(), /"remove"/);
+  assert.equal(removals(), added);
   const removed = await remove('second', { cookie, origin, 'sec-fetch-site': 'same-origin' });
   assert.equal(removed.status, 200);
   assert.deepEqual(await removed.json(), { kind: 'cell-remove', id: 'second' });
-  assert.deepEqual(JSON.parse((await calls()).trim().split('\n').at(-1)!), ['--json', 'cell', 'remove', 'second']);
+  assert.equal(removals(), added + 1);
 });
 
 test('a pending tool approval is refused when its project leaves the authorized workspace', { timeout: 10_000 }, async t => {

@@ -57,7 +57,7 @@ import { createWorkflows } from './workflows.ts';
 import { matchWorkspace } from './workspace-index.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
-import { offlinePf } from './pf-run.ts';
+import { offlinePf } from './station-pf.ts';
 
 const maintenanceLeaseMs = 60_000;
 // Refusals a client shows as is (a work item answer, the dispatch settings).
@@ -80,7 +80,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
   // The host's built-in AIHub (host-aihub.ts): its status, start and stop through the Bundle supervisor, and the
   // default Cell's identity and state the project and workspace routes share.
-  // The station's pf (pf-direct.ts): every pf call below runs in this process.
+  // The station's pf (station-pf.ts): every pf call below runs in this process.
   const pf = config.pfCalls ?? offlinePf();
   const aihub = createHostAihub({ state, pf, cwd: workspace, stateHost: config.stateHost,
     bootstrap: config.bootstrap, onChanged: () => workspaces.invalidate() });

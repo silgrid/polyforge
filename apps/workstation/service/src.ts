@@ -6,9 +6,7 @@ import { readConfig } from './config.ts';
 import { createHarnesses } from './harnesses.ts';
 import { withMiseShims } from './mise-shims.ts';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
-import { createDirectPf } from './pf-direct.ts';
-import { pfEnv } from './pf-run.ts';
-import type { PfCall } from './pf-run.ts';
+import { createStationPf, pfEnv } from './station-pf.ts';
 import { createStation } from './station.ts';
 import { stationPreflight } from './station-preflight.ts';
 
@@ -77,20 +75,21 @@ async function main(): Promise<void> {
     pi: createPiAdapter(() => harnesses.executable('pi')),
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
   };
-  // pf in this process (pf-direct.ts): the engine's Router once it serves; until then, and when it is down, each call
-  // answers that the engine is not running.
+  // pf in this process (station-pf.ts): the engine's Router once it serves; until then, and when it is down, each call
+  // that needs it refuses that the engine is not running.
   let engine: EngineHost | undefined;
   let down: string | undefined = launchIssue ?? 'starting';
   let failures = 0;
   let retry: NodeJS.Timeout | undefined;
   let attempting = false;
   let stopping = false;
-  const direct = createDirectPf({ engine: () => engine?.router ?? null, down: () => down, env: pfEnv() });
+  const direct = createStationPf({ engine: () => engine?.router ?? null, down: () => down, env: pfEnv() });
   // A configuration the pages wrote while the engine is down may be what kept it down: try again in a second.
   config.pfCalls = {
-    async call(call, options) {
-      const result = await direct.call(call, options);
-      if (!engine && result.kind === 'json' && configWrite(call)) schedule(engineRetrySoonMs);
+    ...direct,
+    async local(op, at, body, options) {
+      const result = await direct.local(op, at, body, options);
+      if (!engine && configWrites.has(op)) schedule(engineRetrySoonMs);
       return result;
     },
   };
@@ -145,10 +144,8 @@ async function main(): Promise<void> {
   await attempt();
 }
 
-/** A pf call that writes the Host or a Cell file (Settings' configuration edits, a workspace's init). */
-function configWrite(call: PfCall): boolean {
-  return call.verb === 'config set' || call.verb === 'config unset' || call.verb === 'init';
-}
+/** The pf calls that write the Host or a Cell file (Settings' configuration edits, a workspace's init). */
+const configWrites: ReadonlySet<string> = new Set(['config set', 'config unset', 'init']);
 
 void main().catch(() => {
   process.stderr.write('Could not start the workstation service.\n');

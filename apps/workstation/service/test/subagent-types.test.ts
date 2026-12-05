@@ -20,7 +20,7 @@ import type { Catalog } from '../harness-options.ts';
 import { HttpError } from '../http.ts';
 import { createStation } from '../station.ts';
 import { createSubagentSettings } from '../subagent-settings.ts';
-import { fixturePf } from './pf-fixture.ts';
+import { settingsStation } from './settings-station.ts';
 
 const noop = () => {};
 const configHome = await mkdtemp(join(tmpdir(), 'station-subagent-types-config-'));
@@ -36,12 +36,10 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   const cwd = join(root, 'pf-cwd');
   const dataRoot = join(root, 'home', '.pi', 'agent', 'polyforge');
   await Promise.all([mkdir(state), mkdir(cwd)]);
-  const pf = join(root, 'pf');
-  await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), pf);
-  await chmod(pf, 0o700);
+  const station = settingsStation(cwd, join(root, 'config'));
   // strong: a Pi and a Claude candidate; cheap: only a Pi model the catalog does not list.
-  await writeFile(join(cwd, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: { strong: ['pi:fixture/swift:high', 'claude:opus:high'], cheap: ['pi:fixture/gone'] } }));
-  const service = createSubagentSettings({ state, cwd, pf: fixturePf(pf), dataRoot, catalog: async () => catalog, claudeCatalog: async () => claudeCatalog });
+  station.state({ limit: 2, tiers: { strong: ['pi:fixture/swift:high', 'claude:opus:high'], cheap: ['pi:fixture/gone'] } });
+  const service = createSubagentSettings({ state, cwd, pf: station.pf, dataRoot, catalog: async () => catalog, claudeCatalog: async () => claudeCatalog });
   const file = (name: string) => readFile(join(dataRoot, 'agents', `${name}.md`), 'utf8');
   const published = async () => JSON.parse(await readFile(join(dataRoot, 'settings.json'), 'utf8'));
   const compiled = async () => JSON.parse(await readFile(claudeAgentsFile(dataRoot), 'utf8'));
@@ -190,13 +188,12 @@ test('the station serves POST /api/settings/subagents/types behind the session l
   const workspace = join(root, 'workspace');
   await Promise.all([mkdir(state), mkdir(workspace)]);
   const pf = join(root, 'pf');
-  await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), pf);
-  await chmod(pf, 0o700);
+  const pfStation = settingsStation(workspace, join(root, 'config'));
   const home = process.env.HOME;
   process.env.HOME = join(root, 'home');
   const pi: Adapter = { start: async () => assert.fail('no session starts'), available: async () => true, catalog: async () => catalog };
   const station = createStation({ ...readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
-    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), pfCalls: fixturePf(pf) }, { pi, claude });
+    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), pfCalls: pfStation.pf }, { pi, claude });
   t.after(async () => {
     await station.close();
     if (home === undefined) delete process.env.HOME;

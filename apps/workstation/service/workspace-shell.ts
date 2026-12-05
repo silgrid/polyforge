@@ -10,7 +10,7 @@ import { HttpError } from './http.ts';
 import type { Data } from './http.ts';
 import { nodeCompileCacheEnv } from './compile-cache.ts';
 import { miseEnv, shimmedPath } from './mise-shims.ts';
-import { pfConfigEnvironment } from './pf-run.ts';
+import { pfConfigEnvironment } from './station-pf.ts';
 
 /** Terminals the whole workstation runs at once, for every login and page (two windows of four). */
 export const maxWorkspaceShells = 8;
@@ -420,7 +420,7 @@ export class WorkspaceShell {
     try {
       // A fresh allowlist for the supervisor as well as for Bash: service variables (PF_STATION_PASSWORD and the like),
       // auth tokens and agent sockets stay out. pf's own configuration comes in with the values the service's pf calls
-      // use (pf-run.ts), so `pf --profile <cell>` in the terminal finds the host's Cells as the host does. A host that runs
+      // use (station-pf.ts), so `pf --profile <cell>` in the terminal finds the host's Cells as the host does. A host that runs
       // as root has IS_SANDBOX=1 in its container environment; the terminal keeps it, as Claude Code's root check needs it.
       // mise's shims lead the PATH, its directories named so that pf's XDG_CONFIG_HOME does not move them, and the
       // workspace root is trusted so a workspace's .mise.toml applies (mise-shims.ts).

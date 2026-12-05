@@ -4,9 +4,13 @@ import { count } from './cells.ts';
 import { cellOutOfScope, isProfile, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
-import { declined, pfReason } from './pf-run.ts';
-import type { Pf, PfCall, PfResult } from './pf-run.ts';
+import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
+import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend, projectsGet,
+  whoami } from '@polyforge/pf-cli/verbs/admin';
+import { api } from '@polyforge/pf-core/contract';
 import { whoamiOf, whoamiUnsupported } from './projects.ts';
+import { jsonOf, pfHttpError, PfRefusal, settled, wire } from './station-pf.ts';
+import type { Pf } from './station-pf.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 const textMaxBytes = 4096; // internal/common/api/messaging.go
@@ -16,7 +20,7 @@ const groupRequestBytes = 16 * 1024;
 const groupNameBytes = 128; // AIHub: a group name of at most 128 bytes
 const groupMaxMembers = 64; // AIHub: at most 64 members, the creator included
 const historyLimit = 50;
-const newestBefore = '9223372036854775807'; // pf's int64 --before cursor
+const newestBefore = 9223372036854775807n; // the newest page: the int64 maximum as the before cursor
 const readTimeoutMs = 5000;
 const previewTimeoutMs = 3000;
 const sendTimeoutMs = 8000;
@@ -88,20 +92,29 @@ function createdAt(value: unknown): value is string {
   return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
+/** pf refused (it wrote nothing). */
+function declined(result: unknown): result is PfRefusal {
+  return result instanceof PfRefusal && result.declined;
+}
+
 /** A group answer of AIHub that the request may not see (deleted, or the owner left it elsewhere). */
-function gone(result: PfResult): boolean {
+function gone(result: unknown): boolean {
   return declined(result) && (result.code === 'CORE-404' || result.code === 'AUTH-403');
 }
 
-/** pf's own refusal text, one line, for a group write pf declined (it wrote nothing); any other failure has none. */
-function pfText(result: PfResult): string | undefined {
-  return declined(result) ? pfReason(result) || undefined : undefined;
+/** A group write pf declined (it wrote nothing), as the route answers it with pf's own text; any other outcome is none. */
+function groupRefusal(result: unknown): HttpError | undefined {
+  const text = declined(result) ? result.reason() : '';
+  return text ? pfHttpError(result as PfRefusal, text, { write: true }) : undefined;
 }
 
-/** pf's answer as a JSON object; undefined for anything else (a refusal, a failure, unreadable output). */
-function answer(result: PfResult): Data | undefined {
-  return result.kind === 'json' ? record(result.value) : undefined;
+/** pf's answer as a JSON object; undefined for anything else (a refusal, an answer of another shape). */
+function answer(result: unknown): Data | undefined {
+  return result instanceof PfRefusal ? undefined : record(result);
 }
+
+/** A write whose outcome is unknown: it may have taken effect. */
+const unknownOutcome = { ok: false, outcome: 'unknown' } as const;
 
 function projectMessage(raw: unknown, conv: string, owner: string, sender: (id: string) => boolean): Sequenced | undefined {
   const row = record(raw);
@@ -200,14 +213,19 @@ function validGroup(input: Data): { name: string; members: string[] } {
 function createTeamCell(pf: Pf, profile: string) {
   const sends = new Set<string>();
 
-  function exec(target: Target, call: PfCall, timeout = readTimeoutMs): Promise<PfResult> {
-    if (!isAbsolute(target.cwd)) return Promise.resolve({ kind: 'refused', detail: 'pf 的工作目录不存在。', exit: null });
-    return pf.call(call, { cwd: target.cwd, timeoutMs: timeout });
+  /** One pf op of this Cell in `target.cwd`: its answer's JSON (`body` makes it), or pf's refusal. */
+  function exec(target: Target, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<unknown>, timeout = readTimeoutMs): Promise<unknown> {
+    if (!isAbsolute(target.cwd)) return Promise.resolve(new PfRefusal(op, { detail: 'pf 的工作目录不存在。', declined: false }));
+    return settled(pf.cell(op, { profile, cwd: target.cwd }, body, { timeoutMs: timeout }));
   }
 
-  async function run(target: Target, call: PfCall, timeout = readTimeoutMs): Promise<Data | undefined> {
-    return answer(await exec(target, call, timeout));
+  async function run(target: Target, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<unknown>, timeout = readTimeoutMs) {
+    return answer(await exec(target, op, body, timeout));
   }
+
+  /** One page of a conversation, the newest `limit` messages before the int64 maximum. */
+  const history = (target: Target, conversation: string, limit: number, timeout = readTimeoutMs) =>
+    exec(target, 'msg history', async ctx => jsonOf(await msgMessages(ctx, { conversation, before: newestBefore, limit })), timeout);
 
   /**
    * The owner: the user the Cell's AIHub key answers for (`pf whoami`, as the projects page reads it). Not the local
@@ -215,14 +233,16 @@ function createTeamCell(pf: Pf, profile: string) {
    * AIHub sends and lists as.
    */
   async function readOwner(target: Target): Promise<{ owner: string; reason?: undefined } | { owner?: undefined; reason: string }> {
-    const who = whoamiOf(await exec(target, { verb: 'whoami', profile }));
+    const who = whoamiOf(await exec(target, 'whoami', async ctx => jsonOf(await whoami(ctx))));
     if ('me' in who) return { owner: who.me.id };
     // An AIHub without whoami says so: the fix is an AIHub upgrade, not the station (no local user_id fallback).
     return { reason: 'missing' in who ? whoamiUnsupported : identityUnavailable };
   }
 
   async function readContacts(target: Target, owner: string): Promise<Contact[] | undefined> {
-    const raw = await run(target, { verb: 'msg contacts', profile });
+    // the contacts are the members of the projects the Cell's mapping names
+    const raw = await run(target, 'msg contacts', async (ctx, cli) =>
+      wire(api.ProjectMemberContacts, await msgContacts(ctx, { projects: (await cli.routedCellMapping()).plan.projects() })));
     if (!Array.isArray(raw?.contacts)) return;
     const contacts = new Map<string, Contact>();
     for (const entry of raw.contacts) {
@@ -234,7 +254,7 @@ function createTeamCell(pf: Pf, profile: string) {
   }
 
   async function readConversations(target: Target, owner: string): Promise<Listed[] | undefined> {
-    const raw = await run(target, { verb: 'msg list', profile });
+    const raw = await run(target, 'msg list', async ctx => jsonOf(await msgConversations(ctx)));
     if (!Array.isArray(raw?.conversations)) return;
     const conversations = new Map<string, Listed>();
     for (const entry of raw.conversations) {
@@ -270,8 +290,7 @@ function createTeamCell(pf: Pf, profile: string) {
     const stale = conversations.filter(c => c.lastSeq > (previews.get(c.id)?.seq ?? 0))
       .sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0)).slice(0, previewFetchLimit);
     await eachLimited(stale, previewConcurrency, async conversation => {
-      const result = await exec(target, { verb: 'msg history', profile, conversation: conversation.id, before: newestBefore, limit: 1 },
-        previewTimeoutMs);
+      const result = await history(target, conversation.id, 1, previewTimeoutMs);
       if (conversation.kind === 'group' && gone(result)) dropped.add(conversation.id);
       const raw = answer(result);
       if (!Array.isArray(raw?.messages) || raw.messages.length !== 1) return;
@@ -296,7 +315,7 @@ function createTeamCell(pf: Pf, profile: string) {
     const key = JSON.stringify([owner, names]);
     if (projectCache?.key === key && Date.now() - projectCache.at < projectsTtlMs) return projectCache.projects;
     const projects = await Promise.all(names.map(async (name): Promise<Project | undefined> => {
-      const raw = await run(target, { verb: 'projects get', profile, project: name });
+      const raw = await run(target, 'projects get', async ctx => jsonOf(await projectsGet(ctx, { project: name })));
       if (raw?.name !== name || !Array.isArray(raw.members)) return;
       const members = new Set<string>();
       for (const member of raw.members) {
@@ -344,7 +363,7 @@ function createTeamCell(pf: Pf, profile: string) {
     async show(target: Target, id: string, verify: Verify) {
       const { owner, conversation } = await listed(target, id, verify);
       if (!conversation) throw new HttpError(404, conversationMissing);
-      const result = await exec(target, { verb: 'msg history', profile, conversation: id, before: newestBefore, limit: historyLimit });
+      const result = await history(target, id, historyLimit);
       verify();
       if (conversation.kind === 'group' && gone(result)) dropGroup(id);
       const raw = answer(result);
@@ -381,7 +400,7 @@ function createTeamCell(pf: Pf, profile: string) {
       const { conversation } = await listed(target, id, verify);
       if (!conversation) throw new HttpError(404, conversationMissing);
       if (!conversation.unread) return { unread: 0 };
-      const ack = await exec(target, { verb: 'msg ack', profile, conversation: id, seq });
+      const ack = await exec(target, 'msg ack', async ctx => jsonOf((await msgAck(ctx, { conversation: id, seq })).payload));
       verify();
       if (conversation.kind === 'group' && gone(ack)) dropGroup(id);
       if (answer(ack)?.ok !== true) throw new HttpError(502, readUnavailable);
@@ -400,7 +419,7 @@ function createTeamCell(pf: Pf, profile: string) {
         if (!owner) throw new HttpError(503, reason ?? identityUnavailable);
         let existing: Listed | undefined;
         let conversations: Listed[] | undefined;
-        let call: PfCall;
+        let send: { to: string; conversation_id: string };
         if ('to' in input) {
           if (input.to === owner) throw new HttpError(400, '不能给自己发送团队消息。');
           let contacts: Contact[] | undefined;
@@ -411,7 +430,7 @@ function createTeamCell(pf: Pf, profile: string) {
             if (!contacts || !conversations) throw new HttpError(503, '无法核实收件人。');
             throw new HttpError(403, '只能向联系人或已有私聊的对方发送消息。');
           }
-          call = { verb: 'msg send', profile, to: input.to, text };
+          send = { to: input.to, conversation_id: '' };
         } else {
           conversations = await readConversations(target, owner);
           verify();
@@ -419,14 +438,15 @@ function createTeamCell(pf: Pf, profile: string) {
           existing = conversations.find(c => c.id === input.conversation);
           if (!existing) throw new HttpError(404, groupGone);
           if (existing.kind !== 'group') throw new HttpError(400, '私聊请按联系人 ID 发送。');
-          call = { verb: 'msg send', profile, conversation: input.conversation, text };
+          send = { to: '', conversation_id: input.conversation };
         }
 
-        const result = await exec(target, call, sendTimeoutMs);
+        const result = await exec(target, 'msg send', async ctx => jsonOf(await msgSend(ctx, { ...send, text, about_wi: '', reply_to: '' })),
+          sendTimeoutMs);
         try {
           verify();
         } catch (error) {
-          if (error instanceof HttpError) throw new HttpError(error.status, error.message, { outcomeUnknown: true });
+          if (error instanceof HttpError) throw new HttpError(error.status, error.message, unknownOutcome);
           throw error;
         }
         // A refusal that wrote nothing: a group deleted or left elsewhere.
@@ -450,8 +470,8 @@ function createTeamCell(pf: Pf, profile: string) {
             return { message: sent, conversationId: id };
           }
         }
-        // A timeout, failed subprocess, or unusable receipt cannot undo the upstream write.
-        throw new HttpError(502, sendUnknown, { outcomeUnknown: true });
+        // A timeout, a refusal or an unusable receipt cannot undo the upstream write.
+        throw new HttpError(502, sendUnknown, unknownOutcome);
       } finally {
         sends.delete(key);
       }
@@ -463,14 +483,13 @@ function createTeamCell(pf: Pf, profile: string) {
       verify();
       if (!owner) throw new HttpError(503, reason ?? identityUnavailable);
       if (input.members.includes(owner)) throw new HttpError(400, '群成员不需要包含自己。');
-      const result = await exec(target, { verb: 'msg group create', profile, name: input.name, members: input.members }, sendTimeoutMs);
+      const result = await exec(target, 'msg group create', async ctx => jsonOf(await msgGroupCreate(ctx, { name: input.name, members: input.members })),
+        sendTimeoutMs);
       verify();
       const value = answer(result);
       const created = value ? groupRow(value, owner) : undefined;
       if (created && created.createdBy === owner) return { conversation: created };
-      const refusal = pfText(result);
-      if (refusal) throw new HttpError(502, refusal);
-      throw new HttpError(502, createUnknown, { outcomeUnknown: true });
+      throw groupRefusal(result) ?? new HttpError(502, createUnknown, unknownOutcome);
     },
 
     /** `pf msg group delete`: only the group's creator deletes it, its messages included. */
@@ -479,17 +498,14 @@ function createTeamCell(pf: Pf, profile: string) {
       if (!conversation) dropGroup(id);
       if (conversation.kind !== 'group') throw new HttpError(400, '只能删除群聊。');
       if (conversation.createdBy !== owner) throw new HttpError(403, '只有群的创建者可以删除群聊。');
-      const result = await exec(target, { verb: 'msg group delete', profile, conversation: id }, sendTimeoutMs);
+      const result = await exec(target, 'msg group delete', async ctx => jsonOf(await msgGroupDelete(ctx, { conversation: id })), sendTimeoutMs);
       verify();
       if (declined(result) && result.code === 'CORE-404') dropGroup(id);
-      if (declined(result) && result.code === 'AUTH-403') throw new HttpError(403, pfText(result) ?? '只有群的创建者可以删除群聊。');
       if (answer(result)?.ok === true) {
         previews.delete(id);
         return { deleted: true };
       }
-      const refusal = pfText(result);
-      if (refusal) throw new HttpError(502, refusal);
-      throw new HttpError(502, deleteUnknown, { outcomeUnknown: true });
+      throw groupRefusal(result) ?? new HttpError(502, deleteUnknown, unknownOutcome);
     },
   };
 }

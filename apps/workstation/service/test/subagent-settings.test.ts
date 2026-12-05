@@ -1,7 +1,7 @@
 // carries: apps/workstation/service/subagent-settings.ts, apps/workstation/service/station.ts, apps/workstation/service/pi-extensions.ts, apps/workstation/service/pi-extensions/subagents/settings.ts
 // 设置 → Harness → 子代理 on the host: per-harness persistence in the state directory, Pi's effective values published to
 // the extensions' data root, the tier resolution and its fallback, the route, and a native start without the subagents
-// extension when it is turned off. pf is the settings fixture (test/fixtures/pf-settings.mjs); no Pi needed.
+// extension when it is turned off. pf is the settings fixture (test/settings-station.ts); no Pi needed.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -17,11 +17,12 @@ import type { Catalog } from '../harness-options.ts';
 import { createPiExtensions } from '../pi-extensions.ts';
 import { createSubagentSettings, resolvePiModel } from '../subagent-settings.ts';
 import { createStation } from '../station.ts';
-import { fixturePf, offlinePf } from './pf-fixture.ts';
-import type { Pf } from '../pf-run.ts';
+import { offlinePf } from '../station-pf.ts';
+import { settingsStation } from './settings-station.ts';
+import type { Pf } from '../station-pf.ts';
 
 const noop = () => {};
-// The settings fixture pf reads its CLI config under XDG_CONFIG_HOME (as pf-run.ts passes it on).
+// The settings fixture pf reads its CLI config under XDG_CONFIG_HOME (as station-pf.ts passes it on).
 const configHome = await mkdtemp(join(tmpdir(), 'station-subagents-config-'));
 process.env.XDG_CONFIG_HOME ??= configHome;
 after(() => rm(configHome, { recursive: true, force: true }));
@@ -37,15 +38,13 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   const cwd = join(root, 'pf-cwd');
   const dataRoot = join(root, 'home', '.pi', 'agent', 'polyforge');
   await Promise.all([mkdir(state), mkdir(cwd)]);
-  const pf = join(root, 'pf');
-  await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), pf);
-  await chmod(pf, 0o700);
+  const station = settingsStation(cwd, join(root, 'config'));
   let catalogReads = 0;
   const create = (options: { dataRoot?: string | null; pf?: Pf; models?: Catalog | null } = {}) => createSubagentSettings({
-    state, cwd, pf: options.pf ?? fixturePf(pf), dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
+    state, cwd, pf: options.pf ?? station.pf, dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
     catalog: async () => { catalogReads++; return options.models === undefined ? catalog : options.models; },
   });
-  const tiers = (value: Record<string, string[]>) => writeFile(join(cwd, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: value }));
+  const tiers = async (value: Record<string, string[]>) => station.state({ limit: 2, tiers: value });
   const published = async () => JSON.parse(await readFile(join(dataRoot, 'settings.json'), 'utf8'));
   const saved = async () => JSON.parse(await readFile(join(state, 'subagent-settings.json'), 'utf8'));
   return { root, state, cwd, dataRoot, create, tiers, published, saved, catalogReads: () => catalogReads };
@@ -186,13 +185,12 @@ test('the station serves /api/settings/subagents behind the session login', asyn
   const workspace = join(root, 'workspace');
   await Promise.all([mkdir(state), mkdir(workspace)]);
   const pf = join(root, 'pf');
-  await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), pf);
-  await chmod(pf, 0o700);
+  const pfStation = settingsStation(workspace, join(root, 'config'));
   const home = process.env.HOME;
   process.env.HOME = join(root, 'home');
   const pi: Adapter = { start: async () => assert.fail('no session starts'), available: async () => true, catalog: async () => catalog };
   const station = createStation({ ...readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
-    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), pfCalls: fixturePf(pf) }, { pi, claude });
+    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), pfCalls: pfStation.pf }, { pi, claude });
   t.after(async () => {
     await station.close();
     if (home === undefined) delete process.env.HOME;

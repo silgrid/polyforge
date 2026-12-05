@@ -269,6 +269,14 @@ export function offlinePf(): Pf {
   return { cell: refuse, local: refuse, engineDown: () => engineNotRunning };
 }
 
+/** A call's value or its refusal, for a read that reports its failure beside others; any other rejection (an abort) passes. */
+export function settled<R>(call: Promise<R>): Promise<R | PfRefusal> {
+  return call.catch(error => {
+    if (error instanceof PfRefusal) return error;
+    throw error;
+  });
+}
+
 /** A server body pf answered as is (RawJSON) as its JSON value; undefined when it is none (empty, not JSON). */
 export function jsonOf(raw: Uint8Array | null | undefined): unknown {
   if (!raw || raw.length === 0) return undefined;
@@ -306,11 +314,12 @@ export function pfStatus(refusal: PfRefusal): number {
 }
 
 /**
- * A refusal as a route's error: `message` (the route's sentence) at pfStatus, with pf's code beside it; for a write
- * also its outcome — `refused` when pf declined (nothing was written), else `unknown`.
+ * A refusal as a route's error: `message` (the route's sentence) at pfStatus (`status` where a route reads a code
+ * otherwise: an old AIHub's CORE-404 is "unsupported", 501), with pf's code beside it; for a write also its outcome —
+ * `refused` when pf declined (nothing was written), else `unknown`.
  */
-export function pfHttpError(refusal: PfRefusal, message: string, options: { write?: boolean; extra?: Data } = {}): HttpError {
-  return new HttpError(pfStatus(refusal), message, {
+export function pfHttpError(refusal: PfRefusal, message: string, options: { write?: boolean; extra?: Data; status?: number } = {}): HttpError {
+  return new HttpError(options.status ?? pfStatus(refusal), message, {
     ...(refusal.code ? { code: refusal.code } : {}), ...options.extra,
     ...(options.write ? { ok: false, outcome: refusal.declined ? 'refused' : 'unknown' } : {}),
   });

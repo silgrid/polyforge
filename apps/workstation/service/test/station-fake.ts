@@ -109,15 +109,18 @@ function tomlOf(cell: FakeCell): string {
 
 /**
  * A fake station in a fresh sandbox. `cells`: the Cell files to write (default: a default Cell with no workspace);
- * `root`: the sandbox directory (default: a new temporary one, removed by close).
+ * `root`: the sandbox directory (default: a new temporary one, removed by close); `configHome`: the XDG_CONFIG_HOME the
+ * Cell files live under (default <root>/home/.config); `running`: whether the engine runs right now (default: until
+ * down()).
  */
-export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: string } = {}): FakeStation {
+export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: string; configHome?: string; running?: () => boolean } = {}): FakeStation {
   const root = options.root ?? realpathSync(mkdtempSync(join(tmpdir(), 'station-fake-')));
   const home = join(root, 'home');
-  const configDir = join(home, '.config', 'polyforge');
+  const configHome = options.configHome ?? join(home, '.config');
+  const configDir = join(configHome, 'polyforge');
   mkdirSync(configDir, { recursive: true });
   mkdirSync(join(root, 'data'), { recursive: true });
-  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), POLYFORGE_DATA_DIR: join(root, 'data'),
+  const env = { HOME: home, XDG_CONFIG_HOME: configHome, POLYFORGE_DATA_DIR: join(root, 'data'),
     PF_DAEMON_SOCKET: join(root, 'no-socket', 'station.sock'), PATH: process.env.PATH ?? '/usr/bin:/bin' };
   const seen: string[] = [];
   const unanswered: string[] = [];
@@ -191,7 +194,7 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
   });
 
   return {
-    pf: createStationPf({ engine: () => running ? router : null, down: () => reason, env }),
+    pf: createStationPf({ engine: () => running && (options.running?.() ?? true) ? router : null, down: () => reason, env }),
     router, root, home, configDir, env, seen, unanswered,
     hub(method, path, answer) { hubAnswers.push({ method, path: pattern(path), answer }); },
     route(method, path, answer, scope) { rowAnswers.set(`${scope ? `${scope} ` : ''}${method} ${path}`, answer); },

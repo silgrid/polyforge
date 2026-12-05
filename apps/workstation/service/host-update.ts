@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { HttpError, record } from './http.ts';
-import { pfEnv } from './pf-run.ts';
+import { pfEnv } from './station-pf.ts';
 import { bundleBootstrap, bundleSupervised, bundleVersionPattern as versionPattern, hostRoute } from './supervisor.ts';
 import { processStat } from './tool-install.ts';
 
