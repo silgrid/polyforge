@@ -1,5 +1,5 @@
 /**
- * What both Polyforge Pi extensions share: the data root, path and pid
+ * What the Polyforge Pi extensions share: the data root, path and pid
  * identity checks, the handshake the host reads, and the completion wake.
  *
  * Node built-ins only. The extensions run inside Pi (loaded with `-e`), and the
@@ -8,6 +8,7 @@
  *
  * Only extension API that Pi 1.4.0 and 1.7.0 both declare is used (see
  * PROTOCOL.md): `registerTool`, `on('session_start' | 'session_shutdown')`,
+ * `on('before_agent_start')` with its `systemPromptOptions.sections` (session-rules),
  * `sendMessage(…, { deliverAs: 'followUp', triggerTurn })`, `appendEntry`,
  * `getThinkingLevel`, and on the context `cwd`, `mode`, `model`, `isIdle()`,
  * `ui.notify`, `sessionManager.getSessionId()`.
@@ -20,7 +21,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
-/** The host protocol version both extensions speak (PROTOCOL.md). */
+/** The host protocol version the extensions with a handshake speak (PROTOCOL.md). */
 export const PROTOCOL_VERSION = 2;
 /** The extensions' own version, reported in the handshake. */
 export const EXTENSION_VERSION = '2.0.0';
@@ -70,7 +71,7 @@ export interface CustomMessage {
 
 export interface PiApi {
   registerTool(tool: ToolDefinition): void;
-  on(event: 'session_start' | 'session_shutdown', handler: (event: unknown, ctx: PiContext) => unknown): unknown;
+  on(event: 'session_start' | 'session_shutdown' | 'before_agent_start', handler: (event: unknown, ctx: PiContext) => unknown): unknown;
   sendMessage(message: CustomMessage, options?: { deliverAs?: 'followUp'; triggerTurn?: boolean }): void;
   appendEntry(customType: string, data?: unknown): void;
   getThinkingLevel?(): string;
