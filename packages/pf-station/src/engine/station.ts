@@ -32,13 +32,13 @@ import { registerStep } from '../step/index.ts';
 import { registerWatch } from '../watch/index.ts';
 import { Slots } from '@polyforge/pf-engine/task';
 import { TokenRegistry } from '@polyforge/pf-engine/token';
-import { defaultBarLoadThreshold, DefaultMaxConcurrentBars } from '@polyforge/pf-core/config';
+import { defaultBarLoadThreshold, DefaultMaxConcurrentBars, probePython, resolvePython } from '@polyforge/pf-core/config';
+import { lookPath } from '@polyforge/pf-core/exec';
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
 import { ENGINE_EXIT, EngineRefusal, type DrainAnswer, type DrainRequest, type EngineHost, type EngineOptions } from './host.ts';
 import type { EngineLaunch } from './launch.ts';
-import { lookPath, resolvePython } from './python.ts';
 import { UpgradeDrain, cellOpsConfigRoute, cellStatusRoute, drainHost, hostOpsConfigRoute, hostOpsDrainRoute, hostStatus, hostStatusRoute, type HarnessProvider, type HostView } from './status.ts';
 import type { cli } from '@polyforge/pf-core/contract';
 
@@ -363,7 +363,7 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
   const host = set.host;
   let python: string;
   try {
-    python = await resolvePython(host.daemon.python, env, opts.cwd);
+    python = (await resolvePython(host.daemon.python, (name) => lookPath(name, env['PATH'] ?? ''), probePython(env))).path;
   } catch (err) {
     throw new EngineRefusal(`${(err as Error).message} (config ${set.hostPath})`, ENGINE_EXIT.NEEDS_OPERATOR, { cause: err });
   }
@@ -440,7 +440,7 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
   // the directory of the pf a step calls (Go selfDir: the daemon WAS pf; the station is not): `pf` on its PATH, the
   // link itself (never its target: a linked pf under test stays <bin>/pf)
   const pf = await lookPath('pf', env['PATH'] ?? '');
-  const pfDir = pf !== null && isAbsolute(pf) ? dirname(pf) : '';
+  const pfDir = pf !== null ? dirname(pf) : '';
   await mkdir(dataDir, { recursive: true, mode: 0o755 });
   const st = new Station(opts, set, socket, dataDir, python, pfDir, build, maxConcurrent);
   await st.assembleCells();

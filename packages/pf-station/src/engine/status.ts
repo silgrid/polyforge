@@ -14,6 +14,7 @@ import { version } from '@polyforge/pf-cli/kernel';
 import { durationString } from '@polyforge/pf-core/aihub';
 import { ERROR_CODES, cli, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { environ } from '@polyforge/pf-core/exec';
 import { DefaultDriverStall } from '@polyforge/pf-engine/observe';
 import { envNames } from '@polyforge/pf-engine/runtime/proc';
 import { fillDefaults } from '@polyforge/pf-engine/supervise';
@@ -71,11 +72,6 @@ function supervisionStatus(c: CellEngine): cliTypes.SupervisionStatus {
   let stallNs = c.live.getStallWindow();
   if (stallNs === 0n) stallNs = BigInt(DefaultDriverStall) * 1_000_000n;
   return { step_timeout: durationString(BigInt(Math.round(stepMs * 1e6))), stall_window: durationString(stallNs) };
-}
-
-/** The station's environment as Go's os.Environ() lines. */
-function environ(env: Readonly<Record<string, string | undefined>>): string[] {
-  return Object.entries(env).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${v}`);
 }
 
 /** The Cell's harness settings for the injected GET /status?harnesses=1 provider. */

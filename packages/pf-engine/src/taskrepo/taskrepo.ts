@@ -15,7 +15,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fsp from 'node:fs/promises';
-import * as path from 'node:path';
+import { environ, envObject, lookPath, startErrorText } from '@polyforge/pf-core/exec';
 
 /** readTimeout bounds one git read (ms). */
 const readTimeoutMs = 10_000;
@@ -222,33 +222,9 @@ async function startFailure(file: string, dir: string, err: unknown): Promise<Er
   return startError(file, err);
 }
 
-/** startError is Go's Start failure text for the executable file. */
+/** startError is Go's Start failure for the executable file (startErrorText). */
 function startError(file: string, err: unknown): Error {
-  const e = err as NodeJS.ErrnoException;
-  if (e?.code === 'ENOENT') return new Error(`fork/exec ${file}: no such file or directory`, { cause: err });
-  if (e?.code === 'EACCES') return new Error(`fork/exec ${file}: permission denied`, { cause: err });
-  return err instanceof Error ? err : new Error(String(err));
-}
-
-/** envObject turns a Go-style environment into node's object form (a later duplicate wins, as os/exec reads it). */
-export function envObject(env: readonly string[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const kv of env) {
-    const i = kv.indexOf('=');
-    // os/exec keeps an entry without '=' as its own key; node cannot pass one
-    if (i <= 0) continue;
-    out[kv.slice(0, i)] = kv.slice(i + 1);
-  }
-  return out;
-}
-
-/** environ answers the process environment as Go's os.Environ list. */
-export function environ(): string[] {
-  const out: string[] = [];
-  for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined) out.push(k + '=' + v);
-  }
-  return out;
+  return new Error(startErrorText(file, err), { cause: err });
 }
 
 /**
@@ -277,41 +253,18 @@ function envFor(base: readonly string[] | null): string[] {
   return out;
 }
 
-/** resolveGit is lookPath('git', env), falling back to the process PATH as exec.Command does; an Error when neither has one. */
-async function resolveGit(envList: readonly string[]): Promise<string | Error> {
-  const p = await lookPath('git', envList);
-  if (p !== 'git') return p;
-  // exec.Command("git") searches the process's own PATH
-  const found = await searchPath('git', process.env.PATH ?? '');
-  return found ?? new Error('exec: "git": executable file not found in $PATH');
-}
-
 /**
- * lookPath answers the first executable regular file named name in an
- * absolute directory of env's PATH (its last PATH= entry, as exec reads a
- * duplicated name), else name.
+ * resolveGit is the first executable regular file named git in an absolute directory of env's PATH (its last PATH=
+ * entry, as exec reads a duplicated name), else the git on the process's PATH as exec.Command("git") finds it; an
+ * Error when neither has one.
  */
-async function lookPath(name: string, envList: readonly string[]): Promise<string> {
+async function resolveGit(envList: readonly string[]): Promise<string | Error> {
   let p = '';
   for (const kv of envList) {
     if (kv.startsWith('PATH=')) p = kv.slice(5);
   }
-  return (await searchPath(name, p)) ?? name;
-}
-
-async function searchPath(name: string, pathList: string): Promise<string | null> {
-  if (pathList === '') return null;
-  for (const d of pathList.split(':')) {
-    if (!path.isAbsolute(d)) continue;
-    const p = path.join(d, name);
-    try {
-      const st = await fsp.stat(p);
-      if (st.isFile() && (st.mode & 0o111) !== 0) return p;
-    } catch {
-      // not here
-    }
-  }
-  return null;
+  const found = (await lookPath('git', p)) ?? (await lookPath('git', process.env.PATH ?? ''));
+  return found ?? new Error('exec: "git": executable file not found in $PATH');
 }
 
 /** Runs one hardened git read in dir and answers its stdout (rejecting with an error naming git's stderr when it fails). */

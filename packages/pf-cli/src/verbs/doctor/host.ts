@@ -11,12 +11,10 @@
 //   - "audit tools": the dependency-audit gate's tools on PATH, warn at most.
 
 import { lstatSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { minPythonString, resolvePython, type PythonProbe } from '@polyforge/pf-core/config';
 import { commit, version } from '../../kernel/version.ts';
 import { docChAuditTools, docChBuild, docChDevNull, docChPython, type DoctorCheck } from './report.ts';
 import { goModeString, PathError } from './gofs.ts';
-import { runProc } from './proc.ts';
-import { goQuote } from '../../kernel/gostd.ts';
 
 // ---- pf build ----------------------------------------------------------------
 
@@ -27,81 +25,16 @@ export function buildCheck(v = version, c = commit): DoctorCheck {
 
 // ---- python3 -------------------------------------------------------------------
 
-/** MinPython: the oldest interpreter the step scripts support. */
-export const MinPython: readonly [number, number] = [3, 9];
-export const minPythonString = (): string => `${MinPython[0]}.${MinPython[1]}`;
-export const PythonSourceConfig = '[daemon] python';
-export const PythonSourcePath = 'python3 on PATH';
-
-/** A resolved interpreter (Go PythonInterp). */
-export interface PythonInterp {
-  path: string;
-  version: string;
-  source: string;
-}
-
-/** A PATH lookup (Go exec.LookPath): the path, or an Error. */
-export type LookPath = (name: string) => string | Error;
-/** A version question (Go ProbePython): the version text, or an Error. */
-export type ProbePython = (path: string) => Promise<string | Error>;
-
-const pythonProbeScript = "import sys; print('%d.%d.%d' % tuple(sys.version_info[:3]))";
-
-/** Go ProbePython: asks the interpreter at path for its version (-I, 10 s bound). */
-export function probePythonWith(env: readonly string[], selfPath: string): ProbePython {
-  return async (path) => {
-    const r = await runProc(path, ['-I', '-c', pythonProbeScript], { dir: '', env, timeoutMs: 10_000, selfPath });
-    if (r.err !== '') {
-      let msg = r.stderr.trim();
-      if (msg === '') msg = r.err;
-      return new Error(`${path} does not answer its version: ${msg}`);
-    }
-    return r.stdout.trim();
-  };
-}
-
-/** parsePythonVersion: "<major>.<minor>[.<micro>]". */
-function parsePythonVersion(v: string): [number, number] | null {
-  const parts = v.split('.');
-  if (parts.length < 2 || parts.length > 3) return null;
-  const nums: number[] = [];
-  for (const p of parts) {
-    // strconv.Atoi: an optional sign, then decimal digits
-    if (!/^[+-]?[0-9]+$/.test(p)) return null;
-    const n = Number(p);
-    if (!Number.isSafeInteger(n) || n < 0) return null;
-    nums.push(n);
-  }
-  return [nums[0]!, nums[1]!];
-}
-
-/** Go ResolvePython: configured ([daemon] python, "" = unset), else python3 on PATH, its version at least MinPython. */
-export async function resolvePython(configured: string, lookPath: LookPath, probe: ProbePython): Promise<PythonInterp | Error> {
-  const inp: PythonInterp = { path: configured, version: '', source: PythonSourceConfig };
-  const remedy = `install Python >= ${minPythonString()}, or point [daemon] python at one (\`pf config set python <absolute path>\`)`;
-  if (configured === '') {
-    inp.source = PythonSourcePath;
-    const p = lookPath('python3');
-    if (p instanceof Error) return new Error(`python3 is not on PATH (the workflow step scripts run under it): ${remedy}`);
-    inp.path = isAbsolute(p) ? p : resolve(p);
-  }
-  const v = await probe(inp.path);
-  if (v instanceof Error) return new Error(`${inp.source} ${inp.path}: ${v.message}: ${remedy}`);
-  inp.version = v;
-  const mm = parsePythonVersion(v);
-  if (mm === null) return new Error(`${inp.source} ${inp.path} answered ${goQuote(v)}, not a Python version: ${remedy}`);
-  const [major, minor] = mm;
-  if (major < MinPython[0] || (major === MinPython[0] && minor < MinPython[1])) {
-    return new Error(`${inp.source} ${inp.path} is Python ${v}, older than ${minPythonString()} (the workflow step scripts need ${minPythonString()} or newer): ${remedy}`);
-  }
-  return inp;
-}
+/** A PATH lookup (Go exec.LookPath): the path, or null. */
+export type LookPath = (name: string) => string | null;
 
 /** Go pythonCheck: pass naming the interpreter's path, version and source; fail naming why and the remedy. */
-export async function pythonCheck(configured: string, lookPath: LookPath, probe: ProbePython): Promise<DoctorCheck> {
-  const r = await resolvePython(configured, lookPath, probe);
-  if (r instanceof Error) {
-    return { name: docChPython, status: 'fail', detail: `${r.message} — the daemon refuses to start without it (PF_PYTHON, the workflow step scripts' interpreter)` };
+export async function pythonCheck(configured: string, lookPath: LookPath, probe: PythonProbe): Promise<DoctorCheck> {
+  let r;
+  try {
+    r = await resolvePython(configured, lookPath, probe);
+  } catch (err) {
+    return { name: docChPython, status: 'fail', detail: `${(err as Error).message} — the daemon refuses to start without it (PF_PYTHON, the workflow step scripts' interpreter)` };
   }
   return { name: docChPython, status: 'pass', detail: `Python ${r.version} at ${r.path} (${r.source}; the step scripts need >= ${minPythonString()})` };
 }
@@ -176,7 +109,7 @@ const auditToolHints: Record<string, string> = {
 export function auditToolsCheck(lookPath: LookPath): DoctorCheck {
   const missing: string[] = [];
   for (const tool of auditToolOrder) {
-    if (lookPath(tool) instanceof Error) missing.push(`${tool} — ${auditToolHints[tool]}`);
+    if (lookPath(tool) === null) missing.push(`${tool} — ${auditToolHints[tool]}`);
   }
   if (missing.length === 0) {
     return { name: docChAuditTools, status: 'pass', detail: "the dependency-audit gate's tools are on PATH: " + auditToolOrder.join(', ') };
