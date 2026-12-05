@@ -448,7 +448,7 @@ test('indeterminate writes are distinguished and never retried, including a time
     const request = { method: 'POST', body: { to: peer, text: sent.text }, messageKey: randomUUID() };
     const res = await f.raw(at(api), request);
     assert.equal(res.status, 502);
-    assert.deepEqual(res.body, { error: '无法确认消息是否已发送，请刷新核对。', outcomeUnknown: true });
+    assert.deepEqual(res.body, { error: '无法确认消息是否已发送，请刷新核对。', ok: false, outcome: 'unknown' });
     assert.deepEqual(await f.raw(at(api), request), res);
   }
   assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'), failures.map(() => sendArgs(peer, sent.text)));
@@ -485,7 +485,7 @@ test('logout after dispatch hides the raw receipt and reports unknown to the rev
   await f.release('release-send');
   const outcome = await pending;
   assert.equal(outcome.status, 401);
-  assert.deepEqual(outcome.body, { error: '主机登录已失效，请重新登录。', outcomeUnknown: true });
+  assert.deepEqual(outcome.body, { error: '主机登录已失效，请重新登录。', ok: false, outcome: 'unknown' });
   assert.deepEqual((await f.calls()).filter(args => args[1] === 'send'), [sendArgs(peer, sent.text)]);
 });
 
@@ -528,12 +528,12 @@ test('groups: the owner creates one with fixed argv, and an AIHub without groups
   assert.equal((await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [owner] } })).status, 400);
   await f.replies({ 'group-create': refuse('CORE-404', 'user "ghost" is not a human user') });
   assert.deepEqual(await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: ['ghost'] } }),
-    { status: 502, body: { error: 'CORE-404: user "ghost" is not a human user' } });
+    { status: 404, body: { error: 'CORE-404: user "ghost" is not a human user', code: 'CORE-404', ok: false, outcome: 'refused' } });
   for (const reply of [json({ ...created, created_by: peer }), json({ ok: true }), { kind: 'timeout' }]) {
     await f.replies({ 'group-create': reply });
     const unknown = await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } });
     assert.equal(unknown.status, 502);
-    assert.equal(unknown.body.outcomeUnknown, true);
+    assert.equal(unknown.body.outcome, 'unknown');
   }
 });
 
