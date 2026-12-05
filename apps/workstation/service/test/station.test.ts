@@ -2486,7 +2486,7 @@ test('the workflow list and the registry routes (public workflows, installs, the
   const list = `/api/workflows?${ws}`;
   const registry = ['/api/public-workflows/notes?profile=cell-a', '/api/public-workflows/notes/versions/1?profile=cell-a',
     '/api/workflow-installs?profile=cell-a&project=app', '/api/workflow-installs/plan?profile=cell-a&project=app&name=notes',
-    `/api/workflow-migrations?${ws}&lane=notes&profile=cell-a`];
+    `/api/workflow-migrations?${ws}&lane=notes&profile=cell-a`, '/api/workflow-confirmations?profile=cell-a&wi=wi_1'];
   for (const path of [list, ...registry]) {
     const anonymous = await raw(path);
     assert.equal(anonymous.status, 401, path);
