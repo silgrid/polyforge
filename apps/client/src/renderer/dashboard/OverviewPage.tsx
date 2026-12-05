@@ -1,9 +1,10 @@
-// 运行态势 (design v2 §4): the numbers dev.30 can count, a placeholder for each one it cannot yet, 异常汇总, 需要关注 (one
-// row per work item, the host's order) and 项目分布 — or, 只看我的, my numbers and 我的执行.
+// 运行态势 (design v2 §4): the numbers it can count — dev.31 adds the live view's: the slots in use (an admin's), the whole
+// fleet's questions and the rate-limited jobs —, a placeholder for each one it cannot yet, 异常汇总, 需要关注 (one row per
+// work item, the host's order) and 项目分布 — or, 只看我的, my numbers and 我的执行.
 import type { ReactNode } from 'react';
 import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '@polyforge/shared';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
-import { countText, later, machineLabel, reasonLabels, sinceText, spanText } from './model.ts';
+import { countText, later, machineLabel, reasonLabels, sinceText, spanText, stepText } from './model.ts';
 import type { ActiveTag, Later } from './model.ts';
 import { ItemName, LaterValue, SettingsJump, Tag } from './parts.tsx';
 import { NoProjects } from './ProjectsPage.tsx';
@@ -35,7 +36,7 @@ function Metric({ label, value, caption, later: comes, laterWhat, to, tone }: {
   </section>;
 }
 
-const reasonTone = { awaiting: 'amber', stale: 'red', blocked: 'red', paused: 'neutral' } as const;
+const reasonTone = { awaiting: 'amber', stale: 'red', blocked: 'red', throttled: 'red', awaitingElsewhere: 'amber', paused: 'neutral' } as const;
 
 /** 需要关注: one row per work item with all its reasons; 本机待答 offers 「去答复 ›」. */
 function Attention({ overview, onItem, onAnswer, onMore }: Pick<Props, 'overview' | 'onItem' | 'onAnswer'> & { onMore: () => void }) {
@@ -45,7 +46,7 @@ function Attention({ overview, onItem, onAnswer, onMore }: Pick<Props, 'overview
     {attention.length ? <ul className="dash-rows">{attention.map((row: AttentionRow) => <li key={row.id}>
       <button type="button" className="dash-row" onClick={() => onItem(row)}>
         <span className="dash-row-main"><span className="dash-row-name"><ItemName row={row} /></span>
-          <small>{[row.project, machineLabel(row), row.local?.step && stepLabel(row.local.step)].filter(Boolean).join(' · ')}</small></span>
+          <small>{[row.project, machineLabel(row), row.live && stepText(row.live, stepLabel)].filter(Boolean).join(' · ')}</small></span>
         <span className="dash-row-tags">{row.reasons.map(reason => <Tag key={reason} tone={reasonTone[reason]}>{reasonLabels[reason]}</Tag>)}</span>
       </button>
       {row.reasons.includes('awaiting') && <button type="button" className="dash-link dash-answer" onClick={() => onAnswer(row.id)}>去答复 ›</button>}
@@ -94,19 +95,29 @@ function Recent({ rows, now, onItem }: { rows: Row[]; now: number; onItem: (row:
   </section>;
 }
 
+/** The words of a number the live view gives, when the AIHub has none (it predates the view). */
+const liveMissing = '此 AIHub 版本不提供';
+
 export function OverviewPage({ overview, aihub, now, onActive, onItem, onAnswer }: Props) {
-  const { counts, me, stale, queueWait } = overview;
+  const { counts, me, stale, queueWait, slots } = overview;
   const capped = (status: DashboardStatus) => counts.capped.includes(status);
   const admin = Boolean(me?.admin && !me.projectScope);
   const onMore = () => onActive('running');
+  const unsupported = overview.live === 'unsupported';
+  // 等待答复: this host's and, from the live view, every other machine's (both known: one number)
+  const awaiting = counts.awaitingLocal !== null && counts.awaitingElsewhere !== null ? counts.awaitingLocal + counts.awaitingElsewhere : counts.awaitingLocal;
+  const awaitingCaption = counts.awaitingElsewhere !== null ? `本机 ${countText(counts.awaitingLocal)} · 他机 ${counts.awaitingElsewhere}`
+    : `本机待答${unsupported ? `；他机待答${liveMissing}` : ''}`;
+  const toAwaiting = awaiting ? () => onActive('running', { kind: 'awaiting' }) : undefined;
+  const throttled = <Metric label="限流中" value={countText(counts.throttled)} caption={unsupported ? liveMissing : '当前派发在等限流退避'}
+    tone={counts.throttled ? 'red' : undefined} to={counts.throttled ? () => onActive('running', { kind: 'throttled' }) : undefined} />;
   if (overview.lens === 'mine') {
     return <div className="dash-overview">
       <div className="dash-metrics" data-count="6">
         <Metric label="我的运行中" value={countText(counts.running, capped('running'))} caption="我提的、指派给我的、我的机器跑的"
           to={() => onActive('running')} />
         <Metric label="我的排队" value={countText(counts.queued, capped('queued'))} caption="可执行、等待认领" to={() => onActive('queued')} />
-        <Metric label="待我答复" value={countText(counts.awaitingLocal)} caption="本机待答" later={later.fleetAwaiting} laterWhat="他机待答"
-          tone={counts.awaitingLocal ? 'amber' : undefined} />
+        <Metric label="待我答复" value={countText(awaiting)} caption={awaitingCaption} tone={awaiting ? 'amber' : undefined} to={toAwaiting} />
         <Metric label="我的受阻 · 暂停" value={`${countText(counts.blocked, capped('blocked'))} · ${countText(counts.paused, capped('paused'))}`}
           caption="需要我处理或续跑" to={() => onActive('blocked')} />
         <Metric label="我的今日成本" later={later.cost} />
@@ -120,15 +131,16 @@ export function OverviewPage({ overview, aihub, now, onActive, onItem, onAnswer 
   }
   return <div className="dash-overview">
     <div className="dash-metrics" data-count="8">
-      <Metric label="运行中" value={countText(counts.running, capped('running'))} caption={admin ? '运行中的工单' : '运行中（你可读的项目）'}
-        later={later.slots} laterWhat="已用 / 总槽位" to={() => onActive('running')} />
+      <Metric label="运行中" value={countText(counts.running, capped('running'))} caption={admin ? slots
+        ? `已用 / 总槽位 ${slots.busy}/${slots.max}${slots.staleJobs ? ` · 失联机器另持有 ${slots.staleJobs} 张` : ''}`
+        : `运行中的工单${unsupported ? `；槽位${liveMissing}` : ''}` : '运行中（你可读的项目）· 槽位仅 AIHub 管理员可见'}
+        to={() => onActive('running')} />
       <Metric label="排队深度" value={countText(counts.queued, capped('queued'))} caption="可执行、等待认领" to={() => onActive('queued')} />
       <Metric label="排队已等待" value={queueWait ? `p50 ${spanText(queueWait.p50)}` : '—'}
         caption={queueWait ? `p95 ${spanText(queueWait.p95)} · 按进入排队的时间近似` : counts.queued === 0 ? '当前没有排队的工单' : undefined} />
       <Metric label="每小时吞吐" later={later.throughput} />
       <Metric label="成功率" later={later.successRate} />
-      <Metric label="等待答复" value={countText(counts.awaitingLocal)} caption="本机待答" later={later.fleetAwaiting} laterWhat="全队待答"
-        tone={counts.awaitingLocal ? 'amber' : undefined} />
+      <Metric label="等待答复" value={countText(awaiting)} caption={awaitingCaption} tone={awaiting ? 'amber' : undefined} to={toAwaiting} />
       <Metric label="今日 token" later={later.tokens} />
       <Metric label="今日成本" later={later.cost} />
     </div>
@@ -141,7 +153,7 @@ export function OverviewPage({ overview, aihub, now, onActive, onItem, onAnswer 
           caption={stale ? `心跳超时 · 持有 ${stale.items.length} 张` : undefined}
           to={stale?.items.length ? () => onActive('running', { kind: 'stale' }) : undefined} />
           : <Metric label="机器失联" value="—" caption="仅 AIHub 管理员可见" />}
-        <Metric label="限流中" later={later.throttled} />
+        {throttled}
       </div>
     </section>
     <div className="dash-columns">
