@@ -608,8 +608,10 @@ copy one off the server to keep it longer.
 
 `pf projects delete <id-or-name> [--yes]` (`DELETE /api/v1/projects/{id}`,
 admin only) hard-deletes a project and everything it owns — work items, events,
-comments, dependency edges, memories, memberships, revoked project-scoped api keys and
-the per-WI bare git repos on the server — in one transaction. It is refused
+comments, dependency edges, memories, memberships, its workflow installs and
+project workflows (with every version; a workflow widened to global stays),
+revoked project-scoped api keys and the per-WI bare git repos on the server —
+in one transaction. It is refused
 (CORE-409) while any work item is not terminal (wrapped|failed|canceled) or any
 unrevoked api key is scoped to the project; an admin key scoped to another
 project is refused (AUTH-403), an unknown project answers CORE-404. The
