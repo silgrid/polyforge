@@ -850,19 +850,19 @@ export const materializeMarkerRel = 'sync/materialized.json';
 /** Go: assembleStepPrompt — the six fixed parts in order, or a resume's short forms. */
 export function assembleStepPrompt(p: PromptParts): string {
   // a resume restates its verified pi capability and, when it changed, its access
-  const piCapability = (p.piCapability ?? '') + (p.accessChanged ? accessRestatement(p.access) : '');
+  const restated = (p.piCapability ?? '') + (p.accessChanged ? accessRestatement(p.access) : '');
   if (p.shortMessageResume) {
     // the owner's words continue the conversation they were written to: exactly what a live delivery sends — and
     // the params that changed since, when any did
     const parts: string[] = [];
     const s = paramsChangedSection(p.paramsChanged);
     if (s !== '') parts.push(s);
-    if (piCapability !== '') parts.push(piCapability);
+    if (restated !== '') parts.push(restated);
     if (parts.length === 0) return renderOwnerMessages(p.ownerMessages);
     return renderOwnerMessages(p.ownerMessages) + '\n' + parts.join('\n');
   }
   if (p.shortEwrResume) {
-    return ewrResumeReminder(p) + continuationPart({ ownerMessages: p.ownerMessages ?? null, paramsChanged: p.paramsChanged ?? null }) + piCapability;
+    return ewrResumeReminder(p) + continuationPart({ ownerMessages: p.ownerMessages ?? null, paramsChanged: p.paramsChanged ?? null }) + restated;
   }
   let b = '';
   // 1. the dispatch
@@ -885,8 +885,9 @@ export function assembleStepPrompt(p: PromptParts): string {
   b += p.skill ?? '';
   // 6. the continuation
   b += continuationPart(p);
-  // a resume of a pi dispatch that carries the sub-agent rules also restates its verified capability
-  b += piCapability;
+  // a resume of a pi dispatch that carries the sub-agent rules also restates its verified capability (and a changed
+  // access)
+  b += restated;
   return b;
 }
 
