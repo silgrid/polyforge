@@ -2843,3 +2843,49 @@ Rolling back:
 - A dev.30 host reading a dev.31 AIHub ignores `lane_pin` on a work item
   (an unknown field); what it does with a work item pinned to a public
   workflow is the host's (its own section).
+
+## v0.3.0, a container engine on the host: Kiri on demand, run as root through the image's engine gate (polyforge#286, dev.31)
+
+Settings › 主机 › 开发环境 gains 容器引擎. Switched on, the host downloads
+Kiri's Debian package (`kiri_0.3.0_<amd64|arm64>.deb` from Kiri's GitHub
+release, pinned by size and sha256 in
+`apps/workstation/service/container-engine-install.ts`; a download that
+differs is refused), keeps four of its files — the engine, `kiri-init`,
+the docker CLI and buildx — in `station/containers/bin/0.3.0/`, links
+`~/.local/bin/docker` and `~/.docker/cli-plugins/docker-buildx` there
+(only where nothing else is), and the Bundle launcher runs the engine as
+its fifth component: crash restarts with backoff, a stop with every
+Bundle switch and a start by the release that runs next, the switch kept
+in `station/containers/engine.json`. Terminals and agents, work-item
+steps included, then use `docker` and `docker buildx` against
+`/var/run/docker.sock`. Switched off, the engine and its containers stop;
+images, volumes and layers stay in `station/containers/` (root's, `0700`).
+
+The engine runs as root, everything else in the host container as the
+host user, so the host image now carries a root gate,
+`/opt/polyforge/bootstrap/engine-gate.mjs`. `enter-station.sh` starts it,
+before it drops root, only in a privileged container started as root with
+`PF_STATION_USER` (`0:0` included). Its socket
+`/run/polyforge/engine.sock` is the host user's (`0600`); it runs nothing
+but `station/containers/bin/<version>/kiri daemon` with fixed arguments
+and environment, one engine at a time. The engine therefore needs the
+dev.31 host image and a privileged host container. On an older image the
+setting says 「主机镜像太旧，没有运行容器引擎所需的组件…」; in a container
+that is not privileged it says 「主机容器没有以特权方式启动…」; either way
+the switch cannot be turned on and nothing else changes.
+
+Privileged means the host container holds every kernel capability and
+device: root in it, and the host user and its agents through the engine
+socket, can control the machine that runs it (on a Mac, Kiri's VM). The
+default bridge network (and `-p`) needs the kernel to load nftables'
+masquerade module; on a server that disabled module loading
+(`/proc/sys/kernel/modprobe` empty) only `--network host` and
+`--network none` work, and buildx's `docker-container` builder takes
+`--driver-opt network=host`.
+
+Rollback to dev.30: a dev.30 Bundle on the new image leaves the gate
+idle — its launcher has no `containers` command and never reads
+`station/containers/` — so the engine does not run and its data stays on
+the volume; back on dev.31 with the switch still on, the engine starts
+again with it. A dev.31 Bundle on an image before dev.31 has no gate and
+shows the image message above.
