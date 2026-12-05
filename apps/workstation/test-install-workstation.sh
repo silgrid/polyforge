@@ -291,7 +291,31 @@ real_scenario() {
     grep -Fxq "PF_STATION_ORIGIN=https://office.example.com:$mv_port" || real_fail 'S7 the station origin'
   [[ $(< "$mv/data/station/kept") == 'station content' && $(< "$mv/ws/kept") == 'workspace content' ]] || real_fail 'S7 data kept'
   grep -q "\"current\":{[^}]*\"id\":\"$(< "$dir/release2")\"" "$mv/data/station/components/selection.json" || real_fail 'S7 release 2'
-  printf 'PASS: real Docker %s (%s): download/offline package, zstd load, IDs in the override, rerun, --upgrade, offline revert and exit 10, two images kept, IPv6 host, HTTP moved to HTTPS\n' \
+  # S8 several hosts on one server (README: 同一台服务器上的多台主机): a second host on the first one's port is refused
+  # before anything changes; on its own port it runs beside the first; a stopped host's port is refused too.
+  local first second two=$dir/two three=$dir/three two_port=$((port + 3))
+  first=${lnx}pf-station-$(printf '%s' "$data" | sha256sum | cut -c1-24)
+  second=${lnx}pf-station-$(printf '%s' "$two/data" | sha256sum | cut -c1-24)
+  # nothing_of PROJECT: Docker has no container, network or volume of it.
+  nothing_of() {
+    [[ -z $(docker ps -aq --filter "label=com.docker.compose.project=$1")$(docker network ls -q --filter "label=com.docker.compose.project=$1")$(docker volume ls -q --filter "label=com.docker.compose.project=$1") ]]
+  }
+  run_real 1 2 --scheme https --host localhost --port "$port" --bind 127.0.0.1 --data-dir "$two/data" --workspace-dir "$two/ws"
+  has "端口 $port 已被 Compose 项目 $first 的容器"
+  if [[ -e $two ]] || ! nothing_of "$second"; then real_fail 'S8 a refused port changed something'; fi
+  run_real 0 2 --scheme https --host localhost --port "$two_port" --bind 127.0.0.1 --data-dir "$two/data" --workspace-dir "$two/ws"
+  project=$second
+  [[ $(docker port "$(service caddy)" 443/tcp) == "127.0.0.1:$two_port" ]] || real_fail 'S8 the second host publishes its own port'
+  project=$first
+  [[ -n $(service station) && $(docker port "$(service caddy)" 443/tcp) == "127.0.0.1:$port" ]] || real_fail 'S8 the first host runs on'
+  # shellcheck disable=SC2046 # container IDs
+  docker stop --time 5 $(docker ps -q --filter "label=com.docker.compose.project=$first") > /dev/null
+  run_real 1 2 --scheme https --host localhost --port "$port" --bind 127.0.0.1 --data-dir "$three/data" --workspace-dir "$three/ws"
+  has "端口 $port 已被 Compose 项目 $first 的容器"
+  if [[ -e $three ]] || ! nothing_of "${lnx}pf-station-$(printf '%s' "$three/data" | sha256sum | cut -c1-24)"; then
+    real_fail 'S8 a stopped host'"'"'s refused port changed something'
+  fi
+  printf 'PASS: real Docker %s (%s): download/offline package, zstd load, IDs in the override, rerun, --upgrade, offline revert and exit 10, two images kept, IPv6 host, HTTP moved to HTTPS, two hosts on one server and a taken port refused\n' \
     "$(docker version --format '{{.Server.Version}}')" "$mode"
 }
 # real_cleanup DIR: every Docker object of the test (DinD engines included), then DIR.
