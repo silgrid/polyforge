@@ -75,7 +75,7 @@ registration.
      `rewind --to collect`; the owner gives up the batch → `cancel`. Each `--per-owner
      <the reply's at>`.
    - **2** — not judged (a clone missing, git or gh unreachable, an item not in the batch,
-     the deadline): wait one minute and run 2 again, at most twice more; still 2 → hand off
+     the deadline): run 2 again at once, at most twice more; still 2 → hand off
      `blocked` with the script's `summary`. An item the script refuses as not in the
      batch is not an environment problem: `pf step ask` the owner with the refusal.
 

@@ -25,7 +25,7 @@ import { mkdir, readFile, readdir, rm, stat, unlink, utimes } from 'node:fs/prom
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import type { Config } from '../state/index.ts';
 import { PiDispatchError, PiReasonResources } from './picompat.ts';
 import { stepAgentAssets } from './stepagentassets.ts';
@@ -95,15 +95,11 @@ export class StepAgentDirError extends PfError {
   readonly err: unknown;
 
   constructor(dir: string, err: unknown) {
-    super('', `runtime: the dedicated step agent directory ${dir} could not be synced from the operator agent dir — the spawn is refused rather than run degraded: ${errText(err)}`, undefined, { cause: err });
+    super('', `runtime: the dedicated step agent directory ${dir} could not be synced from the operator agent dir — the spawn is refused rather than run degraded: ${errorText(err)}`, undefined, { cause: err });
     this.name = 'StepAgentDirError';
     this.dir = dir;
     this.err = err;
   }
-}
-
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /**

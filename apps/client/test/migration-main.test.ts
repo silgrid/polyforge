@@ -20,7 +20,7 @@ import { gzipSync } from 'node:zlib';
 import ssh2 from 'ssh2';
 import { CLIENT_MIGRATION } from '../src/shared/client-app-bridge.ts';
 import type { MigrationRelayResult, SshTarget } from '../src/shared/client-app-bridge.ts';
-import { KIT_LIMIT, Migrations, registerMigration } from '../src/main/migration.ts';
+import { INSTALL_KIT_SCRIPT, KIT_LIMIT, Migrations, registerMigration } from '../src/main/migration.ts';
 import type { MigrationHost, MigrationRegistration } from '../src/main/migration.ts';
 import {
   holdsManifest, LocalMigration, parseContainers, parsePackages, PS_FORMAT, pumpJob, tarFile,
@@ -29,6 +29,7 @@ import type { LocalMigrationDeps, PumpJobs } from '../src/main/migration-pump.ts
 import { REFUSED } from '../src/main/remote-install.ts';
 import { newEd25519Key, SshStore } from '../src/main/ssh-identity.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
+import { installKitScript } from '../../workstation/service/migration-scripts.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-migration-main-')));
 test.after(() => rmSync(root, { recursive: true, force: true }));
@@ -451,8 +452,9 @@ async function main() {
       await send(file, start, size);
       return;
     }
-    const capture = argv[0] === 'sh' && !interactive;
-    const result = spawnSync(mapped[0], mapped.slice(1), { stdio: ['inherit', capture ? 'pipe' : 'inherit', 'inherit'] });
+    const capture = argv[0] === 'sh';
+    const result = spawnSync(mapped[0], mapped.slice(1), { stdio: ['inherit', capture ? 'pipe' : 'inherit', 'inherit'],
+      env: { ...process.env, HOME: path.join(fsRoot, 'root') } });
     if (capture) process.stdout.write(result.stdout.toString().split(fsRoot).join(''));
     process.exit(result.status ?? 1);
   }
@@ -753,6 +755,74 @@ test('engines: each socket that answers once, never Kiri\'s own; containers and 
   const mac = await world.local.packages({ engine: 'mac', path: file });
   assert.deepEqual(mac.ok && mac.packages.map(({ path, size }) => ({ path, size })), [{ path: file, size: pkg.length }]);
   await assert.rejects(world.local.packages({ engine: 'mac' }), { message: REFUSED });
+});
+
+test('installKit: this Mac\'s host\'s kit into a running container of this Mac\'s Docker, both skills directories; its refusals', { timeout: 60_000 }, async () => {
+  const world = pumpWorld();
+  world.engine('desktop');
+  writeFileSync(join(world.sock, 'desktop.sock'), '');
+  world.container('desktop', CID);
+  const kitTar = (files: Record<string, string>) => {
+    const parts: Buffer[] = [];
+    for (const [name, body] of Object.entries(files)) parts.push(ustar(name, Buffer.byteLength(body)), Buffer.from(body), pad(Buffer.byteLength(body)));
+    return gzipSync(Buffer.concat([...parts, Buffer.alloc(1024)]));
+  };
+  const kit = kitTar({ 'export-v02/SKILL.md': '---\nname: export-v02\n---\n', 'export-v02/export-v02.mjs': 'console.log(1);\n' });
+  let answers: { status: number; body: Buffer; headers: Record<string, string> }[] = [];
+  const downloads: string[] = [];
+  const local: MigrationHost = {
+    name: '本机主机', request: () => { throw new Error('no request'); },
+    download: async path => { downloads.push(path); return answers.shift()!; },
+    signIn: async () => ({ ok: true }),
+  };
+  const migrations = new Migrations({ host: hostId => hostId === 'local' ? local : undefined, hasLocal: true });
+  migrations.local = world.local;
+  const input = { engine: 'docker-desktop', container: CID };
+  const good = () => ({ status: 200, body: kit, headers: { 'x-kit-sha256': sha(kit) } });
+
+  answers = [good()];
+  assert.deepEqual(await migrations.installKit(shown, input),
+    { ok: true, installed: ['/root/.pi/agent/skills/export-v02', '/root/.claude/skills/export-v02'] });
+  const home = join(world.fake, 'desktop', 'c', CID, 'root', 'root');
+  for (const dir of ['.pi/agent/skills', '.claude/skills']) {
+    assert.equal(readFileSync(join(home, dir, 'export-v02', 'export-v02.mjs'), 'utf8'), 'console.log(1);\n');
+  }
+  assert.deepEqual(downloads, ['/api/migrations/kit']);
+  // docker -H <engine> exec -i <container> sh -c <the script>, the kit unpacked to a plain tar on its stdin.
+  assert.deepEqual(world.calls().find(call => call[1] === 'exec'), ['desktop', 'exec', '-i', CID, 'sh', '-c', INSTALL_KIT_SCRIPT]);
+
+  // Refused before anything runs: another page, an engine or a container it does not take.
+  await assert.rejects(migrations.installKit(hidden, input), { message: REFUSED });
+  await assert.rejects(migrations.installKit(shown, { engine: 'mac', container: CID }), { message: REFUSED });
+  await assert.rejects(migrations.installKit(shown, { engine: 'docker-desktop', container: 'ws' }), { message: REFUSED });
+  assert.deepEqual(await new Migrations({ host: () => undefined, hasLocal: false }).installKit(shown, input), { ok: false, code: 'no-local-host' });
+  // The kit does not match its X-Kit-SHA256, or the host has none.
+  answers = [{ ...good(), headers: { 'x-kit-sha256': 'e'.repeat(64) } }];
+  assert.deepEqual(await migrations.installKit(shown, input), { ok: false, code: 'kit-corrupt' });
+  const missing = { error: '目标主机没有导出工具，请先升级它。', ok: false, code: 'kit-missing' };
+  answers = [{ status: 404, body: Buffer.from(JSON.stringify(missing)), headers: {} }];
+  assert.deepEqual(await migrations.installKit(shown, input), { ok: false, code: 'host-error', status: 404, body: missing });
+  // A container that is gone or stopped.
+  answers = [good()];
+  assert.deepEqual(await migrations.installKit(shown, { ...input, container: '9'.repeat(64) }), { ok: false, code: 'container-missing' });
+  writeFileSync(join(world.fake, 'desktop', 'c', CID, 'stopped'), '');
+  answers = [good()];
+  assert.deepEqual(await migrations.installKit(shown, input), { ok: false, code: 'container-stopped' });
+  rmSync(join(world.fake, 'desktop', 'c', CID, 'stopped'));
+  // The script fails (Claude Code's directory cannot be made): the last stderr line, Pi's copy as it was.
+  writeFileSync(join(home, '.pi/agent/skills/export-v02/SKILL.md'), 'kept');
+  rmSync(join(home, '.claude'), { recursive: true });
+  writeFileSync(join(home, '.claude'), 'a file');
+  answers = [good()];
+  const failed = await migrations.installKit(shown, input);
+  assert.equal(failed.ok, false);
+  assert.equal(!failed.ok && failed.code, 'install-failed');
+  assert.match(!failed.ok && failed.detail || '', /mkdir/);
+  assert.equal(readFileSync(join(home, '.pi/agent/skills/export-v02/SKILL.md'), 'utf8'), 'kept');
+});
+
+test('the install-kit script is the service\'s byte for byte (two copies until the shared package lands)', () => {
+  assert.equal(INSTALL_KIT_SCRIPT, installKitScript);
 });
 
 // ---- Against this machine's Docker (opt in) ----

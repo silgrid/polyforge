@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runPf } from '../kernel/helpers.ts';
 import { renderStatus } from '../../src/verbs/exec/index.ts';
-import { fixed1, formatRFC3339, goV, sortStrings } from '../../src/verbs/exec/shared.ts';
+import { formatRFC3339, goV, sortStrings } from '../../src/verbs/exec/shared.ts';
 
 class Sink {
   chunks: Buffer[] = [];
@@ -93,11 +93,32 @@ test('task show: created/ended in RFC 3339 (no fraction, Z for a zero offset), w
   }
 });
 
-test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some job has one; display name, reload and tasks lines', { timeout: 10_000 }, () => {
+test('task show: a stuck attempt reads stuck:, a transient one failed: (G9FIX)', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'c5-show-'));
+  const st = await station(dir, {
+    'GET /profiles': '{"profiles":[],"index":[]}',
+    'GET /task/show/task_2': JSON.stringify({ id: 'task_2', spec: { project: 'p', max_duration_ns: 2_400_000_000_000, max_tokens: 1000000 }, state: 'completed',
+      created_at: '2026-12-04T00:00:00Z', ended_at: '2026-12-04T00:05:00Z', wall_consumed_ns: 300_000_000_000, tokens_consumed: 9, report: 'r',
+      attempts: [
+        { candidate: 'pi:p/glm', cause: 'upstream_transient', evidence: 'pi failed: exit status 1: 503' },
+        { candidate: 'pi:p/kimi', cause: 'model_hung', evidence: 'no token for 5m' },
+      ] }),
+  });
+  try {
+    const r = await pf(['task', 'show', 'task_2'], { PATH: process.env.PATH ?? '', HOME: dir, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: st.sock }, new Date());
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(r.stdout.includes('failed: pi:p/glm (upstream_transient): pi failed: exit status 1: 503\n'), r.stdout);
+    assert.ok(r.stdout.includes('stuck: pi:p/kimi (model_hung): no token for 5m\n'), r.stdout);
+  } finally {
+    st.server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some job has one; display name, reload and tasks lines; no model-health line (dev.30 D6)', { timeout: 10_000 }, () => {
   const w = new Sink();
   renderStatus(w, {
     machine_id: 'm1', display_name: 'box', auto: true, workspaces: ['/b', '/a'], queue: { pending: 0, running: 2, max_concurrent: 4 },
-    model_health: { window: { duration: '1h', from: 'f', to: 't' }, warnings: [{ model: 'glm', effort: 'high', step: 'fix', rule: 'r', model_deaths: 1, dispatches: 16, rate: 0.0625 }] },
     reload: { pending: ['a', 'b'], overridden: ['c'] },
     tasks: { running: 1, limit: 2, completed: 3, capped: 4, failed: 5, interrupted: 6 },
     jobs: [
@@ -106,8 +127,6 @@ test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some j
     ],
   });
   assert.equal(w.text(), 'daemon: m1 (box)  auto: on  max: 4  queue: 0 pending / 2 running\n' +
-    'model health: WARN glm:high step fix — 1 model death(s) / 16 dispatch(es), 6.2% (r)\n' +
-    'model health: see `pf ops models` for the full profile\n' +
     'reload: pending restart: a, b; overridden by flag: c\n' +
     'tasks: 1/2 running (completed 3, capped 4, failed 5, interrupted 6)\n' +
     'workspaces: /a, /b\n\n' +
@@ -115,10 +134,6 @@ test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some j
     '---------  -------  -------  -----  ---------  --------  --------  ---------  ---------  ---------------------  ---------------  ------\n' +
     'p#1        running  -        -      -          -         62:05     00:05      pi:x       retry in 2m: upstream  queued #2: gate  chat\n' +
     'wi_2       queued   -        -      -          -         -         -          -          retry in 7s            -                -\n');
-});
-
-test('fixed1 is fmt %.1f: an exact tie rounds to even (6.25 → 6.2, 0.75 → 0.8), everything else as toFixed', { timeout: 10_000 }, () => {
-  assert.deepEqual([6.25, 0.75, 0.25, 33.33333, 12.5, 0, 100, 2.35].map(fixed1), ['6.2', '0.8', '0.2', '33.3', '12.5', '0.0', '100.0', '2.4']);
 });
 
 test('formatRFC3339, goV, sortStrings: Go time.Format(RFC3339), fmt %v, sort.Strings', { timeout: 10_000 }, () => {

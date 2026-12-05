@@ -1,9 +1,10 @@
 // carries: apps/client/src/renderer/migration/*, apps/client/src/shared/migration-copy.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts
-// The sidebar's 「数据迁移」 page in a browser (no Mac bridge), against the fixture host's /api/migrations stub
-// (test/fixture.mjs createMigrations; design lanes/D29/MIGX-DESIGN/design.md appendix A.1): the five steps end to end,
-// every error sentence of §8, the transfer's states and its cancel, 「⋯ → 导入」 opening the page, a reload picking the
-// transfer up again, and the page at phone width. Desktop 1280 and 1440, phone 390. Screenshots go to PF_MIGX_SHOTS
-// when it is set (lanes/D29/MIGX-UI/shots).
+// The 「数据迁移」 page in a browser (no Mac bridge), against the fixture host's /api/migrations stub (test/fixture.mjs
+// createMigrations; design lanes/D29/MIGX-DESIGN/design.md appendix A.1): opened only from a workspace (its 「⋯ → 导入」,
+// or 添加工作空间's 「从旧环境导入数据」), never from the sidebar; the steps end to end with step ①'s guide for each old
+// environment, every error sentence of §8, the transfer's states and its cancel, 「把导出工具装进这个容器」, a reload
+// picking the transfer up again, and the page at phone width. Desktop 1280 and 1440, phone 390. Screenshots go to
+// PF_MIGX_SHOTS when it is set (lanes/D29/MIGX-UI/shots).
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -52,8 +53,12 @@ async function start(page: Page, migrations: Record<string, unknown> = {}, extra
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-async function openPanel(page: Page) {
-  await rail(page).getByRole('button', { name: copy.title, exact: true }).click();
+/** 「⋯ → 导入」 of `workspace`: the page's one entry from the sidebar. */
+async function openPanel(page: Page, workspace = 'work') {
+  const menu = `${workspace} 工作空间菜单`;
+  await rail(page).locator('.shell-directory-head').filter({ has: page.locator(`summary[aria-label="${menu}"]`) }).hover();
+  await rail(page).locator(`summary[aria-label="${menu}"]`).click();
+  await rail(page).getByRole('menu', { name: menu }).getByRole('menuitem', { name: '导入', exact: true }).click();
   await expect(panel(page).getByRole('heading', { name: copy.title, level: 1 })).toBeVisible();
 }
 
@@ -76,16 +81,21 @@ async function startTransfer(page: Page) {
 test.describe('desktop 1440', () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
-  test('a browser walks the five steps: the kit, this host only, a password login with the host key, the package, a same-machine copy, the import and its conversation', async ({ page }) => {
+  test('a browser walks the steps: into the entry\'s workspace, the kit, a password login with the host key, the package, a same-machine copy, the import and its conversation', async ({ page }) => {
     await start(page);
+    // No sidebar entry: the page opens from the workspace's 「⋯ → 导入」.
+    await expect(rail(page).getByRole('button', { name: copy.title, exact: true })).toHaveCount(0);
     await openPanel(page);
-    await expect(rail(page).getByRole('button', { name: copy.title, exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText(copy.title);
+    // 迁到: shown, not chosen — this host and the entry's workspace, with its free space from the host.
+    await expect(targetStep(page)).toContainText(copy.target.chosen(copy.target.current, 'work'));
+    await expect(targetStep(page)).toContainText(copy.target.free('812 GB'));
+    await expect(targetStep(page).getByRole('combobox')).toHaveCount(0);
     await shoot(page, 'web-1440-01-open');
 
     // ① The export tool of the target host with the sha256 it names, downloaded.
     await expect(exportStep(page)).toContainText(copy.export.from('127.0.0.1'));
-    await expect(exportStep(page).locator('code')).toHaveText('3e43dcb3'.repeat(8));
+    await expect(exportStep(page).locator('.migration-row code')).toHaveText('3e43dcb3'.repeat(8));
     const [download] = await Promise.all([page.waitForEvent('download'),
       exportStep(page).getByRole('button', { name: copy.export.download, exact: true }).click()]);
     expect(download.suggestedFilename()).toBe('export-v02-kit.tar.gz');
@@ -93,14 +103,7 @@ test.describe('desktop 1440', () => {
     await exportStep(page).getByRole('button', { name: copy.export.done, exact: true }).click();
     await expect(exportStep(page).getByRole('button', { name: copy.export.done })).toHaveCount(0);
 
-    // ② A browser's target is this host only; the workspace's free space comes from the host.
-    const host = targetStep(page).getByLabel(copy.target.host, { exact: true });
-    await expect(host.locator('option')).toHaveText([copy.target.current]);
-    await expect(targetStep(page)).toContainText(copy.target.webOnly);
-    await expect(targetStep(page).getByLabel(copy.target.workspace).locator('option')).toHaveText(['work']);
-    await expect(targetStep(page)).toContainText(copy.target.free('812 GB'));
-
-    // ③ 「本主机所在的机器」: a first connection shows the host key; a wrong password says so; the right one lists the containers.
+    // ② 「本主机所在的机器」: a first connection shows the host key; a wrong password says so; the right one lists the containers.
     await expect(sourceStep(page).getByLabel(copy.source.label).locator('option:not([disabled])'))
       .toHaveText([copy.source.thisMachine, copy.source.other]);
     await signInSource(page, 'wrong');
@@ -123,7 +126,7 @@ test.describe('desktop 1440', () => {
     await shoot(page, 'web-1440-03-package');
     await sourceStep(page).getByRole('button', { name: copy.source.start, exact: true }).click();
 
-    // ④ A same-machine copy: the line says so, the bar moves at each read, then the sha256 check.
+    // ③ A same-machine copy: the line says so, the bar moves at each read, then the sha256 check.
     await expect(transferStep(page)).toContainText(copy.transfer.sameHost);
     await expect(transferStep(page).getByRole('progressbar', { name: copy.transfer.progress })).toBeVisible();
     await expect(transferStep(page)).toContainText('/ 1.2 GB');
@@ -133,7 +136,7 @@ test.describe('desktop 1440', () => {
     await expect(transferStep(page)).toContainText('100%');
     await expect(transferStep(page).getByRole('button', { name: copy.transfer.cancel })).toHaveCount(0);
 
-    // ⑤ 导入: the host opens the import conversation; 「打开对话」 shows it on the conversation page.
+    // ④ 导入: the host opens the import conversation; 「打开对话」 shows it on the conversation page.
     await importStep(page).getByRole('button', { name: copy.import.run, exact: true }).click();
     const title = '导入 v0.2 数据 · 1a2b3c4d';
     await expect(importStep(page)).toContainText(copy.import.opened('fixture-host', title));
@@ -160,18 +163,80 @@ test.describe('desktop 1440', () => {
   test('「⋯ → 导入」 opens the page on this host and that workspace instead of a dialog', async ({ page }) => {
     await start(page, { hosts: { self: { name: 'fixture-host', workspaces: [{ path: '/fixture/work', name: 'work', free: 1e12 },
       { path: '/fixture/alpha', name: 'alpha', free: 2e11 }] } } });
-    await rail(page).locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="alpha 工作空间菜单"]') }).hover();
-    await rail(page).locator('summary[aria-label="alpha 工作空间菜单"]').click();
-    await rail(page).getByRole('menu', { name: 'alpha 工作空间菜单' }).getByRole('menuitem', { name: '导入', exact: true }).click();
-    await expect(panel(page)).toBeVisible();
+    await openPanel(page, 'alpha');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(targetStep(page).getByLabel(copy.target.workspace)).toHaveValue('/fixture/alpha');
+    await expect(targetStep(page)).toContainText(copy.target.chosen(copy.target.current, 'alpha'));
     await expect(targetStep(page)).toContainText(copy.target.free('186 GB'));
-    // The page left for a conversation and came back keeps the choice; 「⋯ → 导入」 of another workspace changes it.
-    await rail(page).locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') }).hover();
-    await rail(page).locator('summary[aria-label="work 工作空间菜单"]').click();
-    await rail(page).getByRole('menu', { name: 'work 工作空间菜单' }).getByRole('menuitem', { name: '导入', exact: true }).click();
-    await expect(targetStep(page).getByLabel(copy.target.workspace)).toHaveValue('/fixture/work');
+    // 「⋯ → 导入」 of another workspace changes it.
+    await openPanel(page, 'work');
+    await expect(targetStep(page)).toContainText(copy.target.chosen(copy.target.current, 'work'));
+    await expect(targetStep(page)).not.toContainText('alpha');
+  });
+
+  test('添加工作空间 with 「从旧环境导入数据」: the new workspace\'s page opens with it chosen; without the box the dialog shows its result', async ({ page }) => {
+    test.setTimeout(60_000);
+    await start(page);
+    await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+    const add = page.getByRole('dialog', { name: '添加工作空间' });
+    await add.getByRole('textbox', { name: '名称', exact: true }).fill('oldbox');
+    await add.getByRole('checkbox', { name: /从旧环境导入数据/ }).check();
+    await add.getByRole('button', { name: '添加', exact: true }).click();
+    await expect(add).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+    await expect(targetStep(page)).toContainText(copy.target.chosen(copy.target.current, 'oldbox'));
+    await expect(page.getByText('已添加工作空间 oldbox')).toBeVisible();
+    await plainWords(page);
+    // Without the box: the dialog's own result, no page.
+    await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+    await add.getByRole('textbox', { name: '名称', exact: true }).fill('plain');
+    await add.getByRole('button', { name: '添加', exact: true }).click();
+    await expect(add.getByRole('status')).toContainText('已添加工作空间 plain');
+    await expect(targetStep(page)).toContainText(copy.target.chosen(copy.target.current, 'oldbox'));
+  });
+
+  test('step ① lists each old environment\'s steps: the kit\'s sha256 in the text to paste, copy buttons, v0.3 without the tool', async ({ page, context }) => {
+    test.setTimeout(60_000);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await start(page);
+    await openPanel(page);
+    const sha = '3e43dcb3'.repeat(8);
+    const environments = exportStep(page).getByRole('group', { name: copy.export.environment });
+    await expect(environments.getByRole('radio')).toHaveCount(3);
+    const [v024, bare, v03] = copy.guide.environments;
+    await expect(environments.getByRole('radio', { name: v024.label })).toBeChecked();
+    const steps = exportStep(page).getByRole('list', { name: v024.label }).getByRole('listitem');
+    await expect(steps).toHaveCount(4);
+    await expect(steps.nth(0)).toContainText(v024.steps[0].text);
+    const paste = v024.steps[1].code!.replace('{file}', 'export-v02-kit.tar.gz').replace('{sha256}', sha);
+    await expect(steps.nth(1).locator('code')).toHaveText(paste);
+    await expect(steps.nth(1)).toContainText(v024.steps[1].hint!);
+    await steps.nth(1).getByRole('button', { name: copy.source.copy, exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(paste);
+    await expect(steps.nth(2).locator('code')).toHaveText('用 export-v02 skill 导出');
+    await steps.nth(2).getByRole('button', { name: copy.source.copy, exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('用 export-v02 skill 导出');
+    await expect(steps.nth(3)).toContainText('「我已导出，下一步」');
+    await expect(exportStep(page)).toContainText(v024.notes[0]);
+    await expect(exportStep(page)).toContainText(copy.export.containerHint);
+    await expect(exportStep(page)).not.toContainText(copy.guide.skippable);
+    await shoot(page, 'web-1440-07-guide-v024');
+
+    // 裸机 pf: scp to the home directory, the workspace's directory, the daemon, 3 days.
+    await environments.getByRole('radio', { name: bare.label }).check();
+    const bareSteps = exportStep(page).getByRole('list', { name: bare.label }).getByRole('listitem');
+    await expect(bareSteps).toHaveCount(4);
+    await expect(bareSteps.nth(0).locator('code')).toHaveText('scp export-v02-kit.tar.gz 用户@机器:~/');
+    await expect(bareSteps.nth(1)).toContainText('要导出的工作空间目录');
+    await expect(bareSteps.nth(1).locator('code')).toContainText(sha);
+    for (const note of bare.notes) await expect(exportStep(page)).toContainText(note);
+    await expect(exportStep(page)).not.toContainText(copy.export.containerHint);
+    // 另一台 v0.3 主机: 「⋯ → 导出」, no tool to install, nothing to paste.
+    await environments.getByRole('radio', { name: v03.label }).check();
+    const v03Steps = exportStep(page).getByRole('list', { name: v03.label }).getByRole('listitem');
+    await expect(v03Steps).toHaveCount(3);
+    await expect(v03Steps.nth(0)).toContainText('「⋯ → 导出」，不用装工具');
+    await expect(exportStep(page).locator('.migration-guide code')).toHaveCount(0);
+    await plainWords(page);
   });
 
   test('「⋯ → 导出」 opens the export conversation in that workspace (kept from dev.28)', async ({ page }) => {
@@ -281,6 +346,73 @@ test.describe('desktop 1280', () => {
     await containers.getByRole('radio', { name: copy.source.containerOption('postgres', true, false) }).check();
     await expect(packages.getByRole('alert')).toHaveText(copy.source.notFound);
     await expect(sourceStep(page).getByRole('button', { name: copy.source.start, exact: true })).toBeDisabled();
+  });
+
+  test('「把导出工具装进这个容器」: a running container takes the kit over the host\'s ssh, a failure is retried, 「重新查找」 finds the export; none for a stopped container or the machine\'s directories', async ({ page }) => {
+    test.setTimeout(60_000);
+    await start(page, { source: { packages: { c0ffee0000000001: [], c0ffee0000000002: [], machine: [] } } });
+    await openPanel(page);
+    await expect(exportStep(page)).toContainText(copy.export.containerHint);
+    await signInSource(page);
+    const containers = sourceStep(page).getByRole('group', { name: copy.source.container });
+    await expect(containers.getByRole('radio', { name: copy.source.containerOption('workstation-1', true, true) })).toBeChecked();
+    await expect(sourceStep(page).getByRole('group', { name: copy.source.packages }).getByRole('alert')).toHaveText(copy.source.notFound);
+    const install = sourceStep(page).getByRole('button', { name: copy.kit.install, exact: true });
+    await expect(install).toBeEnabled();
+    await expect(sourceStep(page)).toContainText(copy.kit.hint);
+    // A stopped container cannot take it; the machine's own directories are no container.
+    await containers.getByRole('radio', { name: copy.source.containerOption('workstation-old', false, true) }).check();
+    await expect(install).toBeDisabled();
+    await expect(sourceStep(page)).toContainText(copy.kit.stopped);
+    await containers.getByRole('radio', { name: copy.source.machineDir }).check();
+    await expect(install).toHaveCount(0);
+
+    // The script fails in the container: the reason, and the button again (the retry), which then installs.
+    await containers.getByRole('radio', { name: copy.source.containerOption('workstation-1', true, true) }).check();
+    await control(page, { refuse: { kit: { status: 502, code: 'install-failed', error: '装不进这个容器：sh: tar: not found' } } });
+    await install.click();
+    await expect(sourceStep(page).locator('.migration-kit-install').getByRole('alert'))
+      .toHaveText(copy.kit.failed('装不进这个容器：sh: tar: not found'));
+    await install.click();
+    const installed = copy.kit.installed('workstation-1', '/root/.pi/agent/skills/export-v02、/root/.claude/skills/export-v02');
+    await expect(sourceStep(page).locator('.migration-kit-install').getByRole('status')).toHaveText(installed);
+    await expect(sourceStep(page).locator('.migration-kit-install').getByRole('alert')).toHaveCount(0);
+    // Step ①'s upload and unpack (v0.2.4) can now be skipped; the rest stays.
+    const guideSteps = exportStep(page).getByRole('list', { name: copy.guide.environments[0].label }).getByRole('listitem');
+    for (const at of [0, 1]) await expect(guideSteps.nth(at)).toContainText(copy.guide.skippable);
+    for (const at of [2, 3]) await expect(guideSteps.nth(at)).not.toContainText(copy.guide.skippable);
+    await shoot(page, 'web-1280-03-kit-installed');
+    await plainWords(page);
+
+    // The export ran in the old environment: 「重新查找」 finds its package, ready to go.
+    await control(page, { source: { packages: { c0ffee0000000001: [{ path: packagePath, size: 1_288_490_188, mtime: Date.parse('2026-12-04T01:02:03Z'),
+      sha256: '1a2b3c4d'.repeat(8) }], c0ffee0000000002: [], machine: [] } } });
+    await sourceStep(page).getByRole('button', { name: copy.kit.research, exact: true }).click();
+    await expect(sourceStep(page).getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+    await expect(sourceStep(page).getByRole('button', { name: copy.source.start, exact: true })).toBeEnabled();
+    const kitPosts = (await requests(page)).filter(row => row.method === 'POST' && row.path.endsWith('/kit'));
+    expect(kitPosts.map(row => [row.path.replace(/[0-9a-f]{16}/, '<id>'), row.body]))
+      .toEqual([['/api/migrations/<id>/kit', { container: 'c0ffee0000000001' }], ['/api/migrations/<id>/kit', { container: 'c0ffee0000000001' }]]);
+  });
+
+  test('「把导出工具装进这个容器」 on a host of dev.29 (no such route) says its version cannot, pointing to ①\'s download', async ({ page }) => {
+    test.setTimeout(60_000);
+    await start(page, { hosts: { self: { name: 'fixture-host', kitRoute: false } } });
+    await openPanel(page);
+    await signInSource(page);
+    await sourceStep(page).getByRole('button', { name: copy.kit.install, exact: true }).click();
+    await expect(sourceStep(page).locator('.migration-kit-install').getByRole('alert')).toHaveText(copy.kit.unsupported(new URL(page.url()).host));
+    await expect(exportStep(page).getByRole('button', { name: copy.export.download, exact: true })).toBeEnabled();
+    await plainWords(page);
+  });
+
+  test('a host without the export kit offers no 「把导出工具装进这个容器」', async ({ page }) => {
+    test.setTimeout(60_000);
+    await start(page, { hosts: { self: { name: 'fixture-host', kit: null } } });
+    await openPanel(page);
+    await signInSource(page);
+    await expect(sourceStep(page).getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+    await expect(sourceStep(page).getByRole('button', { name: copy.kit.install })).toHaveCount(0);
   });
 
   test('the transfer\'s states: a network fallback, a reconnect, a changed source, a failed check and its retry, a lost key and its login, then cancel', async ({ page }) => {

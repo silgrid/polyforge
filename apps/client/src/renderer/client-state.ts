@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { isRecord, record } from '../shared/wire.ts';
 import { defaultPreferences, mergePreferences } from './shell-preferences.ts';
 import type { ShellPreferences } from './shell-preferences.ts';
 import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
@@ -75,14 +76,12 @@ export const defaultClientState: ClientState = {
 };
 
 const panelChoices = new Set<unknown>(['jobs', 'messages', 'files', 'shell', 'closed']);
-const object = (value: unknown): Record<string, unknown> | undefined =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const strings = (value: unknown): string[] | undefined =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
 
 /** Keeps the saved values this page understands; anything else stays at its default. */
 export function decodeClientState(raw: unknown): Partial<ClientState> {
-  const saved = object(raw) ?? {};
+  const saved = record(raw);
   const result: Partial<ClientState> = {};
   const preferences = mergePreferences(defaultPreferences, saved);
   for (const key of Object.keys(preferences) as (keyof ShellPreferences)[]) {
@@ -97,7 +96,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'migrationPanel', 'dashboardPanel'] as const) {
     if (panelChoices.has(saved[key])) result[key] = saved[key] as SidePanelChoice;
   }
-  if (object(saved.paneLayout)) result.paneLayout = saved.paneLayout;
+  if (isRecord(saved.paneLayout)) result.paneLayout = saved.paneLayout;
   if (typeof saved.dataWorkspace === 'string' && saved.dataWorkspace.startsWith('/')) result.dataWorkspace = saved.dataWorkspace;
   if (typeof saved.dashboardAihub === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(saved.dashboardAihub)) result.dashboardAihub = saved.dashboardAihub;
   if (isDashboardTab(saved.dashboardTab)) result.dashboardTab = saved.dashboardTab;
@@ -109,19 +108,19 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   if (typeof saved.fileTreeHidden === 'boolean') result.fileTreeHidden = saved.fileTreeHidden;
   const days = recentDays(saved.sessionRecentDays);
   if (days !== undefined) result.sessionRecentDays = days;
-  const trees = object(saved.fileTrees);
-  if (trees) {
+  const trees = saved.fileTrees;
+  if (isRecord(trees)) {
     result.fileTrees = Object.fromEntries(Object.entries(trees).flatMap(([id, paths]) => {
       const list = strings(paths)?.filter(Boolean);
       return list ? [[id, list]] : [];
     }));
   }
-  const tabs = object(saved.fileTabs);
-  if (tabs) {
+  const tabs = saved.fileTabs;
+  if (isRecord(tabs)) {
     result.fileTabs = Object.fromEntries(Object.entries(tabs).flatMap(([id, value]) => {
-      const paths = [...new Set(strings(object(value)?.paths)?.filter(path => path && path.length <= maxFileTabPath))].slice(-maxFileTabs);
+      const paths = [...new Set(strings(record(value).paths)?.filter(path => path && path.length <= maxFileTabPath))].slice(-maxFileTabs);
       if (!paths.length) return [];
-      const active = object(value)?.active;
+      const active = record(value).active;
       return [[id, { paths, active: typeof active === 'string' && paths.includes(active) ? active : '' }]];
     }));
   }
@@ -205,7 +204,7 @@ export class ClientStateStore {
       const response = await this.#request(clientStatePath, {
         credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
       });
-      if (response.ok) saved = decodeClientState(object(await response.json())?.state);
+      if (response.ok) saved = decodeClientState(record(await response.json()).state);
     } catch { /* unavailable: keep the current values */ }
     if (generation !== this.#generation || !saved) return false;
     const next: ClientState = { ...defaultClientState, ...saved };

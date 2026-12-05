@@ -17,9 +17,9 @@ import {
   FailExitOther,
   FailRateLimited,
   FailUpstreamTransient,
-  RateLimitBackoffMax,
-  rateLimitBackoff,
   stepOf,
+  TransientBackoffMax,
+  transientBackoff,
   transientStreak,
   transition,
   type StepSpec,
@@ -119,9 +119,9 @@ test('TestD6RelaunchBeforeTheNextDispatchBooksOnce', T, async () => {
 
 test('TestD7BackoffDoublesAndCaps', T, () => {
   const want = [1, 2, 4, 8, 16, 32, 64, 128, 180, 180].map((s) => s * 1000);
-  want.forEach((w, i) => assert.equal(rateLimitBackoff(i), w, `backoff after ${i} throttles`));
-  assert.equal(rateLimitBackoff(40), RateLimitBackoffMax);
-  assert.equal(RateLimitBackoffMax, 3 * 60_000);
+  want.forEach((w, i) => assert.equal(transientBackoff(i), w, `backoff after ${i} throttles`));
+  assert.equal(transientBackoff(40), TransientBackoffMax);
+  assert.equal(TransientBackoffMax, 3 * 60_000);
 });
 
 test('TestD7RateLimitStreakResetsOnAnotherCause', T, () => {
@@ -136,5 +136,10 @@ test('TestD7RateLimitStreakResetsOnAnotherCause', T, () => {
     ['across a restart', [att(FailRateLimited), att(FailRateLimited), att('daemon_restart')], 2],
     ['across a relaunch', [att(FailRateLimited), att('driver_relaunch'), att(FailRateLimited)], 2],
   ];
-  for (const [name, attempts, want] of cases) assert.equal(transientStreak(attempts), want, name);
+  // the attempts name no candidate: the streak of the unnamed one (every entry is on it)
+  for (const [name, attempts, want] of cases) assert.equal(transientStreak(attempts, ''), want, name);
+  // G9FIX: the streak is per candidate — a death on another candidate ends it
+  const on = (cause: string, candidate: string): capsule.Attempt => ({ cause: CauseInfraFailure, failure_cause: cause, candidate });
+  assert.equal(transientStreak([on(FailRateLimited, 'pi:a'), on(FailRateLimited, 'pi:b'), on(FailRateLimited, 'pi:b')], 'pi:b'), 2);
+  assert.equal(transientStreak([on(FailRateLimited, 'pi:a'), on(FailRateLimited, 'pi:a')], 'pi:b'), 0);
 });

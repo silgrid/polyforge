@@ -12,12 +12,6 @@ import type { PiCheckFailure } from '@polyforge/harness/picompat';
 /** Go: PiDispatchReason — the stable class of one refused pi dispatch. */
 export type PiDispatchReason = string;
 
-export const PiReasonVersion: PiDispatchReason = 'pi_version';
-/** Kept for the class set; the V self-check never produces it (HX2 §2). */
-export const PiReasonFlag: PiDispatchReason = 'pi_flag';
-export const PiReasonAPI: PiDispatchReason = 'pi_api';
-export const PiReasonToolRegistration: PiDispatchReason = 'pi_tool_registration';
-export const PiReasonTimeout: PiDispatchReason = 'pi_timeout';
 export const PiReasonResources: PiDispatchReason = 'pi_resources';
 export const PiReasonInvalidParam: PiDispatchReason = 'pi_subagents_invalid';
 

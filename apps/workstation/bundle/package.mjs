@@ -54,7 +54,8 @@ export const COMPONENTS = Object.freeze([['pf', 'bin'], ['station', 'station'], 
 /** Stage 1 entry points stage 0 requires (CONTRACT.md §I1.7 step 7). */
 export const LAUNCHER_REQUIRED = Object.freeze(['supervise.mjs', 'cli.mjs', 'settle.mjs']);
 /** The v0.2 migration files the station and the two skills use (migrateEntries). */
-export const MIGRATE_REQUIRED = Object.freeze(['export-v02.mjs', 'import-v02.mjs', 'manifest.schema.json', 'skills/export-v02/SKILL.md', 'skills/import-v02/SKILL.md']);
+export const MIGRATE_REQUIRED = Object.freeze(['export-v02.mjs', 'import-v02.mjs', 'manifest.schema.json', 'export-guide.json', 'skills/export-v02/SKILL.md',
+  'skills/import-v02/SKILL.md']);
 // Limits of the dev.22–25 extractor (runtime.mjs maxArchive/maxExpanded, 20000 members, 512-byte names, 32 parts),
 // also the new launcher's totals (plan-v2 §4.2): a Bundle over them would be refused by somebody.
 export const LIMITS = Object.freeze({ archive: 256 * 1024 * 1024, expanded: 512 * 1024 * 1024, members: 20000, nameBytes: 512, parts: 32 });
@@ -337,7 +338,8 @@ async function checkImports(entries, names, what) {
  *   - skills/import-v02/** → station/skills/import-v02/** (the station links skills/<name>, session-skills.ts; the
  *     SKILL finds the script at ../../migrate-v02/import-v02.mjs);
  *   - everything else → station/migrate-v02/** (the export skill stays beside its script: the station links
- *     migrate-v02/skills/export-v02 and serves export-v02.mjs + that SKILL.md as the export kit, import-v02-upload.ts);
+ *     migrate-v02/skills/export-v02 and serves export-v02.mjs + that SKILL.md + export-guide.json's text as the export kit,
+ *     import-v02-upload.ts);
  *   - `*.mjs`, `*.md`, `*.json` at any depth, mode 0644; directories `test` and `e2e` and `*.test.mjs` left out;
  *     anything else (or a symlink) is refused;
  *   - MIGRATE_REQUIRED must exist; a module imports only node: modules or another shipped migration file.

@@ -82,7 +82,7 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
     await expect(panel).toBeVisible();
     await check(`panel ${name}`);
   }
-  for (const name of ['工单入口', '记忆', '工作流', '数据迁移']) {
+  for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) {
     await rail.getByRole('button', { name, exact: true }).click();
     await check(`page ${name}`);
   }
