@@ -2647,3 +2647,199 @@ that must keep a supported rollback upgrades to dev.29 first.
 
 The page split of dev.30 (the main script loaded in parts) changes no route,
 stored shape or SQL; rolling back needs nothing for it.
+
+## v0.3.0, the shared AIHub deploys from the dev channel; a deploy deletes a backup only by name (polyforge#286, dev.30)
+
+`.polyforge/release.sh --channel dev --version vX.Y.Z-dev.N --commit <sha>`
+releases a development version of the shared AIHub: the same image, tag and
+three assets as a formal release, the GitHub release marked a pre-release.
+It runs from a clean release worktree detached at that commit, and the commit
+must already be pushed. `--dry-run` runs every check and the build and
+publishes nothing; a real run needs `--confirm <version>`. A formal release is
+unchanged and never reads a dev tag.
+
+`.polyforge/deploy.sh` deploys such a version like any release. A server still
+running the hand-deployed v0.3.0-dev.25, which has no tag, is refused unless
+`--running-image <image ID>` names the image it runs. A dev target also probes
+the deploy/sql directory of its core release (`deploy/sql/v0.3.0` for
+v0.3.0-dev.N): it is skipped when already applied.
+
+A deploy keeps `BACKUP_KEEP` verified `aihub-backup-*` directories on each side
+(default 3; `all` keeps every one). Pruning now needs your say: when a deploy
+would delete any, the dry-run lists them with the exact `--confirm-prune`
+flag, and a real deploy refuses before changing anything until that flag
+names each one. An unattended deploy (the release workflow's deploy step)
+needs `BACKUP_KEEP=all` in its deploy configuration, or it stops whenever a
+prune is due. For a target from v0.3.0-dev.30 on, the plan also lists the
+AIHub snapshots under `<data>/backups` that the next `pf backup` would
+remove (the AIHub keeps its `--backup-keep`, default 3); the deploy itself
+removes none.
+
+Rolling back to dev.29 needs nothing: no stored shape or SQL changed. dev.29's
+deploy.sh prunes without asking and knows neither new flag.
+
+## v0.3.0, a just-removed AIHub can be added again; the v0.2 export reads the team AIHub; a submit and an unbind no longer cross (polyforge#286, dev.31)
+
+设置 › AIHub › 连接 refused to add an AIHub under the name of one removed
+a moment ago (still listed as removed) with 409 `此 AIHub 名称或地址已在注册表中。`;
+it is added again now, and pf restores the Cell over its kept state
+directory (which pf still refuses when that directory belongs to another
+AIHub). A listed name, or an address a listed Cell serves, is refused as
+before.
+
+The v0.2 export (`export-v02.mjs` 1.1.1) asked pf for `queue --limit
+1000`, which pf v0.2.4 and v0.3 both refuse, so every external-mode
+package said `hubQueried: false` and listed only the work items the old
+daemon still held. It asks for 200 now and lists the team AIHub's running,
+paused and blocked work items this machine worked on. A project's list
+that comes back at 200 rows may hold more: the package then says
+`hubQueried: false` and stderr names the list, and the import asks the
+team AIHub itself, as it always did for such a package. A package from
+1.1.0 imports as before.
+
+The host service lets at most 128 pf calls wait for a slot: one more is
+refused at once with 429 `主机正忙：已有 128 个 pf 调用在排队，请稍后重试。`.
+A memory or team-message read, a team-message read mark or group change,
+and a settings write whose page has gone leave pf's queue and never run,
+as the work-item reads already did. The work-item lists share a Cell's
+`pf ops status` for 5 s.
+
+Removing a Cell's last workspace is refused (`DAEMON-409`, naming `N
+submit(s) being queued`) while a submit or automatic claim is writing its
+queue entry, and a submit that passed its first check before the
+execution plane closed is refused `DAEMON-409 execution is disabled on
+this Cell: no workspace configured …` instead of waiting on a plane that
+never takes it.
+
+Rolling back to dev.30 needs nothing: no file, socket message or table
+changed. A dev.30 service queues every pf call again and reads the jobs
+anew for each list; a dev.30 station queues such a submit on the closed
+plane again, where it waits until a workspace is mapped.
+## v0.3.0, the AIHub keeps the fleet's live summary in memory and filters work-item lists by mine (polyforge#286, dev.31)
+
+The AIHub accepts an optional `live` summary on the machine heartbeat (each
+job the host runs: its step, round, harness, model, throttling and open
+question, plus the host's slots) and answers every heartbeat with
+`telemetry_version: 1`. It keeps the last summary of each machine in memory
+only, marks it stale after 120 s and forgets it after the machines' stale
+threshold (5 minutes by default); a restarted AIHub starts empty and the next
+heartbeats refill it within a minute. `GET /api/v1/fleet/live` reads it,
+filtered by the projects the caller may read: a global admin's unscoped key
+also sees each machine's operator, slots and drain, every other key only the
+machines running a work item it may read. The work-item lists take
+`mine=reported|assigned|ran|any` and echo the value they applied as `mine`;
+summary rows now carry `reporter`, `assignee`, `session_machine` and
+`session_started_at`.
+
+Nothing is stored and there is no `deploy/sql` change. A new AIHub with an
+older host: the host sends no `live`, so its machine is missing from the live
+view while its heartbeat works as before. An older AIHub with a new host: the
+heartbeat answer carries no `telemetry_version`, so the host sends no `live`;
+the older AIHub ignores `mine=` and answers no `mine`, and a client that
+asked for `mine` refuses such an answer rather than show the unfiltered list.
+Rolling back needs nothing: no data to migrate or undo.
+
+## v0.3.0, the AIHub workflow registry: public workflows, project installs, a work item's lane pin (polyforge#286, dev.31)
+
+AIHub now stores the workflows users publish. A public workflow has one
+global name (the lane name rule, `^[a-z][a-z0-9-]{0,39}$`), the user who
+first published it, and immutable versions v1, v2, …; each version keeps
+the lane directory's files (the authoring layout only: `workflow.yaml`,
+`README.md`, `steps|skills|fragments/<file>.md`, `tests/<file>.yaml`,
+`scripts/<file>.py`; at most 200 files, 256 KiB a file, 1 MiB in all) and
+their content hash. A project installs one version of a workflow, which
+lets its new work items choose it; a work item records the lane it will
+run as `lane_pin` (`{source, name, version, hash}`), written when it binds
+its lane and frozen at its first claim, like `bundle_name`. The built-in
+lanes never enter AIHub: they ship with the host Bundle.
+
+Who may do what: reading is open to every key; publishing a new name
+needs a human user whose key is not scoped to a project, and only that
+first publisher adds versions; deleting (a tombstone — the name is never
+reused, every version stays readable, a work item pinned to it keeps
+running, a new work item can no longer choose it) is the publisher's or
+a global admin's; installing, upgrading and uninstalling are a project
+writer's. A step agent reaches none of it: a step process holds no AIHub
+key and the station's `/aihub` proxy refuses a step or task agent. The
+routes and their errors (existing codes only) are listed in
+`docs/design/polyforge-vnext/reference.md` §4.1, from `/workflows` on.
+
+The tables and the column ship as `deploy/sql/v0.3.1` (purely additive,
+one transaction, run-once by its probe — `0` once the three tables and
+`work_items.lane_pin` exist):
+
+```sql
+-- deploy/sql/v0.3.1/upgrade.sql — the AIHub workflow registry (polyforge#286 dev.31).
+CREATE TABLE IF NOT EXISTS workflows (
+  name              TEXT PRIMARY KEY,
+  publisher_user_id TEXT NOT NULL REFERENCES users(id),
+  derived_from      TEXT,
+  status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
+  created_at        TEXT NOT NULL,
+  deleted_at        TEXT,
+  deleted_by        TEXT REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS workflow_versions (
+  name           TEXT NOT NULL REFERENCES workflows(name),
+  version        INTEGER NOT NULL CHECK (version >= 1),
+  content_hash   TEXT NOT NULL,
+  contract       INTEGER NOT NULL,
+  built_against  TEXT NOT NULL DEFAULT '',
+  manifest       TEXT NOT NULL,
+  archive        BLOB NOT NULL,
+  size           INTEGER NOT NULL,
+  policy_summary TEXT,
+  published_at   TEXT NOT NULL,
+  PRIMARY KEY (name, version),
+  UNIQUE (name, content_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_versions_hash ON workflow_versions(content_hash);
+CREATE TABLE IF NOT EXISTS workflow_installs (
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  name         TEXT NOT NULL,
+  version      INTEGER NOT NULL,
+  installed_by TEXT NOT NULL REFERENCES users(id),
+  installed_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, name),
+  FOREIGN KEY (name, version) REFERENCES workflow_versions(name, version)
+);
+ALTER TABLE work_items ADD COLUMN lane_pin TEXT;
+```
+
+The directory is named for the release that applies it to a shared
+AIHub, v0.3.1, while this section belongs to the v0.3.0 batch.
+`.polyforge/deploy.sh` runs it only at the v0.3.1 tag's deploy: a dev
+target such as `v0.3.0-dev.31` probes only its core directory,
+`deploy/sql/v0.3.0`. Until then a shared AIHub runs the new binary
+without the registry: its start creates the three tables, empty (the
+server's schema is `CREATE TABLE IF NOT EXISTS`), but never the column,
+and on such a store every registry route answers the router's plain-text
+404, as an older AIHub does — `pf` and the pages read that as "this
+AIHub does not support public workflows (too old)". A work-item create
+carrying `lane_pin` is accepted without it, a PATCH of `lane_pin` is
+refused as an unpatchable field, and work items read without it. The
+v0.3.1 window then adds the column; the tables it creates `IF NOT
+EXISTS` are already there. A host's built-in AIHub takes the directory
+at once, through `pf aihub migrate` in the Bundle runtime's transaction
+(snapshot → migrate → start).
+
+Rolling back:
+
+- A shared AIHub whose v0.3.1 deploy fails after the switch runs the
+  version's `rollback.sql` in the same window before the old image
+  starts: the three tables and `work_items.lane_pin` are dropped, and
+  with them whatever was published, installed or pinned in the failed
+  window. A later downgrade across v0.3.1 is refused by `deploy.sh`.
+- A shared AIHub that ran the dev.31 binary before v0.3.1 and goes back
+  to a dev.30 binary keeps the three empty tables; dev.30 never names
+  them, so nothing changes for it.
+- A host's built-in AIHub going back to dev.30: the dev.30 `pf` does not
+  embed v0.3.1, refuses the store as `aihub-schema-newer`, and the
+  launcher restores the snapshot taken before the upgrade, moving the
+  replaced store to `quarantine/<UTC>-before-<snapshot>`. The public
+  workflows published, the installs made and the pins written after the
+  upgrade leave the live store with it: they can only be recovered by
+  hand from that quarantine directory.
+- A dev.30 host reading a dev.31 AIHub ignores `lane_pin` on a work item
+  (an unknown field); what it does with a work item pinned to a public
+  workflow is the host's (its own section).

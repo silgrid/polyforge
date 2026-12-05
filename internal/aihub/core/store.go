@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"time"
 
+	deploysql "github.com/silgrid/polyforge/deploy/sql"
 	_ "modernc.org/sqlite"
 )
 
@@ -24,7 +25,22 @@ import (
 // (single writer); reads are concurrent under WAL.
 type DB struct {
 	*sql.DB
+	// registryAbsent: the store lacks deploy/sql/v0.3.1 (the workflow
+	// registry, polyforge#286 dev.31) — see RegistryPresent.
+	registryAbsent bool
 }
+
+// RegistryPresent answers whether the store carries the workflow
+// registry's schema (deploy/sql/v0.3.1: its probe answered 0 at Open).
+// Transition code for a safe rollout: a shared AIHub runs a dev.31 binary
+// on a store deploy.sh has not migrated yet (it applies v0.3.1 only with
+// that tag), where Open creates the three registry tables (empty) but
+// never work_items.lane_pin. There the server registers no registry route
+// (an older AIHub's plain-text 404) and the work-item paths neither read
+// nor write lane_pin. Delete it — this field, the probe in Open and every
+// RegistryPresent branch — once the shared AIHub has applied
+// deploy/sql/v0.3.1 through deploy.sh (the v0.3.1 tag's deploy).
+func (db *DB) RegistryPresent() bool { return !db.registryAbsent }
 
 // DDL is the Core schema. First boot installs it as-is; Open runs no
 // column migrations (existing databases already carry every column) —
@@ -170,6 +186,12 @@ CREATE TABLE IF NOT EXISTS work_items (
   -- at claim); NULL = no inventory (the claim then serves every project
   -- repo). deploy/sql/v2.5.0 adds it to older databases.
   repo_inventory TEXT,
+  -- polyforge#286 dev.31 (the workflow registry): the pinned lane, JSON
+  -- {source, name, version, hash}; NULL when none was written. Written
+  -- when the work item binds its lane, frozen at the first claim (the
+  -- bundle_name rule), changed afterwards only by the explicit repin of a
+  -- blocked work item. deploy/sql/v0.3.1 adds it to older databases.
+  lane_pin     TEXT,
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL,
   closed_at    TEXT,
@@ -336,6 +358,50 @@ CREATE TABLE IF NOT EXISTS admin_audit (
   project_name TEXT NOT NULL,
   wi_ids      TEXT NOT NULL DEFAULT '[]'
 );
+
+-- The workflow registry (polyforge#286 dev.31; deploy/sql/v0.3.1 adds the
+-- tables to older databases). workflows: one row per public workflow —
+-- its global name, the original publisher, a clone's derivation record
+-- and its status ('deleted' is a tombstone: the name is never reused, the
+-- versions stay readable). workflow_versions: the immutable versions
+-- (core/workflows.go never updates a row): content hash (the sha256 of
+-- the archive), contract, the publishing host's release, the manifest
+-- (JSON [{path,size,sha256}]), the archive, the file bytes summed and
+-- the publisher's opaque policy summary. workflow_installs: the version
+-- of a workflow a project may choose for a new work item.
+CREATE TABLE IF NOT EXISTS workflows (
+  name              TEXT PRIMARY KEY,
+  publisher_user_id TEXT NOT NULL REFERENCES users(id),
+  derived_from      TEXT,
+  status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
+  created_at        TEXT NOT NULL,
+  deleted_at        TEXT,
+  deleted_by        TEXT REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS workflow_versions (
+  name           TEXT NOT NULL REFERENCES workflows(name),
+  version        INTEGER NOT NULL CHECK (version >= 1),
+  content_hash   TEXT NOT NULL,
+  contract       INTEGER NOT NULL,
+  built_against  TEXT NOT NULL DEFAULT '',
+  manifest       TEXT NOT NULL,
+  archive        BLOB NOT NULL,
+  size           INTEGER NOT NULL,
+  policy_summary TEXT,
+  published_at   TEXT NOT NULL,
+  PRIMARY KEY (name, version),
+  UNIQUE (name, content_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_versions_hash ON workflow_versions(content_hash);
+CREATE TABLE IF NOT EXISTS workflow_installs (
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  name         TEXT NOT NULL,
+  version      INTEGER NOT NULL,
+  installed_by TEXT NOT NULL REFERENCES users(id),
+  installed_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, name),
+  FOREIGN KEY (name, version) REFERENCES workflow_versions(name, version)
+);
 `
 
 // Open opens (creating if needed) the Core database at
@@ -357,7 +423,24 @@ func Open(dataDir string) (*DB, error) {
 		sqlDB.Close()
 		return nil, fmt.Errorf("core: schema: %w", err)
 	}
-	return &DB{sqlDB}, nil
+	present, err := registrySchemaPresent(sqlDB)
+	if err != nil {
+		sqlDB.Close()
+		return nil, fmt.Errorf("core: schema: %w", err)
+	}
+	return &DB{DB: sqlDB, registryAbsent: !present}, nil
+}
+
+// registrySchemaPresent answers whether deploy/sql/v0.3.1's probe (the
+// embedded copy) answers 0 on the store: the transition check behind
+// RegistryPresent (delete it with that method).
+func registrySchemaPresent(q *sql.DB) (bool, error) {
+	v, err := LoadSQLVersion(deploysql.FS, "v0.3.1")
+	if err != nil {
+		return false, err
+	}
+	n, err := ProbeSQLVersion(q, v)
+	return n == 0, err
 }
 
 // Now returns the canonical RFC3339 UTC timestamp for all Core columns.

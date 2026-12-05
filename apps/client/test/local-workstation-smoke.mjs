@@ -864,7 +864,7 @@ try {
     const other = await bridge('restartLocal');
     assert.equal(other.ok, false);
     assert.equal(other.engine, 'other');
-    assert.match(other.message, /你自己安装的 Kiri/);
+    assert.match(other.message, /你自己的 Kiri 应用/);
     assert.deepEqual((await stops()).length, 1);
     assert.deepEqual((await daemonLog()).at(-1), { event: 'start', pid: theirs });
     process.kill(theirs, 0);

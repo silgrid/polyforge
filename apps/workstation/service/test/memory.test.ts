@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
 import { createMemoryReader, createMemoryRoute } from '../memory.ts';
 import { serveRoute, stubScope, unregistered } from './data-routes.ts';
-import { offlinePf } from '../station-pf.ts';
+import { offlinePf, pfConcurrency } from '../station-pf.ts';
 import { fakeStation, ok, refuse } from './station-fake.ts';
 import type { FakeReply, FakeRequest } from './station-fake.ts';
 
@@ -265,4 +265,23 @@ test('an unreadable recall is reported with the Pair, and a logout during the re
   f.logout();
   await writeFile(join(f.root, 'release-recall'), '');
   assert.equal((await pending).status, 401);
+});
+
+test('a memory read that ends while its pf reads wait for a slot runs none of them later (B9)', async t => {
+  const f = await routeFixture(t);
+  await f.replies({ recall: json({ items: [row] }), projects: json({ id: row.project_id, name: 'polyforge' }), memory: json(row) });
+  // Every service-wide pf slot busy for about 1.5 s.
+  const busy = Array.from({ length: pfConcurrency }, () => f.station.pf.local('hold', { cwd: f.a }, () => delay(1500)));
+  for (const path of ['/api/memory?profile=cell-1&project=polyforge', '/api/memory/mem_first?profile=cell-1&project=polyforge']) {
+    const client = new AbortController();
+    const read = f.raw(path, { signal: client.signal });
+    await delay(200);
+    client.abort();
+    await assert.rejects(read, { name: 'AbortError' });
+  }
+  await Promise.all(busy);
+  await delay(300);
+  assert.deepEqual(await f.calls(), []);
+  // The slots are all free again: the next read is answered at once.
+  assert.equal((await f.raw('/api/memory?profile=cell-1&project=polyforge')).status, 200);
 });

@@ -37,6 +37,7 @@ package test
 //     column → the transaction fails inside the window).
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -850,5 +851,126 @@ func TestDeployV2208HeartbeatSQLSelected(t *testing.T) {
 	}
 	if !strings.Contains(out, "upgrade SQL candidates (dry-run - the probes run at deploy time): v2.20.7 v2.20.8") {
 		t.Fatalf("a v2.20.6 -> v2.20.8 deploy must select deploy/sql/v2.20.7 then deploy/sql/v2.20.8 (the #56 and heartbeat migrations run in the window, in order); output:\n%s", out)
+	}
+}
+
+// ---- the workflow registry dir (deploy/sql/v0.3.1, polyforge#286 dev.31) ----
+//
+// The registry's tables and work_items.lane_pin ship as deploy/sql/v0.3.1,
+// applied to a shared AIHub only by the v0.3.1 tag's deploy: a dev-channel
+// target vX.Y.Z-dev.N adds only its core dir vX.Y.Z, so the dev.31 builds
+// (v0.3.0-dev.31) leave v0.3.1 for its tag — and a dev.31 binary meanwhile
+// creates the three tables, empty, through its Core DDL
+// (internal/aihub/core/upgrade_v031_test.go pins that side).
+
+// registryShape answers how many of the registry's three tables the
+// fixture db carries and whether work_items carries lane_pin.
+func registryShape(t *testing.T, dbPath string) (int, bool) {
+	t.Helper()
+	py := `import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+n = c.execute("select count(*) from sqlite_master where type='table' and name in ('workflows','workflow_versions','workflow_installs')").fetchone()[0]
+cols = [r[1] for r in c.execute("pragma table_info(work_items)")]
+print(n, "yes" if "lane_pin" in cols else "no")`
+	out, err := exec.Command("python3", "-I", "-c", py, dbPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("registry shape probe: %v\n%s", err, out)
+	}
+	f := strings.Fields(string(out))
+	n, _ := strconv.Atoi(f[0])
+	return n, f[1] == "yes"
+}
+
+// newRegistrySQLWorld: the server runs v0.3.0, v0.3.1 is released, the
+// deployer repo carries the real deploy/sql tree; withTables first gives
+// the fixture db the three tables a dev.31 binary's Open creates (empty).
+func newRegistrySQLWorld(t *testing.T, withTables bool) *deployWorld {
+	t.Helper()
+	d := newDeployWorld(t, "v0.3.0")
+	copyRealSQLTree(t, d)
+	d.git("add", "-A")
+	d.git("commit", "-q", "-m", "real deploy/sql")
+	d.release("v0.3.0", true, digOld, digOld)
+	d.release("v0.3.1", true, digNew, digNew)
+	if withTables {
+		// the tables exactly as the Core DDL creates them (upgrade.sql's
+		// CREATE statements; the core suite pins the two to one shape)
+		py := `import sqlite3, sys
+sql = open(sys.argv[2]).read().replace("ALTER TABLE work_items ADD COLUMN lane_pin TEXT;", "")
+c = sqlite3.connect(sys.argv[1])
+c.executescript(sql)
+c.commit()`
+		up := filepath.Join("..", "deploy", "sql", "v0.3.1", "upgrade.sql")
+		if out, err := exec.Command("python3", "-I", "-c", py, d.dbPath(), up).CombinedOutput(); err != nil {
+			t.Fatalf("dev.31 tables fixture: %v\n%s", err, out)
+		}
+	}
+	return d
+}
+
+// TestDeployV031RegistrySQL: a v0.3.0 -> v0.3.1 deploy applies the real
+// deploy/sql/v0.3.1 in the window — also over the empty tables a dev.31
+// binary created — and a post-swap failure rolls it back before the old
+// image starts (the tables and the column gone).
+func TestDeployV031RegistrySQL(t *testing.T) {
+	for _, withTables := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dev.31 tables first=%v", withTables), func(t *testing.T) {
+			d := newRegistrySQLWorld(t, withTables)
+			out, err := d.run("", "v0.3.1", "--confirm", "v0.3.1")
+			if err != nil {
+				t.Fatalf("deploy failed: %v\n%s", err, out)
+			}
+			wantProbe := "upgrade SQL v0.3.1: not yet applied (probe: 4)"
+			if withTables {
+				wantProbe = "upgrade SQL v0.3.1: not yet applied (probe: 1)"
+			}
+			for _, want := range []string{wantProbe, "upgrade SQL:    applied v0.3.1", "deployed=v0.3.1 previous=v0.3.0"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("output lacks %q\n%s", want, out)
+				}
+			}
+			if n, col := registryShape(t, d.dbPath()); n != 3 || !col {
+				t.Fatalf("after the window: %d registry tables, lane_pin %v; want 3 and true", n, col)
+			}
+		})
+	}
+	t.Run("post-swap failure rolls it back", func(t *testing.T) {
+		d := newRegistrySQLWorld(t, false)
+		d.env = append(d.env, "FAKE_BAD_IMG=polyforge/aihub:v0.3.1")
+		out, err := d.run("", "v0.3.1", "--confirm", "v0.3.1")
+		if exitCode(err) != 10 {
+			t.Fatalf("want exit 10, got %v\n%s", err, out)
+		}
+		if !strings.Contains(out, "rollback SQL: applying deploy/sql/v0.3.1/rollback.sql (one transaction)") {
+			t.Fatalf("the rollback SQL did not run:\n%s", out)
+		}
+		if n, col := registryShape(t, d.dbPath()); n != 0 || col {
+			t.Fatalf("after the rollback: %d registry tables, lane_pin %v; want none", n, col)
+		}
+	})
+}
+
+// TestDeployDev31LeavesV031ForItsTag: a v0.3.0-dev.30 -> v0.3.0-dev.31
+// deploy names only the dev target's core dir v0.3.0 as a candidate, never
+// v0.3.1 — the shared AIHub's registry waits for the v0.3.1 tag.
+func TestDeployDev31LeavesV031ForItsTag(t *testing.T) {
+	d := newDeployWorld(t, "v0.3.0-dev.30")
+	copyRealSQLTree(t, d)
+	d.git("add", "-A")
+	d.git("commit", "-q", "-m", "real deploy/sql")
+	d.release("v0.3.0-dev.30", true, digOld, digOld)
+	d.release("v0.3.0-dev.31", true, digNew, digNew)
+	out, err := d.run("", "v0.3.0-dev.31", "--dry-run")
+	if err != nil {
+		t.Fatalf("dry-run failed: %v\n%s", err, out)
+	}
+	const line = "upgrade SQL candidates (dry-run - the probes run at deploy time): "
+	i := strings.Index(out, line)
+	if i < 0 {
+		t.Fatalf("dry-run names no SQL candidate:\n%s", out)
+	}
+	got := strings.TrimSpace(strings.SplitN(out[i+len(line):], "\n", 2)[0])
+	if got != "v0.3.0" {
+		t.Fatalf("a dev.31 deploy's SQL candidates = %q, want only the core dir v0.3.0 (v0.3.1 waits for its tag)\n%s", got, out)
 	}
 }

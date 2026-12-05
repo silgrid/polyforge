@@ -75,7 +75,7 @@ async function listen(t: TestContext, handle: (req: IncomingMessage, res: Server
 async function record(adapter: Adapter, id: string, cwd: string, stateDir: string, prompts: string[], settled: string) {
   const events: Wire[] = [];
   const exited = Promise.withResolvers<void>();
-  const runtime: Runtime = await adapter.start({ id, cwd, stateDir, onEvent: event => events.push(event), onExit: () => exited.resolve() });
+  const runtime: Runtime = await adapter.start({ id, cwd, stateDir, access: undefined, onEvent: event => events.push(event), onExit: () => exited.resolve() });
   for (const prompt of prompts) {
     const from = events.length;
     await runtime.prompt(prompt);
@@ -107,7 +107,7 @@ async function importInto(t: TestContext, state: string, ws: string, harness: 'p
 async function continueImported(adapter: Adapter, store: SessionStore, id: string, cwd: string, prompt: string, settled: string) {
   const events: Wire[] = [];
   const exited = Promise.withResolvers<void>();
-  const runtime = await adapter.start({ id, cwd, stateDir: store.runtimeDir(id), onEvent: event => events.push(event), onExit: () => exited.resolve() });
+  const runtime = await adapter.start({ id, cwd, stateDir: store.runtimeDir(id), access: undefined, onEvent: event => events.push(event), onExit: () => exited.resolve() });
   await runtime.prompt(prompt);
   await until(() => events.find(event => event.type === settled));
   runtime.close();

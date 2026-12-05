@@ -687,7 +687,7 @@ rewind — and reads no content, and no agent merges by hand:
   its own, else a merge commit — every in-tree merge attribute overridden
   for the merge (a branch's `merge=union` never resolves a conflict) and the
   conflicts the **default branch's** `.polyforge/integrate.conf` makes
-  mechanical — the append-only `docs/upgrade.md` and its pins — resolved and
+  mechanical — the append-only `docs/upgrade.md` — resolved and
   committed by the command. A real conflict is left in progress and listed
   (exit 1): the sync step's own agent resolves it in place — both sides'
   intent kept, this change adapted to the default branch's, the conflicted

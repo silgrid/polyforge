@@ -119,7 +119,8 @@ reverts), 75 locked. Every writing verb holds the flock.
 `https://dl.polyforge.silgrid.ai/channels/<dev|stable>/<mac|android|installer|base/amd64>/latest` answers **302**
 (`Cache-Control: no-cache`, absolute `Location`) to the versioned, immutable file the channel's signed live pointer
 (`manifest.json`) names; **404** while that series has no live pointer; 405 for anything but GET/HEAD. Bundles have no
-alias (their manifests name blobs, not one file). For people and browsers only: programs keep reading the signed
+alias (their manifests name blobs, not one file), nor has base/arm64 (dev.31, MACSPLIT: the Mac's host image, which
+only the Mac app downloads through its signed pointer). For people and browsers only: programs keep reading the signed
 manifests and are unaffected.
 
 The Mac DMG (owner 2026-12-03): a mac manifest may name, besides its zip `file`, the DMG of the same app as
