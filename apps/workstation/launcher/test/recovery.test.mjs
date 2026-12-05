@@ -9,8 +9,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { asideName, checkStore, deleteHub, issueIdentity, keyProbe, keyVerdict, listQuarantine, pfEnv, purgeQuarantine,
-  releasePf, restoreSnapshot, resumeRestore, settleQuarantine, sweepTrash } from '../hub.mjs';
+import { asideName, checkStore, checkTimeout, deleteHub, hubCheckMs, issueIdentity, keyProbe, keyVerdict, listQuarantine, pfEnv,
+  purgeQuarantine, releasePf, restoreSnapshot, resumeRestore, rollbackHub, settleQuarantine, sweepTrash } from '../hub.mjs';
 import { directory, fixtureAihub, fixturePf, skipHub } from './fixtures.mjs';
 import { commands, hubRun } from './hub-run.mjs';
 
@@ -225,6 +225,44 @@ test('the check after an unclean stop: only with the marker, damaged holds, past
   assert.equal(await readFile(join(hub, 'running.json'), 'utf8'), '{}');
 });
 
+// Review J5: a start before READY has stage 0's 1800 s cap (boot/CONTRACT.md §I1.10) over the check and what follows it;
+// the check gets what that cap leaves after one pf step's 900 s and a minute, at most 10 minutes; after READY, 10 minutes.
+test('the check\'s bound before READY leaves room for one pf step inside the READY cap', () => {
+  const second = 1000;
+  assert.equal(checkTimeout(10 * second, false), hubCheckMs);
+  assert.equal(checkTimeout(600 * second, false), 240 * second);
+  assert.equal(checkTimeout(840 * second, false), 0);
+  assert.equal(checkTimeout(3600 * second, false), 0);
+  assert.equal(checkTimeout(3600 * second, true), hubCheckMs);
+});
+
+test('a check with no time left runs nothing and starts with the timeout notice', async t => {
+  const { paths, hub, pf, env, ran } = await volume(t);
+  await writeFile(join(hub, 'running.json'), '{}');
+  const notice = [];
+  await checkStore(paths, { version: '0.3.0-dev.2' }, pf, env, { notice: code => notice.push(code) }, 0);
+  assert.deepEqual(await ran(), []);
+  assert.deepEqual(notice, ['aihub-check-timeout']);
+});
+
+// Review J4: a rollback whose restore finished, killed before the switch's journal went, finds the restore done at the
+// next start (the store back, the replaced one in quarantine under the snapshot's name, nothing staged, no restore
+// journal): it only drops the journal, never restores a second time.
+test('a rollback killed between its restore and the journal\'s removal does not restore again', async t => {
+  const { paths, hub, current, ran } = await volume(t);
+  const name = '20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3';
+  await writeSnapshot(hub, name);
+  await mkdir(join(hub, 'quarantine', name), { recursive: true });
+  await writeFile(join(hub, 'quarantine', name, 'aihub.db'), 'store\nmigrated v0.3.1\n');
+  await writeFile(join(hub, 'upgrade.json'), JSON.stringify({ pending: { version: '0.3.0-dev.3', id: randomUUID() }, from: current,
+    phase: 'candidate-touched', snapshot: name }));
+  await rollbackHub(paths, current);
+  assert.deepEqual((await ran()).filter(entry => entry.restore), []);
+  await gone(join(hub, 'upgrade.json'));
+  assert.deepEqual(await readdir(join(hub, 'quarantine')), [name]);
+  assert.equal(await readFile(join(hub, 'data/aihub.db'), 'utf8'), 'store\nlater\n');
+});
+
 test('init keeps the recorded administrator\'s id and refuses a store whose user differs', async t => {
   const { paths, hub, pf, env, ran } = await volume(t);
   const identity = await issueIdentity(paths, pf, env, 'usr_fixture1');
@@ -330,6 +368,31 @@ test('a delete whose init fails afterwards answers the delete with its aside and
   assert.deepEqual(deleted.stdout.quarantine.map(item => item.name), [deleted.stdout.aside]);
   assert.deepEqual([started.code, started.stdout.state, started.stdout.admin.userId], [0, 'running', 'usr_fixture1'], JSON.stringify(started));
   assert.equal(run.pf.filter(item => item.init).at(-1).init.includes('--user-id=usr_fixture1'), true);
+});
+
+// Review J1/J2: a delete that cannot finish its renames — at the next start (a `.partial` whose rename fails), or in
+// the action itself (a read-only quarantine) — holds the hub stopped with aihub-delete-unfinished instead of starting
+// it on whatever is left (or showing 启动中 for ever); a start after the cause is gone finishes the delete.
+test('a delete that cannot finish holds the hub with aihub-delete-unfinished until a start finishes it', { skip: skipHub }, async t => {
+  const partial = '20261205T010203Z-deleted.partial';
+  const run = await hubRun(t, { env: owner, plan: [
+    { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, { do: 'stop' },
+    // the store moved in already, and a newer store at data/ since (what a dev.30 start between leaves): the rename fails
+    { do: 'write', path: `aihub/quarantine/${partial}/data/aihub.db`, value: 'store\n' },
+    { do: 'start' }, { do: 'cli', args: ['aihub', 'status'] },
+    { do: 'rename', from: `aihub/quarantine/${partial}/data`, to: 'aihub/quarantine/20261205T010203Z-moved-by-hand' },
+    { do: 'cli', args: ['aihub', 'start'] },
+    { do: 'read-only', path: 'aihub/quarantine' }, { do: 'cli', args: ['aihub', 'delete'] }, { do: 'cli', args: ['aihub', 'status'] },
+    { do: 'stop' },
+  ] });
+  const [, , held, started, refused, after] = run.out;
+  assert.deepEqual([held.stdout.state, held.stdout.reason], ['failed', 'aihub-delete-unfinished'], run.diagnostics);
+  assert.deepEqual([started.code, started.stdout.state], [0, 'running'], JSON.stringify(started));
+  assert.deepEqual(await readdir(join(run.hub, 'quarantine', '20261205T010203Z-deleted')), ['data']);
+  assert.deepEqual([refused.code, refused.stderr.at(-1)], [1, 'aihub-delete-unfinished'], JSON.stringify(refused));
+  assert.deepEqual([after.stdout.state, after.stdout.reason], ['failed', 'aihub-delete-unfinished']);
+  // The held start served nothing: the hub's processes are the first boot's and the start that finished the delete.
+  assert.equal(commands(run).filter(item => item.startsWith('serve')).length, 2);
 });
 
 test('aihub purge removes the named quarantine entries for good and frees their space', { skip: skipHub }, async t => {

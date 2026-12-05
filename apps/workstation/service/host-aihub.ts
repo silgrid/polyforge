@@ -242,6 +242,8 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
   /** The action under way; `detached` once its request answered 202 and nobody waits for the answer. */
   let inflight: { action: AihubAction; done: Promise<void>; detached: boolean } | undefined;
   let refused: AihubRefusal | undefined;
+  /** The aside of the last restore or delete that outlived its request: the page marks it seen. */
+  let lateAside: string | undefined;
   let statusRead: { at: number; value: Promise<AihubStatus | { error: string }> } | undefined;
   let identityRead: { at: number; value: Promise<{ identity?: DefaultCellIdentity; server?: string }> } | undefined;
 
@@ -278,7 +280,7 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
     const [cell, current] = await Promise.all([identity(fresh), supported ? status(fresh) : undefined]);
     const base = { supported, ...(cell.identity ? { identity: cell.identity } : {}),
       ...(cell.server ? { defaultServer: cell.server } : {}), dataPath,
-      ...(inflight ? { pending: inflight.action } : {}), ...(refused ? { refused } : {}) };
+      ...(inflight ? { pending: inflight.action } : {}), ...(refused ? { refused } : {}), ...(lateAside ? { aside: lateAside } : {}) };
     if (!current) return { ...base, enabled: false, state: 'disabled', snapshots: [] };
     if ('error' in current && current.error === 'launcher-outdated') {
       return { ...base, supported: false, enabled: false, state: 'disabled', reason: current.error, snapshots: [] };
@@ -300,6 +302,7 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
   /** Sends an action: `call` the supervisor's answer, or the Error the socket call ended with. */
   function act(action: AihubAction, extra: Record<string, unknown>) {
     refused = undefined;
+    lateAside = undefined;
     const call = askSupervisor(socket, { command: 'aihub', action, ...extra }, actionTimeoutMs[action]).then(named, (error: Error) => error);
     const current: NonNullable<typeof inflight> = { action, detached: false, done: Promise.resolve() };
     current.done = call.then(answer => {
@@ -310,6 +313,8 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
         refused = { action, code: String(extra.code), ...(extra.running !== undefined ? { running: extra.running as number } : {}),
           ...(extra.pending !== undefined ? { pending: extra.pending as number } : {}) };
       }
+      // A late restore or delete that did it: its aside stays for the next reads, until the next action starts.
+      if (current.detached && !(answer instanceof Error) && typeof answer.error !== 'string') lateAside = statusFrom(answer.value)?.aside;
     }).finally(() => {
       if (inflight === current) inflight = undefined;
       statusRead = undefined;

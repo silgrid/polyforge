@@ -141,7 +141,7 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub purge <隔
 
 - 两条命令以 root 执行时先变成主机用户（见「主机用户」），都在 stdout 输出一行状态 JSON。`aihub status` 的 `snapshots` 列出可用快照 `[{name, createdAt, kind, from?, to?}]`（`kind` 为 `upgrade` 或 `enable`），`<快照名>` 填其中一个 `name`；数据库未通过完整性检查时选最新一份。
 - 恢复成功退出 0，输出的就是恢复后的状态：`state` 为 `running`（原本开着）或 `stopped`（原本关着），`aside` 是这次挪开的条目（`<UTC>-before-<快照名>`，同一秒已有同名时是 `<UTC>-2-before-…`），`quarantine` 里多了它。以后随时可用 `aihub status` 再看。`aihub delete` 同样输出状态和 `aside`（`<UTC>-deleted`）；`aihub purge` 收 1–20 个 `quarantine` 里的名字，永久删除。
-- 失败退出 1，stderr 最后一行是原因码：`aihub-busy`（前一行是 `{"running":n,"pending":m}`，等这些工单结束再试）；`daemon-idle-unconfirmed`（读不到引擎状态，稍后再试）；`aihub-snapshot-invalid`（没有这份快照或它不完整）；`aihub-snapshot-newer`（这份快照来自更高版本，当前 pf 读不了，数据未改动）；`aihub-snapshot-space`（磁盘放不下恢复，数据未改动）；`aihub-restore-failed`（pf 在动数据之前失败，数据未改动，看 `station/aihub/aihub.log`）；`aihub-quarantine-invalid`（purge 的名字不是隔离区条目）；`operation-in-progress`（另一项启停或更新还在进行）；`restart-required`（上一次更新还没恢复完，先重启主机，见「重装、停机与故障」）；`aihub-restore-required`（恢复没做完，内置 AIHub 保持停止，数据保留未动；`station/aihub/restore.json` 记着这次恢复，内置 AIHub 下次启动前，启动器用同一快照把它续完）。
+- 失败退出 1，stderr 最后一行是原因码：`aihub-busy`（前一行是 `{"running":n,"pending":m}`，等这些工单结束再试）；`daemon-idle-unconfirmed`（读不到引擎状态，稍后再试）；`aihub-snapshot-invalid`（没有这份快照或它不完整）；`aihub-snapshot-newer`（这份快照来自更高版本，当前 pf 读不了，数据未改动）；`aihub-snapshot-space`（磁盘放不下恢复，数据未改动）；`aihub-restore-failed`（pf 在动数据之前失败，数据未改动，看 `station/aihub/aihub.log`）；`aihub-quarantine-invalid`（purge 的名字不是隔离区条目）；`aihub-delete-unfinished`（删除的改名没做完，内置 AIHub 保持停止；已挪走的部分在 `quarantine/<UTC>-deleted.partial/`，下次 `aihub start` 先把删除做完）；`operation-in-progress`（另一项启停或更新还在进行）；`restart-required`（上一次更新还没恢复完，先重启主机，见「重装、停机与故障」）；`aihub-restore-required`（恢复没做完，内置 AIHub 保持停止，数据保留未动；`station/aihub/restore.json` 记着这次恢复，内置 AIHub 下次启动前，启动器用同一快照把它续完）。
 
 从隔离区手工找回数据（设置页没有这个入口，OD-AR D-7）：隔离区的每个条目都是一个完整的数据目录（删除的条目里是 `data/` 和 `snapshots/`）。在服务器上：
 
@@ -154,7 +154,18 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 ```
 
 - 只在内置 AIHub 停着时换目录；`start` 会照常检查 schema（数据比当前 pf 旧就先迁移，比当前 pf 新就拒绝 `aihub-schema-newer`）。管理员要和 `state.json` 记的是同一个用户 id（同一台主机删除出来的条目都是），否则启动报 `aihub-identity-mismatch`。
-- 回退到 dev.30 时的窄缝：删除在挪完数据之后、建空库之前被打断，又在回到 dev.31 之前回退到 dev.30 并启动内置 AIHub——dev.30 建空库时不带原来的用户 id，绑定会被拒（`aihub-identity-failed`）。数据都在隔离区，不会丢，但这时不要在 dev.30 上启动内置 AIHub，先回到 dev.31 让它续完删除。删除之后数据库的 schema 比 dev.30 新时（dev.31 有新的 `deploy/sql` 版本），dev.30 启动内置 AIHub 会拒绝 `aihub-schema-newer`，快照也随删除进了隔离区，回退不能替你恢复；要回到删除前的数据，按上面的步骤从隔离区换回。dev.31 因 401 重发过 key 之后再回退 dev.30、且回退恢复了升级前的快照时，快照里没有这把新 key：dev.30 上内置 AIHub 照常运行，但拒绝 `default` Cell 的 key（`AUTH-401`），dev.30 不会自动重发；再升到 dev.31 后第一次启动就会重发恢复。
+- dev.31 删除过数据之后回退到 dev.30：dev.31 带 dev.30 不认识的 `deploy/sql` 版本（v0.3.1），删除前的库和删除后的空库都已是这个版本，升级前拍的快照又随删除进了 `quarantine/<UTC>-deleted/snapshots/`。所以内置 AIHub **开着**时在线回退直接被拒（`revert-no-snapshot`，什么都不改）；**停着**时回退能成功，但在 dev.30 上启动内置 AIHub 会拒绝（`aihub-schema-newer`）。只把隔离区里的 `data/` 换回来也不行：它同样是 v0.3.1。要回到 dev.30 并带上升级前那一刻的数据，先在 dev.31 上 `aihub stop`，回退，然后在 dev.30 上把快照挪回、去掉默认 Cell 里删除时签发的 key（快照里没有它）、恢复并启动——dev.30 启动时为同一管理员重发一把 key 并绑定（按 dev.30 启动器读码，未在真主机上演练）：
+
+  ```bash
+  docker exec --user <主机用户 UID:GID> "$station" sh -c 'cd /var/lib/polyforge/station/aihub && mkdir -p snapshots && mv quarantine/<UTC>-deleted/snapshots/<UTC>-<dev.30 版本>-to-<dev.31 版本> snapshots/'
+  docker exec --user <主机用户 UID:GID> "$station" pf config unset api_key
+  docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub restore <UTC>-<dev.30 版本>-to-<dev.31 版本>
+  docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
+  ```
+
+  快照之后（升级后到删除前）写的内容不在里面，它们留在隔离区的 `data/` 里，只有 dev.31 读得了。
+- 删除被打断（挪完数据、还没建空库时被杀）之后，先让 dev.31 启动一次再回退：dev.31 每次启动先把删除做完，做不完就让内置 AIHub 保持停止（`aihub-delete-unfinished`），绝不在剩下的东西上启动。要是没经过 dev.31 启动就离线回退了：dev.30 看到 hub 开着会自己启动它，在空目录上建一个新 id 的管理员并改写 `state.json`，绑定被拒（`aihub-identity-failed`）；再升回 dev.31 时删除做不完（`data/` 已被 dev.30 新建），内置 AIHub 停在 `aihub-delete-unfinished`。数据不丢——原来的库在 `quarantine/<UTC>-deleted.partial/data/`——但要手工处理：停 hub，把 dev.30 建的 `data/` 挪进隔离区，把 `state.json` 的 `identity.userId` 改回原来的管理员 id（`quarantine/<UTC>-deleted.partial/data/` 里那个库的用户），再 `aihub start`，dev.31 会做完删除并为原管理员建空库。
+- dev.31 因 401 重发过 key（删除也会签发新 key）之后再回退 dev.30、且回退恢复了升级前的快照时，快照里没有这把新 key：dev.30 上内置 AIHub 照常运行，但拒绝 `default` Cell 的 key（`AUTH-401`），dev.30 不会自动重发；再升到 dev.31 后第一次启动就会重发恢复，或在 dev.30 上 `pf config unset api_key` 后停止再启动内置 AIHub，让 dev.30 重发。
 
 ### 对外访问
 

@@ -170,8 +170,8 @@ verify_hits() {
 
 # verify_plan COMMIT SRC OUT: per check, whether it is reused or runs (owner 12-05). A check reuses the result of an
 # earlier gate record of commit A (GATE_RECORDS/*.txt, newest `recorded` first) when all three hold: A's toolchain
-# lines are SRC's (lib/toolchain-fingerprint.sh), its exit code in A is 0, and no file of `git diff --name-only A
-# COMMIT` (in REPO) is one of its inputs. A record whose diff has a file that cannot be judged (verify_hits "?") is
+# lines are SRC's (lib/toolchain-fingerprint.sh), its exit code in A is 0, and no file of `git diff --no-renames
+# --name-only A COMMIT` (in REPO; a move counts both its paths) is one of its inputs. A record whose diff has a file that cannot be judged (verify_hits "?") is
 # used for nothing; GATE_REUSE=0 reuses nothing. OUT: one line per check, "name<TAB>reuse<TAB>record<TAB>A" or
 # "name<TAB>run<TAB>why".
 verify_plan() {
@@ -194,7 +194,7 @@ verify_plan() {
         [[ -n $f ]] || continue
         hit=$(verify_hits "$f")
         case $hit in -) ;; '?') unknown=$f; break ;; *) hits+=" $hit " ;; esac
-      done < <(git -C "$REPO" diff --name-only "$a" "$commit" 2> /dev/null || echo '?unreadable diff')
+      done < <(git -C "$REPO" diff --no-renames --name-only "$a" "$commit" 2> /dev/null || echo '?unreadable diff')
       if [[ -n $unknown ]]; then
         for name in "${VERIFY_ITEMS[@]}"; do : "${why[$name]:=相对 ${a:0:12} 改了判断不了的 $unknown}"; done
         continue

@@ -33,7 +33,7 @@ const aihub = ['invalid-command', 'operation-in-progress', 'operation-failed', '
   'aihub-integrity-failed', 'aihub-schema-newer', 'aihub-schema-pending', 'aihub-migrate-failed', 'aihub-identity-failed',
   'aihub-default-cell-taken', 'aihub-start-failed', 'aihub-not-ready', 'supervisor-stopping', 'supervisor-unavailable',
   'supervisor-response-invalid', 'bundle-operation-unavailable', 'aihub-snapshot-newer', 'aihub-restore-failed',
-  'aihub-key-rejected', 'aihub-identity-mismatch', 'aihub-quarantine-invalid', 'aihub-check-timeout'];
+  'aihub-key-rejected', 'aihub-identity-mismatch', 'aihub-quarantine-invalid', 'aihub-check-timeout', 'aihub-delete-unfinished'];
 // With {status: 'recovery-required'}: the page shows its fixed recovery sentence, never the code (supervisor-unavailable
 // also declines an update, above).
 const recoveryOnly = ['restart-required', 'rollback-unavailable', 'selection-repair-required', 'supervisor-stopping',
