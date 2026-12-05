@@ -45,9 +45,11 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
   const shownTheme = useResolvedTheme(props.preferences?.theme);
   const phone = usePhone();
   const groups = visibleNav(props);
+  // The page asked for stays asked for: one listed only once a read answers (AIHub › 用户 for an admin) shows then;
+  // until it is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
     const { page, ...target } = props.place ?? {};
-    return { page: landingPage(page, groups).id, target, visits: {}, list: page === undefined };
+    return { page: page ?? landingPage(undefined, groups).id, target, visits: {}, list: page === undefined };
   });
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -116,7 +118,7 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
 
   function navigate(page: SettingsPage, target: SettingsTarget = {}) {
     const placed = Object.keys(target).length > 0;
-    if (page === row.id && !placed && !listing) return;
+    if (page === at.page && !placed && !listing) return;
     navigated.current = true;
     const mount = mountOf(landingPage(page, groups));
     setAt(previous => ({ page, target, list: false,

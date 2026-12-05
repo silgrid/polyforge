@@ -104,7 +104,7 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   await expect(reason).toContainText('demo');
   await expect(reason).toContainText('在设置里修正配置后，它会自动重新启动。');
   expect(await reason.textContent()).not.toMatch(banned);
-  await expect(settings(page)).toContainText('已禁用：pf 执行引擎未运行');
+  await expect(settings(page)).toContainText('已禁用：执行引擎未运行');
 
   // 工作空间: demo still maps a project in the default AIHub; its project list cannot be read without the engine, so the
   // names are typed — cleared and Enter unmaps it, written to the file at once.
@@ -125,7 +125,7 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   await openSettingsAgain(page);
   await tab(page, 'AIHub').click();
   await expect(settings(page).getByRole('alert').filter({ hasText: 'pf 执行引擎未运行' })).toHaveCount(0);
-  await expect(settings(page)).not.toContainText('已禁用：pf 执行引擎未运行');
+  await expect(settings(page)).not.toContainText('已禁用：执行引擎未运行');
 });
 
 /** After a reload the page is signed in already: Settings again. */

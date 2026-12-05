@@ -929,6 +929,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The other workspace a match lies in, before its path (FILELINK2). */
+.session-file-choice-workspace {
+  margin-inline-end: 2px;
+  color: var(--muted);
+}
+
 .session-file-choices > .session-link {
   justify-self: start;
 }

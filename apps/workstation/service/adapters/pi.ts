@@ -18,6 +18,7 @@ import type { RestrictedPi } from './pi-restricted.ts';
 import { record } from '../http.ts';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
+import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
@@ -48,8 +49,10 @@ const nativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask
 // In a Bundle the station runs from <release>/station, whose pi-extensions/ holds the extensions; from source the same
 // relative path holds them.
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
-const nativeArgs = (extensions?: PiExtensionLaunch) =>
-  ['--tools', [...nativeTools, ...(extensions?.tools ?? [])].join(','), ...(extensions?.args ?? [])];
+// It also gets the host's session rules (session-rules.ts), with or without the extensions: Pi rebuilds its system
+// prompt for every run, so a compaction never drops them. A restricted or hosted session keeps its own fixed prompt.
+const nativeArgs = (extensions?: PiExtensionLaunch) => ['--tools', [...nativeTools, ...(extensions?.tools ?? [])].join(','),
+  '--append-system-prompt', SESSION_RULES, ...(extensions?.args ?? [])];
 // A hosted-tools session (HostToolsLaunch, the workflow-author session) keeps the operator's models and credentials
 // only: none of their skills, extensions, context files, prompt templates or themes, no built-in tool, and exactly
 // the one extension's tools under the launch's system prompt.

@@ -1,12 +1,14 @@
-// status.ts — the engine's own routes: GET /status (a Cell's snapshot and the Host aggregate), POST /ops/config (a
-// Cell's switch and ceiling, and the Host's over every Cell) and POST /ops/drain (the Host-wide upgrade drain). The
-// launcher's idle check and drain read these; the keys are dev.28's (cli.StatusResponse, protocol schema).
-// Go: internal/polyforge/daemon/{routes.go statusJobs/statusSnapshot/opsConfigRoute/applyOpsConfig/
-// supervisionStatus, cells.go statusRoute/opsConfigRoute, upgradedrain.go}. (polyforge#286 dev.29 E6)
+// status.ts — the engine's own routes (ENGINE_ROUTES, three Host rows): GET /status (the Host aggregate, or one Cell's
+// snapshot), POST /ops/config (the Host's switch and ceiling over every Cell, or one Cell's) and POST /ops/drain (the
+// Host-wide upgrade drain). The launcher's idle check and drain read these; the keys are dev.28's
+// (cli.StatusResponse, protocol schema). Go: internal/polyforge/daemon/{routes.go statusJobs/statusSnapshot/
+// opsConfigRoute/applyOpsConfig/supervisionStatus, cells.go statusRoute/opsConfigRoute, upgradedrain.go}.
+// (polyforge#286 dev.29 E6; dev.30 ROUTES: the Host's and the Cell's rows of GET /status and POST /ops/config are one
+// Host row each — the user face naming a profile gets that Cell's answer.)
 //
 // Reach (project rule: every new entry states whether a step agent reaches it):
-//   - GET /status (Host and Cell): any caller, a step or task agent included (a read; the E0 guard lets agents read
-//     it): it carries names, counts and paths, never a credential or a value of the environment;
+//   - GET /status: any caller, a step or task agent included (a read; the E0 guard lets agents read it; an agent
+//     gets the Host aggregate): it carries names, counts and paths, never a credential or a value of the environment;
 //   - POST /ops/config, POST /ops/drain: the user face only — the E0 guard refuses a step or task token DAEMON-403
 //     before the handler.
 
@@ -20,7 +22,7 @@ import { fillDefaults } from '@polyforge/pf-engine/supervise';
 import { faceStatus, reloadStatusSnapshot, type CellRegistry } from '../cells/index.ts';
 import { decodeBody, decodeChecked } from '../jobs/body.ts';
 import { ErrShuttingDown, autoOffPurge, persistModeQuietly } from '../resources/index.ts';
-import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '../routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '../routes/index.ts';
 import { commandPathNow, stepPathNow } from '../step/index.ts';
 import type { CellEngine } from './cell.ts';
 import type { HarnessCell } from './host.ts';
@@ -187,42 +189,40 @@ export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<c
   return agg;
 }
 
-/** Host GET /status: a user request naming a profile is that Cell's; otherwise the Host aggregate. */
-export function hostStatusRoute(h: HostView) {
-  return async (req: RouteRequest) => {
-    if (req.identity.kind === 'user' && req.identity.profile !== '') return req.forward();
-    const agg = await hostStatus(h, new URLSearchParams(req.rawQuery).get('harnesses') === '1');
-    return answerJSON(200, marshal(cli.StatusResponse, agg));
-  };
-}
-
-/** Cell GET /status: the routed Cell's own snapshot. */
-export function cellStatusRoute(h: Pick<HostView, 'cellOf' | 'harnesses'>) {
-  return async (req: RouteRequest) => {
-    const c = h.cellOf(req.cell);
-    const s = await statusSnapshot(c, new URLSearchParams(req.rawQuery).get('harnesses') === '1', h.harnesses);
-    return answerJSON(200, marshal(cli.StatusResponse, s));
-  };
-}
-
-/** Cell POST /ops/config (Go opsConfigRoute: the body ≤ 1 MiB, json.Unmarshal). */
-export function cellOpsConfigRoute(h: Pick<HostView, 'cellOf'>) {
-  return async (req: RouteRequest) => {
-    const c = h.cellOf(req.cell);
-    try {
-      const text = Buffer.from(req.body.subarray(0, 1 << 20)).toString('utf8');
-      const body = decodeChecked(OpsConfigRequest, text, false, 'decode: ');
-      return answerJSON(200, marshal(OpsConfigResponse, await applyOpsConfig(c, body)));
-    } catch (err) {
-      return opsErr(err);
+/**
+ * GET /status: a user request naming a profile is that Cell's own snapshot (Go: the Cell's statusRoute; DAEMON-404
+ * for an unknown profile or a Cell with no live runtime); otherwise, an agent's included, the Host aggregate.
+ */
+export function statusRoute(h: HostView): RouteHandler {
+  return async (req) => {
+    const withHarnesses = new URLSearchParams(req.rawQuery).get('harnesses') === '1';
+    if (req.identity.kind === 'user' && req.identity.profile !== '') {
+      const c = h.cellOf(h.registry.resolve(req.identity.profile));
+      return answerJSON(200, marshal(cli.StatusResponse, await statusSnapshot(c, withHarnesses, h.harnesses)));
     }
+    return answerJSON(200, marshal(cli.StatusResponse, await hostStatus(h, withHarnesses)));
   };
 }
 
-/** Host POST /ops/config (Go cells.go opsConfigRoute): every serving Cell's switch and the Host ceiling. */
-export function hostOpsConfigRoute(h: HostView) {
-  return async (req: RouteRequest) => {
-    if (req.identity.kind === 'user' && req.identity.profile !== '') return req.forward();
+/** One Cell's POST /ops/config (Go the Cell's opsConfigRoute: the body ≤ 1 MiB, json.Unmarshal). */
+async function cellOpsConfig(c: CellEngine, raw: Uint8Array) {
+  try {
+    const text = Buffer.from(raw.subarray(0, 1 << 20)).toString('utf8');
+    const body = decodeChecked(OpsConfigRequest, text, false, 'decode: ');
+    return answerJSON(200, marshal(OpsConfigResponse, await applyOpsConfig(c, body)));
+  } catch (err) {
+    return opsErr(err);
+  }
+}
+
+/**
+ * POST /ops/config: a user request naming a profile is that Cell's own switch and ceiling (DAEMON-404 for an unknown
+ * profile or a Cell with no live runtime); otherwise every serving Cell's switch and the Host ceiling (Go cells.go
+ * opsConfigRoute).
+ */
+export function opsConfigRoute(h: HostView): RouteHandler {
+  return async (req) => {
+    if (req.identity.kind === 'user' && req.identity.profile !== '') return cellOpsConfig(h.cellOf(h.registry.resolve(req.identity.profile)), req.body);
     const body: OpsConfigRequest = decodeBody(OpsConfigRequest, req.body);
     const max = body.max === null || body.max === undefined ? null : Number(body.max);
     if ((body.auto ?? null) === null && max === null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires auto and/or max');
@@ -295,8 +295,8 @@ export function drainHost(h: Pick<HostView, 'registry' | 'cellOf' | 'drain'>, up
 }
 
 /** Host POST /ops/drain. */
-export function hostOpsDrainRoute(h: HostView) {
-  return async (req: RouteRequest) => {
+export function opsDrainRoute(h: HostView): RouteHandler {
+  return async (req) => {
     if (req.identity.kind === 'user' && req.identity.profile !== '') {
       return answerError(ERROR_CODES.ErrDaemonBadInput, `drain is Host-level: it stops every Cell of this Host from taking new work and takes no profile (got ${JSON.stringify(req.identity.profile)}) — run \`pf ops drain --upgrade\` alone`);
     }
@@ -309,3 +309,10 @@ export function hostOpsDrainRoute(h: HostView) {
     }
   };
 }
+
+/** The engine's own rows, all at the Host layer. */
+export const ENGINE_ROUTES: readonly Route<HostView>[] = Object.freeze([
+  { scope: 'host', method: 'GET', path: '/status', handler: statusRoute },
+  { scope: 'host', method: 'POST', path: '/ops/config', handler: opsConfigRoute },
+  { scope: 'host', method: 'POST', path: '/ops/drain', handler: opsDrainRoute },
+]);

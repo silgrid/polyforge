@@ -25,12 +25,13 @@ import type { ComposerState, ForkAttempt } from './SessionView.tsx';
 import { settingsPageOf, SettingsView, useWorkstationSettings } from './SettingsView.tsx';
 import { useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
 import { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
+import { useUsersAccess } from './settings/users-client.ts';
 import { useWorkstationConnections } from './settings/workstation-connections-client.ts';
 import type { SettingsPage, SettingsPlace, SettingsTarget } from './SettingsView.tsx';
 import { SidebarResize } from './SidebarResize.tsx';
 import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './sidebar-width.ts';
 import { OpenInFilesContext, openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from './open-in-files.ts';
-import type { FileReveal, OpenInFiles } from './open-in-files.ts';
+import type { FileReveal, FilesWorkspace, OpenInFiles } from './open-in-files.ts';
 import type { SidebarSide } from './SidebarResize.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from './pane-layout.ts';
@@ -40,7 +41,7 @@ import { useHighDpi } from './screen-density.ts';
 import { useClientState, withFileTabs, withFileTree } from './client-state.ts';
 import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
-import { topFolder, WorkspaceAdd, WorkspaceDisable, WorkspaceInit, WorkspaceRename } from './WorkspaceAdd.tsx';
+import { topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
@@ -75,7 +76,7 @@ const listPollMs = 5_000;
 const workspaceRetryMs = [1_000, 2_000, 4_000];
 
 type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'migration';
-type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'workspace-rename' | 'workspace-disable' | 'workspace-init';
+type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add';
 /** The workspace index of one connection; `index` stays while a reread runs or fails. */
 type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
 /** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
@@ -212,7 +213,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const workspaceSeen = useRef<{ key?: string; signature?: string }>({});
   const workspaceChanged = useRef(false);
   // The workspace a sidebar dialog acts on, and the directory the add dialog starts from.
-  const [workspaceTarget, setWorkspaceTarget] = useState<Pick<Workspace, 'path' | 'name' | 'bindings'>>();
   // A session the owner chose to delete for good — from its 「⋯」 menu, or a deleted workspace's read-only one from its
   // 「×」 — (its confirmation), and the 已归档 list in the sidebar.
   const [erasingSession, setErasingSession] = useState<Session>();
@@ -222,6 +222,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const [removeWorktrees, setRemoveWorktrees] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [addPath, setAddPath] = useState<string>();
+  /** The workspace 添加工作空间 added over 设置: shown there once the add dialog closes. */
+  const addedFromSettings = useRef<string>(undefined);
   const dialogPane = useRef(0);
   /** Where 设置 is open; closed while undefined. */
   const [settings, setSettings] = useState<SettingsPlace>();
@@ -248,6 +250,9 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const [keptFiles, setKeptFiles] = useState<string>();
   // 「在文件浏览器里打开」's last request for the files panel (open-in-files.ts), until the panel applied it.
   const [fileReveal, setFileReveal] = useState<FileReveal>();
+  // The files panel shows another registered workspace's folder while this session is selected (FILELINK2): where the
+  // session's file link was found. A session directory's open or 「回到会话目录」 ends it; another session shows its own.
+  const [fileWorkspace, setFileWorkspace] = useState<FilesWorkspace & { sessionId: string }>();
   const revealSerial = useRef(0);
   const toolButtons = useRef<Partial<Record<SidePanel, HTMLButtonElement>>>({});
   const focusPanel = useRef<SidePanel>(undefined);
@@ -305,7 +310,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setWorkspacesExpanded(true);
     ++workspaceRequest.current;
     setWorkspaceRead(undefined);
-    setWorkspaceTarget(undefined);
     restoredView.current = undefined;
     setRunningJobs(undefined);
     setListError('');
@@ -596,6 +600,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
   const sessionDefaults = useWorkstationSessionDefaults(settingsScope, Boolean(settings));
   const managedConnections = useWorkstationConnections(settingsScope, Boolean(settings));
+  // AIHub › 用户 shows for an AIHub admin: who the host's key is on each AIHub, read while the dialog is open.
+  const usersAccess = useUsersAccess(settingsScope, Boolean(connection) && Boolean(settings));
   const connections = managedConnections.rows;
   // Signing in: the Mac app signs in again with the saved key; a browser asks for the host password.
   const signInLabel = hosts ? WORKSTATION_COPY.expiredAction : '登录主机';
@@ -605,14 +611,17 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   // Phones have no settings (plan-android §4): the data pages' 「设置 Polyforge」 is left out there.
   const dataConnectionAction = phoneShell() && connection ? undefined : polyforgeConnectionAction;
   // The data pages' 「尚未添加工作空间」 empty state opens the same dialog as the sidebar's 「+」.
-  const addWorkspaceAction = connection ? () => openWorkspaceDialog('workspace-add') : undefined;
+  const addWorkspaceAction = connection ? () => openWorkspaceAdd() : undefined;
   const connectPolyforgeHint = restoring ? '正在检查主机登录状态…' : '请先登录主机。';
   // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
   const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
   const runningJobsLabel = runningJobs ? `${runningJobs} 个工单进行中` : undefined;
   const filesVisible = panelOpen && panel === 'files';
-  const filesKey = JSON.stringify([connection?.key, layout.selected, session?.id, session?.cwd]);
+  const filesWorkspace = session && fileWorkspace?.sessionId === session.id ? fileWorkspace : undefined;
+  // What the files panel reads: the session's directory, or that workspace's folder by its place id.
+  const filesPlace = filesWorkspace?.id ?? session?.id;
+  const filesKey = JSON.stringify([connection?.key, layout.selected, session?.id, session?.cwd, filesWorkspace?.id]);
   // 「在文件浏览器里打开」 (open-in-files.ts, lanes/D29/FILEIDE/interface.md): the page's one entry, the same function for
   // the App's life (a link renderer may keep it); it reads the panes of the latest render.
   const openInFilesPlace = useRef<{ connected: boolean; selected: number; panes: typeof panes; showFiles: () => void }>(undefined);
@@ -640,7 +649,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (!place || !now) return openInFilesFailure('no-session', request.path);
     if (now.pane !== place.selected) dispatchPanes({ type: 'select', pane: now.pane });
     place.showFiles();
-    setFileReveal({ sessionId: request.sessionId, path: result.path, kind: result.kind, line: targetLine(request.line),
+    setFileWorkspace(request.workspace && { ...request.workspace, sessionId: request.sessionId });
+    setFileReveal({ place: request.workspace?.id ?? request.sessionId, path: result.path, kind: result.kind, line: targetLine(request.line),
       serial: ++revealSerial.current });
     return result;
   }, []);
@@ -778,13 +788,14 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   // A lost login (an expiry, or a page that loads without one) signs in again by itself, at most once a minute.
   autoSignIn.current = hosts ? () => { if (autoSignInAllowed()) void signInAgain(); } : undefined;
 
-  function openWorkspaceDialog(which: Extract<ShellDialog, `workspace-${string}`>, workspace?: Workspace, path?: string) {
-    setSettings(undefined);
+  /** 添加工作空间; `path` a directory it opens on. From 设置 (`over`) it opens over the dialog, which then shows the new one. */
+  function openWorkspaceAdd(path?: string, over = false) {
+    if (!over) setSettings(undefined);
     setMobileNav(false);
     setModalError('');
-    setWorkspaceTarget(workspace && { path: workspace.path, name: workspace.name, bindings: workspace.bindings });
     setAddPath(path);
-    setDialog(which);
+    addedFromSettings.current = undefined;
+    setDialog('workspace-add');
   }
 
   function configureWorkspace(path: string) {
@@ -1301,7 +1312,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
           onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>
         <button className="shell-button shell-icon-button" aria-label="添加工作空间" title="在主机根目录下添加工作空间" disabled={!connection}
-          onClick={() => openWorkspaceDialog('workspace-add')}><Icon name="plus" /></button>
+          onClick={() => openWorkspaceAdd()}><Icon name="plus" /></button>
       </div>
       {showFilter && <label className="shell-filter"><Icon name="search" /><input ref={filterInput} aria-label="筛选会话" placeholder="筛选会话"
         value={filter} onChange={event => setFilter(event.target.value)} disabled={!connection} /></label>}
@@ -1342,11 +1353,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                     <small className="shell-workspace-tags">{workspaceTags(workspace, workspaceIndex)}</small></span>
                   <small className="shell-group-count">{rows.length}</small>
                 </button>
+                {/* 重命名, 停用 and 重新初始化 are 设置 › 工作空间's rows (Q6): the menu opens 设置 at them. */}
                 {workspace && <RailMenu icon={Icon} label={`${name} 工作空间菜单`} items={[
-                  { label: '重命名', run: () => openWorkspaceDialog('workspace-rename', workspace) },
+                  { label: '重命名', run: () => openSettings('workspaces', { workspace: path, focus: 'name' }) },
                   { label: '配置项目', run: () => configureWorkspace(path) },
-                  { label: '重新初始化', run: () => openWorkspaceDialog('workspace-init', workspace) },
-                  { label: '停用', run: () => openWorkspaceDialog('workspace-disable', workspace) },
+                  { label: '重新初始化', run: () => openSettings('workspaces', { workspace: path, section: 'maintenance' }) },
+                  { label: '停用', run: () => openSettings('workspaces', { workspace: path, focus: 'enabled' }) },
                   { label: '导入', run: () => showMigration(path) },
                   { label: '导出', run: () => void exportFrom(workspace) },
                 ]} />}
@@ -1383,7 +1395,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                 </button>
                 {/* Only a first-level folder of the root can be a workspace. */}
                 {topFolder(root, cwd) && <button className="shell-button shell-icon-button" aria-label={`将 ${cwd} 添加为工作空间`}
-                  title="添加为工作空间" disabled={!connection} onClick={() => openWorkspaceDialog('workspace-add', undefined, cwd)}>
+                  title="添加为工作空间" disabled={!connection} onClick={() => openWorkspaceAdd(cwd)}>
                   <Icon name="workspace" /></button>}
               </div>
               {expanded && <div className="shell-directory-rows">{renderSessionRows(rows)}</div>}
@@ -1546,17 +1558,21 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} icon={<Icon name="jobs" />} closeIcon={<Icon name="close" />} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
-          session={connection && session ? { id: session.id, cwd: session.cwd, label: currentDirectory || '会话目录' } : undefined}
-          expanded={session && clientState.fileTrees[session.id]} onExpandedChange={paths => {
-            if (session) clientStore.update({ fileTrees: withFileTree(clientStore.snapshot().fileTrees, session.id, paths) });
+          session={!connection || !session ? undefined : filesWorkspace
+            ? { id: filesWorkspace.id, cwd: filesWorkspace.path, label: filesWorkspace.name, workspace: filesWorkspace.name }
+            : { id: session.id, cwd: session.cwd, label: currentDirectory || '会话目录' }}
+          onLeaveWorkspace={() => setFileWorkspace(undefined)}
+          // A workspace's open folders and tabs are kept by its place id, as a session's by its id.
+          expanded={filesPlace ? clientState.fileTrees[filesPlace] : undefined} onExpandedChange={paths => {
+            if (filesPlace) clientStore.update({ fileTrees: withFileTree(clientStore.snapshot().fileTrees, filesPlace, paths) });
           }}
-          tabs={session && clientState.fileTabs[session.id]} onTabsChange={tabs => {
-            if (session) clientStore.update({ fileTabs: withFileTabs(clientStore.snapshot().fileTabs, session.id, tabs) });
+          tabs={filesPlace ? clientState.fileTabs[filesPlace] : undefined} onTabsChange={tabs => {
+            if (filesPlace) clientStore.update({ fileTabs: withFileTabs(clientStore.snapshot().fileTabs, filesPlace, tabs) });
           }}
           // Above 1000px the panel is the width set here; below it is an overlay of its own width (app-shell.css).
           viewport={viewport} width={viewport > 1000 ? rightWidth : undefined} treeWidth={clientState.fileTreeWidth} onTreeWidthChange={width => clientStore.update({ fileTreeWidth: width })}
           treeHidden={clientState.fileTreeHidden} onTreeHiddenChange={value => clientStore.update({ fileTreeHidden: value })}
-          reveal={session && fileReveal?.sessionId === session.id ? fileReveal : undefined}
+          reveal={filesPlace !== undefined && fileReveal?.place === filesPlace ? fileReveal : undefined}
           onRevealDone={serial => setFileReveal(current => current?.serial === serial ? undefined : current)}
           icon={Icon} onClose={closePanel} onInsert={reference => {
             if (!connection || !session) return;
@@ -1637,6 +1653,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       })}
       workspaces={workspaceIndex} workspacesRead={workspaceState && { loading: workspaceState.loading, error: workspaceState.error }}
       onRefreshWorkspaces={connection ? () => void loadWorkspaces(connection.key) : undefined}
+      onAddWorkspace={connection ? () => openWorkspaceAdd(undefined, true) : undefined}
+      usersAccess={usersAccess}
       onLoadProjects={connection ? profile => call(transport, 'workspaceProjects', { key: connection.key, profile }) : undefined}
       onBindWorkspace={connection ? async input => {
         const result = await call(transport, 'bindWorkspace', { key: connection.key, ...input });
@@ -1698,24 +1716,17 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       </div>
     </Dialog>}
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}
-      root={root} initialPath={addPath} onAdded={(workspace, closed, importData) => void addedWorkspace(workspace.path, closed, importData)} onClose={() => setDialog(undefined)} />}
-    {dialog === 'workspace-rename' && connection && workspaceTarget && <WorkspaceRename key="workspace-rename" transport={transport}
-      connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}
-      onRenamed={(index, closed) => {
-        ++workspaceRequest.current;
-        setWorkspaceRead({ key: connection.key, index, loading: false });
-        takeWorkspaces(connection.key, index, true);
-        // Finished after its dialog closed: a dialog opened since stays.
-        if (!closed) setDialog(undefined);
-      }} />}
-    {dialog === 'workspace-disable' && connection && workspaceTarget && <WorkspaceDisable key="workspace-disable" transport={transport}
-      connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}
-      onDisabled={(index, closed) => {
-        ++workspaceRequest.current;
-        setWorkspaceRead({ key: connection.key, index, loading: false });
-        takeWorkspaces(connection.key, index, true);
-        // Finished after its confirmation closed: a dialog opened since stays.
-        if (!closed) setDialog(undefined);
+      root={root} initialPath={addPath} onClose={() => {
+        setDialog(undefined);
+        // Added from 设置: 工作空间 shows the new workspace once this dialog closes.
+        const added = addedFromSettings.current;
+        addedFromSettings.current = undefined;
+        if (added && settings) setSettings({ page: 'workspaces', workspace: added });
+      }} onAdded={(workspace, closed, importData) => {
+        void addedWorkspace(workspace.path, closed, importData);
+        // Importing its data opens the migration page, behind 设置: 设置 closes then.
+        if (importData && !closed) setSettings(undefined);
+        else if (!closed && settings) addedFromSettings.current = workspace.path;
       }} />}
     {erasingSession && connection && <ConfirmDialog title="删除会话" danger confirmLabel="删除" busy={erasing}
       onCancel={() => setErasingSession(undefined)} onConfirm={() => void eraseSession(erasingSession)}
@@ -1736,10 +1747,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           <p>勾选后其中未提交的改动会一并删除，分支上有提交时保留分支。不勾选时它们留在主机上，之后只能在终端里用 git worktree remove 移除。</p>
         </>}
       </>} />}
-    {dialog === 'workspace-init' && connection && workspaceTarget && <WorkspaceInit key="workspace-init" transport={transport}
-      connectionKey={connection.key} path={workspaceTarget.path} place={workspaceIndex}
-      profiles={registered.find(item => item.path === workspaceTarget.path)?.bindings.map(binding => binding.profile) ?? []}
-      onInitialized={() => void loadWorkspaces(connection.key, true)} onClose={() => setDialog(undefined)} />}
     <HostMemoryNotice />
   </div>;
 }
