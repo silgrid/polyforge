@@ -256,6 +256,11 @@ export interface RuntimeFacade {
    * typed refusal (DAEMON-404/409/503/410).
    */
   resumePaused(signal: AbortSignal, wi: string): Promise<string>;
+  /**
+   * After a key rotation the AIHub forced (dev.31 ROTDRAIN): verifies every held record once and releases the ones the
+   * AIHub answers CORE-404 for (the work item is gone: its store was replaced); settles with their number.
+   */
+  reverifyHeld(signal: AbortSignal): Promise<number>;
   /** Applies one overlay change to wi as one actor turn. */
   applyStepOverride(signal: AbortSignal, wi: string, ch: OverrideChange): Promise<OverrideOutcome>;
   /** The station-local pending overlay entries of wi (null when none). */

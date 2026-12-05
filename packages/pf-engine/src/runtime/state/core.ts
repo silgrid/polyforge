@@ -155,6 +155,12 @@ export interface Config {
   memoryRecall?: ((query: string, project: string, topK: number) => Promise<RecalledMemory[]>) | null;
   /** the Cell's view of the AIHub workflow registry (dev.31 REG-HOST): installs and pinned versions; null = none */
   publicLanes?: PublicLanes | null;
+  /**
+   * the station's mark of a key rotation the AIHub forced that is still being checked (dev.31 ROTDRAIN): while it
+   * reads true, a reconciliation meeting the typed missing-work-item answer (CORE-404) releases the record
+   * (releaseGone) instead of parking it; null or false = the ordinary W72 park
+   */
+  rotationReverify?: (() => boolean) | null;
 }
 
 // ---------------------------------------------------------------------------
