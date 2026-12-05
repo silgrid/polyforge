@@ -3126,4 +3126,8 @@ idle — its launcher has no `containers` command and never reads
 `station/containers/` — so the engine does not run and its data stays on
 the volume; back on dev.31 with the switch still on, the engine starts
 again with it. A dev.31 Bundle on an image before dev.31 has no gate and
-shows the image message above.
+shows the image message above. Reinstalling with the dev.30 installer, or
+starting the local host from a dev.30 Mac app, recreates the container
+unprivileged: no gate, the engine unavailable, its data kept; the dev.30
+installer, run by another host user, would hand `station/containers/` to
+that user too, image layers included.
