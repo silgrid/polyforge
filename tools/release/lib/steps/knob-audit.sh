@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # knob-audit: every test-only switch of the product is listed in lib/knobs.tsv and inert in this release's artefacts
 # (lane TESTA, Lody item 6; lib/knob-audit.py does the checks, one PASS/WARN/FAIL line each):
-#  1. inventory: the frozen commit's sources (W/source/apps: client, workstation, site, ios) and the Android source the
-#     APK was checked against (W/android-src from android-smoke, else apps/android): every knob the product reads is registered
+#  1. inventory: the frozen commit's sources (W/source/apps: client, workstation, site, ios; W/source/packages: the TS pf,
+#     its engine and station packages) and the Android source the APK was checked against (W/android-src from
+#     android-smoke, else apps/android): every knob the product reads is registered
 #     (name, class bypass/trust/test/debug/build, reach, files). A new knob stops the release until it is audited.
 #  2. host images: Config.Env, Entrypoint and Cmd of both host images (W/image-<arch>/inspect.json) and of the shipped
 #     image tars (W/host Linux base, the Mac package's kiri/base/base.tar.zst) set no knob.
 #  3. launch files: the installer's compose.linux.yaml, Caddyfile.linux, install-workstation.sh, segfetch.sh, the Mac
 #     package's kiri/start.mjs (its docker run arguments) and the image's enter-station.sh/boot-station.sh neither set
 #     nor pass a knob (a file may read its own: install-workstation.sh's PF_INSTALL_TEST_*, segfetch.sh's SEGFETCH_*).
-#  4. shipped JS: the Bundle's web and station components (both arches) and the Mac app's out/ (W/mac-verify-asar)
-#     hold no test file, no harness hook name and no unregistered knob name.
+#  4. shipped JS: the Bundle's pf (bin/pf, a node script without an extension), web and station components (both
+#     arches) and the Mac app's out/ (W/mac-verify-asar) hold no test file, no harness hook name and no unregistered
+#     knob name.
 #  5. the release APK (ARTIFACTS/android/<v>, when this release has one): prints its debug status (today a debug build:
 #     debuggable, debug-signed, BuildConfig.DEBUG hooks present) and fails only when a knob that bypasses a signature,
 #     sha256 or TLS-trust check is reachable by another app (class bypass, reach intent), or the APK trusts extra CAs
@@ -39,9 +41,9 @@ run mkdir -p "$out/installer"
 
 android_root=$P/android
 [[ -d $W/android-src ]] && android_root=$W/android-src
-note "1. 清单：冻结提交的 apps/ 下 client/workstation/site/ios + Android 源码（W/android-src，没有就是 apps/android）"
+note "1. 清单：冻结提交的 apps/ 下 client/workstation/site/ios、packages/（TS pf）+ Android 源码（W/android-src，没有就是 apps/android）"
 audit inventory client="$P/client" workstation="$P/workstation" site="$P/site" \
-  android="$android_root" ios="$P/ios"
+  android="$android_root" ios="$P/ios" packages="$W/source/packages"
 
 note '2. 主机镜像的 Env/Entrypoint/Cmd'
 for arch in "${ARCHES[@]}"; do
@@ -74,11 +76,11 @@ for f in enter-station.sh boot-station.sh; do
   audit launch --label "镜像 /opt/polyforge/bootstrap/$f" "$P/workstation/kiri/$f"
 done
 
-note '4. 发布的 JS：Bundle 的 web、station 组件（两个架构），Mac 应用的 out/'
+note '4. 发布的 JS：Bundle 的 pf（bin/pf）、web、station 组件（两个架构），Mac 应用的 out/'
 for arch in "${ARCHES[@]}"; do
   c=$W/bundle/$arch/components
   if need "$c/web.zip" "Bundle $arch 组件"; then
-    audit bundle --label "Bundle $arch web+station" "$c/web.zip" "$c/station.zip"
+    audit bundle --label "Bundle $arch pf+web+station" "$c/pf.zip" "$c/web.zip" "$c/station.zip"
   fi
 done
 if need "$W/mac-verify-asar/out" 'Mac 应用 app.asar 解包（mac 步骤的 verify-mac）'; then

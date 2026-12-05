@@ -59,8 +59,8 @@ func (p *w41FlockProbe) snapshot() (int, string, string) {
 // w41ProbeFlock tries to take the writer lock of cfg exactly as a
 // concurrent `pf config` writer would: the TS pf holds the lock as the
 // directory `<cfg>.wlock`, created by an atomic mkdir and removed after the
-// write (present = held, absent = free; allowed difference A-C4-1, ruling
-// R1 — the Go pf flocked a sibling `<cfg>.lock`).
+// write (present = held, absent = free; ruling R1 — the Go pf flocked a
+// sibling `<cfg>.lock`).
 func w41ProbeFlock(cfg string) (state, detail string) {
 	dir := cfg + ".wlock"
 	if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
