@@ -10,6 +10,7 @@ import { issueImportToken } from './import-v02-sessions.ts';
 import { writeFileAtomic } from './state-file.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from './store.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
+import { presets } from '@polyforge/harness/access';
 import { errorText } from '@polyforge/pf-core/errors';
 import { EXPORT_KIT_FILE, fillExportGuide } from '@polyforge/shared';
 import type { ExportGuide } from '@polyforge/shared';
@@ -105,13 +106,13 @@ function validName(value: unknown): value is string {
 }
 
 /**
- * The conversations' options: the new-session defaults (model, permission profile), except that `workspace` and
- * `read-only` have no shell and cannot run the import or export script; those become `confirm`, the narrowest profile
- * with one (every command waits for the owner's approval).
+ * The conversations' options: the new-session defaults (model, authorization point), except that a hard point has no
+ * shell and cannot run the import or export script; it becomes 按需确认, the narrowest preset with one (every edit and
+ * command waits for the owner's approval).
  */
 export function conversationOptions(defaults: SessionInitialOptions | undefined): SessionInitialOptions | undefined {
-  if (defaults?.permissionProfile !== 'workspace' && defaults?.permissionProfile !== 'read-only') return defaults;
-  return { ...defaults, permissionProfile: 'confirm' };
+  if (defaults?.access?.enforce !== 'hard') return defaults;
+  return { ...defaults, access: presets.ask };
 }
 
 /** The registered workspace at `path`, refused when the registry is unreadable, it is not registered, or disabled. */

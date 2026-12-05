@@ -52,8 +52,11 @@ export async function onRegistry<T>(p: Promise<T>): Promise<T> {
   }
 }
 
-/** The registry's statuses and refusal reasons (api/workflows.go; every code an existing one). */
+/** The registry's statuses, scopes and refusal reasons (api/workflows.go; every code an existing one). */
 export const WorkflowDeleted = 'deleted';
+export const WorkflowScopeGlobal = 'global';
+export const WorkflowScopeProject = 'project';
+export const ReasonWorkflowProjectScoped = 'WORKFLOW_PROJECT_SCOPED';
 export const ReasonWorkflowBaseStale = 'WORKFLOW_BASE_STALE';
 export const ReasonWorkflowNameTaken = 'WORKFLOW_NAME_TAKEN';
 export const ReasonWorkflowDeleted = 'WORKFLOW_DELETED';
@@ -131,6 +134,16 @@ export function parseVersion(s: string): number | null {
 /** refText: name@vN. */
 export function refText(name: string, version: number): string {
   return `${name}@v${version}`;
+}
+
+/** scopeText: a workflow's scope as one phrase ("global", "project P"). */
+export function scopeText(w: Pick<api.Workflow, 'scope' | 'project' | 'project_id'>): string {
+  return w.scope === WorkflowScopeProject ? `project ${w.project || w.project_id || '?'}` : w.scope || WorkflowScopeGlobal;
+}
+
+/** inProject: the project-scoped workflow w belongs to project p (named by its name or its id). */
+export function inProject(w: Pick<api.Workflow, 'project' | 'project_id'>, p: string): boolean {
+  return p !== '' && (p === w.project || p === w.project_id);
 }
 
 /** A clone's derivation record: builtin:<name>@<release>#sha256:<hex> (a built-in lane) or <name>@v<N> (a public version). */
@@ -258,11 +271,11 @@ export async function readPublicVersion(hub: AihubClient, ref: VersionRef, read?
 
 /**
  * laneSummary: the lane's per-step access summary and its looser keys (OD-AM15), through the authorization model's
- * one summarizer. A step's access is the loader's — until the lane key `access` lands (AUTH-STEP-KEY) every step
- * keeps the built-in default; whoever merges second passes each step's `access` here.
+ * one summarizer. A step's access is the loader's composed one (its own `access`, else `defaults.access`; undefined:
+ * the built-in default).
  */
 export function laneSummary(lane: Lane): LaneAccessSummary {
-  return summarizeLane(lane.steps.map((s) => ({ id: s.id })));
+  return summarizeLane(lane.steps.map((s) => ({ id: s.id, access: s.access })));
 }
 
 /** looserText: the looser keys as one phrase ("step build network open, …"). */
@@ -325,9 +338,42 @@ export async function workflowsDelete(cli: CliContext, input: { name: string }):
   try {
     return await onRegistry(hub.deleteWorkflow(input.name));
   } catch (e) {
-    if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its publisher or an admin deletes a workflow, with an unscoped key');
+    if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its publisher or an admin deletes a workflow (a project workflow also that project\'s maintainer), with an unscoped key');
     throw e;
   }
+}
+
+/**
+ * workflowsWiden: makes a project workflow global (its original publisher only; owner 12-05): every key sees it and
+ * any project may install it. A scope only widens — there is no way back; an already global workflow answers as it is.
+ */
+export async function workflowsWiden(cli: CliContext, input: { name: string }): Promise<api.Workflow> {
+  if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows widen: ${JSON.stringify(input.name)} is not a workflow name`);
+  const hub = await hubFor(cli);
+  try {
+    return await onRegistry(hub.widenWorkflow(input.name));
+  } catch (e) {
+    if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its original publisher widens a workflow, with an unscoped key');
+    throw e;
+  }
+}
+
+// ---- `pf workflows widen` --------------------------------------------------------------
+
+/** runWorkflowsWiden: `pf workflows widen <name> --yes` (args: what follows `widen`). */
+export async function runWorkflowsWiden(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
+  const pos = parseCommandArgs(fs, args);
+  onlyFlags(fs, 'workflows widen', 'yes');
+  if (pos.length !== 1) throw new Error(`workflows widen: name one workflow, got ${pos.length} argument(s)`);
+  const ref = parseRef(pos[0]!, 'workflows widen');
+  if (ref.version !== null) throw new Error('workflows widen: a scope belongs to the workflow, not a version (no @v<N>)');
+  if (fs.lookup('yes')!.value.string() !== 'true') {
+    throw new Error(`workflows widen: widening ${ref.name} to global lets every key of the AIHub see it and any project install it, and a scope never narrows again; re-run with --yes`);
+  }
+  registryCli(cli);
+  const w = await workflowsWiden(cli, { name: ref.name });
+  if (cli.json) emitJSON(cli, api.Workflow, w);
+  else cli.stdout.write(`${w.name} is global: every key sees it and any project may install it\n`);
 }
 
 // ---- `pf workflows delete` ------------------------------------------------------------

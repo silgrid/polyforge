@@ -4,6 +4,7 @@ import type { SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsCom
   SettingsViewProps } from './types.ts';
 import { HostError, hostJson, hostText } from '../host-login.ts';
 import type { Method } from '../../shared/pi-web.ts';
+import type { PermissionChoice, PermissionPreset } from '../../shared/contract.ts';
 import { object } from '../../shared/wire.ts';
 
 /**
@@ -197,7 +198,21 @@ export async function closeTerminals(): Promise<void> {
 }
 
 const sessionDefaultsPath = '/api/settings/session-defaults';
-const defaultFields = ['model', 'effort', 'permission'] as const;
+const defaultFields = ['model', 'effort'] as const;
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+function isChoice(value: unknown): value is PermissionChoice {
+  const row = object(value);
+  return Boolean(row) && isText(row!.id) && isText(row!.label) && (row!.tag === undefined || isText(row!.tag)) &&
+    typeof row!.description === 'string' && Boolean(object(row!.access));
+}
+/** A row's new-session point (session-defaults.ts): the requested point and the preset table; absent on an older host. */
+function validPermission(value: unknown): boolean {
+  const row = object(value);
+  if (value === undefined) return true;
+  return Boolean(row) && isChoice(row!.requested) && (row!.description === undefined || typeof row!.description === 'string') &&
+    Array.isArray(row!.presets) && row!.presets.every(preset => isChoice(preset) && typeof (preset as PermissionPreset).available === 'boolean');
+}
 
 function sessionDefaultsFrom(value: unknown): SettingsHarnessDefaults[] {
   const validChoice = (candidate: unknown): candidate is { value: string; label: string } => {
@@ -208,8 +223,7 @@ function sessionDefaultsFrom(value: unknown): SettingsHarnessDefaults[] {
   const validRow = (candidate: unknown): candidate is SettingsHarnessDefaults => {
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false;
     const row = candidate as Record<string, unknown>;
-    return (row.harness === 'pi' || row.harness === 'claude') &&
-      (row.permissionDescription === undefined || typeof row.permissionDescription === 'string') &&
+    return (row.harness === 'pi' || row.harness === 'claude') && validPermission(row.permission) &&
       (row.effortDescription === undefined || typeof row.effortDescription === 'string') && defaultFields.every(field => {
         const selected = row[field];
         const options = row[`${field}Options`];
@@ -231,11 +245,14 @@ export async function readWorkstationSessionDefaults(signal?: AbortSignal): Prom
 export async function saveWorkstationSessionDefault(input: SettingsHarnessChange): Promise<SettingsHarnessDefaults[]> {
   const result = await request(sessionDefaultsPath, undefined, 'POST', input);
   const rows = sessionDefaultsFrom(result.harnessDefaults);
-  const saved = result.saved as Partial<SettingsHarnessChange> | undefined;
-  if (saved?.harness !== input.harness || saved.field !== input.field || saved.value !== input.value ||
-      rows.find(row => row.harness === input.harness)?.[input.field] !== input.value) {
-    throw new Error('无法确认会话默认值保存结果。');
-  }
+  const saved = object(result.saved);
+  const row = rows.find(candidate => candidate.harness === input.harness);
+  // The host echoes what it saved: the field's value, or the point (compared as the host's JSON of it).
+  const confirmed = 'access' in input
+    ? saved?.harness === input.harness && JSON.stringify(saved.access) === JSON.stringify(input.access) &&
+      JSON.stringify(row?.permission?.requested.access) === JSON.stringify(input.access)
+    : saved?.harness === input.harness && saved.field === input.field && saved.value === input.value && row?.[input.field] === input.value;
+  if (!confirmed) throw new Error('无法确认会话默认值保存结果。');
   return rows;
 }
 

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   appendEntrySafe, isPathSegment, pathUnder, polyforgeDataRoot, sameProcess, sessionIdOf, utf8Truncate, wakeSession,
 } from '../common.ts';
@@ -26,6 +27,7 @@ import {
 } from './worktree.ts';
 import type { WorktreeRecord } from './worktree.ts';
 import { inputLimits, loadInputFiles, parseInputFiles, withInputFiles } from './input.ts';
+import { POLICY_ENV, parsePolicy } from '../policy/policy.ts';
 
 /**
  * The subagent runner: one child `pi --mode rpc` per Agent call, behind a
@@ -178,19 +180,24 @@ export function piInvocation(argv1: string | undefined = process.argv[1], execPa
   return { command: 'pi', args: [] };
 }
 
+/** The session access policy extension a child of a session under a policy loads too (PROTOCOL.md §12.5). */
+export const POLICY_EXTENSION_PATH = fileURLToPath(new URL('../policy/index.ts', import.meta.url));
+
 /**
  * The child's arguments: RPC on stdin/stdout (the prompt goes as a command), a
  * persisted session in its own directory, and nothing the parent loaded — no
  * extension (no nested Agent, steer_subagent or get_subagent_result, no
- * background tasks), skill, prompt template or MCP server.
+ * background tasks), skill, prompt template or MCP server — but the parent's
+ * access policy extension when the session runs under one (`policy`).
  */
 export function childArgs(input: {
-  sessionDir: string; agentId: string; profile: SubagentProfile; model?: string; thinking?: string;
+  sessionDir: string; agentId: string; profile: SubagentProfile; model?: string; thinking?: string; policy?: string;
 }): string[] {
   return [
     '--mode', 'rpc',
     '--session-dir', input.sessionDir, '--session-id', input.agentId,
     '--no-extensions', '--no-skills', '--no-prompt-templates', '--no-mcp', '--no-approve', '--offline',
+    ...(input.policy ? ['-e', input.policy] : []),
     '--tools', input.profile.tools.join(','),
     ...(input.model ? ['--model', input.model] : []),
     ...(input.thinking ? ['--thinking', input.thinking] : []),
@@ -203,10 +210,20 @@ export const SUBAGENT_ENV = 'POLYFORGE_SUBAGENT';
 
 /**
  * The child's environment: the parent's plus {@link SUBAGENT_ENV}. Its bash inherits it, so a `pi -e …/subagents`
- * the subagent runs itself cannot start agents either.
+ * the subagent runs itself cannot start agents either. The parent's access policy (PF_PI_POLICY) and nonce come
+ * along; a child in its own worktree (`worktreeCwd`) may write there instead of the parent's directory (files
+ * workspace; read-only stays read-only). A policy that does not read is passed as it is: the child then fails to load
+ * it and does not start.
  */
-export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...env, [SUBAGENT_ENV]: '1' };
+export function childEnv(env: NodeJS.ProcessEnv, worktreeCwd?: string): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = { ...env, [SUBAGENT_ENV]: '1' };
+  const text = env[POLICY_ENV];
+  if (text && worktreeCwd) {
+    let policy: ReturnType<typeof parsePolicy> | undefined;
+    try { policy = parsePolicy(text); } catch { /* the child refuses it */ }
+    if (policy?.writeRoots?.length) out[POLICY_ENV] = JSON.stringify({ ...policy, writeRoots: [worktreeCwd] });
+  }
+  return out;
 }
 
 const secretKey = /^(env|environment|headers)$|password|passwd|secret|token|api[-_]?key|authorization|credential|cookie/i;
@@ -507,11 +524,13 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     const launch = (childModel: SubagentModel | undefined): GuardedChild => {
       const model = childModel?.model ?? parentModel;
       const thinking = childModel ? childModel.thinking : params.childThinking ?? parentThinking();
+      const env = options.env ?? process.env;
       const child = spawnChild({
         command: invocation.command,
-        args: [...invocation.args, ...childArgs({ sessionDir, agentId, profile, model, thinking })],
+        args: [...invocation.args, ...childArgs({ sessionDir, agentId, profile, model, thinking,
+          ...(env[POLICY_ENV] ? { policy: POLICY_EXTENSION_PATH } : {}) })],
         cwd: params.worktree?.cwd ?? ctx.cwd,
-        env: childEnv(options.env ?? process.env),
+        env: childEnv(env, params.worktree?.cwd),
         graceMs: options.graceMs,
         onLine: line => run.rpc?.line(line),
         onStderr: chunk => { run.stderr = (run.stderr + chunk).slice(-STDERR_TAIL_BYTES); },

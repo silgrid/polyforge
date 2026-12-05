@@ -122,6 +122,11 @@ type Options = {
   onlyWorkflows?: boolean;
   /** The next request of each kind waits for its gate before the host answers (once); one the page aborted meanwhile gets no answer. */
   hold?: Partial<Record<Held, Promise<void>>>;
+  /**
+   * Steps declare access (workflow contract, "access keys"): notes' check step and the existing draft's build step as pf
+   * shows them, and a hand-written workflow.yaml declaring `access:` shows its work step with the access the spec writes.
+   */
+  access?: boolean;
 };
 type Held = 'create' | 'deletePreview' | 'delete' | 'publishPreview' | 'publish' | 'discard';
 
@@ -170,6 +175,11 @@ async function fakeHost(page: Page, options: Options = {}) {
     return state;
   };
   if (options.existingDraft) newDraft('docs-flow', options.draftWorkspace ?? home, { source: 'builtin', lane: 'develop' });
+  /** A shown lane with one step's access set (a copy: the module's lanes stay as they are). */
+  const withAccess = (lane: Json, id: string, access: Json) => ({ ...lane, steps: (lane.steps as Json[]).map(item => item.id === id ? { ...item, access } : item) });
+  if (options.access) {
+    for (const draft of drafts.values()) draft.revs[0].show = withAccess(draft.revs[0].show!, 'build', { network: 'open' });
+  }
   const head = (draft: DraftState) => draft.revs.at(-1)!;
   const view = (draft: DraftState, rev = head(draft)) => ({
     draft: { id: draft.id, lane: draft.lane, workspace: draft.workspace, createdAt: 1, updatedAt: 2, head: head(draft).rev, editing: draft.editing,
@@ -261,7 +271,8 @@ async function fakeHost(page: Page, options: Options = {}) {
     const laneMatch = pathname.match(/^\/api\/workflows\/([a-z0-9-]+)(\/delete)?$/);
     if (laneMatch && method === 'GET' && !laneMatch[2]) {
       const name = laneMatch[1];
-      const lane = custom[workspace]?.some(item => item.name === name) && name !== 'release' ? lanes[name] ?? show(name, 'workspace', developSteps.slice(0, 2)) : lanes[name];
+      const known = custom[workspace]?.some(item => item.name === name) && name !== 'release' ? lanes[name] ?? show(name, 'workspace', developSteps.slice(0, 2)) : lanes[name];
+      const lane = options.access && name === 'notes' && known ? withAccess(known, 'check', { files: 'read-only', deny: ['push'] }) as typeof known : known;
       if (!lane) return send({ error: `${name} 不在该工作空间的工作流里。`, code: 'not-found' }, 404);
       return send({ workspace, show: lane, version: custom[workspace]?.find(item => item.name === name)?.version ?? null,
         texts: { 'README.md': `# ${name}\n\n${String(lane.description || '工作流说明')}。\n`, 'workflow.yaml': `name: ${name}\n` },
@@ -328,7 +339,11 @@ async function fakeHost(page: Page, options: Options = {}) {
           path: 'epic', message: '自定义工作流不能是 epic 类', severity: 'error', rule: 'S10' }] }, 422);
       }
       const previous = head(draft);
-      draft.revs.push({ ...previous, rev: previous.rev + 1, author: 'owner', note: String(body.note), files: { ...previous.files, [String(file.path)]: String(file.text) }, simulate: null });
+      const shown = options.access && String(file.text).includes('access:')
+        ? show(draft.lane, 'workspace', [{ id: 'work', budget: { wall_minutes: 45, tool_minutes: 0 }, access: { files: 'read-only', network: 'open', deny: ['push'] } }])
+        : previous.show;
+      draft.revs.push({ ...previous, rev: previous.rev + 1, author: 'owner', note: String(body.note), files: { ...previous.files, [String(file.path)]: String(file.text) },
+        simulate: null, show: shown });
       draft.rejected = null;
       return send({ ok: true, rev: { rev: previous.rev + 1 }, findings: [], review: [] });
     }
@@ -826,6 +841,35 @@ test('a discard that finishes after the owner left the editor leaves the page wh
   await expect(title(page)).toHaveText('notes');
 });
 
+test('a step\'s access shows in the step table and the inspector, and is edited by hand like any other key', async ({ page }) => {
+  const { bodies } = await fakeHost(page, { access: true });
+  await page.goto(url);
+  // A published lane: the step table names the keys a step's access declares.
+  await group(page, '自定义工作流').getByRole('button', { name: /^notes/ }).click();
+  const table = detail(page).getByRole('region', { name: '步骤表' });
+  await expect(table.locator('tr[data-step="check"]')).toContainText('工具权限 文件 不改仓库，禁止 push');
+  await expect(table.locator('tr[data-step="draft"]')).not.toContainText('工具权限');
+
+  // A draft: the inspector reads every key, a default marked; the person writes access into workflow.yaml by hand.
+  await page.getByRole('button', { name: '新建自定义工作流' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建自定义工作流' });
+  await dialog.getByRole('textbox', { name: '名称' }).fill('quick');
+  await dialog.getByRole('button', { name: '新建草稿' }).click();
+  const graph = editor(page).getByRole('region', { name: 'quick 草稿步骤图' });
+  await graph.getByRole('button', { name: '步骤 work' }).click();
+  const inspector = editor(page).getByRole('region', { name: '步骤 work 检查器' });
+  await expect(inspector).toContainText('工具权限 access文件 不限（默认） · 联网 关（默认） · 禁止 无（默认）');
+  await editor(page).getByRole('button', { name: '手动编辑' }).click();
+  const yaml = 'name: quick\nsteps:\n  - id: work\n    budget: {wall_minutes: 45}\n    access: {files: read-only, network: open, deny: [push]}\n';
+  await editor(page).getByRole('textbox', { name: 'workflow.yaml 内容' }).fill(yaml);
+  await editor(page).getByRole('button', { name: '保存为新版本' }).click();
+  await expect(editor(page).getByRole('heading', { name: /quick/ })).toContainText('草稿 rev 2');
+  await expect(inspector).toContainText('工具权限 access文件 不改仓库 · 联网 开 · 禁止 push');
+  expect(bodies.filter(item => item.path.endsWith('/patch')).map(item => item.body)).toEqual([
+    { baseRev: 1, note: '手动编辑 workflow.yaml', files: [{ path: 'workflow.yaml', op: 'replace', text: yaml }] },
+  ]);
+});
+
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 
 test.describe('on a phone', () => {
@@ -862,6 +906,23 @@ test.describe('on a phone', () => {
     await expect(editor(page).getByRole('button', { name: /^(发布…|放弃草稿|手动编辑|收起 AI 对话)$/ })).toHaveCount(0);
     await expect(editor(page).getByRole('region', { name: 'docs-flow 草稿步骤图' })).toBeVisible();
     await page.screenshot({ path: info.outputPath('wfc-editor-390.png'), fullPage: true });
+  });
+});
+
+test.describe('on a phone, a step\'s access', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
+
+  test('reads in the step table and the draft\'s inspector, with nothing to edit it', async ({ page }) => {
+    await fakeHost(page, { access: true, existingDraft: true });
+    await page.goto(url);
+    await group(page, '自定义工作流').getByRole('button', { name: /^notes/ }).click();
+    await expect(detail(page).getByRole('region', { name: '步骤表' }).locator('tr[data-step="check"]')).toContainText('工具权限 文件 不改仓库，禁止 push');
+    await detail(page).getByRole('button', { name: '返回列表' }).click();
+    await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
+    await editor(page).getByRole('region', { name: 'docs-flow 草稿步骤图' }).getByRole('button', { name: '步骤 build' }).click();
+    await expect(editor(page).getByRole('region', { name: '步骤 build 检查器' })).toContainText('工具权限 access文件 不限（默认） · 联网 开 · 禁止 无（默认）');
+    await expect(editor(page).getByRole('button', { name: '手动编辑' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 });
 

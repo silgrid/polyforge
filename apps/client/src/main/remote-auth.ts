@@ -164,12 +164,19 @@ export function failureStatus(code: WorkstationFailureCode): WorkstationStatus |
 
 type HostAnswer = { ok: true; authenticated: boolean } | WorkstationFailure;
 
+/**
+ * What a TLS listener (Go's, so Caddy's) answers a plain HTTP request with: a saved HTTP address whose port the
+ * installer has since given to the HTTPS front (install-workstation.sh moves such a host to HTTPS, dev.31).
+ */
+const httpsFront = /^Client sent an HTTP request to an HTTPS server\./;
+
 /** GET /api/web-auth: whether the address is a Polyforge host for this Host header, and signed in. */
 async function ask(request: AuthRequest, name: string, credentials: 'include' | 'omit'): Promise<HostAnswer> {
   let response;
   try {
     response = await request({ method: 'GET', credentials, timeout: PROBE_TIMEOUT });
   } catch (error) { return networkFailure(error, name); }
+  if (response.status === 400 && httpsFront.test(response.body)) return { ok: false, code: 'not-workstation', message: fail.movedToHttps(name) };
   // A GET without an Origin header passes the host's origin check, so its only 403 is the Host check.
   if (response.status === 403) return authFailure('host-mismatch', name);
   if (response.status >= 500) return authFailure('unreachable', name);

@@ -16,6 +16,7 @@ import { settingsStation } from '../../workstation/service/test/settings-station
 import type { SettingsStation } from '../../workstation/service/test/settings-station.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
+import { defaultPermission, descriptions, points } from './permission-views.ts';
 import { scopeButton, scopeChoices } from './scope-picker.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
 
@@ -154,8 +155,8 @@ test.beforeAll(async ({}, info) => {
       if (pathname === '/api/settings/session-defaults' && request.method === 'GET') {
         return json(response, { harnessDefaults: [
           { harness: 'pi', model: 'fixture / swift', modelOptions: [{ value: 'fixture / swift', label: 'Fast Model' }],
-            effort: 'medium', effortOptions: [{ value: 'medium', label: '中' }], permission: '', permissionOptions: [] },
-          { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [], permission: '', permissionOptions: [] },
+            effort: 'medium', effortOptions: [{ value: 'medium', label: '中' }] },
+          { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [] },
         ] });
       }
       if (pathname === '/api/settings/components' && request.method === 'GET') return json(response, await service.checkComponents(verify));
@@ -313,7 +314,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(defaults.getByLabel('新会话默认模型')).toHaveValue('fixture / swift');
   await expect(defaults.getByLabel('新会话默认思考档位')).toHaveValue('medium');
   await expect(defaults.getByRole('combobox', { name: '新会话默认权限' })).toHaveCount(0);
-  await expect(defaults.getByText('当前运行时未报告可选的权限档。')).toBeVisible();
+  await expect(defaults.getByText('当前运行时未报告可选的权限。')).toBeVisible();
   await expect(claudeLogin(page)).toHaveCount(0);
   await expect(harnessDetail(page).getByRole('button', { name: '开始登录', exact: true })).toHaveCount(0);
   await expect(harnessDetail(page).getByRole('button', { name: '测试连接', exact: true })).toHaveCount(0);
@@ -723,18 +724,18 @@ test('switches Harness installation and defaults independently on a narrow scree
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { harnesses: { pi: 'ready' } } })).ok()).toBe(true);
   const rows: SettingsHarnessDefaults[] = [
     { harness: 'pi', model: 'fixture / swift', modelOptions: [{ value: 'fixture / swift', label: 'Fast Model' }],
-      effort: 'medium', effortOptions: [{ value: 'medium', label: '中' }], permission: '', permissionOptions: [] },
+      effort: 'medium', effortOptions: [{ value: 'medium', label: '中' }] },
+    // The host's preset table for Claude's new sessions: no session to resume yet, so no hard point.
     { harness: 'claude', model: 'sonnet', modelOptions: [{ value: 'sonnet', label: 'Sonnet' }],
-      effort: 'high', effortOptions: [{ value: 'high', label: '高' }], permission: 'default',
-      permissionOptions: [{ value: 'default', label: '默认' }, { value: 'plan', label: '计划模式' }],
-      permissionDescription: '为新建的 Claude Code 会话选择权限档。' },
+      effort: 'high', effortOptions: [{ value: 'high', label: '高' }],
+      permission: defaultPermission('claude', 'allow-all', { workspace: '需要可续接的 Claude 会话。', 'read-only': '需要可续接的 Claude 会话。' }) },
   ];
   const defaultsUrl = `${origin}/api/settings/session-defaults`;
   await page.route(defaultsUrl, async route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { harnessDefaults: rows } });
     const saved = route.request().postDataJSON();
-    expect(saved).toEqual({ harness: 'claude', field: 'permission', value: 'plan' });
-    rows[1].permission = 'plan';
+    expect(saved).toEqual({ harness: 'claude', access: points.guard });
+    rows[1].permission = defaultPermission('claude', 'guard', { workspace: '需要可续接的 Claude 会话。', 'read-only': '需要可续接的 Claude 会话。' });
     await route.fulfill({ json: { harnessDefaults: rows, saved } });
   });
   await signIn(page);
@@ -769,9 +770,16 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(model).toHaveValue('sonnet');
   await expect(defaults.getByLabel('新会话默认思考档位')).toHaveValue('high');
   const permission = defaults.getByRole('combobox', { name: /新会话默认权限/ });
-  await expect(permission).toHaveValue('default');
-  await permission.selectOption('plan');
-  await expect(permission).toHaveValue('plan');
+  await expect(permission).toHaveValue('allow-all');
+  // The host's words: each preset with its tag, one this host cannot start listed but not choosable, and why.
+  await expect(permission.locator('option')).toHaveText(['全部放行', '按需确认 · 软约束', '防误操作 · 软约束', '项目内隔离 · 隔离（本机不可用）',
+    '只读隔离 · 隔离（本机不可用）']);
+  await expect(permission.locator('option[value="workspace"]')).toHaveAttribute('disabled', '');
+  await expect(defaults).toContainText('本机不可用——项目内隔离：需要可续接的 Claude 会话。');
+  await expect(defaults).toContainText(descriptions.claude['allow-all']);
+  await permission.selectOption('guard');
+  await expect(permission).toHaveValue('guard');
+  await expect(defaults).toContainText(descriptions.claude.guard);
   await expect(harnessPanel(page)).toHaveCount(1);
   expect(await harnessPanel(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
 
@@ -781,9 +789,9 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(model).toHaveValue('fixture / swift');
   await expect(defaults.getByLabel('新会话默认思考档位')).toHaveValue('medium');
   await expect(permission).toHaveCount(0);
-  await expect(defaults.getByText('当前运行时未报告可选的权限档。')).toBeVisible();
+  await expect(defaults.getByText('当前运行时未报告可选的权限。')).toBeVisible();
   await claude.click();
-  await expect(permission).toHaveValue('plan');
+  await expect(permission).toHaveValue('guard');
 });
 
 // Each default applies on change (dev.23): a second one changed while the first saves waits for it rather than being refused
@@ -791,10 +799,10 @@ test('switches Harness installation and defaults independently on a narrow scree
 test('a default changed while another one saves is saved after it, and both are kept', async ({ page }) => {
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { harnesses: { pi: 'ready' } } })).ok()).toBe(true);
   const rows: SettingsHarnessDefaults[] = [
-    { harness: 'pi', model: 'fixture / swift', effort: '', permission: '', permissionOptions: [],
+    { harness: 'pi', model: 'fixture / swift', effort: '',
       modelOptions: [{ value: 'fixture / swift', label: 'Fast Model' }, { value: 'fixture / deep', label: 'Deep Model' }],
       effortOptions: [{ value: '', label: '沿用原生默认值' }, { value: 'medium', label: '中' }, { value: 'high', label: '高' }] },
-    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [], permission: '', permissionOptions: [] },
+    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [] },
   ];
   const posts: { field: string; value: string; overlapping: boolean }[] = [];
   let inFlight = 0;
@@ -854,9 +862,9 @@ for (const fault of ['network', '404'] as const) {
 test('a saved Harness setting and a closed settings dialog bring every open session\'s model choice up to date at once', async ({ page }) => {
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { harnesses: { pi: 'ready' } } })).ok()).toBe(true);
   const rows: SettingsHarnessDefaults[] = [
-    { harness: 'pi', model: 'fixture / swift', effort: '', effortOptions: [], permission: '', permissionOptions: [],
+    { harness: 'pi', model: 'fixture / swift', effort: '', effortOptions: [],
       modelOptions: [{ value: 'fixture / swift', label: 'Fast Model' }, { value: 'fixture / deep', label: 'Deep Model' }] },
-    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [], permission: '', permissionOptions: [] },
+    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [] },
   ];
   const model = (id: string, name: string) => ({ provider: 'fixture', id, name, efforts: ['low', 'high'] });
   let catalog = { models: [model('swift', 'Fast Model'), model('deep', 'Deep Model')], defaultModel: { provider: 'fixture', id: 'swift' } };
@@ -1058,8 +1066,8 @@ test('saves Pi authorization separately from its models and refreshes the catalo
   await page.route(`${settingsUrl}/session-defaults`, route => route.fulfill({ json: { harnessDefaults: [
     { harness: 'pi', model: 'fixture / swift', modelOptions: [{ value: 'fixture / swift', label: 'Fast Model' },
       ...savedModels.map(row => ({ value: `custom / ${row.id}`, label: row.name }))],
-    effort: '', effortOptions: [], permission: '', permissionOptions: [] },
-    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [], permission: '', permissionOptions: [] },
+    effort: '', effortOptions: [] },
+    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [] },
   ] } }));
   // The host reads the gateway's list: a new connection's first read fails, a saved one's lists two models.
   await page.route(`${settingsUrl}/connections/models`, async route => {
@@ -1179,9 +1187,8 @@ test('groups models by provider and keeps confirmed capabilities and defaults ac
     { harness: 'pi', model, modelOptions: [native, { value: nativeValue, label: '服务端原生模型标签' },
       { value: managedValue, label: '网关模型 · 团队网关' }], effort,
     effortOptions: model === managedValue && reasoning ? [native, { value: 'xhigh', label: '服务端极高档' }] : [],
-    effortDescription: model === managedValue && reasoning ? '保存后应用于新会话。' : '目录未报告当前模型的可用 Effort。',
-    permission: '', permissionOptions: [] },
-    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [], permission: '', permissionOptions: [] },
+    effortDescription: model === managedValue && reasoning ? '保存后应用于新会话。' : '目录未报告当前模型的可用 Effort。' },
+    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [] },
   ] });
   await page.route(settingsUrl, route => {
     catalogReads++;

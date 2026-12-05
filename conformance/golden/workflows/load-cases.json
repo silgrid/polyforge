@@ -5042,6 +5042,262 @@
    ]
   },
   {
+   "name": "step/access-ok",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access: {files: read-only, network: open, deny: [push, \"cmd:  docker \\t push   *  \", destructive]}\n    "
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
+   "name": "step/access-empty",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  access: {}\nsteps:\n  - id: work\n    access: {}\n    "
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
+   "name": "step/access-session-keys",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  access: {enforce: soft}\nsteps:\n  - id: work\n    access: {autonomy: ask, confirm: [push], enforce: hard, files: workspace}\n    "
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
+   "name": "step/access-unknown-dup",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access:\n      paths: [repos]\n      files: any\n      files: workspace\n    "
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
+   "name": "step/access-bad-values",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access: {files: everywhere, network: true, deny: [rm, \"cmd:\", \"cmd:  \", \"cmd:a\\u0001b\", push, push, \"cmd:git push\", \"cmd:git  push\", 7]}\n    "
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
+   "name": "step/access-not-map",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  access: off\nsteps:\n  - id: work\n    access: [files]\n    "
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
+   "name": "step/access-deny-not-list",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access: {deny: push, network: closed}\n    "
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
+   "name": "step/access-compose",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  access: {network: open, deny: [install]}\nsteps:\n  - id: work\n  - id: check\n    access: {deny: [\"cmd:docker push *\"]}\n  - id: fix\n    access: {deny: [], network: off, files: workspace}\n"
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
    "name": "skill/bad-yaml",
    "files": {
     "_shared/steps/work.md": {
