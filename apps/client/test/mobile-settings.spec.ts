@@ -264,6 +264,18 @@ test.describe('in the page, a phone browser', () => {
     await go(page, '此主机');
     await expect(settings(page).getByRole('button', { name: '退出此浏览器', exact: true })).toBeVisible();
   });
+
+  test('对外访问 off with a kept login offers 退出 Tailscale too, and its hint says every tailnet member may open it once allowed; all within the width', async ({ page }) => {
+    await signIn(page, { remote: { view: { state: 'off', enabled: false, hostname: 'polyforge-gcp', allowTailnet: true,
+      address: 'https://polyforge-gcp.tail1234.ts.net', login: 'owner@example.com', installed: '1.104.7', latest: '1.104.7' } } });
+    await open(page);
+    await go(page, '对外访问');
+    await expect(settings(page).getByText('已关闭，登录保留；再打开时直接连接。')).toBeVisible();
+    await expect(settings(page).getByRole('group', { name: 'Tailscale 连接', exact: true }).locator('.pf-settings-help'))
+      .toHaveText('同一 tailnet 所有成员的设备都可访问，仍需主机密钥。');
+    await expect(settings(page).getByRole('button', { name: '退出 Tailscale', exact: true })).toBeVisible();
+    await fitsWidth(page);
+  });
 });
 
 // 设置 at a place in the phone app (settings-place-fixture.tsx): a fake Android bridge with its back button.

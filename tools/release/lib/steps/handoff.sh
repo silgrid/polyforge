@@ -47,6 +47,7 @@ installer=polyforge-host-installer-v$VERSION.tar.gz
 mac_zip=Polyforge-$VERSION-arm64.zip
 mac_dmg=Polyforge-$VERSION-arm64.dmg
 host_file=polyforge-base-$VERSION-amd64.tar.zst
+mac_host_file=polyforge-base-$VERSION-arm64.tar.zst
 
 {
   echo "bundle=$VERSION channel=$DIST_CHANNEL mode=$MODE"
@@ -64,11 +65,12 @@ host_file=polyforge-base-$VERSION-amd64.tar.zst
       echo "image.$arch=$(host_tag "$arch") $(first "$W/image-$arch/image-id.txt")"
     done
     echo "host.amd64=$host_file $(first "$W/host/$host_file.sha256")"
+    echo "host.arm64=$mac_host_file $(first "$W/host/$mac_host_file.sha256")"
     echo "caddy=$(jq -r '.file + " " + .sha256' "$W/caddy/caddy.json" 2> /dev/null || echo -)"
     echo "installer=$installer $(cut -d ' ' -f1 "$W/installer/$installer.sha256" 2> /dev/null || echo -)"
     echo "mac=$mac_zip $(grep " $mac_zip\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)"
     echo "mac.dmg=$mac_dmg $(grep " $mac_dmg\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)"
-    echo "kiri-base=$(jq -r .sha256 "$W/kiri-base/base.json" 2> /dev/null || echo -)"
+    echo "mac-base=$(jq -c . "$W/mac-base.json" 2> /dev/null || echo -)"
   fi
   echo "channel=$DIST_CHANNEL run=$(first "$W/channel/run")"
   echo "node=$(node --version)"
@@ -122,11 +124,12 @@ done
       echo "| 主机镜像 $arch | \`$(host_tag "$arch")\`（FROM B \`$(jq -r .manifestDigest "$(base_dir "$arch")/base.json" 2> /dev/null || echo -)\`） | \`$(first "$W/image-$arch/image-id.txt")\` |"
     done
     echo "| Linux 主机镜像 | \`$ch/base/amd64/$host_file\` | \`$(cut -d ' ' -f1 "$W/host/$host_file.sha256" 2> /dev/null || echo -)\` |"
+    echo "| Mac 主机镜像（应用首次启动与「升级镜像」下载） | \`$ch/base/arm64/$mac_host_file\` | \`$(cut -d ' ' -f1 "$W/host/$mac_host_file.sha256" 2> /dev/null || echo -)\` |"
     echo "| Caddy | \`$ch/deps/amd64/$(jq -r .file "$W/caddy/caddy.json" 2> /dev/null || echo -)\` | \`$(jq -r .sha256 "$W/caddy/caddy.json" 2> /dev/null || echo -)\` |"
     echo "| 安装包 | \`$ch/installer/$installer\` | \`$(cut -d ' ' -f1 "$W/installer/$installer.sha256" 2> /dev/null || echo -)\` |"
   fi
   if stages_kind "$MODE" mac; then
-    echo "| Mac 包（只带镜像 $(jq -r '"\(.imageId[7:19]) L\(.level) stage0 \(.stage0)"' "$W/kiri-base/base.json" 2> /dev/null || echo -)） | \`$ch/mac/$mac_zip\`（W/delivery：UPGRADE.md、SHA256SUMS） | \`$(grep " $mac_zip\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
+    echo "| Mac 包（不带镜像；配对 arm64 base $(jq -r '"\(.version) \(.imageId[7:19]) L\(.level) stage0 \(.stage0)"' "$W/mac-base.json" 2> /dev/null || echo -)） | \`$ch/mac/$mac_zip\`（W/delivery：UPGRADE.md、SHA256SUMS） | \`$(grep " $mac_zip\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
     echo "| Mac DMG（同一个应用，主页浏览器下载） | \`$ch/mac/$mac_dmg\`（固定地址 \`$ch/mac/latest.dmg\`） | \`$(grep " $mac_dmg\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
   fi
   echo

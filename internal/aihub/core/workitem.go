@@ -1303,7 +1303,29 @@ type ListFilters struct {
 	// narrowing (a global admin); a non-nil EMPTY set = nothing readable
 	// anywhere, answered as an empty page without a query.
 	ReadableProjects []string
+	// Mine narrows the page to Me's own work items (?mine=, polyforge#286
+	// dev.31; api.Mine*): reported (reporter = Me), assigned (assignee =
+	// Me), ran (the current session's machine is one Me operates) or any
+	// of the three; "" = no narrowing, anything else CORE-400 (CheckMine).
+	Mine string
+	Me   string
 }
+
+// CheckMine refuses a ?mine= value that is none of api.Mine* ("" passes:
+// no narrowing), so a misspelt one never answers the unfiltered list.
+func CheckMine(mine string) error {
+	switch mine {
+	case "", api.MineReported, api.MineAssigned, api.MineRan, api.MineAny:
+		return nil
+	}
+	return Fail(api.ErrCoreBadInput, "", "mine must be %s, %s, %s or %s (got %q)",
+		api.MineReported, api.MineAssigned, api.MineRan, api.MineAny, mine)
+}
+
+// mineRanSQL is ran's predicate: the work item's current session runs on
+// a machine the caller operates (session_machine is cleared when the
+// session ends).
+const mineRanSQL = `w.session_machine IN (SELECT id FROM machines WHERE operator_id=?)`
 
 // maxListLimit clamps an explicit list page.
 const maxListLimit = 1000
@@ -1331,6 +1353,9 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 		if afterAt, afterID, ok = decodeListCursor(f.After); !ok {
 			return nil, "", Fail(api.ErrCoreBadInput, "", "invalid cursor: pass the next_cursor of a previous page")
 		}
+	}
+	if err := CheckMine(f.Mine); err != nil {
+		return nil, "", err
 	}
 	if f.ReadableProjects != nil && len(f.ReadableProjects) == 0 {
 		// Nothing readable anywhere: the empty page, no query.
@@ -1369,6 +1394,20 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 	for _, a := range f.Attrs {
 		q += ` AND json_extract(w.attrs, ?)=?`
 		args = append(args, jsonPath(a.Path), a.Value)
+	}
+	switch f.Mine {
+	case api.MineReported:
+		q += ` AND w.reporter=?`
+		args = append(args, f.Me)
+	case api.MineAssigned:
+		q += ` AND w.assignee=?`
+		args = append(args, f.Me)
+	case api.MineRan:
+		q += ` AND ` + mineRanSQL
+		args = append(args, f.Me)
+	case api.MineAny:
+		q += ` AND (w.reporter=? OR w.assignee=? OR ` + mineRanSQL + `)`
+		args = append(args, f.Me, f.Me, f.Me)
 	}
 	if f.ReadableProjects != nil {
 		q += ` AND w.project_id IN (`
@@ -1486,6 +1525,58 @@ func (m *WIManager) ChildCounts(ids []string) (map[string]int, error) {
 	return out, rows.Err()
 }
 
+// WIOwner is what the fleet's live view needs of a work item a station
+// reports running: its project (id, name), seq, reporter and assignee
+// ("" when none).
+type WIOwner struct {
+	ProjectID   string
+	ProjectName string
+	Seq         int64
+	Reporter    string
+	Assignee    string
+}
+
+// ownersChunk bounds one Owners query's id list.
+const ownersChunk = 500
+
+// Owners answers the WIOwner of each of ids this AIHub holds (an unknown
+// id is absent), one query per ownersChunk ids.
+func (m *WIManager) Owners(ids []string) (map[string]WIOwner, error) {
+	out := map[string]WIOwner{}
+	for len(ids) > 0 {
+		n := min(len(ids), ownersChunk)
+		chunk := ids[:n]
+		ids = ids[n:]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			placeholders[i] = "?" + strconv.Itoa(i+1)
+			args[i] = id
+		}
+		rows, err := m.db.Query(`SELECT w.id, w.project_id, p.name, w.seq, w.reporter, COALESCE(w.assignee,'')
+			FROM work_items w JOIN projects p ON p.id = w.project_id
+			WHERE w.id IN (`+strings.Join(placeholders, ",")+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			var o WIOwner
+			if err := rows.Scan(&id, &o.ProjectID, &o.ProjectName, &o.Seq, &o.Reporter, &o.Assignee); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = o
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // SummaryOf answers the summary-list row of v (GET
 // /api/v1/work-items/summary, polyforge#286): its list fields, the facts
 // its content carries in place of the content itself, and its number of
@@ -1497,9 +1588,11 @@ func SummaryOf(v WIView, children int) api.WorkItemSummary {
 	}
 	return api.WorkItemSummary{
 		ID: v.ID, Slug: v.Slug, Seq: v.Seq, ProjectName: v.ProjectName, Goal: v.Goal,
-		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID, BundleName: v.BundleName,
+		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID,
+		Reporter: v.Reporter, Assignee: v.Assignee, BundleName: v.BundleName,
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ClosedAt: v.ClosedAt,
-		SessionFingerprint: v.SessionFingerprint, LeaseProjection: v.LeaseProjection,
+		SessionFingerprint: v.SessionFingerprint, SessionMachine: v.SessionMachine,
+		SessionStartedAt: v.SessionStartedAt, LeaseProjection: v.LeaseProjection,
 		WaitingFor: v.WaitingFor, ContentFacts: workflow.ContentFactsOf(content), ChildCount: children,
 	}
 }

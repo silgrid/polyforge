@@ -71,6 +71,8 @@ export type Strength = 'native' | 'extension' | 'isolation' | 'unsupported';
  * - claude-block-writes-min-version: files workspace on Claude needs Claude Code ≥ 2.1.314
  *   (permissions.blockWritesOutsideWorkingDirectories).
  * - pi-no-network-tools: Pi has no web tool and starts with --offline --no-mcp; network off removes nothing more.
+ * - commands-direct-only: confirm/deny match the usual direct command forms; an indirect run (a script, bash -c) is not
+ *   seen.
  * - hard-no-shell: a hard point runs the existing isolated file tools only: no shell, confirm/deny compile to nothing.
  * - hard-needs-limited-files / hard-needs-network-off: enforce hard needs files ≠ any and network off (phases 1–2).
  * - unattended-confirm: nobody answers a confirmation in a step: confirm joins deny.
@@ -81,6 +83,7 @@ export type ReasonCode =
   | 'soft-not-shell'
   | 'claude-block-writes-min-version'
   | 'pi-no-network-tools'
+  | 'commands-direct-only'
   | 'hard-no-shell'
   | 'hard-needs-limited-files'
   | 'hard-needs-network-off'
@@ -138,6 +141,13 @@ export type AccessProblem = 'hard-needs-limited-files' | 'hard-needs-network-off
 export interface ExpandedAction {
   readonly action: Action;
   readonly globs: readonly string[];
+}
+
+/** matchCommand's answer for one action: the segment (its words joined by one space) and the glob that hit it. */
+export interface ActionHit {
+  readonly action: Action;
+  readonly segment: string;
+  readonly glob: string;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { presets } from '@polyforge/harness/access';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import type { Data } from '../http.ts';
 import { authorBridge, authorTools, createWorkflows } from '../workflows.ts';
@@ -645,16 +646,16 @@ test('the author adapter starts Pi with only the wf_* tools, the authoring skill
   const pi: Adapter = {
     available: async () => true,
     catalog: async () => null,
-    permissionCapability: async () => ({ profiles: ['confirm'] }),
+    accessCapability: async () => ({ refusal: () => undefined }),
     async start(input) { starts.push(input); return { prompt: async () => {}, abort: async () => {}, close() {} }; },
   };
   f.sessions.list.set('11111111-1111-4111-8111-111111111111', id);
   const adapter = f.workflows.adapter(pi);
-  assert.equal(adapter.permissionCapability, undefined);
-  await adapter.start({ id: '11111111-1111-4111-8111-111111111111', cwd: f.ws, stateDir: join(f.root, 'runtime'), permissionProfile: 'confirm',
+  assert.equal(adapter.accessCapability, undefined);
+  await adapter.start({ id: '11111111-1111-4111-8111-111111111111', cwd: f.ws, stateDir: join(f.root, 'runtime'), access: presets.ask,
     onEvent() {}, onExit() {} });
   const input = starts[0];
-  assert.equal(input.permissionProfile, undefined);
+  assert.equal(input.access, undefined);
   const hosted = input.hosted!;
   assert.deepEqual(hosted.tools, authorTools);
   assert.deepEqual([...authorTools], ['wf_list', 'wf_read', 'wf_apply_patch', 'wf_validate', 'wf_simulate', 'wf_test_upsert']);
@@ -674,7 +675,7 @@ test('the author adapter starts Pi with only the wf_* tools, the authoring skill
   assert.match(JSON.parse(await hosted.call(JSON.stringify({ tool: 'wf_list', args: {} }))).text, /^草稿 notes · rev 1/);
   // A session whose draft is gone does not start.
   f.sessions.list.set('22222222-2222-4222-8222-222222222222', '0123456789abcdef');
-  await assert.rejects(adapter.start({ id: '22222222-2222-4222-8222-222222222222', cwd: f.ws, stateDir: join(f.root, 'runtime'), onEvent() {}, onExit() {} }),
+  await assert.rejects(adapter.start({ id: '22222222-2222-4222-8222-222222222222', cwd: f.ws, stateDir: join(f.root, 'runtime'), access: undefined, onEvent() {}, onExit() {} }),
     /草稿/);
 });
 
@@ -684,7 +685,7 @@ test('without the extension file (the station not started by src.ts) no author s
   f.sessions.list.set('33333333-3333-4333-8333-333333333333', id);
   let started = false;
   const pi: Adapter = { available: async () => true, async start() { started = true; return { prompt: async () => {}, abort: async () => {}, close() {} }; } };
-  await assert.rejects(f.workflows.adapter(pi).start({ id: '33333333-3333-4333-8333-333333333333', cwd: f.ws, stateDir: join(f.root, 'runtime'),
+  await assert.rejects(f.workflows.adapter(pi).start({ id: '33333333-3333-4333-8333-333333333333', cwd: f.ws, stateDir: join(f.root, 'runtime'), access: undefined,
     onEvent() {}, onExit() {} }), /工作流编辑扩展/);
   assert.equal(started, false);
 });

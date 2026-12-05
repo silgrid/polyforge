@@ -7,11 +7,12 @@ import { claudeCommands, label, sessionCommands, usageStats } from '@polyforge/s
 import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/shared';
 import { DeliveryRefused } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
+import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
 import type { PermissionProfile } from '../permissions.ts';
 import { claudeTranscript } from './claude-fork.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
-import { claudePermissionCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
+import { claudeAccessCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
 import { workspaceAllowed, workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
 import { SESSION_RULES } from './session-rules.ts';
@@ -206,9 +207,13 @@ function childEnv(): NodeJS.ProcessEnv {
 
 async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime> {
   if (!uuid.test(input.id)) throw new Error('Claude requires the workstation session UUID');
-  const profile = input.permissionProfile;
+  // The point's dev.30 path: 全部放行 → bypassPermissions; 按需确认 → the native default mode; 项目内隔离 / 只读隔离 → the
+  // restricted profile. Any other point is refused.
+  const point = input.access === undefined || sameAccess(input.access, allowAll) ? undefined : input.access;
+  const profile: PermissionProfile | undefined = point === undefined ? undefined : sameAccess(point, presets.ask) ? 'confirm'
+    : sameAccess(point, presets.workspace) ? 'workspace' : sameAccess(point, presets['read-only']) ? 'read-only' : undefined;
+  if (point !== undefined && profile === undefined) throw new Error('Unsupported Claude permission point');
   const restrictedProfile = profile === 'workspace' || profile === 'read-only' ? profile : undefined;
-  if (profile !== undefined && profile !== 'confirm' && !restrictedProfile) throw new Error('Unsupported Claude permission profile');
   if (profile) input.authorizePermissionApplication?.();
   const selected = await select();
   const restricted = restrictedProfile ? await prepareRestrictedClaude(input, restrictedProfile, selected ?? '') : undefined;
@@ -1010,7 +1015,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
 
   return {
-    permissionProfile: () => closing || exited ? undefined : permissionProfile,
+    // The launch's point once Claude confirmed it; a launch without one is not checked (bypassPermissions, dev.30).
+    access: () => closing || exited ? undefined : point === undefined ? allowAll : permissionProfile === profile ? point : undefined,
     permissionsBusy: () => nativeTasks.size > 0,
     commands: async () => closing || exited ? undefined : listed,
     options: () => ({ model: model ? { id: model } : undefined, effort, busy: Boolean(turn || interrupt || approvals.size || optionRequest) }),
@@ -1121,8 +1127,8 @@ type SelectClaude = () => string | undefined | Promise<string | undefined>;
 /** `select` finds the Claude CLI: the station passes its Harness lookup (harnesses.ts). */
 export function createClaudeAdapter(select: SelectClaude): Adapter {
   return {
-    async permissionCapability(cwd, requested, stateDir) {
-      return claudePermissionCapability(cwd, requested, stateDir, await select() ?? '');
+    async accessCapability(cwd, requested, stateDir) {
+      return claudeAccessCapability(cwd, requested, stateDir, await select() ?? '');
     },
     available: async () => !!await select(),
     async catalog(cwd) {
