@@ -44,10 +44,12 @@ async function shoot(page: Page, name: string) {
  * the fixture as the named host (`unreachable` ids answer as the main process does when it cannot reach one);
  * connectSaved creates the job and logs in with the app key; the local Docker calls answer one engine, one container
  * and one package (`noSha`: without the .sha256 beside it); `slowCreate` hosts take a new job but the main process gives
- * up waiting (timeout); every call is recorded in window.__fakeCalls.
+ * up waiting (timeout); installKit fails once with `installFails` and is absent with `noInstallKit` (a Mac app of dev.29);
+ * every call is recorded in window.__fakeCalls.
  */
-async function fakeApp(page: Page, rows: Row[], unreachable: string[] = [], { noSha = false, slowCreate = [] as string[] } = {}) {
-  await page.addInitScript(({ rows, targets, unreachable, packageName, localContainer, noSha, slowCreate }) => {
+async function fakeApp(page: Page, rows: Row[], unreachable: string[] = [],
+  { noSha = false, slowCreate = [] as string[], installFails = false, noInstallKit = false } = {}) {
+  await page.addInitScript(({ rows, targets, unreachable, packageName, localContainer, noSha, slowCreate, installFails, noInstallKit }) => {
     const win = window as unknown as Record<string, unknown>;
     const calls: unknown[][] = [];
     win.__fakeCalls = calls;
@@ -111,9 +113,18 @@ async function fakeApp(page: Page, rows: Row[], unreachable: string[] = [], { no
         pumpLocal: async (input: unknown) => { record('pumpLocal', input); return { ok: true }; },
         // As the main process: stop the pump, then the cancel on this Mac's host, its answer as relay's.
         cancelLocal: async (jobId: string) => { record('cancelLocal', jobId); return ownRequest('POST', `/api/migrations/${jobId}/cancel`); },
+        ...(noInstallKit ? {} : {
+          installKit: async (input: unknown) => {
+            record('installKit', input);
+            if (installFails && calls.filter(call => call[0] === 'installKit').length === 1) {
+              return { ok: false, code: 'install-failed', detail: "mkdir: cannot create directory '/root/.claude/skills': Permission denied" };
+            }
+            return { ok: true, installed: ['/root/.pi/agent/skills/export-v02', '/root/.claude/skills/export-v02'] };
+          },
+        }),
       },
     };
-  }, { rows, targets: { [office.id]: officeTarget }, unreachable, packageName, localContainer, noSha, slowCreate });
+  }, { rows, targets: { [office.id]: officeTarget }, unreachable, packageName, localContainer, noSha, slowCreate, installFails, noInstallKit });
 }
 
 async function openSignedIn(page: Page, rows: Row[], migrations: Record<string, unknown>, unreachable: string[] = [],
@@ -158,6 +169,11 @@ test('the Mac app moves a package to another host through the relay only: the sa
   await expect(source).toContainText(copy.source.signedIn('办公室 Linux'));
   expect(await named(page, 'connectSaved')).toEqual([[{ target: office.id, source: office.id, workspace: '/workspace/proj' }]]);
   await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  // 「把导出工具装进这个容器」 goes to the office host through the relay too: that host runs it over its own ssh.
+  await source.getByRole('button', { name: copy.kit.install, exact: true }).click();
+  await expect(source.locator('.migration-kit-install').getByRole('status'))
+    .toHaveText(copy.kit.installed('workstation-1', '/root/.pi/agent/skills/export-v02、/root/.claude/skills/export-v02'));
+  expect(await named(page, 'installKit')).toEqual([]);
   await shoot(page, 'mac-1440-01-relay-source');
   await source.getByRole('button', { name: copy.source.start, exact: true }).click();
 
@@ -179,10 +195,10 @@ test('the Mac app moves a package to another host through the relay only: the sa
     expect.arrayContaining(['GET /api/migrations']));
   expect(seen.filter(row => row.host === 'self' && row.method !== 'GET')).toEqual([]);
   const relayed = (await named(page, 'relay')).filter(([host]) => host === office.id).map(([, request]) => request as { method: string; path: string });
-  for (const action of ['/start', '/import']) expect(relayed.some(request => request.method === 'POST' && request.path.endsWith(action))).toBe(true);
+  for (const action of ['/kit', '/start', '/import']) expect(relayed.some(request => request.method === 'POST' && request.path.endsWith(action))).toBe(true);
   expect(relayed.filter(request => request.method === 'GET' && /\/api\/migrations\/[0-9a-f]{16}$/.test(request.path)).length).toBeGreaterThanOrEqual(3);
   expect(seen.filter(row => row.host === office.id && row.method === 'POST').map(row => row.path.replace(/[0-9a-f]{16}/, '<id>'))).toEqual([
-    '/api/migrations', '/api/migrations/<id>/login', '/api/migrations/<id>/start', '/api/migrations/<id>/import']);
+    '/api/migrations', '/api/migrations/<id>/login', '/api/migrations/<id>/kit', '/api/migrations/<id>/start', '/api/migrations/<id>/import']);
 });
 
 test('the history merges this host and every reachable one, newest first, and names a host the app cannot reach; a host that cannot be reached says so in ②', async ({ page }) => {
@@ -236,6 +252,41 @@ test('this Mac\'s own Docker: the app lists the old container and its package, t
   expect(await named(page, 'cancelLocal')).toEqual([[(pump[0] as { jobId: string }).jobId]]);
   // The cancel went once, from the main process (its own request here), not a second time from the page.
   expect((await requests(page)).filter(row => row.path.endsWith('/cancel'))).toHaveLength(1);
+});
+
+test('「把导出工具装进这个容器」 for this Mac\'s Docker goes through the app, a failure is retried; a Mac app of dev.29 offers it neither there nor through its relay', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openSignedIn(page, [local, office], { advance: 0 }, [], { installFails: true });
+  const source = step(page, copy.steps.source);
+  await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
+  await expect(source.getByRole('radio', { name: copy.source.containerOption('polyforge-workstation', true, true) })).toBeChecked();
+  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  const install = source.getByRole('button', { name: copy.kit.install, exact: true });
+  await install.click();
+  await expect(source.locator('.migration-kit-install').getByRole('alert'))
+    .toHaveText(copy.kit.failed(copy.kit.cannot("mkdir: cannot create directory '/root/.claude/skills': Permission denied")));
+  await install.click();
+  await expect(source.locator('.migration-kit-install').getByRole('status'))
+    .toHaveText(copy.kit.installed('polyforge-workstation', '/root/.pi/agent/skills/export-v02、/root/.claude/skills/export-v02'));
+  expect(await named(page, 'installKit')).toEqual([[{ engine: 'docker-desktop', container: localContainer }], [{ engine: 'docker-desktop', container: localContainer }]]);
+  // 「重新查找」 asks the app for the container's packages again; nothing went to any host.
+  await source.getByRole('button', { name: copy.kit.research, exact: true }).click();
+  await expect.poll(async () => (await named(page, 'localPackages')).length).toBe(2);
+  expect((await requests(page)).filter(row => row.method === 'POST')).toEqual([]);
+  await shoot(page, 'mac-1440-05-kit-installed');
+  await plainWords(page);
+
+  // A Mac app of dev.29 has no installKit: no button for this Mac's Docker, nor for a source reached through its relay.
+  await openSignedIn(page, [local, office], { hosts: officeHost }, [], { noInstallKit: true });
+  await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
+  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  await expect(source.getByRole('button', { name: copy.kit.install })).toHaveCount(0);
+  const target = step(page, copy.steps.target);
+  await target.getByLabel(copy.target.host, { exact: true }).selectOption({ label: copy.target.option('办公室 Linux', true) });
+  await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.saved('办公室 Linux', 'root@10.0.0.5') });
+  await source.getByRole('button', { name: copy.source.connect, exact: true }).click();
+  await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+  await expect(source.getByRole('button', { name: copy.kit.install })).toHaveCount(0);
 });
 
 test('a pump the app no longer runs (it quit) goes on with 「继续」: the page finds the engine by the job\'s container', async ({ page }) => {

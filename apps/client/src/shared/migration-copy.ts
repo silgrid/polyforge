@@ -46,6 +46,7 @@ export const MIGRATION_COPY = {
     saved: (file: string) => `已保存到 ${file}`,
     sha: 'sha256',
     guide: '在旧环境里让 AI 安装它并执行「导出 skill」，记下它给出的数据包路径。',
+    containerHint: '旧环境是容器时，也可以到 ③ 选好它，直接把导出工具装进去，省去下载和拷贝。',
     done: '我已导出，下一步',
     missing: `目标${TERM.host}没有导出工具，请先升级它。`,
   },
@@ -110,6 +111,19 @@ export const MIGRATION_COPY = {
     check: '检查',
     start: '开始传输',
     starting: '正在开始…',
+  },
+  // ③ 「把导出工具装进这个容器」: the target host's kit straight into the chosen old container.
+  kit: {
+    install: '把导出工具装进这个容器',
+    installing: '正在装入…',
+    hint: '省去下载和拷贝：直接装进这个容器的 skills 目录。',
+    installed: (name: string, paths: string) =>
+      `已装进 ${name}：${paths}。在旧环境里新开一个会话，说「用 export-v02 skill 导出」；导出完成后点「重新查找」。`,
+    research: '重新查找',
+    stopped: '这个容器没有运行，装不进去。请先在旧环境启动它。',
+    cannot: (reason: string) => `装不进这个容器：${reason}`,
+    failed: (text: string) => `${text}。可以改用 ① 的「下载导出工具」。`,
+    unsupported: (name: string) => `目标${TERM.host} ${name} 的版本还不支持直接装进容器，请用 ① 的「下载导出工具」。`,
   },
   transfer: {
     idle: '选好来源和数据包后在这里显示进度。',

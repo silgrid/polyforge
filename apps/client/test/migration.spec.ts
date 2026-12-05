@@ -283,6 +283,69 @@ test.describe('desktop 1280', () => {
     await expect(sourceStep(page).getByRole('button', { name: copy.source.start, exact: true })).toBeDisabled();
   });
 
+  test('「把导出工具装进这个容器」: a running container takes the kit over the host\'s ssh, a failure is retried, 「重新查找」 finds the export; none for a stopped container or the machine\'s directories', async ({ page }) => {
+    test.setTimeout(60_000);
+    await start(page, { source: { packages: { c0ffee0000000001: [], c0ffee0000000002: [], machine: [] } } });
+    await openPanel(page);
+    await expect(exportStep(page)).toContainText(copy.export.containerHint);
+    await signInSource(page);
+    const containers = sourceStep(page).getByRole('group', { name: copy.source.container });
+    await expect(containers.getByRole('radio', { name: copy.source.containerOption('workstation-1', true, true) })).toBeChecked();
+    await expect(sourceStep(page).getByRole('group', { name: copy.source.packages }).getByRole('alert')).toHaveText(copy.source.notFound);
+    const install = sourceStep(page).getByRole('button', { name: copy.kit.install, exact: true });
+    await expect(install).toBeEnabled();
+    await expect(sourceStep(page)).toContainText(copy.kit.hint);
+    // A stopped container cannot take it; the machine's own directories are no container.
+    await containers.getByRole('radio', { name: copy.source.containerOption('workstation-old', false, true) }).check();
+    await expect(install).toBeDisabled();
+    await expect(sourceStep(page)).toContainText(copy.kit.stopped);
+    await containers.getByRole('radio', { name: copy.source.machineDir }).check();
+    await expect(install).toHaveCount(0);
+
+    // The script fails in the container: the reason, and the button again (the retry), which then installs.
+    await containers.getByRole('radio', { name: copy.source.containerOption('workstation-1', true, true) }).check();
+    await control(page, { refuse: { kit: { status: 502, code: 'install-failed', error: '装不进这个容器：sh: tar: not found' } } });
+    await install.click();
+    await expect(sourceStep(page).locator('.migration-kit-install').getByRole('alert'))
+      .toHaveText(copy.kit.failed('装不进这个容器：sh: tar: not found'));
+    await install.click();
+    const installed = copy.kit.installed('workstation-1', '/root/.pi/agent/skills/export-v02、/root/.claude/skills/export-v02');
+    await expect(sourceStep(page).locator('.migration-kit-install').getByRole('status')).toHaveText(installed);
+    await expect(sourceStep(page).locator('.migration-kit-install').getByRole('alert')).toHaveCount(0);
+    await shoot(page, 'web-1280-03-kit-installed');
+    await plainWords(page);
+
+    // The export ran in the old environment: 「重新查找」 finds its package, ready to go.
+    await control(page, { source: { packages: { c0ffee0000000001: [{ path: packagePath, size: 1_288_490_188, mtime: Date.parse('2026-12-04T01:02:03Z'),
+      sha256: '1a2b3c4d'.repeat(8) }], c0ffee0000000002: [], machine: [] } } });
+    await sourceStep(page).getByRole('button', { name: copy.kit.research, exact: true }).click();
+    await expect(sourceStep(page).getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+    await expect(sourceStep(page).getByRole('button', { name: copy.source.start, exact: true })).toBeEnabled();
+    const kitPosts = (await requests(page)).filter(row => row.method === 'POST' && row.path.endsWith('/kit'));
+    expect(kitPosts.map(row => [row.path.replace(/[0-9a-f]{16}/, '<id>'), row.body]))
+      .toEqual([['/api/migrations/<id>/kit', { container: 'c0ffee0000000001' }], ['/api/migrations/<id>/kit', { container: 'c0ffee0000000001' }]]);
+  });
+
+  test('「把导出工具装进这个容器」 on a host of dev.29 (no such route) says its version cannot, pointing to ①\'s download', async ({ page }) => {
+    test.setTimeout(60_000);
+    await start(page, { hosts: { self: { name: 'fixture-host', kitRoute: false } } });
+    await openPanel(page);
+    await signInSource(page);
+    await sourceStep(page).getByRole('button', { name: copy.kit.install, exact: true }).click();
+    await expect(sourceStep(page).locator('.migration-kit-install').getByRole('alert')).toHaveText(copy.kit.unsupported(new URL(page.url()).host));
+    await expect(exportStep(page).getByRole('button', { name: copy.export.download, exact: true })).toBeEnabled();
+    await plainWords(page);
+  });
+
+  test('a host without the export kit offers no 「把导出工具装进这个容器」', async ({ page }) => {
+    test.setTimeout(60_000);
+    await start(page, { hosts: { self: { name: 'fixture-host', kit: null } } });
+    await openPanel(page);
+    await signInSource(page);
+    await expect(sourceStep(page).getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
+    await expect(sourceStep(page).getByRole('button', { name: copy.kit.install })).toHaveCount(0);
+  });
+
   test('the transfer\'s states: a network fallback, a reconnect, a changed source, a failed check and its retry, a lost key and its login, then cancel', async ({ page }) => {
     await start(page, { advance: 0, source: { transport: 'stream', fallbackReason: '目标工作空间是命名卷' } });
     await openPanel(page);
