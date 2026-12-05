@@ -50,7 +50,7 @@ test('the navigation lists every page in its group, with no second list, and lea
   await expect(settings(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   expect(await pageWidth(page)).toBeGreaterThanOrEqual(700);
 
-  for (const [name, heading] of [['使用偏好', '使用偏好'], ['终端', '终端'], ['此主机', '主机'], ['子代理', '子代理'], ['连接', 'AIHub'],
+  for (const [name, heading] of [['使用偏好', '使用偏好'], ['终端', '终端'], ['此主机', '此主机已连接'], ['子代理', '子代理'], ['连接', 'AIHub'],
     ['项目', '项目'], ['工作空间', '工作空间']] as const) {
     await go(page, name);
     await expect(nav(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'page');

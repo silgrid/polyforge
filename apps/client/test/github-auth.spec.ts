@@ -134,7 +134,7 @@ test.afterEach(async () => {
 test('installs gh on the host with progress, then offers the login', async ({ page }) => {
   await openGitHub(page);
   await expect(ghRow(page).getByRole('status')).toHaveText('未安装');
-  await expect(ghRow(page)).toContainText('用到时从 GitHub 官方 release 下载到 ~/.local/bin/gh，并核对校验和。');
+  await expect(ghRow(page)).toContainText('用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。');
   await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
   await expect(accountRow(page).getByRole('button', { name: '安装 gh 并登录' })).toBeEnabled();
 

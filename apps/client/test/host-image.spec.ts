@@ -286,7 +286,7 @@ test('one-click 「升级镜像」 over SSH: the confirmation says what stays, t
   await shoot(page, info, 'image-upgrade-done');
 });
 
-test('closing Settings keeps the upgrade: reopening shows its live progress, the outcome survives a reload until 「知道了」', async ({ page }, info) => {
+test('closing Settings keeps the upgrade: reopening shows its live progress, the outcome survives a reload until 「知道了」 @host30', async ({ page }, info) => {
   await fakeApp(page, { rows: [office], targets: { [office.id]: target } });
   await imageRoutes(page, { image: legacy, host: linux },
     [{ image: legacy, host: linux, latest: latest(), update: { available: true, reasons: ['legacy'] }, bundle: null }]);
@@ -320,11 +320,11 @@ test('closing Settings keeps the upgrade: reopening shows its live progress, the
   const detail = 'install-workstation: the new host image abcdef012345 did not start (health-timeout); the host runs the previous image 0123456789ab again.';
   await jobChange(page, { result: { ok: false, code: 'rolled-back', message: '…', detail }, finished: Date.now() });
   await reopenHost(page);
-  await expect(imageGroup(page).getByRole('alert')).toHaveText(copy.rolledBack);
+  await expect(imageGroup(page).getByRole('alert').locator('p')).toHaveText(copy.rolledBack);
   // The outcome stays across a reload, until dismissed.
   await page.reload();
   await reopenHost(page);
-  await expect(imageGroup(page).getByRole('alert')).toHaveText(copy.rolledBack);
+  await expect(imageGroup(page).getByRole('alert').locator('p')).toHaveText(copy.rolledBack);
   await shoot(page, info, 'image-upgrade-kept');
   await imageGroup(page).getByRole('button', { name: copy.dismiss, exact: true }).click();
   await expect(imageGroup(page).getByRole('alert')).toHaveCount(0);
