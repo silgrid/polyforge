@@ -4,16 +4,19 @@ import { Button, EmptyState } from './ui/index.ts';
 import { readWorkflow } from './workflow-client.ts';
 import type { WorkflowDetail as Detail, WorkflowRow } from './workflow-client.ts';
 import { WorkflowDag } from './workflow-dag.tsx';
+import { WorkflowHistory } from './workflow-history.tsx';
 import { Findings, LaneBadges, LaneDocs, StepTable } from './workflow-parts.tsx';
 
 type Read = { key: string; value?: Detail; error?: string };
 
 /**
  * A published lane, read-only (WF design §2.3): its keys, the DAG, the step table and its documents. A built-in lane
- * offers 「复制为自定义」; a workspace lane 「编辑」 (a draft of it) and 「删除」. `onBack` returns to the list on a narrow page.
+ * offers 「复制为自定义」; a workspace lane 「编辑」 (a draft of it), 「删除」 and its history versions, each readable and a
+ * rollback's source (`onRestored` opens the rollback draft). `onBack` returns to the list on a narrow page.
  */
-export function WorkflowDetail({ row, workspace, onBack, onCopy, onEdit, onDelete, draftOpen }: {
+export function WorkflowDetail({ row, workspace, onBack, onCopy, onEdit, onDelete, onRestored, draftOpen }: {
   row: WorkflowRow; workspace: string; onBack: () => void; onCopy?: () => void; onEdit?: () => void; onDelete?: () => void;
+  onRestored?: (draftId: string) => void;
   /** A draft of this lane exists: 「编辑」 opens it. */
   draftOpen?: boolean;
 }) {
@@ -58,6 +61,8 @@ export function WorkflowDetail({ row, workspace, onBack, onCopy, onEdit, onDelet
         <h3>校验</h3>
         <Findings items={lane.errors} label={`${lane.name} 校验结果`} />
         <Button size="small" onClick={() => setRevision(value => value + 1)}>重新校验</Button>
+        {row.source === 'workspace' && <WorkflowHistory lane={row.name} workspace={workspace} current={current.value?.version ?? null}
+          drafts={row.drafts.length} onRestored={onRestored} />}
         <h3>文档</h3>
         <LaneDocs texts={current.value?.texts ?? []} definitions={current.value?.definitions} skills={current.value?.skills} />
       </>}

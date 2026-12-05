@@ -114,6 +114,10 @@
 .wf-editor-status { flex-basis: 100%; order: 3; margin: 0; }
 .wf-editor-body { display: grid; flex: 1 1 0; grid-template-columns: minmax(340px, 38%) minmax(0, 1fr); gap: 12px; min-height: 0; }
 .wf-chat { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.wf-chat-body { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.wf-chat-body[hidden] { display: none; }
+/* Only one column folds the conversation. */
+.wf-chat-toggle { display: none; }
 .wf-chat-start { display: grid; align-content: center; justify-items: start; gap: 10px; padding: 20px; }
 .wf-chat-start h3 { font-size: calc(15px * var(--pf-ui-scale, 1)); }
 .wf-preview { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-inline-end: 2px; }
@@ -135,6 +139,12 @@
 .wf-scenarios button small { color: var(--red); }
 .wf-scenarios button[data-ok] small { color: var(--green); }
 .wf-scenarios button[aria-pressed='true'] { border-color: var(--blue); background: var(--blue-bg); }
+/* A patch card in the conversation (workflow-patch.tsx), in the session's tool card frame. */
+.wf-patch-steps, .wf-patch-notes { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.wf-patch-steps li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.wf-patch-steps li[data-change='added'] > span { color: var(--green); }
+.wf-patch-steps li[data-change='removed'] { color: var(--red); }
+.wf-patch-notes li { color: var(--muted); overflow-wrap: anywhere; }
 .wf-revs summary { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .wf-revs ol { display: grid; gap: 3px; margin: 6px 0 0; padding: 0; list-style: none; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .wf-revs small { margin-inline-start: 6px; color: var(--muted); }
@@ -144,6 +154,15 @@
 .wf-file-editor input { flex: 1 1 220px; }
 .wf-file-editor textarea { width: 100%; resize: vertical; }
 .wf-file-editor > .desktop-button { justify-self: start; }
+
+/* A custom lane's history (workflow-history.tsx): one row per version, the one being read unfolded under it. */
+.wf-history, .wf-history-view { display: grid; gap: 8px; min-width: 0; }
+.wf-history-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wf-history-list > li { display: grid; gap: 8px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.wf-history-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.wf-history-name { display: inline-flex; align-items: center; gap: 6px; font-family: var(--pf-font-mono); }
+.wf-history-row .wf-actions { margin-inline-start: auto; }
+.wf-history-error { display: grid; gap: 6px; justify-items: start; }
 
 /* The simulated run: one row per step, one column per dispatch. */
 .wf-timeline { display: grid; gap: 8px; min-width: 0; }
@@ -181,10 +200,14 @@
 .wf-script { max-height: 360px; border-color: var(--red); background: var(--surface); }
 .wf-review-all { display: flex; gap: 8px; align-items: flex-start; font-weight: var(--pf-ui-medium, 600); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 
-/* Narrow: the list or a detail (the work page's one-column rule), the editor read-only as one column. */
+/* Narrow: the list or a detail (the work page's one-column rule); the editor as one column, the conversation (foldable,
+   its own height) above the preview, the page scrolling as a whole. */
 @media (max-width: 900px) {
   .wf-detail .wf-detail-back { display: inline-flex; }
   .wf-editor-body { grid-template-columns: minmax(0, 1fr); }
+  .wf-chat { height: min(70vh, 640px); grid-template-rows: auto minmax(0, 1fr); }
+  .wf-chat[data-folded] { height: auto; }
+  .wf-chat-toggle { display: inline-flex; justify-self: start; margin: 4px 6px; color: var(--blue); }
   .wf-page[data-editing] .wf-content { height: auto; }
   .wf-preview { overflow: visible; }
 }

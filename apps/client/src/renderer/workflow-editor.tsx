@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { HostError, writeRefused } from './host-login.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
+import { ToolCardContext } from './SessionTools.tsx';
 import { Button, ConfirmDialog, EmptyState, ErrorDetail, toast, useClosed } from './ui/index.ts';
 import { deleteDraft, draftDiff, findings as readFindings, patchDraft, readDraft, simulateDraft, validateDraft } from './workflow-client.ts';
 import type { Draft, FileDiff, Finding } from './workflow-client.ts';
 import { WorkflowDag } from './workflow-dag.tsx';
 import { simulationTrace } from './workflow-model.ts';
 import { DiffView, finalLabel, Findings, LaneDocs, scenarioLabel, StepInspector, TimelineView } from './workflow-parts.tsx';
+import { patchCards } from './workflow-patch.tsx';
 import { PublishReview } from './workflow-publish.tsx';
 
 /**
@@ -23,8 +25,10 @@ const authors = { import: '导入', owner: '手动', ai: 'AI' };
 /**
  * A draft's editor (WF design §2.4): the AI conversation on the left, on the right the draft's DAG with a step inspector
  * and the tabs 改动 / 校验 / 测试案例 / 文档 / 手动编辑. Every edit — the AI's tools or a file written here — is a patch the
- * host checks before it becomes the next rev; the page reads the draft again when the host says it changed. `readOnly`
- * (a phone or a narrow window) shows the draft without the conversation, editing or publishing.
+ * host checks before it becomes the next rev; the page reads the draft again when the host says it changed. The
+ * conversation shows each patch as a card (workflow-patch.tsx) whose steps open on the DAG. Narrower than 900 px the
+ * editor is one column, the conversation above the preview and foldable. `readOnly` (a phone, owner 12-04 Q4) shows the
+ * draft without the conversation, editing or publishing.
  */
 export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderChat, readOnly }: {
   draftId: string; onBack: () => void; onGone: () => void; onPublished: (lane: string) => void;
@@ -36,6 +40,8 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
   const [selected, setSelected] = useState<string>();
   const [scenario, setScenario] = useState<string>();
   const [chatOpen, setChatOpen] = useState(false);
+  // One column (narrower than 900 px): the conversation folds away so the preview has the page.
+  const [chatFolded, setChatFolded] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [discarding, setDiscarding] = useState<{ busy?: true; error?: string }>();
   // Whether the discard confirmation is still on screen: closing it never waits for the delete (owner 12-03).
@@ -43,6 +49,19 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
   discardShown.current = discarding;
   const closed = useClosed();
   const reading = useRef<AbortController>(undefined);
+  const graph = useRef<HTMLElement>(null);
+  const steps = useRef<readonly string[]>([]);
+  steps.current = draft?.rev.show?.steps.map(item => item.id) ?? [];
+  // A patch card's step: selected on the DAG, which comes into view (below the conversation in one column).
+  const showStep = useCallback((id: string) => {
+    if (!steps.current.includes(id)) {
+      toast(`草稿当前版本里没有步骤 ${id}。`);
+      return;
+    }
+    setSelected(id);
+    graph.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  const toolCard = useMemo(() => patchCards(draftId, showStep), [draftId, showStep]);
 
   const reload = useCallback(() => {
     reading.current?.abort();
@@ -103,7 +122,8 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
     <header className="wf-editor-head">
       <button type="button" className="shell-button wf-link" onClick={onBack}>返回列表</button>
       <h2 tabIndex={-1}>{draft.lane}<small className="wf-badge">草稿 rev {draft.head}</small>
-        {draft.editing && <small className="wf-badge">编辑已发布{draft.published?.version ? ` v${draft.published.version}` : ''}</small>}</h2>
+        {draft.editing && <small className="wf-badge">编辑已发布{draft.published?.version ? ` v${draft.published.version}` : ''}</small>}
+        {draft.restoredFrom !== null && <small className="wf-badge" data-tone="blue">回滚自 v{draft.restoredFrom}</small>}</h2>
       <p className="wf-editor-status" role="status">
         {draft.rejected ? <span className="wf-error">✗ 最后一次{draft.rejected.author === 'ai' ? ' AI ' : '手动'}修改被拒（rev 仍为 {draft.head}）</span>
           : rev.ok ? <span className="wf-ok">✓ rev {rev.rev} 已校验</span>
@@ -114,18 +134,24 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
         <Button kind="danger" onClick={() => setDiscarding({})}>放弃草稿</Button>
       </div>}
     </header>
-    {readOnly && <p className="wf-notice" role="note">编辑工作流需要更宽的窗口：请在电脑上打开（宽度至少 900 像素）。这里只能查看草稿。</p>}
+    {readOnly && <p className="wf-notice" role="note">手机上只能查看草稿：编辑工作流请在电脑或平板上打开。</p>}
     <div className="wf-editor-body">
-      {!readOnly && <div className="wf-chat">
-        {chatShown && renderChat ? renderChat({ draftId: draft.id, workspace: draft.workspace, lane: draft.lane, onChange: reload })
-          : <div className="wf-chat-start">
-            <h3>与 AI 一起编辑</h3>
-            <p className="wf-muted">AI 只能用专用工具读写这份草稿：每次修改都先经过校验，通过才成为新版本，不能运行命令、联网或改动已发布的工作流。</p>
-            <Button kind="primary" disabled={!renderChat} onClick={() => setChatOpen(true)}>开始对话</Button>
-          </div>}
+      {!readOnly && <div className="wf-chat" data-folded={chatFolded || undefined}>
+        <button type="button" className="shell-button wf-chat-toggle" aria-expanded={!chatFolded} onClick={() => setChatFolded(value => !value)}>
+          {chatFolded ? '展开 AI 对话' : '收起 AI 对话'}</button>
+        {/* Folded, the conversation stays mounted: its stream and unsent text go on. */}
+        <div className="wf-chat-body" hidden={chatFolded}>
+          {chatShown && renderChat ? <ToolCardContext.Provider value={toolCard}>
+            {renderChat({ draftId: draft.id, workspace: draft.workspace, lane: draft.lane, onChange: reload })}</ToolCardContext.Provider>
+            : <div className="wf-chat-start">
+              <h3>与 AI 一起编辑</h3>
+              <p className="wf-muted">AI 只能用专用工具读写这份草稿：每次修改都先经过校验，通过才成为新版本，不能运行命令、联网或改动已发布的工作流。</p>
+              <Button kind="primary" disabled={!renderChat} onClick={() => setChatOpen(true)}>开始对话</Button>
+            </div>}
+        </div>
       </div>}
       <div className="wf-preview">
-        <section className="wf-preview-graph" aria-label="草稿步骤图">
+        <section ref={graph} className="wf-preview-graph" aria-label="草稿步骤图">
           {lane?.steps.length ? <WorkflowDag steps={lane.steps} landingLock={lane.landing_lock} selected={selected} label={`${draft.lane} 草稿步骤图`}
             onSelect={id => setSelected(current => current === id ? undefined : id)} trace={run ? simulationTrace(run) : undefined} />
             : <p className="wf-muted" role="status">{lane ? `pf 无法加载 rev ${rev.rev}，无法画出步骤图；错误见「校验」。`
