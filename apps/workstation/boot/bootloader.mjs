@@ -12,6 +12,8 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
 import { appendFileSync, chmodSync, closeSync, createReadStream, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync,
   readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -666,22 +668,49 @@ async function supervise(plan) {
 let refreshed = false, offered = null;
 const abort = new AbortController();
 const run = (file, args, options) => new Promise(resolve => execFile(file, args, options, error => resolve(!error)));
+/**
+ * One GET of URL within 10 s, never following a redirect, through the proxy the ZIP downloads use (附录 E: segfetch.mjs's
+ * requestAgent reads HTTPS_PROXY / HTTP_PROXY / NO_PROXY as Node's proxyEnv does). Resolves with the response; a proxy
+ * variable Node cannot parse rejects with download-proxy-invalid (never its text).
+ */
+async function getOnce(url) {
+  const { requestAgent } = await import('./segfetch.mjs');
+  const target = new URL(url);
+  const agent = requestAgent(target.protocol);
+  return new Promise((resolve, reject) => {
+    const req = (target.protocol === 'https:' ? httpsRequest : httpRequest)(target, { agent,
+      headers: { 'user-agent': 'polyforge-bootloader/2' }, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]) }, resolve);
+    req.once('error', reject);
+    req.end();
+  });
+}
 /** The channel's current Bundle manifest for this architecture, verified as V(R) steps 4–5b plus the download fields. */
 async function fetchManifest() {
   let code = 'download-network';
   for (const origin of img.origins) {
     let res;
-    try {
-      res = await fetch(`${origin}${img.root}/bundle/${img.arch}/manifest.json`, { redirect: 'error', cache: 'no-store',
-        headers: { 'user-agent': 'polyforge-bootloader/2' }, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]) });
-    } catch { code = abort.signal.aborted ? 'download-aborted' : 'download-network'; continue; }
-    if (res.status !== 200) { code = 'download-http-status'; await res.body?.cancel(); continue; }
+    try { res = await getOnce(`${origin}${img.root}/bundle/${img.arch}/manifest.json`); }
+    catch (error) {
+      code = abort.signal.aborted ? 'download-aborted' : error?.code === 'download-proxy-invalid' ? error.code : 'download-network';
+      continue;
+    }
+    if (res.statusCode !== 200) {
+      // A redirect is refused like a lost connection (the code fetch's redirect: 'error' gave before 附录 E).
+      code = res.statusCode >= 300 && res.statusCode < 400 ? 'download-network' : 'download-http-status';
+      res.resume();
+      continue;
+    }
     let envelope;
     try {
-      const bytes = Buffer.from(await res.arrayBuffer());
-      if (bytes.length > 64 << 10) throw 0;
-      envelope = JSON.parse(utf8.decode(bytes));
-    } catch { fail('release-manifest-invalid'); }
+      const chunks = [];
+      let length = 0;
+      for await (const chunk of res) {
+        length += chunk.length;
+        if (length > 64 << 10) throw 0;
+        chunks.push(chunk);
+      }
+      envelope = JSON.parse(utf8.decode(Buffer.concat(chunks)));
+    } catch { res.destroy(); fail('release-manifest-invalid'); }
     const p = checkEnvelope(img, envelope);
     if (!p.components.every(c => /^[0-9a-f]{64}$/.test(c.sha256) && Number.isSafeInteger(c.size) && c.size > 0 &&
         Number.isSafeInteger(c.expanded) && c.expanded >= 0) || p.components.reduce((n, c) => n + c.size, 0) > MAX_ARCHIVE ||

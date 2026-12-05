@@ -226,7 +226,8 @@ async function piExtensionEntries() {
 
 /** The files the station's code opens by path beside itself (build-station.mjs header), all required. */
 const STATION_FILES = Object.freeze(['adapters/claude-workspace-mcp.mjs', 'adapters/pi-restricted-extension.mjs', 'adapters/workspace-worker.py',
-  'pi-extensions/bg-tasks/index.ts', 'pi-extensions/subagents/index.ts', 'pi-extensions/workflow-author/index.ts']);
+  'pi-extensions/bg-tasks/index.ts', 'pi-extensions/subagents/index.ts', 'pi-extensions/workflow-author/index.ts',
+  'pi-extensions/policy/index.ts']);
 
 /**
  * The station component but stage 1, the AIHub, the skills and the migration tools: the two files build-station.mjs
