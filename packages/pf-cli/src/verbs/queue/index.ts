@@ -63,6 +63,7 @@ const cliFacts = (cli: CliContext): FactsReader => () => readHostFacts(cli);
 const queueVerb: Verb = {
   usage: 'pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary]\n' +
     'pf queue --project P [<filters>] [--limit N] [--summary] --after <cursor>\n' +
+    'pf queue --readable [<filters>] [--limit N] [--summary] [--after <cursor>]\n' +
     'pf queue --ready [--project P]\n\n' +
     'Without --project: one merged list over ALL mapped projects (the\n' +
     '[workspace] mapping in cli.toml); --project P is passed to aihub\n' +
@@ -78,12 +79,20 @@ const queueVerb: Verb = {
     'fall back to the full list).\n\n' +
     'A list answer is one page, newest first (created_at, then id), with\n' +
     'next_cursor: the next page\'s --after value, "" on the last page.\n' +
-    '--after continues one project\'s list (--project required), with the\n' +
-    'same filters, --limit and --summary; an AIHub that predates paging\n' +
-    'answers no next_cursor and the verb fails.',
+    '--after continues one project\'s list (--project required) or the\n' +
+    '--readable list, with the same filters, --limit and --summary; an\n' +
+    'AIHub that predates paging answers no next_cursor and the verb fails.\n\n' +
+    '--readable lists every project the routed Cell\'s AIHub key may read,\n' +
+    'in one query that names no project: AIHub narrows it to the key (an\n' +
+    'admin key reads all projects, a member\'s key its projects, a\n' +
+    'project-scoped key that one project). The [workspace] mapping does not\n' +
+    'choose the rows. It cannot be combined with --project or --ready; the\n' +
+    'output is the --project form\'s (--json: the server\'s page as is).',
   setup(fs) {
     fs.string('project', '', 'project name (optional: absent = all mapped projects, merged; present = passed to aihub unvalidated)');
     fs.bool('ready', false, 'show the ready queue instead of the list');
+    fs.bool('readable', false, 'list every project the Cell\'s AIHub key may read, in one query naming no project ' +
+      '(AIHub filters by the key; the mapping does not choose the rows; cannot be combined with --project or --ready)');
     fs.string('status', '', 'filter: queued|running|paused|blocked|wrapped|failed|canceled');
     fs.string('bundle', '', 'filter: the lane (bundle) name, passed to aihub as ?bundle= (list mode only)');
     fs.var(new StringList(), 'attr', 'filter <path>=<value>: the attr at the dot path is that string, passed to aihub as ' +
@@ -93,31 +102,34 @@ const queueVerb: Verb = {
     fs.bool('summary', false, 'list the summary rows only — no content, attrs, labels or comments ' +
       '(aihub\'s GET /work-items/summary; list mode only, cannot be combined with --ready)');
     fs.string('after', '', 'continue the list after this cursor — a previous page\'s next_cursor ' +
-      '(passed to aihub as ?after=; needs --project, cannot be combined with --ready)');
+      '(passed to aihub as ?after=; needs --project or --readable, cannot be combined with --ready)');
   },
   async run(cli, fs, args) {
     if (args.length !== 0) throw new Error(`queue: unexpected arguments [${args.join(' ')}]`);
     const project = str(fs, 'project');
     const input: QueueInput = {
-      project, ready: bool(fs, 'ready'), summary: bool(fs, 'summary'), status: str(fs, 'status'), bundle: str(fs, 'bundle'),
+      project, readable: bool(fs, 'readable'), ready: bool(fs, 'ready'), summary: bool(fs, 'summary'), status: str(fs, 'status'), bundle: str(fs, 'bundle'),
       attrs: (fs.lookup('attr')!.value as StringList).items, limit: fs.changed('limit') ? int(fs, 'limit') : undefined, after: str(fs, 'after'),
     };
     // local checks ahead of any config resolution or wire call
     queueFilter(input);
     cli.bindProject(project); // --project names its Cell in a shared directory (polyforge#291)
-    if (project === '') {
+    // without --project and --readable: every mapped project, merged
+    const merged = project === '' && input.readable !== true;
+    if (merged) {
       // polyforge#291: in a directory several Cells map, the project-less queue lists every one of them
       const cells = await cli.candidateCells();
       if (cells !== null && cells.length > 1) return queueAcrossCells(cli, cells, input);
     }
     // polyforge#18: the mapping is the routed Cell's (an unreadable one is a loud refusal)
     const { plan, file } = await cli.routedCellMapping();
-    if (project === '') {
+    if (merged) {
       // polyforge#113: no ambient default project — every mapped project, merged; no mapping at all is a loud refusal
       if (plan.isEmpty()) throw unboundProjectRequired('queue', file);
       return queueMerged(cli, plan, input);
     }
-    // an explicit --project passes through to aihub unvalidated (exactly one query)
+    // exactly one query: an explicit --project passes through to aihub unvalidated; --readable names no
+    // project and aihub narrows the list to the key (the mapping only resolves the marks' lanes below)
     const raw = await queue(await cli.opContext(), input);
     if (cli.json) {
       emit(cli, raw);

@@ -64,7 +64,8 @@ every candidate Cell there instead: `queue` without `--project`,
 `project_cells`) and `workflows validate` (the
 directory's one lane set, `cells` in its `--json` report). The
 management verbs (`users`, `api-keys`, `machines`, `projects`, `backup`,
-`memory show|redact`, `task show|cancel`) need `--profile` there;
+`memory show|redact`, `task show|cancel`) and `queue --readable` need
+`--profile` there;
 the Host-level verbs (`ops status|drain`, `doctor`) are unaffected. A
 program that runs `pf` by argv passes `--profile` or `--project` / a slug
 and never relies on the cwd in such a directory. No prompt, skill or
@@ -388,8 +389,8 @@ server's 500, at most 1000); `total` is the page's row count; `next_cursor`
 is always present — the next page's cursor, `""` on the last page.
 `--after <cursor>` (`?after=`) continues the walk with the same filters,
 `--limit` and `--summary`; it needs `--project` (a cursor continues one
-project's list; the merged form does not page) and is refused with
-`--ready`, nothing sent. Without `--status`, `--bundle` or `--attr`, every
+project's list; the merged form does not page) or `--readable` (one list,
+below) and is refused with `--ready`, nothing sent. Without `--status`, `--bundle` or `--attr`, every
 work item that existed when the walk began is listed exactly once even when
 it changes status or is edited meanwhile (the creation stamp, which nothing
 moves, is the order); one created during the walk sorts before the cursor
@@ -403,6 +404,31 @@ paging answers no `next_cursor`, and `pf queue --after` then fails `queue
 the first page again. Without `--after` the verb is unchanged. The human
 table ends with `more work items: --after <cursor>` when a next page
 exists.
+
+## `pf queue --readable` — every project the key may read, in one query
+
+`pf queue --readable [--status S] [--bundle L] [--attr <path>=<value>]...
+[--limit N] [--summary] [--after <cursor>]` (polyforge#286 dev.30) sends
+one list query naming no project — `GET /api/v1/work-items`, or
+`/summary` with `--summary`, without `?project=` — to the AIHub of the
+Cell the invocation routes to (`--profile` / `PF_PROFILE` / the cwd's
+Cell / `default`). AIHub narrows the list to the caller before the limit:
+an admin key with no project scope reads every project, any other key the
+projects its user is a member of, a project-scoped key that one project; a
+deactivated project's work items are listed like the rest. The
+`[workspace]` mapping does not choose the rows (it still resolves the
+lanes behind the human table's marks, as with `--project`). The filters,
+`--limit`, `--summary` and `--after` work as above; `--after` needs no
+`--project` here — the cursor continues this one list. The output is the
+`--project` form's: `--json` the server's page as is, `{items, total,
+next_cursor}`; the human table with its PROJECT column and marks, ending
+with `more work items: --after <cursor>` when a next page exists. Beside
+`--project` or `--ready` it is refused, exit 1, nothing sent (`queue:
+--readable cannot be combined with --project …` / `… with --ready …`). In
+a directory several Cells map it reads one AIHub, so the Cell is named
+with `--profile` (else `DAEMON-400`). Inside a workflow step or a task
+agent it is refused `DAEMON-403` like every data-plane verb, and the
+station's `/aihub` proxy refuses a step or task token.
 
 Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a client
 whose `Accept-Encoding` takes gzip (`Vary: Accept-Encoding` on each); pf's
