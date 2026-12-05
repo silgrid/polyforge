@@ -487,7 +487,8 @@ case $1 in
     esac
     ;;
   ps)
-    fail ps
+    # ps-all: the unfiltered listing (the port check, the image clean-up); ps: a filtered one.
+    if (($# == 2)); then fail ps-all; else fail ps; fi
     # -aq lists every container, -q the running ones (`running=yes`).
     [[ $2 == -aq || $2 == -q ]]
     all=0
@@ -557,6 +558,15 @@ case $1 in
         printf '%s' "$(field project "$MOCK_WORLD/containers/$5")"
         while IFS= read -r source; do printf '\n%s' "$source"; done < <(sed -n 's/^bind=//p' "$MOCK_WORLD/containers/$5")
         printf '\n'
+        ;;
+      *'.HostConfig.PortBindings'*)
+        # The port check: each container's project, name and published host ports (`ports=`, stopped ones too).
+        shift 4
+        for id; do
+          printf '%s|/%s|' "$(field project "$MOCK_WORLD/containers/$id")" "$id"
+          for published in $(field ports "$MOCK_WORLD/containers/$id"); do printf ' %s' "$published"; done
+          printf ' \n'
+        done
         ;;
       *) exit 99 ;;
     esac
@@ -789,6 +799,14 @@ if [[ \$* == -n ]]; then printf '%s\n' "\${MOCK_UNAME_N-Office_Box.example.com}"
 exec '$real_uname' "\$@"
 UNAME
 chmod 700 "$work/bin/uname"
+# ss for the port check: a listener on each port of MOCK_LISTEN (none by default), never this machine's own.
+cat > "$work/bin/ss" <<'SS'
+#!/usr/bin/env bash
+[[ $1 == -tln && $2 =~ ^sport\ =\ :([0-9]+)$ ]] || exit 99
+printf 'State Recv-Q Send-Q Local Address:Port Peer Address:Port\n'
+if [[ " ${MOCK_LISTEN:-} " == *" ${BASH_REMATCH[1]} "* ]]; then printf 'LISTEN 0 4096 0.0.0.0:%s 0.0.0.0:*\n' "${BASH_REMATCH[1]}"; fi
+SS
+chmod 700 "$work/bin/ss"
 
 # The installer package: the installer and its two Compose files from this directory, segfetch.sh replaced by a
 # recording stand-in that copies artifacts/<file>, and the pins of two fixture images as package-installer.sh
@@ -2096,3 +2114,39 @@ for case in 1001:1001:1001:1001 0:0::; do
 done
 unset SUDO_UID SUDO_GID
 printf 'PASS: volume migration: bind checks, conflicts, free space, copy, verification, resume, idempotent rerun, volumes kept, host users 1001 and root\n'
+
+# The published port (README: 同一台服务器上的多台主机): before anything changes, a --port another container publishes is refused — a
+# Polyforge host's, running or stopped, or any container's — and one ss reports a listener on. This project's own
+# container (a rerun) and a pre-v0.3.0 pf-ws-* one (retired with its data directory) are not.
+pdata=$work/port-data
+pws=$work/port-ws
+pproject=pf-station-$(hash_of "$pdata")
+other=pf-station-0123456789abcdef01234567
+world containers c-other-caddy project=$other service=caddy running=yes 'ports=8443 9443'
+world containers c-other-stopped project=$other service=station 'ports=9444'
+world containers c-plain 'ports=9445'
+world containers c-old-ws project=pf-ws-0123456789abcdef01234567 service=ws running=yes 'ports=9446'
+port_run() { local port=$1; shift; printf '%s\n' --scheme https --host office.example.com --port "$port" --data-dir "$pdata" --workspace-dir "$pws" --offline "$@"; }
+: > "$MOCK_TRACE"
+readarray -t args < <(port_run 9443)
+run_bad "install-workstation: 端口 9443 已被 Compose 项目 $other 的容器 c-other-caddy 占用（不论它是否在运行），请换一个 --port。这次没有改动任何东西。" "${args[@]}"
+readarray -t args < <(port_run 9444)
+run_bad "端口 9444 已被 Compose 项目 $other 的容器 c-other-stopped 占用（不论它是否在运行）" "${args[@]}"
+readarray -t args < <(port_run 9445)
+run_bad '端口 9445 已被容器 c-plain 占用（不论它是否在运行），请换一个 --port。这次没有改动任何东西。' "${args[@]}"
+readarray -t args < <(port_run 9448)
+MOCK_LISTEN='9448' run_bad "install-workstation: 端口 9448 已有程序在监听（用 ss -tlnp 'sport = :9448' 查看），请换一个 --port。这次没有改动任何东西。" "${args[@]}"
+MOCK_FAIL=ps-all run_bad 'install-workstation: 无法列出现有的容器，检查不了端口是否被占用。' "${args[@]}"
+[[ ! -e $pdata && ! -e $pws ]] || fail 'a refused port created a directory'
+if grep -Eq 'compose --project-name|image (load|tag)|^run ' "$MOCK_TRACE"; then fail 'a refused port reached Compose, the images or a helper'; fi
+readarray -t args < <(port_run 9446)
+run_ok "${args[@]}"
+refute_line '端口' "$work/output"
+# A rerun on this project's own port, even with its front listening.
+readarray -t args < <(port_run 9447)
+run_ok "${args[@]}"
+printf 'ports=9447\n' >> "$MOCK_WORLD/containers/caddy-$pproject"
+MOCK_LISTEN='9447' run_ok "${args[@]}"
+assert_line 'Workstation available at https://office.example.com:9447/app/' "$work/output"
+rm -f -- "$MOCK_WORLD/containers"/c-other-caddy "$MOCK_WORLD/containers"/c-other-stopped "$MOCK_WORLD/containers"/c-plain "$MOCK_WORLD/containers"/c-old-ws
+printf 'PASS: published port: another project'"'"'s container (running or stopped) or any listener refused before anything changes; this project'"'"'s own port and a pre-v0.3.0 project'"'"'s are not\n'
