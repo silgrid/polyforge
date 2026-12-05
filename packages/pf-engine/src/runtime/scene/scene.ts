@@ -11,13 +11,14 @@ import {
 } from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, marshalIndent, type api } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { clone } from '../../gitops/index.ts';
 import { nowStamp, type JobCore, type RuntimeCore } from '../state/index.ts';
 import { writeEpicChildren } from './epicchildren.ts';
 import {
-  clean, errText, logf, mkdirAll, nanoStamp36, parseInt36, pathError, rename, trimSpace, walk,
+  logf, nanoStamp36, walk,
 } from './goutil.ts';
+import { mkdirAllAsync, clean, parseInt, trimSpace, renameAsync, pathError } from '@polyforge/pf-core/gostd';
 import type { SceneHost } from './host.ts';
 import { gitignoreSyncLine, materializeBundle } from './materialize.ts';
 import { cloneTaskRepos } from './repos.ts';
@@ -28,7 +29,7 @@ const PriorityNormal = 'normal';
 /** Test seams (Go's package variables): not part of the frozen surface. */
 export const sceneSeams = {
   /** renameFn: the filesystem move quarantineCapsule uses (the injected-failure test). */
-  rename: (from: string, to: string): Promise<void> => rename(from, to),
+  rename: (from: string, to: string): Promise<void> => renameAsync(from, to),
 };
 
 /**
@@ -48,7 +49,7 @@ export async function prepareCapsule(r: RuntimeCore, signal: AbortSignal | null,
     await clone(signal, o);
   } catch (err) {
     // aihub creates the bare repo at claim, so a clone failure is never "nothing published yet".
-    throw new PfError(ERROR_CODES.ErrDaemonCapsuleClone, `capsule clone failed: ${errText(err)}`, undefined, { cause: err });
+    throw new PfError(ERROR_CODES.ErrDaemonCapsuleClone, `capsule clone failed: ${errorText(err)}`, undefined, { cause: err });
   }
 }
 
@@ -85,7 +86,7 @@ export async function quarantineCapsule(capsuleDir: string, gitDir: string): Pro
       try {
         await sceneSeams.rename(movedGit, gitDir);
       } catch (rerr) {
-        throw new Error(`quarantine split the scene: repointing the worktree failed (${errText(err)}) and restoring the git-dir from ${movedGit} failed (${errText(rerr)})`, { cause: err });
+        throw new Error(`quarantine split the scene: repointing the worktree failed (${errorText(err)}) and restoring the git-dir from ${movedGit} failed (${errorText(rerr)})`, { cause: err });
       }
     }
     throw new WrappedError('quarantine of the capsule failed, git-dir restored: ', err);
@@ -98,7 +99,7 @@ export async function quarantineCapsule(capsuleDir: string, gitDir: string): Pro
       try {
         await sceneSeams.rename(movedGit, gitDir);
       } catch (rerr) {
-        throw new Error(`quarantine split the scene: moving the worktree failed (${errText(err)}) and restoring the git-dir from ${movedGit} failed (${errText(rerr)})`, { cause: err });
+        throw new Error(`quarantine split the scene: moving the worktree failed (${errorText(err)}) and restoring the git-dir from ${movedGit} failed (${errorText(rerr)})`, { cause: err });
       }
       await repointWorktree(capsuleDir, movedGit, gitDir).catch(() => {});
     }
@@ -119,9 +120,9 @@ export async function quarantinedGitDirs(gitDir: string): Promise<string[]> {
   const qs: { path: string; ts: bigint }[] = [];
   for (const e of entries) {
     if (!e.isDirectory() || !e.name.startsWith(prefix)) continue;
-    const ts = parseInt36(e.name.slice(prefix.length));
-    if (ts === null) continue;
-    qs.push({ path: path.join(parent, e.name), ts });
+    const ts = parseInt(e.name.slice(prefix.length), 36, 64);
+    if (ts.err !== null) continue;
+    qs.push({ path: path.join(parent, e.name), ts: ts.v });
   }
   qs.sort((a, b) => (a.ts > b.ts ? -1 : a.ts < b.ts ? 1 : 0));
   return qs.map((q) => q.path);
@@ -172,7 +173,7 @@ async function repointWorktree(worktree: string, from: string, to: string): Prom
  */
 export async function materialize(r: RuntimeCore, host: SceneHost, signal: AbortSignal | null, j: JobCore): Promise<void> {
   for (const d of [DirArtifacts, DirLogs, DirRepos, DirRuntimeState, DirSession, DirWorkflows, DirLogs + '/session']) {
-    await mkdirAll(path.join(j.capsuleDir, d), 0o755);
+    await mkdirAllAsync(path.join(j.capsuleDir, d), 0o755);
   }
   await writeCapsuleGitignore(j.capsuleDir);
   // The target branch is fixed BEFORE the task repos are cloned (targetbranch.go).
@@ -232,21 +233,21 @@ export async function ensureWorkItemFile(r: RuntimeCore, j: JobCore): Promise<vo
     try {
       item = await r.hub.getWorkItem(j.wi);
     } catch (err) {
-      logf(`runtime: ${j.wi}: work-item.json missing and aihub lookup failed: ${errText(err)}`);
+      logf(`runtime: ${j.wi}: work-item.json missing and aihub lookup failed: ${errorText(err)}`);
       return;
     }
   }
   try {
     await writeWorkItemDoc(j, item);
   } catch (err) {
-    logf(`runtime: ${j.wi}: work-item.json repair failed: ${errText(err)}`);
+    logf(`runtime: ${j.wi}: work-item.json repair failed: ${errorText(err)}`);
   }
 }
 
 /** Runtime.writeWorkItemDoc: runtime-state/work-item.json from item (nothing when item is null). */
 async function writeWorkItemDoc(j: JobCore, item: api.WorkItem | null): Promise<void> {
   if (item === null) return;
-  await mkdirAll(path.join(j.capsuleDir, DirRuntimeState), 0o755);
+  await mkdirAllAsync(path.join(j.capsuleDir, DirRuntimeState), 0o755);
   const doc: WorkItemDoc = {
     id: j.wi,
     slug: item.slug,

@@ -3,9 +3,12 @@
 // polyforge#286 dev.29 B1; docs/reference/workflow-contract.md).
 
 import {
-  bytesOf, concatBytes, dir as goDir, GoPathError, indexBytes, isNotExist, join, readDir, sortedStrings, stat,
-  trimRightASCII, trimRightBytes, type GoStr,
+  bytesOf, concatBytes, indexBytes, readDir, stat,
+  trimRightBytes, type GoStr,
 } from './gofs.ts';
+import { dir as goDir, join } from '../gostd/filepath.ts';
+import { GoOSError, isNotExist } from '../gostd/oserr.ts';
+import { goList, trimRightASCII, sortedGo } from '../gostd/text.ts';
 
 /** SharedDir: the sibling of the bundles that holds shared step definitions and fragments. */
 export const SharedDir = '_shared';
@@ -35,7 +38,7 @@ export function statFails(p: string, onlyNotExist: boolean): boolean {
     stat(p);
     return false;
   } catch (e) {
-    if (!(e instanceof GoPathError)) throw e;
+    if (!(e instanceof GoOSError)) throw e;
     return onlyNotExist ? isNotExist(e) : true;
   }
 }
@@ -63,10 +66,6 @@ export function sharedFragment(bundleDir: string, name: string): string {
 export function sharedFragmentIn(shared: string, name: string): string {
   return join(shared, name + '.md');
 }
-
-/** PrinciplesVar/PrinciplesFile: the reserved shared fragment every definition may include. */
-export const PrinciplesVar = 'principles';
-export const PrinciplesFile = 'principles.md';
 
 /** A {{name}} placeholder found in raw: [start, end) and its name. */
 export interface PlaceholderMatch {
@@ -115,11 +114,6 @@ export function replacePlaceholders(raw: Uint8Array, repl: (name: string) => Uin
   return concatBytes(parts);
 }
 
-/** Go's fmt %v of a []string: `[a b]`. */
-export function goList(xs: string[]): string {
-  return '[' + xs.join(' ') + ']';
-}
-
 /**
  * RenderStepVars substitutes every {{name}} placeholder of a step
  * definition with vars[name] (a trailing newline dropped, never
@@ -145,7 +139,7 @@ export function renderStepVars(raw: Uint8Array, vars: ReadonlyMap<string, GoStr>
   if (missing.length > 0) {
     throw new Error(`step definition uses undeclared vars ${goList(missing)} (declare them in the workflow.yaml step entry's vars or vars_files)`);
   }
-  const unused = sortedStrings([...(vars?.keys() ?? [])].filter((n) => !used.has(n)));
+  const unused = sortedGo([...(vars?.keys() ?? [])].filter((n) => !used.has(n)));
   if (unused.length > 0) throw new Error(`step entry declares vars ${goList(unused)} the step definition never uses`);
   return out;
 }
@@ -201,7 +195,7 @@ export function lanePresent(root: string, name: string): boolean {
     try {
       if (stat(join(root, name, f)).isRegular) return true;
     } catch (e) {
-      if (!(e instanceof GoPathError)) throw e;
+      if (!(e instanceof GoOSError)) throw e;
     }
   }
   return false;

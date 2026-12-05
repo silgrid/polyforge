@@ -101,6 +101,10 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private val openDocs = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { deliver(it) }
     private val openDoc = registerForActivityResult(ActivityResultContracts.OpenDocument()) { deliver(listOfNotNull(it)) }
     private val qrFromImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { decodeImage(it) } }
+    /** M-BRIDGE: Android 8–9 only — 「下载」 is the public Download directory there. */
+    private val askStorage = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        Log.i(TAG, "storage permission ${if (ok) "granted" else "denied"}")
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -195,7 +199,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
                                 Screen.Web -> Unit
                             }
                         }
-                    } else { WebOverlay(m, this@MainActivity); ExitHint(m, this@MainActivity) }
+                    } else { WebOverlay(m, this@MainActivity); ExitHint(m, this@MainActivity); SavedHint(m, this@MainActivity) }
                     Dialogs(m, this@MainActivity)
                 }
             }
@@ -656,6 +660,73 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun pageScript() { pageLoad.script() }
 
     override fun renderGoneTooOften() = showError("页面多次崩溃，已停止自动重新加载。")
+
+    override val saveUi = object : Saves.Ui {
+        override fun saved(name: String, uri: Uri, mime: String) { m.savedHint = SavedHint("已存到「下载」 · $name", uri, mime) }
+        override fun saveFailed(message: String) { m.savedHint = SavedHint(message) }
+        override fun askStoragePermission() = askStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        override fun share(intent: Intent) {
+            try { startActivity(intent) } catch (_: ActivityNotFoundException) { m.savedHint = SavedHint("没有可以分享到的应用。") }
+        }
+    }
+
+    // ---------------------------------------------------------------- the page's host switcher (owner 12-05 「乙」)
+
+    private var hostsProbedAt = 0L
+
+    override fun listHosts(): JSONArray {
+        refreshHosts()
+        val list = HostSwitch.list(m.hosts, m.status, shell?.hostId)
+        // The answer is what the host list knew; a look at every host (at most every 30 s) freshens the next one.
+        val now = SystemClock.elapsedRealtime()
+        if (now - hostsProbedAt > 30_000) { hostsProbedAt = now; probeAll() }
+        return list
+    }
+
+    override fun switchHost(id: String, reply: (JSONObject) -> Unit) {
+        when (val p = HostSwitch.plan(id, app.hosts.all(), shell?.hostId)) {
+            HostSwitch.Plan.Current -> reply(HostSwitch.ok())
+            is HostSwitch.Plan.Refuse -> reply(p.json())
+            is HostSwitch.Plan.Login -> lifecycleScope.launch {
+                val host = p.host
+                Log.i(TAG, "page asked to switch hosts")
+                if (EmbeddedTs.carries(host.origin)) {
+                    val g = EmbeddedTs.awaitReady(null)
+                    if (g != Tailnet.Gate.Ready) { reply(HostSwitch.failure("tailscale", Tailnet.gateText(g))); return@launch }
+                }
+                // The device login first: only a host that let this phone in replaces the page.
+                when (val o = loginRetrying(host.id) {}) {
+                    is DeviceAuth.Outcome.Ok -> {
+                        reply(HostSwitch.ok())
+                        cookieHost = host.id
+                        m.webHost = o.host; m.webError = null; m.webBanner = null; m.webGate = null
+                        beginLoad(listOf(PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
+                        show(o.host)
+                    }
+                    is DeviceAuth.Outcome.Revoked -> { refreshHosts(); reply(HostSwitch.failure("revoked", o.message)) }
+                    is DeviceAuth.Outcome.Failed -> {
+                        val why = failureText(host.origin, o.failure)
+                        // What the login met is the host list's newest look at that host too.
+                        m.status = m.status + (host.id to if (o.failure is HostApi.Failure.Refused) HostStatus.Refused(why) else HostStatus.Offline(why))
+                        reply(HostSwitch.failure(HostSwitch.code(o.failure), why))
+                    }
+                }
+            }
+        }
+    }
+
+    override fun openHostList() = showHosts()
+
+    override fun openSaved() {
+        val hint = m.savedHint ?: return
+        val uri = hint.uri ?: return
+        m.savedHint = null
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, hint.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (_: ActivityNotFoundException) {
+            m.savedHint = SavedHint("没有能打开这个文件的应用。文件在「下载」里。")
+        }
+    }
 
     override fun openExternal(url: String) {
         val uri = Uri.parse(url)

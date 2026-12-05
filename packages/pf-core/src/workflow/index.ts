@@ -8,7 +8,6 @@
 
 export * from './contract.ts';
 export * from './registry.ts';
-export * from './schema.ts';
 export * from './workflow.ts';
 export * from './load.ts';
 export * from './skill.ts';
@@ -21,4 +20,4 @@ export {
 } from './acceptance.ts';
 export * from './analysis.ts';
 export * from './candidate.ts';
-export { GoPathError, isNotExist, type GoStr } from './gofs.ts';
+export { type GoStr } from './gofs.ts';

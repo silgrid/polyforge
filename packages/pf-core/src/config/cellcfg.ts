@@ -13,10 +13,10 @@
 // src/engine/datalock.ts).
 
 import { readdirSync, realpathSync, statSync } from 'node:fs';
-import { compareGo, decodeGoString, fsPath, goLen, goQuote, goToLower, trimSpace } from './go/text.ts';
-import { abs, clean, isAbs, join, rel } from './go/filepath.ts';
-import { parseURL } from './go/url.ts';
-import { isNotExist, pathError } from './go/oserr.ts';
+import { compareGo, decodeGoString, fsPath, goLen, goQuote, goToLower, trimSpace } from '../gostd/text.ts';
+import { abs, clean, isAbs, join, rel } from '../gostd/filepath.ts';
+import { parseURL } from '../gostd/url.ts';
+import { isNotExist, pathError } from '../gostd/oserr.ts';
 
 // ---------------------------------------------------------------------------
 // profile.go
@@ -134,9 +134,6 @@ export const Keys: readonly Key[] = Object.freeze([
   k('agent_language', 'daemon', ScopeCell, ClassLive),
   k('source', 'model', ScopeCell, ClassRestartOnly),
   k('workspace', 'workspace', ScopeCell, ClassNextClaim),
-  k('models', 'summarize', ScopeCell, ClassLive),
-  k('language', 'summarize', ScopeCell, ClassLive),
-  k('interval_sec', 'summarize', ScopeCell, ClassLive),
   k('memory_policy', 'memory_policy', ScopeCell, ClassNextClaim),
 ].map((x) => Object.freeze(x)));
 

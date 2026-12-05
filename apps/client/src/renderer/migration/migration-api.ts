@@ -4,6 +4,7 @@
 // (CLIENT_MIGRATION.relay, appendix A.3), which signs in to that host with its saved key and forwards
 // /api/migrations/* only. Both answer the same JSON, so the panel uses one MigrationApi over either.
 import { fetchWithLogin } from '../host-login.ts';
+import { saveFile } from '../save-file.ts';
 import { clientApp } from '../client-workstations.ts';
 import { MIGRATION_COPY } from '../../shared/migration-copy.ts';
 import { isRecord, record } from '../../shared/wire.ts';
@@ -91,8 +92,8 @@ export function answer(status: number, parsed: unknown): Record<string, unknown>
   return parsed;
 }
 
-/** The login and the package search wait on an SSH login or a find on the source machine (design §1.1: 60 s). */
-const timeoutFor = (path: string) => /\/(?:login|packages)(?:\?|$)/.test(path) ? 60_000 : 30_000;
+/** The login, the package search and the kit's install wait on an SSH login or a command on the source machine (design §1.1: 60 s). */
+const timeoutFor = (path: string) => /\/(?:login|packages|kit)(?:\?|$)/.test(path) ? 60_000 : 30_000;
 
 /** The page's own host, same origin. */
 export const sameOriginRequest: HostRequest = async (method, path, body) => {
@@ -159,6 +160,7 @@ const bridgeText: Partial<Record<MigrationFailure['code'], (name: string, detail
   'container-stopped': () => MIGRATION_COPY.source.containerStopped,
   'not-package': () => MIGRATION_COPY.source.notPackage,
   'docker-failed': (_name, detail) => MIGRATION_COPY.failure.docker(detail ?? ''),
+  'install-failed': (_name, detail) => MIGRATION_COPY.kit.cannot(detail ?? ''),
   state: () => MIGRATION_COPY.failure.state,
 };
 
@@ -208,6 +210,8 @@ export function migrationApi(request: HostRequest) {
       return list<MigrationPackage>(await request('GET', `${at(id, 'packages')}${query ? `?${query}` : ''}`), 'packages');
     },
     start: async (id: string, input: { container?: string; path: string }) => job(await request('POST', at(id, 'start'), input)),
+    /** 「把导出工具装进这个容器」 (dev.30): the directories the host installed the kit into, in the container's terms. */
+    installKit: async (id: string, container: string) => list<string>(await request('POST', at(id, 'kit'), { container }), 'installed'),
     get: async (id: string) => job(await request('GET', at(id))),
     cancel: async (id: string) => job(await request('POST', at(id, 'cancel'))),
     retry: async (id: string) => job(await request('POST', at(id, 'retry'))),
@@ -239,17 +243,9 @@ export async function downloadKit(doc: Document = document): Promise<{ file: str
   if (!response.ok) answer(response.status, await response.json().catch(() => undefined));
   const blob = await response.blob();
   const file = kitName(response.headers.get('content-disposition'));
-  const url = URL.createObjectURL(blob);
-  const link = doc.createElement('a');
-  link.href = url;
-  link.download = file;
-  link.hidden = true;
-  doc.body.append(link);
-  try { link.click(); }
-  finally {
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }
+  // The page's one save (save-file.ts): the browser's downloads, or a phone app's 「下载」 / share sheet.
+  const saved = await saveFile({ bytes: blob }, file, blob.type, { container: doc.body });
+  if (!saved.ok) throw new MigrationError(0, saved.message, saved.code);
   return { file, sha256: response.headers.get('x-kit-sha256') ?? '' };
 }
 

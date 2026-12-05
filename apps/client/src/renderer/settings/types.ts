@@ -1,11 +1,44 @@
+import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '@polyforge/shared';
 import type { BindingResult, Harness, ListFailure, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from '../../shared/contract.ts';
-import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '../../shared/workspaces.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { ThemeChoice } from '../ui/theme.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
 
-export type SettingsEntry = 'general' | 'models' | 'workstation' | 'cells' | 'projects' | 'workspaces';
+/**
+ * A 设置 page: a row of the navigation (nav.tsx). `users` is AIHub › 用户, which its page lane adds to the navigation;
+ * until it does, an opening at it lands on AIHub › 连接.
+ */
+export type SettingsPage =
+  | 'appearance' | 'preferences' | 'terminal'
+  | 'workstation' | 'github' | 'git-identity' | 'remote' | 'devices' | 'environment'
+  | 'models' | 'subagents' | 'tiers'
+  | 'cells' | 'projects' | 'users'
+  | 'workspaces';
+/**
+ * What an opening puts the focus on once it shows: `key` the selected host's or AIHub's key field, `pair` 手机's
+ * 添加手机.
+ */
+export type SettingsFocus = 'key' | 'pair';
+/**
+ * Where on its page 设置 opens (openSettings' second argument). Each is a selection the page starts on: `host` a saved
+ * host (此主机 page), `cell` an AIHub (连接, 项目), `project` one of its projects (项目, with `cell`), `workspace` a
+ * workspace (工作空间), `harness` a Harness (Harness, 子代理). `focus` puts the caret in that field of the selection;
+ * `section` scrolls to the Section of that id (ui.tsx Section `id`; 'image' is 此主机's image row).
+ */
+export type SettingsTarget = {
+  host?: string;
+  cell?: string;
+  project?: string;
+  workspace?: string;
+  harness?: Harness;
+  focus?: SettingsFocus;
+  section?: string;
+};
+/** A page and where on it. */
+export type SettingsPlace = SettingsTarget & { page: SettingsPage };
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
+/** 使用偏好 › 入门's steps: a host to work on, a model connection, a first session. */
+export type SettingsOnboardingStep = 'workstation' | 'connection' | 'session';
 export type SettingsChoice = { value: string; label: string };
 
 export type SettingsWorkstation = {
@@ -159,18 +192,24 @@ export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' |
 
 /**
  * App owns data, persistence and network actions. Publish confirmed data via props.
- * SettingsView keeps navigation local; the Mac app's host list comes from its bridge (client-workstations.ts). It never receives
+ * SettingsView keeps navigation local (App learns each page through onNavigate); the Mac app's host list comes from its bridge (client-workstations.ts). It never receives
  * Claude credentials. The CLI panel sends the one-time input only to its login transport.
  */
 export type SettingsViewProps = {
   open: boolean;
   onClose: () => void;
-  initialPage?: SettingsEntry;
+  /** Where the dialog opens; without it, on the first page. A new place opens the dialog again there. */
+  place?: SettingsPlace;
+  /** Each page the dialog goes to, to open on it next time (S17). */
+  onNavigate?: (page: SettingsPage) => void;
   workstation?: SettingsWorkstation;
   claudeLoginEnabled?: boolean;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;
-  onOpenOnboarding?: SettingsAction;
+  /** 入门's steps App knows are done; a step missing here shows no mark. */
+  onboarding?: Partial<Record<SettingsOnboardingStep, boolean>>;
+  /** 入门's last step: closes 设置 and starts a session; missing while none can start. */
+  onNewSession?: SettingsAction;
   connections?: readonly SettingsModelConnection[];
   harnessCatalogs?: SettingsHarnessCatalogs;
   piAuthorizations?: readonly SettingsPiAuthorization[];
@@ -221,12 +260,6 @@ export type SettingsViewProps = {
   /** Registered workspaces and their Cell projects (GET /api/workspaces); App owns the reads and writes. */
   workspaces?: WorkspaceIndex;
   workspacesRead?: { loading: boolean; error?: string };
-  /** The workspace the Polyforge page opens on, when settings open from the sidebar. */
-  focusWorkspace?: string;
-  /** A host that refused its saved key: 常规 → 主机 opens on it with the caret in its key field. */
-  focusHost?: string;
-  /** Settings → 常规 → 主机 opened at a section: 'image' is the 「镜像版本」 row (the rail's 「需要先更新镜像」). */
-  focusSection?: 'image';
   onRefreshWorkspaces?: () => void;
   onLoadProjects?: (profile: string) => Promise<ProjectCandidates>;
   onBindWorkspace?: (input: WorkspaceBinding) => Promise<BindingResult>;

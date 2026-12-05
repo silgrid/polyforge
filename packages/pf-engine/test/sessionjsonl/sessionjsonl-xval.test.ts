@@ -22,8 +22,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { go, marshal, protocol } from '@polyforge/pf-core/contract';
-import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { contextUsage, copyReadonly, newContextReader, tail, timeline, type Context } from '@polyforge/pf-engine/sessionjsonl';
 import { Gen, INVALID, b64, bytes, goTable, js, unb64 } from '../stepcall/xvalkit.ts';
 
@@ -171,7 +170,7 @@ function transcript(g: Gen): Buffer {
 }
 
 function ctxAnswer(c: Context): Record<string, unknown> {
-  return { tokens: String(c.tokens), known: c.tokensKnown, model: gotext.goQuote(c.model), at: gotext.goQuote(c.at) };
+  return { tokens: String(c.tokens), known: c.tokensKnown, model: gostd.goQuote(c.model), at: gostd.goQuote(c.at) };
 }
 
 test('sessionjsonl xval: tail, ContextReader, contextUsage, timeline and copyReadonly equal Go', { timeout: 600_000 }, async (t) => {
@@ -191,7 +190,7 @@ test('sessionjsonl xval: tail, ContextReader, contextUsage, timeline and copyRea
     for (const [i, f] of files.entries()) {
       for (const [k, n] of [0, 3].entries()) {
         const a = tails[2 * i + k]!;
-        const got = (await tail(f.p, n)).map((r) => ({ line: r.line, raw: gotext.goQuote(r.raw), torn: r.torn, type: gotext.goQuote(r.type), at: gotext.goQuote(r.at) }));
+        const got = (await tail(f.p, n)).map((r) => ({ line: r.line, raw: gostd.goQuote(r.raw), torn: r.torn, type: gostd.goQuote(r.type), at: gostd.goQuote(r.at) }));
         assert.deepEqual(got, a.records ?? [], `tail ${f.p} ${n}`);
         stats.records += got.length;
       }
@@ -223,7 +222,7 @@ test('sessionjsonl xval: tail, ContextReader, contextUsage, timeline and copyRea
       const ua = runGo(usageOps);
       for (const [i, { c, w }] of usageWant.entries()) {
         const u = contextUsage(c, w);
-        assert.deepEqual(u === null ? null : gotext.encodeGoString(marshal(protocol.ContextUsage, u)), ua[i]!.usage === null ? null : unb64(ua[i]!.usage), `contextUsage ${h} ${i}`);
+        assert.deepEqual(u === null ? null : gostd.encodeGoString(marshal(protocol.ContextUsage, u)), ua[i]!.usage === null ? null : unb64(ua[i]!.usage), `contextUsage ${h} ${i}`);
         if (u) stats.usage++;
       }
     }
@@ -273,11 +272,11 @@ test('sessionjsonl xval: tail, ContextReader, contextUsage, timeline and copyRea
     tq.push({ op: 'timeline', path: join(root, 'absent.jsonl'), harness: 'pi', from: '', until: '', max: 0 });
     const ta = runGo(tq);
     for (const [i, q] of tq.entries()) {
-      const at = (s: string) => (s === '' ? null : parseRFC3339Nano(s));
+      const at = (s: string) => (s === '' ? null : gostd.parseRFC3339Nano(s));
       const r = await timeline(q.path, q.harness, at(q.from), at(q.until), q.max);
       assert.equal(r.err === null ? '' : r.err.message, ta[i]!.err, `timeline ${i}: the error`);
       assert.equal((r.err as NodeJS.ErrnoException | null)?.code === 'ENOENT', ta[i]!.notexist);
-      const got = gotext.encodeGoString(r.entries.length === 0 ? 'null' : marshal(go.slice(protocol.TranscriptEntry), r.entries));
+      const got = gostd.encodeGoString(r.entries.length === 0 ? 'null' : marshal(go.slice(protocol.TranscriptEntry), r.entries));
       assert.ok(got.equals(unb64(ta[i]!.entries)), `timeline ${i} ${q.path} ${q.harness} [${q.from}, ${q.until}) max ${q.max}:\n TS ${got}\n Go ${unb64(ta[i]!.entries)}`);
       stats.entries += r.entries.length;
       stats.cut += r.entries.filter((e) => e.truncated).length;

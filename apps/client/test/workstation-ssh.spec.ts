@@ -915,7 +915,7 @@ const localResources = {
 
 async function openHostSettings(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
 }
 
 test('Settings → 主机 on this Mac: the limits and what runs now; a change asks before 重启本机, 稍后 only saves', async ({ page }, info) => {

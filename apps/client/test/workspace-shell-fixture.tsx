@@ -41,7 +41,7 @@ function Fixture() {
       <WorkspaceShell key={key ?? 'disconnected'} hidden={!open} session={{ id: ids[session], cwd: `/fixture/${session}` }}
         transport={transport} connection={key} station="Fixture" onClose={() => setOpen(false)} preferences={terminalPreferences(state)} />
     </div>
-    <SettingsView open={settings} onClose={() => setSettings(false)} initialPage="general" preferences={state}
+    <SettingsView open={settings} onClose={() => setSettings(false)} place={{ page: 'terminal' }} preferences={state}
       onChangePreferences={patch => store.update(mergePreferences(state, patch))} />
     {/* As main.tsx mounts it: the page's one connection bar, which the terminals report to. */}
     <ConnectionBar />

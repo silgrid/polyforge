@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decode, go, marshal } from '@polyforge/pf-core/contract';
 import { AsksJSONL } from '@polyforge/pf-core/capsule';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import {
   Op, Waiver, appendHandoff, bodySectionsOf, checkBody, checkOp, handoffPath, keyRefs, labelsOf, read, readUsage, reentrySectionOf,
   renderSection, resolveRefs, waivers, type Header,
@@ -32,7 +32,7 @@ const LANGS = ['en', 'zh-CN', '', 'fr'];
 const HSTR = STRINGS.filter((s) => !s.includes('@@')).concat(['a|b|c', '`tick`', 'trail\n\n', '~~~ fence ~~~~', '%d %s %%']);
 
 function opDecode(raw: Buffer): Op {
-  const op = decode(Op, gotext.decodeGoString(raw));
+  const op = decode(Op, gostd.decodeGoString(raw));
   checkAny(op?.if);
   return normalizeDecoded(op);
 }
@@ -102,7 +102,7 @@ test('stepcall xval: renderSection and checkBody equal the oracle byte for byte'
   ]);
   let refused = 0;
   for (const [i, h] of headers.entries()) {
-    assert.ok(gotext.encodeGoString(renderSection(h.h, checks[i]!.body)).equals(unb64(ans[i]!.section)), `render ${i}: ${h.json}`);
+    assert.ok(gostd.encodeGoString(renderSection(h.h, checks[i]!.body)).equals(unb64(ans[i]!.section)), `render ${i}: ${h.json}`);
   }
   for (const [i, c] of checks.entries()) {
     const err = checkBody(c.body, c.reentry, c.lang);
@@ -153,7 +153,7 @@ test('stepcall xval: checkOp, keyRefs and resolveRefs equal the oracle', { timeo
     try {
       const got = resolveRefs(op, new Map(Object.entries(refs[i]!)));
       assert.equal(r.err, undefined, `resolveRefs ${i}: Go refused (${r.err}), TS did not`);
-      assert.ok(gotext.encodeGoString(marshal(Op, got)).equals(unb64(r.op)), `resolveRefs ${i}`);
+      assert.ok(gostd.encodeGoString(marshal(Op, got)).equals(unb64(r.op)), `resolveRefs ${i}`);
     } catch (e) {
       if (e instanceof assert.AssertionError) throw e;
       const msg = (e as Error).message;
@@ -240,7 +240,7 @@ test('stepcall xval: waivers, the hand-off document and the labels equal the ora
       try {
         const ws = waivers(await read(dir), await readAsks(dir));
         assert.equal(ans[i]!.err, '', `${dir}: Go refused (${ans[i]!.err})`);
-        assert.ok(gotext.encodeGoString(ws.length === 0 ? 'null' : marshal(go.slice(Waiver), ws)).equals(unb64(ans[i]!.waivers)), `${dir}: waivers`);
+        assert.ok(gostd.encodeGoString(ws.length === 0 ? 'null' : marshal(go.slice(Waiver), ws)).equals(unb64(ans[i]!.waivers)), `${dir}: waivers`);
         if (ws.length > 0) some++;
       } catch (e) {
         if (e instanceof assert.AssertionError) throw e;
@@ -253,7 +253,7 @@ test('stepcall xval: waivers, the hand-off document and the labels equal the ora
     const sections = Array.from({ length: 12 }, () => renderSection(genHeader(g).h, genBody(g)) + g.pick(['', `bad${'\udcff'}byte`]));
     const gdir = join(root, 'HG');
     const tdir = join(root, 'HT');
-    const res = runGo(sections.map((s) => ({ op: 'append_handoff', dir: gdir, section: b64(gotext.encodeGoString(s)) })));
+    const res = runGo(sections.map((s) => ({ op: 'append_handoff', dir: gdir, section: b64(gostd.encodeGoString(s)) })));
     for (const r of res) assert.equal(r.err, '');
     for (const s of sections) await appendHandoff(tdir, s);
     assert.ok(readFileSync(handoffPath(tdir)).equals(readFileSync(handoffPath(gdir))), 'the hand-off documents differ');

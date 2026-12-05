@@ -9,6 +9,7 @@ import type { Event, TerminalCommand, Transport } from '../shared/contract.ts';
 import { randomUuid } from '../shared/wire.ts';
 import { copyText } from './clipboard.ts';
 import { menuClosing } from './details-menu.ts';
+import { clipboardReadable, readClipboardText } from './save-file.ts';
 import { terminalFontFamily } from './shell-preferences.ts';
 import type { TerminalPreferences } from './shell-preferences.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
@@ -47,7 +48,7 @@ const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const copyKeys = mac ? '⌘C' : 'Ctrl+C';
 const pasteKeys = mac ? '⌘V' : 'Ctrl+V';
 
-/** What a terminal takes from 设置 → 常规 → 使用偏好 → 终端. */
+/** What a terminal takes from 设置 › 界面 › 终端. */
 function terminalOptions(preferences: TerminalPreferences) {
   return {
     scrollback: preferences.terminalScrollback, cursorStyle: preferences.terminalCursorStyle, cursorBlink: preferences.terminalCursorBlink,
@@ -400,12 +401,12 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
   }
   // Reading the clipboard needs a secure context and the browser's permission; ⌘V / Ctrl+V need neither. 粘贴 reads
   // first and names the keys only when the read is refused (a browser that asks and is told no, a Mac app up to
-  // 0.3.0-dev.22, whose host sessions refuse every permission).
-  const readable = typeof navigator.clipboard?.readText === 'function';
+  // 0.3.0-dev.22, whose host sessions refuse every permission). A phone app reads it for the page (readClipboard).
+  const readable = clipboardReadable();
   async function paste(terminal: Terminal) {
     setInputNotice('');
     try {
-      const text = await navigator.clipboard.readText();
+      const text = await readClipboardText();
       if (text) terminal.paste(text);
     } catch { setInputNotice(`浏览器不允许读取剪贴板，请按 ${pasteKeys} 粘贴。`); }
   }
@@ -519,7 +520,7 @@ function keepTabs(station: string, tabs: Tab[]) {
  */
 export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences }: {
   session?: Session; transport: Transport; connection?: string; station: string; onClose: () => void; hidden: boolean;
-  /** 设置 → 常规 → 使用偏好 → 终端; a change applies to the running terminals at once. */
+  /** 设置 › 界面 › 终端; a change applies to the running terminals at once. */
   preferences: TerminalPreferences;
 }) {
   const panelId = useId();

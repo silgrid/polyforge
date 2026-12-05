@@ -26,14 +26,12 @@
 // Go → TS: a Go map is a Map, a Go nil map/slice that differs from an empty
 // one is null; Go's (value, error) returns throw the error; the catalog
 // (map[string][]string, nil = none) is a ReadonlyMap or null.
-// SummarizeSettings, DefaultSummarizeLanguage and the summarize interval
-// constants of compose.go live in memorypolicy.ts.
 
 import type { ParamOverride, StepOverride, StepOverrides } from '../capsule/overrides.ts';
 import { asLoadError, type Lane, type LaneSet, type Step } from '../workflow/index.ts';
 import { WrappedError } from '../errors/index.ts';
 import { Pi, normalizeCandidate, parseCandidate } from './candidate.ts';
-import { goQuote, trimSpace } from './go/text.ts';
+import { goQuote, trimSpace } from '../gostd/text.ts';
 import { DefaultKey, TaskKey, TiersKey, type WorkspaceConfig } from './wsyaml.ts';
 
 /** The Host [step_tiers] catalog: tier → candidate list (null = none). */
@@ -82,16 +80,6 @@ function projectDefault(pm: Lists, catalog: Catalog, project: string): Sourced {
   const row = catalog?.get(DefaultTierName);
   if (row !== undefined && row.length > 0) return { list: [...row], from: catalogSource(DefaultTierName) };
   return { list: null, from: '' };
-}
-
-/**
- * ComposeCandidates: the per-step effective candidate lists of one claim of
- * project with no overlay and no catalog; an entry for every step whose
- * composed list is non-null (present-empty included); null when none.
- * manual is the work item's `pf submit --models` list (null/empty = none).
- */
-export function composeCandidates(fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: readonly string[] | null): Map<string, string[]> | null {
-  return composeCandidatesWithTier(fm, cfg, project, manual, {}, null).lists;
 }
 
 /**

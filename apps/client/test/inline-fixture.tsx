@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineChecks, InlineField, InlineGroup, InlineRefusal, InlineSecret,
+import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineChecks, InlineField, InlineGroup, InlineRange, InlineRefusal, InlineSecret,
   InlineSelect, InlineSwitch } from '../src/renderer/settings/inline.tsx';
 import { useDocumentTheme } from '../src/renderer/ui/index.ts';
 import '../src/renderer/style.css';
@@ -35,6 +35,7 @@ function Fixture() {
   const [connection, setConnection] = useState({ address: 'https://gw.example.com/v1', protocol: 'openai-completions', apiKey: '' });
   const [compact, setCompact] = useState(false);
   const [size, setSize] = useState('14');
+  const [scale, setScale] = useState(14);
   const [levels, setLevels] = useState<readonly string[]>(['low']);
   const [items, setItems] = useState<string[]>(['alpha']);
   const [host, setHost] = useState({ name: '实验室', origin: 'https://lab.example.com', autoOpen: true });
@@ -62,6 +63,8 @@ function Fixture() {
         onChange={async value => { await write(`compact=${value}`); setCompact(value); }} />
       <InlineSelect label="对话字号" value={size} options={['14', '16', '18'].map(value => ({ value, label: `${value} px` }))}
         onChange={async value => { await write(`size=${value}`); setSize(value); }} />
+      <InlineRange label="界面字号" value={scale} min={11} max={18} step={1} reset={13}
+        onChange={async value => { await write(`scale=${value}`); setScale(value); }} />
       <InlineChecks label="思考档位" values={levels} options={['low', 'medium', 'high'].map(value => ({ value, label: value }))}
         onChange={async value => { await write(`levels=${value.join(',')}`); setLevels(value); }} />
       <ul aria-label="条目">{items.map(item => <li key={item}>{item}</li>)}</ul>

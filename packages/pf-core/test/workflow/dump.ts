@@ -9,16 +9,18 @@ import * as path from 'node:path';
 import { marshal } from '../../src/contract/gojson.ts';
 import { go, type GoType } from '../../src/contract/gotype.ts';
 import { asLoadError, ContractErrorType, type ContractError } from '../../src/workflow/contract.ts';
-import { base, bytesOf, compareGo, dir as goDir, sortedStrings, type GoStr } from '../../src/workflow/gofs.ts';
+import { bytesOf, type GoStr } from '../../src/workflow/gofs.ts';
+import { base, dir as goDir } from '../../src/gostd/filepath.ts';
+import { compareGo, sortedGo } from '../../src/gostd/text.ts';
 import { contentHash } from '../../src/workflow/snapshot.ts';
 import { LaneSet } from '../../src/workflow/laneset.ts';
 import {
-  load, loadUser, readDefinition, renderDefinition, requiresAcceptance, resourcesHeavy, resourcesHolds,
+  load, loadUser, readDefinition, renderDefinition, requiresAcceptance, resourcesHolds,
   type Lane, type Step,
 } from '../../src/workflow/load.ts';
 import { laneKeys, LockMerge, stepKeys } from '../../src/workflow/registry.ts';
-import { readSkill, skillPath, type Skill } from '../../src/workflow/skill.ts';
-import { lanePresent, stepDefinitionPath } from '../../src/workflow/workflow.ts';
+import { readSkill, skillPathIn, type Skill } from '../../src/workflow/skill.ts';
+import { lanePresent, siblingShared, stepDefinitionPath } from '../../src/workflow/workflow.ts';
 
 // --- workflow.Lane as encoding/json writes the Go struct -----------------
 
@@ -137,7 +139,7 @@ function skillOf(read: () => Skill): unknown {
 
 function dumpLaneValue(o: Op, dir: string, lane: Lane | null, errs: ContractError[]): unknown {
   const keyLines = new Map<string, number>();
-  for (const k of sortedStrings(laneKeys.keys())) {
+  for (const k of sortedGo(laneKeys.keys())) {
     const n = lane?.keyLine(k) ?? 0;
     if (n > 0) keyLines.set(k, n);
   }
@@ -145,14 +147,14 @@ function dumpLaneValue(o: Op, dir: string, lane: Lane | null, errs: ContractErro
   if (lane !== null) {
     for (const s of lane.steps) {
       const kl = new Map<string, number>();
-      for (const k of sortedStrings(stepKeys.keys())) {
+      for (const k of sortedGo(stepKeys.keys())) {
         const n = s.keyLine(k);
         if (n > 0) kl.set(k, n);
       }
       const def = lane.definitionFile(s.id);
       const sd: Record<string, unknown> = {
         id: s.id, yaml_path: s.yamlPath(), key_lines: kl, hub_allowed: s.hubAllowed(), tier_candidates: lane.tierCandidates(s),
-        heavy: resourcesHeavy(s.resources), holds_merge: resourcesHolds(s.resources, LockMerge),
+        heavy: s.resources !== null && s.resources.heavy(), holds_merge: resourcesHolds(s.resources, LockMerge),
         definition_file: def.path, definition_from: def.from, step_definition_path: stepDefinitionPath(lane.dir, s.id),
         skill_file: '', skill_from: '', skill_path: '', skill: null, read_skill: null,
       };
@@ -173,7 +175,7 @@ function dumpLaneValue(o: Op, dir: string, lane: Lane | null, errs: ContractErro
         const sf = lane.skillFile(s.skill);
         sd['skill_file'] = sf.path;
         sd['skill_from'] = sf.from;
-        sd['skill_path'] = skillPath(lane.dir, s.skill);
+        sd['skill_path'] = skillPathIn(lane.dir, siblingShared(lane.dir), s.skill);
         sd['skill'] = skillOf(() => lane.skill(s.skill));
         sd['read_skill'] = skillOf(() => readSkill(lane.dir, s.skill));
       }
@@ -226,7 +228,7 @@ function dumpSetValue(o: Op): unknown {
   const hm = set.humanMergeableSteps();
   const dp = set.declaredParams();
   const declared = new Map<string, string[]>();
-  for (const [step, ps] of dp.params ?? new Map<string, Set<string>>()) declared.set(step, sortedStrings(ps));
+  for (const [step, ps] of dp.params ?? new Map<string, Set<string>>()) declared.set(step, sortedGo(ps));
   const resolve = new Map<string, unknown>();
   const loads = new Map<string, unknown>();
   for (const name of names) {
@@ -237,8 +239,8 @@ function dumpSetValue(o: Op): unknown {
   }
   return {
     op: o, lanes: lanesOut, lanes_error: lanesError,
-    step_ids: sortedStrings(ids.ids ?? []), step_ids_error: errText(ids.error),
-    skippable: sortedStrings(sk.ids ?? []), human_mergeable: sortedStrings(hm.ids ?? []),
+    step_ids: sortedGo(ids.ids ?? []), step_ids_error: errText(ids.error),
+    skippable: sortedGo(sk.ids ?? []), human_mergeable: sortedGo(hm.ids ?? []),
     declared_params: declared, declared_params_error: errText(dp.error), resolve, load: loads,
   };
 }
@@ -296,7 +298,7 @@ const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..', '..');
 
 /** materialize lays a case's files out under dir, in path order (lanedump's materialize). */
 export function materialize(dir: string, files: Record<string, FileSpec>): void {
-  for (const p of sortedStrings(Object.keys(files))) {
+  for (const p of sortedGo(Object.keys(files))) {
     const f = files[p]!;
     const full = path.join(dir, p);
     fs.mkdirSync(path.dirname(full), { recursive: true });

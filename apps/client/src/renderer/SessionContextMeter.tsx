@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import type { ContextUsage, Session } from '../shared/contract.ts';
+import type { ContextUsage } from '@polyforge/shared';
+import type { Session } from '../shared/contract.ts';
 import { ContextUsageDetail } from './ContextUsageDetail.tsx';
 
 const tokenCount = new Intl.NumberFormat('zh-CN');

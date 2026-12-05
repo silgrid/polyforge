@@ -18,16 +18,15 @@ import { dirname, join } from 'node:path';
 import { cli, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
 import {
-  cellFileName, ConfigLines, defaultConfigPath, DefaultProfile, editConfigFile, gotext, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,
+  cellFileName, ConfigLines, defaultConfigPath, DefaultProfile, editConfigFile, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,
   unknownProfileDetail, validName, validNamedProfile, withConfigWriter, writeConfigAtomic,
 } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';
-import { goQuote, padRunes } from '../../kernel/flag.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { stationToken } from '../../kernel/stepctx.ts';
 import { finishAs } from '../../render/index.ts';
 import { callEngine, newProxyClient } from '../../transport/index.ts';
-import { readErrorText } from './common.ts';
 
 /** The directory the Cell files live in: the Host file's (Go: filepath.Dir(DefaultConfigPath())). */
 function cellDir(ctx: OpContext): string {
@@ -62,7 +61,7 @@ export const cellVerb: Verb = {
   async run(inv, _fs, args) {
     if (args.length === 0) throw new Error('cell: expected list (see `pf help cell`)');
     if (args[0] !== 'list') {
-      throw new Error(`cell: unknown action ${goQuote(args[0]!)} (only list: Cells are added, changed and removed in the workstation's settings)`);
+      throw new Error(`cell: unknown action ${gostd.goQuote(args[0]!)} (only list: Cells are added, changed and removed in the workstation's settings)`);
     }
     // the Host face, as the station's own `cell list` gets it (pf-direct hostContext): no Cell stamp, no Cell resolution
     const sock = inv.hostSocket();
@@ -72,7 +71,7 @@ export const cellVerb: Verb = {
     };
     finishAs(inv, await cellList(host, {}), cli.ProfilesResponse, (p) => {
       for (const c of p.profiles ?? []) {
-        let line = `${padRunes(c.profile, 16)} ${padRunes(c.state, 9)} ${c.server ?? ''}`;
+        let line = `${gostd.padRunes(c.profile, 16)} ${gostd.padRunes(c.state, 9)} ${c.server ?? ''}`;
         if (c.reason) line += `  (${c.reason})`;
         if (c.execution_disabled) line += `  [execution disabled: ${c.execution_disabled}]`;
         inv.stdout.write(line.replace(/ +$/, '') + '\n');
@@ -117,10 +116,10 @@ export const cellAdd: Op<CellAddInput, CellAddResult> = async (ctx, input) => {
     throw new Error(`cell add: ${(err as Error).message}`, { cause: err });
   }
   if ((ws === '') !== (projects === '')) throw new Error('cell add: --workspace and --projects go together');
-  if (gotext.trimSpace(input.apiKey) === '') throw new Error('cell add: an api key is required on stdin — nothing was written');
+  if (gostd.trimSpace(input.apiKey) === '') throw new Error('cell add: an api key is required on stdin — nothing was written');
   const path = join(cellDir(ctx), cellFileName(profile));
   const exists = () => {
-    if (existsSync(gotext.fsPath(path))) {
+    if (existsSync(gostd.fsPath(path))) {
       throw new Error(`cell add: ${path} already exists — use \`pf --profile ${profile} config set …\` then \`pf cell update ${profile}\``);
     }
   };
@@ -178,12 +177,12 @@ export const cellRotateKey: Op<CellRotateKeyInput, RotateKeyResult> = async (ctx
   const path = join(dir, cellFileName(profile));
   let cur: string;
   try {
-    cur = gotext.readGoText(path);
+    cur = gostd.readGoText(path);
   } catch (err) {
     if ((err as { code?: string }).code === 'ENOENT') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
-    throw new Error(`cell rotate-key: ${readErrorText(path, err)}`, { cause: err });
+    throw new Error(`cell rotate-key: ${gostd.readFileError(path, err).message}`, { cause: err });
   }
-  const key = gotext.trimSpace(input.apiKey);
+  const key = gostd.trimSpace(input.apiKey);
   if (key === '') throw new Error('cell rotate-key: an api key is required on stdin — nothing was written');
   const setKey = (text: string): string => {
     const c = new ConfigLines(text);
@@ -271,7 +270,7 @@ export const cellRemove: Op<CellRemoveInput, CellRemoveResult> = async (ctx, inp
   const { profile } = input;
   if (profile === DefaultProfile) throw new Error('cell remove: the default Cell cannot be removed');
   const path = join(cellDir(ctx), cellFileName(profile));
-  const file = gotext.fsPath(path);
+  const file = gostd.fsPath(path);
   let saved: { bytes: Buffer; mode: number } | null = null;
   await withConfigWriter(path, () => {
     try {

@@ -18,11 +18,12 @@ import {
   readStepOverrides, spawnJournalMaxN, type StepOverrides,
 } from '@polyforge/pf-core/capsule';
 import {
-  composeCandidatesWithTier, composeStepParamsWithOverlay, gotext, loadWorkspaceYAML, loadWorkspaceYAMLBytes,
+  composeCandidatesWithTier, composeStepParamsWithOverlay, loadWorkspaceYAML, loadWorkspaceYAMLBytes,
   pathFor as workspaceYAMLPath, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { WorkflowFile, asLoadError, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
 import { clearIndexLocks, commitPush, head, push, pushTaskWIP, type Opts as GitOpts } from '../../gitops/index.ts';
 import type { runtime as seams } from '../../seams/index.ts';
@@ -94,7 +95,7 @@ export async function syncLiveTranscriptOf(r: Runtime, capsuleDir: string): Prom
   try {
     await recoverSeams.syncLiveTranscript(r, capsuleDir);
   } catch (err) {
-    logf(`runtime: transcript sync before commit failed: ${errText(err)}`);
+    logf(`runtime: transcript sync before commit failed: ${errorText(err)}`);
   }
 }
 
@@ -126,14 +127,14 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
   try {
     await writeCapsuleGitignore(j.capsuleDir);
   } catch (err) {
-    logf(`runtime: ${j.wi}: capsule .gitignore rewrite failed: ${errText(err)}`);
+    logf(`runtime: ${j.wi}: capsule .gitignore rewrite failed: ${errorText(err)}`);
   }
   // v2 terminal wiring (#99): the driver's Run returning IS its completion signal; translate the capsule's terminal
   // workflow_status into the WI's close before any recovery machinery runs.
   const status = await capsuleWorkflowStatus(j.capsuleDir);
   switch (status) {
     case WorkflowStatusCompleted:
-      logf(`runtime: ${j.wi}: driver workflow completed — wrapping (recovery cause ${gotext.goQuote(cause)} is the completion signal, not a death)`);
+      logf(`runtime: ${j.wi}: driver workflow completed — wrapping (recovery cause ${gostd.goQuote(cause)} is the completion signal, not a death)`);
       try {
         await stopOp(r, signal, j, FinishWrapped, false, '');
       } catch (err) {
@@ -141,7 +142,7 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
       }
       return;
     case WorkflowStatusFailedGate:
-      logf(`runtime: ${j.wi}: driver workflow failed (${await capsuleWorkflowStatus(j.capsuleDir)}) — closing failed (recovery cause ${gotext.goQuote(cause)})`);
+      logf(`runtime: ${j.wi}: driver workflow failed (${await capsuleWorkflowStatus(j.capsuleDir)}) — closing failed (recovery cause ${gostd.goQuote(cause)})`);
       try {
         await stopOp(r, signal, j, FinishFailed, false, '');
       } catch (err) {
@@ -149,7 +150,7 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
       }
       return;
     case WorkflowStatusBlocked:
-      logf(`runtime: ${j.wi}: driver workflow blocked on an incomplete result — the owner holds the next move (cause ${gotext.goQuote(cause)})`);
+      logf(`runtime: ${j.wi}: driver workflow blocked on an incomplete result — the owner holds the next move (cause ${gostd.goQuote(cause)})`);
       // polyforge#116: seal the parked capsule explicitly (the bounded close commits and pushes it)
       await boundedFail(r, signal, j, await blockedWorkflowNote(j.capsuleDir));
       return;
@@ -168,7 +169,7 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
     const fails = j.recoverFails;
     if (fails >= (r.cfg.maxRecoveries ?? 0)) {
       await boundedFail(r, signal, j,
-        `recovery budget exhausted (${fails} consecutive recovery failures without an accepted step result, latest cause ${gotext.goQuote(cause)})`);
+        `recovery budget exhausted (${fails} consecutive recovery failures without an accepted step result, latest cause ${gostd.goQuote(cause)})`);
       return;
     }
   }
@@ -219,12 +220,12 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
         await persistLog(r, j.wi);
         return;
       }
-      logf(`runtime: ${j.wi}: engine relaunch failed: ${errText(err)}`);
+      logf(`runtime: ${j.wi}: engine relaunch failed: ${errorText(err)}`);
       j.recoverFails++;
       const fails = j.recoverFails;
       await persistLog(r, j.wi);
       if (fails >= (r.cfg.maxRecoveries ?? 0)) {
-        await boundedFail(r, signal, j, `recovery budget exhausted (${fails} consecutive recovery failures, cause ${gotext.goQuote(cause)})`);
+        await boundedFail(r, signal, j, `recovery budget exhausted (${fails} consecutive recovery failures, cause ${gostd.goQuote(cause)})`);
         return;
       }
       logf(`runtime: ${j.wi}: recovery failed (${fails}/${r.cfg.maxRecoveries ?? 0}), retrying the ladder`);
@@ -239,10 +240,10 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
 /** logTerminalClose (recover.go:266): a terminal close that did not finish here (parked, or failed and retried). */
 function logTerminalClose(j: JobCore, what: string, err: unknown): void {
   if (closeParked(j)) {
-    logf(`runtime: ${j.wi}: terminal ${what} parked: the driver Run outlived its bounded teardown; the close finishes once that Run exits: ${errText(err)}`);
+    logf(`runtime: ${j.wi}: terminal ${what} parked: the driver Run outlived its bounded teardown; the close finishes once that Run exits: ${errorText(err)}`);
     return;
   }
-  logf(`runtime: ${j.wi}: terminal ${what} failed (record kept sealing, retrying): ${errText(err)}`);
+  logf(`runtime: ${j.wi}: terminal ${what} failed (record kept sealing, retrying): ${errorText(err)}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -378,7 +379,7 @@ export async function dispatchWorkspace(r: Runtime, project: string): Promise<Wo
   } catch (err) {
     throw new PfError(
       ERROR_CODES.ErrDaemonWorkspaceYaml,
-      `the workspace yaml of project ${gotext.goQuote(project)} does not load, so the dispatch cannot compose its step (fix it, then pf resume): ${errText(err)}`,
+      `the workspace yaml of project ${gostd.goQuote(project)} does not load, so the dispatch cannot compose its step (fix it, then pf resume): ${errorText(err)}`,
     );
   }
 }
@@ -429,7 +430,7 @@ export async function recovered(r: Runtime, j: JobCore, h: AgentHandle, cause: s
   try {
     await persist(r);
   } catch (err) {
-    logf(`runtime: ${j.wi}: state persist failed: ${errText(err)}`);
+    logf(`runtime: ${j.wi}: state persist failed: ${errorText(err)}`);
   }
   send(r, { kind: RTRecovered, spawn_n: spawnN, work_item: j.wi, agent_pid: pid, detail: cause, session_id: j.sessionID });
 }
@@ -463,7 +464,7 @@ export const blockedReasonNoteMax = 500;
 /** blockedWorkflowNote (recover.go:541): the hub note of a workflow the driver parked blocked. */
 export async function blockedWorkflowNote(capsuleDir: string): Promise<string> {
   const note = 'workflow blocked: the owner holds the next move (resume / cancel)';
-  let reason = goTrimSpace((await capsuleExecution(capsuleDir)).blocked_reason ?? '');
+  let reason = gostd.trimSpace((await capsuleExecution(capsuleDir)).blocked_reason ?? '');
   if (reason === '') return note;
   const rs = [...reason];
   if (rs.length > blockedReasonNoteMax) reason = rs.slice(0, blockedReasonNoteMax).join('') + '…';
@@ -553,7 +554,7 @@ export async function commitDirty(r: Runtime, j: JobCore): Promise<{ sha: string
   await syncLiveTranscriptOf(r, j.capsuleDir);
   const res = await recoverSeams.commitPush(null, j.git, 'recover: commit dirty capsule before re-derivation');
   if (res.err !== null) {
-    logf(`runtime: ${j.wi}: commit-dirty-on-recover push failed (local commit ${gotext.goQuote(res.sha)} stands): ${res.err.message}`);
+    logf(`runtime: ${j.wi}: commit-dirty-on-recover push failed (local commit ${gostd.goQuote(res.sha)} stands): ${res.err.message}`);
   }
   return { sha: res.sha, err: res.err };
 }
@@ -603,7 +604,7 @@ export function stepEnded(r: Runtime, wi: string): (signal: AbortSignal) => Prom
 export async function sweepStepEscapees(r: Runtime, wi: string): Promise<Error | null> {
   const { report, err } = await cleanup({ wiID: wi, daemonID: r.cfg.machineID ?? '' }, recoverSeams.cleanupBoundMs);
   if (err !== null) {
-    logf(`runtime: ${wi}: step-end escapee sweep incomplete: ${err.message} (warnings: ${goStrings(report.warnings)})`);
+    logf(`runtime: ${wi}: step-end escapee sweep incomplete: ${err.message} (warnings: ${gostd.goList(report.warnings ?? [])})`);
     return new WrappedError('step-end escapee sweep incomplete: ', err);
   }
   return null;
@@ -730,7 +731,7 @@ export async function killAgentTree(r: Runtime, j: JobCore): Promise<void> {
     try {
       await terminateAgentHandle(h, recoverSeams.cleanupBoundMs);
     } catch (err) {
-      logf(`runtime: ${j.wi}: driver handle teardown incomplete: ${errText(err)} (old Run still alive; the caller parks)`);
+      logf(`runtime: ${j.wi}: driver handle teardown incomplete: ${errorText(err)} (old Run still alive; the caller parks)`);
       throw err;
     }
     if (j.agent === h) j.agent = null;
@@ -752,7 +753,7 @@ export async function killAgentTree(r: Runtime, j: JobCore): Promise<void> {
     daemonID: r.cfg.machineID ?? '',
     capsuleDir: j.capsuleDir,
   }, recoverSeams.cleanupBoundMs);
-  if (err !== null) logf(`runtime: ${j.wi}: agent tree cleanup incomplete: ${err.message} (warnings: ${goStrings(report.warnings)})`);
+  if (err !== null) logf(`runtime: ${j.wi}: agent tree cleanup incomplete: ${err.message} (warnings: ${gostd.goList(report.warnings ?? [])})`);
   r.tokens?.revokeWI(j.wi);
 }
 
@@ -782,22 +783,8 @@ export function logf(line: string): void {
   process.stderr.write(line + '\n');
 }
 
-export function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 export function asErr(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
-}
-
-/** Go's %v of a []string. */
-function goStrings(xs: readonly string[] | null | undefined): string {
-  return '[' + (xs ?? []).join(' ') + ']';
-}
-
-/** strings.TrimSpace (ASCII and Unicode white space at both ends). */
-function goTrimSpace(s: string): string {
-  return s.replace(/^[\s\u0085]+|[\s\u0085]+$/gu, '');
 }
 
 function sleep(ms: number): Promise<void> {

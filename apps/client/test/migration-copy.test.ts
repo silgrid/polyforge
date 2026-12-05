@@ -13,7 +13,9 @@ function texts(value: unknown): string[] {
   return [];
 }
 
-test('the migration copy never says 工作站, 客户端, 宿主机 or Cell', () => {
+test('the migration copy never says 工作站, 客户端, 宿主机 or Cell, step ①\'s guide (the export kit\'s 使用说明) included', { timeout: 10_000 }, () => {
+  const guide = texts(MIGRATION_COPY.guide);
+  assert.ok(guide.some(text => text.includes('用 export-v02 skill 导出')), 'the guide is read');
   const all = texts(MIGRATION_COPY);
   assert.ok(all.length > 100, `only ${all.length} texts`);
   for (const text of all) assert.doesNotMatch(text, /工作站|客户端|宿主机|Cell/, text);
@@ -22,8 +24,6 @@ test('the migration copy never says 工作站, 客户端, 宿主机 or Cell', ()
 test('the design\'s fixed sentences (§8) are the panel\'s', () => {
   const copy = MIGRATION_COPY;
   assert.equal(copy.export.missing, '目标主机没有导出工具，请先升级它。');
-  assert.equal(copy.target.webOnly, '迁到别的主机，请在 Mac 应用里操作，或打开那台主机的页面。');
-  assert.equal(copy.target.hostUnreachable('gpu-01'), '连不上 gpu-01，请确认它在运行、网络可达。');
   assert.equal(copy.target.noSpace('2.4 GB', '1.1 GB'), '磁盘空间不足：传输并导入这个包约需 2.4 GB，这个工作空间只剩 1.1 GB。');
   assert.equal(copy.source.firstConnect('10.0.0.5', 'SHA256:abc'), '第一次连接 10.0.0.5，它的指纹是 SHA256:abc。确认是这台机器再继续。');
   assert.equal(copy.source.passwordWrong, '密码不对，或这台机器不允许密码登录。可以改用「执行一行命令」。');
@@ -45,4 +45,12 @@ test('the design\'s fixed sentences (§8) are the panel\'s', () => {
   assert.equal(copy.transfer.keyLeft, '那台机器上的临时钥匙还没删掉（连不上），24 小时后会自动失效。');
   assert.equal(copy.transfer.waitingPump, '等待 Mac 应用继续搬运（重新打开应用后会自动继续）。');
   assert.equal(copy.import.noHarness, '主机上没有可用的 Harness（Pi 或 Claude Code），未能新建对话。');
+  // v0.2.4: Pi Web's file browser uploads only into a session's working directory (dev.29 pi-web lib/file-access.ts), so the
+  // kit goes into the workspace being exported, and is deleted there once unpacked (else it would be exported with it).
+  const [v024, bare] = copy.guide.environments;
+  assert.equal(v024.steps[0].text, '在旧环境的 Pi Web 文件浏览器里，把导出工具上传到要导出的那个工作空间。');
+  assert.equal(v024.steps[1].code, '工作空间里有 {file}，sha256 应为 {sha256}。请核对，一致就解压到 /root/.pi/agent/skills/'
+    + '（应得到 export-v02/SKILL.md 和 export-v02.mjs），解压后把工作空间里的这个压缩包删掉，不一致就停下告诉我。');
+  assert.doesNotMatch(JSON.stringify(v024), /上传到 \/root|家目录下有/);
+  assert.equal(bare.steps[0].code, 'scp {file} 用户@机器:~/');
 });

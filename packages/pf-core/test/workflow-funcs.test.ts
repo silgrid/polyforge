@@ -22,8 +22,8 @@ import { normalizeCandidate } from '../src/workflow/candidate.ts';
 import { childrenBranchTarget, validBranchName } from '../src/workflow/childrenbranch.ts';
 import { paramValueProblem } from '../src/workflow/load.ts';
 import { renderStepVars, splitFrontmatter } from '../src/workflow/workflow.ts';
-import { base, clean, dir, isAbs, join as goJoin, trimSpace } from '../src/workflow/gofs.ts';
-import { goQuote } from '../src/yaml/goquote.ts';
+import { base, clean, dir, isAbs, join as goJoin } from '../src/gostd/filepath.ts';
+import { goQuote, trimSpace } from '../src/gostd/text.ts';
 
 const repo = resolve(import.meta.dirname, '..', '..', '..');
 const vecPath = join(repo, 'conformance', 'tables', 'workflow-func-vectors.json');

@@ -16,7 +16,7 @@
 
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { formatRFC3339NanoUTC, parseRFC3339Nano } from '@polyforge/pf-core/capsule';
+import { formatRFC3339NanoUTC, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { PfError } from '@polyforge/pf-core/errors';
 import {
   procCwd, procEnviron, procListAll, procStat, procStillListed, readBootTime, type ProcStat,

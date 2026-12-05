@@ -1,0 +1,16 @@
+{
+  "name": "@polyforge/shared",
+  "version": "0.0.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "description": "What the page and the host service share (polyforge#286 dev.30 M4): the wire contracts both sides read and their parsers, isomorphic (no Node API), resolved from source by Vite, esbuild and Node",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "npm run test:unit",
+    "test:unit": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json"
+  }
+}

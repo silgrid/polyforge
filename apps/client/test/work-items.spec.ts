@@ -272,7 +272,7 @@ async function mock(page: Page, options: {
       if (searchParams.get('profile') !== 'public') return send({}, 403);
       return send({ status: { wi, slug: 'polyforge#286', workflowStatus: 'running', currentStep: 'review', updatedAt: at,
         declared_steps: workflow.map(({ id }) => ({ id, skippable: id === 'merge' })),
-        context: { tokens: 68_600, window: 272_000, percent: 25.2, model: 'gpt-6.1-sol' },
+        context: { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } },
         replyReceipts: [{ step: 'build', askedAt: '2026-11-29T09:30:00Z', recordedAt: '2026-11-29T09:31:00Z', deliveredAt: '2026-11-29T09:31:05Z' }],
         steps: [{ name: 'build', status: 'done' }, ...(options.missingCurrentStep ? [] : [{ name: 'review', status: pending ? 'needs_input' : 'running' }])],
         ...(pending ? { pendingQuestion: pending } : {}),
@@ -584,7 +584,8 @@ test('工单页从未配置提示直达 Polyforge AIHub', async ({ page }) => {
   await page.getByRole('button', { name: '工单入口' }).click();
   await page.getByRole('button', { name: '设置 Polyforge', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await expect(settings.getByRole('button', { name: 'AIHub', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true }))
+    .toHaveAttribute('aria-current', 'page');
 });
 
 test('中央工单发现问题变化时刷新，保留此前原文且不提交', async ({ page }) => {
@@ -2452,7 +2453,7 @@ test('右栏的工单链接只用一次：目标不在列表里时不切换标�
   await jobs.getByRole('button', { name: '返回列表', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
   await settings.getByRole('button', { name: '退出登录', exact: true }).click();
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密码').fill('fixture-secret');

@@ -14,10 +14,10 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LeaseJournal, type AihubClient } from '@polyforge/pf-core/aihub';
-import { CapsuleJSON, Identity, parseRFC3339Nano } from '@polyforge/pf-core/capsule';
+import { CapsuleJSON, Identity } from '@polyforge/pf-core/capsule';
+import { compareGo, goQuote, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { decode, go, type api } from '@polyforge/pf-core/contract';
-import { asPfError, WrappedError } from '@polyforge/pf-core/errors';
-import { goQuote } from '@polyforge/pf-core/yaml';
+import { asPfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import type { driver } from '@polyforge/pf-engine/seams';
 import { command } from '@polyforge/pf-engine/taskrepo';
 
@@ -25,8 +25,7 @@ import { command } from '@polyforge/pf-engine/taskrepo';
 export const leaseKind = 'landing';
 export const leaseJournalFile = 'landing-leases.json';
 
-/** Go leaseTTL / leaseRenewEvery / leasePollEvery: the decided Q1 timings (the server's and the protocol's). */
-export const leaseTTLMs = 300_000;
+/** Go leaseRenewEvery / leasePollEvery: the decided Q1 timings (the lease TTL is the server's). */
 export const leaseRenewEveryMs = 30_000;
 export const leasePollEveryMs = 5_000;
 
@@ -96,10 +95,6 @@ class LeaseCycle {
   setErr(err: Error): void {
     if (this.err === null) this.err = err;
   }
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 const noAihub = 'this daemon has no aihub client for the landing lock: upgrade or configure the daemon\'s aihub connection';
@@ -384,7 +379,7 @@ export class LeaseManager implements Leases {
           await this.#journal.remove(rid).catch(() => {});
           continue;
         }
-        throw new Error(`the landing-lock recovery of request ${rid} (work item ${wi}) could not be confirmed: ${messageOf(err)}; the daemon holds no new lease until it is`, { cause: err });
+        throw new Error(`the landing-lock recovery of request ${rid} (work item ${wi}) could not be confirmed: ${errorText(err)}; the daemon holds no new lease until it is`, { cause: err });
       }
       try {
         await this.#hub.releaseLease(leaseKind, { key: g.key ?? '', request_id: rid, work_item: wi });
@@ -472,11 +467,7 @@ export function intervalLeasesOf(m: LeaseManager | null): Leases {
 export function leaseRepos(repos: readonly string[]): string[] {
   const out: string[] = [];
   for (const r of repos) if (r !== '' && !out.includes(r)) out.push(r);
-  return out.sort(byteCompare);
-}
-
-function byteCompare(a: string, b: string): number {
-  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  return out.sort(compareGo);
 }
 
 /** Go isLeaseGone: the server's "this request holds nothing" answer (LEASE_NOT_QUEUED, CORE-404, LEASE_LOST). */
@@ -507,7 +498,7 @@ export async function targetBranchOf(capsuleDir: string): Promise<string> {
   }
   try {
     const id = decode(Identity, (await readFile(join(capsuleDir, CapsuleJSON))).toString('utf8'));
-    const names = Object.keys(id.repos ?? {}).sort(byteCompare);
+    const names = Object.keys(id.repos ?? {}).sort(compareGo);
     if (names.length > 0) {
       const b = await defaultBranch(join(capsuleDir, 'repos', names[0]!)).catch(() => '');
       if (b !== '') return b;

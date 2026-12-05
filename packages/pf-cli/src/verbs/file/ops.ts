@@ -11,9 +11,9 @@
 
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { api, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
-import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { confirmAnalysisSection } from '@polyforge/pf-core/workflow';
-import { goTrimSpace } from '../../kernel/gostd.ts';
+import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
 import { displayName } from '../../shared/wi.ts';
@@ -216,7 +216,7 @@ export const fileAnalysisRedo: Op<{ ref: string }, FileAnalysisRedoResult> = asy
     throw new WrappedError(`file analysis redo ${display}: the daemon's answer is unreadable: `, e);
   }
   if (res.state === 'scheduled' || res.state === 'queued') return { display, state: res.state, taskID: res.task_id ?? '', requestID: res.request_id ?? '' };
-  const detail = goTrimSpace(res.detail ?? '');
+  const detail = trimSpace(res.detail ?? '');
   throw new Error(`file analysis redo ${display}: ${detail === '' ? 'the daemon refused the request' : detail}`);
 };
 
@@ -249,7 +249,7 @@ export const analysisEnqueue: Op<{ wiID: string; project: string }, AnalysisEnqu
   try {
     out = await callEngine(ctx.engine, 'POST', '/analysis/enqueue', { body: { work_item_id: wiID, project } });
   } catch (err) {
-    return { state: 'failed', taskID: '', detail: err instanceof Error ? err.message : String(err) };
+    return { state: 'failed', taskID: '', detail: errorText(err) };
   }
   try {
     const res = decode(EnqueueAnswer, text(out)) ?? {};

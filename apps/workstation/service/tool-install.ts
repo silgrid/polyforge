@@ -5,6 +5,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { record } from './http.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // What the host's on-demand tool installs share (gh in github.ts, Tailscale in tailscale-install.ts and host-remote.ts,
 // Pi and Claude Code in harnesses.ts, the Bundle bootstrap's runner in host-update.ts): a failure with its page sentence
@@ -27,17 +28,9 @@ export function fail(reason: string, message: string, detail?: string): never {
   throw new StepFailure(reason, message, detail);
 }
 
-export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 300);
+export const messageOf = (error: unknown) => errorText(error).split('\n')[0].slice(0, 300);
 export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const seconds = (ms: number) => ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} 分钟` : `${Math.round(ms / 1000)} 秒`;
-
-/** Compares two `major.minor.patch` versions numerically. */
-export function compareVersions(a: string, b: string): number {
-  const left = a.split('.').map(Number);
-  const right = b.split('.').map(Number);
-  for (let index = 0; index < 3; index++) if (left[index] !== right[index]) return left[index] - right[index];
-  return 0;
-}
 
 /** The architecture name of a Linux release asset for this machine, or undefined where none is published. */
 export function linuxArch(platform: string, arch: string): string | undefined {

@@ -9,6 +9,7 @@
 import { homedir } from 'node:os';
 import { ENGINE_EXIT, EngineRefusal, createEngine } from './engine/host.ts';
 import { EngineUsageError, parseEngineArgs, type EngineLaunch } from './engine/launch.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** The dev entry's process-level inputs. */
 export interface MainIO {
@@ -76,7 +77,7 @@ export async function main(argv: readonly string[], io: MainIO): Promise<number>
         log(`pf daemon: ${err.message}`);
         return err.exitCode;
       }
-      log(`pf daemon: ${err instanceof Error ? err.message : String(err)}`);
+      log(`pf daemon: ${errorText(err)}`);
       return ENGINE_EXIT.FAILURE;
     }
     return await host.done;

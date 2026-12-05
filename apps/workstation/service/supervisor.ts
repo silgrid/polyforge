@@ -20,8 +20,6 @@ import type { RouteHandler } from './workspace-index.ts';
 export const bundleBootstrap = '/opt/polyforge/bootstrap/bundle.mjs';
 /** Where the image keeps its channel (CONTRACT §I6.2): the old three-key format on dev.22–25 images, the new one from M. */
 export const imageChannelFile = '/opt/polyforge/bootstrap/channel.json';
-/** A Bundle release version (semver, an optional pre-release). */
-export const bundleVersionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const maxAnswerBytes = 64 * 1024;
 
 /** Whether a station runs under the Bundle bootstrap: its file and its supervisor's control socket exist. */

@@ -1,23 +1,17 @@
 // tables.ts — the cli.toml table families beside [daemon] (Go:
-// internal/polyforge/cli/config_tables.go [summarize] and
-// [memory_policy."<path>".<entry>], step_tiers.go [step_tiers],
+// internal/polyforge/cli/config_tables.go [memory_policy."<path>".<entry>],
+// step_tiers.go [step_tiers],
 // config_validate.go [model] and checkFileRole). Every refusal names the
 // file, the line, the table and the key with Go's texts.
 
-import { base as basename } from './go/filepath.ts';
-import { atoi } from './go/strconv.ts';
-import { goQuote, trimSpace, containsAny } from './go/text.ts';
-import { isAbs } from './go/filepath.ts';
+import { base as basename, isAbs } from '../gostd/filepath.ts';
+import { goQuote, trimSpace } from '../gostd/text.ts';
 import { normalizeCandidate } from './candidate.ts';
 import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from './cellcfg.ts';
 import type { Plan } from './mapping.ts';
-import {
-  DefaultKey, DefaultSummarizeIntervalSec, DefaultSummarizeLanguage, MaxSummarizeIntervalSec, MinSummarizeIntervalSec,
-  type PolicyEntry, type SummarizeSettings,
-} from './memorypolicy.ts';
+import { DefaultKey, type PolicyEntry } from './memorypolicy.ts';
 import { coreFlatKeys, parseQuotedArray, parseQuotedValue, StepTiersSection, type ParsedConfig, type TableBlock, type WorkspaceSection } from './toml.ts';
 
-const summarizeTableKeys = ['models', 'language', 'interval_sec'];
 const policyEntryKeys = ['record', 'skip'];
 
 /** The typed refusal of one table row: file, line, table and key. */
@@ -41,63 +35,8 @@ export class TableKeyError extends Error {
 /** A refusal reason, or the value. */
 type Checked<T> = { ok: true; value: T } | { ok: false; reason: string };
 
-/** parseSummarizeTable: null = absent; models mandatory; language and interval_sec optional. */
-export function parseSummarizeTable(file: string, t: TableBlock | null): SummarizeSettings | null {
-  if (t === null) return null;
-  const table = '[summarize]';
-  const s: SummarizeSettings = { models: [], language: '', intervalSec: 0 };
-  const seen = new Set<string>();
-  let hasModels = false;
-  for (const kv of t.rows) {
-    const refuse = (reason: string) => new TableKeyError(file, kv.line, table, kv.key, reason);
-    if (seen.has(kv.key)) throw refuse('duplicate key');
-    seen.add(kv.key);
-    switch (kv.key) {
-      case 'models': {
-        const r = parseModelsValue(kv.val, kv.line);
-        if (!r.ok) throw refuse(r.reason);
-        s.models = r.value;
-        hasModels = true;
-        break;
-      }
-      case 'language': {
-        const r = parseLanguageValue(kv.val, kv.line);
-        if (!r.ok) throw refuse(r.reason);
-        s.language = r.value;
-        break;
-      }
-      case 'interval_sec': {
-        const r = parseIntervalValue(kv.val);
-        if (!r.ok) throw refuse(r.reason);
-        s.intervalSec = r.value;
-        break;
-      }
-      default:
-        if (coreFlatKeys.has(kv.key)) {
-          throw refuse('a top-level key: move it above the [summarize] header (every key below the header belongs to the table)');
-        }
-        throw refuse('unknown key (the [summarize] table carries only ' + summarizeTableKeys.join(', ') + ')');
-    }
-  }
-  if (!hasModels) {
-    throw new TableKeyError(file, t.line, table, '', '`models` is mandatory (the table\'s keys are ' + summarizeTableKeys.join(', ') + '; remove the table to turn the summarize lane off)');
-  }
-  return s;
-}
-
-function parseModelsValue(val: string, ln: number): Checked<string[]> {
-  let items: string[];
-  try {
-    items = parseQuotedArray(val, ln);
-  } catch (err) {
-    return { ok: false, reason: 'must be a non-empty array of quoted `<harness>:<model>` candidates: ' + (err as Error).message };
-  }
-  if (items.length === 0) return { ok: false, reason: 'is empty — name at least one `<harness>:<model>` candidate, or remove the table' };
-  return normalizeSummarizeModels(items);
-}
-
 /** The canonical candidate list, or the refusal: every item a candidate, no repeat. */
-export function normalizeSummarizeModels(items: readonly string[]): Checked<string[]> {
+export function normalizeCandidateList(items: readonly string[]): Checked<string[]> {
   const out: string[] = [];
   const seen = new Set<string>();
   for (let i = 0; i < items.length; i++) {
@@ -112,35 +51,6 @@ export function normalizeSummarizeModels(items: readonly string[]): Checked<stri
     out.push(c);
   }
   return { ok: true, value: out };
-}
-
-function parseLanguageValue(val: string, ln: number): Checked<string> {
-  let v: string;
-  try {
-    v = parseQuotedValue(val, ln);
-  } catch {
-    return { ok: false, reason: 'must be a quoted single-line string (e.g. "English")' };
-  }
-  return checkLanguage(v);
-}
-
-/** A summarize language: trimmed, non-empty, single-line. */
-export function checkLanguage(v: string): Checked<string> {
-  const lang = trimSpace(v);
-  if (lang === '') return { ok: false, reason: 'is empty — name a language, or remove the key (absent = ' + DefaultSummarizeLanguage + ')' };
-  if (containsAny(lang, '\r\n')) return { ok: false, reason: 'must be a single line' };
-  return { ok: true, value: lang };
-}
-
-function parseIntervalValue(val: string): Checked<number> {
-  const n = atoi(trimSpace(val));
-  if (n === null || n < MinSummarizeIntervalSec || n > MaxSummarizeIntervalSec) {
-    return {
-      ok: false,
-      reason: `must be an unquoted integer in ${MinSummarizeIntervalSec}-${MaxSummarizeIntervalSec} (seconds; absent = ${DefaultSummarizeIntervalSec})`,
-    };
-  }
-  return { ok: true, value: n };
 }
 
 /** workspace path → entry → declared lists. */
@@ -248,7 +158,7 @@ export function parseStepTiersTable(file: string, t: TableBlock | null): Map<str
       throw refuse('must be a non-empty array of quoted `<harness>:<model>` candidates: ' + (err as Error).message);
     }
     if (items.length === 0) throw refuse('is empty — name at least one candidate, or unset the tier');
-    const r = normalizeSummarizeModels(items);
+    const r = normalizeCandidateList(items);
     if (!r.ok) throw refuse(r.reason);
     out.set(kv.key, r.value);
   }

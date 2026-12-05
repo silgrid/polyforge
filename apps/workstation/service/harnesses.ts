@@ -7,11 +7,13 @@ import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ModelSourceShared } from '@polyforge/pf-core/config';
 import type { cli } from '@polyforge/pf-core/contract';
+import { errorText } from '@polyforge/pf-core/errors';
 import { claudeConfigDir, claudeStepEnv, readClaudeSettingsEnv } from '@polyforge/pf-engine/runtime/spawn';
+import { compareVersions } from '@polyforge/shared';
 import { contains } from './config.ts';
 import { record } from './http.ts';
 import type { Harness } from './store.ts';
-import { compareVersions, messageOf, readCapped, redactedTail as redact, StepFailure, urlCredentials } from './tool-install.ts';
+import { messageOf, readCapped, redactedTail as redact, StepFailure, urlCredentials } from './tool-install.ts';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes
@@ -386,8 +388,8 @@ type ClaudeVersion = { version: string; error: string };
 
 /**
  * Go: claudeVersionAtLeast — whether the dotted numeric version `v` is at least `min`, the shorter padded with
- * zeros; an unparsable one is false. Unlike compareVersions (tool-install.ts: the three parts of a release), any
- * number of parts counts, and it alone judges a claude fact's `verified`.
+ * zeros; an unparsable one is false (compareVersions, @polyforge/shared, reads a pre-release instead). It alone judges
+ * a claude fact's `verified`.
  */
 export function claudeVersionAtLeast(v: string, min: string): boolean {
   const a = parseDotted(v);
@@ -505,7 +507,7 @@ async function claudeConfigFacts(root: string, ccDir: string, cl: cli.HarnessSta
   try {
     read = await readClaudeSettingsEnv(ccDir);
   } catch (error) {
-    cl.settings_warning = `${error instanceof Error ? error.message : String(error)} — claude steps are refused until it is fixed`;
+    cl.settings_warning = `${errorText(error)} — claude steps are refused until it is fixed`;
     return;
   }
   if (!read) return;

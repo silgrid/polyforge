@@ -1,0 +1,26 @@
+// carries: packages/shared/src/versions.ts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { compareVersions, releaseVersion } from '../src/versions.ts';
+
+test('versions compare as numbers, a release after its pre-releases', { timeout: 10_000 }, () => {
+  const order = ['0.2.9', '0.3.0-dev.2', '0.3.0-dev.10', '0.3.0-dev.26', '0.3.0-gmi.1', '0.3.0', '0.3.1-dev.1', '0.10.0', '1.99.9', '1.104.7',
+    '1.104.10', '1.106.2', '1.110.0', '2.0.0', '2.81.0', '2.100.0'];
+  for (let i = 0; i < order.length; i++) {
+    for (let j = 0; j < order.length; j++) assert.equal(Math.sign(compareVersions(order[i], order[j])), Math.sign(i - j), `${order[i]} ${order[j]}`);
+  }
+});
+
+test('a missing number counts as 0; pre-release identifiers by semver precedence', { timeout: 10_000 }, () => {
+  assert.equal(compareVersions('1.104', '1.104.0'), 0);
+  assert.equal(compareVersions('1.104.7', '1.104.7'), 0);
+  assert.ok(compareVersions('1.0.0-alpha', '1.0.0-alpha.1') < 0);
+  assert.ok(compareVersions('1.0.0-alpha.1', '1.0.0-alpha.beta') < 0);
+  assert.ok(compareVersions('1.0.0-beta.11', '1.0.0-rc.1') < 0);
+  assert.ok(compareVersions('1.77.35-t2c', '1.104.7') < 0);
+});
+
+test('a release version is X.Y.Z with an optional pre-release, nothing else', { timeout: 10_000 }, () => {
+  for (const version of ['0.3.0', '0.3.0-dev.26', '10.0.1-rc.1-x']) assert.match(version, releaseVersion);
+  for (const version of ['v0.3.0', '0.3', '01.0.0', '0.3.0+b1', '0.3.0-', '0.3.0-dev..1']) assert.doesNotMatch(version, releaseVersion);
+});

@@ -9,8 +9,8 @@
 // never swallows its event (WakeUp wakes every waiter at once).
 
 import { setTimeout as delay } from 'node:timers/promises';
-import { capsule, config } from '@polyforge/pf-core';
-import { asError, WrappedError } from '@polyforge/pf-core/errors';
+import { gostd } from '@polyforge/pf-core';
+import { asError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import type { driver } from '../../seams/index.ts';
 import {
@@ -124,7 +124,7 @@ const modelInfraNouns = new Set([
 export function unresolvedModel(text: string): boolean {
   if (unresolvedModelAdjacent.test(text)) return true;
   for (const m of text.matchAll(unresolvedModelNamed)) {
-    if (!modelInfraNouns.has(config.gotext.goToLower(m[1]!))) return true;
+    if (!modelInfraNouns.has(gostd.goToLower(m[1]!))) return true;
   }
   return false;
 }
@@ -191,12 +191,7 @@ export function classifyTextWith(text: string, exited: boolean, rules: driver.Te
   return ['', ''];
 }
 
-const trimSpace = config.gotext.trimSpace;
-
-/** Go: the error's Error() text. */
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
+const trimSpace = gostd.trimSpace;
 
 /**
  * Go: classifyWaitFailureWith — maps a wait rejection (not a cancellation) onto a failure cause over the additional
@@ -225,7 +220,7 @@ export function classifyWaitFailureWith(
     }
     return [cause, ee.exitCode, ee.message, source, source !== '' ? text : ''];
   }
-  const msg = errText(err);
+  const msg = errorText(err);
   if (isHostError(err)) return [FailExitHost, -1, msg, '', ''];
   let [cause, source] = classifyTextWith(msg, false, null);
   let text = '';
@@ -323,7 +318,7 @@ export function isHostError(err: unknown): boolean {
     if (typeof code === 'string' && hostErrnos.has(code)) return true;
     if (typeof e !== 'object') break;
   }
-  return hostPatterns.test(errText(err));
+  return hostPatterns.test(errorText(err));
 }
 
 // ---------------------------------------------------------------------------
@@ -655,7 +650,7 @@ export function relayWaitCalls(d: DriverCore, stepID: string, n: number): () => 
         seconds: w.seconds,
         argv: w.argv,
         tool_call_id: w.toolCallId,
-        at: capsule.formatRFC3339NanoUTC(BigInt(w.at.getTime()) * 1_000_000n),
+        at: gostd.formatRFC3339NanoUTC(BigInt(w.at.getTime()) * 1_000_000n),
         wait_calls: w.waitCalls,
         wait_seconds: w.waitSeconds,
       });
@@ -709,7 +704,7 @@ export async function failDispatch(
   detail: string,
   dead: StepDead | null,
   classifiedBy: string,
-  errorText: string,
+  failureText: string,
 ): Promise<boolean> {
   addUnbookedUntil(d, stepID, since, until);
   const f: StepFailure = {
@@ -718,13 +713,13 @@ export async function failDispatch(
     exitCode,
     wallMs: takeUnbooked(d, stepID),
     classifiedBy,
-    errorText: truncateRunes(errorText, maxErrorTextRunes),
+    errorText: truncateRunes(failureText, maxErrorTextRunes),
   };
   // the tree hash is read BEFORE the transition takes the driver's lock; a hash error records none
   try {
     f.treeHash = await treeHashSeams.fn(d.wi.capsuleDir);
   } catch (herr) {
-    process.stderr.write(`driver: ${d.wi.id}: step ${stepID} tree hash unavailable (recording none): ${errText(herr)}\n`);
+    process.stderr.write(`driver: ${d.wi.id}: step ${stepID} tree hash unavailable (recording none): ${errorText(herr)}\n`);
   }
   announceEnd(d, stepID, n, OutcomeExitedWithoutResult, exitCode, byteCut(detail, 500));
   try {

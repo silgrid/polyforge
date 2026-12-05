@@ -1,39 +1,11 @@
-// 设置 → Polyforge: the host's built-in AIHub through its route GET/POST /api/host/aihub (workstation/service/host-aihub.ts).
-// The shapes are that file's; the Bundle ships the service alone, so the two are kept in step by hand and by the tests
-// on each side. One read is shared by the AIHub, 项目 and 工作空间 tabs (useHostAihub), and polled while it starts.
+// 设置 → Polyforge: the host's built-in AIHub through its route GET/POST /api/host/aihub (workstation/service/host-aihub.ts;
+// the shapes are @polyforge/shared's aihub.ts). One read is shared by the AIHub, 项目 and 工作空间 tabs (useHostAihub), and
+// polled while it starts.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { AihubQuarantine, AihubSnapshot, HostAihub } from '@polyforge/shared';
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
 import { HostError, hostJson } from '../host-login.ts';
 import type { HostJsonInit } from '../host-login.ts';
-
-type AihubState = 'running' | 'starting' | 'stopped' | 'failed' | 'disabled';
-type DefaultCellIdentity = 'builtin' | 'placeholder' | 'foreign';
-type AihubAdmin = { userId: string; displayName: string; login?: string };
-type AihubSnapshot = { name: string; createdAt?: string; kind?: 'upgrade' | 'enable'; from?: string; to?: string };
-type AihubUsage = { dataBytes?: number; snapshotBytes?: number; measuredAt?: string };
-type AihubRefusal = { action: 'start' | 'stop'; code: string; running?: number; pending?: number };
-/** A store the host moved aside (never deleted) when a revert or a failed upgrade brought a snapshot back. */
-type AihubQuarantine = { name: string; createdAt?: string };
-export type HostAihub = {
-  /** Under the Bundle bootstrap: the built-in AIHub can be started here. */
-  supported: boolean;
-  identity?: DefaultCellIdentity;
-  /** Where a foreign default Cell points. */
-  defaultServer?: string;
-  enabled: boolean;
-  state: AihubState | 'unknown';
-  reason?: string;
-  admin?: AihubAdmin;
-  /** The data directory on the machine that runs the container (Linux); null on the Mac or when unknown. */
-  dataPath: string | null;
-  usage?: AihubUsage;
-  snapshots: AihubSnapshot[];
-  /** Only when there is at least one. */
-  quarantine?: AihubQuarantine[];
-  log?: string[];
-  pending?: 'start' | 'stop';
-  refused?: AihubRefusal;
-};
 
 const hostAihubPath = '/api/host/aihub';
 const states = new Set(['running', 'starting', 'stopped', 'failed', 'disabled', 'unknown']);
