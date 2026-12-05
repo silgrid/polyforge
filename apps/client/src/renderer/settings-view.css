@@ -181,8 +181,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-terminal-theme-options input:focus-visible + .pf-terminal-theme-preview { outline: 2px solid var(--blue); outline-offset: 2px; }
 .pf-terminal-theme-preview {
   display: grid; gap: 1px; padding: 6px 8px 7px; overflow: hidden; border: 2px solid var(--line); border-radius: 7px;
-  background: var(--pf-tt-bg); color: var(--pf-tt-fg); font-family: var(--pf-font-mono); font-size: calc(10px * var(--pf-ui-scale, 1));
-  line-height: 1.45; white-space: nowrap;
+  background: var(--pf-tt-bg); color: var(--pf-tt-fg); font-family: var(--pf-font-mono); font-size: calc(11px * var(--pf-ui-scale, 1));
+  line-height: 1.4; white-space: nowrap;
 }
 .pf-terminal-theme-preview > span { overflow: hidden; text-overflow: clip; }
 .pf-terminal-theme-preview b, .pf-terminal-theme-preview em { font-style: normal; font-weight: inherit; }
