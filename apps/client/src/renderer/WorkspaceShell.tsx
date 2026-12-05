@@ -1,7 +1,10 @@
 import type { FitAddon } from '@xterm/addon-fit';
 import type { ITerminalOptions, Terminal } from '@xterm/xterm';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject, SyntheticEvent } from 'react';
+import type {
+  CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject,
+  SyntheticEvent,
+} from 'react';
 import { connectionLink, retryConnections } from '../shared/connection-status.ts';
 import { errorText } from '../shared/contract.ts';
 import type { Event, TerminalCommand, Transport } from '../shared/contract.ts';
@@ -24,9 +27,9 @@ type Session = { id: string; cwd: string };
 type Status = 'connecting' | 'reconnecting' | 'ready' | 'exited' | 'error';
 /**
  * A terminal tab: 「终端 n」 (n is never reused while the panel lives), the session whose directory it starts in (none:
- * HOME), `run`, the run's id and its first channel on the page's event stream (a restart takes a new one; each attach
- * a new channel), and `host`, the terminal's id on the host once it started (a run mounted with one attaches that
- * terminal instead of starting one).
+ * the workspace root), `run`, the run's id and its first channel on the page's event stream (a restart takes a new one;
+ * each attach a new channel), and `host`, the terminal's id on the host once it started (a run mounted with one attaches
+ * that terminal instead of starting one).
  */
 type Tab = { n: number; run: string; session?: Session; status: Status; notice: string; host?: string };
 
@@ -108,11 +111,11 @@ function copySelection(terminal: Terminal, notify: (text: string) => void, clear
   }, () => notify('浏览器拒绝了复制，请重试。'));
 }
 
-/** The rows the terminal shows, a wrapped row joined to the one before, trailing blank rows dropped. */
-function visibleText(terminal: Terminal): string {
+/** The buffer's rows `from` to `to` (excluded), a wrapped row joined to the one before, trailing blank rows dropped. */
+function bufferRows(terminal: Terminal, from: number, to: number): string {
   const buffer = terminal.buffer.active;
   const rows: string[] = [];
-  for (let y = buffer.viewportY; y < buffer.viewportY + terminal.rows; y++) {
+  for (let y = from; y < to; y++) {
     const line = buffer.getLine(y);
     if (!line) break;
     // A row the next one continues keeps its trailing blanks.
@@ -122,6 +125,23 @@ function visibleText(terminal: Terminal): string {
   }
   while (rows.length && !rows.at(-1)!.trim()) rows.pop();
   return rows.join('\n');
+}
+
+/** The rows the terminal shows (「复制全部可见内容」). */
+const visibleText = (terminal: Terminal) => bufferRows(terminal, terminal.buffer.active.viewportY, terminal.buffer.active.viewportY + terminal.rows);
+/** Its whole buffer, the scrollback and the screen (「选择文字」). */
+const bufferText = (terminal: Terminal) => bufferRows(terminal, 0, terminal.buffer.active.length);
+
+/** The page's selection within `element` as text; a selection reaching outside it is cut at its edges. */
+function selectedIn(element: HTMLElement): string {
+  const selection = getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return '';
+  const range = selection.getRangeAt(0).cloneRange();
+  const whole = document.createRange();
+  whole.selectNodeContents(element);
+  if (range.compareBoundaryPoints(Range.START_TO_START, whole) < 0) range.setStart(whole.startContainer, whole.startOffset);
+  if (range.compareBoundaryPoints(Range.END_TO_END, whole) > 0) range.setEnd(whole.endContainer, whole.endOffset);
+  return range.toString();
 }
 
 const lineCount = (text: string) => text.replace(/\n+$/, '').split('\n').length;
@@ -151,10 +171,11 @@ function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
  * so (its `terminal` link, ConnectionBar.tsx), and the bar's 「立即重试」 attaches at once; the panel only marks the tab.
  *
  * On a phone (`phone`) it adds what a touch screen lacks: a key bar under the terminal (KeyBar) with sticky Ctrl and Alt,
- * a status line above it, a long press for the menu, 「复制全部可见内容」 (a finger cannot drag a selection), 粘贴
- * through the app, a banner with 「重新连接」 while the stream is down, and two fixes for the soft keyboard: a word
- * selected by a double tap no longer eats the next composed word, and a selection outlives the keyboard opening.
- * None of its buttons takes the focus from the terminal, so the keyboard stays where it is. `fontSize`: A−/A+'s size.
+ * a status line above it, a long press for the menu, 「复制全部可见内容」 and 「选择文字」 (a finger cannot drag xterm's
+ * selection: TextSnapshot shows the buffer as text the system selects), 粘贴 through the app, a banner with
+ * 「重新连接」 while the stream is down, and two fixes for the soft keyboard: a word selected by a double tap no longer
+ * eats the next composed word, and a selection outlives the keyboard opening. None of its buttons takes the focus from
+ * the terminal, so the keyboard stays where it is. `fontSize`: A−/A+'s size.
  */
 type RunProps = {
   tab: Tab; active: boolean; shown: boolean; phone: boolean; fontSize?: number; preferences: TerminalPreferences; transport: Transport;
@@ -191,6 +212,8 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
   const [typing, setTyping] = useState(false);
   // A finger held on the terminal: its long press opens the menu.
   const press = useRef<{ id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> }>(undefined);
+  // 「选择文字」's view while it is open (TextSnapshot).
+  const [snapshot, setSnapshot] = useState<Snapshot>();
   function arm(next: Modifiers) {
     armedNow.current = next;
     setArmedState(next);
@@ -522,9 +545,15 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
 
   // The tab shown takes the keyboard, also when the panel is shown again: a focused cursor blinks.
   useEffect(() => { if (shown && tab.status === 'ready') view.current?.focus(); }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!shown) setMenu(undefined); }, [shown]);
-  // A phone's back gesture closes the menu first (mobile-shell.ts; it lies over the panel as the drawer does).
+  useEffect(() => {
+    if (shown) return;
+    setMenu(undefined);
+    setSnapshot(undefined);
+  }, [shown]);
+  // A phone's back gesture closes the menu first, and 「选择文字」's view (mobile-shell.ts; they lie over the panel as the
+  // drawer does).
   useBackLayer('drawer', phone && Boolean(menu), () => setMenu(undefined));
+  useBackLayer('drawer', Boolean(snapshot), () => closeSnapshot());
 
   function menuAt(x: number, y: number) {
     const terminal = view.current;
@@ -582,6 +611,24 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     if (!phone) terminal.focus();
   }
   const copied = (text: string) => say(`已复制 ${lineCount(text)} 行`);
+  function copyOut(text: string) {
+    setInputNotice('');
+    void copyText(text).then(() => copied(text), () => setInputNotice('浏览器拒绝了复制，请重试。'));
+  }
+  // 「选择文字」 takes the keyboard away while it is open, so nothing typed goes to the terminal under it; closing it gives
+  // the keyboard back only to a terminal that had it, as the menu leaves the focus where it was.
+  function openSnapshot(terminal: Terminal) {
+    const { background, foreground, selectionBackground } = terminal.options.theme ?? {};
+    setSnapshot({
+      text: bufferText(terminal), typing: document.activeElement === terminal.textarea,
+      look: { background, color: foreground, lineHeight: terminal.options.lineHeight, '--snapshot-selection': selectionBackground } as CSSProperties,
+    });
+    terminal.blur();
+  }
+  function closeSnapshot() {
+    if (snapshot?.typing) view.current?.focus();
+    setSnapshot(undefined);
+  }
   // Reading the clipboard needs a secure context and the browser's permission; ⌘V / Ctrl+V need neither. 粘贴 reads
   // first and names the keys only when the read is refused (a browser that asks and is told no, a Mac app up to
   // 0.3.0-dev.22, whose host sessions refuse every permission). A phone app reads it for the page (readClipboard; the
@@ -627,8 +674,9 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     <div className="workspace-shell-terminal" ref={container} onContextMenu={openMenu} onPointerDown={pressStart}
       onPointerMove={pressMove} onPointerUp={pressEnd} onPointerCancel={pressEnd} />
     {phone && !ended && <>
+      {/* 「选择文字」's view shows the notes while it is open. */}
       <div className="workspace-shell-hint" aria-live="polite">
-        {inputNotice ? <span role="alert">{inputNotice}</span> : waiting ? `${waiting} 已按下，作用于下一个键` : hint}
+        {snapshot ? null : inputNotice ? <span role="alert">{inputNotice}</span> : waiting ? `${waiting} 已按下，作用于下一个键` : hint}
       </div>
       <KeyBar armed={armed} disabled={tab.status !== 'ready'} typing={typing} onKey={pressKey} onPaste={() => {
         if (view.current) void paste(view.current);
@@ -641,11 +689,8 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       { label: '复制', disabled: !menu.selection, run: () => act(terminal => copySelection(terminal, setInputNotice, false, copied)) },
       { label: '粘贴', disabled: tab.status !== 'ready', run: () => act(terminal => void paste(terminal)) },
       { label: '全选', run: () => act(terminal => terminal.selectAll()) },
-      { label: '复制全部可见内容', run: () => act(terminal => {
-        const text = visibleText(terminal);
-        setInputNotice('');
-        void copyText(text).then(() => copied(text), () => setInputNotice('浏览器拒绝了复制，请重试。'));
-      }) },
+      { label: '复制全部可见内容', run: () => act(terminal => copyOut(visibleText(terminal))) },
+      { label: '选择文字', run: () => act(openSnapshot) },
       { label: '清屏', run: () => act(terminal => terminal.clear()) },
     ] : [
       { label: '复制', keys: copyKeys, disabled: !menu.selection, run: () => act(terminal => copySelection(terminal, setInputNotice)) },
@@ -654,7 +699,53 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       { label: '全选', run: () => act(terminal => terminal.selectAll()) },
       { label: '清屏', run: () => act(terminal => terminal.clear()) },
     ]} />}
+    {snapshot && <TextSnapshot snapshot={snapshot} font={{ fontFamily: options.fontFamily, fontSize: options.fontSize }}
+      status={inputNotice ? <span role="alert">{inputNotice}</span> : hint} onCopy={copyOut}
+      onEmpty={() => say('没有选中文字：先长按文字选中一段。')} onClose={closeSnapshot} />}
   </div>;
+}
+
+/** 「选择文字」's snapshot: the text, whether the terminal had the keyboard, and the terminal's colours and line height. */
+type Snapshot = { text: string; typing: boolean; look: CSSProperties };
+
+/**
+ * 「选择文字」 on a phone: the terminal's whole buffer (the scrollback and the screen, a wrapped line whole) as plain text
+ * over the run, which a finger selects the system's way, with its handles and its own 复制. A snapshot in the terminal's
+ * colours (taken when it opened; output after it stays out) and font (A−/A+ apply), opened at its end. 复制所选
+ * copies what is selected in it, 复制全部 all of it; 关闭 or the back gesture (useBackLayer) close it. Its buttons take
+ * no focus, and its colours and font are set from script, which the page's CSP allows (style-src 'self').
+ */
+function TextSnapshot({ snapshot, font, status, onCopy, onEmpty, onClose }: {
+  snapshot: Snapshot; font: CSSProperties; status: ReactNode; onCopy: (text: string) => void; onEmpty: () => void; onClose: () => void;
+}) {
+  const text = useRef<HTMLPreElement>(null);
+  // The selection when the finger touched 复制所选: the tap may clear it before its click.
+  const touched = useRef('');
+  useLayoutEffect(() => {
+    const element = text.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, []);
+  const selected = () => text.current ? selectedIn(text.current) : '';
+  function copySelected() {
+    const value = selected() || touched.current;
+    touched.current = '';
+    if (value) onCopy(value);
+    else onEmpty();
+  }
+  const keep = { onPointerDown: keepFocus, onMouseDown: keepFocus };
+  return <section className="workspace-shell-snapshot" aria-label="选择文字">
+    <div className="workspace-shell-snapshot-head">
+      <span>快照 · 不随终端更新</span>
+      <button type="button" className="workspace-shell-key" {...keep} onPointerDown={event => {
+        keepFocus(event);
+        touched.current = selected();
+      }} onClick={copySelected}>复制所选</button>
+      <button type="button" className="workspace-shell-key" {...keep} onClick={() => onCopy(snapshot.text)}>复制全部</button>
+      <button type="button" className="workspace-shell-key" {...keep} onClick={onClose}>关闭</button>
+    </div>
+    <pre ref={text} style={{ ...snapshot.look, ...font }}>{snapshot.text}</pre>
+    <div className="workspace-shell-hint" aria-live="polite">{status}</div>
+  </section>;
 }
 
 const keyboardIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25"
@@ -801,8 +892,9 @@ function keepTabs(station: string, tabs: Tab[]) {
 /**
  * The Shell panel: one tab per terminal, at most `maxTerminals`. The App mounts it once per host connection and hides
  * it (`hidden`) while another panel is shown or the panel is collapsed, so its terminals keep running; they end with
- * the connection or the page. Shown for the first time, it starts 「终端 1」 in HOME. 「+」 starts another in HOME; its
- * menu also starts one in the selected session's directory. Closing a tab stops its terminal; an ended one keeps its
+ * the connection or the page. Shown for the first time, it starts 「终端 1」 in the workspace root (the host's
+ * PF_STATION_WORKSPACE, where every workspace is; HOME stays the host's own). 「+」 starts another there; its menu also
+ * starts one in the selected session's directory. Closing a tab stops its terminal; an ended one keeps its
  * tab until it is restarted or closed. The running tabs are kept in the page's sessionStorage: after a reload (or a new
  * connection to the same host) the panel attaches their terminals again instead of starting one. On a phone its tab bar
  * is 44 px high and carries A−/A+, which size this panel's text only (TerminalRun has the rest of the phone's terminal).
@@ -860,13 +952,13 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
     create(at);
   };
   const actions = connection && <>
-    <button type="button" className="shell-button shell-icon-button" aria-label="新建终端" title={full ? fullTitle : '新建终端（主目录）'}
+    <button type="button" className="shell-button shell-icon-button" aria-label="新建终端" title={full ? fullTitle : '新建终端（工作空间根目录）'}
       disabled={full} onClick={() => create()}>{plusIcon}</button>
     <details ref={menu} className="shell-group-menu workspace-shell-menu" {...menuClosing}>
       <summary className="shell-button shell-icon-button" aria-label="新建终端的位置" title="新建终端的位置">{chevronIcon}</summary>
       <div className="shell-group-popover" role="menu" aria-label="新建终端的位置">
         <button type="button" role="menuitem" className="shell-button" disabled={full} title={full ? fullTitle : undefined}
-          onClick={() => pick()}>在主目录新建终端</button>
+          onClick={() => pick()}>在工作空间根目录新建终端</button>
         <button type="button" role="menuitem" className="shell-button" disabled={full || !session}
           title={full ? fullTitle : session ? session.cwd : '先打开一个会话'} onClick={() => pick(session)}>在会话目录新建终端</button>
       </div>
@@ -884,7 +976,7 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
     <SidePanelTabs label="终端" panelId={panelId} active={String(active ?? '')} onSelect={id => setActive(Number(id))} onClose={close}
       tabs={tabs.map(tab => ({
         id: String(tab.n), label: `终端 ${tab.n}`, closeLabel: `关闭终端 ${tab.n}（结束其中的进程）`,
-        title: `${station} · ${tab.session ? tab.session.cwd : '主目录'} · ${statusLabel[tab.status]}`,
+        title: `${station} · ${tab.session ? tab.session.cwd : '工作空间根目录'} · ${statusLabel[tab.status]}`,
         badge: <span className="workspace-shell-dot" data-status={tab.status === 'reconnecting' ? 'connecting' : tab.status} role="img"
           aria-label={statusLabel[tab.status]} />,
       }))}

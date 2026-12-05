@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { selectWord, station, supported } from './workspace-shell-station.ts';
 import type { Station } from './workspace-shell-station.ts';
 
-test('the terminal panel starts a terminal in HOME when shown; tabs run side by side and keep running while hidden or another session is selected', async ({ page }, info) => {
+test('the terminal panel starts a terminal in the workspace root when shown; tabs run side by side and keep running while hidden or another session is selected', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   try {
@@ -12,22 +12,25 @@ test('the terminal panel starts a terminal in HOME when shown; tabs run side by 
     await expect(f.shell.getByText('连接主机后可使用终端。')).toBeVisible();
     expect(f.requests).toEqual([]);
     await page.getByRole('button', { name: '连接' }).click();
-    // Shown and connected: 「终端 1」 starts by itself, in HOME (the open names no session).
+    // Shown and connected: 「终端 1」 starts by itself, in the workspace root (the open names no session); HOME is the
+    // host's own.
     await expect(f.tab(1)).toHaveAttribute('aria-selected', 'true');
     await expect(f.status).toHaveText('已连接');
     expect(f.opened().map(body => Object.keys(body).sort())).toEqual([['channel', 'cols', 'rows', 'type']]);
-    await expect(f.tab(1)).toHaveAttribute('title', 'Fixture · 主目录 · 运行中');
-    await f.command('pwd');
-    await expect(f.screen).toContainText(f.home);
+    await expect(f.tab(1)).toHaveAttribute('title', 'Fixture · 工作空间根目录 · 运行中');
+    const where = `PWD=${f.root}| HOME=${f.home}|`;
+    await f.command('printf \'PWD=%s| HOME=%s|\\n\' "$PWD" "$HOME"');
+    await expect(f.screen).toContainText(where);
 
-    // 「+」 starts another in HOME; each tab has its own terminal.
+    // 「+」 starts another in the workspace root; each tab has its own terminal.
+    await expect(f.shell.getByRole('button', { name: '新建终端', exact: true })).toHaveAttribute('title', '新建终端（工作空间根目录）');
     await f.shell.getByRole('button', { name: '新建终端', exact: true }).click();
     await expect(f.tab(2)).toHaveAttribute('aria-selected', 'true');
     await expect(f.status).toHaveText('已连接');
     await f.command("printf 'SECOND_%s\\n' TAB");
     await expect(f.screen).toContainText('SECOND_TAB');
     await f.tab(1).click();
-    await expect(f.screen).toContainText(f.home);
+    await expect(f.screen).toContainText(where);
     await expect(f.screen).not.toContainText('SECOND_TAB');
 
     // Collapsing the panel or selecting another session leaves them running: nothing closes, nothing reopens.
@@ -36,12 +39,13 @@ test('the terminal panel starts a terminal in HOME when shown; tabs run side by 
     await page.getByRole('button', { name: '会话二' }).click();
     await page.getByRole('button', { name: '打开终端' }).click();
     await expect(f.tab(1)).toHaveAttribute('aria-selected', 'true');
-    await expect(f.screen).toContainText(f.home);
+    await expect(f.screen).toContainText(where);
     expect(f.closes()).toEqual([]);
     expect(f.opened()).toHaveLength(2);
 
-    // 「+」's menu starts one in the selected session's directory.
+    // 「+」's menu starts one in the workspace root or in the selected session's directory.
     await f.shell.locator('summary[aria-label="新建终端的位置"]').click();
+    await expect(f.shell.getByRole('menuitem')).toHaveText(['在工作空间根目录新建终端', '在会话目录新建终端']);
     await f.shell.getByRole('menuitem', { name: '在会话目录新建终端' }).click();
     await expect(f.tab(3)).toHaveAttribute('aria-selected', 'true');
     await expect(f.status).toHaveText('已连接');

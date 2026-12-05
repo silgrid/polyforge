@@ -17,9 +17,9 @@ import re
 import sys
 
 # The smoke's own data and environment, never product words: the seeded session's prompt and reply and its file
-# (the smoke seed ui-check.mjs expects), the workspace the dialog makes, what the terminal test types, the station's HOME.
+# (the smoke seed ui-check.mjs expects), the workspace the dialog makes, what the terminal test types.
 DATA = ['冒烟提问', '冒烟回答', 'smoke-file.md', '# 冒烟文件', '文件标签里的内容。', 'smoke-ws', '/workspace/smoke-ws',
-        'SECOND_TAB', 'SECOND_', 'PWD=', '/var/lib/polyforge/station/home', 'npmmirror']
+        'SECOND_TAB', 'SECOND_', 'PWD=', 'npmmirror']
 # Words the page builds from parts: the literal → the parts the source must hold (where it is built, so a renamed part
 # still fails here). No general splitting: it would accept a renamed 「主机版本」 as 「主机」 + 「版本」.
 COMPOSED = {
