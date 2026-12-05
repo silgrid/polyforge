@@ -31,7 +31,8 @@ async function openSettings(page: Page) {
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
 }
 
-test('设置, the files page and the terminal load on first use and render', { timeout: 90_000 }, async ({ page }) => {
+test('设置, the files page and the terminal load on first use and render', async ({ page }) => {
+  test.setTimeout(90_000);
   await signedIn(page);
   await openSettings(page);
   await expect(settings(page).getByRole('navigation', { name: '设置分类' })).toBeVisible();
@@ -42,7 +43,8 @@ test('设置, the files page and the terminal load on first use and render', { t
   await expect(page.getByRole('complementary', { name: '终端', exact: true }).locator('.xterm')).toBeVisible();
 });
 
-test('a chunk the host no longer has: 「无法加载…」 and 「重新加载」 in 设置, the files page and the terminal', { timeout: 90_000 }, async ({ page }) => {
+test('a chunk the host no longer has: 「无法加载…」 and 「重新加载」 in 设置, the files page and the terminal', async ({ page }) => {
+  test.setTimeout(90_000);
   const first = await signedIn(page);
   await page.route(url => assetScript(url.href) && !first.has(url.href), route => route.fulfill({ status: 404, body: 'Not found.' }));
   await openSettings(page);

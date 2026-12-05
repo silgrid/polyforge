@@ -70,7 +70,8 @@ async function holdChunks(page: Page, first: Set<string>) {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 
-test('the first screen loads no view chunk and one stylesheet; each view fetches its own chunk when first opened and renders', { timeout: 120_000 }, async ({ page }) => {
+test('the first screen loads no view chunk and one stylesheet; each view fetches its own chunk when first opened and renders', async ({ page }) => {
+  test.setTimeout(120_000);
   const { first, loaded } = await signedIn(page);
   expect([...first].filter(assetSheet)).toHaveLength(1);
   for (const entry of entries) {
@@ -93,7 +94,8 @@ test('the first screen loads no view chunk and one stylesheet; each view fetches
   await expect(page.locator('html')).not.toHaveAttribute('data-pf-fatal');
 });
 
-test('while a view\'s chunk loads its place says 「正在加载…」, the page stays usable, and the view replaces it', { timeout: 60_000 }, async ({ page }) => {
+test('while a view\'s chunk loads its place says 「正在加载…」, the page stays usable, and the view replaces it', async ({ page }) => {
+  test.setTimeout(60_000);
   const { first } = await signedIn(page);
   const { held, release } = await holdChunks(page, first);
   await railEntry('工单入口')(page);
@@ -114,7 +116,8 @@ test('while a view\'s chunk loads its place says 「正在加载…」, the page
   await expect(entries[0].shown(page)).toBeVisible();
 });
 
-test('a chunk the host no longer has (404) shows 「无法加载…」 with 「重新加载」 in the view\'s place; 重新加载 loads the page and the view', { timeout: 120_000 }, async ({ page }) => {
+test('a chunk the host no longer has (404) shows 「无法加载…」 with 「重新加载」 in the view\'s place; 重新加载 loads the page and the view', async ({ page }) => {
+  test.setTimeout(120_000);
   const { first } = await signedIn(page);
   // A host updated under the page: none of the chunks the first screen did not load is there any more.
   await page.route(url => assetScript(url.href) && !first.has(url.href), route => route.fulfill({ status: 404, body: 'Not found.' }));
@@ -143,7 +146,8 @@ test('a chunk the host no longer has (404) shows 「无法加载…」 with 「�
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
 
-test('the files panel takes the focus once its chunk is there, as it does when it opens at once', { timeout: 60_000 }, async ({ page }) => {
+test('the files panel takes the focus once its chunk is there, as it does when it opens at once', async ({ page }) => {
+  test.setTimeout(60_000);
   const { first } = await signedIn(page);
   const { release } = await holdChunks(page, first);
   await tool(page, '文件').click();
