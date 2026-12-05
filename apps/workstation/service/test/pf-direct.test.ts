@@ -95,7 +95,6 @@ function station(): Router {
     profiles: [{ profile: 'default', state: 'serving', server: 'http://hub.invalid:1/' }, { profile: 'lab', state: 'serving', server: 'http://lab.invalid:1/' }],
     index: [{ profile: 'default', workspace: ws, projects: ['polyforge'] }, { profile: 'lab', workspace: wslab, projects: ['labproj'] }] })));
   router.registerRoute('GET', '/status', 'host', served(() => json(status)));
-  router.registerRoute('GET', '/status', 'cell', served(() => json(status)));
   router.registerRoute('POST', '/profiles', 'host', served(req => {
     const { profile } = JSON.parse(text(req.body)) as { profile: string };
     if (profile === 'busy') return answerError('DAEMON-409', `Cell "${profile}" still holds work (job wi_1 (running)) — finish, wrap or cancel it first; nothing was removed`);
@@ -105,7 +104,6 @@ function station(): Router {
   router.registerRoute('POST', '/profiles/{profile}/verify-key', 'host', served(req =>
     JSON.parse(text(req.body)).api_key === 'k-bad' ? answerError('DAEMON-409', 'the key answers for another AIHub user') : json({ user: 'usr_owner' })));
   router.registerRoute('POST', '/config/reload', 'host', served(() => json({ outcomes: [{ key: 'reload', class: 'live', status: 'applied' }] })));
-  router.registerRoute('POST', '/config/reload', 'cell', served(() => json({ outcomes: [{ key: 'reload', class: 'live', status: 'applied' }] })));
   router.registerRoute('POST', '/config/check', 'cell', served(() => json({})));
   router.registerRoute('', '/aihub/{path...}', 'host', served(req => hub(req.method, `/${req.params.path}`, req.rawQuery, text(req.body))));
   router.registerRoute('GET', '/jobs/{wi}/watch', 'cell', served(req => req.params.wi === 'wi_gone'

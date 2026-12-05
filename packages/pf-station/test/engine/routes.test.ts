@@ -1,8 +1,10 @@
-// routes (polyforge#286 dev.30 ROUTES): the assembled station's three Host routes that also answer for one Cell —
-// GET /status, POST /ops/config, POST /config/reload — pinned on a real in-process engine (createEngine + start, a
-// hermetic environment, an AIHub address nothing listens on): the Host face without a profile, the named Cell's own
-// answer with one, DAEMON-404 for an unknown profile, an agent's view, and ServeMux's 405 for another method. Run it in
-// a network namespace (tools/netns-run.sh).
+// routes (polyforge#286 dev.30 ROUTES): the assembled station's route set — the modules' tables (STATION_ROUTES) are
+// what its Router serves, and they are dev.29's rows but the three Cell copies merged into their Host rows — and those
+// three Host routes that also answer for one Cell — GET /status, POST /ops/config, POST /config/reload — pinned on a
+// real in-process engine (createEngine + start, a hermetic environment, an AIHub address nothing listens on): the Host
+// face without a profile, the named Cell's own answer with one, DAEMON-404 for an unknown profile, an agent's view,
+// ServeMux's 405 for another method, and 404 for every row dev.29 cut. Run it in a network namespace
+// (tools/netns-run.sh).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -11,6 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEngine, type EngineHost } from '../../src/engine/host.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
+import { STATION_ROUTES } from '../../src/engine/station.ts';
 import type { Identity } from '../../src/routes/index.ts';
 
 const T = { timeout: 60_000 };
@@ -19,14 +22,67 @@ const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url
 const user = (profile = ''): Identity => ({ kind: 'user', profile });
 const agent = (kind: 'step' | 'task', cell: string): Identity => ({ kind, claims: { cell, wi: 'wi_1', step: kind === 'task' ? 'tsk_1' : 'build', round: 1, spawnN: 1, kind } });
 
+/**
+ * dev.29's table (the dev.28 Go mux, conformance/tables/uds-routes.json, less its 17 cut rows and the Host's "/"
+ * forward): 8 Host rows, 25 Cell rows, in that table's order.
+ */
+const DEV29_ROWS = [
+  'host GET /profiles',
+  'host GET /status',
+  'host POST /ops/config',
+  'host POST /ops/drain',
+  'host  /aihub/{path...}',
+  'host POST /profiles',
+  'host POST /profiles/{profile}/verify-key',
+  'host POST /config/reload',
+  'cell POST /jobs/{wi}/answer',
+  'cell POST /jobs/{wi}/claim',
+  'cell POST /jobs/{wi}/adopt',
+  'cell POST /jobs/{wi}/resume-paused',
+  'cell POST /jobs/{wi}/pause',
+  'cell POST /jobs/{wi}/wrap',
+  'cell GET /status',
+  'cell POST /ops/config',
+  'cell POST /config/reload',
+  'cell POST /config/check',
+  'cell GET /jobs/{wi}/watch',
+  'cell GET /jobs/{wi}/overrides',
+  'cell POST /jobs/{wi}/overrides',
+  'cell GET /jobs/{wi}/params',
+  'cell GET /jobs/{wi}/artifact',
+  'cell GET /jobs/{wi}/transcript',
+  'cell POST /step/call',
+  'cell GET /task/list',
+  'cell GET /task/show/{id}',
+  'cell POST /task/cancel/{id}',
+  'cell GET /task/memories/search',
+  'cell GET /task/memories/{id}',
+  'cell POST /analysis/enqueue',
+  'cell POST /analysis/redo',
+  'cell POST /task/analysis-write',
+];
+
+/** The Cell copies dev.30 merged into their Host rows: only the Host's forward reached them. */
+const MERGED_ROWS = ['cell GET /status', 'cell POST /ops/config', 'cell POST /config/reload'];
+
+/** The rows dev.29 cut (its CUT_ROUTES): each one meets the router's 404, as any unknown route. */
+const CUT_ROWS: [string, string][] = [
+  ['GET', '/ops/unclassified'], ['POST', '/ops/restart'], ['POST', '/shutdown'], ['GET', '/decisions'], ['POST', '/decisions/dismiss'],
+  ['PATCH', '/profiles/alpha'], ['DELETE', '/profiles/alpha'], ['POST', '/profiles/alpha/cleanup'], ['GET', '/models'], ['POST', '/machine/role'],
+  ['POST', '/messages/msg_1/analyze'], ['POST', '/messages/msg_1/prompt'], ['POST', '/task/spawn'],
+];
+
+const key = (r: { scope: string; method: string; path: string }) => `${r.scope} ${r.method} ${r.path}`;
+const methodPath = (k: string) => k.slice(k.indexOf(' ') + 1);
+
 interface World {
   dir: string;
   engine: EngineHost;
   call(method: string, path: string, id: Identity, body?: string): Promise<{ status: number; headers: Record<string, string>; text: string; json(): any }>;
 }
 
-/** A station with the default Cell and a second Cell "alpha", both started; nothing listens at their AIHub. */
-async function world(): Promise<World> {
+/** A station with the default Cell and a second Cell "alpha", both started (unless start is false); nothing listens at their AIHub. */
+async function world(start = true): Promise<World> {
   const dir = await mkdtemp(join(tmpdir(), 'pf-routes-'));
   const home = join(dir, 'home');
   const conf = join(dir, 'conf');
@@ -43,7 +99,7 @@ async function world(): Promise<World> {
     '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0',
   ]);
   const engine = await createEngine(launch, { env, home, cwd: dir, log: () => {} });
-  await engine.start();
+  if (start) await engine.start();
   return {
     dir,
     engine,
@@ -59,6 +115,19 @@ async function dispose(w: World): Promise<void> {
   await w.engine.shutdown('test');
   await rm(w.dir, { recursive: true, force: true });
 }
+
+test('the station serves exactly STATION_ROUTES: dev.29\'s rows less the three merged Cell copies, every method+path still served', T, async () => {
+  const w = await world(false);
+  try {
+    const served = w.engine.router.routes().map(key);
+    assert.equal(new Set(served).size, served.length, 'no row twice');
+    assert.deepEqual([...served].sort(), STATION_ROUTES.map(key).sort(), 'every table row registered, nothing else');
+    assert.deepEqual([...served].sort(), DEV29_ROWS.filter((k) => !MERGED_ROWS.includes(k)).sort(), 'dev.29\'s rows but the merged ones');
+    assert.deepEqual([...new Set(served.map(methodPath))].sort(), [...new Set(DEV29_ROWS.map(methodPath))].sort(), 'every method+path dev.29 served');
+  } finally {
+    await dispose(w);
+  }
+});
 
 test('GET /status: the Host aggregate without a profile (and for an agent), the named Cell\'s own snapshot with one', T, async () => {
   const w = await world();
@@ -169,6 +238,11 @@ test('another method on the three paths is ServeMux\'s 405 with Allow; an unknow
     const ghost = await w.call('POST', '/status', user('ghost'));
     assert.equal(ghost.status, 404);
     assert.equal(ghost.json().code, 'DAEMON-404');
+    for (const [method, path] of CUT_ROWS) {
+      const r = await w.call(method, path, user());
+      assert.equal(r.status, 404, `${method} ${path}: ${r.text}`);
+      assert.equal(r.text, '404 page not found\n');
+    }
   } finally {
     await dispose(w);
   }

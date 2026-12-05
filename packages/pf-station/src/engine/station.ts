@@ -22,14 +22,14 @@ import {
   type Plan,
 } from '@polyforge/pf-core/config';
 import { AcceptedWorkMarker, MigrationDirName, cellDir, checkLayout, initLayout } from '@polyforge/pf-core/layout';
-import { CellRegistry, cellStarted, machineIDConflict, registerCells } from '../cells/index.ts';
-import { registerAnalysis } from '../analysis/index.ts';
-import { registerJobs } from '../jobs/index.ts';
+import { CELLS_ROUTES, CellRegistry, cellStarted, machineIDConflict, registerCells } from '../cells/index.ts';
+import { ANALYSIS_ROUTES, registerAnalysis } from '../analysis/index.ts';
+import { JOBS_ROUTES, registerJobs } from '../jobs/index.ts';
 import { HostSlots, VerifyQueue } from '../resources/index.ts';
-import { Router, type Cell } from '../routes/index.ts';
+import { Router, type Cell, type RoutePattern } from '../routes/index.ts';
 import { listenStation, type StationServer } from '../server/index.ts';
-import { registerStep } from '../step/index.ts';
-import { registerWatch } from '../watch/index.ts';
+import { STEP_ROUTES, registerStep } from '../step/index.ts';
+import { WATCH_ROUTES, registerWatch } from '../watch/index.ts';
 import { Slots } from '@polyforge/pf-engine/task';
 import { TokenRegistry } from '@polyforge/pf-engine/token';
 import { defaultBarLoadThreshold, DefaultMaxConcurrentBars } from '@polyforge/pf-core/config';
@@ -39,8 +39,16 @@ import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
 import { ENGINE_EXIT, EngineRefusal, type DrainAnswer, type DrainRequest, type EngineHost, type EngineOptions } from './host.ts';
 import type { EngineLaunch } from './launch.ts';
 import { lookPath, resolvePython } from './python.ts';
-import { UpgradeDrain, cellOpsConfigRoute, cellStatusRoute, drainHost, hostOpsConfigRoute, hostOpsDrainRoute, hostStatus, hostStatusRoute, type HarnessProvider, type HostView } from './status.ts';
+import { ENGINE_ROUTES, UpgradeDrain, drainHost, hostStatus, type HarnessProvider, type HostView } from './status.ts';
 import type { cli } from '@polyforge/pf-core/contract';
+
+/**
+ * Every row the station serves: the modules' tables in registration order (Station#register attaches each with its
+ * module's dependencies). The route set's one declaration; test/engine/routes.test.ts pins it.
+ */
+export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze(
+  [...CELLS_ROUTES, ...JOBS_ROUTES, ...WATCH_ROUTES, ...STEP_ROUTES, ...ANALYSIS_ROUTES, ...ENGINE_ROUTES].map(({ scope, method, path }) => Object.freeze({ scope, method, path })),
+);
 
 /** Go cellStartBound: how long the Host waits for one Cell to reach its serving point. */
 export const cellStartBoundMs = 60_000;
@@ -157,7 +165,7 @@ class Station implements EngineHost {
     return this.#opts.now?.() ?? new Date();
   }
 
-  /** Every lane's rows on the one Router (each lane's register*, then the engine's own five). */
+  /** Every module's rows on the one Router (STATION_ROUTES, in its order). */
   #register(): void {
     const r = this.router;
     registerCells(r, { registry: this.#registry });
@@ -166,11 +174,7 @@ class Station implements EngineHost {
     registerStep(r, { cell: (c) => engineOf(c).stepCell, tokens: this.#tokens, now: () => this.#now() });
     registerAnalysis(r, { face: (c) => engineOf(c).analysis });
     const view = this.#view();
-    r.registerRoute('GET', '/status', 'host', hostStatusRoute(view));
-    r.registerRoute('POST', '/ops/config', 'host', hostOpsConfigRoute(view));
-    r.registerRoute('POST', '/ops/drain', 'host', hostOpsDrainRoute(view));
-    r.registerRoute('GET', '/status', 'cell', cellStatusRoute(view));
-    r.registerRoute('POST', '/ops/config', 'cell', cellOpsConfigRoute(view));
+    for (const row of ENGINE_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler(view));
   }
 
   #view(): HostView {
