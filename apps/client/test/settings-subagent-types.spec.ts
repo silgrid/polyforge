@@ -2,13 +2,14 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// 设置 → 子代理 → Pi → 自定义类型 (SA3) against a scripted /api/settings/subagents(/types) in the shapes of the
+// 设置 → 子代理 → 自定义类型 (SA3; its own section since dev.30, S8) against a scripted /api/settings/subagents(/types) in the shapes of the
 // host's subagent-types.ts (its own test, service/test/subagent-types.test.ts, runs them against real files).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = (page: Page) => settings(page).getByRole('region', { name: '子代理设置', exact: true });
 const section = (page: Page) => detail(page).getByRole('region', { name: 'Pi', exact: true });
-const types = (page: Page) => section(page).getByTestId('subagent-types');
+const typesSection = (page: Page) => detail(page).getByRole('region', { name: '自定义类型', exact: true });
+const types = (page: Page) => typesSection(page).getByTestId('subagent-types');
 const editor = (page: Page) => page.getByRole('dialog', { name: /自定义类型|编辑类型/ });
 
 const dir = '/home/station/.pi/agent/polyforge/agents';
@@ -77,16 +78,28 @@ test('custom types: list with where the files live, invalid files with their err
   });
   await openHarness(page);
   await expect(types(page)).toBeVisible();
+  // The types are a section of the page, after the two Harness: both share them.
+  await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['Pi', '自定义类型']);
+  await expect(types(page)).toContainText('两个 Harness 共用；对之后启动的子代理生效。');
+  // Where the files live folds into 「了解更多」.
+  await expect(types(page).getByTestId('subagent-types-dir')).toBeHidden();
+  await types(page).getByText('了解更多', { exact: true }).click();
   await expect(types(page).getByTestId('subagent-types-dir')).toHaveText(dir);
-  await expect(types(page)).toContainText('Pi 与 Claude Code 共用');
   await expect(types(page).locator('[data-builtin]')).toHaveCount(2);
   const broken = types(page).locator('[data-type="broken"]');
   await expect(broken).toHaveAttribute('data-valid', 'false');
   await expect(broken.getByRole('alert', { name: 'broken 的问题' })).toContainText('子代理不能再派子代理');
-  await expect(broken).toContainText(`${dir}/broken.md`);
+  await expect(broken).toContainText('broken.md');
+  await expect(broken).not.toContainText(dir);
+
+  // 「＋ 新建类型」 at the list's end, under the last type.
+  const create = types(page).getByRole('button', { name: '新建类型', exact: true });
+  const lastType = await types(page).locator('.pf-subagent-type').last().boundingBox();
+  expect((await create.boundingBox())!.y).toBeGreaterThan(lastType!.y + lastType!.height);
+  await expect(create).toHaveClass(/pf-inline-add-button/);
 
   // Create: the host's per-field errors show next to the fields; the dialog stays open with what was typed.
-  await types(page).getByRole('button', { name: '新建类型', exact: true }).click();
+  await create.click();
   await expect(editor(page)).toBeVisible();
   await editor(page).getByLabel('名称').fill('explore');
   await editor(page).getByLabel('说明').fill('Reviews changes');
@@ -128,14 +141,14 @@ test('custom types: list with where the files live, invalid files with their err
   await expect(types(page).locator('[data-type="reviewer"]')).toHaveCount(0);
 
   // Delete asks first.
-  await broken.getByRole('button', { name: '删除', exact: true }).click();
+  await broken.getByRole('button', { name: '删除类型 broken', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除类型 broken？' });
-  await expect(confirm).toContainText('会删除文件 broken.md');
+  await expect(confirm).toContainText('删除 broken.md，两个 Harness 都不能再用它。');
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   expect(posts.at(-1)).toEqual({ action: 'delete', name: 'broken' });
   await expect(types(page).locator('[data-type="broken"]')).toHaveCount(0);
-  await section(page).screenshot({ path: test.info().outputPath('types.png') });
+  await typesSection(page).screenshot({ path: test.info().outputPath('types.png') });
 });
 
 test('the type editor and the delete confirmation close on ×, 取消 or Esc while they save: the save finishes behind them and a toast says how it ended', async ({ page }) => {
@@ -183,7 +196,7 @@ test('the type editor and the delete confirmation close on ×, 取消 or Esc whi
   await expect(editor(page)).toHaveCount(0);
 
   // A delete the host refuses, closed with Esc meanwhile: a toast, and the confirmation does not come back.
-  await types(page).locator('[data-type="critic"]').getByRole('button', { name: '删除', exact: true }).click();
+  await types(page).locator('[data-type="critic"]').getByRole('button', { name: '删除类型 critic', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除类型 critic？' });
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeDisabled();
@@ -206,9 +219,9 @@ test('read only (outdated host): types are listed without create, edit or delete
   await expect(types(page).getByRole('button', { name: '编辑' })).toHaveCount(0);
 });
 
-test('a host from before SA3 sends no types: the 子代理 section shows without the list', async ({ page }) => {
+test('a host from before SA3 sends no types: the 子代理 section shows without the types section', async ({ page }) => {
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: { ...snapshot([]), types: undefined } }));
   await openHarness(page);
   await expect(section(page).getByRole('combobox', { name: '子代理模型', exact: true })).toBeVisible();
-  await expect(types(page)).toHaveCount(0);
+  await expect(typesSection(page)).toHaveCount(0);
 });
