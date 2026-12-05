@@ -2,13 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { readPicks } from '@polyforge/shared';
+import type { HarnessPicks } from '@polyforge/shared';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
-import { readPicks } from './harness-options.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
 import { matchesMime } from './images.ts';
-import type { Picks } from './harness-options.ts';
 import { isPermissionProfile } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { contextUsage, usageStats } from './tool-projection.ts';
@@ -22,7 +22,7 @@ export type Session = {
   createdAt: number;
   firstMessage?: string;
   inFlight: boolean;
-  requested?: Picks;
+  requested?: HarnessPicks;
   permissionProfile?: PermissionProfile;
   /** The runtime's last report, kept so an idle session still shows it. */
   contextUsage?: ContextUsage;

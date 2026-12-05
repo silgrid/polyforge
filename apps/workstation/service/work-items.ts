@@ -1,11 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isAbsolute } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { claudeEfforts, piEfforts } from '@polyforge/shared';
 import { count } from './cells.ts';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam } from './data-scope.ts';
 import type { Cell } from './data-scope.ts';
-import { claudeEfforts, piEfforts } from './harness-options.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import { failureReport, readFailure } from './pf-failure.ts';

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { catalogModel, readPicks, sameModel } from '@polyforge/shared';
+import type { Catalog, HarnessPicks } from '@polyforge/shared';
 import { DeliveryRefused } from './adapters/types.ts';
 import type { Adapter, ImageAttachment, PermissionCapability, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
-import { catalogModel, sameModel, selection } from './harness-options.ts';
-import type { Catalog, Picks } from './harness-options.ts';
 import { toolImages } from './history-images.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
@@ -47,6 +47,15 @@ const queuePreviewText = 200;
 const killedExit = /\bexited \((?:SIGKILL|137)\)/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
 const startFailure = () => new HttpError(502, 'Could not start the session runtime.', { accepted: false });
+
+/** A session's model or Effort change: exactly one of the two, valid for the harness (readPicks). */
+function selection(value: unknown, pi: boolean): HarnessPicks {
+  const picks = readPicks(value, pi);
+  if (!picks || Boolean(picks.model) === Boolean(picks.effort)) {
+    throw new HttpError(400, '请选择一个有效的模型或 Effort。', { accepted: false });
+  }
+  return picks;
+}
 
 export class SessionHost {
   private slot?: RuntimeSlot;
@@ -230,7 +239,7 @@ export class SessionHost {
       if (change.effort && !efforts?.includes(change.effort)) {
         throw new HttpError(409, '主机未报告当前模型支持此 Effort。', { accepted: false });
       }
-      const requested: Picks = { ...old, ...change };
+      const requested: HarnessPicks = { ...old, ...change };
       if (selected && old.effort && !selected.efforts?.includes(old.effort)) delete requested.effort;
       const profile = this.session.permissionProfile;
       if (selected && profile && this.adapter.permissionCapability) {

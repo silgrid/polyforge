@@ -1,6 +1,6 @@
-import type { HarnessOptions, HarnessPicks } from './harness-options.ts';
 import type {
-  BindingConflict, BindingError, InitResult, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex,
+  BindingConflict, BindingError, HarnessOptions, HarnessPicks, InitResult, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan,
+  WorkspaceFolders, WorkspaceIndex,
 } from '@polyforge/shared';
 
 export type Harness = 'pi' | 'claude';

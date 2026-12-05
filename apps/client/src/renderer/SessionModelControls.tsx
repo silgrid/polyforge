@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import { sameModel } from '@polyforge/shared';
+import type { CatalogModel, ModelRef } from '@polyforge/shared';
 import type { Harness } from '../shared/contract.ts';
-import type { CatalogModel, ModelRef } from '../shared/harness-options.ts';
-import { sameModel } from '../shared/harness-options.ts';
 import type { useSessionOptions } from './useSessionOptions.ts';
 import './session-model-controls.css';
 

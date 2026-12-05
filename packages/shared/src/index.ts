@@ -1,4 +1,5 @@
 // @polyforge/shared: what the page (apps/client) and the host service (apps/workstation/service) both read, one copy.
 // Isomorphic: no Node API and no browser-only global (test/isomorphic.test.ts), so Vite builds it into the page and
 // esbuild into the station bundle (apps/workstation/bundle/build-station.mjs) from these sources.
+export * from './harness-options.ts';
 export * from './workspaces.ts';
