@@ -10,7 +10,7 @@
 
 import { Claude, Pi } from './candidate.ts';
 import { ContractVersion } from './contract.ts';
-import { sortedStrings } from './gofs.ts';
+import { sortedGo } from '../gostd/text.ts';
 
 /** A JSON Schema object (Go's map[string]any; encoded with sorted keys). */
 export type JSONSchema = { [key: string]: unknown };
@@ -84,7 +84,7 @@ export function candidates(): JSONSchema {
 export function object(keys: ReadonlyMap<string, KeySpec>): JSONSchema {
   const props: JSONSchema = {};
   const required: string[] = [];
-  for (const k of sortedStrings(keys.keys())) {
+  for (const k of sortedGo(keys.keys())) {
     const s = keys.get(k)!;
     const p: JSONSchema = { description: s.type };
     for (const [kk, v] of Object.entries(s.schema ?? {})) p[kk] = v;

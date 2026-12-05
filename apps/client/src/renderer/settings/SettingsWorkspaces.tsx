@@ -298,7 +298,7 @@ function CellBinding({ props, index, workspace, cell, builtin, aihub, readOnly }
       </>}
     {builtin && !down && candidates && !readOnly && onBindWorkspace && <CreateAndBind workspace={workspace}
       taken={new Set([...listed?.map(item => item.name) ?? [], ...bound, ...taken.keys()])} action={creating} done={created}
-      onCreate={name => creating.run(() => createAndBind(name))} />}
+      onCreate={async name => { await creating.run(() => createAndBind(name)); }} />}
     {conflict && <div className="pf-settings-conflict" role="group" aria-label="绑定冲突">
       <Button size="small" disabled={releasing.pending} onClick={releaseAll}>{releasing.pending ? '正在解绑并绑定…' : `从 ${places} 解绑后绑到这里`}</Button>
       <small className="pf-settings-muted">先在 {places} 解除这些项目，再绑到 {workspace.name}；中途失败时项目处于未绑定，可直接重试。</small>

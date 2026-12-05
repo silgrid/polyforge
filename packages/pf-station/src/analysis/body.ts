@@ -2,7 +2,7 @@
 // most 8 MiB read, an empty (whitespace-only) body is the zero value, a malformed one DAEMON-400 "body: <reason>".
 // The reason is pf-core's json.Unmarshal text (contract/gojson.ts), which follows Go's wording for the shapes it knows.
 
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, type GoType } from '@polyforge/pf-core/contract';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError } from '../routes/index.ts';
@@ -12,8 +12,8 @@ export const maxBodyBytes = 8 << 20;
 
 /** Go decodeBody: the body into t, or the DAEMON-400 answer. */
 export function decodeBody<T extends object>(t: GoType<T>, body: Uint8Array): { v: T } | { answer: EngineResponse } {
-  const raw = gotext.decodeGoString(body.length > maxBodyBytes ? body.subarray(0, maxBodyBytes) : body);
-  if (gotext.trimSpace(raw) === '') return { v: {} as T };
+  const raw = gostd.decodeGoString(body.length > maxBodyBytes ? body.subarray(0, maxBodyBytes) : body);
+  if (gostd.trimSpace(raw) === '') return { v: {} as T };
   try {
     return { v: decode(t, raw) };
   } catch (err) {

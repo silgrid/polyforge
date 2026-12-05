@@ -14,9 +14,9 @@
 
 import { yaml_parser_set_input, yaml_parser_initialize } from './apic.ts';
 import { stdDecodeString } from './base64.ts';
-import { parseDuration } from './duration.ts';
+import { parseDuration } from '../gostd/duration.ts';
 import { failf, goPanic, idx } from './errors.ts';
-import { goQuote } from './goquote.ts';
+import { goQuote } from '../gostd/text.ts';
 import { GoTime } from './gotime.ts';
 import {
   AliasNode, copyNode, DocumentNode, DoubleQuotedStyle, FlowStyle, FoldedStyle, indicatedString, isZeroNode,
@@ -25,7 +25,7 @@ import {
 } from './node.ts';
 import { yaml_parser_parse } from './parserc.ts';
 import { binaryTag, mapTag, mergeTag, nullTag, resolve, seqTag, shortTag, strTag } from './resolve.ts';
-import { formatFloatG } from './strconv.ts';
+import { formatFloatG } from '../gostd/strconv.ts';
 import { GENERAL_MAP_TYPE, IFACE_SLICE_TYPE, STRING_MAP_TYPE, y, type YField, type YType } from './types.ts';
 import { GoAnyMap, goKey, GoUint, type GoValue } from './values.ts';
 import {

@@ -79,8 +79,9 @@ test.afterAll(async () => {
 });
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const tab = (page: Page, name: 'AIHub' | '工作空间') =>
-  settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name, exact: true });
+/** AIHub › 连接 and 工作空间, pages of 设置's navigation (dev.30). */
+const tab = (page: Page, name: 'AIHub' | '工作空间') => settings(page).getByRole('navigation', { name: '设置分类' })
+  .getByRole('button', { name: name === 'AIHub' ? '连接' : name, exact: true });
 
 async function openSettings(page: Page) {
   await page.goto(`${base}/app/`);
@@ -89,7 +90,7 @@ async function openSettings(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Polyforge', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true }).click();
 }
 
 test('an engine refused by its configuration: the page opens, Settings says why and fixes it, the engine runs again', async ({ page }) => {
@@ -131,5 +132,5 @@ test('an engine refused by its configuration: the page opens, Settings says why 
 async function openSettingsAgain(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Polyforge', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true }).click();
 }

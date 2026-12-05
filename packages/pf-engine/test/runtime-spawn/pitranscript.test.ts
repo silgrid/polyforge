@@ -13,8 +13,9 @@ import { lutimes, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } fro
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 import {
-  DirRuntimeState, DirSession, formatRFC3339NanoUTC, SpawnJournalFile, type SpawnJournalEntry,
+  DirRuntimeState, DirSession, SpawnJournalFile, type SpawnJournalEntry,
 } from '@polyforge/pf-core/capsule';
+import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import { claudeProjectDirName } from '@polyforge/pf-core/harness';
 import { sessionPathFor } from '../../src/runtime/core/index.ts';
 import { StepAgentSessionsDirName, stepAgentSessionsDir } from '../../src/runtime/spawn/stepagentdir.ts';

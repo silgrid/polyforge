@@ -17,7 +17,8 @@ import { join, resolve } from 'node:path';
 import { decode, encodeLine } from '../src/contract/gojson.ts';
 import { go, type GoType } from '../src/contract/gotype.ts';
 import { ContractErrorType, ContractVersion, type ContractError } from '../src/workflow/contract.ts';
-import { base, clean, compareGo, dir as goDir } from '../src/workflow/gofs.ts';
+import { base, clean, dir as goDir } from '../src/gostd/filepath.ts';
+import { compareGo } from '../src/gostd/text.ts';
 import { load, requiresAcceptance, type Lane } from '../src/workflow/load.ts';
 import { AcceptanceNone, AcceptanceRequired } from '../src/workflow/registry.ts';
 

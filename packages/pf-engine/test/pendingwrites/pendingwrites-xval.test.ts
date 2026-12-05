@@ -20,7 +20,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { go, marshal } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { Line, path, read } from '@polyforge/pf-engine/stepcall';
 import { ExecuteError, drop, execute, type Outcome } from '@polyforge/pf-engine/pendingwrites';
 import { FakeSink } from './fakesink.ts';
@@ -102,13 +102,13 @@ async function tsExecute(dir: string, step: string, round: number, spec: SinkSpe
     err = (e as Error).message;
     outs = e instanceof ExecuteError ? e.outcomes : []; // Go answers the outcomes before the failure with it
   }
-  return { calls: (sink?.calls ?? []).map(gotext.goQuote), outcomes: outs.length === 0 ? null : outs, err };
+  return { calls: (sink?.calls ?? []).map(gostd.goQuote), outcomes: outs.length === 0 ? null : outs, err };
 }
 
 /** The ledger's lines with the `at` of every line past the first n masked (each side stamps its own clock). */
 async function masked(dir: string, n: number): Promise<Buffer> {
   const lines = await read(dir);
-  return gotext.encodeGoString(marshal(go.slice(Line), lines.map((l, i) => (i < n ? l : { ...l, at: '*' }))));
+  return gostd.encodeGoString(marshal(go.slice(Line), lines.map((l, i) => (i < n ? l : { ...l, at: '*' }))));
 }
 
 test('pendingwrites xval: execute and drop equal Go on the same ledgers, both directions', { timeout: 600_000 }, async () => {
@@ -161,7 +161,7 @@ test('pendingwrites xval: execute and drop equal Go on the same ledgers, both di
     // 3. cross: Go reads T, TS reads G; a replay by Go on T and by TS on G
     const reads = runGo(cases.map((c) => ({ op: 'ledger_read', dir: c.tdir })));
     for (const [i, c] of cases.entries()) {
-      assert.ok(gotext.encodeGoString(marshal(go.slice(Line), await read(c.tdir))).equals(unb64(reads[i]!.lines)), `case ${i}: Go's read of the TS-written ledger`);
+      assert.ok(gostd.encodeGoString(marshal(go.slice(Line), await read(c.tdir))).equals(unb64(reads[i]!.lines)), `case ${i}: Go's read of the TS-written ledger`);
     }
     const re = runGo(cases.map((c) => ({ op: 'pending_execute', dir: c.tdir, step: c.step, round: String(c.round), sink: c.sink2 })));
     for (const [i, c] of cases.entries()) {

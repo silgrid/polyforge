@@ -7,7 +7,8 @@
 
 import { protocol } from '@polyforge/pf-core/contract';
 import type { Verb } from '../../kernel/command.ts';
-import { goQuote, padRunes, type Writer } from '../../kernel/flag.ts';
+import { type Writer } from '../../kernel/flag.ts';
+import { goQuote, padRunes } from '@polyforge/pf-core/gostd';
 import { finishOrRaw } from '../../render/index.ts';
 import { paramsView } from './daemon.ts';
 

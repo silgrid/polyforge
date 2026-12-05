@@ -11,7 +11,8 @@
 // on the Cell's own client inside the station.
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { DefaultProfile, gotext } from '@polyforge/pf-core/config';
+import { DefaultProfile } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, cli, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import { answerJSON, type RouteHandler, type RouteRequest } from '../routes/index.ts';
@@ -26,8 +27,8 @@ const DecodeLimit = 8 << 20;
 
 /** Go decodeBody: an empty (all-space) body decodes to nothing (null); a refusal is PfError DAEMON-400 "body: …". */
 function decodeBody<T>(t: GoType<T>, body: Uint8Array): T | null {
-  const text = gotext.decodeGoString(body.length > DecodeLimit ? body.subarray(0, DecodeLimit) : body);
-  if (gotext.trimSpace(text) === '') return null;
+  const text = gostd.decodeGoString(body.length > DecodeLimit ? body.subarray(0, DecodeLimit) : body);
+  if (gostd.trimSpace(text) === '') return null;
   try {
     return decode(t, text);
   } catch (err) {

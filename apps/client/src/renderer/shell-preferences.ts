@@ -1,7 +1,7 @@
 import type { SettingsPreferences } from './settings/types.ts';
 
 type TerminalKey = 'terminalScrollback' | 'terminalCursorStyle' | 'terminalCursorBlink' | 'terminalFont' | 'terminalFontCustom' | 'terminalFontSize';
-/** The Shell panel's terminals (WorkspaceShell.tsx), set under 设置 → 常规 → 使用偏好 → 终端. */
+/** The Shell panel's terminals (WorkspaceShell.tsx), set under 设置 › 界面 › 终端. */
 export type TerminalPreferences = Required<Pick<SettingsPreferences, TerminalKey>>;
 export type TerminalFont = TerminalPreferences['terminalFont'];
 
@@ -13,7 +13,7 @@ export type ShellPreferences = Required<Pick<SettingsPreferences, 'chatFontSize'
 export const scrollbackRange = { min: 1_000, max: 100_000 } as const;
 export const terminalFontSizes = { min: 11, max: 20 } as const;
 /**
- * The preferences set with a slider in 设置 → 常规 (InlineRange), kept as their digits: whole px from min in steps.
+ * The preferences set with a slider in 设置 › 界面 (InlineRange), kept as their digits: whole px from min in steps.
  * 对话字号 is pi-web's (12–24, step 1); 界面字号 is the sidebar title's size (11–18), one for each kind of screen;
  * 窗格最小宽度 spans the presets it replaced, in pi-web's 10 px steps.
  */

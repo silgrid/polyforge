@@ -22,7 +22,7 @@ import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, Inlin
 import { harnesses, installationState } from './SettingsModels.tsx';
 import { HostImageStatus, HostImageValue, useHostImage, useImageJob } from './SettingsHostImage.tsx';
 import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
-import type { SettingsViewProps } from './types.ts';
+import type { SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 import { WorkstationDialog } from './WorkstationDialog.tsx';
 
@@ -31,20 +31,22 @@ const statusTones = { online: 'green', offline: 'red', 'host-mismatch': 'amber',
   Record<WorkstationStatus, string | undefined>;
 
 /**
- * Settings → 常规 → 主机 (plan §7): the shown host with its version, Harness and, in the Mac app, all saved hosts.
+ * Settings › 主机 › 此主机 (plan §7): the shown host with its version, Harness and, in the Mac app, all saved hosts.
  * Without the Mac app's host list only the shown host is listed; an older Mac app says that an update adds the rest.
- * A remote host's name, address and key are edited in place; `focusHost` (a host that refused its saved key) opens on
- * that host with the caret in its key field.
+ * A remote host's name, address and key are edited in place; `target.host` opens on that host, with the caret in its
+ * key field for `focus: 'key'` (a host that refused its saved key); `section: 'image'` at the 「镜像版本」 row.
  */
-export function SettingsWorkstations({ props }: { props: SettingsViewProps }) {
+export function SettingsWorkstations({ props, target = {} }: { props: SettingsViewProps; target?: SettingsTarget }) {
   const hosts = useClientWorkstations();
-  const [selected, setSelected] = useState(props.focusHost);
-  const [askKey, setAskKey] = useState(props.focusHost);
+  const focusHost = target.focus === 'key' ? target.host : undefined;
+  const focusSection = target.section;
+  const [selected, setSelected] = useState(target.host);
+  const [askKey, setAskKey] = useState(focusHost);
   const [adding, setAdding] = useState(false);
   const currentCard = useRef<HTMLElement>(null);
   const currentEdit = useRef<HTMLDivElement>(null);
   const action = useSettingsAction();
-  const { workstation, focusHost, focusSection } = props;
+  const { workstation } = props;
   const local = Boolean(hosts?.current?.local ?? workstation?.local ?? workstation?.address === LOCAL_ORIGIN);
   const image = useHostImage(Boolean(workstation?.connected), local);
   const imageButton = useRef<HTMLButtonElement>(null);
@@ -58,13 +60,6 @@ export function SettingsWorkstations({ props }: { props: SettingsViewProps }) {
   // Entering the page checks every remote host once.
   const refresh = hosts?.refresh;
   useEffect(() => { refresh?.(); }, [Boolean(refresh)]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A key refused while this page is open.
-  useEffect(() => {
-    if (!focusHost) return;
-    setSelected(focusHost);
-    setAskKey(focusHost);
-  }, [focusHost]);
-
   const detail = hosts?.rows?.find(row => row.id === selected && !row.current);
   const shown = hosts?.current;
   const imageJob = useImageJob(shown);

@@ -2,9 +2,9 @@
 // strconv.ParseInt, the signal-0 liveness probe and the live-dispatch gate (Go watchsnap.go pidAlive,
 // stepDispatchLive; query.go holdsWI).
 
-import { join, posix } from 'node:path';
+import { join } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
-import { queryUnescape } from '@polyforge/pf-core/aihub';
+import { queryUnescape } from '@polyforge/pf-core/gostd';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { StateRunning } from '@polyforge/pf-engine/runtime/state';
 import type { WatchCell, WatchFns } from './deps.ts';
@@ -38,25 +38,10 @@ export function queryGet(q: Map<string, string[]>, key: string): string {
   return q.get(key)?.[0] ?? '';
 }
 
-const INT64_MIN = -(1n << 63n);
-const INT64_MAX = (1n << 63n) - 1n;
-
-/** Go strconv.ParseInt(s, 10, 64): a sign, then decimal digits only; null for a syntax or range error. */
-export function parseInt64(s: string): bigint | null {
-  if (!/^[+-]?[0-9]+$/.test(s)) return null;
-  const n = BigInt(s);
-  return n < INT64_MIN || n > INT64_MAX ? null : n;
-}
 
 /** A bigint the wire carries: a number while it is safe, else the bigint itself (gojson encodes either exactly). */
 export function wireInt(n: bigint): number {
   return (n >= BigInt(Number.MIN_SAFE_INTEGER) && n <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(n) : n) as number;
-}
-
-/** Go filepath.Clean on Unix: the lexical normal form, no trailing slash ("" → "."). */
-export function goClean(p: string): string {
-  const n = posix.normalize(p);
-  return n.length > 1 && n.endsWith('/') ? n.slice(0, -1) : n;
 }
 
 /** Go m[key] on a decoded map (a plain object): its own entry only, never an Object.prototype member. */

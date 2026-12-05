@@ -27,7 +27,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodeGoString, encodeGoString, goQuote } from '../src/config/go/text.ts';
+import { decodeGoString, encodeGoString, goQuote } from '../src/gostd/text.ts';
 import {
   LayoutClose, LayoutOpen, ManagedClose, ManagedOpen, cellDir, checkLayout, init, initLayout,
   isRepoClone, layoutBlock, layoutSection, layoutSectionText, notes, oldLayoutItems, readLayoutVersion, repoCloneDir,

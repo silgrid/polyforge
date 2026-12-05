@@ -10,7 +10,7 @@
 // (R2), Models (Y1), Unclassified (Y2), Decisions/DismissDecisions (D1),
 // AnalyzeMessage/PromptMessage (D2), TaskSpawn (D10).
 
-import { pathEscape } from '@polyforge/pf-core/aihub';
+import { pathEscape } from '@polyforge/pf-core/gostd';
 import { cli, decode, go, GoTyped, protocol, type GoType } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { EngineTransport, RawJSON } from '../../kernel/op.ts';

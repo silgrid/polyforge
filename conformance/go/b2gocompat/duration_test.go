@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// The time sections (packages/pf-core/src/config/go/duration.ts):
+// The time sections (packages/pf-core/src/gostd/duration.ts):
 // parse_duration = time.ParseDuration (ns as a decimal string),
 // format_duration = time.Duration.String.
 

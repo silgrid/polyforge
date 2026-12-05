@@ -35,7 +35,7 @@ import {
   ExecDone, ExecDropped, ExecFailed, HubAttrs, HubFile, HubWrapAttrs, KindExec, KindResult, OutcomeOK, VerbHubPrefix,
   append, executions, pendingOps, read, resolveRefs, type AppendOptions, type Line, type Op,
 } from '../stepcall/index.ts';
-import { goQuote } from '../sessionjsonl/goio.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { errorText } from '@polyforge/pf-core/errors';
 
 /** Makes the writes: the station's aihub binding. Each write is idempotent on the hub's side, as the replay relies on. */

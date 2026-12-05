@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { Link, type OutputKind, type Snapshot, type StepDead, clockStart, judge, judgeTask, stalestTool } from '../../src/supervise/index.ts';
 import { frozenGo } from '../frozengo.ts';
 
@@ -36,7 +36,7 @@ interface Scenario {
   ops: Op[];
 }
 
-const q = gotext.goQuote;
+const q = gostd.goQuote;
 /** Go's answer writes the zero time as JSON null; here it is undefined. */
 const inst = (d: Date | undefined): number | null => (d === undefined ? null : d.getTime());
 

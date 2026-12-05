@@ -111,7 +111,7 @@ func encodeVectors(t *testing.T) []byte {
 }
 
 // generated lists every file this package writes: the vector file, and the
-// Go Unicode tables packages/pf-core/src/config/go/text.ts embeds.
+// Go Unicode tables packages/pf-core/src/gostd/text.ts embeds.
 var generated = []struct {
 	path  string
 	build func(t *testing.T) []byte
