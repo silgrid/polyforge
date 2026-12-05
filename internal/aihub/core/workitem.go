@@ -1497,9 +1497,11 @@ func SummaryOf(v WIView, children int) api.WorkItemSummary {
 	}
 	return api.WorkItemSummary{
 		ID: v.ID, Slug: v.Slug, Seq: v.Seq, ProjectName: v.ProjectName, Goal: v.Goal,
-		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID, BundleName: v.BundleName,
+		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID,
+		Reporter: v.Reporter, Assignee: v.Assignee, BundleName: v.BundleName,
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ClosedAt: v.ClosedAt,
-		SessionFingerprint: v.SessionFingerprint, LeaseProjection: v.LeaseProjection,
+		SessionFingerprint: v.SessionFingerprint, SessionMachine: v.SessionMachine,
+		SessionStartedAt: v.SessionStartedAt, LeaseProjection: v.LeaseProjection,
 		WaitingFor: v.WaitingFor, ContentFacts: workflow.ContentFactsOf(content), ChildCount: children,
 	}
 }

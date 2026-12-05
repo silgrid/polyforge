@@ -46,7 +46,7 @@ import {
   type RequestURL,
 } from '../gostd/url.ts';
 import { formatDuration } from '../gostd/duration.ts';
-import { CreateWorkItemRequest, WorkItemEvent, type MemorySearch, type WorkItemFilter } from './types.ts';
+import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type MemorySearch, type WorkItemFilter } from './types.ts';
 
 /** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */
 export const MAX_ANSWER_BYTES = 32 << 20;
@@ -351,12 +351,27 @@ function filterPath(base: string, f: WorkItemFilter): string {
     ['bundle', f.bundle],
     ['parent', f.parent],
     ['after', f.after],
+    ['mine', f.mine],
   ] as const) {
     if (v) q.set(k, v);
   }
   for (const a of f.attrs ?? []) q.add('attr', a);
   if ((f.limit ?? 0) > 0) q.set('limit', String(f.limit));
   return base + '?' + q.encode();
+}
+
+/** The fleet's live view path: its set parameters, sorted; none, no query. */
+function fleetLivePath(f: FleetLiveQuery): string {
+  const q = new GoValues();
+  for (const [k, v] of [
+    ['project', f.project],
+    ['mine', f.mine],
+    ['machine', f.machine],
+  ] as const) {
+    if (v) q.set(k, v);
+  }
+  const enc = q.encode();
+  return '/api/v1/fleet/live' + (enc ? '?' + enc : '');
 }
 
 const WorkItems = go.struct<{ items?: api.WorkItem[] | null }>('aihubclient.items', () => [go.field('items', go.slice(api.WorkItem))]);
@@ -781,6 +796,19 @@ export class AihubClient {
   }
   listMachinesRaw(): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/machines');
+  }
+
+  /**
+   * The fleet's live view (polyforge#286 dev.31): the machines whose last
+   * heartbeat summary AIHub keeps, each with the jobs the caller may read
+   * (an AIHub before it answers CORE-404 — the caller's, never a fallback).
+   */
+  fleetLive(q: FleetLiveQuery): Promise<api.FleetLive> {
+    return this.#typed(api.FleetLive, 'GET', fleetLivePath(q));
+  }
+  /** fleetLive's answer byte for byte (`--json`). */
+  fleetLiveRaw(q: FleetLiveQuery): Promise<Buffer | null> {
+    return this.#raw('GET', fleetLivePath(q));
   }
 
   /** Long-polls the signed holder feed; waitMs > 0 is sent as a Go duration. */

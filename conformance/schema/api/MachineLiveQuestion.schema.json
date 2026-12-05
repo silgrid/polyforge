@@ -1,0 +1,22 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MachineLiveQuestion.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "since": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "since",
+    "summary"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MachineLiveQuestion",
+  "type": "object"
+}

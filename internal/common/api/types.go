@@ -62,13 +62,21 @@ type WorkItemSummary struct {
 	Status      string  `json:"status"`
 	Priority    string  `json:"priority"`
 	ParentID    *string `json:"parent_id"`
-	BundleName  *string `json:"bundle_name"`
-	CreatedAt   string  `json:"created_at"`
-	UpdatedAt   string  `json:"updated_at"`
-	ClosedAt    *string `json:"closed_at"`
+	// Reporter and Assignee (polyforge#286 dev.31) say whose work item it
+	// is — what ?mine= narrows by.
+	Reporter   string  `json:"reporter"`
+	Assignee   *string `json:"assignee"`
+	BundleName *string `json:"bundle_name"`
+	CreatedAt  string  `json:"created_at"`
+	UpdatedAt  string  `json:"updated_at"`
+	ClosedAt   *string `json:"closed_at"`
 	// SessionFingerprint is the public handle of the work item's current
-	// session (omitted without one) — never the secret or its hash.
+	// session (omitted without one) — never the secret or its hash;
+	// SessionMachine and SessionStartedAt (dev.31) are where and since when
+	// that session runs.
 	SessionFingerprint string           `json:"session_fingerprint,omitempty"`
+	SessionMachine     string           `json:"session_machine,omitempty"`
+	SessionStartedAt   string           `json:"session_started_at,omitempty"`
 	LeaseProjection    *LeaseProjection `json:"landing_lock,omitempty"`
 	// WaitingFor is the full list's derived waiting_for: the unfinished
 	// blockers of a queued work item (omitted when it waits on nobody).
@@ -350,6 +358,10 @@ type MachineHeartbeat struct {
 	Role       string          `json:"role,omitempty"`
 	Force      bool            `json:"force,omitempty"`
 	Capability *CapabilityCard `json:"capability,omitempty"`
+	// Live is the station's live summary (fleet.go, polyforge#286 dev.31):
+	// sent only to an AIHub whose heartbeat answer carried
+	// TelemetryVersion; absent = this machine reports none.
+	Live *MachineLive `json:"live,omitempty"`
 }
 
 // MachineHeartbeatResult is the heartbeat answer (the daemon heartbeats
@@ -367,6 +379,9 @@ type MachineHeartbeatResult struct {
 	Superseded         bool   `json:"superseded,omitempty"`
 	SupersededBy       string `json:"superseded_by,omitempty"`
 	InteractiveRefused string `json:"interactive_refused,omitempty"`
+	// TelemetryVersion (fleet.go): this AIHub keeps the live summary a
+	// heartbeat carries; absent (an older AIHub) = send none.
+	TelemetryVersion int `json:"telemetry_version,omitempty"`
 }
 
 // MachineStatus is one GET /api/v1/machines row (admin read face): the

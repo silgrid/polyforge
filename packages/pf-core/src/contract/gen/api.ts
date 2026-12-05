@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 65 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 65;
+/** The 72 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 72;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -218,6 +218,82 @@ export const Error: GoType<Error> = go.struct("api.Error", () => [
   go.field("extra", go.raw, 'omitempty'),
 ]);
 
+/** api.FleetLive (conformance/schema/api/FleetLive.schema.json) */
+export interface FleetLive {
+  as_of: string; // AsOf string
+  mine?: string; // Mine string
+  stale_after_seconds: number; // StaleAfterSeconds int64
+  drop_after_seconds: number; // DropAfterSeconds int64
+  admin_view: boolean; // AdminView bool
+  machines: FleetLiveMachine[] | null; // Machines []api.FleetLiveMachine
+}
+export const FleetLive: GoType<FleetLive> = go.struct("api.FleetLive", () => [
+  go.field("as_of", go.string),
+  go.field("mine", go.string, 'omitempty'),
+  go.field("stale_after_seconds", go.int),
+  go.field("drop_after_seconds", go.int),
+  go.field("admin_view", go.bool),
+  go.field("machines", go.slice(FleetLiveMachine)),
+]);
+
+/** api.FleetLiveJob (conformance/schema/api/FleetLiveJob.schema.json) */
+export interface FleetLiveJob {
+  wi: string; // MachineLiveJob.WI string
+  state: string; // MachineLiveJob.State string
+  step?: string; // MachineLiveJob.Step string
+  round?: number; // MachineLiveJob.Round int
+  spawn_n?: number; // MachineLiveJob.SpawnN int
+  harness?: string; // MachineLiveJob.Harness string
+  model?: string; // MachineLiveJob.Model string
+  effort?: string; // MachineLiveJob.Effort string
+  step_started_at?: string; // MachineLiveJob.StepStartedAt string
+  throttled: boolean; // MachineLiveJob.Throttled bool
+  context_pct?: number | null; // MachineLiveJob.ContextPct *float64
+  question?: MachineLiveQuestion | null; // MachineLiveJob.Question *api.MachineLiveQuestion
+  project: string; // Project string
+  slug: string; // Slug string
+}
+export const FleetLiveJob: GoType<FleetLiveJob> = go.struct("api.FleetLiveJob", () => [
+  go.field("wi", go.string),
+  go.field("state", go.string),
+  go.field("step", go.string, 'omitempty'),
+  go.field("round", go.int, 'omitempty'),
+  go.field("spawn_n", go.int, 'omitempty'),
+  go.field("harness", go.string, 'omitempty'),
+  go.field("model", go.string, 'omitempty'),
+  go.field("effort", go.string, 'omitempty'),
+  go.field("step_started_at", go.string, 'omitempty'),
+  go.field("throttled", go.bool),
+  go.field("context_pct", go.ptr(go.float64), 'omitempty'),
+  go.field("question", go.ptr(MachineLiveQuestion), 'omitempty'),
+  go.field("project", go.string),
+  go.field("slug", go.string),
+]);
+
+/** api.FleetLiveMachine (conformance/schema/api/FleetLiveMachine.schema.json) */
+export interface FleetLiveMachine {
+  machine_id: string; // MachineID string
+  operator_id?: string; // OperatorID string
+  received_at: string; // ReceivedAt string
+  as_of: string; // AsOf string
+  age_seconds: number; // AgeSeconds int64
+  stale: boolean; // Stale bool
+  slots?: MachineLiveSlots | null; // Slots *api.MachineLiveSlots
+  drain?: string; // Drain string
+  jobs: FleetLiveJob[] | null; // Jobs []api.FleetLiveJob
+}
+export const FleetLiveMachine: GoType<FleetLiveMachine> = go.struct("api.FleetLiveMachine", () => [
+  go.field("machine_id", go.string),
+  go.field("operator_id", go.string, 'omitempty'),
+  go.field("received_at", go.string),
+  go.field("as_of", go.string),
+  go.field("age_seconds", go.int),
+  go.field("stale", go.bool),
+  go.field("slots", go.ptr(MachineLiveSlots), 'omitempty'),
+  go.field("drain", go.string, 'omitempty'),
+  go.field("jobs", go.slice(FleetLiveJob)),
+]);
+
 /** api.ForceEndSessionRequest (conformance/schema/api/ForceEndSessionRequest.schema.json) */
 export interface ForceEndSessionRequest {
   reason: string; // Reason string
@@ -359,6 +435,7 @@ export interface MachineHeartbeat {
   role?: string; // Role string
   force?: boolean; // Force bool
   capability?: CapabilityCard | null; // Capability *api.CapabilityCard
+  live?: MachineLive | null; // Live *api.MachineLive
 }
 export const MachineHeartbeat: GoType<MachineHeartbeat> = go.struct("api.MachineHeartbeat", () => [
   go.field("machine_id", go.string),
@@ -370,6 +447,7 @@ export const MachineHeartbeat: GoType<MachineHeartbeat> = go.struct("api.Machine
   go.field("role", go.string, 'omitempty'),
   go.field("force", go.bool, 'omitempty'),
   go.field("capability", go.ptr(CapabilityCard), 'omitempty'),
+  go.field("live", go.ptr(MachineLive), 'omitempty'),
 ]);
 
 /** api.MachineHeartbeatResult (conformance/schema/api/MachineHeartbeatResult.schema.json) */
@@ -383,6 +461,7 @@ export interface MachineHeartbeatResult {
   superseded?: boolean; // Superseded bool
   superseded_by?: string; // SupersededBy string
   interactive_refused?: string; // InteractiveRefused string
+  telemetry_version?: number; // TelemetryVersion int
 }
 export const MachineHeartbeatResult: GoType<MachineHeartbeatResult> = go.struct("api.MachineHeartbeatResult", () => [
   go.field("registered", go.bool),
@@ -394,6 +473,7 @@ export const MachineHeartbeatResult: GoType<MachineHeartbeatResult> = go.struct(
   go.field("superseded", go.bool, 'omitempty'),
   go.field("superseded_by", go.string, 'omitempty'),
   go.field("interactive_refused", go.string, 'omitempty'),
+  go.field("telemetry_version", go.int, 'omitempty'),
 ]);
 
 /** api.MachineInbox (conformance/schema/api/MachineInbox.schema.json) */
@@ -404,6 +484,78 @@ export interface MachineInbox {
 export const MachineInbox: GoType<MachineInbox> = go.struct("api.MachineInbox", () => [
   go.field("queries", go.slice(MachineQuery)),
   go.field("messages", go.slice(Message)),
+]);
+
+/** api.MachineLive (conformance/schema/api/MachineLive.schema.json) */
+export interface MachineLive {
+  as_of: string; // AsOf string
+  slots: MachineLiveSlots; // Slots api.MachineLiveSlots
+  drain: string; // Drain string
+  jobs: MachineLiveJob[] | null; // Jobs []api.MachineLiveJob
+}
+export const MachineLive: GoType<MachineLive> = go.struct("api.MachineLive", () => [
+  go.field("as_of", go.string),
+  go.field("slots", MachineLiveSlots),
+  go.field("drain", go.string),
+  go.field("jobs", go.slice(MachineLiveJob)),
+]);
+
+/** api.MachineLiveJob (conformance/schema/api/MachineLiveJob.schema.json) */
+export interface MachineLiveJob {
+  wi: string; // WI string
+  state: string; // State string
+  step?: string; // Step string
+  round?: number; // Round int
+  spawn_n?: number; // SpawnN int
+  harness?: string; // Harness string
+  model?: string; // Model string
+  effort?: string; // Effort string
+  step_started_at?: string; // StepStartedAt string
+  throttled: boolean; // Throttled bool
+  context_pct?: number | null; // ContextPct *float64
+  question?: MachineLiveQuestion | null; // Question *api.MachineLiveQuestion
+}
+export const MachineLiveJob: GoType<MachineLiveJob> = go.struct("api.MachineLiveJob", () => [
+  go.field("wi", go.string),
+  go.field("state", go.string),
+  go.field("step", go.string, 'omitempty'),
+  go.field("round", go.int, 'omitempty'),
+  go.field("spawn_n", go.int, 'omitempty'),
+  go.field("harness", go.string, 'omitempty'),
+  go.field("model", go.string, 'omitempty'),
+  go.field("effort", go.string, 'omitempty'),
+  go.field("step_started_at", go.string, 'omitempty'),
+  go.field("throttled", go.bool),
+  go.field("context_pct", go.ptr(go.float64), 'omitempty'),
+  go.field("question", go.ptr(MachineLiveQuestion), 'omitempty'),
+]);
+
+/** api.MachineLiveQuestion (conformance/schema/api/MachineLiveQuestion.schema.json) */
+export interface MachineLiveQuestion {
+  id: string; // ID string
+  since: string; // Since string
+  summary: string; // Summary string
+}
+export const MachineLiveQuestion: GoType<MachineLiveQuestion> = go.struct("api.MachineLiveQuestion", () => [
+  go.field("id", go.string),
+  go.field("since", go.string),
+  go.field("summary", go.string),
+]);
+
+/** api.MachineLiveSlots (conformance/schema/api/MachineLiveSlots.schema.json) */
+export interface MachineLiveSlots {
+  max: number; // Max int
+  busy: number; // Busy int
+  pending: number; // Pending int
+  tasks_max: number; // TasksMax int
+  tasks_busy: number; // TasksBusy int
+}
+export const MachineLiveSlots: GoType<MachineLiveSlots> = go.struct("api.MachineLiveSlots", () => [
+  go.field("max", go.int),
+  go.field("busy", go.int),
+  go.field("pending", go.int),
+  go.field("tasks_max", go.int),
+  go.field("tasks_busy", go.int),
 ]);
 
 /** api.MachineQuery (conformance/schema/api/MachineQuery.schema.json) */
@@ -964,11 +1116,15 @@ export interface WorkItemSummary {
   status: string; // Status string
   priority: string; // Priority string
   parent_id: string | null; // ParentID *string
+  reporter: string; // Reporter string
+  assignee: string | null; // Assignee *string
   bundle_name: string | null; // BundleName *string
   created_at: string; // CreatedAt string
   updated_at: string; // UpdatedAt string
   closed_at: string | null; // ClosedAt *string
   session_fingerprint?: string; // SessionFingerprint string
+  session_machine?: string; // SessionMachine string
+  session_started_at?: string; // SessionStartedAt string
   landing_lock?: LeaseProjection | null; // LeaseProjection *api.LeaseProjection
   waiting_for?: WaitingBlocker[] | null; // WaitingFor []api.WaitingBlocker
   content_facts: ContentFacts; // ContentFacts api.ContentFacts
@@ -983,11 +1139,15 @@ export const WorkItemSummary: GoType<WorkItemSummary> = go.struct("api.WorkItemS
   go.field("status", go.string),
   go.field("priority", go.string),
   go.field("parent_id", go.ptr(go.string)),
+  go.field("reporter", go.string),
+  go.field("assignee", go.ptr(go.string)),
   go.field("bundle_name", go.ptr(go.string)),
   go.field("created_at", go.string),
   go.field("updated_at", go.string),
   go.field("closed_at", go.ptr(go.string)),
   go.field("session_fingerprint", go.string, 'omitempty'),
+  go.field("session_machine", go.string, 'omitempty'),
+  go.field("session_started_at", go.string, 'omitempty'),
   go.field("landing_lock", go.ptr(LeaseProjection), 'omitempty'),
   go.field("waiting_for", go.slice(WaitingBlocker), 'omitempty'),
   go.field("content_facts", ContentFacts),
