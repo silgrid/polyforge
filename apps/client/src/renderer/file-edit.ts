@@ -5,9 +5,6 @@ import { useSyncExternalStore } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { fetchWithLogin } from './host-login.ts';
 
-/** The host's edit cap (files.ts maxEditBytes): the preview cap, so an editable file came whole. */
-export const maxEditBytes = 256 * 1024;
-
 export type LineEnding = 'lf' | 'crlf';
 
 /** What an edit starts from: the file's text with LF line breaks (a textarea's own), its version, its line ending. */

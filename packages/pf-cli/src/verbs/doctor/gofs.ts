@@ -7,6 +7,7 @@
 
 import { lstatSync, readdirSync, type Dirent, type Stats } from 'node:fs';
 import { join } from 'node:path';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** glibc strerror texts Go's syscall.Errno.Error() answers on linux. */
 const STRERROR: Record<string, string> = {
@@ -45,7 +46,7 @@ export function isNotExist(err: unknown): boolean {
 export function strerror(err: unknown): string {
   const text = STRERROR[errnoCode(err)];
   if (text !== undefined) return text;
-  return err instanceof Error ? err.message : String(err);
+  return errorText(err);
 }
 
 /** An Error whose message is Go's *fs.PathError text; code kept for os.IsNotExist. */

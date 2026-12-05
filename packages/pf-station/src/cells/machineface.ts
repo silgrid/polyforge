@@ -115,12 +115,3 @@ export function faceStatus(core: CellCore): Record<string, unknown> {
   };
 }
 
-/** Go faceAvailable (E3 WatchCell.faceAvailable). */
-export function faceAvailable(core: CellCore): boolean {
-  return core.face.available;
-}
-
-/** Go faceRole. */
-export function faceRole(core: CellCore): string {
-  return core.face.role;
-}

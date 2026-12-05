@@ -6,7 +6,7 @@ import test from 'node:test';
 import { bridgeError, MigrationError, relayAnswer, settleBridge } from '../src/renderer/migration/migration-api.ts';
 import type { MigrationJob } from '../src/renderer/migration/migration-api.ts';
 import {
-  bytes, duration, failureText, madeJob, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
+  bytes, duration, failureText, kitFailureText, madeJob, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
 } from '../src/renderer/migration/migration-model.ts';
 import { MIGRATION_COPY as copy } from '../src/shared/migration-copy.ts';
 
@@ -106,6 +106,23 @@ test('a refusal reads as the design\'s sentence for its code, else the host\'s o
   assert.equal(failureText(failure(0, 'key-rejected'), at), copy.failure.keyRejected('gpu-01'));
   assert.equal(failureText(failure(409, 'conflict', { error: '这个工作空间里已有另一个包的导入目录。' }), at), '这个工作空间里已有另一个包的导入目录。');
   assert.equal(failureText(new Error('boom'), at), 'boom');
+});
+
+test('「把导出工具装进这个容器」 refused: a host without the route (dev.29) says so; a stopped container; the script\'s failure points to the download', () => {
+  const at = { name: 'gpu-01', address: '10.0.0.5', port: 22 };
+  // dev.29's station answers a path it does not know with a bare 404: every refusal of the route itself names its code.
+  assert.equal(kitFailureText(new MigrationError(404, 'Not found.', undefined, { error: 'Not found.' }), at), copy.kit.unsupported('gpu-01'));
+  assert.equal(copy.kit.unsupported('gpu-01'), '目标主机 gpu-01 的版本还不支持直接装进容器，请用 ① 的「下载导出工具」。');
+  assert.equal(kitFailureText(new MigrationError(404, '主机上没有这个迁移任务。', 'not-found'), at), '主机上没有这个迁移任务。');
+  assert.equal(kitFailureText(new MigrationError(404, 'x', 'kit-missing'), at), copy.export.missing);
+  assert.equal(kitFailureText(new MigrationError(409, 'x', 'container-stopped'), at), copy.kit.stopped);
+  assert.equal(kitFailureText(new MigrationError(502, '装不进这个容器：tar: not found', 'install-failed'), at),
+    '装不进这个容器：tar: not found。可以改用 ① 的「下载导出工具」。');
+  // The Mac app's own failures, through bridgeError.
+  assert.equal(kitFailureText(bridgeError({ ok: false, code: 'install-failed', detail: 'mkdir: Permission denied' }, 'gpu-01'), at),
+    '装不进这个容器：mkdir: Permission denied。可以改用 ① 的「下载导出工具」。');
+  assert.equal(kitFailureText(bridgeError({ ok: false, code: 'container-stopped' }, 'gpu-01'), at), copy.kit.stopped);
+  assert.equal(kitFailureText(new MigrationError(502, 'x', 'unreachable'), at), copy.source.unreachable('10.0.0.5', 22));
 });
 
 test('a mac-local job the host made while the main process gave up waiting is found again by its source and workspace', () => {

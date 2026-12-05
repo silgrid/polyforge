@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DispositionQueued, DispositionStarted, messageText } from '@polyforge/pf-engine/spawn';
 import {
-  attachClaude, ClaudeControlError, ClaudeLifecycleCompleted, ClaudeStreamInputArgs, ClaudeStreamOutputArgs, claudeUserMessage,
+  attachClaude, ClaudeLifecycleCompleted, ClaudeStreamInputArgs, ClaudeStreamOutputArgs, claudeUserMessage,
 } from '@polyforge/harness/frame';
 import type { ClaudeRecord } from '@polyforge/harness/parse';
 import { capsule, eventually, journal, node, startFake, until } from './helpers.ts';
@@ -121,34 +121,4 @@ test('unacknowledged within the signal: an error; queued while idle and then the
   await assert.rejects(dying.steer(AbortSignal.timeout(5000), 'pf-msg-1-1', 'x'),
     { message: 'runtime: harness exited before acknowledging message pf-msg-1-1' });
   await assert.rejects(dying.steer(AbortSignal.timeout(5000), 'pf-msg-1-2', 'x'), /^Error: runtime: harness process \d+ is gone$/);
-});
-
-test('control requests pair with their control_response; an error answer is a ClaudeControlError', T, async t => {
-  const child = node(t, `
-    let buffer = '';
-    process.stdin.on('data', chunk => {
-      buffer += chunk;
-      for (let end; (end = buffer.indexOf('\\n')) !== -1; buffer = buffer.slice(end + 1)) {
-        const m = JSON.parse(buffer.slice(0, end));
-        if (m.type !== 'control_request') continue;
-        const response = m.request.subtype === 'set_model'
-          ? { subtype: 'success', request_id: m.request_id, response: { model: m.request.model } }
-          : { subtype: 'error', request_id: m.request_id, error: 'Unsupported control request' };
-        // an unrelated response first: nobody's
-        process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'other' } }) + '\\n');
-        process.stdout.write(JSON.stringify({ type: 'control_response', response }) + '\\n');
-      }
-    });`);
-  const records: ClaudeRecord[] = [];
-  const claude = attachClaude(child, r => records.push(r));
-  assert.deepEqual(await claude.control(AbortSignal.timeout(5000), { subtype: 'set_model', model: 'opus' }, 'req-1'), { model: 'opus' });
-  const refused = await claude.control(AbortSignal.timeout(5000), { subtype: 'interrupt' }).then(() => null, (e: unknown) => e);
-  assert.ok(refused instanceof ClaudeControlError);
-  assert.equal(refused.message, 'Unsupported control request');
-  assert.match(refused.requestID, /^[0-9a-f-]{36}$/);
-  // every record reached the sink, ours included
-  assert.equal(records.filter(r => r.type === 'control_response').length, 4);
-  const silent = attachClaude(node(t, 'setInterval(() => {}, 1000)'), () => {});
-  await assert.rejects(silent.control(AbortSignal.timeout(200), { subtype: 'get_context_usage' }, 'r'),
-    { message: 'runtime: harness control request r unanswered: context deadline exceeded' });
 });

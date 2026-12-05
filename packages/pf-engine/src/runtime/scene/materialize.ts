@@ -21,13 +21,13 @@ import * as path from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { DirWorkflows } from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, decode, go, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import {
   CodeContractMissing, CodeContractVersion, ContractVersion, SharedDir, asLoadError, contentHash, lanePresent, load,
   loadLane, renderDefinition, type Step,
 } from '@polyforge/pf-core/workflow';
 import { nowStamp, type JobCore, type RuntimeCore, type laneStage } from '../state/index.ts';
-import { byteCompare, errText, logf, mkdirAll, readFile, removeAll, SkipDir, walk } from './goutil.ts';
+import { byteCompare, logf, mkdirAll, readFile, removeAll, SkipDir, walk } from './goutil.ts';
 import type { SceneHost } from './host.ts';
 import { dirExists } from './scene.ts';
 
@@ -235,7 +235,7 @@ export async function stageCheckedLane(r: RuntimeCore, host: SceneHost, wi: stri
   await host.checkBundle(wi, project, bundle);
   if (bundle === '' || (r.cfg.workflowsDir ?? '') === '') return null;
   const refuse = (err: unknown): PfError => new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
-    `the workflow bundle of ${wi} refused the claim before it was made (the work item stays queued): ${errText(err)}`, undefined, { cause: err });
+    `the workflow bundle of ${wi} refused the claim before it was made (the work item stays queued): ${errorText(err)}`, undefined, { cause: err });
   let st: laneStage;
   try {
     st = await stageLane(host, project, bundle);

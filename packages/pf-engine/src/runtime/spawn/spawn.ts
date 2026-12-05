@@ -18,7 +18,7 @@ import type { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { StderrDrainMs, attachPi, type ClaudeFrames, type PiFrames, type Stdio } from '@polyforge/harness/frame';
 import { createPiSelfCheck, type PiSelfCheck } from '@polyforge/harness/picompat';
-import { PfError, WrappedError, asError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, asError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import {
   StderrIncompleteNote, messageText, piSubagents,
@@ -144,7 +144,7 @@ export class PiSpawner implements Spawner {
     try {
       enabled = piSubagents(p.params ?? null);
     } catch (err) {
-      throw new PiDispatchError({ kind: PiReasonInvalidParam, detail: errText(err), cause: err });
+      throw new PiDispatchError({ kind: PiReasonInvalidParam, detail: errorText(err), cause: err });
     }
     if (!enabled) {
       if (cfg.dataDir) await refreshStepAgentDir(cfg);
@@ -160,14 +160,14 @@ export class PiSpawner implements Spawner {
     try {
       await refreshStepAgentDir(cfg);
     } catch (err) {
-      throw new PiDispatchError({ kind: PiReasonResources, detail: 'embedded resource validation failed: ' + errText(err), stage: 'resources', cause: err });
+      throw new PiDispatchError({ kind: PiReasonResources, detail: 'embedded resource validation failed: ' + errorText(err), stage: 'resources', cause: err });
     }
     const dir = stepAgentDir(cfg);
     try {
       await validateEmbeddedStepAgentDir(dir);
     } catch (err) {
       if (asError(err, PiDispatchError) !== null) throw err;
-      throw new PiDispatchError({ kind: PiReasonResources, detail: 'embedded resource validation failed: ' + errText(err), target: dir, stage: 'resources', cause: err });
+      throw new PiDispatchError({ kind: PiReasonResources, detail: 'embedded resource validation failed: ' + errorText(err), target: dir, stage: 'resources', cause: err });
     }
     await this.#validatePiCompatibility(signal, dir);
     return { piSubagents: true };
@@ -402,7 +402,7 @@ export async function injectionFailed(d: Derivation<Stdio>, err: unknown): Promi
   timer.abort();
   const info = d.frames.exitInfo();
   const note = info.stderrIncomplete ? ' [' + StderrIncompleteNote + ']' : '';
-  const prefix = 'runtime: initial prompt injection failed (process torn down): ' + errText(err);
+  const prefix = 'runtime: initial prompt injection failed (process torn down): ' + errorText(err);
   const text = info.stderrTail !== '' ? `${prefix}; harness stderr: ${info.stderrTail}${note}` : prefix + note;
   return new PfError('', text, undefined, { cause: err });
 }
@@ -413,11 +413,6 @@ export async function injectionFailed(d: Derivation<Stdio>, err: unknown): Promi
  */
 export function messageCommandID(spawnN: number, n: number): string {
   return `pf-msg-${spawnN}-${n}`;
-}
-
-/** An error's text as Go's %v renders it. */
-export function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /**

@@ -18,14 +18,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { CapsuleJSON, DirRepos, Identity } from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, decode, type api } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import {
   CarrierAlerts, EventTaskWIPNotApplied, eventDetail, fetchTaskRef, fetchTaskWIP, isTransientRemoteFailure,
   snapshotTaskRepos, taskRefName, taskWIPRefName, type Opts,
 } from '../../gitops/index.ts';
 import { command, env as taskrepoEnv } from '../../taskrepo/index.ts';
 import type { JobCore, RuntimeCore } from '../state/index.ts';
-import { byteCompare, durationText, errText, fields, goQuote, logf, removeAll, sleep, trimSpace } from './goutil.ts';
+import { byteCompare, durationText, fields, goQuote, logf, removeAll, sleep, trimSpace } from './goutil.ts';
 
 /** Test seams (Go's package variables): not part of the frozen surface. */
 export const reposSeams = {
@@ -65,7 +65,7 @@ export async function cloneTaskRepos(r: RuntimeCore, signal: AbortSignal | null,
       local = res.store;
       if (res.err !== null) {
         throw new PfError(ERROR_CODES.ErrDaemonSpawnFail,
-          `task_repo_restore_failed: snapshotting the task repos of the sealed scene ${j.sealedScene} failed: ${errText(res.err)} (the scene is kept; fix the cause and resume)`);
+          `task_repo_restore_failed: snapshotting the task repos of the sealed scene ${j.sealedScene} failed: ${errorText(res.err)} (the scene is kept; fix the cause and resume)`);
       }
       store = { ...j.git, remoteURL: local, username: '', secret: '' };
     }
@@ -76,7 +76,7 @@ export async function cloneTaskRepos(r: RuntimeCore, signal: AbortSignal | null,
       try {
         await gitClone(signal, pr.url, dir);
       } catch (err) {
-        throw repoCloneErr(j.wi, pr, `clone failed: ${errText(err)}`);
+        throw repoCloneErr(j.wi, pr, `clone failed: ${errorText(err)}`);
       }
       // The fixed target branch (targetbranch.go): the fresh clone moves onto it before anything reads the tree.
       if (j.targetBranch !== '') {
@@ -84,7 +84,7 @@ export async function cloneTaskRepos(r: RuntimeCore, signal: AbortSignal | null,
           await checkoutTargetBranch(signal, j, dir);
         } catch (err) {
           await removeAll(dir).catch(() => {});
-          throw repoCloneErr(j.wi, pr, `the fixed target branch ${j.targetBranch} could not be checked out: ${errText(err)}`);
+          throw repoCloneErr(j.wi, pr, `the fixed target branch ${j.targetBranch} could not be checked out: ${errorText(err)}`);
         }
       }
       // A clone of a history-less remote has no HEAD: the baseline is then empty, which is honest.
@@ -92,7 +92,7 @@ export async function cloneTaskRepos(r: RuntimeCore, signal: AbortSignal | null,
       try {
         sha = await gitHeadSHA(signal, dir);
       } catch (err) {
-        logf(`runtime: ${j.wi}: repo ${pr.name}: fresh clone has no HEAD (empty remote?): ${errText(err)}`);
+        logf(`runtime: ${j.wi}: repo ${pr.name}: fresh clone has no HEAD (empty remote?): ${errorText(err)}`);
       }
       // Durability lane (polyforge#108): a carrier that exists but cannot be restored FAILS the claim and the
       // half-restored clone is removed so a retry re-clones it cleanly.
@@ -101,7 +101,7 @@ export async function cloneTaskRepos(r: RuntimeCore, signal: AbortSignal | null,
         restored = await restoreTaskRepoState(r, signal, j, store, pr.name, dir);
       } catch (err) {
         await removeAll(dir).catch(() => {});
-        throw repoCloneErr(j.wi, pr, `task_repo_restore_failed: ${errText(err)} (the WI's commits are safe on ${taskRefName(pr.name)} at aihub; fix the cause and resume)`);
+        throw repoCloneErr(j.wi, pr, `task_repo_restore_failed: ${errorText(err)} (the WI's commits are safe on ${taskRefName(pr.name)} at aihub; fix the cause and resume)`);
       }
       if (restored !== '') sha = restored;
       // The previous session's uncommitted work (polyforge#167): checked out on top, never committed.
@@ -173,7 +173,7 @@ export async function restoreTaskRepoState(r: RuntimeCore, signal: AbortSignal |
   // a hub blip must not park the work item blocked: a transient failure is retried with backoff; a refusal fails at once
   const base = reposSeams.carrierFetchBackoffMs;
   for (let wait = base; err !== null && isTransientRemoteFailure(err) && wait <= 4 * base; wait *= 2) {
-    logf(`runtime: ${j.wi}: repo ${name}: carrier ${ref} fetch failed, retrying in ${durationText(wait)}: ${errText(err)}`);
+    logf(`runtime: ${j.wi}: repo ${name}: carrier ${ref} fetch failed, retrying in ${durationText(wait)}: ${errorText(err)}`);
     if (!(await sleep(wait, signal))) throw new WrappedError(`carrier ${ref} fetch failed: `, err);
     await fetch();
   }
@@ -228,7 +228,7 @@ async function restoreTaskWIP(r: RuntimeCore, signal: AbortSignal | null, j: Job
   try {
     wip = await fetchTaskWIP(signal, store, dir, name);
   } catch (err) {
-    notApplied('fetch failed: ' + errText(err));
+    notApplied('fetch failed: ' + errorText(err));
     return;
   }
   if (wip === '') return; // no uncommitted work was saved
@@ -246,7 +246,7 @@ async function restoreTaskWIP(r: RuntimeCore, signal: AbortSignal | null, j: Job
   try {
     await checkoutWIPTree(signal, dir, head, wip);
   } catch (e) {
-    notApplied('checkout failed: ' + errText(e), { wip });
+    notApplied('checkout failed: ' + errorText(e), { wip });
     return;
   }
   logf(`runtime: ${j.wi}: repo ${name}: restored the previous session's uncommitted work from ${ref} (${wip}) onto ${head}`);
@@ -303,7 +303,7 @@ async function checkoutTargetBranch(signal: AbortSignal | null, j: JobCore, dir:
         return; // the remote's branch wins
       }
     }
-    throw new Error(`push failed: ${errText(perr)} (and the origin carries no readable branch ${name})`, { cause: perr });
+    throw new Error(`push failed: ${errorText(perr)} (and the origin carries no readable branch ${name})`, { cause: perr });
   }
 }
 

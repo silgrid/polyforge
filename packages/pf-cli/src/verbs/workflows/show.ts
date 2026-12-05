@@ -17,10 +17,11 @@ import {
 import { dirname, join } from 'node:path';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import {
-  builtinLanesRoot, cwdWorkspace, emitJSON, errText, goAbs, isDir, laneFiles, LaneFileT, loadLaneDir, nonNil, onlyFlags, S, stringFlag, strs, Wrapped,
+  builtinLanesRoot, cwdWorkspace, emitJSON, goAbs, isDir, laneFiles, LaneFileT, loadLaneDir, nonNil, onlyFlags, S, stringFlag, strs, Wrapped,
   type JudgedLane, type LaneFile,
 } from './common.ts';
 import { bareStep, EffectiveChainT, fillEffective, StepParamT, type EffectiveChain, type StepParam, type WorkflowBundle } from './list.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 export interface ShowProof {
   result: string;
@@ -160,14 +161,14 @@ export async function workflowsShow(input: WorkflowsShowInput): Promise<ShowDoc>
   try {
     doc.files = laneFiles(sl.dir);
   } catch (e) {
-    throw new Wrapped(`the lane ${sl.dir} is unreadable: ${errText(e)}`, e);
+    throw new Wrapped(`the lane ${sl.dir} is unreadable: ${errorText(e)}`, e);
   }
   let catalog: Catalog;
   try {
     catalog = loadFileConfig(input.hostConfigPath).stepTiers;
   } catch (e) {
     // the Host [step_tiers] catalog is a level of every chain: a Host file that does not load leaves the chains unknown
-    doc.reason = errText(e);
+    doc.reason = errorText(e);
     return doc;
   }
   (resolveSteps(sl.name, sl.lane, null, '', null, catalog) ?? []).forEach((r, i) => {
@@ -178,7 +179,7 @@ export async function workflowsShow(input: WorkflowsShowInput): Promise<ShowDoc>
     try {
       cfg = loadWorkspaceYAML(doc.workspace);
     } catch (e) {
-      doc.reason = errText(e);
+      doc.reason = errorText(e);
       return doc;
     }
     fillShowEffective(doc, sl.name, sl.lane, cfg, catalog);
@@ -304,7 +305,7 @@ export async function runWorkflowsShow(cli: CliContext, fs: FlagSet, args: strin
       roots: { builtinRoot: () => builtinLanesRoot(factsCtx), loadLaneDir: (abs) => loadLaneDir(factsCtx, abs) },
     });
   } catch (e) {
-    throw new Wrapped(`workflows show: ${errText(e)}`, e);
+    throw new Wrapped(`workflows show: ${errorText(e)}`, e);
   }
   emitJSON(cli, ShowDocT, doc);
 }

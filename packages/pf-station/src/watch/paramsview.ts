@@ -17,7 +17,7 @@ import { capsule, type config } from '@polyforge/pf-core';
 import { stepParamSources } from '@polyforge/pf-core/config';
 import { marshal, protocol, type api } from '@polyforge/pf-core/contract';
 import { OverridePostureQueued, mergedStepOverrides } from '@polyforge/pf-engine/runtime/state';
-import { answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
+import { answerJSON, type RouteHandler } from '../routes/index.ts';
 import { overrideSource, type OverrideScene } from '../jobs/index.ts';
 import { contextOf, type WatchCtx, type WatchDeps } from './deps.ts';
 
@@ -29,11 +29,7 @@ export function paramsViewRoute(deps: WatchDeps): RouteHandler {
     const ctx = contextOf(deps, req.cell);
     let [wi, item] = await ctx.fns.resolveWI(ctx.cell, req.params.wi!);
     if (wi === '') wi = req.params.wi!;
-    try {
-      return answerJSON(200, marshal(protocol.ParamsView, await paramsView(ctx, wi, item)));
-    } catch (e) {
-      return answerErrorOf(e);
-    }
+    return answerJSON(200, marshal(protocol.ParamsView, await paramsView(ctx, wi, item)));
   };
 }
 

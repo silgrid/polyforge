@@ -90,11 +90,11 @@ export async function resumePaused(engine: EngineTransport, wi: string, user: st
   }
 }
 
-/** Go Answer: the owner's words to the current step agent; the answerer rides X-PF-User; a wake carries the origin. */
+/** Go Answer: the owner's words to the current step agent; the answerer rides the body; a wake carries the origin. */
 export function answerRoute(engine: EngineTransport, wi: string, payload: AnswerPayload, user: string): Promise<RawJSON> {
   const p: AnswerPayload = { ...payload };
   if ((p.wake ?? '') !== '' && !p.origin && user !== '') p.origin = { owner: user };
-  return callEngine(engine, 'POST', job(wi, 'answer'), { body: new GoTyped(AnswerPayload, p), header: { 'X-PF-User': p.answered_by } });
+  return callEngine(engine, 'POST', job(wi, 'answer'), { body: new GoTyped(AnswerPayload, p) });
 }
 
 /** Go OverrideView: one work item's per-step overlay. */
@@ -102,9 +102,9 @@ export function overrideView(engine: EngineTransport, wi: string): Promise<RawJS
   return callEngine(engine, 'GET', job(wi, 'overrides'));
 }
 
-/** Go OverrideWrite: one overlay change; the operator rides the body and X-PF-User. */
+/** Go OverrideWrite: one overlay change; the operator rides the body. */
 export function overrideWrite(engine: EngineTransport, wi: string, req: protocol.OverrideWriteRequest): Promise<RawJSON> {
-  return callEngine(engine, 'POST', job(wi, 'overrides'), { body: new GoTyped(protocol.OverrideWriteRequest, req), header: { 'X-PF-User': req.operator ?? '' } });
+  return callEngine(engine, 'POST', job(wi, 'overrides'), { body: new GoTyped(protocol.OverrideWriteRequest, req) });
 }
 
 /** Go ParamsView: every declared step param's final value and source. */

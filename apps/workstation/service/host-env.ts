@@ -9,6 +9,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import type { RouteHandler } from './workspace-index.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // 设置 → 常规 → 开发环境 (plan-distribution v2 §7.2): the host's language toolchains through mise, which base image B
 // ships at /usr/local/bin/mise (V/workstation/kiri/base/README.md). Each install runs `mise use --global --pin
@@ -116,7 +117,7 @@ class StepFailure extends Error {
 function fail(message: string, detail?: string): never {
   throw new StepFailure(message, detail);
 }
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 300);
+const messageOf = (error: unknown) => errorText(error).split('\n')[0].slice(0, 300);
 const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 const seconds = (ms: number) => ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} 分钟` : `${Math.round(ms / 1000)} 秒`;
 

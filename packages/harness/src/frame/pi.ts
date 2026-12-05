@@ -2,7 +2,7 @@
 // (pi half), observeResponse; V: apps/workstation/service/adapters/pi.ts PiRuntime request/write/read/receive
 // (polyforge#286 dev.29 HX2, F12b).
 //
-// `pi --mode rpc` (PiRpcArgs): stdin carries one JSON command per line ({"id","type",…}); stdout is the record
+// `pi --mode rpc`: stdin carries one JSON command per line ({"id","type",…}); stdout is the record
 // stream, whose `response` records repeat a command's id and type and say whether pi took it. Every stdout record
 // goes to the sink first (decodePi; a blank line is skipped), then the frames read what is theirs from record.raw:
 // the response to one of their ids, and the run boundary (agent_start … agent_settled) behind turnRunning.
@@ -11,9 +11,6 @@ import type { Delivery } from '@polyforge/pf-engine/spawn';
 import { decodePi, type Frame, type PiRecord } from '../parse/index.ts';
 import { attachStdio, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
 import { abortText, object } from './wait.ts';
-
-/** The argv that selects pi's RPC protocol (the station's steps and the workstation's sessions alike). */
-export const PiRpcArgs: readonly string[] = ['--mode', 'rpc'];
 
 /** One stdin command: its type, an id (assigned when absent: "1", "2", …) and its own fields. */
 export interface PiCommand {

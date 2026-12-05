@@ -159,11 +159,6 @@ export type Fact =
   | StepRetryWait
   | ExecCommitted;
 
-/** Go: Fact.FactKind. */
-export function factKind(f: Fact): string {
-  return f.kind;
-}
-
 // ---------------------------------------------------------------------------
 // Verdicts (supervisor -> driver).
 
@@ -188,11 +183,6 @@ export interface DriverStalled {
 
 /** One supervisor -> driver message. */
 export type Verdict = StepDead | DriverStalled;
-
-/** Go: Verdict.VerdictKind. */
-export function verdictKind(v: Verdict): string {
-  return v.kind;
-}
 
 // ---------------------------------------------------------------------------
 // WakeUp: Go's `make(chan struct{}, 1)` used as a wake-up signal.
