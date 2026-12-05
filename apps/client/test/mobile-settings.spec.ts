@@ -204,6 +204,32 @@ test.describe('in the page, a phone browser', () => {
     expect(problems).toEqual([]);
   });
 
+  test('a page\'s edit dialog fills the screen: 子代理 › 新建类型', async ({ page }) => {
+    test.setTimeout(90_000);
+    // The host's subagent settings with no custom type yet (shapes of settings-subagent-types.spec.ts).
+    await page.route('**/api/settings/subagents', route => route.fulfill({ json: {
+      harnesses: { pi: { enabled: true, limit: { value: 8, min: 1, max: 32, default: 8 },
+        model: { value: 'parent', options: [{ value: 'parent', label: '跟随父会话' }], effective: { kind: 'parent' } } } },
+      types: { dir: '/home/station/.pi/agent/polyforge/agents', truncated: false, items: [],
+        builtins: [{ name: 'general-purpose', description: 'General-purpose agent' }],
+        tools: { pi: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'], claude: ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob'] },
+        thinking: ['off', 'low', 'high'] } } }));
+    await signIn(page);
+    await open(page);
+    await go(page, '子代理');
+    await settings(page).getByRole('button', { name: '新建类型', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: '新建自定义类型' });
+    await expect(editor).toBeVisible();
+    const { width, height } = page.viewportSize()!;
+    expect(await box(editor)).toEqual({ x: 0, y: 0, width, height });
+    expect(await editor.evaluate(dialog => [...dialog.querySelectorAll('*')].filter(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.right > innerWidth + 1;
+    }).length)).toBe(0);
+    await editor.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+  });
+
   test('关闭对外访问 and 退出 Tailscale first say 「这台手机会断开」 in a sheet at the screen\'s foot; a browser keeps 「退出此浏览器」', async ({ page, baseURL }) => {
     test.setTimeout(90_000);
     // The fixture's own origin stands in for the ts.net address the phone opened the page on (settings-remote.spec.ts D7).
