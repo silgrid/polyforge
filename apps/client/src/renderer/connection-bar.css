@@ -24,5 +24,11 @@
 }
 .connection-bar[data-phase='restored'] { padding: 6px 12px; color: var(--green); }
 .connection-bar-pending { color: var(--muted); }
-/* A finger's target for 「立即重试」. */
-@media (pointer: coarse) { .connection-bar .desktop-button { min-height: 36px; } }
+/* The HTTP/1.1 hint (ConnectionBar.tsx poolHint): the sentence, wrapping on a narrow screen, and its ✕. */
+.connection-bar[data-phase='pool'] { padding: 2px 2px 2px 12px; }
+.connection-bar[data-phase='pool'] .desktop-button { flex: none; }
+/* A finger's target for 「立即重试」 and the hint's ✕. */
+@media (pointer: coarse) {
+  .connection-bar .desktop-button { min-height: 36px; }
+  .connection-bar .desktop-button[data-kind='icon'][data-size] { width: 36px; }
+}

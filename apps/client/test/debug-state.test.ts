@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { DebugSessionRow, DebugSnapshot } from '@polyforge/shared';
 import {
   copyJson, debugIssues, debugVerdict, emptyServerReading, hostNow, parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed,
-  pollStarted, protocolOf, streamState,
+  pollStarted, streamState,
 } from '../src/renderer/debug/debug-state.ts';
 import type { DebugInput, DebugIssue, ServerReading } from '../src/renderer/debug/debug-state.ts';
 import type { PageDebug } from '../src/shared/page-debug.ts';
@@ -256,12 +256,6 @@ test('only an answer of the snapshot shape is read, rebuilt field by field: unkn
     { ...value, sessions: { rows: [{ ...row('x'), runtime: 'flying' }], omitted: 0 } }, { ...value, terminals: undefined }]) {
     assert.equal(parseDebugSnapshot(broken), null);
   }
-});
-
-test("the protocol: the navigation's, else HTTP/1.1 for a plain http page", { timeout: 5_000 }, () => {
-  assert.equal(protocolOf('h2', 'https:'), 'h2');
-  assert.equal(protocolOf('', 'http:'), 'http/1.1');
-  assert.equal(protocolOf(undefined, 'https:'), null);
 });
 
 test('the copy: a versioned object with the session ids, no title, no stream id, no path', { timeout: 5_000 }, () => {

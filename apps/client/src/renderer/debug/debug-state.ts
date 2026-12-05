@@ -5,6 +5,7 @@
 import { debugSnapshotVersion } from '@polyforge/shared';
 import type { DebugSessionRow, DebugSnapshot, DebugStream } from '@polyforge/shared';
 import type { ConnectionSource } from '../../shared/connection-status.ts';
+import { http1Connections } from '../connection-bar-state.ts';
 import type { PageDebug } from '../../shared/page-debug.ts';
 import { epochMs, isCount, isRecord } from '../../shared/wire.ts';
 import { formatBytes, formatDuration } from '../format.ts';
@@ -12,8 +13,6 @@ import { formatBytes, formatDuration } from '../format.ts';
 export const debugTickMs = 1_000;
 export const debugPollMs = 2_000;
 export const debugPollTimeoutMs = 5_000;
-/** HTTP/1.1's connections per origin, shared by every tab of a browser profile. */
-export const http1Connections = 6;
 /** One page stream's channels of each kind (workstation/service/event-stream.ts maxStreamWatches, maxStreamTerminals). */
 export const streamChannels = 4;
 const occupiedMs = 1_000;
@@ -138,12 +137,6 @@ export function pollFailed(reading: ServerReading, failure: PollFailure, roundTr
 
 export type PageShell = 'browser' | 'mac-app' | 'android' | 'ios';
 export type PageEnv = { shell: PageShell; protocol: string | null; scheme: 'https' | 'http'; loopback: boolean };
-
-/** The protocol the page loaded over: the navigation's; unknown on a plain http page means HTTP/1.1 (the host serves it so). */
-export function protocolOf(navigation: string | undefined, locationProtocol: string): string | null {
-  if (navigation) return navigation;
-  return locationProtocol === 'http:' ? 'http/1.1' : null;
-}
 
 export const loopbackHost = (hostname: string) => ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname);
 

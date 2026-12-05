@@ -444,7 +444,42 @@ function createProjectsHub(options = {}, aihub, created) {
     if (project && input.members) project.members = input.members.map(([id, role]) => ({ id, role }));
     if (project && input.repos) project.repos = structuredClone(input.repos);
   }
-  return { route, usersRoute, mutate };
+  // A project's installs of public workflows (the AIHub workflow registry; workstation/service/workflows.ts
+  // /api/workflow-installs): polyforge on the default AIHub installed team-review v1 (v2 published since) and old-flow
+  // (its author deleted it). An install plan is the diff between the two versions; an upgrade re-pins two work items.
+  const installs = new Map([['default\0polyforge', new Map([['team-review', 1], ['old-flow', 1]])]]);
+  const latest = { 'team-review': 2, 'old-flow': 1 };
+  const installRow = (name, version) => ({ name, version, latest: latest[name], status: name === 'old-flow' ? 'deleted' : 'active',
+    contentHash: `h-${name}-${version}`, installedBy: 'usr_me', installedAt: '2026-12-03T09:00:00Z' });
+  function workflowsRoute(request, response, method, pathname, searchParams, input) {
+    const profile = searchParams.get('profile') ?? input?.profile;
+    const project = searchParams.get('project') ?? input?.project;
+    const rows = installs.get(`${profile}\0${project}`) ?? new Map();
+    installs.set(`${profile}\0${project}`, rows);
+    if (pathname === '/api/workflow-installs/plan') {
+      const name = searchParams.get('name');
+      const version = Number(searchParams.get('version'));
+      const from = rows.has(name) ? installRow(name, rows.get(name)) : null;
+      return send(response, { profile, project, name, version, contentHash: `h-${name}-${version}`, status: 'active', latest: latest[name] ?? version, from,
+        looser: [], review: [], blockers: [], queued: 4, diff: from?.version === version ? [] : [{ path: 'steps/check.md', status: 'added', patch: '@@ -0,0 +1,1 @@\n+# check', added: 1, removed: 0 }] });
+    }
+    if (method === 'GET') return send(response, { profile, project, registry: 'ok', installs: [...rows].map(([name, version]) => installRow(name, version)) });
+    if (method === 'PUT') {
+      const from = rows.get(input.name);
+      rows.set(input.name, input.version);
+      return send(response, { ok: true, profile, project, install: installRow(input.name, input.version),
+        repinned: from !== undefined && from !== input.version && input.repinUnclaimed ? ['wi_7', 'wi_8'] : [] });
+    }
+    if (method === 'DELETE') {
+      const name = searchParams.get('name');
+      const version = rows.get(name);
+      rows.delete(name);
+      return send(response, { ok: true, profile, project, removed: installRow(name, version) });
+    }
+    return send(response, { error: 'Unsupported fixture workflow-installs endpoint' }, 404);
+  }
+
+  return { route, usersRoute, mutate, workflowsRoute };
 }
 
 // 数据迁移 (workstation/service/migrations.ts, lanes/D29/MIGX-SVC/interface.md): each host's jobs.
@@ -764,6 +799,9 @@ export function createFixture({ tls, assets } = {}) {
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it) or
   // `{ dropSelf: true }` (the page's own stream missing from the answer).
   let debugOptions;
+  // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
+  // that the HTTP/1.1 hint reads); none by default, as a host before it.
+  let loginStreams;
   let previewPorts; // 预览's list (GET /api/preview/ports, workstation/service/preview.ts): `previewPorts`, none by default
   // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
@@ -813,6 +851,7 @@ export function createFixture({ tls, assets } = {}) {
     });
     // The workstation's failed start precondition, as GET /api/sessions reports it.
     stationIssue = options.stationIssue;
+    loginStreams = options.loginStreams;
     historyImages = new Map();
     for (const image of options.historyImages ?? []) keepImage(image.session, image);
     if (options.pagination && rows.has('seed-pi')) rows.get('seed-pi').older = [user('更早的 Pi 记录')];
@@ -911,7 +950,7 @@ export function createFixture({ tls, assets } = {}) {
       streams.set(id, { response, channels: new Map(), openedAt: Date.now() });
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       response.on('close', () => streams.delete(id));
-      event(response, { type: 'stream', id });
+      event(response, { type: 'stream', id, ...(loginStreams !== undefined && { mine: loginStreams }) });
       return true;
     }
     const [, id, action] = /^\/api\/stream\/([\w-]+)\/(watch|shell|close)$/.exec(pathname) ?? [];
@@ -1389,6 +1428,9 @@ export function createFixture({ tls, assets } = {}) {
         if (pathname === '/api/settings' && method === 'GET') return json(response, settingsRead);
         if (pathname === '/api/settings/projects' || pathname.startsWith('/api/settings/projects/')) {
           return projectsHub.route(request, response, method, pathname, searchParams, input);
+        }
+        if (pathname === '/api/workflow-installs' || pathname === '/api/workflow-installs/plan') {
+          return projectsHub.workflowsRoute(request, response, method, pathname, searchParams, input);
         }
         if (pathname === '/api/settings/users' || pathname.startsWith('/api/settings/users/')) {
           return projectsHub.usersRoute(request, response, method, pathname, searchParams, input);

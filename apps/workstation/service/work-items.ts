@@ -12,7 +12,9 @@ import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf, ReadFailure } from './station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
+import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
 import { protocol } from '@polyforge/pf-core/contract';
+import { installedLanes, laneCacheRoot } from '@polyforge/pf-core/workflow';
 import { answer as answerOp, opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
 import { analysisEnqueue, analysisWanted, checkPlacementProject, fileCreate, fileShow, laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
@@ -543,7 +545,17 @@ async function createWork(ctx: OpContext, cli: CliContext, input: { project: str
   const dir = await stationWorkflowsDir(cli);
   let lane = null;
   if (dir !== null) {
-    try { lane = laneFor(dir, (await cli.routedCellMapping()).plan, project, bundle); } catch { lane = null; }
+    try {
+      const { plan } = await cli.routedCellMapping();
+      lane = laneFor(dir, plan, project, bundle);
+      // A lane neither built-in nor the workspace's: the project's installed public workflows over this host's lane
+      // cache (dev.31; as pf file create reads it — a lane not cached here reads as missing, i.e. requiring acceptance).
+      if (lane === null) {
+        const rows = (await (await cli.aihub()).projectWorkflows(project).catch(() => null))?.installs ?? null;
+        const installed = installedLanes(rows, laneCacheRoot(dataDir(userHomeDir())));
+        if (installed.length) lane = laneFor(dir, plan, project, bundle, installed);
+      }
+    } catch { lane = null; }
   }
   if (analysisWanted(lane, req)) await analysisEnqueue(ctx, { wiID: id, project });
   return created;

@@ -2880,6 +2880,18 @@ with `--mine`, an answer that does not echo it is refused. The routing
 skill routes "what is running across the team" to it (`verbs/fleet.md`;
 18 routing verbs).
 
+The host page's AIHub dashboard reads the same view (at most once every
+10 s, shared by its pages): 执行's running list is every running work item
+at once with its step, harness and model, a waiting question and a
+rate-limit backoff, filtered by step, harness, model and machine and
+grouped over all of them; 运行态势 adds the slots in use (an admin's),
+other machines' questions and the rate-limited jobs; 执行池 shows each
+machine's slots and whether it takes work; a new 模型与 harness page
+counts what each model runs now. A step is no longer read one work item
+at a time for the list: a machine that sends no summary says so (「该机器
+版本不上报」), and against an AIHub without the view those columns and
+numbers read 「—」 with the reason. The detail's 「读取一次进度」 stays.
+
 Every dispatch end — a hand-off, a failure, a cancellation, an ask the
 owner holds — now writes one `dispatch_ended` event to the station's local
 events log, with its step, outcome, cause, candidate, start, end and the
@@ -2892,7 +2904,9 @@ answers no `telemetry_version`, so a dev.31 host stops sending it at the
 next beat; a dev.30 host never sends it, and the dev.31 AIHub leaves its
 machine out of the live view. A dev.30 station reads an events log holding
 `dispatch_ended` lines like any other event (an unknown kind is listed by
-its name). A dev.30 pf has no `pf fleet`.
+its name). A dev.30 pf has no `pf fleet`, and a dev.30 host page's
+dashboard reads as it did in dev.30 (the step of this host's jobs only,
+「读取一次进度」 for the rest, no live numbers).
 ## v0.3.0, an upgrade downloads only the changed components; the host's channel requests go through a proxy (polyforge#286, dev.31)
 
 An upgrade no longer fetches all four component ZIPs: a component whose
@@ -3389,3 +3403,109 @@ Nothing is stored: no file, table, client-state key or `deploy/sql` change.
 Rolling back to dev.30 needs nothing: the panel goes with the page, and a
 dev.31 page still open on a host rolled back reads 「主机返回 HTTP 404（主机版本不提供调试快照）」
 until it is reloaded.
+
+
+## v0.3.0, the host page's workflow editor publishes to AIHub; the page installs, clones and deletes public workflows (polyforge#286, dev.31)
+
+The 工作流 page's editor now publishes a draft to an AIHub the workspace
+maps, as the next version of a public workflow: the review says whether it
+becomes a new workflow (v1) or "a new version vM, based on vN" — the
+newest version on that AIHub, the optimistic lock — and shows the whole
+diff against vN, the review list (every script in full, every high-risk
+key) and any step access looser than the default; a version published
+meanwhile sends the person back to a fresh review. When the workspace maps
+several AIHubs the review asks which one. A new workflow is published to one
+of the workspace's projects on that AIHub by default — only that project's
+members see it, and it is installed there in the same step — and globally
+only when the person chooses so; its publisher may later widen a project
+workflow to global (never back). An AIHub that predates the
+registry is named on the page ("这个 AIHub 不支持公共工作流（版本过旧）")
+and publishing and installing there are greyed out.
+
+The editor no longer writes a workspace, and the host keeps no publish
+history of its own: AIHub's versions are the history. A workspace's own
+lanes (`.polyforge/workflows/<lane>/`, now listed as 本地) stay as they
+are — kept by hand, run only by a host that maps the workspace — and the
+page shows them read-only: it no longer edits or deletes them. 「复制为草稿」
+copies one into a draft, under its own name too; publishing that draft is
+how a local lane moves to AIHub. The page's other groups: 内置 (the host
+Bundle's lanes; 「克隆」 starts a draft that records where it came from),
+本项目已安装 (each mapped project's installs, with a newer version or its
+author's delete marked), 公共目录 per AIHub, by scope (global, and each
+project's; a public workflow's detail clones it, lets its publisher edit
+its next version or widen it, installs it into a mapped project — a project
+workflow into its own project only — and, for its publisher, an admin or a
+project workflow's maintainer, the name typed, deletes it), and the deleted public workflows folded at the foot, every
+version still readable and clonable. Cloning or installing a version
+whose step access is looser than the default asks for a confirmation
+first. Installing or upgrading shows the diff from the installed version
+and, for an upgrade, 「同时改钉本项目尚未认领的工单」 (on by default; at
+most the project's queued work items on that workflow, never one already
+claimed); the toast says how many AIHub re-pinned. 设置 › AIHub › 项目
+gains a 工作流 section on each project: its installs, 升级 and 卸载 (a
+phone only reads, as on the 工作流 page). 建工单 offers the chosen
+project's installs between the built-in and the local lanes; the hint that
+a lane runs on this host only now shows for a local lane alone.
+
+A local lane the dev.30 editor published — its last version in the host's
+old history directory (`<state>/workflows/history/`) is a publish, not a
+delete — is offered once at the top of the list: 「发布到 AIHub 并安装…」
+reviews it like a publish and installs the new public workflow into the
+chosen mapped projects; nothing moves by itself, the local lane stays, and
+the offer goes once its name is on that AIHub. dev.31 only reads that
+directory, for this offer; it writes nothing there.
+
+A blocked work item pinned to a public version whose steps loosen access
+keys this host has not confirmed (a claim of it here ends blocked before
+anything runs) says so on its page, naming the version and the keys;
+「确认并继续」 records them on this host (`<data-dir>/lane-confirmations.json`,
+never in AIHub) and resumes the work item. Installing or cloning such a
+version with its looser access confirmed — on the page, or `pf workflows
+install|clone --yes` — records the same confirmation on the host it runs on.
+
+Deleting a workflow-author session with 删除会话 now removes its system
+prompt file under `<state>/workflows/author/` too (deleting its draft did
+already).
+
+Rolling back to dev.30 puts back dev.30's editor: it publishes into the
+workspace's `.polyforge/workflows/<lane>/` and its history directory again,
+and edits and deletes local lanes again. The history directory is as dev.30
+left it — versions published to AIHub after the upgrade are not in it.
+Drafts made under dev.31 stay readable: `draft.json` keeps every field
+dev.30 reads (a draft that continues a public workflow is marked editing,
+so dev.30 would publish it over a workspace lane of the same name, with its
+diff shown first); the public versions and installs stay on the AIHub.
+## v0.3.0, a step that asks inside the landing-lock interval gives the lock back at once (polyforge#286, dev.31)
+
+A step inside its lane's `landing_lock` interval (develop's and epic's
+sync … merge) that asks the owner (`pf step ask`) no longer keeps its
+process resident for `ask_warm_window`: the process is ended once the
+question stands, and the landing lock of the work item's repositories is
+released while the owner decides, as for a step that holds declared
+resources. Before, the lock stayed held for the whole warm window (default
+15 minutes) and every other work item of the same repositories waited at
+its sync step (`merge_lock_queued`) until the window ended; the common case
+is the human-merge mode (`steps.<project>.merge.by: human`), whose merge
+step asks the person. The owner's reply resumes the step's session in a new
+dispatch, which takes the lock again first: a gate resumes in place, a
+non-gate step re-enters at the interval's `enter` step, as before.
+
+No file, socket message or table changed. Rolling back to dev.30 needs
+nothing: dev.30's daemon keeps an asking step's process for the warm window
+again, and the lock with it. No transition code.
+
+## v0.3.0, a page over HTTP/1.1 says when this browser has too many host pages open (polyforge#286, dev.31)
+
+Without the 调试 panel open, a host page loaded over plain HTTP/1.1 shows
+one closable sentence on the connection bar's place, 「本浏览器已开 N 个主机页面，HTTP/1.1 下可能卡住，请关闭多余的标签页或窗口」,
+when its event stream, as it opened, found five or more streams of the same
+login on the host (one connection of the browser's six per origin left at
+most). The host's first frame on `GET /api/stream` now carries that count:
+`{type:'stream', id, mine}`. No request and no timer is added. Only the fifth
+page opened (or reconnected) and later ones show it; over HTTP/2 (HTTPS
+behind Caddy or tailscale serve) it never shows. Closed with ✕, it stays
+closed until the page is reloaded.
+
+Nothing is stored. Rolling back to dev.30 needs nothing: a dev.30 page reads
+only the frame's `type` and `id`, and a dev.31 page on a dev.30 host gets no
+count and shows no hint.

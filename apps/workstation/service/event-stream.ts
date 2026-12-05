@@ -33,7 +33,8 @@ export type StreamsDebug = Omit<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueued
 
 /**
  * One event stream per page (`GET /api/stream`): every session the page watches and every terminal it runs is a
- * channel on it. Its first frame names it (`{type:'stream', id}`); every later frame is a heartbeat,
+ * channel on it. Its first frame names it and counts its login's streams open then, this one included
+ * (`{type:'stream', id, mine}`: what the page's HTTP/1.1 hint reads, debug()'s `mine` as a number); every later frame is a heartbeat,
  * `{channel, event}` (`{channel, seq, event}` for a session's event: its place in the session's journal, host.ts),
  * `{channel, end: true}` when the service ends a channel by itself, or a host-wide frame without a
  * channel (`broadcast`). A stream belongs to the
@@ -51,6 +52,13 @@ export function createEventStreams({ active, session, host, shells }: {
   let opened = 0;
   let refused = 0;
   let cut = 0;
+
+  /** The streams of `token`'s login open now: debug()'s `mine` counted. */
+  function owned(token: string): number {
+    let count = 0;
+    for (const stream of streams.values()) if (stream.token === token) count++;
+    return count;
+  }
 
   function write(stream: Stream, frame: Data): boolean {
     const { res } = stream;
@@ -84,7 +92,7 @@ export function createEventStreams({ active, session, host, shells }: {
     streams.set(id, stream);
     opened++;
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'x-accel-buffering': 'no' });
-    write(stream, { type: 'stream', id });
+    write(stream, { type: 'stream', id, mine: owned(token) });
     // The client resets its idle timer on data frames, not on SSE comments.
     const heartbeat = setInterval(() => write(stream, { type: 'heartbeat' }), heartbeatMs);
     heartbeat.unref();
