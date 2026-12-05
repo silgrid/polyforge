@@ -2344,3 +2344,30 @@ engine's restart reconciliation then treats them like a crash. Rolling
 back to dev.28 needs no step of its own: no SQL changed, so the built-in
 AIHub keeps its data, and dev.28 reads the state dev.29 wrote; a token
 means nothing to dev.28 and none is on disk.
+
+## v0.3.0, the failure-classification lists match plain text, not RE2 (polyforge#286, dev.30)
+
+The `cli.toml` keys `[daemon] transient_error_patterns` and
+`model_error_patterns` keep their names and shape, but each item is now
+plain text: a failure text matches when it contains the item, compared
+case-insensitively. A regular-expression character is an ordinary
+character, so a value dev.29 read as an RE2 regex now matches only its
+literal text — `\b402\b` finds the seven characters `\b402\b`, and
+`(?i)over quota` needs the `(?i)` in the message. Rewrite such a value as
+the text it should find (`402`, `over quota`). A value dev.29 refused (a
+lone `(`, `[z-a]`) is accepted, and `(a*)*b` — which dev.29 let through
+but could not load — is no longer an error. `pf config set` of a list
+holding a regular-expression character writes it and prints one note.
+No other on-disk format, no route and no SQL changed.
+
+Rolling back to dev.29: dev.29 reads these lists as RE2 regexes again. A
+value that is not valid RE2 (a lone `(` or `[`, a leading `*`) makes it
+refuse the whole `[daemon]` table: `pf config get`, `pf config list` and
+`pf config set` of any other key fail naming the key and the line, and the
+station starts without its engine — its pages stay up and say why, but
+Settings cannot repair it (it does not edit these keys, and its other
+writes fail on the same table). Before going back, remove or rewrite such
+values (`pf config unset transient_error_patterns`). Already back,
+`pf config unset <key>` still works on dev.29, and the station starts its
+engine at its next retry (30 s, doubling to 5 min). A value that is valid
+RE2 loads on dev.29 and is matched as a regex again.

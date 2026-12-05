@@ -1,9 +1,9 @@
 {
   "recording": "cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)",
-  "commit": "c288f471a02e6957bdbbf68b618cd843fa8b9407",
-  "describe": "src/v0.3.0-dev.28-1023-gc288f471",
-  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 07e45b9d, the dev.29 release tree",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --drop <file>",
+  "commit": "81a4af47f2fb6305707cfb75d5d224c0aac0b216",
+  "describe": "src/v0.3.0-dev.28-1061-g81a4af47",
+  "pf_under_test": "RE2SUB tree, node scripts/build.mjs",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW51ConfigGetListKey",
   "format": "packages/pf-cli/test/replay/golden.ts (file comment)",
   "files": 355,
   "first_recording": {

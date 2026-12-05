@@ -102,9 +102,9 @@ test("the Host region's scalar keys and pattern-list keys partition the Host-onl
   for (const key of [...schema.HOST_SCALAR_KEYS, ...schema.HOST_LIST_KEYS]) {
     assert.ok(!schema.CELL_KEYS.includes(key), `${key} is Host-only`);
   }
-  assert.equal(schema.configValueError("transient_error_patterns", ["\\b402\\b"], { kind: "regex-list" }), null, "the regex itself is pf's to judge (RE2, not JS)");
-  assert.equal(schema.configValueError("transient_error_patterns", ["(?=js)"], { kind: "regex-list" }), null, "a JS-only syntax is pf's refusal, never the form's");
-  assert.equal(schema.configValueError("model_error_patterns", "boom", { kind: "regex-list" }), "a list of regex strings is required");
+  assert.equal(schema.configValueError("transient_error_patterns", ["\\b402\\b"], { kind: "regex-list" }), null, "any non-empty text is a pattern");
+  assert.equal(schema.configValueError("transient_error_patterns", ["(?=js)"], { kind: "regex-list" }), null, "regex syntax is plain text, never a refusal");
+  assert.equal(schema.configValueError("model_error_patterns", "boom", { kind: "regex-list" }), "a list of texts is required");
   assert.equal(schema.configValueError("model_error_patterns", ["ok", ""], { kind: "regex-list" }), "patterns must be non-empty strings");
   assert.equal(schema.configValueError("model_error_patterns", [], { kind: "regex-list" }), null, "an empty list is a valid unset-to-empty write");
 });

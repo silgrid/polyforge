@@ -2635,7 +2635,7 @@ export const enLocale: LocalePlugin = {
     "polyforge.settings.configDaemonValue": "daemon",
     "polyforge.settings.configDaemonDown": "daemon is not running",
     "polyforge.settings.configSave": "Save",
-    "polyforge.settings.hostPatternsHint": "One RE2 regex per line; pf validates and refuses a pattern it cannot compile.",
+    "polyforge.settings.hostPatternsHint": "One text per line: a failure whose text contains it (ignoring case) is classified this way; regex characters match as plain characters.",
     "polyforge.settings.unclassifiedTitle": "Unclassified errors — the last 7 days (Host-wide)",
     "polyforge.settings.unclassifiedHint": "The deduplicated error texts no built-in rule and no pattern above named, across every Cell. Add a matching pattern to one of the lists to classify them.",
     "polyforge.settings.unclassifiedEmpty": "No error fell into the fallback classification in the last 7 days.",

@@ -86,7 +86,7 @@ if (rest[0] === "ops" && rest[1] === "status") out({ queue: { pending: 0, runnin
 if (rest[0] === "ops" && rest[1] === "unclassified") out(${JSON.stringify(UNCLASSIFIED)});
 if (rest[0] === "config" && (rest[1] === "set" || rest[1] === "unset")) {
   const key = rest[2];
-  if (state.refuse === key) { process.stderr.write(JSON.stringify({ error: { code: "CORE-400", detail: key + " pattern ( is not a compilable RE2 regex" } }) + "\\n"); process.exit(4); }
+  if (state.refuse === key) { process.stderr.write(JSON.stringify({ error: { code: "CORE-400", detail: key + ": an empty pattern matches every failure — remove it" } }) + "\\n"); process.exit(4); }
   if (rest.includes("--host") && rest[1] === "set") {
     const itemsFile = path.join(dir, "host-items.json");
     const items = JSON.parse(fs.readFileSync(itemsFile, "utf8"));
@@ -229,7 +229,7 @@ try {
   });
 
   await check("W4", async () => {
-    // pf's refusal (an uncompilable regex) surfaces in the region and
+    // pf's refusal surfaces in the region and
     // nothing crashes: the editor keeps the draft.
     saveState({ refuse: "transient_error_patterns" });
     const transient = host.locator('textarea[aria-label="transient_error_patterns (host)"]').first();
@@ -245,16 +245,16 @@ try {
     const fold = error.locator("details.settings-reason-details").first();
     const original = fold.locator(".settings-reason-original").first();
     for (const deadline = Date.now() + 20_000; ;) {
-      if (/compilable RE2/.test((await original.textContent().catch(() => null)) ?? "")) break;
+      if (/empty pattern matches every failure/.test((await original.textContent().catch(() => null)) ?? "")) break;
       if (Date.now() > deadline) throw new Error(`pf's refusal never reached the Details fold: ${JSON.stringify(await error.textContent())}`);
       await delay(100);
     }
     assert.equal(await fold.evaluate((node) => node.open), false, "the Details fold starts closed");
     const shown = await error.innerText();
-    assert.doesNotMatch(shown, /compilable RE2/, `pf's own words are not the main line: ${JSON.stringify(shown)}`);
+    assert.doesNotMatch(shown, /empty pattern matches every failure/, `pf's own words are not the main line: ${JSON.stringify(shown)}`);
     await fold.locator("summary").click();
     await original.waitFor({ state: "visible", timeout: 20_000 });
-    assert.match(await original.innerText(), /compilable RE2/, "the opened Details fold shows pf's refusal");
+    assert.match(await original.innerText(), /empty pattern matches every failure/, "the opened Details fold shows pf's refusal");
     // nothing crashed and the draft survives: the editor and the footer keep it
     assert.equal(await transient.inputValue(), "not a regex (", "a refused write keeps the draft");
     await footerSave.waitFor({ state: "visible", timeout: 20_000 });

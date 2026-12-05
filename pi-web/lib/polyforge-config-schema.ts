@@ -109,9 +109,9 @@ export function configValueError(key: string, value: unknown, schema: PolyforgeC
     return null;
   }
   if (kind === "regex-list") {
-    if (!Array.isArray(value)) return "a list of regex strings is required";
+    if (!Array.isArray(value)) return "a list of texts is required";
     if (value.some((item) => typeof item !== "string" || item.trim() === "")) return "patterns must be non-empty strings";
-    return null; // the regex dialect is pf's to judge (RE2 — a JS-only syntax passes the form and pf refuses it)
+    return null; // each item is plain text: pf matches it as a case-insensitive substring
   }
   if (kind === "int") {
     const n = typeof value === "number" ? value : Number(String(value).trim());

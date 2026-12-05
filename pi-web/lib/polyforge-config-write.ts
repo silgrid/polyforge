@@ -190,7 +190,7 @@ function assertShape(key: string, value: unknown): void {
   }
   if (key === "transient_error_patterns" || key === "model_error_patterns") {
     if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || item.trim() === "")) {
-      throw new ConfigWriteError(`${key} must be a list of non-empty regex strings (one per line)`);
+      throw new ConfigWriteError(`${key} must be a list of non-empty texts (one per line)`);
     }
     return;
   }
