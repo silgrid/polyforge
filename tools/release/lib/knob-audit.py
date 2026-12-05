@@ -19,9 +19,10 @@ release artefacts leave every knob inert.
         knob that bypasses a signature/sha256/TLS-trust check is reachable by another app or a remote party (class
         bypass, reach intent), or the APK itself trusts extra CAs (user, embedded, debug-overrides of a debuggable APK)
         or is a Redroid build. Prints the debug status either way.
-  knob-audit.py bundle --registry R --label L DIR|ZIP...     shipped JS (page, station, Electron out/): no test file,
-        no harness name (registry kind `hook` rows and the harness markers below), no test-ish env name except
-        registered runtime knobs (which `env`/`launch` prove unset).
+  knob-audit.py bundle --registry R --label L DIR|ZIP...     shipped JS (page, station, pf's bin/pf, Electron out/): no
+        test file, no harness name (registry kind `hook` rows and the harness markers below), no test-ish env name
+        except registered runtime knobs (which `env`/`launch` prove unset). Scripts are the JS/TS/HTML/JSON/Python files
+        and the node scripts without an extension (a `#!` first line naming node, like bin/pf).
   knob-audit.py --self-test
 
 Output: one line per finding, `PASS|WARN|FAIL <what>`; exit 1 when any FAIL, 2 on usage errors.
@@ -289,10 +290,13 @@ def bundle(registry, label, targets):
                 out("FAIL", f"{label}: 发布包里有测试文件 {rel}")
                 bad += 1
                 continue
+            data = None
             if not re.search(r"\.(?:m?js|cjs|ts|tsx|html|json|py)$", rel):
-                continue
+                data = read()
+                if not (data.startswith(b"#!") and b"node" in data.split(b"\n", 1)[0]):
+                    continue
             files += 1
-            text = read().decode("utf-8", errors="replace")
+            text = (data if data is not None else read()).decode("utf-8", errors="replace")
             for h in HARNESS + hooks:
                 if h in text:
                     out("FAIL", f"{label}: {rel} 含测试挂钩 {h}")
@@ -494,6 +498,12 @@ def self_test():
             zz.writestr("web/assets/index.js", "if(process.env.CLIENT_SMOKE_APP_DIR){}")
             zz.writestr("station/test/x.test.ts", "")
         expect("bundle: harness name and test file fail", bundle(reg, "t", [zp]) == 3)
+        pz = os.path.join(d, "pf.zip")
+        with zipfile.ZipFile(pz, "w") as zz:
+            zz.writestr("bin/pf", "#!/opt/polyforge/node/bin/node\nconst k = process.env.PF_NEW_TEST_KNOB;\n")
+            zz.writestr("bin/README", "PF_OTHER_TEST_KNOB in a text file\n")
+        expect("bundle: an extensionless node script (bin/pf) is scanned, other extensionless files are not",
+               bundle(reg, "t", [pz]) == 1 and any("bin/pf" in w and "PF_NEW_TEST_KNOB" in w for _, w in findings))
     findings, QUIET = saved, False
     return 0 if ok else 1
 

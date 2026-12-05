@@ -38,3 +38,5 @@
 # 12-03 (lane IMGUPD, dev.27): the banner is gone (the two-layer update); the phase now asserts GET /api/host/image's legacy
 #   image and its check's migration verdict, then legacy-image-check.mjs (replacing banner-check.mjs) needs Settings → 主机
 #   「旧版镜像（<seed>）」 with 「有新镜像可用」. Transition code, deleted with the legacy images.
+# dev.30 (RELLEGACY, 2026-12-05): /bundle/dev2 stays frozen at dev.28, so the old-format path is gone: smoke.py (and
+#   lib/steps/smoke.sh, the smoke-<arch> steps) and legacy-image-check.mjs deleted; ui-check.mjs stays (precheck --ui-host).

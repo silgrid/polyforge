@@ -17,7 +17,7 @@ import re
 import sys
 
 # The smoke's own data and environment, never product words: the seeded session's prompt and reply and its file
-# (smoke.py), the workspace the dialog makes, what the terminal test types, the station's HOME.
+# (the smoke seed ui-check.mjs expects), the workspace the dialog makes, what the terminal test types, the station's HOME.
 DATA = ['冒烟提问', '冒烟回答', 'smoke-file.md', '# 冒烟文件', '文件标签里的内容。', 'smoke-ws', '/workspace/smoke-ws',
         'SECOND_TAB', 'SECOND_', 'PWD=', '/var/lib/polyforge/station/home', 'npmmirror']
 # Words the page builds from parts: the literal → the parts the source must hold (where it is built, so a renamed part
@@ -38,7 +38,7 @@ ASSIGNED = re.compile(r"""\bconst (?P<v>[A-Za-z_$][\w$]*) = (?P<q>['`])(?P<s>(?:
 
 def literals(path):
     """(line, text, partial): partial when the call says { exact: false } (a piece of a longer text). A constant used as
-    name: X or hasText: X counts as a literal too (legacy-image-check's `旧版镜像（${seed}）`)."""
+    name: X or hasText: X counts as a literal too (a template like `旧版镜像（${seed}）` held in a constant)."""
     src = open(path, encoding='utf8').read().split('\n')
     used = set(re.findall(r'(?:\bname|\bhasText)\s*:\s*([A-Za-z_$][\w$]*)\b', '\n'.join(src)))
     for n, line in enumerate(src, 1):
