@@ -13,38 +13,23 @@
 #     deploy is redeployed by running this script again with the same
 #     version, never by cutting a new release of the same commit.
 #
-# Scope: one component per run, chosen by --component:
-#   aihub   (the default - every invocation without --component means it) the
-#           aihub SERVICE HOST: everything below this list describes it.
-#   pi-web  the Pi Web package service on THIS machine: the package-level
-#           channel pi-web/deploy-piweb.sh installs exactly <version>'s
-#           silgrid-pi-web-<version>.tgz from the same GitHub Release
-#           (PIWEB_INSTALL_REPO=$GH_REPO, PIWEB_INSTALL_VERSION=<version>;
-#           download -> checksum -> npm install -g -> tmux service swap ->
-#           probes are the channel's) and restarts the service. No AIHub
-#           step runs at all: no AIHub preflight or required variable, no
-#           ssh, docker, compose, SQL, backup, lock or AIHub health probe.
-#           The installed version is read before (npm ls -g) and the state is
-#           reported from evidence: previous_version=, version=,
-#           state=deployed | not_changed (failed before the service swap: the
-#           old service runs untouched) | changed (the service was swapped
-#           but is not verified healthy, or a failure followed an install).
-#           --dry-run prints that plan and changes nothing; --force does not
-#           apply. deploy-piweb.sh stays the package's standalone path.
-# Reach: the release workflow's deploy step and a human operator, like the
-# aihub component; both need --confirm <version>.
+# Scope: one component, chosen by --component: aihub (the default and the
+# only one - every invocation without --component means it), the aihub
+# SERVICE HOST: everything below describes it. (The pi-web component left
+# with pi-web/ in polyforge#286 dev.30.)
+# Reach: the release workflow's deploy step and a human operator; both need
+# --confirm <version>.
 # Hosts are out of scope: a host's own AIHub and pf ship inside its Bundle
 # and change only through the Bundle runtime's upgrade.
 #
 # What it does: promote an already-released version onto the aihub docker
 # service. The release (release.sh) publishes the aihub image to the GHCR
 # package ghcr.io/silgrid/polyforge-aihub:<tag> plus the release assets
-# (aihub-image.digest, the pi-web tarball, SHA256SUMS covering those two
-# and release-manifest.json; the image is built from cmd/aihub and its
-# entrypoint runs `/aihub`; a v0.2.x release also published pf binaries and
-# its image runs `pf aihub`). The aihub deployer consumes the digest file;
-# its checksum check verifies exactly that (the tarball is the pi-web
-# component's). This
+# (aihub-image.digest, SHA256SUMS covering it and release-manifest.json;
+# the image is built from cmd/aihub and its entrypoint runs `/aihub`; a
+# v0.2.x release also published pf binaries and the pi-web tarball, and its
+# image runs `pf aihub`). The aihub deployer consumes the digest file; its
+# checksum check verifies exactly that. This
 # script runs on the DEPLOYER machine (which holds the GitHub / GHCR
 # credentials), pulls that image, verifies it, and ships it to the server with
 # `docker save | ssh docker load`: the server never holds GitHub credentials
@@ -153,8 +138,8 @@
 #     no v0.2.x release remains a deploy or rollback target.
 #
 # Usage:
-#   .polyforge/deploy.sh <version> --confirm <version> [--component aihub|pi-web] [--dry-run] [--force]
-#     --component  aihub (default) or pi-web (see Scope above).
+#   .polyforge/deploy.sh <version> --confirm <version> [--component aihub] [--dry-run] [--force]
+#     --component  aihub, the default and only component (see Scope above).
 #     --confirm  REQUIRED for a real deploy; must equal <version>. There is
 #                deliberately no prompt and no --yes.
 #     --dry-run  steps 0-1 run for real (strictly read-only on the server),
@@ -246,22 +231,22 @@
 #   covers aihub's one-time memory content migration at its first start)
 #   LOCK_WAIT_SECS=20
 #
-# --preflight [--component aihub|pi-web]: a READ-ONLY check of
+# --preflight [--component aihub]: a READ-ONLY check of
 # this machine and the deploy target, run BEFORE a release is published (the
 # release workflow's release step runs it first), so a missing prerequisite
 # fails a release lane before a version is claimed instead of after it (#283:
 # the release and its audit passed, then the deploy died on "ssh ... failed
 # (BatchMode)"). It takes no version and needs no --confirm; it reads the same
 # environment / deploy.env, and reports EVERY problem it finds in one message:
-# aihub - the required variables, the local tools, gh's login, ssh BatchMode
-# to AIHUB_HOST, the server tools, docker compose and the running container;
-# pi-web - the package channel and its local tools. Exit 0 = ready, 1 = not
+# the required variables, the local tools, gh's login, ssh BatchMode
+# to AIHUB_HOST, the server tools, docker compose and the running container.
+# Exit 0 = ready, 1 = not
 # (nothing is changed either way: no download, lock, backup or docker call
 # that mutates).
 set -eu
 
-USAGE="usage: .polyforge/deploy.sh <version> --confirm <version> [--component aihub|pi-web] [--dry-run] [--force]
-       .polyforge/deploy.sh --preflight [--component aihub|pi-web]"
+USAGE="usage: .polyforge/deploy.sh <version> --confirm <version> [--component aihub] [--dry-run] [--force]
+       .polyforge/deploy.sh --preflight [--component aihub]"
 TAG=""
 COMPONENT="aihub"
 DRY=""
@@ -283,11 +268,11 @@ while [ $# -gt 0 ]; do
       CONFIRM="$1"; CONFIRM_SET=1; shift ;;
     --confirm=*) CONFIRM="${a#--confirm=}"; CONFIRM_SET=1 ;;
     --component)
-      if [ $# -lt 1 ]; then echo "deploy: --component needs a value (aihub or pi-web)" >&2; echo "$USAGE" >&2; exit 2; fi
+      if [ $# -lt 1 ]; then echo "deploy: --component needs a value (aihub)" >&2; echo "$USAGE" >&2; exit 2; fi
       COMPONENT="$1"; shift ;;
     --component=*) COMPONENT="${a#--component=}" ;;
     --yes|-y) echo "deploy: --yes is not allowed - confirm with --confirm <version>" >&2; exit 2 ;;
-    -*) echo "deploy: unknown flag $a (use --confirm <version>, --component aihub|pi-web, --dry-run, --force)" >&2; exit 2 ;;
+    -*) echo "deploy: unknown flag $a (use --confirm <version>, --component aihub, --dry-run, --force)" >&2; exit 2 ;;
     *)
       if [ -n "$TAG" ]; then echo "deploy: more than one version given" >&2; exit 2; fi
       TAG="$a" ;;
@@ -301,8 +286,7 @@ elif [ -z "$TAG" ]; then
 fi
 case "$COMPONENT" in
   aihub) ;;
-  pi-web) [ -z "$FORCE" ] || { echo "deploy: --force applies to the aihub component only" >&2; echo "$USAGE" >&2; exit 2; } ;;
-  *) echo "deploy: unknown component \"$COMPONENT\" (aihub or pi-web)" >&2; echo "$USAGE" >&2; exit 2 ;;
+  *) echo "deploy: unknown component \"$COMPONENT\" (aihub)" >&2; echo "$USAGE" >&2; exit 2 ;;
 esac
 if [ -z "$PREFLIGHT" ]; then
 case "$TAG" in
@@ -575,40 +559,34 @@ if [ -n "$PREFLIGHT" ]; then
     for _c in "$@"; do command -v "$_c" >/dev/null 2>&1 || _miss="$_miss $_c"; done
     [ -z "$_miss" ] || pf_problem "local tool(s) not on PATH:$_miss"
   }
-  if [ "$COMPONENT" = pi-web ]; then
-    _ch="$(cd "$(dirname "$0")/.." && pwd)/pi-web/deploy-piweb.sh"
-    [ -f "$_ch" ] || pf_problem "the pi-web package channel $_ch is missing"
-    pf_tools gh npm tmux
-  else
-    _vars=""
-    for v in AIHUB_HOST AIHUB_DATA COMPOSE_FILE COMPOSE_PROJECT DEPLOY_LOCK_FILE; do
-      eval "[ -n \"\${$v:-}\" ]" || _vars="$_vars $v"
-    done
-    [ -z "$_vars" ] || pf_problem "required variable(s) unset:$_vars - set them in the environment or in $DEPLOY_ENV (see this script's header)"
-    # the Cell's target gate (polyforge#75): before the ssh probe below
-    # reaches the network, and as one reported problem among the rest
-    if [ -z "${PF_CELL_SERVER:-}" ]; then
-      echo "target check: skipped (no Cell stated)"
-    elif [ -n "${AIHUB_HOST:-}" ] && [ -n "$(_tc_mismatch)" ]; then
-      pf_problem "$(_tc_mismatch)"
-    fi
-    pf_tools gh docker ssh scp rsync python3 sha256sum
-    if command -v gh >/dev/null 2>&1 && ! gh auth status >/dev/null 2>&1; then
-      pf_problem "gh is not logged in (gh auth status) - the deploy downloads the release assets of $GH_REPO with it"
-    fi
-    if [ -n "${AIHUB_HOST:-}" ]; then
-      pf_ssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$AIHUB_HOST" "$@"; }
-      if ! _e=$(pf_ssh true 2>&1); then
-        pf_problem "ssh to $AIHUB_HOST failed (BatchMode): $(printf '%s' "$_e" | tail -n 1) - the deploy needs non-interactive ssh: load the key into ssh-agent or name it in ~/.ssh/config for this host"
-      else
-        _cont="${AIHUB_CONTAINER:-aihub}"
-        # shellcheck disable=SC2016
-        _m="$(pf_ssh 'for c in docker python3 rsync flock curl; do command -v "$c" >/dev/null 2>&1 || printf "%s " "$c"; done' 2>/dev/null || true)"
-        [ -z "$_m" ] || pf_problem "required tool(s) missing on $AIHUB_HOST: $_m"
-        pf_ssh docker compose version >/dev/null 2>&1 || pf_problem "docker compose (v2 plugin) is not available on $AIHUB_HOST"
-        _st="$(pf_ssh docker inspect -f '{{.State.Status}}' "$_cont" 2>/dev/null || true)"
-        [ "$_st" = running ] || pf_problem "container $_cont on $AIHUB_HOST is ${_st:-absent}, not running"
-      fi
+  _vars=""
+  for v in AIHUB_HOST AIHUB_DATA COMPOSE_FILE COMPOSE_PROJECT DEPLOY_LOCK_FILE; do
+    eval "[ -n \"\${$v:-}\" ]" || _vars="$_vars $v"
+  done
+  [ -z "$_vars" ] || pf_problem "required variable(s) unset:$_vars - set them in the environment or in $DEPLOY_ENV (see this script's header)"
+  # the Cell's target gate (polyforge#75): before the ssh probe below
+  # reaches the network, and as one reported problem among the rest
+  if [ -z "${PF_CELL_SERVER:-}" ]; then
+    echo "target check: skipped (no Cell stated)"
+  elif [ -n "${AIHUB_HOST:-}" ] && [ -n "$(_tc_mismatch)" ]; then
+    pf_problem "$(_tc_mismatch)"
+  fi
+  pf_tools gh docker ssh scp rsync python3 sha256sum
+  if command -v gh >/dev/null 2>&1 && ! gh auth status >/dev/null 2>&1; then
+    pf_problem "gh is not logged in (gh auth status) - the deploy downloads the release assets of $GH_REPO with it"
+  fi
+  if [ -n "${AIHUB_HOST:-}" ]; then
+    pf_ssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$AIHUB_HOST" "$@"; }
+    if ! _e=$(pf_ssh true 2>&1); then
+      pf_problem "ssh to $AIHUB_HOST failed (BatchMode): $(printf '%s' "$_e" | tail -n 1) - the deploy needs non-interactive ssh: load the key into ssh-agent or name it in ~/.ssh/config for this host"
+    else
+      _cont="${AIHUB_CONTAINER:-aihub}"
+      # shellcheck disable=SC2016
+      _m="$(pf_ssh 'for c in docker python3 rsync flock curl; do command -v "$c" >/dev/null 2>&1 || printf "%s " "$c"; done' 2>/dev/null || true)"
+      [ -z "$_m" ] || pf_problem "required tool(s) missing on $AIHUB_HOST: $_m"
+      pf_ssh docker compose version >/dev/null 2>&1 || pf_problem "docker compose (v2 plugin) is not available on $AIHUB_HOST"
+      _st="$(pf_ssh docker inspect -f '{{.State.Status}}' "$_cont" 2>/dev/null || true)"
+      [ "$_st" = running ] || pf_problem "container $_cont on $AIHUB_HOST is ${_st:-absent}, not running"
     fi
   fi
   if [ -n "$PF_PROBLEMS" ]; then
@@ -617,51 +595,6 @@ if [ -n "$PREFLIGHT" ]; then
   fi
   echo "deploy: preflight OK for component $COMPONENT${AIHUB_HOST:+ (target $AIHUB_HOST)}"
   exit 0
-fi
-
-# ------------------------------------------------------- the pi-web component
-# (see Scope in the header): no AIHub step below this branch ever runs for it.
-if [ "$COMPONENT" = pi-web ]; then
-  PKG="@silgrid/pi-web"
-  CHANNEL="$(cd "$(dirname "$0")/.." && pwd)/pi-web/deploy-piweb.sh"
-  [ -f "$CHANNEL" ] || { echo "deploy: the pi-web package channel $CHANNEL is missing. Nothing was touched." >&2; exit 1; }
-  piweb_installed() {
-    npm ls -g "$PKG" --depth=0 2>/dev/null | sed -n 's|.*@silgrid/pi-web@\([0-9][0-9A-Za-z.+-]*\).*|\1|p' | head -n 1
-  }
-  PREV="$(piweb_installed)"
-  if [ -n "$DRY" ]; then
-    echo "deploy: --dry-run, component pi-web: nothing is changed. The plan:"
-    echo "  installed now: $PKG ${PREV:-absent}"
-    echo "  run: PIWEB_INSTALL_REPO=$GH_REPO PIWEB_INSTALL_VERSION=$TAG bash pi-web/deploy-piweb.sh"
-    echo "       (download silgrid-pi-web-$TAG.tgz + SHA256SUMS of release $TAG, verify the checksum,"
-    echo "        npm install -g it, swap and probe the tmux service; no AIHub step)"
-    echo "previous_version=${PREV:-absent}"
-    echo "version=$TAG"
-    echo "state=not_changed"
-    exit 0
-  fi
-  RC=0
-  PIWEB_INSTALL_REPO="$GH_REPO" PIWEB_INSTALL_VERSION="$TAG" bash "$CHANNEL" || RC=$?
-  echo "previous_version=${PREV:-absent}"
-  if [ "$RC" -eq 0 ]; then
-    echo "version=$TAG"
-    echo "state=deployed"
-    exit 0
-  fi
-  # The channel failed: judge the machine by evidence. Exit 3 is the
-  # channel's failed post-swap service probe (the service WAS replaced, even
-  # on a same-version redeploy); otherwise an unchanged install means the
-  # failure preceded the swap (the channel installs before it touches tmux).
-  NOW="$(piweb_installed)"
-  if [ "$RC" -ne 3 ] && [ "$NOW" = "$PREV" ]; then
-    echo "state=not_changed"
-    echo "deploy: pi-web $TAG failed before the service swap (exit $RC); the old service runs untouched - the reason is above." >&2
-    exit 1
-  fi
-  echo "installed_version=${NOW:-absent}"
-  echo "state=changed"
-  echo "deploy: pi-web $TAG failed after the service was swapped or the package installed (exit $RC); it is not verified healthy - the reason is above." >&2
-  exit 1
 fi
 
 MISSING=""
@@ -1454,9 +1387,9 @@ fetch_release() {
   if [ "$need" = 1 ] && [ ! -s "$fd/$ASSET_DIGEST" ]; then
     die "release $ft has no asset $ASSET_DIGEST - it was not published with a GHCR image; nothing to deploy"
   fi
-  # SHA256SUMS covers every payload asset (the pi-web tarball, and a
-  # v0.2.x release's pf binaries, the deployer does not consume); verify
-  # exactly the digest file.
+  # SHA256SUMS covers every payload asset (a v0.2.x release's pf binaries
+  # and pi-web tarball, the deployer does not consume); verify exactly the
+  # digest file.
   if [ -s "$fd/$ASSET_DIGEST" ]; then
     grep -E "[[:space:]]$ASSET_DIGEST\$" "$fd/SHA256SUMS" >"$fd/SHA256SUMS.deploy" \
       || die "release $ft: $ASSET_DIGEST is not covered by SHA256SUMS"
