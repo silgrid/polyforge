@@ -23,8 +23,8 @@ import { DirWorkflows } from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, decode, go, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
 import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import {
-  CodeContractMissing, CodeContractVersion, ContractVersion, SharedDir, asLoadError, contentHash, lanePresent, load,
-  loadLane, renderDefinition, type Step,
+  CodeUnknownKey, ContractVersion, SharedDir, asLoadError, contentHash, foreignSnapshot, lanePresent, load, loadLane,
+  renderDefinition, type ForeignSnapshot, type Step,
 } from '@polyforge/pf-core/workflow';
 import { nowStamp, type JobCore, type RuntimeCore, type laneStage } from '../state/index.ts';
 import { logf, removeAll, SkipDir, walk } from './goutil.ts';
@@ -90,8 +90,8 @@ export async function materializationComplete(r: RuntimeCore, j: JobCore): Promi
 /**
  * Runtime.materializeBundle copies the pinned bundle (and the shared tree beside it) into the capsule and writes
  * the completion marker last. The bytes are the lane the pre-claim check judged (j.lane); a journal replay, which
- * has none, copies the lane the lane set resolves now. A re-claim whose chain carries a snapshot of another
- * contract version keeps it (keptContractSnapshot).
+ * has none, copies the lane the lane set resolves now. A re-claim whose chain carries a snapshot this pf cannot run
+ * as it stands — another contract version, or keys this pf does not know — keeps it (keptContractSnapshot).
  */
 export async function materializeBundle(r: RuntimeCore, host: SceneHost, j: JobCore): Promise<void> {
   if ((r.cfg.workflowsDir ?? '') === '' || j.bundleName === '') return;
@@ -109,9 +109,12 @@ export async function materializeBundle(r: RuntimeCore, host: SceneHost, j: JobC
   const workflowsDir = path.join(j.capsuleDir, DirWorkflows);
   const laneDir = path.join(workflowsDir, j.bundleName);
   const kept = keptContractSnapshot(laneDir);
-  if (kept.kept) {
-    logf(`runtime: ${j.wi}: the capsule's lane snapshot targets workflow contract ${kept.version}, not ${ContractVersion}: kept, so the work item parks blocked (kind contract)`);
-    await writeMaterializeMarker(j, kept.version, stage.source);
+  if (kept !== null) {
+    const why = kept.code === CodeUnknownKey
+      ? `uses keys this pf does not know (${kept.keys.join(', ')})`
+      : `targets workflow contract ${kept.contract}, not ${ContractVersion}`;
+    logf(`runtime: ${j.wi}: the capsule's lane snapshot ${why}: kept, so the work item parks blocked (kind contract)`);
+    await writeMaterializeMarker(j, Number(kept.contract), stage.source);
     return;
   }
   for (const tree of [j.bundleName, SharedDir, renderedDir]) await removeAll(path.join(workflowsDir, tree));
@@ -145,19 +148,13 @@ async function writeRenderedDefinitions(laneDir: string, dir: string, steps: rea
 }
 
 /**
- * keptContractSnapshot reports whether the capsule's existing lane snapshot targets another workflow contract
- * version than this station's (WFC-100 or WFC-101) and the version it targets (0 when it declares none). Such a
- * snapshot is never replaced.
+ * keptContractSnapshot answers why the capsule's existing lane snapshot is one this station cannot run as it stands
+ * (foreignSnapshot: another workflow contract version, WFC-100 or WFC-101, or only keys this pf does not know,
+ * WFC-111), null when it can run or there is none. Such a snapshot is never replaced.
  */
-export function keptContractSnapshot(laneDir: string): { version: number; kept: boolean } {
-  if (!lanePresent(path.dirname(laneDir), path.basename(laneDir))) return { version: 0, kept: false };
-  const { lane, errors } = load(laneDir);
-  for (const e of errors) {
-    if (e.code === CodeContractMissing || e.code === CodeContractVersion) {
-      return { version: lane !== null ? Number(lane.contract) : 0, kept: true };
-    }
-  }
-  return { version: 0, kept: false };
+export function keptContractSnapshot(laneDir: string): ForeignSnapshot | null {
+  if (!lanePresent(path.dirname(laneDir), path.basename(laneDir))) return null;
+  return foreignSnapshot(load(laneDir));
 }
 
 /**

@@ -15,9 +15,9 @@ import { StatusBlocked, type DriverCore } from '../state/index.ts';
 import { newDriver, resumeCurrent, run } from './driver.ts';
 import { ownerMessage } from '../interact/index.ts';
 
-/** Go: errNoDriver — a handle's answer when no driver runs behind it (a capsule parked on its contract version). */
+/** Go: errNoDriver — a handle's answer when no driver runs behind it (a capsule parked kind contract). */
 const errNoDriver = new Error(
-  'driver: no driver runs this work item: its lane snapshot targets another workflow contract version (blocked, kind contract)',
+  'driver: no driver runs this work item: its lane snapshot cannot run on this pf — another workflow contract version, or keys this pf does not know (blocked, kind contract)',
 );
 
 /** Each handle's finisher: records run()'s outcome and settles exit(). */
@@ -163,8 +163,8 @@ export interface StartConfig {
 
 /**
  * Go: Start — instantiates the driver over the capsule and runs it in the background. A lane snapshot of another
- * workflow contract version parks the capsule blocked (kind contract) and answers a handle that is already done with
- * no driver behind it. Rejects (nothing runs) on an empty capsule dir or bundle name, an adapter or driver build
+ * workflow contract version, or one whose only defects are keys this pf does not know, parks the capsule blocked
+ * (kind contract) and answers a handle that is already done with no driver behind it. Rejects (nothing runs) on an empty capsule dir or bundle name, an adapter or driver build
  * failure, an unreadable spawn journal, or a failed owner resume of a parked workflow. signal is the parent of the
  * run: aborting it stops the driver like terminate().
  */
@@ -175,8 +175,8 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
   const wiID = cfg.wi ?? '';
   const wi: Required<driver.WIInfo> = { id: wiID, capsuleDir, bundleName, sessionHandle: cfg.sessionHandle ?? '' };
   const started = `driver-${(cfg.spawnN ?? 0) + 1}`;
-  // a lane snapshot of another workflow contract version cannot run here: park it blocked (kind contract) and run
-  // nothing — a resume parks it again
+  // a lane snapshot of another workflow contract version, or one a newer pf wrote (keys this pf does not know),
+  // cannot run here: park it blocked (kind contract) and run nothing — a resume parks it again
   const reason = await snapshotContractMismatch(join(capsuleDir, capsule.DirWorkflows, bundleName));
   if (reason !== '') {
     try {
