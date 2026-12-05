@@ -227,9 +227,6 @@ export async function invoke(c: AihubClient, call: Call): Promise<Result> {
         return okBytes(await c.getMessage(s(0)));
       case 'Acknowledge':
         return okBytes(await c.acknowledge(s(0), n(1)));
-      case 'DeliverMessage':
-        await c.deliverMessage(s(0), n(1));
-        return { ok: null };
       case 'AcquireLease':
         return okJSON(api.LeaseGrant, await c.acquireLease(s(0), typed(api.LeaseAcquire, 1)));
       case 'RenewLease':

@@ -168,10 +168,14 @@ const cap = new Capture();
 test.before(() => cap.listen());
 test.after(() => cap.close());
 
+/** Go client calls the TS client does not carry (dev.30 D7: the message face's delivery cursor), their vectors skipped. */
+const notCarried = new Set(['DeliverMessage']);
+
 test('aihub client: every Go vector — same requests on the wire, same results', async () => {
   assert.ok(file.vectors.length >= 150, `only ${file.vectors.length} vectors`);
   const bad: string[] = [];
   for (const [vi, v] of (file.vectors as { name: string; client: ClientCfg; calls: Call[]; responses: Canned[]; requests: Recorded[]; results: unknown[] }[]).entries()) {
+    if (v.calls.some((c) => notCarried.has(c.call))) continue;
     cap.queue = [...(v.responses ?? [])];
     cap.got = [];
     const c = client(v.client, cap.origin, v.requests);
