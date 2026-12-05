@@ -3389,3 +3389,19 @@ Nothing is stored: no file, table, client-state key or `deploy/sql` change.
 Rolling back to dev.30 needs nothing: the panel goes with the page, and a
 dev.31 page still open on a host rolled back reads 「主机返回 HTTP 404（主机版本不提供调试快照）」
 until it is reloaded.
+
+## v0.3.0, a page over HTTP/1.1 says when this browser has too many host pages open (polyforge#286, dev.31)
+
+Without the 调试 panel open, a host page loaded over plain HTTP/1.1 shows
+one closable sentence on the connection bar's place, 「本浏览器已开 N 个主机页面，HTTP/1.1 下可能卡住，请关闭多余的标签页或窗口」,
+when its event stream, as it opened, found five or more streams of the same
+login on the host (one connection of the browser's six per origin left at
+most). The host's first frame on `GET /api/stream` now carries that count:
+`{type:'stream', id, mine}`. No request and no timer is added. Only the fifth
+page opened (or reconnected) and later ones show it; over HTTP/2 (HTTPS
+behind Caddy or tailscale serve) it never shows. Closed with ✕, it stays
+closed until the page is reloaded.
+
+Nothing is stored. Rolling back to dev.30 needs nothing: a dev.30 page reads
+only the frame's `type` and `id`, and a dev.31 page on a dev.30 host gets no
+count and shows no hint.

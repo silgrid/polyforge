@@ -764,6 +764,9 @@ export function createFixture({ tls, assets } = {}) {
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it) or
   // `{ dropSelf: true }` (the page's own stream missing from the answer).
   let debugOptions;
+  // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
+  // that the HTTP/1.1 hint reads); none by default, as a host before it.
+  let loginStreams;
   let previewPorts; // 预览's list (GET /api/preview/ports, workstation/service/preview.ts): `previewPorts`, none by default
   // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
@@ -813,6 +816,7 @@ export function createFixture({ tls, assets } = {}) {
     });
     // The workstation's failed start precondition, as GET /api/sessions reports it.
     stationIssue = options.stationIssue;
+    loginStreams = options.loginStreams;
     historyImages = new Map();
     for (const image of options.historyImages ?? []) keepImage(image.session, image);
     if (options.pagination && rows.has('seed-pi')) rows.get('seed-pi').older = [user('更早的 Pi 记录')];
@@ -911,7 +915,7 @@ export function createFixture({ tls, assets } = {}) {
       streams.set(id, { response, channels: new Map(), openedAt: Date.now() });
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       response.on('close', () => streams.delete(id));
-      event(response, { type: 'stream', id });
+      event(response, { type: 'stream', id, ...(loginStreams !== undefined && { mine: loginStreams }) });
       return true;
     }
     const [, id, action] = /^\/api\/stream\/([\w-]+)\/(watch|shell|close)$/.exec(pathname) ?? [];
