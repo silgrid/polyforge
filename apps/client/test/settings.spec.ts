@@ -1086,6 +1086,7 @@ test('saves Pi authorization separately from its models and refreshes the catalo
   rejectSave = false;
   await form.getByLabel('显示名称').press('Enter');
   await expect(form).toHaveCount(0);
+  await openNativeCatalog(page);
   await expect(models.getByText('Reported Model', { exact: false })).toBeVisible();
   const group = models.getByRole('region', { name: '已配置连接 · Pi 网关' });
   await expect(group.locator('.pf-settings-model-row').filter({ hasText: model.name })).toHaveCount(1);
@@ -2157,7 +2158,7 @@ test('each section says once where its changes are written', async ({ page }) =>
   // Harness writes Pi's and Claude Code's own configuration on the host, which they use outside Polyforge as well.
   await category(page, 'Harness').click();
   await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true }).locator('xpath=..').getByRole('paragraph'))
-    .toHaveText('安装、登录与模型写在此主机上 Pi / Claude Code 自己的配置里，不经 Polyforge 直接使用它们时也生效。');
+    .toHaveText('改的是 Pi / Claude Code 自己的配置，直接使用它们时也生效。');
 });
 
 // SETFIX C3: a preference's ✓ means the host stored it. One the host did not store says why under it, with no ✓.
