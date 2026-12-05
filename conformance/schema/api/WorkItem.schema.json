@@ -63,6 +63,16 @@
         }
       ]
     },
+    "lane_pin": {
+      "anyOf": [
+        {
+          "$ref": "LanePin.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "milestone": {
       "type": [
         "string",
