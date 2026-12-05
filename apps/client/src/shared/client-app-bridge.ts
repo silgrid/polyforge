@@ -433,7 +433,7 @@ export type ClientAppBridge = {
    * at most 300 ms). `true`: the page closed something (a dialog, a menu, a panel, the drawer, a detail) or went back in
    * its own history; `false`: the page has nothing to close, so the app goes on (Android: back to its host list, else to
    * the background; iPhone: back to its host list). Returns the unsubscribe function; one listener at a time, a later
-   * one replaces it. The iPhone app shows 「主机页面版本较旧」 when the page registers none within 5 s of loading.
+   * one replaces it. Before the page registers one, the app goes on as on `false`.
    */
   onBack?(listener: () => boolean): () => void;
   /**
