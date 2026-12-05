@@ -2,8 +2,8 @@
 // namespace (shared by supervise.test.mjs with the stage 0 stand-in and two-stage.test.mjs with the real bootloader).
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { channelKey, committedVolume, directory, fixturePf, here, inNamespace, installTailscale, jsonl, makeImage, publish,
-  readSelection, releaseTree, writeChannel } from './fixtures.mjs';
+import { channelKey, committedVolume, dev30LauncherDir, directory, fixturePf, here, inNamespace, installTailscale, jsonl, makeImage,
+  publish, readSelection, releaseTree, writeChannel } from './fixtures.mjs';
 import { fixturePf28, releaseTree28 } from './fixtures-dev28.mjs';
 
 /**
@@ -17,9 +17,11 @@ import { fixturePf28, releaseTree28 } from './fixtures-dev28.mjs';
  * fake tailscaled's events, the requests the fake station and daemon saw, and the state directory.
  */
 export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema = ['v0.3.0', 'v0.3.1'], tailscale, seed, volume,
-  nextLauncher, stage0File, nextMutate, from28 = false } = {}) {
+  nextLauncher, stage0File, nextMutate, from28 = false, from30 = false } = {}) {
   const root = await directory(t);
-  const seedFiles = seed?.files ?? (from28 ? await releaseTree28('old', fixturePf28('v0.2.4')) : await releaseTree('old', fixturePf('v0.2.4')));
+  // from30: 0.3.0-dev.2 carries the dev.30 stage 1 (fixtures/dev30-launcher), the release a dev.31 one reverts to.
+  const seedFiles = seed?.files ?? (from28 ? await releaseTree28('old', fixturePf28('v0.2.4'))
+    : await releaseTree('old', fixturePf('v0.2.4'), true, from30 ? { dir: dev30LauncherDir } : {}));
   const seedVersion = seed?.version ?? '0.3.0-dev.2';
   const image = await makeImage(root, { seedFiles, seedVersion, ...(stage0File && { stage0File }) });
   const { bootstrap, state } = image;

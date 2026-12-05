@@ -32,11 +32,18 @@ export async function directory(t, prefix = 'pf-launcher-test-') {
   return root;
 }
 
-/** The launcher's shipped files ({'station/launcher/<name>': [text, mode]}); `broken` replaces supervise.mjs. */
-export async function launcherFiles({ broken } = {}) {
+/**
+ * The dev.30 stage 1 (fixtures/dev30-launcher/: v0.3.0-dev.30's station/launcher/ byte for byte, the dev.31 baseline
+ * 2bc997a4, SHA256SUMS beside it): the release a dev.31 one reverts to (polyforge#286 dev.31, AIHUBREC). Transition
+ * fixture: delete it once dev.30 is outside the rollback window.
+ */
+export const dev30LauncherDir = join(here, 'fixtures', 'dev30-launcher');
+
+/** The launcher's shipped files ({'station/launcher/<name>': [text, mode]}); `broken` replaces supervise.mjs; `dir` another launcher's. */
+export async function launcherFiles({ broken, dir = launcherDir } = {}) {
   const files = {};
-  for (const name of await readdir(launcherDir)) {
-    if (name.endsWith('.mjs') || name.endsWith('.md')) files[`station/launcher/${name}`] = [await readFile(join(launcherDir, name), 'utf8'), 0o100644];
+  for (const name of await readdir(dir)) {
+    if (name.endsWith('.mjs') || name.endsWith('.md')) files[`station/launcher/${name}`] = [await readFile(join(dir, name), 'utf8'), 0o100644];
   }
   if (broken) files['station/launcher/supervise.mjs'] = [broken, 0o100644];
   return files;
@@ -223,6 +230,7 @@ if (args[1] === '--data-dir') {
   writeFileSync(join(flag('--out'), 'manifest.json'), JSON.stringify({ schema: existsSync(join(data, 'schema.json')) ? versions() : null }));
 } else if (args[1] === 'restore') {
   log({ restore: basename(flag('--from')), aside: basename(flag('--aside')) });
+  hang('restore-precheck');
   if (mode().restore === 'fail') fail('pf aihub restore: aihub-snapshot-invalid: digest mismatch');
   // dev.31: a snapshot of a schema this pf does not embed is refused before the data dir is touched.
   const manifest = JSON.parse(readFileSync(join(flag('--from'), 'manifest.json'), 'utf8'));

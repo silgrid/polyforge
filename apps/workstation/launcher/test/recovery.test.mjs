@@ -316,7 +316,9 @@ test('aihub delete: busy refused; the data into quarantine, an empty store for t
   });
 
 test('aihub purge removes the named quarantine entries for good and frees their space', { skip: skipHub }, async t => {
-  const names = ['20261201T000000Z-before-a', '20261202T000000Z-deleted'];
+  // Three long names: one request line past dev.30's 512-byte bound of the control socket.
+  const names = ['20261201T000000Z-before-a', '20261202T000000Z-deleted', '20261203T000000Z-0.3.0-dev.2-to-0.3.0-dev.3']
+    .map(name => `${name}${'x'.repeat(150)}`);
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 },
     ...names.map(name => ({ do: 'write', path: `aihub/quarantine/${name}/aihub.db`, value: 'x'.repeat(8192) })),
