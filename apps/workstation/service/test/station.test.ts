@@ -2479,12 +2479,15 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
   assert.equal((await raw('/api/workspaces/folders', { headers: { cookie } })).status, 200);
 });
 
-test('the workflow list (its deleted lanes too) and a history version need the host login, which a step agent never holds', { timeout: 20_000 }, async t => {
+test('the workflow list and the registry routes (public workflows, installs, the migration) need the host login, which a step agent never holds', { timeout: 20_000 }, async t => {
   const { config, workspace } = await setup(t);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
   const ws = `workspace=${encodeURIComponent(join(workspace, 'project'))}`;
-  const [list, version] = [`/api/workflows?${ws}`, `/api/workflows/notes/history/1?${ws}`];
-  for (const path of [list, version]) {
+  const list = `/api/workflows?${ws}`;
+  const registry = ['/api/public-workflows/notes?profile=cell-a', '/api/public-workflows/notes/versions/1?profile=cell-a',
+    '/api/workflow-installs?profile=cell-a&project=app', '/api/workflow-installs/plan?profile=cell-a&project=app&name=notes',
+    `/api/workflow-migrations?${ws}&lane=notes&profile=cell-a`, '/api/workflow-confirmations?profile=cell-a&wi=wi_1'];
+  for (const path of [list, ...registry]) {
     const anonymous = await raw(path);
     assert.equal(anonymous.status, 401, path);
     assert.equal((await jsonOf(anonymous)).error, '主机登录已失效，请重新登录。', path);
@@ -2492,9 +2495,11 @@ test('the workflow list (its deleted lanes too) and a history version need the h
   const cookie = await stationCookie(raw);
   const listed = await raw(list, { headers: { cookie } });
   assert.equal(listed.status, 200);
-  assert.deepEqual((await jsonOf(listed)).deleted, []);
-  const missing = await raw(version, { headers: { cookie } });
-  assert.deepEqual([missing.status, (await jsonOf(missing)).error], [404, '历史版本不存在。']);
+  assert.deepEqual([(await jsonOf(listed)).local, (await jsonOf(await raw(list, { headers: { cookie } }))).hubs], [[], []]);
+  // Without an engine no AIHub answers: a registry read says so (DAEMON-410), it writes nothing.
+  const detail = await raw(registry[0], { headers: { cookie } });
+  assert.equal(detail.status, 503);
+  assert.equal((await jsonOf(detail)).code, 'DAEMON-410');
 });
 
 test('login cookies survive a restart in a 0600 file without the cookie or password, and a new password revokes them', { timeout: 10_000 }, async t => {

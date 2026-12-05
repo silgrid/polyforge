@@ -76,7 +76,9 @@ pf [--json] workflows delete <name> --yes
   installs in its own project only.
 - clone and install judge the version on this host: access looser than
   the default is written only with `--yes` — show the owner the looser
-  keys the refusal names and let them decide.
+  keys the refusal names and let them decide. A confirmed public
+  version's keys are recorded on this host, so its pinned work items run
+  here instead of stopping blocked.
 - **uninstall** removes the project's install: a new work item can no
   longer choose it; its pinned work items keep running it.
 - **widen** (the original publisher) makes a project workflow global:

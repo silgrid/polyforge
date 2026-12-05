@@ -11,7 +11,7 @@ import { AihubClient, type HubExchange } from '@polyforge/pf-core/aihub';
 import { cli as cliT, decode } from '@polyforge/pf-core/contract';
 import { asPfError, PfError } from '@polyforge/pf-core/errors';
 import type { EngineRequest, EngineResponse, EngineTransport, OpContext } from '../../src/kernel/op.ts';
-import { answer, opsStatus, override, overrideRequest, ParkError, taskList, taskShow } from '../../src/verbs/exec/index.ts';
+import { answer, opsStatus, override, overrideRequest, ParkError, resume, taskList, taskShow } from '../../src/verbs/exec/index.ts';
 import * as d from '../../src/verbs/exec/daemon.ts';
 
 interface Seen {
@@ -115,6 +115,27 @@ test('answer op: a parked work item — the door with the caller key, then the w
     assert.equal(e.seen[1]!.body, `{"answer_text":"go on","answered_by":"usr_1","wake":"${park}","origin":{"owner":"usr_1"}}`);
     assert.equal(res.ack.disposition, 'wake');
   }
+});
+
+test('resume op: a blocked work item — the hub\'s resume-blocked door with the caller\'s key, then the station\'s claim; any other is refused untouched', { timeout: 10_000 }, async () => {
+  const wi = (status: string) => ok({ id: 'wi_abc', slug: 'app#7', project: 'app', status });
+  const e = fakeEngine({ 'POST /jobs/wi_abc/claim': [ok({ claimed: true })] });
+  const { hub, seen } = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('blocked'), wi('blocked')], 'POST /api/v1/work-items/wi_abc/resume-blocked': [ok({ id: 'wi_abc' })] });
+  const res = await resume(ctxOf(e, hub, 'usr_1'), { id: 'wi_abc' });
+  assert.deepEqual([res.name, res.deferred], ['app#7', false]);
+  assert.deepEqual(seen.map(x => `${x.method} ${x.path}`), ['GET /api/v1/work-items/wi_abc', 'GET /api/v1/work-items/wi_abc', 'POST /api/v1/work-items/wi_abc/resume-blocked']);
+  assert.equal(seen[2]!.body, '{}');
+  assert.deepEqual(e.seen.map(x => [`${x.method} ${x.path}`, x.body]), [['POST /jobs/wi_abc/claim', '{"origin":{"owner":"usr_1"},"resume":true}']]);
+
+  const deferred = fakeEngine({ 'POST /jobs/wi_abc/claim': [ok({ deferred: true })] });
+  const h2 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('blocked'), wi('blocked')], 'POST /api/v1/work-items/wi_abc/resume-blocked': [ok({})] });
+  assert.equal((await resume(ctxOf(deferred, h2.hub, 'usr_1'), { id: 'wi_abc' })).deferred, true);
+
+  const idle = fakeEngine({});
+  const h3 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('queued'), wi('queued')] });
+  await assert.rejects(resume(ctxOf(idle, h3.hub, 'usr_1'), { id: 'wi_abc' }), /^Error: resume: app#7 is queued, not blocked: nothing was changed$/);
+  assert.deepEqual(h3.seen.map(x => x.method), ['GET', 'GET']);
+  assert.equal(idle.seen.length, 0);
 });
 
 test('answer op: a refused door records nothing (ParkError door, the refusal its cause); a failed wake is ParkError wake', { timeout: 10_000 }, async () => {

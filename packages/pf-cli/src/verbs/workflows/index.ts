@@ -42,7 +42,7 @@ export { workflowsPublishPlan, workflowsPublish, publishScopeProblem, publishDoc
 export { workflowsCloneSource, workflowsClone, renamed, type CloneSource, type CloneResult, type WorkflowsCloneInput } from './clone.ts';
 export { workflowsInstallPlan, workflowsInstall, type InstallPlan, type WorkflowsInstallInput } from './install.ts';
 export {
-  workflowsCatalog, workflowsInstalls, workflowsUninstall, workflowsDelete, workflowsWiden, scopeText, inProject, readPublicVersion, judgeLane, laneSummary, parseRef, parseVersion,
+  workflowsCatalog, workflowsInstalls, workflowsUninstall, workflowsDelete, workflowsWiden, scopeText, inProject, readPublicVersion, judgeLane, laneSummary, confirmHere, parseRef, parseVersion,
   refText, derivedFromProblem, looserRefusal, registryRefusal, reasonOf, REGISTRY_ABSENT, registryAbsentText, type VersionRef, type PublicVersion, type HostLanes,
 } from './registry.ts';
 export { diffFiles, unifiedPatch, type FileDiff } from './diff.ts';
