@@ -124,6 +124,9 @@ export function SettingsContainers({ connected }: { connected: boolean }) {
     {state === 'starting' && !view?.job && <p role="status">正在启动容器引擎…</p>}
     {state === 'unsupported' && view?.message && <p className="pf-settings-env-issue" role="note">{view.message}</p>}
     {state === 'error' && <ErrorDetail className="pf-settings-error" detail={view?.detail}>{view?.message ?? '容器引擎出错。'}</ErrorDetail>}
+    {state === 'error' && view?.enabled && <div className="pf-settings-actions">
+      <Button size="small" disabled={Boolean(pending)} onClick={() => void run('enable')}>{pending === 'enable' ? '正在重试…' : '重试'}</Button>
+    </div>}
     {state === 'running' && <>
       {view?.cli && <Row label="docker"><code>{view.cli}</code></Row>}
       <Row label="引擎套接字"><code>{view?.socket}</code></Row>

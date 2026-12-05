@@ -89,7 +89,7 @@ test('turning it off stops the engine; 取消 stops an install', async ({ page }
 test('a host that cannot run the engine says why and its switch stays off; an error shows its reason and detail', async ({ page }) => {
   const views: View[] = [{ ...off, state: 'unsupported', reason: 'not-privileged',
     message: '主机容器没有以特权方式启动，不能运行容器引擎。Linux 主机需要重新运行安装器，Mac 需要更新应用后重启本机主机。' }];
-  await script(page, { views });
+  const posts = await script(page, { views, onPost: () => running });
   await open(page);
   await expect(section(page).getByRole('note')).toHaveText(/^主机容器没有以特权方式启动/);
   await expect(power(page)).toBeDisabled();
@@ -101,6 +101,9 @@ test('a host that cannot run the engine says why and its switch stays off; an er
   await expect(section(page).getByText('容器引擎启动后没有就绪。', { exact: true })).toBeVisible();
   await expect(section(page).getByRole('status').first()).toHaveText('出错');
   await expect(power(page)).toBeEnabled();
+  await section(page).getByRole('button', { name: '重试', exact: true }).click();
+  await expect(section(page).getByRole('status').first()).toHaveText('运行中 0.3.0');
+  expect(posts).toEqual(['enable']);
 });
 
 test('a host without the route shows no container engine section', async ({ page }) => {
