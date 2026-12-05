@@ -75,7 +75,7 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
   await check('session');
   const tools = page.getByRole('group', { name: '工作区工具' });
-  for (const name of ['工单', '团队消息', '文件', 'Shell']) {
+  for (const name of ['工单', '团队消息', '文件', '终端']) {
     const panel = page.getByRole('complementary', { name, exact: true });
     // 工单 is open at first; its button would close it.
     if (!(await panel.isVisible())) await tools.getByRole('button', { name, exact: true }).click();

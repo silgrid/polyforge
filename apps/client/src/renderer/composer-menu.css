@@ -1,0 +1,149 @@
+/* The composer's two menus, one popup over the message box (ComposerMenus.tsx, which places it in the top layer): the
+   「/」 command palette (cards by source) and the 「@」 file list. */
+.composer-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: min(60vh, 440px, var(--composer-menu-room, 100vh));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius, 8px);
+  background: var(--surface);
+  color: var(--dim);
+  box-shadow: var(--desktop-menu-shadow, 0 -6px 20px rgb(0 0 0 / 12%));
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.composer-menu-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+.composer-menu-head > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-menu-keys {
+  flex: none;
+  font-family: var(--pf-font-mono);
+}
+
+.composer-menu-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+
+.composer-menu-empty, .composer-menu-note {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.composer-menu-note {
+  flex: none;
+  border-top: 1px solid var(--line);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+.composer-menu-group + .composer-menu-group { margin-top: 6px; }
+
+.composer-menu-group-title {
+  display: flex;
+  gap: 6px;
+  padding: 2px 6px 4px;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+.composer-menu-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 4px;
+}
+
+.session-view .composer-menu [role='option'] {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.35;
+  text-align: start;
+}
+
+.session-view .composer-menu-cards [role='option'] { border-color: var(--line); }
+
+.session-view .composer-menu [role='option'][aria-selected='true'] {
+  border-color: var(--blue);
+  background: var(--blue-bg);
+}
+
+.composer-menu-name {
+  display: block;
+  overflow: hidden;
+  color: var(--text, inherit);
+  font-family: var(--pf-font-mono);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-menu [aria-selected='true'] .composer-menu-name { color: var(--blue); }
+
+.composer-menu-description {
+  display: -webkit-box;
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.composer-menu-file {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.composer-menu-file > .composer-menu-name { flex: none; max-width: 70%; }
+
+.composer-menu-folder {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A finger needs taller rows (the composer's own buttons are 37px on a phone). */
+@media (pointer: coarse) {
+  .session-view .composer-menu [role='option'] { min-height: 37px; }
+}
+
+.composer-menu:popover-open { display: flex; }

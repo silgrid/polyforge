@@ -925,8 +925,8 @@ async function run() {
     await page.getByRole('button', { name: new RegExp(`^${exchanges[1].prompt} `) }).click();
     console.log('PASS settings defaults initialize new sessions without changing existing session picks');
 
-    await page.getByRole('button', { name: 'Shell', exact: true }).click();
-    const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+    await page.getByRole('button', { name: '终端', exact: true }).click();
+    const shell = page.getByRole('complementary', { name: '终端', exact: true });
     // Opening Shell starts 「终端 1」 by itself.
     await check(shell.getByRole('status')).toHaveText('已连接');
     const shellInput = shell.locator('.xterm-helper-textarea');
@@ -934,7 +934,7 @@ async function run() {
     await page.keyboard.type("printf '%s%s\\n' 'SHELL-' 'E2E-OK'");
     await page.keyboard.press('Enter');
     await check(shell.locator('.xterm-rows')).toContainText('SHELL-E2E-OK');
-    await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
+    await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
     console.log('PASS Shell opens the real local PTY and displays command output');
 
     await page.getByRole('button', { name: '团队消息', exact: true }).click();

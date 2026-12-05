@@ -253,6 +253,76 @@ async function regularFile(directory: FileHandle, name: string): Promise<boolean
   }
 }
 
+/** A failure that leaves one folder or file out of a walk (it went away, or cannot be opened); any other is thrown. */
+function skipped(error: unknown): void {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') throw error;
+}
+
+/**
+ * The files and folders of folder `segments` below the held `root`, by name: opened as the file routes open one (held,
+ * never through a symlink), every entry read counted with `count` (false ends the read). Undefined when it cannot be
+ * opened.
+ */
+async function folderEntries(root: FileHandle, segments: string[], count: () => boolean) {
+  const entries: { name: string; directory: boolean }[] = [];
+  try {
+    await using nested = segments.length ? await openDirectory(`${fdPath(root)}/.`, segments) : undefined;
+    // Node accepts raw directory names even though @types/node omits this option for opendir.
+    await using reader = await opendir(fdPath(nested ?? root), { encoding: 'buffer' as BufferEncoding });
+    for (let entry; (entry = await reader.read());) {
+      if (!count()) break;
+      if (!entry.isDirectory() && !entry.isFile() || !Buffer.isBuffer(entry.name)) continue;
+      let name: string;
+      try { name = utf8.decode(entry.name); }
+      catch { continue; }
+      if (validName(name)) entries.push({ name, directory: entry.isDirectory() });
+    }
+  } catch (error) {
+    skipped(error);
+    return;
+  }
+  return entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+
+/** The index's caps: files listed and entries read. */
+export type IndexLimits = { files: number; scanned: number };
+const indexLimits: IndexLimits = { files: 5000, scanned: 200_000 };
+
+/**
+ * GET /api/sessions/<id>/file-index: the regular files below the session's working directory, as paths relative to it,
+ * for the composer's 「@」 menu (the page filters them). The same walk as the search's: breadth-first, each folder's
+ * names in order, so shallower files come first; folders held and never entered through a symlink, .git and
+ * node_modules left out. At most `limits.files` paths and `limits.scanned` entries read; `truncated` says a cap cut
+ * the list short.
+ */
+export async function indexSessionFiles(workspace: string, cwd: string, query: string, limits = indexLimits) {
+  if (query) throw new HttpError(400, 'The file index does not accept query parameters.');
+  return inSessionDirectory(workspace, cwd, [], async (root, _location, recheck) => {
+    const files: string[] = [];
+    let scanned = 0;
+    let truncated = false;
+    const count = () => {
+      truncated ||= ++scanned > limits.scanned;
+      return !truncated;
+    };
+    const queue: string[][] = [[]];
+    for (let next = 0; next < queue.length && !truncated; next += 1) {
+      const segments = queue[next];
+      for (const { name, directory } of await folderEntries(root, segments, count) ?? []) {
+        if (directory) {
+          if (!unsearched.has(name) && segments.length + 2 <= maxPathDepth) queue.push([...segments, name]);
+        } else if (files.length === limits.files) {
+          truncated = true;
+          break;
+        } else files.push([...segments, name].join('/'));
+      }
+    }
+    await recheck();
+    return { files, truncated };
+  });
+}
+
 /**
  * GET /api/sessions/<id>/file-search?path=: the regular files below the session's working directory whose path is
  * `path` or ends with `/` + `path` — a reply's file link whose path is not where it says. Breadth-first, each folder's
@@ -279,31 +349,11 @@ export async function searchSessionFiles(workspace: string, cwd: string, query: 
       else matches.push(match);
     };
     const held = (segments: string[]) => segments.length ? openDirectory(`${fdPath(root)}/.`, segments) : undefined;
-    const skipped = (error: unknown) => {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') throw error;
-    };
     const queue: string[][] = [[]];
     for (let next = 0; next < queue.length && !truncated; next += 1) {
       const segments = queue[next];
-      const entries: { name: string; directory: boolean }[] = [];
-      try {
-        await using nested = await held(segments);
-        // Node accepts raw directory names even though @types/node omits this option for opendir.
-        await using reader = await opendir(fdPath(nested ?? root), { encoding: 'buffer' as BufferEncoding });
-        for (let entry; (entry = await reader.read());) {
-          if (!count()) break;
-          if (!entry.isDirectory() && !entry.isFile() || !Buffer.isBuffer(entry.name)) continue;
-          let name: string;
-          try { name = utf8.decode(entry.name); }
-          catch { continue; }
-          if (validName(name)) entries.push({ name, directory: entry.isDirectory() });
-        }
-      } catch (error) {
-        skipped(error);
-        continue;
-      }
-      entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+      const entries = await folderEntries(root, segments, count);
+      if (!entries) continue;
       for (const { name, directory } of entries) {
         if (truncated) break;
         if (!directory) {

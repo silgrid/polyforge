@@ -1,9 +1,9 @@
-// The yaml package: a faithful TS port of the parsing half of
-// gopkg.in/yaml.v3 v3.0.1 (polyforge#286 dev.29 B1). Same node trees,
-// line/column numbers, resolved tags and error strings as the Go pf, for any
-// input: the bytes go through ports of readerc.go, scannerc.go, parserc.go
-// and decode.go (one TS file per Go file). conformance/go/yamlvec pins the
-// Go behaviour; test/yaml-vectors.test.ts replays it.
+// The yaml package: gopkg.in/yaml.v3 v3.0.1's node trees and decoding in TS
+// (polyforge#286 dev.29 B1). Since dev.30 COMPAT the text is parsed by npm
+// `yaml` (compose.ts builds yaml.v3's Node trees: its tags, lines and
+// refusals; the syntax errors are npm `yaml`'s); resolve.go and the decoder
+// of decode.go stay ports, so a scalar resolves and a typed decode fails as
+// the Go pf's did.
 
 export {
   DocumentNode, SequenceNode, MappingNode, ScalarNode, AliasNode,

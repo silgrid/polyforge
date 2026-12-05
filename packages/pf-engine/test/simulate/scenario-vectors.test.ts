@@ -1,7 +1,8 @@
 // scenario-vectors.test.ts — the scenario reader against the Go one (polyforge#286 dev.29 C7, moved with the
 // reader into @polyforge/pf-engine/simulate by D2e): every vector of conformance/tables/c7-scenario-vectors.json
 // (written by conformance/go/c7xval from internal/polyforge/simulate's Load and Validate) — the error text, or the
-// decoded scenario and every problem Validate finds against the table's lane.
+// decoded scenario and every problem Validate finds against the table's lane. Since dev.30 COMPAT a YAML syntax error is
+// npm yaml's: an error carrying one is compared up to its "yaml: " (the typed-decode texts stay Go's).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +19,7 @@ const table = JSON.parse(readFileSync(join(repo, 'conformance', 'tables', 'c7-sc
   cases: { yaml: string; error: string; scenario: unknown; problems: string[] | null }[];
 };
 const dir = mkdtempSync(join(tmpdir(), 'd2e-scen-'));
+const syntax = (m: string): string => m.replace(/yaml: (?!unmarshal errors)[\s\S]*$/, 'yaml: <syntax error>');
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
 function summarize(sc: Scenario): unknown {
@@ -54,7 +56,7 @@ test('scenario vectors: Load and Validate answer what the Go simulate package an
     try {
       sc = loadScenario(path);
     } catch (e) {
-      assert.equal((e as Error).message.replaceAll(cdir, '<dir>'), c.error, what);
+      assert.equal(syntax((e as Error).message.replaceAll(cdir, '<dir>')), syntax(c.error), what);
       return;
     }
     assert.equal('', c.error, what);

@@ -7,6 +7,9 @@
 import { decode, go, GoRawJSON, marshal, api, type GoType } from '../src/contract/index.ts';
 import { AihubError, AihubClient, CreateWorkItemRequest, WorkItemEvent, type WorkItemFilter } from '../src/aihub/index.ts';
 
+/** Go client calls the TS client does not carry (dev.30 D7: the message face's delivery cursor); the replays skip their vectors. */
+export const notCarried: ReadonlySet<string> = new Set(['DeliverMessage']);
+
 /** A call; an argument is a JSON value, or a GoRawJSON holding the exact text Go decoded (number literals as written). */
 export interface Call {
   call: string;
@@ -227,9 +230,6 @@ export async function invoke(c: AihubClient, call: Call): Promise<Result> {
         return okBytes(await c.getMessage(s(0)));
       case 'Acknowledge':
         return okBytes(await c.acknowledge(s(0), n(1)));
-      case 'DeliverMessage':
-        await c.deliverMessage(s(0), n(1));
-        return { ok: null };
       case 'AcquireLease':
         return okJSON(api.LeaseGrant, await c.acquireLease(s(0), typed(api.LeaseAcquire, 1)));
       case 'RenewLease':

@@ -125,7 +125,7 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
       expect(await messages(page)).toEqual([{ t: 'hello' }, { t: 'onBack' }, { t: 'theme', value: 'system' }]);
       // The phone apps offer the files panel and the terminal too (dev.30 M-NAV), the same on the iPhone.
       await expect(tool(page, '文件')).toBeVisible();
-      await expect(tool(page, 'Shell')).toBeVisible();
+      await expect(tool(page, '终端')).toBeVisible();
       await expect(tool(page, '工单')).toBeVisible();
       // The app's saved hosts switch from the top bar's host menu (owner 12-05 「乙」, the shim's listHosts …).
       await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(1);

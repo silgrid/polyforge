@@ -75,19 +75,41 @@ Other third-party material
     TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
     SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-- packages/pf-core/src/yaml/ is a TypeScript translation of the parsing
-  half of gopkg.in/yaml.v3 v3.0.1 (https://github.com/go-yaml/yaml,
-  branch v3), changed from Go to TypeScript; each file names the Go file it
-  translates. The files translated from apic.go, parserc.go, readerc.go,
-  scannerc.go and yamlh.go are libyaml-derived and remain under the MIT
-  License, Copyright (c) 2006-2010 Kirill Simonov, Copyright (c) 2006-2011
-  Kirill Simonov, with the same permission notice as reproduced above
-  (substituting those copyright lines). The files translated from the rest
-  of yaml.v3 (decode.go, resolve.go, yaml.go) are used under
+- packages/pf-core/src/yaml/ holds TypeScript translations of parts of
+  gopkg.in/yaml.v3 v3.0.1 (https://github.com/go-yaml/yaml, branch v3),
+  changed from Go to TypeScript; each file names the Go file it
+  translates. The file translated from yamlh.go is libyaml-derived and
+  remains under the MIT License, Copyright (c) 2006-2010 Kirill Simonov,
+  Copyright (c) 2006-2011 Kirill Simonov, with the same permission notice
+  as reproduced above (substituting those copyright lines). The files
+  translated from the rest of yaml.v3 (decode.go, resolve.go, yaml.go) are
+  used under
   the Apache License, Version 2.0
   (http://www.apache.org/licenses/LICENSE-2.0), Copyright (c) 2011-2019
   Canonical Ltd; yaml.v3's NOTICE reads: "Copyright 2011-2016 Canonical
   Ltd. Licensed under the Apache License, Version 2.0".
+
+- The npm package yaml 2.9.1 (https://github.com/eemeli/yaml) is a
+  dependency of packages/pf-core and is bundled into the built pf
+  (packages/pf-cli/scripts/build.mjs) and the station's station.mjs and
+  hub-key.mjs (apps/workstation/bundle/build-station.mjs); each of those
+  files opens with its license notice (packages/pf-cli/scripts/
+  third-party.mjs). It is licensed under the ISC License; that notice is
+  reproduced here:
+
+    Copyright Eemeli Aro <eemeli@gmail.com>
+
+    Permission to use, copy, modify, and/or distribute this software for any
+    purpose with or without fee is hereby granted, provided that the above
+    copyright notice and this permission notice appear in all copies.
+
+    THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+    WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+    MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+    ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+    ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+    OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 - apps/client/src/renderer/fonts/noto-sans-mono/ holds Noto Sans Mono 2.014
   (https://github.com/notofonts/latin-greek-cyrillic), the seven WOFF2

@@ -11,7 +11,7 @@
 
 import type { Delivery } from '@polyforge/pf-engine/spawn';
 import { decodeClaude, type ClaudeRecord, type Frame } from '../parse/index.ts';
-import { attachStdio, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
+import { attachRecords, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
 import { abortText } from './wait.ts';
 
 /** The output half of claude's stream-json transport (Go order, after -p and the isolation flags). */
@@ -56,17 +56,14 @@ export interface ClaudeFrames extends Stdio {
 
 /** Attaches the claude stream-json frames to proc; sink receives every non-blank stdout record. */
 export function attachClaude(proc: HarnessProcess, sink: (record: ClaudeRecord, line: string) => void, o: StdioOptions = {}): ClaudeFrames {
-  const log = o.log ?? ((text: string) => void process.stderr.write(text + '\n'));
   // our message ids awaiting claude's acknowledgement: the state, and whether a turn ran at the record's place
   const messages = new Map<string, (state: string, running: boolean) => void>();
   let running = false;
 
-  const stdio = attachStdio(proc, line => {
-    const record = decodeClaude(line);
-    if (record === null) return;
+  const stdio = attachRecords(proc, decodeClaude, (record, line) => {
     sink(record, line);
     classify(record);
-  }, { ...o, log });
+  }, o);
 
   // Go classify (claude half); everything else is the sink's.
   function classify(record: ClaudeRecord): void {

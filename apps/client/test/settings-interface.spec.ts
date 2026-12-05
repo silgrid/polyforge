@@ -123,7 +123,7 @@ test('终端 is the Shell panel\'s one section; its 字号 is a slider with ↺ 
   await signIn(page);
   await open(page);
   await go(page, '终端');
-  await expectTidy(page, [['Shell 面板', '此主机']]);
+  await expectTidy(page, [['终端面板', '此主机']]);
   const size = shown(page).getByRole('slider', { name: '字号' });
   await expect(size).toHaveValue('13');
   await expect(size).toHaveAttribute('min', '11');
