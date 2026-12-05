@@ -361,6 +361,16 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
         continue;
       }
       const dispatchedAt = now(d);
+      d.dispatch = {
+        step: stepID,
+        spawnN: n,
+        round: spawn.round ?? 0,
+        harness: harness.of(spawn.harness ?? ''),
+        model: spawn.model ?? '',
+        effort: spawn.effort ?? '',
+        candidate: spawn.candidate ?? '',
+        startedAt: dispatchedAt,
+      };
       ownerWait(d, false); // the slot is this dispatch's again
       let stepRun: driver.StepRun;
       try {
@@ -393,7 +403,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
         await markLeaseReentry(d);
         await releaseLease(d, 'lost');
         d.leaseReentry = true;
-        announceEnd(d, stepID, n, OutcomeExitedWithoutResult, -1, 'landing lease lost');
+        await announceEnd(d, stepID, n, OutcomeExitedWithoutResult, -1, 'landing lease lost');
         continue;
       }
       // the dispatch's wall ends when its process is known gone; the step-end hooks below are cleanup
@@ -405,7 +415,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
         // the dispatch asked the owner and its process is gone with the ask still open: no death, no result
         addUnbookedUntil(d, stepID, bookedFrom, awaiting.since);
         const serr = await sweep(d, signal);
-        announceEnd(d, stepID, n, OutcomeAwaitingOwner, 0, '');
+        await announceEnd(d, stepID, n, OutcomeAwaitingOwner, 0, '');
         noteMessageResume(d, stepID); // the owner's message resumes this conversation
         if (serr !== null) return await parkAndStop(d, stepID, serr, cleanupParkOpenAsk);
         continue;
@@ -424,7 +434,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
         await stepRun.terminate(5_000).catch(() => undefined);
         if (signal.aborted) {
           // cancellation (pause, recovery relaunch): not a failure of the step — nothing is counted or written
-          announceEnd(d, stepID, n, OutcomeExitedWithoutResult, -1, 'cancelled');
+          await announceEnd(d, stepID, n, OutcomeExitedWithoutResult, -1, 'cancelled');
           throw new WrappedError(`driver: step ${stepID} dispatch ${n} ended without a result: `, werr);
         }
         const [cause, code, detail, src, etext] = classifyWaitFailureWith(werr, textRules(d));
@@ -434,10 +444,10 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       }
       // a received hand-off: the park keeps it on the ledger and the resume settles it once the sweep proves clean
       if (sweepErr !== null) {
-        announceEnd(d, stepID, n, OutcomeResult, 0, '');
+        await announceEnd(d, stepID, n, OutcomeResult, 0, '');
         return await parkAndStop(d, stepID, sweepErr, cleanupParkKeptHandoff);
       }
-      announceEnd(d, stepID, n, OutcomeResult, 0, '');
+      await announceEnd(d, stepID, n, OutcomeResult, 0, '');
       addUnbookedUntil(d, stepID, bookedFrom, endedAt);
       crashpoint.at('driver.collected:' + stepID);
       const [sstop, serr] = await stopOf(settle(d, signal, stepID, n, res!, stepRun));

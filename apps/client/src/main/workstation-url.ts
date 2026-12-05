@@ -25,6 +25,18 @@ export function allowsAppNavigation(origin: string, address: string): boolean {
 }
 
 /**
+ * Whether `address` is a preview of the host at `origin` (polyforge#286 dev.31 PREVIEW, workstation/service/preview.ts):
+ * its own origin's /preview/<port>/ pages, over HTTP or HTTPS, no credentials, no encoded separator. The Mac app opens
+ * one in a window of its own with the host page's login (index.ts openPreview).
+ */
+export function isPreviewPage(origin: string, address: string): boolean {
+  const url = URL.parse(address);
+  if (!url || url.origin !== origin || url.username || url.password) return false;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+  return /^\/preview\/[1-9][0-9]{0,4}\//.test(url.pathname) && Number(url.pathname.split('/')[2]) <= 65_535 && !/%(?:2f|5c)/i.test(url.pathname);
+}
+
+/**
  * Whether `address` is a page of Tailscale's login site a host page may open in the browser: `https:` on exactly
  * tailscaleLoginHost at its default port, no credentials. A subdomain, a look-alike host or another scheme is not one.
  */

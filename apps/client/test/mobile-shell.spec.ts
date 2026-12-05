@@ -288,7 +288,8 @@ test('a new session with no Harness in the Android shell says so and opens 设�
 });
 
 // Every way into 设置 opens it in the app (M-NAV batch 3): the drawer's 设置 on its list, an entry that names a place
-// straight at its page — a workspace's 「⋯ → 重命名」, the data pages' 「设置 Polyforge」 — and back goes up a level.
+// straight at its page — a workspace's 「⋯ → 重命名」 at that workspace a level deeper (dev.31 PHONESET), the data pages'
+// 「设置 Polyforge」 — and back goes up a level.
 test('in the Android shell 设置 opens: the drawer\'s on its list, a workspace\'s 重命名 and 设置 Polyforge at their pages', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
     list: [{ path: '/fixture/work', name: 'work', bindings: [] }], cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
@@ -305,6 +306,8 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, a workspace\
   await navButton(page).click();
   await rail(page).locator('summary[aria-label="work 工作空间菜单"]').click();
   await rail(page).getByRole('menuitem', { name: '重命名', exact: true }).click();
+  await expect(settingsTitle(page)).toHaveText('work');
+  expect(await back(page)).toBe(true);
   await expect(settingsTitle(page)).toHaveText('工作空间');
   expect(await back(page)).toBe(true);
   await expect(settingsTitle(page)).toHaveText('设置');

@@ -12,12 +12,14 @@ import { sessionFileDownloadUrl } from './file-download.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { markdownImage } from './image-zoom.ts';
 import { MarkdownDiagram } from './MarkdownDiagram.tsx';
+import { previewHref, remarkPreviewLinks } from './preview-link.ts';
 import './code-highlight.css';
 import './session-markdown.css';
 
 // Match pi-web's limit for running the Markdown pipeline on large messages.
 const MAX_MARKDOWN_CHARS = 100_000;
-const remarkPlugins = [remarkGfm];
+// A preview path in a reply's text is a link too (preview-link.ts).
+const remarkPlugins = [remarkGfm, remarkPreviewLinks];
 
 const webLink = (url: string) => /^https?:\/\//i.test(url);
 
@@ -25,6 +27,9 @@ const urlTransform: NonNullable<Options['urlTransform']> = (url, key) => {
   // An image's source only as markdownImage takes it: a data image, or a picture in the session's directory.
   if (key === 'src') return markdownImage(url) ? url : undefined;
   if (key !== 'href') return undefined;
+  // A preview address, the dev server's own local one included, as the host's relative /preview/<port>/ path.
+  const preview = previewHref(url);
+  if (preview) return preview;
   // A file's path is kept for MarkdownLink, which opens it in the files panel and never navigates to it: as a link's
   // href a relative path would navigate the workstation app.
   if (!webLink(url)) return fileLinkFromHref(url) ? url : undefined;
@@ -71,6 +76,7 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 function MarkdownLink({ href, title, children }: { href?: string; title?: string; children?: ReactNode }) {
   const open = useFileLinkOpen();
   const inner = <InsideLink.Provider value>{children}</InsideLink.Provider>;
+  if (href && previewHref(href)) return <PreviewLink href={href} title={title}>{inner}</PreviewLink>;
   if (href && webLink(href)) {
     const link = <a href={href} title={title} target="_blank" rel="noopener noreferrer">{inner}</a>;
     const file = open ? fileLinkFromWebUrl(href) : undefined;
@@ -80,11 +86,20 @@ function MarkdownLink({ href, title, children }: { href?: string; title?: string
   return target && open ? <FileLinkButton target={target} open={open}>{inner}</FileLinkButton> : <>{children}</>;
 }
 
-/** Inline code (a fence is CodeBlock's): a file's path in a session's reply opens in the files panel (file-link.ts). */
+/** A preview address (preview-link.ts): the host's /preview/<port>/ in a new tab, through the address the page uses. */
+function PreviewLink({ href, title, children }: { href: string; title?: string; children?: ReactNode }) {
+  return <a href={previewHref(href)} title={title ?? '经主机打开预览'} target="_blank" rel="noopener noreferrer" className="session-preview-link">{children}</a>;
+}
+
+/**
+ * Inline code (a fence is CodeBlock's): a preview address opens the preview; a file's path in a session's reply opens in
+ * the files panel (file-link.ts).
+ */
 function InlineCode({ children }: { children?: ReactNode }) {
   const open = useFileLinkOpen();
   const insideLink = useContext(InsideLink);
   const code = <code>{children}</code>;
+  if (!insideLink && typeof children === 'string' && previewHref(children)) return <PreviewLink href={children}>{code}</PreviewLink>;
   const target = open && !insideLink && typeof children === 'string' ? fileLinkFromCode(children) : undefined;
   return target && open ? <FileLinkButton target={target} open={open}>{code}</FileLinkButton> : code;
 }

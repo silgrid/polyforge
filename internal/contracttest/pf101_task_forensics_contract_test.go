@@ -16,7 +16,7 @@ package test
 // ticket's AC1 wording verbatim: 原始材料落盘到 #121 定的子目录、只回
 // 摘要和证据索引.
 //
-// The W59 contract (16 routing verbs, budgets, the read-only boundary,
+// The W59 contract (17 routing verbs, budgets, the read-only boundary,
 // reports never backfilled by the task itself) pins the fragment's
 // other halves; this test adds only the drafting item's tokens. Red on
 // the base tree: the drafting list carries no 输出约束 item there.
