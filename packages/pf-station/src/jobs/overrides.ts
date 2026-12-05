@@ -662,7 +662,7 @@ async function queuedParamWrite(
   }
   const bundle = item.bundle_name ?? '';
   if (bundle === '') throw conflict(`${wi} names no bundle: its params are written against the lane it will run, and the lane is the bundle it names`);
-  const lane = laneOf(cell, item.project, bundle);
+  const lane = laneOf(cell, item.project, bundle, item.lane_pin ?? null);
   if (lane === null) {
     throw conflict(
       `the lane ${bundle} of ${item.project} does not load on this daemon — a queued work item's params are written against its lane (the step declarations); write them on a machine whose lane set has it`,

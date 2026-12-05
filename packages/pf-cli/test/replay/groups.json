@@ -181,6 +181,7 @@
   "TestResumeAcceptLostWorkSealSurvivesIsAnError",
   "TestResumeLaneVersionRefusedWhenNotBlocked",
   "TestResumeLaneVersionRepinsBeforeTheDoor",
+  "TestResumeLaneVersionRerunKeepsThePin",
   "TestResumeWithoutAcceptLostWorkSendsThePlainDoor"
  ],
  "resume_paused_guidance": [

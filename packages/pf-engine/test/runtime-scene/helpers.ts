@@ -219,8 +219,8 @@ export function testHost(r: RuntimeCore, ws: string | Record<string, string> = '
     async unconfirmed() {
       return [];
     },
-    async laneChanged(_j, source, before, after) {
-      calls.push(`laneChanged ${source} ${before} ${after}`);
+    async laneChanged(_j, source, before, after, why) {
+      calls.push(`laneChanged ${source} ${before} ${after} (${why})`);
     },
     claimRefused(err) {
       const pe = asPfError(err);

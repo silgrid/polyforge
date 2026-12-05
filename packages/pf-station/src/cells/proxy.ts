@@ -164,9 +164,11 @@ async function projectOf(core: CellCore, id: string): Promise<string> {
 /**
  * laneBind (dev.31 REG-HOST, workflow-design §5.3 rule 1): body, or for a work-item create (POST /api/v1/work-items)
  * or re-bind (PATCH /api/v1/work-items/{id} naming bundle_name) the body with the "lane_pin" this host resolves for
- * its lane (CellPorts.lanePin: built-in, the project's installed public version, the workspace's lane and its hash).
- * A body that names its own lane_pin, names no lane, or a lane this host cannot resolve is forwarded as sent — the
- * work item then gets its pin at its first claim. AIHub checks the pin (a public one must be the project's install).
+ * its lane (CellPorts.laneBinding: built-in, the project's installed public version, the workspace's lane and its
+ * hash) — and, for a create on a lane declaring `exclusive: true` (an installed public lane's too, which
+ * exclusiveCreate's two sources cannot see), with "exclusive": true. A body that names its own lane_pin keeps it;
+ * one that names no lane, or a lane this host cannot resolve, is forwarded as sent — the work item then gets its pin
+ * at its first claim. AIHub checks the pin (a public one must be the project's install).
  */
 export async function laneBind(core: CellCore, method: string, pathQuery: string, body: Uint8Array): Promise<Uint8Array> {
   const create = method === 'POST' && pathQuery === WorkItemsCreatePath;
@@ -178,22 +180,40 @@ export async function laneBind(core: CellCore, method: string, pathQuery: string
   } catch {
     return body;
   }
-  if (fields === null || fields === undefined || Object.hasOwn(fields, 'lane_pin')) return body;
+  if (fields === null || fields === undefined) return body;
   const bundle = rawString(fields['bundle_name']);
   if (bundle === null || bundle === '') return body;
   const project = create ? rawString(fields['project']) ?? '' : await projectOf(core, rebind![1]!);
   if (project === '') return body;
-  let pin: api.LanePin | null;
+  let binding: { pin: api.LanePin | null; exclusive: boolean };
   try {
-    pin = await core.ports.lanePin(project, bundle);
+    binding = await core.ports.laneBinding(project, bundle);
   } catch {
-    pin = null;
+    return body;
   }
-  if (pin === null) return body;
-  fields['lane_pin'] = new GoRawJSON(marshal(api.LanePin, pin));
+  let changed = false;
+  if (binding.pin !== null && !Object.hasOwn(fields, 'lane_pin')) {
+    fields['lane_pin'] = new GoRawJSON(marshal(api.LanePin, binding.pin));
+    changed = true;
+  }
+  if (create && binding.exclusive && rawBool(fields['exclusive']) !== true) {
+    fields['exclusive'] = new GoRawJSON('true');
+    changed = true;
+  }
+  if (!changed) return body;
   try {
     return gostd.encodeGoString(marshal(rawMap, fields as Record<string, never>));
   } catch {
     return body;
+  }
+}
+
+/** rawBool: a field's boolean, or null when it does not decode as one (absent included). */
+function rawBool(v: unknown): boolean | null {
+  if (!(v instanceof GoRawJSON)) return null;
+  try {
+    return decode(go.bool, v.text) ?? null;
+  } catch {
+    return null;
   }
 }

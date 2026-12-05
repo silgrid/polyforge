@@ -12,9 +12,11 @@
 // hashes to it again) and renamed into place in one step. A kill -9 mid-download leaves only the temporary
 // directory, which sweepTemps removes; the next claim downloads again. The cache is bounded (LaneCacheMaxBytes, a
 // named constant, no conf key): after a download the least recently used entries are removed until the total fits,
-// never an entry a local unfinished capsule pins (the caller's keep set). A use touches the entry's directory time.
+// never an entry an unfinished capsule of the host pins (the caller's keep set, read only when an eviction runs). A
+// use touches the entry's directory time.
 //
-// Only the station writes the cache; the CLI reads it (laneset.ts installedLanes). dev.30 never reads <data-dir>/lanes.
+// The station fills and bounds the cache; pf fills an entry it needs to read (ensure with bound false: it never
+// sweeps or evicts, so a station download in flight is never touched by it). dev.30 never reads <data-dir>/lanes.
 
 import * as fsp from 'node:fs/promises';
 import { at as crashAt } from '../crashpoint/index.ts';
@@ -60,6 +62,9 @@ export class LaneHashMismatch extends Error {
     this.name = 'LaneHashMismatch';
   }
 }
+
+/** The hashes an eviction spares: a set, or a function read only when an eviction runs. */
+export type KeepSet = Iterable<string> | (() => Iterable<string> | Promise<Iterable<string>>);
 
 /** A fetch of one archive by content hash (AihubClient.workflowArchive). */
 export type ArchiveFetch = (hash: string) => Promise<Uint8Array>;
@@ -124,7 +129,7 @@ export class LaneCache {
    * checked and renamed into place, then the cache bounded (keep: the hashes never evicted). A fetch failure, a hash
    * mismatch or an archive outside the layout throws and caches nothing.
    */
-  async ensure(hash: string, name: string, fetch: ArchiveFetch, keep: Iterable<string> = []): Promise<string> {
+  async ensure(hash: string, name: string, fetch: ArchiveFetch, keep: KeepSet = [], opts: { bound?: boolean } = {}): Promise<string> {
     if (!WORKFLOW_NAME_RE.test(name)) throw new Error(`${JSON.stringify(name)} is not a lane name`);
     const hex = hexOf(hash);
     const dir = this.dir(hash, name);
@@ -139,7 +144,15 @@ export class LaneCache {
       this.#inflight.set(key, p);
     }
     const out = await p;
-    await this.evict(new Set([...keep, hash])).catch(() => {});
+    // a reader outside the station (pf) fills an entry and leaves the bound — and the station's downloads — alone
+    if (opts.bound === false) return out;
+    // the keep set is read only now, when a download may push the cache past its bound
+    try {
+      const kept = typeof keep === 'function' ? await keep() : keep;
+      await this.evict(new Set([...kept, hash]));
+    } catch {
+      // a failed bound leaves the cache larger, never a pinned entry gone
+    }
     return out;
   }
 

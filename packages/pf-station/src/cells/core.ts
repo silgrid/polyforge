@@ -13,6 +13,7 @@ import type { KeyObject } from 'node:crypto';
 import type { CallOptions, Forwarded } from '@polyforge/pf-core/aihub';
 import type { Config, LiveState, Plan } from '@polyforge/pf-core/config';
 import type { api, cli } from '@polyforge/pf-core/contract';
+import type { workflow } from '@polyforge/pf-core';
 import type { MachineKey } from './files.ts';
 import type { MachineFaceState } from './machineface.ts';
 import { AsyncLock } from './lock.ts';
@@ -87,10 +88,11 @@ export interface CellPorts {
   /** Go d.reportUserLanes */
   reportUserLanes(): void;
   /**
-   * The pin a bind of project's work item to lane writes (dev.31 REG-HOST: the lane set over the project's installs
-   * read fresh); null when this host cannot resolve the lane — the bind goes on with no pin.
+   * What a bind of project's work item to lane carries (dev.31 REG-HOST: the lane set over the project's installs read
+   * fresh): its pin (null when this host cannot resolve the lane — the bind goes on with no pin) and whether the lane
+   * declares `exclusive: true`, an installed public lane's included.
    */
-  lanePin(project: string, lane: string): Promise<api.LanePin | null>;
+  laneBinding(project: string, lane: string): Promise<workflow.LaneBinding>;
   /** the heartbeat's live jobs (FLEET, dev.31): this Cell's GET /status rows projected (engine/live.ts) */
   liveJobs(): Promise<api.MachineLiveJob[]>;
   /** the heartbeat's live slots: this Cell's job ceiling, held and pending slots, its task limit and running tasks */

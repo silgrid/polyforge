@@ -1,14 +1,16 @@
 import { machinesList, projectsGet, projectsList } from '@polyforge/pf-cli/verbs/admin';
 import { opsStatus } from '@polyforge/pf-cli/verbs/exec';
 import { fileShow } from '@polyforge/pf-cli/verbs/file';
+import { fleetLive } from '@polyforge/pf-cli/verbs/fleet';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import { watchOnce } from '@polyforge/pf-cli/verbs/watch';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
-import { protocol } from '@polyforge/pf-core/contract';
+import { protocol, type api } from '@polyforge/pf-core/contract';
 import { cellRows, count, readRegistry } from './cells.ts';
 import type {
-  AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardMachine,
-  DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail, DashboardStatus, ProjectsMe, Row,
+  AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
+  DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail,
+  DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive,
 } from '@polyforge/shared';
 import { isProfile, isProject, scopePairs } from './data-scope.ts';
 import type { DefaultCell } from './host-aihub.ts';
@@ -17,7 +19,7 @@ import type { Data } from './http.ts';
 import { projectOf, readWhoami, whoamiOf } from './projects.ts';
 import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf, ReadFailure } from './station-pf.ts';
-import { cappedText, jobState, line, moment, slugProject, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
+import { cappedText, line, moment, slugProject, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
 import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // The left rail's AIHub page (AIHub 大盘, polyforge#286 dev.30, design v2 §13; README「AIHub 大盘」; shapes in
@@ -27,6 +29,11 @@ import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 // while it runs and its answer kept a while (10 s; whoami 5 min, the project list 2 min), so several open pages cost one
 // call; a failed read is not kept, and no shared read carries a request's abort. Reach: the host login only — a step or
 // task agent's process has none.
+//
+// dev.31 (FLEET): what runs where — a row's step, round, harness, model, its rate-limit backoff and its waiting question
+// — is AIHub's live view (`pf fleet live`, every reporting host's heartbeat summary), one read every 10 s at most shared
+// by every route, and GET /api/dashboard/live hands it to the page whole. An AIHub that predates the view leaves those
+// parts empty (`live: 'unsupported'`); nothing else is read in their place.
 
 const pageSize = 25;
 /** pf queue's largest --limit: a count reads at most this many work items of one status. */
@@ -34,8 +41,6 @@ const wideLimit = 200;
 const recentLimit = 20;
 const attentionShown = 8;
 const recentMine = 8;
-/** this host's engine's jobs whose step and question are read (one watch each) */
-const watchedJobs = 16;
 const keptMs = 10_000;
 const whoamiKeptMs = 5 * 60_000;
 const projectsKeptMs = 2 * 60_000;
@@ -43,12 +48,14 @@ const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
 const contentCap = 256 * 1024;
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
+/** a machine id as a heartbeat names it (the station's hostname default, an explicit [daemon] machine_id) */
+const machineId = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/;
 const bundleName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 /** pf's next_cursor (base64url; never a leading dash) */
 const pfCursor = /^[A-Za-z0-9_][A-Za-z0-9_=-]{0,511}$/;
 const statuses: readonly DashboardStatus[] = ['running', 'paused', 'blocked', 'queued'];
 const lenses: readonly DashboardLens[] = ['ops', 'mine'];
-const reasonOrder: readonly AttentionReason[] = ['awaiting', 'stale', 'blocked', 'paused'];
+const reasonOrder: readonly AttentionReason[] = ['awaiting', 'stale', 'blocked', 'throttled', 'awaitingElsewhere', 'paused'];
 const statusWhere: Record<DashboardStatus, string> = { running: '运行中的工单', paused: '暂停的工单', blocked: '受阻的工单', queued: '排队的工单' };
 
 const text = {
@@ -74,6 +81,7 @@ const text = {
   projectUnavailable: '无法读取此项目。',
   watchUnavailable: '无法读取工单运行状态。',
   machinesUnavailable: '无法读取机器列表。',
+  machine: '机器 ID 无效。',
 } as const;
 
 /** The built-in AIHub's states in which nothing answers for the default Cell. */
@@ -85,7 +93,11 @@ type Read<T> = { value: T; failure?: undefined } | { value?: undefined; failure:
 type Listed = { rows: Row[]; next: string };
 /** One `pf queue` read; `mine`: AIHub's own filter by the key's user (`--mine any`, lens=mine). */
 type ListQuery = { status: DashboardStatus | ''; project: string; bundle: string; summary: boolean; limit: number; after: string; mine: boolean };
-type LocalJob = { id: string; slug: string; project: string; step?: string; stepStartedAt?: string; awaiting?: true };
+type LocalJob = { id: string; slug: string; project: string; awaiting?: true };
+/** AIHub's live view, or `unsupported`: an AIHub before it (`/fleet/live` answers CORE-404). */
+type LiveView = { unsupported: true; live?: undefined } | { unsupported?: undefined; live: api.FleetLive };
+/** The live view by work item and machine; `versions`: the machines' versions, when the key may read the machine list. */
+type LiveIndex = { jobs: Map<string, DashboardLiveJob>; machines: Set<string>; versions?: Map<string, string> };
 type Verify = () => void;
 
 /** A Cell ready to read, or why it is not (`issue`). */
@@ -155,6 +167,76 @@ function rowOf(value: unknown): Row | undefined {
     ...(base.childCount ? { childCount: base.childCount } : {}),
   };
 }
+
+/** One job of AIHub's live view as the page reads it; undefined for a malformed one. */
+function liveJobOf(value: api.FleetLiveJob, machine: string): DashboardLiveJob | undefined {
+  const raw = record(value);
+  const project = raw?.project;
+  const wi = raw?.wi;
+  const state = line(raw?.state, 32);
+  if (!raw || !matches(wi, workItemId) || !isProject(project) || !state) return;
+  const slug = line(raw.slug, 200) ?? wi;
+  const round = count(raw.round) ?? 0;
+  const question = line(record(raw.question)?.summary, 800);
+  const effort = line(raw.effort, 16);
+  return { wi, slug, project, machine, state, step: line(raw.step, 128) ?? '', round, harness: line(raw.harness, 32) ?? '',
+    model: line(raw.model, 128) ?? '', stepStartedAt: moment(raw.step_started_at) ?? '', throttled: raw.throttled === true,
+    ...(effort ? { effort } : {}), ...(question ? { question } : {}) };
+}
+
+/** A live summary's slots in the page's names; undefined when absent or malformed. */
+function slotsOf(value: unknown): DashboardSlots | undefined {
+  const raw = record(value);
+  const [busy, max, pending, tasksBusy, tasksMax] = [raw?.busy, raw?.max, raw?.pending, raw?.tasks_busy, raw?.tasks_max].map(count);
+  return busy === undefined || max === undefined || pending === undefined || tasksBusy === undefined || tasksMax === undefined ? undefined
+    : { busy, max, pending, tasksBusy, tasksMax };
+}
+
+/** AIHub's live view as the page reads it: its machines (an admin's: with operator, slots and drain) and their jobs. */
+function liveOf(live: api.FleetLive): { machines: DashboardLiveMachine[]; jobs: DashboardLiveJob[] } {
+  const machines: DashboardLiveMachine[] = [];
+  const jobs: DashboardLiveJob[] = [];
+  for (const value of Array.isArray(live.machines) ? live.machines : []) {
+    const raw = record(value);
+    const id = raw?.machine_id;
+    if (!raw || !matches(id, machineId)) continue;
+    const operator = line(raw.operator_id, 128);
+    const slots = slotsOf(raw.slots);
+    const drain = line(raw.drain, 32);
+    machines.push({ id, ageSeconds: count(raw.age_seconds) ?? 0, stale: raw.stale === true, ...(operator ? { operator } : {}),
+      ...(slots ? { slots } : {}), ...(slots ? { drain: drain ?? '' } : {}) });
+    for (const job of Array.isArray(raw.jobs) ? raw.jobs : []) {
+      const parsed = liveJobOf(job as api.FleetLiveJob, id);
+      if (parsed) jobs.push(parsed);
+    }
+  }
+  return { machines, jobs };
+}
+
+/** The live view by work item and by machine (undefined: none to show — the read failed or the AIHub predates it). */
+function liveIndex(view: Read<LiveView> | undefined, versions?: Map<string, string>): LiveIndex | undefined {
+  if (!view?.value?.live) return;
+  const { machines, jobs } = liveOf(view.value.live);
+  return { jobs: new Map(jobs.map(job => [job.wi, job])), machines: new Set(machines.map(machine => machine.id)), ...(versions ? { versions } : {}) };
+}
+
+/** A live job's face on its row. */
+const rowLive = ({ wi: _w, slug: _s, project: _p, machine: _m, ...live }: DashboardLiveJob): RowLive => live;
+
+/**
+ * A row with what this host and the live view know of it: `local` for a job of this host's engine (`awaiting` while it
+ * waits for the owner), `live` for a job a host reports, `unreported` for a running row whose machine sends no summary.
+ */
+const withJobs = (local: Map<string, LocalJob>, live: LiveIndex | undefined) => <T extends Row>(row: T): T => {
+  const job = local.get(row.id);
+  const reported = live?.jobs.get(row.id);
+  const silent = live && !reported && row.status === 'running' && row.machine && !live.machines.has(row.machine);
+  const version = silent ? live.versions?.get(row.machine!) : undefined;
+  return {
+    ...row, ...(job ? { local: job.awaiting ? { awaiting: true as const } : {} } : {}), ...(reported ? { live: rowLive(reported) } : {}),
+    ...(silent ? { unreported: version ? { version } : {} } : {}),
+  };
+};
 
 /** AIHub's order: created_at DESC, id DESC. */
 function precedes(a: readonly [string, string], b: readonly [string, string]): boolean {
@@ -291,7 +373,10 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
   const wideRead = (profile: string, status: DashboardStatus, project: string, bundle: string, full: boolean, mine = false) =>
     listRead(profile, { status, project, bundle, summary: !full, limit: wideLimit, after: '', mine }, statusWhere[status]);
 
-  /** This host's engine's jobs of the Cell (`pf ops status`), the first watchedJobs with their step and question (`watch --once`). */
+  /**
+   * This host's engine's jobs of the Cell (`pf ops status`): which wait for the owner's answer (its status row's
+   * needs_input). What each runs is the live view's, not a watch per job.
+   */
   const localRead = (profile: string) => shared(['local', profile], keptMs, async (): Promise<Read<LocalJob[]>> => {
     const result = await call('ops status', profile, async ctx => jsonOf(await opsStatus(ctx)), readTimeoutMs);
     const ops = result instanceof PfRefusal ? undefined : record(result);
@@ -305,22 +390,23 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
       if (!job || !matches(job.work_item_id, workItemId) || !project || seen.has(job.work_item_id) ||
           (job.profile !== undefined && job.profile !== profile)) return [];
       seen.add(job.work_item_id);
-      return [{ id: job.work_item_id, slug: job.slug as string, project }];
+      return [{ id: job.work_item_id, slug: job.slug as string, project, ...(job.needs_input === true ? { awaiting: true as const } : {}) }];
     }).slice(0, wideLimit);
-    const states = await Promise.all(jobs.slice(0, watchedJobs).map(async job => {
-      const watched = await call('watch', profile, async ctx => wire(protocol.WatchSnapshot, await watchOnce(ctx, { wi: job.id, after: 0 })), readTimeoutMs);
-      const snapshot = watched instanceof PfRefusal ? undefined : record(watched);
-      const state = jobState(snapshot, job.id, job.slug);
-      // since when the current step runs: its started_at in the same snapshot (执行's 60-minute mark)
-      const stepStartedAt = state?.currentStep ? moment(record(record(record(snapshot?.execution)?.steps)?.[state.currentStep])?.started_at) : undefined;
-      return state && { ...state, ...(stepStartedAt ? { stepStartedAt } : {}) };
-    }));
-    return { value: jobs.map((job, index): LocalJob => {
-      const state = states[index];
-      return { ...job, ...(state?.currentStep ? { step: state.currentStep } : {}), ...(state?.stepStartedAt ? { stepStartedAt: state.stepStartedAt } : {}),
-        ...(state?.question ? { awaiting: true as const } : {}) };
-    }) };
+    return { value: jobs };
   });
+
+  /** AIHub's live view of the fleet (`pf fleet live`): with lens=mine its own filter (mine=any); `unsupported` before it. */
+  const liveRead = (profile: string, project: string, lens: DashboardLens, machine = '') =>
+    shared(['fleet live', profile, project, lens, machine], keptMs, async (): Promise<Read<LiveView>> => {
+      const result = await call('fleet live', profile, async ctx => (await fleetLive(ctx, { project, mine: lens === 'mine' ? 'any' : '', machine })).live,
+        readTimeoutMs);
+      if (result instanceof PfRefusal) {
+        // an AIHub before the live view: its parts stay empty, nothing is read in their place
+        if (result.code === 'CORE-404' && result.detail.startsWith('fleet live:')) return { value: { unsupported: true } };
+        return { failure: readFailure('机群实时数据', '读取机群实时数据', 'fleet live', at(profile), readTimeoutMs, result, '机群实时数据') };
+      }
+      return { value: { live: result } };
+    });
 
   /** The AIHub's machines (`pf machines list`, an admin's read); `forbidden` when the key may not read them (AUTH-403). */
   const machinesRead = (profile: string) => shared(['machines list', profile], keptMs, async (): Promise<Read<Data>> => {
@@ -364,32 +450,43 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
       bound: bound.get(name) ?? [] };
   }
 
-  /** A row with its local job's step (and since when it runs) and question, when this host's engine runs it. */
-  const withLocal = (local: Map<string, LocalJob>) => <T extends Row>(row: T): T => {
-    const job = local.get(row.id);
-    return job && (job.step || job.awaiting) ? { ...row, local: { ...(job.step ? { step: job.step } : {}),
-      ...(job.step && job.stepStartedAt ? { stepStartedAt: job.stepStartedAt } : {}), ...(job.awaiting ? { awaiting: true } : {}) } } : row;
-  };
+  /** The machines' versions by id, when the key may read the machine list (an admin's unscoped key). */
+  async function versionsOf(profile: string, who: Read<ProjectsMe>): Promise<Map<string, string> | undefined> {
+    if (!who.value?.admin || who.value.projectScope) return;
+    const listed = await machinesRead(profile);
+    if (!Array.isArray(listed.value?.machines)) return;
+    const versions = new Map<string, string>();
+    for (const value of listed.value.machines) {
+      const machine = record(value);
+      const id = line(machine?.id, 128);
+      const version = line(machine?.runtime_version, 128);
+      if (id && version) versions.set(id, version);
+    }
+    return versions;
+  }
 
   async function overview(target: Target, project: string, lens: DashboardLens, verify: Verify): Promise<DashboardOverview> {
     const { profile } = target;
     const readAt = new Date(now()).toISOString();
     const empty = { profile, lens, readAt, byProject: {}, attention: [], attentionTotal: 0 };
-    const nullCounts = { running: null, paused: null, blocked: null, queued: null, capped: [] };
+    const nullCounts = { running: null, paused: null, blocked: null, queued: null, awaitingElsewhere: null, throttled: null, capped: [] };
     if (target.issue) return { ...empty, issue: target.issue, counts: { ...nullCounts, awaitingLocal: null } };
     const whoRead = whoamiRead(profile);
-    // lens=mine: AIHub's own filter (mine=any) on the same summary reads
-    const [who, listed, bound, local, lists, machines] = await Promise.all([whoRead, projectsRead(profile), boundOf(profile), localRead(profile),
+    // lens=mine: AIHub's own filter (mine=any) on the same summary reads and the live view
+    const [who, listed, bound, local, lists, machines, live] = await Promise.all([whoRead, projectsRead(profile), boundOf(profile), localRead(profile),
       Promise.all(statuses.map(status => wideRead(profile, status, project, '', false, lens === 'mine'))),
-      whoRead.then(who => who.value?.admin && !who.value.projectScope ? machinesRead(profile) : undefined)]);
+      whoRead.then(who => who.value?.admin && !who.value.projectScope ? machinesRead(profile) : undefined), liveRead(profile, project, lens)]);
     verify();
     const me = who.value;
-    const failures = [who, listed, local, ...lists, machines].flatMap(outcome =>
+    const failures = [who, listed, local, ...lists, machines, live].flatMap(outcome =>
       outcome?.failure && !(outcome.failure.op === 'machines list' && outcome.failure.refusal?.code === 'AUTH-403') ? [outcome.failure] : []);
     const localJobs = (local.value ?? []).filter(job => !project || job.project === project);
     const awaitingLocal = local.value ? localJobs.filter(job => job.awaiting).length : null;
     const issue = issueOf(failures, lists.every(list => list.failure));
     if (issue) return { ...empty, issue, counts: { ...nullCounts, awaitingLocal } };
+    const liveIdx = liveIndex(live);
+    const localAwaiting = new Set(localJobs.flatMap(job => job.awaiting ? [job.id] : []));
+    const liveJobs = liveIdx ? [...liveIdx.jobs.values()] : undefined;
 
     const byStatus = new Map<DashboardStatus, Row[]>();
     const capped: DashboardStatus[] = [];
@@ -401,7 +498,14 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     });
     const sized = (status: DashboardStatus) => byStatus.get(status)?.length ?? null;
     const counts: DashboardOverview['counts'] = { running: sized('running'), paused: sized('paused'), blocked: sized('blocked'),
-      queued: sized('queued'), awaitingLocal, capped };
+      queued: sized('queued'), awaitingLocal,
+      awaitingElsewhere: liveJobs ? liveJobs.filter(job => job.question !== undefined && !localAwaiting.has(job.wi)).length : null,
+      throttled: liveJobs ? liveJobs.filter(job => job.throttled).length : null, capped };
+    // an admin's unscoped key: the slots of the machines reporting fresh summaries, and what stale ones still hold
+    const liveMachines = live.value?.live?.admin_view ? liveOf(live.value.live).machines : undefined;
+    const slots = liveMachines ? liveMachines.reduce((sum, machine) => machine.stale
+      ? { ...sum, staleJobs: sum.staleJobs + (liveJobs ?? []).filter(job => job.machine === machine.id).length }
+      : { ...sum, busy: sum.busy + (machine.slots?.busy ?? 0), max: sum.max + (machine.slots?.max ?? 0) }, { busy: 0, max: 0, staleJobs: 0 }) : undefined;
 
     const clock = now();
     const waits = (byStatus.get('queued') ?? []).flatMap(row => row.updatedAt ? [Math.max(0, (clock - Date.parse(row.updatedAt)) / 1000)] : [])
@@ -426,8 +530,8 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
       : undefined;
 
     const localById = new Map(localJobs.map(job => [job.id, job]));
-    const localized = withLocal(localById);
-    const attention = attentionRows(byStatus, localJobs, new Set(stale?.items ?? [])).map(localized);
+    const localized = withJobs(localById, liveIdx);
+    const attention = attentionRows(byStatus, localJobs, new Set(stale?.items ?? []), liveJobs ?? []).map(localized);
     const recent = lens === 'mine' ? [...byStatus.get('running') ?? [], ...byStatus.get('paused') ?? [], ...byStatus.get('blocked') ?? []]
       .sort((a, b) => {
         const [x, y] = [a.startedAt ?? a.updatedAt ?? '', b.startedAt ?? b.updatedAt ?? ''];
@@ -437,7 +541,8 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     const projects = listed.value?.flatMap(value => projectRow(value, me, bound) ?? []).sort((a, b) =>
       a.status !== b.status ? (a.status === 'active' ? -1 : 1) : a.name.localeCompare(b.name));
     return {
-      profile, lens, readAt, ...(me ? { me } : {}), ...(projects ? { projects } : {}), counts, ...(lens === 'ops' && queueWait ? { queueWait } : {}),
+      profile, lens, readAt, ...(me ? { me } : {}), ...(projects ? { projects } : {}), counts, ...(slots ? { slots } : {}),
+      ...(live.value?.unsupported ? { live: 'unsupported' as const } : {}), ...(lens === 'ops' && queueWait ? { queueWait } : {}),
       ...(stale ? { stale } : {}), byProject, attention: attention.slice(0, attentionShown), attentionTotal: attention.length,
       ...(recent ? { recent } : {}), ...gapOf(failures),
     };
@@ -445,9 +550,11 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
 
   /**
    * The work items that need attention, once each with every reason, the most urgent first: a local job waiting for an
-   * answer, held by a stale machine, blocked, paused; rows of the same first reason by updated_at, the oldest first.
+   * answer, held by a stale machine, blocked, rate-limited, another machine's job waiting for an answer, paused; rows of
+   * the same first reason by updated_at, the oldest first.
    */
-  function attentionRows(byStatus: Map<DashboardStatus, Row[]>, local: readonly LocalJob[], staleItems: Set<string>): AttentionRow[] {
+  function attentionRows(byStatus: Map<DashboardStatus, Row[]>, local: readonly LocalJob[], staleItems: Set<string>,
+    live: readonly DashboardLiveJob[]): AttentionRow[] {
     const unfinished = new Map<string, Row>();
     for (const status of ['running', 'paused', 'blocked'] as const) for (const row of byStatus.get(status) ?? []) unfinished.set(row.id, row);
     const found = new Map<string, { row: Row; reasons: Set<AttentionReason> }>();
@@ -459,6 +566,13 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     // a job this host runs that waits for an answer is the owner's, read or not (a list stops at wideLimit)
     for (const job of local) {
       if (job.awaiting) add(unfinished.get(job.id) ?? { id: job.id, slug: job.slug, project: job.project, goal: '', status: 'running' }, 'awaiting');
+    }
+    // a job a host reports: rate-limited, or waiting for an answer on another machine (read or not, like a local one)
+    const localAwaiting = new Set(local.flatMap(job => job.awaiting ? [job.id] : []));
+    for (const job of live) {
+      const row = unfinished.get(job.wi) ?? { id: job.wi, slug: job.slug, project: job.project, goal: '', status: 'running', machine: job.machine };
+      if (job.throttled) add(row, 'throttled');
+      if (job.question !== undefined && !localAwaiting.has(job.wi)) add(row, 'awaitingElsewhere');
     }
     for (const row of unfinished.values()) {
       if (staleItems.has(row.id)) add(row, 'stale');
@@ -476,20 +590,42 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     const { profile } = target;
     const base = { profile, status: q.status, lens: q.lens, readAt: new Date(now()).toISOString() };
     if (target.issue) return { ...base, issue: target.issue };
+    if (q.status === 'running') return allRunning(target, q, verify);
     const localJobs = q.status === 'queued' ? Promise.resolve(undefined) : localRead(profile);
     // one page at the AIHub; lens=mine is its own filter (mine=any) on the same read
-    const [page, local] = await Promise.all([listRead(profile, { status: q.status, project: q.project, bundle: q.bundle,
-      summary: q.status === 'queued', limit: pageSize, after: q.cursor ?? '', mine: q.lens === 'mine' }, statusWhere[q.status]), localJobs]);
+    const [page, local, live] = await Promise.all([listRead(profile, { status: q.status, project: q.project, bundle: q.bundle,
+      summary: q.status === 'queued', limit: pageSize, after: q.cursor ?? '', mine: q.lens === 'mine' }, statusWhere[q.status]), localJobs,
+      q.status === 'queued' ? undefined : liveRead(profile, q.project, q.lens)]);
     verify();
-    const failures = [page.failure, local?.failure].flatMap(failure => failure ? [failure] : []);
+    const failures = [page.failure, local?.failure, live?.failure].flatMap(failure => failure ? [failure] : []);
     if (!page.value) return { ...base, issue: issueOf(failures, true) };
-    const items = page.value.rows.filter(row => q.status !== 'queued' || row.bundle).map(withLocal(new Map(local?.value?.map(job => [job.id, job]))));
+    const items = page.value.rows.filter(row => q.status !== 'queued' || row.bundle)
+      .map(withJobs(new Map(local?.value?.map(job => [job.id, job])), liveIndex(live)));
     return { ...base, items, ...(page.value.next ? { nextCursor: page.value.next } : {}), ...gapOf(failures) };
+  }
+
+  /**
+   * 执行 at running (dev.31): every running work item at once, up to wideLimit full rows (lens=mine: the AIHub's filter),
+   * each with its live summary; the page pages, filters and groups them. A row whose machine sends no summary is
+   * `unreported` (with the machine's version when the key may read the machine list).
+   */
+  async function allRunning(target: Target, q: { project: string; bundle: string; lens: DashboardLens }, verify: Verify): Promise<DashboardActive> {
+    const { profile } = target;
+    const base = { profile, status: 'running' as const, lens: q.lens, readAt: new Date(now()).toISOString() };
+    const who = whoamiRead(profile);
+    const [wide, local, live, versions] = await Promise.all([wideRead(profile, 'running', q.project, q.bundle, true, q.lens === 'mine'),
+      localRead(profile), liveRead(profile, q.project, q.lens), who.then(read => versionsOf(profile, read))]);
+    verify();
+    const failures = [wide.failure, local.failure, live.failure].flatMap(failure => failure ? [failure] : []);
+    if (!wide.value) return { ...base, issue: issueOf(failures, true) };
+    const items = wide.value.rows.map(withJobs(new Map(local.value?.map(job => [job.id, job])), liveIndex(live, versions)));
+    return { ...base, items, ...(wide.value.next ? { capped: true as const } : {}), ...(live.value?.unsupported ? { live: 'unsupported' as const } : {}),
+      ...gapOf(failures) };
   }
 
   async function item(target: Target, wi: string, verify: Verify): Promise<DashboardItem> {
     if (target.issue) throw new HttpError(503, target.issue.error, { issue: target.issue });
-    const [read, local] = await Promise.all([itemRead(target.profile, wi), localRead(target.profile)]);
+    const [read, local, live] = await Promise.all([itemRead(target.profile, wi), localRead(target.profile), liveRead(target.profile, '', 'ops')]);
     verify();
     if (read.failure) {
       if (read.failure.refusal?.code === 'CORE-404') throw new HttpError(404, text.itemMissing);
@@ -498,7 +634,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     const row = rowOf(read.value);
     if (!row) throw readError(readFailure('工单', '读取工单', 'file show', at(target.profile), readTimeoutMs, read.value, '可读的工单记录'), text.itemUnavailable);
     const content = cappedText(read.value.content, contentCap);
-    const shown = withLocal(new Map(local.value?.map(job => [job.id, job])))(row);
+    const shown = withJobs(new Map(local.value?.map(job => [job.id, job])), liveIndex(live))(row);
     return { profile: target.profile, readAt: new Date(now()).toISOString(), item: { ...shown, ...(content !== undefined ? { content } : {}) } };
   }
 
@@ -567,10 +703,13 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     const failures: ReadFailure[] = [];
     if (who.failure) failures.push(who.failure);
     if (listed?.value) {
-      // the work items a machine holds, by slug where this key may read them
-      const [running, paused] = await Promise.all([wideRead(profile, 'running', '', '', false), wideRead(profile, 'paused', '', '', false)]);
+      // the work items a machine holds, by slug where this key may read them; its slots and drain from the live view
+      const [running, paused, live] = await Promise.all([wideRead(profile, 'running', '', '', false), wideRead(profile, 'paused', '', '', false),
+        liveRead(profile, '', 'ops')]);
       verify();
       const slugs = new Map([...running.value?.rows ?? [], ...paused.value?.rows ?? []].map(row => [row.id, row.slug]));
+      const reported = new Map(live.value?.live ? liveOf(live.value.live).machines.flatMap(machine =>
+        machine.slots ? [[machine.id, { slots: machine.slots, drain: machine.drain ?? '' }] as const] : []) : []);
       const rows = (listed.value.machines as unknown[]).flatMap((value): DashboardMachine[] => {
         const machine = record(value);
         const id = line(machine?.id, 128);
@@ -585,10 +724,11 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
         const items = Array.isArray(machine.live_wi_ids) ? machine.live_wi_ids.filter(item => matches(item, workItemId)).map(item => slugs.get(item) ?? item) : [];
         return [{ id, ...(operator ? { operator } : {}), ...(role ? { role } : {}), ...(launcher ? { launcher } : {}), ...(version ? { version } : {}),
           ...(mode ? { mode } : {}), ...(heartbeatAt ? { heartbeatAt } : {}), ...(age !== undefined ? { heartbeatAgeSeconds: age } : {}),
-          stale: machine.stale === true, items }];
+          stale: machine.stale === true, items, ...(reported.has(id) ? { live: reported.get(id)! } : {}) }];
       });
       const staleAfter = count(listed.value.stale_after_seconds) ?? 0;
-      return { ...base, admin: true, machines: rows, staleAfter, ...gapOf([...failures, ...[running.failure, paused.failure].flatMap(f => f ? [f] : [])]) };
+      return { ...base, admin: true, machines: rows, staleAfter, ...(live.value?.unsupported ? { live: 'unsupported' as const } : {}),
+        ...gapOf([...failures, ...[running.failure, paused.failure, live.failure].flatMap(f => f ? [f] : [])]) };
     }
     if (listed?.failure && listed.failure.refusal?.code !== 'AUTH-403') failures.push(listed.failure);
     // anyone else (or an admin whose machine list failed): the machines that hold what the key may read
@@ -605,13 +745,25 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     return { ...base, admin: false, holders, ...(running.value?.next || paused.value?.next ? { capped: true as const } : {}), ...gapOf(failures) };
   }
 
+  /** GET /api/dashboard/live: AIHub's live view as the page reads it (the models' 现在在跑, the machines' slots). */
+  async function liveView(target: Target, q: { project: string; lens: DashboardLens; machine: string }, verify: Verify): Promise<DashboardLive> {
+    const base = { profile: target.profile, lens: q.lens, readAt: new Date(now()).toISOString(), machines: [], jobs: [] };
+    if (target.issue) return { ...base, issue: target.issue };
+    const read = await liveRead(target.profile, q.project, q.lens, q.machine);
+    verify();
+    if (read.failure) return { ...base, issue: issueOf([read.failure], true) };
+    if (read.value.unsupported) return { ...base, unsupported: true };
+    const live = read.value.live;
+    return { ...base, asOf: live.as_of, admin: live.admin_view === true, staleAfter: count(live.stale_after_seconds) ?? 0, ...liveOf(live) };
+  }
+
   return async (req, res, url, { verify }) => {
-    const route = /^\/api\/dashboard(?:\/(active|item|progress|project|machines))?$/.exec(url.pathname);
+    const route = /^\/api\/dashboard(?:\/(active|item|progress|project|machines|live))?$/.exec(url.pathname);
     if (!route) return false;
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
     const part = route[1] ?? '';
     const allowed = { '': ['profile', 'project', 'lens'], active: ['profile', 'status', 'project', 'bundle', 'lens', 'cursor'], item: ['profile', 'wi'],
-      progress: ['profile', 'wi'], project: ['profile', 'project'], machines: ['profile'] }[part]!;
+      progress: ['profile', 'wi'], project: ['profile', 'project'], machines: ['profile'], live: ['profile', 'project', 'lens', 'machine'] }[part]!;
     const q = params(url.searchParams, allowed);
     if (!isProfile(q.profile)) throw new HttpError(400, text.profile);
     if (q.project !== undefined && !isProject(q.project)) throw new HttpError(400, text.project);
@@ -622,6 +774,8 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     if (q.bundle !== undefined && !matches(q.bundle, bundleName)) throw new HttpError(400, text.bundle);
     if (q.cursor !== undefined && !matches(q.cursor, pfCursor)) throw new HttpError(400, text.cursor);
     if ((part === 'item' || part === 'progress') && !matches(q.wi, workItemId)) throw new HttpError(400, text.workItem);
+    if (q.machine !== undefined && !matches(q.machine, machineId)) throw new HttpError(400, text.machine);
+    if (part === 'active' && q.status === 'running' && q.cursor !== undefined) throw new HttpError(400, text.cursor);
     verify();
     const found = await target(q.profile, verify);
     let body: Data;
@@ -632,6 +786,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     else if (part === 'progress') body = await progress(found, q.wi!, verify);
     else if (part === 'project') body = await project(found, q.project!, verify);
     else if (part === 'machines') body = await machines(found, verify);
+    else if (part === 'live') body = await liveView(found, { project: q.project ?? '', lens, machine: q.machine ?? '' }, verify);
     else body = await overview(found, q.project ?? '', lens, verify);
     verify();
     json(res, 200, body);

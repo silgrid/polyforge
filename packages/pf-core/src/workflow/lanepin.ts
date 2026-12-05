@@ -10,7 +10,10 @@ import * as fs from 'node:fs';
 import type { LanePin } from '../contract/gen/api.ts';
 import { join } from '../gostd/filepath.ts';
 import { contentHash, SourceBuiltin } from './snapshot.ts';
-import { SourcePublic, SourceWorkspace, type LaneSet } from './laneset.ts';
+import { SourcePublic, SourceWorkspace, loadLane, type LaneSet } from './laneset.ts';
+import { asLoadError } from './contract.ts';
+import { lanePresent } from './workflow.ts';
+import type { Lane } from './load.ts';
 
 /** laneDirFiles: every regular file under a lane directory, as lane-relative slash paths. */
 export function laneDirFiles(dir: string): string[] {
@@ -45,6 +48,53 @@ export function pinFor(set: LaneSet, name: string): LanePin | null {
     }
   }
   return null;
+}
+
+/** LaneBinding: what a bind of a work item to a lane carries — its pin and whether the lane holds one open item per project. */
+export interface LaneBinding {
+  pin: LanePin | null;
+  /** the lane declares `exclusive: true` (any source: built-in, installed public, user) */
+  exclusive: boolean;
+}
+
+/** bindingFor: the pin of the lane name as set resolves it and its `exclusive` declaration (false when it does not load). */
+export function bindingFor(set: LaneSet, name: string): LaneBinding {
+  const pin = pinFor(set, name);
+  if (pin === null) return { pin: null, exclusive: false };
+  let exclusive = false;
+  try {
+    const { lane, error } = set.load(name);
+    exclusive = error === null && lane !== null && lane.exclusive;
+  } catch {
+    exclusive = false;
+  }
+  return { pin, exclusive };
+}
+
+/**
+ * pinnedLaneDir: where the lane a pin names is read in set — a built-in pin the set's built-in lane, a workspace pin
+ * the set's user lane, a public pin the directory publicDir answers for its version (null when absent there, or when
+ * a built-in lane carries the name: not selectable here). null when the set does not carry it.
+ */
+export function pinnedLaneDir(set: LaneSet, bundle: string, pin: LanePin, publicDir: (name: string, hash: string) => string | null): { dir: string; source: string } | null {
+  if (set.builtin === '') return null;
+  if (pin.source === SourceBuiltin) return lanePresent(set.builtin, bundle) ? { dir: join(set.builtin, bundle), source: SourceBuiltin } : null;
+  if (pin.source === SourceWorkspace) return set.user !== '' && lanePresent(set.user, bundle) ? { dir: join(set.user, bundle), source: SourceWorkspace } : null;
+  if (pin.source !== SourcePublic || lanePresent(set.builtin, bundle)) return null;
+  const dir = publicDir(pin.name, pin.hash ?? '');
+  return dir === null ? null : { dir, source: SourcePublic };
+}
+
+/** pinnedLane: the lane a pin names, loaded over set's built-in shared tree; null when not carried or it does not load. */
+export function pinnedLane(set: LaneSet, bundle: string, pin: LanePin, publicDir: (name: string, hash: string) => string | null): Lane | null {
+  const r = pinnedLaneDir(set, bundle, pin, publicDir);
+  if (r === null) return null;
+  try {
+    const { lane, errors } = loadLane(r.dir, r.source, set.shared());
+    return asLoadError(r.dir, errors) === null ? lane : null;
+  } catch {
+    return null;
+  }
 }
 
 /** pinText: a pin as a person reads it — builtin:develop, public:my-lane@v3, workspace:mine#sha256:… */

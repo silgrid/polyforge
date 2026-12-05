@@ -2880,6 +2880,18 @@ with `--mine`, an answer that does not echo it is refused. The routing
 skill routes "what is running across the team" to it (`verbs/fleet.md`;
 18 routing verbs).
 
+The host page's AIHub dashboard reads the same view (at most once every
+10 s, shared by its pages): 执行's running list is every running work item
+at once with its step, harness and model, a waiting question and a
+rate-limit backoff, filtered by step, harness, model and machine and
+grouped over all of them; 运行态势 adds the slots in use (an admin's),
+other machines' questions and the rate-limited jobs; 执行池 shows each
+machine's slots and whether it takes work; a new 模型与 harness page
+counts what each model runs now. A step is no longer read one work item
+at a time for the list: a machine that sends no summary says so (「该机器
+版本不上报」), and against an AIHub without the view those columns and
+numbers read 「—」 with the reason. The detail's 「读取一次进度」 stays.
+
 Every dispatch end — a hand-off, a failure, a cancellation, an ask the
 owner holds — now writes one `dispatch_ended` event to the station's local
 events log, with its step, outcome, cause, candidate, start, end and the
@@ -2892,7 +2904,9 @@ answers no `telemetry_version`, so a dev.31 host stops sending it at the
 next beat; a dev.30 host never sends it, and the dev.31 AIHub leaves its
 machine out of the live view. A dev.30 station reads an events log holding
 `dispatch_ended` lines like any other event (an unknown kind is listed by
-its name). A dev.30 pf has no `pf fleet`.
+its name). A dev.30 pf has no `pf fleet`, and a dev.30 host page's
+dashboard reads as it did in dev.30 (the step of this host's jobs only,
+「读取一次进度」 for the rest, no live numbers).
 ## v0.3.0, an upgrade downloads only the changed components; the host's channel requests go through a proxy (polyforge#286, dev.31)
 
 An upgrade no longer fetches all four component ZIPs: a component whose
@@ -3357,16 +3371,17 @@ no pin and is created as before; its first claim then sends the pin its
 lane set resolves and AIHub keeps it on that first claim only.
 
 Whichever host claims a work item runs the lane its pin names. A public
-pin's version is taken from the capsule chain's snapshot when that hashes
-to it, else from the host's lane cache, else fetched from AIHub by its
-content hash with the Cell's credential (a step never reaches the
+pin's version is taken from the host's lane cache, else fetched from AIHub
+by its content hash with the Cell's credential (a step never reaches the
 registry) and re-hashed before it is used — another hash refuses the
 claim; an archive AIHub does not show that credential ends the claim
 blocked with the reason. A host that cannot carry the pin refuses the
-claim and the work item stays queued (`WFC-123`). A re-claim whose lane differs from the
+claim and the work item stays queued (`WFC-123`). A claim whose lane differs from the
 capsule's snapshot (a host Bundle of another release, an edited user lane,
-an explicit re-pin) appends an event section to `handoff.md` naming both
-content hashes. A public version whose steps loosen an access key past
+an explicit re-pin) — or, on a first claim of a user lane, from the content
+the work item was bound to — records a `lane_changed` event in the
+station's events log naming both content hashes, and on a re-claim also an
+event section in `handoff.md`. A public version whose steps loosen an access key past
 the built-in default ends the claim blocked, naming the keys, until the
 host's operator confirms them; confirm, then `pf resume`.
 `pf resume <id> --lane-version vN` moves a blocked work item's public pin
@@ -3497,3 +3512,19 @@ non-gate step re-enters at the interval's `enter` step, as before.
 No file, socket message or table changed. Rolling back to dev.30 needs
 nothing: dev.30's daemon keeps an asking step's process for the warm window
 again, and the lock with it. No transition code.
+
+## v0.3.0, a page over HTTP/1.1 says when this browser has too many host pages open (polyforge#286, dev.31)
+
+Without the 调试 panel open, a host page loaded over plain HTTP/1.1 shows
+one closable sentence on the connection bar's place, 「本浏览器已开 N 个主机页面，HTTP/1.1 下可能卡住，请关闭多余的标签页或窗口」,
+when its event stream, as it opened, found five or more streams of the same
+login on the host (one connection of the browser's six per origin left at
+most). The host's first frame on `GET /api/stream` now carries that count:
+`{type:'stream', id, mine}`. No request and no timer is added. Only the fifth
+page opened (or reconnected) and later ones show it; over HTTP/2 (HTTPS
+behind Caddy or tailscale serve) it never shows. Closed with ✕, it stays
+closed until the page is reloaded.
+
+Nothing is stored. Rolling back to dev.30 needs nothing: a dev.30 page reads
+only the frame's `type` and `id`, and a dev.31 page on a dev.30 host gets no
+count and shows no hint.
