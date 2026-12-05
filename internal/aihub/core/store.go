@@ -360,10 +360,12 @@ CREATE TABLE IF NOT EXISTS admin_audit (
 );
 
 -- The workflow registry (polyforge#286 dev.31; deploy/sql/v0.3.1 adds the
--- tables to older databases). workflows: one row per public workflow —
--- its global name, the original publisher, a clone's derivation record
--- and its status ('deleted' is a tombstone: the name is never reused, the
--- versions stay readable). workflow_versions: the immutable versions
+-- tables to older databases). workflows: one row per published workflow —
+-- its name (unique across the AIHub), the original publisher, a clone's
+-- derivation record, its status ('deleted' is a tombstone: the name is
+-- never reused, the versions stay readable) and its scope (project_id:
+-- the one project a project workflow belongs to; NULL = global; a scope
+-- only widens). workflow_versions: the immutable versions
 -- (core/workflows.go never updates a row): content hash (the sha256 of
 -- the archive), contract, the publishing host's release, the manifest
 -- (JSON [{path,size,sha256}]), the archive, the file bytes summed and
@@ -374,6 +376,7 @@ CREATE TABLE IF NOT EXISTS workflows (
   publisher_user_id TEXT NOT NULL REFERENCES users(id),
   derived_from      TEXT,
   status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
+  project_id        TEXT REFERENCES projects(id),
   created_at        TEXT NOT NULL,
   deleted_at        TEXT,
   deleted_by        TEXT REFERENCES users(id)
