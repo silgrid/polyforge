@@ -2735,7 +2735,10 @@ docker client runs — a step command's own docker calls, and the
 verification container's engine when the daemon selected the docker
 backend (`[daemon] container_engine`; the rootful podman backend needs
 none of them) — it reaches the same engine the operator's shell, and
-`pf doctor`, do), and `BUILDAH_ISOLATION`; then the step's own `PF_*`
+`pf doctor`, do), `BUILDAH_ISOLATION`, and mise's directories and trusted
+workspace root (`MISE_DATA_DIR`, `MISE_CONFIG_DIR`, `MISE_CACHE_DIR`,
+`MISE_STATE_DIR`, `MISE_TRUSTED_CONFIG_PATHS`: a mise shim on the step's
+`PATH` finds its version through them); then the step's own `PF_*`
 names ([workflow contract](workflow-contract.md#environment)) and its
 token. Nothing else gets through: no `ANTHROPIC_*`, no other `PF_*` or
 `POLYFORGE_*`, no stale API key, never the station's own secrets. A proxy

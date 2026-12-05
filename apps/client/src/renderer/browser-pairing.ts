@@ -3,11 +3,14 @@
 // the page opens — so the page keeps nothing; the device shows up in 设置 → 对外访问 → 手机 under its browser's name.
 import { cleartextOrigin, loopbackOrigin } from './settings/devices-client.ts';
 
-/** The ticket of a pairing link of this page's own host: `<origin>/app/pair#v1.<ticket>` (the QR code's text). */
+/**
+ * The ticket of a pairing link of this page's own host: `<origin>/app/pair#v1.<ticket>` (the QR code's text); a host
+ * signing its HTTPS itself appends `.<pin>`, its CA's SHA-256 (dev.31), which only the phone app uses.
+ */
 export function pairingLinkTicket(text: string, origin: string): { ticket: string } | { error: string } {
   let url: URL;
   try { url = new URL(text.trim()); } catch { return { error: '这不是配对链接。请粘贴主机「添加手机」二维码里的链接（以 /app/pair#v1. 开头的地址）。' }; }
-  const match = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(url.hash);
+  const match = /^#v1\.([A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]{43})?$/.exec(url.hash);
   if (!match || !/\/pair\/?$/.test(url.pathname)) return { error: '这不是配对链接。请粘贴主机「添加手机」二维码里的链接（以 /app/pair#v1. 开头的地址）。' };
   if (url.origin !== origin) return { error: `这是另一个地址（${url.origin}）的配对链接；此 App 的地址是 ${origin}。请在主机上打开「对外访问」后重新生成二维码。` };
   return { ticket: match[1] };

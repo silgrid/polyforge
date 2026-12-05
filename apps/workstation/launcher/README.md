@@ -253,9 +253,10 @@ restore 在两次 rename 之间被杀时，`data/` 不存在而 `data.restore/` 
 ### 401 自动重发（dev.31，OD-AR D-9）
 
 - 每次绑定之后 5 s、之后每 10 分钟，经主机的 pf 套接字以 `default` Cell 查一次 `GET /api/v1/me`（本 release 的 `station/hub-key.mjs` 的 `probeHubKey`，station 的代理加 Cell 自己的 key，启动器不持有 key）。答 `ok`、`rejected`（带类型的 `*-401`，不认光秃的 HTTP 401）或 `unknown`。
-- 跳过：有 operation 在进行、hub 或引擎不在服务、`.issue/key` 还等着绑定、hub 因别的原因故障、`default` Cell 正在 drain（`/status` 的 `draining: true`：刚重发的 key 在等切换，旧 key 吃 401 是预期内的）。
+- 跳过：有 operation 在进行、hub 或引擎不在服务、`.issue/key` 还等着绑定、hub 因别的原因故障、`default` Cell 正在 drain（`/status` 的 `draining: true`：刚重发的 key 在等切换，旧 key 吃 401 是预期内的；旧 key 被拒时 Cell 几秒内自己切换，drain 随即结束，见下一条）。
 - `rejected`：在 operation 锁里停 hub（不做忙碌检查）→ `init --user-id` 撤销并重发同名 `builtin-owner` key → 启动 → 绑定 → 30 s 后再探测。每次 supervisor 运行期间 24 小时内最多 3 次，第一次立即，之后两次至少隔 10 分钟；3 次都没恢复就停手，状态 `failed`、原因 `aihub-key-rejected`（hub 进程照常运行），之后一次探测 `ok` 就清掉。owner 手动 start 或主机重启重新计数。
-- `aihub.log` 只记 `hub-key: rejected (AUTH-401), reissue n/3` 和绑定结果，不含 key。rotation 要等 Cell 没有任何 job 记录才切换；有停着的 job 时新 key 会一直 pending（OD-AR D-10 的观察项，见 handoff）。
+- `aihub.log` 只记 `hub-key: rejected (AUTH-401), reissue n/3` 和绑定结果，不含 key。
+- 绑定之后的切换（dev.31 ROTDRAIN，修了 OD-AR D-10）：Cell 有 job 记录时，新 key 先进入 pending。station 发现内置 AIHub 用带类型的 `AUTH-401` 拒绝旧 key、接受新 key（`GET /api/v1/me`），就立即切换，不再等停着的 job（等答复、暂停、end_pending）结束；之后逐条核对 job 记录，新库里没有的工单（删除数据之后）就释放本地 job、隔离它的胶囊。重发 key 时库没变，job 照常继续。细则见 `docs/reference/config.md` 的 connection-change 一行。
 
 ### 原因码
 

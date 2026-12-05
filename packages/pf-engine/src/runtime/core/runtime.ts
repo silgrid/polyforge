@@ -1096,15 +1096,20 @@ export function isClaimDeferred(err: unknown): boolean {
   return asPfError(err)?.code === ERROR_CODES.ErrDaemonGone;
 }
 
-/** Runtime.supersede (runtime.go:1556): releases a work item another session holds; a live Run parks it (rejects the parked 409). */
-export async function supersede(r: Runtime, j: JobCore, kind: string, detail: string, currentFP: string): Promise<void> {
+/**
+ * Runtime.supersede (runtime.go:1556): releases a work item another session holds; a live Run parks it (rejects the
+ * parked 409). note is the event's note (dev.31 ROTDRAIN: a work item the AIHub no longer has says so).
+ */
+export async function supersede(
+  r: Runtime, j: JobCore, kind: string, detail: string, currentFP: string, note = 'answers may be lost; question re-opened',
+): Promise<void> {
   try {
     await r.lc.killAgentTree(j);
   } catch {
     // a Run that outlived its teardown may still write the capsule: the release parks and re-runs once it exits
     return r.lc.parkClose(j, parkKindRelease, kind, async () => {
       try {
-        await supersede(r, j, kind, detail, currentFP);
+        await supersede(r, j, kind, detail, currentFP, note);
       } catch {
         // parked again: its own waiter finishes it
       }
@@ -1118,7 +1123,7 @@ export async function supersede(r: Runtime, j: JobCore, kind: string, detail: st
   }
   dropJob(r, j);
   await persistLog(r, j.wi);
-  const body: Record<string, unknown> = { session_fingerprint: j.sessionFingerprint, note: 'answers may be lost; question re-opened' };
+  const body: Record<string, unknown> = { session_fingerprint: j.sessionFingerprint, note };
   if (detail !== '') body['detail'] = detail;
   if (currentFP !== '') body['current_fingerprint'] = currentFP;
   tap(r, j.wi, kind, body);

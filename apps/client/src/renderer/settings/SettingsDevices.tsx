@@ -26,6 +26,9 @@ import './settings-devices.css';
 
 const pollMs = 2000;
 const cleartextWarning = '明文连接只在可信网络用；手机浏览器要先开启对外访问。';
+/** An https address outside the tailnet without the host's own CA (devices.ts caMissing): an older install's Caddyfile. */
+const caMissingNote = '这台主机没有给出它自己的 HTTPS 证书指纹：若它用自己签发的证书（直连 IP 地址），安卓 App 会拒绝连接。' +
+  '请在服务器上用 0.3.0-dev.31 或更新版本的安装包 --upgrade 一次后重新生成，或开启对外访问用 ts.net 地址配对。';
 const cleartextMore = '二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到。手机浏览器不能用此码登录（只有安卓 App 可以）：' +
   '要用 iPhone 或手机浏览器，请先开启「对外访问」，再重新生成。';
 
@@ -198,6 +201,11 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
               </div>
             </div>
           </div>
+          {shown.caFingerprint && <div className="pf-settings-devices-ca" role="group" aria-label="主机证书">
+            <p>主机自己签发的 HTTPS 证书：安卓 App 扫码时按码里的指纹核对，只对这台主机信任；手机浏览器不认它，请开启对外访问用 ts.net 地址。</p>
+            <code>{shown.caFingerprint}</code>
+          </div>}
+          {shown.caMissing && <p className="pf-settings-devices-warning" role="note">{caMissingNote}</p>}
           {shown.cleartext && <div className="pf-settings-devices-warning" role="note">{cleartextWarning}<LearnMore>{cleartextMore}</LearnMore></div>}
           {loopbackOrigin(shown.origin) && <p className="pf-settings-devices-warning" role="note">
             此地址手机打不开：请从局域网地址打开此页，或开启对外访问。</p>}

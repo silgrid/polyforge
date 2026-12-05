@@ -36,9 +36,16 @@ def run_exec(name, script, user=None, env=None, timeout=180, check=True):
     return proc.returncode, proc.stdout, proc.stderr
 
 
+# How a host container starts (KIRI, dev.31): privileged and entered as root, so the image's entrypoint starts the
+# container engine's gate before it becomes the station user, the image's own node (1000:1000), as the Mac app's
+# kiri/start.mjs runs it (the Linux installer: the same with the installing user). An older image the smoke keeps on the
+# way its own app started it (legacy: its image user, unprivileged).
+HOST_START = ('--privileged', '--user', '0:0', '-e', 'PF_STATION_USER=1000:1000')
+
+
 class Station:
     def __init__(self, name, image, state_volume, workspace_volume, network, channel_json=None,
-                 platform=None, extra=()):
+                 platform=None, extra=(), legacy=False):
         self.name = name
         self.image = image
         self.state = state_volume
@@ -47,12 +54,14 @@ class Station:
         self.channel_json = channel_json
         self.platform = platform
         self.extra = list(extra)
+        self.legacy = legacy
         self.password = secrets.token_hex(24)
         self.port = None
         self.identity = None
 
     def start(self):
         cmd = ['run', '--detach', '--init', '--name', self.name, '--pull=never', '-p', '127.0.0.1::30141',
+               *(() if self.legacy else HOST_START),
                '--network', self.network, '-e', f'PF_STATION_ORIGIN={ORIGIN}', '-e', f'PF_STATION_PASSWORD={self.password}',
                '--mount', f'type=volume,src={self.state},dst={STATE}',
                '--mount', f'type=volume,src={self.workspace},dst=/workspace']
