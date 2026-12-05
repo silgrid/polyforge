@@ -1592,7 +1592,8 @@ stdout — `command` (the script's file name), `version`, `argv`, `round`
 the exit code alone: 0 `pass`, 1 `fail`, 2 `error`, 3 `partial`. Their
 commands run under the step's own `PATH` (with `[daemon] command_path`
 set, the daemon's `pf` directory, the harness binary's and the key's
-value; else the daemon's own PATH), their deadline is derived two
+value; else the PATH the station hands its engine, mise's shims first),
+their deadline is derived two
 minutes under the step's tool window (`--deadline` overrides), and their
 containers carry the script's owner label and a fresh boot, a
 `pf.verify.expires` deadline and a bounded keep-alive, so a container a

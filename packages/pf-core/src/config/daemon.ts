@@ -207,7 +207,7 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
       case 'command_path': {
         const v = quoted(kv.val, kv.line);
         if (v === null) throw refuse('must be a quoted PATH value, e.g. "/usr/local/go/bin:/usr/bin:/bin"');
-        if (v === '') throw refuse("must be non-empty (remove the key for the daemon process's own PATH)");
+        if (v === '') throw refuse('must be non-empty (remove the key for the default: the PATH the station hands its engine)');
         for (const dir of splitList(v)) {
           if (!isAbs(dir)) {
             throw refuse(`entry ${goQuote(dir)} is not an absolute directory (every entry is absolute; no empty entry, no ~ or $HOME expansion)`);
