@@ -1,7 +1,8 @@
 // A minimal forward proxy for the proxy-variable tests (b5), run inside the tests' private network namespace: CONNECT
 // tunnels (https: origins) and absolute-form requests (http: origins). `hosts` maps names only the proxy resolves
 // (such as channel.invalid) to addresses, so a client that ignores the proxy variables cannot reach those origins.
-// Every request is logged as {method, target, auth}; `deny` answers every CONNECT with 407.
+// Every request is logged as {method, target, auth}; `deny` answers every CONNECT with 407. Without a test context `t`
+// (driver.mjs) the caller closes it.
 import { connect } from 'node:net';
 import { createServer, request } from 'node:http';
 
@@ -49,7 +50,9 @@ export async function startProxy(t, { hosts = {}, deny = false } = {}) {
     socket.once('close', () => upstream.destroy());
   });
   await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
-  t.after(() => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }));
+  const close = () => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); });
+  t?.after(close);
   const { port } = server.address();
-  return { url: `http://127.0.0.1:${port}`, log, withAuth: (user, password) => `http://${user}:${password}@127.0.0.1:${port}` };
+  return { url: `http://127.0.0.1:${port}`, log, close,
+    withAuth: (user, password) => `http://${user}:${password}@127.0.0.1:${port}` };
 }

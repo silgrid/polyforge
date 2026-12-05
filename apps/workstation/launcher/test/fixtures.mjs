@@ -449,9 +449,11 @@ export async function committedVolume(state, version, files) {
 
 /** Runs a driver script inside a private network (and mount) namespace; resolves its JSON stdout. */
 export async function inNamespace(script, args, env, { mount = false } = {}) {
+  const inherited = { ...process.env };
+  for (const name of proxyVariables) delete inherited[name]; // a run that wants a proxy says so (driver.mjs FIXTURE_PROXY)
   const child = spawn('unshare', ['--map-root-user', '--net', ...(mount ? ['--mount'] : []), 'sh', '-c',
     'ip link set lo up && exec "$0" "$@"', process.execPath, script, ...args],
-  { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  { env: { ...inherited, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });
   const code = await new Promise(resolve => child.once('exit', resolve));

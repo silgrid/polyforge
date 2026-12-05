@@ -15,6 +15,7 @@ import { newer, releaseTrees, treeDigest, treeManifest, verifyRelease } from './
 import { IMAGE, KEY_ID, NODE_ARGS, PLATFORM, SEGFETCH, bundle, delay, events, holdLock, image, jsonl, randomUUID, sha256, sign,
   waitFor, writeTree } from './test/harness.mjs';
 import { TEST_PUBLIC_KEY_PEM, materialize } from './test/vectors/make-vectors.mjs';
+import { startProxy } from '../launcher/test/proxy.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('./test/vectors/vectors.json', import.meta.url), 'utf8'));
 const ctx = { channel: 'test', keyId: KEY_ID, key: createPublicKey(TEST_PUBLIC_KEY_PEM), level: 1, platform: PLATFORM, version: IMAGE };
@@ -287,6 +288,42 @@ describe('§I1.8 starting stage 1, 附录 B2 first boot of an empty volume (the 
     const web = JSON.parse(Buffer.from(b.envelope.payload, 'base64')).components.find(c => c.name === 'web').sha256;
     const ranges = new Set(ch.requests.filter(r => r.path.endsWith(web)).map(r => r.range));
     assert.ok(ranges.size >= 5 && ranges.has('bytes=0-0'), [...ranges].join());
+    await h.stop();
+  });
+  test('附录 E: behind a proxy the first boot gets the manifest and the ZIPs through HTTP_PROXY; NO_PROXY goes directly; an unparseable proxy is download-proxy-invalid, never its text', async t => {
+    const proxy = await startProxy(t, { hosts: { 'channel.invalid': '127.0.0.1' } });
+    const img = image(t);
+    const ch = await img.serve();
+    const b = ch.publish(V(28));
+    const shas = JSON.parse(Buffer.from(b.envelope.payload, 'base64')).components.map(c => c.sha256);
+    const channelFile = join(img.bootstrap, 'channel.json');
+    const behind = ch.origin.replace('127.0.0.1', 'channel.invalid');
+    writeFileSync(channelFile, JSON.stringify({ ...JSON.parse(readFileSync(channelFile, 'utf8')), origins: [behind] }));
+    // Without the variables channel.invalid is out of reach; a proxy URL Node cannot parse fails before any request.
+    let h = img.boot();
+    await h.until('install-failed', { code: 'download-network', n: 1 });
+    await h.stop();
+    h = img.boot({ env: { HTTP_PROXY: 'http://user:s3cret@[bad' } });
+    await h.until('install-failed', { code: 'download-proxy-invalid', n: 1 });
+    await h.stop();
+    assert.ok(!h.stderr.includes('s3cret') && !JSON.stringify(h.state()).includes('s3cret'), h.stderr);
+    assert.deepEqual([ch.requests, proxy.log], [[], []]);
+    // HTTP_PROXY: the manifest and the four ZIPs come through the proxy, segmented as before.
+    h = img.boot({ env: { HTTP_PROXY: proxy.url } });
+    await h.until('ready');
+    assert.equal(img.read('selection.json').current.version, V(28));
+    assert.deepEqual([...new Set(proxy.log.map(entry => entry.target.split('/').pop()))].sort(), ['manifest.json', ...shas].sort());
+    assert.ok(proxy.log.every(entry => entry.method === 'GET' && entry.target.startsWith(`${behind}/channels/test/`)));
+    assert.equal(ch.requests.length, proxy.log.length);
+    await h.stop();
+    // NO_PROXY names the origin: a fresh volume installs directly (the proxy variable points at a closed port).
+    const direct = image(t);
+    const ch2 = await direct.serve();
+    ch2.publish(V(28));
+    h = direct.boot({ env: { HTTP_PROXY: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1' } });
+    await h.until('ready');
+    assert.equal(direct.read('selection.json').current.version, V(28));
+    assert.equal(proxy.log.length, ch.requests.length);
     await h.stop();
   });
   test('a final 4xx is not retried; the components already fetched are kept for the next attempt (resume)', async t => {
