@@ -15,8 +15,13 @@ test('every spec server on a fixed offset from the fixture port stays inside its
   const offsets: [string, number][] = [];
   for (const name of readdirSync(here).sort()) {
     if (!/\.(ts|tsx|mjs)$/.test(name)) continue;
-    for (const m of readFileSync(join(here, name), 'utf8').matchAll(/CLIENT_FIXTURE_PORT\b[^\n;]*?\)\s*\+\s*(\d+)/g)) {
-      offsets.push([name, Number(m[1])]);
+    const text = readFileSync(join(here, name), 'utf8');
+    // the offset on the read itself (`Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 7`) ...
+    for (const m of text.matchAll(/CLIENT_FIXTURE_PORT\b[^\n;]*?\)\s*\+\s*(\d+)/g)) offsets.push([name, Number(m[1])]);
+    // ... or on a constant holding the plain port (`const fixturePort = Number(process.env.CLIENT_FIXTURE_PORT ...);`, then
+    // `fixturePort + 14`)
+    for (const [, held] of text.matchAll(/\b(?:const|let)\s+(\w+)\s*=\s*Number\(process\.env\.CLIENT_FIXTURE_PORT\b[^;\n]*\)\s*;/g)) {
+      for (const m of text.matchAll(new RegExp(`\\b${held}\\s*\\+\\s*(\\d+)`, 'g'))) offsets.push([name, Number(m[1])]);
     }
   }
   assert.ok(offsets.length > 0, 'the specs with servers of their own (pwa-host, connection-offline, …) are found');
