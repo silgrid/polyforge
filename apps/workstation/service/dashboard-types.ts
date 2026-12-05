@@ -1,7 +1,7 @@
 // The AIHub 大盘's wire shapes (polyforge#286 dev.30, design v2 §13; dashboard.ts serves them). Types only: the page
 // keeps its own copy (the Bundle ships the service alone), so keep the two in step. A field the host does not have
-// yet is absent, never a made-up value: the page shows its placeholder from its own table (v2 §4).
-import type { ProjectMemberRow, ProjectRepoRow, ProjectRole } from './projects.ts';
+// yet is absent, never a made-up value: the page shows its placeholder from its own table (v2 §4). Self-contained: no
+// import, no Node API, so it moves into the shared package as it is (polyforge#286 SHARED).
 
 /** `ops` 运维视角: everything the key may read; `mine` 只看我的: reported by me ∪ assigned to me (my machines claim as me). */
 export type DashboardLens = 'ops' | 'mine';
@@ -60,11 +60,18 @@ export type DashboardIssue = {
 /** A part of an answer that could not be read while the rest could: the sentence, its one-line cause, 「复制详情」. */
 export type DashboardGap = { unavailable?: string; reason?: string; detail?: string };
 
-/** A readable project: deactivated ones too. `bound`: this host's workspaces that map it on this AIHub. */
+/** A project member's role on the AIHub. */
+export type DashboardRole = 'viewer' | 'writer' | 'maintainer';
+/** A project member (`me`: the key's user). */
+export type DashboardMember = { id: string; displayName: string; kind: 'human' | 'machine' | 'unknown'; role: DashboardRole; me: boolean };
+/** One repo of the project's task-repo inventory: a claim clones `url` into the work item's capsule as repos/<name>. */
+export type DashboardRepo = { name: string; url: string; description?: string };
+
+/** A readable project: deactivated ones too. `bound`: the paths of this host's workspaces that map it on this AIHub. */
 export type DashboardProject = {
   id: string; name: string; status: 'active' | 'deactivated'; description?: string;
   /** null: not a member (an admin reads every project) */
-  myRole: ProjectRole | null; memberCount: number; repoCount: number;
+  myRole: DashboardRole | null; memberCount: number; repoCount: number;
   /** an admin of the project or its maintainer: 设置 manages its members and repos */
   canManage: boolean;
   bound: string[];
@@ -128,7 +135,7 @@ export type DashboardItem = { profile: string; readAt: string; item: Row & { con
  * `recent` is absent when its read failed (the gap says why).
  */
 export type DashboardProjectDetail = DashboardGap & {
-  profile: string; readAt: string; project: DashboardProject; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; recent?: Row[];
+  profile: string; readAt: string; project: DashboardProject; members: DashboardMember[]; repos: DashboardRepo[]; recent?: Row[];
 };
 
 /** A machine as an admin reads it (`pf machines list`); `items`: the work items it holds, by slug where readable. */
