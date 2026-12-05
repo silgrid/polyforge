@@ -45,6 +45,8 @@ export class FakeHub implements CellHub {
     machine_id: 'm-test',
     operator_id: 'usr_1',
   });
+  /** GET /api/v1/me with this client's key (ROTDRAIN's probe): resolves (the key works) or rejects as the AIHub refused */
+  meAnswer: (key: string) => Promise<unknown> = async () => ({});
   forwardAnswer: (method: string, pathQuery: string, body: Uint8Array | null) => Promise<{ status: number; contentType: string; body: Buffer }> = async () => ({
     status: 200,
     contentType: 'application/json',
@@ -56,6 +58,9 @@ export class FakeHub implements CellHub {
   async heartbeat(req: api.MachineHeartbeat): Promise<api.MachineHeartbeatResult> {
     this.beats.push(req);
     return this.heartbeatAnswer(req, this.key);
+  }
+  async me(): Promise<unknown> {
+    return this.meAnswer(this.key);
   }
   async forward(method: string, pathQuery: string, body: Uint8Array | null, contentType: string) {
     this.forwards.push({ method, pathQuery, body: Buffer.from(body ?? []).toString('utf8'), contentType });
@@ -97,10 +102,14 @@ export interface FakeRuntime {
   liveSlots: api.MachineLiveSlots;
   liveFail: Error | null;
   liveReads: number;
+  /** the runtime's post-rotation checks (reverifyHeld): how many ran, what they answer, or the error they reject with */
+  reverifies: number;
+  reverifyReleased: number;
+  reverifyFail: Error | null;
 }
 
 /** CellPorts over a FakeRuntime and a FakeHub; newHub answers hubs[key] ?? a FakeHub on that key. */
-export function fakePorts(hub: CellHub, live: LiveState, rt: FakeRuntime, newHub?: (server: string, key: string) => CellHub): CellPorts {
+export function fakePorts(hub: CellHub, live: LiveState, rt: FakeRuntime, newHub?: (server: string, key: string, timeoutMs?: number) => CellHub): CellPorts {
   return {
     hub,
     newHub: newHub ?? ((_s, k) => new FakeHub(k)),
@@ -151,6 +160,11 @@ export function fakePorts(hub: CellHub, live: LiveState, rt: FakeRuntime, newHub
       return rt.liveJobs.map((j) => ({ ...j }));
     },
     liveSlots: async () => ({ ...rt.liveSlots }),
+    reverifyHeld: async () => {
+      rt.reverifies++;
+      if (rt.reverifyFail !== null) throw rt.reverifyFail;
+      return rt.reverifyReleased;
+    },
   };
 }
 
@@ -180,7 +194,7 @@ export interface TestCellOptions {
   execDisabled?: string;
   chosenRole?: string;
   hub?: FakeHub;
-  newHub?: (server: string, key: string) => CellHub;
+  newHub?: (server: string, key: string, timeoutMs?: number) => CellHub;
 }
 
 /** The registry's Cell → CellCore map (E6 keeps its own). */
@@ -221,6 +235,9 @@ export function testCell(o: TestCellOptions): TestCell {
     liveSlots: { max: 4, busy: 0, pending: 0, tasks_max: 2, tasks_busy: 0 },
     liveFail: null,
     liveReads: 0,
+    reverifies: 0,
+    reverifyReleased: 0,
+    reverifyFail: null,
   };
   const core = new CellCore({
     profile,

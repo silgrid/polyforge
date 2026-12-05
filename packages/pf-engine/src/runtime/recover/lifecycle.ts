@@ -7,7 +7,7 @@ import {
   killAgentTree, parkClose, recoverCore, saveTaskWIP, saveTaskWIPOf, startEngine, syncLiveTranscriptOf,
 } from './recover.ts';
 import {
-  fence, parkRefused, reconcile, repeatPause, restart, resumePaused, revalidatePaused,
+  fence, parkRefused, reconcile, repeatPause, restart, resumePaused, revalidatePaused, reverifyHeld,
 } from './restart.ts';
 
 /**
@@ -24,6 +24,7 @@ export const recoverLifecycle: LifecycleFactory = (r: Runtime): Lifecycle => ({
   restart: (signal) => restart(r, signal),
   reconcile: (wi) => reconcile(r, wi),
   revalidatePaused: () => revalidatePaused(r),
+  reverifyHeld: (signal) => reverifyHeld(r, signal),
   fence: (j) => fence(r, j),
   parkRefused: (j, kind, state, cause) => parkRefused(r, j, kind, state, cause),
   resumePaused: (signal, wi) => resumePaused(r, signal, wi),

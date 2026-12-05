@@ -637,6 +637,11 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
   } catch (err) {
     if (claimRefused(err)) {
       logf(`runtime: ${wi}: session verify refused: ${errorText(err)}`);
+      if (workItemGone(err) && r.cfg.rotationReverify?.() === true) {
+        // dev.31 ROTDRAIN: the Cell still checks a key rotation the AIHub forced — its store may have been replaced
+        await releaseGone(r, j, asError(err));
+        throw conflict(goneDetail(wi, asError(err)));
+      }
       if (rec.state === StateEndPending || rec.state === StateSealing) {
         // the record's close already ran its aftermath once: a refusal is a final answer, parked here
         parkRefused(r, j, EventSessionVerifyOutage, rec.state, new SessionVerifyOutageError(wi, asError(err)));
@@ -819,6 +824,66 @@ export function revalidatePaused(r: Runtime): void {
 }
 
 /**
+ * reverifyHeld (dev.31 ROTDRAIN, not Go): the check after a key rotation the AIHub forced (it refused the Cell's old
+ * key: an `aihub delete` left an empty store, or the key was reissued). Every held record but a claim still
+ * materializing is verified once, as a turn of its own actor; only the typed missing-work-item answer (CORE-404)
+ * releases it (releaseGone). A match, an unanswered verify, another refusal or another holder change nothing here —
+ * the ordinary paths (the resume door, the revalidations, the next start) keep their say. Settles with the number
+ * released once every turn ran; rejects only when the runtime stopped first (the station's mark then stays, and the
+ * next start checks again).
+ */
+export async function reverifyHeld(r: Runtime, signal: AbortSignal): Promise<number> {
+  let released = 0;
+  const ids = [...r.jobs.keys()];
+  const turns = ids.map((id) =>
+    call(r, signal, id, async () => {
+      const j = jobOf(r, id);
+      if (j === null || j.state === StateClaiming || j.state === StateDone || closeParked(j) || r.signal.aborted) return;
+      let err: unknown = null;
+      try {
+        await r.hub.sessionVerify(id, j.sessionID);
+      } catch (x) {
+        err = x;
+      }
+      if (err === null || !workItemGone(err)) return;
+      await releaseGone(r, j, asError(err));
+      released++;
+    }),
+  );
+  const out = await Promise.allSettled(turns);
+  const stopped = out.find((o) => o.status === 'rejected');
+  if (stopped !== undefined && (r.signal.aborted || signal.aborted)) throw (stopped as PromiseRejectedResult).reason;
+  return released;
+}
+
+/** workItemGone (dev.31 ROTDRAIN): the AIHub's typed missing-work-item answer (CORE-404) to a call on the work item. */
+export function workItemGone(err: unknown): boolean {
+  return asPfError(err)?.code === ERROR_CODES.ErrCoreNotFound;
+}
+
+/** goneDetail: why a record was released (the event's detail, the log line, the resume door's refusal). */
+function goneDetail(wi: string, cause: Error): string {
+  return `the AIHub this Cell now uses has no work item ${wi} (${cause.message}) after a key rotation the AIHub forced (it refused the old key — its store was replaced, e.g. by an aihub delete): the local job was released and its capsule quarantined (bytes kept, beside it as .quarantined.<time>); nothing was sent to the AIHub and nothing is retried`;
+}
+
+/**
+ * releaseGone (dev.31 ROTDRAIN): releases j as a supersession does (its tree killed, its tokens revoked, its capsule
+ * quarantined, the record dropped and persisted), naming the missing work item in a work_item_gone event; no hub
+ * transition (the AIHub has no such work item to end). A Run that outlives its teardown parks the release, finished
+ * once that Run exits. A kill -9 anywhere in it converges: the next start under the station's mark verifies again.
+ */
+export async function releaseGone(r: Runtime, j: JobCore, cause: Error): Promise<void> {
+  const detail = goneDetail(j.wi, cause);
+  logf(`runtime: ${j.wi}: ${detail}`);
+  try {
+    await supersede(r, j, EventWorkItemGone, detail, '', 'the AIHub has no such work item: nothing to resume or close there');
+  } catch {
+    // a parked release finishes from its waiter
+  }
+  release(r, j.wi);
+}
+
+/**
  * Runtime.revalidatePausedRecord (restart.go:926): verifies one retained paused record's session (wi's actor); a
  * session the hub no longer holds settles as notOurs; a match or an unanswered verify changes nothing.
  */
@@ -876,6 +941,8 @@ export async function blockUnrecoverable(r: Runtime, j: JobCore, cause: Error): 
 export const EventCapsuleMissing = 'capsule_missing';
 export const EventProjectUnmapped = 'project_unmapped';
 export const EventSessionVerifyOutage = 'session_verify_outage';
+/** dev.31 ROTDRAIN: a record released after a forced key rotation because the AIHub has no such work item (CORE-404). */
+export const EventWorkItemGone = 'work_item_gone';
 
 /** Resume outcomes of the live-holder resume door (restart.go:993; RuntimeFacade.resumePaused). */
 export const ResumeAttached = 'attached';

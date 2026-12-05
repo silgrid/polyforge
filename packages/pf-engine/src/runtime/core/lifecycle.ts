@@ -66,6 +66,12 @@ export interface Lifecycle {
   /** Runtime.revalidatePaused (restart.go:904): posts every retained PAUSED record's revalidation (Run's tick). */
   revalidatePaused(): void;
   /**
+   * reverifyHeld (dev.31 ROTDRAIN, not Go): after a key rotation the AIHub forced, verifies every held record once on
+   * its own actor and releases the ones the AIHub answers CORE-404 for; settles with their number once every turn ran
+   * (RuntimeFacade.reverifyHeld). Rejects only when the runtime stopped first.
+   */
+  reverifyHeld(signal: AbortSignal): Promise<number>;
+  /**
    * Runtime.fence (restart.go:501): verifies j's session before a door pushes or ends under it, once per process
    * for a restored record. Rejects DAEMON-409 (not ours: settled locally) or DAEMON-503 (verify unanswered).
    */

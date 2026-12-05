@@ -10,6 +10,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.cert.X509Certificate
 
 open class PolyforgeApp : Application() {
     lateinit var hosts: HostStore; private set
@@ -30,11 +31,25 @@ open class PolyforgeApp : Application() {
         creds = CredentialStore(noBackupFilesDir, KeystoreBox("pf-device-credentials"), packageName)
         // The embedded node starts on demand (a tailnet host is opened or 「登录 Tailscale」 tapped), foreground only.
         EmbeddedTs.init(this)
-        auth = DeviceAuth(hosts, creds, WebCookieJar, deviceName(), api = ::api)
+        auth = DeviceAuth(hosts, creds, WebCookieJar, deviceName(), api = ::api, readCa = ::readCa)
     }
 
-    /** The host API client for `origin`: through the embedded node when it carries the host (S9), else direct. */
-    fun api(origin: String): HostApi = EmbeddedTs.transportFor(origin)?.let { HostApi(origin, it) } ?: HostApi(origin)
+    /**
+     * The host API client for `origin`: through the embedded node when it carries the host (S9), else direct; a host
+     * paired with its own CA (`ca`, PinnedCa) trusts that CA besides the system's roots, which the embedded node's fetch cannot do (it verifies
+     * the system's roots: tsbridge), so such a host carried by the node gets Failure.PinnedViaEmbedded.
+     */
+    fun api(origin: String, ca: X509Certificate?): HostApi = when {
+        ca != null && EmbeddedTs.carries(origin) -> HostApi(origin, pinnedViaEmbedded)
+        ca != null -> HostApi(origin, HttpUrlTransport(HttpUrlTransport.Tls.Pinned(ca)))
+        else -> EmbeddedTs.transportFor(origin)?.let { HostApi(origin, it) } ?: HostApi(origin)
+    }
+
+    /** The client that reads a host's CA before pairing (HostApi.hostCa): direct, its TLS unverified, the pin checks it. */
+    fun readCa(origin: String): HostApi =
+        if (EmbeddedTs.carries(origin)) HostApi(origin, pinnedViaEmbedded) else HostApi(origin, HttpUrlTransport(HttpUrlTransport.Tls.Reading))
+
+    private val pinnedViaEmbedded = Transport { _, _, _, _, _ -> throw PinnedTlsException(null) }
 
     /** The name the host lists this phone under (AH §3.2: 1–64 characters, no control characters). */
     private fun deviceName(): String {

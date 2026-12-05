@@ -231,6 +231,8 @@ try {
   assert.equal(inside('stat -c "%u:%g %a" /srv/pf/workspace /srv/pf/data/station'), '0:0 750\n0:0 700');
   assert.equal(inside(`docker inspect -f '{{.Config.User}} {{json .Config.Entrypoint}}' ${station}`),
     '0:0 ["/opt/polyforge/bootstrap/enter-station.sh"]');
+  // dev.31 (KIRI): the installer's compose starts the station privileged (the entrypoint's engine gate runs as root).
+  assert.equal(inside(`docker inspect -f '{{.HostConfig.Privileged}}' ${station}`), 'true', 'the station is privileged');
   const env = inside(`docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' ${station}`).split('\n');
   assert.ok(env.includes('PF_STATION_USER=0:0') && env.includes('IS_SANDBOX=1'), env.join(' '));
   assert.equal(inside(`docker exec ${station} bash -c 'for p in /proc/[0-9]*; do if [[ $(tr "\\0" " " < $p/cmdline 2>/dev/null) == ` +

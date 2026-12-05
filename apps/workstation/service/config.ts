@@ -48,6 +48,11 @@ export type Config = {
   stateHost?: string | null;
   /** The Bundle bootstrap whose `upgrade` the host update runs (host-update.ts); unset in production, tests set a fake. */
   bootstrap?: string;
+  /**
+   * Where Caddy hands out its internal CA's root certificate inside the compose network (PF_STATION_HTTPS_CA_URL,
+   * compose.linux.yaml; host-ca.ts): the host's own HTTPS CA that phones pin when they pair. Unset: none of its own.
+   */
+  httpsCa?: URL;
 };
 
 export function contains(root: string, path: string): boolean {
@@ -95,7 +100,12 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (web && (contains(web, state) || contains(state, web))) throw new Error('PF_STATION_WEB and PF_STATION_STATE must be disjoint.');
   const pf = env.PF_STATION_PF ?? '/usr/local/bin/pf';
   if (!isAbsolute(pf) || pf.includes('\0')) throw new Error('PF_STATION_PF must be an absolute path.');
-  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, web, pf,
+  let httpsCa: URL | undefined;
+  if (env.PF_STATION_HTTPS_CA_URL) {
+    try { httpsCa = new URL(env.PF_STATION_HTTPS_CA_URL); } catch { /* checked below */ }
+    if (httpsCa?.protocol !== 'http:' && httpsCa?.protocol !== 'https:') throw new Error('PF_STATION_HTTPS_CA_URL must be an HTTP or HTTPS URL.');
+  }
+  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, web, pf, httpsCa,
     remoteHttp: env.PF_STATION_TAILSCALE_SERVE === 'http', workspaceHost: hostPath(env.PF_STATION_WORKSPACE_HOST), stateHost: hostPath(env.PF_STATION_STATE_HOST) };
 }
 

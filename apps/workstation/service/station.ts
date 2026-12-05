@@ -14,6 +14,7 @@ import { createDashboardRoute } from './dashboard.ts';
 import { debugPath, handleDebug } from './debug-snapshot.ts';
 import type { DebugSources } from './debug-snapshot.ts';
 import { createDevices } from './devices.ts';
+import { hostCaReader } from './host-ca.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
 import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileText, workspacePlaceId } from './files.ts';
@@ -114,9 +115,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     // The AIHub 大盘 reads one Cell's AIHub as its key may read it, not a workspace's pairs (dashboard.ts).
     createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell })];
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
-  // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
-  // removed device's streams, terminals and Claude logins end at once.
-  const devices = createDevices({ state, password: config.password, auth, origins, revoked: () => {
+  // Paired phones (devices.ts): claim, device login and the host's own CA (host-ca.ts) run before the session check; the
+  // rest are session routes. A removed device's streams, terminals and Claude logins end at once.
+  const devices = createDevices({ state, password: config.password, auth, origins, hostCa: hostCaReader(config.httpsCa), revoked: () => {
     claudeAccount.revokeInactive();
     workspaceShell.revokeInactive();
     events.revokeInactive();

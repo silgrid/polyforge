@@ -97,6 +97,8 @@ sealed class Dialog {
     data class Revoked(val host: Host, val message: String) : Dialog()
     data class Cleartext(val origin: String, val key: String) : Dialog()
     data class Remove(val host: Host) : Dialog()
+    /** 设置 → 主机证书 → 「移除信任」: the host's pinned CA (PinnedCa) goes, the host stays. */
+    data class ForgetTrust(val host: Host) : Dialog()
     object TsLogout : Dialog()
 }
 
@@ -158,6 +160,8 @@ interface Actions {
     fun hosts()
     fun askRemove(host: Host)
     fun remove(host: Host)
+    fun askForgetTrust(host: Host)
+    fun forgetTrust(host: Host)
     fun scanned(text: String)
     fun pickImage()
     fun confirmPair(link: Origins.PairingLink)
@@ -186,6 +190,15 @@ interface Actions {
 data class SavedHint(val text: String, val uri: android.net.Uri? = null, val mime: String = "", val serial: Long = System.nanoTime())
 
 const val CLEARTEXT_WARNING = "明文连接：主机密钥、设备凭据和登录 Cookie 在网络上可被看到，只在可信网络使用。"
+const val PINNED_CA_NOTE = "这些主机用它们自己签发的 HTTPS 证书（直连地址）。配对时已按二维码里的指纹核对，只对各自的主机信任，其他地址不受影响。"
+
+/** The pairing screen's line for a QR code with a CA pin (PinnedCa). */
+fun pinnedNotice(pin: String) = "这台主机用它自己签发的 HTTPS 证书。添加时会核对二维码里的证书指纹（" +
+    (PinnedCa.displayPin(pin)?.let(::shortFingerprint) ?: "?") + "），只对这台主机信任。"
+
+/** The first 8 bytes of a fingerprint and an ellipsis: enough to compare with the host's settings page at a glance. */
+fun shortFingerprint(display: String) = display.split(':').take(8).joinToString(":") + "…"
+
 const val HOST_URL_HINT = "这是主机网址。请在主机页「对外访问 → 手机」里点「添加手机」生成配对码"
 
 /** How a host is reached, as its card says it. */
@@ -389,6 +402,7 @@ fun ConfirmScreen(m: UiModel, a: Actions, link: Origins.PairingLink) {
             }
             Notice("只扫你自己主机设置页里的码。别人给你的二维码会把这台手机连到别人的主机。", Tone.Neutral, Symbols.Lock)
             if (Origins.isCleartext(link.origin)) Notice(CLEARTEXT_WARNING, Tone.Amber, Symbols.NoEncryption)
+            link.pin?.let { pin -> Notice(pinnedNotice(pin), Tone.Neutral, Symbols.Lock, desc = "pair-pinned-ca") }
             if (known != null) Notice("这台主机已在列表中，将换用新的设备凭据。", Tone.Blue, Symbols.Info)
             m.pairGate?.let { g -> TsGateCard(g, a) { a.confirmPair(link) } }
             m.pairError?.let { Notice(it, Tone.Red, Symbols.Error, desc = "pair-error") }
@@ -535,6 +549,25 @@ fun SettingsScreen(m: UiModel, a: Actions, settings: AppSettings, webViewVersion
 
                 SectionLabel("后台")
                 BackgroundCard(m, a)
+            }
+
+            val pinned = m.hosts.filter { it.ca != null }
+            if (pinned.isNotEmpty()) {
+                SectionLabel("主机证书")
+                PfCard(padding = PaddingValues(0.dp)) {
+                    pinned.forEachIndexed { i, h ->
+                        if (i > 0) RowDivider()
+                        Row(Modifier.fillMaxWidth().padding(start = PfSpace.page, end = 4.dp, top = 12.dp, bottom = 12.dp)
+                            .semantics { contentDescription = "pinned-ca-${h.origin}" }, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(h.name, style = MaterialTheme.typography.bodyLarge, color = p.text, maxLines = 1)
+                                Text("指纹 " + (h.pinnedCa?.let { shortFingerprint(PinnedCa.display(it)) } ?: "无法读取"), style = PfType.mono, color = p.muted, maxLines = 1)
+                            }
+                            PfLink("移除信任", { a.askForgetTrust(h) }, color = p.red)
+                        }
+                    }
+                }
+                Text(PINNED_CA_NOTE, style = MaterialTheme.typography.bodySmall, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
             }
 
             SectionLabel("关于")
@@ -824,6 +857,14 @@ fun Dialogs(m: UiModel, a: Actions) {
             confirm = { PfPrimary("退出登录", { a.dismissDialog(); a.tsLogoutConfirmed() }) },
             dismiss = { PfLink("取消", a::dismissDialog) }) {
             DialogText("这台手机会从 tailnet 中移除（控制端作废它的密钥），ts.net 主机在重新登录前打不开。已配对的主机和设备凭据保留。")
+        }
+        is Dialog.ForgetTrust -> PfDialog(Symbols.Lock, Tone.Red, "移除对此主机证书的信任？", a::dismissDialog,
+            confirm = { PfPrimary("移除信任", { a.dismissDialog(); a.forgetTrust(d.host) }) },
+            dismiss = { PfLink("取消", a::dismissDialog) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DialogAddress(d.host.origin)
+                DialogText("移除后这台主机的页面会被拒绝连接；要在主机上重新生成二维码扫码配对才能再连。主机和设备凭据保留。")
+            }
         }
         is Dialog.Remove -> PfDialog(Symbols.Delete, Tone.Red, "移除此主机？", a::dismissDialog,
             confirm = { PfPrimary("移除", { a.dismissDialog(); a.remove(d.host) }) },

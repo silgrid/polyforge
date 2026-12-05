@@ -58,7 +58,9 @@ if (command === 'image' && verb === 'ls') {
   assert.equal(image, f.previousId);
   assert.equal(value('--publish'), '127.0.0.1:30143:30141/tcp');
   // The host owner (main/mac-owner.ts) names the built-in AIHub's administrator; on a Mac it starts by default (P2).
-  assert.deepEqual(values('--env'), ['PF_STATION_ORIGIN=http://127.0.0.1:30143', 'PF_STATION_PASSWORD',
+  // Privileged and entered as root, becoming node (dev.31, kiri/start.mjs: the container engine's gate).
+  assert.deepEqual(args.slice(0, 7), ['run', '--detach', '--rm', '--init', '--privileged', '--user', '0:0']);
+  assert.deepEqual(values('--env'), ['PF_STATION_ORIGIN=http://127.0.0.1:30143', 'PF_STATION_USER=1000:1000', 'PF_STATION_PASSWORD',
     'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT']);
   assert.equal(process.env.PF_STATION_AIHUB_DEFAULT, 'on');
   assert.ok(process.env.PF_STATION_OWNER_LOGIN && process.env.PF_STATION_OWNER_NAME);

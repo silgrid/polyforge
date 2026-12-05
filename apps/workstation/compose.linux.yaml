@@ -28,6 +28,8 @@ services:
     environment:
       PF_STATION_ORIGIN: ${PF_STATION_ORIGIN:?Set PF_STATION_ORIGIN}
       PF_STATION_PASSWORD: ${PF_STATION_PASSWORD:?Set PF_STATION_PASSWORD}
+      # Caddy's internal CA (Caddyfile.linux, in-network listener), which phones pin when they pair; unused over plain HTTP.
+      PF_STATION_HTTPS_CA_URL: http://caddy:8079/
     healthcheck:
       # Ready once the bootstrap exposes the station on 30141: GET
       # /api/web-auth with the origin's Host answers 200 and enabled:true.
