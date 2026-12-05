@@ -287,6 +287,11 @@ export async function runWorkflowsShow(cli: CliContext, fs: FlagSet, args: strin
   onlyFlags(fs, 'workflows show', 'cwd');
   const cwdFlag = stringFlag(fs, 'cwd');
   if (pos.length !== 1) throw new Error(`workflows show: name one lane (a lane name or a lane directory), got ${pos.length} argument(s)`);
+  emitJSON(cli, ShowDocT, await workflowsShowFor(cli, pos[0]!, cwdFlag));
+}
+
+/** `pf workflows show <lane> [--cwd <dir>]` without argv (the station's, F1): the show document; cwdFlag "" = none. */
+export async function workflowsShowFor(cli: CliContext, lane: string, cwdFlag: string): Promise<ShowDoc> {
   let workspace: string | null = null;
   let projects: string[] = [];
   let factsCtx = cli;
@@ -297,14 +302,12 @@ export async function runWorkflowsShow(cli: CliContext, fs: FlagSet, args: strin
     projects = cw.projects;
     factsCtx = cw.factsCtx;
   }
-  let doc: ShowDoc;
   try {
-    doc = await workflowsShow({
-      lane: pos[0]!, workspace, projects, cwd: cli.cwd, hostConfigPath: cli.configPath,
+    return await workflowsShow({
+      lane, workspace, projects, cwd: cli.cwd, hostConfigPath: cli.configPath,
       roots: { builtinRoot: () => builtinLanesRoot(factsCtx), loadLaneDir: (abs) => loadLaneDir(factsCtx, abs) },
     });
   } catch (e) {
     throw new Wrapped(`workflows show: ${errText(e)}`, e);
   }
-  emitJSON(cli, ShowDocT, doc);
 }

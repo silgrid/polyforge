@@ -17,7 +17,7 @@ import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/in
 import { emitJSON, errText, goAbs, loadLaneDir, onlyFlags, stringFlag, Wrapped } from './common.ts';
 
 /** simulateDoc is `pf workflows simulate`'s document. */
-interface SimulateDoc {
+export interface SimulateDoc {
   ok: boolean;
   contract: number;
   lane: string;
@@ -25,7 +25,7 @@ interface SimulateDoc {
   source: string;
   scenarios: simulate.Result[];
 }
-const SimulateDocT: GoType<SimulateDoc> = go.struct<SimulateDoc>('cli.simulateDoc', () => [
+export const SimulateDocT: GoType<SimulateDoc> = go.struct<SimulateDoc>('cli.simulateDoc', () => [
   go.field('ok', go.bool),
   go.field('contract', go.int),
   go.field('lane', go.string),
@@ -50,17 +50,27 @@ export async function runWorkflowsSimulate(cli: CliContext, fs: FlagSet, args: s
   const rest = parseCommandArgs(fs, args);
   onlyFlags(fs, 'workflows simulate', 'scenario', 'auto');
   if (rest.length !== 1) throw new Error(`workflows simulate: name one lane directory, got ${rest.length} argument(s)`);
-  let scenarioArg = stringFlag(fs, 'scenario');
-  const auto = fs.lookup('auto')!.value.string() === 'true';
+  const doc = await workflowsSimulateFor(cli, rest[0]!, { scenario: stringFlag(fs, 'scenario'), auto: fs.lookup('auto')!.value.string() === 'true' });
+  emitJSON(cli, SimulateDocT, doc);
+  if (!doc.ok) throw new Error(`workflows simulate: ${doc.scenarios.filter((r) => !r.ok).length} of ${doc.scenarios.length} scenario(s) failed — see the report above`);
+}
+
+/**
+ * `pf workflows simulate <lane-dir> [--scenario <file|dir>] [--auto]` without argv (the station's, F1): the document;
+ * ok false names failed scenarios.
+ */
+export async function workflowsSimulateFor(cli: CliContext, laneDir: string, opts: { scenario?: string; auto: boolean }): Promise<SimulateDoc> {
+  let scenarioArg = opts.scenario ?? '';
+  const auto = opts.auto;
   if (scenarioArg === '' && !auto) throw new Error('workflows simulate: name the scenarios to run: --scenario <file|dir>, --auto, or both');
-  const dir = goAbs(cli.cwd, rest[0]!);
+  const dir = goAbs(cli.cwd, laneDir);
   let isLaneDir = false;
   try {
     isLaneDir = goStat(dir).isDir;
   } catch {
     isLaneDir = false;
   }
-  if (!isLaneDir) throw new Error(`workflows simulate: ${rest[0]} is not a lane directory`);
+  if (!isLaneDir) throw new Error(`workflows simulate: ${laneDir} is not a lane directory`);
   let sl;
   try {
     sl = await loadLaneDir(cli, dir);
@@ -107,14 +117,5 @@ export async function runWorkflowsSimulate(cli: CliContext, fs: FlagSet, args: s
   if (auto) {
     for (const sc of simulate.auto(lane)) runs.push(await simulate.run(bg, lane, sc));
   }
-  const doc: SimulateDoc = { ok: true, contract: ContractVersion, lane: lane.name, dir: sl.dir, source: sl.source, scenarios: runs };
-  let failed = 0;
-  for (const r of doc.scenarios) {
-    if (!r.ok) {
-      doc.ok = false;
-      failed++;
-    }
-  }
-  emitJSON(cli, SimulateDocT, doc);
-  if (!doc.ok) throw new Error(`workflows simulate: ${failed} of ${doc.scenarios.length} scenario(s) failed — see the report above`);
+  return { ok: runs.every((r) => r.ok), contract: ContractVersion, lane: lane.name, dir: sl.dir, source: sl.source, scenarios: runs };
 }

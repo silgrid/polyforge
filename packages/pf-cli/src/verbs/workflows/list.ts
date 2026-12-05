@@ -122,6 +122,11 @@ export async function runWorkflows(cli: CliContext, cwdFlag: string, args: strin
   if (args.length !== 0) {
     throw new Error(`workflows: unexpected arguments ${goSliceV(args)} (the listing takes only --cwd <dir>; the subcommands are \`validate\`, \`show\`, \`check\` or \`simulate\`)`);
   }
+  emitJSON(cli, WorkflowsDocT, await workflowsList(cli, cwdFlag));
+}
+
+/** `pf workflows [--cwd <dir>]` without argv (the station's, F1): the listing document; cwdFlag "" = the built-in lanes alone. */
+export async function workflowsList(cli: CliContext, cwdFlag: string): Promise<WorkflowsDoc> {
   const doc: WorkflowsDoc = {
     workflows_dir: '', daemon_reachable: false, reason: '', workspace: null, projects: [], project_cells: null,
     write_capable: false, write_reason: '', task: null, bundles: [], bundle_errors: [],
@@ -157,7 +162,7 @@ export async function runWorkflows(cli: CliContext, cwdFlag: string, args: strin
       else fillEffective(doc, fms!, cfg, catalog);
     }
   }
-  emitJSON(cli, WorkflowsDocT, doc);
+  return doc;
 }
 
 /**

@@ -110,7 +110,19 @@ export async function runWorkflowsValidate(cli: CliContext, fs: FlagSet, args: s
   const pos = parseCommandArgs(fs, args);
   if (stringFlag(fs, 'cwd') !== '') throw new Error('workflows validate: --cwd belongs to the listing; name the workspace with --workspace');
   onlyFlags(fs, 'workflows validate', 'workspace');
-  let ws = stringFlag(fs, 'workspace');
+  const rep = await workflowsValidateFor(cli, pos.length > 0 ? { lanes: pos } : { workspace: stringFlag(fs, 'workspace') });
+  if (cli.json) emitJSON(cli, ValidateReportT, rep);
+  else printValidate(cli, rep);
+  if (!rep.ok) throw new Error('workflows validate: lanes with contract errors — see the report above');
+}
+
+/**
+ * `pf workflows validate` without argv (the station's, F1): the named lane directories, or the lane set of a workspace
+ * ("" = the mapped workspace holding the working directory). A report with ok false is the defects' answer.
+ */
+export async function workflowsValidateFor(cli: CliContext, input: { lanes: string[] } | { workspace: string }): Promise<ValidateReport> {
+  const pos = 'lanes' in input ? input.lanes : [];
+  let ws = 'workspace' in input ? input.workspace : '';
   if (ws !== '') {
     if (!isDir(goAbs(cli.cwd, ws))) throw new Error(`workflows validate: --workspace ${ws} is not a directory`);
     ws = goAbs(cli.cwd, ws);
@@ -136,7 +148,5 @@ export async function runWorkflowsValidate(cli: CliContext, fs: FlagSet, args: s
       throw new Wrapped(`workflows validate: ${errText(e)}`, e);
     }
   }
-  if (cli.json) emitJSON(cli, ValidateReportT, rep);
-  else printValidate(cli, rep);
-  if (!rep.ok) throw new Error('workflows validate: lanes with contract errors — see the report above');
+  return rep;
 }

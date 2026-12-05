@@ -153,7 +153,8 @@ const typedNil = new GoTyped(go.slice(go.string), null);
 const namesOfKind = (kind: ConfigKey['kind']) => configKeyDefs.filter((d) => d.kind === kind).map((d) => d.name);
 const mustClass = (name: string): ConfigClass => configClassOf(name) ?? ('' as ConfigClass);
 
-async function runConfigList(cli: CliContext, sc: ConfigScope): Promise<void> {
+/** What `pf config list` reports of one scope: the file view, its key rows, its [workspace] rows and memory policy. */
+function listParts(cli: CliContext, sc: ConfigScope) {
   const v = loadConfigView(cli, sc);
   const strValue = (s: string): unknown => (s === '' ? undefined : s);
   const items: ListItem[] = [];
@@ -205,10 +206,22 @@ async function runConfigList(cli: CliContext, sc: ConfigScope): Promise<void> {
       wsItems.push({ key: `[workspace."${ws}"]`, value: (v.eff.mapping.projectsOf(ws) ?? []).join(','), source: 'file', section: true, class: ConfigSectionClass });
     }
   }
-  const policy = memoryPolicyList(v.file);
-  if (cli.json) {
-    return emitJSON(cli, { file: fileFact(v), items: [...items, ...wsItems].map((it) => new GoTyped(listItemType, it)), memory_policy: policy });
-  }
+  return { v, items, wsItems, policy: memoryPolicyList(v.file) };
+}
+
+/** The `pf config list --json` document of one scope (go.any marshals it): what the station reads (F1). */
+export function configList(cli: CliContext, sc: ConfigScope): unknown {
+  return listDoc(listParts(cli, sc));
+}
+
+function listDoc({ v, items, wsItems, policy }: ReturnType<typeof listParts>): unknown {
+  return { file: fileFact(v), items: [...items, ...wsItems].map((it) => new GoTyped(listItemType, it)), memory_policy: policy };
+}
+
+async function runConfigList(cli: CliContext, sc: ConfigScope): Promise<void> {
+  const parts = listParts(cli, sc);
+  if (cli.json) return emitJSON(cli, listDoc(parts));
+  const { v, items, wsItems, policy } = parts;
   const w = (line: string): void => {
     put(cli.stdout, line + '\n');
   };
@@ -303,11 +316,43 @@ async function runConfigValidateSet(cli: CliContext): Promise<void> {
 // set / unset.
 
 async function runConfigWrite(cli: CliContext, sc: ConfigScope, set: boolean, args: readonly string[]): Promise<void> {
-  const verb = set ? 'set' : 'unset';
-  const { pos, exp, workspace: wsFlag, cwd: cwdFlag } = parseConfigWriteArgs(args);
+  const { pos, exp, workspace, cwd } = parseConfigWriteArgs(args);
   if (set && pos.length < 1) throw new Error('config set: expected <key> <value>');
   if (!set && pos.length !== 1) throw new Error('config unset: expected exactly one key');
-  if (isWorkspaceKey(pos[0]!)) return runWorkspaceWrite(cli, sc, set, pos, exp, wsFlag, cwdFlag);
+  const res = await writeConfig(cli, sc, set, pos, exp, workspace, cwd);
+  if (res === null) return;
+  for (const note of res.notes) put(cli.stderr, note + '\n');
+  renderConfigWrite(cli, res);
+}
+
+/** One `pf config set|unset` as a library call (the station's, F1): the key, its value (set), the CAS hash, the memory_policy workspace. */
+export interface ConfigWriteInput {
+  set: boolean;
+  key: string;
+  value?: string;
+  /** --workspace: the mapped workspace path a memory_policy entry belongs to */
+  workspace?: string;
+  /** --expect-hash: the file's sha256, or "absent" */
+  expectHash?: string;
+}
+
+/**
+ * `pf config set|unset` without argv: the write and the station's reload (the --json document is configWriteDoc), or
+ * null for a workspace .polyforge.yaml step key, whose write prints nothing.
+ */
+export function configWrite(cli: CliContext, sc: ConfigScope, input: ConfigWriteInput): Promise<ConfigWriteResult | null> {
+  const exp: ConfigExpectation = input.expectHash !== undefined ? { hash: input.expectHash, hashSet: true } : { hash: '', hashSet: false };
+  const pos = input.set ? [input.key, ...(input.value !== undefined ? [input.value] : [])] : [input.key];
+  return writeConfig(cli, sc, input.set, pos, exp, input.workspace ?? '', '');
+}
+
+async function writeConfig(cli: CliContext, sc: ConfigScope, set: boolean, pos: readonly string[], exp: ConfigExpectation, wsFlag: string,
+  cwdFlag: string): Promise<ConfigWriteResult | null> {
+  const verb = set ? 'set' : 'unset';
+  if (isWorkspaceKey(pos[0]!)) {
+    await runWorkspaceWrite(cli, sc, set, pos, exp, wsFlag, cwdFlag);
+    return null;
+  }
   const k = parseConfigKey(pos[0]!);
   checkKeyScope(cli, sc, verb, k);
   const ws = configWritePath(cli, sc, verb, k, wsFlag, cwdFlag);
@@ -345,9 +390,7 @@ async function runConfigWrite(cli: CliContext, sc: ConfigScope, set: boolean, ar
       return c.toString();
     };
   }
-  const res = await applyConfigEdit(cli, sc, k, apply, exp);
-  for (const note of res.notes) put(cli.stderr, note + '\n');
-  renderConfigWrite(cli, res);
+  return applyConfigEdit(cli, sc, k, apply, exp);
 }
 
 /**
@@ -473,17 +516,19 @@ function mappingEntries(p: Plan): GoTyped[] {
 
 const reloadType = wire.ConfigReloadResponse;
 
+/** A write's --json document: the station's reload answer, or the one not-running outcome when none answered. */
+export function configWriteDoc(r: ConfigWriteResult): GoTyped {
+  return new GoTyped(reloadType, r.reload ?? { outcomes: [{ key: r.label, class: r.cls, status: 'not-running', detail: 'no daemon is running; the change takes effect at the next daemon start' }] });
+}
+
 /** Go notifyConfigWrite's rendering: the station's outcomes, or "saved" when none answered. */
 export function renderConfigWrite(cli: CliContext, r: ConfigWriteResult): void {
+  if (cli.json) return emitJSON(cli, configWriteDoc(r));
   if (r.reload === null) {
-    if (cli.json) {
-      return emitJSON(cli, new GoTyped(reloadType, { outcomes: [{ key: r.label, class: r.cls, status: 'not-running', detail: 'no daemon is running; the change takes effect at the next daemon start' }] }));
-    }
     if (r.cls === ConfigCLIOnly) put(cli.stdout, `${r.label}: saved (cli-only); applies to the next pf invocation\n`);
     else put(cli.stdout, `${r.label}: saved; takes effect at the next daemon start\n`);
     return;
   }
-  if (cli.json) return emitJSON(cli, new GoTyped(reloadType, r.reload));
   let found = (r.reload.outcomes ?? []).find((o) => o.key === r.label);
   if (found === undefined) found = { key: r.label, class: r.cls, status: r.nextClaim ? 'next-claim' : 'saved' };
   put(cli.stdout, renderConfigOutcome(found) + '\n');
