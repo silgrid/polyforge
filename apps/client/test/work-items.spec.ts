@@ -584,7 +584,8 @@ test('工单页从未配置提示直达 Polyforge AIHub', async ({ page }) => {
   await page.getByRole('button', { name: '工单入口' }).click();
   await page.getByRole('button', { name: '设置 Polyforge', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await expect(settings.getByRole('button', { name: 'AIHub', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true }))
+    .toHaveAttribute('aria-current', 'page');
 });
 
 test('中央工单发现问题变化时刷新，保留此前原文且不提交', async ({ page }) => {
