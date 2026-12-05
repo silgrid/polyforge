@@ -82,8 +82,8 @@ export const WORKSTATION_COPY = {
       `${TERM.host}地址的端口应为 ${port}。${scheme.toUpperCase()} 的默认端口 ${scheme === 'https' ? 443 : 80} 可省略。`,
     key: `请输入${TERM.host}密钥。`,
     keyChars: '密钥不能含控制字符，且不超过 4096 字节。',
-    dataDir: '数据目录须为绝对路径或以 ~/ 开头，不能是根目录，不含冒号、控制字符、// 或 . / .. 段。',
-    workspaceDir: '工作空间目录须为绝对路径或以 ~/ 开头，不能是根目录，不含冒号、控制字符、// 或 . / .. 段。',
+    dataDir: '数据目录须为绝对路径或 ~/ 开头，不能是根目录，不含冒号或 ..。',
+    workspaceDir: '工作空间目录须为绝对路径或 ~/ 开头，不能是根目录，不含冒号或 ..。',
     protected: '目录不能位于 /run、/proc、/sys 或 /dev。',
     workspaceOverlap: '工作空间目录不能与数据目录相同，也不能互相包含。',
     /** A proxy mode or CA the main process refuses (never from a page of this version). */
@@ -267,7 +267,7 @@ export const WORKSTATION_COPY = {
     retry: '重试',
     usePassword: '改用密码',
     keyNotOnServer: '服务器还没有这把公钥：在服务器上运行追加命令后点「重试」，或改用密码。',
-    passwordRejected: '用户名或密码不对，或服务器不允许 root 用密码登录（sshd 的 PermitRootLogin）。可以改用应用公钥。',
+    passwordRejected: '用户名或密码不对，或服务器禁止 root 密码登录（sshd 的 PermitRootLogin）；可改用公钥。',
     hostUnknownTitle: (host: string, port: number) => `首次连接 ${host}:${port}`,
     verifyHint: '可在服务器上运行下面的命令核对指纹：',
     trust: '信任并继续',
@@ -277,7 +277,7 @@ export const WORKSTATION_COPY = {
     trustNew: '我已核对，信任新指纹',
     manualInstall: '手动安装（复制命令）',
     /** A report script past reportWait (remote-install.ts): the login worked, the server's Docker did not answer. */
-    commandTimeout: '服务器上的命令超过 60 秒没有返回，可能是 Docker 服务卡住了。请在服务器上检查 Docker 后重试。',
+    commandTimeout: '服务器命令 60 秒无响应，请检查 Docker 后重试。',
     fail: {
       invalid: '请检查填写的内容。',
       busy: '上一个操作还在进行，请稍候。',
@@ -285,10 +285,10 @@ export const WORKSTATION_COPY = {
       unreachable: '连不上服务器的 SSH 端口，请检查服务器地址、端口和防火墙。',
       timeout: 'SSH 连接超时。',
       'host-unknown': '首次连接这台服务器，请先核对指纹。',
-      'host-changed': '服务器指纹和上次不同。可能是服务器重装了系统，也可能有人冒充。请先在服务器上核对。',
+      'host-changed': '服务器指纹变了（重装或被冒充），请先在服务器上核对。',
       'auth-rejected': '服务器拒绝了登录。',
-      'password-not-allowed': '这台服务器不允许用密码登录。请在服务器上以 root 运行追加命令，再用应用公钥登录。',
-      'key-not-accepted': '公钥已写入 /root/.ssh/authorized_keys，但服务器仍不接受。请检查 sshd 的 PubkeyAuthentication、PermitRootLogin 和 AuthorizedKeysFile。',
+      'password-not-allowed': '服务器禁止密码登录：先以 root 运行追加命令，再用公钥。',
+      'key-not-accepted': '公钥已写入但未被接受，请检查 sshd 的公钥登录设置（PubkeyAuthentication、PermitRootLogin、AuthorizedKeysFile）。',
       'not-root': rootOnly,
       'docker-present': '服务器上已经有 Docker，应用不会改动它的配置。',
       'docker-unsupported': '这台服务器不能自动安装 Docker，请按说明手动安装。',
@@ -296,7 +296,7 @@ export const WORKSTATION_COPY = {
       cancelled: '已取消。已开始的步骤可能留在服务器上，之后可以重新运行。',
       'remote-failed': '服务器上的命令执行失败。',
       'install-failed': '安装失败。',
-      'rolled-back': `新的${TERM.host}镜像没能启动，${TERM.host}已回到上一镜像继续运行，数据未受影响。`,
+      'rolled-back': '新镜像没起来，已回到上一镜像，数据无损。',
     } satisfies Record<SshFailureCode, string>,
     err: {
       host: '请输入服务器的域名或 IP 地址。',
@@ -326,7 +326,7 @@ export const WORKSTATION_COPY = {
     root: { pass: '以 root 登录', fail: rootOnly },
     os: {
       pass: (system: string, cpus: number, memory: string) => `Linux amd64（${system}，${cpus} 核，${memory}）`,
-      fail: (os: string, arch: string) => `${TERM.remote}只支持 Linux amd64，这台机器是 ${os}/${arch}。请换一台 x86_64 的 Linux 服务器。`,
+      fail: (os: string, arch: string) => `只支持 Linux amd64，这台是 ${os}/${arch}。`,
     },
     bash: { fail: '安装器需要 bash 4 以上。', fix: { deb: 'apt-get install -y bash', rpm: 'dnf install -y bash' } },
     tools: {
@@ -342,14 +342,14 @@ export const WORKSTATION_COPY = {
       missingAuto: '没有安装 Docker，可以由应用自动安装。',
       podman: '这是 Podman 的 docker 兼容命令，需要 Docker Engine。',
       snap: '检测到 snap 版 Docker，安装器不支持。',
-      rootless: '检测到 rootless Docker，安装器只支持系统 Docker（/var/run/docker.sock）。',
+      rootless: '不支持 rootless Docker，请用系统 Docker。',
       replace: `请改用 Docker 官方的 Docker Engine 和 Compose 插件：${dockerDocs}`,
     },
     dockerService: { fail: 'Docker 服务没有运行。', fix: 'systemctl enable --now docker' },
     engine: { fail: 'Docker 引擎必须是 Linux amd64。' },
     compose: {
       pass: (version: string) => `Compose ${version}`,
-      fail: '需要 Docker Compose v2 以上（docker compose 插件），旧的 docker-compose 1.x 不行。',
+      fail: '需要 Docker Compose v2（docker compose 插件）。',
       fix: { deb: 'apt-get install -y docker-compose-plugin', rpm: 'dnf install -y docker-compose-plugin' },
     },
     port: {
@@ -382,7 +382,7 @@ export const WORKSTATION_COPY = {
     },
     download: {
       /** The installer and both images come from the same channel host: one check for all three. */
-      fail: (host: string) => `服务器访问不到下载站 ${host}，下载不了安装包和${TERM.host}镜像。请检查服务器的代理和防火墙；需要代理时设置 https_proxy 后重新检查。`,
+      fail: (host: string) => `服务器连不上下载站 ${host}，请检查代理和防火墙后重新检查（代理设 https_proxy）。`,
     },
     selinux: {
       warn: 'Docker 启用了 SELinux，数据目录挂载可能被拒绝。',
@@ -413,7 +413,7 @@ export const WORKSTATION_COPY = {
   docker: {
     title: '自动安装 Docker',
     action: '自动安装 Docker',
-    intro: '用 Docker 官方安装脚本（get.docker.com）安装 Docker Engine 和 Compose 插件，并启用服务。',
+    intro: '用 Docker 官方脚本安装 Docker 和 Compose 并启用。',
     dataRoot: 'Docker 数据目录（data-root）',
     dataRootHint: '镜像和容器存放的位置。',
     /** daemon.json (shown below it) has the log limits; what it leaves out. */
@@ -423,10 +423,10 @@ export const WORKSTATION_COPY = {
     confirm: '确认并安装',
     cancel: '取消',
     done: 'Docker 已安装，正在重新检查…',
-    cancelConfirm: '中断 Docker 安装可能让软件包停在半安装状态，之后可以再次自动安装或手动处理。确定取消？',
+    cancelConfirm: '中断可能留下装了一半的软件包，之后可再装。确定取消？',
     unsupported: (system: string) => `${system} 不在 Docker 官方安装脚本的支持范围内，请手动安装。`,
     noSystemd: '这台服务器没有 systemd，无法自动启用 Docker 服务，请手动安装。',
-    manual: `按 Docker 官方文档安装 Docker Engine 和 Compose 插件：${dockerDocs}\n装好后运行 systemctl enable --now docker（没有 systemd 时按文档启动 dockerd），再点「重新检查」。`,
+    manual: `按 Docker 文档安装并启用 docker，然后点「重新检查」：${dockerDocs}`,
     err: {
       dataRoot: 'Docker 数据目录须为绝对路径，不能是根目录，不含冒号、控制字符、// 或 . / .. 段。',
       logMaxSize: '日志单个文件大小须为数字加单位 k、m 或 g，例如 10m。',
@@ -449,12 +449,12 @@ export const WORKSTATION_COPY = {
     opening: '已添加，正在打开…',
     originMismatch: (printed: string, expected: string) => `安装器报告的地址 ${printed} 与填写的 ${expected} 不一致，未添加。`,
     macUnreachable: (origin: string, port: number) =>
-      `${TERM.host}已在服务器上运行，但这台 Mac 连不上 ${origin}。请在服务器上放行端口 ${port}，云服务器还要改安全组。`,
+      `${TERM.host}已运行但连不上 ${origin}：请放行端口 ${port}（云服务器含安全组）。`,
     macUnreachableFix: (port: number) => `ufw allow ${port}/tcp\nfirewall-cmd --add-port=${port}/tcp --permanent && firewall-cmd --reload`,
     noResponse: `${TERM.host}没有响应。可在服务器上查看容器日志后重试。`,
     noResponseFix: (container: string) => `docker logs --tail 100 ${container}`,
     /** An HTTPS host's internal CA could not be read over SSH (remote-install.ts caScript). */
-    noCa: `没能从服务器取回${TERM.host}的 HTTPS 证书（Caddy 内部证书颁发机构），未添加。请确认 Caddy 容器在运行后重试。`,
+    noCa: `没取回${TERM.host}的 HTTPS 证书，未添加；确认 Caddy 在运行后重试。`,
     noCaFix: 'docker ps --filter label=com.docker.compose.service=caddy',
     /** fetchHostCa for a host whose address is not https://. */
     caHttp: `这台${TERM.host}用 HTTP 访问，没有 HTTPS 证书。`,
@@ -463,7 +463,7 @@ export const WORKSTATION_COPY = {
     /** An image upgrade: the channel's newest installer envelope could not be read or did not verify. */
     noLatest: '读不到更新频道的安装包信息（网络不通或签名校验失败），请稍后重试。',
     /** Exit 10 (install-workstation.sh --upgrade): the new image did not become healthy and the host runs the previous one. */
-    rolledBack: `新的${TERM.host}镜像没能启动，${TERM.host}已回到上一镜像继续运行，数据未受影响。可以直接连接这台${TERM.host}；请把这个情况反馈给我们。`,
+    rolledBack: '新镜像没起来，已回到上一镜像，数据无损，可直接连接。',
     /** install-workstation.sh's progress lines (installerProgress); `label` is imageLabel's. */
     progress: {
       check: (label: string) => `正在核对安装器旁的${spaced(label)}…`,
@@ -478,10 +478,10 @@ export const WORKSTATION_COPY = {
     /** install-workstation.sh's 'install-workstation: …' sentences, first match wins; each `match` must stay in the script. */
     errors: [
       // 'downloading the host image failed (…)' and the HTTPS front's (Caddy): the script writes `downloading the $label failed`.
-      { match: 'downloading the ', message: `下载镜像失败，请检查服务器能否访问 ${DOWNLOAD_HOST}（需要代理时设置 https_proxy）。重试会接着已下载的部分继续。` },
+      { match: 'downloading the ', message: `镜像下载失败：检查服务器能否访问 ${DOWNLOAD_HOST}（代理设 https_proxy）；重试会续传。` },
       { match: 'not the pinned', message: `服务器上的${TERM.host}镜像文件与安装包记录的不一致，请删除安装器旁的镜像文件后重试。` },
-      { match: 'nor did the previous image', message: `新的${TERM.host}镜像没能启动，回到上一镜像也失败了，两个目录已保留。可在服务器上查看容器日志后重试。` },
-      { match: 'the host runs the previous image', message: `新的${TERM.host}镜像没能启动，${TERM.host}已回到上一镜像继续运行，数据未受影响。可以直接连接这台${TERM.host}；请把这个情况反馈给我们。` },
+      { match: 'nor did the previous image', message: '新镜像和回退都失败，目录已保留；查看容器日志后重试。' },
+      { match: 'the host runs the previous image', message: '新镜像没起来，已回到上一镜像，数据无损，可直接连接。' },
       { match: 'workstation startup failed', message: `${TERM.host}启动失败，两个目录已保留。可在服务器上查看容器日志后重试。` },
       { match: 'another install holds the data directory lock', message: '上一次安装还在服务器上运行，请稍后重试。' },
       { match: 'the data directory must be owned by the installer user with mode 0700', message: '数据目录须属 root 且权限为 0700。' },
@@ -499,7 +499,7 @@ export const WORKSTATION_COPY = {
   /** 「新建 Docker 主机」's built-in AIHub: install-workstation.sh --aihub and its `AIHub:` line. */
   aihub: {
     start: '同时启动内置 AIHub',
-    hint: `只在${TERM.host}内部可用。管理员是这台 Mac 的账户（手动安装时是服务器上的${TERM.host}用户）。不勾选也可以以后在${TERM.host}的设置里启动。`,
+    hint: `仅${TERM.host}内部可用，管理员是这台 Mac 的账户；也可以以后再启动。`,
     summary: (start: boolean) => start ? '内置 AIHub：安装后启动' : `内置 AIHub：不启动（以后可在${TERM.host}的设置里启动）`,
     /** A warning: the host is installed and added all the same. `reason` is bundle-update-reasons.ts aihubReason's sentence. */
     failed: (reason: string) => `${TERM.host}已安装，但内置 AIHub 未能启动：${reason}可以稍后在 设置 → AIHub 中启动。`,
@@ -510,7 +510,7 @@ export const WORKSTATION_COPY = {
      * Asked for, but the installer never reported it: a Mac app before --aihub (dev.22–24) left it out. Compatibility
      * code: delete when v0.3.0 is formally released.
      */
-    skipped: `这个版本的 Mac 应用不会随安装启动内置 AIHub，${TERM.host}已照常安装，可以在${TERM.host}的设置里启动。`,
+    skipped: `此版本应用不随安装启动 AIHub，可在${TERM.host}设置里启动。`,
   },
   /** Host resource limits: a remote host's container (docker update) and this Mac's Kiri engine. */
   /**
