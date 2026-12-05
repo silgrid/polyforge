@@ -36,11 +36,11 @@ def run_exec(name, script, user=None, env=None, timeout=180, check=True):
     return proc.returncode, proc.stdout, proc.stderr
 
 
-# How a host container starts (KIRI, dev.31): privileged and entered as root, so the image's entrypoint starts the
-# container engine's gate before it becomes the station user, the image's own node (1000:1000), as the Mac app's
-# kiri/start.mjs runs it (the Linux installer: the same with the installing user). An older image the smoke keeps on the
-# way its own app started it (legacy: its image user, unprivileged).
-HOST_START = ('--privileged', '--user', '0:0', '-e', 'PF_STATION_USER=1000:1000')
+# How a host container starts (KIRI, MACROOT, dev.31): privileged and entered as root, so the image's entrypoint starts
+# the container engine's gate, the station user root (PF_STATION_USER=0:0, IS_SANDBOX=1), as the Mac app's kiri/start.mjs
+# runs it (the Linux installer: the same with the installing user). An older image the smoke keeps on the way its own app
+# started it (legacy: its image user, unprivileged).
+HOST_START = ('--privileged', '--user', '0:0', '-e', 'PF_STATION_USER=0:0', '-e', 'IS_SANDBOX=1')
 
 
 class Station:

@@ -7,9 +7,9 @@
 # from the ok/no wrappers, which shellcheck does not follow.
 # shellcheck disable=SC2016,SC2119,SC2120
 set -uo pipefail
-# The kit's run-time knobs never come from the caller's environment: a GATE_REUSE=0 meant for the gates (run-g.sh uses
-# the same name) or a VERIFY_* left in a shell would change what the verify cases see. Cases that need one set it.
-unset GATE_REUSE VERIFY_ONLY VERIFY_PARALLEL VERIFY_PARALLEL_MAX_LOAD VERIFY_BROWSER_WORKERS
+# The kit's run-time knobs never come from the caller's environment: a VERIFY_* left in a shell would change what the
+# verify cases see. Cases that need one set it. (The gates' GATE_REUSE is not the kit's: it reads VERIFY_REUSE.)
+unset VERIFY_REUSE VERIFY_ONLY VERIFY_PARALLEL VERIFY_PARALLEL_MAX_LOAD VERIFY_BROWSER_WORKERS
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -1068,7 +1068,7 @@ ok 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名�
   _ "$VM_KIT/files/pf-channel" "$VM_KIT/files/pf-channel-ssh"
 
 # ---------------------------------------------------------------- KIRI (dev.31): the host container starts privileged
-# A host as dev.31's Mac app (kiri/start.mjs: --privileged --user 0:0 PF_STATION_USER=1000:1000) and Linux installer
+# A host as dev.31's Mac app (kiri/start.mjs: --privileged --user 0:0, PF_STATION_USER=0:0, IS_SANDBOX=1) and Linux installer
 # (compose privileged, user 0:0, PF_STATION_USER=<uid:gid>) start one; an older image the smoke keeps on the way its own
 # app started it (its image user, unprivileged). smokelib.Station's docker run, with docker replaced by a recorder.
 st_args() {   # st_args LEGACY(0|1): the docker run arguments smokelib.Station.start uses
@@ -1083,11 +1083,12 @@ st.start()
 print(' '.join(seen[0]))
 PY
 }
-ok 'smokelib.Station：主机按 dev.31 的方式起（--privileged --user 0:0 PF_STATION_USER=1000:1000，与 kiri/start.mjs 相同）' bash -c '
-  [[ $1 == *" --privileged --user 0:0 -e PF_STATION_USER=1000:1000 "* && $1 == *" img" ]]' _ "$(st_args 0)"
+ok 'smokelib.Station：主机按 dev.31 的 Mac 应用的方式起（--privileged --user 0:0、PF_STATION_USER=0:0、IS_SANDBOX=1，与 kiri/start.mjs 相同）' bash -c '
+  [[ $1 == *" --privileged --user 0:0 -e PF_STATION_USER=0:0 -e IS_SANDBOX=1 "* && $1 == *" img" ]]' _ "$(st_args 0)"
 ok 'smokelib.Station(legacy=True)：老镜像照它当年的方式起（镜像自己的用户，不特权）' bash -c '[[ $1 == *" img" && $1 != *--privileged* && $1 != *"--user 0:0"* && $1 != *PF_STATION_USER* ]]' _ "$(st_args 1)"
-ok 'kiri/start.mjs 的启动参数仍是 smokelib 模仿的那组（--privileged --user 0:0、PF_STATION_USER=1000:1000）' bash -c '
-  grep -q "'"'"'--privileged'"'"', '"'"'--user'"'"', '"'"'0:0'"'"'" "$1" && grep -q "^const stationUser = '"'"'1000:1000'"'"';" "$1"' _ "$APPS/workstation/kiri/start.mjs"
+ok 'kiri/start.mjs 的启动参数仍是 smokelib 模仿的那组（--privileged --user 0:0、PF_STATION_USER=0:0、IS_SANDBOX=1）' bash -c '
+  grep -q "'"'"'--privileged'"'"', '"'"'--user'"'"', stationUser" "$1" && grep -q "^const stationUser = '"'"'0:0'"'"';" "$1" &&
+  grep -q "PF_STATION_USER=\${stationUser}\`, '"'"'--env'"'"', '"'"'IS_SANDBOX=1'"'"'" "$1"' _ "$APPS/workstation/kiri/start.mjs"
 ok 'msmoke：dev.25 的卷与回退后的老镜像、M（有种子）镜像按老方式起，本版本镜像按 dev.31 的方式' bash -c '
   grep -q "self.station(f.{label}-old., self.a.old_image, state, ws, legacy=True)" "$1" && grep -q "self.station(.ro-back., self.a.old_image, state, ws, legacy=True)" "$1" &&
   grep -q "self.station(.cu., a.image, state, ws, cj, legacy=bool(a.seed_version))" "$1" && grep -q "Station(name, image, state, workspace, self.net, channel_json=channel, platform=self.a.platform," "$1" &&
@@ -1882,7 +1883,8 @@ ok 'verify_plan：改了归不了类的文件 → 14 项全跑，说出是哪个
 cp -a "$FW/w/source/package-lock.json" "$T/lock.keep"; echo '{"changed": true}' > "$FW/w/source/package-lock.json"
 ok 'verify_plan：锁文件不同（工具链指纹不同）→ 14 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "工具链不同" "$2"' _ "$(vp "$FR_DOC")" "$T/vp.tsv"
 cp -a "$T/lock.keep" "$FW/w/source/package-lock.json"
-ok 'verify_plan：GATE_REUSE=0 → 14 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "GATE_REUSE=0" "$2"' _ "$(GATE_REUSE=0 vp "$FR_DOC")" "$T/vp.tsv"
+ok 'verify_plan：VERIFY_REUSE=0 → 14 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "VERIFY_REUSE=0" "$2"' _ "$(VERIFY_REUSE=0 vp "$FR_DOC")" "$T/vp.tsv"
+ok 'verify_plan：门禁台的 GATE_REUSE=0 与发布工具无关（不读它，照常复用）' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]]' _ "$(GATE_REUSE=0 vp "$FR_DOC")"
 sed 's/^\(item\ttest-local\t\)0/\11/' "$REC" > "$T/rec-fail.txt"
 cp "$T/rec-fail.txt" "$REC"
 eq 'verify_plan：那次失败的项（test-local=1）重跑，其余复用' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_DOC")"
