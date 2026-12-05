@@ -51,7 +51,7 @@ import { exportWorkspace } from './migration/migration-api.ts';
 import type { StartedSession } from './migration/migration-api.ts';
 import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
 import { MIGRATION_COPY } from '../shared/migration-copy.ts';
-import type { SessionActivity } from './SessionRows.tsx';
+import { sessionActivity, sessionsInView, unread } from './session-activity.ts';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
 import { WorkspaceShell } from './WorkspaceShell.tsx';
@@ -569,12 +569,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(all.filter(row => !row.archived), sessionFilter, inUse);
   const term = filter.trim().toLowerCase();
   const matches = (row: Session) => !term || `${row.title} ${row.cwd} ${groupLabel(row)} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
-  // A session open in a pane on the conversation page is in view: its messages are seen as they arrive (pi-web's
-  // selected session is never marked unread).
-  const inView = new Set(onConversationPage ? panes.flatMap(pane => pane.active ? [pane.active] : []) : []);
-  const unread = (row: Session) => row.lastMessageAt !== undefined && row.seenAt !== undefined && row.lastMessageAt > row.seenAt;
-  const activity = (row: Session): SessionActivity | undefined => awaiting.has(row.id) ? 'awaiting' : running.has(row.id) ? 'running'
-    : unread(row) && !inView.has(row.id) ? 'unread' : undefined;
+  // A session shown in a pane on the conversation page is in view: its messages are seen as they arrive (pi-web's
+  // selected session is never marked unread). The sidebar's rows and the panes' tabs read one mark per session id.
+  const narrow = viewport <= 700;
+  const inView = sessionsInView(panes, { page: onConversationPage, narrow, selected: layout.selected });
+  const activity = sessionActivity(all, connection?.list, inView);
   // Every group lists the latest message first (pi-web's order): `lastMessageAt`, which is the creation time for a session
   // without messages; a session this page created and the host has not listed yet is the newest. Ties keep the host's order.
   const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
@@ -1327,7 +1326,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   function renderSessionRows(rows: Session[], readOnly = false) {
     return rows.map(row => {
       const busy = running.has(row.id) || awaiting.has(row.id) ? '会话运行中，停止后才能归档。' : undefined;
-      return <SessionRow key={row.id} row={row} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row)}
+      return <SessionRow key={row.id} row={row} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
         onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
           ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
           : { kind: 'listed', busy, onRename: name => renameSession(row, name), onArchive: () => void archiveSession(row, true),
@@ -1539,8 +1538,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
-          <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={viewport <= 700}
-            minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon}
+          <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow}
+            minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
             renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} transport={transport}
               // A deleted workspace's session is read-only history, shown as an archived one.
