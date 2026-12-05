@@ -2677,3 +2677,108 @@ removes none.
 
 Rolling back to dev.29 needs nothing: no stored shape or SQL changed. dev.29's
 deploy.sh prunes without asking and knows neither new flag.
+
+## v0.3.0, the AIHub workflow registry: public workflows, project installs, a work item's lane pin (polyforge#286, dev.31)
+
+AIHub now stores the workflows users publish. A public workflow has one
+global name (the lane name rule, `^[a-z][a-z0-9-]{0,39}$`), the user who
+first published it, and immutable versions v1, v2, …; each version keeps
+the lane directory's files (the authoring layout only: `workflow.yaml`,
+`README.md`, `steps|skills|fragments/<file>.md`, `tests/<file>.yaml`,
+`scripts/<file>.py`; at most 200 files, 256 KiB a file, 1 MiB in all) and
+their content hash. A project installs one version of a workflow, which
+lets its new work items choose it; a work item records the lane it will
+run as `lane_pin` (`{source, name, version, hash}`), written when it binds
+its lane and frozen at its first claim, like `bundle_name`. The built-in
+lanes never enter AIHub: they ship with the host Bundle.
+
+Who may do what: reading is open to every key; publishing a new name
+needs a human user whose key is not scoped to a project, and only that
+first publisher adds versions; deleting (a tombstone — the name is never
+reused, every version stays readable, a work item pinned to it keeps
+running, a new work item can no longer choose it) is the publisher's or
+a global admin's; installing, upgrading and uninstalling are a project
+writer's. A step agent reaches none of it: a step process holds no AIHub
+key and the station's `/aihub` proxy refuses a step or task agent. The
+routes and their errors (existing codes only) are listed in
+`docs/design/polyforge-vnext/reference.md` §4.1, from `/workflows` on.
+
+The tables and the column ship as `deploy/sql/v0.3.1` (purely additive,
+one transaction, run-once by its probe — `0` once the three tables and
+`work_items.lane_pin` exist):
+
+```sql
+-- deploy/sql/v0.3.1/upgrade.sql — the AIHub workflow registry (polyforge#286 dev.31).
+CREATE TABLE IF NOT EXISTS workflows (
+  name              TEXT PRIMARY KEY,
+  publisher_user_id TEXT NOT NULL REFERENCES users(id),
+  derived_from      TEXT,
+  status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
+  created_at        TEXT NOT NULL,
+  deleted_at        TEXT,
+  deleted_by        TEXT REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS workflow_versions (
+  name           TEXT NOT NULL REFERENCES workflows(name),
+  version        INTEGER NOT NULL CHECK (version >= 1),
+  content_hash   TEXT NOT NULL,
+  contract       INTEGER NOT NULL,
+  built_against  TEXT NOT NULL DEFAULT '',
+  manifest       TEXT NOT NULL,
+  archive        BLOB NOT NULL,
+  size           INTEGER NOT NULL,
+  policy_summary TEXT,
+  published_at   TEXT NOT NULL,
+  PRIMARY KEY (name, version),
+  UNIQUE (name, content_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_versions_hash ON workflow_versions(content_hash);
+CREATE TABLE IF NOT EXISTS workflow_installs (
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  name         TEXT NOT NULL,
+  version      INTEGER NOT NULL,
+  installed_by TEXT NOT NULL REFERENCES users(id),
+  installed_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, name),
+  FOREIGN KEY (name, version) REFERENCES workflow_versions(name, version)
+);
+ALTER TABLE work_items ADD COLUMN lane_pin TEXT;
+```
+
+The directory is named for the release that applies it to a shared
+AIHub, v0.3.1, while this section belongs to the v0.3.0 batch.
+`.polyforge/deploy.sh` runs it only at the v0.3.1 tag's deploy: a dev
+target such as `v0.3.0-dev.31` probes only its core directory,
+`deploy/sql/v0.3.0`. Until then a shared AIHub runs the new binary
+without the registry: its start creates the three tables, empty (the
+server's schema is `CREATE TABLE IF NOT EXISTS`), but never the column,
+and on such a store every registry route answers the router's plain-text
+404, as an older AIHub does — `pf` and the pages read that as "this
+AIHub does not support public workflows (too old)". A work-item create
+carrying `lane_pin` is accepted without it, a PATCH of `lane_pin` is
+refused as an unpatchable field, and work items read without it. The
+v0.3.1 window then adds the column; the tables it creates `IF NOT
+EXISTS` are already there. A host's built-in AIHub takes the directory
+at once, through `pf aihub migrate` in the Bundle runtime's transaction
+(snapshot → migrate → start).
+
+Rolling back:
+
+- A shared AIHub whose v0.3.1 deploy fails after the switch runs the
+  version's `rollback.sql` in the same window before the old image
+  starts: the three tables and `work_items.lane_pin` are dropped, and
+  with them whatever was published, installed or pinned in the failed
+  window. A later downgrade across v0.3.1 is refused by `deploy.sh`.
+- A shared AIHub that ran the dev.31 binary before v0.3.1 and goes back
+  to a dev.30 binary keeps the three empty tables; dev.30 never names
+  them, so nothing changes for it.
+- A host's built-in AIHub going back to dev.30: the dev.30 `pf` does not
+  embed v0.3.1, refuses the store as `aihub-schema-newer`, and the
+  launcher restores the snapshot taken before the upgrade, moving the
+  replaced store to `quarantine/<UTC>-before-<snapshot>`. The public
+  workflows published, the installs made and the pins written after the
+  upgrade leave the live store with it: they can only be recovered by
+  hand from that quarantine directory.
+- A dev.30 host reading a dev.31 AIHub ignores `lane_pin` on a work item
+  (an unknown field); what it does with a work item pinned to a public
+  workflow is the host's (its own section).

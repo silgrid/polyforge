@@ -42,6 +42,9 @@ type Server struct {
 	// Repos normalizes a landing repository through the trusted project
 	// declaration and the explicit alias table (已定 Q2).
 	Repos *core.RepoIdentities
+	// Registry is the workflow registry (polyforge#286 dev.31,
+	// workflows.go): its routes exist only on a store with its schema.
+	Registry *core.RegistryManager
 
 	// StaleAfter is the machines liveness threshold used by the machines
 	// read face: a machine whose last_heartbeat_at is older than this is
@@ -80,6 +83,7 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		DataDir:  dataDir,
 		Leases:   core.NewLeaseManager(db),
 		Repos:    core.NewRepoIdentities(db),
+		Registry: core.NewRegistryManager(db),
 		pending:  newQueryRegistry(),
 		relay:    newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
 		replay:   machinesign.NewReplayCache(),
@@ -235,6 +239,29 @@ func (s *Server) routes() {
 	// a capsule.
 	m.HandleFunc("DELETE /api/v1/projects/{id}", s.authAdmin(s.hDeleteProject))
 	m.HandleFunc("POST /api/v1/admin/backup", s.authAdmin(s.hBackup))
+
+	// The workflow registry (polyforge#286 dev.31, workflows.go): global
+	// public workflows, their immutable versions, the project installs and
+	// the explicit repin of a blocked work item's lane. Registered only on
+	// a store that carries deploy/sql/v0.3.1 — elsewhere these paths answer
+	// the router's plain-text 404, as an AIHub before the registry does
+	// (transition code: the condition goes with core.DB.RegistryPresent,
+	// once the shared AIHub has applied v0.3.1 through deploy.sh).
+	// Reachability: a step agent reaches none of them — a step process
+	// holds no aihub key, the daemon's /aihub proxy refuses a step or task
+	// agent (DAEMON-403), and the station's step hub forwards none.
+	if s.DB.RegistryPresent() {
+		m.HandleFunc("GET /api/v1/workflows", s.auth(s.hWorkflowCatalog))
+		m.HandleFunc("GET /api/v1/workflows/{name}", s.auth(s.hGetWorkflow))
+		m.HandleFunc("GET /api/v1/workflows/{name}/versions/{version}", s.auth(s.hGetWorkflowVersion))
+		m.HandleFunc("GET /api/v1/workflow-archives/{hash}", s.auth(s.hWorkflowArchive))
+		m.HandleFunc("POST /api/v1/workflows/{name}/versions", s.auth(s.hPublishWorkflow))
+		m.HandleFunc("DELETE /api/v1/workflows/{name}", s.auth(s.hDeleteWorkflow))
+		m.HandleFunc("GET /api/v1/projects/{id}/workflows", s.auth(s.hProjectWorkflows))
+		m.HandleFunc("PUT /api/v1/projects/{id}/workflows/{name}", s.auth(s.hInstallWorkflow))
+		m.HandleFunc("DELETE /api/v1/projects/{id}/workflows/{name}", s.auth(s.hUninstallWorkflow))
+		m.HandleFunc("POST /api/v1/work-items/{id}/repin", s.auth(s.hRepinWI))
+	}
 
 	// Git proxy (own auth: session-scoped Basic credential).
 	m.Handle("/git/", http.HandlerFunc(s.Git.HandleGit))

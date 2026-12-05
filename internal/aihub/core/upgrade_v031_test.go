@@ -68,6 +68,31 @@ func v031Rows(t *testing.T, db *sql.DB) []string {
 	return out
 }
 
+// v031Schema answers the registry's table and index statements and the
+// lane_pin column's declared type, whitespace collapsed.
+func v031Schema(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	rows, err := db.Query(`SELECT name, sql FROM sqlite_master
+		WHERE name IN ('workflows','workflow_versions','workflow_installs','idx_workflow_versions_hash') ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name, stmt string
+		if err := rows.Scan(&name, &stmt); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, name+": "+strings.Join(strings.Fields(stmt), " "))
+	}
+	var typ string
+	if err := db.QueryRow(`SELECT type FROM pragma_table_info('work_items') WHERE name='lane_pin'`).Scan(&typ); err != nil {
+		t.Fatalf("lane_pin: %v", err)
+	}
+	return strings.Join(append(out, "work_items.lane_pin: "+typ), "\n")
+}
+
 func v031Tables(t *testing.T, db *sql.DB) (tables int, column bool) {
 	t.Helper()
 	for _, name := range []string{"workflows", "workflow_versions", "workflow_installs"} {
@@ -100,6 +125,16 @@ func TestV031ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	var pinned int
 	if err := raw.QueryRow(`SELECT COUNT(*) FROM work_items WHERE lane_pin IS NOT NULL`).Scan(&pinned); err != nil || pinned != 0 {
 		t.Fatalf("an existing row gained a lane_pin (%d, %v)", pinned, err)
+	}
+	// the upgraded shape is the Core DDL's: the same table and index
+	// statements as a store Open creates (whitespace aside)
+	fresh, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+	if got, want := v031Schema(t, raw), v031Schema(t, fresh.DB); got != want {
+		t.Fatalf("upgrade.sql's registry shape differs from the Core DDL's:\n%s\nwant\n%s", got, want)
 	}
 
 	rollbackThrough(t, raw, sqlVer031)
