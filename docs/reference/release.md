@@ -165,14 +165,15 @@ of the product ranks the unified line above the whole retired line:
 `deploy.sh` treats a running `v2.20.x` → a `v0.2.x` or
 `v0.3.x` target as an upgrade (and `v0.3.0` above every `v0.2.x`), the
 AIHub's unsigned-heartbeat gate counts such a daemon as at or after the
-signing release `v2.20.8`, and Pi Web's pf capability floors count such
-a pf as newer than every `2.20.x` floor;
+signing release `v2.20.8` (and Pi Web's pf capability floors counted
+such a pf as newer than every `2.20.x` floor until `pi-web/` left in
+polyforge#286 dev.30);
 it is all transition code, deleted together once no `v2.20.x` release is
 the current line anywhere — every other downgrade stays refused) is the one release entry for every artifact of a tag: it
-publishes the two payload assets its header lists — `aihub-image.digest`
-and the Pi Web package `silgrid-pi-web-<tag>.tgz` — plus `SHA256SUMS`
-covering those two and `release-manifest.json` (the tag, the commit, every
-payload with its sha256 and the ordering statement), and one image:
+publishes the one payload asset its header lists — `aihub-image.digest` —
+plus `SHA256SUMS` covering it and `release-manifest.json` (the tag, the
+commit, every payload with its sha256 and the ordering statement), and one
+image:
 `ghcr.io/silgrid/polyforge-aihub:<tag>`, built from the linux-amd64 build of
 `cmd/aihub` (`make release`) with the entrypoint `/aihub` (the image stays
 linux/amd64-only; another
@@ -186,15 +187,12 @@ package on its first push, and a new package is private: once, an owner of
 the organization makes it public (the package's settings, "Danger Zone",
 "Change visibility", Public) so the image pulls without a login. A fresh release (not a resume) refuses
 before any build or claim when its image tag already exists in the
-package, so it never pushes over another build's image. Pi Web
-(`pi-web/`, its own MIT npm package) is packed by the same entry from the
-released commit's tree: `npm ci`, `npm run build` with
-`PI_WEB_RELEASE_VERSION=<tag>`, the tag's version stamped into the packed
-metadata after the build and before `npm pack` — `pi-web/package.json` on
-`main` keeps its development value, so the tag is the only version
-source and there is no second version line. The aihub image is published
-with the tag; `release.sh --verify` checks the exact asset
-set, `SHA256SUMS`, the manifest and the packed Pi Web version. Before
+package, so it never pushes over another build's image. The v0.2.x
+releases also carried the Pi Web package `silgrid-pi-web-<tag>.tgz`; it
+left the release with `pi-web/` in polyforge#286 dev.30. The aihub image
+is published with the tag; `release.sh --verify` checks the exact asset
+set, `SHA256SUMS` and the manifest (a release that still carries the Pi Web
+tarball fails its asset-set check). Before
 anything is built, `release.sh` checks the workflow contract against the
 previous release: while `internal/common/workflow/contract-pending.md`
 registers an incompatible change and `ContractVersion` is still the
@@ -218,24 +216,13 @@ seconds of downtime (no startup auto-migration, see
 [upgrade.md](../upgrade.md)), reading the new server's version with
 `pf aihub -version`.
 
-`deploy.sh` is component-aware behind that one entry:
-`.polyforge/deploy.sh <version> --confirm <version> [--component
-aihub|pi-web]`, reachable by the release workflow's deploy step and a human
-operator (both need the confirmation). `--component` defaults to `aihub`,
-so every invocation without it keeps its meaning: the AIHub path above,
-unchanged. `--component pi-web` deploys the Pi Web service on the machine
-it runs on: it drives the package's own channel `pi-web/deploy-piweb.sh`
-with `PIWEB_INSTALL_REPO` (the release repository, `GH_REPO`) and
-`PIWEB_INSTALL_VERSION=<version>` — the release's `silgrid-pi-web-<tag>.tgz`
-is downloaded, checksum-verified, installed and the running service swapped
-and probed — and runs no AIHub step at all (no AIHub preflight or variable, no
-ssh, docker, compose, SQL, backup or AIHub health probe). It reports
-`previous_version=`, `version=` and `state=deployed`, `not_changed` (failed
-before the service swap) or `changed`; `--dry-run` prints the plan and
-changes nothing (it does not download; the read-only integrity check of a
-release's assets, the Pi Web tarball included, is `release.sh --verify
-<tag>`). A Pi Web-only change publishes the unified release but need
-not redeploy AIHub.
+`deploy.sh` has one component behind that one entry:
+`.polyforge/deploy.sh <version> --confirm <version> [--component aihub]`,
+reachable by the release workflow's deploy step and a human operator (both
+need the confirmation). `--component` defaults to `aihub`, the only
+component: the AIHub path above (the `pi-web` component left with
+`pi-web/` in polyforge#286 dev.30 and is an unknown component now, exit
+2).
 
 The deploy configuration follows the work item's Cell: the daemon gives
 every step process its Cell's facts — `PF_CELL` (the Cell's name),
@@ -278,8 +265,7 @@ before a failed one is production state `partial`, still a
 failure. Every run, one target or several, refuses a target running a
 foreign version line — a running version with a pre-release suffix this
 repo has no tag for (another fork's build): its schema and rollback are
-unknown here, so it is handled by hand (`not_changed`). `--component
-pi-web` has no targets and is unchanged.
+unknown here, so it is handled by hand (`not_changed`).
 
 Both procedures check their machine before anything is published.
 `release.sh` runs a preflight after computing the version and before its
@@ -293,7 +279,7 @@ audit command, and go and govulncheck when the repository root carries a
 go.mod
 (the audit's `--go` surface runs on the release host, after the build) —
 so a missing tool is a preflight problem, never a red audit after the
-test gate and the build. `deploy.sh --preflight [--component aihub|pi-web]`
+test gate and the build. `deploy.sh --preflight [--component aihub]`
 takes no version and changes nothing: the required variables, the local
 tools, gh's login, ssh `BatchMode` to `AIHUB_HOST`, the server tools,
 docker compose and the running container, every problem in one message;
@@ -321,8 +307,8 @@ it would skip `deploy/sql/v0.3.0` — deploy the AIHub at the release tag.
 A suffixed release version `vX.Y.Z-<name>.N` is ordered by SemVer 2.0
 precedence wherever the product compares versions — `deploy.sh`'s
 upgrade/downgrade check and its
-upgrade-SQL plan, the AIHub's unsigned-heartbeat gate and Pi Web's pf
-capability floors: the core numerically (with the line-aware rank above),
+upgrade-SQL plan and the AIHub's unsigned-heartbeat gate: the core
+numerically (with the line-aware rank above),
 then a pre-release below its core release, pre-release identifiers one by
 one (numeric ones as numbers and below alphanumeric ones, alphanumeric ones
 in ASCII order, a shorter prefix first). So `v0.2.0-<name>.9` →
@@ -365,8 +351,8 @@ own versions the plain range stands, unchanged.
                mono-repo git tag (single semver per tag)
                               |
                               v
-     GitHub release: aihub-image.digest, silgrid-pi-web-<tag>.tgz,
-     SHA256SUMS, release-manifest.json
+     GitHub release: aihub-image.digest, SHA256SUMS,
+     release-manifest.json
                               |  +  ghcr.io aihub image <tag> (linux/amd64,
                               |     cmd/aihub, entrypoint `/aihub`)
                               v
@@ -635,14 +621,10 @@ classes.
 ## Build and test
 
 ```
-make check     # build + vet + fmt + xrefs + test, all packages, + pi-web lint/test
+make check     # build + vet + fmt + xrefs + test, all packages
 make test      # unit packages, then the e2e suite in parallel (a developer subset)
 python3 workflows/_shared/scripts/gate.py --isolation container  # the full verification (the integrate gate; the release runs none)
 make xrefs     # design-doc cross-references only
-make pi-web-build  # the pi-web package's production build (pi-web/)
-make pi-web-lint   # pi-web: npm run lint + tsc --noEmit
-make pi-web-test   # pi-web: npm test
-make pi-web-e2e    # pi-web: every e2e suite (npm run test:e2e:all)
 go build ./...
 go test ./... -timeout 20m  # the same, e2e suite serial (over go's 10m default)
 npm ci                # the npm workspaces (apps/client, apps/workstation/service, packages/*), one root lockfile
@@ -660,12 +642,9 @@ run beside a default route. `npm run build:pf` bundles the TypeScript
 `pf` CLI (`packages/pf-cli`) into one JavaScript file,
 `packages/pf-cli/dist/bin/pf` by default.
 
-`make fmt` lists tracked `.go` files only, and `pi-web/go.mod` is a marker
-that ends the root module there, so the Go gates never walk
-`pi-web/node_modules`. The full verification bar is the union of the Go
-bar and the pi-web package's bar
-([contributing](../contributing.md)); a `pi-web/` change always runs it
-in full.
+`make fmt` lists tracked `.go` files only: an untracked tree (an older
+checkout's `pi-web/node_modules`) may carry stray `.go` files. The full
+verification bar is the Go bar ([contributing](../contributing.md)).
 
 `make test` runs the `./test` e2e package through
 `test/e2e-parallel.sh`: one process per test, `E2E_JOBS` at a time
