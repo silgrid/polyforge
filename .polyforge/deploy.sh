@@ -60,7 +60,10 @@
 #                 that tag only, never from the working tree; the
 #                 upgrade-SQL plan: server python3 SQLite >= 3.35 gate, then the
 #                 structural probe per version in (old, tag] with a deploy/sql dir
-#                 (read-only; the probes decide what the window will apply)
+#                 (read-only; the probes decide what the window will apply) -
+#                 a dev target vX.Y.Z-dev.N adds deploy/sql/vX.Y.Z from its own
+#                 tree when the running version is below vX.Y.Z (its probe
+#                 decides like every other's)
 #   1 baseline    read-only: integrity_check, table row counts, file counts, sizes
 #   2 save old binary   docker cp <container>:/pf (a v0.2.x image), else
 #                       :/aihub -> <root>/aihub-bin-<old>-<TS>;
@@ -78,9 +81,11 @@
 #                       has its memory.md in the backup (a snapshot predating
 #                       memories.content: rows == memory.md files)
 #   5 off-host          rsync backup to BACKUP_ROOT, manifests equal, integrity + counts
-#                       then mark it .verified (both sides) and keep the newest 3 verified
+#                       then mark it .verified (both sides) and keep the newest
+#                       BACKUP_KEEP (default 3, or all) verified
 #                       aihub-backup-<ver>-<TS> dirs (this one included) on the server and
-#                       locally, prune older verified ones; unmarked ones are never pruned
+#                       locally, prune older verified ones - only those the plan named
+#                       and --confirm-prune confirmed; unmarked ones are never pruned
 #   6 load + swap       docker save | ssh docker load (service keeps running), verify
 #                       the image ID on the server == the verified local one, tag it
 #                       polyforge/aihub:<tag>, back up and edit ONLY the aihub service
@@ -101,6 +106,14 @@
 # Safety rails:
 #   * Confirmation is a mandatory flag, never a prompt: --confirm <version> must
 #     equal the positional version (refused BEFORE any network work otherwise).
+#   * A backup is deleted only by name (owner ruling 2026-12-05, polyforge#286
+#     dev.30): the plan - --dry-run included - lists every backup dir step 5
+#     would prune, and a real deploy whose plan prunes anything is REFUSED
+#     before any change unless --confirm-prune names each of them;
+#     BACKUP_KEEP=all keeps every backup and needs no confirmation. For a
+#     target from v0.3.0-dev.30 on the plan also names the AIHub's own
+#     database snapshots (<data>/backups) its next `pf backup` would remove
+#     (the deploy runs none and removes none).
 #   * Server-side deploy lock (see "Deploy lock" below): two deploys can not
 #     mutate the server at once; held from step 2 through verification/rollback,
 #     and the lock session is checked before every long step and before the swap.
@@ -138,8 +151,19 @@
 #
 # Usage:
 #   .polyforge/deploy.sh <version> --confirm <version> [--dry-run] [--force]
+#                        [--confirm-prune <backup>[,<backup>...]] [--running-image sha256:<id>]
 #     --confirm  REQUIRED for a real deploy; must equal <version>. There is
 #                deliberately no prompt and no --yes.
+#     --confirm-prune  the backup dirs (names, comma separated) this run may
+#                delete; a real deploy whose plan prunes a dir it does not
+#                name is refused before any change (see Safety rails).
+#     --running-image  TRANSITION: the image ID (sha256:<64 hex>) the
+#                running container must run, read from the record of a
+#                hand deploy; any other image refuses. It also lets a
+#                running dev-channel build (vX.Y.Z-dev.N) without a tag here
+#                through the foreign-line check (see "Several deploy
+#                targets"). Delete it once no shared AIHub runs a dev build
+#                without a release record (both past v0.3.0-dev.25).
 #     --dry-run  steps 0-1 run for real (strictly read-only on the server),
 #                steps 2-8 are printed as a plan; nothing is changed, no lock
 #                is taken. --confirm is not required (if given it must match).
@@ -185,7 +209,10 @@
 # Two targets with the same BACKUP_ROOT are REFUSED before any network
 # work. Every run (one target or several) REFUSES a target whose running
 # version carries a pre-release suffix with no tag in this repo - a
-# foreign version line, handled by hand (exit 1, not_changed).
+# foreign version line, handled by hand (exit 1, not_changed) - except a
+# dev-channel version vX.Y.Z-dev.N whose image --running-image confirms.
+# A dev release (release.sh --channel dev) carries its tag, so it passes
+# like any release once the tags are fetched.
 #
 # Deploy lock: `flock -n` on the server (DEPLOY_LOCK_FILE, required) taken
 # through a long-lived background ssh session that runs
@@ -225,6 +252,7 @@
 #   is not a github.com URL, DEPLOY_REMOTE_IS=<owner>/<repo> states it -
 #   anything else refuses before any work)
 #   AIHUB_SERVICE=aihub
+#   BACKUP_KEEP=3 (how many verified aihub-backup-* dirs stay on each side; all = never prune)
 #   DRAIN_SECS=15 (stop_grace_period; > aihub's own 10s drain)   MAX_DOWNTIME_SECS=20 (warn; > DRAIN_SECS)   UP_WAIT_SECS=120 (fail;
 #   covers aihub's one-time memory content migration at its first start)
 #   LOCK_WAIT_SECS=20
@@ -244,6 +272,7 @@
 set -eu
 
 USAGE="usage: .polyforge/deploy.sh <version> --confirm <version> [--dry-run] [--force]
+                            [--confirm-prune <backup>[,<backup>...]] [--running-image sha256:<id>]
        .polyforge/deploy.sh --preflight"
 TAG=""
 DRY=""
@@ -251,6 +280,11 @@ PREFLIGHT=""
 FORCE=""
 CONFIRM=""
 CONFIRM_SET=""
+CONFIRM_PRUNE=""; CONFIRM_PRUNE_SET=""   # the backup dirs the operator lets this run delete (see "Backup retention")
+RUNNING_IMAGE=""                          # TRANSITION: the operator's confirmation of the running image (see "--running-image")
+# The exact name of a backup directory this script makes (and the only
+# shape its retention ever considers): aihub-backup-<version>-<UTC stamp>.
+BACKUP_NAME_RE='^aihub-backup-[A-Za-z0-9._+-]+-[0-9]{8}T[0-9]{6}Z$'
 # the original command line, kept for the per-target subprocesses (the
 # parse loop below shifts the arguments away)
 _mt_argv="$*"
@@ -264,18 +298,33 @@ while [ $# -gt 0 ]; do
       if [ $# -lt 1 ]; then echo "deploy: --confirm needs a value (the version again)" >&2; echo "$USAGE" >&2; exit 2; fi
       CONFIRM="$1"; CONFIRM_SET=1; shift ;;
     --confirm=*) CONFIRM="${a#--confirm=}"; CONFIRM_SET=1 ;;
+    --confirm-prune|--running-image)
+      if [ $# -lt 1 ]; then echo "deploy: $a needs a value" >&2; echo "$USAGE" >&2; exit 2; fi
+      if [ "$a" = --running-image ]; then RUNNING_IMAGE="$1"; else CONFIRM_PRUNE="$1"; CONFIRM_PRUNE_SET=1; fi
+      shift ;;
+    --confirm-prune=*) CONFIRM_PRUNE="${a#--confirm-prune=}"; CONFIRM_PRUNE_SET=1 ;;
+    --running-image=*) RUNNING_IMAGE="${a#--running-image=}" ;;
     --yes|-y) echo "deploy: --yes is not allowed - confirm with --confirm <version>" >&2; exit 2 ;;
-    -*) echo "deploy: unknown flag $a (use --confirm <version>, --dry-run, --force)" >&2; exit 2 ;;
+    -*) echo "deploy: unknown flag $a (use --confirm <version>, --dry-run, --force, --confirm-prune <backups>, --running-image <id>)" >&2; exit 2 ;;
     *)
       if [ -n "$TAG" ]; then echo "deploy: more than one version given" >&2; exit 2; fi
       TAG="$a" ;;
   esac
 done
 if [ -n "$PREFLIGHT" ]; then
-  if [ -n "$TAG$CONFIRM_SET$DRY$FORCE" ]; then echo "deploy: --preflight takes no version and no other flag" >&2; echo "$USAGE" >&2; exit 2; fi
+  if [ -n "$TAG$CONFIRM_SET$DRY$FORCE$CONFIRM_PRUNE_SET$RUNNING_IMAGE" ]; then echo "deploy: --preflight takes no version and no other flag" >&2; echo "$USAGE" >&2; exit 2; fi
 elif [ -z "$TAG" ]; then
   echo "$USAGE" >&2
   exit 2
+fi
+if [ -n "$RUNNING_IMAGE" ] && ! printf '%s\n' "$RUNNING_IMAGE" | grep -Eqx 'sha256:[0-9a-f]{64}'; then
+  echo "deploy: --running-image must be an image ID, sha256:<64 hex> (got \"$RUNNING_IMAGE\")" >&2; exit 2
+fi
+if [ -n "$CONFIRM_PRUNE_SET" ]; then
+  for _cp in $(printf '%s' "$CONFIRM_PRUNE" | tr ',' ' '); do
+    printf '%s\n' "$_cp" | grep -Eq "$BACKUP_NAME_RE" \
+      || { echo "deploy: --confirm-prune: \"$_cp\" is not a backup directory name (aihub-backup-<version>-<YYYYMMDDTHHMMSSZ>)" >&2; exit 2; }
+  done
 fi
 if [ -z "$PREFLIGHT" ]; then
 case "$TAG" in
@@ -361,6 +410,7 @@ EOF
     # _mt_var <file> <NAME>: NAME's merged value for that target
     _mt_var() {
       ( _mt_snap="$(export -p)"
+        # shellcheck source=/dev/null # an operator-owned deploy configuration
         [ -f "$1" ] && { set -a; . "$1"; set +a; eval "$_mt_snap"; }
         eval "printf '%s' \"\${$2:-}\"" )
     }
@@ -439,6 +489,7 @@ $(printf '%s' "$_mt_rows" | awk -v me="${PF_CELL:-}" 'NF && $1 != me' | sort -k1
         continue
       fi
       echo "deploy: ---- target $_mt_p ($_mt_s, $_mt_e) ----"
+      # shellcheck disable=SC2086 # the original arguments, split on purpose
       { env PF_DEPLOY_ONE=1 PF_CELL="$_mt_p" PF_CELL_SERVER="$_mt_s" PF_DEPLOY_ENV="$_mt_e" sh "$0" $_mt_argv </dev/null \
           && echo 0 >"$_mt_tmp/rc" || echo "$?" >"$_mt_tmp/rc"; } | tee "$_mt_tmp/out"
       _mt_one="$(cat "$_mt_tmp/rc")"
@@ -481,6 +532,7 @@ fi
 if [ -n "${HOME:-}" ] && [ -f "$DEPLOY_ENV" ]; then
   ENV_SNAPSHOT="$(export -p)"
   set -a
+  # shellcheck source=/dev/null # an operator-owned deploy configuration
   . "$DEPLOY_ENV"
   set +a
   eval "$ENV_SNAPSHOT"   # the environment wins over the file
@@ -594,6 +646,11 @@ if [ -n "$MISSING" ]; then
   echo "deploy: missing required variable(s):$MISSING - set them in the environment or in $DEPLOY_ENV (see this script's header). Nothing was touched." >&2
   exit 2
 fi
+# BACKUP_KEEP (see "Backup retention"): all, or how many verified backups stay
+case "${BACKUP_KEEP:-3}" in
+  all) ;;
+  ''|*[!0-9]*|0*) echo "deploy: BACKUP_KEEP must be all or a whole number of 1 or more (got \"${BACKUP_KEEP:-}\"). Nothing was touched." >&2; exit 2 ;;
+esac
 # the Cell's target gate (polyforge#75): after the variables are known,
 # before any network work below (step 0 included) - the same check the
 # preflight reports; a mismatch REFUSES with both sides named
@@ -633,6 +690,7 @@ RUNIMG_ID=""; REUSE_PLAN=""       # the running container's image ID ({{.Image}}
 OLD_LAYOUT=""; OLD_VCMD=""   # the running (old) container's layout: pf | aihub (TRANSITION), and its -version command
 GOT=""; GOT_LAYOUT=""        # probe_ctr / probe_img results
 PROBE_RAW=""                 # what each probe attempt printed (probe_ctr / probe_img reset it per call)
+SQL_CORE=""       # a dev target's core version vX.Y.Z when its deploy/sql dir is a candidate (step 0)
 SQLVERS=""        # release tags in (OLDVER, TAG] carrying deploy/sql/<tag>/, ascending
 SQLTODO=""        # the subset whose probe reports not-yet-applied (applied in the window)
 APPLIED_VERS=""   # versions whose upgrade.sql was applied THIS run (rollback.sql targets)
@@ -817,6 +875,7 @@ auto_rollback() {
     echo "reason: $1"
     echo "verified: container image $OLDIMG, version $OLDVER answers, HTTP up (${down}s)"
     if [ -n "$APPLIED_VERS" ]; then
+      # shellcheck disable=SC2086 # a version list, split on purpose
       echo "schema: rolled back by the rollback.sql of $(printf '%s ' $APPLIED_VERS)(applied this run, descending order)"
     else
       echo "schema: untouched by the rollback (no upgrade SQL was applied this run)"
@@ -890,10 +949,11 @@ vcmp() {
 # sql_candidate_versions: release tags strictly between the running version
 # (exclusive) and the target (inclusive), ascending. A same-version
 # re-deploy (--force) considers the target itself - the probe decides, so a
-# re-deploy of an already-upgraded version is a no-op for the SQL.
+# re-deploy of an already-upgraded version is a no-op for the SQL. A dev
+# target adds its core version's dir last (SQL_CORE, set in step 0).
 sql_candidate_versions() {
-  if [ "$OLDVER" = "$TAG" ]; then printf '%s\n' "$TAG"; return 0; fi
-  sql_tags_between "$OLDVER" "$TAG"
+  if [ "$OLDVER" = "$TAG" ]; then printf '%s\n' "$TAG"; else sql_tags_between "$OLDVER" "$TAG"; fi
+  [ -z "$SQL_CORE" ] || printf '%s\n' "$SQL_CORE"
 }
 
 # sql_tags_between <lo> <hi>: the LOCAL release tags in (lo, hi], ascending
@@ -918,6 +978,13 @@ sql_tags_between() {
 # version has no such file (no dir -> no schema change for it).
 sql_fetch() {
   sv="$1"; sf="$2"; dst="$3"
+  # a dev target's core version dir has no tag of its own: it is read from
+  # the target tag's tree and nowhere else
+  if [ -n "$SQL_CORE" ] && [ "$sv" = "$SQL_CORE" ]; then
+    if git -C "$SCRIPT_DIR" show "$TAG:deploy/sql/$sv/$sf" >"$dst" 2>/dev/null && [ -s "$dst" ]; then return 0; fi
+    rm -f "$dst"
+    return 1
+  fi
   if git -C "$SCRIPT_DIR" show "$sv:deploy/sql/$sv/$sf" >"$dst" 2>/dev/null && [ -s "$dst" ]; then
     return 0
   fi
@@ -1045,6 +1112,7 @@ sql_plan() {
   [ -n "$SQLVERS" ] || { note "upgrade SQL: none (no deploy/sql dir in ($OLDVER, $TAG]) - the window is exactly today's"; return 0; }
   sql_version_gate
   if [ -n "$DRY" ]; then
+    # shellcheck disable=SC2086 # a version list, split on purpose
     note "upgrade SQL candidates (dry-run - the probes run at deploy time): $(printf '%s ' $SQLVERS)"
     return 0
   fi
@@ -1563,14 +1631,37 @@ OLDVER="$GOT"; OLD_LAYOUT="$GOT_LAYOUT"
 [ -n "$OLDVER" ] || die "could not read the running version: neither docker exec $AIHUB_CONTAINER /pf aihub -version nor /aihub -version printed a release tag; probe output: $PROBE_RAW"
 if [ "$OLD_LAYOUT" = pf ]; then OLD_VCMD="/pf aihub -version"; else OLD_VCMD="/aihub -version"; fi
 note "container: running, version $OLDVER ($OLD_VCMD) -> $TAG"
+# TRANSITION (--running-image, polyforge#286 dev.30): the operator states
+# the running container's image ID from the record of a hand deploy; it
+# must be the image the container runs, or the deploy refuses. Delete the
+# flag (and its use below) once no shared AIHub runs a dev build without a
+# release record - both shared AIHubs past v0.3.0-dev.25, the last build
+# deployed by hand before release.sh --channel dev existed.
+if [ -n "$RUNNING_IMAGE" ]; then
+  runimg_now="$(dk inspect -f '{{.Image}}' "$AIHUB_CONTAINER" 2>/dev/null || true)"
+  [ "$runimg_now" = "$RUNNING_IMAGE" ] \
+    || die "REFUSED: --running-image is $RUNNING_IMAGE, but container $AIHUB_CONTAINER on $AIHUB_HOST runs image \"${runimg_now:-unreadable}\" - not the build you confirmed (nothing was changed)"
+  note "running image: $runimg_now, as --running-image confirms"
+fi
 # (polyforge#76, AC4) a running version with a pre-release suffix this
 # repo has no tag for is a foreign version line (another fork's build):
 # its schema and its rollback path are unknown here - never deployed over
-# automatically, single target or one of several
+# automatically, single target or one of several. The one exception is a
+# dev-channel version (vX.Y.Z-dev.N, this repository's own channel) whose
+# image the operator confirmed with --running-image (TRANSITION, above):
+# a dev release from release.sh --channel dev carries its tag, so this
+# covers only a dev build deployed by hand before that existed.
 case "$OLDVER" in
   v[0-9]*.[0-9]*.[0-9]*-*)
-    git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null \
-      || die "REFUSED: $AIHUB_HOST runs $OLDVER, a foreign version line (a pre-release suffix with no tag $OLDVER in this repo) - its schema and rollback are unknown here; handle this target by hand (nothing was changed)" ;;
+    if ! git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null; then
+      if printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+' && [ -n "$RUNNING_IMAGE" ]; then
+        note "running $OLDVER: a dev-channel build with no tag in this repo, accepted on --running-image (its image ID checked above)"
+      elif printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+'; then
+        die "REFUSED: $AIHUB_HOST runs $OLDVER, a dev-channel build with no tag $OLDVER in this repo (deployed by hand, no release record) - confirm it with --running-image <its image ID, from that deploy's record>, or handle this target by hand (nothing was changed)"
+      else
+        die "REFUSED: $AIHUB_HOST runs $OLDVER, a foreign version line (a pre-release suffix with no tag $OLDVER in this repo) - its schema and rollback are unknown here; handle this target by hand (nothing was changed)"
+      fi
+    fi ;;
 esac
 cmp="$(vcmp "$TAG" "$OLDVER")"
 if [ "$TAG" = "$OLDVER" ] || [ "$cmp" = "0" ]; then
@@ -1601,6 +1692,22 @@ fi
 # first deploy from an old running version needs nothing else).
 git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
   || die "tag $TAG not in the local repo - git fetch --tags"
+
+# A dev target (vX.Y.Z-dev.N) sorts below its core release vX.Y.Z, so the
+# range (OLDVER, TAG] never reaches deploy/sql/vX.Y.Z - yet a dev build
+# carries the schema that release is building. When the target's tree has
+# that dir and the running version is below vX.Y.Z, it is one more
+# candidate (SQL_CORE), read from the target's tree and judged by its probe
+# like every other: applied -> skipped, not applied -> run in the window
+# (and rolled back with the rest on failure).
+SQL_CORE=""
+if printf '%s\n' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+'; then
+  sql_core="${TAG%%-*}"
+  if [ "$(vcmp "$sql_core" "$OLDVER")" = 1 ] && git -C "$SCRIPT_DIR" cat-file -e "$TAG:deploy/sql/$sql_core/upgrade.sql" 2>/dev/null; then
+    SQL_CORE="$sql_core"
+    note "dev target: deploy/sql/$sql_core of $TAG's tree is a candidate too (its probe decides)"
+  fi
+fi
 
 # The upgrade-SQL plan (polyforge#154): which versions in (OLDVER, TAG] ship
 # a deploy/sql dir, and - outside dry-run - which of them the structural
@@ -1650,6 +1757,7 @@ else
     git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null \
       || die "tag $OLDVER (the running version) not in the local repo - git fetch --tags; the running image does not verify as $OLDVER, so its deploy/Dockerfile is needed for the legacy rollback image build (nothing on the server was touched)"
     DOCKERFILE="$WORK/Dockerfile"
+    # shellcheck disable=SC2015 # the show and the size test refuse alike
     git -C "$SCRIPT_DIR" show "$OLDVER:deploy/Dockerfile" >"$DOCKERFILE" 2>/dev/null && [ -s "$DOCKERFILE" ] \
       || die "tag $OLDVER has no deploy/Dockerfile - needed for the legacy rollback image of $OLDVER (nothing on the server was touched)"
   fi
@@ -1700,8 +1808,15 @@ BACKUP_NAME="aihub-backup-$OLDVER-$TS"
 # hand. Only directories whose name matches the exact pattern
 # aihub-backup-<version>-<YYYYMMDDTHHMMSSZ> are ever considered; age is
 # the timestamp suffix, and this run's backup is never pruned.
-KEEP_BACKUPS=3
-BACKUP_NAME_RE='^aihub-backup-[A-Za-z0-9._+-]+-[0-9]{8}T[0-9]{6}Z$'
+# KEEP_BACKUPS comes from BACKUP_KEEP (environment or deploy configuration
+# file): a whole number >= 1 (default 3), or all - nothing is ever pruned.
+# A prune deletes for good, so it needs a person (owner ruling 2026-12-05,
+# polyforge#286 dev.30): the plan (dry-run included) lists every directory
+# it would delete, and a real deploy whose plan deletes anything REFUSES
+# before any change unless --confirm-prune names every one of them (comma
+# separated; one list may cover several targets). Step 5 then deletes only
+# directories that were in that confirmed plan.
+KEEP_BACKUPS="${BACKUP_KEEP:-3}"
 # one line per backup-shaped dir: "v <name>" (verified) or "u <name>"
 # shellcheck disable=SC2016
 LIST_BACKUPS='cd "$1" 2>/dev/null || exit 0
@@ -1716,6 +1831,7 @@ local_backups() { sh -c "$LIST_BACKUPS" sh "$BACKUP_ROOT"; }
 # beyond the newest KEEP_BACKUPS once this run's $BACKUP_NAME is counted
 # in (it may not exist yet: the plan), never $BACKUP_NAME itself.
 prune_candidates() {
+  if [ "$KEEP_BACKUPS" = all ]; then cat >/dev/null; return 0; fi
   { awk '$1 == "v" { print $2 }'; printf '%s\n' "$BACKUP_NAME"; } | grep -E "$BACKUP_NAME_RE" | LC_ALL=C sort -u \
     | awk '{ print substr($0, length($0) - 15) " " $0 }' | LC_ALL=C sort -r \
     | awk -v keep="$KEEP_BACKUPS" -v cur="$BACKUP_NAME" 'NR > keep && $2 != cur { print $2 }'
@@ -1732,6 +1848,31 @@ PLAN_SRV_PRUNE="$(printf '%s\n' "$PLAN_SRV_LIST" | prune_candidates)"
 PLAN_LOCAL_PRUNE="$(printf '%s\n' "$PLAN_LOCAL_LIST" | prune_candidates)"
 PLAN_SRV_UNVER="$(printf '%s\n' "$PLAN_SRV_LIST" | unverified_backups)"
 PLAN_LOCAL_UNVER="$(printf '%s\n' "$PLAN_LOCAL_LIST" | unverified_backups)"
+# what the plan deletes (both sides, one name list) and what of it the
+# operator's --confirm-prune does not name
+printf '%s\n%s\n' "$PLAN_SRV_PRUNE" "$PLAN_LOCAL_PRUNE" | grep . | LC_ALL=C sort -u >"$WORK/prune.plan" || true
+printf '%s' "$CONFIRM_PRUNE" | tr ',' '\n' | grep . >"$WORK/prune.confirmed" || true
+PRUNE_UNCONFIRMED="$(grep -vxF -f "$WORK/prune.confirmed" "$WORK/prune.plan" || true)"
+PRUNE_FLAG="--confirm-prune $(tr '\n' ',' <"$WORK/prune.plan" | sed 's/,$//')"
+# The AIHub's own database snapshots (<data>/backups/aihub-<time>.db, the
+# ones `pf backup` writes): from SNAPSHOT_RETENTION_FROM on, the AIHub
+# itself keeps only the newest --backup-keep of them (default 3) after
+# each new one. This deploy never takes such a snapshot, so it deletes
+# none - but the next `pf backup` on the new version does, and the plan
+# names which (read-only listing; the keep is the aihub service's
+# --backup-keep when the compose file passes one, else the default).
+SNAPSHOT_RETENTION_FROM="v0.3.0-dev.30"
+SNAP_LINE=""
+if [ "$(vcmp "$TAG" "$SNAPSHOT_RETENTION_FROM")" != "-1" ]; then
+  snap_keep="$(rssh "grep -o -E -- '--backup-keep[=\" ,]+[0-9]+' '$COMPOSE_FILE'" 2>/dev/null | head -n 1 | sed 's/.*[^0-9]//' || true)"
+  snap_src="the aihub service's --backup-keep in $COMPOSE_FILE"
+  [ -n "$snap_keep" ] || { snap_keep=3; snap_src="the AIHub default"; }
+  snap_gone="$(rssh "find '$AIHUB_DATA/backups' -maxdepth 1 -type f -name 'aihub-*.db' -printf '%f\n' 2>/dev/null" 2>/dev/null \
+    | grep -E '^aihub-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}_[0-9]{2}_[0-9]{2}(\.[0-9]+)?Z\.db$' \
+    | awk '{ t = substr($0, 7, 19); f = substr($0, 26); sub(/Z\.db$/, "", f); sub(/^\./, "", f); if (f == "") f = 0; print t, "0." f, $0 }' \
+    | LC_ALL=C sort -k1,1r -k2,2gr | awk -v k="$snap_keep" 'NR >= k { print $3 }' || true)"
+  SNAP_LINE="AIHub snapshots under $AIHUB_DATA/backups that $TAG removes at its next pf backup (keeps the newest $snap_keep, $snap_src; this deploy runs none): $(words "$snap_gone")"
+fi
 OLDIMG="$IMAGE_REPO:$OLDVER"
 NEWIMG="$IMAGE_REPO:$TAG"
 COMPOSE_BAK="$COMPOSE_FILE.bak-$TS"
@@ -1742,12 +1883,19 @@ elif [ -n "$REUSE_PLAN" ]; then
 else
   OLD_PLAN="legacy fallback: docker build from the saved old binary + $OLDVER's deploy/Dockerfile (the running image did not verify as $OLDVER)"
 fi
+if [ "$KEEP_BACKUPS" = all ]; then
+  RETAIN_TEXT="keep every verified aihub-backup-* dir (BACKUP_KEEP=all)"
+else
+  RETAIN_TEXT="keep the newest $KEEP_BACKUPS verified aihub-backup-* dirs (this one included; BACKUP_KEEP=$KEEP_BACKUPS)"
+fi
 
 echo
 echo "== plan for steps 2-8 (ONLINE backup; the only interruption is the switch window: old container stop -> optional read-only count of the declared tables -> upgrade SQL -> count them again -> new container start) =="
 if [ -n "$SQLTODO" ]; then
+  # shellcheck disable=SC2086 # a version list, split on purpose
   SQL_LINE=": $(printf '%s ' $SQLTODO)(ascending, one transaction each)"
 elif [ -n "$DRY" ] && [ -n "$SQLVERS" ]; then
+  # shellcheck disable=SC2086 # a version list, split on purpose
   SQL_LINE=": candidates $(printf '%s ' $SQLVERS)(the probes run at deploy time)"
 else
   SQL_LINE=": none (no pending deploy/sql in ($OLDVER, $TAG])"
@@ -1763,7 +1911,7 @@ cat <<EOF
                      a snapshot predating memories.content: its memories rows == memory.md files under $SRV_BACKUP/memory (retry up to 2x; still different -> stop)
 5. off-host copy     rsync $AIHUB_HOST:$SRV_BACKUP/ -> $LOCAL_BACKUP/
                      server manifest == local manifest; integrity_check ok + row counts == frozen baseline on the local aihub.db
-   retention         then mark this backup .verified on both sides and keep the newest $KEEP_BACKUPS verified aihub-backup-* dirs (this one included) on each side; would prune:
+   retention         then mark this backup .verified on both sides and $RETAIN_TEXT on each side; would prune:
                      server $SRV_ROOT: $(words "$PLAN_SRV_PRUNE")
                      local $BACKUP_ROOT: $(words "$PLAN_LOCAL_PRUNE")
                      unverified, kept (remove by hand): server: $(words "$PLAN_SRV_UNVER") ; local: $(words "$PLAN_LOCAL_UNVER")
@@ -1790,10 +1938,30 @@ fi
 echo
 echo "   hosts: nothing to run - a host's own AIHub and pf change only through its Bundle upgrade"
 echo
+# Every backup this run would delete, named once more on its own (see
+# "Backup retention"): a deletion is for good and needs --confirm-prune.
+echo "== backups =="
+if [ -s "$WORK/prune.plan" ]; then
+  echo "   this deploy DELETES for good, after its own backup verified (BACKUP_KEEP=$KEEP_BACKUPS): server $SRV_ROOT: $(words "$PLAN_SRV_PRUNE") ; local $BACKUP_ROOT: $(words "$PLAN_LOCAL_PRUNE")"
+  if [ -n "$PRUNE_UNCONFIRMED" ]; then
+    echo "   a real deploy refuses before any change until you decide: delete them with $PRUNE_FLAG, or keep every backup with BACKUP_KEEP=all (or keep more with BACKUP_KEEP=<N>)"
+  else
+    echo "   --confirm-prune names every one of them"
+  fi
+else
+  echo "   this deploy deletes no backup ($RETAIN_TEXT)"
+fi
+[ -z "$SNAP_LINE" ] || echo "   $SNAP_LINE"
+echo
 
 if [ -n "$DRY" ]; then
   echo "dry-run: steps 0-1 ran read-only (the image pull is local to this machine); steps 2-8 above were NOT executed. Nothing was changed."
   exit 0
+fi
+# A real deploy never deletes a backup nobody named (owner ruling
+# 2026-12-05): refused here, before the lock and before any change.
+if [ -n "$PRUNE_UNCONFIRMED" ]; then
+  die "REFUSED: this deploy would delete backup(s) that --confirm-prune does not name: $(words "$PRUNE_UNCONFIRMED")- read the list above, then run again with $PRUNE_FLAG to delete them, or with BACKUP_KEEP=all to keep every backup (nothing was changed)"
 fi
 
 # From here on the server is mutated: take the deploy lock first (held until exit).
@@ -1804,6 +1972,10 @@ note "lock $DEPLOY_LOCK_FILE held on $AIHUB_HOST until this script exits"
 # preflight and the lock would make OLDVER (and the rollback target) stale.
 probe_ctr; nowv="$GOT"
 [ "$nowv" = "$OLDVER" ] || die "the running version changed to \"$nowv\" (was $OLDVER at preflight) - another deploy ran meanwhile; re-run (probe output: $PROBE_RAW)"
+if [ -n "$RUNNING_IMAGE" ]; then
+  runimg_now="$(dk inspect -f '{{.Image}}' "$AIHUB_CONTAINER" 2>/dev/null || true)"
+  [ "$runimg_now" = "$RUNNING_IMAGE" ] || die "the running image changed to \"$runimg_now\" (was $RUNNING_IMAGE at preflight, as --running-image confirmed) - another deploy ran meanwhile; re-run"
+fi
 
 # ---------------------------------------------------------------- step 2
 step 2 "save the old binary"
@@ -1982,8 +2154,13 @@ note "local row counts equal the frozen baseline"
 # backup is good); an unmarked backup is simply never pruned.
 rssh "touch '$SRV_BACKUP/.verified'" || note "WARN: could not mark $SRV_BACKUP verified (retention will leave it alone)"
 touch "$LOCAL_BACKUP/.verified" || note "WARN: could not mark $LOCAL_BACKUP verified (retention will leave it alone)"
+# only directories of the plan (named by --confirm-prune) are deleted: a
+# candidate that appeared since the plan is kept and named
 SRV_LIST="$(srv_backups)" || SRV_LIST=""
-SRV_PRUNE="$(printf '%s\n' "$SRV_LIST" | prune_candidates)"
+SRV_ALL="$(printf '%s\n' "$SRV_LIST" | prune_candidates)"
+SRV_PRUNE="$(printf '%s\n' "$SRV_ALL" | grep -xF -f "$WORK/prune.plan" || true)"
+SRV_SKIP="$(printf '%s\n' "$SRV_ALL" | grep . | grep -vxF -f "$WORK/prune.plan" || true)"
+[ -z "$SRV_SKIP" ] || note "retention: kept on the server, not in the plan --confirm-prune named: $(words "$SRV_SKIP")"
 if [ -n "$SRV_PRUNE" ]; then
   # shellcheck disable=SC2016,SC2086 # remote script in single quotes; names match BACKUP_NAME_RE: no blanks or quotes
   if printf '%s\n' 'cd "$1" && shift && rm -rf -- "$@"' | rssh sh -s -- "'$SRV_ROOT'" $SRV_PRUNE; then
@@ -1992,10 +2169,13 @@ if [ -n "$SRV_PRUNE" ]; then
     note "WARN: retention: could not prune on the server ($SRV_ROOT): $(words "$SRV_PRUNE")"
   fi
 else
-  note "retention: nothing to prune on the server (keeping the newest $KEEP_BACKUPS verified)"
+  note "retention: nothing to prune on the server ($RETAIN_TEXT)"
 fi
 LOCAL_LIST="$(local_backups)" || LOCAL_LIST=""
-LOCAL_PRUNE="$(printf '%s\n' "$LOCAL_LIST" | prune_candidates)"
+LOCAL_ALL="$(printf '%s\n' "$LOCAL_LIST" | prune_candidates)"
+LOCAL_PRUNE="$(printf '%s\n' "$LOCAL_ALL" | grep -xF -f "$WORK/prune.plan" || true)"
+LOCAL_SKIP="$(printf '%s\n' "$LOCAL_ALL" | grep . | grep -vxF -f "$WORK/prune.plan" || true)"
+[ -z "$LOCAL_SKIP" ] || note "retention: kept locally, not in the plan --confirm-prune named: $(words "$LOCAL_SKIP")"
 if [ -n "$LOCAL_PRUNE" ]; then
   # shellcheck disable=SC2086 # names match BACKUP_NAME_RE: no blanks or quotes
   if (cd "$BACKUP_ROOT" && rm -rf -- $LOCAL_PRUNE); then
@@ -2004,7 +2184,7 @@ if [ -n "$LOCAL_PRUNE" ]; then
     note "WARN: retention: could not prune locally ($BACKUP_ROOT): $(words "$LOCAL_PRUNE")"
   fi
 else
-  note "retention: nothing to prune locally (keeping the newest $KEEP_BACKUPS verified)"
+  note "retention: nothing to prune locally ($RETAIN_TEXT)"
 fi
 SRV_UNVER="$(printf '%s\n' "$SRV_LIST" | unverified_backups)"
 LOCAL_UNVER="$(printf '%s\n' "$LOCAL_LIST" | unverified_backups)"
@@ -2161,6 +2341,7 @@ echo
 echo "== summary =="
 echo "  version:        $OLDVER -> $TAG   (downtime ${down}s)"
 if [ -n "$APPLIED_VERS" ]; then
+  # shellcheck disable=SC2086 # a version list, split on purpose
   echo "  upgrade SQL:    applied $(printf '%s ' $APPLIED_VERS)(deploy/sql/<tag>/upgrade.sql, one transaction each)"
 else
   echo "  upgrade SQL:    none (no pending deploy/sql in ($OLDVER, $TAG])"
