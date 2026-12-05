@@ -8,6 +8,7 @@
 import type { FileHandle } from 'node:fs/promises';
 import { decode, go, GoJSONError, GoRawJSON } from '@polyforge/pf-core/contract';
 import { gotext } from '@polyforge/pf-core/config';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // ---- Go strings -------------------------------------------------------------
 //
@@ -90,7 +91,7 @@ export class GoPathError extends Error {
   readonly code: string | undefined;
   constructor(op: string, path: string, cause: unknown) {
     const code = (cause as NodeJS.ErrnoException | null)?.code;
-    const text = (code && ERRNO_TEXT[code]) || (cause instanceof Error ? cause.message : String(cause));
+    const text = (code && ERRNO_TEXT[code]) || errorText(cause);
     super(`${op} ${path}: ${text}`, { cause });
     this.name = 'GoPathError';
     this.op = op;

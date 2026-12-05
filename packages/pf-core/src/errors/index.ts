@@ -55,10 +55,15 @@ export function asPfError(err: unknown): PfError | null {
 export class WrappedError extends Error {
   readonly cause: unknown;
   constructor(prefix: string, cause: unknown) {
-    super(prefix + (cause instanceof Error ? cause.message : String(cause)));
+    super(prefix + errorText(cause));
     this.name = 'WrappedError';
     this.cause = cause;
   }
+}
+
+/** An error's text: its message, or String(e) for a thrown non-Error (the one spelling of that conversion). */
+export function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 /** errors.As over WrappedError chains. */

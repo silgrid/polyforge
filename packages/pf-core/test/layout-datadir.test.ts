@@ -81,7 +81,7 @@ test('TS: initLayout writes "cells-v1\\n" 0644 and cells/, leaves no temp, creat
 test('TS: cellDir and CellMembers', () => {
   assert.equal(cellDir('/data', 'default'), '/data/cells/default');
   assert.equal(cellDir('/data/', 'alpha/'), '/data/cells/alpha');
-  assert.equal(CellMembers.length, 16);
+  assert.equal(CellMembers.length, 15);
   assert.equal(CellMembers[0], 'daemon-id');
-  assert.equal(CellMembers[15], 'analysis-queue.json');
+  assert.equal(CellMembers[14], 'analysis-queue.json');
 });

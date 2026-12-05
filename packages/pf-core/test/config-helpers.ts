@@ -22,6 +22,9 @@ after(() => {
   for (const d of made) rmSync(d, { recursive: true, force: true });
 });
 
+/** PF_RECORD_GOLDEN=1 (a recording run), read before every PF_* goes. */
+export const recordGolden = process.env.PF_RECORD_GOLDEN === '1';
+
 const root = tempDir('b2-env-');
 for (const k of Object.keys(process.env)) if (k.startsWith('PF_')) delete process.env[k];
 process.env.HOME = join(root, 'home');

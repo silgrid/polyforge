@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { DirWorkflows, readStepOverrides, writeStepOverrides, type StepOverride } from '@polyforge/pf-core/capsule';
 import { load as loadLane, paramValueProblem, type Step } from '@polyforge/pf-core/workflow';
 import { GoRawJSON } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/pf-core/errors';
 import type { JobCore, RuntimeCore } from './core.ts';
 import {
   StepParamsKey, mergePendingAspects, publish, sprintContractErrors, stepParamsOfAttrs, type CommitPushFn, type StepParamAttr,
@@ -23,10 +23,6 @@ import {
 
 /** The overlay record's By label of a merged queued param (the attrs key the claim consumed). */
 export const StepParamsClaimedBy = 'step_params';
-
-function msg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /** sortedKeys: the map's keys in Go's string order (the stderr lines stay deterministic). */
 export function sortedKeys<V>(m: ReadonlyMap<string, V>): string[] {
@@ -101,6 +97,6 @@ export async function writeClaimedStepParams(r: RuntimeCore, j: JobCore, signal:
   try {
     await r.hub.writeAttrs(j.wi, { key: StepParamsKey, value: new GoRawJSON('null') });
   } catch (err) {
-    process.stderr.write(`runtime: ${j.wi}: clearing the consumed step_params attrs key failed (it merges again at the next claim): ${msg(err)}\n`);
+    process.stderr.write(`runtime: ${j.wi}: clearing the consumed step_params attrs key failed (it merges again at the next claim): ${errorText(err)}\n`);
   }
 }

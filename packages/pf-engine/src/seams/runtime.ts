@@ -1,6 +1,6 @@
 // seams/runtime.ts — the runtime's cross-package faces (polyforge#286 dev.29 K0 F3), types only, in Go declaration
 // order. Go: internal/polyforge/runtime — runtime.go:46 Aihub, :286 AgentStartInput, :330 AgentStartFunc, :775
-// StartOpts, :1914 DriverAnswerFace; spawn_alias.go:10-12 (SpawnParams, Spawner, AgentHandle = common/spawn);
+// StartOpts, :1914 DriverAnswerFace; spawn_alias.go:11-12 (Spawner, AgentHandle = common/spawn);
 // info.go:20 JobInfo; adopt.go:69 AdoptInfo; stepoverrides.go:169 OverrideChange, :189 OverrideOutcome; and the 27
 // exported methods of `*Runtime` as RuntimeFacade (26: SummarizeLane is cut with summarize, cut-list D4).
 //
@@ -12,7 +12,7 @@ import type { api, protocol } from '@polyforge/pf-core/contract';
 import type { capsule, config } from '@polyforge/pf-core';
 import type { Opts as GitOpts } from '../gitops/index.ts';
 import type { JobState } from '../runtime/state/index.ts';
-import type { Handle, Params, Spawner as SpawnSpawner } from '../spawn/index.ts';
+import type { Handle, Spawner as SpawnSpawner } from '../spawn/index.ts';
 
 // ---------------------------------------------------------------------------
 // runtime.go
@@ -104,7 +104,6 @@ export interface DriverAnswerFace {
 // ---------------------------------------------------------------------------
 // spawn_alias.go: the runtime's names for the shared spawn contract.
 
-export type SpawnParams = Params;
 export type Spawner = SpawnSpawner;
 export type AgentHandle = Handle;
 

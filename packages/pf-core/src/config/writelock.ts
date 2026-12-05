@@ -11,10 +11,11 @@
 // flock waited. The lock directory is removed when the write is done, so
 // the on-disk format of the config files is unchanged and nothing is left
 // beside them; a lock directory a crash leaves behind is harmless (the next
-// writer takes it over; a rolled-back dev.28 never looks at it).
+// writer takes it over).
 //
-// Names (never Go's flock names, so a dev.28 and a dev.29 never contend
-// over one entry with two meanings):
+// Names and the holder record stay as dev.29 wrote them: a CLI or station
+// rolled back to dev.29 must still contend on the same entry (never Go's
+// flock names, which meant something else to the dev.28 Go pf):
 //   cli.toml, cli-<profile>.toml  →  <file>.wlock       (Go: <file>.lock)
 //   <workspace>/.polyforge.yaml   →  <workspace>/.polyforge.wlock
 //                                                       (Go: .polyforge.lock)

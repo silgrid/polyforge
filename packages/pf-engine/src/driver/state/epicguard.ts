@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
 import { decode } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/pf-core/errors';
 import type { DriverCore } from './core.ts';
 import { applyOwnerRewindLocked, ownerRewindTargets } from './ownerrewind.ts';
 import { clipRunes, type AppliedInfo, type TransitionRequest } from './transition.ts';
@@ -26,11 +26,6 @@ export function epicChildrenPath(capsuleDir: string): string {
 /** Go: epicResumePath — the capsule's resume marker path. */
 export function epicResumePath(capsuleDir: string): string {
   return join(capsuleDir, capsule.EpicResumeJSON);
-}
-
-/** Go's `%v` of an error from os.ReadFile/json.Unmarshal, as near as Node words it. */
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 /**
@@ -63,14 +58,14 @@ export async function epicChildrenBlocked(d: DriverCore, stepID: string): Promis
   try {
     snap = await readEpicChildren(d.wi.capsuleDir);
   } catch (e) {
-    return `step ${stepID}: the epic's children re-check could not read the claim's snapshot: ${errText(e)}`;
+    return `step ${stepID}: the epic's children re-check could not read the claim's snapshot: ${errorText(e)}`;
   }
   if (snap === null) return ''; // no snapshot: the capsule is not an epic's
   let live: capsule.EpicChild[] | null;
   try {
     live = await read();
   } catch (e) {
-    return `step ${stepID}: the epic's children cannot be read from the work-item service: ${errText(e)}`;
+    return `step ${stepID}: the epic's children cannot be read from the work-item service: ${errorText(e)}`;
   }
   const byID = new Map<string, capsule.EpicChild>();
   for (const c of snap.children ?? []) byID.set(c.id ?? '', c);

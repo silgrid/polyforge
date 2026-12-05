@@ -21,9 +21,8 @@ import { AmbiguityError, Plan, userHomeDir, type Entry } from './mapping.ts';
 import { configEnv, type Env } from './env.ts';
 import { parseDaemonTable, zeroDaemonSettings, type DaemonSettings } from './daemon.ts';
 import {
-  checkFileRole, parseModelTable, parsePolicyTables, parseStepTiersTable, parseSummarizeTable, type MemoryPolicyFamily,
+  checkFileRole, parseModelTable, parsePolicyTables, parseStepTiersTable, type MemoryPolicyFamily,
 } from './tables.ts';
-import type { SummarizeSettings } from './memorypolicy.ts';
 import { parseConfigTOML, UnknownKeyError } from './toml.ts';
 
 /** The default aihub listen address. */
@@ -39,8 +38,6 @@ export interface Config {
   mapping: Plan;
   claudeBin: string;
   daemon: DaemonSettings;
-  /** The [summarize] table (null = absent). */
-  summarize: SummarizeSettings | null;
   /** The [memory_policy."<path>".<entry>] family (null = none declared). */
   memoryPolicy: MemoryPolicyFamily | null;
   /** A named Cell's [model] source ("" = none). */
@@ -60,7 +57,7 @@ export class ApiError extends PfError {
 function emptyConfig(server: string, daemonSocket: string): Config {
   return {
     server, apiKey: '', daemonSocket, userID: '', mapping: Plan.empty(), claudeBin: '', daemon: zeroDaemonSettings(),
-    summarize: null, memoryPolicy: null, modelSource: '', stepTiers: null,
+    memoryPolicy: null, modelSource: '', stepTiers: null,
   };
 }
 
@@ -142,7 +139,7 @@ function applyConfigText(cfg: Config, path: string, text: string): void {
   cfg.daemon = parseDaemonTable(path, p.daemon);
   cfg.modelSource = parseModelTable(path, p.model);
   cfg.stepTiers = parseStepTiersTable(path, p.stepTiers);
-  cfg.summarize = parseSummarizeTable(path, p.summarize);
+  // p.summarize (the cut summarize lane's table) is accepted and never read (dev.30 D4)
   const entries: Entry[] = p.sections.map((s) => ({ workspace: s.key, projects: s.projects }));
   let plan: Plan;
   try {

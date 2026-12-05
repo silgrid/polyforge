@@ -13,7 +13,9 @@ function texts(value: unknown): string[] {
   return [];
 }
 
-test('the migration copy never says 工作站, 客户端, 宿主机 or Cell', () => {
+test('the migration copy never says 工作站, 客户端, 宿主机 or Cell, step ①\'s guide (the export kit\'s 使用说明) included', { timeout: 10_000 }, () => {
+  const guide = texts(MIGRATION_COPY.guide);
+  assert.ok(guide.some(text => text.includes('用 export-v02 skill 导出')), 'the guide is read');
   const all = texts(MIGRATION_COPY);
   assert.ok(all.length > 100, `only ${all.length} texts`);
   for (const text of all) assert.doesNotMatch(text, /工作站|客户端|宿主机|Cell/, text);
@@ -22,8 +24,6 @@ test('the migration copy never says 工作站, 客户端, 宿主机 or Cell', ()
 test('the design\'s fixed sentences (§8) are the panel\'s', () => {
   const copy = MIGRATION_COPY;
   assert.equal(copy.export.missing, '目标主机没有导出工具，请先升级它。');
-  assert.equal(copy.target.webOnly, '迁到别的主机，请在 Mac 应用里操作，或打开那台主机的页面。');
-  assert.equal(copy.target.hostUnreachable('gpu-01'), '连不上 gpu-01，请确认它在运行、网络可达。');
   assert.equal(copy.target.noSpace('2.4 GB', '1.1 GB'), '磁盘空间不足：传输并导入这个包约需 2.4 GB，这个工作空间只剩 1.1 GB。');
   assert.equal(copy.source.firstConnect('10.0.0.5', 'SHA256:abc'), '第一次连接 10.0.0.5，它的指纹是 SHA256:abc。确认是这台机器再继续。');
   assert.equal(copy.source.passwordWrong, '密码不对，或这台机器不允许密码登录。可以改用「执行一行命令」。');

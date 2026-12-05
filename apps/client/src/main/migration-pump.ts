@@ -35,7 +35,8 @@ export const ENGINE_SOCKETS = (home: string): Record<LocalEngineId, string> => (
 export const PUMP_DELAYS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
 /** The states in which B waits for this Mac's bytes. */
 const ACTIVE = new Set(['transferring', 'waiting-pump', 'reconnecting']);
-const containerId = /^[0-9a-f]{64}$/;
+/** A container as the page names it: docker's full id. */
+export const CONTAINER_ID = /^[0-9a-f]{64}$/;
 const jobId = /^[0-9a-f]{16}$/;
 const shaPattern = /^[0-9a-f]{64}$/;
 const HEAD_BYTES = 65_536;
@@ -123,7 +124,7 @@ export function parseContainers(stdout: string): LocalContainer[] {
     let row: Record<string, unknown>;
     try { row = JSON.parse(line); } catch { continue; }
     const id = row.ID;
-    if (typeof id !== 'string' || !containerId.test(id)) continue;
+    if (typeof id !== 'string' || !CONTAINER_ID.test(id)) continue;
     const name = typeof row.Names === 'string' ? row.Names.split(',')[0] : '';
     const image = typeof row.Image === 'string' ? row.Image : '';
     const labels = typeof row.Labels === 'string' ? row.Labels.split(',') : [];
@@ -274,13 +275,17 @@ export class LocalMigration {
     this.delays = deps.delays ?? PUMP_DELAYS;
   }
 
-  /** `docker ARGS` with the bundled CLI: exit code (null for a signal or a missing CLI), stdout bytes, stderr. */
-  private run(args: string[], timeout = 15_000): Promise<Ran> {
+  /** `docker ARGS` with the bundled CLI, `input` on its stdin: exit code (null for a signal or a missing CLI), stdout bytes, stderr. */
+  private run(args: string[], timeout = 15_000, input?: Buffer): Promise<Ran> {
     return new Promise(resolve => {
-      execFile(this.deps.docker, args, { env: this.env, timeout, maxBuffer: 4 * 1024 * 1024, encoding: 'buffer' }, (error, stdout, stderr) => {
+      const child = execFile(this.deps.docker, args, { env: this.env, timeout, maxBuffer: 4 * 1024 * 1024, encoding: 'buffer' }, (error, stdout, stderr) => {
         const code = error ? (typeof (error as NodeJS.ErrnoException & { code?: unknown }).code === 'number' ? (error as { code: number }).code : null) : 0;
         resolve({ code, stdout: Buffer.from(stdout ?? ''), stderr: Buffer.from(stderr ?? '').toString('utf8') });
       });
+      if (input) {
+        child.stdin?.on('error', () => { /* the command ended first: its exit says why */ });
+        child.stdin?.end(input);
+      }
     });
   }
 
@@ -336,7 +341,7 @@ export class LocalMigration {
       if (container !== undefined || !packagePath(path)) return refuse();
       return { engine, path };
     }
-    if (!ENGINE_IDS.includes(engine as LocalEngineId) || typeof container !== 'string' || !containerId.test(container)) return refuse();
+    if (!ENGINE_IDS.includes(engine as LocalEngineId) || typeof container !== 'string' || !CONTAINER_ID.test(container)) return refuse();
     if (path === undefined ? needPath : !packagePath(path)) return refuse();
     return { engine: engine as LocalEngineId, container, ...(path !== undefined && { path: path as string }) };
   }
@@ -357,6 +362,20 @@ export class LocalMigration {
     if (!found) return { ok: true, packages: [] };
     if (!holdsManifest(await access.reader.head(source.path, HEAD_BYTES))) return failure('not-package');
     return { ok: true, packages: [{ path: source.path, ...found }] };
+  }
+
+  /**
+   * 「把导出工具装进这个容器」: `script` (migration.ts INSTALL_KIT_SCRIPT) in the running `container` of `engine` as its
+   * default user, the kit's plain tar on its stdin; `installed`: the directories it printed (paths in the container).
+   */
+  async installKit(engine: LocalEngineId, container: string, tar: Buffer, script: string): Promise<MigrationResult<{ installed: string[] }>> {
+    const access = await this.access({ engine, container });
+    if ('ok' in access) return access;
+    if (!access.running) return failure('container-stopped');
+    const socket = this.deps.sockets[engine];
+    const answer = await this.run([...this.host(socket), 'exec', '-i', container, 'sh', '-c', script], 60_000, tar);
+    if (answer.code !== 0) return failure('install-failed', this.detail(answer.stderr));
+    return { ok: true, installed: answer.stdout.toString('utf8').split('\n').filter(line => line.startsWith('/') && !/[\0-\x1f]/.test(line)) };
   }
 
   /** How to read `source` now: its container running or stopped (or gone), or this Mac's files. */
@@ -636,7 +655,7 @@ export class LocalMigration {
         this.start(job.id, { engine: 'mac', path: source.path });
         continue;
       }
-      if (typeof source.container !== 'string' || !containerId.test(source.container)) continue;
+      if (typeof source.container !== 'string' || !CONTAINER_ID.test(source.container)) continue;
       const engine = await this.engineOf(source.container);
       if (engine) this.start(job.id, { engine, container: source.container, path: source.path });
     }
