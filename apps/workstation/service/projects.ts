@@ -14,18 +14,19 @@ import { jsonOf, pfHttpError, PfRefusal, settled } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
-// 设置 → Polyforge → 项目 (polyforge#286): the AIHub projects, members and repos each of the host's Cells can see, read
-// and changed through pf only (`whoami`, `projects list|get|create`, `projects members add|set-role|remove`, `projects
-// patch --repos-json`, `users search`), every call naming its Cell with --profile. Unlike the data routes this face is per
-// Cell, not per workspace: a project needs no workspace mapping to be managed. AIHub decides every permission; the host
-// only derives what the page may offer (canManage, canCreate) from `whoami` and the member rows, and words pf's refusals.
+// 设置 → Polyforge → 项目 (polyforge#286): the AIHub projects, members and repos each of the host's Cells can see, read and
+// changed through pf only (`whoami`, `projects list|get|create`, `projects members add|set-role|remove`, `projects
+// patch`, `users search`), every call the pf library's op on its Cell in this process (station-pf.ts pf.cell). Unlike
+// the data routes this face is per Cell, not per workspace: a project needs no workspace mapping to be managed. AIHub
+// decides every permission; the host only derives what the page may offer (canManage, canCreate) from `whoami` and the
+// member rows, and words pf's refusals.
 //
-// A project's repos are its task-repo inventory (AIHub projects.repos: name, url, description): a claim clones each into
-// the work item's capsule as repos/<name>. `pf projects patch <p> --repos-json=-` replaces the whole list with the JSON
-// on its stdin, so a repo change reads the list afresh, changes one entry and writes every entry back as AIHub holds it
-// (descriptions included); a list pf would not write back as it is (it trims a name or an address, and refuses a blank
-// one) is shown read-only with the reason. An edit or a removal names the address the page showed (`was`), a description
-// change the description it showed too: one another client changed since is refused for a refresh, not overwritten.
+// A project's repos are its task-repo inventory (AIHub projects.repos: name, url, description): a claim clones each
+// into the work item's capsule as repos/<name>. `projects patch` replaces the whole list with the one it is handed, so
+// a repo change reads the list afresh, changes one entry and writes every entry back as AIHub holds it (descriptions
+// included); a list pf would not write back as it is (it trims a name or an address, and refuses a blank one) is shown
+// read-only with the reason. An edit or a removal names the address the page showed (`was`), a description change the
+// description it showed too: one another client changed since is refused for a refresh, not overwritten.
 
 const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
@@ -521,10 +522,9 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
   }
 
   /**
-   * The `projects patch --repos-json=-` that makes one repo change: the list as AIHub holds it now (another client's change
-   * since the page read it stays, every description as written), with the one entry added, changed or removed, as JSON on
-   * pf's stdin. An existing entry is the one of its name at the address the page showed. Every refusal here precedes the
-   * write.
+   * The `projects patch` that makes one repo change: the list as AIHub holds it now (another client's change since the
+   * page read it stays, every description as written), with the one entry added, changed or removed. An existing entry is
+   * the one of its name at the address the page showed. Every refusal here precedes the write.
    */
   async function repoPatch(input: RepoWrite, verify: Verify): Promise<ProjectWrite> {
     const got = await read('projects get', input.profile, ctx => projectsGet(ctx, { project: input.project }));

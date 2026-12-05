@@ -8,12 +8,24 @@ import './session-permissions.css';
 
 const permissionLabels = { confirm: '按需确认', workspace: '项目内授权', 'read-only': '只读' } as const;
 type PermissionProfile = keyof typeof permissionLabels;
-// A restricted profile offers only the workspace file tools: no terminal commands, network or files outside the project.
-const permissionDescriptions: Record<PermissionProfile, string> = {
+// Pi's profiles offer only the workspace file tools: no terminal commands, network or files outside the project; 按需确认
+// asks before each write. Claude's 按需确认 is Claude Code's native default mode (adapters/claude.ts `--permission-mode
+// default`), whose native rules ask before an edit, a command or a web request; its restricted profiles have only the
+// workspace file tools, Claude asks before each call of theirs and the host puts it to the user, 允许一次 or 拒绝
+// (adapters/claude.ts approveRequest; the dialogs counted in claude-restricted.test.ts).
+const piDescriptions: Record<PermissionProfile, string> = {
   confirm: '只能访问项目文件，修改需逐项确认；不能运行命令或联网。',
   workspace: '只能访问项目文件，可直接修改；不能运行命令或联网。',
   'read-only': '只能读取项目文件；不能修改、运行命令或联网。',
 };
+const claudeDescriptions: Record<PermissionProfile, string> = {
+  confirm: '可运行命令和联网；改文件、运行命令或联网前先问你（按 Claude 原生规则）。',
+  workspace: '只能访问项目文件，每次读写前先问你；不能运行命令或联网。',
+  'read-only': '只能读取项目文件，每次读取前先问你；不能修改、运行命令或联网。',
+};
+/** What `profile` lets the session do; `harness` is the session view's value: `pi`, else the harness label. */
+const permissionDescription = (profile: PermissionProfile, harness: string) =>
+  (harness === harnessLabel('claude') ? claudeDescriptions : piDescriptions)[profile];
 /**
  * What a session without a profile runs with: the Pi and Claude native defaults run terminal commands unconfirmed and
  * load skills. `harness` is the session view's value: `pi`, else the harness label.
@@ -210,11 +222,11 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
       {value.reason && <p className="session-permission-note">{value.reason}</p>}
       {value.available.map(profile => <button key={profile} type="button" role="menuitemradio" tabIndex={-1}
         aria-label={`${permissionLabels[profile]}${profile === value.active ? '，当前生效' : ''}`}
-        aria-description={permissionDescriptions[profile]} aria-checked={profile === value.requested} onClick={() => {
+        aria-description={permissionDescription(profile, harness)} aria-checked={profile === value.requested} onClick={() => {
           close();
           if (!disabled) void change(profile);
         }}>
-        <span>{permissionLabels[profile]}{profile === value.active && <em>当前生效</em>}<small>{permissionDescriptions[profile]}</small></span>
+        <span>{permissionLabels[profile]}{profile === value.active && <em>当前生效</em>}<small>{permissionDescription(profile, harness)}</small></span>
         {profile === value.requested && <span aria-hidden="true">✓</span>}
       </button>)}
       {stale && <button type="button" role="menuitem" tabIndex={-1} aria-label="恢复原生默认权限"

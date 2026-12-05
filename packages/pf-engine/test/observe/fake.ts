@@ -88,10 +88,39 @@ export interface TestCtx {
   after(fn: () => void | Promise<void>): void;
 }
 
-/** A temp dir removed after the test. */
+const cleanups = new WeakMap<TestCtx, (() => void | Promise<void>)[]>();
+
+/**
+ * Go: t.Cleanup — `fn` runs when the test ends, the last registered first, so a temp directory goes only after the
+ * monitor or observe loop writing into it stopped. node:test runs t.after hooks in registration order (a directory
+ * made first went while its loop still appended events: ENOTEMPTY), so one t.after hook per test unwinds this stack.
+ * Every fn runs; the first failure is rethrown.
+ */
+export function cleanup(t: TestCtx, fn: () => void | Promise<void>): void {
+  let fns = cleanups.get(t);
+  if (fns === undefined) {
+    const stack: (() => void | Promise<void>)[] = [];
+    cleanups.set(t, stack);
+    t.after(async () => {
+      const failures: unknown[] = [];
+      while (stack.length > 0) {
+        try {
+          await stack.pop()!();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length > 0) throw failures[0];
+    });
+    fns = stack;
+  }
+  fns.push(fn);
+}
+
+/** A temp dir removed when the test ends, after everything registered later (cleanup). */
 export function tempDir(t: TestCtx, prefix = 'd3d-observe-'): string {
   const d = mkdtempSync(join(tmpdir(), prefix));
-  t.after(() => rmSync(d, { recursive: true, force: true }));
+  cleanup(t, () => rmSync(d, { recursive: true, force: true }));
   return d;
 }
 
@@ -123,7 +152,7 @@ export async function newTestMonitor(t: TestCtx, h: Handle, mod?: (c: MonitorCfg
   const tm = await buildMonitor(t, h, mod);
   await tm.m.announceStart();
   const loop = tm.m.run();
-  t.after(async () => {
+  cleanup(t, async () => {
     tm.m.requestStop();
     await loop;
     tm.log.close();
@@ -162,7 +191,7 @@ export async function newTickDrivenMonitor(t: TestCtx, clk: FakeClock, poll: num
     },
     link,
   );
-  t.after(() => tm.log.close());
+  cleanup(t, () => tm.log.close());
   return tm;
 }
 

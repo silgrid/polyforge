@@ -119,6 +119,24 @@ docker update --cpus 4 --memory 8g --memory-swap 8g "$station"
 - 在线备份（内置 AIHub 运行中）：`docker exec "$station" pf backup` 只备份数据库，写到 `station/aihub/data/backups/`。之后再复制同目录下的 `git/`。
 - 不要直接复制运行中的 `aihub.db`：数据库开着 WAL，复制出来的文件可能是撕裂的。`snapshots/` 不必备份。
 
+从快照手工恢复（页面说「请按主机文档从快照恢复」或「请按主机文档手工恢复」时；设置页没有恢复按钮）：
+
+- 快照由启动器拍，在 `station/aihub/snapshots/`：升级 Bundle 前拍 `<UTC>-<旧版本>-to-<新版本>`，在 Bundle 切换之外迁移数据前拍 `<UTC>-enable-<版本>`；升级提交或迁移成功后只留最新两份。
+- 恢复也由启动器做，不必先停内置 AIHub：`default` Cell 还有待办或运行中的工单时拒绝；否则停下内置 AIHub，把当前的库移到 `station/aihub/quarantine/<UTC>-before-<快照名>/`（不删除），换回快照。内置 AIHub 原本开着就接着启动（快照比当前版本旧时先迁移），原本关着就保持关。
+
+在服务器上（Linux 主机）：
+
+```bash
+project=pf-station-替换为安装输出的项目名
+station=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station)
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub status
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub restore <快照名>
+```
+
+- 两条命令以 root 执行时先变成主机用户（见「主机用户」），都在 stdout 输出一行状态 JSON。`aihub status` 的 `snapshots` 列出可用快照 `[{name, createdAt, kind, from?, to?}]`（`kind` 为 `upgrade` 或 `enable`），`<快照名>` 填其中一个 `name`；数据库未通过完整性检查时选最新一份。
+- 恢复成功退出 0，输出的就是恢复后的状态：`state` 为 `running`（原本开着）或 `stopped`（原本关着），`quarantine` 里多了 `<UTC>-before-<快照名>`，设置 → AIHub 的卡片也随之显示隔离区那一行。以后随时可用 `aihub status` 再看。
+- 失败退出 1，stderr 最后一行是原因码：`aihub-busy`（前一行是 `{"running":n,"pending":m}`，等这些工单结束再试）；`daemon-idle-unconfirmed`（读不到引擎状态，稍后再试）；`aihub-snapshot-invalid`（没有这份快照或它不完整）；`operation-in-progress`（另一项启停或更新还在进行）；`restart-required`（上一次更新还没恢复完，先重启主机，见「重装、停机与故障」）；`aihub-restore-required`（恢复没做完，内置 AIHub 保持停止，数据保留未动；`station/aihub/restore.json` 记着这次恢复，内置 AIHub 下次启动前，启动器用同一快照把它续完）。
+
 ### 对外访问
 
 设置 → 常规 →「对外访问」把主机接入你自己的 tailnet（Tailscale 的私有网络）。手机装 Tailscale 并登录同一账号后，用 `https://<主机名>.<tailnet>.ts.net` 打开主机，不需要域名、公网端口或自己的证书。
