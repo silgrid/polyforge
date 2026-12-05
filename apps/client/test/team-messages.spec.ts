@@ -792,3 +792,32 @@ for (const width of [1440, 390, 360]) {
     await panel(page).screenshot({ path: testInfo.outputPath(`team-messages-toolbar-${width}.png`) });
   });
 }
+
+/** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */
+async function setVisibility(page: Page, state: 'hidden' | 'visible') {
+  await page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value === 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+}
+
+// CU10 (owner 12-04): a hidden page polls nothing; shown again, it reads at once instead of waiting for the next 15 s.
+test('a hidden page does not read the inbox; shown again, it reads at once', async ({ page }) => {
+  await page.clock.install();
+  await page.reload();
+  await signIn(page);
+  await toggle(page).click();
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
+  const listReads = () => calls.filter(call => call.method === 'GET' && call.path === endpoint).length;
+  await setVisibility(page, 'hidden');
+  const before = listReads();
+  index.find(item => item.id === zhouId)!.unread = 3;
+  await page.clock.fastForward(45_000);
+  await page.waitForTimeout(500);
+  expect(listReads()).toBe(before);
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
+  await setVisibility(page, 'visible');
+  await expect.poll(listReads, { timeout: 3_000 }).toBeGreaterThan(before);
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
+});

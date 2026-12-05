@@ -7,6 +7,7 @@ import { SessionIcon } from './SessionIcon.tsx';
 import { agentLabel, toolStateLabel, toolTitle } from './SessionTools.tsx';
 import { elapsed, fullLog, logLimit, mergeLog } from './session-running.ts';
 import type { LogRange } from './session-running.ts';
+import { usePoll } from './poll.ts';
 import { useNow } from './session-time.ts';
 import { call } from './transport.ts';
 import { WorktreePanel } from './SubagentWorktree.tsx';
@@ -18,34 +19,19 @@ const transcriptPollMs = 3_000;
 const bytes = (count: number) => count < 1024 ? `${count} B` : count < 1024 * 1024 ? `${(count / 1024).toFixed(1)} KiB`
   : `${(count / 1024 / 1024).toFixed(1)} MiB`;
 
-/** Reads `read` now, every `everyMs` while `running`, and once more when it stops running. */
-function usePoll<T>(read: () => Promise<T>, running: boolean, everyMs: number, apply: (value: T) => void) {
+/** Reads `read` now, every `everyMs` while `running` (and the page shows: poll.ts), and once more when it stops running. */
+function useTaskRead<T>(read: () => Promise<T>, running: boolean, everyMs: number, apply: (value: T) => void) {
   const [error, setError] = useState('');
-  const latest = useRef({ read, apply });
-  useLayoutEffect(() => { latest.current = { read, apply }; });
-  useEffect(() => {
-    let live = true;
-    let busy = false;
-    const load = async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        const value = await latest.current.read();
-        if (live) {
-          latest.current.apply(value);
-          setError('');
-        }
-      } catch (failure) {
-        if (live) setError(errorText(failure));
-      } finally { busy = false; }
-    };
-    void load();
-    const timer = running ? setInterval(() => void load(), everyMs) : undefined;
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [running, everyMs]);
+  usePoll(async signal => {
+    try {
+      const value = await read();
+      if (signal.aborted) return;
+      apply(value);
+      setError('');
+    } catch (failure) {
+      if (!signal.aborted) setError(errorText(failure));
+    }
+  }, running ? everyMs : undefined, [running]);
   return error;
 }
 
@@ -81,7 +67,7 @@ function TaskLog({ read, running }: { read: (before?: number) => Promise<Backgro
   const [back, setBack] = useState<'idle' | 'loading' | 'unsupported'>('idle');
   const [backError, setBackError] = useState('');
   const paging = useRef(false);
-  const error = usePoll(() => read(), running, outputPollMs, (next: BackgroundOutput) => setLog(range => mergeLog(range, next)));
+  const error = useTaskRead(() => read(), running, outputPollMs, (next: BackgroundOutput) => setLog(range => mergeLog(range, next)));
   const view = useFollow(log);
   const full = Boolean(log && fullLog(log));
 
@@ -127,7 +113,7 @@ function AgentTranscript({ read, running, onProfile, onTranscript }: {
   onTranscript?: (transcript: BackgroundTranscript) => void;
 }) {
   const [transcript, setTranscript] = useState<BackgroundTranscript>();
-  const error = usePoll(read, running, transcriptPollMs, (next: BackgroundTranscript) => {
+  const error = useTaskRead(read, running, transcriptPollMs, (next: BackgroundTranscript) => {
     setTranscript(next);
     onTranscript?.(next);
     if (next.subagentType) onProfile(next.subagentType);

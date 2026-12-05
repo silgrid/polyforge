@@ -34,6 +34,7 @@ import type { FileReveal, OpenInFiles } from './open-in-files.ts';
 import type { SidebarSide } from './SidebarResize.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from './pane-layout.ts';
+import { usePoll } from './poll.ts';
 import { applyDocumentPreferences, mergePreferences, terminalPreferences } from './shell-preferences.ts';
 import { useHighDpi } from './screen-density.ts';
 import { useClientState, withFileTabs, withFileTree } from './client-state.ts';
@@ -221,7 +222,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const [erasingWorktrees, setErasingWorktrees] = useState<{ id: string; rows: readonly SubagentWorktreeState[] }>();
   const [removeWorktrees, setRemoveWorktrees] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
-  const listPolling = useRef(false);
   const [addPath, setAddPath] = useState<string>();
   const [settingsWorkspace, setSettingsWorkspace] = useState<string>();
   // A host that refused its saved key: Settings → 主机 opens on it with the caret in its key field.
@@ -459,19 +459,14 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     }
   }, [layout, connection?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
+  // The top bar counts what the jobs panel lists as running or waiting for an answer, from one light read: at once, then
+  // every minute while the page is visible.
+  usePoll(async signal => {
     const key = connection?.key;
     if (!key) return;
-    let active = true;
-    // The top bar counts what the jobs panel lists as running or waiting for an answer, from one light read.
-    const read = () => void call(transport, 'runningJobs', { key }).then(
-      count => { if (active) setRunningJobs(count ?? undefined); },
-      () => { if (active) setRunningJobs(undefined); },
-    );
-    read();
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') read(); }, 60_000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [connection?.key, transport, jobsRevision]);
+    const count = await call(transport, 'runningJobs', { key }).catch(() => undefined);
+    if (!signal.aborted) setRunningJobs(count ?? undefined);
+  }, connection?.key ? 60_000 : undefined, [connection?.key, transport, jobsRevision]);
 
   useEffect(() => {
     if (viewport > 760) setMobileNav(false);
@@ -1019,32 +1014,18 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   latestList.current = connection?.list;
   const takeListRef = useRef(takeList);
   takeListRef.current = takeList;
-  useEffect(() => {
+  usePoll(async signal => {
     const key = connection?.key;
     if (!key) return;
-    let active = true;
-    const poll = async () => {
-      if (document.visibilityState !== 'visible' || listPolling.current) return;
-      const revision = request.current;
-      listPolling.current = true;
-      try {
-        const result = await call(transport, 'list', { key });
-        if (!active || request.current !== revision) return;
-        // The list reads again: a refresh's failure (the network, a host restarting) no longer stands.
-        setListError('');
-        if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
-      } catch { /* the next read or a refresh tries again */ }
-      finally { listPolling.current = false; }
-    };
-    const timer = window.setInterval(() => void poll(), listPollMs);
-    const shown = () => { if (document.visibilityState === 'visible') void poll(); };
-    document.addEventListener('visibilitychange', shown);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', shown);
-    };
-  }, [connection?.key, transport]);
+    const revision = request.current;
+    try {
+      const result = await call(transport, 'list', { key });
+      if (signal.aborted || request.current !== revision) return;
+      // The list reads again: a refresh's failure (the network, a host restarting) no longer stands.
+      setListError('');
+      if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
+    } catch { /* the next read or a refresh tries again */ }
+  }, connection?.key ? listPollMs : undefined, [connection?.key, transport], false);
 
   /** Changes one listed session in place (its name, its archive mark, how far it was seen); its open tabs follow. */
   function patchSession(key: string, id: string, change: Partial<Session>) {

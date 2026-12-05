@@ -178,6 +178,40 @@ test('a task\'s drawer shows its command, status, time and log; scrolling back r
   await expect(thread(page).locator(`details[data-tool-key="${key(2)}"]`)).toHaveAttribute('open', '');
 });
 
+/** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */
+async function setVisibility(page: Page, state: 'hidden' | 'visible') {
+  await page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value === 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+}
+
+// CU10 (owner 12-04): a hidden page polls nothing, a running task's log included; shown again, the reads resume at once.
+test('a running task\'s log is not read while the page is hidden; shown again, it is read again', async ({ page, request }) => {
+  await page.clock.install();
+  await openRunning(page);
+  await card(request, 2, 'bg_run', { command: 'npm run build' });
+  const task: Task = { taskId: 'build-1', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now(), toolKey: key(2),
+    detail: 'output' };
+  await seed(request, task, { log: 'line 1 开始\n' });
+  let reads = 0;
+  page.on('request', sent => { if (sent.url().includes('/background/build-1/output')) reads++; });
+  await runningList(page).getByRole('button').click();
+  const log = taskDrawer(page).getByRole('region', { name: '任务日志' });
+  await expect(log).toContainText('line 1 开始');
+  await setVisibility(page, 'hidden');
+  await page.waitForTimeout(300);
+  const before = reads;
+  await page.clock.fastForward(8_000);
+  await page.waitForTimeout(500);
+  expect(reads).toBe(before);
+  await seed(request, task, { log: 'line 2 回来\n' });
+  await setVisibility(page, 'visible');
+  await expect(log).toContainText('line 2 回来');
+  expect(reads).toBeGreaterThan(before);
+});
+
 test('a stop the host refuses says why and leaves the task running', async ({ page, request }) => {
   await openRunning(page);
   const task: Task = { taskId: 'gone', kind: 'bash', label: 'sleep 600', status: 'running', startedAt: Date.now(), detail: 'output' };

@@ -6,6 +6,7 @@ import { isCount, randomUuid, record } from '../shared/wire.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
 import { SidebarResize } from './SidebarResize.tsx';
+import { usePoll } from './poll.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { fetchWithLogin } from './host-login.ts';
 import './team-messages.css';
@@ -389,15 +390,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
   // As the AIHub page does: every 15 s while the page is visible (and at once when it shows again) the list and the
   // open conversation are read again in place; a failed list read keeps what is shown, the next one tries again.
   const [poll, setPoll] = useState(0);
-  useEffect(() => {
-    const tick = () => { if (document.visibilityState === 'visible' && !sendRequest.current) setPoll(value => value + 1); };
-    const timer = window.setInterval(tick, 15_000);
-    document.addEventListener('visibilitychange', tick);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', tick);
-    };
-  }, []);
+  usePoll(() => { if (!sendRequest.current) setPoll(value => value + 1); }, 15_000, [], false);
   useEffect(() => {
     if (!poll) return;
     const controller = new AbortController();
