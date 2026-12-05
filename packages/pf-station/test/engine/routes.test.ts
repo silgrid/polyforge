@@ -185,7 +185,7 @@ test('POST /ops/config: the Host switch and ceiling without a profile, the named
     assert.deepEqual(ownEmpty.json(), { code: 'DAEMON-400', detail: 'ops config requires auto and/or max' });
     const ownBad = await w.call('POST', '/ops/config', user('default'), 'not json');
     assert.equal(ownBad.status, 400);
-    assert.match(ownBad.json().detail, /^decode: /, 'a Cell decodes with decodeChecked');
+    assert.match(ownBad.json().detail, /^body: /, 'a Cell decodes as the Host does (decodeBody: dev.30 M6)');
     const ghost = await w.call('POST', '/ops/config', user('ghost'), '{"max":2}');
     assert.equal(ghost.status, 404);
     assert.equal(ghost.json().code, 'DAEMON-404');
