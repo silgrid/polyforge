@@ -96,7 +96,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple  # noqa: E402
 from pfstep import atomic, jsonout, layout, runner  # noqa: E402
 from pfstep import targetbranch  # noqa: E402
 from pfstep.invoke import Invocation, duration_flag, go_list  # noqa: E402
-from pfstep.gitmerge import gostr  # noqa: E402
+from pfstep import gotext  # noqa: E402
 from pfstep.gitmerge import merge as gm  # noqa: E402
 from pfstep.gitmerge.ctx import Ctx, GoError  # noqa: E402
 from pfstep.gitmerge.git import Git, paths  # noqa: E402
@@ -273,7 +273,7 @@ def read_record(path: str) -> Optional[SyncRecord]:
     except FileNotFoundError:
         return None
     except OSError as err:
-        raise GoError(gostr.os_error("open", path, err)) from None
+        raise GoError(gotext.os_error("open", err, path)) from None
     try:
         d = json.loads(raw.decode("utf-8", "replace"))
         _typed(d, dict, "syncRecord")
@@ -397,7 +397,7 @@ class Sync:
         except FileNotFoundError:
             pass
         except OSError as err:
-            inv.summary = "the sync record %s could not be removed: %s" % (rec.record, gostr.os_error("remove", rec.record, err))
+            inv.summary = "the sync record %s could not be removed: %s" % (rec.record, gotext.os_error("remove", err, rec.record))
             return 2
         merged = ["repos/" + r.name for r in rec.repos if r.after != r.before]
         same = ["repos/" + r.name for r in rec.repos if r.after == r.before]
@@ -528,7 +528,7 @@ class Sync:
             pass
         if head == r.default_head or g.is_ancestor(d, r.default_head, head):
             r.after = head
-            inv.say("repos/%s: HEAD already contains %s (%s)" % (name, r.default_branch, gostr.short(r.default_head)))
+            inv.say("repos/%s: HEAD already contains %s (%s)" % (name, r.default_branch, gotext.short(r.default_head)))
             return
         if g.is_ancestor(d, head, r.default_head):
             # a repo with no commit of the item's: fast-forwarded, never given
@@ -538,11 +538,11 @@ class Sync:
             except GoError as err:
                 raise err.wrap("repos/%s: fast-forwarding to %s" % (name, r.default_branch)) from None
             r.after, r.fast_forwarded = r.default_head, True
-            inv.say("repos/%s: fast-forwarded to %s (%s)" % (name, r.default_branch, gostr.short(r.default_head)))
+            inv.say("repos/%s: fast-forwarded to %s (%s)" % (name, r.default_branch, gotext.short(r.default_head)))
             return
         # the merge attribute override lives for this merge only: the clone
         # is the work item's working clone
-        msg = "Merge %s into %s (sync)" % (r.default_branch, gostr.or_text(r.branch, "HEAD"))
+        msg = "Merge %s into %s (sync)" % (r.default_branch, gotext.or_text(r.branch, "HEAD"))
         try:
             synced = g.keep_attributes(d, lambda: gm.sync(g, d, r.default_branch, r.default_head, conf, msg))
         except GoError as err:
@@ -552,8 +552,8 @@ class Sync:
         if not synced.conflicts:
             r.after = synced.updated
             inv.say("repos/%s: merged %s (%s) as %s; resolved mechanically: %s" % (
-                name, r.default_branch, gostr.short(r.default_head), gostr.short(r.after),
-                gostr.or_text(", ".join(synced.resolved), "nothing")))
+                name, r.default_branch, gotext.short(r.default_head), gotext.short(r.after),
+                gotext.or_text(", ".join(synced.resolved), "nothing")))
             return
         r.conflicts, r.mechanical_blobs = list(synced.conflicts), {}
         for f in synced.resolved:
@@ -563,7 +563,7 @@ class Sync:
                 raise err.wrap("repos/%s: reading the staged resolution of %s" % (name, f)) from None
             r.mechanical_blobs[f] = blob.strip()
         inv.say("repos/%s: merging %s (%s) conflicts in %s — the merge is left in progress" % (
-            name, r.default_branch, gostr.short(r.default_head), ", ".join(synced.conflicts)))
+            name, r.default_branch, gotext.short(r.default_head), ", ".join(synced.conflicts)))
 
     def hold_to_run(self, d: str, r: SyncRepo, branch: str, head: str) -> None:
         """One repo, on a re-entry of the run, held to its record r: the
@@ -577,8 +577,8 @@ class Sync:
         if branch != r.branch:
             raise Refused(
                 "sync refused: %s has %s checked out, not %s, where this sync started — check %s out again in %s, then"
-                " run sync.py again" % (rp, gostr.or_text(branch, "a detached HEAD"), gostr.or_text(r.branch, "a detached HEAD"),
-                                        gostr.or_text(r.branch, r.before), rp))
+                " run sync.py again" % (rp, gotext.or_text(branch, "a detached HEAD"), gotext.or_text(r.branch, "a detached HEAD"),
+                                        gotext.or_text(r.branch, r.before), rp))
         if r.branch != "":
             try:
                 remote = gm.remote_head(g, d, r.branch)
@@ -588,7 +588,7 @@ class Sync:
                 raise Refused(
                     "sync refused: origin's %s (%s) is at %s, not at %s where this sync found it — something pushed to it"
                     " while the sync ran; put it back (delete it when that was none), then run sync.py again" % (
-                        r.branch, rp, gostr.or_text(gostr.short(remote), "none"), gostr.or_text(gostr.short(r.origin), "none")))
+                        r.branch, rp, gotext.or_text(gotext.short(remote), "none"), gotext.or_text(gotext.short(r.origin), "none")))
         if head == r.after and r.after != "":
             return
         if head != r.before:
@@ -598,25 +598,25 @@ class Sync:
                 raise Refused(
                     "sync refused: %s: HEAD %s is neither where the sync started (%s) nor a merge it recorded, and the"
                     " commits since cannot be read (%s) — nothing is reset; run `sync.py --abort` to drop the sync's"
-                    " record, then sync.py again" % (rp, gostr.short(head), gostr.short(r.before), err)) from None
+                    " record, then sync.py again" % (rp, gotext.short(head), gotext.short(r.before), err)) from None
             if work:
                 raise Refused(
                     "sync refused: %s: HEAD %s moved past where the sync started (%s) with commits that are not its merge"
                     " (%s) — work committed on top of the sync's record; sync.py never discards it: run `sync.py"
                     " --abort` to drop the record (the commits stay), then sync.py again" % (
-                        rp, gostr.short(head), gostr.short(r.before), ", ".join(work)))
+                        rp, gotext.short(head), gotext.short(r.before), ", ".join(work)))
             ref = DISCARDED_PREFIX + _nano_stamp()
             try:
                 g.git(d, "update-ref", ref, head)
             except GoError as err:
-                raise err.wrap("%s: keeping %s under %s" % (rp, gostr.short(head), ref)) from None
+                raise err.wrap("%s: keeping %s under %s" % (rp, gotext.short(head), ref)) from None
             try:
                 g.git(d, "reset", "-q", "--hard", r.before)
             except GoError as err:
-                raise err.wrap("%s: resetting the branch to %s" % (rp, gostr.short(r.before))) from None
+                raise err.wrap("%s: resetting the branch to %s" % (rp, gotext.short(r.before))) from None
             r.discarded.append(Discarded(commit=head, ref=ref))
             inv.say("%s: HEAD %s is neither where the sync started (%s) nor a merge it recorded — reset to %s, the commit"
-                    " kept under %s" % (rp, gostr.short(head), gostr.short(r.before), gostr.short(r.before), ref))
+                    " kept under %s" % (rp, gotext.short(head), gotext.short(r.before), gotext.short(r.before), ref))
         # the repo starts over from before
         r.after, r.fast_forwarded = "", False
         r.mechanical = r.conflicts = r.resolved = r.notes = None
@@ -627,7 +627,7 @@ class Sync:
         the default branch's (short names, newest first)."""
         default = r.default_branch or self.base_branch(d)
         out = self.g.git(d, "rev-list", "--no-merges", r.before + ".." + head, "--not", "refs/remotes/origin/" + default)
-        return [gostr.short(c) for c in non_empty_lines(out)]
+        return [gotext.short(c) for c in non_empty_lines(out)]
 
     def abort(self, prior: Optional[SyncRecord]) -> int:
         """``--abort``: every merge the record left in progress aborted, the
@@ -655,7 +655,7 @@ class Sync:
             except FileNotFoundError:
                 pass
             except OSError as err:
-                inv.summary = "the sync record %s could not be removed: %s" % (self.record, gostr.os_error("remove", self.record, err))
+                inv.summary = "the sync record %s could not be removed: %s" % (self.record, gotext.os_error("remove", err, self.record))
                 return 2
             if prior is None:
                 inv.summary = "aborted: no sync in progress, nothing to abort"
@@ -681,8 +681,8 @@ class Sync:
                 mh = gm.in_progress(g, d)
                 if mh != r.default_head:
                     inv.summary = ("repos/%s: the merge of %s (%s) is no longer in progress (MERGE_HEAD %s) — run `sync.py`"
-                                   " again: it starts the sync over" % (r.name, r.default_branch, gostr.short(r.default_head),
-                                                                         gostr.or_text(gostr.short(mh), "absent")))
+                                   " again: it starts the sync over" % (r.name, r.default_branch, gotext.short(r.default_head),
+                                                                         gotext.or_text(gotext.short(mh), "absent")))
                     return 2
                 try:
                     left, faults = self.tree_faults(d, r)
@@ -717,7 +717,7 @@ class Sync:
                     inv.summary = "%s not written: %s" % (self.record, err)
                     return 2
                 inv.say("repos/%s: the resolved merge of %s committed as %s (resolved: %s)" % (
-                    r.name, r.default_branch, gostr.short(after), ", ".join(or_empty(r.resolved))))
+                    r.name, r.default_branch, gotext.short(after), ", ".join(or_empty(r.resolved))))
                 # the committed merge was ONE of the incoming branches
                 # (an epic's own checkout branch, typically): walk the
                 # same pass again over the committed tree — the branches

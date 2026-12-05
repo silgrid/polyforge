@@ -50,7 +50,7 @@ from typing import Any, Dict, List, Mapping, Optional  # noqa: E402
 
 from merge import MergeRepo, _field, read_json, remove_stale  # noqa: E402
 from pfstep import atomic, jsonout, runner  # noqa: E402
-from pfstep.gitmerge import gostr  # noqa: E402
+from pfstep import gotext  # noqa: E402
 from pfstep.gitmerge.ctx import Ctx, GoError  # noqa: E402
 from pfstep.gitmerge.git import Git  # noqa: E402
 from pfstep.integration import PUBLISHED  # noqa: E402
@@ -118,16 +118,16 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
         return inv.usage("--verified: %s" % err)
     details = Details(a.publish, a.verified)
     for i, p in enumerate(entries):
-        name = gostr.trim_text(p.get("name") or "")
+        name = gotext.trim_space(p.get("name") or "")
         if name == "":
             return inv.usage("--publish %s: repos[%d] has no name" % (a.publish, i))
-        if gostr.trim_text(p.get("skipped_reason") or "") != "":
+        if gotext.trim_space(p.get("skipped_reason") or "") != "":
             continue
-        branch = gostr.trim_text(p.get("branch") or "")
+        branch = gotext.trim_space(p.get("branch") or "")
         if branch.startswith("refs/heads/"):
             branch = branch[len("refs/heads/"):]
-        r = MergeRepo(name=name, pr_url=gostr.trim_text(p.get("pr_url") or ""), branch=branch,
-                      published=gostr.trim_text(p.get("head") or ""), head=vheads.get(name, ""),
+        r = MergeRepo(name=name, pr_url=gotext.trim_space(p.get("pr_url") or ""), branch=branch,
+                      published=gotext.trim_space(p.get("head") or ""), head=vheads.get(name, ""),
                       dir=os.path.join(capsule, "repos", name))
         if r.pr_url == "" or r.branch == "" or r.published == "":
             return inv.usage("--publish %s: repos[%d] (%s) needs pr_url, branch and head (or a skipped_reason)" % (a.publish, i, name))
@@ -152,13 +152,13 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
     for r in details.repos:
         if r.published != r.head:
             r.why = ("publish pushed %s, not the verified head %s — the PR moved since verification (sync, verify and"
-                     " publish again)" % (gostr.short(r.published), gostr.short(r.head)))
+                     " publish again)" % (gotext.short(r.published), gotext.short(r.head)))
             moved.append("repos/%s: %s" % (r.name, r.why))
     if moved:
         inv.summary = "nothing recorded — %d PR(s) not at the verified head: %s" % (len(moved), "; ".join(moved))
         return 1
     inv.summary = "%d PR(s) published at the verified heads, awaiting a human review: %s" % (
-        len(details.repos), ", ".join("repos/%s %s" % (r.name, gostr.short(r.head)) for r in details.repos))
+        len(details.repos), ", ".join("repos/%s %s" % (r.name, gotext.short(r.head)) for r in details.repos))
     return 0
 
 

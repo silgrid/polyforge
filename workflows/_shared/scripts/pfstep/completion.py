@@ -10,7 +10,7 @@ import os
 import re
 from typing import Sequence
 
-from . import gostr
+from . import gotext
 from .rerun import UnitState
 from .shellwords import command_word, shell_words
 from .units import KIND_E2E_SUITE, output_lines
@@ -33,7 +33,7 @@ def last_line(lines: Sequence[str]) -> str:
     """The last non-empty output line (the run's own `# pf verify-run:`
     notes skipped)."""
     for ln in reversed(lines):
-        if gostr.trim_space(ln) != "" and not ln.startswith(_OWN_NOTE):
+        if gotext.trim_space(ln) != "" and not ln.startswith(_OWN_NOTE):
             return ln
     return ""
 
@@ -47,9 +47,9 @@ def read_go_harness(repo_dir: str) -> str:
         return ""
     h = ""
     for line in raw.split("\n"):
-        t = gostr.trim_space(line)
+        t = gotext.trim_space(line)
         if t.startswith("go_harness="):
-            h = gostr.clean_rel(gostr.trim_space(t[len("go_harness="):]))
+            h = gotext.clean_rel(gotext.trim_space(t[len("go_harness="):]))
     return h
 
 
@@ -60,7 +60,7 @@ def harness_command(go_harness: str, cmd: str) -> bool:
         return False
     words, simple = shell_words(cmd)
     cw, ci = command_word(words)
-    return simple and cw in ("sh", "bash") and len(words) == ci + 2 and gostr.clean_rel(words[ci + 1]) == go_harness
+    return simple and cw in ("sh", "bash") and len(words) == ci + 2 and gotext.clean_rel(words[ci + 1]) == go_harness
 
 
 def completion_proof(harness: bool, timed_out: bool, log_path: str, units: Sequence[UnitState]) -> str:

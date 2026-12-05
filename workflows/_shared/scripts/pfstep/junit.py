@@ -25,7 +25,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from . import goglob, gostr
+from . import goglob, gotext
 from .engine import ReportDecl
 from .rerun import UnitState
 from .units import KIND_JUNIT, Unit, norm_sig
@@ -70,7 +70,7 @@ def snapshot_report(repo_dir: str, d: ReportDecl) -> Dict[str, Stamp]:
     """Every regular file the declared report path matches inside the
     repository, stamped ({} for an unreadable declaration)."""
     snap: Dict[str, Stamp] = {}
-    if d.format != FORMAT_JUNIT or gostr.clean_rel(d.path) == "":
+    if d.format != FORMAT_JUNIT or gotext.clean_rel(d.path) == "":
         return snap
     try:
         matches = goglob.glob(os.path.join(repo_dir, d.path))
@@ -78,7 +78,7 @@ def snapshot_report(repo_dir: str, d: ReportDecl) -> Dict[str, Stamp]:
         return snap
     for m in matches:
         rel = _rel(repo_dir, m)
-        if gostr.clean_rel(rel) == "":
+        if gotext.clean_rel(rel) == "":
             continue
         try:
             st = os.stat(m)
@@ -115,11 +115,11 @@ def _chardata(e: ET.Element) -> str:
 def junit_signature(message: str, text: str) -> str:
     """A failure's message and the first line of its body, normalized."""
     parts: List[str] = []
-    m = gostr.trim_space(message)
+    m = gotext.trim_space(message)
     if m != "":
         parts.append(m)
     for line in text.split("\n"):
-        line = gostr.trim_space(line)
+        line = gotext.trim_space(line)
         if line != "":
             if not parts or line != parts[0]:
                 parts.append(line)
@@ -175,19 +175,19 @@ def junit_file(repo_dir: str, report_dir: str, file: str) -> str:
     repo, a relative one as written from the repo root or else from the
     report's directory when it exists there, else as written ("" when it
     leaves the repository)."""
-    file = gostr.trim_space(file)
+    file = gotext.trim_space(file)
     if file == "":
         return ""
     if os.path.isabs(file):
-        return gostr.clean_rel(_rel(repo_dir, file))
+        return gotext.clean_rel(_rel(repo_dir, file))
     for base in (repo_dir, report_dir):
         p = os.path.join(base, file)
         if not os.path.exists(p):
             continue
-        c = gostr.clean_rel(_rel(repo_dir, os.path.normpath(p)))
+        c = gotext.clean_rel(_rel(repo_dir, os.path.normpath(p)))
         if c != "":
             return c
-    return gostr.clean_rel(gostr.path_clean(file))
+    return gotext.clean_rel(gotext.path_clean(file))
 
 
 def read_declared_report(repo_dir: str, d: ReportDecl, before: Dict[str, Stamp]) -> Tuple[ReportRead, List[UnitState]]:
@@ -196,15 +196,15 @@ def read_declared_report(repo_dir: str, d: ReportDecl, before: Dict[str, Stamp])
     with the reason on the answer."""
     rd = ReportRead(format=d.format, path=d.path)
     if d.format != FORMAT_JUNIT:
-        rd.note = "the declared report format %s is not one verify-run reads (junit)" % gostr.quote(d.format)
+        rd.note = "the declared report format %s is not one verify-run reads (junit)" % gotext.quote(d.format)
         return rd, []
-    if gostr.clean_rel(d.path) == "":
-        rd.note = "the declared report path %s is not repository-relative" % gostr.quote(d.path)
+    if gotext.clean_rel(d.path) == "":
+        rd.note = "the declared report path %s is not repository-relative" % gotext.quote(d.path)
         return rd, []
     try:
         goglob.glob(os.path.join(repo_dir, d.path))
     except goglob.BadPattern as err:
-        rd.note = "the declared report path %s is not a valid glob: %s" % (gostr.quote(d.path), err)
+        rd.note = "the declared report path %s is not a valid glob: %s" % (gotext.quote(d.path), err)
         return rd, []
     fresh: List[str] = []
     unchanged = 0

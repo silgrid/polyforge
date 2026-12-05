@@ -6,7 +6,7 @@ fetched."""
 from typing import List, Tuple
 
 from .git import Git
-from .gostr import short
+from ..gotext import short
 from .merge import merged_from
 
 
