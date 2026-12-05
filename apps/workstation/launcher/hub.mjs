@@ -7,10 +7,10 @@
 // switch's snapshot (CONTRACT §I1.22 obligation 2, 附录 C1).
 //
 // dev.31 (polyforge#286, the built-in AIHub's recovery and lifecycle): restore from a snapshot with a precheck that
-// tells "refused, nothing moved" from "half swapped"; delete (data and snapshots move into one quarantine entry, a new
-// empty store for the same administrator: `pf aihub init --user-id`); purge (quarantine entries renamed into trash/ and
-// removed in the background, a killed removal finished at the next start); the running.json marker and `pf aihub
-// check` after a start that did not end cleanly; the 401 reissue policy (keyVerdict); unique aside names (asideName).
+// tells a refusal before anything moved apart from a half swap; delete (data and snapshots move into one quarantine
+// entry, a new empty store for the same administrator: `pf aihub init --user-id`); purge (quarantine entries renamed
+// into trash/ and removed in the background, a killed removal finished at the next start); the running.json marker and
+// `pf aihub check` after a start that did not end cleanly; the 401 reissue policy (keyVerdict); unique aside names.
 import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, openSync, rmSync } from 'node:fs';
 import { appendFile, chmod, lstat, mkdir, open, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
