@@ -395,10 +395,17 @@
 @media (hover: none) { .shell-filter-toggle:not(:focus-visible):not([aria-expanded='true']) { opacity: 1; } }
 /* A finger's targets (44 px, plan-android §2.4) on a phone's touch screen. The top bar and the tab headers are 85% of
    their old height there (owner 2026-12-03): the bar 48 → 41 px, its buttons 44 → 37, the session tab bar and every
-   side panel's header 42 → 36 (session-panes.css shrinks the tab bar's buttons); the safe areas stay outside them. */
+   side panel's header 42 → 36 (session-panes.css shrinks the tab bar's buttons); the safe areas stay outside them.
+   owner 2026-12-05: the drawer's rows 44 → 36 — a two-line row (a workspace, a session) as tall as its content with half
+   its padding, the blank around a group's dividing line halved; the type keeps its size, a row its whole width. */
 @media (max-width: 700px) and (pointer: coarse) {
   .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 44px; height: 37px; }
   .shell-station-menu summary { min-height: 37px; }
-  .shell-rail .shell-button, .shell-station-popover .shell-button { min-height: 44px; }
+  .shell-station-popover .shell-button { min-height: 44px; }
+  .shell-rail .shell-button { min-height: 36px; }
+  .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 2px; }
+  .shell-rail-links { padding-bottom: 4px; margin-bottom: 3px; }
+  .shell-rail :is(.shell-general-group, .shell-directory-section) { margin-top: 4px; padding-top: 1px; }
+  .shell-rail-footer { padding-top: 3px; }
   .app-shell { --shell-toolbar-height: 41px; --shell-tabs-height: 36px; }
 }
