@@ -343,7 +343,7 @@ export async function runWorkflowsShow(cli: CliContext, fs: FlagSet, args: strin
  * are lane-relative (dir is empty).
  */
 export async function workflowsShowPublic(cli: CliContext, ref: VersionRef): Promise<ShowDoc> {
-  const { root } = await hostLanes(cli);
+  const { root } = await hostLanes(cli, 'workflows show');
   const pv = await readPublicVersion(await hubFor(cli), ref);
   return withStaged(ref.name, pv.files, async (dir) => {
     const doc = await workflowsShow({
@@ -358,6 +358,8 @@ export async function workflowsShowPublic(cli: CliContext, ref: VersionRef): Pro
     });
     const rel = (p: string): string => (p === dir ? '' : p.startsWith(dir + '/') ? p.slice(dir.length + 1) : p);
     doc.dir = '';
+    doc.workflows_dir = root;
+    doc.shared = join(root, SharedDir);
     for (const e of doc.errors) e.file = rel(e.file);
     for (const st of doc.steps) {
       st.definition.file = rel(st.definition.file);

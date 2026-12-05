@@ -318,6 +318,15 @@ one: [workflow contract](reference/workflow-contract.md#user-lanes)).
 Authoring a custom bundle is
 [bundles: the bundle-authoring chapter](bundles.md).
 
+A bundle can also be shared through AIHub's workflow registry: the name
+and its versions live in AIHub (a public workflow — its name global, its
+versions immutable, only its original publisher adds one), the choice
+lives in the project (an install of one version), the pin lives on the
+work item (the version it binds, frozen at its first claim), and the run
+happens on whichever host claims it, which fetches the pinned version by
+its content hash. The built-in lanes stay in the host Bundle: a host runs
+its own ([bundles: publishing and installing](bundles.md#publishing-and-installing-a-workflow)).
+
 polyforge#228 adds no new concept (`none`): the pi build's worker reuses the
 daemon-owned step agent directory (`agents/worker.md` plus the embedded
 `extensions/subagent`), the existing bundle format and the subagent tool's

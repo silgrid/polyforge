@@ -2933,6 +2933,38 @@ preview rides the host's own address.
 Rolling back to dev.30: its host answers `/preview/` with 404 and its page
 has no 「预览」; nothing else needs a step.
 
+## v0.3.0, pf publishes, clones and installs public workflows (polyforge#286, dev.31)
+
+`pf workflows` gains the AIHub workflow registry's subcommands. `publish
+<lane-dir>` judges a lane the way a claiming host will and uploads it as a
+public workflow's next version (a new name takes no `--base`, a new version
+names the newest one it was reviewed against); `clone <name>[@vN] --as
+<new-name> --out <dir>` writes a built-in lane or a public version as a new
+workflow of yours and prints the publish that creates it; `install
+<name>[@vN] --project <p>` makes a version choosable by the project's new
+work items, upgrades it, and re-pins the project's unclaimed work items
+unless `--no-repin`; `uninstall` and `delete` take an install or a
+workflow away. Clone and install refuse access looser than the default
+unless `--yes`. The listing reads AIHub only when asked: `--public` adds
+the public catalog, `--project <p>` the project's installs with their newer
+versions; `show <name>@vN` reads a public version. Without these the
+listing's output is unchanged. The routing skill's new `workflow` verb
+routes these intents (17 routing verbs). The commands reference has the
+flags and refusals.
+
+On an AIHub that predates the registry — or one whose store lacks the
+v0.3.1 schema — every registry subcommand is refused `HTTP-404: this AIHub
+does not support public workflows (its version is too old)`, and the
+listing's `--public`/`--project` put that sentence in `registry_reason`;
+nothing else changes. Upgrade the AIHub first (server before client).
+
+Rolling back to dev.30 needs nothing for pf: these subcommands write no
+host file of their own. A clone is an ordinary lane directory, which dev.30
+reads like any user lane under `.polyforge/workflows/`; a staging directory
+an interrupted clone leaves (`_pf-clone-*`) is skipped by every lane set,
+dev.30's included. A dev.30 pf has no registry subcommand and its routing
+skill no `workflow` verb.
+
 ## v0.3.0, a lane step declares what its tools may touch (`access`); dev.30 refuses a lane that does (polyforge#286, dev.31)
 
 A step and a lane's `defaults` take a new optional key, `access`, with three
