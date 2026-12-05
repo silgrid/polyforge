@@ -2677,3 +2677,27 @@ removes none.
 
 Rolling back to dev.29 needs nothing: no stored shape or SQL changed. dev.29's
 deploy.sh prunes without asking and knows neither new flag.
+
+## v0.3.0, the AIHub keeps the fleet's live summary in memory and filters work-item lists by mine (polyforge#286, dev.31)
+
+The AIHub accepts an optional `live` summary on the machine heartbeat (each
+job the host runs: its step, round, harness, model, throttling and open
+question, plus the host's slots) and answers every heartbeat with
+`telemetry_version: 1`. It keeps the last summary of each machine in memory
+only, marks it stale after 120 s and forgets it after the machines' stale
+threshold (5 minutes by default); a restarted AIHub starts empty and the next
+heartbeats refill it within a minute. `GET /api/v1/fleet/live` reads it,
+filtered by the projects the caller may read: a global admin's unscoped key
+also sees each machine's operator, slots and drain, every other key only the
+machines running a work item it may read. The work-item lists take
+`mine=reported|assigned|ran|any` and echo the value they applied as `mine`;
+summary rows now carry `reporter`, `assignee`, `session_machine` and
+`session_started_at`.
+
+Nothing is stored and there is no `deploy/sql` change. A new AIHub with an
+older host: the host sends no `live`, so its machine is missing from the live
+view while its heartbeat works as before. An older AIHub with a new host: the
+heartbeat answer carries no `telemetry_version`, so the host sends no `live`;
+the older AIHub ignores `mine=` and answers no `mine`, and a client that
+asked for `mine` refuses such an answer rather than show the unfiltered list.
+Rolling back needs nothing: no data to migrate or undo.
