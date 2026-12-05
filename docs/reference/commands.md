@@ -2635,7 +2635,8 @@ backoff restarts at 1 s on the new model, and the last candidate keeps
 retrying on its own ladder, never spending the list (polyforge#286
 dev.30; the one rule a task follows too). The classification is configurable on the Host (polyforge#51):
 the `[daemon] transient_error_patterns` and `model_error_patterns` lists
-hold additional RE2 regexes, judged after the allowance/auth row (which
+hold additional plain texts, each matched as a case-insensitive
+substring, judged after the allowance/auth row (which
 also covers the bare 402 and `payment required`) and before the other
 built-in rows, on an exited dispatch's text and on a live error turn
 alike — never on the driver's own error; no added pattern can pull an

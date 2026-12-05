@@ -5,7 +5,7 @@ import { randomUuid, record } from '../shared/wire.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
-import { fetchWithLogin } from './host-login.ts';
+import { HostError, hostJson, outcomeUnknown } from './host-login.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import './team-messages.css';
 
@@ -56,16 +56,6 @@ type Props = {
   workspaceRevision?: number;
 };
 
-/** A refusal the workstation answered with; `status` tells a deleted or forbidden group from other failures. */
-class RequestFailure extends Error {
-  readonly status: number;
-
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
-
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const optionalString = (value: unknown) => value === undefined || typeof value === 'string';
 const isContact = (value: unknown): value is Contact => nonempty(record(value).id) && typeof record(value).name === 'string';
@@ -95,39 +85,10 @@ const at = (path: string, params: Params) => `${path}?${new URLSearchParams(para
 
 /**
  * A GET, or a write. A write the workstation marks `outcomeUnknown` (or that got no readable answer) may have taken
- * effect: CommandOutcomeUnknown. Any other refusal wrote nothing. A GET that got no readable answer says so in Chinese.
+ * effect (outcomeUnknown); any other refusal wrote nothing. A refusal's `status` tells a deleted or forbidden group.
  */
-async function request(url: string, signal: AbortSignal, write?: { method: 'POST' | 'DELETE'; body?: unknown; requestId?: string }) {
-  let response: Response;
-  let body: Record<string, unknown>;
-  let answered = false;
-  try {
-    response = await fetchWithLogin(url, {
-      method: write?.method ?? 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-      signal, timeoutMs: 30_000,
-      ...(write && {
-        headers: { ...(write.body !== undefined ? { 'content-type': 'application/json' } : {}),
-          ...(write.requestId ? { 'idempotency-key': write.requestId } : {}) },
-        ...(write.body !== undefined ? { body: JSON.stringify(write.body) } : {}),
-      }),
-    });
-    answered = true;
-    body = record(await response.json().catch(error => {
-      if (response.ok) throw error;
-      return undefined;
-    }));
-  } catch (cause) {
-    if (write) throw new CommandOutcomeUnknown('没有收到可确认的回执。', { cause });
-    if (signal.aborted) throw cause;
-    throw new Error(answered ? '主机返回了无效的响应。' : '无法连接主机，请稍后重试。', { cause });
-  }
-  const error = nonempty(body.error) ? body.error : `团队消息请求失败（HTTP ${response.status}）。`;
-  if (write && (body.outcomeUnknown === true || response.status === 408 || (response.status >= 500 && !nonempty(body.error)))) {
-    throw new CommandOutcomeUnknown(error);
-  }
-  if (!response.ok) throw new RequestFailure(error, response.status);
-  return body;
-}
+const request = (url: string, signal: AbortSignal, write?: { method: 'POST' | 'DELETE'; body?: unknown; requestId?: string }) =>
+  hostJson(url, { signal, timeoutMs: 30_000, ...(write && { method: write.method, body: write.body, requestId: write.requestId }) });
 
 async function readListing(params: Params, signal: AbortSignal): Promise<Listing> {
   // The workstation omits projects when the Cell's projects cannot be read at all.
@@ -152,28 +113,15 @@ async function readThread(params: Params, id: string, signal: AbortSignal): Prom
 
 /** Marks a conversation the owner opened as read up to the sequence it showed; returns the server's remaining unread count. */
 async function markRead(params: Params, id: string, seq: number, signal: AbortSignal): Promise<number> {
-  const response = await fetchWithLogin(at(`${endpoint}/${encodeURIComponent(id)}/read`, params), {
-    method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-    signal, timeoutMs: 30_000,
-    headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seq }),
-  });
-  const { unread } = record(await response.json().catch(() => undefined));
-  if (!response.ok || !isCount(unread)) throw new Error('主机未能标记会话已读。');
+  const { unread } = await hostJson(at(`${endpoint}/${encodeURIComponent(id)}/read`, params),
+    { method: 'POST', body: { seq }, signal, timeoutMs: 30_000 });
+  if (!isCount(unread)) throw new Error('主机未能标记会话已读。');
   return unread;
 }
 
 /** Sends to a contact (`to`) or into a group (`conversation`). */
 async function postMessage(params: Params, target: { to: string } | { conversation: string }, text: string, signal: AbortSignal) {
-  let answer: Record<string, unknown>;
-  try {
-    answer = await request(at(endpoint, params), signal, { method: 'POST', body: { ...target, text }, requestId: randomUuid() });
-  } catch (error) {
-    if (error instanceof CommandOutcomeUnknown && error.message === '没有收到可确认的回执。') {
-      throw new CommandOutcomeUnknown('没有收到可确认的发送回执。', { cause: error });
-    }
-    throw error;
-  }
-  const { message, conversationId } = answer;
+  const { message, conversationId } = await request(at(endpoint, params), signal, { method: 'POST', body: { ...target, text }, requestId: randomUuid() });
   if (!isMessage(message) || !message.mine || message.text !== text || !nonempty(conversationId)) {
     throw new CommandOutcomeUnknown('主机返回的发送回执不完整。');
   }
@@ -276,10 +224,10 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
       onCreated(conversation, closed.current);
     } catch (error) {
       if (!closed.current) {
-        setState(error instanceof CommandOutcomeUnknown
+        setState(outcomeUnknown(error)
           ? { error: '无法确认是否已建群，请关闭后刷新核对，勿重复建群。', detail: errorText(error), unknown: true }
           : { error: errorText(error) });
-      } else if (error instanceof CommandOutcomeUnknown) unknown();
+      } else if (outcomeUnknown(error)) unknown();
       else toast(`建群「${title}」出错：${errorText(error)}`, { tone: 'error' });
     }
   }
@@ -491,7 +439,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
       finishVerification();
     }).catch(error => {
       if (controller.signal.aborted) return;
-      if (group !== undefined && error instanceof RequestFailure && (error.status === 404 || error.status === 403)) dropGroup(id, group);
+      if (group !== undefined && error instanceof HostError && (error.status === 404 || error.status === 403)) dropGroup(id, group);
       else setDetailResult({ id, token: refresh, error: errorText(error) });
     });
     return () => controller.abort();
@@ -553,7 +501,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
       });
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (kind === 'group' && id && error instanceof RequestFailure && (error.status === 404 || error.status === 403)) {
+      if (kind === 'group' && id && error instanceof HostError && (error.status === 404 || error.status === 403)) {
         setAttempts(current => {
           const next = new Map(current);
           next.delete(key);
@@ -563,7 +511,7 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
         return;
       }
       setAttempts(current => withEntry(current, key, {
-        phase: error instanceof CommandOutcomeUnknown ? 'unknown' : 'rejected', error: errorText(error),
+        phase: outcomeUnknown(error) ? 'unknown' : 'rejected', error: errorText(error),
       }));
     } finally {
       if (sendRequest.current === controller) sendRequest.current = undefined;
@@ -581,11 +529,11 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
       if (closed.current || removalShown.current?.id !== groupId) toast(`已删除群「${row.name}」。`);
       dropGroup(groupId, row.name, `已删除群「${row.name}」。`);
     } catch (error) {
-      if (error instanceof RequestFailure && error.status === 404) {
+      if (error instanceof HostError && error.status === 404) {
         dropGroup(groupId, row.name, `群「${row.name}」已被删除，已从列表移除。`);
         return;
       }
-      const failure = error instanceof CommandOutcomeUnknown
+      const failure = outcomeUnknown(error)
         ? { error: '无法确认是否已删群，请刷新核对。', detail: errorText(error) } : { error: errorText(error) };
       if (!closed.current && removalShown.current?.id === groupId) setRemoval({ id: groupId, phase: 'failed', ...failure });
       else toast(`删除群「${row.name}」出错：${failure.error}`, { tone: 'error' });
