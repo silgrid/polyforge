@@ -15,8 +15,8 @@ package test
 //     flag registrations (internal/aihub, `pf aihub` hands its arguments
 //     to it) — the Go check's package-wide literal allowance, made over
 //     the TS tree;
-//   - StatusJob's fields: the generated contract type
-//     (packages/pf-core/src/contract/gen/cli.ts);
+//   - StatusJob's fields: the contract type
+//     (packages/pf-core/src/contract/cli.ts);
 //   - the extensions index: command.ts's extensionPoints.
 //
 // The page bars themselves are unchanged: every `pf <verb>` and `--flag` a
@@ -638,8 +638,8 @@ func TestHelpExtensionsIndexesTheExtendingSubsections(t *testing.T) {
 }
 
 // statusJobSource is where StatusJob's wire fields are declared for the TS
-// pf (generated from conformance/schema).
-const statusJobSource = "packages/pf-core/src/contract/gen/cli.ts"
+// pf (hand-maintained since dev.30).
+const statusJobSource = "packages/pf-core/src/contract/cli.ts"
 
 // statusJobFields answers the JSON field names of the StatusJob type.
 func statusJobFields(t *testing.T) map[string]bool {

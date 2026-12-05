@@ -9,7 +9,7 @@
 //   - GET /jobs/{wi}/overrides is a read any caller may make, a step or task agent included (as Go's GET).
 // No route here gives a step agent an AIHub credential: the hub calls run on the Cell's own client.
 
-import type { Router } from '../routes/index.ts';
+import type { Route, Router } from '../routes/index.ts';
 import { answerRoute } from './answer.ts';
 import type { JobsDeps } from './deps.ts';
 import { overrideViewRoute, overrideWriteRoute } from './overrides.ts';
@@ -93,26 +93,19 @@ export {
   wrapRoute,
 } from './routes.ts';
 
-/** The job routes' eight Cell rows (uds-routes.json; Go daemon.go routes() registrations). */
-export const JOBS_ROUTES = Object.freeze([
-  { method: 'POST', path: '/jobs/{wi}/answer' },
-  { method: 'POST', path: '/jobs/{wi}/claim' },
-  { method: 'POST', path: '/jobs/{wi}/adopt' },
-  { method: 'POST', path: '/jobs/{wi}/resume-paused' },
-  { method: 'POST', path: '/jobs/{wi}/pause' },
-  { method: 'POST', path: '/jobs/{wi}/wrap' },
-  { method: 'GET', path: '/jobs/{wi}/overrides' },
-  { method: 'POST', path: '/jobs/{wi}/overrides' },
-] as const);
+/** The job routes' eight Cell rows (Go daemon.go routes() registrations). */
+export const JOBS_ROUTES: readonly Route<JobsDeps>[] = Object.freeze([
+  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/answer', handler: answerRoute },
+  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/claim', handler: claimRoute },
+  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/adopt', handler: adoptRoute },
+  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/resume-paused', handler: resumePausedRoute },
+  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/pause', handler: pauseRoute },
+  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/wrap', handler: wrapRoute },
+  { scope: 'cell', method: 'GET', path: '/jobs/{wi}/overrides', handler: overrideViewRoute },
+  { scope: 'cell', method: 'POST', path: '/jobs/{wi}/overrides', handler: overrideWriteRoute },
+]);
 
-/** Attaches the eight job rows (JOBS_ROUTES) at the Cell layer. */
+/** Attaches the eight job rows (JOBS_ROUTES). */
 export function registerJobs(router: Pick<Router, 'registerRoute'>, deps: JobsDeps): void {
-  router.registerRoute('POST', '/jobs/{wi}/answer', 'cell', answerRoute(deps));
-  router.registerRoute('POST', '/jobs/{wi}/claim', 'cell', claimRoute(deps));
-  router.registerRoute('POST', '/jobs/{wi}/adopt', 'cell', adoptRoute(deps));
-  router.registerRoute('POST', '/jobs/{wi}/resume-paused', 'cell', resumePausedRoute(deps));
-  router.registerRoute('POST', '/jobs/{wi}/pause', 'cell', pauseRoute(deps));
-  router.registerRoute('POST', '/jobs/{wi}/wrap', 'cell', wrapRoute(deps));
-  router.registerRoute('GET', '/jobs/{wi}/overrides', 'cell', overrideViewRoute(deps));
-  router.registerRoute('POST', '/jobs/{wi}/overrides', 'cell', overrideWriteRoute(deps));
+  for (const r of JOBS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }

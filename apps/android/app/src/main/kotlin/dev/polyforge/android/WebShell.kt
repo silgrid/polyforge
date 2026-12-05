@@ -1,6 +1,9 @@
 package dev.polyforge.android
 
 import android.annotation.SuppressLint
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
@@ -8,12 +11,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.HttpAuthHandler
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -26,6 +31,8 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -58,6 +65,14 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
         fun openExternal(url: String)
         fun renderGoneTooOften()
+        /** M-BRIDGE: saveFile's and share's ends in the shell (the hint with 「打开」, the share sheet, a permission). */
+        val saveUi: Saves.Ui
+        /** The page's host switcher (owner 12-05 「乙」): the saved hosts (HostSwitch.list). */
+        fun listHosts(): org.json.JSONArray
+        /** Switches to saved host `id` (a login first; the page stays on a failure); `reply` exactly once, on the main thread. */
+        fun switchHost(id: String, reply: (org.json.JSONObject) -> Unit)
+        /** Back to the app's own host list (adding a host is done there). */
+        fun openHostList()
     }
 
     val container = FrameLayout(activity)
@@ -81,6 +96,11 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     private var docGen = -1
     private var docSeq = 0
     private val version = BuildConfig.VERSION_NAME
+    /** M-BRIDGE: ArrayBuffer messages from the page; without them the shim offers no saveFile or share. */
+    private val binary = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)
+    private val saves = Saves(activity, events.saveUi)
+    /** The last touch on the page lifting (MotionEvent.eventTime, uptime): readClipboard's ClipboardGate. */
+    private var lastTouchUp = 0L
     /** 407s answered for the current page load (a wrong credential must not loop). */
     private var proxyAuths = 0
     private var mainFrameError = false
@@ -99,7 +119,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
 
     init { create() }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun create() {
         view = WebView(activity).apply {
             settings.javaScriptEnabled = true
@@ -117,6 +137,10 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
             settings.userAgentString = WebSettings.getDefaultUserAgent(activity) + " PolyforgeAndroid/" + version
             webViewClient = Client()
             webChromeClient = Chrome()
+            setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) lastTouchUp = e.eventTime; false }
+            // M-BRIDGE: an <a download> the page did not hand to saveFile (an older host page; the page itself never
+            // navigates to one) — the page reads it back itself through the shim, so its login and its way to the host apply.
+            setDownloadListener { url, _, disposition, mime, _ -> fallbackDownload(url, disposition, mime) }
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         container.addView(view, ViewGroup.LayoutParams(-1, -1))
@@ -133,8 +157,10 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         }
         WebViewCompat.addWebMessageListener(view, Bridge.OBJECT, setOf(origin)) { _, message, sourceOrigin, isMainFrame, replyProxy ->
             if (!isMainFrame || Origins.origin(sourceOrigin.toString()) != activeOrigin) return@addWebMessageListener
+            if (message.type == WebMessageCompat.TYPE_ARRAY_BUFFER) { saves.bytes(message.arrayBuffer); return@addWebMessageListener }
             when (val m = Bridge.parse(message.data)) {
                 Bridge.Message.Hello -> {
+                    saves.reset()
                     pageProxy = replyProxy; backTaken = false
                     // A second document for the same navigation is the page's own (location.reload after an update, the
                     // boot guard's 「重新加载」): a navigation of its own, so the loading screen covers it too.
@@ -145,19 +171,27 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
                 }
                 Bridge.Message.OnBack -> { pageProxy = replyProxy; backTaken = true; Log.i(TAG, "page took the back button"); events.pageScript() }
                 is Bridge.Message.Back -> backWaiters.remove(m.id)?.complete(m.handled)
-                is Bridge.Message.Call -> {
+                is Bridge.Message.Call -> if (m.method == "clipboard") {
+                    replyProxy.postMessage(Bridge.reply(m.id, readClipboard()))
+                } else if (m.method == "hosts") {
+                    replyProxy.postMessage(Bridge.reply(m.id, events.listHosts()))
+                } else {
                     Log.i(TAG, "page asked for reauth")
                     var answered = false
                     events.reauth { ok ->
                         if (!answered) { answered = true; main.post { replyProxy.postMessage(Bridge.reply(m.id, ok)) } }
                     }
                 }
+                is Bridge.Message.Begin -> saves.begin(m) { result -> replyProxy.postMessage(Bridge.reply(m.id, result)) }
+                is Bridge.Message.End -> saves.end(m)
+                is Bridge.Message.Switch -> events.switchHost(m.host) { result -> replyProxy.postMessage(Bridge.reply(m.id, result)) }
+                Bridge.Message.HostList -> events.openHostList()
                 is Bridge.Message.Theme -> events.theme(m.value)
                 Bridge.Message.Retry -> events.retryConnection()
                 null -> Unit
             }
         }
-        script = WebViewCompat.addDocumentStartJavaScript(view, Bridge.shim(version), setOf(origin))
+        script = WebViewCompat.addDocumentStartJavaScript(view, Bridge.shim(version, binary), setOf(origin))
         listenerOrigin = origin
     }
 
@@ -197,6 +231,36 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
 
     /** Ends the load in flight (network change: a tunnel on the old path would hang until the WebView gives up). */
     fun stopLoading() { navLog("stop", view.url); view.stopLoading() }
+
+    /** readClipboard: the clipboard's text, only right after a touch on the page (the tap on 「粘贴」), else null. */
+    private fun readClipboard(): org.json.JSONObject? {
+        if (!ClipboardGate.allowed(SystemClock.uptimeMillis(), lastTouchUp)) { Log.i(TAG, "clipboard read refused: no touch just before"); return null }
+        val clip = (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+        val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(activity) else null
+        Log.i(TAG, "clipboard read for the page (${text?.length ?: 0} chars)")
+        return ClipboardGate.value(text)
+    }
+
+    /**
+     * The DownloadListener (an <a download> the page did not hand to saveFile: an older host page). A host route goes
+     * back to the page, which reads it with its own login (Bridge.SAVE_FUNCTION); a data: URL is decoded here; a blob:
+     * one cannot be read by anyone (the page's Content-Security-Policy keeps fetch to 'self'); anything else stays out.
+     * The page's own file name is gone here (no download attribute): the reply's Content-Disposition, else the type's.
+     */
+    private fun fallbackDownload(url: String, disposition: String?, mime: String?) {
+        val name = if (disposition.isNullOrBlank()) "" else URLUtil.guessFileName(url, disposition, mime)
+        val data = DataUrls.decode(url)
+        when {
+            data != null -> { Log.i(TAG, "download of a data: URL saved natively"); saves.saveBytes(name, data.first.ifEmpty { mime.orEmpty() }, data.second) }
+            Origins.hostRoute(activeOrigin, url) && binary -> {
+                Log.i(TAG, "download handed back to the page: ${pathOf(url)}")
+                view.evaluateJavascript(Bridge.saveCall(url, name, mime.orEmpty()), null)
+            }
+            Origins.hostRoute(activeOrigin, url) -> events.saveUi.saveFailed("手机上的 WebView 不支持在 App 里保存文件，请更新「Android System WebView」。")
+            url.startsWith("blob:") -> events.saveUi.saveFailed("这个文件要在新版主机页面里保存：请把主机更新到 0.3.0-dev.30 或更新版本。")
+            else -> { Log.i(TAG, "download kept out of the app: ${pathOf(url)}"); events.saveUi.saveFailed("这个下载无法在 App 里保存。") }
+        }
+    }
 
     /** No host page any more (its host was removed or revoked). */
     fun unload() {
@@ -317,6 +381,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
             while (crashes.isNotEmpty() && now - crashes.first() > 60_000) crashes.removeFirst()
             container.removeView(view)
             view.destroy()
+            saves.reset()
             create()
             val origin = activeOrigin
             if (crashes.size > 3) { events.renderGoneTooOften(); return true }
