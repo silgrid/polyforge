@@ -123,6 +123,6 @@ func TestPF101ForensicsSkillRuleContract(t *testing.T) {
 		t.Fatalf("docs/upgrade.md: %v", err)
 	}
 	if !strings.Contains(string(upgrade), "## v0.2.3, the forensics standing rule") {
-		t.Errorf("docs/upgrade.md lacks the appended forensics-rule section (append-only; the w254 pin moves in the same commit)")
+		t.Errorf("docs/upgrade.md lacks the appended forensics-rule section (append-only: a section appended at the file's end)")
 	}
 }

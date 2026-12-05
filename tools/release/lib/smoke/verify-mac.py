@@ -64,7 +64,8 @@ def client_build_checks(out_dir, package_json):
     # port without credentials (main/workstation-url.ts isTailscaleLoginPage).
     for needle in ('HOST_PAGE_PERMISSIONS = ["clipboard-sanitized-write", "clipboard-read"]', 'https://github.com/login/device',
                    # dev.27 (IMGUPD): the old-channel banner and its homePageUrl entry are gone from the allowlist.
-                   'url === releasesUrl || url === githubDeviceUrl || isTailscaleLoginPage(url)) void electron.shell.openExternal(url)',
+                   # dev.30 (TAIL1): 「下载安卓 App」 opens the Android download page, matched exactly (androidDownloadUrl).
+                   'url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url)) void electron.shell.openExternal(url)',
                    'tailscaleLoginHost = "login.tailscale.com"',
                    'url.protocol === "https:" && url.hostname === tailscaleLoginHost && !url.port && !url.username && !url.password'):
         need(needle in main, f'main has {needle!r}')
