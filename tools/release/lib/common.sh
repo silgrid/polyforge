@@ -174,15 +174,11 @@ stage_kinds() {
 stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }   # stages_kind MODE KIND
 builds_images() { [[ $1 == image || $1 == full ]]; }              # B, host images, Caddy, installer: last-full.env
 in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }              # in_plan MODE STEP
-# mac_base_dir VERSION: the Mac export (export-base.mjs: base.json + base.tar.zst) of the host image VERSION built,
-# archived by the mac step of image/full runs up to dev.30. Since MACSPLIT (dev.31) no run writes it (the app carries no
-# image; an app run pairs with the channel's live base/arm64, live_mac_base): its one reader, preflight's
-# mac_archive_ok, goes with RELTOOLS, and this helper with it.
-mac_base_dir() { printf '%s/image/%s/arm64\n' "$ARTIFACTS" "$1"; }
 # live_mac_base ROOT CHANNEL: the arm64 host image an app run's Mac app pairs with (MACSPLIT: the image is the channel's
 # base/arm64, which the app downloads): the live base/arm64 pointer of a pf-channel root (the mirror), verified with
 # PUBKEY (key id DEV_KEY_ID, channel, kind base, platform linux/arm64); prints {version, level, imageId, stage0}
-# (stage0 absent = 1) as one JSON line, the shape of W/mac-base.json.
+# (stage0 absent = 1) as one JSON line, the shape of W/mac-base.json. Callers: the mac step (app) and preflight (app,
+# with P = the checkout's apps/).
 live_mac_base() {
   local pointer=$1/dl/channels/$2/base/arm64/manifest.json payload
   [[ -f $pointer ]] || { echo "$pointer 不存在：频道 $2 还没有 arm64 base（先发一次 image 或 full）" >&2; return 1; }
@@ -238,7 +234,7 @@ step_title() {   # step_title STEP [MODE]
     images) echo '无种子主机镜像（两个架构）：FROM B + stage 0（stage0 2），门禁 test-in-image.sh --host（真 dev key，8 道含本地测试频道首启），Env 对比，amd64 导出 zstd' ;;
     caddy) echo 'Caddy 镜像：zstd docker save 存档（不可变），核对镜像 ID 与来源 digest' ;;
     installer) echo 'Linux 主机安装包：package-installer.sh --base --caddy --caddy-source --channel' ;;
-    mac) echo 'Mac 包（只带镜像，首启联网下载 Bundle）：image/full 用本次 arm64 镜像 export-base 并存档，app 用上次镜像发布的存档；package:mac、verify-mac、test:desktop、交付目录' ;;
+    mac) echo 'Mac 包（不带主机镜像：首次启动从频道下载 base/arm64，再联网下载 Bundle）：配对的 arm64 base 在 image/full 是本次 images 的导出，在 app 是频道上线的 base/arm64（验签）；package:mac、verify-mac、test:desktop、交付目录' ;;
     smoke-local) echo 'smoke-local：安装包里的 http/https/http-remote、aihub（本地频道装本版本 Bundle）、upgrade、rollback-broken、legacy-adopt（dev.25 起点）、revert，对外访问 e2e（amd64，本地测试频道）' ;;
     ssh-e2e) echo 'SSH e2e：DinD 真装主机（本次安装器与镜像，本地频道装本版本 Bundle）与自动安装 Docker' ;;
     drill) echo 'arm64 演练（QEMU）：dev.25 镜像的卷被本版本镜像接管（从本地测试频道取 Bundle），离线 revert 后 dev.25 镜像照常启动' ;;
@@ -633,6 +629,29 @@ site_only_guard() {
   bad=$(cd "$cw/upload" && find files/site -mindepth 1 ! -type f ! -type d)
   [[ -z $bad ]] || { echo "只发主页：upload/ 里有非普通文件：$bad" >&2; return 1; }
 }
+# vm_helpers_current STATUS_JSON: the VM's pf-channel and pf-channel-ssh (a `pf-channel status --json`) are the kit's
+# bytes (preflight's vm_ready, publish-vm). Otherwise names the ones that differ and the remedy: an older pf-channel
+# refuses what this kit stages (dev.31: the base/arm64 series), so the first release after a kit change reinstalls them.
+vm_helpers_current() {
+  local h vm kit bad=''
+  for h in pf-channel pf-channel-ssh; do
+    vm=$(jq -r --arg h "$h" '.helpers[$h] // "无"' "$1" 2> /dev/null) kit=$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)
+    [[ $vm == "$kit" ]] || bad+="${bad:+、}$h（VM ${vm:0:12}，kit ${kit:0:12}）"
+  done
+  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel 与 pf-channel-ssh（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
+}
+# vm_room STATUS_JSON UPLOAD_DIR: the VM (a `pf-channel status --json`) has room for UPLOAD_DIR: disk_free_bytes >= 2 x
+# its bytes + 1 GiB (plan v1 §4.2: the upload lands in incoming/, promote links it into place; the margin keeps the
+# ledger, pointers/ and Caddy's logs writable). Says what is missing otherwise.
+vm_room() {
+  local free size need
+  free=$(jq -er '.disk_free_bytes | select(type == "number" and . >= 0)' "$1" 2> /dev/null) ||
+    { echo "VM 的 status 没有可用的 disk_free_bytes（没有这个字段：VM 上的 pf-channel 比 kit 旧，先跑 vm/provision.sh；-1：VM 读不了磁盘）" >&2; return 1; }
+  size=$(find "$2" -type f -printf '%s\n' | awk '{ s += $1 } END { printf "%d\n", s }')
+  need=$((2 * size + 1024 * 1024 * 1024))
+  (( free >= need )) ||
+    { echo "VM 剩余 $free B，本次上传 $size B，需要 ≥ 2×上传量＋1 GiB = $need B：先 prune-vm 修剪或扩容 VM 磁盘" >&2; return 1; }
+}
 # status_problems STATUS_JSON CHANNEL: files whose bytes differ from the ledger, unledgered or unknown files.
 status_problems() {
   jq -r --arg c "$2" '.channels[$c] // {files:{}} | ((.files | to_entries[] | select(.value.mismatch or .value.unledgered)
@@ -690,6 +709,17 @@ android_snapshot() {
   (cd "$src" && tar --exclude=./build --exclude=./app/build --exclude=./.gradle --exclude=./.kotlin --exclude=./local.properties \
     --exclude=__pycache__ -cf - .) | tar -xf - -C "$dest" || return 1
   for f in tsbridge.aar licenses-go.json; do cp "$src/build/tsbridge/$f" "$dest/build/tsbridge/$f" || return 1; done
+}
+# arm64_runs IMAGE: an arm64 container of IMAGE (local; preflight passes the recorded arm64 host image) runs `uname -m`
+# and says aarch64, i.e. the Docker host emulates arm64 for the images, drill and export steps (A2: binfmt's
+# qemu-aarch64 registration is lost when that host reboots; dev.29's release stalled on it). Says how to fix it.
+arm64_runs() {
+  local got
+  docker rm -f "${PFX}arm64-probe" > /dev/null 2>&1 || true
+  got=$(docker run --rm --name "${PFX}arm64-probe" --network none --platform linux/arm64 --entrypoint uname "$1" -m 2>&1)
+  [[ $got == aarch64 ]] && return 0
+  echo "arm64 容器里 uname -m 是「${got:-空}」，应为 aarch64：Docker 宿主没有注册 binfmt 的 qemu-aarch64（宿主重启后会丢）。重新注册：docker run --privileged --rm tonistiigi/binfmt --install arm64，再重跑 preflight" >&2
+  return 1
 }
 builder_name() { printf 'pf286-%s-builder\n' "$TAG"; }   # this run's docker-container builder (removed by its step)
 # key_id PUBKEY NAME: the envelope key id <name>-<16 hex of sha256(SPKI DER)> (envelope.mjs keyIdFor).
