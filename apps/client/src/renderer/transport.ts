@@ -8,7 +8,7 @@ export function workstationTransport(makeApi: ConstructorParameters<typeof Works
     for (const listener of listeners) listener(packet);
   });
   return {
-    call: (action, input) => workstation.call(action, input) as Promise<Reply<never>>,
+    call: (action, input, signal) => workstation.call(action, input, signal) as Promise<Reply<never>>,
     harnessInstallations: (key, signal, harness, action) => workstation.harnessInstallations(key, signal, harness, action),
     setHarnessRegistry: (key, signal, registry) => workstation.setHarnessRegistry(key, signal, registry),
     workspaceDeletePlan: (key, signal, path) => workstation.workspaceDeletePlan(key, signal, path),
@@ -19,10 +19,11 @@ export function workstationTransport(makeApi: ConstructorParameters<typeof Works
   };
 }
 
-export async function call<A extends Action>(transport: Transport, action: A, input: Input<A>) {
+/** `signal`: a read that stops when it aborts (Transport.call). */
+export async function call<A extends Action>(transport: Transport, action: A, input: Input<A>, signal?: AbortSignal) {
   let result;
   try {
-    result = await transport.call(action, input);
+    result = await transport.call(action, input, signal);
   } catch (failure) {
     if (action === 'send' || action === 'answer' || action === 'stop') {
       throw new CommandOutcomeUnknown('命令结果未知，请查看会话状态。', { cause: failure });
