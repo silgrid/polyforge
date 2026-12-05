@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { selectWord, station, supported } from './workspace-shell-station.ts';
 import type { Station } from './workspace-shell-station.ts';
 
-test('Shell starts a terminal in HOME when shown; tabs run side by side and keep running while hidden or another session is selected', async ({ page }, info) => {
+test('the terminal panel starts a terminal in HOME when shown; tabs run side by side and keep running while hidden or another session is selected', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   try {
@@ -163,7 +163,12 @@ test('an update asks before it closes the running terminals; closing the last ta
     await page.locator('nav button[aria-haspopup="dialog"]').click();
     const version = page.getByRole('dialog', { name: 'Bundle 版本' });
     await expect(version.getByRole('status')).toHaveText('可更新到 0.3.0-dev.20');
-    await version.getByRole('button', { name: '更新', exact: true }).click();
+    // 「更新到 X」 asks first (K6), then the running terminals are named.
+    const update = async () => {
+      await version.getByRole('button', { name: '更新到 0.3.0-dev.20', exact: true }).click();
+      await version.getByRole('button', { name: '确认更新', exact: true }).click();
+    };
+    await update();
     await expect(version.getByRole('alert')).toHaveText('有 1 个终端在运行，更新会关闭它们。');
     await page.screenshot({ path: info.outputPath('update-confirm.png') });
     // 取消 leaves them running and starts nothing.
@@ -173,20 +178,20 @@ test('an update asks before it closes the running terminals; closing the last ta
     expect(f.requests.filter(([action]) => action === 'DELETE')).toEqual([]);
     await expect(f.status).toHaveText('已连接');
 
-    await version.getByRole('button', { name: '更新', exact: true }).click();
+    await update();
     await version.getByRole('button', { name: '关闭终端并更新', exact: true }).click();
     // The host closed them before the update began.
     await expect.poll(updates).toEqual([0]);
     expect(f.requests.filter(([action]) => action === 'GET' || action === 'DELETE').map(([action]) => action)).toEqual(['GET', 'GET', 'DELETE', 'GET']);
     await expect(f.status).toHaveText('主机更新前已关闭终端。');
     await expect(f.tab(1).locator('.workspace-shell-dot')).toHaveAttribute('data-status', 'exited');
-    // Nothing runs any more: the next update starts at once.
-    await version.getByRole('button', { name: '更新', exact: true }).click();
+    // Nothing runs any more: the next update starts once confirmed.
+    await update();
     await expect.poll(updates).toEqual([0, 0]);
     await expect(version.getByRole('alert')).toHaveCount(0);
     await page.keyboard.press('Escape');
 
-    // The last tab closed: no terminal starts by itself, even when Shell is shown again.
+    // The last tab closed: no terminal starts by itself, even when the panel is shown again.
     await f.shell.getByRole('button', { name: '关闭终端 1（结束其中的进程）' }).click();
     await expect(f.shell.getByRole('tab')).toHaveCount(0);
     await f.shell.getByRole('button', { name: '关闭终端栏' }).click();
@@ -203,7 +208,7 @@ test('an update asks before it closes the running terminals; closing the last ta
 
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
-test('the cursor shows and blinks under the page\'s CSP, and comes back when Shell is shown again', async ({ page }, info) => {
+test('the cursor shows and blinks under the page\'s CSP, and comes back when the panel is shown again', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   try {
