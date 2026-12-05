@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import { api, encodeLine, go, GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { base as baseName } from '@polyforge/pf-core/gostd';
-import { ContractVersion, SourceWorkspace } from '@polyforge/pf-core/workflow';
+import { ContractVersion, contractErrorText, SourceWorkspace } from '@polyforge/pf-core/workflow';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { checkReportJSON, workflowsCheck, type CheckReport } from './check.ts';
 import { emitJSON, goAbs, isDir, laneFiles, onlyFlags, S, stringFlag, type JudgedLane } from './common.ts';
@@ -118,7 +118,7 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
   if (derived !== null) {
     const p = derivedFromProblem(derived);
     if (p !== null) blockers.push(p);
-    else if (requested !== 0) blockers.push('a derivation record goes with a new workflow only (--base 0)');
+    else if (requested !== 0) blockers.push('a derivation record goes with a new workflow only (no --base)');
   }
 
   const hub = await hubFor(cli);
@@ -248,6 +248,7 @@ export function reviewText(plan: PublishPlan): string {
       b += `  script ${r.path} sha256 ${r.sha256} (${refs === '' ? 'referenced by no step' : refs})\n`;
     } else b += `  key ${r.path} = ${r.value}\n`;
   }
+  for (const e of plan.validate.lanes[0]?.errors ?? []) b += `  ${'error'.padEnd(7)} ${contractErrorText(e)}\n`;
   for (const f of plan.check.lanes[0]?.errors ?? []) b += `  ${f.severity.padEnd(7)} ${f.code} ${f.message}\n`;
   b += plan.exists ? `diff against v${plan.latest}: ${plan.diff.length} file(s)\n` : `files: ${plan.diff.length}\n`;
   for (const d of plan.diff) {

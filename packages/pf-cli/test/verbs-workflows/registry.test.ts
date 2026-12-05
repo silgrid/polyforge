@@ -45,6 +45,7 @@ test('publish: a lane that does not load, or that check finds an error in, is re
   let r = await pf(b, ['workflows', 'publish', broken]);
   assert.equal(r.code, 1, r.stderr);
   assert.match(r.stdout, /blocked: the lane does not load: WFC-/);
+  assert.match(r.stdout, /\n  error   WFC-[0-9]+ .*workflow\.yaml/, 'each contract error is printed');
   assert.match(r.stderr, /^pf: workflows publish: refused — 1 reason\(s\) above\n$/);
   const unbudgeted = writeLane(join(b.dir, 'src'), 'nobudget', { ...laneFiles('nobudget'), 'workflow.yaml': 'contract: 1\nname: nobudget\ndescription: d\nsteps:\n  - id: work\n' });
   r = await pf(b, ['workflows', 'publish', unbudgeted]);
