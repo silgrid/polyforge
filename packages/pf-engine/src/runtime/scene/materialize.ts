@@ -1,9 +1,11 @@
 // materialize.ts — Go: internal/polyforge/runtime/materialize.go (polyforge#286 dev.29 D1f): the F7 lane — the
 // bundle copy into a freshly cloned capsule:
 //
-//   - the full bundle tree lands under workflows/<bundle>/ — the lane the work item's lane set resolved, a built-in
-//     lane or its workspace's user lane alike; the built-in shared tree (workflows/_shared/) lands beside it, less
-//     its scripts' own unit tests (sharedTestsDir);
+//   - the full bundle tree lands under workflows/<bundle>/ — the lane the work item's pin names (dev.31 REG-HOST: a
+//     built-in lane of this host's Bundle, a public workflow version by content hash, a workspace's user lane), or
+//     the one its lane set resolves when it has no pin; the built-in shared tree (workflows/_shared/) lands beside
+//     it, less its scripts' own unit tests (sharedTestsDir); a re-claim whose snapshot differs from the capsule's
+//     records the change in artifacts/handoff.md (host.laneChanged);
 //   - every step's definition, rendered by the one definition render the driver reads it through, lands under
 //     workflows/_rendered/<step>.md;
 //   - the completion marker sync/materialized.json records the pinned bundle identity, the workflow contract
@@ -23,9 +25,10 @@ import { DirWorkflows } from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, decode, go, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
 import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import {
-  CodeUnknownKey, ContractVersion, SharedDir, asLoadError, contentHash, foreignSnapshot, lanePresent, load, loadLane,
-  renderDefinition, type ForeignSnapshot, type Step,
+  CodeUnknownKey, ContractVersion, SharedDir, SourcePublic, asLoadError, contentHash, foreignSnapshot, laneDirHash,
+  lanePresent, load, loadLane, renderDefinition, type ForeignSnapshot, type Step,
 } from '@polyforge/pf-core/workflow';
+import type { api } from '@polyforge/pf-core/contract';
 import { nowStamp, type JobCore, type RuntimeCore, type laneStage } from '../state/index.ts';
 import { logf, removeAll, SkipDir, walk } from './goutil.ts';
 import { compareGo, mkdirAllAsync, readFileAsync } from '@polyforge/pf-core/gostd';
@@ -46,7 +49,7 @@ interface materializeMarkerRecord {
   bundle_name: string;
   /** the workflow contract version the snapshot targets */
   contract: number | bigint;
-  /** workflow.SourceBuiltin or workflow.SourceWorkspace */
+  /** workflow.SourceBuiltin, SourceWorkspace or SourcePublic */
   source: string;
   content_hash: string;
   /** every materialized file's capsule-relative slash path, sorted */
@@ -100,8 +103,11 @@ export async function materializeBundle(r: RuntimeCore, host: SceneHost, j: JobC
   }
   let stage = j.lane;
   if (stage === null || stage.bundle !== j.bundleName) {
+    // a journal replay: the claim answer's pin (the capsule chain's snapshot serves a public one that hashes to it)
+    const pin = j.item?.lane_pin ?? null;
     try {
-      stage = await stageLane(host, j.project, j.bundleName);
+      if (pin === null) await host.refreshInstalls(j.project);
+      stage = await stageLane(host, j.project, j.bundleName, pin, j.capsuleDir);
     } catch (err) {
       throw new WrappedError(`runtime: ${j.wi}: `, err);
     }
@@ -117,8 +123,11 @@ export async function materializeBundle(r: RuntimeCore, host: SceneHost, j: JobC
     await writeMaterializeMarker(j, Number(kept.contract), stage.source);
     return;
   }
+  const before = snapshotHash(laneDir);
   for (const tree of [j.bundleName, SharedDir, renderedDir]) await removeAll(path.join(workflowsDir, tree));
   await writeTo(stage, workflowsDir);
+  const after = snapshotHash(laneDir);
+  if (before !== '' && after !== '' && before !== after) await host.laneChanged(j, stage.source, before, after);
   const { lane, errors } = loadLane(laneDir, stage.source, path.join(workflowsDir, SharedDir));
   const lerr = asLoadError(laneDir, errors);
   if (lerr !== null) throw new WrappedError(`runtime: ${j.wi}: the lane snapshot does not load: `, lerr);
@@ -181,6 +190,16 @@ async function writeMaterializeMarker(j: JobCore, contract: number, source: stri
   await writeAsync(path.join(j.capsuleDir, RelMaterializeMarker), Buffer.from(blob), 0o444);
 }
 
+/** snapshotHash: the content hash of the lane snapshot at laneDir ("" when there is none or it is unreadable). */
+function snapshotHash(laneDir: string): string {
+  if (!lanePresent(path.dirname(laneDir), path.basename(laneDir))) return '';
+  try {
+    return laneDirHash(laneDir);
+  } catch {
+    return '';
+  }
+}
+
 /** regularFiles answers every regular file under dir as a slash path relative to base. */
 async function regularFiles(base: string, dir: string): Promise<string[]> {
   const out: string[] = [];
@@ -193,16 +212,16 @@ async function regularFiles(base: string, dir: string): Promise<string[]> {
 }
 
 /**
- * stageLane reads the lane bundle project's lane set resolves and the set's built-in shared tree, less the shared
- * tree's sharedTestsDir; a name the set does not carry is the WFC-123 refusal (host.bundleNotInstalled, the text
- * Go's LaneMissingDetail answers over the same set).
+ * stageLane reads the work item's lane — its pin's, else the one project's lane set resolves (host.resolveLane) —
+ * and the set's built-in shared tree, less the shared tree's sharedTestsDir; a lane this host cannot carry is the
+ * WFC-123 refusal (host.bundleNotInstalled, the text Go's LaneMissingDetail answers over the same set).
  */
-export async function stageLane(host: SceneHost, project: string, bundle: string): Promise<laneStage> {
+export async function stageLane(host: SceneHost, project: string, bundle: string, pin: api.LanePin | null = null, capsuleDir = ''): Promise<laneStage> {
+  const res = await host.resolveLane(project, bundle, pin, capsuleDir);
+  if (res === null) throw host.bundleNotInstalled(project, bundle, pin) ?? new Error(`lane ${bundle} is not in the lane set`);
   const set = host.laneSet(project);
-  const { dir, source, ok } = set.resolve(bundle);
-  if (!ok) throw host.bundleNotInstalled(project, bundle) ?? new Error(`lane ${bundle} is not in the lane set`);
-  const st: laneStage = { bundle, source, files: new Map() };
-  for (const [tree, base] of [[bundle, dir], [SharedDir, path.join(set.builtin, SharedDir)]] as const) {
+  const st: laneStage = { bundle, source: res.source, files: new Map(), pin: res.pin, backfill: res.backfill };
+  for (const [tree, base] of [[bundle, res.dir], [SharedDir, path.join(set.builtin, SharedDir)]] as const) {
     if (!(await dirExists(base))) continue;
     await walk(base, async (p, info, werr) => {
       if (werr !== null) throw werr;
@@ -225,18 +244,28 @@ export async function writeTo(st: laneStage, workflowsDir: string): Promise<void
 }
 
 /**
- * Runtime.stageCheckedLane is Start's pre-claim lane check: checkBundle, then the lane read into memory and judged
- * by the one loader in a scratch directory. null when bundle is "" or no workflows dir is configured; a refusal
+ * Runtime.stageCheckedLane is Start's pre-claim lane check: checkBundle, then the lane of the pin (none: the lane
+ * set's, installs read fresh) read into memory and judged by the one loader in a scratch directory, and a public
+ * version's unconfirmed looser access keys noted (laneStage.unconfirmed). null when bundle is "" or no workflows dir is configured; a refusal
  * rejects DAEMON-414 (nothing is claimed).
  */
-export async function stageCheckedLane(r: RuntimeCore, host: SceneHost, wi: string, project: string, bundle: string): Promise<laneStage | null> {
-  await host.checkBundle(wi, project, bundle);
+export async function stageCheckedLane(
+  r: RuntimeCore,
+  host: SceneHost,
+  wi: string,
+  project: string,
+  bundle: string,
+  pin: api.LanePin | null = null,
+): Promise<laneStage | null> {
+  // a work item with no pin resolves by name over the project's installs as they stand now
+  if (pin === null && bundle !== '' && bundle !== SharedDir) await host.refreshInstalls(project);
+  await host.checkBundle(wi, project, bundle, pin);
   if (bundle === '' || (r.cfg.workflowsDir ?? '') === '') return null;
   const refuse = (err: unknown): PfError => new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
     `the workflow bundle of ${wi} refused the claim before it was made (the work item stays queued): ${errorText(err)}`, undefined, { cause: err });
   let st: laneStage;
   try {
-    st = await stageLane(host, project, bundle);
+    st = await stageLane(host, project, bundle, pin);
   } catch (err) {
     throw refuse(err);
   }
@@ -252,10 +281,12 @@ export async function stageCheckedLane(r: RuntimeCore, host: SceneHost, wi: stri
     } catch (err) {
       throw refuse(err);
     }
-    if (!lanePresent(scratch, bundle)) throw refuse(host.bundleNotInstalled(project, bundle));
-    const { errors } = loadLane(path.join(scratch, bundle), st.source, path.join(scratch, SharedDir));
+    if (!lanePresent(scratch, bundle)) throw refuse(host.bundleNotInstalled(project, bundle, pin));
+    const { lane, errors } = loadLane(path.join(scratch, bundle), st.source, path.join(scratch, SharedDir));
     const lerr = asLoadError(path.join(scratch, bundle), errors);
     if (lerr !== null) throw refuse(new WrappedError(`workflow bundle ${bundle} refused: `, lerr));
+    // OD-AM15: a public version's looser access keys this host has not confirmed (the claim ends blocked on them)
+    if (st.source === SourcePublic && st.pin?.hash) st.unconfirmed = await host.unconfirmed(lane!, st.pin.hash);
     return st;
   } finally {
     await removeAll(scratch).catch(() => {});
