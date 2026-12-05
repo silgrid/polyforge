@@ -73,6 +73,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    `settings.json` 和凭据从来不在其中；主机自带的 skill（`polyforge`、`output-format`、`import-v02`、`export-v02`，`excluded` 里的 `bundle-skill`）、指到别处的链接（`skill-link`）也不带。记下选中的 `id`，原样使用。
 
    external 模式另外讲 `externalWorkItems.items`：本机做过、还没完成的团队工单（slug、状态、lane、当前步、是否已暂停）。问用户要不要交给新主机续跑。
+   `externalWorkItems.hubQueried` 为 `false` 时告诉用户：团队 AIHub 的工单列表没读到或没读全（stderr 的 `[export-v02]` 行写了原因），这份清单可能不全，导入时会再查一次团队 AIHub。
 4. **停住工单**：只在两种情况下做——local 模式选了 `capsules`；或者 external 模式下用户同意交给新主机。
    1. `pf ops auto off`（裸机上这会停掉整台机器的自动领取，包括这个 daemon 服务的其他工作空间：先告诉用户）
    2. `pf --json ops status`：`jobs[]` 里 `status` 不是 `paused`/`done`/`end_pending` 的，逐个 `pf pause <work_item_id>`。

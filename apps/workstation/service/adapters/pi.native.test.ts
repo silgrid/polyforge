@@ -143,7 +143,7 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
   const id = randomUUID();
   const events: Wire[] = [];
   const exits: (Error | undefined)[] = [];
-  const start = () => pi.start({ id, cwd, stateDir, onEvent: event => events.push(event), onExit: error => exits.push(error) });
+  const start = () => pi.start({ id, cwd, stateDir, access: undefined, onEvent: event => events.push(event), onExit: error => exits.push(error) });
   const eventAfter = (from: number, type: string) => until(() => events.slice(from).find(event => event.type === type));
   assert.equal(await pi.available(), true);
   runtime = await start();
@@ -397,7 +397,7 @@ test('Pi CLI RPC: a rewind continues the same native session from before an earl
   let exited = Promise.withResolvers<void>();
   const start = () => {
     exited = Promise.withResolvers<void>();
-    return pi.start({ id, cwd, stateDir, onEvent: event => events.push(event), onExit: () => exited.resolve() });
+    return pi.start({ id, cwd, stateDir, access: undefined, onEvent: event => events.push(event), onExit: () => exited.resolve() });
   };
   const settled = (from: number) => until(() => events.slice(from).find(event => event.type === 'prompt_done'));
   runtime = await start();
@@ -498,7 +498,7 @@ async function extensionHome(t: TestContext, reply: (n: number, chunk: Chunk, bo
     const stateDir = join(root, 'state', randomUUID());
     await mkdir(stateDir, { recursive: true });
     const id = randomUUID();
-    const runtime = await createPiAdapter(undefined, extensions).start({ id, cwd, stateDir,
+    const runtime = await createPiAdapter(undefined, extensions).start({ id, cwd, stateDir, access: undefined,
       onEvent: event => events.push(event), onExit: error => exits.push(error) });
     runtimes.push(runtime);
     await runtime.prompt(prompt);
@@ -709,7 +709,7 @@ test('Pi CLI RPC: a native session carries the host\'s session rules in its syst
   await mkdir(stateDir);
   // The station's native launch, without the Bundle extensions: the rules do not depend on them.
   const none = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'enabled' as const }) };
-  runtime = await createPiAdapter(undefined, none).start({ id: randomUUID(), cwd, stateDir, onEvent: event => events.push(event),
+  runtime = await createPiAdapter(undefined, none).start({ id: randomUUID(), cwd, stateDir, access: undefined, onEvent: event => events.push(event),
     onExit: exited.resolve });
   const systemOf = (request: Wire) => (request.messages as Wire[]).filter(message => message.role === 'system' || message.role === 'developer')
     .map(message => text(message)).join('\n');

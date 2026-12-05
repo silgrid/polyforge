@@ -83,10 +83,11 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { cellStepEnv, commandEnv, recallSnapshot, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
+import { cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
+import { liveJob, type LiveRow } from './live.ts';
 
 /** protocol.JobNeedsInput: the presentation status of a running job holding a pending question. */
 const JobNeedsInput = 'needs_input';
@@ -507,6 +508,8 @@ export class CellEngine implements Cell {
       loadFile: () => host.loadFile(this.profile),
       crossCellConflict: (plan) => host.crossCellConflict(this.profile, plan),
       reportUserLanes: () => void this.reportUserLanes(),
+      liveJobs: () => this.liveJobs(),
+      liveSlots: () => this.liveSlots(),
       startQueries: () => {
         if (this.#queryLoop === null && !this.runCtl.signal.aborted) this.#queryLoop = queryLoop(this.jobsCell, this.runCtl.signal).catch(() => {});
       },
@@ -549,6 +552,9 @@ export class CellEngine implements Cell {
       params: inp.params ?? null,
       interrupted: interruptedFromCause(inp.interruptedCause ?? ''),
       stepEnded: inp.stepEnded ?? null,
+      // FLEET (dev.31): every dispatch end sums its transcripts' tokens into the local dispatch_ended event — the
+      // hand-off header's reading, so a completed dispatch's two numbers are one
+      dispatchUsage: (step, n) => handoffUsage(this.stepCell.locateTranscript, capsuleDir, step, n),
       claudeConfigDir: claudeConfigDir(),
       log: this.obs.events(),
       link: this.sup.link(wi),
@@ -910,10 +916,28 @@ export class CellEngine implements Cell {
 
   /** Go statusJobs: the jobs[] bookkeeping and the running-slot count. */
   async statusJobs(): Promise<[cli.StatusJob[], number]> {
+    const [rows, running] = await this.#jobRows();
+    return [rows.map((r) => r.status), running];
+  }
+
+  /** The heartbeat's live jobs (FLEET, dev.31): GET /status's rows projected (live.ts), no state of their own. */
+  async liveJobs(): Promise<api.MachineLiveJob[]> {
+    const [rows] = await this.#jobRows();
+    return rows.map(liveJob);
+  }
+
+  /** The heartbeat's live slots: GET /status's queue (max, running, pending) and this Cell's tasks (limit, running). */
+  async liveSlots(): Promise<api.MachineLiveSlots> {
+    const t = await this.tasks.summarize();
+    return { max: this.q.maxConcurrent(), busy: this.occupiedSlots().size, pending: this.q.lenPending(), tasks_max: t.limit, tasks_busy: t.running };
+  }
+
+  /** statusJobs' rows: each job's /status row with the execution.json reading and the dispatch it came from. */
+  async #jobRows(): Promise<[LiveRow[], number]> {
     const now = this.host.now();
     const faces = await execFaces(this.jobsCell, now);
     const activity = await this.obs.activities();
-    const jobs: cli.StatusJob[] = [];
+    const jobs: LiveRow[] = [];
     let running = 0;
     for (const ji of this.facade.list()) {
       if (ji.state !== StatePaused && !this.verifyQ.queuedFor(ji.workItem) && !ji.awaitingOwner) running++;
@@ -954,7 +978,7 @@ export class CellEngine implements Cell {
         }
         if (act.context) sj.context = act.context;
       }
-      jobs.push(sj);
+      jobs.push({ status: sj, face: face ?? null, act: act ?? null });
     }
     return [jobs, running];
   }

@@ -138,6 +138,8 @@ export interface StartConfig {
   /** Archives the dispatch the previous derivation left without a result (null on a fresh claim or a deliberate stop). */
   interrupted?: driver.InterruptedDispatch | null;
   stepEnded?: ((signal: AbortSignal) => Promise<void>) | null;
+  /** Sums one dispatch's token usage at its end (driver.Config.dispatchUsage; null = recorded unknown). */
+  dispatchUsage?: driver.Config['dispatchUsage'];
   /** The step claude processes' config dir (the operator's ~/.claude, polyforge#292). */
   claudeConfigDir?: string;
   /** null = stderr only */
@@ -226,6 +228,7 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
       params: cfg.params ?? null,
       interrupted: cfg.interrupted ?? null,
       stepEnded: cfg.stepEnded ?? null,
+      dispatchUsage: cfg.dispatchUsage ?? null,
       admission: cfg.admission ?? null,
       forge: cfg.forge ?? null,
       intervalLeases: cfg.intervalLeases ?? null,

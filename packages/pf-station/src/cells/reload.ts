@@ -360,11 +360,16 @@ function closeForUnbind(core: CellCore, proposed: Plan): boolean {
   return setExecDisabled(core, '', ExecDisabledNoWorkspace);
 }
 
-/** Go heldWork: every job record, queued submit and running task the Cell holds (sorted). */
+/**
+ * Go heldWork: every job record, queued submit and running task the Cell holds (sorted) — and every admission
+ * reservation (beginAdmit): a submit or automatic claim that passed its checks and is writing its queue entry, which
+ * the queue counts only once the write is done.
+ */
 export function heldWork(core: CellCore): string[] {
   const out: string[] = core.ports.jobs().map((ji) => `job ${ji.workItem} (${ji.state})`);
   const n = core.ports.queue.lenQueued();
   if (n > 0) out.push(`${n} queued submit(s)`);
+  if (core.admitting > 0) out.push(`${core.admitting} submit(s) being queued`);
   const t = core.ports.runningTasks();
   if (t > 0) out.push(`${t} running task(s)`);
   return out.sort(gostd.compareGo);

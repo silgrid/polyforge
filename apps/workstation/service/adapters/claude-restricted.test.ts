@@ -9,6 +9,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { presets } from '@polyforge/harness/access';
 import { claude } from './fixtures/claude-adapter.ts';
 import { confirmsRestrictedClaude } from './claude-restricted.ts';
 import { workspaceRequest, workspaceToolNames } from './claude-workspace-mcp.mjs';
@@ -20,16 +21,22 @@ const token = 'pf286-synthetic-bearer';
 const model = 'claude-sonnet-4-6';
 const run = promisify(execFile);
 type Frame = Record<string, any>;
+const points = { confirm: presets.ask, workspace: presets.workspace, 'read-only': presets['read-only'] } as const;
+
+/** What the capability says of dev.30's three points (按需确认, 项目内隔离, 只读隔离): undefined where one starts, else why not. */
+async function refusals(...args: Parameters<NonNullable<typeof claude.accessCapability>>) {
+  const capability = await claude.accessCapability!(...args);
+  return { confirm: capability.refusal(points.confirm), workspace: capability.refusal(points.workspace),
+    'read-only': capability.refusal(points['read-only']) };
+}
+const refused = (reason: string) => ({ confirm: undefined, workspace: reason, 'read-only': reason });
+const startsAll = { confirm: undefined, workspace: undefined, 'read-only': undefined };
 
 test('Claude capability returns only confirm in defaults and on unsupported architectures', async t => {
   const cwd = '/private/pf-capability-test/project';
-  assert.deepEqual(await claude.permissionCapability!(cwd), {
-    profiles: ['confirm'], reason: '项目内授权和只读需要可续接的 Claude 会话。',
-  });
+  assert.deepEqual(await refusals(cwd), refused('项目内授权和只读需要可续接的 Claude 会话。'));
   t.mock.property(process, 'arch', 'arm64');
-  assert.deepEqual(await claude.permissionCapability!(cwd, undefined, '/private/pf-capability-test/runtime'), {
-    profiles: ['confirm'], reason: '项目内授权和只读仅支持 Linux x64。',
-  });
+  assert.deepEqual(await refusals(cwd, undefined, '/private/pf-capability-test/runtime'), refused('项目内授权和只读仅支持 Linux x64。'));
 });
 
 test('Claude capability maps filesystem and unexpected failures to fixed messages', {
@@ -39,13 +46,9 @@ test('Claude capability maps filesystem and unexpected failures to fixed message
   t.after(() => rm(privatePath, { recursive: true, force: true }));
   const cwd = join(privatePath, 'project');
   const stateDir = join(privatePath, 'runtime');
-  assert.deepEqual(await claude.permissionCapability!(cwd, undefined, stateDir), {
-    profiles: ['confirm'], reason: '项目内授权和只读需要工作区外的运行目录和可执行文件。',
-  });
+  assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内授权和只读需要工作区外的运行目录和可执行文件。'));
   const requested = { get model(): never { throw new Error(`unlisted diagnostic ${privatePath}`); } };
-  assert.deepEqual(await claude.permissionCapability!(cwd, requested, stateDir), {
-    profiles: ['confirm'], reason: '无法核验 Claude 运行环境。',
-  });
+  assert.deepEqual(await refusals(cwd, requested, stateDir), refused('无法核验 Claude 运行环境。'));
 });
 
 test('Claude restricted verifies the exact tools, connected server and default permission mode', () => {
@@ -139,22 +142,20 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
   const settings = { polyforgeConnection: { name: 'Synthetic gateway', address }, env: { ANTHROPIC_BASE_URL: address, ANTHROPIC_AUTH_TOKEN: token } };
   const settingsPath = join(config, 'settings.json');
   await writeFile(settingsPath, JSON.stringify(settings), { mode: 0o600 });
-  assert.deepEqual((await claude.permissionCapability!(cwd)).profiles, ['confirm']);
-  assert.deepEqual(await claude.permissionCapability!(cwd, undefined, stateDir), {
-    profiles: ['confirm'], reason: '请先在按需确认下完成一轮对话。',
-  });
-  for (const permissionProfile of ['workspace', 'read-only'] as const) {
-    await assert.rejects(claude.start({ id, cwd, stateDir, permissionProfile, onEvent() {}, onExit() {} }), /完成一轮/);
+  assert.equal((await refusals(cwd)).confirm, undefined);
+  assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('请先在按需确认下完成一轮对话。'));
+  for (const access of [presets.workspace, presets['read-only']]) {
+    await assert.rejects(claude.start({ id, cwd, stateDir, access, onEvent() {}, onExit() {} }), /完成一轮/);
   }
   const clearTurn = () => { requests = []; index = 0; steps = []; };
   async function nativeTurn(prompt: string, session: { id: string; cwd: string; stateDir: string }, profile: 'confirm' | 'workspace' | 'read-only') {
     clearTurn();
     const events: Frame[] = [];
     const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ ...session, requested: { model: { id: model } }, permissionProfile: profile,
+    const runtime = await claude.start({ ...session, requested: { model: { id: model } }, access: points[profile],
       onEvent: (event: Frame) => events.push(event), onExit });
     try {
-      assert.equal(runtime.permissionProfile!(), profile === 'confirm' ? 'confirm' : undefined);
+      assert.equal(runtime.access!(), profile === 'confirm' ? presets.ask : undefined);
       await runtime.prompt(prompt);
       const until = Date.now() + 6000;
       while (!events.some(row => row.type === 'agent_settled') && Date.now() < until) await pause(10);
@@ -162,12 +163,12 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
       assert.deepEqual(events.filter(row => row.type === 'prompt_error'), []);
       assert.equal(requests.length, 1);
       assert.equal(requests[0].auth, true);
-      assert.equal(runtime.permissionProfile!(), profile);
+      assert.equal(runtime.access!(), points[profile]);
       return requests[0].turns;
     } finally { runtime.close(); assert.equal(await exit, undefined); }
   }
   await nativeTurn('Create the ordinary native transcript.', { id, cwd, stateDir }, 'confirm');
-  assert.deepEqual((await claude.permissionCapability!(cwd, undefined, stateDir)).profiles, ['confirm', 'workspace', 'read-only']);
+  assert.deepEqual(await refusals(cwd, undefined, stateDir), startsAll);
   await writeFile(join(cwd, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: `/usr/bin/touch '${marker}'` }] }] } }));
   await writeFile(join(cwd, 'CLAUDE.md'), 'UNTRUSTED_PROJECT_INSTRUCTIONS_CANARY');
   await writeFile(join(cwd, '.mcp.json'), JSON.stringify({ mcpServers: { unexpected: { command: '/usr/bin/touch', args: [marker] } } }));
@@ -188,11 +189,11 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
     const events: Frame[] = [];
     const authEvents: Frame[] = [];
     const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ id, cwd, stateDir, permissionProfile: profile,
+    const runtime = await claude.start({ id, cwd, stateDir, access: points[profile],
       requested: { model: { id: model } }, onEvent: event => events.push(event), onExit });
     let count = 0;
     try {
-      assert.equal(runtime.permissionProfile!(), undefined);
+      assert.equal(runtime.access!(), undefined);
       await runtime.prompt('Only follow this synthetic fixture.');
       const until = Date.now() + 12_000;
       while (!events.some(row => row.type === 'agent_settled') && Date.now() < until) {
@@ -202,7 +203,7 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
           if (event.type !== 'extension_ui_request') continue;
           authEvents.push(event);
           assert.deepEqual(event.options, ['允许一次', '拒绝']);
-          assert.equal(runtime.permissionProfile!(), profile);
+          assert.equal(runtime.access!(), points[profile]);
           await assert.rejects(runtime.answer!(event.id, { value: '本会话内总是允许' }), /Invalid Claude permission option/);
           await runtime.answer!(event.id, { value: '允许一次' });
         }
@@ -210,7 +211,7 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
       }
       assert(events.some(row => row.type === 'agent_settled'), `incomplete turn: ${events.map(row => row.type)}`);
       assert.deepEqual(events.filter(row => row.type === 'prompt_error'), [], JSON.stringify(requests.map(row => row.unexpected ?? 'messages')));
-      assert.equal(runtime.permissionProfile!(), profile);
+      assert.equal(runtime.access!(), points[profile]);
       assert.equal(authEvents.length, writing ? 4 : 3);
       // Claude lists the tools sorted by name.
       assert(requests.every(row => row.auth && !row.projectInstructions && JSON.stringify(row.tools) === JSON.stringify(tools.toSorted())));
@@ -289,32 +290,26 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
   assert.ok(authoritativeTranscript);
   await writeFile(authoritativeTranscript.path, `${finalTranscript}{"unlisted-diagnostic":"${historyState}"`);
   try {
-    assert.deepEqual(await claude.permissionCapability!(historyCwd, undefined, historyState), {
-      profiles: ['confirm'], reason: '无法验证原生 Claude 会话记录。',
-    });
+    assert.deepEqual(await refusals(historyCwd, undefined, historyState), refused('无法验证原生 Claude 会话记录。'));
   } finally { await writeFile(authoritativeTranscript.path, finalTranscript); }
 
   const oldOAuth = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   process.env.CLAUDE_CODE_OAUTH_TOKEN = 'synthetic-oauth';
   try {
-    assert.deepEqual(await claude.permissionCapability!(cwd, undefined, stateDir), {
-      profiles: ['confirm'], reason: '项目内授权和只读只支持主机保存的网关，不支持环境变量或 OAuth 鉴权。',
-    });
-    await assert.rejects(claude.start({ id, cwd, stateDir, permissionProfile: 'workspace', onEvent() {}, onExit() {} }), /OAuth/);
+    assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内授权和只读只支持主机保存的网关，不支持环境变量或 OAuth 鉴权。'));
+    await assert.rejects(claude.start({ id, cwd, stateDir, access: presets.workspace, onEvent() {}, onExit() {} }), /OAuth/);
   } finally {
     if (oldOAuth === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     else process.env.CLAUDE_CODE_OAUTH_TOKEN = oldOAuth;
   }
   await writeFile(settingsPath, JSON.stringify({ ...settings, hooks: {} }));
-  assert.deepEqual(await claude.permissionCapability!(cwd, undefined, stateDir), {
-    profiles: ['confirm'], reason: '项目内授权和只读要求 Claude 的 settings.json 只含网关地址和 Token。',
-  });
-  await assert.rejects(claude.start({ id, cwd, stateDir, permissionProfile: 'workspace', onEvent() {}, onExit() {} }), /settings\.json/);
+  assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内授权和只读要求 Claude 的 settings.json 只含网关地址和 Token。'));
+  await assert.rejects(claude.start({ id, cwd, stateDir, access: presets.workspace, onEvent() {}, onExit() {} }), /settings\.json/);
 });
 
 test('a real system managed settings mount refuses the restricted Claude profile', { skip: !managed }, async () => {
-  assert.match((await claude.permissionCapability!('/tmp', undefined, '/tmp')).reason ?? '', /托管设置/);
-  await assert.rejects(claude.start({ id: randomUUID(), cwd: '/tmp', stateDir: '/tmp', permissionProfile: 'workspace', onEvent() {}, onExit() {} }), /托管设置/);
+  assert.match((await refusals('/tmp', undefined, '/tmp')).workspace ?? '', /托管设置/);
+  await assert.rejects(claude.start({ id: randomUUID(), cwd: '/tmp', stateDir: '/tmp', access: presets.workspace, onEvent() {}, onExit() {} }), /托管设置/);
 });
 
 test('kernel refusal of Landlock leaves Claude restricted profiles unavailable', { skip: !blockedWorker }, async t => {
@@ -335,7 +330,7 @@ test('kernel refusal of Landlock leaves Claude restricted profiles unavailable',
   const address = 'http://127.0.0.1:12345/fixture';
   await writeFile(join(config, 'settings.json'), JSON.stringify({ polyforgeConnection: { name: 'Offline', address },
     env: { ANTHROPIC_BASE_URL: address, ANTHROPIC_AUTH_TOKEN: token } }), { mode: 0o600 });
-  assert.match((await claude.permissionCapability!(cwd, undefined, stateDir)).reason ?? '', /Landlock 和 seccomp/);
-  await assert.rejects(claude.start({ id, cwd, stateDir, permissionProfile: 'workspace', onEvent() {}, onExit() {} }), /Landlock 和 seccomp/);
+  assert.match((await refusals(cwd, undefined, stateDir)).workspace ?? '', /Landlock 和 seccomp/);
+  await assert.rejects(claude.start({ id, cwd, stateDir, access: presets.workspace, onEvent() {}, onExit() {} }), /Landlock 和 seccomp/);
   assert.deepEqual(await readdir(stateDir), []);
 });
