@@ -236,10 +236,10 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 
 主机用户是运行安装器的登录用户（UID:GID）：经 SSH 安装时是 SSH 登录用户（第一期为 root）；手动安装时是运行安装器的用户（在 `docker` 组里的普通用户就是他自己）；以 root 经 `sudo` 运行时是 `sudo` 前的用户（`SUDO_UID`、`SUDO_GID`）。工作空间目录属谁不影响主机用户，安装器也不改它的属主：例如工作空间属 `ubuntu`（`1000`）、以 root 安装时，主机以 root 运行。容器在工作空间里写的文件属主机用户；宿主机上的 git 只在仓库属同一用户时才不报 dubious ownership。安装输出 `The host runs as …, the user who runs this installer; the workspace directory belongs to …`。换一个用户重跑安装器即切换，`station/` 随之改属（只改一次，输出 `Handed …`）。
 
-- 镜像默认以 `node` 运行。Mac 的 `kiri/start.mjs` 以 `--privileged --user 0:0`、`PF_STATION_USER=1000:1000`（即 `node` 本身，入口什么都不改写）启动它。`compose.linux.yaml` 给 station 加 `privileged: true`，安装器写的 `install.override.yaml` 给 station 加 `user: "0:0"` 和 `PF_STATION_USER=UID:GID`：容器以 root 启动，入口 `enter-station.sh` 变成主机用户，再以同一进程运行 `boot-station.sh`；`init: true` 的 tini 仍是 PID 1，信号照常转发。没有 `PF_STATION_USER` 时入口原样运行命令。
+- 镜像默认以 `node` 运行。Mac 的主机用户是 root（dev.31）：`kiri/start.mjs` 以 `--privileged --user 0:0`、`PF_STATION_USER=0:0`、`IS_SANDBOX=1` 启动它，dev.31 之前属 `node` 的老卷在首次启动时一次性交给 root（[Kiri 本机：主机用户 root 与卷的交接](kiri/README.md#主机用户-root-与卷的交接dev31)）。`compose.linux.yaml` 给 station 加 `privileged: true`，安装器写的 `install.override.yaml` 给 station 加 `user: "0:0"` 和 `PF_STATION_USER=UID:GID`：容器以 root 启动，入口 `enter-station.sh` 变成主机用户，再以同一进程运行 `boot-station.sh`；`init: true` 的 tini 仍是 PID 1，信号照常转发。没有 `PF_STATION_USER` 时入口原样运行命令。
 - UID `0`：直接以 root 运行（GID 不为 `0` 时也是 `root:root`，GID 不生效），root 的 passwd 家目录改为 `HOME`；安装器同时设置 `IS_SANDBOX=1`，否则 Claude Code 拒绝在 root 下绕过权限确认（主机的 Claude 会话默认如此）。服务、Pi Web 和浏览器终端继承它；pf daemon 只带白名单变量，工单步骤的 Claude 用 `dontAsk`，不受这项检查影响。Pi 没有 root 限制。
 - 其他 UID：`node` 的 UID/GID 改为目标值（passwd 中占用该 UID 的其他条目删除，已有该 GID 的组保留原名），`id`、`whoami`、`getent passwd`、git 和 ssh 都能解析这个用户，家目录仍是 `HOME`；镜像里原属 `node` 的路径随之改属。两个绑定目录不在入口里改属主。
-- Linux 上 `docker exec` 默认以 root 运行（Compose 以 root 启动容器）。`node /opt/polyforge/bootstrap/bundle.mjs check|upgrade` 和 `pf` 以 root 运行时先变成 `PF_STATION_USER`，不会留下 root 的文件；其他命令在主机用户不是 root 时加 `--user node`（`node` 已是主机用户的 UID）。Mac 本机（dev.31 起同样以 root 启动）也一样：`bundle.mjs` 先变成 `PF_STATION_USER`，应用的迁移写包加 `--user node`。
+- Linux 上 `docker exec` 默认以 root 运行（Compose 以 root 启动容器）。`node /opt/polyforge/bootstrap/bundle.mjs check|upgrade` 和 `pf` 以 root 运行时先变成 `PF_STATION_USER`，不会留下 root 的文件；其他命令在主机用户不是 root 时加 `--user node`（`node` 已是主机用户的 UID）。Mac 本机的主机用户就是 root（dev.31）：`docker exec` 本来就是主机用户，应用的迁移写包带 `--user 0:0`。
 - 安装器要求镜像带这个入口；更早的镜像报 `the workstation image predates running as the installing user`，请用与安装器同版本的镜像。
 
 ### HTTPS 与外层代理

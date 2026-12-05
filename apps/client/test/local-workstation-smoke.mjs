@@ -442,9 +442,9 @@ try {
     assert.equal(exported.result.bytes, 'fixture archive'.length);
     assert.equal(await readFile(exported.result.file, 'utf8'), 'fixture archive');
     assert.equal((await stat(exported.result.file)).mode & 0o777, 0o600);
-    // start.mjs's one-shot stage 0 `status` is a --rm run too, not the export's.
+    // start.mjs's one-shot stage 0 `status` and its volume handover check are --rm runs too, not the export's.
     const exportCalls = (await calls()).filter(call => ['pause', 'unpause'].includes(call.args[0]) ||
-      (call.args[1] === '--rm' && !call.args.includes('/opt/polyforge/bootstrap/bundle.mjs')));
+      (call.args[1] === '--rm' && !call.args.includes('/opt/polyforge/bootstrap/bundle.mjs') && !call.args.includes('/bin/sh')));
     assert.deepEqual(exportCalls.map(call => call.args[0] === 'run' ? call.args.at(-2) : call.args.join(' ')),
       ['check', `pause ${container}`, 'copy', `unpause ${container}`]);
     assert.ok(exportCalls.every(call => !call.passwordPresent));
@@ -644,7 +644,7 @@ try {
   await configure();
   await retryButton(launcher).click();
   await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
-  assert.equal((await calls()).filter(call => call.args[0] === 'run').length, 1);
+  assert.equal((await calls()).filter(call => call.args[0] === 'run' && call.args[1] === '--detach').length, 1);
   // 「连接设置」 shows the host list over the hidden local window: the local host keeps running and its row brings the
   // same window back. Closing that window stops it, as before.
   const closeLocal = () => closeWindowOf(`${origin}/app/`);
@@ -654,7 +654,7 @@ try {
   assert.deepEqual(await stops(), []);
   await localButton(launcher).click();
   await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
-  assert.equal((await calls()).filter(call => call.args[0] === 'run').length, 1);
+  assert.equal((await calls()).filter(call => call.args[0] === 'run' && call.args[1] === '--detach').length, 1);
   await closeLocal();
   await expect(localButton(launcher)).toBeEnabled();
   await expect(launcher.getByLabel('主机地址')).toBeVisible();
@@ -878,7 +878,7 @@ try {
     // Restart: the container stops, the bundled daemon gets SIGTERM, the engine start spawns one with the saved values,
     // the container starts again and the page reloads, signed in.
     const loads = serverRequests.filter(([, path]) => path === '/app/').length;
-    assert.equal((await calls()).filter(call => call.args[0] === 'run').length, 1);
+    assert.equal((await calls()).filter(call => call.args[0] === 'run' && call.args[1] === '--detach').length, 1);
     void localPage().then(local => local.evaluate(() => window.polyforgeLocalWorkstation.restartLocal())).catch(() => {});
     await expect.poll(async () => (await daemonLog()).at(-1)).toMatchObject({ event: 'start', KIRI_CPUS: '1', KIRI_MEMORY_MIB: '2048' });
     await expect.poll(() => serverRequests.filter(([, path]) => path === '/app/').length).toBeGreaterThan(loads);

@@ -10,10 +10,10 @@ const read = name => readFile(new URL(name, import.meta.url), 'utf8');
 
 // The image's own user is node. Its two long-running starts enter it as root with PF_STATION_USER (dev.31: the
 // engine gate needs that root moment): the Linux installer's override (`user: "0:0"`) and the Mac's start.mjs
-// (`--user 0:0`, PF_STATION_USER=1000:1000, node itself). A `docker exec` into either is root's unless it says
-// --user: the Mac app's `docker exec ID node bundle.mjs check|upgrade` (client/src/main/local-workstation.ts) becomes
-// PF_STATION_USER first (boot/bootloader.mjs), its migration pump passes --user node. start.mjs's one-shot stage 0
-// runs (`docker run`, no --user) are node, the image's user.
+// (`--user 0:0`, PF_STATION_USER=0:0: the Mac's host user is root, dev.31). A `docker exec` into either is root's
+// unless it says --user: the Mac app's `docker exec ID node bundle.mjs check|upgrade` (client/src/main/local-workstation.ts)
+// becomes PF_STATION_USER first (boot/bootloader.mjs; 0:0 stays root), its migration pump passes --user 0:0.
+// start.mjs's one-shot stage 0 runs (`docker run --user 0:0`, PF_STATION_USER=0:0) are root as well.
 test('the image runs as node; the Linux installer and the Mac start enter it as root with PF_STATION_USER', async () => {
   const lines = (await read('./Containerfile')).split('\n').filter(line => /^(USER|ENTRYPOINT|CMD) /.test(line));
   assert.deepEqual(lines.slice(-3), ['USER node', 'ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]',
@@ -21,8 +21,8 @@ test('the image runs as node; the Linux installer and the Mac start enter it as 
   assert.doesNotMatch(await read('../compose.linux.yaml'), /^\s*user:/m);
   assert.match(await read('../install-workstation.sh'), /printf '%s\\n' '    user: "0:0"'/);
   const start = await read('./start.mjs');
-  assert.match(start, /'--privileged', '--user', '0:0'/);
-  assert.match(start, /const stationUser = '1000:1000';/);
+  assert.match(start, /'--privileged', '--user', stationUser,/);
+  assert.match(start, /const stationUser = '0:0';/);
 });
 
 // The entrypoint replaces itself with the command (tini's child stays the bootstrap). As root with PF_STATION_USER it
