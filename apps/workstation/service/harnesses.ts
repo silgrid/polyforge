@@ -338,7 +338,7 @@ function probeFailure(id: Harness, version: string, reply: VersionReply, paths: 
 }
 
 /** The chosen registry in `<state>/harness-registry.json` (`{"registry":"https://…/"}`); npmmirror when none or unreadable. */
-function savedRegistry(state?: string): string {
+export function savedRegistry(state?: string): string {
   if (!state) return npmRegistries.npmmirror;
   try {
     return registryUrl(record(JSON.parse(readFileSync(join(state, registryFile), 'utf8')))?.registry) ?? npmRegistries.npmmirror;

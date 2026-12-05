@@ -1,0 +1,404 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
+import { readMirrorChoice } from './host-env.ts';
+import type { MirrorChoice } from './host-env.ts';
+import { HttpError, record } from './http.ts';
+import type { Data } from './http.ts';
+import { bundleBootstrap, bundleSupervised, hostRoute } from './supervisor.ts';
+import { messageOf, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, runLong, seconds, urlCredentials } from './tool-install.ts';
+
+// 设置 → 主机 → 开发环境 → 系统软件包 (polyforge#286 dev.31 HEALTH, owner 12-05): Ubuntu packages (gcc, libssl-dev, …)
+// installed with apt-get into the host container itself, where a rebuilt container (an image upgrade, a reinstall)
+// no longer has them. Only the names the owner asked for persist: <state>/system-packages.json
+// `{"schema":1,"auto":true,"packages":[…]}`, the switch 「主机启动后自动重装」 beside them. With the switch on (the
+// default) the station, once it is up, reinstalls in the background what the list names and the container lacks: not
+// on the start's path, no part of the launcher's health gate, one attempt per station — a failure only shows here and
+// in 健康检查. apt-get needs root: only a station that runs as root installs (the Mac's own host, a Linux host installed
+// by root); any other says how to switch and installs nothing (owner 12-05: no privilege helper). Only inside the host
+// container (under the Bundle launcher), never on a development machine.
+// A job: `dpkg --configure -a` (an interrupted one finishes), `apt-get update --error-on=any` (an offline update fails
+// instead of exiting 0 with warnings) against a sources list this station writes — 下载源 of 开发环境 (host-env.json):
+// 国内镜像 is USTC's mirror, 官方源 archive/security.ubuntu.com (ports.ubuntu.com for arm64), both signed by the image's
+// Ubuntu keyring, which apt checks — then `apt-get install -y --no-install-recommends -- <names>`. Names are Debian
+// package names only (no option, version, release or path); apt-get gets a fixed environment and the proxy, never a
+// service secret. One job at a time, in its own process group (its pid recorded, a leftover killed by the next station).
+// GET/POST /api/host/system-packages: a host login cookie (a step agent never holds one, so it cannot reach this route),
+// an explicit Origin for the POST, admitted as a write. apt is run by this station only, never on a step agent's ask.
+
+export const hostSystemPackagesRoute = '/api/host/system-packages';
+export const listFile = 'system-packages.json';
+const pidFileName = 'system-packages.pid';
+/** A Debian package name (policy §5.6.1): lowercase letters, digits, `+ - .`, two or more, starting with a letter or digit. */
+export const packageNamePattern = /^[a-z0-9][a-z0-9+.-]{1,63}$/;
+const maxNames = 32;
+const maxLogLines = 2000;
+const maxLineChars = 500;
+const actions = new Set(['install', 'reinstall', 'forget', 'auto', 'cancel']);
+
+export type SystemPackagesTimeouts = { configureMs: number; updateMs: number; installMs: number; queryMs: number };
+const defaultTimeouts: SystemPackagesTimeouts = { configureMs: 10 * 60_000, updateMs: 10 * 60_000, installMs: 60 * 60_000, queryMs: 30_000 };
+
+type Support = 'ok' | 'not-root' | 'unsupported';
+type Step = 'configure' | 'update' | 'install';
+type JobState = 'running' | 'done' | 'failed' | 'cancelled';
+export type PackageRow = { name: string; installed: boolean; version?: string };
+export type SystemPackagesJob = {
+  id: string; action: 'install' | 'reinstall'; names: string[]; trigger: 'page' | 'start'; step: Step; state: JobState;
+  elapsedMs: number; error?: string; detail?: string; log: string[];
+};
+/** GET /api/host/system-packages (what 开发环境 › 系统软件包 and 健康检查 build on). */
+export type SystemPackagesView = {
+  support: Support;
+  /** Why not `ok`: a fixed code and its sentence. */
+  reason?: string; message?: string;
+  /** 主机启动后自动重装. */
+  auto: boolean;
+  mirror: MirrorChoice;
+  /** The list, each name with dpkg's verdict in this container. */
+  packages: PackageRow[];
+  missing: string[];
+  queryError?: string;
+  /** The running or last job (kept until the next one). */
+  job?: SystemPackagesJob;
+};
+
+type Job = Omit<SystemPackagesJob, 'elapsedMs' | 'log'> & { started: number; ended?: number; log: string[]; abort: AbortController;
+  done: Promise<void> };
+type List = { auto: boolean; packages: string[] };
+
+/** The sentences of the fixed codes. */
+export const codeText: Record<string, string> = {
+  'not-root': '装系统软件包需要以 root 运行的主机。Linux 主机：在服务器上以 root 身份（直接以 root 登录，不经 sudo）用同一个 ' +
+    '--data-dir 重跑安装器 install-workstation.sh --upgrade，主机改以 root 运行，会话和数据都保留；Mac 请更新应用后重启本机主机。',
+  'not-supervised': '此主机不由 Bundle 引导程序运行，不能安装系统软件包。',
+  platform: '此主机的平台不能安装系统软件包（只支持 Linux amd64 与 arm64）。',
+  'not-ubuntu': '主机系统不是带 Ubuntu 软件源签名的 Ubuntu，不能安装系统软件包。',
+  'operation-in-progress': '主机正在安装系统软件包，请稍后再试。',
+  'no-job': '没有进行中的安装。',
+  'not-listed': '清单里没有这个软件包。',
+};
+const sentence = (code: string) => codeText[code] ?? code;
+
+/** Valid names from a request or the list file, in order, each once; undefined when `strict` and one is not valid. */
+function namesFrom(value: unknown, strict: boolean): string[] | undefined {
+  if (!Array.isArray(value)) return strict ? undefined : [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || !packageNamePattern.test(item)) {
+      if (strict) return;
+      continue;
+    }
+    if (!out.includes(item)) out.push(item);
+  }
+  return out;
+}
+
+/** The Ubuntu archive `mirror` names for `arch` (no trailing slash). */
+export function ubuntuArchive(arch: 'amd64' | 'arm64', mirror: MirrorChoice): string {
+  const ports = arch === 'arm64';
+  return mirror === 'china' ? `https://mirrors.ustc.edu.cn/${ports ? 'ubuntu-ports' : 'ubuntu'}`
+    : ports ? 'http://ports.ubuntu.com/ubuntu-ports' : 'http://archive.ubuntu.com/ubuntu';
+}
+
+/** The sources list for `codename` on `arch` from `mirror`, signed by `keyring`. */
+export function aptSources(codename: string, arch: 'amd64' | 'arm64', mirror: MirrorChoice, keyring: string): string {
+  const components = 'main restricted universe multiverse';
+  const ports = arch === 'arm64';
+  const base = ubuntuArchive(arch, mirror);
+  const security = mirror === 'official' && !ports ? 'http://security.ubuntu.com/ubuntu' : base;
+  return [[base, codename], [base, `${codename}-updates`], [security, `${codename}-security`]]
+    .map(([uri, suite]) => `deb [signed-by=${keyring}] ${uri} ${suite} ${components}\n`).join('');
+}
+
+/** What apt-get printed, as the page's one sentence. */
+export function aptFailure(step: Step, output: string, code: number | null, timedOut: boolean, timeoutMs: number): string {
+  if (timedOut) return `${step === 'install' ? '安装' : '更新软件源'}超过 ${seconds(timeoutMs)}没有完成，已中止。`;
+  const resolving = /Temporary failure resolving '([^']+)'/.exec(output) ?? /Could not resolve '([^']+)'/.exec(output);
+  if (resolving) return `主机解析不了 ${resolving[1]} 的地址（DNS），没能更新 Ubuntu 软件源。请检查主机网络或代理后重试。`;
+  const connect = /(?:Could not connect to|Failed to connect to|Unable to connect to) ([^\s:()]+)/.exec(output);
+  if (connect) return `主机连不上 ${connect[1]}，没能更新 Ubuntu 软件源。请检查主机网络或代理后重试。`;
+  const unknown = /Unable to locate package (\S+)/.exec(output);
+  if (unknown) return `Ubuntu 软件源里没有 ${unknown[1]}。`;
+  if (/No space left on device/.test(output)) return '主机容器的磁盘空间不足，没能装完。';
+  if (/Could not get lock|Unable to acquire the dpkg frontend lock/.test(output)) return '主机上另一个 apt 或 dpkg 正在运行，请稍后再试。';
+  if (step === 'update') return `没能更新 Ubuntu 软件源（apt-get 退出码 ${code ?? '无'}）。请检查主机网络或代理后重试。`;
+  if (step === 'configure') return `没能修复上次中断的安装（dpkg 退出码 ${code ?? '无'}）。`;
+  return `安装系统软件包失败（apt-get 退出码 ${code ?? '无'}）。`;
+}
+
+export type SystemPackagesOptions = {
+  /** The station's state directory: the list, the running job's pid file. */
+  state: string;
+  /** The bootstrap whose presence (with the launcher's control socket) marks the host container; tests point it at a fake. */
+  bootstrap?: string;
+  /** The user the station runs as (process.getuid()). */
+  uid?: number;
+  platform?: string;
+  arch?: string;
+  osRelease?: string;
+  /** The image's Ubuntu archive keyring, the sources' signed-by. */
+  keyring?: string;
+  bin?: { aptGet: string; dpkg: string; dpkgQuery: string };
+  /** Where the proxy variables come from. */
+  env?: NodeJS.ProcessEnv;
+  /** Where a job's sources list is written (a fresh directory, removed after the job). */
+  tmp?: string;
+  timeouts?: Partial<SystemPackagesTimeouts>;
+};
+
+export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid = process.getuid?.() ?? -1,
+  platform = process.platform, arch = process.arch, osRelease = '/etc/os-release',
+  keyring = '/usr/share/keyrings/ubuntu-archive-keyring.gpg',
+  bin = { aptGet: '/usr/bin/apt-get', dpkg: '/usr/bin/dpkg', dpkgQuery: '/usr/bin/dpkg-query' }, env: baseEnv = process.env,
+  tmp = tmpdir(), timeouts: overrides = {} }: SystemPackagesOptions) {
+  const timeouts = { ...defaultTimeouts, ...overrides };
+  const listPath = join(state, listFile);
+  const pidFile = join(state, pidFileName);
+  const closing = new AbortController();
+  let job: Job | undefined;
+  let started = false;
+  let quick: Promise<unknown> | undefined;
+  const now = () => performance.now();
+
+  // A station that died during a job left apt-get or dpkg running: stop it; the next job's dpkg --configure -a repairs.
+  const reaped = reapRecorded(pidFile);
+  if (reaped) console.warn(`[system-packages] 已结束上一个主机进程留下的 apt 进程（pid ${reaped}）。`);
+
+  function codename(): string | undefined {
+    let text: string;
+    try { text = readFileSync(osRelease, 'utf8'); } catch { return; }
+    const field = (key: string) => new RegExp(`^${key}="?([^"\\n]*)"?$`, 'm').exec(text)?.[1];
+    if (field('ID') !== 'ubuntu') return;
+    const name = field('VERSION_CODENAME') || field('UBUNTU_CODENAME');
+    return name && /^[a-z]{2,32}$/.test(name) ? name : undefined;
+  }
+
+  const debArch = (): 'amd64' | 'arm64' | undefined => arch === 'x64' ? 'amd64' : arch === 'arm64' ? 'arm64' : undefined;
+
+  /** Whether this station installs: ok, or the code of why not. */
+  function support(): { support: Support; reason?: string } {
+    if (platform !== 'linux' || !debArch()) return { support: 'unsupported', reason: 'platform' };
+    if (!bundleSupervised(bootstrap, state)) return { support: 'unsupported', reason: 'not-supervised' };
+    let signed = false;
+    try { signed = statSync(keyring).isFile(); } catch { /* no keyring: apt could check nothing */ }
+    if (!codename() || !signed) return { support: 'unsupported', reason: 'not-ubuntu' };
+    if (uid !== 0) return { support: 'not-root', reason: 'not-root' };
+    return { support: 'ok' };
+  }
+
+  function readList(): List {
+    let doc: Data | undefined;
+    try { doc = record(JSON.parse(readFileSync(listPath, 'utf8'))); } catch { /* none, or unreadable: empty, switch on */ }
+    return { auto: doc?.auto !== false, packages: namesFrom(doc?.packages, false) ?? [] };
+  }
+
+  async function writeList(list: List): Promise<void> {
+    const pending = `${listPath}.${process.pid}-${randomUUID()}`;
+    try {
+      await writeFile(pending, `${JSON.stringify({ schema: 1, auto: list.auto, packages: list.packages })}\n`, { mode: 0o600, flag: 'wx' });
+      await rename(pending, listPath);
+    } finally { await rm(pending, { force: true }); }
+  }
+
+  /** dpkg's verdict for each of `names` in this container (dpkg-query needs no root). */
+  async function query(names: string[]): Promise<{ rows: PackageRow[]; error?: string }> {
+    if (!names.length) return { rows: [] };
+    const ran = await runFile(bin.dpkgQuery, ['-W', '-f=${Package}|${db:Status-Abbrev}|${Version}\n', ...names],
+      { timeoutMs: timeouts.queryMs, env: { PATH: '/usr/bin:/bin', LC_ALL: 'C.UTF-8' } });
+    const found = new Map<string, { installed: boolean; version?: string }>();
+    for (const line of ran.stdout.split('\n')) {
+      const [name, status, version] = line.split('|');
+      if (!name || status === undefined) continue;
+      found.set(name, { installed: status[1] === 'i', ...(version ? { version } : {}) });
+    }
+    const rows = names.map(name => ({ name, installed: found.get(name)?.installed ?? false,
+      ...(found.get(name)?.installed && found.get(name)?.version ? { version: found.get(name)!.version } : {}) }));
+    // Exit 1 only names the missing ones; anything else (no dpkg-query, a timeout) is a read that failed.
+    const error = ran.code === 0 || (ran.code === 1 && !ran.timedOut) ? undefined
+      : `无法读取已安装的系统软件包（dpkg-query${ran.code !== null ? ` 退出码 ${ran.code}` : ''}${ran.error ? `：${ran.error}` : ''}）。`;
+    return { rows, ...(error ? { error } : {}) };
+  }
+
+  function jobView(current: Job): SystemPackagesJob {
+    return { id: current.id, action: current.action, names: current.names, trigger: current.trigger, step: current.step,
+      state: current.state, elapsedMs: Math.round((current.ended ?? now()) - current.started),
+      ...(current.error ? { error: current.error } : {}), ...(current.detail ? { detail: current.detail } : {}), log: [...current.log] };
+  }
+
+  async function view(): Promise<SystemPackagesView> {
+    const { support: verdict, reason } = support();
+    const list = readList();
+    const read = platform === 'linux' && verdict !== 'unsupported' ? await query(list.packages)
+      : { rows: list.packages.map(name => ({ name, installed: false })) };
+    return {
+      support: verdict, ...(reason ? { reason, message: sentence(reason) } : {}), auto: list.auto, mirror: readMirrorChoice(state),
+      packages: read.rows, missing: read.rows.filter(row => !row.installed).map(row => row.name),
+      ...('error' in read && read.error ? { queryError: read.error } : {}), ...(job ? { job: jobView(job) } : {}),
+    };
+  }
+
+  /** One line of apt's output for the log: escapes gone, a URL's credentials masked, at most maxLineChars. */
+  function logLine(current: Job, line: string) {
+    let out = stripVTControlCharacters(line).trimEnd();
+    out = out.replace(urlCredentials[0], urlCredentials[1]);
+    if (!out) return;
+    current.log.push(out.length > maxLineChars ? `${out.slice(0, maxLineChars)}…` : out);
+    if (current.log.length > maxLogLines) current.log.splice(0, current.log.length - maxLogLines);
+  }
+
+  /** Runs one step's command; its output goes to the log; a failure throws the page's sentence. */
+  async function step(current: Job, name: Step, file: string, args: string[], timeoutMs: number, signal: AbortSignal): Promise<void> {
+    current.step = name;
+    logLine(current, `$ ${[file.split('/').at(-1), ...args].join(' ')}`);
+    let consumed = 0;
+    let partial = '';
+    const env = passEnv({ PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', DEBIAN_FRONTEND: 'noninteractive',
+      HOME: baseEnv.HOME || '/root' }, baseEnv, proxyKeys);
+    const ended = await runLong(file, args, { env, signal, timeoutMs, maxOutput: 8 * 1024 * 1024, pidFile,
+      pidFileError: '[system-packages] 无法记录 apt 进程', onOutput: (_stdout, output) => {
+        const lines = (partial + output.slice(consumed).replace(/\r(?!\n)/g, '\n')).split('\n');
+        consumed = output.length;
+        partial = lines.pop() ?? '';
+        for (const line of lines) logLine(current, line);
+      } });
+    if (partial) logLine(current, partial);
+    signal.throwIfAborted();
+    if (ended.code === 0) return;
+    const error = new Error(aptFailure(name, ended.output, ended.code, ended.timedOut, timeoutMs)) as Error & { detail?: string };
+    error.detail = [`步骤：${[file.split('/').at(-1), ...args].join(' ')}`,
+      `退出码：${ended.code ?? '无'}${ended.signal ? `（信号 ${ended.signal}）` : ''}${ended.error ? `；${ended.error}` : ''}`,
+      '--- 输出末尾 ---', redactedTail(ended.output, [urlCredentials])].join('\n');
+    throw error;
+  }
+
+  async function run(current: Job): Promise<void> {
+    const signal = AbortSignal.any([current.abort.signal, closing.signal]);
+    const dir = await mkdtemp(join(tmp, 'pf-apt-'));
+    try {
+      const sources = join(dir, 'sources.list');
+      await writeFile(sources, aptSources(codename()!, debArch()!, readMirrorChoice(state), keyring), { mode: 0o644 });
+      const options = ['-o', `Dir::Etc::SourceList=${sources}`, '-o', `Dir::Etc::SourceParts=${join(dir, 'none')}`];
+      await step(current, 'configure', bin.dpkg, ['--configure', '-a'], timeouts.configureMs, signal);
+      await step(current, 'update', bin.aptGet, [...options, 'update', '--error-on=any'], timeouts.updateMs, signal);
+      await step(current, 'install', bin.aptGet, [...options, 'install', '-y', '--no-install-recommends',
+        '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold', '--', ...current.names], timeouts.installMs, signal);
+      const after = await query(current.names);
+      const absent = after.rows.filter(row => !row.installed).map(row => row.name);
+      if (absent.length) throw new Error(`apt-get 已结束，但 ${absent.join('、')} 仍未装上。`);
+      if (current.action === 'install') {
+        const list = readList();
+        await writeList({ auto: list.auto, packages: [...list.packages, ...current.names.filter(name => !list.packages.includes(name))] });
+      }
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  }
+
+  function launch(action: 'install' | 'reinstall', names: string[], trigger: 'page' | 'start'): Job {
+    const current: Job = { id: randomUUID(), action, names, trigger, step: 'configure', state: 'running', started: now(), log: [],
+      abort: new AbortController(), done: Promise.resolve() };
+    job = current;
+    current.done = run(current).then(() => { current.state = 'done'; }, (error: unknown) => {
+      if (current.abort.signal.aborted || closing.signal.aborted) {
+        current.state = 'cancelled';
+        return;
+      }
+      current.state = 'failed';
+      current.error = error instanceof Error ? error.message : messageOf(error);
+      const detail = (error as { detail?: string }).detail;
+      if (detail) current.detail = detail;
+      console.error(`[system-packages] ${trigger === 'start' ? '启动后自动重装' : '安装'}失败：${current.error}${detail ? `\n${detail}` : ''}`);
+    }).finally(() => { current.ended = now(); });
+    return current;
+  }
+
+  const running = () => job?.state === 'running';
+  const busyRefusal = () => new HttpError(409, sentence('operation-in-progress'), { code: 'operation-in-progress' });
+
+  function requireOk() {
+    const { support: verdict, reason } = support();
+    if (verdict !== 'ok') throw new HttpError(409, sentence(reason!), { code: reason });
+  }
+
+  async function act(input: Data, verify: () => void): Promise<SystemPackagesView> {
+    const { action } = input;
+    const keys = Object.keys(input);
+    const shape = action === 'install' ? keys.length === 2 && 'names' in input : action === 'forget' ? keys.length === 2 && 'name' in input
+      : action === 'auto' ? keys.length === 2 && typeof input.on === 'boolean' : keys.length === 1;
+    if (typeof action !== 'string' || !actions.has(action) || !shape) {
+      throw new HttpError(400, 'Expected action install {names}, reinstall, forget {name}, auto {on} or cancel.');
+    }
+    if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
+    verify();
+    if (quick) throw busyRefusal();
+    if (action === 'cancel') {
+      if (!running()) throw new HttpError(409, sentence('no-job'), { code: 'no-job' });
+      job!.abort.abort();
+      await job!.done;
+      return view();
+    }
+    if (running()) throw busyRefusal();
+    if (action === 'install') {
+      const names = namesFrom(input.names, true);
+      if (!names?.length || names.length > maxNames || (input.names as unknown[]).length > maxNames) {
+        throw new HttpError(400, `软件包名只能含小写字母、数字和 + - .，至少两个字符，每次 1 到 ${maxNames} 个。`);
+      }
+      requireOk();
+      launch('install', names, 'page');
+      return view();
+    }
+    if (action === 'reinstall') {
+      requireOk();
+      const missing = (await query(readList().packages)).rows.filter(row => !row.installed).map(row => row.name);
+      verify();
+      if (running()) throw busyRefusal();
+      if (missing.length) launch('reinstall', missing, 'page');
+      return view();
+    }
+    const pending = (async () => {
+      const list = readList();
+      if (action === 'auto') return writeList({ ...list, auto: input.on as boolean });
+      if (typeof input.name !== 'string' || !list.packages.includes(input.name)) {
+        throw new HttpError(409, sentence('not-listed'), { code: 'not-listed' });
+      }
+      return writeList({ ...list, packages: list.packages.filter(name => name !== input.name) });
+    })();
+    quick = pending;
+    try { await pending; } finally { quick = undefined; }
+    return view();
+  }
+
+  /**
+   * 主机启动后自动重装: once per station, after it is up — the list's missing names, in the background, when the switch is
+   * on and this station installs. Never awaited by the start; a failure stays in the job (健康检查 shows it), no retry.
+   */
+  function startup(): void {
+    if (started) return;
+    started = true;
+    void (async () => {
+      if (support().support !== 'ok') return;
+      const list = readList();
+      if (!list.auto || !list.packages.length) return;
+      const missing = (await query(list.packages)).rows.filter(row => !row.installed).map(row => row.name);
+      if (!missing.length || running() || closing.signal.aborted) return;
+      console.log(`[system-packages] 容器里缺少清单中的 ${missing.join('、')}，开始自动重装。`);
+      launch('reinstall', missing, 'start');
+    })().catch(error => console.error(`[system-packages] 自动重装没能开始：${messageOf(error)}`));
+  }
+
+  /** GET and POST of /api/host/system-packages. POST is a write (station.ts admits it). */
+  const handle = hostRoute(hostSystemPackagesRoute, 'system packages route', 4096, { get: () => view(), async post(input, verify) {
+    verify();
+    return [200, await act(input, verify)];
+  } });
+
+  async function close(): Promise<void> {
+    closing.abort();
+    job?.abort.abort();
+    await Promise.allSettled([job?.done, quick]);
+  }
+
+  return { handle, view, act, startup, close, get busy() { return running() || quick !== undefined; } };
+}
