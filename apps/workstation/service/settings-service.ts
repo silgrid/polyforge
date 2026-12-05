@@ -13,6 +13,7 @@ import { cellAdd, cellRemove, cellRotateKey } from '@polyforge/pf-cli/verbs/conf
 import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';
 import { cellRows, count, fileHash, readCellConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from './cells.ts';
 import { profileName as profilePattern } from './data-scope.ts';
+import { engineTextPrefix } from './engine-state.ts';
 import { defaultCellFacts, defaultCellIdentity, readBuiltinRecord } from './host-aihub.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
@@ -104,6 +105,16 @@ function validTimeout(key: CellTimeoutKey, value: unknown): value is string {
   return ns !== undefined && ns !== 0 && (key === 'stall_window' || ns > 0);
 }
 
+/**
+ * A Cell file's [model] source (pf config list `model.source`): 'shared-default' or an absolute directory it declares, null
+ * when it declares none, undefined when unreadable. pf reads it only when the Host starts.
+ */
+function cellModelSource(doc: ReturnType<typeof record>): string | null | undefined {
+  const row = Array.isArray(doc?.items) ? doc.items.map(record).find(item => item?.key === 'model.source') : undefined;
+  if (row?.source === 'default') return null;
+  return row?.source === 'file' && typeof row.value === 'string' && row.value ? row.value : undefined;
+}
+
 /** A Cell file's timeout: the Go duration it sets, null when it inherits the default, undefined when unreadable. */
 function cellTimeout(doc: ReturnType<typeof record>, key: CellTimeoutKey): string | null | undefined {
   const row = Array.isArray(doc?.items) ? doc.items.map(record).find(item => item?.key === key) : undefined;
@@ -124,7 +135,7 @@ function sameDuration(a: string | null, b: string | null) {
 function executionDisabledReason(value: unknown) {
   if (typeof value !== 'string') return;
   // The station's own registry while its engine does not run (engine-state.ts localRegistry).
-  if (value.startsWith('pf 执行引擎')) return 'engine-down' as const;
+  if (value.startsWith(engineTextPrefix)) return 'engine-down' as const;
   if (value.startsWith('no workspace configured')) return 'no-workspace' as const;
   if (value.startsWith('no model-credential source declared')) return 'no-model-source' as const;
   if (value.startsWith('the declared model-credential source ')) return 'model-source-unusable' as const;
@@ -475,7 +486,10 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     const builtinRecord = readBuiltinRecord(state);
     const cells = listed?.map((cell, index) => {
       const identity = cell.id === 'default' ? defaultCellIdentity(builtinRecord, defaultCellFacts(cellConfigs[index], cell.server)) : undefined;
-      return { ...cell, ...timeoutsOf(cellConfigs[index]), ...(identity && identity !== 'foreign' ? { identity } : {}) };
+      // The default Cell's steps use the host's own credentials: its row reports no source to choose.
+      const modelSource = cell.id !== 'default' && cellConfigs[index] ? cellModelSource(cellConfigs[index]) : undefined;
+      return { ...cell, ...timeoutsOf(cellConfigs[index]), ...(modelSource !== undefined ? { modelSource } : {}),
+        ...(identity && identity !== 'foreign' ? { identity } : {}) };
     });
     const workflows = workflowsFrom(workflowDoc);
     const stored = tiersFrom(tierDoc);
@@ -638,6 +652,30 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     return { kind: 'cell-timeout' as const, id, key: timeoutKey, value: confirmed };
   }
 
+  /**
+   * 「模型凭据来源」 (owner Q12): `config set model.source shared-default` or `config unset model.source` in the Cell's file,
+   * against the file read (`expected`, its hash). It applies once the Host starts again.
+   */
+  async function writeCellModelSource(input: Record<string, unknown>, verify: () => void) {
+    const { id, source, expected } = input;
+    if (Object.keys(input).length !== 4 || typeof id !== 'string' || !profilePattern.test(id) || id === 'default' ||
+        (source !== 'shared-default' && source !== null) || (expected !== null && typeof expected !== 'string') || source === expected) {
+      throw new HttpError(400, 'AIHub 或模型凭据来源无效。');
+    }
+    const [listed, config] = await Promise.all([listCells(), orNone(cellConfig(id, true))]);
+    verify();
+    const hash = fileHash(config);
+    const cell = cellsFrom(listed)?.find(row => row.id === id);
+    if (!cell || !writableCell(cell) || !hash || hash === 'absent') throw new HttpError(409, '当前无法修改此 AIHub 配置。');
+    if (cellModelSource(config) !== expected) throw new HttpError(409, 'AIHub 模型凭据来源已变化，请刷新后重试。');
+    const receipt = await configWrite({ profile: id, cwd }, source === null ? { set: false, key: 'model.source', expectHash: hash }
+      : { set: true, key: 'model.source', value: source, expectHash: hash });
+    const confirmed = cellModelSource(await orNone(cellConfig(id, true)));
+    verify();
+    if (!receipt || confirmed !== source) throw new HttpError(409, '无法确认模型凭据来源已保存，请刷新配置后核对。');
+    return { kind: 'cell-model-source' as const, id, source: confirmed };
+  }
+
   async function addCell(input: Record<string, unknown>, verify: () => void) {
     const { id, server, apiKey } = input;
     const origin = hubOrigin(server);
@@ -741,7 +779,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
   return {
     async write(input: Record<string, unknown>, verify: () => void) {
       if (input.kind !== 'tier' && input.kind !== 'cell-limit' && input.kind !== 'cell-add' && input.kind !== 'cell-timeout' &&
-          input.kind !== 'cell-rotate-key' && input.kind !== 'cell-remove') {
+          input.kind !== 'cell-model-source' && input.kind !== 'cell-rotate-key' && input.kind !== 'cell-remove') {
         throw new HttpError(400, '未提供可编辑的设置类型。');
       }
       if (writing) throw new HttpError(409, '已有一项主机设置正在写入。');
@@ -755,6 +793,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
           } finally { onCellsChanged?.(); }
         }
         if (input.kind === 'cell-timeout') return await writeCellTimeout(input, verify);
+        if (input.kind === 'cell-model-source') return await writeCellModelSource(input, verify);
         return await (input.kind === 'tier' ? writeTier(input, verify) : writeCell(input, verify));
       } finally { writing = false; }
     },

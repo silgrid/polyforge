@@ -100,16 +100,16 @@ test('an engine refused by its configuration: the page opens, Settings says why 
 
   // AIHub: the reason, one sentence naming no Cell; the default AIHub's execution closed by it.
   await tab(page, 'AIHub').click();
-  const reason = settings(page).getByRole('alert').filter({ hasText: 'pf 执行引擎未运行' });
+  const reason = settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' });
   await expect(reason).toContainText('demo');
-  await expect(reason).toContainText('在设置里修正配置后，它会自动重新启动。');
+  await expect(reason).toContainText('修正配置后会自动恢复。');
   expect(await reason.textContent()).not.toMatch(banned);
   await expect(settings(page)).toContainText('已禁用：执行引擎未运行');
 
   // 工作空间: demo still maps a project in the default AIHub; its project list cannot be read without the engine, so the
   // names are typed — cleared and Enter unmaps it, written to the file at once.
   await tab(page, '工作空间').click();
-  await expect(settings(page).getByRole('alert').filter({ hasText: 'pf 执行引擎未运行' })).toBeVisible();
+  await expect(settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' })).toBeVisible();
   const detail = settings(page).getByRole('region', { name: '工作空间详情' });
   const binding = detail.getByRole('region', { name: 'AIHub default' });
   const names = binding.getByRole('textbox', { name: '项目名（逗号或空格分隔）' });
@@ -124,7 +124,7 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   await page.reload();
   await openSettingsAgain(page);
   await tab(page, 'AIHub').click();
-  await expect(settings(page).getByRole('alert').filter({ hasText: 'pf 执行引擎未运行' })).toHaveCount(0);
+  await expect(settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' })).toHaveCount(0);
   await expect(settings(page)).not.toContainText('已禁用：执行引擎未运行');
 });
 

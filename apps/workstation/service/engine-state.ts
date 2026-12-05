@@ -19,11 +19,14 @@ export function engineRetryMs(failures: number): number {
   return Math.min(engineRetryFirstMs * 2 ** Math.max(0, failures - 1), engineRetryCapMs);
 }
 
+/** How every engine sentence below begins: a registry row's closed execution plane says it is the engine's (settings-service.ts). */
+export const engineTextPrefix = '执行引擎';
+
 /** The sentence a page shows for an engine that does not run, its reason (pf's own text) with each Cell an AIHub. */
 export function engineDownText(reason: string | undefined): string {
-  if (reason === undefined || reason === 'starting') return 'pf 执行引擎正在启动，请稍后再试。';
+  if (reason === undefined || reason === 'starting') return `${engineTextPrefix}正在启动，请稍后再试。`;
   const why = reason.replace(/\bCells?\b/g, 'AIHub').replace(/\s+/g, ' ').trim().replace(/[。.]$/, '');
-  return `pf 执行引擎未运行：${why}。在设置里修正配置后，它会自动重新启动。`;
+  return `${engineTextPrefix}未运行：${why}。修正配置后会自动恢复。`;
 }
 
 /**
