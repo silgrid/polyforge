@@ -47,9 +47,9 @@ The host must reach this server: choose a `--listen` address it can reach
 only).
 
 **3. Connect a host to the server.** In the host's settings, Settings ›
-Polyforge › AIHub › **Add AIHub** with this server's address and the
+AIHub › Connections › **Add AIHub** with this server's address and the
 bootstrap key, then bind a workspace of the host to the project created
-next (Settings › Polyforge › Workspaces, or `pf config set
+next (Settings › Workspaces, or `pf config set
 '[workspace."<path>"]' projects=demo` in the host's terminal —
 [getting started](getting-started.md), step 4). The rest runs in the
 host's terminal; `--profile <name>` names the Cell when the host serves

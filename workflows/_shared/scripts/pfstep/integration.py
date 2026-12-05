@@ -31,6 +31,7 @@ A refusal is ``RuleError``, its ``reason`` the stable name of the rule.
 """
 
 import copy
+import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 KEY = "integration"
@@ -54,6 +55,9 @@ HANDOFF_KEYS = ("repos", "merge_commits", "waived")
 # The batches of the lane that are finished.
 FINISHED = ("wrapped", "failed", "canceled")
 
+# A green tag's name: green/<yyyymmdd>-<n>.
+GREEN_NAME = re.compile(r"green/([0-9]{8})-([0-9]+)", re.ASCII)
+
 # The reasons of a refusal.
 NO_STATE = "NO_STATE"
 NOT_A_MOVE = "INTEGRATION_MOVE"
@@ -65,6 +69,19 @@ NOT_HELD = "NOT_HELD"
 NO_REASON = "NO_REASON"
 BATCH_RUNNING = "BATCH_RUNNING"
 BATCH_NOT_RUNNING = "BATCH_NOT_RUNNING"
+
+
+def newest_green_of(names: Sequence[str]) -> str:
+    """The newest well-formed green tag of names: its date, then its number."""
+    best, bd, bn = "", "", -1
+    for t in names:
+        m = GREEN_NAME.fullmatch(t)
+        if m is None:
+            continue
+        k = int(m.group(2))
+        if m.group(1) > bd or (m.group(1) == bd and k > bn):
+            best, bd, bn = t, m.group(1), k
+    return best
 
 
 def merge_commits_of(integration: Optional[Mapping[str, Any]]) -> Dict[str, List[str]]:

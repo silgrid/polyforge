@@ -14,6 +14,10 @@
 //   - TS writes → Go reads: Go's answer reading the TS file (whose bytes the
 //            step comparison pins) is what TS reads from Go's.
 //
+// dev.30 RE2SUB rewrote the read answers of the [daemon] error-pattern texts
+// (the five Go refused as uncompilable RE2 are accepted as plain text; two
+// refusals name "quoted texts") — the rest is Go's.
+//
 // Every path lives under one realpath'd temp root, <root> in the table, laid
 // out as it was for Go (HOME, XDG_CONFIG_HOME and POLYFORGE_DATA_DIR inside
 // it); the TS side writes its own root as <root> before comparing.

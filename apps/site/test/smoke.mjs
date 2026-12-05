@@ -192,8 +192,22 @@ try {
             for (const s of clients.soon) {
               assert.ok(s.tagVisible && s.interactive === 0 && s.dashed === 'dashed' && s.headColour !== clients.fg && s.height < 140, JSON.stringify(s));
             }
-            assert.deepEqual(clients.hint, ['Linux 服务器可在客户端里用向导添加为远程主机。']);
+            assert.deepEqual(clients.hint, ['Linux 服务器可在应用里用向导添加为远程主机。']);
             assert.equal(clients.hostSteps, false);
+          });
+          // Owner 12-05: 「三种用法」 — three mode cards shown whole (no clipped text), side by side on desktop, stacked on a
+          // phone; every 「怎么开始」 page link lands on an element of the page.
+          const modes = await page.evaluate(() => [...document.querySelectorAll('#modes .mode')].map(c => {
+            const r = c.getBoundingClientRect();
+            return { title: c.querySelector('h3').textContent, left: Math.round(r.left), top: Math.round(r.top), inside: r.left >= 0 && r.right <= innerWidth,
+              clipped: [...c.querySelectorAll('h3, p, a')].filter(e => e.scrollWidth > e.clientWidth + 1 || !e.checkVisibility()).map(e => e.textContent),
+              targets: [...c.querySelectorAll('a[href^="#"]')].map(a => !!document.getElementById(a.getAttribute('href').slice(1))) };
+          }));
+          check(`${label}: three mode cards, whole, ${device === 'mobile' ? '1 column' : '3 in a row'}; 怎么开始 page links resolve`, () => {
+            assert.deepEqual(modes.map(m => m.title), ['单人使用', '团队协作', '云端智能体军团']);
+            for (const m of modes) assert.ok(m.inside && m.clipped.length === 0 && m.targets.every(Boolean), JSON.stringify(m));
+            const cols = new Set(modes.map(m => m.left)).size, rows = new Set(modes.map(m => m.top)).size;
+            assert.deepEqual([cols, rows], device === 'mobile' ? [1, 3] : [3, 1]);
           });
           // SITE6 (owner 12-03): six feature cards, 「工作流」 first; icon left of the title on one row, centred; 3×2 grid on desktop.
           const feats = await page.evaluate(() => [...document.querySelectorAll('#features .feature')].map(c => {

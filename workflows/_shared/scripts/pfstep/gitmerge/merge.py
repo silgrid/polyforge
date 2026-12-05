@@ -7,7 +7,7 @@ from typing import List, Optional
 from .conf import CONF_REL, Conf, go_clean, parse_conf
 from .ctx import GoError
 from .git import Git, paths
-from .gostr import quote
+from ..gotext import quote
 from .resolve import Scope, resolve
 
 

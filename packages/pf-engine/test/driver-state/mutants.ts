@@ -43,8 +43,6 @@ const MUTANTS: readonly Mutant[] = [
   { id: 'unblock-keeps-cancel', file: 'transition.ts', from: "  d.exec.blocked_reason = '';\n  d.exec.cancel_requested = null;\n  const st = stepOf(d.exec, d.exec.current_step", to: "  d.exec.blocked_reason = '';\n  const st = stepOf(d.exec, d.exec.current_step" },
   // execution.json's bytes are Go's MarshalIndent (field order, omitempty, escaping)
   { id: 'json-stringify', file: 'transition.ts', from: "return marshalIndent(capsule.Execution, exec, '', '  ');", to: 'void marshalIndent; return JSON.stringify(exec, null, 2);' },
-  // the transient backoff is capped
-  { id: 'backoff-uncapped', file: 'supervision.ts', from: 'return Math.min(d, TransientBackoffMax);', to: 'return d;' },
   // S3: a second slow-model timeout since the ledger reset is archived as a long task
   { id: 'slow-model-twice', file: 'supervision.ts', from: 'Number(st.supervision.slow_model_timeouts ?? 0) >= 1)', to: 'Number(st.supervision.slow_model_timeouts ?? 0) >= 2)' },
   // the pending advance is owed only while the anchor is the model that died

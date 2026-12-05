@@ -18,7 +18,7 @@ import (
 func TestMain(m *testing.M) { testenv.Main(m) }
 
 // TestRegisteredFlagsCarryNoHTTPBoundKnobs: the flag set
-// is exactly the five production flags — nothing can change the HTTP
+// is exactly the six production flags — nothing can change the HTTP
 // server's header deadline, idle timeout or header size, which are
 // constants in internal/aihub/server.
 func TestRegisteredFlagsCarryNoHTTPBoundKnobs(t *testing.T) {
@@ -27,9 +27,30 @@ func TestRegisteredFlagsCarryNoHTTPBoundKnobs(t *testing.T) {
 	var names []string
 	fs.VisitAll(func(f *flag.Flag) { names = append(names, f.Name) })
 	sort.Strings(names)
-	want := []string{"data-dir", "git-janitor-period", "listen", "machines-stale-after", "version"}
+	want := []string{"backup-keep", "data-dir", "git-janitor-period", "listen", "machines-stale-after", "version"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("aihub flags = %v, want exactly %v (the HTTP pressure bounds are constants, not flags)", names, want)
+	}
+}
+
+// TestBackupKeepBelowOneIsAUsageError: --backup-keep defaults to 3, and
+// a count below one (no snapshot kept, not even the newest) is refused
+// exit 2 before the data dir is locked or anything is created.
+func TestBackupKeepBelowOneIsAUsageError(t *testing.T) {
+	fs := flag.NewFlagSet("aihub", flag.ContinueOnError)
+	fl := DefineFlags(fs)
+	if fl.backupKeep != 3 || fs.Lookup("backup-keep").DefValue != "3" {
+		t.Fatalf("--backup-keep default = %d (%q), want 3", fl.backupKeep, fs.Lookup("backup-keep").DefValue)
+	}
+	for _, v := range []string{"0", "-1"} {
+		dir := filepath.Join(t.TempDir(), "store")
+		var out, errb strings.Builder
+		if code := Main([]string{"--data-dir", dir, "--backup-keep", v}, nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "--backup-keep must be at least 1") {
+			t.Fatalf("--backup-keep %s: exit %d, stderr %q; want 2 and the refusal", v, code, errb.String())
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("--backup-keep %s: the data dir was created (%v)", v, err)
+		}
 	}
 }
 

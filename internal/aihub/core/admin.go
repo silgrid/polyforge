@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,7 +31,18 @@ type AdminManager struct {
 	// accepted: this is flood control, not a guarantee.
 	floodMu sync.Mutex
 	flood   map[string][]time.Time
+
+	// BackupKeep is how many aihub-<time>.db snapshots Backup leaves in
+	// backups/ (the newest; the one just written always among them). Zero
+	// keeps DefaultBackupKeep; aihub.Main (pf aihub) wires it to
+	// --backup-keep.
+	BackupKeep int
+	backupMu   sync.Mutex // one Backup (write, then prune) at a time
 }
+
+// DefaultBackupKeep is the snapshot count Backup keeps when BackupKeep is
+// unset.
+const DefaultBackupKeep = 3
 
 func NewAdminManager(db *DB) *AdminManager {
 	return &AdminManager{db: db, flood: map[string][]time.Time{}}
@@ -1642,17 +1656,85 @@ func sanitizeFilename(s string) string {
 // <dataDir>/backups and returns the snapshot file name. Scope: the SQLite
 // file only — memory content files (dataDir/memory) are NOT part of this
 // snapshot (the v0 backupBarrier machinery is not part of the v1 lane).
+// Once the snapshot is written, the older snapshots Backup wrote beyond
+// the newest BackupKeep are removed (pruneBackups); a failed write
+// removes nothing, and a failed removal leaves the snapshot answered.
 func (m *AdminManager) Backup(dataDir string) (string, error) {
 	if dataDir == "" {
 		return "", Fail(api.ErrCoreInternal, "", "backup: data dir not configured")
 	}
-	if err := os.MkdirAll(filepath.Join(dataDir, "backups"), 0o750); err != nil {
+	m.backupMu.Lock()
+	defer m.backupMu.Unlock()
+	dir := filepath.Join(dataDir, "backups")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
 	name := sanitizeFilename("aihub-" + Now() + ".db")
-	target := filepath.Join(dataDir, "backups", name)
+	target := filepath.Join(dir, name)
 	if _, err := m.db.Exec(`VACUUM INTO ?1`, target); err != nil {
 		return "", Fail(api.ErrCoreStorage, "", "vacuum into %s: %v", target, err)
 	}
+	keep := m.BackupKeep
+	if keep < 1 {
+		keep = DefaultBackupKeep
+	}
+	if err := pruneBackups(dir, name, keep); err != nil {
+		log.Printf("aihub: backup %s written; removing the older snapshots: %v (the next backup retries)", name, err)
+	}
 	return name, nil
+}
+
+// backupNameRe matches the name Backup writes: "aihub-", the RFC 3339
+// UTC time of Now with every ':' made '_', ".db".
+var backupNameRe = regexp.MustCompile(`^aihub-(\d{4}-\d{2}-\d{2}T\d{2}_\d{2}_\d{2}(?:\.\d+)?Z)\.db$`)
+
+// backupTime answers the time a Backup snapshot's name carries; ok is
+// false for any other name.
+func backupTime(name string) (at time.Time, ok bool) {
+	sub := backupNameRe.FindStringSubmatch(name)
+	if sub == nil {
+		return time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339Nano, strings.ReplaceAll(sub[1], "_", ":"))
+	return at, err == nil
+}
+
+// pruneBackups removes from dir the regular files named as Backup names
+// its snapshots beyond the newest keep (keep >= 1), by the time in the
+// name; justWritten, the snapshot just written, always stays and counts
+// as one of them. Nothing else in dir is touched.
+func pruneBackups(dir, justWritten string, keep int) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	type snapshot struct {
+		name string
+		at   time.Time
+	}
+	var older []snapshot
+	for _, e := range entries {
+		if e.Name() == justWritten || !e.Type().IsRegular() {
+			continue
+		}
+		if at, ok := backupTime(e.Name()); ok {
+			older = append(older, snapshot{e.Name(), at})
+		}
+	}
+	sort.Slice(older, func(a, b int) bool {
+		if !older[a].at.Equal(older[b].at) {
+			return older[a].at.After(older[b].at)
+		}
+		return older[a].name > older[b].name
+	})
+	var errs []error
+	for i, s := range older {
+		if i < keep-1 {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, s.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }

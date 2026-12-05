@@ -19,7 +19,7 @@ import unittest
 from typing import Any, Dict, List, Optional, Sequence
 
 import gate
-from pfstep import container, duration
+from pfstep import container, duration, integration
 
 from .capsuleutil import path_id
 from .fakebox import FakeRuntime
@@ -395,9 +395,9 @@ class GateRulesTest(unittest.TestCase):
         refs = {"green/20261108-1": ("a", ""), "green/20261108-3": ("b", "c"), "green/20261107-9": ("d", "e"), "other": ("f", "")}
         self.assertEqual(gate.next_green_number(refs, "20261108"), 4)
         self.assertEqual(gate.next_green_number(refs, "20261109"), 1)
-        self.assertEqual(gate.newest_green_of(["green/20261107-9", "green/20261108-2", "green/20261108-10", "green/x"]),
+        self.assertEqual(integration.newest_green_of(["green/20261107-9", "green/20261108-2", "green/20261108-10", "green/x"]),
                          "green/20261108-10")
-        self.assertEqual(gate.newest_green_of([]), "")
+        self.assertEqual(integration.newest_green_of([]), "")
 
 
 # a prepared image and its local ID, as a step's `image` parameter names

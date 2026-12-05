@@ -24,6 +24,9 @@
  "config_workspace": [
   "TestConfigListReadsMemoryPolicy"
  ],
+ "d30_queue_readable": [
+  "TestD30QueueReadable"
+ ],
  "daemon": [
   "TestAnswerRelaysTheWords",
   "TestDaemonClientAnswerRoundtrip",

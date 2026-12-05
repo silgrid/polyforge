@@ -33,7 +33,10 @@ pf watch <id> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--
 `--once` is the pull, headed `work item:  polyforge#140 (wi_…)` (the slug,
 the id beside it): status (`running`, `needs input`, `completed`, `failed`,
 `blocked`, or `queued/preparing` for a work item the daemon
-has not registered yet), the current step and how long it has run, the age of
+has not registered yet), the current step with its status and — only while
+the step runs in a running workflow — how long it has run (`build
+(in_progress, running 4m12s)`; a done step or one a blocked workflow parks
+shows its status alone: `merge (done)`), the age of
 the last work signal when known, the pending question's id and text, and the
 latest events. `--json` is the daemon's raw watch snapshot. The state comes
 from the capsule's `execution.json` (the authority), so it also answers for a

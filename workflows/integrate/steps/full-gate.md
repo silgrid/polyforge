@@ -12,6 +12,7 @@ to route on their exit codes: what you decide yourself (one fix ticket per root 
 its acceptance, registered as a hub write), what you put to the owner with `pf step ask` (a
 source red after two fix rounds, a pre-existing or unattributed red) and how the owner's
 words become your hand-off (a FAIL back to the revert step, a rerun, a red close). Before
-every hand-off you write `artifacts/integrate/gate-decision.json`: the revert and close
-steps read the result and the reverts from it, never from your body. You never run the
+every `done` or `fail` hand-off you write `artifacts/integrate/gate-decision.json` (a
+`blocked` gate decided nothing and leaves it as it stands): the revert and close steps
+read the result and the reverts from it, never from your body. You never run the
 tests yourself and never edit a result file.

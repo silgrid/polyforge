@@ -48,7 +48,8 @@ import re
 import unicodedata
 from typing import List, Optional, Union
 
-from . import gostr, posixre
+from .. import gotext
+from . import posixre
 from .ctx import Ctx
 
 MAX_ROWS = 1000
@@ -112,10 +113,10 @@ def rewrite_rows(lst: bytes) -> List[bytes]:
                 comment = False
             continue
         if line.startswith(b"## "):
-            f = gostr.fields(line)
+            f = gotext.fields(line)
             inside = len(f) > 1 and f[1] == b"REWRITE"
             continue
-        if inside and gostr.trim_space(line) != b"":
+        if inside and gotext.trim_space(line) != b"":
             rows.append(line)
     return rows
 
@@ -151,7 +152,7 @@ def _class_may(name: str, r: int) -> bool:
     if name in ("alpha", "alnum", "upper", "lower", "digit", "xdigit"):
         return cat[0] in ("L", "N", "M")
     if name in ("space", "blank"):
-        return gostr.is_space(r) or cat in ("Zs", "Zl", "Zp") or r in (0x180E, 0x200B)
+        return gotext.is_space(chr(r)) or cat in ("Zs", "Zl", "Zp") or r in (0x180E, 0x200B)
     if name == "cntrl":
         return cat in ("Cc", "Cf", "Zl", "Zp")
     return True  # punct, graph, print: any character
@@ -248,7 +249,7 @@ def _end_of_row(r: bytes, i: int) -> None:
     if i < len(r) and r[i] == 0x3B:
         i = _skip_blanks(r, i + 1)
     if i != len(r):
-        raise refused("%s after the command" % gostr.quote(r[i:]))
+        raise refused("%s after the command" % gotext.quote(r[i:]))
 
 
 def _scan_part(r: bytes, i: int, d: int) -> "tuple[bytes, int]":
@@ -267,7 +268,7 @@ def _scan_part(r: bytes, i: int, d: int) -> "tuple[bytes, int]":
             return bytes(out), i + 1
         out.append(c)
         i += 1
-    raise refused("an unterminated %s part" % gostr.quote(_ch(d)))
+    raise refused("an unterminated %s part" % gotext.quote(_ch(d)))
 
 
 def compile_ere(rx: bytes, d: int) -> _ERE:
@@ -286,7 +287,7 @@ def compile_ere(rx: bytes, d: int) -> _ERE:
             if c == 0x5C:
                 raise refused("a backslash inside a bracket expression")
             if c == 0x5B and i + 1 < len(rx) and rx[i + 1] in (0x2E, 0x3D):
-                raise refused("a collating symbol or an equivalence class (%s)" % gostr.quote(rx[i:i + 2]))
+                raise refused("a collating symbol or an equivalence class (%s)" % gotext.quote(rx[i:i + 2]))
             if c == 0x5B and i + 1 < len(rx) and rx[i + 1] == 0x3A:
                 end = rx.find(b":]", i + 2)
                 if end < 0:
@@ -352,7 +353,7 @@ def compile_ere(rx: bytes, d: int) -> _ERE:
     try:
         compiled = posixre.compile_posix(bytes(b).decode("utf-8"))
     except posixre.ReError as err:
-        raise refused("the regex %s: %s" % (gostr.quote(rx), err)) from None
+        raise refused("the regex %s: %s" % (gotext.quote(rx), err)) from None
     return _ERE(compiled, classes)
 
 
@@ -393,13 +394,13 @@ def _parse_repl(rep: bytes, d: int) -> List[_Repl]:
 def _parse_subst(r: bytes, i: int) -> "tuple[_Subst, int]":
     if i >= len(r) or r[i] != 0x73:
         if i < len(r):
-            raise refused("the command %s (only s, an address with d, or a block of s commands)" % gostr.quote(_ch(r[i])))
+            raise refused("the command %s (only s, an address with d, or a block of s commands)" % gotext.quote(_ch(r[i])))
         raise refused("no command")
     if i + 1 >= len(r):
         raise refused("s without a delimiter")
     d = r[i + 1]
     if d == 0x5C or d == 0x0A or d > 0x7E or not _is_punct(d):
-        raise refused("the delimiter %s" % gostr.quote(_ch(d)))
+        raise refused("the delimiter %s" % gotext.quote(_ch(d)))
     rx, nxt = _scan_part(r, i + 2, d)
     rep, nxt = _scan_part(r, nxt, d)
     ere = compile_ere(rx, d)
@@ -410,7 +411,7 @@ def _parse_subst(r: bytes, i: int) -> "tuple[_Subst, int]":
     glob = False
     while nxt < len(r) and r[nxt] not in (0x3B, 0x7D, 0x20, 0x09):
         if r[nxt] != 0x67 or glob:
-            raise refused("the s flag %s (only g)" % gostr.quote(_ch(r[nxt])))
+            raise refused("the s flag %s (only g)" % gotext.quote(_ch(r[nxt])))
         glob = True
         nxt += 1
     return _Subst(ere, repl, glob), nxt
@@ -474,7 +475,7 @@ def project(ctx: Ctx, lst: bytes, content: bytes) -> bytes:
         try:
             c = parse_row(row)
         except RowRefused as err:
-            raise _wrap("REWRITE row %d %s" % (i + 1, gostr.quote(_clip_row(row))), err) from None
+            raise _wrap("REWRITE row %d %s" % (i + 1, gotext.quote(_clip_row(row))), err) from None
         commands += len(c.subs)
         if c.delete:
             commands += 1
