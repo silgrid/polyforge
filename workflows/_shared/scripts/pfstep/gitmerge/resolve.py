@@ -33,7 +33,7 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from . import gostr
+from .. import gotext
 from .conf import Conf, ListDecl, Pin
 from .ctx import GoError
 from .git import CmdError, Git
@@ -77,7 +77,7 @@ def read_file(path: str) -> bytes:
         with open(path, "rb") as f:
             return f.read()
     except OSError as err:
-        raise GoError(gostr.os_error("open", path, err)) from None
+        raise GoError(gotext.os_error("open", err, path)) from None
 
 
 def write_file(path: str, data: bytes) -> None:
@@ -85,7 +85,7 @@ def write_file(path: str, data: bytes) -> None:
         with open(path, "wb") as f:
             f.write(data)
     except OSError as err:
-        raise GoError(gostr.os_error("open", path, err)) from None
+        raise GoError(gotext.os_error("open", err, path)) from None
 
 
 def stage(g: Git, cwd: str, n: int, p: str) -> Optional[bytes]:

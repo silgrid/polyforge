@@ -8,7 +8,7 @@
 VERSION ?= $(shell git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || echo dev)
 GO_LDFLAGS := -X github.com/silgrid/polyforge/internal/version.Version=$(VERSION)
 
-.PHONY: check build webui-build vet fmt test xrefs release dev-build pi-web-build pi-web-lint pi-web-test pi-web-e2e aihub-check
+.PHONY: check build webui-build vet fmt test xrefs release dev-build aihub-check
 
 # The console SPA build: every binary-producing target
 # builds the locked frontend FIRST, so the go:embed dist tree exists
@@ -19,8 +19,8 @@ GO_LDFLAGS := -X github.com/silgrid/polyforge/internal/version.Version=$(VERSION
 # from the one committed lockfile — no node_modules shortcut. A host
 # without a node of the pinned major fails loudly, never skips.
 WEBUI_NODE := $(shell cat .nvmrc 2>/dev/null)
-# NODE_CHECK is that check, shared by every target that runs npm (the console
-# SPA and the pi-web package); $@ names the target.
+# NODE_CHECK is that check, shared by every target that runs npm; $@ names
+# the target.
 NODE_CHECK = command -v node >/dev/null 2>&1 || { echo "$@: node $(WEBUI_NODE).x is required (major version pinned by .nvmrc); install node $(WEBUI_NODE).x first"; exit 1; }; \
 	if [ "$$(node --version | cut -d. -f1)" != "v$(WEBUI_NODE)" ]; then \
 		echo "$@: node $$(node --version) is not major $(WEBUI_NODE) (pinned by .nvmrc); install node $(WEBUI_NODE).x first"; exit 1; \
@@ -29,30 +29,6 @@ NODE_CHECK = command -v node >/dev/null 2>&1 || { echo "$@: node $(WEBUI_NODE).x
 webui-build:
 	@$(NODE_CHECK)
 	cd webui && npm ci && npm run build
-
-# The pi-web package: its own npm package under pi-web/,
-# built and tested with its own scripts. pi-web-build is a production
-# `next build` (the release path's build; never during `npm run dev`).
-# pi-web-lint and pi-web-test install the locked dependencies only when
-# pi-web/node_modules is absent; pi-web-e2e needs Chromium
-# (npx playwright install chromium, once).
-PIWEB_DEPS = cd pi-web && { [ -d node_modules ] || npm ci; }
-
-pi-web-build:
-	@$(NODE_CHECK)
-	cd pi-web && npm ci && npm run build
-
-pi-web-lint:
-	@$(NODE_CHECK)
-	$(PIWEB_DEPS) && npm run lint && node_modules/.bin/tsc --noEmit
-
-pi-web-test:
-	@$(NODE_CHECK)
-	$(PIWEB_DEPS) && npm test
-
-pi-web-e2e:
-	@$(NODE_CHECK)
-	$(PIWEB_DEPS) && npm run test:e2e:all
 
 build: webui-build
 	go build -trimpath -ldflags "$(GO_LDFLAGS)" ./...
@@ -72,9 +48,9 @@ test: webui-build
 	go test $$(go list ./... | grep -v '/test$$') -count=1
 	sh test/e2e-parallel.sh
 
-# fmt lists tracked .go files only: pi-web/node_modules is
-# untracked and may carry stray .go files, which a `gofmt -l .` walk would
-# read. .polyforge/verify-scope.conf runs the same gate.
+# fmt lists tracked .go files only: an untracked tree (an older checkout's
+# pi-web/node_modules) may carry stray .go files, which a `gofmt -l .` walk
+# would read. .polyforge/verify-scope.conf runs the same gate.
 fmt:
 	@out=$$(gofmt -l $$(git ls-files '*.go')); \
 	if [ -n "$$out" ]; then \
@@ -110,9 +86,8 @@ xrefs:
 		echo "xrefs: python3 not found; SKIPPING the design-doc cross-reference check"; \
 	fi
 
-# check covers both components: the Go gates, then the pi-web package's
-# lint/typecheck and unit tests (its e2e suites are pi-web-e2e).
-check: build vet fmt xrefs test pi-web-lint pi-web-test
+# check runs the Go gates.
+check: build vet fmt xrefs test
 
 # release builds the shared AIHub server's binary — cmd/aihub, linux-amd64,
 # the one file deploy/Dockerfile copies into the image — with the git tag

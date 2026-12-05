@@ -112,12 +112,12 @@ import argparse  # noqa: E402
 import json  # noqa: E402
 import traceback  # noqa: E402
 from dataclasses import dataclass, field  # noqa: E402
-from typing import Any, Dict, List, Mapping, Optional  # noqa: E402
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union  # noqa: E402
 
 from pfstep import atomic, children, jsonout, runner  # noqa: E402
 from pfstep import targetbranch  # noqa: E402
 from pfstep.invoke import Invocation, duration_flag, go_list  # noqa: E402
-from pfstep.gitmerge import gostr  # noqa: E402
+from pfstep import gotext  # noqa: E402
 from pfstep.gitmerge.ctx import Ctx, GoError, background  # noqa: E402
 from pfstep.gitmerge.git import Git  # noqa: E402
 from pfstep.gitmerge.humanmerge import Landed, human_landing  # noqa: E402
@@ -181,9 +181,9 @@ def default_branch_update_reason(verified_base: str, current_base: str, base_bra
         return ""
     if base_branch:
         return ("the target branch moved since verification (%s: verified %s, now %s); "
-                "sync, verify and publish again" % (base_branch, gostr.short(verified_base), gostr.short(current_base)))
+                "sync, verify and publish again" % (base_branch, gotext.short(verified_base), gotext.short(current_base)))
     return ("the default branch moved since verification (verified %s, now %s); "
-            "sync, verify and publish again" % (gostr.short(verified_base), gostr.short(current_base)))
+            "sync, verify and publish again" % (gotext.short(verified_base), gotext.short(current_base)))
 
 
 class Details:
@@ -210,7 +210,7 @@ def read_json(path: str) -> Any:
         with open(path, "rb") as f:
             raw = f.read()
     except OSError as err:
-        raise GoError(gostr.os_error("open", path, err)) from None
+        raise GoError(gotext.os_error("open", err, path)) from None
     try:
         return json.loads(raw.decode("utf-8", "replace"))
     except ValueError as err:
@@ -230,7 +230,7 @@ def landing_of(d: Details) -> Dict[str, Any]:
     for r in d.repos:
         e: Dict[str, Any] = {"repo": r.name, "pr": r.pr_url, "head": r.head}
         if r.how == HOW_MERGED_ELSEWHERE:
-            e["head"] = gostr.or_text(r.branch_side, r.head)
+            e["head"] = gotext.or_text(r.branch_side, r.head)
         if r.head:
             e["light_verified_head"] = r.head
         if r.merge_commit:
@@ -309,7 +309,7 @@ class Merge:
         except GoError:
             pass
         r.landed = [Landed(merge, True)]
-        self.inv.say("repos/%s: landed as %s (%s)" % (r.name, gostr.short(merge), r.how))
+        self.inv.say("repos/%s: landed as %s (%s)" % (r.name, gotext.short(merge), r.how))
 
     def judge(self, details: Details) -> int:
         if self.human:
@@ -353,7 +353,7 @@ class Merge:
                     else:
                         if r.tip != r.head:
                             r.why = ("origin's %s is at %s, not the verified head %s — the PR moved since verification (publish"
-                                     " pushed %s)" % (r.branch, gostr.short(r.tip), gostr.short(r.head), gostr.short(r.published)))
+                                     " pushed %s)" % (r.branch, gotext.short(r.tip), gotext.short(r.head), gotext.short(r.published)))
                         else:
                             if r.verified_base:
                                 current_base = g.rev(r.dir, "refs/remotes/origin/" + r.base)
@@ -369,7 +369,7 @@ class Merge:
             return 1
         # 2. each open PR merged at the verified head
         for i, r in enumerate(opened):
-            inv.say("repos/%s: gh pr merge %s --merge --match-head-commit %s" % (r.name, r.pr_url, gostr.short(r.head)))
+            inv.say("repos/%s: gh pr merge %s --merge --match-head-commit %s" % (r.name, r.pr_url, gotext.short(r.head)))
             merr: Optional[GoError] = None
             try:
                 g.merge_pr(r.dir, r.pr_url, r.head)
@@ -401,17 +401,17 @@ class Merge:
                     moved = tip != r.head
                 if moved:
                     r.why = "the merge was refused (%s): origin's %s is at %s, not the verified head %s — the PR moved" % (
-                        _v(merr), r.branch, gostr.or_text(gostr.short(tip), "none"), gostr.short(r.head))
+                        _v(merr), r.branch, gotext.or_text(gotext.short(tip), "none"), gotext.short(r.head))
                 else:
                     r.why = ("the forge refused the merge at the verified head %s: %s (a default branch that moved and"
-                             " conflicts is the sync step's: sync, verify and publish again)" % (gostr.short(r.head), _v(merr)))
+                             " conflicts is the sync step's: sync, verify and publish again)" % (gotext.short(r.head), _v(merr)))
             if r.why:
                 later = len(opened) - i - 1
                 inv.summary = "repos/%s: %s" % (r.name, r.why)
                 if later > 0:
                     inv.summary += "; the %d later PR(s) stay open" % later
                 return 1
-        landed = ["repos/%s %s (%s)" % (r.name, gostr.short(r.merge_commit), r.how) for r in details.repos]
+        landed = ["repos/%s %s (%s)" % (r.name, gotext.short(r.merge_commit), r.how) for r in details.repos]
         inv.summary = "%d PR(s) landed on the default branch: %s" % (len(details.repos), ", ".join(landed))
         return 0
 
@@ -445,7 +445,7 @@ class Merge:
                 else:
                     r.merge_commit, r.how, r.landed = pr.merge_commit, HOW_MERGED_BY_HUMAN, landed
                     inv.say("repos/%s: the person landed it as %d commit(s) (%s)"
-                            % (r.name, len(landed), gostr.short(pr.merge_commit)))
+                            % (r.name, len(landed), gotext.short(pr.merge_commit)))
             elif pr.state == "OPEN":
                 r.why = "its PR %s is still open — the person has not merged it yet" % r.pr_url
             else:
@@ -455,7 +455,7 @@ class Merge:
         if ask:
             inv.summary = "%d PR(s) not landed — %s (ask the owner)" % (len(ask), "; ".join(ask))
             return 3
-        took = ["repos/%s %s (%d commit(s))" % (r.name, gostr.short(r.merge_commit), len(r.landed)) for r in details.repos]
+        took = ["repos/%s %s (%d commit(s))" % (r.name, gotext.short(r.merge_commit), len(r.landed)) for r in details.repos]
         inv.summary = "%d PR(s) landed by a person on the default branch: %s" % (len(details.repos), ", ".join(took))
         return 0
 
@@ -490,11 +490,13 @@ def _out(err: GoError) -> str:
     return out.decode("utf-8", "surrogateescape").strip() if isinstance(out, bytes) else ""
 
 
-def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog=NAME, description="Merge the work item's published PRs at the verified heads.")
+def parser_of(prog: str, description: str, verified: str, record_flag: str, record: str) -> argparse.ArgumentParser:
+    """The flags of merge.py and published.py, each script's own words in
+    its description, its --verified help and its record flag."""
+    ap = argparse.ArgumentParser(prog=prog, description=description)
     ap.add_argument("--publish", default="", help="the publish step's artifact: {repos: [{name, branch, pr_url, head, skipped_reason}]}")
-    ap.add_argument("--verified", default="", help="the verifying gate's result file (pf-step-result/1): its heads are the heads the merge matches")
-    ap.add_argument("--landing-out", default="", help="on exit 0 write the landing record there (pf step hub wrap-attrs integration)")
+    ap.add_argument("--verified", default="", help=verified)
+    ap.add_argument(record_flag, default="", help=record)
     ap.add_argument("--capsule", default=".", help="the capsule root (its repos/<name> are the clones)")
     ap.add_argument("--deadline", type=duration_flag, default=0,
                     help="the whole run's deadline, a Go duration (default: derived from the step's tool window, two minutes under it)")
@@ -504,14 +506,24 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
-    """The merge; held receives its details once the invocation is usable."""
+def parser() -> argparse.ArgumentParser:
+    return parser_of(NAME, "Merge the work item's published PRs at the verified heads.",
+                     "the verifying gate's result file (pf-step-result/1): its heads are the heads the merge matches",
+                     "--landing-out", "on exit 0 write the landing record there (pf step hub wrap-attrs integration)")
+
+
+Inputs = Tuple[List[Dict[str, Any]], Any, Dict[str, str]]
+
+
+def read_inputs(inv: Invocation, a: argparse.Namespace) -> Union[int, Inputs]:
+    """The run's inputs, merge.py's and published.py's: --publish's repos
+    entries, the --verified result and its heads; else the usage exit code,
+    said."""
     inv.out, inv.json = a.out, a.json
     if a.rest:
         return inv.usage("unexpected arguments %s" % go_list(a.rest))
     if a.publish == "" or a.verified == "":
         return inv.usage("--publish <publish.json> and --verified <result.json> are both required")
-    capsule = os.path.abspath(a.capsule)
     try:
         pub = read_json(a.publish)
         entries = _field(pub, "repos", list, a.publish) or []
@@ -525,6 +537,56 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
     try:
         ver = read_json(a.verified)
         vheads = _field(ver, "heads", dict, a.verified) or {}
+        for v in vheads.values():
+            if not isinstance(v, str):
+                raise GoError("%s is not the JSON expected: a head is not a string" % a.verified)
+    except GoError as err:
+        return inv.usage("--verified: %s" % err)
+    return entries, ver, vheads
+
+
+def published_repos(inv: Invocation, a: argparse.Namespace, entries: List[Dict[str, Any]], vheads: Dict[str, str],
+                    vbases: Dict[str, str], no_head: str, none_left: str) -> Union[int, List[MergeRepo]]:
+    """The repos --publish published (its skipped entries left out), by
+    name, each at its verified head; else the usage exit code, said —
+    no_head the end of the refusal of a repo with no verified head,
+    none_left what a run with none left names."""
+    capsule = os.path.abspath(a.capsule)
+    repos: List[MergeRepo] = []
+    for i, p in enumerate(entries):
+        name = gotext.trim_space(p.get("name") or "")
+        if name == "":
+            return inv.usage("--publish %s: repos[%d] has no name" % (a.publish, i))
+        if gotext.trim_space(p.get("skipped_reason") or "") != "":
+            continue
+        branch = gotext.trim_space(p.get("branch") or "")
+        if branch.startswith("refs/heads/"):
+            branch = branch[len("refs/heads/"):]
+        r = MergeRepo(name=name, pr_url=gotext.trim_space(p.get("pr_url") or ""), branch=branch,
+                      published=gotext.trim_space(p.get("head") or ""), head=vheads.get(name, ""),
+                      verified_base=vbases.get(name, ""),
+                      dir=os.path.join(capsule, "repos", name))
+        if r.pr_url == "" or r.branch == "" or r.published == "":
+            return inv.usage("--publish %s: repos[%d] (%s) needs pr_url, branch and head (or a skipped_reason)" % (a.publish, i, name))
+        if r.head == "":
+            return inv.usage("--verified %s names no head for the published repo %s: %s (the"
+                             " verification must have run over it)" % (a.verified, name, no_head))
+        if not os.path.isdir(r.dir):
+            return inv.usage("repos/%s is not a task repo of the capsule %s" % (name, capsule))
+        repos.append(r)
+    if not repos:
+        return inv.usage("--publish %s names %s (every entry is skipped, or none is listed)" % (a.publish, none_left))
+    return sorted(repos, key=lambda r: r.name)
+
+
+def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
+    """The merge; held receives its details once the invocation is usable."""
+    got = read_inputs(inv, a)
+    if isinstance(got, int):
+        return got
+    entries, ver, vheads = got
+    capsule = os.path.abspath(a.capsule)
+    try:
         vdetails = _field(ver, "details", dict, a.verified) or {}
         vrepos = _field(vdetails, "repos", list, a.verified) or []
         vbases: Dict[str, str] = {}
@@ -535,9 +597,6 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
             base = vrepo.get("base")
             if isinstance(name, str) and isinstance(base, str):
                 vbases[name] = base
-        for v in vheads.values():
-            if not isinstance(v, str):
-                raise GoError("%s is not the JSON expected: a head is not a string" % a.verified)
     except GoError as err:
         return inv.usage("--verified: %s" % err)
     details = Details(a.publish, a.verified)
@@ -550,31 +609,10 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
     except children.ChildrenError as err:
         inv.summary = "not judged: %s" % err
         return 2
-    for i, p in enumerate(entries):
-        name = gostr.trim_text(p.get("name") or "")
-        if name == "":
-            return inv.usage("--publish %s: repos[%d] has no name" % (a.publish, i))
-        if gostr.trim_text(p.get("skipped_reason") or "") != "":
-            continue
-        branch = gostr.trim_text(p.get("branch") or "")
-        if branch.startswith("refs/heads/"):
-            branch = branch[len("refs/heads/"):]
-        r = MergeRepo(name=name, pr_url=gostr.trim_text(p.get("pr_url") or ""), branch=branch,
-                      published=gostr.trim_text(p.get("head") or ""), head=vheads.get(name, ""),
-                      verified_base=vbases.get(name, ""),
-                      dir=os.path.join(capsule, "repos", name))
-
-        if r.pr_url == "" or r.branch == "" or r.published == "":
-            return inv.usage("--publish %s: repos[%d] (%s) needs pr_url, branch and head (or a skipped_reason)" % (a.publish, i, name))
-        if r.head == "":
-            return inv.usage("--verified %s names no head for the published repo %s: the merge has nothing to match (the"
-                             " verification must have run over it)" % (a.verified, name))
-        if not os.path.isdir(r.dir):
-            return inv.usage("repos/%s is not a task repo of the capsule %s" % (name, capsule))
-        details.repos.append(r)
-    if not details.repos:
-        return inv.usage("--publish %s names no repo to merge (every entry is skipped, or none is listed)" % a.publish)
-    details.repos.sort(key=lambda r: r.name)
+    repos = published_repos(inv, a, entries, vheads, vbases, "the merge has nothing to match", "no repo to merge")
+    if isinstance(repos, int):
+        return repos
+    details.repos = repos
     inv.details = details.to_dict
     held.append(details)
     ctx = Ctx(inv.deadline(a.deadline) / 1e9)

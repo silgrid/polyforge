@@ -4,10 +4,7 @@
  "ac3_paths": [
   "workflows/_shared/scripts/verify-scope",
   ".polyforge/verify-scope.conf",
-  "pi-web/e2e/w367-default-cell-pinned.mjs",
-  "test/testdata/light-replay/cases.json",
-  "pi-web/.polyforge/verify-scope.conf",
-  "pi-web/e2e/claude-composer-272.mjs"
+  "test/testdata/light-replay/cases.json"
  ],
  "cases": [
   {
@@ -137,121 +134,6 @@
     "run": 1,
     "e2e_names": 48,
     "conf": 1
-   }
-  },
-  {
-   "id": "polyforge-71",
-   "status": "covered",
-   "source": {
-    "merge": "01ec2f4a",
-    "fix": "polyforge#96"
-   },
-   "root": "pi-web",
-   "paths": [
-    "pi-web/AGENTS.md",
-    "pi-web/components/ChatInput.claude.test.mjs",
-    "pi-web/components/ChatInput.test.mjs",
-    "pi-web/components/ChatInput.tsx",
-    "pi-web/components/ChatWindow.claude.test.mjs",
-    "pi-web/components/ChatWindow.tsx",
-    "pi-web/docs/agents/claude-sessions.md",
-    "pi-web/e2e/claude-250.mjs",
-    "pi-web/e2e/claude-composer-272.mjs",
-    "pi-web/e2e/claude-session-219.mjs",
-    "pi-web/hooks/compact-command.test.mjs",
-    "pi-web/hooks/mcp-slash-command.test.mjs",
-    "pi-web/hooks/useAgentSession.ts",
-    "pi-web/lib/claude-adapter.ts",
-    "pi-web/lib/claude-commands-71.test.mjs",
-    "pi-web/lib/claude-probe.test.mjs",
-    "pi-web/lib/claude-probe.ts",
-    "pi-web/lib/claude-session.ts",
-    "pi-web/lib/claude-shared.ts"
-   ],
-   "target": {
-    "kind": "suite",
-    "value": "e2e/claude-composer-272.mjs"
-   },
-   "note": "already selected: the carries selection took the suite; the red was the S272-01 scenario's missing wait (the dev/start mode mismatch is another ticket, Q3)",
-   "old": {
-    "npm_suites": [
-     "e2e/agent-language-293.mjs",
-     "e2e/claude-250.mjs",
-     "e2e/claude-composer-272.mjs",
-     "e2e/claude-session-219.mjs",
-     "e2e/claude-settings-445.mjs",
-     "e2e/claude-steer-395.mjs",
-     "e2e/claude-subagent-253.mjs",
-     "e2e/context-after-compact-368.mjs",
-     "e2e/run.mjs",
-     "e2e/session-stall-recovery.mjs"
-    ]
-   },
-   "allowed_new": {},
-   "cap": {
-    "suites": 10
-   }
-  },
-  {
-   "id": "polyforge-51",
-   "status": "miss",
-   "source": {
-    "merge": "a3b2191",
-    "fix": "polyforge#97"
-   },
-   "root": "pi-web",
-   "paths": [
-    "docs/design/polyforge-vnext/v2-converge.md",
-    "docs/reference/commands.md",
-    "docs/reference/config.md",
-    "docs/reference/uds-routes.md",
-    "pi-web/AGENTS.md",
-    "pi-web/app/api/polyforge/polyforge-unclassified-routes.test.mjs",
-    "pi-web/app/api/polyforge/unclassified/route.ts",
-    "pi-web/components/PolyforgeConfig.test.mjs",
-    "pi-web/components/PolyforgeConfig.tsx",
-    "pi-web/docs/agents/polyforge-panel.md",
-    "pi-web/docs/agents/settings-ui.md",
-    "pi-web/e2e/w51-error-classes.mjs",
-    "pi-web/lib/i18n/messages/en.ts",
-    "pi-web/lib/i18n/messages/zh-CN.ts",
-    "pi-web/lib/i18n/messages/zh-TW.ts",
-    "pi-web/lib/polyforge-config-schema.test.mjs",
-    "pi-web/lib/polyforge-config-schema.ts",
-    "pi-web/lib/polyforge-config-write.test.mjs",
-    "pi-web/lib/polyforge-config-write.ts",
-    "pi-web/lib/polyforge-unclassified-pure.ts",
-    "pi-web/lib/polyforge-unclassified.test.mjs",
-    "pi-web/lib/polyforge-unclassified.ts",
-    "skills/polyforge/verbs/ops.md"
-   ],
-   "target": {
-    "kind": "suite",
-    "value": "e2e/w367-default-cell-pinned.mjs"
-   },
-   "note": "w367's carries covered none of the #51 pi-web paths; this change adds app/api/polyforge/unclassified/* and lib/polyforge-unclassified*",
-   "old": {
-    "npm_suites": [
-     "e2e/agent-language-293.mjs",
-     "e2e/claude-settings-445.mjs",
-     "e2e/polyforge-config-layout.mjs",
-     "e2e/polyforge-config-panel.mjs",
-     "e2e/polyforge-settings.mjs",
-     "e2e/polyforge-workflow-216.mjs",
-     "e2e/polyforge.mjs",
-     "e2e/w51-error-classes.mjs"
-    ]
-   },
-   "allowed_new": {
-    "npm_suites": [
-     {
-      "name": "e2e/w367-default-cell-pinned.mjs",
-      "via": "pi-web/e2e/w367-default-cell-pinned.mjs: carries app/api/polyforge/unclassified/* matches app/api/polyforge/unclassified/route.ts"
-     }
-    ]
-   },
-   "cap": {
-    "suites": 9
    }
   }
  ]

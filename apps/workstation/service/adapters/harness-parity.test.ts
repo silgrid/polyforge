@@ -20,7 +20,7 @@ import type { Adapter, Runtime } from './types.ts';
 type Frame = Record<string, any>;
 const record = process.env.PF_HARNESS_PARITY_RECORD === '1';
 const goldens = new URL('./fixtures/', import.meta.url);
-const recordings = new URL('../../../../pi-web/lib/__fixtures__/claude-2.1.319/', import.meta.url);
+const recordings = new URL('../../../../test/fixtures/transcripts/claude-2.1.319/', import.meta.url);
 const opts = { timeout: 60_000 };
 
 /** Sets `vars` (undefined deletes) for this test only. */

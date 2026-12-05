@@ -28,7 +28,8 @@ the generic principles (the step notes the conflict in its artifact). Polyforge'
 `docs/agents/` in a task repo holds area notes: one short note per area of
 the code (what it owns, its invariants, its traps), named after the area.
 This is a CONVENTION, not a mechanism: spec and review work reads the
-notes for the areas whose files it touches (how pi-web works today). No
+notes for the areas whose files it touches (as pi-web's `docs/agents/`
+did while this repository carried it). No
 polyforge code reads or enforces `docs/agents/` yet, and no shipped step
 definition names it; a repo that wants its notes read says so in its
 `AGENTS.md` ([Per-repo rules](#per-repo-rules)).
