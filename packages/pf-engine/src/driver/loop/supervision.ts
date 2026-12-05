@@ -9,7 +9,7 @@
 // never swallows its event (WakeUp wakes every waiter at once).
 
 import { setTimeout as delay } from 'node:timers/promises';
-import { capsule, config } from '@polyforge/pf-core';
+import { gostd } from '@polyforge/pf-core';
 import { asError, WrappedError } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import type { driver } from '../../seams/index.ts';
@@ -124,7 +124,7 @@ const modelInfraNouns = new Set([
 export function unresolvedModel(text: string): boolean {
   if (unresolvedModelAdjacent.test(text)) return true;
   for (const m of text.matchAll(unresolvedModelNamed)) {
-    if (!modelInfraNouns.has(config.gotext.goToLower(m[1]!))) return true;
+    if (!modelInfraNouns.has(gostd.goToLower(m[1]!))) return true;
   }
   return false;
 }
@@ -191,7 +191,7 @@ export function classifyTextWith(text: string, exited: boolean, rules: driver.Te
   return ['', ''];
 }
 
-const trimSpace = config.gotext.trimSpace;
+const trimSpace = gostd.trimSpace;
 
 /** Go: the error's Error() text. */
 function errText(err: unknown): string {
@@ -635,7 +635,7 @@ export function relayWaitCalls(d: DriverCore, stepID: string, n: number): () => 
         seconds: w.seconds,
         argv: w.argv,
         tool_call_id: w.toolCallId,
-        at: capsule.formatRFC3339NanoUTC(BigInt(w.at.getTime()) * 1_000_000n),
+        at: gostd.formatRFC3339NanoUTC(BigInt(w.at.getTime()) * 1_000_000n),
         wait_calls: w.waitCalls,
         wait_seconds: w.waitSeconds,
       });

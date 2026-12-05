@@ -7,7 +7,8 @@
 // The effective and pending keys live in core (memory) and effective-connection.json (0600); no answer carries one.
 
 import { createHash } from 'node:crypto';
-import { gotext, normalizeServer } from '@polyforge/pf-core/config';
+import { normalizeServer } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import type { CellCore } from './core.ts';
@@ -148,7 +149,7 @@ export async function checkConnectionChange(core: CellCore, newServer: string, n
  * belongs to ("" = not known yet): the recorded identity first, else the last heartbeat's.
  */
 async function keyUsers(core: CellCore, server: string, key: string): Promise<{ user: string; recorded: string; verr: unknown }> {
-  const digest = createHash('sha256').update(gotext.encodeGoString(server + '\n' + key)).digest('hex');
+  const digest = createHash('sha256').update(gostd.encodeGoString(server + '\n' + key)).digest('hex');
   const memo = core.keyCheck;
   let user = '';
   let verr: unknown = null;
@@ -170,7 +171,7 @@ async function keyUsers(core: CellCore, server: string, key: string): Promise<{ 
 
 /** Go verifyCandidateKey: the Hub user a candidate key answers for, or the refusal a reload of it would get; changes nothing. */
 export async function verifyCandidateKey(core: CellCore, key: string): Promise<string> {
-  if (gotext.trimSpace(key) === '') {
+  if (gostd.trimSpace(key) === '') {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'verify-key: an api_key is required; nothing was changed');
   }
   try {

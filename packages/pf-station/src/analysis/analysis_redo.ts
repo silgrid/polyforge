@@ -20,7 +20,7 @@
 import { randomBytes } from 'node:crypto';
 import { ERROR_CODES, formatTime, go, type GoType, type api } from '@polyforge/pf-core/contract';
 import { AnalysisRedoPrefix, analysisRedoRequestID, analysisUnconfirmed, prepareAnalysisRedo, requiresAcceptance } from '@polyforge/pf-core/workflow';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { terminal } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.ts';
@@ -59,7 +59,7 @@ export async function runningAnalysisTask(face: AnalysisFace, wi: string): Promi
  * over the marker or a terminal status abandons the round (owner ruling Q6=A).
  */
 export function redoEntryNeeds(item: api.WorkItem, requestID: string): boolean {
-  if (gotext.trimSpace(item.bundle_name ?? '') === '') return false;
+  if (gostd.trimSpace(item.bundle_name ?? '') === '') return false;
   if (item.status !== StatusQueued && item.status !== StatusBlocked) return false;
   const content = contentOf(item);
   const { id, found } = analysisRedoRequestID(content);
@@ -74,7 +74,7 @@ export function analysisRedoRefusal(face: AnalysisFace, item: api.WorkItem, runn
   const name = displayName(item.slug, item.id);
   const conflict = ERROR_CODES.ErrDaemonConflict;
   const bundle = item.bundle_name ?? '';
-  if (gotext.trimSpace(bundle) === '') {
+  if (gostd.trimSpace(bundle) === '') {
     return [conflict, 'analysis redo: ' + name + ' is not an execution ticket (it carries no bundle) — only a queued or blocked execution ticket can have its analysis redone'];
   }
   if (item.status !== StatusQueued && item.status !== StatusBlocked) {
@@ -129,7 +129,7 @@ export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): 
   const decoded = decodeBody(RedoRequest, req.body);
   if ('answer' in decoded) return decoded.answer;
   const wi = decoded.v.work_item_id ?? '';
-  if (gotext.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: work_item_id is required');
+  if (gostd.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: work_item_id is required');
   let item: api.WorkItem;
   try {
     item = await face.ports.hub.getWorkItem(wi);

@@ -12,7 +12,7 @@
 // empty Map), a nil pointer null; Go maps are Maps; a Go int is a GoInt
 // (a number, or a bigint beyond 2^53).
 
-import { goQuote } from '../yaml/goquote.ts';
+import { goQuote } from '../gostd/text.ts';
 import {
   Decoder, MappingNode, ScalarNode, SequenceNode, decodeBool, decodeInt, unmarshal, unmarshalNode, y, YAMLError, type Node,
 } from '../yaml/index.ts';

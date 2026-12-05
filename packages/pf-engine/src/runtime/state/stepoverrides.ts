@@ -24,9 +24,10 @@ import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decode, go, marshalIndent, type protocol } from '@polyforge/pf-core/contract';
 import {
-  Execution, ExecutionJSON, StepInProgress, DirWorkflows, StepOverride, parseRFC3339Nano, readStepOverrides, writeStepOverrides,
+  Execution, ExecutionJSON, StepInProgress, DirWorkflows, StepOverride, readStepOverrides, writeStepOverrides,
   type ParamOverride, type StepOverrides,
 } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { PfError, WrappedError } from '@polyforge/pf-core/errors';
 import { contractErrorText, load as loadLane, type ContractError } from '@polyforge/pf-core/workflow';

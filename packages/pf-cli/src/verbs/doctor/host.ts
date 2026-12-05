@@ -16,7 +16,7 @@ import { commit, version } from '../../kernel/version.ts';
 import { docChAuditTools, docChBuild, docChDevNull, docChPython, type DoctorCheck } from './report.ts';
 import { goModeString, PathError } from './gofs.ts';
 import { runProc } from './proc.ts';
-import { goQuote } from '../../kernel/gostd.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 
 // ---- pf build ----------------------------------------------------------------
 

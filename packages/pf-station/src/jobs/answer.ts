@@ -9,7 +9,8 @@
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { ERROR_CODES, GoRawJSON, go, marshal, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
-import { AutoAnswerBy, ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusRunning, appendAsk, formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
+import { AutoAnswerBy, ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusRunning, appendAsk } from '@polyforge/pf-core/capsule';
+import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import type { capsule } from '@polyforge/pf-core';
 import { PfError } from '@polyforge/pf-core/errors';
 import { EvOwnerMessage, OwnerMessageError, WakeCannotStart, WakePaused, type Wake } from '@polyforge/pf-engine/driver/interact';

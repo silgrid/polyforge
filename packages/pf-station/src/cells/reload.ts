@@ -20,12 +20,12 @@ import {
   ClassConnection,
   configClassOf,
   configKeys,
-  gotext,
   hostOnly,
   summarizeLane,
   validateConfigForDaemon,
   type Config,
 } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import type { CellCore } from './core.ts';
@@ -181,8 +181,8 @@ async function reloadLocked(core: CellCore): Promise<cli.ConfigReloadResponse> {
     if (mappingChanged) core.ports.reportUserLanes();
     core.lastAppliedFile = next;
 
-    pending.sort(gotext.compareGo);
-    overridden.sort(gotext.compareGo);
+    pending.sort(gostd.compareGo);
+    overridden.sort(gostd.compareGo);
     const resp: cli.ConfigReloadResponse = { outcomes, pending, overridden };
     core.reloadStatus = { pending, overridden, outcomes };
     await appendEvent(core, 'config_reload', {
@@ -397,7 +397,7 @@ export function checkMappingRemoval(core: CellCore, proposed: Plan): PfError | n
     if (newWS === null || newWS !== oldWS) affected.push(ji.workItem);
   }
   if (affected.length === 0) return null;
-  affected.sort(gotext.compareGo);
+  affected.sort(gostd.compareGo);
   return new PfError(
     ERROR_CODES.ErrDaemonConflict,
     `refusing the mapping change: it removes or re-routes project(s) held by in-flight work item(s) ${affected.join(', ')} — finish or cancel them first, or leave the mapping unchanged`,
@@ -417,7 +417,7 @@ export function heldWork(core: CellCore): string[] {
   if (n > 0) out.push(`${n} queued submit(s)`);
   const t = core.ports.runningTasks();
   if (t > 0) out.push(`${t} running task(s)`);
-  return out.sort(gotext.compareGo);
+  return out.sort(gostd.compareGo);
 }
 
 /** Go executionDisabled ("" = open). */

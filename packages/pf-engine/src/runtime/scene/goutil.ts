@@ -6,7 +6,7 @@
 import * as fsp from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import * as path from 'node:path';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 
 /** Go's %v of an error (the message), or String(x) of anything else thrown. */
 export function errText(e: unknown): string {
@@ -125,7 +125,7 @@ export function clean(p: string): string {
 }
 
 /** strings.TrimSpace. */
-export const trimSpace: (s: string) => string = gotext.trimSpace;
+export const trimSpace: (s: string) => string = gostd.trimSpace;
 
 /** strings.Fields: the runs of non-space characters. */
 export function fields(s: string): string[] {

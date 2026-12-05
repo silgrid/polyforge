@@ -6,7 +6,8 @@
 
 import { open } from 'node:fs/promises';
 import { compareKeys, decode, go, type GoType } from '@polyforge/pf-core/contract';
-import { parseRFC3339Nano, type GoInt } from '@polyforge/pf-core/capsule';
+import { type GoInt } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { fixDecoded, goInt, goString, int64, scanLines } from '../sessionjsonl/goio.ts';
 
 /** The usage of one dispatch's transcripts. Counts are int64 (number when safe, else bigint). */

@@ -6,8 +6,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
-import { gotext } from '@polyforge/pf-core/config';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { decode } from '@polyforge/pf-core/contract';
 import { at as crashAt } from '@polyforge/pf-core/crashpoint';
 import { DefaultAskAutoReplyTimeout } from '../../supervise/index.ts';
@@ -15,7 +14,7 @@ import { emit, limits, now, stamp, type DriverCore } from '../state/index.ts';
 import { errText, goDurationString } from './internal.ts';
 
 /** Go: strings.TrimSpace. */
-const trim = (s: string): string => gotext.trimSpace(s);
+const trim = (s: string): string => gostd.trimSpace(s);
 
 /** int64 equality of two int fields (absent = 0). */
 function sameInt(a: capsule.GoInt | undefined, b: capsule.GoInt): boolean {
@@ -263,7 +262,7 @@ export async function autoAnswer(d: DriverCore, ask: capsule.AskLine | null): Pr
     // Test seam: inside the serialized section, after the re-read and before the append.
     if (d.cfg.autoAnswerBeforeCommit) d.cfg.autoAnswerBeforeCommit();
     const reply: capsule.AskLine = {
-      at: capsule.formatRFC3339NanoUTC(nowNs),
+      at: gostd.formatRFC3339NanoUTC(nowNs),
       step,
       spawn,
       kind: capsule.AskKindReply,
@@ -332,7 +331,7 @@ export function autoAnswerReplyFacts(
   reply: capsule.AskLine,
 ): [elapsedMs: number, unused: number, recommendations: string[] | null] {
   let elapsedMs = 0;
-  const at = capsule.parseRFC3339Nano(reply.at ?? '');
+  const at = gostd.parseRFC3339Nano(reply.at ?? '');
   if (at !== null) {
     const t0 = capsule.awaitingSince(lines, reply.step ?? '', reply.spawn ?? 0, reply.ask_at ?? '', at);
     if (t0 !== null) elapsedMs = Number((at - t0) / 1_000_000n);
@@ -341,7 +340,7 @@ export function autoAnswerReplyFacts(
   for (const line of (reply.text ?? '').split('\n')) {
     const i = line.indexOf('. ');
     if (i < 0) continue;
-    const bytes = gotext.goLen(line.slice(0, i)); // Go's strings.Index is a byte offset
+    const bytes = gostd.goLen(line.slice(0, i)); // Go's strings.Index is a byte offset
     if (bytes > 0 && bytes <= 4) (recs ??= []).push(line.slice(i + 2));
   }
   return [elapsedMs, 0, recs];

@@ -15,13 +15,13 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { config } from '@polyforge/pf-core';
+import { gostd } from '@polyforge/pf-core';
 import { GoPathError, type Lane } from '@polyforge/pf-core/workflow';
 import {
   AliasNode, Decoder, decodeNode, MappingNode, nodeShortTag, ScalarNode, y, YAMLError, YAMLTypeError, type Node,
 } from '@polyforge/pf-core/yaml';
 
-const { compareGo, goQuote, trimSpace } = config.gotext;
+const { compareGo, goQuote, trimSpace } = gostd;
 
 // The outcomes a scripted dispatch hands off.
 export const OutcomeDone = 'done';

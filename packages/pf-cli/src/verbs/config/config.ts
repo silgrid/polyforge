@@ -13,14 +13,14 @@ import { cli as wire, decode, go, GoTyped } from '@polyforge/pf-core/contract';
 import { asPfError, WrappedError } from '@polyforge/pf-core/errors';
 import {
   ConfigCLIOnly, ConfigLines, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, configSetValue, DefaultKey,
-  DefaultLanguage, DefaultProfile, editConfigFile, gotext, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
+  DefaultLanguage, DefaultProfile, editConfigFile, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
   parseConfigText, projectTakenError, quoteList, readConfigText, StepTiersClass, StepTiersLabel, StepTiersSection, validateConfigForDaemon,
   type Config, type ConfigClass, type ConfigKey, type Plan,
 } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { EngineTransport } from '../../kernel/op.ts';
-import { goQuote } from '../../kernel/flag.ts';
 import { callEngine } from '../../transport/index.ts';
 import { checkFileExpectation, parseConfigWriteArgs, type ConfigExpectation } from './cas.ts';
 import { emitJSON, orUnset, put, readAPIKey } from './common.ts';
@@ -54,7 +54,7 @@ export const configVerb: Verb = {
       case 'validate':
         return runConfigValidate(cli, scope);
     }
-    throw new Error(`config: unknown subcommand ${goQuote(rest[0]!)} (${SUBCOMMANDS})`);
+    throw new Error(`config: unknown subcommand ${gostd.goQuote(rest[0]!)} (${SUBCOMMANDS})`);
   },
 };
 
@@ -190,7 +190,7 @@ async function runConfigList(cli: CliContext, sc: ConfigScope): Promise<void> {
     items.push({ key, value: value ?? undefined, source, class: mustClass(key), schema: configSchema(key) });
   }
   // the [step_tiers] catalog: one item per tier (polyforge#143)
-  for (const tier of [...(v.file.stepTiers?.keys() ?? [])].sort(gotext.compareGo)) {
+  for (const tier of [...(v.file.stepTiers?.keys() ?? [])].sort(gostd.compareGo)) {
     if (!listedInScope(sc, StepTiersSection, tier)) continue;
     const name = StepTiersSection + '.' + tier;
     items.push({ key: name, value: v.file.stepTiers!.get(tier), source: 'file', class: StepTiersClass, schema: configSchema(name) });
@@ -233,7 +233,7 @@ async function runConfigList(cli: CliContext, sc: ConfigScope): Promise<void> {
     for (const name of [DefaultKey, ...(v.eff.mapping.projectsOf(ws) ?? [])]) {
       const e = entries?.get(name);
       const src = e?.declared ? 'file' : 'default';
-      w(`[memory_policy.${goQuote(ws)}.${name}] record = [${quoteList(e?.record ?? [])}] skip = [${quoteList(e?.skip ?? [])}] (source: ${src}, class: ${MemoryPolicyClass})`);
+      w(`[memory_policy.${gostd.goQuote(ws)}.${name}] record = [${quoteList(e?.record ?? [])}] skip = [${quoteList(e?.skip ?? [])}] (source: ${src}, class: ${MemoryPolicyClass})`);
     }
   }
 }
@@ -277,7 +277,7 @@ async function runConfigValidateSet(cli: CliContext): Promise<void> {
   }
   let hostReason = '';
   try {
-    statSync(gotext.fsPath(set.hostPath));
+    statSync(gostd.fsPath(set.hostPath));
     try {
       validateConfigForDaemon(set.host);
     } catch (err) {

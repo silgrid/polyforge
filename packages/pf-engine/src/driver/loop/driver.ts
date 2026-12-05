@@ -8,7 +8,7 @@
 
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule, config } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { decode } from '@polyforge/pf-core/contract';
 import * as crashpoint from '@polyforge/pf-core/crashpoint';
 import { asError, WrappedError } from '@polyforge/pf-core/errors';
@@ -197,7 +197,7 @@ export async function claimRepos(capsuleDir: string): Promise<string[] | null> {
   } catch {
     return null;
   }
-  return config.gotext.sortedGo(Object.keys(idn?.repos ?? {}));
+  return gostd.sortedGo(Object.keys(idn?.repos ?? {}));
 }
 
 // ---------------------------------------------------------------------------
@@ -417,7 +417,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       if (verdict !== null) {
         // the supervisor judged the dispatch dead: this is the dispatch's one failure record
         const [vc, vsrc] = verdictCauseWith(verdict, textRules(d));
-        const turnError = config.gotext.trimSpace(verdict.turnError ?? '');
+        const turnError = gostd.trimSpace(verdict.turnError ?? '');
         if (await failDispatch(d, signal, stepID, n, bookedFrom, endedAt, vc, -1, verdict.evidence, verdict, vsrc, turnError)) return;
         // the failure record is written; the park pauses the retry ladder until the sweep proves clean
         if (sweepErr !== null) return await parkAndStop(d, stepID, sweepErr, cleanupParkFailedDispatch);
@@ -482,7 +482,7 @@ export async function unconsumedResult(d: DriverCore): Promise<[res: driver.Step
  */
 export function bookCollectedWall(d: DriverCore, res: driver.StepResult): void {
   const startedAt = stepOf(d.exec, res.stepID)?.step_started_at ?? '';
-  const fromNs = capsule.parseRFC3339Nano(startedAt);
+  const fromNs = gostd.parseRFC3339Nano(startedAt);
   if (fromNs === null) return;
   const until = res.submittedAt ?? now(d);
   // Go: until.Sub(from).Milliseconds() — the start stamp keeps its nanoseconds
@@ -502,7 +502,7 @@ export async function rewindReentryOrder(d: DriverCore, stepID: string): Promise
   const b: { attempt: capsule.Attempt | null; at: bigint; own: boolean } = { attempt: null, at: 0n, own: false };
   const take = (a: capsule.Attempt, own: boolean): void => {
     if (!rewindArchive(a.cause)) return;
-    const at = capsule.parseRFC3339Nano(a.archived_at ?? '');
+    const at = gostd.parseRFC3339Nano(a.archived_at ?? '');
     if (at === null) return;
     if (b.attempt === null || at > b.at) Object.assign(b, { attempt: a, at, own });
   };
@@ -529,7 +529,7 @@ export async function spawnJournaledSince(d: DriverCore, stepID: string, after: 
   }
   for (const e of entries) {
     if (e.step_id !== stepID || !e.transcript) continue;
-    const at = capsule.parseRFC3339Nano(e.at ?? '');
+    const at = gostd.parseRFC3339Nano(e.at ?? '');
     if (at === null) return false;
     if (at > after) return true;
   }
@@ -789,7 +789,7 @@ export async function resumeCurrent(d: DriverCore): Promise<void> {
   const reason = d.exec.blocked_reason ?? '';
   if (cleanupFailedBlocked(reason)) flavor = cleanupParkFlavorOf(reason);
   if (!blocked) {
-    throw new Error(`driver: resume is the owner's blocked-step verdict; workflow is ${config.gotext.goQuote(d.exec.workflow_status ?? '')}`);
+    throw new Error(`driver: resume is the owner's blocked-step verdict; workflow is ${gostd.goQuote(d.exec.workflow_status ?? '')}`);
   }
   await transition(d, { kind: TransUnblock, spawnN: currentSpawnN(d) });
   if (flavor !== cleanupParkNone) d.resumeCleanupPark = flavor;

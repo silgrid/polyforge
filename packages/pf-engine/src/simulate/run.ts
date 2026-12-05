@@ -5,8 +5,7 @@
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
-import { durationString } from '@polyforge/pf-core/aihub';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { SharedDir, type Lane } from '@polyforge/pf-core/workflow';
 import type { driver } from '../seams/index.ts';
@@ -344,7 +343,7 @@ class SimRun {
     if (this.err !== '') return; // the run could not go on (its own record failed)
     if (this.final === '' && deadlineExceeded()) {
       this.final = FinalLimit;
-      this.finalReason = `the run did not stop within ${durationString(BigInt(timeoutMs) * 1_000_000n)}`;
+      this.finalReason = `the run did not stop within ${gostd.formatDuration(BigInt(timeoutMs) * 1_000_000n)}`;
     }
     if (this.final !== '') {
       this.events.push({ seq: 0, kind: KindStop, step: this.finalStep, status: this.final, reason: this.finalReason });
@@ -411,7 +410,7 @@ class SimRun {
     let ns = BigInt(Date.now()) * 1_000_000n;
     if (ns <= this.lastStampNs) ns = this.lastStampNs + 1_000n;
     this.lastStampNs = ns;
-    return capsule.formatRFC3339NanoUTC(ns);
+    return gostd.formatRFC3339NanoUTC(ns);
   }
 
   /**

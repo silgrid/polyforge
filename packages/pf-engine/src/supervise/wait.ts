@@ -26,7 +26,7 @@
 // surrogate-escape form (an invalid byte is one lone surrogate), so a code
 // point is one Go rune and every separator tested is ASCII.
 
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 
 /** The longest leading sleep, or measured `wait` call, that is NOT a wait call (ms). */
 export const WaitCallFloor = 3_000;
@@ -84,7 +84,7 @@ function goFields(s: string): string[] {
   const out: string[] = [];
   let word = '';
   for (const ch of s) {
-    if (gotext.isGoSpace(ch.codePointAt(0)!)) {
+    if (gostd.isGoSpace(ch.codePointAt(0)!)) {
       if (word !== '') out.push(word);
       word = '';
     } else {
@@ -106,7 +106,7 @@ function goFields(s: string): string[] {
  * evaluate (`sleep $N`), answers null.
  */
 export function leadingSleep(cmd: string): bigint | null {
-  cmd = gotext.trimSpace(cmd);
+  cmd = gostd.trimSpace(cmd);
   if (!cmd.startsWith('sleep')) return null;
   let rest = cmd.slice('sleep'.length);
   if (rest === '' || (rest[0] !== ' ' && rest[0] !== '\t')) return null;
@@ -185,7 +185,7 @@ export function detectWaitCall(id: string, name: string, command: string, at: Da
   return {
     form: WaitFormSleep,
     seconds: roundHalfAway(durationSeconds(d)),
-    argv: excerpt(gotext.trimSpace(command), maxWaitArgv),
+    argv: excerpt(gostd.trimSpace(command), maxWaitArgv),
     toolCallId: id,
     at,
     waitCalls: 0,
@@ -202,7 +202,7 @@ export function detectWaitBuiltinCall(id: string, name: string, command: string,
   return {
     form: WaitFormWait,
     seconds: 0,
-    argv: excerpt(gotext.trimSpace(command), maxWaitArgv),
+    argv: excerpt(gostd.trimSpace(command), maxWaitArgv),
     toolCallId: id,
     at,
     waitCalls: 0,

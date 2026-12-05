@@ -10,8 +10,9 @@
 
 import { readFileSync } from 'node:fs';
 import type { api } from '@polyforge/pf-core/contract';
-import { goQuote, type Reader } from '../../kernel/index.ts';
-import { errnoText, goTrimSpace } from '../../transport/index.ts';
+import { type Reader } from '../../kernel/index.ts';
+import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
+import { errnoText } from '../../transport/index.ts';
 
 /**
  * Go parseRepoRefs: "name=url[,name=url...]" → the wire's list. An empty
@@ -20,14 +21,14 @@ import { errnoText, goTrimSpace } from '../../transport/index.ts';
  */
 export function parseRepoRefs(s: string): api.ProjectRepo[] {
   const out: api.ProjectRepo[] = [];
-  s = goTrimSpace(s);
+  s = trimSpace(s);
   if (s === '') return out;
   for (let pair of s.split(',')) {
-    pair = goTrimSpace(pair);
+    pair = trimSpace(pair);
     if (pair === '') continue;
     const eq = pair.indexOf('=');
-    const name = goTrimSpace(eq >= 0 ? pair.slice(0, eq) : pair);
-    const url = eq >= 0 ? goTrimSpace(pair.slice(eq + 1)) : '';
+    const name = trimSpace(eq >= 0 ? pair.slice(0, eq) : pair);
+    const url = eq >= 0 ? trimSpace(pair.slice(eq + 1)) : '';
     if (eq < 0 || name === '' || url === '') throw new Error(`-repos entry ${goQuote(pair)} must be name=url`);
     out.push({ name, url });
   }
@@ -78,8 +79,8 @@ export function parseReposJSON(value: string, stdin: Reader): api.ProjectRepo[] 
     if (el === null || typeof el !== 'object' || Array.isArray(el)) throw fail(`--repos-json entry ${n}: want an object ${shape}`);
     const o = el as Record<string, unknown>;
     for (const k of Object.keys(o)) if (!keys.has(k)) throw fail(`--repos-json entry ${n}: unknown key ${goQuote(k)} (want name, url, description)`);
-    const name = typeof o.name === 'string' ? goTrimSpace(o.name) : '';
-    const url = typeof o.url === 'string' ? goTrimSpace(o.url) : '';
+    const name = typeof o.name === 'string' ? trimSpace(o.name) : '';
+    const url = typeof o.url === 'string' ? trimSpace(o.url) : '';
     if (name === '' || url === '') throw fail(`--repos-json entry ${n}: name and url are required (non-blank strings)`);
     if (o.description !== undefined && typeof o.description !== 'string') throw fail(`--repos-json entry ${n}: description must be a string`);
     return { name, url, ...(o.description ? { description: o.description } : {}) };

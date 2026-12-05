@@ -11,7 +11,8 @@ import { envelopeLine } from '@polyforge/pf-core/contract';
 import { asPfError } from '@polyforge/pf-core/errors';
 import { CliContext, type Reader } from './context.ts';
 import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, VerbMissingError, type Command, type Verb } from './command.ts';
-import { FlagSet, goQuote, parseCommandArgs, type Writer } from './flag.ts';
+import { FlagSet, parseCommandArgs, type Writer } from './flag.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { profileFlagRefusal, stepRefusal, stepWorkItem, taskProcessID, taskRefusal } from './stepctx.ts';
 import { version, versionJSON } from './version.ts';
 

@@ -11,7 +11,7 @@
 // SummaryTailChars (the decision feed, D1), Task.Age (the CLI's list renders its own, C5).
 
 import { randomBytes } from 'node:crypto';
-import { durationString } from '@polyforge/pf-core/aihub';
+import { formatDuration } from '@polyforge/pf-core/gostd';
 import { go, protocol, type GoType } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 
@@ -54,7 +54,7 @@ export function validateDuration(ms: number): void {
 
 /** time.Duration.String() of a millisecond count (fractional milliseconds carry the nanoseconds). */
 function goDuration(ms: number): string {
-  return durationString(BigInt(Math.round(ms * 1e6)));
+  return formatDuration(BigInt(Math.round(ms * 1e6)));
 }
 
 /** Go ValidateTokens: refuses a non-positive token budget or one above the ceiling (PfError, no code; Go's text). */

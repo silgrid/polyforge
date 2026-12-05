@@ -18,9 +18,10 @@ import {
   readStepOverrides, spawnJournalMaxN, type StepOverrides,
 } from '@polyforge/pf-core/capsule';
 import {
-  composeCandidatesWithTier, composeStepParamsWithOverlay, gotext, loadWorkspaceYAML, loadWorkspaceYAMLBytes,
+  composeCandidatesWithTier, composeStepParamsWithOverlay, loadWorkspaceYAML, loadWorkspaceYAMLBytes,
   pathFor as workspaceYAMLPath, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode } from '@polyforge/pf-core/contract';
 import { PfError, WrappedError } from '@polyforge/pf-core/errors';
 import { WorkflowFile, asLoadError, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
@@ -133,7 +134,7 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
   const status = await capsuleWorkflowStatus(j.capsuleDir);
   switch (status) {
     case WorkflowStatusCompleted:
-      logf(`runtime: ${j.wi}: driver workflow completed — wrapping (recovery cause ${gotext.goQuote(cause)} is the completion signal, not a death)`);
+      logf(`runtime: ${j.wi}: driver workflow completed — wrapping (recovery cause ${gostd.goQuote(cause)} is the completion signal, not a death)`);
       try {
         await stopOp(r, signal, j, FinishWrapped, false, '');
       } catch (err) {
@@ -141,7 +142,7 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
       }
       return;
     case WorkflowStatusFailedGate:
-      logf(`runtime: ${j.wi}: driver workflow failed (${await capsuleWorkflowStatus(j.capsuleDir)}) — closing failed (recovery cause ${gotext.goQuote(cause)})`);
+      logf(`runtime: ${j.wi}: driver workflow failed (${await capsuleWorkflowStatus(j.capsuleDir)}) — closing failed (recovery cause ${gostd.goQuote(cause)})`);
       try {
         await stopOp(r, signal, j, FinishFailed, false, '');
       } catch (err) {
@@ -149,7 +150,7 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
       }
       return;
     case WorkflowStatusBlocked:
-      logf(`runtime: ${j.wi}: driver workflow blocked on an incomplete result — the owner holds the next move (cause ${gotext.goQuote(cause)})`);
+      logf(`runtime: ${j.wi}: driver workflow blocked on an incomplete result — the owner holds the next move (cause ${gostd.goQuote(cause)})`);
       // polyforge#116: seal the parked capsule explicitly (the bounded close commits and pushes it)
       await boundedFail(r, signal, j, await blockedWorkflowNote(j.capsuleDir));
       return;
@@ -168,7 +169,7 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
     const fails = j.recoverFails;
     if (fails >= (r.cfg.maxRecoveries ?? 0)) {
       await boundedFail(r, signal, j,
-        `recovery budget exhausted (${fails} consecutive recovery failures without an accepted step result, latest cause ${gotext.goQuote(cause)})`);
+        `recovery budget exhausted (${fails} consecutive recovery failures without an accepted step result, latest cause ${gostd.goQuote(cause)})`);
       return;
     }
   }
@@ -224,7 +225,7 @@ export async function recoverCore(r: Runtime, signal: AbortSignal | null, j: Job
       const fails = j.recoverFails;
       await persistLog(r, j.wi);
       if (fails >= (r.cfg.maxRecoveries ?? 0)) {
-        await boundedFail(r, signal, j, `recovery budget exhausted (${fails} consecutive recovery failures, cause ${gotext.goQuote(cause)})`);
+        await boundedFail(r, signal, j, `recovery budget exhausted (${fails} consecutive recovery failures, cause ${gostd.goQuote(cause)})`);
         return;
       }
       logf(`runtime: ${j.wi}: recovery failed (${fails}/${r.cfg.maxRecoveries ?? 0}), retrying the ladder`);
@@ -378,7 +379,7 @@ export async function dispatchWorkspace(r: Runtime, project: string): Promise<Wo
   } catch (err) {
     throw new PfError(
       ERROR_CODES.ErrDaemonWorkspaceYaml,
-      `the workspace yaml of project ${gotext.goQuote(project)} does not load, so the dispatch cannot compose its step (fix it, then pf resume): ${errText(err)}`,
+      `the workspace yaml of project ${gostd.goQuote(project)} does not load, so the dispatch cannot compose its step (fix it, then pf resume): ${errText(err)}`,
     );
   }
 }
@@ -553,7 +554,7 @@ export async function commitDirty(r: Runtime, j: JobCore): Promise<{ sha: string
   await syncLiveTranscriptOf(r, j.capsuleDir);
   const res = await recoverSeams.commitPush(null, j.git, 'recover: commit dirty capsule before re-derivation');
   if (res.err !== null) {
-    logf(`runtime: ${j.wi}: commit-dirty-on-recover push failed (local commit ${gotext.goQuote(res.sha)} stands): ${res.err.message}`);
+    logf(`runtime: ${j.wi}: commit-dirty-on-recover push failed (local commit ${gostd.goQuote(res.sha)} stands): ${res.err.message}`);
   }
   return { sha: res.sha, err: res.err };
 }

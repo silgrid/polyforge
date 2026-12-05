@@ -1,21 +1,26 @@
-// strconv.ts — the parts of Go 1.26's strconv that yaml.v3 v3.0.1 relies on
-// (polyforge#286 dev.29 B1): ParseUint, ParseInt, ParseFloat (64-bit),
-// underscoreOK, and FormatFloat(f, 'g', -1, 64) (what fmt's %v and %#v
-// print for a float64). Ported from Go's src/internal/strconv (atoi.go,
-// atof.go, ftoa.go); Copyright The Go Authors, BSD-style license.
+// strconv.ts — Go 1.26's strconv as the TS pf needs it (polyforge#286 dev.29
+// B1/B2/C0; one copy since dev.30 GOSTD): ParseUint, ParseInt, Atoi,
+// ParseBool, ParseFloat(s, 64) and FormatFloat(f, 'g', -1, 64), ported from
+// Go's src/internal/strconv (atoi.go, atof.go, ftoa.go); Copyright The Go
+// Authors, BSD-style license. Pinned by conformance/tables/
+// b2-gocompat-vectors.json, c0-flag-vectors.json and yaml-vectors.json
+// (test/gostd-vectors.test.ts, test/yaml-leaf.test.ts).
 //
 // Go parses bytes; a JS string here is read one UTF-16 code unit at a time
 // and any unit above 0x7F stands for "some non-ASCII byte(s)": every parser
 // below rejects such a byte at the same point Go does, so the result is the
-// same (the count of non-ASCII bytes never matters).
+// same (the count of non-ASCII bytes never matters). Only the error class is
+// reported ('syntax' / 'range'), not Go's *NumError text.
 //
-// Only the error class is reported ('syntax' / 'range'), not Go's
-// *NumError text: yaml.v3 only tests err != nil.
-//
-// Known gap: ParseFloat on a decimal mantissa of more than ~10000 digits
-// whose exponent also has 5+ digits — Go clamps the exponent while reading
-// it (e < 10000), Number() does not; no YAML anyone writes gets near it.
+// ParseFloat: Go's own grammar (special, readFloat, underscoreOK) decides
+// acceptance; a decimal mantissa is then converted by JS's Number(), which
+// V8 rounds correctly for any digit count — the same IEEE nearest-even value
+// Go's Eisel-Lemire / multiprecision paths produce — after the written
+// exponent is capped the way readFloat caps it (digits stop accumulating
+// once it reaches 10000). Hex mantissas go through a BigInt port of atofHex.
+// Overflow to ±Inf is Go's ErrRange; underflow to ±0 is not an error.
 
+/** The error class of a strconv parse ('syntax' | 'range'), null when it parsed. */
 export type NumErr = 'syntax' | 'range' | null;
 
 const MAX_UINT64 = (1n << 64n) - 1n;
@@ -31,9 +36,7 @@ function isDigitCode(c: number): boolean {
 
 /** strconv.underscoreOK: underscores only between digits or after a base prefix. */
 export function underscoreOK(s: string): boolean {
-  // saw tracks the last character (class) we saw:
-  // ^ for beginning of number, 0 for a digit or base prefix,
-  // _ for an underscore, ! for none of the above.
+  // saw: ^ beginning of number, 0 a digit or base prefix, _ an underscore, ! none of the above
   let saw = '^';
   let i = 0;
   if (s.length >= 1 && (s[0] === '-' || s[0] === '+')) s = s.slice(1);
@@ -74,13 +77,13 @@ export function parseUint(s: string, base: number, bitSize: number): { v: bigint
     base = 10;
     if (s[0] === '0') {
       const c1 = s.length >= 3 ? lower(s.charCodeAt(1)) : 0;
-      if (s.length >= 3 && c1 === 0x62) {
+      if (c1 === 0x62) {
         base = 2;
         s = s.slice(2);
-      } else if (s.length >= 3 && c1 === 0x6f) {
+      } else if (c1 === 0x6f) {
         base = 8;
         s = s.slice(2);
-      } else if (s.length >= 3 && c1 === 0x78) {
+      } else if (c1 === 0x78) {
         base = 16;
         s = s.slice(2);
       } else {
@@ -89,7 +92,7 @@ export function parseUint(s: string, base: number, bitSize: number): { v: bigint
       }
     }
   } else {
-    return { v: 0n, err: 'syntax' }; // ErrBase (not reachable from yaml.v3)
+    return { v: 0n, err: 'syntax' }; // ErrBase
   }
   if (bitSize === 0) bitSize = 64;
   else if (bitSize < 0 || bitSize > 64) return { v: 0n, err: 'syntax' }; // ErrBitSize
@@ -115,7 +118,7 @@ export function parseUint(s: string, base: number, bitSize: number): { v: bigint
     if (n >= cutoff) return { v: maxVal, err: 'range' }; // n*base overflows
     n *= b;
     const n1 = n + BigInt(d);
-    if (n1 > MAX_UINT64 || n1 > maxVal) return { v: maxVal, err: 'range' }; // n+d overflows
+    if (n1 > maxVal) return { v: maxVal, err: 'range' }; // n+d overflows
     n = n1;
   }
   if (underscores && !underscoreOK(s0)) return { v: 0n, err: 'syntax' };
@@ -140,6 +143,23 @@ export function parseInt(s: string, base: number, bitSize: number): { v: bigint;
   return { v: neg ? -u.v : u.v, err: null };
 }
 
+/** strconv.Atoi on a 64-bit platform: null on error. A value beyond 2^53 comes back as the nearest double. */
+export function atoi(s: string): number | null {
+  const r = parseInt(s, 10, 64);
+  return r.err === null ? Number(r.v) : null;
+}
+
+/** strconv.ParseBool: null for an invalid spelling. */
+export function parseBool(s: string): boolean | null {
+  switch (s) {
+    case '1': case 't': case 'T': case 'true': case 'TRUE': case 'True':
+      return true;
+    case '0': case 'f': case 'F': case 'false': case 'FALSE': case 'False':
+      return false;
+  }
+  return null;
+}
+
 interface ReadFloat {
   mantissa: bigint;
   exp: number;
@@ -150,7 +170,7 @@ interface ReadFloat {
   ok: boolean;
 }
 
-/** strconv.readFloat: the syntax of a decimal or hexadecimal float prefix. */
+/** strconv.readFloat: the longest float prefix of s and its mantissa / binary-or-decimal exponent. */
 function readFloat(s: string): ReadFloat {
   const r: ReadFloat = { mantissa: 0n, exp: 0, neg: false, trunc: false, hex: false, i: 0, ok: false };
   let underscores = false;
@@ -161,7 +181,6 @@ function readFloat(s: string): ReadFloat {
     i++;
     r.neg = true;
   }
-  // digits
   let base = 10n;
   let maxMantDigits = 19; // 10^19 fits in uint64
   let expChar = 0x65; // 'e'
@@ -263,9 +282,9 @@ function readFloat(s: string): ReadFloat {
   return r;
 }
 
-/** strconv.special: an optional sign, then "inf", "infinity" or "nan" (any case). */
-function special(s: string): { f: number; n: number; ok: boolean } {
-  if (s.length === 0) return { f: 0, n: 0, ok: false };
+/** strconv.special: an optional sign, then "inf", "infinity" or "nan" (any case), as a prefix. */
+function special(s: string): { f: number; n: number } | null {
+  if (s.length === 0) return null;
   let sign = 1;
   let nsign = 0;
   let c = s[0]!;
@@ -277,14 +296,13 @@ function special(s: string): { f: number; n: number; ok: boolean } {
   }
   if (c === 'i' || c === 'I') {
     let n = commonPrefixLenIgnoreCase(s, 'infinity');
-    // Anything longer than "inf" is ok, but if we
-    // dont have "infinity", only consume "inf".
+    // Anything longer than "inf" is ok, but if we dont have "infinity", only consume "inf".
     if (n > 3 && n < 8) n = 3;
-    if (n === 3 || n === 8) return { f: sign * Infinity, n: nsign + n, ok: true };
+    if (n === 3 || n === 8) return { f: sign * Infinity, n: nsign + n };
   } else if (c === 'n' || c === 'N') {
-    if (commonPrefixLenIgnoreCase(s, 'nan') === 3) return { f: NaN, n: 3, ok: true };
+    if (commonPrefixLenIgnoreCase(s, 'nan') === 3) return { f: NaN, n: 3 };
   }
-  return { f: 0, n: 0, ok: false };
+  return null;
 }
 
 /** strconv.commonPrefixLenIgnoreCase. */
@@ -298,12 +316,34 @@ function commonPrefixLenIgnoreCase(s: string, prefix: string): number {
   return n;
 }
 
-const F64 = new DataView(new ArrayBuffer(8));
-
-function fromBits(bits: bigint): number {
-  F64.setBigUint64(0, bits);
-  return F64.getFloat64(0);
+/**
+ * The value of an accepted decimal s: the mantissa as written (underscores
+ * dropped) times ten to the exponent as readFloat caps it.
+ */
+function decimalValue(s: string, neg: boolean): number {
+  let t = s.replace(/_/g, '');
+  if (t[0] === '+' || t[0] === '-') t = t.slice(1);
+  const ePos = t.search(/[eE]/);
+  let mant = t;
+  let exp = 0;
+  if (ePos >= 0) {
+    mant = t.slice(0, ePos);
+    let j = ePos + 1;
+    let esign = 1;
+    if (t[j] === '+') j++;
+    else if (t[j] === '-') {
+      j++;
+      esign = -1;
+    }
+    let e = 0;
+    for (; j < t.length; j++) if (e < 10000) e = e * 10 + t.charCodeAt(j) - 48;
+    exp = esign * e;
+  }
+  const f = Number(`${mant}e${exp}`);
+  return neg ? -f : f;
 }
+
+const F64 = new DataView(new ArrayBuffer(8));
 
 /** strconv.atofHex for float64: round a hex mantissa*2^exp to nearest even. */
 function atofHex(mantissa: bigint, exp: number, neg: boolean, trunc: boolean): { v: number; err: NumErr } {
@@ -312,12 +352,9 @@ function atofHex(mantissa: bigint, exp: number, neg: boolean, trunc: boolean): {
   const maxExp = (1 << 11) + bias - 2;
   const minExp = bias + 1;
   exp += 52; // mantissa now implicitly divided by 2^mantbits.
-  // Shift mantissa and exponent to bring representation into float range.
-  // Eventually we want a mantissa with a leading 1-bit followed by mantbits other bits.
-  // For rounding, we need two more, where the bottom bit represents
-  // whether that bit or any later bit was non-zero.
-  // (If the mantissa has already lost non-zero bits, trunc is true,
-  // and we OR in a 1 below after shifting left appropriately.)
+  // Shift mantissa and exponent to bring representation into float range: a
+  // leading 1-bit, mantbits other bits, and two rounding bits (the bottom one
+  // sticky: whether that bit or any later bit was non-zero).
   while (mantissa !== 0n && mantissa >> (mantbits + 2n) === 0n) {
     mantissa <<= 1n;
     exp--;
@@ -327,9 +364,7 @@ function atofHex(mantissa: bigint, exp: number, neg: boolean, trunc: boolean): {
     mantissa = (mantissa >> 1n) | (mantissa & 1n);
     exp++;
   }
-  // If exponent is too negative,
-  // denormalize in hopes of making it representable.
-  // (The -2 is for the rounding bits.)
+  // If exponent is too negative, denormalize in hopes of making it representable.
   while (mantissa > 1n && exp < minExp - 2) {
     mantissa = (mantissa >> 1n) | (mantissa & 1n);
     exp++;
@@ -357,38 +392,25 @@ function atofHex(mantissa: bigint, exp: number, neg: boolean, trunc: boolean): {
   let bits = mantissa & ((1n << mantbits) - 1n);
   bits |= BigInt((exp - bias) & ((1 << 11) - 1)) << mantbits;
   if (neg) bits |= 1n << 63n;
-  return { v: fromBits(bits), err };
+  F64.setBigUint64(0, bits);
+  return { v: F64.getFloat64(0), err };
 }
 
-/** strconv.ParseFloat(s, 64). */
+/** strconv.ParseFloat(s, 64): the value and the error class. */
 export function parseFloat(s: string): { v: number; err: NumErr } {
-  // atof64
   const sp = special(s);
-  let v: number;
-  let n: number;
-  let err: NumErr = null;
-  if (sp.ok) {
-    v = sp.f;
-    n = sp.n;
-  } else {
-    const r = readFloat(s);
-    n = r.i;
-    if (!r.ok) {
-      v = 0;
-      err = 'syntax';
-    } else if (r.hex) {
-      const h = atofHex(r.mantissa, r.exp, r.neg, r.trunc);
-      v = h.v;
-      err = h.err;
-    } else {
-      // Decimal: Go rounds correctly (Eisel-Lemire, then the exact
-      // decimal fallback); so does Number() on the validated text.
-      v = Number(s.slice(0, n).replace(/_/g, ''));
-      if (!Number.isFinite(v)) err = 'range';
-    }
-  }
-  if (n !== s.length) return { v: 0, err: 'syntax' };
-  return { v, err };
+  if (sp !== null) return sp.n === s.length ? { v: sp.f, err: null } : { v: 0, err: 'syntax' };
+  const r = readFloat(s);
+  if (!r.ok || r.i !== s.length) return { v: 0, err: 'syntax' };
+  if (r.hex) return atofHex(r.mantissa, r.exp, r.neg, r.trunc);
+  const v = decimalValue(s, r.neg);
+  return { v, err: Number.isFinite(v) ? null : 'range' };
+}
+
+/** strconv.ParseFloat(s, 64): null when Go returns an error (syntax or ErrRange). */
+export function parseFloat64(s: string): number | null {
+  const r = parseFloat(s);
+  return r.err === null ? r.v : null;
 }
 
 /** The shortest decimal digits of a finite non-zero |f| and its decimal point position. */
@@ -422,7 +444,7 @@ function shortestDigits(f: number): { d: string; dp: number } {
   return { d, dp };
 }
 
-/** strconv.FormatFloat(f, 'g', -1, 64). */
+/** strconv.FormatFloat(f, 'g', -1, 64) (what fmt's %v prints for a float64). */
 export function formatFloatG(f: number): string {
   if (Number.isNaN(f)) return 'NaN';
   if (f === Infinity) return '+Inf';

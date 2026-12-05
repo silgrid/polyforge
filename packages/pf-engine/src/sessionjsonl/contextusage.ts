@@ -6,7 +6,8 @@
 
 import { open } from 'node:fs/promises';
 import { compact, decode, go, GoRawJSON, marshal, type GoType, type protocol } from '@polyforge/pf-core/contract';
-import { parseRFC3339Nano, type GoInt } from '@polyforge/pf-core/capsule';
+import { type GoInt } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { fixDecoded, goBytes, goInt, goLen, goString, goTrimSpace, int64, int64OfFloat, rawOf } from './goio.ts';
 
 /**
@@ -445,7 +446,7 @@ export class ContextReader {
    * Folds one complete JSONL record line and answers what has been folded so
    * far (polyforge#230): the entry a live stream uses. A malformed, torn or
    * empty line is skipped exactly as read skips it. A string line is a Go
-   * string (its bytes are gotext.encodeGoString's).
+   * string (its bytes are gostd.encodeGoString's).
    */
   feed(line: Uint8Array | string): Context {
     this.#foldLine(typeof line === 'string' ? goBytes(line) : line);

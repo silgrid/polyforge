@@ -11,9 +11,10 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { ERROR_CODES, GoRawJSON, compareKeys, decode, go, marshal, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
-import { CapsuleJSON, DirWorkflows, ExecutionJSON, Identity, formatRFC3339NanoUTC, StepDone, StepInProgress, StepPending, StepSkipped, readStepOverrides } from '@polyforge/pf-core/capsule';
+import { CapsuleJSON, DirWorkflows, ExecutionJSON, Identity, StepDone, StepInProgress, StepPending, StepSkipped, readStepOverrides } from '@polyforge/pf-core/capsule';
 import type { capsule, config } from '@polyforge/pf-core';
-import { DefaultTierName, Pi, gotext, normalizeModels, parseCandidate, stepModelSourcesWithTier, stepTierNameProblem, type TieredModelSource } from '@polyforge/pf-core/config';
+import { DefaultTierName, Pi, normalizeModels, parseCandidate, stepModelSourcesWithTier, stepTierNameProblem, type TieredModelSource } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { WorkflowFile, load as loadLane, paramValueProblem, type Lane, type Step as LaneStep } from '@polyforge/pf-core/workflow';
 import { PfError } from '@polyforge/pf-core/errors';
 import { effectiveSkips, loadWorkflowGraph, readSkippedSteps, type StepSpec, type Workflow } from '@polyforge/pf-engine/driver/state';
@@ -365,7 +366,7 @@ export function tierWriteProblem(rt: Pick<runtime.RuntimeFacade, 'stepTiersCatal
     );
   }
   return badInput(
-    `tier: the Host [step_tiers] catalog declares no tier ${gotext.goQuote(name)} — its tiers are ${sortedStepTiers(catalog).join(', ')}; set one of them or clear the tier (\`--clear-tier\`)`,
+    `tier: the Host [step_tiers] catalog declares no tier ${gostd.goQuote(name)} — its tiers are ${sortedStepTiers(catalog).join(', ')}; set one of them or clear the tier (\`--clear-tier\`)`,
   );
 }
 
@@ -460,7 +461,7 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
     }
     const wf = await laneGraph(scene);
     const spec = wfStep(wf, step);
-    if (spec === null) return answerError(ERROR_CODES.ErrDaemonBadInput, `the lane declares no step ${gotext.goQuote(step)}`);
+    if (spec === null) return answerError(ERROR_CODES.ErrDaemonBadInput, `the lane declares no step ${gostd.goQuote(step)}`);
     // polyforge#81: a written tier is a catalog name — the lane tier grammar, then the Host [step_tiers] catalog
     if ((r.tier ?? '') !== '') {
       const ae = tierWriteProblem(rt, r.tier!);
@@ -472,7 +473,7 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
       if (!(spec.params?.has(name) ?? false)) {
         return answerError(
           ERROR_CODES.ErrDaemonBadInput,
-          `the capsule's lane snapshot declares no step param ${gotext.goQuote(name)} on step ${step}: a param is set only where the lane declares it`,
+          `the capsule's lane snapshot declares no step param ${gostd.goQuote(name)} on step ${step}: a param is set only where the lane declares it`,
         );
       }
       if (hasParam) {
@@ -542,7 +543,7 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
         if (parsed.harness === Pi && !acceptable.has(parsed.model)) {
           return answerError(
             ERROR_CODES.ErrDaemonBadInput,
-            `models: the pi model ${gotext.goQuote(parsed.model)} is not in this Cell's step-agent models.json, so a pi step could not run it — add it there first, then retry`,
+            `models: the pi model ${gostd.goQuote(parsed.model)} is not in this Cell's step-agent models.json, so a pi step could not run it — add it there first, then retry`,
           );
         }
       }
@@ -617,7 +618,7 @@ async function queuedTierWrite(
   const scene: OverrideScene = { posture: OverridePostureQueued, capsuleDir: '', bundle: item.bundle_name ?? '', live: false };
   const lane = queuedLaneOf(cell, wi, item, scene, "a queued work item's tier is written against its lane");
   const spec = laneStep(lane, step);
-  if (spec === null) throw badInput(`the lane declares no step ${gotext.goQuote(step)}`);
+  if (spec === null) throw badInput(`the lane declares no step ${gostd.goQuote(step)}`);
   if ((r.tier ?? '') !== '') {
     const ae = tierWriteProblem(cell.rt, r.tier!);
     if (ae !== null) throw ae;
@@ -668,10 +669,10 @@ async function queuedParamWrite(
     );
   }
   const spec = laneStep(lane, step);
-  if (spec === null) throw badInput(`the lane declares no step ${gotext.goQuote(step)}`);
+  if (spec === null) throw badInput(`the lane declares no step ${gostd.goQuote(step)}`);
   const name = hasParam ? r.param!.name ?? '' : r.clear_param!;
   if (!(spec.params?.has(name) ?? false)) {
-    throw badInput(`the lane declares no step param ${gotext.goQuote(name)} on step ${step}: a param is set only where the lane declares it`);
+    throw badInput(`the lane declares no step param ${gostd.goQuote(name)} on step ${step}: a param is set only where the lane declares it`);
   }
   if (hasParam) {
     const why = paramValueProblem(r.param!.value ?? '');
@@ -718,7 +719,7 @@ async function queuedParamWrite(
 
 /** Go time.Now().UTC().Format(time.RFC3339Nano) of the injected clock (ms precision: a JS Date's). */
 function formatNow(now: () => Date): string {
-  return formatRFC3339NanoUTC(BigInt(now().getTime()) * 1_000_000n);
+  return gostd.formatRFC3339NanoUTC(BigInt(now().getTime()) * 1_000_000n);
 }
 
 /** Go queuedParamAnswer: the attrs-key write's answer — the step's row carries the params the merged key holds for it. */

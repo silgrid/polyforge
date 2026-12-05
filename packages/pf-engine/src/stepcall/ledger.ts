@@ -27,7 +27,8 @@
 import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
-import { StepCallsJSONL, formatRFC3339NanoUTC, type GoInt } from '@polyforge/pf-core/capsule';
+import { StepCallsJSONL, type GoInt } from '@polyforge/pf-core/capsule';
+import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { GoPathError, KeyedLock, big, checkAny, goBytes, goInt, goString, goTrimSpace, int64, isNotExist, normalizeDecoded, scanLines, writeAll } from '../sessionjsonl/goio.ts';
 import { Op } from './ops.ts';

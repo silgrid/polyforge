@@ -5,9 +5,8 @@
 // events. Agent-authored text is stripped of control characters; ids are
 // reduced to a safe charset.
 
-import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano, trimSpace } from '@polyforge/pf-core/gostd';
 import { decode, go, GoRawJSON, type protocol } from '@polyforge/pf-core/contract';
-import { goTrimSpace } from '../../transport/index.ts';
 import { leaseKeysText, leaseProjectionLine } from '../../shared/wi.ts';
 import { safeID, statusClass } from './decision.ts';
 
@@ -159,7 +158,7 @@ function isControl(cp: number): boolean {
 /** cleanMultiline: agent text without terminal controls, its lines kept (tabs become spaces). */
 export function cleanMultiline(s: string): string {
   let b = '';
-  for (const ch of goTrimSpace(s.replaceAll('\r\n', '\n'))) {
+  for (const ch of trimSpace(s.replaceAll('\r\n', '\n'))) {
     const cp = ch.codePointAt(0)!;
     if (ch === '\n') b += ch;
     else if (ch === '\t') b += ' ';

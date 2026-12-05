@@ -4,7 +4,7 @@
 
 import { createHash } from 'node:crypto';
 import { encodeLine, go } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { Writer } from '../../kernel/flag.ts';
 import type { Reader } from '../../kernel/context.ts';
 import { readOneLine, readSecretLine, termiosOK } from '../../kernel/tty.ts';
@@ -16,7 +16,7 @@ export function emitJSON(o: { stdout: Writer }, v: unknown): void {
 
 /** Writes text the way Go writes a string: its bytes as they are (a Go string's invalid UTF-8 included). */
 export function put(w: Writer, text: string): void {
-  w.write(gotext.encodeGoString(text));
+  w.write(gostd.encodeGoString(text));
 }
 
 /** Go orUnset. */

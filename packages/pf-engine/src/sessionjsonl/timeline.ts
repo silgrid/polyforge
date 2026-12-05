@@ -15,7 +15,7 @@
 
 import { open } from 'node:fs/promises';
 import { decode, go, GO_ZERO_TIME, type GoRawJSON, type protocol } from '@polyforge/pf-core/contract';
-import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { GoPathError, fixDecoded, goLen, goString, goTrimSpace, rawOf } from './goio.ts';
 import { blockList, bool, compactJSON, obj, recordOf, str, textBlock, type RawMap } from './contextusage.ts';
 

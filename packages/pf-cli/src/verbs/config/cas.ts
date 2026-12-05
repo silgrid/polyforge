@@ -11,7 +11,8 @@
 
 import { ERROR_CODES, GoRawJSON, GoTyped, marshal, go } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
-import { configKeyDefs, gotext, parseConfigText, parseConfigTOML, type Config } from '@polyforge/pf-core/config';
+import { configKeyDefs, parseConfigText, parseConfigTOML, type Config } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { daemonValue, memoryPolicyList, PolicyListEntry, summarizeValueOf } from './view.ts';
 import { sha256Hex } from './common.ts';
 
@@ -51,7 +52,7 @@ export function parseConfigWriteArgs(args: readonly string[]): { pos: string[]; 
         cwd = args[++i]!;
         break;
       default:
-        if (a.startsWith('--')) throw new Error(`config: unknown option ${gotext.goQuote(a)} (only --expect-hash, --workspace and --cwd)`);
+        if (a.startsWith('--')) throw new Error(`config: unknown option ${gostd.goQuote(a)} (only --expect-hash, --workspace and --cwd)`);
         pos.push(a);
     }
   }
@@ -60,7 +61,7 @@ export function parseConfigWriteArgs(args: readonly string[]): { pos: string[]; 
 
 /** Go expectsAbsent: the expectation says the target file is absent (the one precondition a yaml may be created under). */
 export function expectsAbsent(exp: ConfigExpectation): boolean {
-  return exp.hashSet && gotext.trimSpace(exp.hash) === 'absent';
+  return exp.hashSet && gostd.trimSpace(exp.hash) === 'absent';
 }
 
 function expectationHashChanged(want: string, curHash: string, exists: boolean): boolean {
@@ -87,7 +88,7 @@ const diffEntryType = go.struct<DiffEntry>('cli.casDiffEntry', () => [
  * does not match the current bytes (called inside the writer section).
  */
 export function checkFileExpectation(exp: ConfigExpectation, cur: string, exists: boolean): void {
-  const raw = gotext.encodeGoString(cur);
+  const raw = gostd.encodeGoString(cur);
   checkExpectation(exp, exists ? sha256Hex(raw) : '', exists, configSnapshotValues(cur, exists));
 }
 
@@ -98,9 +99,9 @@ export function checkFileExpectation(exp: ConfigExpectation, cur: string, exists
  */
 export function checkExpectation(exp: ConfigExpectation, curHash: string, exists: boolean, curValues: Map<string, unknown>): void {
   if (!exp.hashSet) return;
-  if (!expectationHashChanged(gotext.trimSpace(exp.hash), curHash, exists)) return;
+  if (!expectationHashChanged(gostd.trimSpace(exp.hash), curHash, exists)) return;
   const diff: DiffEntry[] = [];
-  for (const key of [...curValues.keys()].filter((k) => k !== 'api_key').sort(gotext.compareGo)) {
+  for (const key of [...curValues.keys()].filter((k) => k !== 'api_key').sort(gostd.compareGo)) {
     const v = curValues.get(key);
     diff.push(v === null || v === undefined ? { key } : { key, current: v });
   }
@@ -159,5 +160,5 @@ export function sprintV(v: unknown): string {
   if (Array.isArray(v)) return '[' + v.map(sprintV).join(' ') + ']';
   if (v instanceof PolicyListEntry) return `{${sprintV(v.record)} ${sprintV(v.skip)} ${v.declared}}`;
   const entries = v instanceof Map ? [...v.entries()] : Object.entries(v as Record<string, unknown>);
-  return 'map[' + entries.sort((a, b) => gotext.compareGo(String(a[0]), String(b[0]))).map(([k, x]) => `${k}:${sprintV(x)}`).join(' ') + ']';
+  return 'map[' + entries.sort((a, b) => gostd.compareGo(String(a[0]), String(b[0]))).map(([k, x]) => `${k}:${sprintV(x)}`).join(' ') + ']';
 }

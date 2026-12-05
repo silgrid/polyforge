@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import type { Config } from '@polyforge/pf-core/config';
 import { ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries } from '@polyforge/pf-core/layout';
 import { FileName } from '@polyforge/pf-core/config';
-import { goQuote } from '../../kernel/gostd.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { capRows, docChLayout, docChMemPolicy, docChScratch, type DoctorCheck } from './report.ts';
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));

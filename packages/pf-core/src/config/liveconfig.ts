@@ -10,7 +10,7 @@
 
 import { Plan } from './mapping.ts';
 import { re2CompileError, re2ToRegExp } from './go/re2.ts';
-import { goQuote } from './go/text.ts';
+import { goQuote } from '../gostd/text.ts';
 import { DefaultLanguage } from './daemon.ts';
 import { summarizeLane, type PolicyEntry, type SummarizeSettings } from './memorypolicy.ts';
 

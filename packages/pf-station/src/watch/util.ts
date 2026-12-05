@@ -4,7 +4,7 @@
 
 import { join, posix } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
-import { queryUnescape } from '@polyforge/pf-core/aihub';
+import { queryUnescape } from '@polyforge/pf-core/gostd';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { StateRunning } from '@polyforge/pf-engine/runtime/state';
 import type { WatchCell, WatchFns } from './deps.ts';

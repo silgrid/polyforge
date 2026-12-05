@@ -4,7 +4,7 @@
 
 import { setTimeout as sleep } from 'node:timers/promises';
 import { version } from '@polyforge/pf-cli/kernel';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { api } from '@polyforge/pf-core/contract';
 import { asPfError } from '@polyforge/pf-core/errors';
 import { StateClaiming, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
@@ -124,7 +124,7 @@ export function liveWIIDs(jobs: readonly CellJob[]): string[] {
   for (const j of jobs) {
     if (j.state === StateClaiming || j.state === StateRunning || j.state === StateRecovering || j.state === StateSealing) out.push(j.workItem);
   }
-  return out.sort(gotext.compareGo);
+  return out.sort(gostd.compareGo);
 }
 
 /** Go noteHubFailure: a failed Hub round trip (the proxy's transport error). */

@@ -19,7 +19,7 @@
 // module dispatches or re-enqueues once it began; the work already accepted runs to its end inside its actor turn,
 // which drain waits for.
 
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type api } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
@@ -859,5 +859,5 @@ function asError(err: unknown): Error {
 
 /** Go's %q of a string. */
 function goQuote(s: string): string {
-  return gotext.goQuote(s);
+  return gostd.goQuote(s);
 }

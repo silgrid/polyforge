@@ -16,7 +16,7 @@ import {
   resolveContainerEngine, summarizeLane, validateConfigForDaemon, zeroDaemonSettings, DefaultSummarizeIntervalSec,
   DefaultSummarizeLanguage, type Config,
 } from '../src/config/index.ts';
-import { formatDuration } from '../src/config/go/duration.ts';
+import { formatDuration } from '../src/gostd/duration.ts';
 
 const MIN = 60_000_000_000n;
 const SEC = 1_000_000_000n;

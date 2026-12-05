@@ -13,7 +13,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, decode, marshal, protocol, type api } from '@polyforge/pf-core/contract';
 import {
   BlockerKindCleanupFailed,
@@ -158,7 +158,7 @@ export function leaseWaiting(l: api.LeaseProjection | null | undefined): boolean
 
 /** Go time.Now().UTC().Format(time.RFC3339Nano) on the deps clock. */
 function nowStamp(now: () => Date): string {
-  return capsule.formatRFC3339NanoUTC(BigInt(now().getTime()) * 1_000_000n);
+  return gostd.formatRFC3339NanoUTC(BigInt(now().getTime()) * 1_000_000n);
 }
 
 /**

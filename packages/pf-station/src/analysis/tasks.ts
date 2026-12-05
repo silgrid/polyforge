@@ -12,7 +12,7 @@
 //     (the step face has its own memory reads); the user face and a step token are refused DAEMON-403.
 // A task agent holds no AIHub credential: the memory reads run on the Cell's own client.
 
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import {
@@ -53,7 +53,7 @@ export function taskWorkDir(face: AnalysisFace, project: string): string {
   } catch {
     throw new PfError(
       ERROR_CODES.ErrDaemonUnmappedProject,
-      `project ${gotext.goQuote(project)} is not mapped on this daemon — task spawn takes a mapped project name, never a path (\`pf doctor\` checks the mapping)`,
+      `project ${gostd.goQuote(project)} is not mapped on this daemon — task spawn takes a mapped project name, never a path (\`pf doctor\` checks the mapping)`,
     );
   }
 }

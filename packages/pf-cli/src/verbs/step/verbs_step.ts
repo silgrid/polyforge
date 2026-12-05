@@ -22,16 +22,16 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, posix } from 'node:path';
 import { compact, decode, go, GoRawJSON, api, type GoType } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { check as stepmemCheck } from '@polyforge/pf-core/stepmem';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import { goQuote, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
+import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { EngineTransport, RawJSON } from '../../kernel/op.ts';
 import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
 import { finishAs, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith, recallTypeFilter } from '../../shared/memory.ts';
-import { callEngine, errnoText, goTrimSpace } from '../../transport/index.ts';
+import { callEngine, errnoText } from '../../transport/index.ts';
 
 /**
  * capsule.MaxAskBytes (internal/common/capsule/asks.go): the bound of one
@@ -88,7 +88,7 @@ export const step: Verb = {
       case 'hub':
         return stepHub(cli, rest);
     }
-    throw new Error(`step: unknown subcommand ${goQuote(sub)} (see \`pf help step\`)`);
+    throw new Error(`step: unknown subcommand ${gostd.goQuote(sub)} (see \`pf help step\`)`);
   },
 };
 
@@ -118,7 +118,7 @@ async function stepHandoff(cli: CliContext, args: string[]): Promise<void> {
   const perOwner = f.string('per-owner', '', 'the stamp (at) of the owner message the status carries out');
   const reason = f.string('reason', '', 'one line: why');
   const rest = parseCommandArgs(f, args);
-  if (rest.length > 0) throw new Error(`step handoff: unexpected argument ${goQuote(rest[0]!)} (the body is --body @file)`);
+  if (rest.length > 0) throw new Error(`step handoff: unexpected argument ${gostd.goQuote(rest[0]!)} (the body is --body @file)`);
   const text = readAtArg(cli, 'step handoff --body', body.value, false);
   let paths: string[] | null = null;
   for (let p of evidence.items) {
@@ -139,8 +139,8 @@ async function stepLockCheck(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step lock-check');
   const repo = f.string('repo', '', 'the claim repo name whose landing lease the daemon renews');
   const rest = parseCommandArgs(f, args);
-  if (rest.length > 0) throw new Error(`step lock-check: unexpected argument ${goQuote(rest[0]!)}`);
-  if (goTrimSpace(repo.value) === '') throw new Error('step lock-check: --repo <claim repo name> is required');
+  if (rest.length > 0) throw new Error(`step lock-check: unexpected argument ${gostd.goQuote(rest[0]!)}`);
+  if (gostd.trimSpace(repo.value) === '') throw new Error('step lock-check: --repo <claim repo name> is required');
   const raw = await call(cli, 'lock-check', { repo: repo.value });
   finishAs(cli, raw, LockCheckAnswer, (l) => cli.stdout.write(`lock-check ${l.repo ?? ''}: ${l.status ?? ''}\n`));
 }
@@ -181,19 +181,19 @@ async function stepAsk(cli: CliContext, args: string[]): Promise<void> {
 export function askText(cli: Pick<CliContext, 'stdin'>, args: readonly string[]): string {
   let text: string;
   if (args.length === 1 && args[0] === '-') {
-    text = gotext.decodeGoString(cli.stdin.readAll().subarray(0, MaxAskBytes + 1));
+    text = gostd.decodeGoString(cli.stdin.readAll().subarray(0, MaxAskBytes + 1));
   } else if (args.length >= 1) {
     const w = args[0]!;
     if (w.startsWith('-') && w !== '-') {
-      throw new Error(`ask: the first word ${goQuote(w)} starts with "-" and was not sent: ask takes no flags (for its usage: pf step ask --help) — put the "-" word in quotes inside the question (pf step ask "about ${w} …"), or read the whole question from stdin: pf step ask -`);
+      throw new Error(`ask: the first word ${gostd.goQuote(w)} starts with "-" and was not sent: ask takes no flags (for its usage: pf step ask --help) — put the "-" word in quotes inside the question (pf step ask "about ${w} …"), or read the whole question from stdin: pf step ask -`);
     }
     text = args.join(' ');
   } else {
     throw new Error('ask: the question is required (`pf step ask "<question>"`, or `pf step ask -` with the question on stdin)');
   }
-  text = gotext.trimSpace(text);
+  text = gostd.trimSpace(text);
   if (text === '') throw new Error('ask: the question is empty');
-  const n = gotext.goLen(text);
+  const n = gostd.goLen(text);
   if (n > MaxAskBytes) throw new Error(`ask: the question is ${n} bytes, over the ${MaxAskBytes}-byte bound: ask the one thing you need and put the detail in an artifact`);
   if (!text.isWellFormed()) throw new Error('ask: the question is not valid UTF-8');
   return text;
@@ -210,7 +210,7 @@ async function stepRecall(cli: CliContext, args: string[]): Promise<void> {
   const limit = f.int('limit', 20, 'max results (1..200)');
   const anyMatch = f.bool('any', false, 'ranked any-term match instead of every-word');
   const rest = parseCommandArgs(f, args);
-  const q = goTrimSpace(rest.join(' '));
+  const q = gostd.trimSpace(rest.join(' '));
   if (q === '') throw new Error('step recall: a query is required (a step searches only)');
   if (limit.value < 1 || limit.value > 200) throw new Error('step recall: --limit must be 1..200');
   const a: Record<string, unknown> = { q, type: recallTypeFilter(memType.value), limit: limit.value };
@@ -254,10 +254,10 @@ async function stepRemember(cli: CliContext, args: string[]): Promise<void> {
   else if (rest.length >= 1) content = rest.join(' ');
   let tagList: string[] | null = null;
   for (let t of tags.value.split(',')) {
-    t = goTrimSpace(t);
+    t = gostd.trimSpace(t);
     if (t !== '') (tagList ??= []).push(t);
   }
-  const t = goTrimSpace(title.value);
+  const t = gostd.trimSpace(title.value);
   const why = stepmemCheck(memType.value, t, tagList, content);
   if (why !== '') throw new Error(`step remember: refused — ${why}`);
   const raw = await call(cli, 'remember', { type: memType.value, title: t, tags: tagList, content });
@@ -314,7 +314,7 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
       const ifs: Record<string, string> = {};
       for (const c of conds.items) {
         const i = c.indexOf('=');
-        if (i < 0 || i === 0) throw new Error(`step hub attrs: --if ${goQuote(c)} is not <path>=<value>`);
+        if (i < 0 || i === 0) throw new Error(`step hub attrs: --if ${gostd.goQuote(c)} is not <path>=<value>`);
         ifs[c.slice(0, i)] = c.slice(i + 1);
       }
       a = { target: pos[0], name: key.value, value: raw, if: ifs, per_owner: perOwner.value };
@@ -334,7 +334,7 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
       break;
     }
     default:
-      throw new Error(`step hub: unknown verb ${goQuote(verb)} (get, list, file, attrs, wrap-attrs, batch)`);
+      throw new Error(`step hub: unknown verb ${gostd.goQuote(verb)} (get, list, file, attrs, wrap-attrs, batch)`);
   }
   const raw = await call(cli, 'hub.' + verb, a);
   if (verb === 'get' || verb === 'list') {
@@ -381,11 +381,11 @@ function readFileErr(path: string, e: unknown): string {
  * allowed. The text is a Go string (an invalid byte stays one byte).
  */
 export function readAtArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string, v: string, inline: boolean): string {
-  if (v === '-') return gotext.decodeGoString(cli.stdin.readAll().subarray(0, 1 << 20));
+  if (v === '-') return gostd.decodeGoString(cli.stdin.readAll().subarray(0, 1 << 20));
   if (v.startsWith('@')) {
     const path = v.slice(1);
     try {
-      return gotext.decodeGoString(readFileSync(isAbsolute(path) ? path : goJoin(cli.cwd, path)));
+      return gostd.decodeGoString(readFileSync(isAbsolute(path) ? path : goJoin(cli.cwd, path)));
     } catch (e) {
       throw new Error(`${what}: ${readFileErr(path, e)}`, { cause: e });
     }

@@ -10,9 +10,7 @@
 
 import { realpath, readFile, readdir, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { capsule, workflow } from '@polyforge/pf-core';
-import { durationString } from '@polyforge/pf-core/aihub';
-import { gotext } from '@polyforge/pf-core/config';
+import { capsule, gostd, workflow } from '@polyforge/pf-core';
 import { ERROR_CODES, decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import * as taskrepo from '@polyforge/pf-engine/taskrepo';
@@ -29,7 +27,7 @@ function byteCompare(a: string, b: string): number {
 }
 
 /** Go fmt's %q. */
-const q = gotext.goQuote;
+const q = gostd.goQuote;
 
 /** Go handoffVerb: checks, stamps and appends one hand-off. */
 export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
@@ -56,11 +54,11 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
   }
   if (!stepcall.isStatus(status)) return refuse(`--status ${q(status)} is none of ${stepcall.Statuses.join(', ')}`);
   if (/[\r\n]/.test(reason)) return refuse('--reason is one line');
-  if (status === stepcall.StatusRewind && gotext.trimSpace(to) === '') {
+  if (status === stepcall.StatusRewind && gostd.trimSpace(to) === '') {
     return refuse("rewind needs --to <step> (the step to run again; this step's own id re-runs it)");
   }
   if (status !== stepcall.StatusRewind && to !== '') return refuse('--to belongs to rewind only');
-  if (stepcall.needsOwner(status) && gotext.trimSpace(perOwnerAt) === '') {
+  if (stepcall.needsOwner(status) && gostd.trimSpace(perOwnerAt) === '') {
     return refuse(`${status} carries out the owner's word: --per-owner <at> names the owner message it rests on (its stamp in runtime-state/asks.jsonl)`);
   }
   if (status !== stepcall.StatusBlocked && status !== stepcall.StatusCancel) {
@@ -282,7 +280,7 @@ async function proofProblem(sc: StepCall, pr: ProofSpec, name: string, head: str
   if (!insideCapsule(sc.j.capsuleDir, real)) return notResult('the path leaves the capsule');
   let text: string;
   try {
-    text = gotext.decodeGoString(await readFile(real));
+    text = gostd.decodeGoString(await readFile(real));
   } catch (e) {
     return notResult(pathErrorText('open', real, e));
   }
@@ -425,8 +423,8 @@ async function stamp(
       }
     }
   }
-  const t = capsule.parseRFC3339Nano(h.startedAt ?? '');
-  if (t !== null) h.duration = durationString(roundToSecond(BigInt(now.getTime()) * 1_000_000n - t));
+  const t = gostd.parseRFC3339Nano(h.startedAt ?? '');
+  if (t !== null) h.duration = gostd.formatDuration(roundToSecond(BigInt(now.getTime()) * 1_000_000n - t));
   h.events = sc.deps.driver.roundAttempts(st).map(attemptEvent);
   const reposDir = join(j.capsuleDir, capsule.DirRepos);
   const heads: Record<string, string> = {};
@@ -508,10 +506,10 @@ function attemptEvent(at: capsule.Attempt): string {
   let ev = stampAt + ' ' + (at.cause ?? '');
   if (at.failure_cause) ev += '/' + at.failure_cause;
   if (at.candidate) ev += ' (' + at.candidate + ')';
-  let d = gotext.trimSpace((at.detail ?? '').split('\n', 1)[0]!);
+  let d = gostd.trimSpace((at.detail ?? '').split('\n', 1)[0]!);
   if (d !== '') {
-    const b = gotext.encodeGoString(d);
-    if (b.length > 160) d = gotext.decodeGoString(b.subarray(0, 160)) + '…';
+    const b = gostd.encodeGoString(d);
+    if (b.length > 160) d = gostd.decodeGoString(b.subarray(0, 160)) + '…';
     ev += ': ' + d;
   }
   return ev;
@@ -545,7 +543,7 @@ export async function evidencePaths(capsuleDir: string, paths: readonly string[]
   }
   const out: string[] = [];
   for (const p of paths) {
-    if (gotext.trimSpace(p) === '') throw new Error('--evidence names an empty path');
+    if (gostd.trimSpace(p) === '') throw new Error('--evidence names an empty path');
     const abs = isAbsolute(p) ? p : join(capsuleDir, p);
     let real: string;
     try {

@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import type { driver } from '../../src/seams/index.ts';
 import { CauseModelError, CauseStepTimeoutLongTask, CauseToolHung, Link, type StepRetryWait, type StepStarted } from '../../src/supervise/index.ts';
 import { ExitedError } from '../../src/driver/prompt/index.ts';
@@ -228,7 +228,7 @@ function chainEnvWith(mod: ((c: driver.Config) => void) | null, id: string, ...m
 }
 
 /** An RFC3339Nano stamp of a ms instant (Go t.Format(time.RFC3339Nano), UTC). */
-const rfc = (ms: number): string => capsule.formatRFC3339NanoUTC(BigInt(ms) * 1_000_000n);
+const rfc = (ms: number): string => gostd.formatRFC3339NanoUTC(BigInt(ms) * 1_000_000n);
 const t0ms = Date.UTC(2026, 9, 26, 4, 0, 0);
 const throttle429 = (): FakeEntry => exitEntry(1, '429 Too Many Requests');
 

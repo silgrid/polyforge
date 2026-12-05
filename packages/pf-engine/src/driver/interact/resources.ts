@@ -4,8 +4,7 @@
 // (cfg.forge, in key order) — all or nothing, released in reverse order when the dispatch's process is gone. The
 // ports are K0's driver.VerifyAdmission / driver.Forge (implemented by E4).
 
-import { capsule, workflow } from '@polyforge/pf-core';
-import { gofilepath, gotext, gourl } from '@polyforge/pf-core/config';
+import { gostd, workflow } from '@polyforge/pf-core';
 import { command, env as taskrepoEnv } from '../../taskrepo/index.ts';
 import { currentSpawnN, fact, readWorkItemDoc, repoDir } from '../loop/index.ts';
 import { TransBlocked, emit, now, transition, type DriverCore } from '../state/index.ts';
@@ -15,7 +14,7 @@ import { inLeaseInterval } from './landing.ts';
 
 /** time.Time.UTC().Format(time.RFC3339Nano) of a Date. */
 function rfc3339Nano(t: Date): string {
-  return capsule.formatRFC3339NanoUTC(BigInt(t.getTime()) * 1_000_000n);
+  return gostd.formatRFC3339NanoUTC(BigInt(t.getTime()) * 1_000_000n);
 }
 
 /** Go's sort.Strings order: byte-wise (UTF-8) comparison. */
@@ -201,7 +200,7 @@ export async function mergeLockKey(signal: AbortSignal, env: string[] | null, di
 
 /** Go: originKey — a remote URL normalized to the repository it names (host/path lower-cased, or a cleaned local path). */
 export function originKey(raw: string): string {
-  const u = gotext.trimSpace(raw);
+  const u = gostd.trimSpace(raw);
   if (u === '') return '';
   let host = '';
   let path = u;
@@ -209,7 +208,7 @@ export function originKey(raw: string): string {
   if (sep >= 0) {
     const scheme = u.slice(0, sep);
     const rest = u.slice(sep + 3);
-    const parsed = gourl.parseURL(u);
+    const parsed = gostd.parseURL(u);
     if (parsed !== null && parsed.host !== '') {
       host = parsed.hostname;
       path = parsed.path;
@@ -229,8 +228,8 @@ export function originKey(raw: string): string {
   }
   path = path.replace(/\/+$/, '');
   if (path.endsWith('.git')) path = path.slice(0, -'.git'.length);
-  if (host === '') return gofilepath.clean(path);
-  return gotext.goToLower(host + '/' + path.replace(/^\/+|\/+$/g, ''));
+  if (host === '') return gostd.clean(path);
+  return gostd.goToLower(host + '/' + path.replace(/^\/+|\/+$/g, ''));
 }
 
 /** Go: mergeLockKeys — the merge-lock keys of the clones in dirs. */

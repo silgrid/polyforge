@@ -16,7 +16,7 @@
 
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule, config } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, GO_ZERO_TIME, decode, marshal, protocol, type api } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
@@ -27,7 +27,7 @@ import { contextOf, type WatchCtx, type WatchDeps } from './deps.ts';
 import { parseInt64, pidAlive, queryGet, queryValues, stepDispatchLive, wireInt } from './util.ts';
 
 /** Go strconv.Quote (fmt %q), on Go's own Unicode tables. */
-const goQuote = config.gotext.goQuote;
+const goQuote = gostd.goQuote;
 
 // The transcript page bounds (Go internal/common/protocol/transcript.go:15-18): entries per page (limit) and the cut
 // of each text or tool input (max_chars, code points).
@@ -48,7 +48,7 @@ const transcriptPageBytes = 4 << 20;
 const resumeSlack = 2_000_000_000n;
 
 /** time.Time{} in ns since the Unix epoch: Go's IsZero instant (timeline takes it, like null, as an open bound). */
-const GO_ZERO_NS = capsule.parseRFC3339Nano(GO_ZERO_TIME)!;
+const GO_ZERO_NS = gostd.parseRFC3339Nano(GO_ZERO_TIME)!;
 
 /** Go transcriptQuery: step/round or spawn (0 = not given), the page cursor and size, and the field cut. */
 export interface TranscriptQuery {
@@ -313,7 +313,7 @@ export function dispatchStart(e: Journal): bigint | null {
   const isZero = (t: bigint | null) => t === null || t === GO_ZERO_NS;
   let start: bigint | null = null;
   for (const s of [e.started_at ?? '', e.at ?? '']) {
-    const t = capsule.parseRFC3339Nano(s);
+    const t = gostd.parseRFC3339Nano(s);
     if (t !== null && (isZero(start) || t < start!)) start = t;
   }
   if (isZero(start)) return null;

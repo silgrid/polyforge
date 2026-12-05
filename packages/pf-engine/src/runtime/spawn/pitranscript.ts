@@ -15,7 +15,8 @@
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path';
 import type { capsule } from '@polyforge/pf-core';
-import { DirSession, parseRFC3339Nano, readSpawnJournal, type SpawnJournalEntry } from '@polyforge/pf-core/capsule';
+import { DirSession, readSpawnJournal, type SpawnJournalEntry } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { Claude, locateClaudeSession, of } from '@polyforge/pf-core/harness';
 import { copyReadonly } from '../../sessionjsonl/index.ts';
 import { goQuote } from '../../sessionjsonl/goio.ts';

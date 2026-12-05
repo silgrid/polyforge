@@ -10,9 +10,9 @@ import { closeSync, lstatSync, mkdirSync, openSync, rmSync, statSync } from 'nod
 import { randomInt } from 'node:crypto';
 import { ERROR_CODES } from '../contract/gen/errors.ts';
 import { PfError, WrappedError, asError } from '../errors/index.ts';
-import { fsPath, goQuote, readGoText, trimSpace } from './go/text.ts';
-import { base as basename, dir as dirname, isAbs, join } from './go/filepath.ts';
-import { isNotExist, pathError, readFileError } from './go/oserr.ts';
+import { fsPath, goQuote, readGoText, trimSpace } from '../gostd/text.ts';
+import { base as basename, dir as dirname, isAbs, join } from '../gostd/filepath.ts';
+import { isNotExist, pathError, readFileError } from '../gostd/oserr.ts';
 import {
   DefaultProfile, HostFileName, cellFileName, clashKey, clashReasons, conflicts, discover, normalizeServer,
   profileOfFile, workspaceClashes, type Clash, type IndexEntry, type Party, type WorkspaceProjects,

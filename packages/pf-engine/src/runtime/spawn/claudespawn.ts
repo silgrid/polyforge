@@ -21,7 +21,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ClaudeStreamInputArgs, ClaudeStreamOutputArgs, attachClaude } from '@polyforge/harness/frame';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { PfError, WrappedError } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import type { Params, Spawner } from '../../spawn/index.ts';
@@ -191,7 +191,7 @@ export function claudeBashTimeoutEnv(
   const s = settings ?? {};
   const out: Record<string, string> = {};
   if (Object.hasOwn(s, envBashMaxTimeout)) {
-    const n = parseInt64(gotext.trimSpace(s[envBashMaxTimeout]!));
+    const n = parseInt64(gostd.trimSpace(s[envBashMaxTimeout]!));
     if (n !== null && n > 0n) defTimeout = Math.min(defTimeout, Number(n));
   } else {
     out[envBashMaxTimeout] = String(Math.trunc(maxTimeout));
@@ -238,7 +238,7 @@ export class ClaudeSpawner implements Spawner {
     const cfg = this.cfg;
     const session = p.harnessSession ?? '';
     if (!harness.validSessionID(session)) {
-      throw new PfError('', `runtime: claude spawn without a valid session id (${gotext.goQuote(session)})`);
+      throw new PfError('', `runtime: claude spawn without a valid session id (${gostd.goQuote(session)})`);
     }
     let settings: Record<string, string> | null;
     try {
@@ -314,7 +314,7 @@ export class HarnessSpawner implements Spawner {
       case harness.Claude:
         return this.claude.spawn(signal, p);
     }
-    throw new PfError('', `runtime: unknown step harness ${gotext.goQuote(p.harness ?? '')}`);
+    throw new PfError('', `runtime: unknown step harness ${gostd.goQuote(p.harness ?? '')}`);
   }
 }
 

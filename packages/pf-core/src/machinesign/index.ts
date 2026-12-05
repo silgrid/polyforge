@@ -15,7 +15,7 @@
 // a timestamp is an int64 (number or bigint) of unix seconds.
 
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify, type KeyObject } from 'node:crypto';
-import { goTrimSpace } from '../capsule/gotext.ts';
+import { trimSpace } from '../gostd/text.ts';
 
 /** Header names carried by every signed machine-face request. */
 export const HEADER_MACHINE_ID = 'X-PF-Machine-ID';
@@ -107,7 +107,7 @@ export function verify(
   replay?: ReplayCache | null,
 ): boolean {
   if (!verifyTimestamp(nowMs, timestamp)) return false;
-  const sig = decodeHex(goTrimSpace(signatureHex));
+  const sig = decodeHex(trimSpace(signatureHex));
   if (sig === null || sig.length !== 64) return false;
   const key = publicKey instanceof Uint8Array ? publicKeyFromRaw(publicKey) : publicKey;
   if (!edVerify(null, canonical(method, path, body, timestamp, machineID), key, sig)) return false;

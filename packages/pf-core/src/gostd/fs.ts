@@ -1,15 +1,13 @@
-// goos.ts — the Go os and path/filepath behaviour the atomicfile and
-// layout ports need, on POSIX (polyforge#286 dev.29 B2).
+// fs.ts — Go's os and path/filepath file operations on POSIX (polyforge#286
+// dev.29 B2; the shared fs wrappers since dev.30 GOSTD).
 //
 // - Paths are Go strings (bytes): every fs call gets fsPath(p), the
 //   path's bytes (text.ts's surrogate-escape mapping), so a name holding
 //   invalid UTF-8 reaches the file it names; a name read from a directory
 //   is decoded the same way.
-// - fs errors carry Go's *fs.PathError / *os.LinkError wording
-//   (config/go/oserr.ts) with the op Go's call reports (os.ReadFile
-//   "open"/"read", os.Lstat "lstat", os.Mkdir "mkdir", …).
-// - clean/join/dir/base/ext are config/go/filepath.ts's
-//   filepath.Clean/Join/Dir/Base/Ext (POSIX), re-exported.
+// - fs errors carry Go's *fs.PathError / *os.LinkError wording (oserr.ts)
+//   with the op Go's call reports (os.ReadFile "open"/"read", os.Lstat
+//   "lstat", os.Mkdir "mkdir", …).
 // - mkdirAll, createTemp, rename and evalSymlinks follow os.MkdirAll,
 //   os.CreateTemp, os.Rename (its directory pre-check) and
 //   filepath.EvalSymlinks (walkSymlinks) step by step, so the error a
@@ -19,17 +17,9 @@
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { decodeGoString, encodeGoString } from '../config/go/text.ts';
-import { GoOSError, errnoCode, linkErrorText, pathError } from '../config/go/oserr.ts';
-
-/** A Go string path as the bytes the kernel sees. */
-export function fsPath(p: string): Buffer {
-  return encodeGoString(p);
-}
-
-// filepath.Clean/Join/Dir/Base/Ext (POSIX): the Go-vector-checked ports.
-import { clean } from '../config/go/filepath.ts';
-export { base, clean, dir, ext, join } from '../config/go/filepath.ts';
+import { decodeGoString, fsPath } from './text.ts';
+import { GoOSError, errnoCode, linkError, pathError } from './oserr.ts';
+import { clean } from './filepath.ts';
 
 /** os.Lstat (throws Go's "lstat <path>: …"). */
 export function lstat(p: string): fs.BigIntStats {
@@ -199,16 +189,16 @@ export function rename(oldname: string, newname: string): void {
     try {
       ofi = fs.lstatSync(fsPath(oldname), { bigint: true });
     } catch (err) {
-      throw new GoOSError(linkErrorText('rename', oldname, newname, err), errnoCode(err));
+      throw linkError('rename', oldname, newname, err);
     }
     if (newname === oldname || !sameFile(fi, ofi)) {
-      throw new GoOSError(linkErrorText('rename', oldname, newname, { code: 'EEXIST' }), 'EEXIST');
+      throw linkError('rename', oldname, newname, { code: 'EEXIST' });
     }
   }
   try {
     fs.renameSync(fsPath(oldname), fsPath(newname));
   } catch (err) {
-    throw new GoOSError(linkErrorText('rename', oldname, newname, err), errnoCode(err));
+    throw linkError('rename', oldname, newname, err);
   }
 }
 
@@ -287,16 +277,16 @@ export async function renameAsync(oldname: string, newname: string): Promise<voi
     try {
       ofi = await fsp.lstat(fsPath(oldname), { bigint: true });
     } catch (err) {
-      throw new GoOSError(linkErrorText('rename', oldname, newname, err), errnoCode(err));
+      throw linkError('rename', oldname, newname, err);
     }
     if (newname === oldname || !sameFile(fi, ofi)) {
-      throw new GoOSError(linkErrorText('rename', oldname, newname, { code: 'EEXIST' }), 'EEXIST');
+      throw linkError('rename', oldname, newname, { code: 'EEXIST' });
     }
   }
   try {
     await fsp.rename(fsPath(oldname), fsPath(newname));
   } catch (err) {
-    throw new GoOSError(linkErrorText('rename', oldname, newname, err), errnoCode(err));
+    throw linkError('rename', oldname, newname, err);
   }
 }
 

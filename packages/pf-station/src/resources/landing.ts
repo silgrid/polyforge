@@ -14,10 +14,10 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LeaseJournal, type AihubClient } from '@polyforge/pf-core/aihub';
-import { CapsuleJSON, Identity, parseRFC3339Nano } from '@polyforge/pf-core/capsule';
+import { CapsuleJSON, Identity } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano, goQuote } from '@polyforge/pf-core/gostd';
 import { decode, go, type api } from '@polyforge/pf-core/contract';
 import { asPfError, WrappedError } from '@polyforge/pf-core/errors';
-import { goQuote } from '@polyforge/pf-core/yaml';
 import type { driver } from '@polyforge/pf-engine/seams';
 import { command } from '@polyforge/pf-engine/taskrepo';
 

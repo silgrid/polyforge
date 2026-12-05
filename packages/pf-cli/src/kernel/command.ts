@@ -10,7 +10,8 @@
 // `verbs: Record<string, Verb>` keyed by verb name.
 
 import type { CliContext } from './context.ts';
-import { goQuote, type FlagSet, type Writer } from './flag.ts';
+import { type FlagSet, type Writer } from './flag.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { verbModules } from './verbs-index.ts';
 
 /** Help groups (Go: Command.Group), in print order; '' = dispatchable but not listed. */

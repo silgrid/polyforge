@@ -1,7 +1,7 @@
 // filepath.ts — Go 1.26's path/filepath on Unix (polyforge#286 dev.29 B2):
 // Clean, Join, IsAbs, Rel, SplitList, Ext, Base, Dir, Abs, ported from
 // path/filepath and internal/filepathlite; pinned by conformance/go/b2gocompat
-// (test/config-go-compat.test.ts). Only '/' and '.' are significant, so the
+// (test/gostd-vectors.test.ts). Only '/' and '.' are significant, so the
 // functions work on JS strings directly (an escaped invalid byte is never
 // one of them).
 

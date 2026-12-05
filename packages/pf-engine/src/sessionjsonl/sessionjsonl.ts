@@ -24,7 +24,7 @@
 // copy is byte-verbatim (a torn last line is preserved exactly).
 //
 // TS shape: a Record's raw is a lossless Go string (an invalid UTF-8 byte b
-// is the lone surrogate U+DC00+b; pf-core config gotext.encodeGoString gives
+// is the lone surrogate U+DC00+b; pf-core gostd.encodeGoString gives
 // the bytes back); an I/O failure rejects with Go's *PathError text and the
 // Node errno in `code` (ENOENT = os.ErrNotExist).
 

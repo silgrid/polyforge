@@ -12,8 +12,8 @@ import { cli as cliT, decode, go, marshal, quote, type GoType } from '@polyforge
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import { formatGoDuration, goQuote, type FlagSet } from '../../kernel/flag.ts';
-import { goTrimSpace } from '../../kernel/gostd.ts';
+import { type FlagSet } from '../../kernel/flag.ts';
+import { formatDuration, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { finish, finishAs, printTable } from '../../render/index.ts';
 import { taskAnalysisWrite as analysisWriteRoute, taskCancel, taskListRoute, taskShowRoute } from './daemon.ts';
@@ -75,7 +75,7 @@ export const taskVerb: Verb = {
  */
 async function taskAnalysisWrite(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
   if (args.length !== 0) throw new Error('task analysis-write takes flags only (--content <text|@file|->)');
-  const content = goTrimSpace(str(fs, 'content'));
+  const content = trimSpace(str(fs, 'content'));
   if (content === '') throw new Error('task analysis-write: --content <text|@file|-> is required (the current draft of the `## 分析` section — each write replaces the section with your latest draft)');
   let draft: string;
   try {
@@ -91,7 +91,7 @@ async function taskAnalysisWrite(cli: CliContext, fs: FlagSet, args: string[]): 
 function ageText(createdAt: string | Date | undefined, now: Date): string {
   const created = timeMs(createdAt);
   if (isZeroTime(createdAt) || now.getTime() < created) return '0s';
-  return formatGoDuration(BigInt(Math.floor((now.getTime() - created) / 1000)) * 1_000_000_000n);
+  return formatDuration(BigInt(Math.floor((now.getTime() - created) / 1000)) * 1_000_000_000n);
 }
 
 /** Go taskList: the routed Cell's tasks; in a directory several Cells map, every candidate Cell's (polyforge#291). */
@@ -138,7 +138,7 @@ async function taskListAcrossCells(cli: CliContext, cells: string[]): Promise<vo
 function durationText(ns: number | bigint | undefined, truncate: boolean): string {
   let v = BigInt(ns ?? 0);
   if (truncate) v -= v % 1_000_000_000n;
-  return formatGoDuration(v);
+  return formatDuration(v);
 }
 
 /** Go taskShow: one task's record and its report. */

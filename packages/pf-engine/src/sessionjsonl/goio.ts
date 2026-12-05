@@ -7,28 +7,28 @@
 
 import type { FileHandle } from 'node:fs/promises';
 import { decode, go, GoJSONError, GoRawJSON } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 
 // ---- Go strings -------------------------------------------------------------
 //
 // A Go string is bytes. The readers here take a file's bytes as B2's
-// lossless Go string (pf-core config gotext.decodeGoString: an invalid UTF-8
+// lossless Go string (pf-core gostd.decodeGoString: an invalid UTF-8
 // byte b is the lone surrogate U+DC00+b) and write a string back with
-// gotext.encodeGoString, so a json.RawMessage that carries invalid bytes is
+// gostd.encodeGoString, so a json.RawMessage that carries invalid bytes is
 // kept and written byte for byte as Go keeps it. A JSON string *decoded*
 // from such text is what encoding/json makes of it: each invalid byte one
 // U+FFFD (fixDecoded / normalizeDecoded).
 
 /** string(b): the bytes as a lossless Go string. */
-export const goString: (b: Uint8Array) => string = gotext.decodeGoString;
+export const goString: (b: Uint8Array) => string = gostd.decodeGoString;
 /** []byte(s): the inverse of goString. */
-export const goBytes: (s: string) => Buffer = gotext.encodeGoString;
+export const goBytes: (s: string) => Buffer = gostd.encodeGoString;
 /** strings.TrimSpace. */
-export const goTrimSpace: (s: string) => string = gotext.trimSpace;
+export const goTrimSpace: (s: string) => string = gostd.trimSpace;
 /** strconv.Quote (fmt's %q of a string). */
-export const goQuote: (s: string) => string = gotext.goQuote;
+export const goQuote: (s: string) => string = gostd.goQuote;
 /** len(s): the UTF-8 byte length (an escaped invalid byte counts 1). */
-export const goLen: (s: string) => number = gotext.goLen;
+export const goLen: (s: string) => number = gostd.goLen;
 
 const ESCAPED_BYTE = /(?<![\ud800-\udbff])[\udc80-\udcff]/g;
 

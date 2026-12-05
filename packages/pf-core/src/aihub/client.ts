@@ -30,23 +30,22 @@
 import type { IncomingMessage } from 'node:http';
 import { randomBytes, type KeyObject } from 'node:crypto';
 import { api, decode, go, GoRawJSON, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../contract/index.ts';
-import { goDecodeUTF8 } from '../capsule/gotext.ts';
+import { goDecodeUTF8, truncateRunes } from '../gostd/text.ts';
 import { PfError } from '../errors/index.ts';
 import { HEADER_MACHINE_ID, HEADER_SIGNATURE, HEADER_TIMESTAMP, sign } from '../machinesign/index.ts';
 import {
   canonicalHeaderKey,
-  durationString,
   GoValues,
-  parseURL,
+  parseRequestURL,
   pathEscape,
   pathUnescape,
   queryEscape,
   requestURI,
   resolveReference,
-  truncateRunes,
   urlString,
-  type GoURL,
-} from './gostd.ts';
+  type RequestURL,
+} from '../gostd/url.ts';
+import { formatDuration } from '../gostd/duration.ts';
 import { CreateWorkItemRequest, WorkItemEvent, type MemorySearch, type WorkItemFilter } from './types.ts';
 
 /** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */
@@ -274,7 +273,7 @@ function hget(h: Header | Record<string, string[]>, k: string): string {
 const binary = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 
 /** stripPassword: a URL for an error message, a userinfo password masked. */
-function errURL(u: GoURL): string {
+function errURL(u: RequestURL): string {
   const s = urlString(u);
   const at = u.authority.lastIndexOf('@');
   const colon = u.authority.indexOf(':');
@@ -421,9 +420,9 @@ export class AihubClient {
     const signals = [AbortSignal.timeout(this.#timeoutMs)];
     if (signal) signals.push(signal);
     const sig = AbortSignal.any(signals);
-    let url: GoURL;
+    let url: RequestURL;
     try {
-      url = parseURL(this.baseURL + path);
+      url = parseRequestURL(this.baseURL + path);
     } catch (e) {
       throw new AihubTransportError(`parse ${JSON.stringify(this.baseURL + path)}: ${(e as Error).message}`, { cause: e });
     }
@@ -456,7 +455,7 @@ export class AihubClient {
       }
       const loc = hget(ans.headers, 'location');
       if (loc === '') return ans;
-      let next: GoURL;
+      let next: RequestURL;
       try {
         next = resolveReference(url, loc);
       } catch (e) {
@@ -483,7 +482,7 @@ export class AihubClient {
   }
 
   /** One HTTP exchange: the request as net/http's Transport writes it, handed to the transport. */
-  #send(method: string, url: GoURL, body: Buffer | null, header: Header, signal: AbortSignal): Promise<Answer> {
+  #send(method: string, url: RequestURL, body: Buffer | null, header: Header, signal: AbortSignal): Promise<Answer> {
     // Node adds no Host to an array of headers: the URL's host, as net/http writes it (an empty port dropped)
     const flat: string[] = ['Host', binary(url.host.endsWith(':') ? url.host.slice(0, -1) : url.host)];
     let ae = false;
@@ -792,7 +791,7 @@ export class AihubClient {
   /** Long-polls the signed holder feed; waitMs > 0 is sent as a Go duration. */
   inbox(faces: string, waitMs: number): Promise<api.MachineInbox> {
     let path = '/api/v1/machines/inbox?faces=' + queryEscape(faces);
-    if (waitMs > 0) path += '&wait=' + durationString(BigInt(Math.round(waitMs * 1e6)));
+    if (waitMs > 0) path += '&wait=' + formatDuration(BigInt(Math.round(waitMs * 1e6)));
     return this.#signedTyped(api.MachineInbox, 'GET', path);
   }
 

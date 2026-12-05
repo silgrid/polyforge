@@ -15,8 +15,7 @@
 
 import { appendFile, lstat, mkdir, readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathEscape } from '@polyforge/pf-core/aihub';
-import { formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
+import { pathEscape, formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import { decode, go, GoRawJSON, marshal, protocol } from '@polyforge/pf-core/contract';
 import type { driver } from '../seams/index.ts';
 

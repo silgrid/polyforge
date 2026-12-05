@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TargetBranchJSON } from '@polyforge/pf-core/capsule';
 import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { PfError } from '@polyforge/pf-core/errors';
 import { childrenBranchTarget, validBranchName, type Lane } from '@polyforge/pf-core/workflow';
@@ -105,7 +105,7 @@ export async function fixTargetBranch(r: RuntimeCore, j: JobCore, lanes: LaneRea
       }
       const checkout = childrenBranchTarget(lane.childrenBranch, j.item.seq, j.item.project);
       if (!validBranchName(checkout)) {
-        throw targetBranchErr(j, `the lane ${j.bundleName} names the checkout branch ${gotext.goQuote(checkout)} for this epic, which is not a legal git branch name`);
+        throw targetBranchErr(j, `the lane ${j.bundleName} names the checkout branch ${gostd.goQuote(checkout)} for this epic, which is not a legal git branch name`);
       }
       await writeRecord(j, path, { checkout });
       return checkout;
@@ -136,7 +136,7 @@ export async function fixSubTicketBranch(r: RuntimeCore, j: JobCore, path: strin
   if (lane.childrenBranch === '') return '';
   const target = childrenBranchTarget(lane.childrenBranch, parent.seq, parent.project);
   if (!validBranchName(target)) {
-    throw targetBranchErr(j, `the lane ${bundle} of the parent ${who} names the branch ${gotext.goQuote(target)}, which is not a legal git branch name`);
+    throw targetBranchErr(j, `the lane ${bundle} of the parent ${who} names the branch ${gostd.goQuote(target)}, which is not a legal git branch name`);
   }
   await writeRecord(j, path, { target, parent: who });
   return target;

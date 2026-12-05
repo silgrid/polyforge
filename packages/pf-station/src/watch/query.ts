@@ -7,7 +7,7 @@
 
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { config } from '@polyforge/pf-core';
+import { gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, GoRawJSON, marshal, protocol, type api } from '@polyforge/pf-core/contract';
 import { asPfError, PfError } from '@polyforge/pf-core/errors';
 import { watchFunctions, type WatchCell, type WatchCtx, type WatchDeps } from './deps.ts';
@@ -21,7 +21,7 @@ export const artifactMaxBytes = 4 << 20;
 export const inboxWaitMs = 25_000;
 
 /** Go strconv.Quote (fmt %q). */
-const goQuote = config.gotext.goQuote;
+const goQuote = gostd.goQuote;
 
 /**
  * Go queryLoop: long-polls the Cell's "queries" inbox (25 s) and answers each query, until signal aborts. A Cell

@@ -6,7 +6,7 @@
 // that resolves nowhere, a frontmatter outside that closed set or an empty
 // body is WFC-200.
 
-import { goQuote } from '../yaml/goquote.ts';
+import { goQuote } from '../gostd/text.ts';
 import { ScalarNode, SequenceNode, type Node } from '../yaml/index.ts';
 import { CodeSkill, type ContractError } from './contract.ts';
 import { bytesOf, join, readFile, sortedStrings, trimSpace, trimSpaceBytes, type GoStr } from './gofs.ts';
