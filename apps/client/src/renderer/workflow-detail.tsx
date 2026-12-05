@@ -140,7 +140,7 @@ export function PublicWorkflowDetail({ hub, name, workspace, onBack, onClone, on
         {shown !== detail.workflow.latest && <Button size="small" onClick={() => setVersion(undefined)}>查看最新版本</Button>}
       </>}
     {deleting && workflow && <DeletePublic hub={hub} name={name} latest={workflow.latest} installs={installs.length} onClose={() => setDeleting(false)}
-      onDone={() => { setDeleting(false); onDeleted?.(); }} />}
+      onDone={() => { setDeleting(false); setRevision(value => value + 1); onDeleted?.(); }} />}
   </section>;
 }
 

@@ -15,7 +15,11 @@ type Read = { loading: boolean; registry?: 'ok' | 'absent' | 'unavailable'; issu
  * its author's delete — and 「卸载」 (pinned work items keep running it; a new one can no longer choose it). A writer of
  * the project (or an admin) changes them; a phone only reads (owner Q4). An AIHub too old for public workflows says so.
  */
-export function ProjectWorkflows({ profile, project, hub, canWrite }: { profile: string; project: string; hub: string; canWrite: boolean }) {
+export function ProjectWorkflows({ profile, project, hub, canWrite, read: detailRead }: {
+  profile: string; project: string; hub: string; canWrite: boolean;
+  /** The project detail this section belongs to: each new read of it (the page's 刷新, a write) reads the installs again. */
+  read: unknown;
+}) {
   const phone = usePhone();
   const [read, setRead] = useState<Read>({ loading: true });
   const [upgrading, setUpgrading] = useState<InstallRow>();
@@ -32,12 +36,11 @@ export function ProjectWorkflows({ profile, project, hub, canWrite }: { profile:
   useEffect(() => {
     load();
     return () => reading.current?.abort();
-  }, [load]);
+  }, [load, detailRead]);
   const writable = canWrite && !phone && read.registry === 'ok';
   const installs = read.installs ?? [];
   const asked = removing.subject;
-  return <Section title={`工作流（${installs.length}）`} scope={{ aihub: hub }} id="workflows"
-    actions={<Button size="small" disabled={read.loading} onClick={load}>刷新</Button>}>
+  return <Section title={`工作流（${installs.length}）`} scope={{ aihub: hub }} id="workflows">
     {read.error ? <ReadState loading={false} error={`无法读取已安装的工作流：${read.error}`} what="工作流" onRetry={load} />
       : read.registry && read.registry !== 'ok' ? <Help>{read.issue}</Help>
         : !read.installs ? <ReadState loading what="工作流" />

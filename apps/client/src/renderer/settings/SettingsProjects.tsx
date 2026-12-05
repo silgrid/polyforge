@@ -249,7 +249,7 @@ function ProjectPanel({ cell, read, onRetry, onWrite, navigate }: {
     </Section>
     <RepoSection data={data} role={role} hub={hub} onWrite={onWrite} />
     {/* The public workflows this project installed (dev.31, AIHub workflow registry): installing needs a writer, as filing a work item. */}
-    <ProjectWorkflows key={`${data.profile}:${project.name}`} profile={data.profile} project={project.name} hub={hub}
+    <ProjectWorkflows key={`${data.profile}:${project.name}`} profile={data.profile} project={project.name} hub={hub} read={data}
       canWrite={project.status !== 'deactivated' && (project.myRole === 'writer' || project.myRole === 'maintainer' || cell?.me?.admin === true)} />
   </>;
 }
