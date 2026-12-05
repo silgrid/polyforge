@@ -96,7 +96,7 @@ function own(name: string, group: Group, summary: string, noConfigLoad: boolean,
  * The verb table, Go's order (cli.go commands) less the verbs dev.29
  * deletes (cut-list: profile, migrate, daemon, supervise, components). `cell` keeps only its read-only `list`
  * (O1 + O-a; #286 release: the migration scripts read it), its lifecycle ops stay in verbs/config for the station.
- * Summaries are Go's, byte for byte, but where an allowed difference rewords them (CDEDUP-5, A-C4-6).
+ * Summaries are Go's, byte for byte, except the ones dev.29 reworded (CDEDUP-5, A-C4-6).
  */
 export const commands: readonly Command[] = [
   row('file', GroupData, 'file', 'Create, edit, show or comment on a work item; manage its dependencies'),
