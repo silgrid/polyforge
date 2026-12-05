@@ -27,9 +27,9 @@ type Session = { id: string; cwd: string };
 type Status = 'connecting' | 'reconnecting' | 'ready' | 'exited' | 'error';
 /**
  * A terminal tab: 「终端 n」 (n is never reused while the panel lives), the session whose directory it starts in (none:
- * HOME), `run`, the run's id and its first channel on the page's event stream (a restart takes a new one; each attach
- * a new channel), and `host`, the terminal's id on the host once it started (a run mounted with one attaches that
- * terminal instead of starting one).
+ * the workspace root), `run`, the run's id and its first channel on the page's event stream (a restart takes a new one;
+ * each attach a new channel), and `host`, the terminal's id on the host once it started (a run mounted with one attaches
+ * that terminal instead of starting one).
  */
 type Tab = { n: number; run: string; session?: Session; status: Status; notice: string; host?: string };
 
@@ -892,8 +892,9 @@ function keepTabs(station: string, tabs: Tab[]) {
 /**
  * The Shell panel: one tab per terminal, at most `maxTerminals`. The App mounts it once per host connection and hides
  * it (`hidden`) while another panel is shown or the panel is collapsed, so its terminals keep running; they end with
- * the connection or the page. Shown for the first time, it starts 「终端 1」 in HOME. 「+」 starts another in HOME; its
- * menu also starts one in the selected session's directory. Closing a tab stops its terminal; an ended one keeps its
+ * the connection or the page. Shown for the first time, it starts 「终端 1」 in the workspace root (the host's
+ * PF_STATION_WORKSPACE, where every workspace is; HOME stays the host's own). 「+」 starts another there; its menu also
+ * starts one in the selected session's directory. Closing a tab stops its terminal; an ended one keeps its
  * tab until it is restarted or closed. The running tabs are kept in the page's sessionStorage: after a reload (or a new
  * connection to the same host) the panel attaches their terminals again instead of starting one. On a phone its tab bar
  * is 44 px high and carries A−/A+, which size this panel's text only (TerminalRun has the rest of the phone's terminal).
@@ -951,13 +952,13 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
     create(at);
   };
   const actions = connection && <>
-    <button type="button" className="shell-button shell-icon-button" aria-label="新建终端" title={full ? fullTitle : '新建终端（主目录）'}
+    <button type="button" className="shell-button shell-icon-button" aria-label="新建终端" title={full ? fullTitle : '新建终端（工作空间根目录）'}
       disabled={full} onClick={() => create()}>{plusIcon}</button>
     <details ref={menu} className="shell-group-menu workspace-shell-menu" {...menuClosing}>
       <summary className="shell-button shell-icon-button" aria-label="新建终端的位置" title="新建终端的位置">{chevronIcon}</summary>
       <div className="shell-group-popover" role="menu" aria-label="新建终端的位置">
         <button type="button" role="menuitem" className="shell-button" disabled={full} title={full ? fullTitle : undefined}
-          onClick={() => pick()}>在主目录新建终端</button>
+          onClick={() => pick()}>在工作空间根目录新建终端</button>
         <button type="button" role="menuitem" className="shell-button" disabled={full || !session}
           title={full ? fullTitle : session ? session.cwd : '先打开一个会话'} onClick={() => pick(session)}>在会话目录新建终端</button>
       </div>
@@ -975,7 +976,7 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
     <SidePanelTabs label="终端" panelId={panelId} active={String(active ?? '')} onSelect={id => setActive(Number(id))} onClose={close}
       tabs={tabs.map(tab => ({
         id: String(tab.n), label: `终端 ${tab.n}`, closeLabel: `关闭终端 ${tab.n}（结束其中的进程）`,
-        title: `${station} · ${tab.session ? tab.session.cwd : '主目录'} · ${statusLabel[tab.status]}`,
+        title: `${station} · ${tab.session ? tab.session.cwd : '工作空间根目录'} · ${statusLabel[tab.status]}`,
         badge: <span className="workspace-shell-dot" data-status={tab.status === 'reconnecting' ? 'connecting' : tab.status} role="img"
           aria-label={statusLabel[tab.status]} />,
       }))}
