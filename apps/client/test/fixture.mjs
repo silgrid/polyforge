@@ -368,6 +368,56 @@ function createProjectsHub(options = {}, aihub, created) {
   }
 
   /**
+   * 设置 › AIHub › 用户 (workstation/service/users.ts): who each Cell's key is (`pf whoami`), an admin's list of the
+   * AIHub's users (`pf users list`), a new user (`pf users create`) and a key issued to one (`pf api-keys create`).
+   * The users are this hub's, shared by every Cell; a key is counted on its user and its plaintext answered once.
+   */
+  let keySerial = 0;
+  function usersRoute(request, response, method, pathname, searchParams, input) {
+    const userRow = row => ({ id: row.id, displayName: row.name, ...(row.email ? { email: row.email } : {}), kind: row.type,
+      role: row.admin ? 'admin' : 'writer', keys: row.keys ?? 0 });
+    if (pathname === '/api/settings/users' && method === 'GET') {
+      return send(response, { cells: cells.filter(cell => cell.state === 'serving' || cell.state === 'degraded').map(cell => ({
+        profile: cell.profile, ...(cell.server ? { server: cell.server } : {}), ...(cell.builtin ? { builtin: true } : {}),
+        ...(cell.old ? { issue: unsupported } : { me: meOf(cell) }) })) });
+    }
+    const cell = cells.find(item => item.profile === (method === 'POST' ? input?.profile : searchParams.get('profile')));
+    const admin = cell && !cell.old && meOf(cell).admin;
+    const notAdmin = { error: '只有 AIHub 管理员能管理用户。', code: 'AUTH-403', detail: 'AUTH-403: admin role required' };
+    if (pathname === '/api/settings/users/list' && method === 'GET') {
+      if (!cell) return send(response, { error: '请指定有效的 AIHub。' }, 400);
+      if (!admin) return send(response, notAdmin, 403);
+      return send(response, { users: users.map(userRow), total: users.length });
+    }
+    if (pathname !== '/api/settings/users' || method !== 'POST') return send(response, { error: 'Unsupported fixture users endpoint' }, 404);
+    const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
+    if (request.headers.origin !== own) return refuse(response, 403, '请求须来自本主机页面。');
+    if (!cell) return refuse(response, 400, '请指定有效的 AIHub。');
+    if (!admin) return refuse(response, 403, notAdmin.error, notAdmin);
+    if (failure) {
+      const { status, ...body } = failure;
+      failure = undefined;
+      return refuse(response, status, body.error, body);
+    }
+    if (input.action === 'create') {
+      const name = typeof input.displayName === 'string' ? input.displayName.trim() : '';
+      if (!name || (input.kind === 'human' && !input.email)) return refuse(response, 400, '人类用户须填写显示名和邮箱。', { code: 'CORE-400' });
+      const row = { id: `usr_new${users.length}`, name, type: input.kind === 'machine' ? 'machine' : 'human', admin: input.role === 'admin',
+        ...(input.email ? { email: input.email } : {}), keys: 0 };
+      users.push(row);
+      return send(response, { ok: true, user: userRow(row) });
+    }
+    if (input.action === 'key') {
+      const row = user(input.user);
+      if (!row) return refuse(response, 404, '用户不存在，请刷新后重试。', { code: 'CORE-404' });
+      row.keys = (row.keys ?? 0) + 1;
+      keySerial += 1;
+      return send(response, { ok: true, key: { id: `key_${keySerial}`, name: '', plain: `pf_fixture_secret_${keySerial}` } });
+    }
+    return refuse(response, 400, '不支持的用户操作。');
+  }
+
+  /**
    * Changes AIHub behind the page's back: `{ profile, project, members }` replaces a project's members, `{ profile, project,
    * repos }` its repos; `{ fail }` refuses the next write.
    */
@@ -377,7 +427,7 @@ function createProjectsHub(options = {}, aihub, created) {
     if (project && input.members) project.members = input.members.map(([id, role]) => ({ id, role }));
     if (project && input.repos) project.repos = structuredClone(input.repos);
   }
-  return { route, mutate };
+  return { route, usersRoute, mutate };
 }
 
 // 数据迁移 (workstation/service/migrations.ts, lanes/D29/MIGX-SVC/interface.md): each host's jobs.
@@ -1273,6 +1323,9 @@ export function createFixture({ tls, assets } = {}) {
         if (pathname === '/api/settings' && method === 'GET') return json(response, settingsRead);
         if (pathname === '/api/settings/projects' || pathname.startsWith('/api/settings/projects/')) {
           return projectsHub.route(request, response, method, pathname, searchParams, input);
+        }
+        if (pathname === '/api/settings/users' || pathname.startsWith('/api/settings/users/')) {
+          return projectsHub.usersRoute(request, response, method, pathname, searchParams, input);
         }
         if (pathname === '/api/workspaces' || pathname.startsWith('/api/workspaces/')) {
           return workspaceRoute(response, method, pathname, searchParams, input);

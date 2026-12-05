@@ -1,6 +1,6 @@
 # pi-extensions — 来源、版本与许可证
 
-本目录是主机随 Bundle 发布的三个 Pi 扩展（`bg-tasks/`、`subagents/`、`session-rules/`）及其共用模块 `common.ts`。
+本目录是主机随 Bundle 发布的两个 Pi 扩展（`bg-tasks/`、`subagents/`）及其共用模块 `common.ts`。
 打包进 ZIP 的 `station/pi-extensions/`，只在主机启动原生 Pi 会话时用 `-e` 加载，不安装进
 `~/.pi/agent`。与主机的协议见同目录 `PROTOCOL.md`。
 
@@ -155,5 +155,4 @@ SOFTWARE.
 
 ## 3. 本目录自己的代码
 
-`common.ts`、`session-rules/`（会话规则，PROTOCOL.md §12）、`PROTOCOL.md` 与 `test/` 的其余文件是本仓新写的，
-随本仓许可证（`LICENSE`、`NOTICE`）。
+`common.ts`、`PROTOCOL.md` 与 `test/` 的其余文件是本仓新写的，随本仓许可证（`LICENSE`、`NOTICE`）。
