@@ -530,13 +530,14 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 // - the v0.3.0 section appended with the failure-classification lists matching plain text (polyforge#286, dev.30 RE2SUB: [daemon] transient_error_patterns/model_error_patterns items are case-insensitive substrings, no longer RE2 — the RE2 port deleted; a regex value now matches its literal text, dev.29's refused values accepted, pf config set notes a regex character; rollback: dev.29 refuses the whole [daemon] table on a value that is not valid RE2, remove or rewrite it first, pf config unset works on dev.29 and the station retries its engine; no SQL)
 // - the v0.3.0 section appended with the AIHub upkeep (polyforge#286, dev.30 AIHUBMAINT: the hourly janitor gives every bare repo a full git gc at least once a week instead of the never-firing gc --auto, oldest first, one at a time, at most the share that brings every repo round within the week, a gc past 10 minutes killed with its process group, logged and retried later, each gc logging the size before and after, the last full gc time in the repo's pf-last-full-gc file; after each pf backup the aihub-<time>.db snapshots beyond the newest --backup-keep (default 3) are removed, the new one always kept, nothing at start-up or after a failed write, no other file touched; the first backup after the upgrade removes the surplus old snapshots; no SQL, no HTTP change, rollback needs nothing)
 // - the v0.3.0 section appended with three temporary failures switching the model and the stack=none close (polyforge#286, dev.30 G9FIX: a step's third rate-limit or upstream-transient death in a row on one model switches to the next candidate in a new conversation naming the switch, the backoff restarting, the last candidate retrying with the backoff doubling to 3 min; a task follows the same rule and an outage-capped analysis is re-queued once; a stack=none repository's close runs its conf commands as its whole selection; no SQL, no config key, no on-disk shape; rollback needs nothing)
+// - the v0.3.0 section appended with deploy.sh dropping --component and the release preflight no longer requiring tar (polyforge#286, dev.30 DOCSPW: --component aihub is an unknown flag, exit 2, refused before any work; the preflight verdict lines name no component; release.sh's preflight tool list loses tar, which nothing used since the Pi Web tarball left)
 // upgrade-sections:end
 // The file is only routed to, from the install ops page and the README
 // landing page.
 func TestW254UpgradeByteIdentical(t *testing.T) {
 	raw := []byte(w254Read(t, "docs/upgrade.md"))
 	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != "59ec8c6fc4601a16b88cf6ab2a5633995005ac79e353d6021485be1f4df6d576" {
+	if got := hex.EncodeToString(sum[:]); got != "aacc9cef2904f66b1f4406dfd5aa33d9c972a14053d80dffa2011dc4cdb20500" {
 		t.Fatalf("docs/upgrade.md must stay byte-identical (only routed to, never rewritten): sha256 %s != the pinned pre-move sha256", got)
 	}
 	// the list beside the pin: one whole `// - ` line per appended section
