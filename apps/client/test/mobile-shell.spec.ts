@@ -166,9 +166,12 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
   await fitsWidth(page);
   await shot(page, info, '06-attach');
-  const prompt = page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith('/api/agent/seed-pi') && item.postDataJSON()?.type === 'prompt');
+  // Its answer, not just the request: the fixture starts the turn when it handles the prompt, and /__fixture/release
+  // refuses a turn that has not started (409) — the request leaving the page is no sign of that.
+  const prompt = page.waitForResponse(item => item.request().method() === 'POST' && item.url().endsWith('/api/agent/seed-pi')
+    && item.request().postDataJSON()?.type === 'prompt');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  expect((await prompt).postDataJSON().images).toHaveLength(1);
+  expect((await prompt).request().postDataJSON().images).toHaveLength(1);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 
   // Back from the conversation shows the session list; the next press leaves the app.
