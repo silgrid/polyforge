@@ -2715,6 +2715,7 @@ Rolling back to dev.30 needs nothing: no file, socket message or table
 changed. A dev.30 service queues every pf call again and reads the jobs
 anew for each list; a dev.30 station queues such a submit on the closed
 plane again, where it waits until a workspace is mapped.
+
 ## v0.3.0, the AIHub keeps the fleet's live summary in memory and filters work-item lists by mine (polyforge#286, dev.31)
 
 The AIHub accepts an optional `live` summary on the machine heartbeat (each
@@ -2861,6 +2862,7 @@ Rolling back:
   (an unknown field); what it does with a work item pinned to a public
   workflow is in the section "hosts run a public workflow by the version a
   work item pins".
+
 ## v0.3.0, hosts report what they run to the AIHub; `pf fleet live` reads the whole fleet (polyforge#286, dev.31)
 
 Once its AIHub answers the machine heartbeat with `telemetry_version: 1`,
@@ -2910,6 +2912,7 @@ machine out of the live view. A dev.30 station reads an events log holding
 its name). A dev.30 pf has no `pf fleet`, and a dev.30 host page's
 dashboard reads as it did in dev.30 (the step of this host's jobs only,
 「读取一次进度」 for the rest, no live numbers).
+
 ## v0.3.0, an upgrade downloads only the changed components; the host's channel requests go through a proxy (polyforge#286, dev.31)
 
 An upgrade no longer fetches all four component ZIPs: a component whose
@@ -3109,6 +3112,7 @@ Nothing is stored in an AIHub and there is no `deploy/sql` change. Rolling the
 installer back to dev.30 keeps the host on HTTPS (its `--upgrade` reads the
 saved https origin), and a dev.30 Mac app reads the moved entry as it is (an
 https address with its CA): there is nothing to migrate or undo.
+
 ## v0.3.0, session permissions become authorization points with a new preset 防误操作; rolling back keeps them as strict or stricter (polyforge#286, dev.31)
 
 A session's permission, and each harness's 新会话默认权限, is now an
@@ -3160,6 +3164,7 @@ upgrading again then reads that default as its stricter profile. Upgrading
 again takes a profile changed during the rollback over the point it sat
 beside. The projection is written until
 v0.3.0 ships.
+
 ## v0.3.0, a step's access takes effect at its dispatch: Claude rules, the pi guard, a prompt line and the header stamp (polyforge#286, dev.31)
 
 A step whose lane declares `access` now runs under it. A Claude step gets
@@ -3242,7 +3247,7 @@ engine, its switch, images, layers, containers and volumes): an import
 starts with 容器引擎 off, and what a container kept in a volume is not in
 the backup.
 
-Rollback to dev.30: a dev.30 Bundle on the new image leaves the gate
+Rolling back to dev.30: a dev.30 Bundle on the new image leaves the gate
 idle — its launcher has no `containers` command and never reads
 `station/containers/` — so the engine does not run and its data stays on
 the volume; back on dev.31 with the switch still on, the engine starts
@@ -3327,6 +3332,7 @@ dev.30 restores: dev.30 then serves the built-in AIHub, but the hub
 refuses the default Cell's key (`AUTH-401`) and dev.30 has no reissue;
 going forward to dev.31 again reissues it at its first start, or on dev.30
 `pf config unset api_key` and a stop and start of the hub do.
+
 ## v0.3.0, `pf queue --mine`; the dashboard's 只看我的 is filtered by the AIHub and counts the queue; a step past 60 minutes is marked (polyforge#286, dev.31)
 
 `pf queue --mine any|reported|assigned|ran` lists only the work items of
@@ -3367,6 +3373,7 @@ host again from up to 200 whole work items per status, and shows 「—」 with
 first that stays open across the rollback answers 「翻页位置无效，请刷新列表。」
 once; 刷新 starts again at the first page. dev.30's pf knows no `--mine`
 (`flag provided but not defined: -mine`).
+
 ## v0.3.0, hosts run a public workflow by the version a work item pins (polyforge#286, dev.31)
 
 A project's lane set now has a third source: besides the built-in lanes
@@ -3439,7 +3446,6 @@ Rolling back to dev.30 needs nothing: the panel goes with the page, and a
 dev.31 page still open on a host rolled back reads 「主机返回 HTTP 404（主机版本不提供调试快照）」
 until it is reloaded.
 
-
 ## v0.3.0, the host page's workflow editor publishes to AIHub; the page installs, clones and deletes public workflows (polyforge#286, dev.31)
 
 The 工作流 page's editor now publishes a draft to an AIHub the workspace
@@ -3510,6 +3516,7 @@ Drafts made under dev.31 stay readable: `draft.json` keeps every field
 dev.30 reads (a draft that continues a public workflow is marked editing,
 so dev.30 would publish it over a workspace lane of the same name, with its
 diff shown first); the public versions and installs stay on the AIHub.
+
 ## v0.3.0, a step that asks inside the landing-lock interval gives the lock back at once (polyforge#286, dev.31)
 
 A step inside its lane's `landing_lock` interval (develop's and epic's
