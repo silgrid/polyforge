@@ -500,7 +500,11 @@ export const resumeVerb: Verb = {
       if (wi.status !== 'blocked') throw new Error(`resume: --lane-version applies only to a blocked work item; ${name} is ${wi.status ?? ''}, its pin unchanged`);
       await repinLane(cli, ctx.hub, id, name, wi, v);
     }
-    if (wi.status === 'blocked') return resumeBlockedWorkItem(cli, ctx, id, name, wi, acceptLostWork);
+    if (wi.status === 'blocked') {
+      const r = await resumeBlockedWorkItem(ctx, id, name, wi, acceptLostWork, (line) => cli.stderr.write(line));
+      finish(cli, r.raw, () => cli.stdout.write(resumedBlockedLine(name, r.deferred)));
+      return;
+    }
     // an execution-disabled Cell refuses before the hub flag is touched
     const why = await daemonExecutionDisabled(ctx.engine);
     if (why !== '') {
@@ -565,13 +569,46 @@ async function repinLane(cli: CliContext, hub: AihubClient, id: string, name: st
   cli.stderr.write(`re-pinned ${name}: ${pinText(wi.lane_pin)} → ${pinText(after.lane_pin)}\n`);
 }
 
+/** The station's answer to a blocked work item's resume: its raw document, and whether the claim waits for the hub. */
+export interface ResumeBlockedResult {
+  name: string;
+  raw: RawJSON;
+  deferred: boolean;
+}
+
+/** The line pf resume prints for a blocked work item's resume. */
+function resumedBlockedLine(name: string, deferred: boolean): string {
+  if (deferred) {
+    return `resumed ${name}: the hub is unreachable right now; the claim is queued in the daemon and will run when the hub is reachable (retried with backoff; watch it with \`pf watch <id> --once\`)\n`;
+  }
+  return `resumed ${name}: the workflow was parked blocked (incomplete result) — the §6.4 owner move re-established execution over the parked capsule\n` +
+    '(the frozen current step re-dispatches in place as a fresh derivation; watch it with `pf watch <id> --once`)\n';
+}
+
+/**
+ * resume: the §6.4 owner move on a BLOCKED work item without argv — the hub's resume-blocked door with the caller's
+ * own key, then the station's claim (the host service's 确认并继续 after it recorded this host's confirmation of a
+ * pinned version's looser access; pf resume's blocked door is the same function). A work item that is not blocked is
+ * refused (a local check): resuming a paused one stays pf resume's. Reach: the operator's pf and the host service; a
+ * step agent is refused like every management verb (stepctx).
+ */
+export async function resume(ctx: OpContext, input: { id: string; acceptLostWork?: boolean }): Promise<ResumeBlockedResult> {
+  await submitPrecheck(ctx.hub, input.id);
+  const wi = (await ctx.hub.getWorkItem(input.id)) ?? ({} as api.WorkItem);
+  const name = displayName(wi.slug, input.id);
+  if (wi.status !== 'blocked') throw new Error(`resume: ${name} is ${wi.status ?? ''}, not blocked: nothing was changed`);
+  return resumeBlockedWorkItem(ctx, input.id, name, wi, input.acceptLostWork === true, () => {});
+}
+
 /**
  * Go resumeBlockedWorkItem: the hub's resume-blocked door with the human's
  * own key (reporter / maintainer / admin is checked against the caller),
  * then the station's claim. --accept-lost-work is judged by the hub's
- * answer: a seal still standing is an error.
+ * answer: a seal still standing is an error; `notice` takes the line about
+ * the seal it cleared.
  */
-async function resumeBlockedWorkItem(cli: CliContext, ctx: OpContext, id: string, name: string, wi: api.WorkItem, acceptLostWork: boolean): Promise<void> {
+async function resumeBlockedWorkItem(ctx: OpContext, id: string, name: string, wi: api.WorkItem, acceptLostWork: boolean,
+  notice: (line: string) => void): Promise<ResumeBlockedResult> {
   const door = await ctx.hub.resumeBlockedWorkItem(id, acceptLostWork ? { accept_lost_work: true } : {});
   if (acceptLostWork) {
     const attrs = objectOf(door)?.attrs;
@@ -582,20 +619,12 @@ async function resumeBlockedWorkItem(cli: CliContext, ctx: OpContext, id: string
     if (seal !== null && typeof seal === 'object' && !Array.isArray(seal)) {
       const s = seal as Record<string, unknown>;
       if (typeof s.head === 'string' && s.head !== '') {
-        cli.stderr.write(`accepted lost work on ${name}: the blocked seal (capsule head ${s.head} on machine ${goV(s.machine)}) is cleared; the work it never pushed is abandoned\n`);
+        notice(`accepted lost work on ${name}: the blocked seal (capsule head ${s.head} on machine ${goV(s.machine)}) is cleared; the work it never pushed is abandoned\n`);
       }
     }
   }
   const raw = await d.resumeBlocked(ctx.engine, id, ctx.identity.user);
-  const deferred = objectOf(raw)?.deferred === true;
-  finish(cli, raw, () => {
-    if (deferred) {
-      cli.stdout.write(`resumed ${name}: the hub is unreachable right now; the claim is queued in the daemon and will run when the hub is reachable (retried with backoff; watch it with \`pf watch <id> --once\`)\n`);
-      return;
-    }
-    cli.stdout.write(`resumed ${name}: the workflow was parked blocked (incomplete result) — the §6.4 owner move re-established execution over the parked capsule\n` +
-      '(the frozen current step re-dispatches in place as a fresh derivation; watch it with `pf watch <id> --once`)\n');
-  });
+  return { name, raw, deferred: objectOf(raw)?.deferred === true };
 }
 
 // ---------------------------------------------------------------------------

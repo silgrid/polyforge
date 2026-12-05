@@ -22,11 +22,11 @@ import {
   AihubClient, checkWorkflowFiles, decodeWorkflowArchive, registryAbsent, WORKFLOW_NAME_RE, workflowArchiveHash,
   type WorkflowArchiveFile,
 } from '@polyforge/pf-core/aihub';
-import { loadConfig } from '@polyforge/pf-core/config';
+import { dataDir, loadConfig, userHomeDir } from '@polyforge/pf-core/config';
 import { api, decode, ERROR_CODES, go, GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, errorText, PfError } from '@polyforge/pf-core/errors';
 import { readFile } from '@polyforge/pf-core/gostd';
-import { lanePresent, loadUser, SharedDir, type ContractError, type Lane } from '@polyforge/pf-core/workflow';
+import { confirmLaneRelaxations, lanePresent, loadUser, SharedDir, type ContractError, type Lane } from '@polyforge/pf-core/workflow';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { callEngine } from '../../transport/index.ts';
 import { emitJSON, laneFiles, onlyFlags } from './common.ts';
@@ -276,6 +276,21 @@ export async function readPublicVersion(hub: AihubClient, ref: VersionRef, read?
  */
 export function laneSummary(lane: Lane): LaneAccessSummary {
   return summarizeLane(lane.steps.map((s) => ({ id: s.id, access: s.access })));
+}
+
+/**
+ * confirmHere: records on this host that its operator accepts the looser keys of one public version (OD-AM15; pf-core
+ * confirmLaneRelaxations, `<data-dir>/lane-confirmations.json`, never AIHub) — an install or a clone confirmed here, so
+ * a claim of a work item pinned to that version runs on this host instead of stopping blocked. Nothing for a version
+ * that loosens nothing. A record that cannot be written only means a claim here asks again: said on stderr, not thrown.
+ */
+export async function confirmHere(cli: CliContext, v: { name: string; version: number; hash: string }, looser: readonly LooserKey[]): Promise<void> {
+  if (looser.length === 0) return;
+  try {
+    await confirmLaneRelaxations(dataDir(userHomeDir(cli.env), cli.env), { hash: v.hash, name: v.name, version: v.version, keys: looser, by: cli.cfg?.userID ?? '' });
+  } catch (e) {
+    cli.stderr.write(`note: this host did not record the confirmation of ${refText(v.name, v.version)} (${errorText(e)}); a claim here asks again\n`);
+  }
 }
 
 /** looserText: the looser keys as one phrase ("step build network open, …"). */
