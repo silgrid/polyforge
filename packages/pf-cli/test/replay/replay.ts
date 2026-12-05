@@ -16,9 +16,9 @@ import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writ
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { compareStream } from './compare.ts';
-import { FakeEngine } from './engine.ts';
+import { FakeEngine, type SeenRequest } from './engine.ts';
 import type { GoldenTest, ReqRec, RunRec, TreeEntry } from './golden.ts';
-import { applyAfterDelta, applyTreeDelta, checkWrites, syncTree, treeSockets } from './tree.ts';
+import { applyAfterDelta, applyTreeDelta, checkWrites, readBack, syncTree, treeSockets } from './tree.ts';
 import { fill, norm, stampsIn, type Layout } from './normalize.ts';
 
 /** How the replay runs. */
@@ -74,6 +74,29 @@ export interface RunResult {
 
 export type TestStatus = 'pass' | 'fail' | 'unreplayable';
 
+/** What one executed run did, in the recording's spelling (record.ts re-records from it). */
+export interface Observed {
+  exit: number;
+  /** stdout and stderr normalized as the recording spells them. */
+  stdout: string;
+  stderr: string;
+  /** The trees read back after the run (an extended run with a recorded tree_after). */
+  after?: Map<string, TreeEntry>;
+  /** Dirs the replay itself made for the run (not its writes). */
+  made: string[];
+  /** Every request the run made of the fake engines, matched or not. */
+  requests: SeenRequest[];
+  /** The recorded requests the run never made. */
+  unmade: ReqRec[];
+}
+
+/**
+ * Called after each executed run that is judged (record.ts): before = the tree the run started from. The record
+ * it answers stands for the run from then on — the tree after it folds that record's writes; undefined keeps the
+ * recorded run.
+ */
+export type OnRun = (run: RunRec, result: RunResult, observed: Observed, before: ReadonlyMap<string, TreeEntry>) => RunRec | undefined;
+
 export interface TestResult {
   name: string;
   status: TestStatus;
@@ -111,7 +134,7 @@ export function resolvePf(pf: string, hostPath: string): string {
 }
 
 /** Replays one test. */
-export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestFacts = {}): Promise<TestResult> {
+export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestFacts = {}, onRun?: OnRun): Promise<TestResult> {
   const started = Date.now();
   const notes: string[] = [];
   if (facts.unreplayable) {
@@ -168,13 +191,16 @@ export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestF
         subIndex.set(run.test, k);
       }
       const L: Layout = { ...L0, nnnRoot: join(T, `s${k}`) };
+      let now: RunRec = run;
       if (skip === undefined || skip.exec) {
-        const r = await replayRun(run, g.requests.get(run.run) ?? [], L, cwd, pf, opt, lastNNN, tree);
+        const before = onRun !== undefined && skip === undefined ? new Map(tree) : undefined;
+        const { result: r, observed } = await replayRun(run, g.requests.get(run.run) ?? [], L, cwd, pf, opt, lastNNN, tree);
         runs.push(skip === undefined ? r : { ...r, status: 'skipped', problems: [], reason: skip.why });
+        if (before !== undefined) now = onRun?.(run, r, observed, before) ?? run;
       } else {
         runs.push({ run: run.run, test: run.test, argv: run.argv, status: 'skipped', problems: [], reason: skip.why });
       }
-      applyAfterDelta(tree, run);
+      applyAfterDelta(tree, now);
     }
   } finally {
     if (!opt.keep) rmSync(base, { recursive: true, force: true });
@@ -223,7 +249,7 @@ async function replayRun(
   opt: ReplayOptions,
   lastNNN: Map<string, number>,
   tree: ReadonlyMap<string, TreeEntry>,
-): Promise<RunResult> {
+): Promise<{ result: RunResult; observed: Observed }> {
   const t0 = Date.now();
   const problems: string[] = [];
   const extended = run.tree !== undefined;
@@ -290,8 +316,11 @@ async function replayRun(
       const path = fill(r.socket as string, L);
       bySock.set(path, [...(bySock.get(path) ?? []), r]);
     }
+    const spelling = new Map<string, string>();
+    for (const s of treeSockets(tree)) spelling.set(fill(s, L), s);
+    for (const r of reqs) spelling.set(fill(r.socket as string, L), r.socket as string);
     for (const [path, list] of bySock) {
-      const engine = new FakeEngine(list, io);
+      const engine = new FakeEngine(list, io, spelling.get(path));
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       rmSync(path, { force: true });
       await engine.listen(path);
@@ -323,16 +352,26 @@ async function replayRun(
   if (out.signal) problems.push(`killed by ${out.signal}`);
   if (out.error) problems.push(`spawn: ${out.error}`);
   if (out.exit !== run.exit) problems.push(`exit: want ${run.exit}, got ${out.exit}`);
+  const observed: Observed = {
+    exit: out.exit,
+    stdout: normalize(out.stdout),
+    stderr: normalize(out.stderr),
+    made,
+    requests: engines.flatMap((e) => e.seen),
+    unmade: engines.flatMap((e) => [...e.unanswered()]),
+  };
   if (extended && run.tree_after !== undefined) {
     const after = new Map(tree);
     applyAfterDelta(after, run);
-    problems.push(...checkWrites(after, L, keep, made));
+    observed.after = readBack(after, L, keep);
+    problems.push(...checkWrites(after, L, keep, made, observed.after));
   }
-  const so = compareStream('stdout', run.stdout, normalize(out.stdout));
+  const so = compareStream('stdout', run.stdout, observed.stdout);
   if (so) problems.push(so);
-  const se = compareStream('stderr', run.stderr, normalize(out.stderr));
+  const se = compareStream('stderr', run.stderr, observed.stderr);
   if (se) problems.push(se);
-  return { run: run.run, test: run.test, argv: run.argv, status: problems.length ? 'fail' : 'pass', problems, ms: Date.now() - t0 };
+  const result: RunResult = { run: run.run, test: run.test, argv: run.argv, status: problems.length ? 'fail' : 'pass', problems, ms: Date.now() - t0 };
+  return { result, observed };
 }
 
 interface Exec {

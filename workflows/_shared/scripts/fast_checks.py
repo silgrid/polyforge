@@ -217,7 +217,7 @@ import traceback  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple  # noqa: E402
 
-from pfstep import container, duration, git, gostr, proc, runner  # noqa: E402
+from pfstep import container, duration, git, gotext, layout, proc, runner  # noqa: E402
 from pfstep import scoped_plan  # noqa: E402
 from pfstep.completion import completion_proof, harness_command, read_go_harness  # noqa: E402
 from pfstep.engine import TIER_LIGHT, EngineCommand, EngineReport, ReportError, decode_report  # noqa: E402
@@ -261,9 +261,6 @@ PARALLEL_DEFAULT = 2
 # How long an interrupted grouped plan waits for one worker to stop (s).
 INTERRUPT_JOIN = 5.0
 
-# A log directory's .gitignore: logs are local, never capsule chain content.
-LOGS_GITIGNORE = "# pf step command logs are local, never capsule chain content\n*\n"
-
 # The capsule's own log namespace when --out and --log-dir name none.
 FAST_CHECKS_DIR = "runtime-state/fast-checks"
 
@@ -306,37 +303,6 @@ def reusable_entry(e: Any) -> bool:
     return entry_key(e) is not None and isinstance(e.get("log"), str) and e["log"] != ""
 
 
-def ensure_log_dir(d: str) -> None:
-    """d created with the .gitignore that keeps it out of the capsule chain."""
-    os.makedirs(d, exist_ok=True)
-    gi = os.path.join(d, ".gitignore")
-    try:
-        with open(gi, encoding="utf-8") as f:
-            if f.read() == LOGS_GITIGNORE:
-                return
-    except OSError:
-        pass
-    with open(gi, "w", encoding="utf-8") as f:
-        f.write(LOGS_GITIGNORE)
-
-
-def next_run_dir(root: str) -> str:
-    """<root>/<n> allocated (n = one past the highest existing run)."""
-    ensure_log_dir(root)
-    n = 0
-    for name in os.listdir(root):
-        if name.isdigit() and name.isascii() and int(name) > n:
-            n = int(name)
-    while True:
-        n += 1
-        d = os.path.join(root, str(n))
-        try:
-            os.mkdir(d)
-            return d
-        except FileExistsError:
-            continue
-
-
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog=NAME, description="Run a task repo's fast and scoped checks per the scope engine's report, or check a build's recorded unit runs.")
     ap.add_argument("--repo", default="", help="the task repo (repos/<name>) whose fast/scoped checks run")
@@ -369,7 +335,7 @@ def parser() -> argparse.ArgumentParser:
 def timeout_of(c: EngineCommand) -> float:
     """The command's own declared timeout in seconds, or the run's default."""
     try:
-        d = duration.parse(gostr.trim_space(c.timeout))
+        d = duration.parse(gotext.trim_space(c.timeout))
     except ValueError:
         return COMMAND_TIMEOUT
     return d / duration.SECOND if d > 0 else COMMAND_TIMEOUT
@@ -379,7 +345,7 @@ def timeout_ns(c: EngineCommand) -> int:
     """The command's declared timeout in nanoseconds — the form a derived
     re-run carries (`go test -timeout`)."""
     try:
-        d = duration.parse(gostr.trim_space(c.timeout))
+        d = duration.parse(gotext.trim_space(c.timeout))
     except ValueError:
         d = 0
     return d if d > 0 else int(COMMAND_TIMEOUT * duration.SECOND)
@@ -410,11 +376,11 @@ def parallel_flag(v: str) -> int:
     try:
         n = int(v)
     except ValueError:
-        raise ValueError("--parallel %s: not a positive integer" % gostr.quote(v)) from None
+        raise ValueError("--parallel %s: not a positive integer" % gotext.quote(v)) from None
     # int() also reads a padded or non-ASCII digit string; the flag is one
     # plain positive integer.
     if n <= 0 or str(n) != v:
-        raise ValueError("--parallel %s: not a positive integer" % gostr.quote(v))
+        raise ValueError("--parallel %s: not a positive integer" % gotext.quote(v))
     return n
 
 
@@ -463,7 +429,7 @@ class UnitCheck:
     def prepare(self, d: UnitRunDecl) -> Tuple[Optional[str], Optional[str]]:
         """Why d cannot run as written ("" = it can): (the directory to run
         in, the cwd as the record names it), or the problem twice."""
-        if not d.argv or gostr.trim_space(d.argv[0]) == "":
+        if not d.argv or gotext.trim_space(d.argv[0]) == "":
             return None, "its run has no argv (units.json run.argv is empty): nothing to run as written"
         clone = os.path.join(self.capsule, "repos", d.repo)
         if not os.path.isdir(clone):
@@ -472,7 +438,7 @@ class UnitCheck:
         if why:
             return None, why
         if not os.path.isdir(os.path.join(clone, cwd)):
-            return None, "its cwd %s is no directory of repos/%s" % (gostr.quote(d.cwd), d.repo)
+            return None, "its cwd %s is no directory of repos/%s" % (gotext.quote(d.cwd), d.repo)
         return os.path.join(clone, cwd), ("repos/" + d.repo) + (("/" + cwd) if cwd != "." else "")
 
     def check(self, d: UnitRunDecl) -> Dict[str, Any]:
@@ -1323,7 +1289,7 @@ class CheckRun:
             d = "" if r == "." else r.strip("/")
             if d != "" and d not in nested:
                 return self.inv.usage("--root %s names no engine root of repos/%s: the roots are . (the repository's own) and %s"
-                                      % (gostr.quote(r), self.repo, ", ".join(nested) if nested else "none"))
+                                      % (gotext.quote(r), self.repo, ", ".join(nested) if nested else "none"))
             if d not in named:
                 named.append(d)
         # --phase fast narrows the run to the fast commands (the scoped
@@ -1375,7 +1341,7 @@ class CheckRun:
         if not commands:
             self.inv.summary = ("repos/%s: the engine planned no command (stack %s, conf %s)"
                                 % (self.repo,
-                                   gostr.quote(root_rep.stack if root_rep is not None else ""),
+                                   gotext.quote(root_rep.stack if root_rep is not None else ""),
                                    (root_rep.conf if root_rep is not None else "the named root")))
             return 2
         # the repository's declared parallelism (polyforge#244), read from
@@ -1830,7 +1796,7 @@ def run(inv: Invocation, runtime: Optional[container.ContainerRuntime] = None) -
     if (a.repo.strip() == "") == (a.check_units.strip() == ""):
         return inv.usage("exactly one of --repo <name> and --check-units <file> is given")
     if a.unit and not a.check_units:
-        return inv.usage("--unit %s names a unit of --check-units, which is missing" % gostr.quote(a.unit))
+        return inv.usage("--unit %s names a unit of --check-units, which is missing" % gotext.quote(a.unit))
     if a.close_scoped and a.repo.strip() == "":
         return inv.usage("--close-scoped names the repo it closes: --repo <name> is missing")
     if a.close_scoped and a.check_units:
@@ -1848,7 +1814,7 @@ def run(inv: Invocation, runtime: Optional[container.ContainerRuntime] = None) -
         except ValueError as err:
             return inv.usage(str(err))
     if parallel and a.check_units:
-        return inv.usage("--parallel %s names a --repo run: it names no --check-units run" % gostr.quote(a.parallel))
+        return inv.usage("--parallel %s names a --repo run: it names no --check-units run" % gotext.quote(a.parallel))
     capsule = os.path.abspath(a.capsule)
     engine = a.engine or default_engine(inv.env)
     logs = a.log_dir
@@ -1857,7 +1823,7 @@ def run(inv: Invocation, runtime: Optional[container.ContainerRuntime] = None) -
             logs = os.path.join(os.path.dirname(a.out), "logs") if a.out else os.path.join(capsule, FAST_CHECKS_DIR)
         # one log directory per run (Q5): a later run's executions never
         # overwrite a reused entry's original log
-        logs = next_run_dir(os.path.abspath(logs))
+        logs = layout.next_run_dir(os.path.abspath(logs))
     except OSError as err:
         return inv.usage("the log directory %s: %s" % (logs, err))
     window = inv.deadline(a.deadline)
@@ -1872,7 +1838,7 @@ def run(inv: Invocation, runtime: Optional[container.ContainerRuntime] = None) -
         if a.unit:
             decls = [d for d in decls if d.id == a.unit]
             if not decls:
-                return inv.usage("--unit %s names no unit of %s" % (gostr.quote(a.unit), a.check_units))
+                return inv.usage("--unit %s names no unit of %s" % (gotext.quote(a.unit), a.check_units))
         if not decls:
             return inv.usage("--check-units %s names no unit: nothing to check" % a.check_units)
         uc = UnitCheck(inv, capsule, logs, r)
