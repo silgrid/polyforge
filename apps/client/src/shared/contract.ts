@@ -1,6 +1,6 @@
 import type {
-  BindingConflict, BindingError, HarnessOptions, HarnessPicks, InitResult, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan,
-  WorkspaceFolders, WorkspaceIndex,
+  BackgroundTask, BindingConflict, BindingError, ContextUsage, HarnessOptions, HarnessPicks, InitResult, SubagentRun, SubagentWorktree,
+  ToolArgs, ToolDiff, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex,
 } from '@polyforge/shared';
 
 export type Harness = 'pi' | 'claude';
@@ -86,28 +86,6 @@ export type Message = {
  * notice in place.
  */
 export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent'; text: string; timestamp?: number };
-/**
- * Background work outside a call's own frames: Claude's background Bash and Monitor, the Pi extensions' background
- * commands (`bash`) and sub-agents (`agent`). `toolKey` names its card; `detail` the detail it can show.
- */
-export type BackgroundTask = {
-  taskId: string;
-  kind: 'bash' | 'monitor' | 'agent';
-  label: string;
-  status: 'running' | 'completed' | 'failed' | 'stopped';
-  startedAt?: number;
-  toolKey?: string;
-  detail?: 'output' | 'transcript';
-  /** A running Pi sub-agent that takes steers (`steerBackground`); absent from hosts that cannot steer. */
-  steerable?: true;
-  /** An isolated Pi sub-agent's git worktree (`subagentWorktree`); absent from hosts without isolation. */
-  worktree?: SubagentWorktree;
-};
-/**
- * The git worktree of a Pi sub-agent started with `isolation: "worktree"`: its path and branch, `state` as last reported
- * (`active` while it runs in it, `kept` with changes, `removed`). `agentId` names the agent on a tool row.
- */
-export type SubagentWorktree = { agentId?: string; path: string; branch: string; state: 'active' | 'kept' | 'removed' };
 /** What an isolated sub-agent's worktree holds against the commit it started from (the host's live reading). */
 export type WorktreeChanges = { commits: number; dirty: number; untracked: number; files: number; insertions: number; deletions: number; stat: string };
 /**
@@ -126,22 +104,6 @@ export type TranscriptRow =
   | { kind: 'tool'; name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' | 'unknown' };
 /** The latest rows of a background sub-agent's session, read only; `hasMore` when earlier rows were left out. */
 export type BackgroundTranscript = { subagentType?: string; rows: TranscriptRow[]; hasMore: boolean };
-/** Bounded call arguments: long strings and lists are clipped, credential-like keys removed. */
-export type ToolArgs = { readonly [key: string]: unknown };
-/**
- * A unified patch of an applied edit, clipped for display; the counts cover the whole change.
- * A whole-file write has no `removed`: the content it replaced, if any, is unknown.
- */
-export type ToolDiff = { patch: string; added: number; removed?: number };
-export type SubagentTool = { name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' };
-/**
- * A sub-agent started by a tool call: its latest tools and its result or latest text; `startedAt` when its call started,
- * `background` when it runs on after the call ended.
- */
-export type SubagentRun = {
-  status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; tools: SubagentTool[]; result?: string;
-  startedAt?: number; background?: true;
-};
 /** `images`: the pictures of the call's result the host kept. */
 export type ToolDetail = { args?: ToolArgs; diff?: ToolDiff; agent?: SubagentRun; worktree?: SubagentWorktree; images?: HistoryImage[] };
 export type HistoryTool = {
@@ -152,20 +114,6 @@ export type HistoryTool = {
   ended?: true;
   result?: string;
 } & ToolDetail;
-/** Context window use after the latest model reply; either side can be unknown. */
-export type ContextUsage = { usedTokens?: number; contextWindow?: number; stats?: UsageStats };
-/** One row of Claude's estimated context breakdown (`/context`); `kind` decides how it is shown, `name` is Claude's. */
-export type UsageCategory = { id: string; name: string; tokens: number; kind: 'used' | 'free' | 'buffer' | 'deferred' };
-/**
- * The session statistics of a usage report: the model, the auto-compaction threshold (false: off), Claude's breakdown,
- * and the session's running totals (sub-agents included) with a list-price cost estimate. Absent parts are unknown.
- */
-export type UsageStats = {
-  model?: string;
-  autoCompact?: number | false;
-  categories?: UsageCategory[];
-  totals?: { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: number };
-};
 export type History = { messages: Message[]; tools: HistoryTool[]; notices?: HistoryNotice[]; entryIds: string[]; hasMore: boolean; before?: string };
 /** `contextUsage` is the workstation's last report, also for an idle session. */
 export type Lease = { running: boolean; awaiting: boolean; contextUsage?: ContextUsage };

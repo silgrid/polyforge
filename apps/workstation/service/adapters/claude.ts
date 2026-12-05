@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { attachClaude } from '@polyforge/harness/frame';
 import { ClaudeContextUsage, claudeReportedModel, decodeClaude } from '@polyforge/harness/parse';
-import { label } from '@polyforge/shared';
+import { label, usageStats } from '@polyforge/shared';
+import type { UsageCategory, UsageStats } from '@polyforge/shared';
 import { DeliveryRefused } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import type { PermissionProfile } from '../permissions.ts';
@@ -17,8 +18,6 @@ import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { RawImage } from '../history-images.ts';
-import { usageStats } from '../tool-projection.ts';
-import type { UsageCategory, UsageStats } from '../tool-projection.ts';
 
 type Frame = Record<string, unknown>;
 const object = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);

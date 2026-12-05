@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { catalogModel, readPicks, sameModel } from '@polyforge/shared';
-import type { Catalog, HarnessPicks } from '@polyforge/shared';
+import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '@polyforge/shared';
+import type { BackgroundTask, Catalog, HarnessPicks } from '@polyforge/shared';
 import { DeliveryRefused } from './adapters/types.ts';
 import type { Adapter, ImageAttachment, PermissionCapability, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
@@ -11,8 +11,7 @@ import { LiveReply } from './live-reply.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
-import { backgroundTask, contextUsage, subagentProjection, subagentWorktree, toolArgs, toolDiff, usageStats } from './tool-projection.ts';
-import type { BackgroundTask } from './tool-projection.ts';
+import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
 
 // `resumeAt` and `cut` belong to a Claude 「从此处编辑」: the runtime starts with a truncating resume, and the history
 // projection is cut before row `cut` once Claude's own output shows it took the new turn; until then the prompt it echoed
@@ -591,9 +590,10 @@ export class SessionHost {
           return;
         }
         case 'context_usage': {
-          // Each report replaces the last one whole: usage and statistics are one snapshot.
-          const usage = contextUsage(event);
-          const stats = usageStats(event.stats);
+          // Each report replaces the last one whole: usage and statistics are one snapshot, which meta.json keeps under
+          // two keys (store.ts Session.usageStats).
+          const { stats, ...counts } = contextUsage(event) ?? {};
+          const usage = Object.keys(counts).length ? counts : undefined;
           if (!usage && !stats) return;
           if (JSON.stringify([usage, stats]) !== JSON.stringify([this.session.contextUsage, this.session.usageStats])) {
             this.store.update(this.session, { contextUsage: usage, usageStats: stats });

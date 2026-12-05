@@ -1,6 +1,8 @@
-import type { BackgroundTask, ContextUsage, Dialog, HistoryImage, HistoryNotice, HistoryTool, Message, Event, SubagentRun, ToolArgs, ToolDetail, ToolDiff } from './contract.ts';
+import { contextUsage, subagentWorktree } from '@polyforge/shared';
+import type { BackgroundTask, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/shared';
+import type { Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, ToolDetail } from './contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
-import type { SubagentWorktree, SubagentWorktreeState, UsageCategory, UsageStats, WorktreeChanges } from './contract.ts';
+import type { SubagentWorktreeState, WorktreeChanges } from './contract.ts';
 
 export const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -150,19 +152,6 @@ function subagent(value: unknown): SubagentRun | undefined {
   };
 }
 
-const worktreeStates = new Set(['active', 'kept', 'removed']);
-const pathSegment = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-
-/** An isolated Pi sub-agent's worktree as the workstation sends it (on a tool row or a background task). */
-export function subagentWorktree(value: unknown): SubagentWorktree | undefined {
-  if (!isObject(value) || typeof value.path !== 'string' || !value.path.startsWith('/') || value.path.length > 4096 ||
-      typeof value.branch !== 'string' || !/^polyforge\/agent-[A-Za-z0-9-]{1,64}$/.test(value.branch) || !worktreeStates.has(value.state as string)) return;
-  return {
-    ...(typeof value.agentId === 'string' && pathSegment.test(value.agentId) ? { agentId: value.agentId } : {}),
-    path: value.path, branch: value.branch, state: value.state as SubagentWorktree['state'],
-  };
-}
-
 /** `GET|POST …/background/<agentId>/worktree`: the worktree now, undefined unless it answers for `agentId`. */
 export function subagentWorktreeState(value: unknown, agentId: string): SubagentWorktreeState | undefined {
   const response = record(value);
@@ -259,43 +248,6 @@ function toolDetail(row: Record<string, unknown>): ToolDetail {
 const withWorktree = (worktree: SubagentWorktree | undefined) =>
   worktree ? { worktree: { path: worktree.path, branch: worktree.branch, state: worktree.state } } : {};
 
-const categoryKinds = new Set(['used', 'free', 'buffer', 'deferred']);
-const usageLabel = (value: unknown, limit: number): value is string =>
-  typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\u0000-\u001f]/.test(value);
-
-/** The workstation's bounds on a report's `stats`; a part outside them is left out. */
-function usageStats(value: unknown): UsageStats | undefined {
-  const input = record(value);
-  const stats: UsageStats = {};
-  if (usageLabel(input.model, 200)) stats.model = input.model;
-  if (input.autoCompact === false || (isCount(input.autoCompact) && input.autoCompact > 0)) stats.autoCompact = input.autoCompact;
-  if (Array.isArray(input.categories)) {
-    const categories = input.categories.slice(0, 20).flatMap(item => {
-      const row = record(item);
-      return usageLabel(row.id, 64) && usageLabel(row.name, 80) && isCount(row.tokens) && categoryKinds.has(row.kind as string)
-        ? [{ id: row.id, name: row.name, tokens: row.tokens, kind: row.kind as UsageCategory['kind'] }] : [];
-    });
-    if (categories.length) stats.categories = categories;
-  }
-  const totals = record(input.totals);
-  if (isCount(totals.input) && isCount(totals.output) && isCount(totals.cacheRead) && isCount(totals.cacheWrite)) {
-    const { cost } = totals;
-    stats.totals = { input: totals.input, output: totals.output, cacheRead: totals.cacheRead, cacheWrite: totals.cacheWrite,
-      ...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && cost < 1e9 ? { cost } : {}) };
-  }
-  return Object.keys(stats).length ? stats : undefined;
-}
-
-/** Reads `usedTokens`, `contextWindow` and `stats` from a `context_usage` event, or a lease's `contextUsage` with its `usageStats` as `stats`. */
-export function contextUsage(value: unknown): ContextUsage | undefined {
-  const event = record(value);
-  const usage: ContextUsage = {};
-  if (isCount(event.usedTokens)) usage.usedTokens = event.usedTokens;
-  if (isCount(event.contextWindow) && event.contextWindow > 0) usage.contextWindow = event.contextWindow;
-  const stats = usageStats(event.stats);
-  if (stats) usage.stats = stats;
-  return Object.keys(usage).length ? usage : undefined;
-}
 
 function queuePreview(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.length > 20 || !value.every(item => typeof item === 'string')) return;

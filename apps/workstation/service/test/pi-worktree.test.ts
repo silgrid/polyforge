@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { subagentWorktree } from '@polyforge/shared';
 import { agentEvent, backgroundTask as pageTask, historyTool, subagentWorktreeState } from '../../../client/src/shared/wire.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import { createPiAdapter } from '../adapters/pi.ts';
@@ -25,7 +26,7 @@ import { gitIn, workstation } from '../pi-extensions/test/isolation-helpers.ts';
 import { piSubagentWorktree, removePiSubagentWorktree } from '../pi-worktree.ts';
 import { createStation } from '../station.ts';
 import { SessionStore } from '../store.ts';
-import { backgroundTask, subagentWorktree } from '../tool-projection.ts';
+import { backgroundTask } from '../tool-projection.ts';
 
 const startTime = (pid: number) => {
   const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
