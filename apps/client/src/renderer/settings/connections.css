@@ -1,31 +1,50 @@
-/* Harness → 授权状态 and 模型列表管理 (ConnectionForm.tsx, ModelPicker.tsx, SettingsModels.tsx); the client's tokens follow
-   the root's data-theme. */
-.pf-settings-connection { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
-.pf-settings-connection-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+/* 设置 › Harness (SettingsModels.tsx, ConnectionForm.tsx, ModelPicker.tsx, ClaudeLogin.tsx) and 能力档's picker; the client's
+   tokens follow the root's data-theme. */
+/* Pi or Claude Code: a segmented choice (as inline.css .pf-inline-segments) above the page's full-width sections. */
+.pf-settings-harness-list { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-bottom: 14px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 6px; }
+.pf-settings .pf-settings-harness-list button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 14px;
+  border: 0; border-radius: 0; background: transparent; color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
+.pf-settings .pf-settings-harness-list button + button { border-inline-start: 1px solid var(--line); }
+.pf-settings .pf-settings-harness-list button:not([aria-pressed='true']):hover { background: var(--hover); }
+.pf-settings .pf-settings-harness-list button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
+.pf-settings .pf-settings-harness-list button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.pf-settings-harness-list small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* The install line: the state and its words on the left; the host's npm registry left of 更新到最新版 or 初始化, the two on
+   one line 8px apart, the select as tall as the button. A narrow page wraps the actions under the state. */
+.pf-settings-harness-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 5px; }
+.pf-settings-harness-line > .pf-settings-grow { flex: 1 1 220px; }
+.pf-settings-harness-install-copy, .pf-settings-harness-connection-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.pf-settings-harness-actions { justify-content: end; margin-inline-start: auto; max-width: 100%; }
+.pf-settings-harness-download { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.pf-settings-harness-download > * { flex: none; }
+.pf-settings-harness-download > .pf-settings-npm-registry { flex: 0 1 auto; }
+.pf-settings .pf-settings-npm-registry select { min-width: 7em; max-width: min(100%, 240px); min-height: calc(30px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; }
+/* Pi's extensions: their state and, degraded, the whole reason (a touch screen has no tooltip). */
+.pf-settings-pi-extensions { margin-block: 0 4px; }
+/* A failed install or update (FailureReason, read-failure.css): the host's reason in red, flush with the lines around it. */
+.read-failure.pf-settings-failure { margin-top: 0; }
+.pf-settings-failure .read-failure-reason { color: var(--red); }
+
+/* 授权状态: Pi's authorizations a row each, then the connections, a card each (settings-view.css .pf-settings-card). */
+.pf-settings-pi-authorizations { display: grid; }
+.pf-settings-claude { padding-bottom: 8px; }
+.pf-settings-connection { display: grid; gap: 2px; margin-top: 10px; }
+.pf-settings-connection-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 30px; }
 .pf-settings-connection .pf-settings-row { min-height: 34px; padding: 2px 0; }
-.pf-settings-connection .pf-settings-row + .pf-settings-row { border-top: 0; }
+/* A card's destructive action: at its end, on a line of its own. */
+.pf-settings-card-end { display: flex; justify-content: end; margin-top: 4px; }
 .pf-settings-connection-hint { margin: 0; }
 .pf-settings-connection-add { margin-top: 10px; }
 .pf-settings-connection-fields { display: grid; gap: 8px; }
-.pf-settings-pi-authorization { display: grid; gap: 0; padding: 4px 0; }
-.pf-settings-pi-authorization .pf-settings-row { min-height: 32px; padding: 0; }
-
-/* The add form's two kinds, as tabs on its top edge. */
-.pf-settings-tabs { display: flex; gap: 2px; margin: -2px 0 4px; border-bottom: 1px solid var(--line); }
-.pf-settings .pf-settings-tabs button {
-  margin-bottom: -1px;
-  padding: 5px 12px;
-  border: 1px solid transparent;
-  border-radius: 6px 6px 0 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  cursor: pointer;
-}
-.pf-settings .pf-settings-tabs button[aria-selected='true'] { border-color: var(--line); border-bottom-color: var(--sub); background: var(--sub); color: var(--text); }
-.pf-settings .pf-settings-tabs button:not(:disabled, [aria-selected='true']):hover { color: var(--text); }
-.pf-settings .pf-settings-tabs button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .pf-settings-connection-add .pf-inline-group[data-adding] { border-style: solid; }
+/* A confirmation's points (at most three) and where a refusal points to (S10: 「去默认值 ›」「去能力档 ›」). */
+.pf-settings-confirm-points { display: grid; gap: 2px; margin: 0 0 6px; padding-inline-start: 1.2em; }
+.pf-settings-jumps { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 6px; }
+.pf-settings .pf-settings-jump, .desktop-dialog .pf-settings-jump, .pf-settings-tier-hint .pf-settings-jump {
+  padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer;
+}
+.pf-settings-tier-hint .pf-settings-jump { margin-inline-start: 8px; }
 
 /* The gateway's model list: searchable, hundreds of rows scroll in a fixed height; off-screen rows skip layout. */
 .pf-model-picker { display: grid; gap: 6px; min-width: 0; padding: 8px 0; }
@@ -54,7 +73,7 @@
 .pf-model-picker-row .pf-settings-badge { flex: none; }
 .pf-model-picker-row .pf-settings-badge:first-of-type { margin-inline-start: auto; }
 .pf-model-picker-manual { display: grid; gap: 2px; }
-.pf-settings-models .pf-model-picker { padding: 8px 12px; border-bottom: 1px solid var(--pf-model-accent, var(--line)); }
+.pf-settings-model-group .pf-model-picker { padding: 6px 0 10px; border-bottom: 1px solid var(--line); }
 
 .pf-settings-model-toggle { display: flex; align-items: center; min-height: 46px; }
 .pf-settings-model-form.pf-inline-group { gap: 10px; padding: 4px 0; }

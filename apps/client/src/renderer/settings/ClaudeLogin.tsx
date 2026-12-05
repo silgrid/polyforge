@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { readClaudeAccount, readClaudeLogin, updateClaudeLogin } from '../claude-account-client.ts';
 import type { ClaudeAccountStatus, ClaudeLoginStatus } from '../claude-account-client.ts';
-import { Button, Empty, Icon } from './ui.tsx';
+import { Button, Empty, Icon, StatusBadge } from './ui.tsx';
 
 const officialEndpoints = new Set([
   'https://claude.com/cai/oauth/authorize',
@@ -35,14 +35,17 @@ function terminalLinks(text: string) {
 }
 
 /**
- * `hidden`: the Harness page shows Pi; the login stays mounted, so one in progress goes on (unmounting cancels it).
- * `active`: the account is read while it is shown.
+ * Claude Code's login on the host, a block of the Harness page's 授权 section. `hidden`: the Harness page shows Pi; the
+ * login stays mounted, so one in progress goes on (unmounting cancels it). `active`: the account is read while it is
+ * shown, and again at each new `revision` (the page's 「刷新」). 「开始登录」 is the block's one primary while signed
+ * out; signed in, 「重新登录」 is secondary, and in a login under way 「提交」 leads.
  */
-export function ClaudeLogin({ enabled, active, hidden, onAuthenticated }: {
+export function ClaudeLogin({ enabled, active, hidden, onAuthenticated, revision: pageRevision = 0 }: {
   enabled: boolean;
   active: boolean;
   hidden?: boolean;
   onAuthenticated?: () => void;
+  revision?: number;
 }) {
   const [account, setAccount] = useState<ClaudeAccountStatus>();
   const [revision, refresh] = useState(0);
@@ -93,7 +96,7 @@ export function ClaudeLogin({ enabled, active, hidden, onAuthenticated }: {
       }
     });
     return () => controller.abort();
-  }, [enabled, active, revision]);
+  }, [enabled, active, revision, pageRevision]);
 
   useEffect(() => {
     if (session?.state !== 'done' || reportedLogin.current === session.id || !onAuthenticated) return;
@@ -146,7 +149,8 @@ export function ClaudeLogin({ enabled, active, hidden, onAuthenticated }: {
       if (alive.current) accept(status);
       else if (status.state === 'running') void updateClaudeLogin({ action: 'cancel', id: status.id }).catch(() => {});
     } catch (error) {
-      if (alive.current) setCommandError(action.action === 'input' ? '无法确认输入是否送达，请刷新状态。' : errorText(error));
+      // The host's refusal says why; a request that never got an answer leaves the input's fate unknown.
+      if (alive.current) setCommandError(action.action === 'input' && error instanceof TypeError ? '无法确认输入是否送达，请刷新。' : errorText(error));
     } finally {
       busy.current = false;
       if (alive.current) setPending(false);
@@ -169,17 +173,17 @@ export function ClaudeLogin({ enabled, active, hidden, onAuthenticated }: {
   const progress = pending && !session ? '正在启动原生登录…' : runningId && submitted ? '已提交输入，正在等待 CLI 确认。' :
     runningId && !canInput ? '正在等待官方授权链接…' : session ? stateLabels[session.state] : '';
 
-  return <section className="pf-settings-claude" aria-label="Claude Code 本机登录" hidden={hidden}>
+  return <section className="pf-settings-claude" aria-label="Claude Code 登录" hidden={hidden}>
     <div className="pf-settings-harness-line">
       <div className="pf-settings-grow">
-        <div className="pf-settings-harness-connection-name">Claude Code 本机登录
-          <span className="pf-settings-badge" data-tone={account?.loggedIn === true ? 'green' : undefined} role="status">{status}</span>
+        <div className="pf-settings-harness-connection-name"><strong>Claude Code 登录</strong>
+          <span role="status"><StatusBadge label={status} tone={account?.loggedIn === true ? 'green' : undefined} /></span>
         </div>
         <p className="pf-settings-muted">官方 Claude Code CLI{account?.authMethod && ` · ${account.authMethod}`}</p>
       </div>
       <div className="pf-settings-actions">
-        <Button icon={<Icon name="refresh" />} disabled={!enabled || pending} onClick={() => refresh(current => current + 1)}>刷新状态</Button>
-        <Button icon={<Icon name="key" />} kind="primary" disabled={!enabled || !account?.available || pending || Boolean(runningId)}
+        <Button icon={<Icon name="key" />} kind={account?.loggedIn || runningId ? undefined : 'primary'}
+          disabled={!enabled || !account?.available || pending || Boolean(runningId)}
           onClick={() => void command({ action: 'start' })}>{account?.loggedIn ? '重新登录' : '开始登录'}</Button>
       </div>
     </div>
@@ -189,7 +193,7 @@ export function ClaudeLogin({ enabled, active, hidden, onAuthenticated }: {
     {accountError && <p className="pf-settings-error" role="alert">{accountError}</p>}
     {commandError && <p className="pf-settings-error" role="alert">{commandError}</p>}
     {pollError && <p className="pf-settings-error" role="status">无法读取登录进度，正在重试。</p>}
-    {output && <pre className="pf-settings-terminal" aria-label="Claude CLI 输出">{terminalLinks(output)}</pre>}
+    {output && <pre className="pf-settings-panel pf-settings-terminal" aria-label="Claude CLI 输出">{terminalLinks(output)}</pre>}
     {runningId && <form className="pf-settings-claude-form" onSubmit={submit}>
       {canInput && <>
         <label htmlFor={inputId}>一次性授权输入</label>
@@ -199,7 +203,7 @@ export function ClaudeLogin({ enabled, active, hidden, onAuthenticated }: {
         {canInput && <>
           <input id={inputId} ref={input} type="password" autoComplete="off" spellCheck={false} autoCapitalize="none"
             placeholder="粘贴授权码" maxLength={2048} required disabled={pending} />
-          <Button type="submit" disabled={pending}>提交</Button>
+          <Button type="submit" kind="primary" disabled={pending}>提交</Button>
         </>}
         <Button disabled={pending} onClick={() => {
           if (input.current) input.current.value = '';
