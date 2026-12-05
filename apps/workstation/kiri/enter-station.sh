@@ -15,6 +15,12 @@
 # image follow it; the two mounts (state and workspace) are never re-owned
 # here: the installer hands the state directory to this user, the workspace
 # directory is the user's own.
+#
+# In a privileged container (CAP_SYS_ADMIN in this root shell's effective set) it first starts the engine gate,
+# engine-gate.mjs, as root in its own session: Kiri's engine runs as root, the launcher that supervises it as the
+# station user. The gate's socket /run/polyforge/engine.sock is that user's (0600, root's for a 0:0 install): every
+# process of the station user reaches it, a step agent included (engine-gate.mjs says what it runs). Not privileged,
+# or started without PF_STATION_USER (the image's own user), there is no gate and the engine stays off.
 # shellcheck disable=SC2016 # The awk programs are single-quoted on purpose.
 set -euo pipefail
 if [[ $(id -u) != 0 || -z ${PF_STATION_USER-} ]]; then exec "$@"; fi
@@ -26,6 +32,16 @@ if [[ ! $target =~ ^(0|[1-9][0-9]{0,9}):(0|[1-9][0-9]{0,9})$ ]] || ((BASH_REMATC
 fi
 uid=${BASH_REMATCH[1]} gid=${BASH_REMATCH[2]}
 [[ $HOME == /* ]] || die 'HOME must be an absolute path'
+
+# start_gate: the engine gate, when this root shell may mount (a privileged container); its log lines go to the
+# container log. A gate that cannot start leaves the engine off, never the host.
+start_gate() {
+  local caps
+  caps=$(awk '$1 == "CapEff:" { print $2 }' /proc/self/status)
+  [[ $caps =~ ^[0-9a-f]{1,16}$ ]] && (((16#$caps >> 21) & 1)) || return 0
+  setsid -f /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/engine-gate.mjs \
+    --state "${PF_STATION_STATE:-/var/lib/polyforge/station}" --owner "$uid:$gid" < /dev/null || true
+}
 
 # rewrite FILE AWK-PROGRAM ARGS...: FILE replaced by the program's output, mode 0644.
 rewrite() {
@@ -40,6 +56,7 @@ if ((uid == 0)); then
   if [[ $(getent passwd 0 | cut -d: -f6) != "$HOME" ]]; then
     rewrite /etc/passwd -v home="$HOME" '$3 == 0 && !done { $6 = home; done = 1 } { print }' /etc/passwd
   fi
+  start_gate
   exec "$@"
 fi
 
@@ -52,4 +69,5 @@ if [[ $old != "$uid:$gid" ]]; then
   find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /var/lib/polyforge/station -o -path /workspace \) -prune \
     -o -uid "${old%:*}" -exec chown -h "$uid:$gid" {} + || die 'cannot hand the image paths of node over'
 fi
+start_gate
 exec setpriv --reuid "$uid" --regid "$gid" --clear-groups -- "$@"

@@ -21,6 +21,25 @@ export type PiExtensionsState = { state: 'enabled' | 'pending' } | { state: 'deg
 export type HarnessInstallations =
   | { kind: 'snapshot'; harnesses: readonly HarnessInstallation[]; registry?: HarnessRegistry; piExtensions?: PiExtensionsState }
   | { kind: 'expired' };
+/**
+ * A session's authorization point as the host sends it (@polyforge/harness/access, normalized): autonomy × files ×
+ * network × confirm/deny × enforce. The page never builds one; it posts back a point the host gave it.
+ */
+export type AccessPoint = {
+  autonomy: string; files: string; network: string; confirm: readonly string[]; deny: readonly string[]; enforce: string;
+};
+/**
+ * A point worded by the host for one harness: its preset (`allow-all`, `ask`, `guard`, `workspace`, `read-only`) or
+ * `custom`, the name, the strength tag (软约束 / 隔离; none on 全部放行) and what it lets the session do there.
+ */
+export type PermissionChoice = { id: string; label: string; tag?: string; description: string; access: AccessPoint };
+/** A preset on one harness: whether this host can start it, why not, and how each dimension is enforced. */
+export type PermissionPreset = PermissionChoice & { available: boolean; reason?: string; strengths: Readonly<Record<string, string>> };
+/**
+ * GET/POST /api/sessions/<id>/permissions (POST `{access: <point> | null}`): the requested point, the one the runtime
+ * confirmed (null until then), the presets, and what to say about the pair. A new-session default carries the same table.
+ */
+export type SessionPermissions = { requested: PermissionChoice; active: PermissionChoice | null; presets: PermissionPreset[]; reason?: string };
 export type DeliveryMode = 'steer' | 'followUp';
 export type ImageAttachment = { type: 'image'; mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string };
 type AuthMode = 'none' | 'cookie';
@@ -273,7 +292,7 @@ type Operations = {
   configureHarness: [{ key: string; id: string; change: HarnessPicks }, HarnessOptions];
   /**
    * What the composer's 「/」 palette lists besides the page's own commands: the Harness's commands and skills for this
-   * session; `unavailable` says why it offers none (a restricted permission profile). A Pi session's own Pi answers,
+   * session; `unavailable` says why it offers none (a hard point's restricted profile). A Pi session's own Pi answers,
    * so the host starts it for the question.
    */
   sessionCommands: [{ key: string; id: string }, SessionCommands];

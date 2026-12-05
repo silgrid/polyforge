@@ -616,3 +616,23 @@ test('TestHandoffUsageReadsLiveTranscriptAndFiltersResumeHistory', T, async (t) 
   assert.equal(got.includesSubagents, false, 'an external live transcript must not claim capsule subagents were included');
   assert.equal(BigInt((await stepcall.readUsage([live], false, '2026-01-01T00:01:00Z')).input), 20n);
 });
+
+// ---------------------------------------------------------------------------
+// polyforge#286 dev.31 AUTH-STEP-RUN: the access the dispatch ran under (its spawn-journal line) is a header fact
+
+test('the header stamps the access the dispatch ran under, from its spawn-journal line; none without one', T, async (t) => {
+  const f = new Fixture('wi_access_stamp');
+  t.after(() => f.cleanup());
+  f.claims = { cell: DEFAULT_PROFILE, wi: f.wi, step: 'review', round: 1, spawnN: 1, kind: 'step' };
+  f.journal({ work_item: f.wi, step_id: 'review', spawn_n: 1, language: stepcall.LangZhCN,
+    access: { files: 'read-only', network: 'off', deny: ['push'] } });
+  let before = f.handoffDoc();
+  let a = await f.call('handoff', { status: 'done', body: c4Body() });
+  assert.equal(a.code, 200, a.body);
+  assert.ok(f.handoffDoc().slice(before.length).includes('| 授权 | files read-only，network off，deny push |'), f.handoffDoc().slice(before.length));
+  f.as('build', 1);
+  before = f.handoffDoc();
+  a = await f.call('handoff', { status: 'done', body: c4Body() });
+  assert.equal(a.code, 200, a.body);
+  assert.ok(!f.handoffDoc().slice(before.length).includes('授权'), 'an undeclared dispatch stamps no access row');
+});

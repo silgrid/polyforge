@@ -8,15 +8,20 @@ import { fileURLToPath } from 'node:url';
 const script = fileURLToPath(new URL('./enter-station.sh', import.meta.url));
 const read = name => readFile(new URL(name, import.meta.url), 'utf8');
 
-// The Mac path: Kiri starts the image without --user or PF_STATION_USER, and the Mac app's update runs
-// `docker exec ID node bundle.mjs check|upgrade` (client/src/main/local-workstation.ts) without --user, so both
-// run as the image's user. Only the Linux installer's override starts the container as root.
-test('the image runs as node; the root start is the Linux installer\'s alone', async () => {
+// The image's own user is node. Its two long-running starts enter it as root with PF_STATION_USER (dev.31: the
+// engine gate needs that root moment): the Linux installer's override (`user: "0:0"`) and the Mac's start.mjs
+// (`--user 0:0`, PF_STATION_USER=1000:1000, node itself). The Mac app's `docker exec ID node bundle.mjs
+// check|upgrade` (client/src/main/local-workstation.ts) and start.mjs's one-shot stage 0 runs carry no --user, so
+// they run as node, the image's user.
+test('the image runs as node; the Linux installer and the Mac start enter it as root with PF_STATION_USER', async () => {
   const lines = (await read('./Containerfile')).split('\n').filter(line => /^(USER|ENTRYPOINT|CMD) /.test(line));
   assert.deepEqual(lines.slice(-3), ['USER node', 'ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]',
     'CMD ["/opt/polyforge/bootstrap/boot-station.sh"]']);
   assert.doesNotMatch(await read('../compose.linux.yaml'), /^\s*user:/m);
   assert.match(await read('../install-workstation.sh'), /printf '%s\\n' '    user: "0:0"'/);
+  const start = await read('./start.mjs');
+  assert.match(start, /'--privileged', '--user', '0:0'/);
+  assert.match(start, /const stationUser = '1000:1000';/);
 });
 
 // The entrypoint replaces itself with the command (tini's child stays the bootstrap). As root with PF_STATION_USER it
@@ -32,3 +37,54 @@ test('without PF_STATION_USER, or started by another user than root, the command
     assert.equal(result.stdout, `${result.pid} ${process.getuid?.()} a b c`, JSON.stringify(env));
   }
 });
+
+// The engine gate (engine-gate.mjs) starts from the root branch only, in a privileged container: here inside
+// `unshare --map-root-user --mount` (root of a user namespace holds every capability, as a privileged container's root
+// does), with a tmpfs on /opt carrying the image's Node and a stand-in gate that records how it was started. The 0:0
+// branch (a Linux install run as root) needs no passwd rewrite when HOME is already root's home, so it runs here; the
+// other UIDs rewrite /etc/passwd and are left to the image smokes.
+const unshared = spawnSync('unshare', ['--map-root-user', '--mount', 'true']).status === 0;
+test('as root with PF_STATION_USER=0:0 in a privileged container the gate starts in its own session before the command; not privileged, or without PF_STATION_USER, it does not',
+  { skip: !unshared && 'needs unshare --map-root-user --mount', timeout: 20_000 }, async t => {
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const scratch = await mkdtemp(join(tmpdir(), 'enter-station-gate-'));
+    t.after(() => rm(scratch, { recursive: true, force: true }));
+    const gate = String.raw`import { renameSync, writeFileSync } from 'node:fs';
+const stat = (await import('node:fs')).readFileSync('/proc/self/stat', 'utf8').split(') ')[1].split(' ');
+const state = process.argv[process.argv.indexOf('--state') + 1];
+writeFileSync(state + '/gate.tmp', JSON.stringify({ argv: process.argv.slice(2), uid: process.getuid(), pid: process.pid,
+  pgid: Number(stat[2]), sid: Number(stat[3]), stdin: (await import('node:fs')).readlinkSync('/proc/self/fd/0') }));
+renameSync(state + '/gate.tmp', state + '/gate.json');`;
+    const inner = String.raw`set -eu
+mount -t tmpfs tmpfs /opt
+mkdir -p /opt/polyforge/node/bin /opt/polyforge/bootstrap
+ln -s "$NODE" /opt/polyforge/node/bin/node
+printf '%s' "$GATE" > /opt/polyforge/bootstrap/engine-gate.mjs
+mkdir -p "$STATE"
+run() { env -i PATH="$PATH" HOME="$(getent passwd 0 | cut -d: -f6)" PF_STATION_STATE="$STATE" "$@" bash "$SCRIPT" sh -c 'for i in $(seq 50); do [ -e "$PF_STATION_STATE/gate.json" ] && break; sleep 0.1; done; cat "$PF_STATION_STATE/gate.json" 2>/dev/null || printf none; echo " $$"'; }
+run PF_STATION_USER=0:0
+rm -f "$STATE/gate.json"
+run PF_STATION_USER=0:0 setpriv --bounding-set -sys_admin --
+rm -f "$STATE/gate.json"
+run
+`;
+    const state = join(scratch, 'state');
+    const result = spawnSync('unshare', ['--map-root-user', '--mount', 'bash', '-c', inner], { encoding: 'utf8',
+      env: { PATH: process.env.PATH, NODE: process.execPath, GATE: gate, STATE: state, SCRIPT: script } });
+    assert.equal(result.status, 0, result.stderr);
+    const [privileged, unprivileged, plain] = result.stdout.trim().split('\n').map(line => {
+      const [json, pid] = line.split(' ').length > 1 ? [line.slice(0, line.lastIndexOf(' ')), line.slice(line.lastIndexOf(' ') + 1)] : [line, ''];
+      return { gate: json === 'none' ? null : JSON.parse(json), pid: Number(pid) };
+    });
+    assert.deepEqual(privileged.gate.argv, ['--state', state, '--owner', '0:0']);
+    assert.equal(privileged.gate.uid, 0);
+    // setsid -f: its own session and group, apart from the entrypoint's process (now the command, same pid).
+    assert.equal(privileged.gate.sid, privileged.gate.pid);
+    assert.equal(privileged.gate.pgid, privileged.gate.pid);
+    assert.notEqual(privileged.gate.pid, privileged.pid);
+    assert.equal(privileged.gate.stdin, '/dev/null');
+    assert.equal(unprivileged.gate, null);
+    assert.equal(plain.gate, null);
+  });

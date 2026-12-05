@@ -45,6 +45,8 @@ export {
   spawnToken,
 } from './spawn.ts';
 
+export { stepAccessRecord, sameAccessRecord, accessFact, accessRestatement } from './access.ts';
+
 export { type ExitedErrorInit, ExitedError, type FinalLookRun } from './supervision.ts';
 
 export { ledgerHandoff, renderStepOrderLines } from './handoff.ts';

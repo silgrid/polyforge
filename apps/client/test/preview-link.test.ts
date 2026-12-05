@@ -7,7 +7,9 @@ import { test } from 'node:test';
 import type { Root } from 'mdast';
 import { previewHref, previewPorts, remarkPreviewLinks, splitPreviewText } from '../src/renderer/preview-link.ts';
 
-test('a preview address: the bare path, or the dev server\'s local URL under the same port; anything else is none', () => {
+const T = { timeout: 10_000 };
+
+test('a preview address: the bare path, or the dev server\'s local URL under the same port; anything else is none', T, () => {
   const cases: [string, string | undefined][] = [
     ['/preview/5173/', '/preview/5173/'],
     ['/preview/5173/src/App.tsx?x=1#top', '/preview/5173/src/App.tsx?x=1#top'],
@@ -30,7 +32,7 @@ test('a preview address: the bare path, or the dev server\'s local URL under the
   for (const [text, expected] of cases) assert.equal(previewHref(text), expected, text);
 });
 
-test('plain text: each /preview/<port>/ path is a link, trailing punctuation and other paths left as text', () => {
+test('plain text: each /preview/<port>/ path is a link, trailing punctuation and other paths left as text', T, () => {
   assert.deepEqual(splitPreviewText('打开 /preview/5173/ 看看。'), [{ text: '打开 ' }, { href: '/preview/5173/', text: '/preview/5173/' }, { text: ' 看看。' }]);
   assert.deepEqual(splitPreviewText('预览：/preview/5173/。'), [{ text: '预览：' }, { href: '/preview/5173/', text: '/preview/5173/' }, { text: '。' }]);
   assert.deepEqual(splitPreviewText('(/preview/3000/about), then /preview/8080/x.'), [{ text: '(' },
@@ -40,7 +42,7 @@ test('plain text: each /preview/<port>/ path is a link, trailing punctuation and
   }
 });
 
-test('the remark plugin links preview paths in text, never inside a link or code', () => {
+test('the remark plugin links preview paths in text, never inside a link or code', T, () => {
   const tree: Root = { type: 'root', children: [
     { type: 'paragraph', children: [
       { type: 'text', value: '在 /preview/5173/ 打开，' },
@@ -62,7 +64,7 @@ test('the remark plugin links preview paths in text, never inside a link or code
   assert.deepEqual(tree.children[1], { type: 'code', value: '/preview/9000/' });
 });
 
-test('the port list: rows of a port with an optional command and folder; anything else is unreadable', () => {
+test('the port list: rows of a port with an optional command and folder; anything else is unreadable', T, () => {
   assert.deepEqual(previewPorts({ ports: [{ port: 5173, process: 'node vite', cwd: 'demo/app' }, { port: 8080, process: null, cwd: null }] }),
     [{ port: 5173, process: 'node vite', cwd: 'demo/app' }, { port: 8080, process: null, cwd: null }]);
   assert.deepEqual(previewPorts({ ports: [] }), []);

@@ -5,6 +5,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 - 下载更新：`segfetch.mjs` 分段并行下载，加 `requires.base` 门；
 - 内置 AIHub：监管进程，以及快照 / 迁移 / 恢复事务；
 - tailscaled；
+- 容器引擎 Kiri（经镜像里的 root 启动门运行，dev.31）；
 - 工作站服务（station，执行引擎在它里面，CONTRACT 附录 D4）；
 - 控制套接字；
 - 回退后由旧 release 清理现场。
@@ -29,6 +30,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | `segfetch.mjs` | 分段并行下载器（原 `bundle/segfetch.mjs` 移到这里，见下文「下载」） |
 | `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`（先用目标 pf 的 `storeVerdict` 判定）、隔离区列表 `listQuarantine`、恢复日志 `restore.json` |
 | `tailscale.mjs` | tailscaled 的辅助函数（照搬 dev.25） |
+| `container-engine.mjs` | 容器引擎 Kiri（dev.31）：开关 `engine.json`、经 `/run/polyforge/engine.sock` 请镜像的 `engine-gate.mjs` 以 root 运行已安装版本、就绪探测、退避重启、`containers` 控制命令；`supervise.mjs` 只有挂钩行（见下文「运行时：容器引擎」） |
 | `components.mjs` | station（含引擎）、ingress、本机请求、空闲检查（照搬 dev.25） |
 | `legacy.mjs` | 过渡代码（附录 B3）：代管 dev.22–25 的 legacy release 时，按 dev.28 的做法起它的组件——Go pf 的 `pf supervise`（daemon 环境加 mise shims）和 `station/src.ts`，两个进程对 launcher 算一个任务。删除条件：没有 dev.22–25 的卷还要接管 |
 | `control.mjs` | 控制套接字的服务端和客户端 |
@@ -55,13 +57,13 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 3. 有 `PF_BOOT_SEED_RELEASE`（mode 为 normal）时判断种子，什么组件都还没启动：
    - **拒绝**：种子不比自己新、目录缺失（`seed-not-newer` / `seed-missing`）；`upgrade.json` 还在（`aihub-restore-required`）；空间不够快照（`aihub-snapshot-space`）；快照 integrity 失败。拒绝时照常启动，stderr 写 `launcher seed-declined-<码>`。stage 0 下次启动会再提供。
    - **接受**：快照 → 写 kind=`seed` 的 `requested` transition（`payload {hubRan, snapshot}`）→ `exit 75`。
-4. tailscaled、ingress，然后 hub、station，全部健康后 `READY`，最后才开始监听控制套接字（与 dev.25 相同）。候选启动失败时先停掉自己启动的组件，再 `FAIL <码>` 并 exit 1。已提交的 release 启动失败时按 1 s 起翻倍、最多 60 s 的间隔重试（见「运行时：工作站服务」），一直重试，直到 stage 0 的 READY 上限。
+4. tailscaled 与容器引擎（开关打开时，不挡 station）、ingress，然后 hub、station，全部健康后 `READY`，最后才开始监听控制套接字（与 dev.25 相同）。候选启动失败时先停掉自己启动的组件，再 `FAIL <码>` 并 exit 1。已提交的 release 启动失败时按 1 s 起翻倍、最多 60 s 的间隔重试（见「运行时：工作站服务」），一直重试，直到 stage 0 的 READY 上限。
 
 ## 切换（在线 upgrade / revert）
 
 1. upgrade 依次执行（与 dev.25 相同）：`check`、`requires.base` 门、下载安装、引擎空闲、上次恢复已完成、快照空间、维护租约、drain、续租。引擎在 station 的 pf 套接字（`<data>/daemon.sock`）上答 `/status`、`/ops/drain`，路由、键名和原因码（`daemon-busy` 等）都与 dev.28 的 daemon 相同。
    「引擎空闲」：计数（queue、tasks、后台模型调用、每个 Cell 的 running/pending）全为 0，且 `jobs` 为空或全是**已落定的暂停**（`status: paused` 且 `pause_settled: true`：`pf pause` 已经完成收尾，即 SessionEnd(paused) 已送达 AIHub，没有挂起或 park 的 close，也没有正在进行的 resume）。这样的工单保留记录，但不占 agent 和槽位，所以不挡升级。暂停还没收尾完的工单，以及其余状态（running、needs_input、claiming 等），仍回答 `daemon-busy`。随后的 drain 由引擎按同一条件再判一次（pf `upgradeIdle`）。
-2. 之后**停掉全部三个组件**（hub、station、tailscaled），用当前 pf 拍快照（`aihub/upgrade.json`，格式不变）。
+2. 之后**停掉全部组件**（hub、station、tailscaled、容器引擎），用当前 pf 拍快照（`aihub/upgrade.json`，格式不变）。
 3. 写 `transition.json`（`requested`，`payload {hubRan, snapshot}`），回答 `{status:'switching', transition, to}`，然后 **exit 75**。这一步不写 `selection.json`：指针只有 stage 0 写。
 4. 第 2–3 步之间失败（例如快照 integrity 失败、transition 写入失败）时什么都没切换：丢掉为这次切换拍的快照，重新启动自己的组件，回答 `rolled-back / <码>`。
 5. 已经装好、但这次被拒绝的 release 不删除（只有 stage 0 在启动时修剪）。下次升级同一版本时，如果某个目录的已签名信封和树摘要完全相同，就直接复用它。
@@ -112,7 +114,7 @@ upgrade 的 reason 比 dev.25 多出的固定码（客户端文案表应补上�
 | `version-not-newer`、`release-*`、`base-too-old`、`state-write-failed` 等 | `rolled-back` | stage 0 拒绝了候选（`rejected`，候选从未启动） |
 | `switch-outcome-unknown` | `recovery-required` | 等待 2100 s 仍没有 `lastOutcome` |
 
-控制套接字 `components/control.sock`（一行 JSON 请求，回答 `{value}` 或 `{error}`）：`upgrade`、`revert {expectCurrent, to}`、`launcher {action:'status'}`、`aihub …`、`tailscale …`。`check` 不再走套接字。切换已记录之后，任何请求都回答 `{error:'switching'}`。
+控制套接字 `components/control.sock`（一行 JSON 请求，回答 `{value}` 或 `{error}`）：`upgrade`、`revert {expectCurrent, to}`、`launcher {action:'status'}`、`aihub …`、`tailscale …`、`containers …`（只走套接字，没有 CLI 子命令）。`check` 不再走套接字。切换已记录之后，任何请求都回答 `{error:'switching'}`。
 
 ## 接口 I6 的消费
 
@@ -268,6 +270,25 @@ restore 在两次 rename 之间被杀时，`data/` 不存在而 `data.restore/` 
 - **状态对象**：`{enabled, state: running|starting|stopped|failed|disabled|not-installed, hostname?, version?, reason?, log?}`。
 - **原因码**：`tailscale-not-installed`、`tailscale-hostname-invalid`、`tailscale-start-failed`、`tailscale-not-ready`、`tailscale-update-failed`、`operation-in-progress`、`invalid-command`、`operation-failed`、`supervisor-unavailable`。只出现在诊断行里的码：`tailscale-exited`、`tailscale-update-rolled-back`、`tailscale-remote-invalid`。
 
+## 运行时：容器引擎（Kiri）
+
+第五个组件是容器引擎 Kiri（dev.31），规则与 tailscaled 相同：开关打开时随 release 启动，崩溃后按 5 s 起翻倍、最多 60 s 退避重启（运行满 60 s 后清零），每次 Bundle 切换随旧 release 停下、由接下来运行的 release 再起；stage 1 退出时它也停。
+
+- **以 root 运行**：stage 1 是主机用户，不能自己起 `kiri daemon`。它连镜像里的启动门 `/run/polyforge/engine.sock`（`kiri/engine-gate.mjs`，`enter-station.sh` 在特权容器里降权前以 root 起，套接字属主机用户、`0600`），发 `{"run":"<版本>"}`；门运行 `<state>/containers/bin/<版本>/kiri daemon`，参数与环境写死。这条连接就是进程：stage 1 半关连接即停引擎（门先 SIGTERM，140 s 后 SIGKILL 进程组），引擎退出时门回答 `{"exit":…}` 并关连接。stage 1 等引擎退出最多 30 s，之后照常继续；门还在停旧引擎时，新的启动得到 `engine-busy`，按退避重试。
+- **就绪**：`/run/kiri/docker.sock` 的 `GET /_ping` 回答 `OK`（以主机用户身份连，套接字的组是主机用户的组），60 s 内不就绪为 `engine-not-ready`。
+- **文件**：`<state>/containers/`（0700）里 `engine.json`（`{enabled}`，只有 stage 1 写）、`engine.log`（门转来的引擎输出和 stage 1 的起停行，超过 10 MiB 轮转）；`bin/<版本>/` 与 `current` 由 station 的安装写（`service/container-engine-install.ts`），`home/` 与 `lib/` 由门建（root）。
+- **不能运行时**：镜像里没有 `engine-gate.mjs`（dev.31 之前的镜像）为 `image-outdated`；有门程序但门没在监听（容器不是特权启动，或没以 root 进入）为 `not-privileged`。这两种情况开关保持原样，什么都不起。
+
+| 控制命令 | 行为 |
+|---|---|
+| `{command:'containers', action:'status'}` | 立即回答 `{enabled, state, support?, version?, reason?, log?}`；`state`：`unsupported`、`not-installed`、`disabled`、`starting`、`running`、`failed` |
+| `{command:'containers', action:'start'}` | 写 `enabled: true`，再经门启动并等就绪 |
+| `{command:'containers', action:'stop'}` | 写 `enabled: false`，再停引擎；数据保留 |
+| `{command:'containers', action:'restart'}` | station 换了 `current` 之后用新版本重启；关闭时什么都不做 |
+
+- **锁**：容器引擎有自己的锁，与 operation 锁、tailscale 锁都分开；`status` 不等锁。
+- **原因码**：`engine-image-outdated`、`engine-not-privileged`、`engine-not-installed`、`engine-start-failed`、`engine-not-ready`、`engine-exited`、`engine-busy`、`engine-gate-unavailable`、`engine-data-invalid`、`operation-in-progress`、`invalid-command`。只出现在诊断行里的码：`engine-stop-slow`、`engine-switch-invalid`。
+
 ## 测试
 
 在 `V/` 下逐个运行（Node 24 的 `node --test` 不会展开目录）：
@@ -279,6 +300,7 @@ node --test workstation/launcher/test/release.test.mjs     # 自己在 unshare -
 node --test workstation/launcher/test/segfetch.test.mjs    # 同上
 node --test workstation/launcher/test/supervise.test.mjs   # 每个用例在 unshare --net --mount 里
 node --test workstation/launcher/test/two-stage.test.mjs   # 真 bootloader
+node --test workstation/launcher/test/container-engine.test.mjs   # 真启动门 + 假 kiri，每个用例在 unshare --net --mount 里
 ```
 
 | 文件 | 覆盖 |
@@ -289,5 +311,6 @@ node --test workstation/launcher/test/two-stage.test.mjs   # 真 bootloader
 | `segfetch.test.mjs` | 原 D 路 21 例，加 4xx 不重试（408/429 重试；404、403、410 只请求一次，单流和分段两条路径都测）；代理（`test/proxy.mjs`：netns 里的最小代理，`channel.invalid` 只有它能解析）：http 源经 `HTTP_PROXY` 分段下载、代理后面停滞仍超时，https 源经 `HTTPS_PROXY` 的 CONNECT（仍只 `http/1.1`，user:pass 只给代理，407 按网络失败重试），`NO_PROXY` 命中直连、小写优先、解析不了的代理地址报 `download-proxy-invalid` 且不出现地址原文（含 CLI） |
 | `supervise.test.mjs` | `test/stage0.mjs`（stage 0 的测试替身）加 dev.29 形态的假件（`bin/pf` 把 `aihub` execve 给假 `station/aihub/aihub`；假 `station/station.mjs` 带引擎的 pf 套接字；假 `station/hub-key.mjs`）和假 tailscaled。包括：dev.25 的 AIHub、升级、租约、种子、停止、tailscaled 各例；fd 3 时序与子进程环境；base 门；候选 stage 1 无法加载；在线 revert（恢复快照并在 status 列出隔离区；没有快照时停组件后用目标 pf 预检：接受则保留数据、不接受则重启组件并拒绝 `revert-no-snapshot`）；恢复被打断后续完与没有日志时停住；station 的启动参数与环境；station 只收到一次 SIGTERM；引擎拒绝启动时已提交的 release 降级（页面照开、READY、不重启、`launcher-status` 写明、引擎起来后转 running），候选因此试运行失败，以及重试间隔 |
 | `two-stage.test.mjs` | 真 `boot/bootloader.mjs` 加真 launcher：首启、提交、坏候选、健康失败回滚、试运行中断电、在线和离线 revert（恢复快照；pf 接受时保留数据）、fallback 保留数据、revert 中断电矩阵（判定中、restore 两次 rename 之前/之间/之后，在线 5 例 + 离线 1 例）、dev.25 卷上 foster 采用种子、root 下 run-pf 切换用户、经代理（`../boot/CONTRACT.md` 附录 E：频道只有代理能到时，首启、`check`、`upgrade` 都经 `HTTP_PROXY`，升级只下载树变了的组件）；G5（dev.28 → dev.29）：`fixtures-dev28.mjs` 的 dev.28 release（Go 时代的假 pf 与 daemon、`station/src.ts`、逐字节冻结的 dev.28 stage 1，`test/fixtures/dev28-launcher/`）升级到本 launcher 的 release——落定的暂停放行、TS station 接手同一数据目录并续跑；试运行失败回滚到 dev.28；在线与离线 revert 到 dev.28 保留或恢复 hub 数据 |
+| `container-engine.test.mjs` | 第五个组件：镜像的真启动门（`test/driver.mjs` 在命名空间里以 root 起它，绑到 `/run`）加假 kiri。开关与持久、经门起停、kill -9 后退避重启、launcher 停止时引擎随之停、Bundle 升级（提交与回滚）时停下并由下一个 release 再起、旧镜像与非特权容器的原因、未安装、启动即崩溃 |
 
 需要 `unshare --map-root-user --net --mount` 和 `ip`，否则相关用例跳过。真 tailscaled 用例要设 `PF_TEST_TAILSCALE_DIR`。

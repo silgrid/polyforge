@@ -250,7 +250,7 @@ function workerAvailable(cwd: string): Promise<boolean> {
 }
 
 async function inspectReadiness(executable: string, project: string, requested?: HarnessPicks, state?: string, expectedId?: string) {
-  if (process.platform !== 'linux') throw new ReadinessError('此系统不支持项目内授权和只读。');
+  if (process.platform !== 'linux') throw new ReadinessError('此系统不支持项目内隔离和只读隔离。');
   const cwd = await realpath(project);
   if (!(await stat(cwd)).isDirectory()) throw new ReadinessError('Pi 工作区必须是目录。');
   const stateDir = state === undefined ? undefined : await realpath(state);
@@ -261,9 +261,9 @@ async function inspectReadiness(executable: string, project: string, requested?:
   if (outside.some(target => contains(cwd, target))) throw new ReadinessError('Pi 运行目录和安装文件须在工作区之外。');
   const [reported, workerReady] = await Promise.all([reportedVersion(bin).catch(() => undefined), workerAvailable(cwd)]);
   if (!supportedVersion(reported)) {
-    throw new ReadinessError(`项目内授权和只读需要 ${supportedPi}，当前 Pi ${reported?.replace(/[^ -~]/g, '').slice(0, 32) || '未报告版本'}。`);
+    throw new ReadinessError(`项目内隔离和只读隔离需要 ${supportedPi}，当前 Pi ${reported?.replace(/[^ -~]/g, '').slice(0, 32) || '未报告版本'}。`);
   }
-  if (!workerReady) throw new ReadinessError('项目内授权和只读需要系统支持 Landlock 和 seccomp。');
+  if (!workerReady) throw new ReadinessError('项目内隔离和只读隔离需要系统支持 Landlock 和 seccomp。');
   const inferredId = stateDir === undefined ? undefined : basename(dirname(stateDir));
   const transcript = stateDir === undefined ? undefined : await inspectTranscript(stateDir, cwd,
     expectedId ?? (inferredId && uuidPattern.test(inferredId) ? inferredId : undefined));
@@ -273,9 +273,9 @@ async function inspectReadiness(executable: string, project: string, requested?:
   const selected: ModelRef | undefined = requested?.model ?? (readDefault ? snapshot.defaultModel : existing ? transcript.model : undefined);
   const selectedModel = snapshot.models.find(model => sameModel(model, selected));
   if (!selectedModel) {
-    if (!snapshot.models.length) throw new ReadinessError('项目内授权和只读只支持 OpenAI Chat Completions 协议（openai-completions）且直接填写密钥的模型。');
+    if (!snapshot.models.length) throw new ReadinessError('项目内隔离和只读隔离只支持 OpenAI Chat Completions 协议（openai-completions）且直接填写密钥的模型。');
     throw new ReadinessError(requested?.model
-      ? '所选模型不支持项目内授权和只读（只支持 OpenAI Chat Completions 协议且直接填写密钥的模型），请换用其他模型。'
+      ? '所选模型不支持项目内隔离和只读隔离（只支持 OpenAI Chat Completions 协议且直接填写密钥的模型），请换用其他模型。'
       : '无法沿用 Pi 原生会话或默认模型，请显式选择模型。');
   }
   return { bin, cwd, transcript, snapshot, selected: selectedModel };
