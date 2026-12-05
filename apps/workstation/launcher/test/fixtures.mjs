@@ -400,6 +400,49 @@ export async function installTailscale(state, { versions, current, remote, fixtu
 }
 
 
+// Kiri (container-engine.mjs), started by the real engine gate (kiri/engine-gate.mjs): a fake `kiri daemon` that serves
+// GET /_ping on KIRI_SOCKET, logs to <state>/containers/events.jsonl and reads <state>/containers/fixture.json
+// ({"<version>": {crash, delay}}).
+export const fixtureKiri = version => String.raw`#!${process.execPath}
+const { appendFileSync, readFileSync, rmSync } = require('node:fs');
+const { createServer } = require('node:http');
+const { dirname, join } = require('node:path');
+const containers = dirname(process.env.HOME);
+let mode = {};
+try { mode = JSON.parse(readFileSync(join(containers, 'fixture.json'), 'utf8'))['${version}'] ?? {}; } catch {}
+const log = entry => appendFileSync(join(containers, 'events.jsonl'), JSON.stringify({ version: '${version}', pid: process.pid, ...entry }) + '\n');
+log({ event: 'start', args: process.argv.slice(2), env: Object.keys(process.env).sort(), home: process.env.HOME, socket: process.env.KIRI_SOCKET });
+process.stderr.write('fake kiri ${version} starting\n');
+if (mode.crash) process.exit(1);
+const socket = process.env.KIRI_SOCKET;
+process.once('SIGTERM', () => {
+  log({ event: 'term' });
+  rmSync(socket, { force: true });
+  process.exit(0);
+});
+setTimeout(() => {
+  rmSync(socket, { force: true });
+  createServer((req, res) => res.end(req.url === '/_ping' ? 'OK' : '')).listen(socket);
+}, mode.delay ?? 0);
+`;
+
+/** Kiri's installed versions under <state>/containers (what service/container-engine-install.ts leaves), its switch. */
+export async function installEngine(state, { versions = [], current, enabled, fixture }) {
+  const root = join(state, 'containers');
+  for (const version of versions) {
+    const dir = join(root, 'bin', version);
+    await mkdir(dir, { recursive: true, mode: 0o755 });
+    for (const [name, text] of [['kiri', fixtureKiri(version)], ['kiri-init', '#!/bin/sh\n']]) {
+      await writeFile(join(dir, name), text);
+      await chmod(join(dir, name), 0o755);
+    }
+  }
+  await mkdir(root, { recursive: true });
+  if (current) await writeFile(join(root, 'current'), `${current}\n`);
+  if (enabled !== undefined) await writeFile(join(root, 'engine.json'), JSON.stringify({ enabled }));
+  if (fixture) await writeFile(join(root, 'fixture.json'), JSON.stringify(fixture));
+}
+
 /** A dev.29 release's files but stage 1: the fakes above (their parameters from `pf`), web, workflows, the placeholder. */
 export function fixtureTree(label, pf = fixturePf(), healthy = true) {
   return {

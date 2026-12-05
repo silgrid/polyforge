@@ -7,7 +7,10 @@
 // until a state, kill -9 the hub or tailscaled, list tailscaled's pids, ask it its BackendState (once, or while
 // background commands run), send one raw line to the control socket, list <state>/tailscale, read boot-state, or wait
 // for a file to appear, or ask the station's pf socket (engine) — and prints every step's outcome with how long its
-// command took.
+// command took. With DRIVER_GATE (a directory) it first starts the image's engine gate as root of this namespace with
+// that directory as its --root, bound over /run so the launcher finds the gate and Kiri's socket where an image has
+// them; `containers` steps ask the control socket, `until-engine` polls it, `kill-engine` and `engine-pids` concern
+// the fake kiri.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -31,6 +34,30 @@ const env = { ...process.env, PF_STATION_STATE: state, POLYFORGE_DATA_DIR: join(
   XDG_CONFIG_HOME: join(state, 'polyforge-config'), PF_STATION_ORIGIN: process.env.FIXTURE_ORIGIN ?? 'https://station.example.test:8443/',
   PF_STATION_PASSWORD: 'fixture password', PF_LAUNCHER_TEST_BOOTSTRAP: bootstrap };
 const bundle = join(bootstrap, 'bundle.mjs');
+let gate;
+if (process.env.DRIVER_GATE) {
+  const root = process.env.DRIVER_GATE;
+  mkdirSync(join(root, 'run'), { recursive: true });
+  mkdirSync(join(root, 'etc'), { recursive: true });
+  writeFileSync(join(root, 'etc/group'), 'station:x:0:\n');
+  execFileSync('mount', ['--bind', join(root, 'run'), '/run']);
+  gate = spawn(process.execPath, [join(bootstrap, 'engine-gate.mjs'), '--state', state, '--owner', '0:0', '--root', root],
+    { stdio: ['ignore', 'ignore', 'inherit'] });
+  gate.exited = new Promise(resolve => gate.once('exit', resolve));
+  for (let i = 0; i < 100 && !existsSync('/run/polyforge/engine.sock'); i++) await delay(50);
+}
+const askControl = input => new Promise(resolve => {
+  const socket = createConnection(join(state, 'components/control.sock'));
+  let raw = '';
+  socket.on('data', chunk => { raw += chunk; });
+  socket.once('close', () => resolve(raw ? JSON.parse(raw) : null));
+  socket.once('error', () => resolve(null));
+  socket.write(JSON.stringify(input) + '\n');
+});
+const kiriPids = () => readdirSync('/proc').filter(name => /^\d+$/.test(name)).filter(pid => {
+  try { return readFileSync('/proc/' + pid + '/cmdline', 'utf8').split('\0').slice(0, 2).some(arg => arg.startsWith(join(state, 'containers/bin') + '/')); }
+  catch { return false; }
+}).map(Number);
 // $current / $previous in a command's arguments, or as a segment of a write or rename path: those ids of
 // selection.json at the time it runs.
 const resolve = args => args.map(arg => {
@@ -198,6 +225,20 @@ for (const step of JSON.parse(plan)) {
         res.on('data', chunk => { raw += chunk; }).once('end', () => resolve({ status: res.statusCode, data: JSON.parse(raw) }));
       }).once('error', () => resolve(null)).end(body);
     }) });
+  } else if (step.do === 'containers') {
+    out.push({ step: 'containers ' + step.action, answer: await askControl({ command: 'containers', action: step.action }) });
+  } else if (step.do === 'until-engine') {
+    const began = Date.now();
+    let answer = await askControl({ command: 'containers', action: 'status' });
+    while (answer?.value?.state !== step.state && Date.now() - began < step.ms) {
+      await delay(100);
+      answer = await askControl({ command: 'containers', action: 'status' });
+    }
+    out.push({ step: 'until-engine ' + step.state, status: answer?.value, ms: Date.now() - began });
+  } else if (step.do === 'kill-engine') {
+    for (const pid of kiriPids()) process.kill(pid, 'SIGKILL');
+  } else if (step.do === 'engine-pids') {
+    out.push({ step: 'engine-pids', pids: kiriPids() });
   } else if (step.do === 'kill-hub') {
     for (const pid of hubPids()) process.kill(pid, 'SIGKILL');
   } else if (step.do === 'sleep') await delay(step.ms);
@@ -209,4 +250,8 @@ for (const step of JSON.parse(plan)) {
   else out.push({ step: step.args.join(' '), ...(await cli(step.args)) });
 }
 channel.close();
+if (gate) {
+  gate.kill('SIGTERM');
+  await gate.exited;
+}
 process.stdout.write(JSON.stringify({ out, diagnostics }));
