@@ -153,9 +153,9 @@ test('without a data root (an outdated app or image) nothing is published and ch
 test('a native Pi start leaves the subagents extension out while it is turned off; the self-check is unchanged', async t => {
   const root = await mkdtemp(join(tmpdir(), 'station-subagents-launch-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  // A stand-in Pi that passes the self-check: both handshakes, then the get_state answer.
+  // A stand-in Pi that passes the self-check: both handshakes (session-rules sends none), then the get_state answer.
   const extensions = join(root, 'pi-extensions');
-  for (const id of ['bg-tasks', 'subagents']) {
+  for (const id of ['bg-tasks', 'subagents', 'session-rules']) {
     await mkdir(join(extensions, id), { recursive: true });
     await writeFile(join(extensions, id, 'index.ts'), '');
   }
@@ -171,12 +171,13 @@ process.stdin.once('data', () => { console.log(JSON.stringify({ type: 'response'
   const service = createPiExtensions({ root: extensions, disabled: () => off });
   const all = await service.launch(pi);
   assert.deepEqual(all?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent', 'steer_subagent', 'get_subagent_result']);
-  assert.equal(all?.args.length, 4);
+  assert.equal(all?.args.length, 6);
   off = ['subagents'];
   const without = await service.launch(pi);
   assert.deepEqual(without?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop']);
-  assert.deepEqual(without?.args, all!.args.slice(0, 2));
+  assert.deepEqual(without?.args, [...all!.args.slice(0, 2), ...all!.args.slice(4)]);
   assert.match(without!.args[1], /\/bg-tasks\/index\.ts$/);
+  assert.match(without!.args[3], /\/session-rules\/index\.ts$/);
   assert.deepEqual(await service.status(pi), { state: 'enabled' });
 });
 

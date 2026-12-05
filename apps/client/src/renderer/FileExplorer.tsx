@@ -399,7 +399,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   </div>;
 
   return <aside ref={aside} className="shell-sidepanel shell-files-panel" aria-label="文件" hidden={hidden}
-    data-layout={layout.split ? 'split' : undefined} data-workspace={session?.workspace} onKeyDown={event => {
+    data-layout={layout.split ? 'split' : undefined} onKeyDown={event => {
       // Ctrl/⌘+S anywhere in the panel (its tabs, the tree) saves the shown file; the file view handles its own first.
       if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
@@ -412,7 +412,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
           <button type="button" className="shell-button shell-icon-button" aria-label="隐藏文件树" title="隐藏文件树"
             onClick={() => onTreeHiddenChange(true)}><TreeToggleIcon /></button>
         </header>
-        {origin}
         <div className="file-explorer-body">{treeNav}</div>
         <SidebarResize side="left" className="file-ide-divider" label="调整文件树宽度" width={layout.treeWidth} min={layout.treeMin}
           max={layout.treeMax} onResize={width => onTreeWidthChange(Math.round(Math.max(layout.treeMin, Math.min(width, layout.treeMax))))} />
@@ -423,6 +422,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
             onClick={() => onTreeHiddenChange(false)}><TreeToggleIcon /></button>}
           {refresh}
         </>)}
+        {origin}
         {panel(fileView || <div className="shell-panel-empty"><FileTypeIcon name="file" />
           <p>{treeHidden ? '未打开文件。' : '在左侧文件树中选择文件。'}</p></div>)}
       </div>
