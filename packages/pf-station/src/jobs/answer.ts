@@ -216,11 +216,7 @@ async function answerParked(
   } catch (err) {
     return answerError(ERROR_CODES.ErrDaemonInternal, errText(err));
   }
-  try {
-    await wakePark(ctx, wi, park, dir, line, originOf(p.origin));
-  } catch (err) {
-    return answerErrorOf(err);
-  }
+  await wakePark(ctx, wi, park, dir, line, originOf(p.origin));
   const body = engine.ownerMessageEvent(line);
   body['park'] = park;
   body['wake'] = wk.kind;

@@ -19,7 +19,7 @@ import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis, replaceAnalysisSection, sectionEndingLine } from '@polyforge/pf-core/workflow';
 import { StateRunning, type Task } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.ts';
+import { answerError, type RouteRequest } from '../routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';
 import { decodeBody } from './body.ts';
 import type { AnalysisFace } from './face.ts';
@@ -60,11 +60,7 @@ export async function taskAnalysisWriteRoute(face: AnalysisFace, req: RouteReque
       'analysis-write: the draft line ' + gotext.goQuote(line) + ' would end the `## 分析` section — use ### or deeper headings, and no line (a code-block comment included) may start with "# " or "## "; the ticket is unchanged',
     );
   }
-  try {
-    await writeAnalysisSection(face, tk.id, wi, content);
-  } catch (err) {
-    return answerErrorOf(err);
-  }
+  await writeAnalysisSection(face, tk.id, wi, content);
   return answerState({ state: 'written' });
 }
 

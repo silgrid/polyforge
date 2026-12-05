@@ -147,18 +147,10 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
       }
     }
     if (probe !== null && probe.project !== '') {
-      try {
-        await rt.loadWorkspace(probe.project);
-      } catch (e) {
-        return answerErrorOf(e);
-      }
+      await rt.loadWorkspace(probe.project);
       // polyforge#175: the installed bundle must load, refused here so `pf submit` sees it directly
       if (probe.bundle_name !== null && probe.bundle_name !== undefined) {
-        try {
-          await rt.checkBundle(canonical, probe.project, probe.bundle_name);
-        } catch (e) {
-          return answerErrorOf(e);
-        }
+        await rt.checkBundle(canonical, probe.project, probe.bundle_name);
       }
     }
     const placement = probe !== null ? await placementFor(cell, probe, engine) : null;
@@ -268,11 +260,7 @@ export function adoptRoute(deps: JobsDeps): RouteHandler {
         ),
       );
     }
-    try {
-      await rt.loadWorkspace(item.project);
-    } catch (err) {
-      return answerErrorOf(err);
-    }
+    await rt.loadWorkspace(item.project);
     const info = await rt.stageAdopt(req.signal, item, body.bundle!);
     return answerTyped(200, cli.AdoptResponse, info);
   };
