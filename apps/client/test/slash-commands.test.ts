@@ -3,7 +3,7 @@
 // components/ChatInput.slash-filter.test.mjs) and what a draft that is a built-in runs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { builtinCommands, builtinDraft, filterCommands, groupCommands, paletteCommands, slashQuery } from '../src/renderer/slash-commands.ts';
+import { builtinCommands, builtinDraft, choiceRuns, filterCommands, groupCommands, paletteCommands, slashQuery } from '../src/renderer/slash-commands.ts';
 import type { PaletteCommand } from '../src/renderer/slash-commands.ts';
 
 const timeout = 10_000;
@@ -63,4 +63,27 @@ test('a draft that is one of the page\'s commands runs it: /compact takes the re
   assert.deepEqual(builtinDraft('/compact 保留计划\n和待办', available), { name: 'compact', argument: '保留计划\n和待办' });
   for (const draft of ['/new session please', '/model opus', '/compacted', '/skill:pf', 'new', '/']) assert.equal(builtinDraft(draft, available), undefined, draft);
   assert.equal(builtinDraft('/new', paletteCommands([], { canCreate: false })), undefined);
+});
+
+// SLASHFIX B1: a session the host offers none of the Harness's commands (`unavailable`) takes no /compact either.
+test('a session whose Harness commands are unavailable lists no /compact', { timeout }, () => {
+  assert.deepEqual(names(paletteCommands([], { canCreate: true, canCompact: false })), ['model', 'new']);
+  assert.deepEqual(names(paletteCommands([], { canCreate: false, canCompact: false })), ['model']);
+});
+
+// SLASHFIX ①: Enter runs one of the page's own only typed out; a tap runs /model and /new and writes /compact out.
+test('Enter runs a page command only when the draft is that command; a tap writes /compact into the box', { timeout }, () => {
+  const [compact, model, created] = builtinCommands;
+  const skill: PaletteCommand = { name: 'skill:pf', source: 'skill' };
+  assert.equal(choiceRuns(compact, '/', 'enter'), false);
+  assert.equal(choiceRuns(compact, '/com', 'enter'), false);
+  assert.equal(choiceRuns(compact, '/compact', 'enter'), true);
+  assert.equal(choiceRuns(model, '/mo', 'enter'), false);
+  assert.equal(choiceRuns(model, '/model', 'enter'), true);
+  assert.equal(choiceRuns(compact, '/compact', 'tap'), false);
+  assert.equal(choiceRuns(model, '/', 'tap'), true);
+  assert.equal(choiceRuns(created, '/n', 'tap'), true);
+  // Tab only writes; a Harness command is always written for the rest of the message.
+  for (const command of [compact, model, created]) assert.equal(choiceRuns(command, `/${command.name}`, 'tab'), false, command.name);
+  for (const how of ['tab', 'enter', 'tap'] as const) assert.equal(choiceRuns(skill, '/skill:pf', how), false, how);
 });

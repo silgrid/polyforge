@@ -17,15 +17,29 @@ const sourceOrder: Record<Source, number> = { builtin: 0, extension: 1, command:
 const sourceLabels: Record<Source, string> = { builtin: '内置', extension: '扩展', command: '命令', skill: '技能' };
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
-/** The page's commands, then the session's; a session command named like one of the page's is the page's. */
-export function paletteCommands(session: readonly SessionCommand[], { canCreate }: { canCreate: boolean }): PaletteCommand[] {
-  const own = builtinCommands.filter(command => command.name !== 'new' || canCreate);
+/**
+ * The page's commands, then the session's; a session command named like one of the page's is the page's. `canCompact`
+ * false: the host offers the session none of the Harness's commands (its `unavailable`: a restricted permission profile,
+ * the workflow-author session), whose runtime refuses /compact too (SLASHFIX B1).
+ */
+export function paletteCommands(session: readonly SessionCommand[], { canCreate, canCompact = true }: { canCreate: boolean; canCompact?: boolean }): PaletteCommand[] {
+  const own = builtinCommands.filter(command => (command.name !== 'new' || canCreate) && (command.name !== 'compact' || canCompact));
   return [...own, ...session.filter(command => !own.some(builtin => builtin.name === command.name))];
 }
 
 /** The palette's query, lower-cased: the draft is one word after a slash at its very start. null: the palette is closed. */
 export function slashQuery(draft: string): string | null {
   return draft.startsWith('/') && !/\s/.test(draft.slice(1)) ? draft.slice(1).toLowerCase() : null;
+}
+
+/**
+ * How choosing `command` from the palette acts on `draft`: Tab writes `/name ` into the box; Enter runs one of the page's
+ * own only when the draft is that command typed out (pi-web's submitsSlashCommandOnEnter), so 「/」 then Enter runs
+ * nothing; a tap runs /model and /new, and writes /compact into the box (it can take instructions, and cannot be undone).
+ */
+export function choiceRuns(command: PaletteCommand, draft: string, how: 'tab' | 'enter' | 'tap'): boolean {
+  if (command.source !== 'builtin') return false;
+  return how === 'enter' ? draft.trim() === `/${command.name}` : how === 'tap' && command.name !== 'compact';
 }
 
 /**

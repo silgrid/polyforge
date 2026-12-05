@@ -4,12 +4,12 @@
 import { test } from '@playwright/test';
 import { checkFileMenu, checkRestrictedPalette, checkSlashPalette, checkTruncatedIndex } from './composer-menus.ts';
 
-test('on a phone / opens the command palette inside the screen and a tap chooses', async ({ page, request }, info) => {
+test('on a phone / opens the command palette inside the screen and a tap chooses; /compact is written into the box', async ({ page, request }, info) => {
   await checkSlashPalette(page, request, 'touch', info);
 });
 
-test('on a phone a restricted session lists the page\'s own commands and says why', async ({ page, request }) => {
-  await checkRestrictedPalette(page, request);
+test('on a phone a restricted session lists /model and /new, says why, and stops /compact', async ({ page, request }) => {
+  await checkRestrictedPalette(page, request, 'touch');
 });
 
 test('on a phone @ opens the file menu inside the screen and a tap writes the path', async ({ page, request }, info) => {
