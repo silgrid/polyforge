@@ -53,6 +53,8 @@ const deliveryRefusals: Record<string, string> = {
   'claude-self-started': '这一轮由 Claude 自行发起，暂不能插话；请等它结束后再发。',
   // Claude's process cannot take a steer yet (it is still starting the turn).
   'claude-steer-not-ready': 'Claude 还没准备好接收插话，请稍后再发。',
+  // Pi runs no turn while it compacts (/compact): a steer or follow-up would not be taken in.
+  'pi-compacting': '正在压缩上下文，压缩结束后再发。',
 };
 
 /**

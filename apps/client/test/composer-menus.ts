@@ -1,10 +1,10 @@
-// carries: apps/client/src/renderer/ComposerMenus.tsx, apps/client/src/renderer/composer-menu.css, apps/client/src/renderer/slash-commands.ts, apps/client/src/renderer/file-fuzzy.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-upload.ts
+// carries: apps/client/src/renderer/ComposerMenus.tsx, apps/client/src/renderer/composer-menu.css, apps/client/src/renderer/slash-commands.ts, apps/client/src/renderer/file-fuzzy.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-upload.ts, apps/client/src/shared/pi-web.ts
 // Shared by session-composer-menus.spec.ts (desktop) and mobile-composer-menus.spec.ts (phones): the composer's 「/」
 // command palette and 「@」 file menu (polyforge#286 dev.30 SLASHCMD), one popup over the message box. A keyboard walks
 // it with ↑↓ and chooses with Tab or Enter; on a phone Enter breaks the line and a tap chooses.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, Request, TestInfo } from '@playwright/test';
-import { openComposerSession } from './composer-layout.ts';
+import { openComposerSession, text } from './composer-layout.ts';
 
 export type Kind = 'keys' | 'touch';
 export const idlePlaceholder = '消息…输入 / 使用命令，输入 @ 查找文件';
@@ -107,32 +107,57 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   expect(skill.postDataJSON().message).toBe('/skill:polyforge 列出工单');
   await release(page, request);
 
-  // /compact goes at once as the message it is; Tab writes it into the box first, for instructions.
+  // 「/」 then Enter runs nothing: the highlighted /compact is written into the box (SLASHFIX ①).
+  const before = await prompts(request);
+  if (kind === 'keys') {
+    await message.pressSequentially('/');
+    for (let step = 0; step < 6; step++) await page.keyboard.press('ArrowUp');
+    await expect(chosen(menu)).toHaveText('/compact');
+    await page.keyboard.press('Enter');
+    await expect(message).toHaveValue('/compact ');
+    await expect(menu).toHaveCount(0);
+    expect(await prompts(request)).toBe(before);
+    await message.fill('');
+  }
+  // Choosing /compact from what was typed writes it into the box, for instructions; the next Enter or 发送 sends it.
   await message.pressSequentially('/com');
   await expect(chosen(menu)).toHaveText('/compact');
-  const [compact] = await Promise.all([page.waitForRequest(isPrompt), choose(page, menu, '/compact', kind)]);
-  expect(compact.postDataJSON()).toMatchObject({ type: 'prompt', message: '/compact' });
-  await expect(message).toHaveValue('');
-  // While that turn runs, a second /compact is refused in the page and the draft stays.
-  await message.pressSequentially('/comp');
   await choose(page, menu, '/compact', kind);
+  await expect(message).toHaveValue('/compact ');
+  expect(await prompts(request)).toBe(before);
+  await message.pressSequentially('保留计划');
+  const send = () => kind === 'keys' ? page.keyboard.press('Enter') : page.getByRole('button', { name: '发送', exact: true }).tap();
+  const [instructed] = await Promise.all([page.waitForRequest(isPrompt), send()]);
+  expect(instructed.postDataJSON()).toMatchObject({ type: 'prompt', message: '/compact 保留计划' });
+  await expect(message).toHaveValue('');
+  // While that turn runs, a /compact is refused in the page and the draft stays.
+  await message.pressSequentially('/compact');
+  if (kind === 'keys') await page.keyboard.press('Enter');
+  else {
+    await choose(page, menu, '/compact', kind);
+    await page.getByRole('button', { name: '引导', exact: true }).tap();
+  }
   await expect(page.getByText('当前回复结束后才能压缩上下文。')).toBeVisible();
-  await expect(message).toHaveValue('/comp');
+  await expect(message).toHaveValue(kind === 'keys' ? '/compact' : '/compact ');
   await release(page, request);
   await message.fill('');
   if (kind === 'keys') {
-    await message.pressSequentially('/com');
-    await page.keyboard.press('Tab');
-    await expect(message).toHaveValue('/compact ');
-    await message.pressSequentially('保留计划');
-    const [instructed] = await Promise.all([page.waitForRequest(isPrompt), page.keyboard.press('Enter')]);
-    expect(instructed.postDataJSON().message).toBe('/compact 保留计划');
+    // /compact typed out runs at once with Enter.
+    await message.pressSequentially('/compact');
+    const [compact] = await Promise.all([page.waitForRequest(isPrompt), page.keyboard.press('Enter')]);
+    expect(compact.postDataJSON()).toMatchObject({ type: 'prompt', message: '/compact' });
+    await expect(message).toHaveValue('');
     await release(page, request);
+    // Part of a name and Enter completes it, whatever the command.
+    await message.pressSequentially('/mo');
+    await page.keyboard.press('Enter');
+    await expect(message).toHaveValue('/model ');
+    await message.fill('');
   }
 
-  // /model opens the model picker; nothing is sent.
+  // /model opens the model picker; nothing is sent. A keyboard runs it typed out, a tap at once.
   const sent = await prompts(request);
-  await message.pressSequentially('/mo');
+  await message.pressSequentially(kind === 'keys' ? '/model' : '/mo');
   await choose(page, menu, '/model', kind);
   await expect(message).toHaveValue('');
   const models = page.locator('.session-option-menu').getByRole('listbox');
@@ -150,18 +175,82 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   expect(await prompts(request)).toBe(sent);
 }
 
-/** A session whose Harness offers no commands (a restricted permission profile) lists the page's own and says why. */
-export async function checkRestrictedPalette(page: Page, request: APIRequestContext) {
+/**
+ * A session whose Harness offers no commands (a restricted permission profile, the workflow-author session) lists the
+ * page's own but /compact, which its runtime refuses, and says why; /compact typed out is stopped in the page (SLASHFIX B1).
+ */
+export async function checkRestrictedPalette(page: Page, request: APIRequestContext, kind: Kind) {
   await openComposerSession(page, request);
   const reason = '受限权限档的会话不提供扩展命令与技能。';
   await page.route('**/api/agent/seed-pi', route => route.request().postDataJSON()?.type === 'get_commands'
     ? route.fulfill({ json: { commands: [], unavailable: reason } }) : route.fallback());
-  await box(page).pressSequentially('/');
+  const message = box(page);
+  await message.pressSequentially('/');
   const menu = palette(page);
   await checkPlaced(page, menu);
-  await expect(menu.getByRole('status')).toHaveText('命令 · 3 个');
-  expect(await names(menu)).toEqual(['/compact', '/model', '/new']);
+  await expect(menu.getByRole('status')).toHaveText('命令 · 2 个');
+  expect(await names(menu)).toEqual(['/model', '/new']);
   await expect(menu.locator('.composer-menu-note')).toHaveText(reason);
+  await message.pressSequentially('compact 保留计划');
+  await expect(menu).toHaveCount(0);
+  if (kind === 'keys') await page.keyboard.press('Enter');
+  else await page.getByRole('button', { name: '发送', exact: true }).tap();
+  await expect(page.getByText(`此会话不能压缩上下文：${reason}`)).toBeVisible();
+  await expect(message).toHaveValue('/compact 保留计划');
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  expect(await prompts(request)).toBe(0);
+}
+
+/**
+ * /compact with an attachment is stopped in the page (the attachment would become its instructions or a prompt), and a
+ * steer during a Pi compaction reads as the host's reason, the draft kept (SLASHFIX ③, B2).
+ */
+export async function checkCompactGuards(page: Page, request: APIRequestContext) {
+  await openComposerSession(page, request);
+  const message = box(page);
+  await message.fill('/compact');
+  await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'image.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTaUAAAAASUVORK5CYII=', 'base64') });
+  await expect(page.getByRole('list', { name: '待发送附件' })).toContainText('image.png');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.getByText('压缩上下文不能带附件或记忆引用：请先移除它们，或改成普通消息发送。')).toBeVisible();
+  await expect(message).toHaveValue('/compact');
+  expect(await prompts(request)).toBe(0);
+  await page.getByRole('button', { name: '移除附件 image.png', exact: true }).click();
+  await expect(page.getByRole('list', { name: '待发送附件' })).toHaveCount(0);
+  const [compact] = await Promise.all([page.waitForRequest(isPrompt), page.getByRole('button', { name: '发送', exact: true }).click()]);
+  expect(compact.postDataJSON()).toMatchObject({ message: '/compact' });
+  expect(compact.postDataJSON().images ?? []).toEqual([]);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await message.fill('压缩时插话');
+  await page.getByRole('button', { name: '引导', exact: true }).click();
+  await expect(page.getByText('正在压缩上下文，压缩结束后再发。')).toBeVisible();
+  await expect(message).toHaveValue('压缩时插话');
+  await expect(page.getByText('命令结果未知，请查看会话状态。')).toHaveCount(0);
+  await release(page, request);
+}
+
+/** An input method composing text keeps Enter, Tab and the arrows while a menu is open (SLASHCMD 追加条款 2). */
+export async function checkComposingKeys(page: Page, request: APIRequestContext) {
+  await openComposerSession(page, request);
+  const message = box(page);
+  await message.pressSequentially('/');
+  const menu = palette(page);
+  await expect(chosen(menu)).toHaveText('/compact');
+  const composing = (key: string) => message.evaluate((area, name) => {
+    area.dispatchEvent(new KeyboardEvent('keydown', { key: name, isComposing: true, bubbles: true, cancelable: true }));
+  }, key);
+  for (const key of ['ArrowDown', 'Tab', 'Enter']) await composing(key);
+  await expect(chosen(menu)).toHaveText('/compact');
+  await expect(message).toHaveValue('/');
+  // keyCode 229: a key the input method took.
+  await message.evaluate(area => area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true })));
+  await expect(message).toHaveValue('/');
+  await message.fill('看 @');
+  await expect(fileMenu(page)).toBeVisible();
+  await composing('Enter');
+  await expect(message).toHaveValue('看 @');
+  expect(await prompts(request)).toBe(0);
 }
 
 /** A host that cannot list the commands (one before dev.30, a Harness that did not start) still offers the page's own. */
@@ -244,4 +333,32 @@ export async function checkTruncatedIndex(page: Page, request: APIRequestContext
   const menu = fileMenu(page);
   await checkPlaced(page, menu);
   await expect(menu.getByRole('status')).toHaveText('文件 · 3 个匹配项 · 索引不完整');
+}
+
+/**
+ * A draft written from outside the box (「从此处编辑」 here) opens no 「@」 menu by itself, even when it ends in a file token
+ * and the box's caret was left further right by a longer message sent before; typing opens it as usual (SLASHFIX ④).
+ */
+export async function checkEditedDraft(page: Page, request: APIRequestContext) {
+  const asked = '看一下 @src/lib/chat.ts';
+  await openComposerSession(page, request, '', [text('user', asked), text('assistant', '下一步先改输入框。')]);
+  const message = box(page);
+  const menu = fileMenu(page);
+  // A message with a file token, longer than the one edited below, sent first: its caret was the box's last known one.
+  await message.pressSequentially('先看 @README.md 再发一条比要编辑的那条更长的消息');
+  await page.keyboard.press('Escape');
+  await Promise.all([page.waitForRequest(isPrompt), page.getByRole('button', { name: '发送', exact: true }).click()]);
+  await release(page, request);
+  await expect(message).toHaveValue('');
+  await page.getByRole('article').filter({ hasText: asked }).getByRole('group', { name: '消息操作' })
+    .getByRole('button', { name: '从此处编辑' }).click();
+  await expect(message).toHaveValue(asked);
+  await expect(message).toBeFocused();
+  await page.waitForTimeout(300);
+  await expect(menu).toHaveCount(0);
+  // The user's own typing opens it.
+  await message.press('End');
+  await message.pressSequentially(' 和 @REA');
+  await expect(menu).toBeVisible();
+  expect((await names(menu))[0]).toBe('README.md');
 }

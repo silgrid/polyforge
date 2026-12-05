@@ -156,3 +156,37 @@ export function sessionCommands(input: unknown, fallback: SessionCommandSource =
   }
   return commands;
 }
+
+/**
+ * The Claude Code commands the 「/」 palette never offers, each with its reason (pi-web's CLAUDE_COMMAND_EXCLUSIONS,
+ * polyforge#71 AC3; SLASHFIX B3). The host leaves them out of what it lists (claudeCommands); one typed out still goes to
+ * Claude as the text it is.
+ */
+export const claudeCommandExclusions: ReadonlyMap<string, string> = new Map([
+  // Claude answers these with `<local-command-stdout>`, which the adapter hides: a listed command would visibly do nothing.
+  ['autocompact', 'its output is hidden bookkeeping; the host tracks Claude\'s auto-compaction itself'],
+  ['config', 'its output is hidden bookkeeping; the permission and model controls own what the page configures'],
+  ['context', 'its output is hidden bookkeeping; the context meter answers it'],
+  ['usage', 'its output is hidden bookkeeping; the session\'s usage statistics answer it'],
+  ['list-agents', 'its output is hidden bookkeeping; the session\'s sub-agent cards answer it'],
+  // These change state the host does not track, so its history and options would no longer match Claude's.
+  ['clear', 'clears Claude\'s context in its own session: the history, 「从此处编辑」 and forks would no longer match it'],
+  ['rename', 'renames Claude\'s own title: the session\'s name would no longer match it'],
+  ['model', 'bypasses the guarded model change (set_harness_options) and the picker\'s state'],
+  ['effort', 'bypasses the guarded Effort change (set_harness_options) and the picker\'s state'],
+  ['fast', 'toggles a mode the host does not track, bypassing the model change'],
+  ['output-style', 'changes a Claude setting the host does not track'],
+  ['agents', 'Claude itself marks it "(removed)"'],
+  ['mcp', 'Claude\'s MCP servers are Claude\'s own to manage, not the session\'s'],
+  ['__remote-workflow', 'workflow plumbing a server launches, not a session command'],
+  ['workflow-launch-exec', 'workflow plumbing a server launches, not a session command'],
+]);
+
+/**
+ * The Claude Code commands a session's 「/」 palette lists: Claude's report (its `initialize` answer, or an init frame's
+ * `slash_commands`) less the exclusion table, less `compact` (the page's own /compact sends it), less the names Claude
+ * itself says only a terminal runs (an init frame's `terminal_slash_commands`; none known before the first one).
+ */
+export function claudeCommands(commands: readonly SessionCommand[], terminal: readonly unknown[] = []): SessionCommand[] {
+  return commands.filter(({ name }) => name !== 'compact' && !claudeCommandExclusions.has(name) && !terminal.includes(name));
+}

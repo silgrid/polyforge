@@ -870,14 +870,28 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     if (!picker || picker.disabled) toast('现在不能切换模型，请等会话空闲后再试。');
     else picker.click();
   }
-  /** `command`: a message the palette sends in place of the draft (/compact chosen before it was typed out). */
+  /** `command`: a message the palette sends in place of the draft (/compact typed out and chosen with Enter). */
   async function submit(delivery?: DeliveryMode, command?: string) {
     const body = command ?? draft;
-    const own = attachments.length || references.length ? undefined : builtinDraft(body, ownCommands);
-    if (own && own.name !== 'compact') { runCommand(own.name); return; }
-    if (own && (delivery || status.running)) {
-      setError('当前回复结束后才能压缩上下文。');
-      return;
+    const attached = attachments.length > 0 || references.length > 0;
+    const own = builtinDraft(body, ownCommands);
+    if (own && own.name !== 'compact' && !attached) { runCommand(own.name); return; }
+    if (own?.name === 'compact') {
+      if (delivery || status.running) {
+        setError('当前回复结束后才能压缩上下文。');
+        return;
+      }
+      // An attachment would become the compaction's instructions, or turn it into a prompt (a picture): it stays here.
+      if (attached) {
+        setError('压缩上下文不能带附件或记忆引用：请先移除它们，或改成普通消息发送。');
+        return;
+      }
+      // A session whose runtime refuses /compact (a restricted profile, the workflow-author session) would stop on it.
+      const refused = await menus.compactRefusal();
+      if (refused) {
+        setError(`此会话不能压缩上下文：${refused}`);
+        return;
+      }
     }
     if (!(delivery ? canDeliver : canSend && !noModels && !switching) || (command === undefined && !hasDraft) || !api.current || sessionOptions.savingRef.current) return;
     const sent = { draft, attachments, references, editing: delivery ? undefined : editing };
@@ -1112,7 +1126,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   const textarea = <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} readOnly={Boolean(waiting)} onChange={event => {
     const text = event.target.value;
     updateComposer(current => ({ ...current, draft: text }));
-    menus.onCaret(event.target);
+    menus.onInput(event.target);
   }} onSelect={event => menus.onCaret(event.currentTarget)} onPaste={event => {
     const files = pastedFiles(event.clipboardData);
     if (!files.length) return;

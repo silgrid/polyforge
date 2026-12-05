@@ -18,14 +18,18 @@ const catalog = [
   { value: 'haiku', displayName: 'Claude Haiku Fixture', resolvedModel: 'fixture-haiku', supportsEffort: false },
 ];
 // What `initialize` reports as the commands (a description and a hint each) and each `init` as their names: a custom
-// command added since the report has a name only, and one the session no longer has is in the report only.
+// command added since the report has a name only, and one the session no longer has is in the report only. `clear` is
+// one the host never offers (shared CLAUDE_COMMAND_EXCLUSIONS), `doctor` one only a terminal runs, as the init frame says.
 const commands = [
   { name: 'compact', description: 'Clear conversation history but keep a summary in context', argumentHint: '<optional custom summarization instructions>' },
   { name: 'review', description: 'Review a pull request', argumentHint: '' },
   { name: 'deep-research', description: 'Deep research harness', argumentHint: '' },
   { name: 'retired', description: 'Only the report names it', argumentHint: '' },
+  { name: 'clear', description: 'Start a new session with empty context', argumentHint: '[name]' },
+  { name: 'doctor', description: 'Health-check the Claude Code setup', argumentHint: '' },
 ];
-const slashCommands = { slash_commands: ['compact', 'review', 'deep-research', 'release-notes'], skills: ['deep-research'] };
+const slashCommands = { slash_commands: ['compact', 'review', 'deep-research', 'release-notes', 'clear', 'doctor'], skills: ['deep-research'],
+  terminal_slash_commands: ['doctor'] };
 if (args.includes('--no-session-persistence')) {
   assert.deepEqual(args, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--no-session-persistence', '--permission-prompts', 'none']);

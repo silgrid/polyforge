@@ -1599,6 +1599,11 @@ export function createFixture({ tls, assets } = {}) {
             return json(response, { error: 'Claude started this turn by itself; it takes no message until it ends.', accepted: false,
               reason: 'claude-self-started' }, 409);
           }
+          // A Pi /compact turn takes no steer or follow-up (adapters/pi.ts deliver).
+          if (input.streamingBehavior && row.compacting) {
+            return json(response, { error: 'Pi is compacting the context; send once it ends.', accepted: false, reason: 'pi-compacting' }, 409);
+          }
+          if (!input.streamingBehavior) row.compacting = row.harness !== 'claude' && /^\/compact(?:\s|$)/.test(input.message.trim());
           // The host keeps a prompt's images with the history; its message names them (history-images.ts).
           const images = Array.isArray(input.images) ? input.images.map(item => keepImage(id, item)) : [];
           const turn = images.length ? { role: 'user', content: [...(input.message ? [{ type: 'text', text: input.message }] : []), ...images] }
