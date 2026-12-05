@@ -610,7 +610,8 @@ live_index_version() {
   jq -er .payload "$f" | base64 -d | jq -er .version
 }
 # site_only_guard CW: CW (W/channel) is a site-only stage and nothing else: plan.json siteOnly, no files, pointers only
-# site/<path>; PROMOTE.json items only those same site/ paths; upload/ holds PROMOTE.json and files/site/** only.
+# site/<path>; PROMOTE.json items only those same site/ paths, its remove only plan.json's site.remove (site/ paths);
+# upload/ holds PROMOTE.json and files/site/** only.
 # Prints what sneaked in and fails otherwise. dev-release.sh site runs it before rehearse and before publish-vm.
 site_only_guard() {
   local cw=$1 re='^site/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}(/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}){0,7}$' bad
@@ -619,14 +620,16 @@ site_only_guard() {
   bad=$(jq -r --arg re "$re" '(.files // {} | keys[]), (.pointers // {} | keys[] | select(test($re) | not))' "$cw/plan.json") ||
     { echo '只发主页：plan.json 读不了' >&2; return 1; }
   [[ -z $bad ]] || { echo "只发主页：plan.json 里有非主页条目：$bad" >&2; return 1; }
-  bad=$(jq -r --arg re "$re" '.items[].path | select(test($re) | not)' "$cw/upload/PROMOTE.json") ||
+  bad=$(jq -r --arg re "$re" '(.items[].path, (.remove // [])[]) | select(test($re) | not)' "$cw/upload/PROMOTE.json") ||
     { echo '只发主页：PROMOTE.json 读不了' >&2; return 1; }
   [[ -z $bad ]] || { echo "只发主页：PROMOTE.json 里有非主页条目：$bad" >&2; return 1; }
   [[ $(jq -cS '[.items[].path] | sort' "$cw/upload/PROMOTE.json") == "$(jq -cS '.pointers | keys | sort' "$cw/plan.json")" ]] ||
     { echo '只发主页：PROMOTE.json 与 plan.json 的路径不同' >&2; return 1; }
+  [[ $(jq -cS '.remove // [] | sort' "$cw/upload/PROMOTE.json") == "$(jq -cS '.site.remove // [] | map("site/" + .) | sort' "$cw/plan.json")" ]] ||
+    { echo '只发主页：PROMOTE.json 的 remove 与 plan.json 的 site.remove 不同' >&2; return 1; }
   bad=$(cd "$cw/upload" && find . -mindepth 1 ! -path ./PROMOTE.json ! -path ./files ! -path ./files/site ! -path './files/site/*')
   [[ -z $bad ]] || { echo "只发主页：upload/ 里有主页以外的东西：$bad" >&2; return 1; }
-  bad=$(cd "$cw/upload" && find files/site -mindepth 1 ! -type f ! -type d)
+  [[ ! -e $cw/upload/files/site ]] || bad=$(cd "$cw/upload" && find files/site -mindepth 1 ! -type f ! -type d)
   [[ -z $bad ]] || { echo "只发主页：upload/ 里有非普通文件：$bad" >&2; return 1; }
 }
 # vm_helpers_current STATUS_JSON: the VM's pf-channel and pf-channel-ssh (a `pf-channel status --json`) are the kit's

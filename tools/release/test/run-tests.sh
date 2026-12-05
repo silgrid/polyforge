@@ -755,6 +755,16 @@ site_stage "$SG"; ln -s /etc/passwd "$SG/upload/files/site/link"
 no 'site_only_guard：upload 里有符号链接 → 拒绝' site_only_guard "$SG"
 site_stage "$SG"; rm "$SG/upload/PROMOTE.json"
 no 'site_only_guard：没有 PROMOTE.json → 拒绝' site_only_guard "$SG"
+# b8: a site-only stage may remove site files (PROMOTE.json remove = plan.json site.remove), even with nothing to upload.
+site_stage "$SG"; sg_edit upload/PROMOTE.json '.remove = ["site/old.html"]'; sg_edit plan.json '.site = {remove: ["old.html"]}'
+ok 'site_only_guard：带删除（remove 与 plan 的 site.remove 一致）→ 通过' site_only_guard "$SG"
+rm -rf "$SG/upload/files"; sg_edit upload/PROMOTE.json '.items = []'; sg_edit plan.json '.pointers = {}'
+ok 'site_only_guard：只删不传（没有 upload/files）→ 通过' site_only_guard "$SG"
+site_stage "$SG"; sg_edit upload/PROMOTE.json '.remove = ["dl/channels/dev/index.json"]'; sg_edit plan.json '.site = {remove: ["../dl/channels/dev/index.json"]}'
+no 'site_only_guard：remove 里有非主页路径 → 拒绝' site_only_guard "$SG"
+site_stage "$SG"; sg_edit upload/PROMOTE.json '.remove = ["site/old.html", "site/other.html"]'; sg_edit plan.json '.site = {remove: ["old.html"]}'
+no 'site_only_guard：PROMOTE.json 的 remove 比 plan 的 site.remove 多 → 拒绝' site_only_guard "$SG"
+ok 'publish-vm：公网后检查核对删掉的主页文件答 404' grep -q "删除后答 \$code，应为 404" "$LIB/steps/publish-vm.sh"
 LIR=$T/li/root   # a mirror (MIRROR=T/li) whose pf-channel root has only the dev index
 mkdir -p "$LIR/dl/channels/dev"
 jq -n --arg p "$(printf '{"kind":"channel-index","version":"0.3.0-dev.26"}' | base64 -w0)" '{key: "k", payload: $p, signature: "s"}' > "$LIR/dl/channels/dev/index.json"

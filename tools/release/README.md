@@ -153,7 +153,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 
 | 步骤 | 做什么 | 产物 |
 |---|---|---|
-| stage（`--site-only`：见「只发主页」） | 发布运行里由本次制品写 `W/channel-input/items.json`（其他调用者自己写，格式见 `vm/lib/stage.mjs` 头部；`bundle-envelope` 是 package.mjs 签好的信封，原样上传），组装 payload，**一个进程签全部新信封**（`envelope.mjs`，私钥只走 stdin），再用 `DIST_PUBKEY` 逐个验签；`--site-builder` 用刚签好的 mac 信封 build 主页并加进同一次上传。镜像目录里已有的同名不同字节、或系列线上版本不早于本版本时拒绝 | `W/channel/{run, upload/PROMOTE.json, upload/files/…, payloads/, plan.json}` |
+| stage（`--site-only`：见「只发主页」） | 发布运行里由本次制品写 `W/channel-input/items.json`（其他调用者自己写，格式见 `vm/lib/stage.mjs` 头部；`bundle-envelope` 是 package.mjs 签好的信封，原样上传），组装 payload，**一个进程签全部新信封**（`envelope.mjs`，私钥只走 stdin），再用 `DIST_PUBKEY` 逐个验签；`--site-builder` 用刚签好的 mac 信封 build 主页并加进同一次上传，镜像目录里 pf-channel 发布过、这次主页不再生成的 site 文件列进 PROMOTE.json 的 `remove` 与 plan.json 的 `site.remove`（dev.31 起，promote 最后删除；stage 日志与 rehearse 的 dry-run 都列出）。镜像目录里已有的同名不同字节、或系列线上版本不早于本版本时拒绝 | `W/channel/{run, upload/PROMOTE.json, upload/files/…, payloads/, plan.json}` |
 | rehearse | 镜像目录的硬链接副本上，用 VM 上同一个 `pf-channel` 完整 promote；指针等于 stage、全部信封验签且引用可解析、修剪 dry-run 与独立算出的保留集合不相交、`revert --snapshot` 能回到 promote 前。选本地目录而不是容器：决定发布什么的都在这里逐字节跑；sshd、rrsync、Caddy、TLS 由 vm-check 和 publish-vm 的公网后检查覆盖 | `W/channel/rehearse/*.json` |
 | publish-vm | VM `status --json --verify` → `vm-before.json`；断言 VM 的两个 helper 与 kit 同 sha256、无锁、ledger `+a`、磁盘 < 85% 且剩余 ≥ 2×上传量＋1 GiB（status 的 `disk_free_bytes`，`common.sh` 的 `vm_room`；dev.31 起）、VM 与镜像目录一致 → rsync 到 `incoming/<run>/` → promote（dry-run 覆盖的路径和字节须与 rehearse 相同）→ 公网 HTTPS 后检查（新指针与 stage 逐字节相同并验签、新文件 sha256）→ 镜像目录同样 promote、再核对一致。promote 被拒 exit 1（VM 未动）；之后任何失败都 `revert --snapshot vm-before.json`，exit 10 | `W/channel/vm-*.json`、`post-check.txt`、`mirror/snapshots/<run>.json` |
 | prune-vm | VM 与镜像目录的 dry-run 删除清单相同、与 `stage.mjs retain` 的保留集合不相交、两边算出的保留版本相同 → `prune --confirm <清单 sha256>`（VM，再镜像目录）→ 已删路径 HTTPS 404、上线指针 200 | `W/channel/*prune*.json`、`retain.json` |
@@ -234,14 +234,14 @@ $R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之�
 - **stage --site-only**（`lib/steps/stage.sh`）：
   1. `W/source/apps/` ← 发布提交（HEAD，要求干净、detached、= `--commit`）的 `site/` 与 `workstation/channel/{envelope.mjs,segfetch.sh}`（`git archive` 这几个路径；build.mjs 内联 segfetch.sh；rehearse/publish-vm 用这份 envelope.mjs 验签），提交写 `W/source-commit.txt`，指纹写 `W/source-files.sha256`。`SITE_V` 可换成一个产品树（测试用）。
   2. VM 的主页文件（`pub_ssh status --json` 的 `.site`）必须与镜像目录相同，否则停（publish-vm 只比较频道，不比较主页）。
-  3. `stage.mjs site`：build.mjs 用镜像目录的线上 mac（及 android）信封 build（build.mjs 用 `DIST_PUBKEY` 验签），逐个与线上 `site/<path>` 比较，**只把变了的和新增的**放进 `W/channel/upload`；`plan.json` 写 `siteOnly`、`changed/added/unchanged/liveOnly`（只在线上的文件不删）。
+  3. `stage.mjs site`：build.mjs 用镜像目录的线上 mac（及 android）信封 build（build.mjs 用 `DIST_PUBKEY` 验签），逐个与线上 `site/<path>` 比较，**只把变了的和新增的**放进 `W/channel/upload`；`plan.json` 写 `siteOnly`、`changed/added/unchanged/remove/liveOnly`：线上有、这次不再生成的文件里，pf-channel 发布过的（镜像目录 ledger 里该路径最后一行是磁盘上这份字节的写入）进 `remove`，由本次 promote 最后删除（PROMOTE.json 的 `remove`；内容留在 `pointers/`，`revert --snapshot` 能还原；dev.31 起）；其余（provision 的占位页、手放的文件）是 `liveOnly`，不删。只删不传也是一次发布。
   4. `site_only_guard`（lib/common.sh）、`W/channel/site.diff`（`diff -u` 线上 → 新）。没有变化：写 `W/channel/noop`，运行在 stage 之后以 0 结束，不上传、不 promote、不存快照。
 - **拒绝非主页条目**：dev-release.sh 在 rehearse 和 publish-vm 之前都先跑 `site_only_guard W/channel`：plan.json 的 `files` 必须为空、指针只能是 `site/<path>`；PROMOTE.json 的条目与之相同；`upload/` 里只有 PROMOTE.json 与 `files/site/**` 的普通文件。不符就记 rc 1，原因在该步日志里，VM 不动。
-- rehearse、publish-vm 是常规的同一两步。publish-vm 把发布前的 VM 状态存成 `mirror/snapshots/<run>.json`；`W/handoff.md` 是本次摘要（上传/未变/只在线上的文件、各步 rc、快照与回退命令）。
+- rehearse、publish-vm 是常规的同一两步。publish-vm 把发布前的 VM 状态存成 `mirror/snapshots/<run>.json`；`W/handoff.md` 是本次摘要（上传/未变/删除/只在线上的文件、各步 rc、快照与回退命令）；公网后检查另核对删掉的文件答 404。
 - **回退**：`W/handoff.md` 里的两行 `revert --snapshot`（VM、镜像目录各一次），主页文件回到发布前，频道指针不变。
 - dry-run 打印的 diff 对的是镜像目录；实跑另外核对 VM = 镜像目录。
 - 主页里的下载链接、版本、sha256 都来自线上信封；要换 Mac/Android 版本就是一次正常发布（bundle/full），不是 site。
-- 测试：`test/channel/stage-test.sh`（`stage.mjs site`）、`test/channel/pipeline-test.sh` 末段（fake VM 上的 dry-run、发布、无变化、快照回退、拒绝非主页）、`test/run-tests.sh`（计划、`site_only_guard`、参数）。测试用 `RELEASE_SESSIONS`、`RELEASE_RAW`、`RELEASE_RUN_LOCK` 把运行目录和锁放进临时目录。
+- 测试：`test/channel/stage-test.sh`（`stage.mjs site`）、`test/channel/pipeline-test.sh` 末段（fake VM 上的 dry-run、发布、无变化、快照回退、拒绝非主页、主页不再生成的文件被删并能回退）、`test/run-tests.sh`（计划、`site_only_guard`、参数）。测试用 `RELEASE_SESSIONS`、`RELEASE_RAW`、`RELEASE_RUN_LOCK` 把运行目录和锁放进临时目录。
 
 ## 失败了怎么续跑
 

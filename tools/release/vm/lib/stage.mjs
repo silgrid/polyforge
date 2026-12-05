@@ -29,6 +29,8 @@
 // V/site/build.mjs (--mac-envelope: this upload's mac envelope, else the mirror's live one; --android-envelope likewise
 // when there is one) and every file it writes but SHA256SUMS joins the upload as site/<path> (replaced last). One
 // process, one signing: the page and install-mac.sh pin the very envelope that goes up with them (PUB's two passes).
+// A site file pf-channel published (the mirror's ledger) that this build no longer writes is removed: PROMOTE.json
+// remove [site/<path>], plan.json site.remove [<path>] (b8, dev.31; managedSite below).
 // Output DIR: upload/PROMOTE.json + upload/files/<root-relative path>, payloads/, plan.json.
 //
 // site (home page only; replaces PUBREL's site-only.sh): no key, no signing, no envelope, no index. The page is built
@@ -36,8 +38,10 @@
 // every built file is compared with the mirror's live site/<path> and only the changed and new ones are uploaded. The
 // run's version is the live index's (pf-channel needs one; site files carry none and promote checks no version for
 // them). plan.json: {run, channel, version, siteOnly: true, noop, pointers: {site/<path>: sha256}, files: {},
-// site: {changed, added, unchanged, liveOnly}} (liveOnly: live files the build no longer writes, never deleted here).
-// Nothing changed: plan.json with noop true and no upload/ (pf-channel refuses an empty run).
+// site: {changed, added, unchanged, remove, liveOnly}}: of the live files the build no longer writes, remove are the
+// ones pf-channel published (deleted by this run: PROMOTE.json remove), liveOnly the others (the provisioned
+// placeholder, a hand-placed file: never deleted). Nothing changed and nothing to remove: plan.json with noop true and no
+// upload/ (pf-channel refuses an empty run).
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -93,6 +97,26 @@ export function ledgerRows(root) {
     if (c.length !== 7) fail(`malformed ledger line: ${l}`);
     return { path: c[0], sha256: c[1], kind: c[2], version: c[3], published: c[4], pruned: c[5], run: c[6] };
   });
+}
+
+// managedSite(ROOT): the site files pf-channel published and still serves in a pf-channel root (the mirror): the last
+// ledger.tsv row of the path is a write (pruned '-') and the file on disk has that row's sha256, as {path under site/:
+// sha256}. Only these may be removed when a page build stops writing them; pf-channel checks the same again.
+function managedSite(root) {
+  let text;
+  try { text = readFileSync(join(root, 'ledger.tsv'), 'utf8'); } catch { return {}; }
+  const last = {};
+  for (const line of text.split('\n')) {
+    if (!line || line.startsWith('#')) continue;
+    const [path, sha, , , , pruned] = line.split('\t');
+    if (path.startsWith('site/')) last[path] = pruned === '-' ? sha : null;
+  }
+  const out = {};
+  for (const [path, sha] of Object.entries(last)) {
+    const full = join(root, path);
+    if (sha && existsSync(full) && sha256File(full) === sha) out[path.slice('site/'.length)] = sha;
+  }
+  return out;
 }
 
 function listFiles(dir) {
@@ -372,6 +396,8 @@ async function build(args) {
   }
   upload[`${c}/index.json`] = { bytes: envelopes[`${c}/index.json`] };
   for (const item of siteFiles) upload[`site/${item.path}`] = { source: item.file };
+  // A page build: the published site files it no longer writes go (managedSite).
+  const remove = o['site-builder'] ? Object.keys(managedSite(o.mirror)).filter(path => !(`site/${path}` in upload)).sort() : [];
 
   mkdirSync(join(o.out, 'payloads'), { recursive: true });
   const items = [];
@@ -388,10 +414,12 @@ async function build(args) {
     const series = relative(c, dirname(rel)).replaceAll('/', '-') || channel;
     writeFileSync(join(o.out, 'payloads', `${series}-${basename(rel)}`), bytes, { flag: 'wx' });
   }
-  writeFileSync(join(o.out, 'upload', 'PROMOTE.json'), JSON.stringify({ schema: 1, run: o.run, channel, version, items }, null, 1) + '\n');
+  writeFileSync(join(o.out, 'upload', 'PROMOTE.json'), JSON.stringify({ schema: 1, run: o.run, channel, version, items,
+    ...(remove.length && { remove: remove.map(path => `site/${path}`) }) }, null, 1) + '\n');
   const pointers = Object.fromEntries(items.filter(i => /(\/manifest\.json|\/index\.json)$/.test(i.path) || i.path.startsWith('site/')).map(i => [i.path, i.sha256]));
   const files = Object.fromEntries(items.filter(i => !(i.path in pointers)).map(i => [i.path, { sha256: i.sha256, size: i.size }]));
-  writeFileSync(join(o.out, 'plan.json'), JSON.stringify({ run: o.run, channel, version, keyId, published, live, retained, pointers, files }, null, 1) + '\n');
+  writeFileSync(join(o.out, 'plan.json'), JSON.stringify({ run: o.run, channel, version, keyId, published, live, retained, pointers, files,
+    ...(o['site-builder'] && { site: { remove } }) }, null, 1) + '\n');
   process.stdout.write(`staged ${items.length} file(s) for ${channel} ${version} (run ${o.run}, key ${keyId})\n`);
 }
 
@@ -425,7 +453,9 @@ async function site(args) {
   if (!Object.keys(built).length) fail('site builder wrote nothing');
   const liveDir = join(o.mirror, 'site');
   const live = Object.fromEntries(listFiles(liveDir).map(full => [relative(liveDir, full), full]));
-  const report = { changed: [], added: [], unchanged: [], liveOnly: Object.keys(live).filter(p => !(p in built)).sort() };
+  const managed = managedSite(o.mirror);
+  const gone = Object.keys(live).filter(p => !(p in built)).sort();
+  const report = { changed: [], added: [], unchanged: [], remove: gone.filter(p => p in managed), liveOnly: gone.filter(p => !(p in managed)) };
   for (const path of Object.keys(built).sort()) {
     if (!(path in live)) report.added.push(path);
     else if (sha256File(live[path]) !== sha256(built[path])) report.changed.push(path);
@@ -433,19 +463,22 @@ async function site(args) {
   }
   const send = [...report.changed, ...report.added].sort();
   const items = send.map(path => ({ path: `site/${path}`, sha256: sha256(built[path]), size: built[path].length }));
+  const noop = !items.length && !report.remove.length;
   mkdirSync(o.out, { recursive: true });
-  if (items.length) {
+  if (!noop) {
+    mkdirSync(join(o.out, 'upload'), { recursive: true });
     for (const path of send) {
       const dest = join(o.out, 'upload', 'files', 'site', path);
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, built[path], { flag: 'wx', mode: 0o644 });
     }
-    writeFileSync(join(o.out, 'upload', 'PROMOTE.json'), JSON.stringify({ schema: 1, run: o.run, channel: o.channel, version, items }, null, 1) + '\n');
+    writeFileSync(join(o.out, 'upload', 'PROMOTE.json'), JSON.stringify({ schema: 1, run: o.run, channel: o.channel, version, items,
+      ...(report.remove.length && { remove: report.remove.map(path => `site/${path}`) }) }, null, 1) + '\n');
   }
   const pointers = Object.fromEntries(items.map(i => [i.path, i.sha256]));
-  writeFileSync(join(o.out, 'plan.json'), JSON.stringify({ run: o.run, channel: o.channel, version, siteOnly: true, noop: !items.length, pointers, files: {}, site: report }, null, 1) + '\n');
-  process.stdout.write(items.length
-    ? `staged ${items.length} site file(s) for ${o.channel} (run ${o.run}, live index ${version}; ${report.unchanged.length} unchanged)\n`
+  writeFileSync(join(o.out, 'plan.json'), JSON.stringify({ run: o.run, channel: o.channel, version, siteOnly: true, noop, pointers, files: {}, site: report }, null, 1) + '\n');
+  process.stdout.write(!noop
+    ? `staged ${items.length} site file(s) and ${report.remove.length} removal(s) for ${o.channel} (run ${o.run}, live index ${version}; ${report.unchanged.length} unchanged)\n`
     : `site unchanged: ${report.unchanged.length} file(s) identical to the live site (${o.channel}, live index ${version})\n`);
 }
 
