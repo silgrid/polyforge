@@ -32,6 +32,10 @@ const MUTANTS: readonly Mutant[] = [
   { id: 'sleep-trim-js', file: 'wait.ts', from: '  cmd = gotext.trimSpace(cmd);\n  if (!cmd.startsWith', to: '  cmd = cmd.trim();\n  if (!cmd.startsWith' },
   { id: 'reset-keeps-verdicts', file: 'contract.ts', from: '    this.#endedMax = 0;\n    this.verdicts.drain();', to: '    this.#endedMax = 0;' },
   { id: 'fill-keeps-negative', file: 'defaults.ts', from: '(v !== undefined && v > 0 ? v : def)', to: '(v !== undefined && v !== 0 ? v : def)' },
+  // the transient backoff is capped (moved from driver/state with the ladder, G9FIX)
+  { id: 'backoff-uncapped', file: 'failover.ts', from: 'return Math.min(d, TransientBackoffMax);', to: 'return d;' },
+  // the third transient death in a row switches, not the fourth (G9FIX)
+  { id: 'switch-one-late', file: 'failover.ts', from: 'if (streak + 1 >= TransientSwitchStreak && hasNext)', to: 'if (streak >= TransientSwitchStreak && hasNext)' },
 ];
 
 const pkg = fileURLToPath(new URL('../../', import.meta.url));

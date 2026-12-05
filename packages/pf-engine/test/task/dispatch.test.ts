@@ -21,8 +21,9 @@ import { isStepEnvPfName } from '../../src/runtime/proc/stepenv.ts';
 import { claudeIsolationArgs, claudeIsolationEnv, claudeToolArgs } from '../../src/runtime/spawn/index.ts';
 import { TokenRegistry } from '../../src/token/index.ts';
 import {
-  ExecRunner, StuckError, TaskClaudeTools, TaskPiTools, resolveBin, type ExecRunnerOptions, type RunSpec,
+  ExecRunner, RunFailure, StuckError, TaskClaudeTools, TaskPiTools, resolveBin, type ExecRunnerOptions, type RunExitFacts, type RunSpec,
 } from '../../src/task/index.ts';
+import { classifyExitFacts } from '../../src/driver/loop/index.ts';
 import { sleep, tempDir, type TestContext } from './helpers.ts';
 
 const opts = { timeout: 60_000 };
@@ -103,6 +104,32 @@ test('TestExecRunnerNoUsageAndFailure', opts, async (t) => {
   // a candidate whose harness reports no usage never starts
   out = await r.run(never, { ...await piSpec(t, 100), candidate: { harness: 'codex', model: 'm', effort: '' } });
   assert.equal(out.err?.message, 'candidate codex:m cannot report token usage, so a task cannot start on it');
+});
+
+// G9FIX: a failed run carries the class the step's own classifier gives the same exit facts — the manager walks the
+// candidates by it (a transient class retries the same candidate, anything else moves on).
+test('a failed run is classified by the step classifier the station binds: 503/429 transient, an unknown model model-class', opts, async (t) => {
+  const classify = (rules: { transient: RegExp[] | null; model: RegExp[] | null } | null) =>
+    (f: RunExitFacts): string => classifyExitFacts(f, rules);
+  const cases: [body: string, cause: string][] = [
+    ['cat >/dev/null\necho \'503 {"error":"Service Temporarily Unavailable"}\' >&2\nexit 1\n', 'upstream_transient'],
+    ['cat >/dev/null\necho \'429 Too Many Requests\' >&2\nexit 1\n', 'rate_limited'],
+    ['cat >/dev/null\necho \'unknown model prov/xyz\' >&2\nexit 1\n', 'exit_model_class'],
+    ['cat >/dev/null\necho boom >&2\nexit 3\n', 'exit_other'],
+  ];
+  for (const [body, cause] of cases) {
+    const r = await fakePi(t, body, { classify: classify(null) });
+    const out = await r.run(never, await piSpec(t, 100));
+    assert.ok(out.err instanceof RunFailure, `${cause}: ${String(out.err)}`);
+    assert.equal((out.err as RunFailure).failureCause, cause, body);
+  }
+  // the Host's added transient pattern classifies like a step's
+  const r = await fakePi(t, 'cat >/dev/null\necho \'gateway hiccup E777\' >&2\nexit 1\n', { classify: classify({ transient: [/E777/], model: null }) });
+  const out = await r.run(never, await piSpec(t, 100));
+  assert.equal((out.err as RunFailure).failureCause, 'upstream_transient');
+  // no classifier bound: the failure is unclassified (the manager moves on)
+  const bare = await fakePi(t, 'cat >/dev/null\necho \'503 Service Temporarily Unavailable\' >&2\nexit 1\n');
+  assert.equal(((await bare.run(never, await piSpec(t, 100))).err as RunFailure).failureCause, '');
 });
 
 test('TestExecRunnerHarnessToolAllowlist', opts, async () => {

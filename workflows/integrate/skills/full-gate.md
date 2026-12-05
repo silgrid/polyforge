@@ -137,15 +137,15 @@ through the registration below.
      `pf-audit-param-invalid`: the `audit` parameter's value is neither `on` nor `off` —
      hand off `blocked` at once, no retry (the owner fixes
      `steps.<project>.full-gate.params.audit` or the override; the summary names the
-     value). Otherwise: wait one
-     minute and run the gate line again, at most twice more; still 2 → hand off `blocked`,
+     value). Otherwise: run the
+     gate line again at once, at most twice more; still 2 → hand off `blocked`,
      the command's `summary` and the last gate log's tail (`logs`) in the body. No question
      to the owner: an environment problem is fixed on the machine, and the owner's message
      or `pf resume` gates the same pins again.
    - **3** — every repo passed but a green tag was not written (`details.repos.<repo>
      .tag_error`): hand off `blocked`, naming the repo and the error; the next run of this
      step gates again (the gate finds the tag or writes it).
-4. **Write the decision file before every hand-off** —
+4. **Write the decision file before every `done` or `fail` hand-off** —
    `artifacts/integrate/gate-decision.json`, the gate's outcome for the revert and close
    steps (they read it, never your body):
 
@@ -153,7 +153,9 @@ through the registration below.
    {"round": <$PF_ROUND, a number>, "result": "green|red|empty", "reverts": ["<wi>"], "reruns": <n>}
    ```
 
-   `reverts` is non-empty only on the owner's revert.
+   `reverts` is non-empty only on the owner's revert. A `blocked` hand-off (exit 2 or 3) writes no decision:
+   the gate decided nothing, so leave the file as it stands (an earlier round's owner
+   reverts in it stay for the revert step's check); the next run of this step decides.
 5. **Register the tickets and hand off** — when `result` is `red` and you wrote
    `artifacts/integrate/full-gate-records.json`, run this line as written, from the
    capsule root:

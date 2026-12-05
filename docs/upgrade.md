@@ -2441,3 +2441,31 @@ A rollback to dev.29 needs nothing: the older server ignores the
 `pf-last-full-gc` files, its janitor goes back to `git gc --auto` and it
 keeps every new snapshot again; snapshots already removed do not come
 back.
+
+## v0.3.0, a model that keeps failing temporarily is switched; a `stack=none` close runs its commands (polyforge#286, dev.30)
+
+Two behaviour changes a running work item may meet after the upgrade
+(owner rulings of 2026-12-05). No SQL, no config key and no on-disk shape
+changes.
+
+- **Three temporary failures in a row switch the model.** A step whose
+  dispatch dies of a rate limit or an unavailable upstream still retries
+  the same model after 1 s, then 2 s; the third such death in a row on one
+  model now switches to the step's next candidate at once, in a new
+  conversation whose prompt names the switch (`switch_model`,
+  `candidate_switched` in the event log). The backoff starts over on the
+  new model, and the last candidate keeps retrying, its backoff doubling to
+  at most 3 min, as every transient did before. A one-shot task — the
+  pre-submit analysis — follows the same rule: it no longer moves on at the
+  first temporary failure, and on its last candidate it backs off until its
+  wall budget ends; an analysis capped that way is re-queued once.
+  Model-class failures and stuck verdicts still move on at once.
+- **A repository pinning `stack=none` closes its build without asking.**
+  Its conf declares no analyzer, so the conf's own commands are its whole
+  selection: the develop build close runs and judges them like a light
+  selection instead of recording `incomplete` and stopping at the owner.
+  An unpinned repository with no analyzer still stops.
+
+Rolling back to dev.29 needs no step of its own: dev.29 reads every state
+dev.30 wrote, and a step dev.30 switched continues on its new model under
+dev.29's rule (a transient failure retried on that model, never switched).
