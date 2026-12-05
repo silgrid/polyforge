@@ -541,6 +541,56 @@ of a workspace (`<drafts>/<id>/rev/<n>/ws/.polyforge/workflows/<lane>/`), so
 and publishing it writes the reviewed files to the workspace's
 `.polyforge/workflows/<lane>/`.
 
+## Publishing and installing a workflow
+
+A workspace's user lane runs only on the hosts that map that workspace.
+To share a lane with a team, publish it to AIHub's workflow registry: a
+**public workflow** has a name that is global across the AIHub (the lane
+name rule, never a built-in lane's name), versions that never change once
+published, and an original publisher — only that user adds versions;
+anyone else clones it into a workflow of their own. The built-in lanes
+are not in the registry: they ship with the host Bundle, and a host runs
+its own.
+
+```
+pf workflows publish .polyforge/workflows/apidocs              # the first version: apidocs@v1
+pf workflows publish .polyforge/workflows/apidocs --base v1    # the next one, reviewed against v1
+pf workflows clone develop --as my-develop --out .polyforge/workflows
+pf workflows clone apidocs@v1 --as my-apidocs --out .polyforge/workflows
+pf workflows install apidocs --project P                       # or apidocs@v2: install, upgrade, move
+pf workflows --project P                                       # the project's installs, newer versions
+```
+
+- **Publish** judges the lane the way a claiming host will — the loader
+  over the host's built-in shared tree (`_shared` never travels: a public
+  lane's definitions, fragments and scripts fall back on the claiming
+  host's Bundle), then `pf workflows check` — and prints the whole diff
+  against the newest version and the review list before it uploads.
+  The public name is the lane's name. A new version names the newest
+  version it was reviewed against (`--base v<N>`); a stale one is
+  refused, so two publishers never overwrite each other unseen.
+- **Clone** derives a new workflow from a built-in lane of the host
+  (its Bundle) or a public version (a deleted workflow's too, to take
+  over its maintenance): the files land as `<dir>/<new-name>/` with
+  their `name` changed, and clone prints the `publish` that creates the
+  new name with its derivation record (`--derived-from`). Nothing is
+  written to AIHub until that publish.
+- **Install** makes one version choosable by a project's new work items;
+  a work item pins the version when it binds its lane and keeps it from
+  its first claim on, so the host that claims it — any host — fetches
+  exactly that version by its content hash. Installing a newer version
+  is the upgrade: it re-pins the project's work items that were never
+  claimed (`--no-repin` keeps them), and nothing upgrades on its own.
+  **Uninstall** takes the choice away; pinned work items keep running.
+- **Delete** (the publisher or an admin) retires a workflow for good: no
+  new install or pin, the name never reused, every version still
+  readable so a pinned work item still runs.
+
+Clone and install judge the version on the host they run on and refuse
+access looser than the default unless it is confirmed (`--yes`). The
+commands' flags, documents and refusals are the [commands
+reference](reference/commands.md#pf-workflows-publishcloneinstalluninstalldelete--the-aihub-workflow-registry)'s.
+
 ## Sedimenting a flow into a bundle
 
 When the same flow is walked repeatedly — the same kind of request,
