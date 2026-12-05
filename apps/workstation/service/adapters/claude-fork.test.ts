@@ -60,7 +60,7 @@ async function setup(t: TestContext, resume = false) {
       await copyFile(executableFixture, executable);
       await chmod(executable, 0o700);
       const { promise, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-      const runtime = await claude.start({ ...destination, cwd, onEvent() {}, onExit });
+      const runtime = await claude.start({ ...destination, cwd, access: undefined, onEvent() {}, onExit });
       runtime.close();
       assert.equal(await promise, undefined);
       return parse(await readFile(log)).find(row => row.kind === 'launch');

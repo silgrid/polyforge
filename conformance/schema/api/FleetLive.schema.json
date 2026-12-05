@@ -1,0 +1,39 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/FleetLive.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "admin_view": {
+      "type": "boolean"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "drop_after_seconds": {
+      "type": "integer"
+    },
+    "machines": {
+      "items": {
+        "$ref": "FleetLiveMachine.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "mine": {
+      "type": "string"
+    },
+    "stale_after_seconds": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "admin_view",
+    "as_of",
+    "drop_after_seconds",
+    "machines",
+    "stale_after_seconds"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.FleetLive",
+  "type": "object"
+}

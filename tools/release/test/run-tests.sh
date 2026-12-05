@@ -298,13 +298,16 @@ for m in bundle app image full; do
   case $m in
     bundle) ok 'stage（dry-run，bundle）：只有 Bundle 信封，不发 APK' bash -c '[[ $1 == *"bundle-envelope ×2"* && $1 != *"mac-app"* && $1 == *"不发客户端"* ]]' _ "$SD" ;;
     app) ok 'stage（dry-run，app）：mac-app 与 APK，没有 Bundle 信封' bash -c '[[ $1 == *"mac-app"* && $1 != *"bundle-envelope"* && $1 == *"android.json"* ]]' _ "$SD" ;;
-    image) ok 'stage（dry-run，image）：base、installer、mac-app，带 stage0 与 security' bash -c '[[ $1 == *"base、deps"*"installer"* && $1 == *"mac-app"* && $1 == *"stage0 2、security false"* && $1 == *"不发客户端"* ]]' _ "$SD" ;;
-    full) ok 'stage（dry-run，full）：全部' bash -c '[[ $1 == *"bundle-envelope ×2"*"base、deps"*"mac-app"* && $1 == *"android.json"* ]]' _ "$SD" ;;
+    image) ok 'stage（dry-run，image）：base ×2（amd64、arm64）、installer、mac-app，带 stage0 与 security' bash -c '[[ $1 == *"base ×2（amd64、arm64）、deps"*"installer"* && $1 == *"mac-app"* && $1 == *"stage0 2、security false"* && $1 == *"不发客户端"* ]]' _ "$SD" ;;
+    full) ok 'stage（dry-run，full）：全部' bash -c '[[ $1 == *"bundle-envelope ×2"*"base ×2（amd64、arm64）、deps"*"mac-app"* && $1 == *"android.json"* ]]' _ "$SD" ;;
   esac
 done
 ok 'stage：base 信封不再有 seedBundle，有 stage0 与 security；installer、mac 也有' bash -c '
   ! grep -q "seedBundle: \$" "$1" && grep -q "stage0: \$s0, security: \$sec" "$1" && grep -q "base: (\$m\[0\].base + {stage0: \$s0})" "$1" &&
   grep -q "stage0: (\$b\[0\].stage0 // 1), security: \$sec" "$1"' _ "$LIB/steps/stage.sh"
+ok 'stage（MACSPLIT）：两个 base 条目各写 arch，arm64 的来自 W/host 的 arm64 导出；mac-app 的镜像字段来自 W/mac-base.json' bash -c '
+  grep -q "kind: \"base\", arch: \"amd64\"" "$1" && grep -q "kind: \"base\", arch: \"arm64\"" "$1" &&
+  grep -q "arm=\$W/host/polyforge-base-\$VERSION-arm64\$" "$1" && grep -q "\$arm.tar.zst" "$1" && grep -q "macbase=\$W/mac-base.json" "$1" && ! grep -q "kiri-base" "$1"' _ "$LIB/steps/stage.sh"
 SB=$(DRY=1 MODE=bundle DIST_CHANNEL=dev W=/w L=/l VERSION=0.3.0-dev.27 TAG=dev27 PFX=x FULL_IMAGE_amd64=img:seedless bash "$LIB/steps/smoke-bundle.sh" 2>&1)
 ok 'smoke-bundle（dry-run）：M 镜像带 --seed-version，真实信封、真 dev key id、本地频道副本' bash -c '
   [[ $1 == *"msmoke.py channel-upgrade"*"--image $2"*"--release /w/bundle/amd64"*"--key-id $3"*"--version 0.3.0-dev.27 --seed-version $4"* ]]' _ "$SB" "$M_IMAGE_amd64" "$DEV_KEY_ID" "$M_VERSION"
@@ -413,15 +416,28 @@ ok 'verify（dry-run）：本机 Kiri 冒烟 test:local 在自己的源码副本
   [[ $1 == *"run-desktop-smoke.sh source /w/source/apps/client /w/local test:local) > /l/verify/test-local.log"* ]]' _ "$VF"
 ok 'verify（dry-run）：test:local 在只有 lo 的网络命名空间里跑（固定端口 30143）' bash -c '
   [[ $1 == *"flock $2 unshare -n sh -c "*" netns bash "*"run-desktop-smoke.sh source /w/source/apps/client /w/local test:local)"* ]]' _ "$VF" "$HEAVY_LOCK"
-MC=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/mac.sh" 2>&1)
-ok 'mac（dry-run）：export-base 以本版本为 VERSION，PF_KIRI_BASE_DIR，没有 seed 与 feed 残留' bash -c '
-  [[ $1 == *"export-base.mjs polyforge-workstation-kiri:286-dev26-arm64 0.3.0-dev.26 /w/kiri-base"* && $1 == *"PF_KIRI_BASE_DIR=/w/kiri-base"* &&
+MC=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l DIST_CHANNEL=dev bash "$LIB/steps/mac.sh" 2>&1)
+ok 'mac（dry-run）：应用不带镜像（MACSPLIT：没有 export-base、PF_KIRI_BASE_DIR），PF_APP_RELEASE 是本版本，配对的 arm64 base 是本次的导出，没有 seed 与 feed 残留' bash -c '
+  [[ $1 != *export-base.mjs* && $1 != *PF_KIRI_BASE_DIR* && $1 != *kiri-base* && $1 == *"PF_APP_RELEASE=0.3.0-dev.26"* &&
+     $1 == *"W/mac-base.json ← W/host/polyforge-base-0.3.0-dev.26-arm64.json"* &&
+     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.26"* &&
      $1 != *PF_KIRI_UPDATE_CONFIG* && $1 != *PF_CLIENT_UPDATE_FEED_URL* && $1 != *export-seed* && $1 != *PF_KIRI_SEED_DIR* &&
-     $1 != *rollback-to-previous* && $1 == *"Polyforge-0.3.0-dev.26-arm64.zip"* && $1 == *"存档 "*"/image/0.3.0-dev.26/arm64"* ]]' _ "$MC"
-MA=$(DRY=1 MODE=app VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W=/w L=/l FULL_VERSION=0.3.0-dev.27 FULL_IMAGE_arm64=img:27 bash "$LIB/steps/mac.sh" 2>&1)
-ok 'mac（dry-run，app）：不 export，用上次镜像发布的存档（硬链接，跨文件系统则复制），base.json 改为本版本，PF_KIRI_BASE_DIR' bash -c '
-  [[ $1 != *export-base.mjs* && $1 == *"link_into $2/image/0.3.0-dev.27/arm64/base.tar.zst /w/kiri-base/base.tar.zst"* &&
-     $1 == *"version 改为 0.3.0-dev.29"* && $1 == *"PF_KIRI_BASE_DIR=/w/kiri-base"* && $1 == *"verify-mac.py /w img:27 "* ]]' _ "$MA" "$ARTIFACTS"
+     $1 != *rollback-to-previous* && $1 == *"Polyforge-0.3.0-dev.26-arm64.zip"* && $1 != *"/image/0.3.0-dev.26/arm64"* ]]' _ "$MC"
+MA=$(DRY=1 MODE=app VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W=/w L=/l DIST_CHANNEL=dev FULL_VERSION=0.3.0-dev.27 FULL_IMAGE_arm64=img:27 bash "$LIB/steps/mac.sh" 2>&1)
+ok 'mac（dry-run，app）：不 export、不用镜像存档，配对的 arm64 base 是频道上线的 base/arm64（验签）' bash -c '
+  [[ $1 != *export-base.mjs* && $1 != *link_into* && $1 != *"/image/0.3.0-dev.27/arm64"* && $1 != *PF_KIRI_BASE_DIR* &&
+     $1 == *"W/mac-base.json ← 频道 dev 上线的 base/arm64"* && $1 == *"PF_APP_RELEASE=0.3.0-dev.29"* &&
+     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.29"* ]]' _ "$MA"
+# live_mac_base (an app run's base, MACSPLIT): the mirror's live base/arm64 pointer, verified
+LB=$T/lb-root/dl/channels/dev/base/arm64
+mkdir -p "$LB"
+jq -cn '{schema: 2, kind: "base", channel: "dev", version: "0.3.0-dev.30", published: "2026-12-05T00:00:00Z", platform: "linux/arm64",
+  level: 1, stage0: 2, imageId: "sha256:\("a" * 64)", file: "polyforge-base-0.3.0-dev.30-arm64.tar.zst", size: 1, sha256: ("b" * 64)}' > "$T/lb-payload.json"
+node "$APPS/workstation/channel/envelope.mjs" sign --name dev "$T/lb-payload.json" "$LB/manifest.json" < "$T/test-private.pem" > /dev/null
+eq 'live_mac_base：验签后给出 version、level、imageId、stage0' "{\"version\":\"0.3.0-dev.30\",\"level\":1,\"imageId\":\"sha256:$(printf 'a%.0s' {1..64})\",\"stage0\":2}" \
+  bash -c '. "$1"; P=$APPS PUBKEY=$3 DEV_KEY_ID=$(key_id "$3" dev); live_mac_base "$2" dev' _ "$LIB/common.sh" "$T/lb-root" "$T/test-public.pem"
+no 'live_mac_base：换了公钥 → 拒绝' bash -c '. "$1"; P=$APPS PUBKEY=$3 DEV_KEY_ID=$(key_id "$3" other); live_mac_base "$2" dev' _ "$LIB/common.sh" "$T/lb-root" "$T/test-public.pem"
+no 'live_mac_base：频道还没有 arm64 base → 拒绝' bash -c '. "$1"; P=$APPS PUBKEY=$3 DEV_KEY_ID=$(key_id "$3" dev); live_mac_base "$2" stable' _ "$LIB/common.sh" "$T/lb-root" "$T/test-public.pem"
 PK=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l DIST_CHANNEL=dev DIST_KEY_NAME=dev PUBLISHED=2026-12-02T00:00:00Z \
   bash "$LIB/steps/package.sh" 2>&1)
 ok 'package（dry-run）：新 CLI（--published、--requires-base 1、--key-name dev、--expect-key-id），私钥只走 stdin，没有老格式与 W/release' bash -c '
@@ -433,6 +449,9 @@ ok 'images（dry-run）：FROM B（L3）的 OCI 布局（按 digest），无种�
      $1 != *"build-context bundle="* && $1 != *PF_ARTIFACT_* && $1 == *"--build-arg PF_IMAGE_VERSION=0.3.0-dev.26 --build-arg PF_BASE_LEVEL=3"* &&
      $1 == *"env TMPDIR=/w/tmp bash /w/source/apps/workstation/kiri/base/test-in-image.sh polyforge-workstation-kiri:286-dev26-amd64 --host >"* && $1 != *"--key-id"* &&
      $1 != *PF_CHANNEL_KEY_ID* && $1 == *"polyforge-base-0.3.0-dev.26-amd64.tar.zst"* && $1 == *"docker buildx rm pf286-dev26-builder"* ]]' _ "$IM"
+ok 'images（dry-run，MACSPLIT）：arm64 也导出为频道文件（export-base：docker image save 按 ID + zstd，Node 解压核对）→ W/host 的 arm64 tar.zst 与描述' bash -c '
+  [[ $1 == *"export-base.mjs "*" 0.3.0-dev.26 /w/host-arm64) > /l/images-export-arm64.log"* && $1 == *"polyforge-base-0.3.0-dev.26-arm64.tar.zst"* &&
+     $1 == *"polyforge-base-0.3.0-dev.26-arm64.json"* && $1 == *manifestDigest* ]]' _ "$IM"
 IN=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/installer.sh" 2>&1)
 ok 'installer（dry-run）：package-installer.sh --base --caddy --caddy-source --channel' bash -c '
   [[ $1 == *"package-installer.sh v0.3.0-dev.26 /w/installer --base /w/host/polyforge-base-0.3.0-dev.26-amd64.tar.zst --caddy /w/caddy/"*"--caddy-source $2 --channel /w/channel-config/channel.json"* ]]' _ "$IN" "$CADDY_SOURCE"
@@ -814,13 +833,14 @@ ok 'android-smoke（dry-run）：本次 Bundle 的 station/web 组件、自己�
   [[ $1 == *"unzip -q -o /w/bundle/amd64/components/station.zip -d /w/android-smoke"* &&
      $1 == *"timeout -k 30 600 python3 -I "*"android-smoke.py run --apk /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk --release-apk $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --station /w/android-smoke/station --web /w/android-smoke/web --work /w/android-smoke --prefix pf286-smoke-redroid-dev26 --deadline "* ]]' _ "$ASM" "$AA"
 KAD=$(env RELEASE_ARTIFACTS="$AA" DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/knob-audit.sh" 2>&1)
-ok 'knob-audit（dry-run）：清单扫冻结快照，镜像（inspect + 发布的 tar + Mac base）、安装包、start.mjs、JS 包、APK 都查' bash -c '
+ok 'knob-audit（dry-run）：清单扫冻结快照，镜像（inspect + 发布的两个 tar：Linux 与 Mac 的 base/arm64）、安装包、start.mjs、JS 包、APK 都查' bash -c '
   for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/client workstation=/w/source/apps/workstation site=/w/source/apps/site" \
     "packages=/w/source/packages" "/w/bundle/arm64/components/pf.zip" \
     "image-inspect --registry $2/knobs.tsv --label" "image-tar --registry $2/knobs.tsv --label Linux" "/w/host/polyforge-base-0.3.0-dev.26-amd64.tar.zst" \
-    "Polyforge.app/Contents/Resources/kiri/base/base.tar.zst" "/w/knob-audit/installer/polyforge-host-installer/compose.linux.yaml" \
+    "/w/host/polyforge-base-0.3.0-dev.26-arm64.tar.zst" "/w/knob-audit/installer/polyforge-host-installer/compose.linux.yaml" \
     "--own workstation/install-workstation.sh" "/w/knob-audit/mac/start.mjs" "/w/bundle/arm64/components/web.zip" "/w/mac-verify-asar/out" \
-    "apk --registry $2/knobs.tsv $3/android/0.3.0-dev.26/"; do [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done' _ "$KAD" "$LIB" "$AA"
+    "apk --registry $2/knobs.tsv $3/android/0.3.0-dev.26/"; do [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
+  [[ $1 != *"kiri/base/base.tar.zst"* ]] || { echo "还在从 Mac 包里取 base.tar.zst（MACSPLIT 后应用不带镜像）"; exit 1; }' _ "$KAD" "$LIB" "$AA"
 # A real knob-audit run (bundle) on a frozen snapshot of its own: the TS pf's packages/ are product sources too, and the
 # Bundle's pf component (bin/pf, one node script without an extension) is shipped JS like web and station.
 KW=$T/knob-run
@@ -951,13 +971,14 @@ ok 'gates（dry-run，full）：自测 → 扫描（缓存、白名单、key id�
   for want in "secret-scan.py --self-test" "secret-scan.py --cache $3/scan-cache --allow $2/gates/secret-allow.tsv --expect-key-id $4 --jobs" \
     "< $5 >> /w/gates/gate1-scan.log" "envelopes.mjs /w/source/apps/workstation/channel/envelope.mjs" \
     "--linux-image /w/channel/upload/files/dl/channels/dev/base/amd64/polyforge-base-0.3.0-dev.28-amd64.tar.zst" \
+    "--mac-image /w/channel/upload/files/dl/channels/dev/base/arm64/polyforge-base-0.3.0-dev.28-arm64.tar.zst" \
     "--mac-zip /w/channel/upload/files/dl/channels/dev/mac/Polyforge-0.3.0-dev.28-arm64.zip" "--install-mac /w/channel/upload/files/site/install-mac.sh" \
     "--stage0 2" "check_apk_hooks.py --owner" "vm-check.sh" "门 3 测试开关" "门 6 无种子镜像"; do
     [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
   [[ $1 != *PRIVATE* ]]' _ "$GD" "$LIB" "$STATE_DIR" "$(key_id "$PUBKEY" dev)" "$KEY"
 GDB=$(DRY=1 MODE=bundle VERSION=0.3.0-dev.28 TAG=dev28 PFX=pf286-dev28- W=/w L=/l DIST_CHANNEL=dev DIST_KEY_NAME=dev bash "$LIB/steps/gates.sh" 2>&1)
 ok 'gates（dry-run，dev2 冻结）：full 与 bundle 都不再查老格式双发件 W/release/dev2' bash -c '[[ $1 != *"/w/release/dev2/"* && $2 != *"/w/release/dev2/"* ]]' _ "$GD" "$GDB"
-ok 'gates（dry-run，bundle）：没有镜像、Mac 包和 APK 要查' bash -c '[[ $1 != *"--linux-image"* && $1 != *"--mac-zip"* && $1 != *check_apk_hooks* && $1 == *"secret-scan.py --cache"* ]]' _ "$GDB"
+ok 'gates（dry-run，bundle）：没有镜像、Mac 包和 APK 要查' bash -c '[[ $1 != *"--linux-image"* && $1 != *"--mac-image"* && $1 != *"--mac-zip"* && $1 != *check_apk_hooks* && $1 == *"secret-scan.py --cache"* ]]' _ "$GDB"
 # A real gates run on a fake upload: the test channel, a throwaway key pair as the signing key, a stub vm-check.
 GT=$T/gates
 GTM=$GT/mirror/root   # the fake mirror's pf-channel root (common.sh MIRROR_ROOT of GT/release.env)
@@ -1050,6 +1071,29 @@ no 'trust-chain.py：channel.json 是另一把公钥 → 失败' \
   python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --stage0 2 --linux-image "$GT/other.tar.zst"
 no 'trust-chain.py：版本不是本次 → 失败' \
   python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.2 --stage0 2 --linux-image "$GT/good.tar.zst"
+ok 'trust-chain.py：Mac 的主机镜像是频道的 base/arm64 文件（--mac-image，MACSPLIT）→ 0' \
+  python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --stage0 2 --mac-image "$GT/good.tar.zst"
+no 'trust-chain.py：--mac-image 里有 seed → 门 6 失败' \
+  python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --stage0 2 --mac-image "$GT/seed.tar.zst"
+tc_mac_zip() {   # tc_mac_zip OUT KEYPEM [with-base]: a Polyforge.app zip whose app.asar embeds the key and its id (+ kiri/base/)
+  python3 -I - "$@" <<'PY2'
+import base64, hashlib, sys, zipfile
+out, pem = sys.argv[1], open(sys.argv[2]).read()
+spki = base64.b64decode("".join(l for l in pem.splitlines() if not l.startswith("-----")))
+kid = "test-" + hashlib.sha256(spki).hexdigest()[:16]
+with zipfile.ZipFile(out, "w") as z:
+    z.writestr("Polyforge.app/Contents/Resources/app.asar", f"const key = {pem!r}; const id = {kid!r};")
+    z.writestr("Polyforge.app/Contents/Resources/kiri/start.mjs", "")
+    if len(sys.argv) > 3:
+        z.writestr("Polyforge.app/Contents/Resources/kiri/base/base.json", "{}")
+PY2
+}
+tc_mac_zip "$GT/mac.zip" "$GT/keys/public.pem"
+tc_mac_zip "$GT/mac-base.zip" "$GT/keys/public.pem" with-base
+ok 'trust-chain.py：Mac 应用不带镜像，app.asar 只嵌本次公钥 → 0' \
+  python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --stage0 2 --mac-zip "$GT/mac.zip"
+no 'trust-chain.py：Mac 应用里还有 kiri/base（MACSPLIT 后不该带镜像）→ 失败' \
+  python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --stage0 2 --mac-zip "$GT/mac-base.zip"
 
 # ---------------------------------------------------------------- RELFLOW C: keep-going and the pre-freeze checks
 for s in migrate-e2e smoke-local ssh-e2e drill smoke-bundle android-smoke; do ok "keep-going：$s 是可以接着跑的检查步骤" keep_going_step "$s"; done
@@ -1180,6 +1224,25 @@ sed -i 's/检查更新…//; $ a autoUpdater' "$VMS/out/main/index.js"
 VMS_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json" 2>&1)
 VMS_RC=$?
 ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失败，两处一次列出' bash -c '[[ $1 != 0 && $2 == *"检查更新…"* && $2 == *autoUpdater* ]]' _ "$VMS_RC" "$VMS_OUT"
+# verify-mac.py --kiri: the package's Resources/kiri alone (MACSPLIT: no host image in the app; start.mjs, the Kiri
+# runtime and release.json with this release and the app's lowest base level, which the paired arm64 base meets)
+VK=$T/vmk
+mkdir -p "$VK/kiri"
+cp "$APPS/workstation/kiri/start.mjs" "$VK/kiri/start.mjs"
+printf 'kiri archive' > "$VK/kiri/K.tar.gz"
+printf '{"version":"0","archive":"K.tar.gz","sha256":"%s"}\n' "$(sha256sum < "$VK/kiri/K.tar.gz" | cut -c1-64)" > "$VK/kiri/runtime.json"
+VK_MIN=$(node --input-type=module -e 'process.stdout.write(String((await import(process.argv[1])).MIN_BASE_LEVEL))' "$APPS/client/src/main/kiri-pin.mjs")
+printf '{"version":"0.3.0-dev.31","minBaseLevel":%s}\n' "$VK_MIN" > "$VK/kiri/release.json"
+printf '{"version":"0.3.0-dev.31","level":%s,"imageId":"sha256:%s","stage0":2}\n' "$VK_MIN" "$(printf 'a%.0s' {1..64})" > "$VK/mac-base.json"
+ok 'verify-mac.py --kiri：只有 start.mjs、Kiri 运行时与 release.json（本版本、最低 base level = kiri-pin.mjs），配对的 arm64 base 不低于它 → 0' \
+  python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json"
+no 'verify-mac.py --kiri：release.json 的版本不是本次 → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.32 "$VK/mac-base.json"
+printf '{"version":"0.3.0-dev.31","level":%s}\n' "$((VK_MIN - 1))" > "$VK/low-base.json"
+no 'verify-mac.py --kiri：配对的 arm64 base 低于应用要求的最低 base level → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/low-base.json"
+mkdir -p "$VK/kiri/base" && printf '{}' > "$VK/kiri/base/base.json"
+VK_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" 2>&1)
+VK_RC=$?
+ok 'verify-mac.py --kiri：应用里还有 base/（主机镜像）→ 失败并说出来' bash -c '[[ $1 == 1 && $2 == *"FAIL"*"base"* ]]' _ "$VK_RC" "$VK_OUT"
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
 PV=$T/pv
 mkdir -p "$PV/client/src/renderer" "$PV/client/out" "$PV/workstation" "$PV/site" "$PV/android" "$PV/ios"

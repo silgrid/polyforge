@@ -445,9 +445,15 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
   /** A read's document, or undefined on any failure: pf's diagnostics stay private. */
   const orNone = (read: Promise<Data>) => read.catch(() => undefined);
   const docOf = (read: Data | PfRefusal) => read instanceof PfRefusal ? undefined : read;
-  /** A configuration write: its --json document, or undefined on any refusal. */
-  const configWrite = (at: Parameters<typeof writeConfig>[1], input: Parameters<typeof writeConfig>[2]) =>
-    orNone(ready(() => writeConfig(pfCalls, at, input, { timeoutMs: editTimeoutMs })));
+  /**
+   * A configuration write: its --json document, or undefined on any refusal. `signal`: the request's end (requestAborted),
+   * which takes the write out of pf's queue before it starts (nothing written) and ends the request's work.
+   */
+  const configWrite = (at: Parameters<typeof writeConfig>[1], input: Parameters<typeof writeConfig>[2], signal?: AbortSignal) =>
+    ready(() => writeConfig(pfCalls, at, input, { timeoutMs: editTimeoutMs, signal })).catch(error => {
+      if (signal?.aborted && error === signal.reason) throw error;
+      return undefined;
+    });
 
   const listCells = () => orNone(registry(true));
   const writableCell = (cell: { state: string }) => cell.state === 'serving' || cell.state === 'degraded';
@@ -565,7 +571,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
    * Writes one tier's whole candidate list against the list last read (`expected`, null for no row). pf stores no empty
    * tier: an empty list unsets the tier's row (`pf config unset`), so it needs a row to remove.
    */
-  async function writeTier(input: Record<string, unknown>, verify: () => void) {
+  async function writeTier(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
     const { id, expected, candidates } = input;
     const before = expected === null ? null : candidateList(expected);
     const next = candidateList(candidates);
@@ -585,7 +591,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       throw new HttpError(409, '能力档配置已变化，请刷新后重试。');
     }
     const receipt = await configWrite({ host: true, cwd }, next.length ? { set: true, key, value: JSON.stringify(next), expectHash: hash }
-      : { set: false, key, expectHash: hash });
+      : { set: false, key, expectHash: hash }, signal);
     const after = tiersFrom(await list());
     verify();
     // A set reads back the same list; an unset reads back no row.
@@ -596,7 +602,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     return { kind: 'tier' as const, tier: { id, name: id, candidates: next } };
   }
 
-  async function writeCell(input: Record<string, unknown>, verify: () => void) {
+  async function writeCell(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
     const { id, limit, expected } = input;
     if (Object.keys(input).length !== 4 || typeof id !== 'string' || !profilePattern.test(id) ||
         typeof limit !== 'number' || count(limit) === undefined || count(expected) === undefined || limit === expected) {
@@ -615,7 +621,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       throw new HttpError(409, 'AIHub 并发上限已变化，请刷新后重试。');
     }
     const receipt = await configWrite({ profile: id, cwd }, limit === 0 ? { set: false, key: cellLimitKey, expectHash: hash }
-      : { set: true, key: cellLimitKey, value: String(limit), expectHash: hash });
+      : { set: true, key: cellLimitKey, value: String(limit), expectHash: hash }, signal);
     const confirmed = cellsFrom(await listCells())?.find(row => row.id === id);
     verify();
     if (!receipt || !confirmed || confirmed.limit !== limit) {
@@ -624,7 +630,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     return { kind: 'cell-limit' as const, cell: confirmed };
   }
 
-  async function writeCellTimeout(input: Record<string, unknown>, verify: () => void) {
+  async function writeCellTimeout(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
     const { id, key, value, expected } = input;
     const valid = (item: unknown) => item === null || validTimeout(key as CellTimeoutKey, item);
     if (Object.keys(input).length !== 5 || typeof id !== 'string' || !profilePattern.test(id) || !Object.hasOwn(cellTimeoutKeys, key as string) ||
@@ -643,7 +649,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       throw new HttpError(409, 'AIHub 超时设置已变化，请刷新后重试。');
     }
     const receipt = await configWrite({ profile: id, cwd }, value === null ? { set: false, key: timeoutKey, expectHash: hash }
-      : { set: true, key: timeoutKey, value: value as string, expectHash: hash });
+      : { set: true, key: timeoutKey, value: value as string, expectHash: hash }, signal);
     const confirmed = cellTimeout(await orNone(cellConfig(id, true)), timeoutKey);
     verify();
     if (!receipt || confirmed === undefined || !sameDuration(confirmed, value as string | null)) {
@@ -656,7 +662,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
    * 「模型凭据来源」 (owner Q12): `config set model.source shared-default` or `config unset model.source` in the Cell's file,
    * against the file read (`expected`, its hash). It applies once the Host starts again.
    */
-  async function writeCellModelSource(input: Record<string, unknown>, verify: () => void) {
+  async function writeCellModelSource(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
     const { id, source, expected } = input;
     if (Object.keys(input).length !== 4 || typeof id !== 'string' || !profilePattern.test(id) || id === 'default' ||
         (source !== 'shared-default' && source !== null) || (expected !== null && typeof expected !== 'string') || source === expected) {
@@ -669,14 +675,14 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     if (!cell || !writableCell(cell) || !hash || hash === 'absent') throw new HttpError(409, '当前无法修改此 AIHub 配置。');
     if (cellModelSource(config) !== expected) throw new HttpError(409, 'AIHub 模型凭据来源已变化，请刷新后重试。');
     const receipt = await configWrite({ profile: id, cwd }, source === null ? { set: false, key: 'model.source', expectHash: hash }
-      : { set: true, key: 'model.source', value: source, expectHash: hash });
+      : { set: true, key: 'model.source', value: source, expectHash: hash }, signal);
     const confirmed = cellModelSource(await orNone(cellConfig(id, true)));
     verify();
     if (!receipt || confirmed !== source) throw new HttpError(409, '无法确认模型凭据来源已保存，请刷新配置后核对。');
     return { kind: 'cell-model-source' as const, id, source: confirmed };
   }
 
-  async function addCell(input: Record<string, unknown>, verify: () => void) {
+  async function addCell(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
     const { id, server, apiKey } = input;
     const origin = hubOrigin(server);
     if (Object.keys(input).length !== 4 || typeof id !== 'string' || !profilePattern.test(id) || id === 'default' || !origin ||
@@ -689,7 +695,8 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     const capability = await cellAddCapability(registry, cells);
     verify();
     if (!capability.dir) throw new HttpError(503, capability.issue ?? cellConfigUnavailable);
-    if (cells?.some(cell => cell.id === id || (cell.state !== 'removed' && cell.server === `${origin}/`))) {
+    // A removed Cell keeps only its state dir: its name may be added again (pf restores it), its address is free.
+    if (cells?.some(cell => cell.state !== 'removed' && (cell.id === id || cell.server === `${origin}/`))) {
       throw new HttpError(409, '此 AIHub 名称或地址已在注册表中。');
     }
     const file = `cli-${id}.toml`;
@@ -703,7 +710,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     // it; claude runs on ~/.claude for every Cell) — the host's one harness config. With no source pf keeps the Cell's
     // execution plane closed, and `[model] source` is restart-only, so it is set here, at creation.
     const added = await settled(ready(() => pfCalls.local('cell add', { cwd }, cli => cellAdd(cli.hostContext(),
-      { profile: id, server: origin, modelSource: 'shared-default', apiKey }), { timeoutMs: 12_000, secret: apiKey })));
+      { profile: id, server: origin, modelSource: 'shared-default', apiKey }), { timeoutMs: 12_000, secret: apiKey, signal })));
     const receipt = added instanceof PfRefusal ? undefined : record(jsonOf(added.applied));
     const applied = Array.isArray(receipt?.outcomes) && receipt.outcomes.some(entry => {
       const row = record(entry);
@@ -732,7 +739,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
   }
 
   /** Replaces a Cell's AIHub token through the cell rotate-key op (polyforge#289): the token never reaches a detail. */
-  async function rotateKey(input: Record<string, unknown>, verify: () => void) {
+  async function rotateKey(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
     const { id, apiKey } = input;
     if (Object.keys(input).length !== 3 || typeof id !== 'string' || !profilePattern.test(id) ||
         typeof apiKey !== 'string' || apiKey.length < 1 || apiKey.length > 512 || /[^A-Za-z0-9_.~+\/=-]/.test(apiKey)) {
@@ -749,7 +756,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       }
     }
     const result = await settled(ready(() => pfCalls.local('cell rotate-key', { cwd }, cli => cellRotateKey(cli.hostContext(), { profile: id, apiKey }),
-      { timeoutMs: 20_000, secret: apiKey })));
+      { timeoutMs: 20_000, secret: apiKey, signal })));
     verify();
     // DAEMON-410: no daemon answers, so the token could not be verified and nothing was written.
     if (result instanceof PfRefusal) throw new HttpError(pfStatus(result), result.detail, result.code ? { code: result.code } : {});
@@ -761,12 +768,12 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
    * that by stopping the Cell; its state dir stays. The Host refuses one that still holds work (the file is put back);
    * any refusal is passed on as is.
    */
-  async function removeCell(input: Record<string, unknown>, verify: () => void) {
+  async function removeCell(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
     const { id } = input;
     if (Object.keys(input).length !== 2 || typeof id !== 'string' || !profilePattern.test(id)) throw new HttpError(400, 'AIHub 名称无效。');
     if (id === 'default') throw new HttpError(400, '默认 AIHub 不能移除。');
     const result = await settled(ready(() => pfCalls.local('cell remove', { cwd }, cli => cellRemove(cli.hostContext(), { profile: id }),
-      { timeoutMs: 20_000 })));
+      { timeoutMs: 20_000, signal })));
     verify();
     if (result instanceof PfRefusal) throw new HttpError(pfStatus(result), result.detail, { source: 'pf', ...(result.code ? { code: result.code } : {}) });
     const outcomes = record(jsonOf(result.raw))?.outcomes;
@@ -777,7 +784,11 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
 
   let writing = false;
   return {
-    async write(input: Record<string, unknown>, verify: () => void) {
+    /**
+     * One settings write; `signal` (requestAborted): its pf write still waiting in pf's queue when the request ends
+     * leaves it and never runs, and the write rejects with the abort. The shared reads before and after never take it.
+     */
+    async write(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
       if (input.kind !== 'tier' && input.kind !== 'cell-limit' && input.kind !== 'cell-add' && input.kind !== 'cell-timeout' &&
           input.kind !== 'cell-model-source' && input.kind !== 'cell-rotate-key' && input.kind !== 'cell-remove') {
         throw new HttpError(400, '未提供可编辑的设置类型。');
@@ -788,13 +799,13 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
         if (input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-remove') {
           // Even a refused or unconfirmed attempt may have changed the registry: the workspace index reads it again.
           try {
-            return input.kind === 'cell-add' ? await addCell(input, verify) :
-              input.kind === 'cell-rotate-key' ? await rotateKey(input, verify) : await removeCell(input, verify);
+            return input.kind === 'cell-add' ? await addCell(input, verify, signal) :
+              input.kind === 'cell-rotate-key' ? await rotateKey(input, verify, signal) : await removeCell(input, verify, signal);
           } finally { onCellsChanged?.(); }
         }
-        if (input.kind === 'cell-timeout') return await writeCellTimeout(input, verify);
-        if (input.kind === 'cell-model-source') return await writeCellModelSource(input, verify);
-        return await (input.kind === 'tier' ? writeTier(input, verify) : writeCell(input, verify));
+        if (input.kind === 'cell-timeout') return await writeCellTimeout(input, verify, signal);
+        if (input.kind === 'cell-model-source') return await writeCellModelSource(input, verify, signal);
+        return await (input.kind === 'tier' ? writeTier(input, verify, signal) : writeCell(input, verify, signal));
       } finally { writing = false; }
     },
     async read(verify: () => void) {

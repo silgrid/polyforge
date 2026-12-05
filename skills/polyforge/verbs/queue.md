@@ -68,10 +68,12 @@ write and read.
 `--summary` (polyforge#286) reads aihub's summary list (`GET
 /api/v1/work-items/summary`) instead of the full one: the same rows,
 filters, order and limit, each without its ticket body — no `content`,
-`attrs`, `labels`, `comments`, `reporter` or `assignee`. A row keeps `id`,
-`slug`, `seq`, `project`, `goal`, `status`, `priority`, `parent_id`,
-`bundle_name`, `created_at`, `updated_at`, `closed_at`, and when present
-`session_fingerprint`, `landing_lock` and `waiting_for`, plus
+`attrs`, `labels` or `comments`. A row keeps `id`, `slug`, `seq`,
+`project`, `goal`, `status`, `priority`, `parent_id`, `reporter`,
+`assignee` (`null` when none), `bundle_name`, `created_at`, `updated_at`,
+`closed_at`, and when present `session_fingerprint`, `session_machine`,
+`session_started_at`, `landing_lock` and `waiting_for` (`reporter`,
+`assignee` and the two session fields from a dev.31 AIHub on), plus
 `content_facts` `{acceptance, analysis, analysis_unconfirmed}` — what the
 omitted content carries, which the marks below read in its place, so the
 table is the plain one — and `child_count`, the number of work items

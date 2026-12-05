@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { attachPi, PiCommandError, type PiFrames } from '@polyforge/harness/frame';
 import type { PiRecord } from '@polyforge/harness/parse';
 import { piExtensionHandshake, type PiExtensionLaunch } from '@polyforge/harness/picompat';
+import { allowAll, sameAccess } from '@polyforge/harness/access';
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '@polyforge/shared';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/shared';
 import { DeliveryRefused } from './types.ts';
@@ -14,7 +15,7 @@ import { readPi } from '../settings-service.ts';
 import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
-import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing } from './pi-restricted.ts';
+import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing, restrictedPiProfile } from './pi-restricted.ts';
 import type { RestrictedPi } from './pi-restricted.ts';
 import { record } from '../http.ts';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
@@ -230,7 +231,11 @@ class PiRuntime implements Runtime {
 
   options(): RuntimeOptions { return { ...this.observed, busy: this.running || this.observed.busy }; }
 
-  permissionProfile() { return this.ready && !this.closing && this.restrictedReady ? this.restricted?.profile : undefined; }
+  /** The launch's point once it runs: a restricted Pi's once its startup proved the profile; none for a hosted session. */
+  access() {
+    if (!this.ready || this.closing || this.hosted || (this.restricted && !this.restrictedReady)) return undefined;
+    return this.input.access ?? allowAll;
+  }
 
   /** The extension commands and skills this Pi loaded (its prompt templates are off: --no-prompt-templates). */
   async commands(): Promise<SessionCommand[]> {
@@ -648,10 +653,10 @@ class PiRuntime implements Runtime {
 
 export function createPiAdapter(select = executable as () => string | undefined, extensions: PiExtensions = bundledExtensions): Adapter {
   return {
-    permissionCapability(cwd, requested, stateDir) {
+    accessCapability(cwd, requested, stateDir) {
       const binary = select();
       return binary ? restrictedPiCapability(binary, cwd, requested, stateDir)
-        : Promise.resolve({ profiles: [], reason: restrictedPiMissing });
+        : Promise.resolve({ refusal: access => sameAccess(access, allowAll) ? undefined : restrictedPiMissing });
     },
     async extensionStatus() {
       const binary = select();
@@ -680,7 +685,8 @@ export function createPiAdapter(select = executable as () => string | undefined,
         await runtime.initialize(stateDir);
         return runtime;
       }
-      if (input.permissionProfile === undefined) {
+      // The point's dev.30 path: 全部放行 → the native Pi; a hard point → the restricted Pi (pi-restricted.ts).
+      if (input.access === undefined || sameAccess(input.access, allowAll)) {
         const native = async (launch?: PiExtensionLaunch) => {
           const runtime = new PiRuntime(input, stateDir, binary, undefined, launch);
           await runtime.initialize(stateDir);
@@ -696,8 +702,10 @@ export function createPiAdapter(select = executable as () => string | undefined,
           return native();
         }
       }
+      const profile = restrictedPiProfile(input.access);
+      if (!profile) throw new Error('Unsupported Pi permission point');
       input.authorizePermissionApplication?.();
-      const restricted = await prepareRestrictedPi(input, stateDir, binary, input.permissionProfile);
+      const restricted = await prepareRestrictedPi(input, stateDir, binary, profile);
       let runtime: PiRuntime;
       try {
         input.authorizePermissionApplication?.();

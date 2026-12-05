@@ -78,8 +78,8 @@ func w286Gunzip(t *testing.T, raw []byte) []byte {
 
 // TestW286SummaryListRows: the summary list answers the full list's rows
 // (same ids, same order, the filters and the read gate applied alike),
-// each carrying exactly the summary keys — never content, attrs, labels,
-// comments or the reporter — and content_facts matching the content.
+// each carrying exactly the summary keys — never content, attrs, labels
+// or comments — and content_facts matching the content.
 func TestW286SummaryListRows(t *testing.T) {
 	e := newSrvEnv(t)
 	const marked = "## 验收\n\n- AC1 the list answers\n\n## 分析\n\n<!-- pf:auto-analysis task_0123456789abcdef unconfirmed -->\nthe draft\n"
@@ -110,8 +110,8 @@ func TestW286SummaryListRows(t *testing.T) {
 	if sum.Total != 3 || len(sum.Items) != 3 || full.Total != 3 {
 		t.Fatalf("summary total %d (%d rows), full %d: %s", sum.Total, len(sum.Items), full.Total, raw)
 	}
-	want := []string{"bundle_name", "child_count", "closed_at", "content_facts", "created_at", "goal", "id", "landing_lock",
-		"parent_id", "priority", "project", "seq", "slug", "status", "updated_at"}
+	want := []string{"assignee", "bundle_name", "child_count", "closed_at", "content_facts", "created_at", "goal", "id", "landing_lock",
+		"parent_id", "priority", "project", "reporter", "seq", "slug", "status", "updated_at"}
 	for i, row := range sum.Items {
 		var id string
 		_ = json.Unmarshal(row["id"], &id)

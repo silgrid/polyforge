@@ -1,0 +1,30 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MachineLiveSlots.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "busy": {
+      "type": "integer"
+    },
+    "max": {
+      "type": "integer"
+    },
+    "pending": {
+      "type": "integer"
+    },
+    "tasks_busy": {
+      "type": "integer"
+    },
+    "tasks_max": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "busy",
+    "max",
+    "pending",
+    "tasks_busy",
+    "tasks_max"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MachineLiveSlots",
+  "type": "object"
+}

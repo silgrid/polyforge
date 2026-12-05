@@ -3,14 +3,16 @@
 release uploads, public data only (no private key involved).
 
   python3 -I trust-chain.py --pubkey PEM --key-id ID --channel CH --version V --stage0 N
-                            [--linux-image TAR.ZST] [--mac-zip ZIP] [--install-mac SH]
+                            [--linux-image TAR.ZST] [--mac-image TAR.ZST] [--mac-zip ZIP] [--install-mac SH]
 
-- each host image as shipped (--linux-image: the base/<arch> tar.zst; --mac-zip: the Mac zip's kiri/base/base.tar.zst):
+- each host image as shipped (--linux-image: the base/amd64 tar.zst; --mac-image: the base/arm64 tar.zst, which the Mac
+  app downloads since MACSPLIT, dev.31):
   every polyforge */channel.json names keyId ID, channel CH and publicKeyPem = PEM; no other key id (dev|stable|test|
   vector|testkey|msmoke-<16 hex>) under /opt/polyforge; gate 6: no seed under /opt/polyforge (bootstrap/seed, seed,
   whiteouts of them), /opt/polyforge/bootstrap/base.json stage0 = N and version = V, image label
   ai.silgrid.polyforge.stage0 = N;
-- the Mac app's app.asar: every embedded PEM public key = PEM, key ids only ID;
+- the Mac app's app.asar: every embedded PEM public key = PEM, key ids only ID; the app carries no host image (no
+  Resources/kiri/base/);
 - install-mac.sh: exactly one embedded PEM public key = PEM, PF_KEY_ID = ID.
 One PASS/FAIL line per check (INFO lines for the record); exit 0 = no FAIL.
 """
@@ -33,6 +35,7 @@ ap.add_argument('--channel', required=True)
 ap.add_argument('--version', required=True)
 ap.add_argument('--stage0', type=int, required=True)
 ap.add_argument('--linux-image')
+ap.add_argument('--mac-image')
 ap.add_argument('--mac-zip')
 ap.add_argument('--install-mac')
 a = ap.parse_args()
@@ -141,16 +144,20 @@ if a.linux_image:
     with open(a.linux_image, 'rb') as f:
         zstd_stream('linux image', f)
 
+if a.mac_image:
+    with open(a.mac_image, 'rb') as f:
+        zstd_stream('mac image', f)
+
 if a.mac_zip:
     mac = zipfile.ZipFile(a.mac_zip)
-    with mac.open('Polyforge.app/Contents/Resources/kiri/base/base.tar.zst') as z:
-        zstd_stream('mac image', z)
+    bundled = [n for n in mac.namelist() if n.startswith('Polyforge.app/Contents/Resources/kiri/base/')]
+    res(not bundled, f'mac app carries no host image (Resources/kiri/base/): {bundled[:3]}')
     asar = mac.read('Polyforge.app/Contents/Resources/app.asar')
     keys = [norm(k) for k in PUBRX.findall(asar)]
     res(bool(keys) and all(k == KEY_B64 for k in keys), f'mac app.asar: {len(keys)} embedded PEM public key(s), all = --pubkey: {all(k == KEY_B64 for k in keys)}')
     ids = sorted({k.decode() for k in KEYID_RX.findall(asar)})
     res(ids == [a.key_id], f'mac app.asar key ids: {ids}')
-    for n in (n for n in mac.namelist() if n.endswith('base/base.json')):
+    for n in (n for n in mac.namelist() if n.endswith('kiri/release.json')):
         print(f'INFO  {n}: {mac.read(n).decode().strip()[:300]}')
 
 if a.install_mac:

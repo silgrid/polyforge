@@ -238,25 +238,38 @@ function fakePf(f) {
     // paused ticket of another machine.
     setStatus(f, { machine_id: 'm-ext', auto: false, jobs: [{ work_item_id: 'wi_ext1', slug: 'team#7', status: 'paused' }],
       queue: { pending: 0, running: 0 }, cells: [{ profile: 'default', machine_id: 'm-ext' }] });
-    answer(f, ['queue', '--status', 'running', '--limit', '1000'], { items: [], total: 0 });
-    answer(f, ['queue', '--status', 'paused', '--limit', '1000'], { items: [
+    answer(f, ['queue', '--status', 'running', '--limit', '200'], { items: [], total: 0 });
+    answer(f, ['queue', '--status', 'paused', '--limit', '200'], { items: [
       { id: 'wi_ext1', slug: 'team#7', project: 'team', status: 'paused', bundle_name: 'develop', session_machine: 'm-ext', clean_pause: true, goal: 'secret goal one' },
       { id: 'wi_elsewhere', slug: 'team#8', project: 'team', status: 'paused', bundle_name: 'develop', session_machine: 'm-other', goal: 'not ours' },
     ], total: 2 });
-    answer(f, ['queue', '--status', 'blocked', '--limit', '1000'], { items: [
+    answer(f, ['queue', '--status', 'blocked', '--limit', '200'], { items: [
       { id: 'wi_ext2', slug: 'team#9', project: 'team', status: 'blocked', bundle_name: 'review', session_machine: null, goal: 'secret goal two' },
     ], total: 1 });
     answer(f, ['watch', 'wi_ext1', '--once'], { work_item: 'wi_ext1', execution: { workflow_status: 'paused', current_step: 'build' } });
     answer(f, ['watch', 'wi_ext2', '--once'], { work_item: 'wi_ext2', execution: { workflow_status: 'blocked', current_step: 'verify' } });
     put(join(f.ws, 'capsules', 'team-9', 'capsule.json'), '{"never":"exported"}\n');
   }
-  put(f.pf, `#!/bin/sh
-printf '%s\\n' "$*" >> '${join(f.root, 'pf-calls.log')}'
+  put(f.pf, fakePfScript(f.root), 0o755);
+}
+
+/**
+ * The fake pf's script under `root`: logs every call; refuses a queue --limit outside 1..200 as pf v0.2.4 and v0.3 do
+ * (exit 1, nothing sent); answers a call from answers/<args, non-alphanumerics as _>.json; refuses the rest (exit 2).
+ */
+function fakePfScript(root) {
+  return `#!/bin/sh
+printf '%s\\n' "$*" >> '${join(root, 'pf-calls.log')}'
+case " $* " in *' queue '*' --limit '*)
+  limit=$(printf '%s\\n' "$*" | sed -n 's/.* --limit \\([^ ]*\\).*/\\1/p')
+  case "$limit" in ''|*[!0-9]*) limit=0 ;; esac
+  if [ "$limit" -lt 1 ] || [ "$limit" -gt 200 ]; then echo 'queue: --limit must be 1..200' >&2; exit 1; fi ;;
+esac
 key=$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_')
-if [ -f '${answers}/'"$key.json" ]; then cat '${answers}/'"$key.json"; exit 0; fi
+if [ -f '${join(root, 'answers')}/'"$key.json" ]; then cat '${join(root, 'answers')}/'"$key.json"; exit 0; fi
 echo "fake pf: unexpected $*" >&2
 exit 2
-`, 0o755);
+`;
 }
 
 /** Makes the fake pf answer `pf --json <args…>` with `value`. */
@@ -362,13 +375,7 @@ export function makeV03Host(root) {
   mkdirSync(join(root, 'answers'), { recursive: true });
   answer(f, ['version'], { version: 'v0.3.0-dev.28' });
   setStatus(f, { machine_id: 'm-host', auto: false, jobs: [], queue: { pending: 0, running: 0 } });
-  put(f.pf, `#!/bin/sh
-printf '%s\\n' "$*" >> '${join(root, 'pf-calls.log')}'
-key=$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_')
-if [ -f '${join(root, 'answers')}/'"$key.json" ]; then cat '${join(root, 'answers')}/'"$key.json"; exit 0; fi
-echo "fake pf: unexpected $*" >&2
-exit 2
-`, 0o755);
+  put(f.pf, fakePfScript(root), 0o755);
   return f;
 }
 
@@ -482,23 +489,17 @@ export function makeBareMetal(root, { mapTwice = false, cellList = true } = {}) 
   answer(f, ['--profile', 'default', 'config', 'list'], { file: { exists: true }, items: [...items(TEAM_SERVER), section(f.ws, 'team')], memory_policy: {} });
   answer(f, ['--profile', 'public', 'config', 'list'], { file: { exists: true }, items: [...items(PUBLIC_SERVER),
     ...(mapTwice ? [section(f.ws, 'polyforge')] : []), section(f.other, 'polyforge')], memory_policy: {} });
-  answer(f, ['queue', '--status', 'running', '--limit', '1000'], { items: [], total: 0 });
-  answer(f, ['queue', '--status', 'paused', '--limit', '1000'], { items: [
+  answer(f, ['queue', '--status', 'running', '--limit', '200'], { items: [], total: 0 });
+  answer(f, ['queue', '--status', 'paused', '--limit', '200'], { items: [
     { id: 'wi_ext1', slug: 'team#7', project: 'team', status: 'paused', bundle_name: 'develop', session_machine: 'm-bare', goal: 'secret goal one' },
     { id: 'wi_elsewhere', slug: 'team#8', project: 'team', status: 'paused', bundle_name: 'develop', session_machine: 'm-other', goal: 'not ours' },
   ], total: 2 });
-  answer(f, ['queue', '--status', 'blocked', '--limit', '1000'], { items: [
+  answer(f, ['queue', '--status', 'blocked', '--limit', '200'], { items: [
     { id: 'wi_ext2', slug: 'team#9', project: 'team', status: 'blocked', bundle_name: 'review', session_machine: null, goal: 'secret goal two' },
   ], total: 1 });
   answer(f, ['watch', 'wi_ext1', '--once'], { work_item: 'wi_ext1', execution: { workflow_status: 'paused', current_step: 'build' } });
   answer(f, ['watch', 'wi_ext2', '--once'], { work_item: 'wi_ext2', execution: { workflow_status: 'blocked', current_step: 'verify' } });
-  put(f.pf, `#!/bin/sh
-printf '%s\\n' "$*" >> '${join(root, 'pf-calls.log')}'
-key=$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_')
-if [ -f '${join(root, 'answers')}/'"$key.json" ]; then cat '${join(root, 'answers')}/'"$key.json"; exit 0; fi
-echo "fake pf: unexpected $*" >&2
-exit 2
-`, 0o755);
+  put(f.pf, fakePfScript(root), 0o755);
   return f;
 }
 

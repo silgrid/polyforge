@@ -1,0 +1,42 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/WorkflowInstall.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "content_hash": {
+      "type": "string"
+    },
+    "installed_at": {
+      "type": "string"
+    },
+    "installed_by": {
+      "type": "string"
+    },
+    "latest_version": {
+      "type": "integer"
+    },
+    "name": {
+      "type": "string"
+    },
+    "project_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "content_hash",
+    "installed_at",
+    "installed_by",
+    "latest_version",
+    "name",
+    "project_id",
+    "status",
+    "version"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.WorkflowInstall",
+  "type": "object"
+}

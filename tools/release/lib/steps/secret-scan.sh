@@ -17,7 +17,7 @@ need_context
 
 note "删 W、L 下测试夹具的一次性 TLS 私钥（test-results、desktop-smoke、W/tmp 下的 key.pem、ca-key.pem）"
 note "日志与脚本：grep -rl 签名私钥正文行与 'PRIVATE KEY-----'、gh[opsu]_/github_pat_ token、PF_STATION_PASSWORD= 与 \"password\": 值（只列文件名）"
-note "制品：W/bundle/*/components/*.zip$( [[ $MODE == full ]] && printf '、W/delivery/*.zip、W/installer/*.tar.gz、W/host/*.tar.zst、W/kiri-base/base.tar.zst') 的内容里找私钥正文与 token"
+note "制品：W/bundle/*/components/*.zip$( [[ $MODE == full ]] && printf '、W/delivery/*.zip、W/installer/*.tar.gz、W/host/*.tar.zst（amd64、arm64）') 的内容里找私钥正文与 token"
 if dry; then exit 0; fi
 find "$W" "$L" \( -path '*/test-results/*' -o -path '*/desktop-smoke/*' -o -path "$W/tmp/*" \) \( -name key.pem -o -name ca-key.pem \) -delete
 key_body() { grep -v -- '-----' "$KEY"; }
@@ -26,7 +26,7 @@ exclude=(--exclude-dir=source --exclude-dir=web --exclude-dir=release --exclude-
   --exclude-dir=bundle-check --exclude-dir=pf-artifact --exclude-dir=pf-src --exclude-dir='image-*' --exclude-dir=desktop
   --exclude-dir=desktop-mac --exclude-dir=mac-verify --exclude-dir=mac-verify-asar --exclude-dir=installer-x
   --exclude-dir=channel-before --exclude-dir=smoke-pkg --exclude-dir=host
-  --exclude-dir=kiri-base --exclude-dir=caddy --exclude-dir=launcher-broken --exclude-dir=pf-broken
+  --exclude-dir=host-arm64 --exclude-dir=caddy --exclude-dir=launcher-broken --exclude-dir=pf-broken
   --exclude-dir=gsrc --exclude-dir=v024src --exclude='fakepi-*'
   --exclude='*.zip' --exclude='*.dmg' --exclude='*.tar' --exclude='*.tar.gz' --exclude='*.tar.zst' --exclude='*.png' --exclude='*.blockmap')
 key=$(grep -rlF -f <(key_patterns) "${exclude[@]}" "$L" "$W" 2> /dev/null)
@@ -50,7 +50,7 @@ done
 for tarball in "$W"/installer/*.tar.gz; do
   [[ $(count tar_key "$tarball") == 0 ]] || art+=("$tarball:key")
 done
-for image in "$W"/host/*.tar.zst "$W"/kiri-base/base.tar.zst; do
+for image in "$W"/host/*.tar.zst; do
   [[ $(count zst_key "$image") == 0 ]] || art+=("$image:key")
 done
 say "制品命中：${art[*]:-无}"

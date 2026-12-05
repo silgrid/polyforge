@@ -3,9 +3,9 @@ package test
 // carries: docs/upgrade.md, test/w254_docs_set_acceptance_test.go, test/pf49_upgrade_analysis_section_test.go
 
 // pf49_upgrade_analysis_section_test.go: docs/upgrade.md's appended
-// second v0.2.1 section (polyforge#49, AC4). The file is append-only and
-// byte-pinned (test/w254_docs_set_acceptance_test.go moves the pin in the
-// same commit), so the section landed at the file's end and rewrote no
+// second v0.2.1 section (polyforge#49, AC4). The file is append-only
+// (test/w254_docs_set_acceptance_test.go pins its frozen prefix), so the
+// section landed at the file's end and rewrote no
 // earlier byte. A later change may append newer sections after it
 // (polyforge#50 appended the scope engine's Python rewrite of the same
 // v0.2.1 release), so the section is located by its heading, never
