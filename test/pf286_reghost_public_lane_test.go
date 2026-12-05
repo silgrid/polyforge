@@ -253,11 +253,22 @@ func TestPF286RegHostTwoStationsRunThePinnedVersion(t *testing.T) {
 	installLane(t, inst, pubLane, 0, false)
 
 	// filed through A: pinned to the installed version; claimed and run on B, fetched by hash into B's cache
-	wi1 := fileThrough(t, dA, "reghost: the pinned version runs on another host", pubLane, twoSteps)
+	wi1 := fileThrough(t, dA, "reghost: the pinned version runs on another host", pubLane, []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "completed", "tool_ms": 6000, "tool_name": "bash"},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	})
 	t.Cleanup(func() { killOrphans(wi1) })
 	samePinAs(t, "filed through station A", wiPin(t, inst, wi1), 1, v1.ContentHash)
 	dB.pf(t, "submit", wi1)
+	// frozen by the first claim: while it runs, a re-pin is refused
+	waitSpawnCount(t, dB, wi1, 1, 60*time.Second)
+	if _, err := inst.client.PatchWorkItem(wi1, map[string]any{"lane_pin": nil}); err == nil {
+		t.Fatal("a claimed work item's pin was patched")
+	} else if !strings.Contains(err.Error(), "CORE-400") || !strings.Contains(err.Error(), "froze at first claim") {
+		t.Fatalf("the re-pin of a claimed work item answered %v, want CORE-400 (frozen at the first claim)", err)
+	}
 	inst.waitWIStatus(t, wi1, "wrapped", 120*time.Second)
+	samePinAs(t, "after its run", wiPin(t, inst, wi1), 1, v1.ContentHash)
 	cached := filepath.Join(dB.dataDir, "lanes", strings.TrimPrefix(v1.ContentHash, "sha256:"), pubLane)
 	if got := dirLaneHash(t, cached); got != v1.ContentHash {
 		t.Fatalf("station B's lane cache holds %s, want the pinned %s", got, v1.ContentHash)
@@ -267,13 +278,6 @@ func TestPF286RegHostTwoStationsRunThePinnedVersion(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dA.dataDir, "lanes", strings.TrimPrefix(v1.ContentHash, "sha256:"), pubLane, "workflow.yaml")); err != nil {
 		t.Logf("station A cached the installed version at the bind (%v)", err)
-	}
-
-	// frozen by the first claim: a re-pin is refused
-	if _, err := inst.client.PatchWorkItem(wi1, map[string]any{"lane_pin": map[string]any{"source": "public", "name": pubLane, "version": 1, "hash": v1.ContentHash}}); err == nil {
-		t.Fatal("a claimed work item's pin was patched")
-	} else if !strings.Contains(err.Error(), "CORE-400") {
-		t.Fatalf("the re-pin of a claimed work item answered %v, want CORE-400 (immutable)", err)
 	}
 
 	// a new version: the claimed work item keeps v1, the unclaimed one moves with the upgrade (repin_unclaimed)
