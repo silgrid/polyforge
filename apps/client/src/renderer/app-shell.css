@@ -4,7 +4,7 @@
   /* The session tab bar and every side panel's header: 35 × .9 rounded to whole pixels, 42 on touch (below). */
   --shell-tabs-height: 32px;
   /* The sidebar's brand block: the toolbar and the session tab bar together, so its bottom line continues the tab bar's
-     (owner 12-05, as pi-web); it follows both wherever they change (touch, phone). */
+     (owner 12-05, as pi-web); it follows both where they change on touch, and a phone's drawer has its own (below). */
   --shell-brand-height: calc(var(--shell-toolbar-height) + var(--shell-tabs-height));
   /* The Mac traffic lights' row at the window's top (main/window-chrome.ts TRAFFIC_LIGHT_ROW_HEIGHT): with the inset title
      bar the brand's mark and name centre in it, not in the whole block. */
@@ -85,8 +85,9 @@
   letter-spacing: -.02em;
   cursor: default;
 }
-/* The app icon (App.tsx): it draws its own rounded square. */
-.shell-brand-mark { display: block; flex: none; width: 25px; height: 25px; }
+/* The app icon (App.tsx): it draws its own rounded square, 30 px (owner 12-05: 25 px and 20% more), centred on the name
+   and version lines together by the row's align-items. */
+.shell-brand-mark { display: block; flex: none; width: 30px; height: 30px; }
 .shell-brand small { display: block; margin-top: 1px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: 400; letter-spacing: 0; }
 /* Connected, the mark and name open the host's version popover; the bar around it stays a title-bar drag region. */
 .shell-brand-button {
@@ -236,8 +237,12 @@
 .shell-filter-note label { display: flex; align-items: center; gap: 5px; }
 .shell-filter-note input { margin: 0; }
 .shell-inline-action { display: inline-flex; min-height: 0; margin-inline-start: 4px; padding: 0 4px; color: var(--blue); text-decoration: underline; }
-/* 紧凑列表 preference: shorter rows in the navigation lists; phones keep their touch targets. */
+/* 紧凑列表 preference: shorter rows in the navigation lists; phones keep their touch targets. Without it a desktop's
+   session rows stand a little further apart (owner 12-05: 1 px gap and 4 px padding → 3 px and 5 px); a phone's drawer
+   tightens instead (the phone block at the end). */
 @media (min-width: 701px) {
+  .shell-directory-rows { gap: 3px; }
+  .shell-session-row { padding-block: 5px; }
   .app-shell[data-compact] :is(.shell-session-row, .shell-directory-toggle, .shell-section-toggle) { min-height: 22px; padding-block: 1px; }
   .app-shell[data-compact] .shell-directory-rows { gap: 0; }
 }
@@ -398,16 +403,23 @@
 /* A finger's targets (44 px, plan-android §2.4) on a phone's touch screen. The top bar and the tab headers are 85% of
    their old height there (owner 2026-12-03): the bar 48 → 41 px, its buttons 44 → 37, the session tab bar and every
    side panel's header 42 → 36 (session-panes.css shrinks the tab bar's buttons); the safe areas stay outside them.
-   owner 2026-12-05: the drawer's rows 44 → 36 — a two-line row (a workspace, a session) as tall as its content with half
-   its padding, the blank around a group's dividing line halved; the type keeps its size, a row its whole width. */
+   The drawer about 30% tighter again (owner 2026-12-05, second round): a one-line row 28 px, a two-line row (a workspace,
+   a session) as tall as its two lines at line height 1.15, the brand block 52 px — no longer the toolbar and the tab bar
+   together, which the drawer covers anyway — and less blank between rows and around the dividing lines. A row stays a
+   target across its whole width and an icon button in it is 44 px wide; the type keeps its size. */
 @media (max-width: 700px) and (pointer: coarse) {
   .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 44px; height: 37px; }
   .shell-station-menu summary { min-height: 37px; }
   .shell-station-popover .shell-button { min-height: 44px; }
-  .shell-rail .shell-button { min-height: 36px; }
-  .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 2px; }
-  .shell-rail-links { padding-bottom: 4px; margin-bottom: 3px; }
-  .shell-rail :is(.shell-general-group, .shell-directory-section) { margin-top: 4px; padding-top: 1px; }
-  .shell-rail-footer { padding-top: 3px; }
-  .app-shell { --shell-toolbar-height: 41px; --shell-tabs-height: 36px; }
+  .shell-rail .shell-button { min-height: 28px; }
+  .shell-rail .shell-icon-button { width: 44px; }
+  .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 1px; }
+  .shell-rail :is(.shell-session-text, .shell-workspace-label) { line-height: 1.15; }
+  .shell-brand { margin-bottom: 3px; }
+  .shell-rail-links { gap: 1px; padding-bottom: 3px; margin-bottom: 2px; }
+  .shell-rail .shell-directory { margin-block: 0; }
+  .shell-rail .shell-directory-rows { gap: 0; margin-block: 1px 2px; }
+  .shell-rail :is(.shell-general-group, .shell-directory-section) { margin-top: 3px; padding-top: 0; }
+  .shell-rail-footer { padding-top: 2px; }
+  .app-shell { --shell-toolbar-height: 41px; --shell-tabs-height: 36px; --shell-brand-height: 52px; }
 }

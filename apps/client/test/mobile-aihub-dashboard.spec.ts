@@ -4,7 +4,7 @@
 // of tabs on top, the lens takes a whole row, tables become cards, a detail replaces its list and the back button
 // returns to it; each 「去设置 ›」 opens 设置 on its page, as on a desktop.
 import { expect, test } from '@playwright/test';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
 import type { DashState } from './aihub-dashboard-fixture.ts';
 
@@ -274,4 +274,53 @@ test('dev.31 on a phone: running from the live view, filtered by model as cards,
   await expect(dash(old).locator('.dash-banner')).toContainText('此 AIHub 版本不提供实时数据');
   await expect(dash(old).getByRole('table', { name: '执行列表' }).locator('td[data-label="harness · 模型"]').first()).toHaveText(/—$/);
   await noOverflow(old);
+});
+
+// Less stacked on a phone (owner 12-05, feedback 5): 执行's statuses a row of their own and its six selects two to a row; a
+// card's field one line — its column's name at the left, the value and its note beside it —, a work item's name heading
+// its card, an empty 标记 left out; 项目分布's numbers on one line under the project; 返回列表 beside the detail's title.
+test('less stacked on a phone: filters two to a row, a card\'s field one line, a small table\'s numbers on one line (owner 12-05)', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await openInApp(page);
+  const box = (locator: Locator) => locator.evaluate(element => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return { top, bottom, middle: Math.round((top + bottom) / 2) };
+  });
+  const lines = (locator: Locator) => locator.evaluate(element => {
+    const style = getComputedStyle(element);
+    const height = element.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    return Math.round(height / parseFloat(style.lineHeight));
+  });
+  // 项目分布: a project's 运行, 排队 and 受阻 on one line under its name.
+  const web = dash(page).getByRole('region', { name: '项目分布' }).getByRole('row', { name: /^项目 web / });
+  const [name, ...numbers] = await Promise.all(['项目', '运行', '排队', '受阻'].map(label => box(web.locator(`[data-label="${label}"]`))));
+  expect(new Set(numbers.map(number => number.middle)).size).toBe(1);
+  expect(numbers[0].top).toBeGreaterThanOrEqual(name.bottom);
+  // 执行, running: the statuses a row of their own above the six selects, two to a row.
+  await tabs(page).getByRole('button', { name: '执行', exact: true }).click();
+  const table = dash(page).getByRole('table', { name: '执行列表' });
+  await expect(table.locator('tbody tr')).toHaveCount(25);
+  const selects = await Promise.all(['工作流', '步骤', 'harness', '模型', '机器', '分组'].map(label =>
+    box(dash(page).getByRole('combobox', { name: label, exact: true }))));
+  const rows = selects.map(select => select.middle);
+  expect([rows[0], rows[2], rows[4]]).toEqual([rows[1], rows[3], rows[5]]);
+  expect(new Set(rows).size).toBe(3);
+  expect((await box(dash(page).getByRole('group', { name: '状态' }))).bottom).toBeLessThanOrEqual(selects[0].top);
+  // A card: the work item's name heads it with no column name; each field one line; no empty 标记.
+  const card = table.locator('tbody tr').first();
+  expect(await card.locator('td[data-label="工单"]').evaluate(cell => getComputedStyle(cell, '::before').content)).toBe('none');
+  for (const label of ['项目 · 工作流', '机器', '已运行', '步骤', 'harness · 模型']) {
+    expect(await lines(card.locator(`td[data-label="${label}"]`)), label).toBe(1);
+  }
+  await expect(card.locator('td[data-label="标记"]')).toBeHidden();
+  await expect(table.locator('tbody tr').filter({ has: page.locator('.dash-tag') }).first().locator('td[data-label="标记"]')).toBeVisible();
+  await noOverflow(page);
+  await page.screenshot({ path: info.outputPath(`aihub-phone-dense-${page.viewportSize()!.width}.png`), fullPage: true });
+  // A detail: 「返回列表」 on its title's row.
+  await card.getByRole('button').first().click();
+  const detail = dash(page).getByRole('region', { name: '工单详情' });
+  const [link, title] = await Promise.all([detail.getByRole('button', { name: '返回列表' }), detail.getByRole('heading', { level: 3 })].map(box));
+  expect(link.top).toBeGreaterThanOrEqual(title.top - 2);
+  expect(link.bottom).toBeLessThanOrEqual(title.bottom + 2);
+  await noOverflow(page);
 });
