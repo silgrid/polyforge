@@ -3,6 +3,7 @@
 // Pi matcher and the Claude rules are both held to (AUTH-PI, AUTH-STEP-RUN reuse it).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { test } from 'node:test';
 import {
   actionGlobs, actionsVersion, commandSegments, expandAction, expandActions, globMatches, matchCommand,
@@ -93,4 +94,18 @@ test('the shared command fixture: every case hits exactly its classes', T, () =>
     assert.ok(fixture.cases.some(c => c.hits.includes(cls)), cls);
   }
   assert.ok(fixture.cases.some(c => c.hits.length === 0));
+});
+
+test('match.ts imports nothing, so a generated copy runs next to a copy of the guard\'s rules.ts', T, () => {
+  const path = new URL('../../src/access/match.ts', import.meta.url);
+  const sf = ts.createSourceFile('match.ts', readFileSync(path, 'utf8'), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) && node.moduleSpecifier || ts.isImportEqualsDeclaration(node)) found.push(node.getText(sf));
+    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) found.push(node.getText(sf));
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  assert.deepEqual(found, []);
 });

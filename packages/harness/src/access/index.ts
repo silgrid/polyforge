@@ -79,7 +79,9 @@ export { atLeastAsStrict, stricter, meet, validate, layerStep, forUnattended } f
 
 export { capabilities, available } from './capabilities.ts';
 
-export { actionsVersion, actionGlobs, expandAction, expandActions, globMatches, commandSegments, matchCommand } from './actions.ts';
+export { actionsVersion, actionGlobs, expandAction, expandActions, commandSegments, matchCommand } from './actions.ts';
+
+export { globMatches } from './match.ts';
 
 export { compileClaudeSession, claudeEchoMismatches, compileClaudeStep, applyClaudeStep } from './claude.ts';
 
