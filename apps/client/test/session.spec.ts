@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/**, apps/client/src/shared/**
 import { test, expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
 type TraceEntry = { type?: string; answer?: unknown };
 async function commandTrace(request: APIRequestContext): Promise<TraceEntry[]> {
@@ -246,8 +247,8 @@ test('without an AIHub · 项目 linked, the 工单 panel shows a neutral empty 
   // The button opens Settings on its AIHub page.
   await note.getByRole('button', { name: '打开 设置 → AIHub', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true }))
-    .toHaveAttribute('aria-current', 'page');
+  await expect(settings).toBeVisible();
+  await expectSettingsPage(page, '连接');
 });
 
 async function openWaitingJob(page: Page, request: APIRequestContext, jobMode: 'ack' | 'lost') {
@@ -351,7 +352,7 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   // Signing out is on Settings → 主机; once signed out, the workstation dialog opens from the empty state.
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
+  await goToSettings(page, '此主机');
   await settings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
   await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
   await expect(page.getByRole('heading', { name: '连接主机' })).toBeVisible();

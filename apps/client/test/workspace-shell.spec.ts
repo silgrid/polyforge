@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/workspace-shell.css apps/workstation/service/workspace-shell.ts apps/workstation/service/event-stream.ts apps/client/src/shared/page-stream.ts apps/client/src/renderer/settings/SettingsVersionPopover.tsx apps/client/src/renderer/settings/SettingsInterface.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/clipboard.ts apps/workstation/service/client-state.ts apps/client/src/renderer/terminal-themes.ts apps/client/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { selectWord, station, supported } from './workspace-shell-station.ts';
 import type { Station } from './workspace-shell-station.ts';
 
@@ -495,7 +496,7 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
 
     await page.getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true }).click();
+    await goToSettings(page, '终端');
     const history = settings.getByRole('textbox', { name: '历史行数' });
     await expect(history).toHaveValue('10000');
     await expect(settings.getByRole('radio', { name: '方块' })).toBeChecked();
@@ -558,7 +559,7 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
       .toEqual(['18px', '"DejaVu Sans Mono", Menlo, monospace']);
     await expect(f.cursor).toHaveClass(/xterm-cursor-bar/);
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true }).click();
+    await goToSettings(page, '终端');
     await expect(settings.getByRole('textbox', { name: '历史行数' })).toHaveValue('1000');
     await expect(settings.getByRole('textbox', { name: '自定义字体' })).toHaveValue('"DejaVu Sans Mono", Menlo');
   } finally {
@@ -579,7 +580,7 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
     red: await red.evaluate(word => getComputedStyle(word).color),
   });
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  const go = (name: string) => settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true }).click();
+  const go = (name: string) => goToSettings(page, name);
   const themes = settings.getByRole('group', { name: /^主题/ });
   try {
     await page.getByRole('button', { name: '连接' }).click();
@@ -595,6 +596,9 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
     await expect(themes.getByRole('radio')).toHaveCount(10);
     await themes.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('terminal-themes-settings.png') });
+    // The previews' text is 11px or more (ui-type.spec.ts) and every line fits its preview: nothing is cut off.
+    expect(await themes.locator('.pf-terminal-theme-preview > span').evaluateAll(lines =>
+      lines.filter(line => parseFloat(getComputedStyle(line).fontSize) < 11 || line.scrollWidth > line.clientWidth).length)).toBe(0);
     await themes.getByText('Dracula', { exact: true }).click();
     await expect(themes.getByRole('status', { name: '已保存' })).toBeVisible();
     await expect.poll(colors).toEqual({ screen: 'rgb(40, 42, 54)', text: 'rgb(248, 248, 242)', panel: 'rgb(40, 42, 54)', red: 'rgb(255, 85, 85)' });

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { procStartTime } from '../common.ts';
 import { BG_LOG_MAX_BYTES } from '../bg-tasks/protocol.ts';
 import { spawnBgSupervisedTask } from '../bg-tasks/supervisor.ts';
+import { later, stop } from '../../test/fixtures/teardown.ts';
 import { groupAlive, pollUntil } from './helpers.ts';
 
 async function spawnTask(t: { after(fn: () => unknown): void }, command: string, logMaxBytes?: number) {
@@ -81,7 +82,7 @@ test('stop() leaves a recycled pid alone: it signals the wrapper only while the 
 
 test('the wrapper kills the whole group when its host process is SIGKILLed', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-bg-supervisor-host-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const hostPath = join(dir, 'host.mts');
   const lib = fileURLToPath(new URL('../bg-tasks/supervisor.ts', import.meta.url));
   await mkdir(join(dir, 'task'));
@@ -93,7 +94,7 @@ process.stdout.write('READY ' + task.pgid + '\\n');
 setInterval(() => {}, 1000);
 `);
   const host = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', hostPath], { stdio: ['ignore', 'pipe', 'inherit'] });
-  t.after(() => { try { host.kill('SIGKILL'); } catch { /* gone */ } });
+  later(t, () => stop(host));
   let output = '';
   host.stdout.setEncoding('utf8').on('data', (chunk: string) => { output += chunk; });
   await pollUntil(() => /READY \d+/.test(output), 'the host to report its task');

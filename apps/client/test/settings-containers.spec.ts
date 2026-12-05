@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsContainers.tsx, apps/client/src/renderer/settings/SettingsEnvironment.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 
 // 设置 › 主机 › 开发环境 › 容器引擎 against a scripted GET/POST /api/host/containers (the route's shapes,
 // workstation/service/host-containers.ts): the switch, the install's progress and 取消, running, a host that cannot run
@@ -41,7 +42,7 @@ async function open(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
+  await goToSettings(page, '开发环境');
 }
 
 test('the switch installs Kiri with its progress, then shows the engine running with docker and its socket', async ({ page }) => {
@@ -96,8 +97,8 @@ test('a host that cannot run the engine says why and its switch stays off; an er
   await expect(section(page).getByRole('status').first()).toHaveText('不可用');
   views.splice(0, 1, { ...off, state: 'error', enabled: true, reason: 'engine-not-ready', message: '容器引擎启动后没有就绪。',
     detail: 'launcher: kiri 0.3.0 starting' });
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
+  await goToSettings(page, '对外访问');
+  await goToSettings(page, '开发环境');
   await expect(section(page).getByText('容器引擎启动后没有就绪。', { exact: true })).toBeVisible();
   await expect(section(page).getByRole('status').first()).toHaveText('出错');
   await expect(power(page)).toBeEnabled();

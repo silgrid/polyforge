@@ -4,6 +4,7 @@
 // restart, the outcome, the reload on the new version; the terminals question; a host from before the route.
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
@@ -51,7 +52,7 @@ async function signIn(page: Page) {
 
 async function openSettingsHost(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
+  await goToSettings(page, '此主机');
 }
 
 test.beforeEach(async ({ page, request }) => {

@@ -4,6 +4,11 @@ import { join } from 'node:path';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
 const cookieName = 'pi_web_session';
+/**
+ * Every session cookie name (preview.ts keeps them from a dev server): pi_web_session, and pi_web_session_<port>, the
+ * one a browser also gets at an origin with an explicit port (sessionCookies), whichever host's port it names.
+ */
+export const sessionCookie = /^pi_web_session(?:_\d{1,5})?=/;
 const lifetime = 12 * 60 * 60 * 1000;
 /** The longest session a device may hold: a phone browser's (devices.ts webLifetime). */
 export const maxDeviceLifetime = 30 * 24 * 60 * 60 * 1000;
@@ -69,6 +74,25 @@ function load(path: string, password: string, now: number): Stored | undefined {
   return { salt: stored.salt, sessions };
 }
 
+/** The cookie of `name` the request carries, when it carries exactly one. */
+function cookieValue(req: IncomingMessage, name: string): string | undefined {
+  const matches = req.headers.cookie?.split(';').map(part => part.trim()).filter(part => part.startsWith(`${name}=`));
+  return matches?.length === 1 ? matches[0].slice(name.length + 1) : undefined;
+}
+
+/**
+ * The names a login of `req` at `origin` is set under (polyforge#286 dev.31, several hosts on one server): a browser
+ * keeps cookies by host name, not by port (RFC 6265 §8.5), so two hosts at one address on two ports overwrote each
+ * other's pi_web_session. A browser (a request with Fetch Metadata) at an origin with an explicit port therefore also
+ * gets pi_web_session_<port>, which reading prefers (presented). pi_web_session comes first and in the same form as
+ * before: the phone apps and this Mac's own logins look for it (Android HostApi.COOKIE, iOS HostAPI.cookieName, the Mac
+ * app's local-auth.ts and its remote partition's check), and the Mac app's login through Electron's net may well carry
+ * Fetch Metadata itself. A request without Fetch Metadata (a native client) gets pi_web_session alone, as before.
+ */
+function sessionCookies(req: IncomingMessage, origin: URL): string[] {
+  return origin.port && req.headers['sec-fetch-site'] !== undefined ? [cookieName, `${cookieName}_${origin.port}`] : [cookieName];
+}
+
 export class Auth {
   private readonly digest: Buffer;
   private readonly path: string | undefined;
@@ -105,9 +129,21 @@ export class Auth {
     catch { /* keep the in-memory session */ }
   }
 
-  private token(req: IncomingMessage): string | undefined {
-    const matches = req.headers.cookie?.split(';').map(part => part.trim()).filter(part => part.startsWith(`${cookieName}=`));
-    return matches?.length === 1 ? matches[0].slice(cookieName.length + 1) : undefined;
+  /**
+   * The session cookies the request carries, its port's (pi_web_session_<port>, the port its Host names, which is its
+   * origin's: origins.ts) before pi_web_session. Another host's cookie at the same address is never one of this host's
+   * sessions, so the first active one is the request's login (current).
+   */
+  private presented(req: IncomingMessage): { name: string; token: string }[] {
+    const port = /:(\d{1,5})$/.exec(req.headers.host ?? '')?.[1];
+    return [...port ? [`${cookieName}_${port}`] : [], cookieName].flatMap(name => {
+      const token = cookieValue(req, name);
+      return token ? [{ name, token }] : [];
+    });
+  }
+
+  private current(req: IncomingMessage): { name: string; token: string } | undefined {
+    return this.presented(req).find(({ token }) => this.active(token));
   }
 
   active(token: string): boolean {
@@ -115,8 +151,7 @@ export class Auth {
   }
 
   authenticated(req: IncomingMessage): string | undefined {
-    const token = this.token(req);
-    if (token && this.active(token)) return token;
+    return this.current(req)?.token;
   }
 
   /** The device an active session belongs to; undefined for a host-key session (or none). */
@@ -146,8 +181,14 @@ export class Auth {
   }
 
   /** `Secure` follows the origin the request matched: an `https://` one (a ts.net name always is) gets it. */
-  private cookie(value: string, age: number, origin: URL): string {
-    return `${cookieName}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${origin.protocol === 'https:' ? '; Secure' : ''}`;
+  private cookie(name: string, value: string, age: number, origin: URL): string {
+    return `${name}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${origin.protocol === 'https:' ? '; Secure' : ''}`;
+  }
+
+  /** The login's cookies (sessionCookies, or `names`), one Set-Cookie header each. */
+  private setCookies(req: IncomingMessage, res: ServerResponse, value: string, age: number, origin: URL,
+    names = sessionCookies(req, origin)): void {
+    res.setHeader('set-cookie', names.map(name => this.cookie(name, value, age, origin)));
   }
 
   login(req: IncomingMessage, res: ServerResponse, password: unknown, origin: URL): boolean {
@@ -168,14 +209,13 @@ export class Auth {
     for (const [token, session] of this.sessions) {
       if (session.expiresAt <= now || (device !== undefined && session.device === device)) this.sessions.delete(token);
     }
-    const previous = this.token(req);
-    if (previous) this.sessions.delete(tokenKey(previous));
+    for (const { token: previous } of this.presented(req)) this.sessions.delete(tokenKey(previous));
     while (this.sessions.size >= maxSessions) this.sessions.delete(this.sessions.keys().next().value!);
     const token = randomBytes(32).toString('base64url');
     const expiresAt = now + age;
     this.sessions.set(tokenKey(token), { expiresAt, ...(device !== undefined && { device }) });
     this.save();
-    res.setHeader('set-cookie', this.cookie(token, Math.floor(age / 1000), origin));
+    this.setCookies(req, res, token, Math.floor(age / 1000), origin);
     return expiresAt;
   }
 
@@ -183,15 +223,29 @@ export class Auth {
    * A device session that slides (a phone browser's, devices.ts refresh): when less than `age` minus a day is left it
    * runs `age` from now again, under the same cookie value. Answers whether it was renewed.
    */
-  extend(token: string, res: ServerResponse, origin: URL, age: number): boolean {
+  extend(req: IncomingMessage, token: string, res: ServerResponse, origin: URL, age: number): boolean {
     const session = this.active(token) ? this.sessions.get(tokenKey(token)) : undefined;
     if (!session?.device || age <= 0 || age > maxDeviceLifetime) return false;
     const now = Date.now();
     if (session.expiresAt - now > age - 24 * 60 * 60 * 1000) return false;
     session.expiresAt = now + age;
     this.save();
-    res.setHeader('set-cookie', this.cookie(token, Math.floor(age / 1000), origin));
+    this.setCookies(req, res, token, Math.floor(age / 1000), origin);
     return true;
+  }
+
+  /**
+   * A browser's login that came in under pi_web_session alone at an origin with an explicit port — one made before
+   * dev.31 (a phone browser's 30-day pairing among them), or one a native client left in this browser's store — is set
+   * again under both names (sessionCookies) for the time it has left, so another host at the same address can no
+   * longer overwrite it; its session and expiry stay. GET /api/web-auth runs it as a page opens, after devices.ts refresh.
+   */
+  adopt(req: IncomingMessage, res: ServerResponse, origin: URL): void {
+    const names = sessionCookies(req, origin);
+    const current = this.current(req);
+    if (names.length === 1 || current?.name !== cookieName || res.getHeader('set-cookie') !== undefined) return;
+    const left = Math.floor((this.sessions.get(tokenKey(current.token))!.expiresAt - Date.now()) / 1000);
+    if (left > 0) this.setCookies(req, res, current.token, left, origin, names);
   }
 
   /** Ends every session of the devices `keep` refuses (a removed device; one a lost devices.json no longer names). */
@@ -203,14 +257,21 @@ export class Auth {
     if (changed) this.save();
   }
 
-  /** Clears the request's cookie (its session already ended). */
-  clearCookie(res: ServerResponse, origin: URL): void {
-    res.setHeader('set-cookie', this.cookie('', 0, origin));
+  /**
+   * Clears the request's cookies once its login `token` ended: the port's one (sessionCookies), and pi_web_session when
+   * it is the only name or held that login. A pi_web_session holding another host's login at the same address stays.
+   */
+  clearCookie(req: IncomingMessage, res: ServerResponse, origin: URL, token: string | undefined): void {
+    const names = sessionCookies(req, origin);
+    const plain = cookieValue(req, cookieName);
+    this.setCookies(req, res, '', 0, origin, names.filter(name => name !== cookieName || names.length === 1 || (plain !== undefined && plain === token)));
   }
 
   logout(req: IncomingMessage, res: ServerResponse, origin: URL): void {
-    const token = this.token(req);
-    if (token && this.sessions.delete(tokenKey(token))) this.save();
-    this.clearCookie(res, origin);
+    const token = this.current(req)?.token;
+    let changed = false;
+    for (const { token: each } of this.presented(req)) changed = this.sessions.delete(tokenKey(each)) || changed;
+    if (changed) this.save();
+    this.clearCookie(req, res, origin, token);
   }
 }

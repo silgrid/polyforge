@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { later, stop } from '../../test/fixtures/teardown.ts';
 import { subagentProjection } from '../../tool-projection.ts';
 import { procStartTime } from '../common.ts';
 import type { ToolResult } from '../common.ts';
@@ -36,10 +37,8 @@ async function setup(t: Context, graceMs = 2_000, extra: { abortWaitMs?: number 
     root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs, wakePollMs: 10, inboxScanMs: 50, ...extra,
   })!;
   const ctx = fake.ctx('session-1', root);
-  t.after(async () => {
-    await fake.emit('session_shutdown', ctx);
-    await rm(root, { recursive: true, force: true });
-  });
+  later(t, () => rm(root, { recursive: true, force: true }));
+  later(t, () => fake.emit('session_shutdown', ctx));
   await fake.emit('session_start', ctx);
   const updates: ToolResult[] = [];
   const call = (params: Record<string, unknown>, signal?: AbortSignal) =>
@@ -234,7 +233,7 @@ test('a child that ignores SIGTERM is killed with its group after the grace peri
 
 test('the guard report survives a busy reader and a child that exits mid-line (no false SIGKILL)', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-subagents-guard-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const run = async (prompt: string) => {
     const lines: string[] = [];
     const child = spawnGuarded({
@@ -259,13 +258,13 @@ test('the guard report survives a busy reader and a child that exits mid-line (n
 
 test('a child stdout line past the 32 MiB limit is never read whole: the guard stops the child and reports line-limit', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-subagents-limit-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const lines: string[] = [];
   // One line, then a longer one that never ends; the child itself would run on.
   const script = `process.stdout.write('{"type":"agent_start"}\\n' + 'x'.repeat(${32 * 1024 * 1024 + 1})); setInterval(() => {}, 1000)`;
   const child = spawnGuarded({ command: process.execPath, args: ['-e', script], cwd: dir, env: process.env, graceMs: 300,
     onLine: line => lines.push(line) });
-  t.after(() => child.stop());
+  later(t, () => child.stop());
   const exit = await Promise.race([child.done, delay(20_000).then(() => 'still running')]);
   assert.equal(typeof exit === 'object' && exit.reason, 'line-limit');
   assert.deepEqual(lines, ['{"type":"agent_start"}']);
@@ -274,7 +273,7 @@ test('a child stdout line past the 32 MiB limit is never read whole: the guard s
 
 test('an Agent call whose child passed the line limit fails with that reason', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-subagents-limit-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const fake = fakePi();
   registerSubagents(fake.pi, { root, spawn: () => ({ pid: 2 ** 22 + 5, start: null, ready: Promise.resolve(), stop: async () => {},
     stdin: new PassThrough(), done: Promise.resolve({ code: null, signal: 'SIGKILL', reason: 'line-limit' as const }) }) });
@@ -340,7 +339,7 @@ test('session_shutdown stops background agents: stopped entries, no wake', async
 
 test('session_start marks an orphaned running background agent interrupted; a live guard is left alone', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-subagents-recover-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const write = (agentId: string, childPid: number, childStart: number | null) => {
     const dir = join(root, 'subagents', 'session-1', agentId);
     mkdirSync(dir, { recursive: true });
@@ -362,7 +361,7 @@ test('session_start marks an orphaned running background agent interrupted; a li
 
 test('the guard takes the child and its group down when the parent Pi is SIGKILLed', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-subagents-host-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const lib = fileURLToPath(new URL('../subagents/guard.ts', import.meta.url));
   const hostPath = join(dir, 'host.mts');
   await writeFile(hostPath, `import { spawnGuarded } from ${JSON.stringify(lib)};
@@ -373,7 +372,7 @@ process.stdout.write('READY ' + child.pid + '\\n');
 setInterval(() => {}, 1000);
 `);
   const host = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', hostPath], { stdio: ['ignore', 'pipe', 'inherit'] });
-  t.after(() => { try { host.kill('SIGKILL'); } catch { /* gone */ } });
+  later(t, () => stop(host));
   let output = '';
   host.stdout.setEncoding('utf8').on('data', (chunk: string) => { output += chunk; });
   await pollUntil(() => /READY \d+/.test(output), 'the host to report its child');
@@ -548,7 +547,7 @@ test('steer_subagent errors: invalid message, unknown id, another session, alrea
   const other = registerSubagents(fake2.pi, { root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs: 2_000 })!;
   const ctx2 = fake2.ctx('session-2', root);
   await fake2.emit('session_start', ctx2);
-  t.after(() => fake2.emit('session_shutdown', ctx2));
+  later(t, () => fake2.emit('session_shutdown', ctx2));
   const hang = await fake2.tools.get('Agent')!.execute('t2', { description: 'hang', prompt: 'hang', run_in_background: true }, undefined, undefined, ctx2);
   const hangId = (hang.details as any).agentId as string;
   await assert.rejects(steer(hangId, 'hi'), /no agent .* was started in this session/);
@@ -637,7 +636,7 @@ test('a stop drops what is queued: a steer after Stop is refused as ended', asyn
 
 test('a guard killed outright: the extension closes the child\'s stdin and takes what is left of its group down', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-subagents-guardkill-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const sessionDir = join(dir, 'agent');
   const child = spawnGuarded({ command: process.execPath, args: [fakeChild, '--session-dir', sessionDir, '--session-id', 'a'],
     cwd: dir, env: process.env, graceMs: 300, onLine: () => {} });

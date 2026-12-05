@@ -3921,3 +3921,105 @@ root at all and cannot enter the state volume's root-owned directory
    ```
 
    Back on dev.31 later, its first start hands the volumes to root again.
+
+## v0.3.0, one server holds several hosts, told apart by the name they are added under (polyforge#286, dev.31)
+
+A Linux server can carry several hosts, each its own Compose project with its
+own data directory, workspace directory and published port. The Mac app's
+「添加远程主机 › 新建 Docker 主机」 now makes the name the thing that tells them
+apart:
+
+- The data directory follows the name until it is edited:
+  `~/polyforge/<name>/data`, and the workspace directory beside it
+  (`~/polyforge/<name>/workspace`). Another name is another host; the same
+  name is the same host. The name is used as it is (`/` and `:` become `-`).
+  The dialog used to default every host to `~/polyforge/data`, so a second
+  host added under another name landed on the first one's project and
+  silently took it over: its port moved and its key changed.
+- The precheck counts the port of every host found on the server, stopped
+  ones too, and when the port is taken offers 「改用 N」, the first free port
+  above it, which checks again with it. A data or workspace directory inside
+  another host's (or holding one) fails.
+- When the data directory is already a host's own, ③ shows 「这个数据目录里已有
+  主机」 and connects to it by default (直接连接 or 启动并连接, no reinstall).
+  重装 says 「重装会换密钥，其他设备要重新登录或配对」 and 开始安装 waits for
+  「我确认重装这台主机」. The Mac app checks this again before the installer runs
+  and refuses an install over an existing host that is neither confirmed nor
+  an upgrade keeping its key — a page of an older host included.
+- The Linux installer itself, before it changes anything, refuses a `--port`
+  another container publishes (any project, running or stopped) or, where
+  `ss` exists, something else listens on: exit 1 with
+  `install-workstation: 端口 N 已被 … 占用（不论它是否在运行），请换一个 --port。这次没有改动任何东西。`
+  Before, a second host on the first one's port started its station, failed
+  its front (`front-start-failed`) and left the station running.
+- Two hosts at one address on two ports no longer sign each other out in a
+  browser: a browser keeps cookies by host name, not port, so the host now
+  also sets its login as `pi_web_session_<port>` for a browser at an origin
+  with an explicit port, read before `pi_web_session`. Logins made before
+  this release stay valid — a phone browser's 30-day pairing included —
+  and are set again under the new name the next time their page opens. The
+  phone apps and the Mac app get `pi_web_session` alone, as before.
+- Turning on remote access on several hosts of one server: Tailscale adds a
+  number to the tailnet name of each later device with the same name (per
+  Tailscale's documentation; not tested here); rename it in the host's
+  settings before its first login.
+
+Hosts installed before keep their data directory, project and port; nothing
+to do. To add a second host to a server whose first host uses
+`~/polyforge/data`, give it a new name (and a free port) in the dialog, or by
+hand its own `--data-dir`, `--workspace-dir` and `--port`.
+
+Rolling back to dev.30: nothing on disk changes. A dev.30 host reads only
+`pi_web_session` (still set for every login), so logins survive, but two hosts
+at one address sign each other out in a browser again; the dev.30 dialog
+defaults to `~/polyforge/data` again and its installer has no port check.
+
+## v0.3.0, Settings goes back to dev.29's layout, with the owner's eight settings improvements (polyforge#286, dev.31)
+
+The desktop's Settings dialog looks as it did in dev.29 again; what dev.30
+changed in what it does stays (AIHub instead of Polyforge, every value saved
+where it is edited, no 「完成」, the pages it split).
+
+- The first column is seven rows, one line each, no group titles: 界面,
+  主机, Harness, 子代理, 能力档, AIHub, 工作空间. 界面 and 主机 list their
+  pages in a 240px column beside the page shown, as dev.29's 常规 did.
+  Every column scrolls on its own.
+- Rows as in dev.29: the label with its help on the left, the control at
+  the row's right end, a line between two rows; a read-only fact is a
+  compact line with a grey label. Section titles are the body's size.
+- The dialog is 10% larger (at most 1161.6 × 851.84 px) with the same type;
+  every dialog's title bar is 10% lower (Settings 42 → 38 px, the others
+  41 → 37 px). A phone keeps its sizes.
+- AIHub is one page: each AIHub's projects fold under its row, and 详情,
+  项目 and 用户 (用户 only where the host's key is that AIHub's admin) are
+  the tabs of the AIHub picked. `pf`'s Cell messages, the docs and the
+  READMEs say 设置 › AIHub (Settings › AIHub) where they said
+  设置 › AIHub › 连接 (Settings › AIHub › Connections).
+- Long pages are in tabs: a Harness (安装与登录 · 模型 · 默认值), a
+  workspace (基本信息 · 项目绑定 · 维护), and on the Mac app 此主机 (连接 ·
+  资源与安装 · 数据) and a saved remote host (连接 · 资源与安装).
+- A user of an AIHub is one line.
+- 窗格最小宽度 is 600–1980 px (it was 280–640). A value saved before under
+  600 reads as the default, 640.
+
+A phone's Settings is unchanged: dev.30's two levels with dev.31's details
+level, grouped as 界面 / 主机 / AIHub, AIHub's 连接, 项目 and 用户 three
+pages.
+
+Nothing to do on a host. Rolling back to dev.30 brings its layout back. The
+host's stored client state keeps the same page names; a 窗格最小宽度 over
+640 saved by dev.31 reads in dev.30 as its default, 640.
+
+## v0.3.0, the rollback window to dev.29 closes (polyforge#286, dev.31)
+
+From dev.31 the supported rollback moves up one release: every dev.31
+section above says what a rollback to dev.30 needs, and a rollback to
+dev.30 is the only one supported. Nothing dev.31 writes is checked
+against dev.29.
+
+A host that upgrades straight from dev.29 to dev.31 keeps dev.29 as its
+previous release, so the launcher's fallback after a failed start and
+`bundle.mjs revert` lead back to dev.29; that path is not tested.
+
+`pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
+failure-classification patterns as RE2 regexes.

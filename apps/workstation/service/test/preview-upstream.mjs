@@ -6,7 +6,7 @@
 //   stream   an event stream: `data: first` at once, `data: last` and the end once /release is asked
 //   release  ends every open stream; hangup: the connection is dropped before any answer
 //   redirect 302 to http://localhost:<port>/preview/<port>/target?x=1; away: 302 to https://example.com/elsewhere
-//   headers  201 Made Here with three Set-Cookie (one named pi_web_session), Service-Worker-Allowed, Clear-Site-Data, x-kept
+//   headers  201 Made Here with four Set-Cookie (pi_web_session and pi_web_session_8443 among them), Service-Worker-Allowed, Clear-Site-Data, x-kept
 //   anything else: a small HTML page naming the request
 // Upgrades: …/refuse answers 400; any other is a WebSocket that first sends {host, origin} it saw, then echoes each
 // text frame back as `echo:<text>`.
@@ -58,7 +58,7 @@ const server = createServer(async (req, res) => {
     return res.end();
   }
   if (name === 'headers') {
-    res.writeHead(201, 'Made Here', ['set-cookie', 'a=1; Path=/', 'set-cookie', 'pi_web_session=forged; Path=/', 'Set-Cookie', 'b=2',
+    res.writeHead(201, 'Made Here', ['set-cookie', 'a=1; Path=/', 'set-cookie', 'pi_web_session=forged; Path=/', 'set-cookie', 'pi_web_session_8443=forged; Path=/', 'Set-Cookie', 'b=2',
       'service-worker-allowed', '/', 'clear-site-data', '"cookies"', 'x-kept', 'yes']);
     return res.end('ok');
   }

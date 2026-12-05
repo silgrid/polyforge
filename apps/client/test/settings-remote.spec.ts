@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsRemote.tsx, apps/client/src/renderer/settings/remote-client.ts, apps/client/src/renderer/settings/QrCode.tsx, apps/client/src/renderer/settings/qr.ts, apps/client/src/renderer/settings/settings-remote.css, apps/client/src/renderer/SettingsView.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 import { qrPath } from '../src/renderer/settings/qr.ts';
 
 // 设置 › 主机 › 对外访问 (Tailscale private mode) against the fixture's GET/POST /api/host/remote (test/fixture.mjs
@@ -43,7 +44,7 @@ async function open(page: Page, remote?: Record<string, unknown>) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
+  await goToSettings(page, '对外访问');
   await expect(card(page)).toBeVisible();
   await expect(card(page).getByText('正在读取', { exact: false })).toHaveCount(0);
 }
@@ -441,8 +442,7 @@ test('the address QR says in one sentence it opens in the phone\'s browser; its 
   const add = phones.getByRole('button', { name: '添加手机', exact: true });
   // 手机 is a page of its own (dev.30): the pointer opens it with the focus on its 添加手机.
   await pointer.getByRole('button', { name: '去「手机」添加', exact: true }).click();
-  await expect(settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '手机', exact: true }))
-    .toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, '手机');
   await expect(add).toBeInViewport();
   await expect(add).toBeFocused();
   // Only leads there: no pairing code is asked for until 添加手机 itself is pressed.
@@ -455,8 +455,8 @@ test('the address QR says in one sentence it opens in the phone\'s browser; its 
 
   // A host too old for phones has no 添加手机: the pointer leads to the block itself, which says why.
   devices = 'old';
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'GitHub', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
+  await goToSettings(page, 'GitHub');
+  await goToSettings(page, '对外访问');
   await main(page).getByRole('note', { name: '配对安卓 App' }).getByRole('button', { name: '去「手机」添加', exact: true }).click();
   await expect(phones.getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();
   await expect(phones).toBeFocused();

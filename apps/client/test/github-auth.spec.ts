@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { createGitHub } from '../../workstation/service/github.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 import { ghRelease } from '../../workstation/service/test/github-fixture.ts';
@@ -67,7 +68,7 @@ async function openGitHub(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'GitHub', exact: true }).click();
+  await goToSettings(page, 'GitHub');
   await expect(region(page)).toBeVisible();
 }
 

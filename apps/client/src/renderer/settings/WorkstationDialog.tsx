@@ -6,7 +6,7 @@ import type {
 import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import {
-  DEFAULT_DATA_DIR, DEFAULT_DOCKER_OPTIONS, DEFAULT_SSH_PORT, DEFAULT_SSH_USER, DEFAULT_WORKSPACE_DIR, installAddressIssue,
+  defaultDataDir, DEFAULT_DOCKER_OPTIONS, DEFAULT_SSH_PORT, DEFAULT_SSH_USER, installAddressIssue,
   installCommand, installerOutcome, installPathIssue, keyIssue, linkedWorkspaceDir, loopbackHost, nameIssue, normalizeInstallPath, parseAddress, parseLimit,
   installAddress, parseOrigin, parsePort, parseSshTarget, resourceIssue, splitHostAddress, splitPastedAddress, sshAuthIssue,
   sshTargetIssue,
@@ -18,19 +18,19 @@ import type { ClientHosts } from '../client-workstations.ts';
 import { Button, ConfirmDialog, Dialog, Field } from '../ui/index.ts';
 import {
   AihubField, AihubNote, CheckList, DockerPanel, ExistingHosts, HostKeyCard, LoginPending, LoginProblem, Outcome, ResourceFields,
-  ResourceSummary, RunView, SshLoginFields, StepBar, useRemoteRun,
+  ResourceSummary, RunView, SshLoginFields, StepBar, TargetHost, keepAction, useRemoteRun,
 } from './RemoteInstallSteps.tsx';
-import type { ExistingAction, RunResult, SshFormValues, WizardStep } from './RemoteInstallSteps.tsx';
+import type { ExistingAction, RunResult, SshFormValues, TargetChoice, WizardStep } from './RemoteInstallSteps.tsx';
 import '../workstations.css';
 
 const { dialog: copy, err, ssh: sshCopy, check: checkCopy, installer: installerCopy, docker: dockerCopy, settings: settingsCopy,
-  wizard, aihub: aihubCopy } = WORKSTATION_COPY;
+  wizard, aihub: aihubCopy, existing: existingCopy } = WORKSTATION_COPY;
 type Mode = 'install' | 'connect';
 type FormField = RemoteInstallField;
 type Touched = ReadonlySet<FormField>;
 type Failure = WorkstationFailure | SshFailure;
 /** What a run installs, kept for 「重试」. */
-type RunRequest = { kind: 'host'; plan: InstallPlan; key: InstallKey } | { kind: 'docker'; options: DockerInstallOptions };
+type RunRequest = { kind: 'host'; plan: InstallPlan; key: InstallKey; replace?: string } | { kind: 'docker'; options: DockerInstallOptions };
 type Login = { target: SshTarget; pending?: boolean; failure?: SshFailure };
 type Precheck = { pending?: boolean; result?: PrecheckResult; failure?: SshFailure };
 
@@ -79,8 +79,11 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const [scheme, setScheme] = useState<WorkstationScheme>('https');
   const [address, setAddress] = useState('');
   const [port, setPort] = useState('8443');
-  const [dataDir, setDataDir] = useState(DEFAULT_DATA_DIR);
-  const [workspaceDir, setWorkspaceDir] = useState(DEFAULT_WORKSPACE_DIR);
+  // A new Docker host's data directory follows its name (defaultDataDir) until it is edited, and the workspace
+  // directory the data directory until it is edited.
+  const [dataDir, setDataDir] = useState('');
+  const [dataDirEdited, setDataDirEdited] = useState(false);
+  const [workspaceDir, setWorkspaceDir] = useState('');
   const [workspaceEdited, setWorkspaceEdited] = useState(false);
   const [generatedKey, setGeneratedKey] = useState('');
   const [typedKey, setTypedKey] = useState('');
@@ -108,6 +111,10 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const [login, setLogin] = useState<Login>();
   const [verified, setVerified] = useState(false);
   const [precheck, setPrecheck] = useState<Precheck>({});
+  // The host already in the plan's data directory (PrecheckResult.target): kept (the default when it can be connected
+  // to) or reinstalled once confirmed.
+  const [targetChoice, setTargetChoice] = useState<TargetChoice>();
+  const [replaceConfirmed, setReplaceConfirmed] = useState(false);
   const [dockerOpen, setDockerOpen] = useState(false);
   const [dataRoot, setDataRoot] = useState(DEFAULT_DOCKER_OPTIONS.dataRoot);
   const [hostAction, setHostAction] = useState<{ container: string; action: ExistingAction }>();
@@ -204,6 +211,17 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const problem = (field: FormField) => (failureField === field ? failure?.message : undefined)
     || (shows(field) && (hostIssues.get(field) ?? sshIssues.get(field))) || undefined;
   const formError = failure && !failureField ? failure.message : undefined;
+
+  /** The data directory takes `value`; the workspace directory follows it until it is edited. */
+  function followDataDir(value: string) {
+    setDataDir(value);
+    if (!workspaceEdited) setWorkspaceDir(linkedWorkspaceDir(value) ?? workspaceDir);
+  }
+
+  /** A new name moves the data directory along (defaultDataDir) until it is edited: another name, another host. */
+  function followName(value: string) {
+    if (!dataDirEdited) followDataDir(defaultDataDir(value) ?? '');
+  }
 
   function touch(...fields: FormField[]) {
     setTouched(current => fields.every(field => current.has(field)) ? current : new Set([...current, ...fields]));
@@ -421,10 +439,14 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     setStep('form');
   }
 
-  /** ③: the precheck again (the app logs in again first). `stay` keeps ④ on screen meanwhile (after Docker installed). */
-  async function check(stay = false) {
-    const wanted = plan();
+  /**
+   * ③: the precheck again (the app logs in again first). `stay` keeps ④ on screen meanwhile (after Docker installed);
+   * `wanted` replaces the form's plan (「改用 N」 before its port reaches the form's state).
+   */
+  async function check(stay = false, wanted = plan()) {
     if (!remote || !wanted) return;
+    setTargetChoice(undefined);
+    setReplaceConfirmed(false);
     if (!stay) {
       setStep('precheck');
       setPrecheck({ pending: true });
@@ -439,13 +461,20 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     setPrecheck(result.ok ? { result } : { failure: result });
   }
 
+  /** 「改用 N」: the port field takes N and the precheck runs again with it. */
+  function usePort(next: number) {
+    const wanted = plan();
+    setPort(String(next));
+    if (wanted) void check(false, { ...wanted, port: next });
+  }
+
   async function startRun(request: RunRequest) {
     if (!remote || pending) return;
     setPending('start');
     setStartError(undefined);
     setHostError(undefined);
     const result = await onSession(id => request.kind === 'host'
-      ? remote.install(id, { name: name.trim(), plan: request.plan, key: request.key })
+      ? remote.install(id, { name: name.trim(), plan: request.plan, key: request.key, ...(request.replace && { replace: request.replace }) })
       : remote.installDocker(id, request.options));
     if (closed.current) return;
     setPending(undefined);
@@ -531,6 +560,11 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const portError = problem('port');
   const busy = Boolean(pending) || Boolean(login?.pending) || Boolean(precheck.pending);
   const facts = precheck.result?.facts;
+  // The host the plan's data directory holds, and what is done with it: kept first when it offers 直接连接 / 启动并连接.
+  const target = precheck.result?.target === undefined ? undefined : precheck.result.hosts.find(host => host.container === precheck.result?.target);
+  const keep = target && keepAction(target);
+  const choice: TargetChoice = targetChoice ?? (keep ? 'keep' : 'reinstall');
+  const savedNames = new Map(others.map(row => [row.id, row.name]));
   const blocked = !precheck.result || precheck.result.checks.some(item => item.status === 'fail') ||
     Boolean(facts && resourceIssue(limits, facts));
   const runFailed = run?.result && !run.result.ok;
@@ -575,10 +609,13 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   </> : step === 'precheck' ? <>
     <Button disabled={busy} onClick={backToForm}>{checkCopy.back}</Button>
     <Button disabled={busy} onClick={() => void check()}>{checkCopy.recheck}</Button>
-    <Button kind="primary" disabled={busy || blocked} onClick={() => {
-      const wanted = plan();
-      if (wanted) void startRun({ kind: 'host', plan: wanted, key: { kind: 'new', key: generatedKey } });
-    }}>{pending === 'start' ? copy.pending : checkCopy.start}</Button>
+    {target && choice === 'keep' && keep
+      ? <Button kind="primary" disabled={busy} onClick={() => void existingAction(target, keep)}>
+        {hostAction?.container === target.container ? copy.pending : keep === 'connect' ? existingCopy.connect : existingCopy.start}</Button>
+      : <Button kind="primary" disabled={busy || blocked || Boolean(target && !replaceConfirmed)} onClick={() => {
+        const wanted = plan();
+        if (wanted) void startRun({ kind: 'host', plan: wanted, key: { kind: 'new', key: generatedKey }, ...(target && { replace: target.container }) });
+      }}>{pending === 'start' ? copy.pending : checkCopy.start}</Button>}
   </> : step === 'run' ? running
     ? <Button kind="danger" disabled={pending === 'cancel'} onClick={() => setConfirm('cancel')}>
       {pending === 'cancel' ? copy.pending : installerCopy.cancel}</Button>
@@ -674,23 +711,19 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     {wizardOn && <StepBar step="form" />}
     <Field label={copy.name} error={problem('name')}>
       <input name="name" value={name} placeholder={copy.namePlaceholder} maxLength={120} autoComplete="off" disabled={busy}
-        onChange={event => { setName(event.target.value); changed(); }} onBlur={() => touch('name')} />
+        onChange={event => { setName(event.target.value); followName(event.target.value); changed(); }} onBlur={() => touch('name')} />
     </Field>
     {install ? installEndpoint : connectEndpoint}
   </>;
 
   const directories = <>
     <Field label={copy.dataDir} hint={copy.dataDirHint} error={problem('dataDir')}>
-      <input name="dataDir" value={dataDir} autoComplete="off" spellCheck={false} disabled={busy} onBlur={() => touch('dataDir')}
-        onChange={event => {
-          setDataDir(event.target.value);
-          // The workspace directory follows the data directory until it is edited.
-          if (!workspaceEdited) setWorkspaceDir(linkedWorkspaceDir(event.target.value) ?? workspaceDir);
-          changed();
-        }} />
+      <input name="dataDir" value={dataDir} placeholder={copy.dataDirPlaceholder} autoComplete="off" spellCheck={false} disabled={busy}
+        onBlur={() => touch('dataDir')}
+        onChange={event => { setDataDirEdited(true); followDataDir(event.target.value); changed(); }} />
     </Field>
     <Field label={copy.workspaceDir} hint={copy.workspaceDirHint} error={problem('workspaceDir')}>
-      <input name="workspaceDir" value={workspaceDir} autoComplete="off" spellCheck={false} disabled={busy}
+      <input name="workspaceDir" value={workspaceDir} placeholder={copy.workspaceDirPlaceholder} autoComplete="off" spellCheck={false} disabled={busy}
         onBlur={() => touch('workspaceDir')}
         onChange={event => { setWorkspaceDir(event.target.value); setWorkspaceEdited(true); changed(); }} />
     </Field>
@@ -760,9 +793,12 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
       {step === 'precheck' && (precheck.pending ? <p className="workstation-dialog-note" role="status">{wizard.checking}</p>
         : precheck.failure ? <Outcome failure={precheck.failure} />
           : precheck.result && installer && <>
+            {target && <TargetHost host={target} savedName={target.savedId && savedNames.get(target.savedId)} choice={choice}
+              confirmed={replaceConfirmed} busy={busy} onChoice={setTargetChoice} onConfirmed={setReplaceConfirmed} />}
             <ExistingHosts hosts={precheck.result.hosts} appVersion={installer.version} pending={hostAction} error={hostError} busy={busy}
-              onAction={(host, action) => void existingAction(host, action)} />
+              savedNames={savedNames} onAction={(host, action) => void existingAction(host, action)} />
             <CheckList checks={precheck.result.checks} dockerInstall={precheck.result.dockerInstall} facts={precheck.result.facts} busy={busy}
+              onUsePort={usePort}
               docker={{ open: dockerOpen, onOpen: () => setDockerOpen(true), panel: <DockerPanel dataRoot={dataRoot} busy={busy}
                 onDataRoot={setDataRoot} onCancel={() => setDockerOpen(false)}
                 onConfirm={() => void startRun({ kind: 'docker', options: { ...DEFAULT_DOCKER_OPTIONS, dataRoot } })} /> }} />

@@ -11,8 +11,8 @@ import type { DockerInstallOptions } from '../src/shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../src/shared/local-workstation-bridge.ts';
 import { memoryText, TERM, WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import {
-  authorizedKeyCommand, compareHostVersions, DEFAULT_DATA_DIR, DEFAULT_DOCKER_OPTIONS, DEFAULT_SSH_PORT, DEFAULT_SSH_USER,
-  DEFAULT_WORKSPACE_DIR, defaultResources, DOCKER_DAEMON_JSON, dockerDaemonConfig, dockerInstallOffer, dockerInstallPreview,
+  authorizedKeyCommand, compareHostVersions, defaultDataDir, DEFAULT_DOCKER_OPTIONS, DEFAULT_SSH_PORT, DEFAULT_SSH_USER,
+  defaultResources, DOCKER_DAEMON_JSON, dockerDaemonConfig, dockerInstallOffer, dockerInstallPreview,
   dockerInstallScript, dockerOptionsIssue, draftIssue, hostKeyCheckCommand, httpsMove, INSTALLER_DIR, installAddress, installAddressIssue, installCommand,
   installerError, installerOutcome, installerProgress, installPathIssue, installPlanIssue, issueFailure, keyIssue, linkedWorkspaceDir, MIN_MEMORY_MIB, nameIssue,
   loopbackHost, osFamily, parseAddress, parseLimit, parseOrigin, parseOsRelease, parsePort, parseRemoteMarker, parseSshTarget,
@@ -24,7 +24,7 @@ import type { InstallCommandInput, RemoteMarker, WorkstationAddress, Workstation
 const { err } = WORKSTATION_COPY;
 
 const input: InstallCommandInput = {
-  scheme: 'https', host: 'office.example.com', port: 8443, dataDir: DEFAULT_DATA_DIR, workspaceDir: '/srv/pf/workspace',
+  scheme: 'https', host: 'office.example.com', port: 8443, dataDir: '~/polyforge/data', workspaceDir: '/srv/pf/workspace',
   key: 'k3y', installer: { url: 'https://dl.example.net/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.26.tar.gz', sha256: 'ab'.repeat(32) },
 };
 
@@ -210,7 +210,7 @@ test('a new Docker host\'s address is built from protocol, host and published po
 });
 
 test('install directories: absolute or ~/, not /, no control character, ":", "//", "." or ".." segment', () => {
-  assert.equal(installPathIssue(DEFAULT_DATA_DIR, DEFAULT_WORKSPACE_DIR), undefined);
+  assert.equal(installPathIssue('~/polyforge/office/data', '~/polyforge/office/workspace'), undefined);
   assert.equal(installPathIssue('/srv/pf/data/', ' /srv/pf/workspace '), undefined);
   for (const bad of ['', 'srv/pf', '/', '~', '~/', '~user/pf', '/srv:pf', '/srv//pf', '/srv/./pf', '/srv/../pf', '/srv/..', '/srv/p\nf',
     '/srv/\u0007pf', 42]) {
@@ -236,10 +236,24 @@ test('install directories stay clear of /run, /proc, /sys and /dev and of each o
   assert.equal(installCommand({ ...input, workspaceDir: '~/polyforge/data/ws' }).ok, false);
 });
 
+test('a new Docker host\'s data directory follows its name: ~/polyforge/<name>/data, another name another directory', () => {
+  assert.equal(defaultDataDir('office'), '~/polyforge/office/data');
+  assert.equal(defaultDataDir('  办公室 Linux '), '~/polyforge/办公室 Linux/data');
+  assert.notEqual(defaultDataDir('Lab'), defaultDataDir('lab'));
+  // What the installer refuses in a path never comes from a name: '/' and ':' become '-', a '.' or '..' name dashes.
+  assert.equal(defaultDataDir('a/b:c'), '~/polyforge/a-b-c/data');
+  assert.equal(defaultDataDir('.'), '~/polyforge/-/data');
+  assert.equal(defaultDataDir('..'), '~/polyforge/--/data');
+  assert.equal(defaultDataDir('a/../b'), '~/polyforge/a-..-b/data');
+  for (const name of ['office', '办公室 Linux', 'a/b:c', '.', '..', 'x'.repeat(60), '$HOME \'q\'']) {
+    const data = defaultDataDir(name)!;
+    assert.equal(installPathIssue(data, linkedWorkspaceDir(data)), undefined, name);
+  }
+  for (const blank of ['', '   ', 'a\nb']) assert.equal(defaultDataDir(blank), undefined, JSON.stringify(blank));
+});
+
 test('the workspace directory follows the data directory as its sibling until the user edits it', () => {
-  assert.equal(DEFAULT_DATA_DIR, '~/polyforge/data');
-  assert.equal(DEFAULT_WORKSPACE_DIR, '~/polyforge/workspace');
-  assert.equal(linkedWorkspaceDir(DEFAULT_DATA_DIR), DEFAULT_WORKSPACE_DIR);
+  assert.equal(linkedWorkspaceDir('~/polyforge/office/data'), '~/polyforge/office/workspace');
   assert.equal(linkedWorkspaceDir('/srv/pf/data/'), '/srv/pf/workspace');
   assert.equal(linkedWorkspaceDir('/data'), '/workspace');
   assert.equal(linkedWorkspaceDir('/srv/../x'), undefined);
@@ -267,7 +281,7 @@ test('a name is 1–60 characters after trimming, not this Mac\'s name and not o
 });
 
 test('a draft is checked in form order, its install against its address, and maps to a bridge failure', () => {
-  const install = { scheme: 'https', host: 'office.example.com', port: 8443, dataDir: DEFAULT_DATA_DIR, workspaceDir: DEFAULT_WORKSPACE_DIR } as const;
+  const install = { scheme: 'https', host: 'office.example.com', port: 8443, dataDir: '~/polyforge/office/data', workspaceDir: '~/polyforge/office/workspace' } as const;
   const draft = { name: '办公室', origin: 'https://office.example.com:8443', key: 'k', install };
   const taken = { names: ['家里'], origins: ['https://home.example.com'] };
   assert.equal(draftIssue(draft, taken), undefined);

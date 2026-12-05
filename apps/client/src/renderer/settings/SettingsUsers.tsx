@@ -24,11 +24,17 @@ const cellName = (cell: UsersCell) => cell.builtin ? '内置 AIHub' : `AIHub ${c
 /** The AIHubs whose key is an admin's: the ones this page manages. */
 export const adminCells = (props: SettingsViewProps) => props.usersAccess?.data?.cells.filter(cell => cell.me?.admin) ?? [];
 
-export function SettingsUsers({ props, target }: { props: SettingsViewProps; target: SettingsTarget }) {
+/**
+ * `only`: the 用户 tab of one AIHub's page (a desktop's AIHub, owner 12-05): that AIHub's users alone, no title and no
+ * choice of AIHub.
+ */
+export function SettingsUsers({ props, target, only }: { props: SettingsViewProps; target: SettingsTarget; only?: string }) {
   const cells = adminCells(props);
   const access = props.usersAccess;
   const [chosen, choose] = useState(target.cell);
-  const cell = cells.find(item => item.profile === chosen) ?? cells[0];
+  const cell = cells.find(item => item.profile === (only ?? chosen)) ?? (only === undefined ? cells[0] : undefined);
+  if (only !== undefined) return cell ? <UserList key={cell.profile} cell={cell} />
+    : <ReadState loading={access?.loading} error={access?.error ?? '你不是此 AIHub 的管理员。'} what="AIHub 账号" onRetry={access?.refresh} />;
   return <>
     <PageHead title="用户" description="AIHub 的账号：新增用户，给用户发 AIHub 密钥。" />
     {!cells.length ? <ReadState loading={access?.loading} error={access?.error ?? (access?.data ? '没有你能管理用户的 AIHub。' : undefined)}

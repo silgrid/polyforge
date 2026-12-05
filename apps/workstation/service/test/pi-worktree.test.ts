@@ -27,6 +27,7 @@ import { piSubagentWorktree, removePiSubagentWorktree } from '../pi-worktree.ts'
 import { createStation } from '../station.ts';
 import { SessionStore } from '../store.ts';
 import { backgroundTask } from '../tool-projection.ts';
+import { later } from './fixtures/teardown.ts';
 
 const startTime = (pid: number) => {
   const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
@@ -49,7 +50,7 @@ async function isolated(t: TestContext, record: Record<string, unknown> = {}) {
   const home = await mkdtemp(join(tmpdir(), 'pf-pi-worktree-home-'));
   const old = process.env.HOME;
   process.env.HOME = home;
-  t.after(async () => {
+  later(t, async () => {
     if (old === undefined) delete process.env.HOME;
     else process.env.HOME = old;
     await rm(home, { recursive: true, force: true });
@@ -78,7 +79,7 @@ test('the state of a kept worktree: where, on which branch, what it holds; a run
   assert.equal(subagentWorktreeState(view, randomUUID()), undefined);
 
   const sleeper = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
-  t.after(() => sleeper.kill('SIGKILL'));
+  later(t, () => sleeper.kill('SIGKILL'));
   await once(sleeper, 'spawn');
   write({ status: 'running', childPid: sleeper.pid, childStart: startTime(sleeper.pid!) });
   assert.equal((await piSubagentWorktree(sessionId, agentId, root)).state, 'active');
@@ -163,7 +164,7 @@ test('the worktree reaches the host\'s background_task and the Agent call\'s car
 
 test('the host saves an isolated Agent call\'s worktree on its tool row; the page reads it from the event and the history', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-pi-worktree-host-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const workspace = join(dir, 'work');
   await mkdir(workspace);
   const store = new SessionStore(join(dir, 'state'));
@@ -184,7 +185,7 @@ test('the host saves an isolated Agent call\'s worktree on its tool row; the pag
     },
   };
   const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace);
-  t.after(() => host.close());
+  later(t, () => host.close());
   const events: Record<string, unknown>[] = [];
   host.subscribe(event => events.push(event));
   host.prompt('go');
@@ -212,7 +213,7 @@ test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method,
   const { root, info } = await workstation(t).then(async ({ root, repo }) => ({ root, info: await createWorktree({ cwd: repo, agentId: randomUUID(), root }) }));
   const dir = await mkdtemp(join(tmpdir(), 'pf-pi-worktree-route-'));
   const old = new Map(['HOME', 'PF_STATION_PASSWORD', 'PI_WEB_PASSWORD'].map(key => [key, process.env[key]]));
-  t.after(async () => {
+  later(t, async () => {
     for (const [key, value] of old) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -229,7 +230,7 @@ test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method,
   const password = 'fixture-password';
   const station = createStation({ password, origin, state, workspace: root, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
     { pi: createPiAdapter(() => pi, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
-  t.after(() => station.close());
+  later(t, () => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');
   origin.port = String((station.server.address() as { port: number }).port);
@@ -290,7 +291,7 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   const { root, repo } = await workstation(t);
   const dir = await mkdtemp(join(tmpdir(), 'pf-pi-worktree-delete-'));
   const old = new Map(['HOME', 'PF_STATION_PASSWORD', 'PI_WEB_PASSWORD'].map(key => [key, process.env[key]]));
-  t.after(async () => {
+  later(t, async () => {
     for (const [key, value] of old) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -307,7 +308,7 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   const password = 'fixture-password';
   const station = createStation({ password, origin, state, workspace: root, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
     { pi: createPiAdapter(() => pi, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
-  t.after(() => station.close());
+  later(t, () => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');
   origin.port = String((station.server.address() as { port: number }).port);

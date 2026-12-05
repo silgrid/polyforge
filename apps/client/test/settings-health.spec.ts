@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsHealth.tsx, apps/client/src/renderer/settings/health-rows.ts, apps/client/src/renderer/settings/health-client.ts, apps/client/src/renderer/settings/nav.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 
 // 设置 › 主机 › 健康检查 against a scripted GET/POST /api/host/health and /api/host/system-packages (the routes' shapes,
 // workstation/service/host-health.ts and system-packages.ts): 开始检查 runs the check, the rows come 需要处理 first with
@@ -61,7 +62,7 @@ async function open(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '健康检查', exact: true }).click();
+  await goToSettings(page, '健康检查');
 }
 
 test('开始检查 runs the check; 需要处理 comes first, each row with its fix and doctor\'s words under 详情', async ({ page, context }) => {
@@ -123,7 +124,7 @@ test('a check that fails says why with its detail; a host without the route says
   await script(page, { health: [{}], packageViews: [packages(false)], healthStatus: 404 });
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '健康检查', exact: true }).click();
+  await goToSettings(page, '健康检查');
   await expect(healthPage(page)).toContainText('此主机的版本还没有健康检查，请先更新主机。');
   await expect(healthPage(page).getByRole('button', { name: '开始检查', exact: true })).toHaveCount(0);
 });

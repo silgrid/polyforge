@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/host-login.ts, apps/client/src/renderer/browser-transport.ts, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/settings/aihub-client.ts, apps/client/src/renderer/settings/workstation-settings-client.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 
 // The pages that fetch on their own (work items, memory and the scope picker, settings) meet a lost login the way the
 // transport does (login-renewal.spec.ts): the page signs in again — in a browser by asking for the key once — and the
@@ -116,7 +117,7 @@ const builtinHub = {
 async function openHub(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   // AIHub › 连接 reads the host's AIHub.
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true }).click();
+  await goToSettings(page, '连接');
   return settings(page).getByRole('region', { name: 'AIHub 详情', exact: true });
 }
 

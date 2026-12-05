@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
+import { goToSettings, hostTab, showHostTab } from './settings-nav.ts';
 import { aihubReason } from '../src/shared/bundle-update-reasons.ts';
 import { centre, regionAt } from './app-region.ts';
 import type { PrecheckResult, RemoteInstallEvent } from '../src/shared/client-app-bridge.ts';
@@ -264,7 +265,7 @@ test('the wizard: the form with root and the app key, a first fingerprint, the p
   expect((await named(page, 'connect'))[1]).toEqual([{ host: 'office2.example.com', port: 22, user: 'root', auth: { method: 'key' },
     trust: hostKey.fingerprint }]);
   expect(await named(page, 'precheck')).toEqual([['s-1', { scheme: 'https', host: 'office2.example.com', port: 8443,
-    dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace' }]]);
+    dataDir: '~/polyforge/新办公室/data', workspaceDir: '~/polyforge/新办公室/workspace' }]]);
   const checks = add.getByRole('list', { name: '预检结果' });
   await expect(checks.getByRole('listitem')).toHaveCount(6);
   await expect(checks.getByRole('img', { name: '通过' })).toHaveCount(6);
@@ -276,7 +277,7 @@ test('the wizard: the form with root and the app key, a first fingerprint, the p
   // ④ The live log follows its end; the phases move on.
   await expect(currentStep(page)).toHaveText('④安装日志');
   expect(await named(page, 'install')).toEqual([['s-1', { name: '新办公室', key: { kind: 'new', key: generatedKey }, plan: {
-    scheme: 'https', host: 'office2.example.com', port: 8443, dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace' } }]]);
+    scheme: 'https', host: 'office2.example.com', port: 8443, dataDir: '~/polyforge/新办公室/data', workspaceDir: '~/polyforge/新办公室/workspace' } }]]);
   const run = 'r-1';
   await emit(page, { run, kind: 'host', type: 'phase', phase: 'download' });
   await emit(page, { run, kind: 'host', type: 'phase', phase: 'install' });
@@ -438,7 +439,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await expect(currentStep(page)).toHaveText('③预检结果');
     expect(await named(page, 'connect')).toEqual([[{ host: '10.0.0.5', port: 22, user: 'root', auth: { method: 'key' } }]]);
     expect(await named(page, 'precheck')).toEqual([['s-1', { scheme: 'https', host: '198.51.100.8', port: 9443,
-      dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace' }]]);
+      dataDir: '~/polyforge/新办公室/data', workspaceDir: '~/polyforge/新办公室/workspace' }]]);
   });
 });
 
@@ -649,6 +650,76 @@ test('hosts already on the server: their address, version and directories, 直�
   expect(await named(page, 'connectExisting')).toEqual([['s-1', { container: 'c-same', name: '新办公室' }]]);
 });
 
+test('one server, several hosts: the directories follow the name; the port of another host offers 改用 N; the host already in the data directory is connected first, 重装 only once confirmed @host30', async ({ page }, info) => {
+  const add = await openAdd(page);
+  const name = add.getByLabel('主机名称');
+  const data = add.getByLabel('数据目录');
+  const workspace = add.getByLabel('工作空间目录');
+  await expect(data).toHaveValue('');
+  await expect(data).toHaveAttribute('placeholder', '~/polyforge/<名称>/data');
+  await expect(workspace).toHaveAttribute('placeholder', '~/polyforge/<名称>/workspace');
+  await name.fill('实验室');
+  await expect(data).toHaveValue('~/polyforge/实验室/data');
+  await expect(workspace).toHaveValue('~/polyforge/实验室/workspace');
+  await name.fill('lab/2');
+  await expect(data).toHaveValue('~/polyforge/lab-2/data');
+  // Edited, the data directory no longer follows the name; the workspace directory still follows it.
+  await data.fill('/srv/lab/data');
+  await expect(workspace).toHaveValue('/srv/lab/workspace');
+  await name.fill('办公室 2');
+  await expect(data).toHaveValue('/srv/lab/data');
+  await data.fill('~/polyforge/办公室 2/data');
+  await expect(workspace).toHaveValue('~/polyforge/办公室 2/workspace');
+  await add.getByLabel('主机地址').fill('office2.example.com');
+  const plan = { scheme: 'https', host: 'office2.example.com', port: 8443, dataDir: '~/polyforge/办公室 2/data', workspaceDir: '~/polyforge/办公室 2/workspace' };
+
+  // The port belongs to another host: its row offers 直接连接, the check 「改用 8444」, which checks again with that port.
+  const there = { container: 'c-there', origin: 'https://office2.example.com:8443', dataDir: '/root/polyforge/办公室 2/data',
+    workspaceDir: '/root/polyforge/办公室 2/workspace', storage: 'directories', state: 'running', health: 'healthy', compare: 'same',
+    version: 'v0.3.0-dev.19', savedId: office.id } as const;
+  const taken = { id: 'port', status: 'fail', message: check.port.takenHost(8443, '/root/polyforge/办公室/data'), fix: check.port.fix(8443),
+    action: 'use-port', port: 8444 } as const;
+  await setResults(page, { precheck: [
+    { ...passing, checks: passing.checks.map(item => item.id === 'port' ? taken : item) },
+    // On 8444 the data directory is the one of a host already there: the same name, the same host.
+    { ...passing, checks: passing.checks.map(item => item.id === 'port' ? { ...item, message: check.port.pass(8444) } : item),
+      hosts: [there], target: 'c-there' },
+  ] });
+  await add.getByRole('button', { name: '登录并检查' }).click();
+  await expect(currentStep(page)).toHaveText('③预检结果');
+  const checks = add.getByRole('list', { name: '预检结果' });
+  await expect(checks.getByText(taken.message)).toBeVisible();
+  await expect(add.getByRole('button', { name: '开始安装' })).toBeDisabled();
+  await checks.getByRole('button', { name: '改用 8444' }).click();
+  await expect.poll(() => named(page, 'precheck')).toEqual([['s-1', plan], ['s-1', { ...plan, port: 8444 }]]);
+
+  // The host in that data directory: 直接连接（不重装） first, the footer connects it; nothing is installed.
+  const target = add.getByRole('region', { name: '这个数据目录里已有主机' });
+  await expect(target).toContainText('数据目录 /root/polyforge/办公室 2/data 里已有一台主机（https://office2.example.com:8443，这台 Mac 上叫「办公室 Linux」）。');
+  await expect(target.getByRole('radio', { name: '直接连接（不重装）' })).toBeChecked();
+  await expect(add.getByRole('region', { name: '这台服务器上已有 1 台 Polyforge 主机' }).getByText('已添加为「办公室 Linux」')).toBeVisible();
+  await expect(add.getByRole('button', { name: '开始安装' })).toHaveCount(0);
+  await shoot(page, info, 'ssh-3e-target');
+  // 重装: what it costs, and 开始安装 waits for the confirmation.
+  await target.getByRole('radio', { name: '重装', exact: true }).check();
+  await expect(target.getByText('重装会换密钥，其他设备要重新登录或配对；数据目录和工作空间里的内容保留。')).toBeVisible();
+  const start = add.getByRole('button', { name: '开始安装' });
+  await expect(start).toBeDisabled();
+  await target.getByRole('checkbox', { name: '我确认重装这台主机' }).check();
+  await start.click();
+  await expect.poll(() => named(page, 'install')).toEqual([['s-1', { name: '办公室 2', key: { kind: 'new', key: generatedKey },
+    plan: { ...plan, port: 8444 }, replace: 'c-there' }]]);
+  await emit(page, { run: 'r-1', kind: 'host', type: 'done', result: { ok: false, code: 'install-failed', message: '安装失败。' } });
+  // Back on ③ after the failure, the choice starts over at 直接连接, which connects the host found there.
+  await setResults(page, { precheck: { ...passing, hosts: [there], target: 'c-there' } });
+  await add.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(target.getByRole('radio', { name: '直接连接（不重装）' })).toBeChecked();
+  await add.getByRole('button', { name: '直接连接', exact: true }).last().click();
+  await expect(add).toHaveCount(0);
+  expect(await named(page, 'connectExisting')).toEqual([['s-1', { container: 'c-there', name: '办公室 2' }]]);
+  expect(await named(page, 'install')).toHaveLength(1);
+});
+
 test('the log: 取消安装 after a confirmation, a failure with its fix and 重试 of the same install, 重新连接 once installed', async ({ page }) => {
   const add = await openAdd(page);
   await fillHost(page);
@@ -715,8 +786,8 @@ test('「手动安装」 keeps the copied command, with the limits filled in, an
   await expect(add.getByText('填好以上各项后显示安装命令。')).toBeVisible();
   await add.getByLabel('内存上限（MiB）').fill('8192');
   const manualCommand = `${download} && printf '%s\\n' '${generatedKey}' | ` +
-    `./install-workstation.sh --scheme https --host 'office2.example.com' --port 8443 --data-dir "$HOME"'/polyforge/data' ` +
-    `--workspace-dir "$HOME"'/polyforge/workspace' --cpus 4 --memory 8192`;
+    `./install-workstation.sh --scheme https --host 'office2.example.com' --port 8443 --data-dir "$HOME"'/polyforge/新办公室/data' ` +
+    `--workspace-dir "$HOME"'/polyforge/新办公室/workspace' --cpus 4 --memory 8192`;
   await expect(add.getByLabel('安装命令')).toHaveText(`${manualCommand} --key-stdin`);
   // 「同时启动内置 AIHub」 adds --aihub to the command; its administrator is then the server's host user (no --aihub-owner).
   const aihub = add.getByRole('checkbox', { name: aihubCopy.start });
@@ -730,7 +801,7 @@ test('「手动安装」 keeps the copied command, with the limits filled in, an
   await add.getByRole('button', { name: '添加并打开' }).click();
   await expect(add).toHaveCount(0);
   expect(await named(page, 'add')).toEqual([[{ name: '新办公室', origin: 'https://office2.example.com:8443', key: generatedKey,
-    install: { scheme: 'https', host: 'office2.example.com', port: 8443, dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace' } }]]);
+    install: { scheme: 'https', host: 'office2.example.com', port: 8443, dataDir: '~/polyforge/新办公室/data', workspaceDir: '~/polyforge/新办公室/workspace' } }]]);
   expect(await named(page, 'connect')).toEqual([]);
 });
 
@@ -740,7 +811,7 @@ test('「同时启动内置 AIHub」: the plan and the summary carry it; a faile
   await add.getByRole('checkbox', { name: aihubCopy.start }).check();
   await add.getByRole('button', { name: '登录并检查' }).click();
   await expect(currentStep(page)).toHaveText('③预检结果');
-  const wanted = { scheme: 'https', host: 'office2.example.com', port: 8443, dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace', aihub: true };
+  const wanted = { scheme: 'https', host: 'office2.example.com', port: 8443, dataDir: '~/polyforge/新办公室/data', workspaceDir: '~/polyforge/新办公室/workspace', aihub: true };
   expect(await named(page, 'precheck')).toEqual([['s-1', wanted]]);
   await expect(add.getByText(aihubCopy.summary(true))).toBeVisible();
   await add.getByRole('button', { name: '开始安装' }).click();
@@ -922,14 +993,16 @@ const localResources = {
   effective: { cpus: 2, memoryMiB: 8192 }, engine: 'bundled', applied: false,
 };
 
-async function openHostSettings(page: Page, name = '此主机') {
+/** Settings → 主机 › `name`; on the Mac app's 此主机, its tab `tab` (dev.31 SETLAYOUT: 连接, 资源与安装, 数据). */
+async function openHostSettings(page: Page, name = '此主机', tab?: '连接' | '资源与安装' | '数据') {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true }).click();
+  await goToSettings(page, name);
+  if (tab) await showHostTab(page, tab);
 }
 
 test('此主机 on this Mac: the limits and what runs now; a change asks before 重启本机 (red), 稍后 only saves; blank fields are the defaults @host30', async ({ page }, info) => {
   await openSignedIn(page, { rows: [localRow(), office], local: localResources });
-  await openHostSettings(page);
+  await openHostSettings(page, '此主机', '资源与安装');
   const row = settings(page).getByRole('region', { name: '资源上限' });
   await expect(row).toContainText('本设备');
   await expect(row.getByText('CPU 7 核 · 内存 11.2 GiB（这台 Mac 10 核 / 16 GiB）')).toBeVisible();
@@ -987,7 +1060,7 @@ test('Settings → 主机 on this Mac: a Kiri the user started is said and refus
   const other = { ...localResources, effective: undefined, engine: 'other', saved: { cpus: 4, memoryMiB: 6144 } };
   await openSignedIn(page, { rows: [localRow(), office], local: other });
   await setResults(page, { restartLocal: { ok: false, message: resources.userKiri, engine: 'other' } });
-  await openHostSettings(page);
+  await openHostSettings(page, '此主机', '资源与安装');
   const row = settings(page).getByRole('region', { name: '资源上限' });
   await expect(row.getByText('CPU 4 核 · 内存 6 GiB（这台 Mac 10 核 / 16 GiB）')).toBeVisible();
   await expect(row.getByText(resources.notApplied)).toBeVisible();
@@ -1020,7 +1093,7 @@ test('Settings → 主机 on a remote host installed over SSH: its limits in pla
   const shown = { ...office, current: true };
   await openSignedIn(page, { rows: [localRow(false), shown, lab] });
   await setResults(page, { targets: officeTarget, hosts: { ok: true, facts, hosts: [remoteHost({ cpus: 5, memoryMiB: 22937 })] } });
-  await openHostSettings(page);
+  await openHostSettings(page, '此主机', '资源与安装');
   const row = settings(page).getByRole('region', { name: '资源上限' });
   await expect(row.getByText('CPU 5 核 · 内存 22.4 GiB（服务器 8 核 / 32 GiB）')).toBeVisible();
   const limits = row.getByRole('group', { name: resources.limits });
@@ -1074,7 +1147,7 @@ test('Settings → 主机 on a remote host: applying says what restarts, shows p
     hosts: [{ ok: true, facts, hosts: [remoteHost({ cpus: 5, memoryMiB: 22937 })] }, { ok: true, facts, hosts: [remoteHost({ cpus: 6, memoryMiB: 16384 })] }],
     updateResources: ['hold'],
   });
-  await openHostSettings(page);
+  await openHostSettings(page, '此主机', '资源与安装');
   const row = settings(page).getByRole('region', { name: '资源上限' });
   const limits = row.getByRole('group', { name: resources.limits });
   const cpus = limits.getByLabel('CPU 上限（核）');
@@ -1151,6 +1224,8 @@ test('这台 Mac 保存的主机: another remote host\'s limits are edited the s
   await openHostSettings(page, '这台 Mac 保存的主机');
   const all = settings(page).getByRole('region', { name: '主机', exact: true });
   await all.getByRole('button', { name: /^办公室 Linux/ }).click();
+  // A saved remote host's limits are under its 资源与安装.
+  await hostTab(page, '资源与安装').click();
   const row = settings(page).getByRole('region', { name: '办公室 Linux' }).getByRole('region', { name: '资源上限' });
   // No limit yet (a container started without one): blank fields, the server's 70 % if applied as they are.
   await expect(row.getByText(resources.unlimited)).toBeVisible();
@@ -1171,6 +1246,7 @@ test('这台 Mac 保存的主机: another remote host\'s limits are edited the s
   await all.getByRole('button', { name: /^实验室/ }).click();
   await expect(settings(page).getByRole('region', { name: '实验室' })).toBeVisible();
   await expect.poll(async () => (await named(page, 'targets')).length).toBe(2);
+  await hostTab(page, '资源与安装').click();
   await expect(settings(page).getByRole('region', { name: '资源上限' })).toHaveCount(0);
   expect(await named(page, 'connect')).toHaveLength(2);
 });
@@ -1205,7 +1281,7 @@ test('Settings → 主机: a remote host\'s 网络, 直连 applied at once; an H
   await network.getByRole('button', { name: settingsCopy.caRefetch }).click();
   await expect(network.getByText(installerCopy.noCa)).toBeVisible();
   // Another host, over HTTP and direct: the switch on, no certificate and nothing to read again.
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '这台 Mac 保存的主机', exact: true }).click();
+  await goToSettings(page, '这台 Mac 保存的主机');
   const all = settings(page).getByRole('region', { name: '主机', exact: true });
   await all.getByRole('button', { name: /^实验室/ }).click();
   const labNetwork = settings(page).getByRole('region', { name: '实验室' }).getByRole('region', { name: settingsCopy.network, exact: true });
@@ -1224,6 +1300,9 @@ test('Settings → 主机: an HTTPS host without a saved CA or SSH target says t
   await page.goto('about:blank');
   await openSignedIn(page, { rows: [localRow(false), { ...office, current: true }] });
   await openHostSettings(page);
-  await expect(settings(page).getByRole('region', { name: '版本', exact: true })).toBeVisible();
+  // 网络 would be on 连接, the tab shown first.
+  await expect(settings(page).getByRole('region', { name: '连接', exact: true })).toBeVisible();
   await expect(settings(page).getByRole('region', { name: settingsCopy.network, exact: true })).toHaveCount(0);
+  await hostTab(page, '资源与安装').click();
+  await expect(settings(page).getByRole('region', { name: '版本', exact: true })).toBeVisible();
 });

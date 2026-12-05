@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsAihub.tsx, apps/client/src/renderer/settings/aihub-client.ts, apps/client/src/renderer/settings/settings-aihub.css, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/aihub-label.ts, apps/client/src/renderer/settings/projects-client.ts, apps/client/src/shared/bundle-update-reasons.ts, apps/client/src/shared/workspace-wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
+import { aihubRows, expectSettingsPage, goToSettings } from './settings-nav.ts';
 import { scopeChoices } from './scope-picker.ts';
 
 // 设置 → Polyforge with the host's built-in AIHub (polyforge#286 P1): the AIHub tab in each of its states, the empty
@@ -13,9 +14,8 @@ const detail = (page: Page) => settings(page).getByRole('region', { name: 'AIHub
 /** A row's value on the details (ui.tsx Row), by its label. */
 const fact = (page: Page, label: string) => detail(page).locator('.pf-settings-row')
   .filter({ has: page.locator('.pf-settings-row-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.pf-settings-row-control');
-/** AIHub › 连接 / 项目 and 工作空间, pages of 设置's navigation (dev.30). */
-const tab = (page: Page, name: 'AIHub' | '项目' | '工作空间') => settings(page).getByRole('navigation', { name: '设置分类' })
-  .getByRole('button', { name: name === 'AIHub' ? '连接' : name, exact: true });
+/** AIHub's 连接 (its 详情 tab) and 项目, and 工作空间: the page names of 设置 (settings-nav.ts). */
+const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
 type Trace = { method: string; pathname: string; action?: string }[];
 
 const admin = { userId: 'usr_owner', displayName: '张三', login: 'zhang' };
@@ -37,7 +37,7 @@ async function open(page: Page, options: Record<string, unknown>, which: 'AIHub'
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await tab(page, which).click();
+  await goToSettings(page, tab(which));
 }
 
 async function actions(page: Page) {
@@ -73,8 +73,8 @@ test('no AIHub at all: the empty state starts the built-in one or opens the add 
   await expect(form).toHaveCount(0);
 
   await empty.getByRole('button', { name: '启动内置 AIHub', exact: true }).click();
-  await expect(list(page).getByRole('button').first()).toContainText('内置 AIHub');
-  await expect(list(page).getByRole('button').first()).toContainText('运行中');
+  await expect(aihubRows(page).first()).toContainText('内置 AIHub');
+  await expect(aihubRows(page).first()).toContainText('运行中');
   await expect(fact(page, '管理员')).toHaveText('张三（zhang）');
   expect(await actions(page)).toEqual(['start']);
 });
@@ -102,7 +102,7 @@ test('an image too old for the built-in AIHub (launcher-outdated) says to update
 
 test('running: the built-in AIHub is first with its details; no token or remove, its limits stay editable', async ({ page }, testInfo) => {
   await open(page, { settings: { cells: [builtinCell(), publicCell], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
-  const rows = list(page).getByRole('button');
+  const rows = aihubRows(page);
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('内置 AIHub仅主机内部 · localhost:8420');
   await expect(rows.first()).toContainText('运行中');
@@ -140,7 +140,7 @@ for (const { reason, disabled = true, value, fix } of executionCases) {
   test(`工单执行 「${value}」 ${fix ? 'with its fix' : 'alone'}`, async ({ page }, testInfo) => {
     await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', executionDisabled: disabled,
       modelSource: null, ...(reason && { executionDisabledReason: reason }) })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
-    await list(page).getByRole('button').filter({ hasText: 'team' }).click();
+    await aihubRows(page).filter({ hasText: 'team' }).click();
     await expect(fact(page, '工单执行')).toContainText(value);
     const row = detail(page).locator('.pf-settings-row').filter({ has: page.locator('.pf-settings-row-label', { hasText: '工单执行' }) });
     if (fix) await expect(row.locator('.pf-settings-help')).toHaveText(fix);
@@ -153,7 +153,7 @@ for (const { reason, disabled = true, value, fix } of executionCases) {
     if (reason === 'no-workspace') {
       await row.getByRole('button', { name: '去工作空间映射 ›' }).click();
       await expect(settings(page).getByRole('heading', { name: '工作空间', exact: true })).toBeVisible();
-      await expect(tab(page, '工作空间')).toHaveAttribute('aria-current', 'page');
+      await expectSettingsPage(page, tab('工作空间'));
     } else await expect(detail(page).getByRole('button', { name: '去工作空间映射 ›' })).toHaveCount(0);
   });
 }
@@ -167,7 +167,7 @@ test('「模型凭据来源」 writes the AIHub\'s model source against the valu
     writes.push(body);
     await route.fulfill({ json: { kind: 'cell-model-source', id: body.id, source: body.source } });
   });
-  await list(page).getByRole('button').filter({ hasText: 'team' }).click();
+  await aihubRows(page).filter({ hasText: 'team' }).click();
   const source = detail(page).getByRole('combobox', { name: '模型凭据来源' });
   await expect(source).toHaveValue('');
   await expect(detail(page).getByText('改后需重启主机才生效。')).toBeVisible();
@@ -180,7 +180,7 @@ test('「模型凭据来源」 writes the AIHub\'s model source against the valu
 test('工单执行 without a model source on a host that does not report it: the restart note, the command under 「了解更多」', async ({ page }) => {
   await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', executionDisabled: true,
     executionDisabledReason: 'no-model-source' })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
-  await list(page).getByRole('button').filter({ hasText: 'team' }).click();
+  await aihubRows(page).filter({ hasText: 'team' }).click();
   const row = detail(page).locator('.pf-settings-row').filter({ has: page.locator('.pf-settings-row-label', { hasText: '工单执行' }) });
   await expect(row.locator('.pf-settings-help')).toHaveText('改模型凭据来源后需重启主机。');
   await expect(detail(page).getByRole('combobox', { name: '模型凭据来源' })).toHaveCount(0);
@@ -241,12 +241,12 @@ test('a stop asks first and says the data stays; a refusal names the work items;
   await stop.click();
   await confirm.getByRole('button', { name: '停止', exact: true }).click();
   await expect(confirm).toHaveCount(0);
-  await expect(list(page).getByRole('button').first()).toContainText('已停止');
+  await expect(aihubRows(page).first()).toContainText('已停止');
   await expect(detail(page).getByRole('heading', { name: /^内置 AIHub/ })).toContainText('已停止');
   await expect(detail(page).getByText('已停止，数据保留；启动后恢复项目和工单。')).toBeVisible();
   await shoot(page, testInfo, 'stopped');
   await detail(page).getByRole('button', { name: '启动', exact: true }).click();
-  await expect(list(page).getByRole('button').first()).toContainText('运行中');
+  await expect(aihubRows(page).first()).toContainText('运行中');
   expect(await actions(page)).toEqual(['stop', 'stop', 'start']);
 });
 
@@ -254,18 +254,18 @@ test('a slow start shows 启动中 and follows the hub until it runs', async ({ 
   await open(page, { settings: { cells: [builtinCell('degraded'), publicCell], canAddCells: true, canWriteCells: true },
     aihub: { slow: true, view: { ...running, enabled: false, state: 'stopped' } } });
   await detail(page).getByRole('button', { name: '启动', exact: true }).click();
-  await expect(list(page).getByRole('button').first()).toContainText('启动中');
+  await expect(aihubRows(page).first()).toContainText('启动中');
   await expect(detail(page).getByRole('button', { name: '正在启动…' })).toBeDisabled();
   await shoot(page, testInfo, 'starting');
   expect((await page.request.post('/__fixture/aihub', { data: { settle: true } })).ok()).toBe(true);
-  await expect(list(page).getByRole('button').first()).toContainText('运行中');
+  await expect(aihubRows(page).first()).toContainText('运行中');
 });
 
 test('failed: the reason in the page\'s words and the hub log\'s last lines', async ({ page }, testInfo) => {
   await open(page, { settings: { cells: [builtinCell('degraded')], canAddCells: true, canWriteCells: true },
     aihub: { view: { ...running, state: 'failed', reason: 'aihub-schema-newer',
       log: ['2026/12/02 01:00:00 aihub: opening store', '2026/12/02 01:00:00 aihub-schema-newer: store has [v0.99.0]'] } } });
-  await expect(list(page).getByRole('button').first()).toContainText('故障');
+  await expect(aihubRows(page).first()).toContainText('故障');
   await expect(detail(page).getByRole('alert')).toHaveText('内置 AIHub 的数据比当前程序新（来自更高版本），为保护数据拒绝启动。请更新主机后再启动。');
   await expect(detail(page).getByText('日志末尾（2 行）')).toBeVisible();
   await expect(detail(page).locator('.pf-aihub-log pre')).toContainText('aihub-schema-newer: store has [v0.99.0]');
@@ -276,7 +276,7 @@ test('failed: the reason in the page\'s words and the hub log\'s last lines', as
 test('not started yet beside another AIHub: the built-in row is first, 未启用, its admin made at the first start', async ({ page }, testInfo) => {
   await open(page, { settings: { cells: [placeholder, publicCell], canAddCells: true, canWriteCells: true },
     aihub: { view: { supported: true, identity: 'placeholder', enabled: false, state: 'disabled' } } });
-  const rows = list(page).getByRole('button');
+  const rows = aihubRows(page);
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('未启用');
   await expect(fact(page, '管理员')).toHaveText('首次启动时创建');
@@ -287,7 +287,7 @@ test('not started yet beside another AIHub: the built-in row is first, 未启用
 test('a foreign default Cell stays as it was; the built-in row says why it cannot start', async ({ page }, testInfo) => {
   await open(page, { settings: { cells: [cell('default', { server: 'https://other.example.test/' })], canAddCells: true, canWriteCells: true },
     aihub: { view: { supported: true, identity: 'foreign', defaultServer: 'https://other.example.test/', enabled: false, state: 'disabled' } } });
-  await expect(list(page).getByRole('button')).toHaveText([/^内置 AIHub/, /^default/]);
+  await expect(aihubRows(page)).toHaveText([/^内置 AIHub/, /^default/]);
   await expect(settings(page).getByText(/默认 AIHub/)).toHaveCount(0);
   await expect(detail(page).getByRole('note')).toHaveText('默认连接指向 https://other.example.test/，改成命名 AIHub 后才能启动。');
   await expect(detail(page).getByRole('button', { name: '启动', exact: true })).toBeDisabled();
@@ -301,10 +301,10 @@ test('项目: the built-in AIHub\'s group comes first; stopped it offers 「启�
       projects: [{ name: 'polyforge', members: [['usr_me', 'maintainer']] }] },
     { profile: 'default', state: 'degraded', server: 'http://localhost:8420', me: 'usr_owner', builtin: true, projects: [] },
   ] } }, '项目');
-  const nav = settings(page).getByRole('navigation', { name: '项目列表', exact: true });
-  const groups = nav.getByRole('region');
-  await expect(groups.first()).toHaveAccessibleName('内置 AIHub');
-  const builtin = nav.getByRole('region', { name: '内置 AIHub', exact: true });
+  // The AIHub list's first row is the built-in AIHub, picked: its 项目 tab is its group (dev.31 SETLAYOUT).
+  await expect(aihubRows(page).first()).toContainText('内置 AIHub');
+  await expect(aihubRows(page).first()).toHaveAttribute('aria-pressed', 'true');
+  const builtin = settings(page).getByRole('region', { name: '内置 AIHub', exact: true });
   await expect(builtin).toContainText('内置 AIHub 已停止，启动后可管理项目。');
   await expect(builtin.getByRole('button', { name: '新建项目' })).toHaveCount(0);
   await settings(page).screenshot({ path: testInfo.outputPath('aihub-projects-stopped.png') });
@@ -322,6 +322,7 @@ test('工作空间: the built-in AIHub is first and greyed with its reason while
     { profile: 'public', state: 'serving', configHash: 'sha-p' },
     { profile: 'default', state: 'degraded', configHash: 'sha-d', builtin: 'stopped' },
   ]) }, '工作空间');
+  await settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '项目绑定', exact: true }).click();
   const sections = settings(page).getByRole('region', { name: '工作空间详情' }).locator('.pf-settings-binding');
   await expect(sections).toHaveCount(2);
   await expect(sections.first()).toHaveAccessibleName('内置 AIHub');
@@ -339,6 +340,7 @@ test('工作空间: pf\'s placeholder default is not offered for binding', async
     { profile: 'default', state: 'degraded', configHash: 'sha-d', placeholder: true },
     { profile: 'public', state: 'serving', configHash: 'sha-p' },
   ]) }, '工作空间');
+  await settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '项目绑定', exact: true }).click();
   const only = settings(page).getByRole('region', { name: '工作空间详情' }).locator('.pf-settings-binding');
   await expect(only).toHaveCount(1);
   await expect(only.first()).toHaveAccessibleName('AIHub public');
@@ -351,6 +353,7 @@ test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are name
     candidates: { default: [{ name: 'notes' }], public: [{ name: 'web' }] },
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['notes'] }, { profile: 'public', projects: ['web'] }] }],
   } }, '工作空间');
+  await settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '维护', exact: true }).click();
   await settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('button', { name: '删除工作空间', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '删除工作空间' });
   await expect(remove.getByRole('list', { name: '删除内容' }).getByRole('listitem').first()).toHaveText('解除映射：内置 AIHub·notes、AIHub public·web');
@@ -374,7 +377,7 @@ test('工作空间 names a stop under way as the AIHub tab does: 正在停止, n
   list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['notes'] }] }] } }, '工作空间');
   const builtin = settings(page).getByRole('region', { name: '工作空间详情' }).locator('.pf-settings-binding').first();
   await expect(builtin.locator('.pf-settings-badge')).toHaveText('正在停止');
-  await tab(page, 'AIHub').click();
+  await goToSettings(page, tab('AIHub'));
   await expect(detail(page).getByRole('heading', { name: /^内置 AIHub/ }).locator('.pf-settings-badge')).toHaveText('正在停止');
 });
 
@@ -385,7 +388,7 @@ test('a team AIHub\'s details: 配置文件 a row, 编辑 › to a mapping\'s wo
     configPath: '/home/pf/.config/polyforge/cli-public.toml', workspaces: ['/fixture/work'] })], canAddCells: true, canWriteCells: true },
   aihub: { view: running }, workspaces: { cells: [{ profile: 'public', state: 'serving', configHash: 'sha-p' }],
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['web'] }] }] } });
-  await list(page).getByRole('button').filter({ hasText: 'public' }).click();
+  await aihubRows(page).filter({ hasText: 'public' }).click();
   await expect(detail(page).getByRole('heading', { name: /^AIHub public/ })).toContainText('运行中');
   await expect(fact(page, '配置文件')).toHaveText('/home/pf/.config/polyforge/cli-public.toml');
   await expect(detail(page).getByText('查看配置位置')).toHaveCount(0);
@@ -410,7 +413,7 @@ test('a team AIHub\'s details: 配置文件 a row, 编辑 › to a mapping\'s wo
   const mappings = detail(page).getByRole('region', { name: '工作空间映射', exact: true });
   await expect(mappings).toContainText('web');
   await mappings.getByRole('button', { name: '编辑 ›', exact: true }).click();
-  await expect(tab(page, '工作空间')).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, tab('工作空间'));
   await expect(settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('heading', { name: 'work', exact: true })).toBeVisible();
 });
 
@@ -490,7 +493,7 @@ test('a quarantine entry the owner did not make: 「知道了」 hides it for go
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await tab(page, 'AIHub').click();
+  await goToSettings(page, tab('AIHub'));
   await expect(fact(page, '最近快照')).toBeVisible();
   await expect(quarantineNote(page)).toHaveCount(0);
 

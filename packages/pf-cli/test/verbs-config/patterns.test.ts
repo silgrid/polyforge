@@ -1,6 +1,6 @@
 // patterns.test.ts — `pf config set` of the [daemon] failure-classification lists (polyforge#286 dev.30 RE2SUB): the
 // patterns are plain text matched case-insensitively, so a value with regular-expression characters — valid RE2 or
-// not — is written as it is, and the write says one note: pf v0.3.0-dev.29 and older read the lists as RE2 regexes.
+// not — is written as it is; since dev.31 (the rollback window to dev.29 closed) the write says nothing more.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,13 +20,11 @@ function hostFile(env: Record<string, string>): string {
   return path;
 }
 
-test('config set: a pattern list with regex characters is written as plain text and says one note', T, async () => {
+test('config set: a pattern list with regex characters is written as plain text and says no note', T, async () => {
   const env = hermeticEnv();
   const path = hostFile(env);
   const r = await runPf(['config', 'set', 'transient_error_patterns', '["(a*)*b", "(", "over quota"]'], env);
-  assert.equal(r.code, 0, r.stderr);
-  assert.equal(r.stderr, 'note: transient_error_patterns: "(a*)*b", "(" are matched as plain text (case-insensitive), not as a regular expression; ' +
-    'pf v0.3.0-dev.29 and older read these lists as RE2 regexes and refuse the whole [daemon] table if one is not valid RE2 — rewrite such a pattern before going back\n');
+  assert.deepEqual([r.code, r.stderr], [0, '']);
   assert.ok(readFileSync(path, 'utf8').endsWith('\n[daemon]\ntransient_error_patterns = ["(a*)*b", "(", "over quota"]\n'));
   const get = await runPf(['--json', 'config', 'get', 'transient_error_patterns'], env);
   assert.equal(get.code, 0, get.stderr);

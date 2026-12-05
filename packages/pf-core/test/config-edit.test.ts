@@ -161,20 +161,14 @@ test('TestW51ErrorPatternsWriteRefusals', () => {
   assert.equal(configSetValue(key, ['null']).value, '[]');
 });
 
-test('error patterns: a write holding regular-expression characters says one note and is not refused (dev.30)', () => {
+test('error patterns: a write holding regular-expression characters is plain text, written as it is with no note (dev.31)', () => {
   const key = parseConfigKey('transient_error_patterns');
-  assert.equal(configSetValue(key, ['["gateway timeout", "over quota"]']).note, undefined, 'plain text: no note');
-  assert.equal(configSetValue(key, ['[]']).note, undefined);
-  const one = configSetValue(key, ['["over quota", "\\\\b402\\\\b"]']);
-  assert.equal(one.value, "[\"over quota\", '\\b402\\b']");
-  assert.equal(one.note, 'note: transient_error_patterns: "\\\\b402\\\\b" is matched as plain text (case-insensitive), not as a regular expression; ' +
-    'pf v0.3.0-dev.29 and older read these lists as RE2 regexes and refuse the whole [daemon] table if one is not valid RE2 — rewrite such a pattern before going back');
+  assert.deepEqual(configSetValue(key, ['["over quota", "\\\\b402\\\\b"]']), { value: "[\"over quota\", '\\b402\\b']", items: [] });
   for (const c of '\\.+*?()|[]{}^$') {
-    assert.ok(configSetValue(key, [JSON.stringify([`a${c}b`])]).note?.startsWith('note: transient_error_patterns: '), c);
+    assert.deepEqual(Object.keys(configSetValue(key, [JSON.stringify([`a${c}b`])])), ['value', 'items'], c);
   }
-  const two = configSetValue(parseConfigKey('model_error_patterns'), ['["(", "ok", "(a*)*b"]']);
-  assert.equal(two.value, '["(", "ok", "(a*)*b"]');
-  assert.ok(two.note!.startsWith('note: model_error_patterns: "(", "(a*)*b" are matched as plain text'), two.note);
+  assert.deepEqual(configSetValue(parseConfigKey('model_error_patterns'), ['["(", "ok", "(a*)*b"]']),
+    { value: '["(", "ok", "(a*)*b"]', items: [] });
 });
 
 test('TestW51ErrorPatternsQuoteNeedingItems', () => {

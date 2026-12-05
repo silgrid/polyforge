@@ -77,14 +77,15 @@ test.describe('in the page, a phone browser', () => {
     const phoneList = await listed(page);
     expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接'],
       ['', '工作空间']]);
-    // The desktop's table: wider than a phone the same window shows the desktop's navigation, the same groups and pages
-    // in the same order but 主机 › 调试 (a phone's entry to the 调试 panel; a desktop's is the top bar's icon), and back at a
-    // phone's width the list again.
+    // The desktop's table: wider than a phone the same window shows the desktop's navigation, its first level made of
+    // the same groups (dev.31 SETLAYOUT, dev.29's layout): 界面 and 主机 a row each, the pages standing alone, AIHub one row
+    // (连接, 项目 and 用户 its tabs); 主机 › 调试 is a phone's entry to the 调试 panel (a desktop's is the top bar's icon).
+    // Back at a phone's width the list again.
     expect(phoneList.find(([title]) => title === '主机')?.at(-1)).toBe('调试');
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
     await expect(head(page).getByRole('button', { name: '关闭设置', exact: true })).toBeVisible();
-    expect(await listed(page)).toEqual(phoneList.map(group => group.filter(row => row !== '调试')));
+    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理', '能力档', 'AIHub', '工作空间']);
     await page.setViewportSize({ width, height });
     await expect(settings(page)).toHaveAttribute('data-phone', 'true');
     await level(page, '设置', undefined, '关闭设置');

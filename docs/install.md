@@ -72,6 +72,20 @@ installs, reinstalling, moving a host — is documented in
 [apps/workstation/README.md](../apps/workstation/README.md) (in Chinese),
 the installer's reference.
 
+One server can carry several hosts, each with its own data directory,
+workspace directory and published port (its own Compose project, named after
+the data directory). The Mac app's 「新建 Docker 主机」 defaults both
+directories from the name given there — `~/polyforge/<name>/data` and
+`~/polyforge/<name>/workspace` — so another name is another host and the same
+name is the same host (installing again reinstalls or upgrades it). By hand,
+give each host its own `--data-dir`, `--workspace-dir` and `--port`: before
+it changes anything, the installer refuses a `--port` another container
+publishes (running or stopped) or, where `ss` is installed, something else
+listens on. When several hosts on one server turn on remote access, Tailscale
+adds a number to the tailnet name of each later device with the same name
+(per Tailscale's documentation; not tested here), and the name can be changed
+in the host's settings before its first login.
+
 ## Upgrade a host
 
 - **The Mac app** updates through its **Check for Updates…** menu item, or

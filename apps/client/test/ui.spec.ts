@@ -176,7 +176,8 @@ test('surfaces measure as the design: dialog, fields, footer buttons, toast and 
   expect(await style(page, '.desktop-dialog', 'box-shadow')).toBe('rgba(0, 0, 0, 0.15) 0px 3px 10px 0px, rgba(0, 0, 0, 0.2) 0px 16px 42px 0px');
   expect(await style(page, '.desktop-dialog', 'background-color', '::backdrop')).toBe('rgba(0, 0, 0, 0.28)');
   expect(await style(page, '.desktop-dialog-head', 'background-color')).toBe('rgb(245, 245, 246)');
-  expect(await style(page, '.desktop-dialog-head', 'padding')).toBe('6px 12px');
+  // The title bar 10% lower than the footer (owner 12-05: 41 → 37px with its 28px ×).
+  expect(await style(page, '.desktop-dialog-head', 'padding')).toBe('4px 12px');
   expect(await style(page, '.desktop-dialog-footer', 'padding')).toBe('6px 12px');
   expect(await style(page, '.desktop-dialog-head h2', 'font-size')).toBe('14px');
   expect(await style(page, '.desktop-dialog-body', 'padding')).toBe('12px 14px');

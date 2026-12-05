@@ -27,7 +27,7 @@
 #                       commands) on an archive of HEAD (the checkout must be clean), dependencies installed as the deps
 #                       step does (common.sh snapshot_deps); a check an earlier record's result still holds for is
 #                       reused (owner 12-05, verify_plan: same toolchain, 0 there, none of its inputs changed since;
-#                       GATE_REUSE=0 runs all), the others run (test-browser beside the rest, verify_items_run); the
+#                       VERIFY_REUSE=0 runs all), the others run (test-browser beside the rest, verify_items_run); the
 #                       record GATE_RECORDS/<commit>.txt (fingerprint: commit and toolchain; each check's exit code, log
 #                       and where it came from) is written whatever the result; the verify step reuses it per check
 # Usage: precheck.sh [--product-root DIR] [--client-out DIR] [--work DIR] [--gates]

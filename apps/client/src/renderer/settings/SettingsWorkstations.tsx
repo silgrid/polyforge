@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Ref } from 'react';
 import type { ListFailure } from '../../shared/contract.ts';
 import type {
@@ -14,14 +15,15 @@ import type { ClientHosts } from '../client-workstations.ts';
 import { copyText } from '../clipboard.ts';
 import { formatBytes } from '../format.ts';
 import { localBridge } from '../LocalUpdateStatus.tsx';
-import { phoneShell } from '../mobile-shell.ts';
+import { phoneShell, usePhone } from '../mobile-shell.ts';
 import { ConfirmActionDialog, ConfirmDialog, toast, useConfirmAction } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from './inline.tsx';
 import { HostImageStatus, hostImageHelp, HostImageValue, useHostImage, useImageJob } from './SettingsHostImage.tsx';
 import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
-import { Button, DangerZone, Empty, Help, Icon, PageHead, ReadState, Row, Section, StatusBadge, useSettingsAction } from './ui.tsx';
+import { Button, DangerZone, Empty, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, StatusBadge, usePageTab, useSettingsAction } from './ui.tsx';
+import type { PageTab } from './ui.tsx';
 import { WorkstationDialog } from './WorkstationDialog.tsx';
 
 const { settings: copy, dialog: dialogCopy, menu, export: exportCopy, resources: resourcesCopy, hostKey: keyCopy, err } = WORKSTATION_COPY;
@@ -37,6 +39,32 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * (SettingsSavedHosts). `target` `{ host, focus: 'key' }` (the shown host refused its saved key) puts the caret in its
  * key field; `{ section: 'image' }` (the rail's 「需要先更新镜像」) lands on the image row.
  */
+/**
+ * A host's page in tabs on a desktop's Mac app (owner 12-05): how it is reached (its record, network, sign-in and
+ * removal), what it runs on (its versions, resources and install parameters), the data this Mac keeps of it (export,
+ * its local key). A tab with nothing in it is left out; a page with one tab left, a browser's or a phone's page shows
+ * every section in one run.
+ */
+const hostTabs = [
+  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image'] }, { id: 'data', label: '数据' },
+] as const satisfies readonly PageTab<string>[];
+type HostTab = typeof hostTabs[number]['id'];
+
+/** The tabs a host's page shows: those with something in them, on a desktop's Mac app; none (one run) otherwise. */
+function useHostTabs(filled: Record<HostTab, boolean>, mac: boolean, section?: string) {
+  const [tab, setTab] = usePageTab<HostTab>(hostTabs, section);
+  const phone = usePhone();
+  const tabs = hostTabs.filter(item => filled[item.id]);
+  const tabbed = mac && !phone && tabs.length > 1;
+  const shown = tabs.some(item => item.id === tab) ? tab : tabs[0]?.id;
+  return {
+    tabs: tabbed && <PageTabs label="主机页签" tabs={tabs} value={shown ?? 'connection'} onChange={setTab} />,
+    hidden: (id: HostTab) => tabbed && shown !== id,
+    /** Shows a tab now (a field on it about to take the focus). */
+    show: (id: HostTab) => flushSync(() => setTab(id)),
+  };
+}
+
 export function SettingsWorkstations({ props, target = {}, navigate }: { props: SettingsViewProps; target?: SettingsTarget; navigate?: Navigate }) {
   const hosts = useClientWorkstations();
   const currentEdit = useRef<HTMLDivElement>(null);
@@ -57,17 +85,25 @@ export function SettingsWorkstations({ props, target = {}, navigate }: { props: 
   useEffect(() => {
     if (editable && target.focus === 'key' && target.host === editable.id) focusKey(currentEdit.current);
   }, [editable?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const exporting = local && Boolean(workstation);
+  const parts = useHostTabs({ connection: Boolean(workstation), install: Boolean(workstation), data: exporting }, Boolean(hosts), target.section);
 
   return <>
     <PageHead title={copy.nav} badge={workstation ? { label: connected ? copy.connected : copy.disconnected, tone: connected ? 'green' : undefined }
       : undefined} />
     {!workstation && <Empty>{copy.notConnected}</Empty>}
+    {parts.tabs}
+    <div role="tabpanel" hidden={parts.hidden('connection')}>
     {editable && hosts ? <Section title={copy.record} scope="device">
       <HostConnection ref={currentEdit} row={editable} hosts={hosts} />
     </Section> : workstation && <Section title={copy.record}>
       <Row label={dialogCopy.name}>{shown?.name ?? workstation.name}</Row>
       <Row label={copy.address}><code>{workstation.address}</code></Row>
     </Section>}
+    {editable && hosts && <HostNetwork row={editable} hosts={hosts} />}
+    {editable && hosts?.removeCurrent && <RemoveCurrent row={editable} remove={hosts.removeCurrent} />}
+    </div>
+    <div role="tabpanel" hidden={parts.hidden('install')}>
     {workstation && <Section id="image" title={copy.versions} scope="host" actions={connected && <Button size="small" icon={<Icon name="refresh" />}
       disabled={refreshing.pending} onClick={() => void refreshing.run(async () => {
         image.reload();
@@ -96,14 +132,15 @@ export function SettingsWorkstations({ props, target = {}, navigate }: { props: 
     </Section>}
     {shown && !shown.local && <RemoteResourcesRow row={shown} />}
     {local && workstation && <LocalResourcesRow hosts={hosts} />}
-    {editable && hosts && <HostNetwork row={editable} hosts={hosts} />}
     {shown?.install && hosts && <InstallParameters row={shown} hosts={hosts} />}
-    {local && workstation && <><ExportData /><LocalHostKey /></>}
+    </div>
+    <div role="tabpanel" hidden={parts.hidden('data')}>
+    {exporting && <><ExportData /><LocalHostKey /></>}
+    </div>
     {/* A Mac app without the host bridge (0.3.0 dev builds). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）. */}
     {!hosts && clientApp() && <p className="pf-settings-muted pf-settings-host-old">{copy.oldApp}</p>}
-    {/* A phone app signs in itself (owner Q1): its page has no 「退出此浏览器」. */}
+    {/* A phone app signs in itself (owner Q1): its page has no 「退出此浏览器」. A browser has no tabs: it stays last. */}
     {connected && props.onSignOut && !phoneShell() && <SignOut onSignOut={props.onSignOut} />}
-    {editable && hosts?.removeCurrent && <RemoveCurrent row={editable} remove={hosts.removeCurrent} />}
   </>;
 }
 
@@ -205,6 +242,8 @@ function HttpWarning() {
  */
 function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; hosts: ClientHosts; askKey: boolean; onBack: () => void }) {
   const [error, setError] = useState('');
+  // A remote host's tabs: how it is reached, what it runs on (this Mac keeps no data of it: no 数据).
+  const parts = useHostTabs({ connection: true, install: !row.local, data: false }, true);
   const removing = useConfirmAction();
   const heading = useRef<HTMLDivElement>(null);
   const edit = useRef<HTMLDivElement>(null);
@@ -218,7 +257,9 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
     const result = await hosts.open(row);
     if (!result || result.ok) return;
     setError(result.message);
-    if (result.code === 'key-rejected') focusKey(edit.current);
+    if (result.code !== 'key-rejected') return;
+    parts.show('connection');
+    focusKey(edit.current);
   }
 
   async function remove() {
@@ -234,15 +275,20 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
       actions={<Button kind="primary" icon={<Icon name="arrow" />} disabled={Boolean(hosts.opening) || removing.busy} onClick={() => void open()}>
         {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>} /></div>
     {error && <p className="pf-settings-error" role="alert">{error}</p>}
+    {parts.tabs}
+    <div role="tabpanel" hidden={parts.hidden('connection')}>
     {row.local ? <Section title={copy.record}><Row label={copy.address}><code>{row.origin}</code></Row></Section>
       : <Section title={copy.record} scope="device"><HostConnection ref={edit} row={row} hosts={hosts} onSaved={() => setError('')} /></Section>}
-    {!row.local && <RemoteResourcesRow row={row} />}
     {!row.local && <HostNetwork row={row} hosts={hosts} />}
     {!row.local && <DangerZone>
       <Row label={copy.remove} help={copy.removeHelp}>
         <Button size="small" disabled={removing.busy} onClick={() => removing.ask(true)}>{copy.remove}</Button>
       </Row>
     </DangerZone>}
+    </div>
+    <div role="tabpanel" hidden={parts.hidden('install')}>
+    {!row.local && <RemoteResourcesRow row={row} />}
+    </div>
     <ConfirmActionDialog action={removing} title={copy.removeTitle(row.name)} points={copy.removeBody} confirmLabel={copy.removeConfirm}
       onConfirm={remove} result={copy.removed(row.name)} />
   </section>;

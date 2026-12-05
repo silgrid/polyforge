@@ -257,7 +257,7 @@ test('`pf cell` keeps only `list`: the lifecycle actions have no CLI (O-a) — r
     const r = await runPf(['cell', action, 'alpha'], live, { stdin: 'k-new\n' });
     assert.deepEqual(r, {
       code: 1, stdout: '',
-      stderr: `pf: cell: unknown action "${action}" (only list: Cells are added, changed and removed in the host page's 设置 › AIHub › 连接)\n`,
+      stderr: `pf: cell: unknown action "${action}" (only list: Cells are added, changed and removed in the host page's 设置 › AIHub)\n`,
     }, action);
   }
   // `cell add … --server` is a connection override now that no action takes --server
@@ -269,10 +269,10 @@ test('`pf cell` keeps only `list`: the lifecycle actions have no CLI (O-a) — r
   assert.equal(readFileSync(join(dir, 'cli-alpha.toml'), 'utf8'), before);
   // the usage: one cell row, list only
   const help = await runPf(['help'], env);
-  assert.match(help.stdout, /^ {2}cell {11}Cells of this Host \(one per AIHub profile\): list — read-only; the host page's 设置 › AIHub › 连接 adds, changes and removes them\n/m);
+  assert.match(help.stdout, /^ {2}cell {11}Cells of this Host \(one per AIHub profile\): list — read-only; the host page's 设置 › AIHub adds, changes and removes them\n/m);
   assert.deepEqual(await runPf(['help', 'cell'], env), {
     code: 0, stderr: '',
-    stdout: "usage: pf cell list\n\nCells of this Host (one per AIHub profile): list — read-only; the host page's 设置 › AIHub › 连接 adds, changes and removes them\n",
+    stdout: "usage: pf cell list\n\nCells of this Host (one per AIHub profile): list — read-only; the host page's 设置 › AIHub adds, changes and removes them\n",
   });
 });
 

@@ -11,6 +11,7 @@ import { compilePiSession, normalize, presets } from '@polyforge/harness/access'
 import { sse } from '../../../client/src/shared/wire.ts';
 import { createStation } from '../station.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
+import { later } from '../test/fixtures/teardown.ts';
 import { createPiAdapter, pi } from './pi.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { DeliveryRefused } from './types.ts';
@@ -30,7 +31,7 @@ async function fixture(t: TestContext) {
     old.set(key, process.env[key]);
     process.env[key] = value;
   }
-  t.after(async () => {
+  later(t, async () => {
     for (const [key, value] of old) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -54,7 +55,7 @@ test('without a permission profile Pi runs natively: skills load, the shell tool
   const env = { PF_STATION_PI_FIXTURE_ARGS: log, PI_CODING_AGENT_DIR: join(dir, 'stale agent'), CLAUDE_CONFIG_DIR: join(dir, 'stale claude') };
   const old = Object.entries(env).map(([key]) => [key, process.env[key]] as const);
   Object.assign(process.env, env);
-  t.after(() => {
+  later(t, () => {
     for (const [key, value] of old) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -86,7 +87,7 @@ test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see
   const old = [...Object.keys(env), ...unset].map(key => [key, process.env[key]] as const);
   Object.assign(process.env, env);
   for (const key of unset) delete process.env[key];
-  t.after(() => {
+  later(t, () => {
     for (const [key, value] of old) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -199,7 +200,7 @@ test('the extensions\' entries become background tasks, and a foreground Agent\'
     { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'x'.repeat(20_000) }], details: details('completed') } },
   ));
   const runtime = await createPiAdapter(undefined, checkedExtensions()).start(input);
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   const shape = (event: Record<string, unknown>) => event.type === 'subagent_update'
     ? `subagent_update:${(event.agent as { status: string }).status}` : String(event.type);
   // The final sub-agent state precedes the call's end, whose bounded result has lost the details.
@@ -219,7 +220,7 @@ test('a Pi session\'s background work: the running list replays to a new watch; 
   const { dir, input } = await fixture(t);
   const oldHome = process.env.HOME;
   process.env.HOME = join(dir, 'home');
-  t.after(() => {
+  later(t, () => {
     if (oldHome === undefined) delete process.env.HOME;
     else process.env.HOME = oldHome;
   });
@@ -235,7 +236,7 @@ process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'cu
   const station = createStation({
     password, origin, state: input.stateDir, workspace: input.cwd, host: origin.hostname, port: 0, pf: '/nonexistent/pf',
   }, { pi: createPiAdapter(undefined, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
-  t.after(() => station.close());
+  later(t, () => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');
   origin.port = String((station.server.address() as { port: number }).port);
@@ -259,7 +260,7 @@ process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'cu
   const sleeper = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
   // A failing assertion leaves it to the after hook, which must not wait for it.
   sleeper.unref();
-  t.after(() => sleeper.kill('SIGKILL'));
+  later(t, () => sleeper.kill('SIGKILL'));
   await once(sleeper, 'spawn');
   const stat = await readFile(`/proc/${sleeper.pid}/stat`, 'utf8');
   await writeFile(join(taskDir, 'task.json'), JSON.stringify({ id: taskId, sessionId, status: 'running', wrapperPid: sleeper.pid,
@@ -435,7 +436,7 @@ test('a policy in the station\'s own environment never reaches a Pi: only a soft
   const { envs } = await policyFixture(dir);
   const old = [process.env.PF_PI_POLICY, process.env.PF_PI_POLICY_NONCE];
   Object.assign(process.env, { PF_PI_POLICY: '{"stale":true}', PF_PI_POLICY_NONCE: 'stale' });
-  t.after(() => {
+  later(t, () => {
     if (old[0] === undefined) delete process.env.PF_PI_POLICY; else process.env.PF_PI_POLICY = old[0];
     if (old[1] === undefined) delete process.env.PF_PI_POLICY_NONCE; else process.env.PF_PI_POLICY_NONCE = old[1];
   });
@@ -447,7 +448,7 @@ test('a policy in the station\'s own environment never reaches a Pi: only a soft
 
 test('every soft point can start on this host; a hard one still needs the restricted Pi', { timeout: 10_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pi-soft-capability-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const binary = join(dir, 'pi');
   await writeFile(binary, `#!/bin/sh\nprintf '%s\\n' '1.4.0'\n`, { mode: 0o700 });
   const capability = await createPiAdapter(() => binary).accessCapability!(dir);
@@ -484,7 +485,7 @@ test('accepts a split UTF-8/CRLF stream, ignores unmatched responses, and settle
   const { events, exit, input } = await fixture(t);
   assert.equal(await pi.available(), true);
   const runtime = await pi.start(input);
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   assert.deepEqual(events, []);
   const prompt = '你好\u2028pi';
   await runtime.prompt(prompt);
@@ -503,7 +504,7 @@ test('accepts a split UTF-8/CRLF stream, ignores unmatched responses, and settle
 test('preserves native Pi execution order, IDs and error flags while bounding results', { timeout: 5_000 }, async t => {
   const { events, input } = await fixture(t);
   const runtime = await pi.start(input);
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   await runtime.prompt('tool sequence');
 
   const toolEvents = events.filter(event => String(event.type).startsWith('tool_execution_'));
@@ -536,7 +537,7 @@ test('a prompt\'s images and a tool result\'s go to the host to keep; the events
     return (raw as { mimeType: string }).mimeType === 'image/png' ? reference(saved.length) : { type: 'image' } as const;
   };
   const runtime = await pi.start({ ...input, saveImage });
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   await runtime.prompt('image sequence', [image]);
   // The prompt's image once (its message_end), the read's two.
   assert.deepEqual(saved, [{ mimeType: 'image/png', data: image.data }, { mimeType: 'image/png', data: image.data },
@@ -554,7 +555,7 @@ test('a prompt\'s images and a tool result\'s go to the host to keep; the events
   // Without the host's store (a runtime started on its own) the images stay markers, as before.
   const plain = await fixture(t);
   const bare = await pi.start(plain.input);
-  t.after(() => bare.close());
+  later(t, () => bare.close());
   await bare.prompt('image sequence', [image]);
   const bareEnd = plain.events.find(event => event.type === 'tool_execution_end');
   assert.equal(bareEnd?.images, undefined);
@@ -566,7 +567,7 @@ test('a prompt\'s images and a tool result\'s go to the host to keep; the events
 test('forwards an applied edit patch, builds a write patch and reports context usage after a settled run', { timeout: 5_000 }, async t => {
   const { events, input } = await fixture(t);
   const runtime = await pi.start(input);
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   await runtime.prompt('edit sequence');
   const ends = events.filter(event => event.type === 'tool_execution_end');
   assert.deepEqual(ends.map(event => [event.toolCallId, event.diff]), [
@@ -588,14 +589,14 @@ async function usageReports(t: TestContext, compaction: 'on' | 'off') {
   const env = { HOME: home, PF_STATION_PI_FIXTURE_COMPACTION: compaction };
   const old = Object.entries(env).map(([key]) => [key, process.env[key]] as const);
   Object.assign(process.env, env);
-  t.after(() => {
+  later(t, () => {
     for (const [key, value] of old) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
   });
   const runtime = await pi.start(setup.input);
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   const report = async () => {
     const before = setup.events.filter(event => event.type === 'context_usage').length;
     await runtime.prompt('report usage');
@@ -650,7 +651,7 @@ test('Pi reporting auto-compaction off is reported as off, unless the project ha
 test('reports a rejected prompt without mistaking it for a run', { timeout: 5_000 }, async t => {
   const { events, exit, input } = await fixture(t);
   const runtime = await pi.start(input);
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   await assert.rejects(runtime.prompt('refuse'), /fixture prompt refused/);
   assert.deepEqual(events, [
     { type: 'prompt_error', errorMessage: 'fixture prompt refused' },
@@ -667,7 +668,7 @@ test('correlates concurrent delivery responses and leaves the prompt running aft
     input.onEvent(event);
     if (event.type === 'queue_update') queued.resolve();
   } });
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   await assert.rejects(runtime.deliver!('steering', 'steer'), /not running/);
   await runtime.prompt('hold before agent_start');
   let acknowledged = false;
@@ -693,7 +694,7 @@ test('does not assign a completed native run to a prompt submitted from its sett
       void runtime.prompt('hold before agent_start').then(next.resolve, next.reject);
     }
   } });
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   await runtime.prompt('handled before native run');
   await next.promise;
   assert.deepEqual(events.map(event => event.type), ['prompt_done', 'agent_start', 'agent_end', 'agent_settled']);
@@ -711,7 +712,7 @@ test('preserves a normal settlement when abort races a pending prompt response',
     input.onEvent(event);
     if (event.type === 'agent_start') stop = runtime.abort();
   } });
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   await runtime.prompt('settle normally before abort');
   assert.ok(stop);
   await stop;
@@ -720,7 +721,7 @@ test('preserves a normal settlement when abort races a pending prompt response',
 
 test('permission profiles name the Pi versions they need instead of silently going missing', { timeout: 10_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pi-restricted-versions-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const cwd = join(dir, 'work');
   await mkdir(cwd);
   const capability = async (version: string) => {
@@ -755,7 +756,7 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
   const station = createStation({
     password, origin, state: input.stateDir, workspace: input.cwd, host: origin.hostname, port: 0, pf: '/nonexistent/pf',
   }, { pi: counted, claude: { available: async () => false, start: async () => { throw new Error('Not used'); } } });
-  t.after(() => station.close());
+  later(t, () => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');
   const address = station.server.address();
@@ -826,7 +827,7 @@ for (const { prompt, error } of [
   test(`rejects a pending prompt on child failure (${prompt})`, { timeout: 5_000 }, async t => {
     const { events, exit, input } = await fixture(t);
     const runtime = await pi.start(input);
-    t.after(() => runtime.close());
+    later(t, () => runtime.close());
     await assert.rejects(runtime.prompt(prompt), error);
     assert.match((await exit)?.message ?? '', error);
     assert.deepEqual(events, []);
@@ -881,7 +882,7 @@ test('/compact is Pi\'s manual compaction with the rest of the line as its instr
 test('a compaction refuses a steer or follow-up by its reason, and a stop cancels it', { timeout: 5_000 }, async t => {
   const { events, exit, input } = await fixture(t);
   const runtime = await pi.start(input);
-  t.after(() => runtime.close());
+  later(t, () => runtime.close());
   await runtime.prompt('/compact hold');
   const deadline = Date.now() + 3000;
   while (!events.some(event => event.type === 'compaction_start')) {
