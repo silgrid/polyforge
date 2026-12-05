@@ -1,4 +1,4 @@
-// 设置 › AIHub › 连接: the built-in AIHub's first-use prompt (plan-builtin-aihub §7.5, P2), on that page only (K16). On the
+// 设置 › AIHub (its 详情, the page 连接 on a phone): the built-in AIHub's first-use prompt (plan-builtin-aihub §7.5, P2), on that page only (K16). On the
 // Mac the hub starts by default (PF_STATION_AIHUB_DEFAULT=on); D4 makes no project by itself, so once it runs and this
 // host has neither a project in it nor a workspace bound to it, one prompt names it and offers the next step: binding a
 // workspace, where 「新建项目〈目录名〉并绑定」 (SettingsWorkspaces.tsx) does it in one click. 「不再提示」 is kept per host in the host's

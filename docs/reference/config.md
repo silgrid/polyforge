@@ -47,7 +47,7 @@ one AIHub identity domain (one server, one user) with its own workspaces,
 queue, tasks, machine identity and execution state. A Cell is a unit of
 state isolation, never a sandbox: every Cell runs inside the one Host
 process. Cells and their keys are added, repaired, rotated and removed in
-the host page's Settings › AIHub › Connections (the Cell lifecycle has no `pf` verb, cut-list O1; `pf cell list` only reads the registry), which
+the host page's Settings › AIHub (the Cell lifecycle has no `pf` verb, cut-list O1; `pf cell list` only reads the registry), which
 writes these files through the same writer as `pf config`.
 
 - `~/.config/polyforge/cli.toml` is the one **Host file**: the Host keys

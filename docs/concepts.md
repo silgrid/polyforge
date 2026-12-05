@@ -239,7 +239,7 @@ nothing sent — never a guess, never `default`. A step or
 task agent is known by its per-dispatch token (`PF_STEP_TOKEN`,
 `PF_TASK_TOKEN`) and routed by the Host's own record of which Cell runs
 it. Cells and their keys are managed in
-the host page's Settings › AIHub › Connections; the key partition is
+the host page's Settings › AIHub; the key partition is
 [config: Host and Cells](reference/config.md#host-and-cells--clitoml-and-cli-profiletoml).
 
 **A built-in AIHub (polyforge#286).** A Polyforge host may run its own

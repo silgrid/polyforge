@@ -1,4 +1,4 @@
-/* 设置 › AIHub › 连接: the built-in AIHub's row, log and empty state (SettingsAihub.tsx). */
+/* 设置 › AIHub (a phone's AIHub › 连接): the built-in AIHub's row, log and empty state (SettingsAihub.tsx). */
 .pf-aihub-row .pf-settings-badge { flex: none; }
 .pf-aihub-log pre {
   max-height: 260px; overflow: auto; margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--sub);
