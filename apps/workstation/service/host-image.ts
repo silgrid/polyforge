@@ -1,8 +1,9 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { constants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
+import { compareVersions, releaseVersion } from '@polyforge/shared';
 import { HttpError, json, record } from './http.ts';
 import type { Data } from './http.ts';
-import { bundleVersionPattern, hostKind, imageChannelFile, readImageChannel } from './supervisor.ts';
+import { hostKind, imageChannelFile, readImageChannel } from './supervisor.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
 // The host image as the page's two-layer update shows it (owner 2026-12-03): Settings → 常规 → 主机 →「镜像版本」 is the
@@ -100,7 +101,7 @@ export function readImageFacts({ baseFile = imageBaseFile, channelFile = imageCh
   if (baseText !== undefined) {
     let base: Data | undefined;
     try { base = record(JSON.parse(baseText)); } catch { /* invalid: as no image */ }
-    if (base && positive(base.level) && typeof base.version === 'string' && bundleVersionPattern.test(base.version) &&
+    if (base && positive(base.level) && typeof base.version === 'string' && releaseVersion.test(base.version) &&
         typeof base.platform === 'string' && /^linux\/[a-z0-9]{1,16}$/.test(base.platform) && (base.stage0 === undefined || positive(base.stage0))) {
       return { kind: 'base', version: base.version, level: base.level, platform: base.platform, stage0: (base.stage0 as number | undefined) ?? 1 };
     }
@@ -108,7 +109,7 @@ export function readImageFacts({ baseFile = imageBaseFile, channelFile = imageCh
   }
   if (readImageChannel(channelFile)?.format !== 'legacy') return { kind: 'none' };
   const seed = readSmall(seedVersionFile, 64)?.trim();
-  return { kind: 'legacy', version: seed && bundleVersionPattern.test(seed) ? seed : null };
+  return { kind: 'legacy', version: seed && releaseVersion.test(seed) ? seed : null };
 }
 
 /** The image's own channel identity (new-format channel.json, CONTRACT §I6.2), or undefined. */
@@ -122,29 +123,6 @@ export function readChannelIdentity(path: string = imageChannelFile): ImageChann
         !/^[a-z][a-z0-9]{0,15}-[0-9a-f]{16}$/.test(keyId) || typeof publicKeyPem !== 'string') return;
     return { channel: channel as string, origins: origins as string[], root, keyId, publicKeyPem };
   } catch { return; }
-}
-
-/** <0, 0, >0 as `a` is older than, the same as or newer than `b` (semver precedence). */
-export function compareVersions(a: string, b: string): number {
-  const parse = (value: string) => {
-    const [core, pre] = value.split(/-(.*)/s);
-    return { core: core.split('.').map(Number), pre: pre === undefined ? undefined : pre.split('.') };
-  };
-  const x = parse(a);
-  const y = parse(b);
-  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i] - y.core[i];
-  if (!x.pre || !y.pre) return x.pre ? -1 : y.pre ? 1 : 0;
-  for (let i = 0; i < Math.min(x.pre.length, y.pre.length); i++) {
-    const p = x.pre[i];
-    const q = y.pre[i];
-    if (p === q) continue;
-    const m = /^\d+$/.test(p);
-    const n = /^\d+$/.test(q);
-    if (m && n) return Number(p) - Number(q);
-    if (m !== n) return m ? -1 : 1;
-    return p < q ? -1 : 1;
-  }
-  return x.pre.length - y.pre.length;
 }
 
 /** An envelope's payload once its Ed25519 signature verifies with the channel's key (workstation/channel/envelope.mjs rules). */
@@ -168,7 +146,7 @@ export function openEnvelope(bytes: Buffer, channel: ImageChannelIdentity, kind:
   let payload: Data | undefined;
   try { payload = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payloadBytes))); } catch { /* below */ }
   if (!payload || payload.kind !== kind || payload.channel !== channel.channel || typeof payload.version !== 'string' ||
-      !bundleVersionPattern.test(payload.version) || typeof payload.published !== 'string' || !published.test(payload.published)) {
+      !releaseVersion.test(payload.version) || typeof payload.published !== 'string' || !published.test(payload.published)) {
     throw new Error('manifest-invalid');
   }
   return payload;
@@ -196,7 +174,7 @@ export function channelImage(payload: Data, platform: 'mac' | 'linux', url: (fil
   }
   const base = record(payload.base);
   const { file, sha256, size } = payload;
-  if (!base || !positive(base.level) || typeof base.version !== 'string' || !bundleVersionPattern.test(base.version) || typeof file !== 'string' ||
+  if (!base || !positive(base.level) || typeof base.version !== 'string' || !releaseVersion.test(base.version) || typeof file !== 'string' ||
       file !== `polyforge-host-installer-v${payload.version}.tar.gz` || typeof sha256 !== 'string' || !sha256Pattern.test(sha256) ||
       !positive(size) || size > maxInstaller) throw new Error('manifest-invalid');
   return { version: base.version, release: payload.version as string, level: base.level, stage0: optional(base.stage0, 1, positive),
@@ -288,7 +266,7 @@ export function createHostImage({ host = {}, baseFile, channelFile, seedVersionF
 
   async function bundleGate(): Promise<HostImageCheck['bundle']> {
     const answer = await checkBundle?.().catch(() => undefined);
-    if (!answer || typeof answer.latest !== 'string' || !bundleVersionPattern.test(answer.latest)) return null;
+    if (!answer || typeof answer.latest !== 'string' || !releaseVersion.test(answer.latest)) return null;
     return { latest: answer.latest, requiredBase: positive(answer.requiredBase) ? answer.requiredBase : null,
       blocked: typeof answer.blocked === 'string' ? answer.blocked : null };
   }

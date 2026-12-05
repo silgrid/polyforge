@@ -105,17 +105,6 @@ export class RemoteError extends Error {
   }
 }
 
-/** Numeric dotted versions (1.104.7): negative when a is older than b. */
-export function compareVersions(a: string, b: string): number {
-  const left = a.split('.').map(Number);
-  const right = b.split('.').map(Number);
-  for (let index = 0; index < Math.max(left.length, right.length); index++) {
-    const difference = (left[index] || 0) - (right[index] || 0);
-    if (difference) return difference;
-  }
-  return 0;
-}
-
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }

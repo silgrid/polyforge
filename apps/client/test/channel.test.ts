@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { appRelease, CHANNEL, compareVersions, fetchEnvelope, MAX_ENVELOPE_BYTES, openEnvelope, webFetch } from '../src/main/channel.ts';
+import { appRelease, CHANNEL, fetchEnvelope, MAX_ENVELOPE_BYTES, openEnvelope, webFetch } from '../src/main/channel.ts';
 import { macPayload, testChannel } from './fixtures/channel-keys.ts';
 
 test('the embedded channel is the dev channel on dl.polyforge.silgrid.ai with the published dev key', () => {
@@ -70,13 +70,6 @@ test('fetchEnvelope reads <origin><root>/<path> once, null for a missing file, a
   await assert.rejects(fetchEnvelope(fetch, 'mac/broken.json', { kind: 'mac-app' }, channel));
   assert.deepEqual(asked, ['https://dl.example.test/channels/dev/mac/manifest.json',
     'https://dl.example.test/channels/dev/mac/manifest-0.3.0-dev.1.json', 'https://dl.example.test/channels/dev/mac/broken.json']);
-});
-
-test('versions compare as numbers, a release after its pre-releases', () => {
-  const order = ['0.2.9', '0.3.0-dev.2', '0.3.0-dev.10', '0.3.0-dev.26', '0.3.0-gmi.1', '0.3.0', '0.3.1-dev.1', '0.10.0'];
-  for (let i = 0; i < order.length; i++) {
-    for (let j = 0; j < order.length; j++) assert.equal(Math.sign(compareVersions(order[i], order[j])), Math.sign(i - j), `${order[i]} ${order[j]}`);
-  }
 });
 
 test('the app\'s release is the version in its bundled base.json; none without one or for an invalid one', async t => {

@@ -7,6 +7,7 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { releaseVersion } from '@polyforge/shared';
 
 export type Channel = {
   /** The channel's name in every payload (`channel`). */
@@ -34,8 +35,6 @@ export const CHANNEL: Channel = {
 };
 
 export const MAX_ENVELOPE_BYTES = 64 * 1024;
-/** X.Y.Z with an optional pre-release (0.3.0-dev.26); no build metadata, no leading zeros. */
-export const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const word = /^[a-z][a-z0-9-]{0,31}$/;
 const published = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
@@ -68,7 +67,7 @@ export function openEnvelope(bytes: Buffer, expect: { kind: string; version?: st
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Payload is not an object.');
   const value = payload as Record<string, unknown>;
   if (!Number.isSafeInteger(value.schema) || (value.schema as number) < 1 || typeof value.kind !== 'string' || !word.test(value.kind) ||
-      typeof value.version !== 'string' || !VERSION.test(value.version) ||
+      typeof value.version !== 'string' || !releaseVersion.test(value.version) ||
       typeof value.published !== 'string' || !published.test(value.published)) throw new Error('Payload is not a channel payload.');
   if (value.channel !== channel.name || value.kind !== expect.kind || (expect.version !== undefined && value.version !== expect.version)) {
     throw new Error('Payload is not the one asked for.');
@@ -112,33 +111,6 @@ export async function fetchEnvelope(fetch: ChannelFetch, path: string, expect: {
   return openEnvelope(body, expect, channel);
 }
 
-function identifiers(pre: string | undefined) {
-  return pre === undefined ? undefined : pre.split('.');
-}
-
-/** <0, 0 or >0 as `a` is older than, the same as or newer than `b` (semver precedence; both must match VERSION). */
-export function compareVersions(a: string, b: string): number {
-  const x = VERSION.exec(a);
-  const y = VERSION.exec(b);
-  if (!x || !y) throw new TypeError('Not a version.');
-  for (let i = 1; i <= 3; i++) {
-    const diff = Number(x[i]) - Number(y[i]);
-    if (diff) return diff;
-  }
-  const p = identifiers(x[4]);
-  const q = identifiers(y[4]);
-  if (!p || !q) return p ? -1 : q ? 1 : 0;
-  for (let i = 0; i < Math.min(p.length, q.length); i++) {
-    if (p[i] === q[i]) continue;
-    const m = /^\d+$/.test(p[i]);
-    const n = /^\d+$/.test(q[i]);
-    if (m && n) return Number(p[i]) - Number(q[i]);
-    if (m !== n) return m ? -1 : 1;
-    return p[i] < q[i] ? -1 : 1;
-  }
-  return p.length - q.length;
-}
-
 /**
  * This app's release: the version in the bundled host image's base.json (Resources/kiri/base/base.json, written by
  * workstation/kiri/export-base.mjs and sealed with the app). Undefined for a package without one (no local host).
@@ -149,6 +121,6 @@ export function appRelease(resources: string): string | undefined {
     const info = lstatSync(path, { throwIfNoEntry: false });
     if (!info?.isFile() || info.size > 4096) return undefined;
     const version = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown } | null)?.version;
-    return typeof version === 'string' && VERSION.test(version) ? version : undefined;
+    return typeof version === 'string' && releaseVersion.test(version) ? version : undefined;
   } catch { return undefined; }
 }

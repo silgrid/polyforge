@@ -4,4 +4,5 @@
 export * from './harness-options.ts';
 export * from './projects.ts';
 export * from './session-tools.ts';
+export * from './versions.ts';
 export * from './workspaces.ts';

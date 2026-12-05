@@ -1,12 +1,13 @@
 import { useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { compareVersions } from '@polyforge/shared';
 import { errorText } from '../../shared/contract.ts';
 import { copyText } from '../clipboard.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { InlineStatus, InlineSwitch } from './inline.tsx';
 import { QrCode } from './QrCode.tsx';
-import { compareVersions, hostnamePattern, hostnameRule, RemoteError, remoteMoving, remoteReason, useHostRemote } from './remote-client.ts';
+import { hostnamePattern, hostnameRule, RemoteError, remoteMoving, remoteReason, useHostRemote } from './remote-client.ts';
 import type { HostRemote, HostRemoteRead, RemoteAction, RemoteJob, RemoteState } from './remote-client.ts';
 import { Button, Empty, Icon, SectionHead } from './ui.tsx';
 import './settings-remote.css';
