@@ -42,15 +42,21 @@ const entries: Entry[] = [
     shown: page => page.getByRole('complementary', { name: '终端', exact: true }).locator('.xterm') },
 ];
 
-/** Signed in at the conversation page; returns the scripts and stylesheets it loaded and records each one fetched after. */
-async function signedIn(page: Page) {
+/**
+ * Signed in at the conversation page (by the host password; `app`: as the Mac app's page is, already signed in); returns
+ * the scripts and stylesheets it loaded and records each one fetched after.
+ */
+async function signedIn(page: Page, { app = false } = {}) {
   const loaded = new Set<string>();
   page.on('request', (request: Request) => { if (assetScript(request.url()) || assetSheet(request.url())) loaded.add(request.url()); });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  if (app) expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  if (!app) {
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    await page.getByLabel('主机密码').fill('fixture-secret');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+  }
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.waitForLoadState('networkidle');
   return { first: new Set(loaded), loaded };
@@ -160,4 +166,42 @@ test('the files panel takes the focus once its chunk is there, as it does when i
   const focused = page.locator(':focus');
   await expect(focused).toHaveAttribute('aria-label', '关闭文件栏');
   expect(await focused.evaluate(element => Boolean(element.closest('.shell-files-panel')))).toBe(true);
+});
+
+/** The Mac app's host bridge, enough for its host menu to offer 「添加远程主机」 (workstation-switch.spec.ts fakes all of it). */
+async function macApp(page: Page) {
+  await page.addInitScript(() => {
+    const rows = [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current: true, status: 'online' }];
+    const done = async () => ({ ok: true });
+    (window as unknown as Record<string, unknown>).polyforgeClient = { setThemeSource() {}, workstations: {
+      list: async () => rows, refresh: async () => rows, onChange: () => () => undefined, generateKey: async () => 'a'.repeat(43),
+      test: done, add: done, open: done, update: done, remove: done, signInAgain: done, installerSource: async () => null,
+    } };
+  });
+}
+
+test('the Mac app\'s 添加远程主机 loads on first use; a chunk the host no longer has shows its failure in a dialog that × closes', async ({ page }) => {
+  test.setTimeout(60_000);
+  await macApp(page);
+  const { first, loaded } = await signedIn(page, { app: true });
+  const add = page.getByRole('dialog', { name: '添加远程主机', exact: true });
+  const openAdd = async () => {
+    await page.locator('.shell-station-menu summary').click();
+    await page.getByRole('group', { name: '主机', exact: true }).getByRole('button', { name: '添加远程主机' }).click();
+  };
+  const before = new Set(loaded);
+  await openAdd();
+  await expect(add.getByLabel('主机名称')).toBeVisible();
+  expect([...loaded].filter(url => !before.has(url) && assetScript(url)).length).toBeGreaterThan(0);
+  // A new page, whose host no longer has the chunk.
+  await page.route(url => assetScript(url.href) && !first.has(url.href), route => route.fulfill({ status: 404, body: 'Not found.' }));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await openAdd();
+  const standIn = page.getByRole('dialog', { name: '无法打开', exact: true });
+  await expect(standIn.getByText('无法加载添加远程主机')).toBeVisible();
+  await expect(standIn.getByRole('button', { name: '重新加载', exact: true })).toBeVisible();
+  await standIn.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(standIn).toHaveCount(0);
+  await expect(add).toHaveCount(0);
 });

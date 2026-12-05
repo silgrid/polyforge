@@ -34,13 +34,21 @@ async function openSettings(page: Page) {
 test('设置, the files page and the terminal load on first use and render', async ({ page }) => {
   test.setTimeout(90_000);
   await signedIn(page);
-  await openSettings(page);
-  await expect(settings(page).getByRole('navigation', { name: '设置分类' })).toBeVisible();
+  const fetched: string[] = [];
+  page.on('request', request => { if (assetScript(request.url())) fetched.push(request.url()); });
+  /** Opens a view and expects it rendered from scripts fetched for it. */
+  const opens = async (open: () => Promise<void>, shown: () => Promise<void>) => {
+    const before = fetched.length;
+    await open();
+    await shown();
+    expect(fetched.length).toBeGreaterThan(before);
+  };
+  await opens(() => openSettings(page), () => expect(settings(page).getByRole('navigation', { name: '设置分类' })).toBeVisible());
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
-  await tool(page, '文件').click();
-  await expect(page.getByRole('complementary', { name: '文件', exact: true }).getByRole('navigation', { name: '项目文件树' })).toBeVisible();
-  await tool(page, '终端').click();
-  await expect(page.getByRole('complementary', { name: '终端', exact: true }).locator('.xterm')).toBeVisible();
+  await opens(() => tool(page, '文件').click(),
+    () => expect(page.getByRole('complementary', { name: '文件', exact: true }).getByRole('navigation', { name: '项目文件树' })).toBeVisible());
+  await opens(() => tool(page, '终端').click(),
+    () => expect(page.getByRole('complementary', { name: '终端', exact: true }).locator('.xterm')).toBeVisible());
 });
 
 test('a chunk the host no longer has: 「无法加载…」 and 「重新加载」 in 设置, the files page and the terminal', async ({ page }) => {

@@ -73,7 +73,10 @@ export function LoadState({ what, failed, className }: { what: string; failed: b
     : <EmptyState className={className}>{loadCopy.loading(what)}</EmptyState>;
 }
 
-/** A dialog's stand-in: a dialog titled for `view` and its state, its × closing it, the load state inside. */
+/**
+ * A dialog's stand-in: a dialog titled 「正在打开」 (「无法打开」 once failed), so its name never holds the view's, its ×
+ * closing it, the load state of `view` inside.
+ */
 export function LoadDialog({ view, failed, onClose }: { view: string; failed: boolean; onClose: () => void }) {
-  return <Dialog title={loadCopy.name(view, failed)} onClose={onClose}><LoadState what={view} failed={failed} /></Dialog>;
+  return <Dialog title={failed ? '无法打开' : '正在打开'} onClose={onClose}><LoadState what={view} failed={failed} /></Dialog>;
 }
