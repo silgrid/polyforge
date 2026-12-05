@@ -350,12 +350,12 @@ export class PiWeb {
     }
   }
 
-  async workspaces(): Promise<WorkspaceIndex> {
-    return workspaceIndex(await this.workspaceJson('/api/workspaces'));
+  async workspaces(signal?: AbortSignal): Promise<WorkspaceIndex> {
+    return workspaceIndex(await this.workspaceJson('/api/workspaces', 'GET', undefined, 25_000, signal));
   }
 
-  async workspaceFolders(): Promise<WorkspaceFolders> {
-    return workspaceFolders(await this.workspaceJson('/api/workspaces/folders'));
+  async workspaceFolders(signal?: AbortSignal): Promise<WorkspaceFolders> {
+    return workspaceFolders(await this.workspaceJson('/api/workspaces/folders', 'GET', undefined, 25_000, signal));
   }
 
   /**
@@ -403,8 +403,8 @@ export class PiWeb {
     return initResult(record(await this.workspaceJson('/api/workspaces/init', 'POST', { path, profile }, 125_000)).init);
   }
 
-  async workspaceProjects(profile: string): Promise<ProjectCandidates> {
-    return projectCandidates(await this.workspaceJson(`/api/workspaces/projects?${new URLSearchParams({ profile })}`, 'GET', undefined, 65_000));
+  async workspaceProjects(profile: string, signal?: AbortSignal): Promise<ProjectCandidates> {
+    return projectCandidates(await this.workspaceJson(`/api/workspaces/projects?${new URLSearchParams({ profile })}`, 'GET', undefined, 65_000, signal));
   }
 
   async bindWorkspace(input: WorkspaceBinding): Promise<BindingResult> {
