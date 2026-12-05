@@ -56,6 +56,19 @@ test('a browser or an older app keeps the plain title area', async ({ page }) =>
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('none');
 });
 
+// A desktop's session rows stand a little further apart than before (owner 12-05: 3 px between rows, 5 px padding above
+// and below the two lines, was 1 and 4); the phone's drawer tightens instead (mobile-chrome-height.spec.ts).
+test('a desktop\'s session rows stand 3 px apart, each with 5 px above and below its two lines', async ({ page }) => {
+  await signIn(page);
+  const rows = rail(page).locator('.shell-session-item');
+  await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(2);
+  const [first, second] = await rows.evaluateAll(items => items.slice(0, 2).map(item => item.getBoundingClientRect()));
+  expect(Math.round(second.top - first.bottom)).toBe(3);
+  const row = rail(page).locator('.shell-session-row').first();
+  expect(await row.evaluate(element => getComputedStyle(element).paddingTop)).toBe('5px');
+  expect(await row.evaluate(element => getComputedStyle(element).paddingBottom)).toBe('5px');
+});
+
 test('the Mac app\'s inset title bar moves the window by the toolbar and leaves the traffic lights their width', async ({ page }) => {
   await desktopBridge(page, { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false });
   await signIn(page);
