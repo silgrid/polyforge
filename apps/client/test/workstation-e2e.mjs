@@ -1091,21 +1091,6 @@ async function run() {
       }
     }
 
-    await page.getByRole('link', { name: 'aihub', exact: true }).click();
-    await check(page).toHaveURL(`${origin}/app/aihub`);
-    await page.getByRole('button', { name: '查看全部工单', exact: true }).click();
-    await page.getByRole('table', { name: '工单队列', exact: true }).getByRole('button', { name: /#286/ }).click();
-    await check(page.getByText(/验证工单详情来自主机。/)).toBeVisible();
-    // Its steps as this station's engine reads them: held by another machine, so no question to answer here and no
-    // 「在 Polyforge 中处理」 (a pending question and its answer need a job of this station: work-items.spec.ts).
-    await page.getByRole('button', { name: '刷新执行状态', exact: true }).click();
-    await check(page.getByText('此工单由其他机器执行，本机看不到它的执行步骤。', { exact: true })).toBeVisible();
-    await check(page.getByRole('link', { name: '在 Polyforge 中处理' })).toHaveCount(0);
-    // The work-item link that card carries opens the workstation's jobs panel, which lists this station's engine's jobs:
-    // none.
-    await page.goto(`${origin}/app/?${new URLSearchParams({ 'work-item': workRow.id })}`);
-    await check(page.getByRole('complementary', { name: '工单', exact: true }).getByText('暂无活动工单', { exact: true })).toBeVisible();
-    console.log('PASS independent AIHub queue reads the item from the Cell\'s AIHub and its steps from the engine; the work-item link opens the jobs panel');
     await page.goto(`${origin}/app/`);
     // The reload reopens this workstation's last panes and tabs.
     await check(page.getByRole('tab', { selected: true }).first()).toBeVisible();

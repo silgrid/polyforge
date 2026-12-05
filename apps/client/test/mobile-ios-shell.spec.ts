@@ -146,7 +146,7 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
       await navButton(page).click();
       await expect(rail(page)).toBeVisible();
       await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
-      await expect(rail(page).getByRole('link', { name: 'aihub' })).toBeVisible();
+      await expect(rail(page).getByRole('button', { name: 'AIHub', exact: true })).toBeVisible();
       // The drawer lies over the whole window: its content starts below the status bar.
       expect(await rail(page).evaluate(element => getComputedStyle(element).paddingTop)).toBe('59px');
       await shot(page, info, '02-session-list');

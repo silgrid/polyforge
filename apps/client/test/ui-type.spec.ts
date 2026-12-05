@@ -82,7 +82,7 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
     await expect(panel).toBeVisible();
     await check(`panel ${name}`);
   }
-  for (const name of ['工单入口', '记忆', '工作流']) {
+  for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) {
     await rail.getByRole('button', { name, exact: true }).click();
     await check(`page ${name}`);
   }
@@ -100,7 +100,7 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
     await categories.getByRole('button', { name, exact: true }).click();
     await check(`设置 ${name}`);
   }
-  expect(views).toHaveLength(25);
+  expect(views).toHaveLength(26);
   expect(problems).toEqual([]);
 });
 

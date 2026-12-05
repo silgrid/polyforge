@@ -8,7 +8,7 @@ import { Button, ConfirmDialog, Dialog, EmptyState, ErrorDetail, Field, toast, u
 import { HostError } from './host-login.ts';
 import { createDraft, deletePreview, deletePreviewOf, deleteWorkflow, listWorkflows, stalePreview } from './workflow-client.ts';
 import type { DeletePreview, DraftRow, DraftSource, WorkflowList, WorkflowRow } from './workflow-client.ts';
-import { WorkflowDetail } from './workflow-detail.tsx';
+import { DeletedWorkflow, WorkflowDetail } from './workflow-detail.tsx';
 import { WorkflowEditor } from './workflow-editor.tsx';
 import type { RenderChat } from './workflow-editor.tsx';
 import './list-filters.css';
@@ -16,7 +16,7 @@ import './work-items-view.css';
 import './workflow-view.css';
 
 type ConnectionAction = { label: string; run: () => void };
-type Selection = { kind: 'lane'; source: WorkflowRow['source']; name: string } | { kind: 'draft'; id: string };
+type Selection = { kind: 'lane'; source: WorkflowRow['source']; name: string } | { kind: 'draft'; id: string } | { kind: 'deleted'; name: string };
 /** The lane name rule of the host and the authoring skill (WFS §0). */
 const laneName = /^[a-z][a-z0-9-]{0,39}$/;
 
@@ -87,6 +87,8 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   const builtin = list?.builtin.filter(row => matches(row.name, row.description, ...row.stepIds)) ?? [];
   const custom = list?.custom.filter(row => matches(row.name, row.description, ...row.stepIds)) ?? [];
   const drafts = list?.drafts.filter(row => matches(row.lane)) ?? [];
+  const deletedRows = list?.deleted.filter(row => matches(row.name)) ?? [];
+  const selectedDeleted = selection?.kind === 'deleted' ? list?.deleted.find(row => row.name === selection.name) : undefined;
   const selectedRow = selection?.kind === 'lane' ? (selection.source === 'builtin' ? list?.builtin : list?.custom)?.find(row => row.name === selection.name) : undefined;
   const taken = new Set([...(list?.builtin ?? []), ...(list?.custom ?? [])].map(row => row.name));
 
@@ -216,6 +218,17 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                             {custom.length ? <ul>{custom.map(rowButton)}</ul> : <p className="wf-muted">{term ? '没有匹配的自定义工作流' : '这个工作空间还没有自定义工作流'}</p>}</section>
                           {(drafts.length > 0 || !term) && <section aria-label="草稿"><h2>草稿</h2>
                             {drafts.length ? <ul>{drafts.map(draftButton)}</ul> : <p className="wf-muted">没有草稿</p>}</section>}
+                          {/* What a delete kept (its promise: 「可以复制回来」), folded at the foot; open while a search finds one. */}
+                          {deletedRows.length > 0 && <section aria-label="已删除"><details className="wf-deleted" open={term ? true : undefined}>
+                            <summary><h2>已删除（{deletedRows.length}）</h2></summary>
+                            <ul>{deletedRows.map(row => <li key={row.name}>
+                              <button type="button" className="wf-row" data-deleted={row.name}
+                                aria-pressed={selection?.kind === 'deleted' && selection.name === row.name}
+                                onClick={() => setSelection({ kind: 'deleted', name: row.name })}>
+                                <span className="wf-row-text"><strong>{row.name}</strong><small>删除前是 v{row.version}</small></span>
+                              </button>
+                            </li>)}</ul>
+                          </details></section>}
                         </nav>}
                   </div>
                   <div className="work-detail wf-detail-pane">
@@ -225,6 +238,9 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                       onEdit={phone || selectedRow.source !== 'workspace' || selectedRow.shadowed ? undefined : () => void edit(selectedRow)}
                       onDelete={phone || selectedRow.source !== 'workspace' ? undefined : () => void openDelete(selectedRow)}
                       onRestored={phone || selectedRow.shadowed ? undefined : id => { setSelection({ kind: 'draft', id }); refresh(); }} />
+                      : selectedDeleted ? <DeletedWorkflow key={`deleted:${selectedDeleted.name}`} row={selectedDeleted} workspace={workspace}
+                        drafts={list?.drafts.filter(row => row.lane === selectedDeleted.name).length ?? 0} onBack={() => setSelection(undefined)}
+                        onRestored={phone ? undefined : id => { setSelection({ kind: 'draft', id }); refresh(); }} />
                       : list && <EmptyState>选择一个工作流查看它的步骤图、步骤与文档。</EmptyState>}
                   </div>
                 </div>
@@ -242,7 +258,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
     {deleting && <ConfirmDialog title={`删除工作流 ${deleting.row.name}`} danger confirmLabel="删除"
       busy={Boolean(deleting.busy) || !deleting.preview} onCancel={closeDelete} onConfirm={() => void confirmDelete()}
       message={<>
-        <p>从工作空间删除自定义工作流「{deleting.row.name}」？删除前的内容留在主机的历史里，可以复制回来。</p>
+        <p>从工作空间删除自定义工作流「{deleting.row.name}」？删除前的内容留在主机的历史里，可以在列表底部「已删除」里复制回来。</p>
         {deleting.stale && <p className="wf-error" role="alert">工作流或它的工单在确认期间变了，请按下面的最新情况重新确认。</p>}
         {deleting.preview && (deleting.preview.workItems.length ? <>
           <p className="wf-error">还有 {deleting.preview.workItems.length} 个未完成的工单使用它：排队中的会卡在队列里，暂停或阻塞的无法恢复。</p>

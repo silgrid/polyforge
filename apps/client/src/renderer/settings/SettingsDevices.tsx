@@ -4,6 +4,8 @@ import { ErrorDetail } from '../ui/index.ts';
 import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
 import { androidApp, fingerprintText } from './android-app.ts';
 import { HostError } from '../host-login.ts';
+import { usePhone } from '../mobile-shell.ts';
+import { SETTINGS_TERMS } from './terms.ts';
 import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from './devices-client.ts';
 import type { DeviceList, Pairing, PairedDevice } from './devices-client.ts';
 import { QrCode } from './QrCode.tsx';
@@ -52,6 +54,7 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
   const [added, setAdded] = useState('');
   const [copied, setCopied] = useState(false);
   const removing = useConfirmAction<PairedDevice>();
+  const phone = usePhone();
   const known = useRef<Set<string>>(undefined);
   const abort = useRef<AbortController>(undefined);
 
@@ -224,7 +227,8 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
     </>}
     {failure && <ErrorDetail className="pf-settings-error">{failure.message}</ErrorDetail>}
     <ConfirmActionDialog action={removing} title={`移除「${removing.subject?.name ?? ''}」？`} confirmLabel="移除" onConfirm={remove}
-      points={['该设备立即退出登录，再连需重新扫码。', ...removing.subject?.current ? ['这是此设备：移除后此页也会退出。'] : []]} />
+      points={['该设备立即退出登录，再连需重新扫码。',
+        ...removing.subject?.current ? [phone ? SETTINGS_TERMS.phoneCutOff : '这是此设备：移除后此页也会退出。'] : []]} />
   </section>;
 }
 

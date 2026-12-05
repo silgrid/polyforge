@@ -16,6 +16,7 @@ import type { SettingsCatalogModel, SettingsHarnessChange, SettingsHarnessDefaul
   SettingsModelMetadata, SettingsViewProps } from './types.ts';
 import { Button, Empty, Help, Icon, PageHead, Row, Section, StatusBadge, useSettingsAction } from './ui.tsx';
 import { invalidateSessionOptions } from '../useSessionOptions.ts';
+import { usePhone } from '../mobile-shell.ts';
 
 export const harnesses: readonly Harness[] = ['pi', 'claude'];
 const piAuthMethods = { 'api-key': 'API Key', oauth: 'OAuth 登录', unknown: '授权方式未知' };
@@ -139,8 +140,10 @@ function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boo
   const select = useRef<HTMLSelectElement>(null);
   // Only a named registry saves on change; 「自定义地址…」 never reaches it, so no check shows before a save.
   const choice = useInstant<string | undefined>(registry?.choice, write && (async next => { await write(next ?? ''); }));
+  const phone = usePhone();
   useEffect(() => setEditing(false), [registry?.choice, registry?.url]);
   if (!registry || !write) return {};
+  const hint = `当前：${registry.url}。两个 Harness 共用，主包与官方源核对。`;
   const open = editing && !busy;
   const options = [
     { value: 'npmmirror', label: 'npmmirror 国内镜像（默认）' },
@@ -152,7 +155,7 @@ function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boo
     select: <span className="pf-inline-control pf-inline-instant pf-settings-npm-registry">
       <InlineStatus phase={choice.phase} />
       <select ref={select} className="pf-inline-select" aria-label="npm 源" value={open ? newRegistryAddress : choice.value}
-        title={`当前：${registry.url}。两个 Harness 共用，主包与官方源核对。`}
+        title={hint}
         disabled={!connected || busy} onChange={event => {
           const next = event.target.value;
           choice.clearError();
@@ -164,6 +167,8 @@ function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boo
       </select>
     </span>,
     below: <>
+      {/* A phone has no hover: the select's hint is a line under it. */}
+      {phone && <Help>{hint}</Help>}
       {open && <InlineField adding autoFocus label="自定义 npm 源地址" value={registry.choice === 'custom' ? registry.url : ''}
         type="url" inputMode="url" mono placeholder="https://npm.example.com/"
         validate={value => /^https:\/\/\S+$/i.test(value) ? undefined : '请填写 https 开头的 npm 源地址（不含用户名和密码）。'}
