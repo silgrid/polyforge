@@ -127,15 +127,14 @@ export type Answer = { confirmed: boolean } | { value: string } | { cancelled: t
 export type Availability = 'available' | 'unavailable' | 'unknown';
 /** `claude`: whether Claude Code can run, by the harness snapshot read on connecting (`unknown` when that read failed). */
 export type Connection = { key: string; address: string; claude: Availability; list: SessionList };
-/** A running step session's context window: counts and a model id only. */
-export type JobContext = { tokens?: number; window?: number; percent?: number; model?: string };
 export type JobRow = {
   wi: string; slug: string; profile: string; status: string; project?: string; goal?: string; currentStep?: string;
   /** The first line of the open question. */
   question?: string;
   /** The in-flight dispatch's `<harness>:<model>[:<effort>]`. */
   model?: string;
-  context?: JobContext;
+  /** The running step session's context use: counts and a model id only. */
+  context?: ContextUsage;
 };
 /** One task of `GET /api/polyforge/tasks` (a one-off `pf task`); `goal` is the prompt summary, `summary` its report tail. */
 export type TaskRow = {
@@ -162,7 +161,8 @@ export type JobDetail = {
   declaredSteps?: { id: string; skippable: boolean }[];
   events?: JobEvent[];
   replyReceipts?: JobReplyReceipt[];
-  context?: JobContext;
+  /** The running step session's context use: counts and a model id only. */
+  context?: ContextUsage;
   updatedAt?: string;
 };
 export type JobCandidate = { harness: 'pi' | 'claude'; model: string; effort?: string };

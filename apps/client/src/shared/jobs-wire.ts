@@ -1,6 +1,7 @@
+import { contextUsage } from '@polyforge/shared';
 import type {
-  JobAnswerResult, JobCandidate, JobContext, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
-  JobQuestion, JobReplyReceipt, JobRow, ListFailure, Output, TaskRow,
+  JobAnswerResult, JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView, JobQuestion,
+  JobReplyReceipt, JobRow, ListFailure, Output, TaskRow,
 } from './contract.ts';
 import { isCount, record } from './wire.ts';
 
@@ -42,16 +43,6 @@ export function validCandidate(value: unknown): value is JobCandidate {
   return (harness === 'pi' || harness === 'claude') && typeof model === 'string' && modelId.test(model) && !Object.keys(rest).length &&
     !(model.includes(':') && harnessEfforts.pi.includes(model.slice(model.lastIndexOf(':') + 1))) &&
     (effort === undefined || (typeof effort === 'string' && harnessEfforts[harness].includes(effort)));
-}
-
-function jobContext(value: unknown): JobContext | undefined {
-  const { tokens, window, percent, model } = record(value);
-  const context: JobContext = {
-    ...(isCount(tokens) ? { tokens } : {}), ...(isCount(window) && window > 0 ? { window } : {}),
-    ...(typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 ? { percent } : {}),
-    ...(line(model) ? { model } : {}),
-  };
-  return context.tokens !== undefined || context.window !== undefined || context.model ? context : undefined;
 }
 
 /** The lane's declared steps in order, each with its recorded status (`pending` before it starts). */
@@ -102,7 +93,7 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
       ignored = true;
       continue;
     }
-    const context = jobContext(card.context);
+    const context = contextUsage(card.context);
     rows.set(key, { wi, slug, profile, status,
       ...(line(project, 128) ? { project } : {}),
       ...(words(card.goal, 16_000) ? { goal: card.goal } : {}),
@@ -196,7 +187,7 @@ export function jobDetail(data: Record<string, unknown>, wi: string, profile: st
     return line(step) && isoTime(askedAt) && isoTime(recordedAt) && (deliveredAt === undefined || isoTime(deliveredAt))
       ? [{ step, askedAt, recordedAt, ...(deliveredAt ? { deliveredAt } : {}) }] : [];
   }) : [];
-  const context = jobContext(status.context);
+  const context = contextUsage(status.context);
   return { wi, slug, status: workflowStatus, ...(currentStep !== undefined ? { currentStep } : {}), steps, ...(question ? { question } : {}),
     ...(declaredSteps.length ? { declaredSteps } : {}), ...(events.length ? { events } : {}),
     ...(replyReceipts.length ? { replyReceipts } : {}), ...(context ? { context } : {}),

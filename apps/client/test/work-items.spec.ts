@@ -272,7 +272,7 @@ async function mock(page: Page, options: {
       if (searchParams.get('profile') !== 'public') return send({}, 403);
       return send({ status: { wi, slug: 'polyforge#286', workflowStatus: 'running', currentStep: 'review', updatedAt: at,
         declared_steps: workflow.map(({ id }) => ({ id, skippable: id === 'merge' })),
-        context: { tokens: 68_600, window: 272_000, percent: 25.2, model: 'gpt-6.1-sol' },
+        context: { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } },
         replyReceipts: [{ step: 'build', askedAt: '2026-11-29T09:30:00Z', recordedAt: '2026-11-29T09:31:00Z', deliveredAt: '2026-11-29T09:31:05Z' }],
         steps: [{ name: 'build', status: 'done' }, ...(options.missingCurrentStep ? [] : [{ name: 'review', status: pending ? 'needs_input' : 'running' }])],
         ...(pending ? { pendingQuestion: pending } : {}),

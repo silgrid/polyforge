@@ -439,7 +439,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         {profile && <><dt>AIHub</dt><dd>{profile}</dd></>}
         {!task && item.bundle_name && <><dt>工作流</dt><dd>{item.bundle_name}</dd></>}
         {!task && progress?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(progress.currentStep)}</dd></>}
-        {!task && progress?.context?.model && <><dt>当前模型</dt><dd>{progress.context.model}</dd></>}
+        {!task && progress?.context?.stats?.model && <><dt>当前模型</dt><dd>{progress.context.stats.model}</dd></>}
         {task && item.model && <><dt>模型</dt><dd>{candidateLabel(item.model)}</dd></>}
         {task && elapsed !== undefined && <><dt>用时</dt><dd>{durationLabel(elapsed)}{activeTask(item.status) && '（运行中）'}</dd></>}
         {!task && updatedAt && <><dt>最近更新</dt><dd>

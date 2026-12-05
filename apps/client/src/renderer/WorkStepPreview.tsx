@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { errorText, WriteRefused } from '../shared/contract.ts';
-import type { JobCandidate, JobContext, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
+import type { ContextUsage } from '@polyforge/shared';
+import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
 import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '../shared/jobs-wire.ts';
 import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
 import { StepTranscript } from './StepTranscript.tsx';
@@ -56,9 +57,9 @@ export function candidateLabel(value: string): string {
     .filter(Boolean).join(' · ');
 }
 
-export function contextLabel({ tokens: used, window, percent }: JobContext): string | undefined {
+export function contextLabel({ usedTokens: used, contextWindow: window }: ContextUsage): string | undefined {
   if (used === undefined && window === undefined) return;
-  const share = percent ?? (used !== undefined && window ? used / window * 100 : undefined);
+  const share = used !== undefined && window ? used / window * 100 : undefined;
   return `${used === undefined ? '?' : tokens.format(used)} / ${window ? tokens.format(window) : '?'} tokens${
     share === undefined ? '' : ` · ${Math.round(share)}%`}`;
 }
@@ -315,7 +316,7 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
   const receipts = step ? (detail.replyReceipts ?? []).filter(receipt => receipt.step === step.name) : [];
   const current = step && step.name === detail.currentStep;
   const usage = current && detail.context ? contextLabel(detail.context) : undefined;
-  const model = current ? detail.context?.model : undefined;
+  const model = current ? detail.context?.stats?.model : undefined;
   return <div className="step-preview" data-variant={variant}>
     {steps.length > 0 && <StepNavigation steps={steps} selected={step?.name} current={detail.currentStep} onSelect={onSelect} />}
     {step ? <section className="step-progress" aria-label={`${stepLabel(step.name)}进度`}>
