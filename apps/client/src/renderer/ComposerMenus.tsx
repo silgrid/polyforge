@@ -208,5 +208,6 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
       </div>
     </div>;
   }
-  return { menu, onKeyDown, onCaret: (box: HTMLTextAreaElement) => setCaret(box.selectionStart) };
+  // Only an @ token depends on where the caret is: a text without one moves it without a render.
+  return { menu, onKeyDown, onCaret: (box: HTMLTextAreaElement) => { if (box.value.includes('@')) setCaret(box.selectionStart); } };
 }
