@@ -1157,30 +1157,3 @@ func TestW25NpmByteContrast(t *testing.T) {
 		t.Fatalf("the recorded ranges must exercise both scoped (%t) and full (%t)", scopedSeen, fullSeen)
 	}
 }
-
-// TestW344ScopePiWebDiffForcesFull: with this repository's
-// shipped conf, a diff confined to the merged pi-web/ package reports
-// `mode: full` through the shipped engine — the nested npm stack has no
-// scoped tier — and the full tier carries the pi-web package's bar.
-func TestW344ScopePiWebDiffForcesFull(t *testing.T) {
-	files := w25engGoModule()
-	files["pi-web/package.json"] = "{\n  \"name\": \"@silgrid/pi-web\",\n  \"version\": \"0.2.0-dev.0\"\n}\n"
-	files["pi-web/lib/app.ts"] = "export const v = 1;\n"
-	files["pi-web/go.mod"] = "module fixture.test/w25eng/pi-web\n\ngo 1.21\n"
-	dir, base := w25engClone(t, files, w25engShippedConf(t), "")
-	w25engWrite(t, dir, "pi-web/lib/app.ts", "export const v = 2;\n")
-	w25engCommit(t, dir, "pi-web only")
-	r := w25engScope(t, dir, "--base", base)
-	if r.mode != "full" {
-		t.Fatalf("a pi-web/-only diff must force the full tier, got mode %q:\n%s", r.mode, r.joined())
-	}
-	if len(r.paths) != 1 || r.paths[0] != "pi-web/lib/app.ts" {
-		t.Fatalf("paths = %v, want [pi-web/lib/app.ts]", r.paths)
-	}
-	for _, want := range []string{"cd pi-web && npm ci", "cd pi-web && npm run lint", "cd pi-web && node_modules/.bin/tsc --noEmit",
-		"cd pi-web && npm test", "cd pi-web && E2E_SERVER_MODE=start npm run test:e2e:all"} {
-		if !strings.Contains(r.joined(), want) {
-			t.Fatalf("the full tier must run the pi-web bar (%q):\n%s", want, r.joined())
-		}
-	}
-}

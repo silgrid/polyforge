@@ -476,20 +476,3 @@ func TestW91SkillAndDoctorPointers(t *testing.T) {
 		t.Fatalf("the skill help fragment must keep the daily-use guide pointer (docs/user-guide.md); Q3 leaves the CLI pf help unchanged")
 	}
 }
-
-// TestW91WebWorkbenchMode: the README's Web workbench section says Pi Web
-// ships with the GitHub Release (its tarball, not npm) and runs as a
-// service through its own deploy script; the host installer's
-// --with-pi-web path it once named is gone with tools/install.sh, and the
-// workstation image it named beside it is retired (polyforge#286 dev.29).
-func TestW91WebWorkbenchMode(t *testing.T) {
-	sec := w91Norm(w91Section(t, w91Read(t, "README.md"), "web workbench"))
-	for _, want := range []string{"silgrid-pi-web-<tag>.tgz", "pi-web/deploy-piweb.sh"} {
-		if !strings.Contains(sec, want) {
-			t.Fatalf("README's Web workbench section must name %q (the release tarball and its own deploy path):\n%s", want, sec)
-		}
-	}
-	if strings.Contains(sec, "--with-pi-web") || strings.Contains(sec, "install.sh") {
-		t.Fatalf("README's Web workbench section still names the removed host installer:\n%s", sec)
-	}
-}

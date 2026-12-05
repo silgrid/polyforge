@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, List, Sequence, Tuple
 
-from . import duration, gostr
+from . import duration, gotext
 
 # The default limit of one recorded unit's run — the same limit its
 # red-state replay is bounded by: a run must pass or exit non-zero within
@@ -26,15 +26,15 @@ def unit_limit_ns(timeout: str, default: int = DEFAULT_UNIT_LIMIT) -> Tuple[int,
     """A unit's self-reported `timeout` as nanoseconds, or the default;
     (0, why) when the report is not a Go duration or not positive — the one
     rule every reader of the field enforces (r1#N3)."""
-    t = gostr.trim_space(timeout)
+    t = gotext.trim_space(timeout)
     if t == "":
         return default, ""
     try:
         d = duration.parse(t)
     except ValueError as err:
-        return 0, "the self-reported timeout %s is not a Go duration: %s" % (gostr.quote(t), err)
+        return 0, "the self-reported timeout %s is not a Go duration: %s" % (gotext.quote(t), err)
     if d <= 0:
-        return 0, "the self-reported timeout %s is not positive" % gostr.quote(t)
+        return 0, "the self-reported timeout %s is not positive" % gotext.quote(t)
     return d, ""
 
 
@@ -107,7 +107,7 @@ def read_unit_runs(path: str) -> List[UnitRunDecl]:
                 raise ValueError("%s is not %s: entry %d's pre_existing_red is not a boolean" % (path, shape, i))
             d.pre_existing_red = pre
         d.timeout = text(u.get("timeout"), "timeout")
-        if gostr.trim_space(d.timeout) != "":
+        if gotext.trim_space(d.timeout) != "":
             _, why = unit_limit_ns(d.timeout)
             if why:
                 raise ValueError("%s is not %s: entry %d: %s" % (path, shape, i, why))
@@ -127,25 +127,25 @@ def read_unit_runs(path: str) -> List[UnitRunDecl]:
 
 def clean_cwd(cwd: str) -> Tuple[str, str]:
     """A unit run's cwd cleaned ("." = the root), or the problem with it."""
-    c = gostr.path_clean(gostr.trim_space(cwd))
-    if gostr.trim_space(cwd) == "" or c == ".":
+    c = gotext.path_clean(gotext.trim_space(cwd))
+    if gotext.trim_space(cwd) == "" or c == ".":
         return ".", ""
     if c.startswith("/") or c == ".." or c.startswith("../"):
-        return "", "its cwd %s is not a directory inside the repo" % gostr.quote(cwd)
+        return "", "its cwd %s is not a directory inside the repo" % gotext.quote(cwd)
     return c, ""
 
 
 def marker_problem(marker: str) -> str:
     """Why a unit run's marker proves no pass ("" = it can): none, blank,
     no Python regular expression, or one the empty string matches."""
-    if gostr.trim_space(marker) == "":
+    if gotext.trim_space(marker) == "":
         return "it names no marker (units.json marker is empty): exit 0 alone proves nothing — a filter that ran no test exits 0 too"
     try:
         r = re.compile(marker, re.ASCII)
     except re.error as err:
-        return "its marker %s is not a regexp: %s" % (gostr.quote(marker), err)
+        return "its marker %s is not a regexp: %s" % (gotext.quote(marker), err)
     if r.search("") is not None:
-        return "its marker %s matches the empty string: every output would show it, so it proves no pass" % gostr.quote(marker)
+        return "its marker %s matches the empty string: every output would show it, so it proves no pass" % gotext.quote(marker)
     return ""
 
 
@@ -165,7 +165,7 @@ def run_shape_problem(argv: Sequence[str], cwd: str, marker: str, repo_name: str
     is the problem — "" = it can). The one implementation verify.py's
     prepare_unit_run and the analysis validator's shape stage share; the
     messages are the contract its existing tests pin."""
-    if not argv or gostr.trim_space(argv[0]) == "":
+    if not argv or gotext.trim_space(argv[0]) == "":
         return "its run has no argv (units.json run.argv is empty): nothing to run as written", ""
     c, why = clean_cwd(cwd)
     if why:

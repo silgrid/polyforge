@@ -16,7 +16,7 @@ import { projectNotice } from '../store.ts';
 
 type Frame = Record<string, any>;
 const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
-const recordings = new URL('../../../../pi-web/lib/__fixtures__/claude-2.1.319/', import.meta.url);
+const recordings = new URL('../../../../test/fixtures/transcripts/claude-2.1.319/', import.meta.url);
 const tinyGif = { type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' } as const;
 
 async function environment(t: TestContext, replay = '', permission = '') {

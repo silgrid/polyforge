@@ -23,7 +23,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from .conf import Conf, ListDecl
 from .ctx import GoError
 from .git import Git
-from .gostr import quote, trim_text
+from ..gotext import quote, trim_space
 from .merge import conflicted
 from .resolve import (Scope, Seg, all_entries, known_pins, masked_equal, merge_hunks, pin_hash, read_file,
                       regions_of, replace_in, show, stage, write_file)
@@ -164,7 +164,7 @@ def revert_merge(g: Git, cwd: str, conf: Optional[Conf], main: str, m: str) -> N
         subject = g.git(cwd, "log", "-1", "--format=%s", m)
     except GoError:
         subject = ""
-    msg = "Revert %s\n\nThis reverts commit %s.\n" % (quote(trim_text(subject)), m)
+    msg = "Revert %s\n\nThis reverts commit %s.\n" % (quote(trim_space(subject)), m)
     rerr: Optional[GoError] = None
     revert_args = ["revert", "--no-commit"]
     if side != "":
