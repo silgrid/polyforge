@@ -46,9 +46,7 @@ import type { cli } from '@polyforge/pf-core/contract';
  * Every row the station serves: the modules' tables in registration order (Station#register attaches each with its
  * module's dependencies). The route set's one declaration; test/engine/routes.test.ts pins it.
  */
-export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze(
-  [...CELLS_ROUTES, ...JOBS_ROUTES, ...WATCH_ROUTES, ...STEP_ROUTES, ...ANALYSIS_ROUTES, ...ENGINE_ROUTES].map(({ scope, method, path }) => Object.freeze({ scope, method, path })),
-);
+export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...CELLS_ROUTES, ...JOBS_ROUTES, ...WATCH_ROUTES, ...STEP_ROUTES, ...ANALYSIS_ROUTES, ...ENGINE_ROUTES]);
 
 /** Go cellStartBound: how long the Host waits for one Cell to reach its serving point. */
 export const cellStartBoundMs = 60_000;
