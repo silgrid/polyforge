@@ -148,7 +148,7 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await expect(block(page).getByRole('status').filter({ hasText: '已添加「Pixel 7」。' })).toBeVisible();
   const added = list(page).getByRole('listitem', { name: 'Pixel 7' });
   await expect(added).toContainText('明文');
-  await expect(added).toContainText(/Android · 添加于 \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
+  await expect(added).toContainText(/Android · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
   await expect(block(page).getByText('1 / 32 台')).toBeVisible();
   expect(devices.calls).toEqual(['POST pairing', 'POST pairing']);
   await shoot(page, testInfo, 'added');
@@ -208,7 +208,7 @@ test('移除 asks first, then removes the phone; cancelling keeps it @host30', a
 test('an iPhone (platform ios) is listed as iPhone next to the Android phones, and removed the same way', async ({ page }, testInfo) => {
   const devices = await open(page, { devices: [row('0011223344556677', 'iPhone 16', { platform: 'ios' }), row('8899aabbccddeeff', 'Pixel 7')] });
   const iphone = list(page).getByRole('listitem', { name: 'iPhone 16' });
-  await expect(iphone).toContainText(/^iPhone 16iPhone · 添加于 \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
+  await expect(iphone).toContainText(/^iPhone 16iPhone · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
   await expect(iphone.locator('.pf-settings-devices-icon')).toHaveAttribute('data-platform', 'ios');
   await expect(list(page).getByRole('listitem', { name: 'Pixel 7' })).toContainText(/Android · 添加于/);
   await expectFits(page, 'list-ios');
@@ -236,7 +236,7 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   // The host key cannot be changed anywhere: no sentence says what changing it does (S16).
   await expect(block(page)).not.toContainText('更换主机密钥');
   const browser = list(page).getByRole('listitem', { name: 'iPhone · 主屏幕' });
-  await expect(browser).toContainText(/^iPhone · 主屏幕浏览器 · 添加于 \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
+  await expect(browser).toContainText(/^iPhone · 主屏幕浏览器 · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
   await expect(browser.locator('.pf-settings-devices-icon')).toHaveAttribute('data-platform', 'web');
 
   await block(page).getByRole('button', { name: '添加手机' }).click();

@@ -6,7 +6,7 @@ import test from 'node:test';
 import { bridgeError, MigrationError, relayAnswer, settleBridge } from '../src/renderer/migration/migration-api.ts';
 import type { MigrationJob } from '../src/renderer/migration/migration-api.ts';
 import {
-  bytes, duration, failureText, kitFailureText, madeJob, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
+  duration, failureText, kitFailureText, madeJob, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
 } from '../src/renderer/migration/migration-model.ts';
 import { MIGRATION_COPY as copy } from '../src/shared/migration-copy.ts';
 
@@ -16,10 +16,6 @@ const job = (patch: Partial<MigrationJob> = {}): MigrationJob => ({
 });
 
 test('sizes and times read like the design\'s sketch', () => {
-  assert.equal(bytes(0), '0 B');
-  assert.equal(bytes(844_103_680), '805 MB');
-  assert.equal(bytes(1_288_490_188), '1.2 GB');
-  assert.equal(bytes(871_878_361_088), '812 GB');
   assert.equal(duration(0.4), '1 秒');
   assert.equal(duration(42), '42 秒');
   assert.equal(duration(125), '3 分钟');

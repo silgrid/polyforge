@@ -3,6 +3,7 @@ import { errorText } from '../shared/contract.ts';
 import type { JobDetail, ListFailure } from '../shared/contract.ts';
 import { isoTime, jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
+import { dateMinute, formatDuration } from './format.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
@@ -13,7 +14,7 @@ import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from
 import { BackIcon, NextIcon } from './ui/icons.tsx';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
-import { candidateLabel, dateTime, durationLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
+import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
 import { HostError, hostJson, writeRefused } from './host-login.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
@@ -352,7 +353,7 @@ const activeTask = (status: string) => runningStatuses.includes(status);
 function rowMeta(row: Row, task: boolean) {
   if (task) {
     const elapsed = taskElapsed(row);
-    return [row.project, row.profile, elapsed !== undefined ? durationLabel(elapsed) : undefined];
+    return [row.project, row.profile, elapsed !== undefined ? formatDuration(elapsed) : undefined];
   }
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
 }
@@ -408,9 +409,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         {!task && progress?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(progress.currentStep)}</dd></>}
         {!task && progress?.context?.stats?.model && <><dt>当前模型</dt><dd>{progress.context.stats.model}</dd></>}
         {task && item.model && <><dt>模型</dt><dd>{candidateLabel(item.model)}</dd></>}
-        {task && elapsed !== undefined && <><dt>用时</dt><dd>{durationLabel(elapsed)}{activeTask(item.status) && '（运行中）'}</dd></>}
+        {task && elapsed !== undefined && <><dt>用时</dt><dd>{formatDuration(elapsed)}{activeTask(item.status) && '（运行中）'}</dd></>}
         {!task && updatedAt && <><dt>最近更新</dt><dd>
-          <time dateTime={updatedAt} title={dateTime.format(new Date(updatedAt))}>{relativeTime(updatedAt)}</time>
+          <time dateTime={updatedAt} title={dateMinute(updatedAt)}>{relativeTime(updatedAt)}</time>
         </dd></>}
       </dl>
       {report && <p className="work-callout work-prose">{report}</p>}

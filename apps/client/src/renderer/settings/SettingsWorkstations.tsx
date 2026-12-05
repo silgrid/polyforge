@@ -12,6 +12,7 @@ import type { ResourceLimits } from '../../shared/workstation-install.ts';
 import { bridgeFailure, clientApp, remoteInstallBridge, settle, settleRemote, useClientWorkstations } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
 import { copyText } from '../clipboard.ts';
+import { formatBytes } from '../format.ts';
 import { localBridge } from '../LocalUpdateStatus.tsx';
 import { phoneShell } from '../mobile-shell.ts';
 import { ConfirmDialog, toast } from '../ui/index.ts';
@@ -559,9 +560,6 @@ function LocalLimits({ state, wanted, onSave }: {
   </InlineGroup>;
 }
 
-function size(bytes: number) {
-  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(bytes / 1024 ** 2, .1).toFixed(1)} MB`;
-}
 
 /**
  * 「导出数据」 on this Mac's own host page: both volumes into one file the user picks. The host pauses meanwhile, so the
@@ -587,7 +585,7 @@ function ExportData() {
     try {
       const result = await bridge.exportData();
       if (result.ok) {
-        const done = exportCopy.done(result.file, size(result.bytes));
+        const done = exportCopy.done(result.file, formatBytes(result.bytes));
         setExported(done);
         setFile(result.file);
         toast(done, { durationMs: 8000 });

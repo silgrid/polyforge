@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
 import { errorText } from '../../shared/contract.ts';
 import { copyText } from '../clipboard.ts';
+import { countdown, formatDuration } from '../format.ts';
 import { ConfirmDialog, toast } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { HostError } from '../host-login.ts';
@@ -10,31 +10,13 @@ import { changeGitHub, readGitHub } from './github-client.ts';
 import type { GitHubAction, GitHubJob, GitHubStatus } from './github-client.ts';
 import { InlineStatus } from './inline.tsx';
 import type { InlinePhase } from './inline.tsx';
-import { Button, Empty, Icon, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
+import { Button, DownloadBar, Empty, Icon, installStepText, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import './settings-github.css';
 
 const installSteps = new Set(['resolve', 'download', 'verify', 'extract', 'check']);
-const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-function duration(ms: number) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  return total < 60 ? `${total} 秒` : `${Math.floor(total / 60)} 分 ${total % 60} 秒`;
-}
-function clock(ms: number) {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
 
-function installText(job: GitHubJob) {
-  const version = job.version ? ` ${job.version}` : '';
-  switch (job.step) {
-    case 'resolve': return '正在查询 gh 的最新版本…';
-    case 'download': return `正在下载 gh${version}：${megabytes(job.download?.received ?? 0)}${job.download?.total ? ` / ${megabytes(job.download.total)}` : ''}`;
-    case 'verify': return `正在核对 gh${version} 的校验和…`;
-    case 'extract': return `正在解压 gh${version}…`;
-    default: return `正在检查 gh${version}…`;
-  }
-}
+const installText = (job: GitHubJob) => installStepText('gh', job, '校验和');
 
 type Failure = { message: string; detail?: string; localOnly: boolean };
 /** 「退出 GitHub」 asked about: `localOnly` after GitHub could not revoke the token (sign out on this host only). */
@@ -240,12 +222,12 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
               打开 github.com/login/device</a>
           </div>
           <p className="pf-settings-muted" role="status">
-            在 GitHub 授权后本页自动更新{job.expiresInMs !== undefined && `，验证码还剩 ${clock(job.expiresInMs - since)}`}。{copied && ` ${copied}`}
+            在 GitHub 授权后本页自动更新{job.expiresInMs !== undefined && `，验证码还剩 ${countdown(job.expiresInMs - since)}`}。{copied && ` ${copied}`}
           </p>
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消登录</Button></div>
         </div>}
         {loggingIn && job.step !== 'authorize' && <div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="GitHub 登录进度">
-          <p role="status">{job.step === 'configure' ? '已授权，正在配置 git 推送…' : '正在启动 gh 登录…'} · 已用 {duration(job.elapsedMs + since)}</p>
+          <p role="status">{job.step === 'configure' ? '已授权，正在配置 git 推送…' : '正在启动 gh 登录…'} · 已用 {formatDuration(job.elapsedMs + since)}</p>
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消登录</Button></div>
         </div>}
         {job?.kind === 'login' && job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>}
@@ -262,10 +244,8 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
             onClick={() => void run({ action: 'install' })}>{gh?.state === 'missing' ? '安装 gh' : '更新 gh'}</Button>}
         </Row></div>
         {installing && <div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="gh 安装进度">
-          <p role="status">{installText(job)} · 已用 {duration(job.elapsedMs + since)}</p>
-          {job.step === 'download' && <div className="pf-settings-github-bar" role="progressbar" aria-label="下载进度" aria-valuemin={0}
-            aria-valuemax={100} aria-valuenow={job.download?.total ? Math.round(100 * job.download.received / job.download.total) : undefined}
-            style={{ '--progress': job.download?.total ? job.download.received / job.download.total : 0 } as CSSProperties} data-indeterminate={!job.download?.total || undefined} />}
+          <p role="status">{installText(job)} · 已用 {formatDuration(job.elapsedMs + since)}</p>
+          {job.step === 'download' && <DownloadBar download={job.download} />}
           {job.kind === 'login' && <small className="pf-settings-muted">装好后接着登录 GitHub。</small>}
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消</Button></div>
         </div>}

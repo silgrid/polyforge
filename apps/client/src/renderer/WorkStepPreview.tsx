@@ -5,6 +5,7 @@ import { effortLabel } from '@polyforge/shared';
 import type { ContextUsage } from '@polyforge/shared';
 import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
 import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '../shared/jobs-wire.ts';
+import { dateMinute } from './format.ts';
 import { writeRefused } from './host-login.ts';
 import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
 import { StepTranscript } from './StepTranscript.tsx';
@@ -45,7 +46,6 @@ const eventLabels = new Map([
 
 const harnessLabels = { pi: 'Pi', claude: 'Claude Code' } as const;
 const tokens = new Intl.NumberFormat('zh-CN');
-export const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
 export const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
 const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' });
 const day = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
@@ -73,16 +73,6 @@ export function relativeTime(at: string, now = Date.now()): string {
   if (size < 86_400) return relative.format(Math.round(seconds / 3600), 'hour');
   if (size < 30 * 86_400) return relative.format(Math.round(seconds / 86_400), 'day');
   return day.format(new Date(at));
-}
-
-export function durationLabel(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor(total % 3600 / 60);
-  const seconds = total % 60;
-  if (hours) return `${hours} 小时 ${String(minutes).padStart(2, '0')} 分`;
-  if (minutes) return `${minutes} 分 ${String(seconds).padStart(2, '0')} 秒`;
-  return `${seconds} 秒`;
 }
 
 function StepStatus({ value, label = statusLabel(value) }: { value: string; label?: string }) {
@@ -334,7 +324,7 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
         </dl>}
         {events.length ? <ol className="step-events" aria-label="步骤事件">
           {events.map(({ at, kind }, index) => <li key={`${at}:${kind}:${index}`}>
-            <time dateTime={at} title={dateTime.format(new Date(at))}>{clockTime.format(new Date(at))}</time>
+            <time dateTime={at} title={dateMinute(at)}>{clockTime.format(new Date(at))}</time>
             <span title={kind}>{eventLabels.get(kind) ?? kind}</span>
           </li>)}
         </ol> : <p className="step-empty">暂无步骤事件</p>}

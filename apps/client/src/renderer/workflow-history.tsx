@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
+import { dateMinute } from './format.ts';
 import { ConfirmAction } from './settings/confirm-action.tsx';
 import { Button, ErrorDetail } from './ui/index.ts';
 import { readHistory, readHistoryVersion, rollbackDraft } from './workflow-client.ts';
@@ -49,7 +50,7 @@ export function WorkflowHistory({ lane, workspace, current, drafts, deleted = fa
             <span className="wf-history-name"><strong>v{item.version}</strong>
               {item.version === current && <small className="wf-badge" data-tone="green">当前</small>}
               {item.deleted && <small className="wf-badge">删除前的内容</small>}</span>
-            <small className="wf-muted">{[item.at ? new Date(item.at).toLocaleString() : '', item.rev !== null ? `发布自草稿 rev ${item.rev}` : '']
+            <small className="wf-muted">{[item.at ? dateMinute(item.at) : '', item.rev !== null ? `发布自草稿 rev ${item.rev}` : '']
               .filter(Boolean).join(' · ')}</small>
             <span className="wf-actions">
               <Button size="small" aria-pressed={shown === item.version} onClick={() => setShown(value => value === item.version ? undefined : item.version)}>

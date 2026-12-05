@@ -1,8 +1,9 @@
 import { useId, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { compareVersions } from '@polyforge/shared';
 import { errorText } from '../../shared/contract.ts';
 import { copyText } from '../clipboard.ts';
+import { formatDuration } from '../format.ts';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { InlineRefusal, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
 import { QrCode } from './QrCode.tsx';
@@ -10,7 +11,7 @@ import { HostError } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { hostnamePattern, hostnameRule, remoteMoving, remoteReason, useHostRemote } from './remote-client.ts';
 import type { HostRemote, HostRemoteRead, RemoteAction, RemoteJob, RemoteState } from './remote-client.ts';
-import { Button, Empty, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
+import { Button, DownloadBar, Empty, Help, Icon, installStepText, LearnMore, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import { SETTINGS_TERMS } from './terms.ts';
 import './settings-remote.css';
@@ -33,26 +34,13 @@ const stateBadge: Record<RemoteState, [string, BadgeTone?]> = {
 const switchWaits = new Set<RemoteState>(['unsupported', 'installing', 'starting', 'waiting-login', 'waiting-https']);
 const disconnects = '此页经 Tailscale 打开，确认后会断开。';
 
-const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-function duration(ms: number) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  return total < 60 ? `${total} 秒` : `${Math.floor(total / 60)} 分 ${total % 60} 秒`;
-}
 
 function jobText(job: RemoteJob) {
   const version = job.version ? ` ${job.version}` : '';
   if (job.step === 'restart') return job.version ? `正在用新版本 ${job.version} 重启 Tailscale…` : '正在用新版本重启 Tailscale…';
   if (job.kind === 'serve') return '已登录，正在把此主机发布到 tailnet…';
   if (job.kind === 'login') return job.step === 'login' ? '正在向 Tailscale 获取登录链接…' : '正在启动 Tailscale…';
-  switch (job.step) {
-    case 'resolve': return '正在查询 Tailscale 的最新版本…';
-    case 'download': return `正在下载 Tailscale${version}${job.download
-      ? `：${megabytes(job.download.received)}${job.download.total ? ` / ${megabytes(job.download.total)}` : ''}` : '…'}`;
-    case 'verify': return `正在核对 Tailscale${version} 的签名和校验和…`;
-    case 'extract': return `正在解压 Tailscale${version}…`;
-    case 'check': return `正在检查 Tailscale${version}…`;
-    default: return `正在${job.kind === 'update' ? '更新' : '安装'} Tailscale${version}…`;
-  }
+  return installStepText('Tailscale', job, '签名和校验和') ?? `正在${job.kind === 'update' ? '更新' : '安装'} Tailscale${version}…`;
 }
 
 /** When the login lapses, and how soon: Tailscale's keys last 180 days unless the console turns expiry off. */
@@ -230,14 +218,10 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
     case 'installing':
     case 'starting': {
       const job = remote.job;
-      const download = job?.step === 'download' ? job.download : undefined;
       body = <div className="pf-settings-panel pf-settings-remote-panel" role="group" aria-label={state === 'installing' ? 'Tailscale 安装进度' : 'Tailscale 启动进度'}>
         <p role="status">{job ? jobText(job) : state === 'installing' ? '正在安装 Tailscale…' : '正在启动 Tailscale…'}
-          {job?.elapsedMs !== undefined && ` · 已用 ${duration(job.elapsedMs)}`}</p>
-        {job?.step === 'download' && <div className="pf-settings-remote-bar" role="progressbar" aria-label="下载进度" aria-valuemin={0}
-          aria-valuemax={100} aria-valuenow={download?.total ? Math.round(100 * download.received / download.total) : undefined}
-          style={{ '--progress': download?.total ? download.received / download.total : 0 } as CSSProperties}
-          data-indeterminate={!download?.total || undefined} />}
+          {job?.elapsedMs !== undefined && ` · 已用 ${formatDuration(job.elapsedMs)}`}</p>
+        {job?.step === 'download' && <DownloadBar download={job.download} />}
         {state === 'installing' && job?.kind !== 'update' && <small className="pf-settings-muted">装好后接着登录 Tailscale。</small>}
         {state === 'installing' && cancel}
       </div>;

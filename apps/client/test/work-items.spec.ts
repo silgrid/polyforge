@@ -898,11 +898,11 @@ test('任务行与详情显示模型和用时', async ({ page }) => {
   await page.goto(url);
   await subpage(page, '任务').click();
   const row = list(page, '任务').getByRole('button', { name: /收集首次启动/ });
-  await expect(row).toContainText('sandbox · lab · 1 分 09 秒');
+  await expect(row).toContainText('sandbox · lab · 1 分 9 秒');
   await row.click();
   const fields = detail(page, '任务').locator('.work-fields');
   await expect(fields).toContainText('模型Claude Code · claude-sonnet-4-5 · 高');
-  await expect(fields).toContainText('用时1 分 09 秒');
+  await expect(fields).toContainText('用时1 分 9 秒');
 });
 
 test('下次派发设置：可跳过的未开始步骤可关闭，模型从主机已连接的模型中选，无思考档位时隐藏 Effort', async ({ page }, testInfo) => {

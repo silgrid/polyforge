@@ -38,13 +38,6 @@ export function fileIcon(path: string): FileIconName {
   }
 }
 
-/** Whole bytes as 「512 B」「1.5 KB」「2.3 MB」 (1024-based, like the host's limits). */
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const [value, unit] = bytes < 1024 * 1024 ? [bytes / 1024, 'KB'] : [bytes / 1024 / 1024, 'MB'];
-  return `${value >= 100 ? Math.round(value) : Number(value.toFixed(1))} ${unit}`;
-}
-
 /**
  * JSON re-indented by two spaces, token by token, so every literal keeps its original text (a large integer or
  * `1.0` stays as written; JSON.stringify would change them). Undefined when the text is not valid JSON.

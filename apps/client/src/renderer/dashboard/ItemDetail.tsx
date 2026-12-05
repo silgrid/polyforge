@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { JobDetail } from '../../shared/contract.ts';
 import type { DashboardItem, DashboardProject, Row } from '@polyforge/shared';
 import { jobDetail, listFailure, workflowSteps } from '../../shared/jobs-wire.ts';
-import { dateTime, statusLabel, stepLabel } from '../WorkStepPreview.tsx';
+import { dateMinute } from '../format.ts';
+import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { Button } from '../ui/index.ts';
 import { itemNumber, itemTitle, machineLabel, sinceText, timeText } from './model.ts';
 import { Loading, ReadError, SettingsJump, Tag } from './parts.tsx';
@@ -52,7 +53,7 @@ function Steps({ progress }: { progress: Progress }) {
   </>;
 }
 
-const at = (value: string | undefined) => value && Number.isFinite(Date.parse(value)) ? dateTime.format(new Date(value)) : '—';
+const at = (value: string | undefined) => (value && dateMinute(value)) || '—';
 
 export function ItemDetail({ profile, row, now, project, onBack, onAnswer, onOpenWorkItem }: {
   profile: string; row: Row; now: number; project?: DashboardProject;

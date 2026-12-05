@@ -1,18 +1,9 @@
 // The 「数据迁移」 panel's pure rules: sizes and times in people's words, which step a job is at, whether the panel
 // polls it, the ④ line for each status, a refusal's sentence by its code, and the history merged across hosts.
 import { MIGRATION_COPY as copy } from '../../shared/migration-copy.ts';
+import { formatBytes } from '../format.ts';
 import { MigrationError } from './migration-api.ts';
 import type { JobStatus, MigrationJob, MacLocalSource } from './migration-api.ts';
-
-/** '805 MB', '1.2 GB': binary units, one decimal below 100. */
-export function bytes(value: number): string {
-  if (!Number.isFinite(value) || value < 1024) return `${Math.max(0, Math.round(value || 0))} B`;
-  const units = ['KB', 'MB', 'GB', 'TB'];
-  let size = value / 1024;
-  let unit = 0;
-  while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++; }
-  return `${size >= 100 ? size.toFixed(0) : size.toFixed(1)} ${units[unit]}`;
-}
 
 /** '42 秒', '3 分钟', '2 小时 1 分钟': rounded up, at least 1 秒. */
 export function duration(seconds: number): string {
@@ -74,7 +65,7 @@ export function transferLine(job: MigrationJob): string {
     case 'reconnecting':
       if (job.transport === 'samehost') return copy.transfer.sameHostRestart;
       return progress && typeof progress.retryIn === 'number'
-        ? copy.transfer.reconnecting(Math.max(1, Math.ceil(progress.retryIn)), bytes(progress.received), Math.max(1, progress.attempt))
+        ? copy.transfer.reconnecting(Math.max(1, Math.ceil(progress.retryIn)), formatBytes(progress.received), Math.max(1, progress.attempt))
         : copy.transfer.stalled;
     case 'verifying': return copy.transfer.verifying;
     case 'waiting-pump': return copy.transfer.waitingPump;
@@ -115,7 +106,7 @@ export function failureText(error: unknown, at: FailureContext): string {
     case 'busy': return copy.transfer.busy;
     case 'no-space': {
       const { needed, free } = error.body;
-      return typeof needed === 'number' && typeof free === 'number' ? copy.target.noSpace(bytes(needed), bytes(free)) : error.message;
+      return typeof needed === 'number' && typeof free === 'number' ? copy.target.noSpace(formatBytes(needed), formatBytes(free)) : error.message;
     }
     default: return error.message;
   }

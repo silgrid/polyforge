@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import type { MouseEvent } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { Message, ReplyStamp } from '../shared/contract.ts';
+import { dateMinute } from './format.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { BackIcon } from './ui/icons.tsx';
 import { HistoryImages } from './HistoryImages.tsx';
@@ -12,7 +13,6 @@ import { TokenEstimate, rateTier, streamRateKey, streamRateStart, streamTokensPe
 import type { RateTier, StreamRateStart } from './stream-token-rate.ts';
 import type { FilePreview, SentAttachment } from './session-upload.ts';
 
-const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 /** What a tap on a message presses itself, rather than showing or hiding the message's actions. */
 const pressable = 'a, button, input, textarea, select, summary, label, [role="button"]';
 
@@ -180,7 +180,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   const sent = assistant ? undefined : sentAttachments(value.text);
   // pi-web's message actions: 复制 · 从此处编辑 · 新会话 · time under a prompt; 复制 · time under a turn's answer.
   const time = value.timestamp !== undefined && (!assistant || final) && !streaming
-    ? <time dateTime={new Date(value.timestamp).toISOString()}>{messageTime.format(value.timestamp)}</time> : null;
+    ? <time dateTime={new Date(value.timestamp).toISOString()}>{dateMinute(value.timestamp)}</time> : null;
   const canCopy = !streaming && Boolean(value.text.trim());
   // A phone has no hover (owner 2026-12-04): a tap on the message shows its actions, as hovering it does on a desktop
   // (session-view.css), and a second tap or a tap elsewhere hides them; a tap on its own buttons or links does neither.

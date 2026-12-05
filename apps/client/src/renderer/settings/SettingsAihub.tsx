@@ -6,6 +6,7 @@
 import type { ReactNode } from 'react';
 import type { HostAihub } from '@polyforge/shared';
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
+import { dateMinute, formatBytes } from '../format.ts';
 import { EmptyState, ErrorDetail } from '../ui/index.ts';
 import type { HostAihubRead } from './aihub-client.ts';
 import { ConfirmAction, useConfirm } from './confirm-action.tsx';
@@ -51,21 +52,9 @@ function dataLocation(hub: HostAihub | undefined, local: boolean): ReactNode {
   return local ? '本机数据卷 · aihub/data' : '主机数据目录 · station/aihub/data';
 }
 
-function bytes(value: number | undefined) {
-  if (value === undefined) return '未知';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let amount = value;
-  let unit = 0;
-  while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit++; }
-  return `${unit ? amount.toFixed(amount < 10 ? 1 : 0) : amount} ${units[unit]}`;
-}
+const bytes = (value: number | undefined) => value === undefined ? '未知' : formatBytes(value);
 
-function time(value: string | undefined) {
-  const at = value ? new Date(value) : undefined;
-  if (!at || Number.isNaN(at.getTime())) return value ?? '';
-  const pad = (number: number) => String(number).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
+const time = (value: string | undefined) => (value && dateMinute(value)) || (value ?? '');
 
 function snapshotText(hub: HostAihub) {
   const latest = [...hub.snapshots].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))[0];

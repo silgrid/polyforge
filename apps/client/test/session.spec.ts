@@ -74,7 +74,7 @@ test.describe('composer facts', () => {
     await page.keyboard.press('Escape');
     await expect(detail).toBeHidden();
     const prompt = page.getByRole('region', { name: '会话历史' }).locator('article[data-role="user"]').first();
-    await expect(prompt.locator('time')).toHaveText('11月25日 14:51');
+    await expect(prompt.locator('time')).toHaveText(/^(\d{4}-)?11-25 14:51$/);
     await expect(prompt.locator('time')).toHaveAttribute('datetime', new Date(timestamp).toISOString());
     await expect(page.getByRole('region', { name: '会话历史' }).locator('article[data-role="assistant"] time')).toHaveCount(0);
 

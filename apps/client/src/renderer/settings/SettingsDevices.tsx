@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyText } from '../clipboard.ts';
+import { countdown, dateMinute } from '../format.ts';
 import { ErrorDetail } from '../ui/index.ts';
 import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
 import { androidApp, fingerprintText } from './android-app.ts';
@@ -27,17 +28,7 @@ const cleartextWarning = '明文连接只在可信网络用；手机浏览器要
 const cleartextMore = '二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到。手机浏览器不能用此码登录（只有安卓 App 可以）：' +
   '要用 iPhone 或手机浏览器，请先开启「对外访问」，再重新生成。';
 
-function clock(seconds: number) {
-  const total = Math.max(0, Math.ceil(seconds));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-
-function dateTime(ms: number) {
-  if (!ms) return '未知';
-  const at = new Date(ms);
-  const pad = (number: number) => String(number).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
+const dateTime = (ms: number) => ms ? dateMinute(ms) : '未知';
 
 type Failure = { message: string };
 /** The open QR code: when this page received it, so the countdown never depends on the host's clock. */
@@ -201,7 +192,7 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
               <p className="pf-settings-devices-target">地址 <code>{shown.origin}</code>
                 {shown.cleartext && <StatusBadge label="明文" tone="amber" />}</p>
               {expired ? <p className="pf-settings-error" role="status">二维码已过期，请重新生成。</p>
-                : <p role="timer" aria-live="off" aria-label="剩余有效时间">{`${clock(remaining)} 后失效`}</p>}
+                : <p role="timer" aria-live="off" aria-label="剩余有效时间">{`${countdown(remaining * 1000)} 后失效`}</p>}
               <small className="pf-settings-muted">一次性码，5 分钟内有效；别截图外发，重新生成后旧码失效。</small>
               {copied && <p className="pf-settings-muted" role="status">已复制配对链接：5 分钟内在手机主屏幕 App 里粘贴。</p>}
               <div className="pf-settings-actions">

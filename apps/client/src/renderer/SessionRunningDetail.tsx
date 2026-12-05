@@ -9,6 +9,7 @@ import { agentLabel, toolStateLabel, toolTitle } from './SessionTools.tsx';
 import { elapsed, fullLog, logLimit, mergeLog } from './session-running.ts';
 import type { LogRange } from './session-running.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
+import { formatBytes } from './format.ts';
 import { usePhone } from './mobile-shell.ts';
 import { usePoll } from './poll.ts';
 import { useNow } from './session-time.ts';
@@ -19,8 +20,6 @@ import './session-running-detail.css';
 // pi-web's cadence: an open task's log every 2 s while it runs, and once more after it ends; a sub-agent's session every 3 s.
 const outputPollMs = 2_000;
 const transcriptPollMs = 3_000;
-const bytes = (count: number) => count < 1024 ? `${count} B` : count < 1024 * 1024 ? `${(count / 1024).toFixed(1)} KiB`
-  : `${(count / 1024 / 1024).toFixed(1)} MiB`;
 
 /** Reads `read` now, every `everyMs` while `running` (and the page shows: poll.ts), and once more when it stops running. */
 function useTaskRead<T>(read: () => Promise<T>, running: boolean, everyMs: number, apply: (value: T) => void) {
@@ -98,9 +97,9 @@ function TaskLog({ read, running }: { read: (before?: number) => Promise<Backgro
     if (event.currentTarget.scrollTop < 32) void earlier();
   }}>
     {log && log.start > 0 && <p className="session-running-detail-more">
-      {back === 'unsupported' ? '主机只提供日志末尾。' : full ? `已显示最近 ${bytes(logLimit)} 日志。`
+      {back === 'unsupported' ? '主机只提供日志末尾。' : full ? `已显示最近 ${formatBytes(logLimit)} 日志。`
         : <button type="button" disabled={back === 'loading'} onClick={() => void earlier()}>
-          {back === 'loading' ? '正在读取更早日志…' : `加载更早日志（之前还有 ${bytes(log.start)}）`}</button>}
+          {back === 'loading' ? '正在读取更早日志…' : `加载更早日志（之前还有 ${formatBytes(log.start)}）`}</button>}
     </p>}
     {backError && <p className="session-running-detail-error" role="alert">{backError}</p>}
     {!log ? <p className="session-running-detail-muted" role="status">{error ? '' : '正在读取日志…'}</p>
@@ -206,7 +205,7 @@ function SteerBox({ send, transcript }: { send: (message: string) => Promise<voi
         void submit();
       }} />
     <div className="session-running-steer-row">
-      <p className="session-running-detail-muted">{tooLong ? `插话最长 ${steerLimit / 1024} KiB。` : '当前这一步（含正在运行的命令）结束后送达，不会打断它。'}</p>
+      <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : '当前这一步（含正在运行的命令）结束后送达，不会打断它。'}</p>
       <button type="submit" disabled={!text || tooLong || sending}>{sending ? '正在发送…' : '插话'}</button>
     </div>
     {failure && <p className="session-running-detail-error" role="alert">{failure.unknown ? `插话结果未知：${failure.text}` : `插话未送达：${failure.text}`}</p>}

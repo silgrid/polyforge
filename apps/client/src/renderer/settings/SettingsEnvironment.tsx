@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { onHostNotice } from '../../shared/page-stream.ts';
+import { formatDuration } from '../format.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
 import { InlineRadio } from './inline.tsx';
@@ -89,10 +90,6 @@ async function call(body?: Request, signal?: AbortSignal): Promise<Status> {
   return readStatus(await hostJson('/api/host/env', body ? { method: 'POST', body, signal } : { signal }));
 }
 
-function duration(ms: number) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  return total < 60 ? `${total} 秒` : `${Math.floor(total / 60)} 分 ${total % 60} 秒`;
-}
 const shortVersion = (version: string) => version.replace(/^temurin-/, '');
 const verb = (action: Action) => action === 'install' ? '安装' : action === 'remove' ? '删除' : '设为默认';
 const mirrorChoices = [{ value: 'china', label: '国内镜像' }, { value: 'official', label: '官方源' }];
@@ -264,7 +261,7 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
     <div className="pf-settings-env-job-head">
       <p role="status">{job.state === 'running' ? `正在${jobTitle}…` : job.state === 'done' ? `已${jobTitle}。`
         : job.state === 'cancelled' ? `已取消${jobTitle}。` : `${jobTitle} 失败。`}
-        <span className="pf-settings-muted"> · {job.mirror === 'china' ? '国内镜像' : '官方源'} · 用时 {duration(job.elapsedMs + (running ? since : 0))}</span></p>
+        <span className="pf-settings-muted"> · {job.mirror === 'china' ? '国内镜像' : '官方源'} · 用时 {formatDuration(job.elapsedMs + (running ? since : 0))}</span></p>
       {running && <Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消</Button>}
     </div>
     {job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>}

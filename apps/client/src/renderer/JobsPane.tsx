@@ -3,13 +3,14 @@ import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { JobDetail, JobRow, ListFailure, TaskRow, Transport } from '../shared/contract.ts';
 import { workflowSteps } from '../shared/jobs-wire.ts';
+import { dateMinute, formatDuration } from './format.ts';
 import { createJobAnswers, JobAnswerForm, JobAnswerHistory, mountJobAnswers } from './JobAnswer.tsx';
 import { ListNote } from './ReadFailure.tsx';
 import type { ListNoteProps } from './ReadFailure.tsx';
 import { BackIcon, NextIcon } from './ui/icons.tsx';
 import { call } from './transport.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
-import { candidateLabel, dateTime, durationLabel, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
+import { candidateLabel, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
 import type { DispatchClient } from './WorkStepPreview.tsx';
 
 type Read<T> = { revision: number } & ({ value: T; error?: never } | { value?: never; error: string });
@@ -122,8 +123,8 @@ function TaskList({ read, onOpenTask, onOpenSettings }: {
         <dt>项目</dt><dd>{task.project}</dd>
         <dt>AIHub</dt><dd>{task.profile}</dd>
         {task.model && <><dt>模型</dt><dd>{candidateLabel(task.model)}</dd></>}
-        {task.startedAt && <><dt>开始时间</dt><dd>{dateTime.format(new Date(task.startedAt))}</dd></>}
-        {elapsed !== undefined && <><dt>已运行</dt><dd>{durationLabel(elapsed)}</dd></>}
+        {task.startedAt && <><dt>开始时间</dt><dd>{dateMinute(task.startedAt)}</dd></>}
+        {elapsed !== undefined && <><dt>已运行</dt><dd>{formatDuration(elapsed)}</dd></>}
       </dl>
       <section className="jobs-task-report" aria-label="报告摘要">
         <h4>报告摘要</h4>
@@ -145,7 +146,7 @@ function TaskList({ read, onOpenTask, onOpenSettings }: {
               <button type="button" className="jobs-row" data-task-key={key} onClick={() => setSelected(key)}>
                 <span className="jobs-row-icon" data-status={row.status}><PaneIcon name="task" /></span>
                 <span className="jobs-row-title"><span>{taskTitle(row)}</span>
-                  <small>{[row.project, row.model && candidateLabel(row.model), elapsed !== undefined && `已运行 ${durationLabel(elapsed)}`]
+                  <small>{[row.project, row.model && candidateLabel(row.model), elapsed !== undefined && `已运行 ${formatDuration(elapsed)}`]
                     .filter(Boolean).join(' · ')}</small>
                 </span>
                 <Status status={row.status} />

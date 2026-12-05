@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { errorText } from '../../shared/contract.ts';
+import { dateMinute } from '../format.ts';
 import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../ui/index.ts';
 import { piKeyProviders, protocolLabels, protocols, providerLabel } from './connection-types.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionModelPick, ConnectionProtocol, EditableConnection, ModelProbe,
@@ -95,7 +96,7 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
       <GroupSecret name="apiKey" label="API Key" layout="row" configured={hasApiKey} validate={keyCheck}
         placeholder={hasApiKey ? '已配置' : '待配置'} />
     </InlineGroup>
-    {connection.lastCheck && <small>最近测试：{new Date(connection.lastCheck).toLocaleString('zh-CN')}</small>}
+    {connection.lastCheck && <small>最近测试：{dateMinute(connection.lastCheck)}</small>}
     {test.error && <ErrorDetail className="pf-settings-error" detail={test.detail}>{test.error}</ErrorDetail>}
     {onRemove && <div className="pf-settings-card-end">
       <Button size="small" kind="plain" aria-label={`删除连接 ${name}`} disabled={disabled || removing}
