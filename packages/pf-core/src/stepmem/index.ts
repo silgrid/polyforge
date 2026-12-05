@@ -3,7 +3,7 @@
 // The regular expressions are RE2's: ASCII classes and an ASCII \b, which JavaScript's non-unicode mode matches
 // the same way; the title is trimmed and quoted the Go way (strings.TrimSpace, %q).
 
-import { goQuote, trimSpace } from '../config/go/text.ts';
+import { goQuote, trimSpace } from '../gostd/text.ts';
 
 /** the only type a step writes */
 export const WrapType = 'experience.wrap';

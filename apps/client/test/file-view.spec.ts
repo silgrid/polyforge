@@ -151,6 +151,22 @@ test('images show from a data: URL; an SVG shows inline as the session\'s SVG fe
     host.shadowRoot!.querySelector('svg')!.getBoundingClientRect().width])).toEqual([0, 0, 20]);
   expect(await page.evaluate(() => (window as Window & { __svgRan?: number }).__svgRan)).toBeUndefined();
   await expect(view(page).locator('figcaption')).toHaveText(`${Buffer.byteLength(svg)} B`);
+  // A click zooms it too (diagram-zoom.spec.ts): the same sanitised SVG, the window wide (20 × 10 in 1408 × 900), no
+  // bitmap; Esc closes, focus back on it.
+  const svgZoom = view(page).getByRole('button', { name: '放大查看：icon.svg', exact: true });
+  await svgZoom.click();
+  const svgDialog = page.getByRole('dialog', { name: '图片预览：icon.svg' });
+  const zoomed = svgDialog.getByRole('img', { name: 'icon.svg', exact: true });
+  await expect(zoomed).not.toHaveAttribute('data-loading');
+  const zoomedBox = (await zoomed.boundingBox())!;
+  expect([Math.round(zoomedBox.width), Math.round(zoomedBox.height)]).toEqual([1408, 704]);
+  expect(await zoomed.evaluate(host => [host.shadowRoot!.querySelectorAll('script').length,
+    host.shadowRoot!.querySelector('svg')!.getAttributeNames().filter(name => name.startsWith('on')).length,
+    host.closest('dialog')!.querySelectorAll('img, canvas').length])).toEqual([0, 0, 0]);
+  await expect(zoomed.locator('rect')).toHaveAttribute('fill', '#245bce');
+  await page.keyboard.press('Escape');
+  await expect(svgDialog).toBeHidden();
+  await expect(svgZoom).toBeFocused();
   await mode(page, '源码').click();
   await expect(code(page).locator('.token.tag').first()).toBeVisible();
   await expect(view(page).getByRole('img')).toHaveCount(0);

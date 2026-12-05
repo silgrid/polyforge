@@ -15,7 +15,7 @@ import {
   defaultConfigPath, defaultServer, loadCellFile, loadConfig, memoryPolicyFor, parseConfigText, parseDaemonTable,
   resolveContainerEngine, validateConfigForDaemon, zeroDaemonSettings, type Config,
 } from '../src/config/index.ts';
-import { formatDuration } from './go-duration-format.ts';
+import { formatDuration } from '../src/gostd/duration.ts';
 
 const MIN = 60_000_000_000n;
 const SEC = 1_000_000_000n;

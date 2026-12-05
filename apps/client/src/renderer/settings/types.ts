@@ -10,7 +10,7 @@ import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelP
  */
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
-  | 'workstation' | 'hosts' | 'github' | 'remote' | 'devices' | 'environment'
+  | 'workstation' | 'hosts' | 'github' | 'git-identity' | 'remote' | 'devices' | 'environment'
   | 'models' | 'subagents' | 'tiers'
   | 'cells' | 'projects' | 'users'
   | 'workspaces';

@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { go, type GoType } from '@polyforge/pf-core/contract';
 import { HandoffMD, type AskLine, type GoInt } from '@polyforge/pf-core/capsule';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { GoPathError, goBytes, goTrimSpace } from '../sessionjsonl/goio.ts';
+import { pathError, encodeGoString, trimSpace } from '@polyforge/pf-core/gostd';
 import { LangEN, bodySectionsOf, labelsOf, reentrySectionOf, sprintf } from './language.ts';
 import type { UsageSummary } from './usage.ts';
 
@@ -86,7 +86,7 @@ export function headingNames(body: string): string[] {
   const out: string[] = [];
   for (const line of body.split('\n')) {
     const m = headingRe.exec(line.replace(/\r+$/, ''));
-    if (m) out.push(goTrimSpace(m[1]!));
+    if (m) out.push(trimSpace(m[1]!));
   }
   return out;
 }
@@ -120,7 +120,7 @@ export function checkBody(body: string, reentry: boolean, lang: string): Error |
   const reentrySection = reentrySectionOf(lang);
   if (!body.isWellFormed()) return new Error('the body is not valid UTF-8');
   const defects: string[] = [];
-  if (goTrimSpace(body) === '') return new Error(`the body is empty: it carries the template's sections (${sections.join(' / ')})`);
+  if (trimSpace(body) === '') return new Error(`the body is empty: it carries the template's sections (${sections.join(' / ')})`);
   const n = runeCount(body);
   if (n > MaxBodyChars) defects.push(`the body is ${n} characters, over the ${MaxBodyChars} bound — put the detail into files and name their paths`);
   const names = headingNames(body);
@@ -267,28 +267,28 @@ export async function appendHandoff(capsuleDir: string, section: string): Promis
   try {
     await mkdir(dirname(path), { recursive: true, mode: 0o755 });
   } catch (e) {
-    throw new WrappedError('handoff: ', new GoPathError('mkdir', dirname(path), e));
+    throw new WrappedError('handoff: ', pathError('mkdir', dirname(path), e));
   }
   let fh;
   try {
     fh = await open(path, 'a', 0o644);
   } catch (e) {
-    throw new WrappedError('handoff: ', new GoPathError('open', path, e));
+    throw new WrappedError('handoff: ', pathError('open', path, e));
   }
   try {
-    const data = goBytes(section);
+    const data = encodeGoString(section);
     let off = 0;
     while (off < data.length) {
       try {
         off += (await fh.write(data, off, data.length - off, null)).bytesWritten;
       } catch (e) {
-        throw new WrappedError('handoff: ', new GoPathError('write', path, e));
+        throw new WrappedError('handoff: ', pathError('write', path, e));
       }
     }
     try {
       await fh.sync();
     } catch (e) {
-      throw new WrappedError('handoff: ', new GoPathError('sync', path, e));
+      throw new WrappedError('handoff: ', pathError('sync', path, e));
     }
   } finally {
     await fh.close().catch(() => {});

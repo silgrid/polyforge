@@ -21,8 +21,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ClaudeStreamInputArgs, ClaudeStreamOutputArgs, attachClaude } from '@polyforge/harness/frame';
-import { gotext } from '@polyforge/pf-core/config';
-import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
+import * as gostd from '@polyforge/pf-core/gostd';
+import { PfError, WrappedError } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import type { Params, Spawner } from '../../spawn/index.ts';
 import { fillDefaults } from '../../supervise/index.ts';
@@ -109,7 +109,7 @@ export async function readClaudeSettingsEnv(ccDir: string): Promise<Record<strin
     raw = await readFile(path, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new PfError('', `the claude settings.json is unreadable (${goPathErrorText('open', path, err)})`);
+    throw new PfError('', `the claude settings.json is unreadable (${gostd.pathErrorText('open', path, err)})`);
   }
   let doc: unknown;
   try {
@@ -150,13 +150,6 @@ function syntaxOffset(err: unknown, raw: string): number {
   return m ? Number(m[1]) + 1 : Buffer.byteLength(raw);
 }
 
-/** Go's *PathError text ("<op> <path>: <strerror>") for the errno codes a settings read can meet. */
-function goPathErrorText(op: string, path: string, err: unknown): string {
-  const code = (err as NodeJS.ErrnoException).code ?? '';
-  const text = ({ EACCES: 'permission denied', EISDIR: 'is a directory', ENOTDIR: 'not a directory', ELOOP: 'too many levels of symbolic links', EIO: 'input/output error' } as Record<string, string>)[code];
-  return `${op} ${path}: ${text ?? errorText(err)}`;
-}
-
 /** Go: envBashDefaultTimeout / envBashMaxTimeout — Claude Code's Bash tool timeout variables. */
 export const envBashDefaultTimeout = 'BASH_DEFAULT_TIMEOUT_MS';
 export const envBashMaxTimeout = 'BASH_MAX_TIMEOUT_MS';
@@ -191,20 +184,13 @@ export function claudeBashTimeoutEnv(
   const s = settings ?? {};
   const out: Record<string, string> = {};
   if (Object.hasOwn(s, envBashMaxTimeout)) {
-    const n = parseInt64(gotext.trimSpace(s[envBashMaxTimeout]!));
+    const n = gostd.parseInt64(gostd.trimSpace(s[envBashMaxTimeout]!));
     if (n !== null && n > 0n) defTimeout = Math.min(defTimeout, Number(n));
   } else {
     out[envBashMaxTimeout] = String(Math.trunc(maxTimeout));
   }
   if (!Object.hasOwn(s, envBashDefaultTimeout)) out[envBashDefaultTimeout] = String(Math.trunc(defTimeout));
   return out;
-}
-
-/** Go's strconv.ParseInt(v, 10, 64): an optional sign and decimal digits within int64; null when it errs. */
-function parseInt64(v: string): bigint | null {
-  if (!/^[+-]?[0-9]+$/.test(v)) return null;
-  const n = BigInt(v);
-  return n > 0x7fffffffffffffffn || n < -0x8000000000000000n ? null : n;
 }
 
 /** Go: claudeInitMessageID — the id of a dispatch's initial prompt message: `pf-init-<spawnN>`. */
@@ -238,7 +224,7 @@ export class ClaudeSpawner implements Spawner {
     const cfg = this.cfg;
     const session = p.harnessSession ?? '';
     if (!harness.validSessionID(session)) {
-      throw new PfError('', `runtime: claude spawn without a valid session id (${gotext.goQuote(session)})`);
+      throw new PfError('', `runtime: claude spawn without a valid session id (${gostd.goQuote(session)})`);
     }
     let settings: Record<string, string> | null;
     try {
@@ -314,7 +300,7 @@ export class HarnessSpawner implements Spawner {
       case harness.Claude:
         return this.claude.spawn(signal, p);
     }
-    throw new PfError('', `runtime: unknown step harness ${gotext.goQuote(p.harness ?? '')}`);
+    throw new PfError('', `runtime: unknown step harness ${gostd.goQuote(p.harness ?? '')}`);
   }
 }
 

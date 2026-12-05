@@ -4,6 +4,7 @@ import { AppearancePage, PreferencesPage, TerminalPage } from './SettingsInterfa
 import { SettingsDevices } from './SettingsDevices.tsx';
 import { SettingsEnvironment } from './SettingsEnvironment.tsx';
 import { SettingsGitHub } from './SettingsGitHub.tsx';
+import { SettingsGitIdentity } from './SettingsGitIdentity.tsx';
 import { SettingsModels } from './SettingsModels.tsx';
 import { SettingsPolyforge } from './SettingsPolyforge.tsx';
 import { SettingsRemote } from './SettingsRemote.tsx';
@@ -69,6 +70,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     { id: 'hosts', label: '这台 Mac 保存的主机', icon: 'grid', shown: () => Boolean(workstationsBridge()),
       render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },
     { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub enabled={connected(props)} /> },
+    { id: 'git-identity', label: 'Git 身份', icon: 'person', render: ({ props }) => <SettingsGitIdentity enabled={connected(props)} /> },
     { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote enabled={connected(props)}
       onOpenPairing={() => navigate('devices', { focus: 'pair' })} /> },
     { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices enabled={connected(props)} /> },

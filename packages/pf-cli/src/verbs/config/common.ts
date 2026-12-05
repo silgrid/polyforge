@@ -4,7 +4,7 @@
 
 import { createHash } from 'node:crypto';
 import { encodeLine, go } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { Writer } from '../../kernel/flag.ts';
 import type { Reader } from '../../kernel/context.ts';
 import { readOneLine, readSecretLine, termiosOK } from '../../kernel/tty.ts';
@@ -16,7 +16,7 @@ export function emitJSON(o: { stdout: Writer }, v: unknown): void {
 
 /** Writes text the way Go writes a string: its bytes as they are (a Go string's invalid UTF-8 included). */
 export function put(w: Writer, text: string): void {
-  w.write(gotext.encodeGoString(text));
+  w.write(gostd.encodeGoString(text));
 }
 
 /** Go orUnset. */
@@ -38,17 +38,4 @@ export function readAPIKey(stdin: Reader, stderr: Writer): string {
   const all = stdin.readAll().toString('utf8');
   const nl = all.indexOf('\n');
   return (nl < 0 ? all : all.slice(0, nl + 1)).replace(/[\r\n]+$/, '');
-}
-
-const STRERROR: Record<string, string> = {
-  EACCES: 'permission denied', EPERM: 'operation not permitted', ENOENT: 'no such file or directory', ENOTDIR: 'not a directory',
-  EISDIR: 'is a directory', ELOOP: 'too many levels of symbolic links', ENAMETOOLONG: 'file name too long', EMFILE: 'too many open files',
-  EIO: 'input/output error',
-};
-
-/** os.ReadFile's error text: `open <path>: <strerror>` (a directory: `read <path>: is a directory`). */
-export function readErrorText(path: string, err: unknown): string {
-  const code = (err as { code?: string }).code ?? '';
-  if (code === 'EISDIR') return `read ${path}: is a directory`;
-  return `open ${path}: ${STRERROR[code] ?? (err as Error).message}`;
 }
