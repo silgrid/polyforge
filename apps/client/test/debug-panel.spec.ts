@@ -7,6 +7,8 @@ import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
 test.describe.configure({ timeout: 60_000 });
+/** A directory for the panel's screenshots (review only). */
+const shots = process.env.DEBUG_PANEL_SHOTS;
 test.use({ viewport: { width: 1280, height: 800 } });
 
 const panel = (page: Page) => page.getByRole('region', { name: '调试', exact: true });
@@ -121,6 +123,7 @@ test('a quiet page says 正常 with its three sections and no issue list; the pa
   // The session row: its sidebar title on the screen, marked as this page's.
   const host = panel(page).getByRole('region', { name: '主机', exact: true });
   await expect(host.getByRole('article', { name: 'Pi 历史' })).toContainText('本页');
+  if (shots) await page.screenshot({ path: `${shots}/desktop-1280-quiet.png` });
 });
 
 test("the page's stream missing on the host: 「主机上没有本页的事件流」", async ({ page }) => {

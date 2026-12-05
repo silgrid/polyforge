@@ -123,8 +123,9 @@ function Panel({ variant, active, titleOf, versions, onClose }: DebugPanelProps)
       const snapshot = parseDebugSnapshot(await response.json().catch(() => undefined));
       if (signal.aborted) return setServer(pollCancelled);
       const at = Date.now();
+      // A body cut by the 5 s limit is a timeout, not a wrong answer.
       setServer(current => snapshot ? pollAnswered(current, { snapshot, at, roundTripMs: headersAt - started, sentStream: stream })
-        : pollFailed(current, { kind: 'invalid', status: response.status, at }, at - started));
+        : pollFailed(current, { kind: timeout.aborted ? 'timeout' : 'invalid', status: timeout.aborted ? null : response.status, at }, at - started));
     } catch {
       if (signal.aborted) return setServer(pollCancelled);
       const at = Date.now();
