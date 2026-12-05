@@ -85,8 +85,7 @@ below as a blocking finding.
     and `skills/polyforge/verbs/<verb>.md`; conf and config keys →
     `docs/reference/config.md`; a step's or skill's behavior →
     `docs/reference/workflow-contract.md`, `docs/concepts.md` and
-    `docs/bundles.md`; a new pi-web file or route → the File Map in
-    `pi-web/AGENTS.md`.
+    `docs/bundles.md`.
 
   Review treats a coupled obligation named here that the plan omits, or that
   the delivered diff leaves unchanged, as a blocking finding.

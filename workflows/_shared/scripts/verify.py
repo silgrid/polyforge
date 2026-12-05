@@ -149,7 +149,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pfstep  # noqa: E402
-from pfstep import container, duration, git, gostr, jsonout, result, runner, stepenv, tmpdir  # noqa: E402
+from pfstep import container, duration, git, gotext, jsonout, result, runner, stepenv, tmpdir  # noqa: E402
 from pfstep import progress  # noqa: E402
 from pfstep import scoped_plan  # noqa: E402
 from pfstep.scoped_plan import append_new, base_branch_of, engine_argv, fallback_reasons, plan_light  # noqa: E402
@@ -242,7 +242,7 @@ BROWSER_CRASH_NOTE = "browser crash"
 
 GENERIC_TEST_BASE = ("*_test.go", "*.test.*", "*.spec.*", "test_*.py", "*_test.py")
 
-_S = gostr.SPACE
+_S = gotext.RE2_SPACE
 
 
 class Usage(Exception):
@@ -406,7 +406,7 @@ def is_test_file(p: str, globs: Sequence[str]) -> bool:
     """One repo-relative path judged a test file: a generic name pattern, a
     path under a test/ or tests/ directory, or a conf test_glob (matched
     against the path and its base name, ``*`` crossing ``/``)."""
-    p = gostr.path_clean(p)
+    p = gotext.path_clean(p)
     if p.startswith("./"):
         p = p[2:]
     base = p[p.rfind("/") + 1:]
@@ -699,17 +699,17 @@ class Verification:
             return fail(unresolvable)
         m.default_branch = default
         try:
-            head = gostr.trim_space(git_quiet(rr.dir, "rev-parse", "--verify", "-q", "HEAD"))
+            head = gotext.trim_space(git_quiet(rr.dir, "rev-parse", "--verify", "-q", "HEAD"))
         except git.GitError as err:
             return fail("HEAD is unreadable: %s" % err)
         m.pre_head = m.head = head
         try:
-            n = gostr.trim_space(git_quiet(rr.dir, "rev-list", "--count", "origin/" + default + "..HEAD"))
+            n = gotext.trim_space(git_quiet(rr.dir, "rev-list", "--count", "origin/" + default + "..HEAD"))
         except git.GitError as err:
             return fail("cannot count the commits beyond origin/%s: %s" % (default, err))
         m.touched = rr.touched = n.isdigit() and int(n) > 0
         try:
-            m.base = gostr.trim_space(git_quiet(rr.dir, "merge-base", "HEAD", "origin/" + default))
+            m.base = gotext.trim_space(git_quiet(rr.dir, "merge-base", "HEAD", "origin/" + default))
         except git.GitError:
             m.base = ""
         if m.base:
@@ -819,7 +819,7 @@ class Verification:
             p.base_setup = append_new([], rep.base_setup)
             if not chosen:
                 p.status = PLAN_EMPTY
-                p.reason = "the engine planned no command (stack %s, conf %s)" % (gostr.quote(rep.stack), rep.conf)
+                p.reason = "the engine planned no command (stack %s, conf %s)" % (gotext.quote(rep.stack), rep.conf)
                 return
             p.status, p.commands = PLAN_PLANNED, chosen
             return
@@ -837,7 +837,7 @@ class Verification:
 
     def timeout_of(self, c: EngineCommand) -> int:
         try:
-            d = duration.parse(gostr.trim_space(c.timeout))
+            d = duration.parse(gotext.trim_space(c.timeout))
         except ValueError:
             return COMMAND_TIMEOUT
         return d if d > 0 else COMMAND_TIMEOUT
@@ -1200,7 +1200,7 @@ class Verification:
             self.recorded_reruns(rr, s, COMMAND_TIMEOUT / duration.SECOND)
 
     def exec_unit_run(self, rr: RepoRun, s: UnitRunState, timeout: float) -> None:
-        er = self.exec(rr, list(s.decl.argv), os.path.join(rr.dir, s.cwd), gostr.path_join(rr.cwd_rel, s.cwd),
+        er = self.exec(rr, list(s.decl.argv), os.path.join(rr.dir, s.cwd), gotext.path_join(rr.cwd_rel, s.cwd),
                        timeout, private_tmp=True, boxed=True)
         if er.not_started:
             if not s.ran:
@@ -1971,8 +1971,8 @@ def details_of(res: Dict[str, Any]) -> Dict[str, Any]:
     d["checks"] = checks
     d["pre_existing_failures"] = list(res["pre_existing_failures"])
     d["repos"] = repos
-    d["result"] = gostr.path_join(out_dir, "result.json")
-    d["report"] = gostr.path_join(out_dir, "report-mechanical.md")
+    d["result"] = gotext.path_join(out_dir, "result.json")
+    d["report"] = gotext.path_join(out_dir, "report-mechanical.md")
     return d
 
 
@@ -2072,7 +2072,7 @@ def run(
         raise Usage("--tier is required (light, full or auto: the lane's line says auto — the work item's attrs decide)")
     if a.tier not in (TIER_LIGHT, TIER_FULL, TIER_AUTO):
         raise Usage("--tier %s: want light, full or auto (auto reads the work item's attrs — an integration"
-                    " fix ticket runs the full bar)" % gostr.quote(a.tier))
+                    " fix ticket runs the full bar)" % gotext.quote(a.tier))
     capsule = os.path.abspath(a.capsule)
     eng = os.path.abspath(a.engine or default_engine(env))
     if not os.path.isfile(eng):
