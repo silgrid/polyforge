@@ -4,7 +4,7 @@ import { record } from './http.ts';
 import { polyforgeDataRoot } from './pi-extensions/common.ts';
 import { readSubagentSettings } from './pi-extensions/subagents/settings.ts';
 
-// The Bundle ships three Pi extensions, `station/pi-extensions/<id>/index.ts`, and only a native workstation Pi
+// The Bundle ships two Pi extensions, `station/pi-extensions/<id>/index.ts`, and only a native workstation Pi
 // session loads them, with `-e`; nothing is installed into an agent directory, so terminal Pi and pf's step agents
 // never see them. Pi exits when any extension fails to load, so each Pi installation is self-checked against this
 // Bundle's copy before a native session uses them — the shared Pi extension self-check (@polyforge/harness/picompat,
@@ -18,8 +18,6 @@ import { readSubagentSettings } from './pi-extensions/subagents/settings.ts';
 export const bundledPiExtensions: readonly PiExtension[] = [
   { id: 'bg-tasks', tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop'] },
   { id: 'subagents', tools: ['Agent', 'steer_subagent', 'get_subagent_result'] },
-  // The host's session rules in the system prompt (PROTOCOL.md §12): no tools, no handshake.
-  { id: 'session-rules', tools: [], handshake: false },
 ];
 type Value = Record<string, unknown>;
 

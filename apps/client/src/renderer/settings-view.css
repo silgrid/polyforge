@@ -56,8 +56,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings-head { border-bottom: 1px solid var(--line); }
 .pf-settings-head h2 { display: flex; align-items: center; gap: 10px; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
-.pf-settings-remove-cell { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
-.pf-settings-remove-cell code { overflow-wrap: anywhere; }
 /* AIHub 配置: values line up in one column however long a row's description; the Token row continues the rows above it;
    pf's words for a refused token fold under it. */
 .pf-settings-cell-config .pf-inline-cell { flex-shrink: 0; }
@@ -246,8 +244,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-claude-form { display: grid; gap: 6px; margin-top: 10px; }
 .pf-settings-claude-form input { flex: 1 1 130px; }
 .pf-settings-terminal { max-height: 220px; overflow: auto; margin: 8px 0; white-space: pre-wrap; }
-.pf-settings :is(a, .pf-settings-config summary) { color: var(--blue); }
-.pf-settings-config { margin-top: 14px; }
+.pf-settings a { color: var(--blue); }
 .pf-settings-read-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
 .pf-settings-read-state > .desktop-error { flex: 0 1 auto; }
 /* 能力档 (design settings-overlay.css fallback-settings): numbered rows of a bordered grip tile, the candidate and 删除. */
@@ -295,10 +292,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   .pf-settings-default-fields select { width: 100%; max-width: none; }
   .pf-settings-harness-detail [data-settings-section="models"] :is(button, select) { min-height: 36px; }
 }
-/* Cells (design cell-connection.js): folder tiles, a check on the selected Cell, its projects per directory. */
-.pf-settings-cell-projects { margin: 0; padding-inline-start: 1.2em; }
-/* 工作空间: per-Cell project choices, token rotation, sidebar filter. */
-.pf-settings-binding h3 { display: flex; align-items: center; gap: 8px; }
+/* 工作空间: per-AIHub project choices. */
 .pf-settings-projects { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .pf-settings-projects legend { margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* One project a line (InlineChecks lays its options out in a row). */
@@ -312,13 +306,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-projects span[data-taken] { color: var(--muted); }
 .pf-settings-projects .pf-settings-taken { color: var(--red); }
 .pf-settings-conflict { display: grid; gap: 4px; justify-items: start; margin-top: 6px; }
-/* 已停用: each row selects the workspace, 启用 applies at once. */
+/* 已停用 and 未登记: small sections under the workspace list. */
 .pf-settings-disabled-workspaces { margin-top: 14px; }
-.pf-settings-disabled-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.pf-settings-disabled-row + .pf-settings-disabled-row { margin-top: 4px; }
-.pf-settings-disabled-row > .pf-settings-list-row { flex: 1 1 auto; min-width: 0; color: var(--muted); }
-.pf-settings-enable { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 4px; flex: none; }
-.pf-settings-enable .pf-settings-error { flex-basis: 100%; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-note { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-delete-plan { display: grid; gap: 4px; margin: 0 0 4px; padding-inline-start: 1.2em; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-delete-plan code { overflow-wrap: anywhere; }

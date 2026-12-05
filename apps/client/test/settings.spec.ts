@@ -42,7 +42,8 @@ const versionNumber = (page: Page) => versionPanel(page).locator('.pf-version-nu
 const savedAt = (field: Locator) => field.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " pf-settings-row ")][1]')
   .getByRole('status', { name: '已保存' });
 /** The Profile a Cell's details show (its first key-value pair). */
-const cellProfile = (page: Page) => settings(page).getByRole('region', { name: 'AIHub 详情' }).locator('dl').first().getByRole('definition').first();
+/** The selected AIHub's title on 连接 (its name, then its state badge). */
+const cellProfile = (page: Page) => settings(page).getByRole('region', { name: 'AIHub 详情' }).locator('.pf-settings-page-head h2');
 // The light theme's --blue-bg and --blue (style.css).
 const blueBg = 'rgb(237, 242, 252)';
 const blue = 'rgb(36, 91, 206)';
@@ -1262,10 +1263,8 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await expect(cellDetail.getByText('https://hub.example.test/')).toBeVisible();
   // A Cell row reads its AIHub and project count; the state is the pill on its details.
   const cellRows = settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button');
-  await expect(cellRows).toHaveText(['default（默认 AIHub）https://hub.example.test/ · 0 个项目']);
-  await expect(cellDetail.getByRole('heading', { name: 'AIHub 详情' })).toBeVisible();
-  await expect(cellDetail.locator('.pf-settings-section-head').first()).toContainText('运行中');
-  await expect(cellProfile(page)).toHaveText('default');
+  await expect(cellRows).toHaveText(['defaulthttps://hub.example.test/ · 0 个项目']);
+  await expect(cellProfile(page)).toHaveText('AIHub default运行中');
   await cellRows.first().hover();
   await expect(cellRows.first()).toHaveCSS('background-color', blueBg);
   // The Cell's settings are edited where they show: no edit button and no dialog.
@@ -1341,7 +1340,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   await signIn(page);
   await openSettings(page);
   await category(page, '连接').click();
-  await expect(settings(page).getByRole('alert')).toContainText('设置读取暂不可用');
+  await expect(settings(page).getByRole('alert').first()).toContainText('设置读取暂不可用');
   rejectReads = false;
   await settings(page).getByRole('button', { name: '重试' }).click();
   const cellConfig = settings(page).getByRole('region', { name: 'AIHub 配置' });
@@ -1685,7 +1684,7 @@ test('adds a Cell in place: each field is checked, a refusal keeps the draft bes
   const form = dialog.getByRole('group', { name: '添加 AIHub', exact: true });
   const id = form.getByRole('textbox', { name: 'AIHub ID', exact: true });
   const server = form.getByRole('textbox', { name: 'AIHub 地址', exact: true });
-  const secret = form.getByLabel('AIHub 密钥 / 密码', { exact: true });
+  const secret = form.getByLabel('AIHub 密钥', { exact: true });
   await add.click();
   await expect(id).toBeFocused();
   await expect(secret).toHaveAttribute('type', 'password');
@@ -1702,7 +1701,7 @@ test('adds a Cell in place: each field is checked, a refusal keeps the draft bes
   await expect(form.getByText('HTTP 连接不加密。')).toBeVisible();
   await secret.fill(key);
   await secret.press('Enter');
-  await expect(form.getByRole('alert')).toHaveText([/不能是 default/, /HTTP\(S\) 根地址/]);
+  await expect(form.getByRole('alert')).toHaveText([/不能用 default/, /HTTP\(S\) 根地址/]);
   await expect(id).toBeFocused();
   await expectFits(page, 'AIHub adding a Cell');
   await page.screenshot({ path: info.outputPath('client-settings-cell-add.png') });
@@ -1721,10 +1720,10 @@ test('adds a Cell in place: each field is checked, a refusal keeps the draft bes
   expect(await dialog.innerText()).not.toContain(key);
   await page.unroute(configUrl);
   await expect(dialog.getByRole('button', { name: /team-dev/ })).toHaveCount(0);
-  await expect(dialog.getByText('已添加 AIHub。')).toHaveCount(0);
-  // 刷新 AIHub 列表 rereads the list to check what landed; the row and its draft stay.
+  await expect(dialog.getByText(/^已添加 AIHub/)).toHaveCount(0);
+  // 刷新并核对 rereads the list to check what landed; the row and its draft stay.
   const reread = page.waitForResponse(response => response.url() === `${origin}/api/settings`);
-  await form.getByRole('button', { name: '刷新 AIHub 列表' }).click();
+  await form.getByRole('button', { name: '刷新并核对' }).click();
   await reread;
   await expect(dialog.getByText('正在读取 AIHub…')).toHaveCount(0);
   await expect(id).toHaveValue('team-dev');
@@ -1738,9 +1737,9 @@ test('adds a Cell in place: each field is checked, a refusal keeps the draft bes
   expect(await receipt.text()).not.toContain(key);
   await expect(form).toHaveCount(0);
   await expect(add).toBeFocused();
-  await expect(dialog.getByText('已添加 AIHub。')).toBeVisible();
+  await expect(dialog.getByText('已添加 AIHub team-dev。')).toBeVisible();
   await expect(dialog.getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^team-dev/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(cellProfile(page)).toHaveText('team-dev');
+  await expect(cellProfile(page)).toContainText('AIHub team-dev');
   await expect(dialog.getByRole('region', { name: 'AIHub 详情' })).toContainText('https://other-hub.example.test/');
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(key);
   expect(await dialog.innerText()).not.toContain(key);
@@ -1772,7 +1771,7 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
     await category(page, '连接').click();
     await expect(add).toBeDisabled();
   } finally { finishRead(); }
-  await expect(dialog.getByRole('alert')).toContainText('当前账号无权读取或添加 AIHub');
+  await expect(dialog.getByRole('alert').first()).toContainText('当前账号无权读取或添加 AIHub');
 
   await page.unroute(`${origin}/api/settings`);
   await page.route(`${origin}/api/settings`, async route => {
@@ -1788,11 +1787,13 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   await expect(dialog.getByText('尚未接入。', { exact: true })).toHaveCount(0);
   await expect(add).toBeDisabled();
   await expect(dialog.getByText(/无法连接 Polyforge 服务/)).toBeVisible();
-  // The station did not replace the operator's own skill entry; the Cells page says so.
-  await expect(dialog.getByRole('note')).toHaveText('~/.claude/skills/polyforge 已存在且不是主机建立的链接，主机未替换。');
+  // The station did not replace the operator's own skill entry; 连接 says so, after the list it could not read (one
+  // notice place: 「另有 1 条」 shows the rest).
+  await dialog.getByRole('button', { name: '另有 1 条', exact: true }).click();
+  await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveText('~/.claude/skills/polyforge 已存在且不是主机建立的链接，主机未替换。');
   rmSync(info.outputPath('station', 'no-daemon'));
   await page.unroute(`${origin}/api/settings`);
-  await dialog.getByRole('button', { name: '刷新 AIHub 列表' }).click();
+  await dialog.getByRole('button', { name: '刷新', exact: true }).click();
   await expect(add).toBeEnabled();
 });
 
@@ -1832,7 +1833,7 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await category(page, '工作空间').click();
   const list = settings(page).getByRole('navigation', { name: '工作空间列表' });
   // Each workspace reads as where it lives on the host.
-  await expect(list.getByRole('button')).toHaveText([/^work\/srv\/polyforge\/workspace\/work.*1 个 AIHub$/, /^未登记的映射2$/]);
+  await expect(list.getByRole('button')).toHaveText([/^work\/srv\/polyforge\/workspace\/work.*1 个 AIHub$/, '添加工作空间', /^未登记的映射2$/]);
   // The 工作空间 tab opens on the first workspace.
   await expect(list.getByRole('button', { name: /^work/ })).toHaveAttribute('aria-pressed', 'true');
   await list.getByRole('button', { name: /^work/ }).click();
@@ -1840,7 +1841,7 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await expect(detail.getByRole('heading', { name: 'work', exact: true })).toBeVisible();
   await expect(detail.locator('.pf-settings-page-head p')).toHaveText('主机位置：/srv/polyforge/workspace/work');
   // Finder is the Mac app's own workstation's only.
-  await expect(detail.getByRole('button', { name: '在访达中查看（只读）' })).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: '在访达中显示' })).toHaveCount(0);
   await expect(detail.getByRole('region', { name: 'AIHub broken' })).toHaveCount(0);
   // A Cell whose pf config the workstation cannot read says so and cannot be saved.
   const locked = detail.getByRole('region', { name: 'AIHub locked' });
@@ -1893,7 +1894,7 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   // Only a first-level folder of the root can be registered; a deeper mapping says so and offers nothing.
   const deep = settings(page).getByRole('region', { name: '/fixture/team/deep', exact: true });
   await expect(deep).toContainText('manual·docs');
-  await expect(deep.getByRole('note')).toHaveText('只有主机根目录下的一级文件夹能登记为工作空间，此目录不能登记。');
+  await expect(deep.getByRole('note')).toHaveText('只有主机根目录下的一级文件夹能登记，此目录不能。');
   await expect(deep.getByRole('button', { name: '登记', exact: true })).toHaveCount(0);
   const legacy = settings(page).getByRole('region', { name: '/fixture/legacy', exact: true });
   await expect(legacy).toContainText('default·docs');
@@ -1924,10 +1925,10 @@ test('on the Mac app\'s own workstation a workspace\'s page shows it in Finder, 
   await category(page, '工作空间').click();
   const list = settings(page).getByRole('navigation', { name: '工作空间列表' });
   // Without a host path the location is the workstation's own root.
-  await expect(list.getByRole('button')).toHaveText([/^work\/fixture\/work/, /^app\/fixture\/team\/app/]);
+  await expect(list.getByRole('button')).toHaveText([/^work\/fixture\/work/, /^app\/fixture\/team\/app/, '添加工作空间']);
   const detail = settings(page).getByRole('region', { name: '工作空间详情' });
   await expect(detail.locator('.pf-settings-page-head p')).toHaveText('主机位置：/fixture/work');
-  const reveal = detail.getByRole('button', { name: '在访达中查看（只读）', exact: true });
+  const reveal = detail.getByRole('button', { name: '在访达中显示', exact: true });
   await reveal.click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { revealed: unknown[] }).revealed)).toEqual(['work']);
   await page.evaluate(() => { (window as unknown as { revealAnswer: boolean }).revealAnswer = false; });
@@ -2030,14 +2031,16 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   const detail = settings(page).getByRole('region', { name: 'AIHub 详情' });
   await expect(detail.getByText('https://hub.example.test/')).toBeVisible();
   // The token is a secret row of the Cell's settings: 「已配置」 until a new token and Enter replace it.
-  const config = detail.getByRole('region', { name: 'AIHub 配置' });
-  const secret = config.getByLabel('AIHub Token', { exact: true });
-  await expect(detail.getByRole('button', { name: '更换 Token' })).toHaveCount(0);
-  // This Cell reports no limit or timeouts: they read 未知 and stay read only.
-  const limit = config.getByRole('textbox', { name: 'AIHub 并发上限', exact: true });
+  // The key is a secret row of the connection: 「已配置」 until a new key and Enter replace it.
+  const config = detail.getByRole('region', { name: /^连接/ });
+  const secret = config.getByLabel('AIHub 密钥', { exact: true });
+  await expect(detail.getByRole('button', { name: /更换/ })).toHaveCount(0);
+  // This Cell reports no limit or timeouts: they read 未知 and stay read only, and the section says why.
+  const settingsSection = detail.getByRole('region', { name: /^AIHub 配置/ });
+  const limit = settingsSection.getByRole('textbox', { name: 'AIHub 并发上限', exact: true });
   await expect(limit).toHaveAttribute('readonly', '');
   await expect(limit).toHaveAttribute('placeholder', '未知');
-  await expect(config.getByText('此配置只读。')).toBeVisible();
+  await expect(settingsSection.locator('.pf-settings-help').first()).toHaveText('主机未报告这些设置。');
   await expect(secret).toHaveAttribute('type', 'password');
   await expect(secret).toHaveAttribute('placeholder', '已配置');
   await expect(secret).toHaveValue('');
@@ -2046,7 +2049,7 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   replies.push({ status: 409, json: { error: 'verify-key: the AIHub did not verify the new api_key (AUTH-401: invalid api key) — nothing was changed' } });
   await secret.fill(key);
   await secret.press('Enter');
-  await expect(config.getByRole('alert')).toHaveText('新 Token 未通过校验，未做更改。');
+  await expect(config.getByRole('alert')).toHaveText('新密钥未通过校验，未做更改。');
   await expect(config.locator('details')).toContainText('verify-key: the AIHub did not verify the new api_key (AUTH-401: invalid api key) — nothing was changed');
   await expect(secret).toHaveValue(key);
   await page.screenshot({ path: info.outputPath('client-settings-cell-token-refused.png') });
@@ -2057,19 +2060,19 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   replies.push({ status: 503, json: { error: 'daemon unavailable' } });
   await secret.fill(key);
   await secret.press('Enter');
-  await expect(config.getByRole('alert')).toHaveText('Polyforge 服务未运行，无法校验新 Token，未做更改。');
+  await expect(config.getByRole('alert')).toHaveText('Polyforge 服务未运行，无法校验新密钥，未做更改。');
   await expect(config.locator('details')).toHaveCount(0);
   replies.push({ status: 200, json: { kind: 'cell-rotate-key', id: 'default', status: 'pending-drain', detail: 'pending: same-identity api_key rotation drains' } });
   await secret.press('Enter');
-  await expect(config.getByText('新 Token 已写入，AIHub 暂停接单，空闲后切换。')).toBeVisible();
+  await expect(config.getByText('已写入，AIHub 暂停接单，空闲后切换。')).toBeVisible();
   await expect(secret).toHaveValue('');
   await expect(config.getByRole('alert')).toHaveCount(0);
   expect(bodies).toEqual(Array(3).fill({ kind: 'cell-rotate-key', id: 'default', apiKey: key }));
   expect(await settings(page).innerText()).not.toContain(key);
 
   await settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^broken/ }).click();
-  await expect(cellProfile(page)).toHaveText('broken');
-  await expect(detail.getByLabel('AIHub Token', { exact: true })).toHaveCount(0);
+  await expect(cellProfile(page)).toContainText('AIHub broken');
+  await expect(detail.getByLabel('AIHub 密钥', { exact: true })).toHaveCount(0);
   // A successful rotation rereads the settings; that read may still be in flight.
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
@@ -2099,47 +2102,46 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   const list = dialog.getByRole('navigation', { name: 'AIHub 列表' });
   const details = dialog.getByRole('region', { name: 'AIHub 详情' });
   // The default Cell is never removed: its details offer no removal.
-  await expect(cellProfile(page)).toHaveText('default');
-  await expect(details.getByRole('region', { name: '移除 AIHub' })).toHaveCount(0);
+  await expect(cellProfile(page)).toContainText('AIHub default');
+  await expect(details.getByRole('region', { name: '危险操作' })).toHaveCount(0);
 
   await list.getByRole('button', { name: /^team-dev/ }).click();
-  await expect(cellProfile(page)).toHaveText('team-dev');
-  const removal = details.getByRole('region', { name: '移除 AIHub' });
+  await expect(cellProfile(page)).toContainText('AIHub team-dev');
+  const removal = details.getByRole('region', { name: '危险操作' });
   const remove = removal.getByRole('button', { name: '移除 AIHub', exact: true });
   const confirm = page.getByRole('dialog', { name: '移除 AIHub team-dev？' });
-  // The file's path stays under 查看配置位置; the confirmation names what goes, not where.
-  await expect(details.locator('details.pf-settings-config')).toContainText(file);
+  // The file's path is a row of the details (K26); the confirmation names what goes, the cleanup command folded.
+  await expect(details.locator('.pf-settings-row').filter({ hasText: '配置文件' })).toContainText(file);
   await remove.click();
-  // Focus starts on cancel; the confirm button is the danger kind (owner 待定，回退时与 RemoveCell 的 danger 一起改).
+  // Focus starts on cancel; the confirm button is the danger kind.
   await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused();
-  await expect(confirm.getByRole('button', { name: '确认移除', exact: true })).toHaveAttribute('data-kind', 'danger');
-  await expect(confirm).toContainText('全部工作空间映射');
+  await expect(confirm.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
+  await expect(confirm).toContainText('删除地址、密钥和映射');
+  await confirm.getByText('了解更多').click();
   await expect(confirm).toContainText('pf cell cleanup team-dev --confirm team-dev');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   expect(bodies).toEqual([]);
 
-  // pf refuses while the Cell holds work: its reason shows and nothing changes.
+  // pf refuses while the Cell holds work: its reason stays in the confirmation (CU8) and nothing changes.
   await remove.click();
-  await confirm.getByRole('button', { name: '确认移除', exact: true }).click();
-  await expect(removal.getByRole('alert').locator('p')).toHaveText('无法移除 AIHub，未做更改。');
-  await expect(removal.getByRole('alert').locator('details')).toContainText('Cell "team-dev" still holds work (job wi_1 (running)) — finish, wrap or cancel it first; nothing was removed');
-  await expect(confirm).toHaveCount(0);
+  await confirm.getByRole('button', { name: '移除', exact: true }).click();
+  await expect(confirm.getByRole('alert').locator('p')).toHaveText('无法移除 AIHub，未做更改。');
+  await expect(confirm.getByRole('alert').locator('details')).toContainText('Cell "team-dev" still holds work (job wi_1 (running)) — finish, wrap or cancel it first; nothing was removed');
   expect(existsSync(file)).toBe(true);
 
   rmSync(join(station, 'holds-work'));
-  await remove.click();
-  await confirm.getByRole('button', { name: '确认移除', exact: true }).click();
-  await expect(dialog.getByRole('status').filter({ hasText: '已移除 AIHub' })).toHaveText('已移除 AIHub team-dev，历史记录保留在此主机。');
-  await expect(list.getByRole('button', { name: /^default（默认 AIHub）/ })).toHaveAttribute('aria-pressed', 'true');
+  await confirm.getByRole('button', { name: '移除', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(page.locator('.desktop-toast')).toHaveText('已移除 AIHub team-dev，本机历史保留。');
+  await expect(list.getByRole('button', { name: /^default/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(list.getByRole('button', { name: /^team-dev.*已移除/ })).toBeVisible();
   expect(existsSync(file)).toBe(false);
   expect(bodies).toEqual(Array(2).fill({ kind: 'cell-remove', id: 'team-dev' }));
   // A removed Cell offers no second removal.
   await list.getByRole('button', { name: /^team-dev/ }).click();
-  await expect(cellProfile(page)).toHaveText('team-dev');
-  await expect(details.getByRole('region', { name: '移除 AIHub' })).toHaveCount(0);
-  await expect(dialog.getByText('已移除 AIHub team-dev。')).toHaveCount(0);
+  await expect(cellProfile(page)).toContainText('AIHub team-dev');
+  await expect(details.getByRole('region', { name: '危险操作' })).toHaveCount(0);
 });
 
 // SETFIX C1, owner Q5 (dev.30): where a page's changes are written is said once per section, beside its title, in one of

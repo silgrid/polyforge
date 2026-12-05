@@ -134,9 +134,9 @@ function rotateFailure(error: unknown, apiKey: string) {
   if (!(error instanceof HostError) || error.status === undefined || error.outcome === 'unknown' || error.status === 401) {
     return new Error(error instanceof HostError ? error.message : hostText.unknown, { cause: error });
   }
-  if (error.status === 503) return new Error('Polyforge 服务未运行，无法校验新 Token，未做更改。');
+  if (error.status === 503) return new Error('Polyforge 服务未运行，无法校验新密钥，未做更改。');
   const text = error.message.includes(apiKey) ? '' : error.message;
-  if (error.status === 409) return error.reworded('新 Token 未通过校验，未做更改。', text);
+  if (error.status === 409) return error.reworded('新密钥未通过校验，未做更改。', text);
   return new Error(text || hostText.failed(error.status));
 }
 
@@ -149,7 +149,7 @@ async function rotateCellKey({ id, apiKey }: { id: string; apiKey: string }): Pr
     throw rotateFailure(error, apiKey);
   }
   if (result.kind !== 'cell-rotate-key' || result.id !== id || !rotateStatuses.has(result.status)) {
-    throw new Error('无法确认 Token 是否已更换，请刷新列表核对。');
+    throw new Error('无法确认密钥是否已更换，请刷新列表核对。');
   }
   const detail = typeof result.detail === 'string' && !result.detail.includes(apiKey) ? result.detail.slice(0, 500) : '';
   return { status: result.status as SettingsRotateStatus, ...(detail ? { detail } : {}) };
@@ -349,6 +349,14 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     }
     update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === input.id ? { ...row, [field]: value } : row) }));
   } : undefined;
+  const onSetCellModelSource: SettingsViewProps['onSetCellModelSource'] = current?.snapshot?.canWriteCells ? async input => {
+    const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-model-source', ...input });
+    const source = result.source;
+    if (result.kind !== 'cell-model-source' || result.id !== input.id || (source ?? null) !== input.source) {
+      throw new Error('无法确认模型凭据来源写入结果。');
+    }
+    update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === input.id ? { ...row, modelSource: input.source } : row) }));
+  } : undefined;
   const onAddCell: SettingsViewProps['onAddCell'] = active && !loading && !error && current?.snapshot?.canAddCells === true ? async input => {
     const cell = await addCell(input);
     update(snapshot => ({ ...snapshot, cells: [...(snapshot.cells ?? []).filter(row => row.id !== cell.id), cell] }));
@@ -384,6 +392,7 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     onAddCell,
     onSetCellLimit,
     onSetCellTimeout,
+    onSetCellModelSource,
     onRotateCellKey,
     onRemoveCell,
   };

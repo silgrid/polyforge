@@ -26,6 +26,7 @@ import { piBackgroundOutput, stopPiBackground } from '../pi-background.ts';
 import { projectNotice } from '../store.ts';
 import { subagentProjection } from '../tool-projection.ts';
 import type { ImageAttachment, Runtime } from './types.ts';
+import { SESSION_RULES } from './session-rules.ts';
 
 type Wire = Record<string, unknown>;
 
@@ -644,4 +645,87 @@ test('Pi CLI RPC: the host stops a background command, the wake-up becomes a not
   assert.equal(agentEvents.at(-2)?.type, 'subagent_update');
   assert.equal(agentEvents.at(-1)?.type, 'tool_execution_end');
   await run.close();
+});
+
+test('Pi CLI RPC: a native session carries the host\'s session rules in its system prompt, from the first prompt and after a compaction', {
+  skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 60_000,
+}, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-pi-rules-'));
+  const cwd = join(root, 'worktree');
+  const agentDir = join(root, 'home', '.pi', 'agent');
+  const env = { HOME: join(root, 'home'), XDG_CACHE_HOME: join(root, 'cache'), PI_TELEMETRY: '0' };
+  const oldEnv = Object.entries(env).map(([key, value]) => {
+    const previous = process.env[key];
+    process.env[key] = value;
+    return [key, previous] as const;
+  });
+  const requests: Wire[] = [];
+  // Each reply reports its context; the one to the second prompt fills the window, so Pi compacts after that run.
+  const server = createServer(async (req, res) => {
+    const body = JSON.parse(await readFileBody(req)) as Wire;
+    requests.push(body);
+    const prompt = text((body.messages as Wire[]).findLast(message => message.role === 'user'));
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const chunk = (fields: Wire) => res.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1,
+      model: 'station-fixture', ...fields })}\n\n`);
+    chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: 'noted' }, finish_reason: null }] });
+    chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
+    const used = prompt === 'second prompt' ? 9_000 : 100;
+    chunk({ choices: [], usage: { prompt_tokens: used, completion_tokens: 10, total_tokens: used + 10 } });
+    res.end('data: [DONE]\n\n');
+  });
+  let runtime: Runtime | undefined;
+  const exited = Promise.withResolvers<Error | undefined>();
+  t.after(async () => {
+    if (runtime) {
+      runtime.close();
+      await exited.promise;
+    }
+    server.closeAllConnections();
+    await new Promise<void>(done => server.close(() => done()));
+    for (const [key, value] of oldEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  await mkdir(cwd);
+  await mkdir(agentDir, { recursive: true });
+  await writeFile(join(agentDir, 'settings.json'), JSON.stringify({
+    defaultProvider: 'fixture', defaultModel: 'station-fixture', defaultThinkingLevel: 'off', retry: { enabled: false },
+    // Compaction keeps (almost) nothing recent: the earlier prompts go into its summary.
+    compaction: { enabled: true, reserveTokens: 2_000, keepRecentTokens: 1 },
+  }));
+  await writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { fixture: {
+    baseUrl: `http://127.0.0.1:${address.port}/v1`, api: 'openai-completions', apiKey: 'fixture-key',
+    models: [{ id: 'station-fixture', contextWindow: 10_000, maxTokens: 1_000 }],
+  } } }));
+  const events: Wire[] = [];
+  const stateDir = join(root, 'state');
+  await mkdir(stateDir);
+  // The station's native launch, without the Bundle extensions: the rules do not depend on them.
+  const none = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'enabled' as const }) };
+  runtime = await createPiAdapter(undefined, none).start({ id: randomUUID(), cwd, stateDir, onEvent: event => events.push(event),
+    onExit: exited.resolve });
+  const systemOf = (request: Wire) => (request.messages as Wire[]).filter(message => message.role === 'system' || message.role === 'developer')
+    .map(message => text(message)).join('\n');
+  const run = async (prompt: string) => {
+    const from = events.length;
+    await runtime!.prompt(prompt);
+    await until(() => events.slice(from).find(event => event.type === 'prompt_done'));
+    return until(() => requests.find(request => text((request.messages as Wire[]).findLast(message => message.role === 'user')) === prompt));
+  };
+
+  const first = await run('first prompt');
+  assert.ok(systemOf(first).includes(SESSION_RULES), systemOf(first).slice(-1200));
+  await run('second prompt');
+  await until(() => events.find(event => event.type === 'compaction_end'));
+  const after = await run('after compaction');
+  // The compaction summarized the first prompt away; the rules are still in the system prompt.
+  assert.equal((after.messages as Wire[]).some(message => message.role === 'user' && text(message) === 'first prompt'), false);
+  assert.ok(systemOf(after).includes(SESSION_RULES), systemOf(after).slice(-1200));
 });
