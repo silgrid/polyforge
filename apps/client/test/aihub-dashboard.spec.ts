@@ -20,6 +20,7 @@ const tab = (page: Page, name: string) => tabs(page).getByRole('button', { name,
 const metric = (page: Page, name: string) => dash(page).getByRole('region', { name, exact: true });
 const list = (page: Page) => dash(page).getByRole('table', { name: '执行列表' });
 const listRows = (page: Page) => list(page).locator('tbody tr:not(.dash-group)');
+const machineCells = (page: Page) => list(page).locator('tbody td[data-label="机器"]');
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const settingsPage = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类' }).locator('[aria-current="page"]');
 const overviewReads = (requests: DashRequest[]) => requests.filter(call => call.path === '/api/dashboard');
@@ -193,7 +194,7 @@ test('仅看：失联 from 运行态势 and 「机器：X」 from 执行池 narr
   await expect(tab(page, '执行')).toHaveAttribute('aria-current', 'page');
   await expect(dash(page).locator('.dash-chip')).toContainText('仅看：持有机器已失联（本页）');
   await expect(listRows(page)).not.toHaveCount(0);
-  await expect(list(page).locator('tbody td[data-label="机器"]')).toHaveText(Array(await listRows(page).count()).fill('mac-test'));
+  await expect(machineCells(page).filter({ hasNotText: /^mac-test$/ })).toHaveCount(0);
   await dash(page).getByRole('button', { name: '清除「仅看：持有机器已失联」' }).click();
   await expect(listRows(page)).toHaveCount(25);
   await tab(page, '执行池').click();
@@ -203,7 +204,8 @@ test('仅看：失联 from 运行态势 and 「机器：X」 from 执行池 narr
   await expect(machines.getByRole('row', { name: /^mac-test/ })).toContainText('失联 18 分钟');
   await machines.getByRole('row', { name: /^ci-1/ }).getByRole('button', { name: /张 ›$/ }).click();
   await expect(dash(page).locator('.dash-chip')).toContainText('仅看：机器：ci-1（本页）');
-  await expect(list(page).locator('tbody td[data-label="机器"]')).toHaveText(Array(await listRows(page).count()).fill('ci-1'));
+  await expect(listRows(page)).not.toHaveCount(0);
+  await expect(machineCells(page).filter({ hasNotText: /^ci-1$/ })).toHaveCount(0);
 });
 
 test('执行池 for a member: only the machines that run what they may read, and why', async ({ page }) => {
@@ -344,9 +346,13 @@ test('reads pause while the page is hidden, read at once when it shows, then eve
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => next ? 'hidden' : 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
   }, value);
+  // A read that answered schedules the next one: wait for it to settle (刷新 is disabled while a read runs).
+  const settled = () => expect(dash(page).getByRole('button', { name: '刷新' })).toBeEnabled();
+  await settled();
   const before = overviewReads(requests).length;
   await page.clock.fastForward('00:31');
   await expect.poll(() => overviewReads(requests).length).toBe(before + 1);
+  await settled();
   await hidden(true);
   const quiet = requests.length;
   await page.clock.fastForward('02:00');
@@ -354,6 +360,7 @@ test('reads pause while the page is hidden, read at once when it shows, then eve
   expect(requests.length).toBe(quiet);
   await hidden(false);
   await expect.poll(() => overviewReads(requests).length).toBe(before + 2);
+  await settled();
   await page.clock.fastForward('00:31');
   await expect.poll(() => overviewReads(requests).length).toBe(before + 3);
 });

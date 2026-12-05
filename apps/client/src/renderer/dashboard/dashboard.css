@@ -33,7 +33,7 @@
   font-size: calc(13px * var(--pf-ui-scale, 1));
 }
 .dash-field { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
-.dash-field strong { color: var(--text); font-weight: 500; }
+.dash-field strong { color: var(--text); font-weight: var(--pf-ui-medium, 500); }
 .dash-field select { max-width: 220px; min-height: 30px; }
 .dash-me, .dash-read { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .dash-refresh { margin-inline-start: auto; }
@@ -159,10 +159,10 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-table th, .dash-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
 .dash-table :is(thead th, td[data-label='机器'], td[data-label='已运行'], td[data-label='步骤'], td[data-label^='已排队']) { white-space: nowrap; }
 .dash-table thead th { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; background: var(--sub); }
-.dash-table tbody th { font-weight: 500; }
+.dash-table tbody th { font-weight: var(--pf-ui-medium, 500); }
 .dash-table td small { display: block; }
 .dash-table tr[aria-selected='true'] { background: var(--blue-bg); }
-.dash-table .dash-group th { background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 500; }
+.dash-table .dash-group th { background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .dash-table tbody tr:last-child > * { border-bottom: 0; }
 .dash-row-link { display: inline-flex; gap: 8px; align-items: baseline; padding: 0; border: 0; background: transparent; color: var(--text); text-align: start; }
 .dash-row-link:hover .dash-title { color: var(--blue); text-decoration: underline; }
@@ -182,7 +182,7 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-detail-back { display: none; justify-self: start; }
 .dash-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .dash-detail-head h3 { font-size: calc(16px * var(--pf-ui-scale, 1)); font-weight: 500; }
-.dash-detail h4 { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 500; }
+.dash-detail h4 { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .dash-fields { display: grid; gap: 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-fields div { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 10px; }
 .dash-fields dt { color: var(--muted); }
