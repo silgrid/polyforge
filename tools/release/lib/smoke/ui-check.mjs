@@ -263,7 +263,7 @@ try {
     // dev.22: the 工单 panel without an AIHub · 项目 linked: a neutral empty state, its button opens Settings → AIHub.
     const jobs = page.getByRole('complementary', { name: '工单', exact: true });
     if (!(await jobs.isVisible())) await page.getByRole('button', { name: '工单', exact: true }).click();
-    await jobs.locator('.jobs-note').filter({ hasText: '尚未关联 AIHub 项目' }).waitFor();
+    await jobs.locator('.jobs-note').filter({ hasText: '尚未关联 AIHub · 项目' }).waitFor();
     assert.equal(await jobs.getByRole('alert').count(), 0);
     assert.equal(await jobs.getByText('无法读取', { exact: false }).count(), 0);
     await page.screenshot({ path: join(shots, 'jobs-unconfigured.png') });
@@ -287,7 +287,7 @@ try {
     await page.screenshot({ path: join(shots, 'settings-harness.png') });
     await page.keyboard.press('Escape');
     await settings.waitFor({ state: 'detached' });
-    console.log('PASS 工单 panel: neutral 「尚未关联 AIHub 项目」 leading to Settings → AIHub; Harness: Pi 尚未检测, npm 源 npmmirror in the install line');
+    console.log('PASS 工单 panel: neutral 「尚未关联 AIHub · 项目」 leading to Settings → AIHub; Harness: Pi 尚未检测, npm 源 npmmirror in the install line');
   });
 
   await section('添加工作空间', async () => {
