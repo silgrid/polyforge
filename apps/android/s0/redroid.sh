@@ -6,8 +6,8 @@
 #   s0/redroid.sh status   containers, adb, Headscale nodes
 #   s0/redroid.sh down     remove the containers and the network (PURGE=1 also removes the Redroid /data volume)
 #
-# Env: WORK (default ~/.cache/pf286-s0; certificates, keys and binaries, secrets 0600), HEADSCALE (headscale_0.29.8
-# linux_amd64 binary, sha256 checked), ADB_PORT (default 15555, bound to 127.0.0.1 only), REDROID_IMAGE.
+# Env: WORK (default ~/.cache/pf286-s0; certificates, keys and binaries, secrets 0600), HEADSCALE (required by up: the
+# headscale_0.29.8 linux_amd64 binary, sha256 checked), ADB_PORT (default 15555, bound to 127.0.0.1 only), REDROID_IMAGE.
 # Names: every container starts with pf286-d26-redroid. Nothing else is touched.
 #
 # binder_linux on this kernel is "[permanent]" (no module_exit): it cannot be rmmod'ed; it stays loaded until the host
@@ -15,7 +15,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 WORK=${WORK:-$HOME/.cache/pf286-s0}
-HEADSCALE=${HEADSCALE:-/root/code/aicoding/osp-ws/scratch/tasks/286-bundle-dev-channel/deps/tailscale-e2e/headscale/headscale_0.29.8_linux_amd64}
+HEADSCALE=${HEADSCALE:-}
 HEADSCALE_SHA256=4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b
 ADB_PORT=${ADB_PORT:-15555}
 REDROID_IMAGE=${REDROID_IMAGE:-redroid/redroid:15.0.0_64only-latest@sha256:b51bde9cef80f7bd7581148192f2b2f4d41f23c6344cfe88eceeb8ddd67490ee}
@@ -52,6 +52,7 @@ certs() {
 }
 
 binaries() {
+  : "${HEADSCALE:?set HEADSCALE to the headscale_0.29.8 linux_amd64 binary}"
   echo "$HEADSCALE_SHA256  $HEADSCALE" | sha256sum -c --quiet
   cp "$HEADSCALE" "$WORK/bin/headscale"
   (cd "$here/../tsbridge" && CGO_ENABLED=0 go build -trimpath -o "$WORK/bin/s0-testhost" ./cmd/s0-testhost)

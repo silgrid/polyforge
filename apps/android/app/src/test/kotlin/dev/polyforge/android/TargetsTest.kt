@@ -8,7 +8,7 @@ import org.junit.Test
 
 class TargetsTest {
     @Test fun parsesHttpAndHttpsWithDefaultPorts() {
-        assertEquals(Targets.Target("http", "34.84.200.247", 30080), Targets.parse("http://34.84.200.247:30080/app/"))
+        assertEquals(Targets.Target("http", "203.0.113.10", 30080), Targets.parse("http://203.0.113.10:30080/app/"))
         assertEquals("host.tail1.ts.net:443", Targets.parse("https://Host.tail1.ts.net/app/")!!.hostPort)
         assertEquals("tshost.tse2e.test:80", Targets.parse("http://tshost.tse2e.test/")!!.hostPort)
         assertEquals("[fd7a:115c:a1e0::1]:80", Targets.parse("http://[fd7a:115c:a1e0::1]/")!!.hostPort)
@@ -26,7 +26,7 @@ class TargetsTest {
         assertTrue(Targets.isTailnet(Targets.parse("http://100.64.0.1:80/")!!))
         assertTrue(Targets.isTailnet(Targets.parse("http://100.127.255.1/")!!))
         assertFalse(Targets.isTailnet(Targets.parse("http://100.128.0.1/")!!))
-        assertFalse(Targets.isTailnet(Targets.parse("http://34.84.200.247:30080/")!!))
+        assertFalse(Targets.isTailnet(Targets.parse("http://203.0.113.10:30080/")!!))
         assertTrue(Targets.isTailnet(Targets.parse("http://tshost.tse2e.test/")!!, listOf(".tse2e.test")))
     }
 

@@ -22,7 +22,7 @@ class HostApiTransportTest {
     private fun ok(status: Int, body: JSONObject, vararg headers: Pair<String, String>) = JSONObject().put("status", status).put("body", body.toString())
         .put("headers", JSONObject().apply { headers.forEach { (k, v) -> put(k, JSONArray().put(v)) } })
 
-    private val origin = "https://polyforge.tailaf005a.ts.net"
+    private val origin = "https://polyforge.tail0000.ts.net"
 
     @Test fun requestsGoThroughFetchAndRepliesComeBack() {
         val f = FakeFetch { c ->

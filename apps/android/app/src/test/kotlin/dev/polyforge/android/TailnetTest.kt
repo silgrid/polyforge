@@ -16,15 +16,15 @@ class TailnetTest {
     @After fun reset() { Origins.tailnetSuffix = null }
 
     @Test fun embeddedModeCarriesOnlyTailnetHosts() {
-        assertTrue(Tailnet.carries(E, "https://polyforge.tailaf005a.ts.net"))
+        assertTrue(Tailnet.carries(E, "https://polyforge.tail0000.ts.net"))
         assertTrue(Tailnet.carries(E, "http://100.101.102.103:30080"))
-        assertFalse("direct IP", Tailnet.carries(E, "http://34.84.200.247:30080"))
+        assertFalse("direct IP", Tailnet.carries(E, "http://203.0.113.10:30080"))
         assertFalse("LAN", Tailnet.carries(E, "http://192.168.1.5:30080"))
         assertFalse("headscale name before the suffix is known", Tailnet.carries(E, "http://station.tse2e.test"))
         Origins.tailnetSuffix = "tse2e.test"
         assertTrue("the logged-in tailnet's MagicDNS suffix", Tailnet.carries(E, "http://station.tse2e.test"))
         assertFalse("suffix must match a whole label", Tailnet.carries(E, "http://station.xtse2e.test"))
-        assertFalse("fallback mode: the phone's Tailscale App carries it, not us", Tailnet.carries(P, "https://polyforge.tailaf005a.ts.net"))
+        assertFalse("fallback mode: the phone's Tailscale App carries it, not us", Tailnet.carries(P, "https://polyforge.tail0000.ts.net"))
     }
 
     @Test fun tailnetHostsAreNotCleartext() {
@@ -34,12 +34,12 @@ class TailnetTest {
     }
 
     @Test fun proxyPlanListsOnlyTailnetHostsSorted() {
-        val plan = Tailnet.proxyPlan("127.0.0.1:4711", listOf("http://34.84.200.247:30080", "https://b.tail1.ts.net",
+        val plan = Tailnet.proxyPlan("127.0.0.1:4711", listOf("http://203.0.113.10:30080", "https://b.tail1.ts.net",
             "http://100.64.0.7:30080", "https://a.tail1.ts.net", "https://a.tail1.ts.net"))!!
         assertEquals("127.0.0.1:4711", plan.proxy)
         assertEquals(listOf("100.64.0.7", "a.tail1.ts.net", "b.tail1.ts.net"), plan.hosts)
         assertEquals("100.64.0.7:30080,a.tail1.ts.net:443,b.tail1.ts.net:443", plan.allowlist)
-        assertNull("no tailnet host: no override", Tailnet.proxyPlan("127.0.0.1:4711", listOf("http://34.84.200.247:30080")))
+        assertNull("no tailnet host: no override", Tailnet.proxyPlan("127.0.0.1:4711", listOf("http://203.0.113.10:30080")))
         assertNull("no proxy yet", Tailnet.proxyPlan("", listOf("https://a.tail1.ts.net")))
     }
 

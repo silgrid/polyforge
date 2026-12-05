@@ -187,7 +187,7 @@ class S0Activity : androidx.activity.ComponentActivity() {
         val control = field("Control URL (empty = Tailscale)", cfg.control)
         val tailnet = field("Tailnet http URL (e.g. http://100.x.y.z:30080/app/)", cfg.tailnet)
         val https = field("Tailnet https URL (e.g. https://host.tailnet.ts.net/app/)", cfg.tailnetHttps)
-        val direct = field("Direct http URL (e.g. http://34.84.200.247:30080/app/)", cfg.direct)
+        val direct = field("Direct http URL (e.g. http://203.0.113.10:30080/app/)", cfg.direct)
         val host = field("Node name", cfg.hostname)
         AlertDialog.Builder(this).setTitle("S0 settings").setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Save") { _, _ ->
@@ -477,7 +477,7 @@ class S0Activity : androidx.activity.ComponentActivity() {
         private const val INTRO = """<!doctype html><meta name=viewport content="width=device-width">
 <body style="font:16px sans-serif;padding:12px;line-height:1.5"><h3>Polyforge S0 自检</h3><ol>
 <li><b>Settings</b>：填 Tailnet https 地址（如 <code>https://主机名.xxx.ts.net/app/</code>），可选直连 http 地址
-（如 <code>http://34.84.200.247:30080/app/</code>）。Control URL 留空＝Tailscale 官方。</li>
+（如 <code>http://203.0.113.10:30080/app/</code>）。Control URL 留空＝Tailscale 官方。</li>
 <li><b>Login</b>：在 Custom Tab 里用与主机相同的 Tailscale 账号登录，回到本 App，顶部显示 node=Running。</li>
 <li><b>Self-check</b>：约 1 分钟；完成后点 <b>Copy JSON</b>，把内容贴回给我们。</li>
 <li>把 App 切到后台 &gt; 60 秒再切回，然后再做一次 Self-check（测重启耗时）。</li></ol>

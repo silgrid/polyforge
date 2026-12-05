@@ -140,7 +140,7 @@ test('a new Docker host needs the address port to equal the published port; HTTP
 
 test('a new Docker host\'s address field is the host only: a typed protocol and port split off for their own fields', () => {
   assert.deepEqual(splitHostAddress(' office.example.com '), { host: 'office.example.com' });
-  assert.deepEqual(splitHostAddress('34.84.200.247:9443'), { host: '34.84.200.247', port: '9443' });
+  assert.deepEqual(splitHostAddress('198.51.100.7:9443'), { host: '198.51.100.7', port: '9443' });
   assert.deepEqual(splitHostAddress('HTTP://h.example:8080/'), { scheme: 'http', host: 'h.example', port: '8080' });
   assert.deepEqual(splitHostAddress('https://h.example'), { scheme: 'https', host: 'h.example' });
   assert.deepEqual(splitHostAddress('[2001:db8::1]:9443'), { host: '[2001:db8::1]', port: '9443' });
@@ -153,8 +153,8 @@ test('a new Docker host\'s address field is the host only: a typed protocol and 
 test('a new Docker host\'s address is built from protocol, host and published port, so it always carries that port', () => {
   assert.deepEqual(installAddress('https', 'Office.Example.COM.', 8443),
     { ok: true, origin: 'https://office.example.com:8443', scheme: 'https', host: 'office.example.com', port: 8443 });
-  assert.deepEqual(installAddress('http', '34.84.200.247', 9443),
-    { ok: true, origin: 'http://34.84.200.247:9443', scheme: 'http', host: '34.84.200.247', port: 9443 });
+  assert.deepEqual(installAddress('http', '198.51.100.7', 9443),
+    { ok: true, origin: 'http://198.51.100.7:9443', scheme: 'http', host: '198.51.100.7', port: 9443 });
   assert.deepEqual(installAddress('https', 'h.example', 443), { ok: true, origin: 'https://h.example', scheme: 'https', host: 'h.example', port: 443 });
   assert.equal((installAddress('http', 'h.example', 80) as WorkstationAddress).origin, 'http://h.example');
   // The old address-port mismatch cannot happen.
