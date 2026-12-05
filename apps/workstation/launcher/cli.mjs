@@ -3,7 +3,7 @@
 //   check                                        the channel's version and the base level gate (no supervisor needed)
 //   upgrade <version>                            asks the supervisor; after its switch, polls boot-state's lastOutcome
 //   revert --expect-current <uuid> --to <uuid>   online revert (§I1.18.3 output and exit codes 0/3/5)
-//   aihub status|start|stop | aihub restore <snapshot>
+//   aihub status|start|stop|delete | aihub restore <snapshot> | aihub purge <name>...
 //   tailscale status|start [hostname]|stop|restart
 //   launcher-status
 // One JSON line on stdout; a failure's reason code is the last stderr line.
@@ -13,7 +13,8 @@ import { ask } from './control.mjs';
 import { upgradeAnswer, waitOutcome } from './switch.mjs';
 
 const usage = 'usage: bundle.mjs check | upgrade <version> | revert --expect-current <uuid> --to <uuid> | ' +
-  'aihub status|start|stop | aihub restore <snapshot> | tailscale status|start [hostname]|stop|restart | launcher-status';
+  'aihub status|start|stop|delete | aihub restore <snapshot> | aihub purge <name>... | tailscale status|start [hostname]|stop|restart | ' +
+  'launcher-status';
 
 const print = value => process.stdout.write(`${JSON.stringify(value)}\n`);
 
@@ -70,14 +71,15 @@ async function main(argv) {
     return;
   }
   if (command === 'launcher-status' && args.length === 0) return print(await ask(location, { command: 'launcher', action: 'status' }));
-  // aihub status|start|stop|restore <snapshot> and tailscale status|start [hostname]|stop|restart: one status object
-  // on stdout and exit 0, else the fixed reason code as the last stderr line (aihub-busy prints its
+  // aihub status|start|stop|delete|restore <snapshot>|purge <name>... and tailscale status|start [hostname]|stop|restart:
+  // one status object on stdout and exit 0, else the fixed reason code as the last stderr line (aihub-busy prints its
   // {running, pending} line before it) and exit 1.
-  if (command === 'aihub' && (['status', 'start', 'stop'].includes(args[0]) && args.length === 1 ||
-      args[0] === 'restore' && args.length === 2) ||
+  if (command === 'aihub' && (['status', 'start', 'stop', 'delete'].includes(args[0]) && args.length === 1 ||
+      args[0] === 'restore' && args.length === 2 || args[0] === 'purge' && args.length >= 2 && args.length <= 21) ||
       command === 'tailscale' && (['status', 'start', 'stop', 'restart'].includes(args[0]) && args.length === 1 ||
       args[0] === 'start' && args.length === 2)) {
-    const extra = args[1] === undefined ? {} : command === 'aihub' ? { snapshot: args[1] } : { hostname: args[1] };
+    const extra = args[1] === undefined ? {} : command === 'tailscale' ? { hostname: args[1] }
+      : args[0] === 'purge' ? { names: args.slice(1) } : { snapshot: args[1] };
     let value;
     try { value = await ask(location, { command, action: args[0], ...extra }); }
     catch (error) {

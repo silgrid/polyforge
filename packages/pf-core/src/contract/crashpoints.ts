@@ -37,7 +37,8 @@ export type CrashpointFamily =
   | "queue.replay"
   | "seal.committing"
   | "seal.ended"
-  | "seal.pushed";
+  | "seal.pushed"
+  | "lanes.cache.staged";
 
 export interface CrashpointInfo {
   /** the armed name; <x> marks a computed suffix */
@@ -81,4 +82,6 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "seal.pushed", family: "seal.pushed", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/runtime.go", ts: true },
   { point: "pause.persisted", family: "pause.persisted", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/runtime.go", ts: true },
   { point: "quarantine.between", family: "quarantine.between", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/scene.go", ts: true },
+  // dev.31 REG-HOST (TS only): a public workflow download checked in its temporary directory, before the rename
+  { point: "lanes.cache.staged", family: "lanes.cache.staged", package: "packages/pf-core/src/workflow", file: "packages/pf-core/src/workflow/lanecache.ts", ts: true },
 ];

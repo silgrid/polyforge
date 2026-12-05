@@ -9,7 +9,7 @@
 // real ones; a test may hand in others.
 
 import type { AihubClient } from '@polyforge/pf-core/aihub';
-import type { capsule } from '@polyforge/pf-core';
+import type { capsule, workflow } from '@polyforge/pf-core';
 import type { protocol } from '@polyforge/pf-core/contract';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import {
@@ -94,6 +94,8 @@ export interface JobsCell {
   workflowsDir: string;
   /** Go d.plan(): the Cell's live workspace mapping (null = none) */
   plan(): JobsPlan | null;
+  /** the project's installed public workflows as last read (dev.31 REG-HOST: the lane set's third source; absent = none) */
+  installedLanes?(project: string): workflow.InstalledLane[];
   /** Go d.runCtx: the Cell's run signal — a claim or a resume started by a route outlives the request */
   runSignal(): AbortSignal;
   /** Go d.modes.AdmitSubmit's one refusal: shutting_down is latched */

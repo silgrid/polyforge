@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import type { Row } from '@polyforge/shared';
 import {
-  countText, dashboardTabs, groupPage, itemNumber, later, laterText, rangeText, sinceText, sortPage, spanText, tagged,
+  countText, dashboardTabs, groupPage, itemNumber, later, laterText, rangeText, sinceText, sortPage, spanText, stepOverdue, stepOverdueMinutes,
+  stepStartOf, tagged,
 } from '../src/renderer/dashboard/model.ts';
 import { dashboardPaths } from '../src/renderer/dashboard/reads.ts';
 
@@ -41,6 +42,28 @@ test('a placeholder names the release and the reason, and has no number of its o
   assert.equal(laterText(later.throughput), 'v0.4 M1 起提供 · 现有工单列表按创建时间排序，算不准近 1 小时完成数');
   assert.equal(laterText(later.slots), 'dev.31 起提供 · 总槽位与已用槽位要心跳 live');
   for (const [name, entry] of Object.entries(later)) assert.match(entry.since, /^(dev\.31|v0\.4 M[1-4])$/, name);
+});
+
+test('a placeholder of 只看我的\'s queue is gone: dev.31 counts it (v2 §18-Q2)', { timeout: 10_000 }, () => {
+  assert.equal('mineQueued' in later, false);
+});
+
+test('a current step past 60 minutes is overdue, exactly 60 is not; its start is the heartbeat\'s, else this host\'s job\'s (v2 §18-Q4)', { timeout: 10_000 }, () => {
+  assert.equal(stepOverdueMinutes, 60);
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const local = (startedAt: string) => row('wi_1', { local: { step: 'build', stepStartedAt: startedAt } });
+  assert.equal(stepOverdue(local('2026-12-05T11:00:00Z'), now), false);
+  assert.equal(stepOverdue(local('2026-12-05T10:59:59Z'), now), true);
+  assert.equal(stepOverdue(local('2026-12-05T11:00:00.001Z'), now), false);
+  assert.equal(stepOverdue(local('2026-12-05T10:59:59.999Z'), now), true);
+  // no known step start: never marked, however long the session ran
+  assert.equal(stepOverdue(row('wi_2', { startedAt: '2026-12-05T01:00:00Z' }), now), false);
+  assert.equal(stepOverdue(row('wi_3', { local: { step: 'build' } }), now), false);
+  // the live face wins over this host's own snapshot
+  const live = { step: 'build', round: 1, harness: 'pi', model: 'glm', stepStartedAt: '2026-12-05T10:00:00Z', throttled: false };
+  const both = row('wi_4', { live, local: { step: 'build', stepStartedAt: '2026-12-05T11:30:00Z' } });
+  assert.equal(stepStartOf(both), '2026-12-05T10:00:00Z');
+  assert.equal(stepOverdue(both, now), true);
 });
 
 test('a page of 执行: the longest running first, the longest queued first, within the page', { timeout: 10_000 }, () => {

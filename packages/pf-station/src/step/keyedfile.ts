@@ -8,7 +8,7 @@
 // AIHub key and no machine key).
 
 import * as gostd from '@polyforge/pf-core/gostd';
-import { decode, go, type GoType } from '@polyforge/pf-core/contract';
+import { decode, go, type GoType, type api } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 
@@ -42,6 +42,7 @@ export async function fileKeyed(
   content: string,
   priority: string,
   labels: string[] | null,
+  pin: api.LanePin | null = null,
 ): Promise<string> {
   const bundle = lane;
   if (key !== '') {
@@ -57,7 +58,7 @@ export async function fileKeyed(
     }
     content = content.replace(/\n+$/, '') + '\n\n' + line + '\n';
   }
-  const raw = await c.createWorkItem({ project, goal, content, priority, labels, bundle_name: bundle });
+  const raw = await c.createWorkItem({ project, goal, content, priority, labels, bundle_name: bundle, ...(pin !== null ? { lane_pin: pin } : {}) });
   let wi: { id?: string; slug?: string } = {};
   let err = '<nil>';
   if (raw === null) err = 'unexpected end of JSON input';

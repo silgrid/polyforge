@@ -33,11 +33,18 @@ export async function directory(t, prefix = 'pf-launcher-test-') {
   return root;
 }
 
-/** The launcher's shipped files ({'station/launcher/<name>': [text, mode]}); `broken` replaces supervise.mjs. */
-export async function launcherFiles({ broken } = {}) {
+/**
+ * The dev.30 stage 1 (fixtures/dev30-launcher/: v0.3.0-dev.30's station/launcher/ byte for byte, the dev.31 baseline
+ * 2bc997a4, SHA256SUMS beside it): the release a dev.31 one reverts to (polyforge#286 dev.31, AIHUBREC). Transition
+ * fixture: delete it once dev.30 is outside the rollback window.
+ */
+export const dev30LauncherDir = join(here, 'fixtures', 'dev30-launcher');
+
+/** The launcher's shipped files ({'station/launcher/<name>': [text, mode]}); `broken` replaces supervise.mjs; `dir` another launcher's. */
+export async function launcherFiles({ broken, dir = launcherDir } = {}) {
   const files = {};
-  for (const name of await readdir(launcherDir)) {
-    if (name.endsWith('.mjs') || name.endsWith('.md')) files[`station/launcher/${name}`] = [await readFile(join(launcherDir, name), 'utf8'), 0o100644];
+  for (const name of await readdir(dir)) {
+    if (name.endsWith('.mjs') || name.endsWith('.md')) files[`station/launcher/${name}`] = [await readFile(join(dir, name), 'utf8'), 0o100644];
   }
   if (broken) files['station/launcher/supervise.mjs'] = [broken, 0o100644];
   return files;
@@ -181,12 +188,31 @@ if (args[1] === '--data-dir') {
 } else if (args[1] === 'init') {
   log({ init: args.slice(2).filter(arg => arg.startsWith('--') && arg.includes('=')) });
   mkdirSync(data, { recursive: true });
+  // The store's user (data/user): created with --user-id when given (dev.31), else usr_fixture1; a recorded user with
+  // another id refuses the init (aihub-identity-mismatch), as the real init.
+  const user = existsSync(join(data, 'user')) ? readFileSync(join(data, 'user'), 'utf8').trim() : undefined;
+  const wanted = flag('--user-id');
+  if (user && wanted && user !== wanted) fail('pf aihub init: aihub-identity-mismatch: ' + user + ' is not ' + wanted + ' — nothing was written');
+  if (mode().init === 'fail') fail('pf aihub init: the identity transaction failed');
   if (!existsSync(db)) {
     writeFileSync(db, 'store\n');
     writeFileSync(join(data, 'schema.json'), JSON.stringify({ versions: embedded }));
   }
+  if (!user) writeFileSync(join(data, 'user'), (wanted ?? 'usr_fixture1') + '\n');
+  // committed, the key not yet written: a kill here loses the plaintext (a rerun reissues)
+  hang('init-committed');
   writeFileSync(flag('--key-out'), 'fixture-issued-key-0123456789\n', { mode: 0o600 });
-  process.stdout.write('aihub init: created the user usr_fixture1 (admin) and no project; the key is in ' + flag('--key-out') + ' (0600)\n');
+  process.stdout.write('aihub init: created the user ' + (user ?? wanted ?? 'usr_fixture1') + ' (admin) and no project; the key is in ' + flag('--key-out') + ' (0600)\n');
+} else if (args[1] === 'check') {
+  // dev.31: quick_check of a stopped store; "corrupt" in the database (or fixture check: corrupt) answers 4.
+  log({ quickcheck: 'run' });
+  hang('quick-check');
+  if (!existsSync(db)) fail('pf aihub check: no store at ' + data);
+  if (mode().check === 'slow') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);
+  if (mode().check === 'corrupt' || readFileSync(db, 'utf8').includes('corrupt')) {
+    fail('pf aihub check: aihub-integrity-failed: quick_check of ' + db + ' answered: *** in database main ***', 4);
+  }
+  process.stdout.write('aihub check: ' + db + ' ok (quick_check)\n');
 } else if (args[1] === 'migrate') {
   const check = args.includes('--check');
   log({ migrate: check ? 'check' : 'apply' });
@@ -203,10 +229,15 @@ if (args[1] === '--data-dir') {
   log({ snapshot: basename(flag('--out')) });
   if (readFileSync(db, 'utf8').includes('corrupt')) fail('pf aihub snapshot: aihub-integrity-failed: integrity_check answered "malformed"');
   cpSync(data, flag('--out'), { recursive: true });
-  writeFileSync(join(flag('--out'), 'manifest.json'), '{}');
+  writeFileSync(join(flag('--out'), 'manifest.json'), JSON.stringify({ schema: existsSync(join(data, 'schema.json')) ? versions() : null }));
 } else if (args[1] === 'restore') {
   log({ restore: basename(flag('--from')), aside: basename(flag('--aside')) });
+  hang('restore-precheck');
   if (mode().restore === 'fail') fail('pf aihub restore: aihub-snapshot-invalid: digest mismatch');
+  // dev.31: a snapshot of a schema this pf does not embed is refused before the data dir is touched.
+  const manifest = JSON.parse(readFileSync(join(flag('--from'), 'manifest.json'), 'utf8'));
+  const newer = (manifest.schema ?? []).filter(item => !embedded.includes(item));
+  if (existsSync(data) && newer.length) fail('pf aihub restore: aihub-schema-newer: the snapshot records schema version(s) ' + newer.join(' ') + ' this binary does not embed — nothing changed');
   const staged = data + '.restore';
   if (!existsSync(data) && existsSync(staged)) { renameSync(staged, data); process.exit(0); }
   rmSync(staged, { recursive: true, force: true });
@@ -277,6 +308,11 @@ const engine = createServer(async (req, res) => {
   } else if (req.url === '/profiles/default/verify-key') {
     log({ engine: req.url });
     reply = { profile: 'default', user: 'usr_fixture1' };
+  } else if (req.url === '/aihub/api/v1/me') {
+    // dev.31's 401 probe through the proxy: the default Cell's key (the Host file) against the key init issues.
+    const key = /^api_key = "(.*)"$/m.exec(readFileSync(flag('--config'), 'utf8'))?.[1];
+    log({ engine: req.url, profile: req.headers['x-pf-profile'] ?? null });
+    [code, reply] = key === 'fixture-issued-key-0123456789' ? [200, { id: 'usr_fixture1' }] : [401, { code: 'AUTH-401', detail: 'invalid api key' }];
   } else if (/^\/jobs\/[\w-]+\/resume-paused$/.test(req.url) && req.method === 'POST') {
     // pf resume under the TS engine: the paused record goes on.
     const id = req.url.split('/')[2];
@@ -324,6 +360,16 @@ const log = entry => appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ fr
 const post = (socketPath, path, value) => new Promise((resolve, reject) => request({ socketPath, path, method: 'POST',
   headers: { 'content-type': 'application/json' } }, res => { res.resume(); res.once('end', () => resolve(res.statusCode)); }).once('error', reject).end(JSON.stringify(value)));
 // As service/hub-key.ts: config set server, config set user_id, then the key verified by the station and written.
+// As service/hub-key.ts probeHubKey: GET /api/v1/me through the proxy, the default Cell's key added by the station.
+export async function probeHubKey({ socket }) {
+  const answer = await new Promise(resolve => request({ socketPath: socket, path: '/aihub/api/v1/me', headers: { 'x-pf-profile': 'default' } },
+    res => { let text = ''; res.on('data', chunk => { text += chunk; }).once('end', () => resolve([res.statusCode, text])); }).once('error', () => resolve([0, ''])).end());
+  let code;
+  try { code = JSON.parse(answer[1]).code; } catch { /* Not an envelope. */ }
+  const result = answer[0] === 200 ? 'ok' : /^[A-Z]+-401$/.test(code ?? '') ? 'rejected' : 'unknown';
+  log({ probe: result });
+  return result;
+}
 export async function bindHubKey({ config, socket, server, userId, apiKey }) {
   const read = () => { try { return Object.fromEntries(readFileSync(config, 'utf8').split('\n').map(line => /^(\w+) = "(.*)"$/.exec(line)).filter(Boolean).map(m => [m[1], m[2]])); } catch { return {}; } };
   const write = values => writeFileSync(config, Object.entries(values).map(([key, value]) => key + ' = "' + value + '"\n').join(''));

@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsAihub.tsx, apps/client/src/renderer/settings/aihub-client.ts, apps/client/src/renderer/settings/settings-aihub.css, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/aihub-label.ts, apps/client/src/renderer/settings/projects-client.ts, apps/client/src/shared/bundle-update-reasons.ts, apps/client/src/shared/workspace-wire.ts
+// carries: apps/client/src/renderer/settings/SettingsAihub.tsx, apps/client/src/renderer/settings/aihub-client.ts, apps/client/src/renderer/settings/settings-aihub.css, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/aihub-label.ts, apps/client/src/renderer/settings/projects-client.ts, apps/client/src/shared/bundle-update-reasons.ts, apps/client/src/shared/workspace-wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { scopeChoices } from './scope-picker.ts';
@@ -193,7 +193,7 @@ test('工单执行 without a model source on a host that does not report it: the
 // AHREV (owner D4): when a revert or a failed upgrade brought a snapshot back, the store it replaced went to quarantine
 // (never deleted); the details say so in one line naming the newest one, and say nothing while quarantine is empty.
 const quarantineCells = { cells: [builtinCell(), publicCell], canAddCells: true, canWriteCells: true };
-const quarantineNote = (page: Page) => detail(page).locator('.pf-settings-help').filter({ hasText: '隔离区' });
+const quarantineNote = (page: Page) => detail(page).locator('.pf-aihub-quarantine-text');
 
 test('no line about quarantine while it is empty', async ({ page }, testInfo) => {
   await open(page, { settings: quarantineCells, aihub: { view: running } });
@@ -412,4 +412,130 @@ test('a team AIHub\'s details: 配置文件 a row, 编辑 › to a mapping\'s wo
   await mappings.getByRole('button', { name: '编辑 ›', exact: true }).click();
   await expect(tab(page, '工作空间')).toHaveAttribute('aria-current', 'page');
   await expect(settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('heading', { name: 'work', exact: true })).toBeVisible();
+});
+
+// ---- polyforge#286 dev.31 (OD-AR D-1–D-7): 「危险操作」 — restore from a snapshot, delete, purge; 「知道了」 and the way back
+// from a damaged store. ----
+
+const older = { name: '20261130T080000Z-enable-0.3.0-dev.24', createdAt: '2026-11-30T08:00:00Z', kind: 'enable', to: '0.3.0-dev.24' };
+const danger = (page: Page) => detail(page).getByRole('region', { name: /^危险操作/ });
+const posts = async (page: Page) => (await (await page.request.get('/__fixture/trace')).json() as (Trace[number] & { snapshot?: string; names?: string[] })[])
+  .filter(call => call.pathname === '/api/host/aihub' && call.method === 'POST');
+/** The host's name a dialog asks to type, from its own label (the page names the host it is connected to). */
+async function hostName(dialog: ReturnType<Page['getByRole']>) {
+  const label = await dialog.getByText(/^输入主机名「.+」以确认$/).textContent();
+  return /「(.+)」/.exec(label ?? '')![1];
+}
+
+test('restore from a snapshot: a choice of snapshots, the newest picked; the store it replaced is marked seen', async ({ page }, testInfo) => {
+  await open(page, { settings: quarantineCells, aihub: { view: { ...running, snapshots: [older, ...running.snapshots] } } });
+  await expect(danger(page).getByRole('button')).toHaveText(['从快照恢复…', '删除数据…']);
+  await danger(page).scrollIntoViewIfNeeded();
+  await shoot(page, testInfo, 'danger-zone');
+  await danger(page).getByRole('button', { name: '从快照恢复…' }).click();
+  const dialog = page.getByRole('dialog', { name: '从快照恢复内置 AIHub？' });
+  await expect(dialog.getByRole('listitem')).toHaveText(['当前数据挪进隔离区，不删除。', '快照之后写入的工单、记忆不在恢复后的数据里。',
+    '有工单在跑时会被拒绝，不做更改。']);
+  const choices = dialog.getByRole('radio');
+  await expect(choices).toHaveCount(2);
+  await expect(choices.first()).toBeChecked();
+  // D-3: no name to type for a restore (its data can come back from quarantine).
+  await expect(dialog.getByRole('textbox')).toHaveCount(0);
+  await choices.nth(1).check();
+  await shoot(page, testInfo, 'restore-dialog');
+  await dialog.getByRole('button', { name: '恢复', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(`已从快照恢复；原数据在隔离区（20261205T010203Z-before-${older.name}）。`)).toBeVisible();
+  expect((await posts(page)).map(call => [call.action, call.snapshot])).toEqual([['restore', older.name]]);
+  // Its own restore's aside is seen at once: no quarantine line for it, only the purge row.
+  await expect(quarantineNote(page)).toHaveCount(0);
+  await expect(danger(page).getByRole('button', { name: '清空隔离区…' })).toBeVisible();
+});
+
+test('delete: the red key works only once the host\'s name is typed; the snapshots go too, the hub stays as it was', async ({ page }, testInfo) => {
+  await open(page, { settings: quarantineCells, aihub: { view: running } });
+  await danger(page).getByRole('button', { name: '删除数据…' }).click();
+  const dialog = page.getByRole('dialog', { name: '删除内置 AIHub 的数据？' });
+  await expect(dialog.getByRole('listitem')).toHaveText(['项目、工单、记忆和快照全部移出。', '原数据先挪进隔离区，清理前可找回。',
+    '管理员不变；之后是一个空的 AIHub。']);
+  const remove = dialog.getByRole('button', { name: '删除', exact: true });
+  await expect(remove).toBeDisabled();
+  await expect(remove).toHaveAttribute('data-kind', 'danger');
+  const name = await hostName(dialog);
+  await dialog.getByRole('textbox').fill(`${name}x`);
+  await expect(remove).toBeDisabled();
+  await dialog.getByRole('textbox').fill(name);
+  await expect(remove).toBeEnabled();
+  await shoot(page, testInfo, 'delete-dialog');
+  await remove.click();
+  await expect(page.getByText('已删除内置 AIHub 的数据；原数据在隔离区（20261205T010204Z-deleted）。')).toBeVisible();
+  expect((await posts(page)).map(call => call.action)).toEqual(['delete']);
+  await expect(fact(page, '最近快照')).toHaveText('暂无');
+  await expect(quarantineNote(page)).toHaveCount(0);
+  await expect(danger(page).getByRole('button')).toHaveText(['删除数据…', '清空隔离区…']);
+});
+
+test('a quarantine entry the owner did not make: 「知道了」 hides it for good; 清理 sends the entries listed when it opened', async ({ page }, testInfo) => {
+  const names = ['20261130T080000Z-0.3.0-dev.24-to-0.3.0-dev.25', '20261203T010203Z-before-20261202T000000Z-0.3.0-dev.25-to-0.3.0-dev.26'];
+  await open(page, { settings: quarantineCells, aihub: { view: { ...running, quarantine: [
+    { name: names[0], createdAt: '2026-11-30T08:00:00Z' }, { name: names[1], createdAt: '2026-12-03T01:02:03Z' }],
+    usage: { ...running.usage, quarantineBytes: 2_097_152 } } } });
+  await expect(fact(page, '占用')).toHaveText('数据 3.5 MB · 快照 1 MB · 隔离区 2 MB');
+  await expect(quarantineNote(page)).toContainText(names[1]);
+  await shoot(page, testInfo, 'quarantine-actions');
+  await detail(page).getByRole('note').getByRole('button', { name: '知道了' }).click();
+  await expect(quarantineNote(page)).toHaveCount(0);
+  // Kept by the host (client-state.json): a reload shows it seen still.
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.aihubQuarantineSeen).toBe(names[1]);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await tab(page, 'AIHub').click();
+  await expect(fact(page, '最近快照')).toBeVisible();
+  await expect(quarantineNote(page)).toHaveCount(0);
+
+  await danger(page).getByRole('button', { name: '清空隔离区…' }).click();
+  const dialog = page.getByRole('dialog', { name: '清空隔离区？' });
+  await expect(dialog.getByRole('listitem')).toHaveText(['永久删除 2 份旧数据，约释放 2 MB。', '删除后无法找回。']);
+  const purge = dialog.getByRole('button', { name: '永久删除', exact: true });
+  await expect(purge).toBeDisabled();
+  await dialog.getByRole('textbox').fill(await hostName(dialog));
+  await purge.click();
+  await expect(page.getByText('已清空隔离区（2 份）。')).toBeVisible();
+  expect((await posts(page)).map(call => [call.action, call.names])).toEqual([['purge', names]]);
+  await expect(danger(page).getByRole('button', { name: '清空隔离区…' })).toHaveCount(0);
+});
+
+const damaged = { ...running, state: 'failed', reason: 'aihub-integrity-failed', log: ['pf aihub check: aihub-integrity-failed'] };
+
+test('a store the check found damaged: 从快照恢复… is offered where it says so', async ({ page }, testInfo) => {
+  await open(page, { settings: quarantineCells, aihub: { view: damaged } });
+  const summary = detail(page).getByRole('region', { name: /^概况/ });
+  await expect(summary.getByText(/上次没有正常停止，或数据库未通过完整性检查/)).toBeVisible();
+  await expect(summary.getByRole('button', { name: '从快照恢复…' })).toBeVisible();
+  await shoot(page, testInfo, 'integrity-failed');
+  await summary.getByRole('button', { name: '从快照恢复…' }).click();
+  await expect(page.getByRole('dialog', { name: '从快照恢复内置 AIHub？' })).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+test('a damaged store without a snapshot: 删除数据… is offered, and the host\'s documentation for a rescue', async ({ page }) => {
+  await open(page, { settings: quarantineCells, aihub: { view: { ...damaged, snapshots: [] } } });
+  const bare = detail(page).getByRole('region', { name: /^概况/ });
+  await expect(bare.getByRole('button', { name: '从快照恢复…' })).toHaveCount(0);
+  await expect(bare.getByRole('button', { name: '删除数据…' })).toBeVisible();
+  await expect(bare.getByText('没有快照可用；要先抢救数据，请按主机文档手工处理。')).toBeVisible();
+  await expect(danger(page).getByRole('button')).toHaveText(['删除数据…']);
+});
+
+test('the check after an unclean stop shows while it runs', async ({ page }) => {
+  await open(page, { settings: quarantineCells, aihub: { view: { ...running, state: 'starting', checking: true } } });
+  await expect(detail(page).getByRole('status').filter({ hasText: '上次没有正常停止，正在检查数据库。' })).toBeVisible();
+  await expect(detail(page).getByRole('heading', { name: /^内置 AIHub/ })).toContainText('启动中');
+});
+
+test('a check that outran its bound is a note, not a failure', async ({ page }) => {
+  await open(page, { settings: quarantineCells, aihub: { view: { ...running, notice: 'aihub-check-timeout' } } });
+  await expect(detail(page).getByRole('note').filter({ hasText: '数据库检查超过 10 分钟未完成，已照常启动' })).toBeVisible();
+  await expect(detail(page).getByRole('alert')).toHaveCount(0);
 });

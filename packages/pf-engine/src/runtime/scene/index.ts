@@ -7,12 +7,13 @@
 // The frozen surface (F17, lanes/D29/D1f/interface.md) plus the test seams; the files' other exports are this
 // module's own.
 
-export type { SceneHost } from './host.ts';
+export type { ResolvedLane, SceneHost } from './host.ts';
+export { PinUnreadable, PublicLanes, installsTTLMs, looserKeys, type PublicLanesHub, type PublicLanesOptions } from './publiclanes.ts';
 export {
   dirExists, ensureWorkItemFile, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs, sceneSeams,
   sealReadOnly, writeCapsuleGitignore,
 } from './scene.ts';
-export { RelMaterializeMarker, materializationComplete, stageCheckedLane } from './materialize.ts';
+export { RelMaterializeMarker, materializationComplete, stageCheckedLane, stageLane } from './materialize.ts';
 export { reposSeams } from './repos.ts';
 export { epicChildrenProvider } from './epicchildren.ts';
 export {
