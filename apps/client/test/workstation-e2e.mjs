@@ -706,6 +706,8 @@ async function run() {
     // Workspaces are a settings page of their own (dev.30).
     await bindDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
     await bindDialog.getByRole('navigation', { name: '工作空间列表', exact: true }).getByRole('button', { name: /^project/ }).click();
+    // Its bindings are the workspace's 项目绑定 tab (dev.31 SETLAYOUT).
+    await bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '项目绑定', exact: true }).click();
     const messagesCell = bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'AIHub messages-e2e', exact: true });
     // The Cell's projects are ticked in place: a tick saves.
     const [bound] = await Promise.all([
@@ -1010,7 +1012,9 @@ async function run() {
     // nothing: settings-service.test.ts「a host the Bundle does not run has no update check」).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const stationSettings = page.getByRole('dialog', { name: '设置', exact: true });
-    await stationSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
+    // 此主机 is a page of 主机's list (dev.31 SETLAYOUT: dev.29's layout).
+    await stationSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
+    await stationSettings.getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
     await check(stationSettings).toContainText('源码运行（无主机镜像）');
     await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查 Bundle 更新' }).click();
     const versionPanel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
@@ -1056,7 +1060,10 @@ async function run() {
     assert.deepEqual(addedConnection.models, []);
     const savedPiConnection = authorization.getByRole('region', { name: '连接 测试第三方连接', exact: true });
     await check(savedPiConnection).toBeVisible();
+    // A Harness's tabs (dev.31 SETLAYOUT): 安装与登录 (its authorization), 模型, 默认值.
+    const harnessTab = name => detail.getByRole('tab', { name, exact: true });
     // 选择模型: the host cannot reach this gateway's list, so the model ID is typed by hand and added at once.
+    await harnessTab('模型').click();
     const modelGroup = detail.getByRole('region', { name: '已配置连接 · 测试第三方连接', exact: true });
     await modelGroup.getByRole('button', { name: '选择模型', exact: true }).click();
     const picker = modelGroup.getByRole('group', { name: '测试第三方连接 · 选择模型', exact: true });
@@ -1073,6 +1080,7 @@ async function run() {
     await check(modelGroup.locator('.pf-settings-model-row summary')).toContainText('fixture-third-party');
     console.log('PASS browser adds a Pi connection in place and its first model by hand without returning its API key');
 
+    await harnessTab('安装与登录').click();
     await claudeSettings.click();
     await check(claudeSettings).toHaveAttribute('aria-pressed', 'true');
     await check(savedPiConnection).toHaveCount(0);
@@ -1090,6 +1098,7 @@ async function run() {
     await piSettings.click();
     await check(nativeLogin).toHaveCount(0);
     await check(savedPiConnection).toBeVisible();
+    await harnessTab('默认值').click();
     const defaults = detail.getByRole('region', { name: '默认值', exact: true });
     const defaultModel = defaults.getByRole('combobox', { name: /新会话默认模型/ });
     const defaultEffort = defaults.getByRole('combobox', { name: /新会话默认思考档位/ });
@@ -1323,6 +1332,8 @@ async function run() {
     const pager = dash.locator('.dash-pager');
     const dashSettings = page.getByRole('dialog', { name: '设置', exact: true });
     const dashSettingsAt = dashSettings.getByRole('navigation', { name: '设置分类', exact: true }).locator('[aria-current="page"]');
+    // AIHub's 连接, 项目 and 用户 are the tabs of one page on a desktop (dev.31 SETLAYOUT): 详情, 项目, 用户.
+    const dashSettingsTab = dashSettings.getByRole('tablist', { name: 'AIHub 页签', exact: true }).locator('[aria-selected="true"]');
     // Nothing on the page writes: no operation button, none named for a change, and none of the words a page may not say.
     const expectReadOnly = async () => {
       await check(dash.locator('.dash-loading')).toHaveCount(0);
@@ -1416,10 +1427,12 @@ async function run() {
     await check(projectDetail.getByRole('heading', { name: '最近工单（20）', exact: true })).toBeVisible();
     await expectReadOnly();
     await projectDetail.getByRole('button', { name: '去设置 › 项目', exact: true }).click();
-    await check(dashSettingsAt).toHaveText('项目');
+    await check(dashSettingsAt).toHaveText('AIHub');
+    await check(dashSettingsTab).toHaveText('项目');
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
     await dash.getByRole('button', { name: '管理 AIHub 连接 ›', exact: true }).click();
-    await check(dashSettingsAt).toHaveText('连接');
+    await check(dashSettingsAt).toHaveText('AIHub');
+    await check(dashSettingsTab).toHaveText('详情');
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     // 只看我的 (the AIHub's mine=any): what the key's user filed, was assigned or runs on this station — the claimed work
@@ -1514,7 +1527,8 @@ async function run() {
     // Signing out is 此主机's 「退出此浏览器」, asked first (the station menu lists workstations only).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const signOutSettings = page.getByRole('dialog', { name: '设置', exact: true });
-    await signOutSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
+    await signOutSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
+    await signOutSettings.getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
     await signOutSettings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
     await page.getByRole('dialog', { name: '退出此浏览器？', exact: true }).getByRole('button', { name: '退出', exact: true }).click();
     await check(page.getByRole('heading', { name: '连接主机', exact: true })).toBeVisible();
