@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { fileLinkName, resolveFileLink } from './file-link.ts';
 import type { FileLinkTarget, FileMatch, FileSearchResult, WorkspaceSearchResult } from './file-link.ts';
-import { phoneShell } from './mobile-shell.ts';
 import { useOpenInFiles } from './open-in-files.ts';
 import type { OpenInFilesResult } from './open-in-files.ts';
 import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
@@ -74,11 +73,10 @@ const superseded: OpenInFilesResult = { ok: false, reason: 'no-session', message
 /**
  * A session's file links: `open` for its replies, and the notice its click may leave above the composer — the search under
  * way, the files to choose from, or why nothing opened. A newer click replaces an older one still being resolved. No
- * `open` (paths stay text, as before) outside the App and in the phone apps: neither has a files panel (mobile-shell.ts).
+ * `open` (paths stay text, as before) outside the App, which has no files panel.
  */
 export function useFileLinks(session: { id: string; cwd: string; workspace: string | null }) {
-  const entry = useOpenInFiles();
-  const openInFiles = phoneShell() ? undefined : entry;
+  const openInFiles = useOpenInFiles();
   const [notice, setNotice] = useState<Notice>();
   const serial = useRef(0);
   const search = useRef<AbortController>(undefined);

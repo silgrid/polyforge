@@ -352,7 +352,8 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
-  await settings.getByRole('button', { name: '退出登录', exact: true }).click();
+  await settings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
+  await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
   await expect(page.getByRole('heading', { name: '连接主机' })).toBeVisible();
   // The browser login ends on the host, and the cookie with it.
   expect(await commandTrace(request)).toContainEqual(expect.objectContaining({ method: 'DELETE', pathname: '/api/web-auth' }));

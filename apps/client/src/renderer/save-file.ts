@@ -21,6 +21,9 @@ export type SaveOptions = {
   bridge?: FileBridge;
 };
 
+/** Whether the phone app saves files itself (its saveFile): where a phone app has none, a save would go nowhere. */
+export const appSavesFiles = (bridge: FileBridge | undefined = appBridge()) => typeof bridge?.saveFile === 'function';
+
 /**
  * Saves `source` (a route of this page's host, or bytes) as `name`; `mime` is its type ('' = the host's). Only a phone app's
  * failure comes back as `ok: false` (its sentence in `message`); a cancelled share sheet is code 'cancelled'.

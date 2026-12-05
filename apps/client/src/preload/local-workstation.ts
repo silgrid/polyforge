@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
+import { CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
 import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
 import type { ClientMigration } from '../shared/client-app-bridge.ts';
 import type {
@@ -81,6 +81,18 @@ if (process.isMainFrame) {
       if (!updateListeners.size) ipcRenderer.send(CLIENT_HOST_UPDATE.ready, false);
     };
   };
+  // 「设置…」 (⌘,): the main process sends it to this page while the page has a listener; otherwise the launcher's list.
+  const settingsListeners = new Set<() => void>();
+  ipcRenderer.on(CLIENT_SETTINGS.request, () => { for (const listener of [...settingsListeners]) listener(); });
+  const onSettingsRequest: ClientAppBridge['onSettingsRequest'] = listener => {
+    const entry = () => listener();
+    settingsListeners.add(entry);
+    if (settingsListeners.size === 1) ipcRenderer.send(CLIENT_SETTINGS.ready, true);
+    return () => {
+      if (!settingsListeners.delete(entry)) return;
+      if (!settingsListeners.size) ipcRenderer.send(CLIENT_SETTINGS.ready, false);
+    };
+  };
   // The data migration panel: the main process forwards only B's /api/migrations routes and builds every command.
   const migrationChannel = CLIENT_MIGRATION;
   const migration: ClientMigration = {
@@ -101,6 +113,7 @@ if (process.isMainFrame) {
     workstations,
     remoteInstall,
     onHostUpdateRequest,
+    onSettingsRequest,
     migration,
   };
   contextBridge.exposeInMainWorld('polyforgeClient', client);
