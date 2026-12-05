@@ -142,7 +142,7 @@ class WebStation(E.Station):
                "PF_STATION_STATE": os.path.join(self.dir, "state"), "PF_STATION_WORKSPACE": os.path.join(self.dir, "work"),
                "PF_STATION_WEB": self.web, "PF_STATION_PF": os.path.join(E.WORK, "absent-pf")}
         logf = open(os.path.join(E.OUT, f"station-{self.name}.log"), "a")
-        self.proc = subprocess.Popen(["node", "--disable-warning=ExperimentalWarning", os.path.join(E.V, "workstation/service/src.ts")],
+        self.proc = subprocess.Popen(["node", "--disable-warning=ExperimentalWarning", "--conditions=source", os.path.join(E.V, "workstation/service/src.ts")],
                                      env=env, stdout=logf, stderr=logf, cwd=self.dir, start_new_session=True)
         for _ in range(60):
             try:
