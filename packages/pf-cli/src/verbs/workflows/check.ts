@@ -20,10 +20,11 @@ import {
 } from '@polyforge/pf-core/workflow';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import {
-  compareGo, cwdWorkspace, emitJSON, errText, exists, goAbs, goReadFile, isDir, laneFiles, loadLaneDir, onlyFlags, S, stringFlag, Wrapped,
+  compareGo, cwdWorkspace, emitJSON, exists, goAbs, goReadFile, isDir, laneFiles, loadLaneDir, onlyFlags, S, stringFlag, Wrapped,
   type JudgedLane,
 } from './common.ts';
 import * as simulate from '@polyforge/pf-engine/simulate';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** The one lint profile: a lane written for a workspace (the authoring rules). */
 export const checkProfile = 'authoring';
@@ -221,7 +222,7 @@ class Linter {
       try {
         files = simulate.loadDir(dir);
       } catch (e) {
-        this.add('WFL-163', dir, 0, '', `the scenarios directory is unreadable: ${errText(e)}`);
+        this.add('WFL-163', dir, 0, '', `the scenarios directory is unreadable: ${errorText(e)}`);
         return;
       }
     }
@@ -235,7 +236,7 @@ class Linter {
       try {
         sc = simulate.load(f);
       } catch (e) {
-        this.add('WFL-163', f, 0, '', errText(e));
+        this.add('WFL-163', f, 0, '', errorText(e));
         continue;
       }
       for (const p of simulate.validate(sc, this.lane)) this.add('WFL-163', f, 0, '', p);
@@ -260,7 +261,7 @@ class Linter {
     try {
       catalog = loadFileConfig(hostConfigPath).stepTiers;
     } catch (e) {
-      this.add('WFL-171', this.file, 0, '', `the machine's cli.toml does not load, so no step's model was judged: ${errText(e)}`);
+      this.add('WFL-171', this.file, 0, '', `the machine's cli.toml does not load, so no step's model was judged: ${errorText(e)}`);
       return;
     }
     let cfg: WorkspaceConfig | null = null;
@@ -268,7 +269,7 @@ class Linter {
       try {
         cfg = loadWorkspaceYAML(ws);
       } catch (e) {
-        this.add('WFL-171', this.file, 0, '', `the workspace yaml of ${ws} does not load, so only the Host catalog was read: ${errText(e)}`);
+        this.add('WFL-171', this.file, 0, '', `the workspace yaml of ${ws} does not load, so only the Host catalog was read: ${errorText(e)}`);
         cfg = null;
       }
     }
@@ -445,7 +446,7 @@ export function workflowsCheck(input: WorkflowsCheckInput): CheckReport {
     try {
       l.safety(sl.dir);
     } catch (e) {
-      throw new Wrapped(`the lane ${sl.dir} is unreadable: ${errText(e)}`, e);
+      throw new Wrapped(`the lane ${sl.dir} is unreadable: ${errorText(e)}`, e);
     }
   }
   l.out.sort((a, b) => (a.file !== b.file ? compareGo(a.file, b.file) : a.line !== b.line ? a.line - b.line : compareGo(a.code, b.code)));
@@ -521,11 +522,11 @@ export async function workflowsCheckFor(cli: CliContext, laneDir: string, opts: 
   try {
     sl = await loadLaneDir(cli, dir);
   } catch (e) {
-    throw new Wrapped(`workflows check: ${errText(e)}`, e);
+    throw new Wrapped(`workflows check: ${errorText(e)}`, e);
   }
   try {
     return workflowsCheck({ lane: sl, scenarios, workspace: ws, projects, hostConfigPath: cli.configPath });
   } catch (e) {
-    throw new Wrapped(`workflows check: ${errText(e)}`, e);
+    throw new Wrapped(`workflows check: ${errorText(e)}`, e);
   }
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
 import { durationString } from '@polyforge/pf-core/aihub';
 import type { protocol } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/pf-core/errors';
 import type { driver, observe, runtime } from '../../seams/index.ts';
 import type { Spawner } from '../../spawn/index.ts';
 import type { Defaults, Link } from '../../supervise/index.ts';
@@ -259,7 +259,7 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
     // a returned run writes nothing more — the runtime may hand the capsule to another writer now (a relaunch)
     await stopWrites(drv);
     finishHandle(h, err);
-    if (err !== null) process.stderr.write(`driver: ${wiID}: Run: ${err instanceof Error ? err.message : String(err)}\n`);
+    if (err !== null) process.stderr.write(`driver: ${wiID}: Run: ${errorText(err)}\n`);
   })();
   return h;
 }

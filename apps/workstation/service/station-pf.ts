@@ -196,7 +196,7 @@ const stationScope = AsyncLocalStorage.snapshot();
 function localConfig(): Config {
   return {
     server: defaultServer, apiKey: '', daemonSocket: defaultDaemonSocket(), userID: '', mapping: Plan.empty(), claudeBin: '',
-    daemon: zeroDaemonSettings(), summarize: null, memoryPolicy: null, modelSource: '', stepTiers: null,
+    daemon: zeroDaemonSettings(), memoryPolicy: null, modelSource: '', stepTiers: null,
   };
 }
 

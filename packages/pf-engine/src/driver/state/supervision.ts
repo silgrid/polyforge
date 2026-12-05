@@ -50,6 +50,7 @@ import {
   type TransitionRequest,
 } from './transition.ts';
 import { toolWindowMs, type StepSpec } from './workflow.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // Failure causes recorded on attempts (Attempt.failure_cause): the supervisor verdict causes plus the driver's
 // own exit sub-classes.
@@ -88,9 +89,6 @@ export const DefaultMaxStepFailures = MaxEwrStreak;
 export const NoUsableModelBlockPrefix = 'no usable model: ';
 /** the transient backoff (supervise/failover.ts, the one ladder a step and a task wait by), ms */
 export { TransientBackoffBase, TransientBackoffMax, transientBackoff, transientCause };
-/** the D7 names of the transient backoff */
-export const RateLimitBackoffBase = TransientBackoffBase;
-export const RateLimitBackoffMax = TransientBackoffMax;
 
 /** StepFailure is one failed dispatch handed to the step_failed transition (supervision.go:340). */
 export interface StepFailure {
@@ -227,11 +225,6 @@ export function retryOwed(exec: capsule.Execution | null, now: Date): [waitMs: n
   if (waitNs <= 0n) return [0, ''];
   const owed = waitNs < backoffNs ? waitNs : backoffNs;
   return [Number(owed) / 1_000_000, a.failure_cause ?? ''];
-}
-
-/** Go: rateLimitBackoff — the transient backoff under its D7 name. */
-export function rateLimitBackoff(streak: number): number {
-  return transientBackoff(streak);
 }
 
 /**
@@ -444,6 +437,6 @@ export async function emit(d: DriverCore, kind: string, body: Record<string, unk
   try {
     await d.log.append(d.wi.id, kind, body);
   } catch (e) {
-    process.stderr.write(`driver: ${d.wi.id}: event ${kind} append failed (degraded, state unaffected): ${e instanceof Error ? e.message : String(e)}\n`);
+    process.stderr.write(`driver: ${d.wi.id}: event ${kind} append failed (degraded, state unaffected): ${errorText(e)}\n`);
   }
 }

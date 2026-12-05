@@ -5,15 +5,17 @@
 // once with B's saved key (remote) or the local login (this Mac's host). A route's own 401 (a wrong SSH password)
 // is never sent again: a password is used once. Reads come from any host page, writes only from the shown one.
 // The same process installs and removes B's one-time key on a saved host with the app key (ssh2), saves B's export
-// kit, and moves a package from this Mac's Docker into this Mac's host (migration-pump.ts). Nothing here logs: a
+// kit, installs this Mac's host's kit into an old container of this Mac's Docker, and moves a package from this Mac's
+// Docker into this Mac's host (migration-pump.ts). Nothing here logs: a
 // password and the app key pass through.
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import type { App, BaseWindow, Dialog, IpcMain, IpcMainInvokeEvent, Net, Session } from 'electron';
 import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
 import type {
-  ClientMigration, MigrationFailure, MigrationFailureCode, MigrationRelayResult, MigrationResult, SshTarget, WorkstationFailure,
+  ClientMigration, LocalEngineId, MigrationFailure, MigrationFailureCode, MigrationRelayResult, MigrationResult, SshTarget, WorkstationFailure,
   WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
@@ -21,7 +23,7 @@ import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { shellQuote } from '../shared/workstation-install.ts';
 import { isRecord } from '../shared/wire.ts';
 import { bundledEngine } from './kiri-runtime.ts';
-import { ENGINE_SOCKETS, KIRI_CONTAINER, LocalMigration } from './migration-pump.ts';
+import { CONTAINER_ID, ENGINE_IDS, ENGINE_SOCKETS, KIRI_CONTAINER, LocalMigration } from './migration-pump.ts';
 import type { PumpJobs } from './migration-pump.ts';
 import { AuthNetworkError, authFailure, netCall, netRequest } from './remote-auth.ts';
 import type { AuthRequest } from './remote-auth.ts';
@@ -44,14 +46,14 @@ const jobIdPattern = /^[0-9a-f]{16}$/;
 export const MIGRATION_KEY = /^ssh-ed25519 [A-Za-z0-9+/]+=* pf-migx:([0-9a-f]{16}):[A-Za-z0-9._-]{1,64}$/;
 
 // The relay table (design §1.1): '/api/migrations', '/<id>' or '/<id>/<action>', an optional plain query.
-const relayPath = /^\/api\/migrations(?:\/([0-9a-f]{16})(?:\/(login|containers|packages|start|cancel|retry|import))?)?(?:\?[A-Za-z0-9%._~=&/-]{0,2048})?$/;
+const relayPath = /^\/api\/migrations(?:\/([0-9a-f]{16})(?:\/(login|containers|packages|start|cancel|retry|import|kit))?)?(?:\?[A-Za-z0-9%._~=&/-]{0,2048})?$/;
 const routeMethods: Record<string, readonly string[]> = {
   list: ['GET', 'POST'], job: ['GET', 'DELETE'],
-  login: ['POST'], start: ['POST'], cancel: ['POST'], retry: ['POST'], import: ['POST'],
+  login: ['POST'], start: ['POST'], cancel: ['POST'], retry: ['POST'], import: ['POST'], kit: ['POST'],
   containers: ['GET'], packages: ['GET'],
 };
-/** B logs in over SSH (login) or runs a find with its own 20 s limit (packages). */
-const slowRoutes = new Set(['login', 'packages']);
+/** B logs in over SSH (login), runs a find with its own 20 s limit (packages) or installs the kit over SSH (kit). */
+const slowRoutes = new Set(['login', 'packages', 'kit']);
 
 /** The route of a relayed request and its timeout; undefined for anything outside the table. */
 export function relayRoute(method: unknown, path: unknown): { timeout: number } | undefined {
@@ -112,6 +114,45 @@ t="$f.pf-migx.$$"
 grep -vF " $TAG" "$f" > "$t"; rc=$?
 [ $rc -le 1 ] || { rm -f "$t"; exit 20; }
 cat "$t" > "$f"; rm -f "$t"
+`;
+/**
+ * 「把导出工具装进这个容器」 for 本机 Docker 里的旧容器 (installKit), run in the container with the kit as a plain tar on
+ * stdin. Byte for byte the service's installKitScript (workstation/service migration-scripts.ts, which the target host
+ * runs over its ssh for the other sources); test/migration-main.test.ts pins the two. One copy once the shared package
+ * (SHARED) lands.
+ */
+export const INSTALL_KIT_SCRIPT = `# Installs the export kit (a plain tar on stdin: export-v02/SKILL.md, export-v02/export-v02.mjs) into Pi's and
+# Claude Code's skills directories as export-v02. Each copy is unpacked into a temporary directory beside its
+# target, checked, then renamed over the old export-v02; a failure puts back what was there and leaves no
+# temporary directory. Prints each installed directory. Exits 31 (the tar), 32 (a file missing), 33 (a directory
+# not writable), 34 (a rename).
+umask 022
+p="\${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/skills"
+c="$HOME/.claude/skills"
+n=".export-v02.new.$$"
+trap 'rm -rf "$p/$n" "$c/$n"' EXIT
+mkdir -p "$p" "$c" || exit 33
+set -- "$p"
+[ "$(cd "$p" && pwd -P)" = "$(cd "$c" && pwd -P)" ] || set -- "$p" "$c"
+for d; do mkdir "$d/$n" || exit 33; done
+tar -xf - -C "$p/$n" || { echo '导出工具解不开（容器里要有 tar）' >&2; exit 31; }
+whole() { [ -s "$1/$n/export-v02/SKILL.md" ] && [ -s "$1/$n/export-v02/export-v02.mjs" ]; }
+whole "$p" || { echo '导出工具不完整' >&2; exit 32; }
+if [ $# -gt 1 ]; then cp -R "$p/$n/export-v02" "$c/$n/" && whole "$c" || exit 33; fi
+had() { [ -e "$1" ] || [ -L "$1" ]; }
+swap() {
+  if had "$1/export-v02"; then mv "$1/export-v02" "$1/$n/old" || return 1; fi
+  mv "$1/$n/export-v02" "$1/export-v02" && return 0
+  if had "$1/$n/old"; then mv "$1/$n/old" "$1/export-v02"; fi
+  return 1
+}
+undo() {
+  mv "$1/export-v02" "$1/$n/export-v02" || return 1
+  if had "$1/$n/old"; then mv "$1/$n/old" "$1/export-v02"; fi
+}
+swap "$p" || exit 34
+if [ $# -gt 1 ]; then swap "$c" || { undo "$p"; exit 34; }; fi
+for d; do printf '%s\\n' "$d/export-v02"; done
 `;
 
 const refuse = (): never => { throw new Error(REFUSED); };
@@ -303,6 +344,16 @@ export class Migrations {
     if (!from.shown) return refuse();
     const host = this.target(hostId);
     if ('ok' in host) return host;
+    const kit = await this.fetchKit(host);
+    if (!kit.ok) return kit;
+    const file = await this.deps.save?.(kit.name ?? KIT_NAME);
+    if (!file) return failure('cancelled');
+    await (this.deps.writeFile ?? ((target, bytes) => writeFile(target, bytes)))(file, kit.bytes);
+    return { ok: true, file, sha256: kit.sha256 };
+  }
+
+  /** `host`'s GET /api/migrations/kit (a lost login signed in once), checked against its X-Kit-SHA256; `name` from its Content-Disposition. */
+  private async fetchKit(host: MigrationHost): Promise<MigrationResult<{ bytes: Buffer; sha256: string; name?: string }>> {
     const path = '/api/migrations/kit';
     let answer;
     try {
@@ -327,10 +378,26 @@ export class Migrations {
     const expected = answer.headers['x-kit-sha256'];
     if (expected !== undefined && expected.toLowerCase() !== sha256) return failure('kit-corrupt');
     const named = /filename="([A-Za-z0-9._-]{1,128})"/.exec(answer.headers['content-disposition'] ?? '')?.[1];
-    const file = await this.deps.save?.(named && !named.startsWith('.') ? named : KIT_NAME);
-    if (!file) return failure('cancelled');
-    await (this.deps.writeFile ?? ((target, bytes) => writeFile(target, bytes)))(file, answer.body);
-    return { ok: true, file, sha256 };
+    return { ok: true, bytes: answer.body, sha256, ...(named && !named.startsWith('.') && { name: named }) };
+  }
+
+  /**
+   * 「把导出工具装进这个容器」 for 本机 Docker 里的旧容器: this Mac's host's kit (the only target such a source has), unpacked
+   * to a plain tar, into a running container of `engine` (LocalMigration.installKit).
+   */
+  async installKit(from: MigrationSender, input: unknown): Promise<MigrationResult<{ installed: string[] }>> {
+    if (!from.shown || !isRecord(input)) return refuse();
+    const { engine, container } = input;
+    if (!ENGINE_IDS.includes(engine as LocalEngineId) || typeof container !== 'string' || !CONTAINER_ID.test(container)) return refuse();
+    const local = this.localOrFailure();
+    if (!(local instanceof LocalMigration)) return local;
+    const host = this.target('local');
+    if ('ok' in host) return host;
+    const kit = await this.fetchKit(host);
+    if (!kit.ok) return kit;
+    let tar: Buffer;
+    try { tar = gunzipSync(kit.bytes); } catch { return failure('kit-corrupt'); }
+    return local.installKit(engine as LocalEngineId, container, tar, INSTALL_KIT_SCRIPT);
   }
 
   private localOrFailure(): LocalMigration | MigrationFailure {
@@ -472,6 +539,7 @@ export function registerMigration(reg: MigrationRegistration): Migrations {
     localPackages: (from, input) => core.localPackages(from, input),
     pumpLocal: (from, input) => core.pumpLocal(from, input),
     cancelLocal: (from, jobId) => core.cancelLocal(from, jobId),
+    installKit: (from, input) => core.installKit(from, input),
   };
   for (const [name, task] of Object.entries(handlers)) handle(channel[name as keyof ClientMigration], task);
   return core;

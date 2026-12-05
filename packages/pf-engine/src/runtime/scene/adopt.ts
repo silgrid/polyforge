@@ -18,7 +18,7 @@ import {
   ERROR_CODES, GoRawJSON, decode, go, marshal, marshalIndent, type GoType, type api,
 } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { ContractVersion, WorkflowFile, type Lane } from '@polyforge/pf-core/workflow';
 import {
   TaskCarrierNamespace, TaskWIPNamespace, adoptCommit, commitPush, hasCommit, head, pushStoreRefs, taskRefName,
@@ -28,7 +28,7 @@ import { command } from '../../taskrepo/index.ts';
 import type { runtime } from '../../seams/index.ts';
 import type { JobCore, RuntimeCore } from '../state/index.ts';
 import {
-  byteCompare, cut, errText, fields, goQuote, isNotExist, logf, mkdirAll, nanoStamp36, pathError, readFile, removeAll,
+  byteCompare, cut, fields, goQuote, isNotExist, logf, mkdirAll, nanoStamp36, pathError, readFile, removeAll,
   rename, trimSpace,
 } from './goutil.ts';
 import type { SceneHost } from './host.ts';
@@ -142,7 +142,7 @@ export async function stageAdopt(r: RuntimeCore, host: SceneHost, signal: AbortS
   } catch (e) {
     serr = pathError('stat', bundle, e);
   }
-  if (!regular) throw bad(`the bundle ${bundle} is not a readable file (${serr === null ? '<nil>' : errText(serr)})`);
+  if (!regular) throw bad(`the bundle ${bundle} is not a readable file (${serr === null ? '<nil>' : errorText(serr)})`);
   const root = path.join(r.cfg.dataDir ?? '', adoptDir);
   await mkdirAll(root, 0o700);
   let tmp: string;
@@ -156,13 +156,13 @@ export async function stageAdopt(r: RuntimeCore, host: SceneHost, signal: AbortS
     try {
       await importBundle(signal, bundle, tmp);
     } catch (err) {
-      throw bad(`${bundle} is not an importable capsule bundle: ${errText(err)}`);
+      throw bad(`${bundle} is not an importable capsule bundle: ${errorText(err)}`);
     }
     let meta: adoptMeta;
     try {
       meta = await readAdoptStore(signal, tmp);
     } catch (err) {
-      throw bad(`${bundle}: ${errText(err)}`);
+      throw bad(`${bundle}: ${errorText(err)}`);
     }
     const info = metaInfo(meta, item.id);
     if (item.bundle_name !== null && item.bundle_name !== undefined) info.bound_lane = item.bundle_name;
@@ -193,7 +193,7 @@ export async function stageAdopt(r: RuntimeCore, host: SceneHost, signal: AbortS
           try {
             await adoptSeams.rename(old, dst);
           } catch (rerr) {
-            throw new Error(`adopt into ${item.id}: the new store could not take its place (${errText(err)}) and the old one could not be put back from ${old} (${errText(rerr)})`, { cause: err });
+            throw new Error(`adopt into ${item.id}: the new store could not take its place (${errorText(err)}) and the old one could not be put back from ${old} (${errorText(rerr)})`, { cause: err });
           }
         }
         throw err;
@@ -203,7 +203,7 @@ export async function stageAdopt(r: RuntimeCore, host: SceneHost, signal: AbortS
         try {
           await adoptSeams.remove(old);
         } catch (err) {
-          logf(`runtime: ${item.id}: removing the replaced staged chain ${old} failed (the next daemon start sweeps it): ${errText(err)}`);
+          logf(`runtime: ${item.id}: removing the replaced staged chain ${old} failed (the next daemon start sweeps it): ${errorText(err)}`);
         }
       }
     });
@@ -224,7 +224,7 @@ async function recheckAdoptable(r: RuntimeCore, host: SceneHost, wi: string, lan
   } catch (err) {
     if (host.claimRefused(err)) throw err;
     throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable,
-      `adopt into ${wi}: the work item could not be read at aihub again (nothing staged; retry later): ${errText(err)}`, undefined, { cause: err });
+      `adopt into ${wi}: the work item could not be read at aihub again (nothing staged; retry later): ${errorText(err)}`, undefined, { cause: err });
   }
   if (cur === null || cur === undefined || cur.status !== StatusQueued) {
     const st = cur ? cur.status : 'unknown';
@@ -272,7 +272,7 @@ async function judgeAdoptLane(r: RuntimeCore, host: SceneHost, signal: AbortSign
     err = e;
   }
   if (err === null && lane === null) err = host.bundleNotInstalled(item.project, meta.lane);
-  if (err !== null) throw unfit(errText(err), {});
+  if (err !== null) throw unfit(errorText(err), {});
   const declared = new Set(lane!.steps.map((s) => s.id));
   if (meta.exec !== null) {
     const missing: string[] = [];
@@ -288,7 +288,7 @@ async function judgeAdoptLane(r: RuntimeCore, host: SceneHost, signal: AbortSign
   try {
     sc = await snapshotContract(signal, store, meta);
   } catch (e) {
-    throw new PfError(ERROR_CODES.ErrDaemonBadInput, `adopt into ${item.id} refused: the chain's lane snapshot cannot be read: ${errText(e)}`);
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, `adopt into ${item.id} refused: the chain's lane snapshot cannot be read: ${errorText(e)}`);
   }
   if (sc.kept) {
     throw unfit(`the chain's lane snapshot targets workflow contract ${sc.version}, this daemon runs contract ${ContractVersion}`, { contract: sc.version });
@@ -421,7 +421,7 @@ async function readAdoptStore(signal: AbortSignal | null, store: string): Promis
   try {
     idn = decode(Identity, raw);
   } catch (e) {
-    throw new Error(`the chain's ${CapsuleJSON} is unparsable: ${errText(e)}`);
+    throw new Error(`the chain's ${CapsuleJSON} is unparsable: ${errorText(e)}`);
   }
   if ((idn.bundle_name ?? '') === '') throw new Error(`the chain's ${CapsuleJSON} names no bundle_name (lane)`);
   m.source = idn.work_item_id ?? '';
@@ -433,7 +433,7 @@ async function readAdoptStore(signal: AbortSignal | null, store: string): Promis
     try {
       m.exec = decode(Execution, xraw);
     } catch (e) {
-      throw new Error(`the chain's ${ExecutionJSON} is unparsable: ${errText(e)}`);
+      throw new Error(`the chain's ${ExecutionJSON} is unparsable: ${errorText(e)}`);
     }
   }
   const [refs, rerr] = await storeGit(signal, store, 'for-each-ref', '--format=%(refname)', TaskCarrierNamespace, TaskWIPNamespace);
@@ -467,7 +467,7 @@ export async function adoptStaged(r: RuntimeCore, host: SceneHost, signal: Abort
     meta = await readAdoptStore(signal, store);
   } catch (err) {
     throw new PfError(ERROR_CODES.ErrDaemonInternal,
-      `the staged capsule chain of ${j.wi} (${store}) is unreadable: ${errText(err)} — stage it again with pf submit ${j.wi} --adopt-capsule <bundle>`);
+      `the staged capsule chain of ${j.wi} (${store}) is unreadable: ${errorText(err)} — stage it again with pf submit ${j.wi} --adopt-capsule <bundle>`);
   }
   let cur = '';
   let herr: unknown = null;
@@ -526,7 +526,7 @@ async function finishAdoption(r: RuntimeCore, signal: AbortSignal | null, j: Job
   try {
     await adoptSeams.remove(retired);
   } catch (err) {
-    logf(`runtime: ${j.wi}: removing the retired staged chain ${retired} failed (the next daemon start sweeps it): ${errText(err)}`);
+    logf(`runtime: ${j.wi}: removing the retired staged chain ${retired} failed (the next daemon start sweeps it): ${errorText(err)}`);
   }
   logf(`runtime: ${j.wi}: adopted the exported capsule chain of ${meta.source} at ${meta.head}`);
   r.cfg.eventTap?.(j.wi, 'capsule_adopted', {

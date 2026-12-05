@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs';
 import { join as pathJoin } from 'node:path';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import { atoi, parseBool, parseFloat64 } from '../src/config/go/strconv.ts';
-import { formatDuration, parseDuration } from '../src/config/go/duration.ts';
+import { parseDuration } from '../src/config/go/duration.ts';
+import { formatDuration } from './go-duration-format.ts';
 import { parseURL } from '../src/config/go/url.ts';
 import * as fp from '../src/config/go/filepath.ts';
 import {

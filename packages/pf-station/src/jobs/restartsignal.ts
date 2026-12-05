@@ -4,9 +4,9 @@
 
 import type { protocol } from '@polyforge/pf-core/contract';
 import { formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { EvDaemonRestarted, EvSubmitRejected } from '@polyforge/pf-engine/observe';
-import { errText } from './daemon.ts';
+
 import type { JobsCell } from './deps.ts';
 
 /** The queue entry fields a submit_rejected event carries (Go qEntry's). */
@@ -33,7 +33,7 @@ export async function announceRestart(cell: Pick<JobsCell, 'rt' | 'obs'>): Promi
 export async function recordSubmitRejected(cell: Pick<JobsCell, 'obs'>, e: RejectedEntry, err: unknown): Promise<void> {
   if (cell.obs === null) return;
   const body: Record<string, unknown> = {
-    error: errText(err),
+    error: errorText(err),
     submitted_at: formatRFC3339NanoUTC(BigInt(e.submittedAt.getTime()) * 1_000_000n),
   };
   const ae = asPfError(err);

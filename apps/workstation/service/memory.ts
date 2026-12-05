@@ -4,7 +4,7 @@ import { HttpError, json, record } from './http.ts';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
 import { projectsGet } from '@polyforge/pf-cli/verbs/admin';
 import { checkPlacementProject } from '@polyforge/pf-cli/verbs/file';
-import { memoryJSONWithContent, memoryShow, recall } from '@polyforge/pf-cli/verbs/queue';
+import { memoryJSONWithContent, readMemory, recall } from '@polyforge/pf-cli/verbs/queue';
 import { jsonOf } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
 import type { CliContext } from '@polyforge/pf-cli/kernel';
@@ -127,7 +127,7 @@ export function createMemoryReader(pf: Pf) {
         return { ok: false, reason: 'unavailable' };
       }
       const raw = await read(pinned, 'memory show', async ctx => {
-        const shown = await memoryShow(ctx, { id: id as string });
+        const shown = await readMemory(ctx, id as string);
         return memoryJSONWithContent(shown.meta, shown.body);
       });
       if (!raw || raw.id !== id || raw.project_id !== project.id || typeof raw.content !== 'string') {

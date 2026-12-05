@@ -3,13 +3,13 @@
 // a lane, a step and a definition file may carry, the keys the contract
 // removed (each with its rewrite), the lane properties and the error codes
 // (contract.ts). The loader (load.ts) judges a lane against exactly this;
-// registryDump renders it as the text testdata/contract.v1.golden pins, and
-// laneSchema (schema.ts) renders the lane file's keys as
+// test/workflow/registry-render.ts renders it as the text
+// testdata/contract.v1.golden pins and the lane file's keys as
 // workflows/_schema/workflow-1.schema.json. Frozen at dev.28 (workflow-1):
 // every string here is the Go registry's, byte for byte.
 
 import { Claude, Pi } from './candidate.ts';
-import { ContractVersion, Codes } from './contract.ts';
+import { ContractVersion } from './contract.ts';
 import { sortedStrings } from './gofs.ts';
 
 /** A JSON Schema object (Go's map[string]any; encoded with sorted keys). */
@@ -220,66 +220,3 @@ export const Properties: ReadonlyMap<string, string> = new Map([
   ["resume_reset", "the step id an owner-resumed epic's changed-children marker (runtime-state/epic-resume.json) resets the lane to — required when the lane declares epic and refused without it (WFC-112), and it must name a step of this lane: the runtime writes it into the marker and the driver lands it as one owner-class rewind, charged to no budget; the Go code names no step id (workflow contract ⑥)"],
   ["exclusive", "one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the lane set of the project's workspace and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not wrapped, failed or canceled; nothing else reads it"],
 ]);
-
-/** The shared tree's directory name (workflow.go SharedDir). */
-const SharedDir = '_shared';
-
-/** One closed key set of the contract and its name in the dump. */
-export interface KeySet {
-  readonly name: string;
-  readonly keys: ReadonlyMap<string, KeySpec>;
-}
-
-/** keySets: every closed key set, in the dump's order. */
-export function keySets(): KeySet[] {
-  return [
-    { name: 'lane', keys: laneKeys }, { name: 'defaults', keys: defaultsKeys }, { name: 'step', keys: stepKeys },
-    { name: 'fast_check_proof', keys: fastCheckProofKeys },
-    { name: 'facts_proof', keys: fastCheckProofKeys },
-    { name: 'on_fail', keys: onFailKeys }, { name: 'resources', keys: resourcesKeys }, { name: 'hub', keys: hubKeys },
-    { name: 'budget', keys: budgetKeys }, { name: 'definition', keys: defKeys }, { name: 'skill', keys: skillKeys },
-  ];
-}
-
-/** enumValues: the closed values a key's schema allows (its enum, or its items' enum). */
-export function enumValues(s: JSONSchema | null): string[] {
-  if (s === null) return [];
-  const items = s['items'];
-  if (items !== undefined && typeof items === 'object' && items !== null) s = items as JSONSchema;
-  const vs = s['enum'];
-  return Array.isArray(vs) ? (vs as string[]) : [];
-}
-
-/** RegistryDump: the whole registry as stable text (contract.v1.golden). */
-export function registryDump(): string {
-  let b = `contract ${ContractVersion}\n`;
-  const section = (title: string, keys: ReadonlyMap<string, KeySpec>) => {
-    b += `\n[${title}]\n`;
-    for (const k of sortedStrings(keys.keys())) b += `${k}: ${keys.get(k)!.type}\n`;
-  };
-  for (const ks of keySets()) section(ks.name + ' keys', ks.keys);
-  b += '\n[removed keys]\n';
-  for (const where of sortedStrings(removedKeys.keys())) {
-    const m = removedKeys.get(where)!;
-    for (const k of sortedStrings(m.keys())) b += `${where}.${k}: ${m.get(k)}\n`;
-  }
-  b += '\n[properties]\n';
-  for (const k of sortedStrings(Properties.keys())) b += `${k}: ${Properties.get(k)}\n`;
-  b += '\n[placeholders]\n';
-  b += '{{<var>}}: the step\'s vars (vars, vars_files)\n';
-  b += '{{<param>}}: the step\'s params (params), at the dispatch\'s final value\n';
-  b += '{{<fragment>}}: ' + SharedDir + '/<fragment>.md, inserted verbatim\n';
-  b += '\n[error codes]\n';
-  for (const c of sortedStrings(Codes.keys())) b += `${c}: ${Codes.get(c)}\n`;
-  b += '\n[required]\n';
-  for (const ks of keySets()) {
-    for (const k of sortedStrings(ks.keys.keys())) if (ks.keys.get(k)!.required) b += `${ks.name}.${k}\n`;
-  }
-  b += '\n[values]\n';
-  for (const ks of keySets()) {
-    for (const k of sortedStrings(ks.keys.keys())) {
-      for (const v of enumValues(ks.keys.get(k)!.schema)) b += `${ks.name}.${k}: ${v}\n`;
-    }
-  }
-  return b;
-}

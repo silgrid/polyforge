@@ -15,6 +15,7 @@ import { compileClaudeAgents, publishClaudeAgents, readTypes, typeTiers, typesSn
 import type { TypesListing } from './subagent-types.ts';
 import { isHarness } from './store.ts';
 import type { Harness } from './store.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /**
  * 设置 → Harness → 子代理: the owner's subagent settings, one section per harness (`/api/settings/subagents`).
@@ -264,7 +265,7 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
     const { tiers, effective, claudeEffective, publishAll, types } = await resolveAndPublish(rows, {});
     try {
       publishAll();
-    } catch (error) { process.stderr.write(`Could not publish the subagent settings to ${dataRoot}: ${error instanceof Error ? error.message : String(error)}\n`); }
+    } catch (error) { process.stderr.write(`Could not publish the subagent settings to ${dataRoot}: ${errorText(error)}\n`); }
     return snapshot(rows, tiers, effective, claudeEffective, types);
   }
 
@@ -284,7 +285,7 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
           !claudePublished(dataRoot, rows.claude) && !readTypes(dataRoot).files.length)) return;
         return current();
       }).then(() => {}, error => {
-        process.stderr.write(`Could not refresh the subagent settings: ${error instanceof Error ? error.message : String(error)}\n`);
+        process.stderr.write(`Could not refresh the subagent settings: ${errorText(error)}\n`);
       });
       writing = done;
       return done;
@@ -339,5 +340,3 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
     },
   };
 }
-
-export type SubagentSettings = ReturnType<typeof createSubagentSettings>;

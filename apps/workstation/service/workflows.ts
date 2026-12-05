@@ -1253,5 +1253,3 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     },
   };
 }
-
-export type Workflows = ReturnType<typeof createWorkflows>;

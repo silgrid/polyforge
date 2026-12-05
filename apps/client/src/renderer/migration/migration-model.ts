@@ -121,6 +121,20 @@ export function failureText(error: unknown, at: FailureContext): string {
   }
 }
 
+/**
+ * 「把导出工具装进这个容器」's refusal: a host without the route (dev.29's station answers an unknown path with a bare 404;
+ * every refusal of the route itself names its code), a stopped container, the install script's own failure (it points
+ * to ①'s download); anything else as failureText.
+ */
+export function kitFailureText(error: unknown, at: FailureContext): string {
+  if (error instanceof MigrationError) {
+    if (error.status === 404 && !error.code) return copy.kit.unsupported(at.name);
+    if (error.code === 'container-stopped') return copy.kit.stopped;
+    if (error.code === 'install-failed') return copy.kit.failed(error.message);
+  }
+  return failureText(error, at);
+}
+
 export type HistoryHost = { key: string; name: string };
 export type HistoryRead<H extends HistoryHost> = { host: H; jobs?: MigrationJob[]; error?: string };
 

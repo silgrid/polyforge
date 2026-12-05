@@ -8,7 +8,7 @@
 
 import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaemonSettings, type Config } from '@polyforge/pf-core/config';
 import { envelopeLine } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { CliContext, type Reader } from './context.ts';
 import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, VerbMissingError, type Command, type Verb } from './command.ts';
 import { FlagSet, goQuote, parseCommandArgs, type Writer } from './flag.ts';
@@ -101,7 +101,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
 
   let cfg: Config = {
     server: defaultServer, apiKey: '', daemonSocket: defaultDaemonSocket(), userID: '', mapping: Plan.empty(), claudeBin: '',
-    daemon: zeroDaemonSettings(), summarize: null, memoryPolicy: null, modelSource: '', stepTiers: null,
+    daemon: zeroDaemonSettings(), memoryPolicy: null, modelSource: '', stepTiers: null,
   };
   if (!cmd.noConfigLoad) {
     try {
@@ -189,7 +189,7 @@ export function renderError(cli: Pick<CliContext, 'json' | 'stderr'>, err: unkno
     cli.stderr.write(`pf: ${ae.message}\n`);
     return;
   }
-  cli.stderr.write(`pf: ${err instanceof Error ? err.message : String(err)}\n`);
+  cli.stderr.write(`pf: ${errorText(err)}\n`);
 }
 
 /** cli.go localRepairVerbs: the local verbs that ignore an inherited PF_SERVER/PF_API_KEY with a notice. */
