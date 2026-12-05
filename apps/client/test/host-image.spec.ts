@@ -7,11 +7,11 @@ import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import { imageUpgradeCommand } from '../src/shared/workstation-install.ts';
 
 // The two-layer update (owner 2026-12-03). Settings → 主机 → 此主机 →「镜像版本」 is the image (GET /api/host/image and
-// /api/host/image/check, scripted here), with its own 「检查更新」 and, on a Linux host with a saved SSH target, 「升级镜像」
+// /api/host/image/check, scripted here), with its own 「检查镜像更新」 and, on a Linux host with a saved SSH target, 「升级镜像」
 // through a fake polyforgeClient.remoteInstall image upgrade job (IMGUPD2: the Mac main process owns it, one per host;
-// the fake keeps it in sessionStorage so it outlives a reload as the main process's does); this Mac's own host checks the app (a fake
-// polyforgeLocalWorkstation.checkAppUpdate). The rail's version is the Bundle: a Bundle that needs a newer image says
-// 「需要先更新镜像」 and opens the image row.
+// the fake keeps it in sessionStorage so it outlives a reload as the main process's does); this Mac's own host has no check
+// (owner Q11: the app menu's 「检查更新…」 updates it). The rail's version is the Bundle: a Bundle that needs a newer image
+// says 「需要先更新镜像」 and opens the image row.
 
 type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string };
 type Call = [string, ...unknown[]];
@@ -32,7 +32,7 @@ const latest = (extra: object = {}) => ({ version: '0.3.0-dev.27', release: '0.3
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const versionPanel = (page: Page) => page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
-const card = (page: Page) => settings(page).getByRole('region', { name: '当前主机' });
+const card = (page: Page) => settings(page).getByRole('region', { name: '版本', exact: true });
 const imageGroup = (page: Page) => settings(page).getByRole('group', { name: '镜像版本' });
 const imageValue = (page: Page) => card(page).locator('#pf-settings-host-image');
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __fakeCalls: Call[] }).__fakeCalls);
@@ -167,19 +167,18 @@ async function shoot(page: Page, info: TestInfo, name: string) {
 
 test.use({ viewport: { width: 1280, height: 1000 } });
 
-test('「镜像版本」 replaces 「主机版本」: base.json\'s version and base level, the Bundle beside it; a newer full release alone is no image update', async ({ page }, info) => {
+test('「镜像版本」 replaces 「主机版本」: base.json\'s version and base level, the Bundle beside it; a newer full release alone is no image update @host30', async ({ page }, info) => {
   await fakeApp(page, { rows: [localRow, { ...office, current: false }] });
   const asked = await imageRoutes(page, { image: mImage, host: linux },
     [{ image: mImage, host: linux, latest: latest(), update: { available: false, reasons: [] }, bundle: { latest: '0.3.0-dev.27', requiredBase: 1, blocked: null } }]);
   await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.26' } }));
   await openHost(page);
-  const info2 = card(page).locator('.pf-settings-info').first();
-  await expect(info2.getByRole('term')).toContainText(['连接状态', '镜像版本', 'Bundle 版本']);
-  await expect(info2.getByText('主机版本')).toHaveCount(0);
+  await expect(card(page).locator('.pf-settings-row-label')).toContainText(['镜像版本', 'Bundle 版本']);
+  await expect(card(page).getByText('主机版本')).toHaveCount(0);
   await expect(imageValue(page).locator('code')).toHaveText('0.3.0-dev.26 · base level 1 · 启动器 v1');
-  await expect(info2.locator('dt:text-is("Bundle 版本") + dd').locator('code')).toHaveText('0.3.0-dev.26');
-  // The image's 「检查更新」 is a plain button now (no popover): it checks the image only.
-  const check = imageValue(page).getByRole('button', { name: '检查更新', exact: true });
+  await expect(card(page).locator('.pf-settings-row', { hasText: 'Bundle 版本' }).locator('code')).toHaveText('0.3.0-dev.26');
+  // The image's 「检查镜像更新」 is a plain button (no popover), named apart from the Bundle's (K9): it checks the image only.
+  const check = imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true });
   await expect(check).not.toHaveAttribute('aria-haspopup', 'dialog');
   await check.click();
   await expect(imageGroup(page).getByRole('status')).toHaveText('镜像已是最新（base level 1）');
@@ -199,12 +198,12 @@ test('a legacy dev.22–25 image: 「旧版镜像（…）」, and updating it i
         channelError: { code: 'channel-unavailable', message: '无法连接更新频道，请稍后重试。' } }]);
   await openHost(page);
   await expect(imageValue(page).locator('code')).toHaveText('旧版镜像（0.3.0-dev.25）');
-  await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
   await expect(imageGroup(page).getByRole('status').first()).toHaveText('有新镜像可用（0.3.0-dev.26）');
   await expect(imageGroup(page)).toContainText(copy.reasons.legacy);
   await expect(imageGroup(page).getByRole('button', { name: '升级镜像', exact: true })).toBeVisible();
   await shoot(page, info, 'image-legacy');
-  await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
   await expect(imageGroup(page).getByRole('status').first()).toHaveText('有新镜像可用');
   await expect(imageGroup(page)).toContainText('无法连接更新频道，请稍后重试。');
 });
@@ -220,14 +219,14 @@ test('a higher base level that the newest Bundle requires; a Bundle that waits f
     502, 404,
   ]);
   await openHost(page);
-  const check = imageValue(page).getByRole('button', { name: '检查更新', exact: true });
+  const check = imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true });
   await check.click();
   await expect(imageGroup(page).getByRole('status').first()).toHaveText('有新镜像可用（0.3.0-dev.40）');
   await expect(imageGroup(page)).toContainText('新镜像的基础系统从 base level 1 升到 2。');
   await expect(imageGroup(page)).toContainText('Bundle 0.3.0-dev.40 需要 base level 2 的镜像。');
   await check.click();
   await expect(imageGroup(page).getByRole('status').first()).toHaveText('镜像已是最新（base level 1）');
-  await expect(imageGroup(page)).toContainText('Bundle 0.3.0-dev.40 需要 base level 2 的镜像，新镜像尚未发布，请稍后再检查。');
+  await expect(imageGroup(page)).toContainText(copy.bundleWaits('0.3.0-dev.40', 2));
   await check.click();
   await expect(imageGroup(page)).toContainText('新镜像带有新版启动器（stage 0 从 v1 升到 v2）。');
   await expect(imageGroup(page)).toContainText(copy.reasons.security);
@@ -244,19 +243,21 @@ async function reopenHost(page: Page) {
 }
 const steps = (page: Page) => imageGroup(page).getByRole('status', { name: '正在升级镜像…' });
 
-test('one-click 「升级镜像」 over SSH: the confirmation says what stays, the steps follow the installer, then the page offers a reload', async ({ page }, info) => {
+test('one-click 「升级镜像」 over SSH: the confirmation says what stays, the steps follow the installer, then the page offers a reload @host30', async ({ page }, info) => {
   await fakeApp(page, { rows: [office], targets: { [office.id]: target } });
   await imageRoutes(page, { image: legacy, host: linux },
     [{ image: legacy, host: linux, latest: latest(), update: { available: true, reasons: ['legacy'] }, bundle: null }]);
   await openHost(page);
-  await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
   await imageGroup(page).getByRole('button', { name: '升级镜像', exact: true }).click();
   const ask = page.getByRole('alertdialog').or(page.getByRole('dialog', { name: '升级主机镜像？' }));
   await expect(ask).toBeVisible();
-  for (const line of copy.confirmBody('0.3.0-dev.27')) await expect(ask).toContainText(line);
-  // Said once: what survives (the data directory) and what does not (apt installs in the container).
-  await expect(ask).toContainText('已安装的 Bundle 版本');
+  // Three short points (what goes, whether it comes back); the steps and what stays under 「了解更多」.
+  for (const line of copy.confirmBody) await expect(ask).toContainText(line);
   await expect(ask).toContainText('apt');
+  await ask.getByText('了解更多', { exact: true }).click();
+  await expect(ask).toContainText('已装的 Bundle');
+  await expect(ask).toContainText('0.3.0-dev.27');
   await shoot(page, info, 'image-upgrade-confirm');
   // Cancel runs nothing.
   await ask.getByRole('button', { name: '取消', exact: true }).click();
@@ -289,7 +290,7 @@ test('closing Settings keeps the upgrade: reopening shows its live progress, the
   await imageRoutes(page, { image: legacy, host: linux },
     [{ image: legacy, host: linux, latest: latest(), update: { available: true, reasons: ['legacy'] }, bundle: null }]);
   await openHost(page);
-  await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
   await imageGroup(page).getByRole('button', { name: '升级镜像', exact: true }).click();
   await page.getByRole('button', { name: '升级镜像', exact: true }).last().click();
   await jobChange(page, { phase: 'download', version: '0.3.0-dev.27' });
@@ -339,7 +340,7 @@ test('a second 「升级镜像」 while the host\'s job runs (started from anoth
   await imageRoutes(page, { image: mImage, host: linux },
     [{ image: mImage, host: linux, latest: latest({ level: 2 }), update: { available: true, reasons: ['base-level'] }, bundle: null }]);
   await openHost(page);
-  await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
   await expect(imageGroup(page).getByRole('button', { name: '升级镜像', exact: true })).toBeVisible();
   // Another window started the job; this page's notice of it was missed (written behind the bridge's back).
   await page.evaluate(() => sessionStorage.setItem('fake-image-jobs', JSON.stringify({
@@ -356,13 +357,13 @@ test('a second 「升级镜像」 while the host\'s job runs (started from anoth
   await expect(imageGroup(page)).not.toContainText(copy.attached);
 });
 
-test('「升级镜像」 that rolled back (exit 10) or failed: why, with the installer\'s lines to copy; the host stays usable', async ({ page, context }, info) => {
+test('「升级镜像」 that rolled back (exit 10) or failed: why, with the installer\'s lines to copy; the host stays usable @host30', async ({ page, context }, info) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await fakeApp(page, { rows: [office], targets: { [office.id]: target } });
   await imageRoutes(page, { image: mImage, host: linux },
     [{ image: mImage, host: linux, latest: latest({ level: 2 }), update: { available: true, reasons: ['base-level'] }, bundle: null }]);
   await openHost(page);
-  await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
   const run = async () => {
     const before = (await named(page, 'launch')).length;
     await imageGroup(page).getByRole('button', { name: '升级镜像', exact: true }).click();
@@ -374,8 +375,10 @@ test('「升级镜像」 that rolled back (exit 10) or failed: why, with the ins
   const detail = 'The host did not become healthy on the new image (health-timeout); going back to the previous image 0123456789ab...\n' +
     'install-workstation: the new host image abcdef012345 did not start (health-timeout); the host runs the previous image 0123456789ab again.';
   await jobChange(page, { result: { ok: false, code: 'rolled-back', message: '…', detail }, finished: Date.now() });
-  await expect(imageGroup(page).getByRole('alert')).toHaveText(copy.rolledBack);
-  await imageGroup(page).getByRole('button', { name: '复制详情', exact: true }).click();
+  await expect(imageGroup(page).getByRole('alert').locator('p')).toHaveText(copy.rolledBack);
+  // The installer's lines under 「详情」, with 「复制」 (C5: one way for a failure's detail).
+  await imageGroup(page).getByRole('alert').getByText('详情', { exact: true }).click();
+  await imageGroup(page).getByRole('button', { name: '复制', exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${copy.rolledBack}\n${detail}`);
   await shoot(page, info, 'image-upgrade-rolled-back');
   // Retry after a failure: the button is there again, and the new job replaces the outcome.
@@ -384,7 +387,8 @@ test('「升级镜像」 that rolled back (exit 10) or failed: why, with the ins
   await jobChange(page, { result: { ok: false, code: 'install-failed',
     message: '下载镜像失败，请检查服务器能否访问 dl.polyforge.silgrid.ai（需要代理时设置 https_proxy）。重试会接着已下载的部分继续。', detail: 'install-workstation: downloading the host image failed (http-403)' }, finished: Date.now() });
   await expect(imageGroup(page).getByRole('alert')).toContainText('下载镜像失败');
-  await imageGroup(page).getByRole('button', { name: '复制详情', exact: true }).click();
+  await imageGroup(page).getByRole('alert').getByText('详情', { exact: true }).click();
+  await imageGroup(page).getByRole('button', { name: '复制', exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('http-403');
   // A start the main process refuses before any job (the SSH target gone) says why.
   await imageGroup(page).getByRole('button', { name: copy.dismiss, exact: true }).click();
@@ -402,7 +406,7 @@ test('without an SSH target (a host added by hand), an app without image upgrade
     if (setup) await fakeApp(page, setup);
     await imageRoutes(page, { image: mImage, host: linux }, [result]);
     await openHost(page);
-    await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
+    await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
     await expect(imageGroup(page).getByRole('button', { name: '升级镜像', exact: true })).toHaveCount(0);
     await expect(imageGroup(page).getByLabel(copy.manualTitle)).toHaveText(command);
     await imageGroup(page).getByRole('button', { name: '复制命令', exact: true }).click();
@@ -412,31 +416,26 @@ test('without an SSH target (a host added by hand), an app without image upgrade
   // The host did not say where its data is: a placeholder, and the hint says to replace it.
   await imageRoutes(page, { image: mImage, host: { platform: 'linux', dataDir: null } }, [{ ...result, host: { platform: 'linux', dataDir: null } }]);
   await openHost(page);
-  await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
   await expect(imageGroup(page).getByLabel(copy.manualTitle)).toContainText("--data-dir '<安装时的数据目录>'");
   await expect(imageGroup(page)).toContainText(copy.manualPlaceholder);
 });
 
-test('this Mac\'s own host: 「检查更新」 is the app\'s update check (the menu\'s), and says its outcome', async ({ page }, info) => {
+test('this Mac\'s own host: no image check of its own; the row says the app menu\'s 「检查更新…」 updates it @host30', async ({ page }, info) => {
   await fakeApp(page, { rows: [localRow], local: { checkAppUpdate: true } });
   const asked = await imageRoutes(page, { image: { ...mImage, platform: 'linux/arm64' }, host: { platform: 'mac', dataDir: null } });
   await openHost(page);
   await expect(imageValue(page).locator('code')).toHaveText('0.3.0-dev.26 · base level 1 · 启动器 v1');
-  await expect(imageGroup(page)).toContainText(copy.macApp);
-  await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
-  await expect(imageGroup(page).getByRole('status')).toHaveText('Polyforge 已是最新版本（0.3.0-dev.26）');
-  await setResults(page, { checkAppUpdate: [{ status: 'offered', current: '0.3.0-dev.26', version: '0.3.0-dev.27' }, { status: 'failed' }] });
-  await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
-  await expect(imageGroup(page).getByRole('status')).toHaveText('已提示安装新版 Polyforge 0.3.0-dev.27');
-  await imageValue(page).getByRole('button', { name: '检查更新', exact: true }).click();
-  await expect(imageGroup(page).getByRole('status')).toHaveText('无法检查 Polyforge 更新。请检查网络后重试。');
-  expect((await named(page, 'checkAppUpdate')).length).toBe(3);
+  // Owner Q11: the image ships in the app, so only the app menu updates it; the row has no button.
+  await expect(imageValue(page).getByRole('button')).toHaveCount(0);
+  await expect(card(page).locator('.pf-settings-row', { hasText: '镜像版本' })).toContainText(copy.macApp);
+  expect(await named(page, 'checkAppUpdate')).toEqual([]);
   // The image check of the host is not asked: on this Mac the app carries the image.
   expect(asked.map(url => new URL(url).pathname)).toEqual(['/api/host/image']);
   await shoot(page, info, 'image-mac');
 });
 
-test('the rail\'s version is the Bundle: 「更新」 when it fits; 「需要先更新镜像」 opens Settings → 主机 at 「镜像版本」', async ({ page }, info) => {
+test('the rail\'s version is the Bundle: 「更新」 when it fits; 「需要先更新镜像」 opens Settings → 主机 at 「镜像版本」 @host30', async ({ page }, info) => {
   await fakeApp(page, { rows: [office] });
   await imageRoutes(page, { image: mImage, host: linux });
   await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.26' } }));
@@ -448,19 +447,19 @@ test('the rail\'s version is the Bundle: 「更新」 when it fits; 「需要先
   const trigger = rail(page).getByRole('button', { name: 'Bundle 版本 0.3.0-dev.26', exact: true });
   await trigger.click();
   await expect(versionPanel(page).getByRole('status')).toHaveText('可更新到 0.3.0-dev.27');
-  await expect(versionPanel(page).getByRole('button', { name: '更新', exact: true })).toBeVisible();
+  await expect(versionPanel(page).getByRole('button', { name: '更新到 0.3.0-dev.27', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.route('**/api/settings/components', route => route.fulfill({ json: {
     kind: 'bundle', current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
     blockedMessage: '0.3.0-dev.40 需要 base level 2 的主机镜像，请先在 设置 → 常规 → 主机 →「镜像版本」更新镜像。' } }));
   await trigger.click();
   await expect(versionPanel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.40，需要先更新镜像');
-  await expect(versionPanel(page).getByRole('note')).toHaveText('它需要 base level 2 的主机镜像，Bundle 更新带不来；请先在 设置 → 主机 更新镜像。');
-  await expect(versionPanel(page).getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
+  await expect(versionPanel(page).getByRole('note')).toHaveText('需 base level 2 的镜像：先在「镜像版本」更新。');
+  await expect(versionPanel(page).getByRole('button', { name: /^更新/ })).toHaveCount(0);
   await shoot(page, info, 'bundle-needs-image');
   await versionPanel(page).getByRole('button', { name: '前往镜像设置', exact: true }).click();
   await expect(settings(page)).toBeVisible();
-  await expect(settings(page).getByRole('heading', { name: '主机', exact: true })).toBeVisible();
-  await expect(imageValue(page).getByRole('button', { name: '检查更新', exact: true })).toBeFocused();
+  await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-head h2')).toHaveText('此主机已连接');
+  await expect(imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true })).toBeFocused();
   await expect(imageValue(page)).toBeInViewport();
 });

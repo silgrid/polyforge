@@ -9,7 +9,8 @@ import { SettingsPolyforge } from './SettingsPolyforge.tsx';
 import { SettingsRemote } from './SettingsRemote.tsx';
 import { SettingsSubagentsPage } from './SettingsSubagents.tsx';
 import { SettingsTiers } from './SettingsTiers.tsx';
-import { SettingsWorkstations } from './SettingsWorkstations.tsx';
+import { SettingsSavedHosts, SettingsWorkstations } from './SettingsWorkstations.tsx';
+import { workstationsBridge } from '../client-workstations.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import type { IconName, PageNotice } from './ui.tsx';
 
@@ -63,7 +64,10 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   ] },
   { id: 'host', title: '主机', pages: [
     { id: 'workstation', label: '此主机', icon: 'computer', read: props => props.polyforgeSettingsRead,
-      render: ({ props, target }) => <SettingsWorkstations props={props} target={target} /> },
+      render: ({ props, target, navigate }) => <SettingsWorkstations props={props} target={target} navigate={navigate} /> },
+    // The Mac app's saved hosts (owner Q3): a list kept on this Mac, so only where its host bridge is.
+    { id: 'hosts', label: '这台 Mac 保存的主机', icon: 'grid', shown: () => Boolean(workstationsBridge()),
+      render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },
     { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub enabled={connected(props)} /> },
     { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote enabled={connected(props)}
       onOpenPairing={() => navigate('devices', { focus: 'pair' })} /> },

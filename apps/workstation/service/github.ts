@@ -481,7 +481,7 @@ export function createGitHub({ state, workspace, stationIssue, home = homedir(),
           // line is the cause (its last one is the hint).
           const keptLocal = input.revoke !== false && /--no-revoke/.test(`${ran.stdout}${ran.stderr}`);
           const cause = cleanOutput(`${ran.stdout}\n${ran.stderr}`, home).split('\n')[0]?.slice(0, 240).replace(/[.。]+$/, '');
-          throw new HttpError(502, keptLocal ? `退出登录失败：GitHub 没能吊销这个令牌${cause ? `（${cause}）` : ''}，本机登录已保留。`
+          throw new HttpError(502, keptLocal ? `退出登录失败：GitHub 没能吊销这个令牌${cause ? `（${cause}）` : ''}，此主机上的登录已保留。`
             : `退出登录失败：${reason}。`, { detail, ...(keptLocal && { localOnly: true }) });
         }
       });

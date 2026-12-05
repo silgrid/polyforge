@@ -726,7 +726,8 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
         {commandBox}
         <div className="workstation-dialog-actions">
           <Button size="small" disabled={busy} onClick={test}>{pending === 'test' ? copy.pending : copy.test}</Button>
-          <Button size="small" kind="primary" disabled={busy} onClick={add}>{pending === 'save' ? copy.pending : copy.add}</Button>
+          {/* Secondary: the footer's 「登录并检查」 leads this step (K21). */}
+          <Button size="small" disabled={busy} onClick={add}>{pending === 'save' ? copy.pending : copy.add}</Button>
         </div>
       </div>
     </details>

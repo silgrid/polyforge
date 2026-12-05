@@ -13,12 +13,13 @@ import './settings-version.css';
 
 // The Bundle layer of the two-layer update (owner 2026-12-03): the rail's version is the Bundle, checked and updated in
 // the container (host-update.ts), no container swap. A newer Bundle that needs a newer base image says 「需要先更新镜像」
-// and opens Settings → 主机 →「镜像版本」, the image layer. The Mac app checks and installs itself from its menu.
+// and opens 设置 › 主机 › 此主机 ›「镜像版本」, the image layer. The Mac app checks and installs itself from its menu.
+// 「更新到 X」 names the version and asks first (K6): the update restarts the host's service.
 type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> & {
   loading: boolean;
   onCheck?: (signal: AbortSignal) => Promise<SettingsComponentsCheck>;
   /**
-   * Another trigger than the 「检查更新」 button (the rail's brand): its class, accessible name and content. The
+   * Another trigger than the 「检查 Bundle 更新」 button (the rail's brand): its class, accessible name and content. The
    * popover then opens left-aligned under it.
    */
   trigger?: { className: string; label: string; children: ReactNode };
@@ -28,7 +29,7 @@ type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> &
    */
   fromMenu?: boolean;
   /**
-   * 「需要先更新镜像」's button: opens Settings → 常规 → 主机 at 「镜像版本」 (the image layer, owner 2026-12-03). Without
+   * 「需要先更新镜像」's button: opens 设置 › 主机 › 此主机 at 「镜像版本」 (the image layer, owner 2026-12-03). Without
    * it the popover only says so.
    */
   onOpenImage?: () => void;
@@ -51,7 +52,8 @@ type HostUpdateControl = {
 const controls = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
 /**
- * Settings → 主机's 「检查更新」 and the rail's brand: opens the version popover under the button and checks at once.
+ * 此主机's 「检查 Bundle 更新」 (K9: named apart from the image's check) and the rail's brand: opens the version popover
+ * under the button and checks at once.
  * Esc, the button, a click outside, focus moving elsewhere or the window losing focus closes it; focus goes back to the
  * button unless another control took it.
  */
@@ -155,7 +157,7 @@ export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: 
     {custom
       ? <button ref={trigger} type="button" className={custom.className} aria-label={custom.label} popoverTarget={id}
         aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>{custom.children}</button>
-      : <Button ref={trigger} size="small" popoverTarget={id} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>检查更新</Button>}
+      : <Button ref={trigger} size="small" popoverTarget={id} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>检查 Bundle 更新</Button>}
     {/* Focusable itself, so a click on its text keeps focus inside it rather than on a focusable ancestor outside. */}
     <div ref={popup} id={id} className="pf-version" popover="auto" role="dialog" aria-labelledby={`${id}-title`} tabIndex={-1}
       onBeforeToggle={event => {
@@ -180,6 +182,8 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   titleId: string; hostUpdate: HostUpdateControl;
 }) {
   const action = useSettingsAction();
+  // 「更新到 X」 asked about, until 取消 or the update starts.
+  const [asking, setAsking] = useState(false);
   const request = useRef<AbortController>(null);
   const checked = useRef(false);
   const [report, setReport] = useState<SettingsComponentsCheck>();
@@ -249,15 +253,18 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
       {channel && 'blocked' in channel && !update.pending && channel.message && <p className="pf-version-blocked" role="note">{channel.message}</p>}
       {channel && 'blocked' in channel && channel.image && !update.pending && <>
         <p className="pf-version-blocked" role="note">{channel.image.level
-          ? `它需要 base level ${channel.image.level} 的主机镜像，Bundle 更新带不来；请先在 设置 → 主机 更新镜像。`
-          : '它需要更新的主机镜像，Bundle 更新带不来；请先在 设置 → 主机 更新镜像。'}</p>
+          ? `需 base level ${channel.image.level} 的镜像：先在「镜像版本」更新。` : '需更新的镜像：先在「镜像版本」更新。'}</p>
         {onOpenImage && <Button kind="primary" size="small" onClick={onOpenImage}>前往镜像设置</Button>}
       </>}
       {updateTo && (update.terminals ? <div className="pf-version-confirm">
         <p role="alert">有 {update.terminals} 个终端在运行，更新会关闭它们。</p>
         <Button size="small" onClick={update.cancel}>取消</Button>
         <Button kind="danger" size="small" disabled={update.pending} onClick={update.confirm}>关闭终端并更新</Button>
-      </div> : <Button kind="primary" size="small" disabled={update.pending} onClick={() => update.run(updateTo)}>更新</Button>)}
+      </div> : asking && !update.pending ? <div className="pf-version-confirm">
+        <p role="alert">更新会重启主机服务，页面会重新连接。</p>
+        <Button size="small" onClick={() => setAsking(false)}>取消</Button>
+        <Button kind="danger" size="small" onClick={() => { setAsking(false); update.run(updateTo); }}>确认更新</Button>
+      </div> : <Button kind="primary" size="small" disabled={update.pending} onClick={() => setAsking(true)}>更新到 {updateTo}</Button>)}
     </div>
     <a className="pf-version-releases" href={releasesUrl} target="_blank" rel="noopener noreferrer"><GitHubMark />查看发布</a>
     <details className="pf-version-rollback">
