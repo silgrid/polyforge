@@ -154,8 +154,8 @@ export function ReadState({ loading, error, detail, onRetry, what = '' }: {
   </div>;
 }
 
-/** One notice atop a page; `tone` error reads red. */
-export type PageNotice = { id: string; tone?: 'error' | 'note'; content: ReactNode };
+/** One notice atop a page; `tone` error reads red and is announced (`role`, alert for an error, else note). */
+export type PageNotice = { id: string; tone?: 'error' | 'note'; role?: 'alert' | 'note' | 'status'; content: ReactNode };
 
 /**
  * The page's one notice place (rule 7): the first notice shows, the rest fold into 「另有 N 条」. Notices that are
@@ -167,7 +167,7 @@ export function PageNotices({ notices }: { notices: readonly (PageNotice | false
   if (!shown.length) return null;
   const [first, ...rest] = shown;
   const notice = (item: PageNotice) => <div key={item.id} className="pf-settings-notice" data-tone={item.tone}
-    role={item.tone === 'error' ? 'alert' : 'note'}>{item.content}</div>;
+    role={item.role ?? (item.tone === 'error' ? 'alert' : 'note')}>{item.content}</div>;
   return <div className="pf-settings-notices">
     {notice(first)}
     {rest.length > 0 && (open ? rest.map(notice) : <button type="button" className="pf-settings-more" onClick={() => setOpen(true)}>

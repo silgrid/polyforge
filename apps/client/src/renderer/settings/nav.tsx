@@ -65,7 +65,8 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     { id: 'workstation', label: '此主机', icon: 'computer', read: props => props.polyforgeSettingsRead,
       render: ({ props, target }) => <SettingsWorkstations props={props} target={target} /> },
     { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub enabled={connected(props)} /> },
-    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props }) => <SettingsRemote enabled={connected(props)} /> },
+    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote enabled={connected(props)}
+      onOpenPairing={() => navigate('devices', { focus: 'pair' })} /> },
     { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices enabled={connected(props)} /> },
     { id: 'environment', label: '开发环境', icon: 'code', render: ({ props }) => <SettingsEnvironment enabled={connected(props)} /> },
   ] },

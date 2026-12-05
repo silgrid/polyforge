@@ -83,13 +83,15 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
       const found = root.querySelector('.pf-settings-page:not([hidden])')?.querySelector<HTMLElement>(selector);
       if (!found) return false;
       found.scrollIntoView({ block: 'center' });
-      if (focus) (found.matches('input, textarea, select') ? found : found.querySelector<HTMLElement>('input, textarea, select, button'))
-        ?.focus({ preventScroll: true });
+      // The element itself when it takes the focus (a field, a button, one given a tabindex), else the first field in it.
+      if (focus) (found.matches('input, textarea, select, button, [tabindex]') ? found
+        : found.querySelector<HTMLElement>('input, textarea, select, button'))?.focus({ preventScroll: true });
       return true;
     };
     if (reach()) return;
     const watch = new MutationObserver(() => { if (reach()) watch.disconnect(); });
-    watch.observe(root, { childList: true, subtree: true });
+    // A page may mark its target on an element already there (a read settling).
+    watch.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-settings-target', 'data-settings-section'] });
     const stop = setTimeout(() => watch.disconnect(), 15_000);
     return () => { watch.disconnect(); clearTimeout(stop); };
   }, [at]);
@@ -123,7 +125,7 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
       </nav>
       <div className="pf-settings-content" ref={scroll}>
         <PageNotices notices={[
-          props.issues?.station ? { id: 'station', tone: 'error', content: props.issues.station } : undefined,
+          props.issues?.station ? { id: 'station', tone: 'error', role: 'note', content: props.issues.station } : undefined,
           ...row.notices?.(props) ?? [],
           read && (read.loading || read.error) ? { id: 'read', tone: read.error ? 'error' : 'note',
             content: <ReadState loading={read.loading} error={read.error} what="主机设置"

@@ -1396,7 +1396,8 @@ test('能力档 lists default and the lanes\' tiers as 未配置, adds models to
   expect(storedTiers(info)).toEqual({ cheap: ['pi:gateway-fixture/swift', 'pi:fixture/swift'] });
   // The order stays editable: Home moves a model first and saves at once.
   await tierDetail(page).getByRole('button', { name: '调整候选顺序：Fast Model · fixture' }).press('Home');
-  await expect(feedback).toHaveText('cheap 的模型顺序已保存');
+  // Saved, the moved model's new place is announced (no footer line, owner Q10).
+  await expect(feedback).toHaveText('Fast Model · fixture：第 1 项，共 2 项。');
   expect(storedTiers(info)).toEqual({ cheap: ['pi:fixture/swift', 'pi:gateway-fixture/swift'] });
   // A model already in the tier is not offered again.
   await tierDetail(page).getByRole('button', { name: '添加模型', exact: true }).click();
@@ -1528,8 +1529,7 @@ test('能力档 names a connection\'s model by its name and the connection, neve
   await expect(rows).toHaveText([/^gpt-6\.2-sol/, /^old-model/, /^Qwen Max\s*gmi-sub2/]);
   // Moving and deleting say what moved by its name.
   await tierDetail(page).getByRole('button', { name: '调整候选顺序：Qwen Max · gmi-sub2' }).press('Home');
-  await expect(feedback).toHaveText('cheap 的模型顺序已保存');
-  await expect(tierDetail(page).getByRole('status').filter({ hasText: '第 1 项' })).toHaveText('Qwen Max · gmi-sub2：第 1 项，共 3 项。');
+  await expect(feedback).toHaveText('Qwen Max · gmi-sub2：第 1 项，共 3 项。');
   await tierDetail(page).getByRole('button', { name: '删除 old-model' }).click();
   await expect(feedback).toHaveText('已删除 old-model');
   expect(storedTiers(info)).toEqual({ cheap: [`pi:${key}/qwen-max-0901`, `pi:${key}/gpt-6.2-sol:high`] });

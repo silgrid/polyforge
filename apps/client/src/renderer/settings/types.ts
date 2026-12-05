@@ -14,8 +14,11 @@ export type SettingsPage =
   | 'models' | 'subagents' | 'tiers'
   | 'cells' | 'projects' | 'users'
   | 'workspaces';
-/** What an opening puts the caret in once it shows: `key` the selected host's or AIHub's key field. */
-export type SettingsFocus = 'key';
+/**
+ * What an opening puts the focus on once it shows: `key` the selected host's or AIHub's key field, `pair` 手机's
+ * 添加手机.
+ */
+export type SettingsFocus = 'key' | 'pair';
 /**
  * Where on its page 设置 opens (openSettings' second argument). Each is a selection the page starts on: `host` a saved
  * host (此主机 page), `cell` an AIHub (连接, 项目), `project` one of its projects (项目, with `cell`), `workspace` a

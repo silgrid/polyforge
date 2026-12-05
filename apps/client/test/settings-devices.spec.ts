@@ -225,10 +225,10 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   const ways = block(page).getByRole('list', { name: '两种添加方式' });
   await expect(ways.getByRole('listitem')).toHaveText([
     /^Polyforge 安卓 App在 App 里点「扫码添加主机」/,
-    /^任意手机浏览器 \+ Tailscale App（iPhone 用这种）先打开上面的对外访问。手机装官方 Tailscale App，登录与此主机相同的 Tailscale 账号并连接；用系统相机扫描/,
+    /^任意手机浏览器 \+ Tailscale App（iPhone 用这种）先打开「对外访问」。手机装官方 Tailscale App，登录与此主机相同的 Tailscale 账号并连接；用系统相机扫描/,
   ]);
   // QRLABEL's distinction: the address code of 对外访问 only opens the page; this block's code signs in.
-  await expect(block(page)).toContainText('上面的网址码只打开页面，要输入主机密钥；「添加手机」的码免输密钥');
+  await expect(block(page)).toContainText('「对外访问」的网址码只打开页面，要输入主机密钥；「添加手机」的码免输密钥');
   await expect(block(page)).toContainText('iPhone 主屏幕上的 Polyforge 与 Safari 不共用登录');
   const browser = list(page).getByRole('listitem', { name: 'iPhone · 主屏幕' });
   await expect(browser).toContainText(/^iPhone · 主屏幕浏览器 · 添加于 \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
@@ -261,7 +261,7 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
 test('over cleartext HTTP the code says a phone browser cannot use it (only the Android app), and how to get one that can', async ({ page }) => {
   await open(page);
   await block(page).getByRole('button', { name: '添加手机' }).click();
-  await expect(panel(page).getByRole('note')).toContainText('手机浏览器不能用此码登录（只有安卓 App 可以）：要用 iPhone 或手机浏览器，请先打开上面的对外访问，再重新生成。');
+  await expect(panel(page).getByRole('note')).toContainText('手机浏览器不能用此码登录（只有安卓 App 可以）：要用 iPhone 或手机浏览器，请先打开「对外访问」，再重新生成。');
 });
 
 test('a phone\'s own page cannot add another phone (A4) and marks itself; an older host says it cannot pair', async ({ page }, testInfo) => {
