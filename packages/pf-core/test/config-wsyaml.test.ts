@@ -118,7 +118,8 @@ test('TestLoadRefusals', () => {
     const err = refusal(yaml);
     for (const n of [FileName, ...needles]) assert.ok(err.message.includes(n), `${name}: ${err.message} does not name ${n}`);
   }
-  assert.equal(refusal('steps:\n  e2e:\n    code: [\n').reason, 'yaml: line 3: did not find expected node content');
+  // npm yaml's text since dev.30 COMPAT (Go: "yaml: line 3: did not find expected node content")
+  assert.equal(refusal('steps:\n  e2e:\n    code: [\n').reason, 'yaml: line 4: Flow sequence in block collection must be sufficiently indented and end with a ]');
 });
 
 test('a retired root section is refused by key and line, Go\'s LegacyReason without the deleted `pf config migrate` pointer (C8-3)', () => {

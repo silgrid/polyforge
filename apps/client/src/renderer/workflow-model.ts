@@ -4,6 +4,8 @@
  * computes the file diffs (WFS interface §2.6).
  */
 
+import type { Lane, LaneStep } from './workflow-client.ts';
+
 export type FileText = { path: string; text: string };
 
 /** A gate's FAIL rewinds to its `on_fail` target (workflow contract); only gates rewind. */
@@ -123,4 +125,80 @@ export function reviewChecklist(review: readonly ReviewItem[], files: readonly F
       detail: `${fileName(item.file)}${item.line ? ` 第 ${item.line} 行` : ''} · ${item.path}`,
     })),
   ];
+}
+
+// ---- The editor's patch cards (workflow-patch.tsx) ----
+
+/**
+ * What the host answered a workflow-author session's patch (workflows.ts patchResult): accepted, rev N became N+1;
+ * refused, the rev stayed. `notes`: the findings it listed after that line. Undefined for anything else — a stale base, a
+ * call still running or failed, another tool — which keeps the regular tool card.
+ */
+export type PatchOutcome = { kind: 'accepted'; from: number; to: number; notes: string[] } | { kind: 'rejected'; rev: number; notes: string[] };
+
+export function patchOutcome(run: { name: string; status: string; result?: string }): PatchOutcome | undefined {
+  if ((run.name !== 'wf_apply_patch' && run.name !== 'wf_test_upsert') || run.status !== 'success' || !run.result) return;
+  const [head, ...rest] = run.result.split('\n');
+  const notes = rest.filter(line => line.trim());
+  const accepted = /^rev (\d+) → (\d+) ✓$/.exec(head);
+  if (accepted) return { kind: 'accepted', from: Number(accepted[1]), to: Number(accepted[2]), notes };
+  const rejected = /^被拒（rev 仍为 (\d+)）/.exec(head);
+  if (rejected) return { kind: 'rejected', rev: Number(rejected[1]), notes };
+}
+
+export type StepChange = { id: string; change: 'added' | 'removed' | 'changed'; fields: string[] };
+export type PatchSummary = { steps: StepChange[]; lane: string[]; files: { path: string; status: 'added' | 'removed' | 'modified' }[] };
+/** A rev as its summary reads it: `pf workflows show` (null when pf could not describe it) and its files. */
+export type RevContent = { show: Lane | null; files: readonly FileText[] };
+
+// A step's keys as the page names them (StepInspector); paths are left out: each rev lies in a directory of its own.
+const stepFields: [string, (step: LaneStep) => unknown][] = [
+  ['门禁', step => step.gate], ['失败回退至', step => step.on_fail], ['可豁免', step => step.waivable], ['可跳过', step => step.skippable],
+  ['仅回退', step => step.rewind_only], ['人工确认点', step => step.protected_stop], ['可人工合并', step => step.human_mergeable],
+  ['能力档', step => step.model_tier], ['候选模型', step => step.model_candidates], ['预算', step => step.budget],
+  ['资源', step => step.resources], ['AIHub 授权', step => step.hub.verbs], ['收尾属性', step => step.wrap_attrs],
+  ['Skill', step => step.skill && [step.skill.name, step.skill.from, step.skill.commands]], ['定义', step => step.definition.from],
+];
+const laneFields: [string, (lane: Lane) => unknown][] = [
+  ['描述', lane => lane.description], ['验收', lane => lane.acceptance], ['独占', lane => lane.exclusive],
+  ['自动回退上限', lane => lane.max_rewinds], ['落地锁', lane => lane.landing_lock], ['epic', lane => lane.epic],
+];
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * What a patch changed, from its two revs: the steps it added, removed or changed with the keys that changed (a rewritten
+ * `steps/<id>.md` is that step's 定义, a rewritten `skills/<name>.md` the Skill of every step using it), the lane's own
+ * keys (and the steps' order), and its files. A rev pf could not describe leaves only the files.
+ */
+export function patchSummary(before: RevContent, after: RevContent): PatchSummary {
+  const old = new Map(before.files.map(file => [file.path, file.text]));
+  const now = new Map(after.files.map(file => [file.path, file.text]));
+  const files = [...new Set([...old.keys(), ...now.keys()])].sort((a, b) => a.localeCompare(b)).flatMap(path =>
+    old.get(path) === now.get(path) ? [] : [{ path, status: !old.has(path) ? 'added' as const : !now.has(path) ? 'removed' as const : 'modified' as const }]);
+  if (!before.show || !after.show) return { steps: [], lane: [], files };
+  const was = new Map(before.show.steps.map(step => [step.id, step]));
+  const is = new Map(after.show.steps.map(step => [step.id, step]));
+  const touched = new Set(files.map(file => file.path));
+  const steps: StepChange[] = after.show.steps.flatMap((step): StepChange[] => {
+    const previous = was.get(step.id);
+    if (!previous) return [{ id: step.id, change: 'added', fields: [] }];
+    const fields = stepFields.filter(([, read]) => !same(read(previous), read(step))).map(([label]) => label);
+    if (touched.has(`steps/${step.id}.md`) && !fields.includes('定义')) fields.push('定义');
+    if (step.skill && touched.has(`skills/${step.skill.name}.md`) && !fields.includes('Skill')) fields.push('Skill');
+    return fields.length ? [{ id: step.id, change: 'changed', fields }] : [];
+  });
+  for (const step of before.show.steps) if (!is.has(step.id)) steps.push({ id: step.id, change: 'removed', fields: [] });
+  const lane = laneFields.filter(([, read]) => !same(read(before.show!), read(after.show!))).map(([label]) => label);
+  const kept = (steps: readonly LaneStep[], other: Map<string, LaneStep>) => steps.filter(step => other.has(step.id)).map(step => step.id);
+  if (!same(kept(before.show.steps, is), kept(after.show.steps, was))) lane.push('步骤顺序');
+  return { steps, lane, files };
+}
+
+/** A summary in one line, a patch card's head. */
+export function patchSummaryText(summary: PatchSummary): string {
+  return [
+    ...summary.steps.map(step => step.change === 'added' ? `新增 ${step.id}` : step.change === 'removed' ? `删除 ${step.id}` : `${step.id}：${step.fields.join('、')}`),
+    ...summary.lane.length ? [`工作流：${summary.lane.join('、')}`] : [],
+    summary.files.length ? `${summary.files.length} 个文件` : '没有改动',
+  ].join(' · ');
 }

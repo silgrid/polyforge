@@ -7,7 +7,8 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { compareKeys, decode, go, marshalIndent, type GoType } from '../contract/index.ts';
+import { decode, go, marshalIndent, type GoType } from '../contract/index.ts';
+import { compareGo } from '../gostd/text.ts';
 import { WrappedError } from '../errors/index.ts';
 import { writeAsync as atomicWrite } from '../atomicfile/index.ts';
 
@@ -114,5 +115,5 @@ export async function writeStepOverrides(capsuleDir: string, ov: StepOverrides):
 export function overlaySkips(ov: StepOverrides): string[] {
   const out: string[] = [];
   for (const [id, e] of Object.entries(ov.steps ?? {})) if (e?.skip === true) out.push(id);
-  return out.sort(compareKeys);
+  return out.sort(compareGo);
 }

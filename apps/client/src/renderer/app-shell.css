@@ -247,8 +247,7 @@
 .shell-archive-head { display: flex; align-items: center; gap: 4px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
 .shell-archive-head .shell-section-heading { margin-inline-start: auto; }
 .shell-archive-group { margin-top: 6px; }
-.shell-rail-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
-.shell-footer-destination { display: flex; align-items: center; gap: 7px; padding-inline: 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: inherit; text-decoration: none; }
+.shell-rail-footer { display: grid; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
 
 .shell-topbar {
   grid-column: 3;

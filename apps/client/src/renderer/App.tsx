@@ -6,8 +6,6 @@ import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnes
 import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow, Transport } from '../shared/contract.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
-import { validWorkItem } from '../shared/jobs-wire.ts';
-import { AIHubView, aiHubPath } from './AIHubView.tsx';
 import type { BrowserTransport } from './browser-transport.ts';
 import { clientApp, useClientWorkstations } from './client-workstations.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
@@ -17,6 +15,7 @@ import { call } from './transport.ts';
 import { FileExplorer } from './FileExplorer.tsx';
 import { JobsPane } from './JobsPane.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
+import { DashboardView } from './dashboard/DashboardView.tsx';
 import { MemoryView } from './MemoryView.tsx';
 import { WorkItemsView } from './WorkItemsView.tsx';
 import { WorkflowsView } from './WorkflowsView.tsx';
@@ -76,7 +75,7 @@ const listPollMs = 5_000;
  */
 const workspaceRetryMs = [1_000, 2_000, 4_000];
 
-type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'migration';
+type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub' | 'migration';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add';
 /** The workspace index of one connection; `index` stays while a reread runs or fails. */
 type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
@@ -87,7 +86,7 @@ const deletedKey = (name: string) => `x:${name}`;
 const directoryKey = (cwd: string) => `d:${cwd}`;
 // The workstation keeps each page's side panel choice under its own key.
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
-  migration: 'migrationPanel' } as const satisfies
+  aihub: 'dashboardPanel', migration: 'migrationPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
 
 type Drawer = SidePanelChoice;
@@ -182,12 +181,8 @@ function AuthorChat({ transport, connection, draftId, children }: {
   </div>;
 }
 
-export function App({ transport }: { transport: BrowserTransport }) {
-  return window.location.pathname === aiHubPath ? <AIHubView /> : <ClientApp transport={transport} />;
-}
-
 /** The page of the host that serves it, signed in with the browser's login cookie (browser-transport.ts). */
-function ClientApp({ transport }: { transport: BrowserTransport }) {
+export function App({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
   // The Mac app's hosts; a browser and an older app have none and sign in with the host password.
   const hosts = useClientWorkstations();
@@ -271,21 +266,16 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
   const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
-  const [runningJobFocus, setRunningJobFocus] = useState<{ wi: string } | undefined>(() => {
-    if (window.location.pathname !== '/app/') return undefined;
-    const values = new URLSearchParams(window.location.search).getAll('work-item');
-    return values.length === 1 && validWorkItem(values[0]) ? { wi: values[0] } : undefined;
-  });
-  // A work-item link opens the jobs panel for this visit without changing the saved choice.
-  const [linkedPanel, setLinkedPanel] = useState<Drawer | undefined>(() => runningJobFocus ? 'jobs' : undefined);
+  // The work item the jobs panel shows next (a page's 「去答复 ›」, 工单's running job), until it did.
+  const [runningJobFocus, setRunningJobFocus] = useState<{ wi: string }>();
   // A phone app's side panel, for this visit only: the desktop's saved choices stay as they are (plan-android §4).
-  const [phonePanel, setPhonePanel] = useState<Drawer>(() => runningJobFocus ? 'jobs' : 'closed');
+  const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
   // The drawer a back press opened from a conversation: the next back press leaves the app instead of closing it.
   const navFromBack = useRef(false);
   // Each center page remembers its own side panel; an unset page uses its default (see `panel`).
   const drawers: Partial<Record<CenterPage, Drawer>> = {
-    conversation: linkedPanel ?? clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
-    workflows: clientState.workflowsPanel, migration: clientState.migrationPanel,
+    conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
+    workflows: clientState.workflowsPanel, aihub: clientState.dashboardPanel, migration: clientState.migrationPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>('conversation');
   const conversations = useRef<HTMLDivElement>(null);
@@ -489,6 +479,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const memoryOpen = centerPage === 'memory';
   const workItemsOpen = centerPage === 'work-items';
   const workflowsOpen = centerPage === 'workflows';
+  const aihubOpen = centerPage === 'aihub';
   const migrationOpen = centerPage === 'migration';
   // The 数据迁移 page stays mounted once opened (hidden elsewhere): what it was choosing survives a look at a conversation.
   const [migrationMounted, setMigrationMounted] = useState(false);
@@ -497,7 +488,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   // Until the memory page gets its own choice it keeps a wide non-jobs panel from the conversation page.
   const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
-      : workItemsOpen ? drawers['work-items'] ?? 'closed' : workflowsOpen ? drawers.workflows ?? 'closed' : drawers.migration ?? 'closed';
+      : workItemsOpen ? drawers['work-items'] ?? 'closed' : workflowsOpen ? drawers.workflows ?? 'closed'
+        : aihubOpen ? drawers.aihub ?? 'closed' : drawers.migration ?? 'closed';
   const panel = phoneShell() ? phonePanel : savedPanel;
   const panelOpen = panel !== 'closed';
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
@@ -849,7 +841,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       setPhonePanel(value);
       return;
     }
-    if (page === 'conversation') setLinkedPanel(undefined);
     clientStore.update({ [panelKeys[page]]: value });
   }
 
@@ -887,6 +878,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   function showWorkflows() {
     setMobileNav(false);
     setCenterPage('workflows');
+  }
+
+  function showDashboard() {
+    setMobileNav(false);
+    setCenterPage('aihub');
   }
 
   /**
@@ -1307,6 +1303,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           onClick={showMemory}><Icon name="folder" />记忆</button>
         <button className="shell-button shell-workflows-nav" aria-current={workflowsOpen ? 'page' : undefined}
           onClick={showWorkflows}><Icon name="flow" />工作流</button>
+        <button className="shell-button shell-aihub-nav" aria-current={aihubOpen ? 'page' : undefined}
+          onClick={showDashboard}><Icon name="grid" />AIHub</button>
       </div>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
@@ -1440,7 +1438,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
       <div className="shell-rail-footer">
         <button className="shell-button" onClick={() => openSettings()}><Icon name="settings" />设置</button>
-        <a className="shell-button shell-footer-destination" href={aiHubPath}><Icon name="grid" />aihub</a>
       </div>
     </aside>
     <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />
@@ -1453,7 +1450,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         onKeyRejected={row => openSettings('hosts', { host: row.id, focus: 'key' })} />}
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
-        <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
+        <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : aihubOpen ? 'AIHub'
+          : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
       </nav>
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(['jobs', 'messages', 'files', 'shell'] as const).map(which =>
@@ -1547,6 +1545,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
               sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models', { section: 'auth' })}
               onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />
+        </div>}
+        {aihubOpen && <div className="shell-center-page">
+          <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}
+            cells={workspaceIndex?.cells} cellsError={workspaceIndex ? undefined : workspaceState?.error} openSettings={openSettings}
+            onAnswer={wi => { setRunningJobFocus({ wi }); setPanel('jobs', 'aihub'); }} onOpenWorkItem={openWorkItem}
+            saved={clientState} save={patch => clientStore.update(patch)} />
         </div>}
         {(migrationOpen || migrationMounted) && <div className="shell-center-page" hidden={!migrationOpen}>
           <MigrationPanel key={connection?.key ?? 'migration:disconnected'} hosts={hosts} station={station} localStation={localStation}
