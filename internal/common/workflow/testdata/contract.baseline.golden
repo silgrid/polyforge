@@ -4,7 +4,7 @@ contract 1
 acceptance: required|none (default required): whether a work item on the lane must list an acceptance criterion before it runs
 children_branch: string: the branch-name template the daemon checks a sub-ticket of this lane's work items out on — it must carry {seq} (the parent's seq), may carry {project} (the parent's project name), and its substituted name must be a legal git branch ref (WFC-112 otherwise)
 contract: int, required, == ContractVersion
-defaults: map {model_candidates, tiers}
+defaults: map {model_candidates, tiers, access}
 description: string, required, non-empty
 epic: bool (default false): the lane's own work items are epics — the lane must also declare children_branch and resume_reset (WFC-112 otherwise), and a first claim checks such a work item out on the children branch substituted with its own seq, records no fixed target (it merges into the origin's default branch) and snapshots its children
 exclusive: bool (default false): one unfinished work item per project on the lane — a create on it reaches aihub exclusive, refused while another is not wrapped, failed or canceled
@@ -16,10 +16,12 @@ steps: []step, required, non-empty
 uncounted_rewinds: map {reason_contains, max}: the lane-declared class of gate-FAIL rewinds charged to no budget — a gate FAIL whose one-line hand-off reason carries reason_contains rewinds without spending max_rewinds, counted on its own toward max (the default 2 when the lane declares none; 0 = every matching FAIL asks the owner first, exactly like a spent max_rewinds); allowed only when a step declares on_fail, refused otherwise
 
 [defaults keys]
+access: map {files, network, deny} (default none): every step's access key the step does not declare itself
 model_candidates: []<harness>:<model>[:<effort>]
 tiers: map <tier> -> []<harness>:<model>[:<effort>]; the table a step's model_tier names
 
 [step keys]
+access: map {files, network, deny} (default none): the step's tool surface — each key from the nearest layer that declares it: this map, else defaults.access, else the built-in default (files any, network off, no deny); autonomy, confirm and enforce are a session's keys (WFC-112 with the rewrite)
 budget: map {wall_minutes, tool_minutes}
 facts_proof: map {result, command} (default none): the mechanical facts summary this step's done needs for each task repo it changed (polyforge#241) — a `pf-step-result/1` file `facts.py handoff` writes, verdict pass whose heads carry the repo at its current HEAD; a repo the step did not change and a fast-forward need none; its refusal names every hit beside the result file
 fast_check_proof: map {result, command} (default none): the fast-check proof this step's done needs for each task repo it changed — a `pf-step-result/1` file with verdict pass whose heads carry the repo at its current HEAD; a repo the step did not change and a fast-forward need none
@@ -60,6 +62,11 @@ locks: []merge: the task repos' per-repo merge locks
 attrs: []attrs key (^[a-z][a-z0-9_]{0,63}$), each at most once (default none): the top-level attrs keys the step may write (`pf step hub attrs <wi> --set <key>`); listing one lets the step call attrs, and the daemon refuses a write of any other key
 verbs: []get|list|file|wrap-attrs|batch, each at most once (default none): the `pf step hub` verbs the step may call
 
+[access keys]
+deny: []push|destructive|install|cmd:<glob>, each at most once (default none): the actions refused with a reason — a built-in action class or a command glob (`*` its only wildcard, matched command segment by segment; the glob trimmed and its blank runs folded to one space); a layer's list replaces the next layer's whole
+files: any|workspace|read-only (the built-in default any): where the step's file tools may write — workspace: inside its capsule; read-only: never under the capsule's repos/ (artifacts/ stays writable); a shell command goes around it
+network: open|off (the built-in default off): open offers the step its harness's web tools (Claude's WebFetch and WebSearch; Pi has none); the model endpoint is no network here, and a shell reaches the network either way
+
 [budget keys]
 tool_minutes: int > 0, <= 180, <= wall_minutes when both are declared: the step's own tool window
 wall_minutes: int > 0
@@ -85,7 +92,7 @@ step.verdicts: removed before workflow contract 1: delete the key; a gate hands 
 step.verifies: removed before workflow contract 1: delete the key; the step's skill says what it reads and checks of its upstream before it starts
 
 [properties]
-acceptance: whether a work item on the lane must list an acceptance criterion (`## Acceptance` or `## 验收`) before it runs (absent = required; none = the lane has no criterion to list): pf submit refuses an item without one only on a lane that requires it, the daemon's auto claim skips such an item only there, pf queue (and the Pi Web list, which reads its acceptance_missing) marks it only there, and pf file create prints the carried-by hint only there; the pre-submit analysis check (a `## 分析` / `## Analysis` section with content) applies on the same lanes — refused by pf submit, skipped by the auto claim, marked 需要交互：未分析 by pf queue; a lane the reader cannot load counts as required; a queued or blocked execution ticket's analysis can be re-scheduled with `pf file analysis redo`, the old `## 分析` text kept verbatim in `## 历次分析` and the new draft unconfirmed again, with the strong guarantee local to that daemon
+acceptance: whether a work item on the lane must list an acceptance criterion (`## Acceptance` or `## 验收`) before it runs (absent = required; none = the lane has no criterion to list): pf submit refuses an item without one only on a lane that requires it, the daemon's auto claim skips such an item only there, pf queue marks it only there, and pf file create prints the carried-by hint only there; the pre-submit analysis check (a `## 分析` / `## Analysis` section with content) applies on the same lanes — refused by pf submit, skipped by the auto claim, marked 需要交互：未分析 by pf queue; a lane the reader cannot load counts as required; a queued or blocked execution ticket's analysis can be re-scheduled with `pf file analysis redo`, the old `## 分析` text kept verbatim in `## 历次分析` and the new draft unconfirmed again, with the strong guarantee local to that daemon
 children_branch: the branch-name template the daemon's claim of a sub-ticket reads from the PARENT's lane (the lane of the work item its `parent_id` names — never the sub-ticket's own): {seq} is the parent's seq and {project} its project name; the sub-ticket's first claim fixes the substituted branch into runtime-state/target-branch.json before the task repos are cloned, every (re-)claim checks the fixed value out (the carrier restore included) and the daemon creates the branch on each origin from the default branch tip with a non-forced push when the remote does not carry it; a claim that cannot read the parent or its lane is refused naming why; a parent whose lane declares none leaves the sub-ticket untouched
 epic: the lane's own work items are epics: the lane must also declare children_branch and resume_reset (the loader refuses the key without them, WFC-112); a first claim fixes the children branch substituted with the work item's own seq into runtime-state/target-branch.json as the record's checkout key — no target key, so every reader keeps its default-branch logic and the epic merges into the origin's default branch — and snapshots the item's children into runtime-state/children.json, which the driver re-checks against aihub before every dispatch; a sub-ticket's claim reads the parent's lane exactly as before
 exclusive: one unfinished work item per project on the lane: the daemon's data-plane proxy reads it in the lane set of the project's workspace and forwards a work-item create on the lane (`pf file create --bundle <lane>`) to aihub exclusive, refused CORE-409 OPEN_ON_BUNDLE while another work item of the project on the lane is not wrapped, failed or canceled; nothing else reads it
@@ -143,3 +150,11 @@ hub.verbs: list
 hub.verbs: file
 hub.verbs: wrap-attrs
 hub.verbs: batch
+access.deny: push
+access.deny: destructive
+access.deny: install
+access.files: any
+access.files: workspace
+access.files: read-only
+access.network: open
+access.network: off

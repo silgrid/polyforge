@@ -235,6 +235,8 @@ and YAML path, before a claim ever meets it. The keys:
   accepted on a step that already ran or is running too and governs its
   next dispatch (the finished round or live dispatch is unchanged); a step
   the lane will not dispatch again refuses it (polyforge#270).
+  `defaults.access` is the lane's layer under every step's own `access`
+  (below): a step takes each key it does not declare from it.
 - `steps:` — one entry per step, in order. Each entry:
   - `id` — the step id (the step definition file's name).
   - `gate: true` — the step can FAIL the run: it ends its dispatch with
@@ -293,6 +295,22 @@ and YAML path, before a claim ever meets it. The keys:
     keys it may write with `pf step hub attrs`: the aihub reads it makes
     and the writes it leaves pending for the daemon. A step with no `hub:`
     reaches aihub only for memories.
+  - `access:` — what the step's tools may touch, three optional keys:
+    `files` (`any`, the default; `workspace`: write inside the capsule
+    only; `read-only`: leave the task repositories under `repos/`
+    untouched, `artifacts/` stays writable), `network` (`off`, the default;
+    `open` offers the step its harness's web tools) and `deny` (actions
+    refused with a reason: a built-in class — `push`, `destructive`,
+    `install` — or `cmd:<glob>`). Each key comes from the step's own map,
+    else `defaults.access`; a `deny` list replaces the lane's whole. For
+    example a review step that only judges: `access: { files: read-only,
+    deny: [push] }`. `autonomy`, `confirm` and `enforce` are a session's
+    keys and `WFC-112` in a lane (a step runs unattended — list the action
+    in `deny` instead). Every value is soft: a shell command goes around
+    `files` and `network`, so the key keeps an honest step from an
+    accident, it does not enclose it; write generic action classes and
+    command globs, never a project's names
+    ([reference](reference/workflow-contract.md#access-keys)).
   - `resources:`, `budget.tool_minutes`, `model_tier` — the heavy-run
     admission and merge lock a dispatch takes, the step's own tool window
     and its tier: the [reference](reference/workflow-contract.md#step-keys).
@@ -381,13 +399,15 @@ steps:
     gate: true
     on_fail: { target: regen }
     model_candidates: [pi:prov/model-b, claude:claude-opus-5-5]
+    access: { files: read-only, deny: [push] }
     vars:
       checks_file: artifacts/verify-checks.md
 ```
 
 Its `README.md` tells the flow for a reader: scan writes
 artifacts/scan.md, which regen reads by that path; verify gates the build
-and rewinds to regen on FAIL; every step reads artifacts/handoff.md first
+and rewinds to regen on FAIL, its file tools leaving the task repositories
+as regen left them (`access`); every step reads artifacts/handoff.md first
 and ends with pf step handoff.
 
 The step definitions, one file per step id — `steps/scan.md`:
@@ -544,17 +564,20 @@ and publishing it writes the reviewed files to the workspace's
 ## Publishing and installing a workflow
 
 A workspace's user lane runs only on the hosts that map that workspace.
-To share a lane with a team, publish it to AIHub's workflow registry: a
-**public workflow** has a name that is global across the AIHub (the lane
-name rule, never a built-in lane's name), versions that never change once
-published, and an original publisher — only that user adds versions;
-anyone else clones it into a workflow of their own. The built-in lanes
+To share a lane, publish it to AIHub's workflow registry: a published
+workflow has a name unique across the AIHub (the lane name rule, never a
+built-in lane's name), a **scope** — one project's (only that project's
+members see it, and it installs there only) or global (everyone on the
+AIHub sees it) — versions that never change once published, and an
+original publisher: only that user adds versions; anyone else clones it
+into a workflow of their own. The built-in lanes
 are not in the registry: they ship with the host Bundle, and a host runs
 its own.
 
 ```
-pf workflows publish .polyforge/workflows/apidocs              # the first version: apidocs@v1
+pf workflows publish .polyforge/workflows/apidocs --project P  # the first version, apidocs@v1, P's only
 pf workflows publish .polyforge/workflows/apidocs --base v1    # the next one, reviewed against v1
+pf workflows widen apidocs --yes                               # make it global (no way back)
 pf workflows clone develop --as my-develop --out .polyforge/workflows
 pf workflows clone apidocs@v1 --as my-apidocs --out .polyforge/workflows
 pf workflows install apidocs --project P                       # or apidocs@v2: install, upgrade, move
@@ -566,21 +589,25 @@ pf workflows --project P                                       # the project's i
   lane's definitions, fragments and scripts fall back on the claiming
   host's Bundle), then `pf workflows check` — and prints the whole diff
   against the newest version and the review list before it uploads.
-  The public name is the lane's name. A new version names the newest
-  version it was reviewed against (`--base v<N>`); a stale one is
-  refused, so two publishers never overwrite each other unseen.
+  The name is the lane's name. The first version names the scope:
+  `--project <p>` (P's members only; AIHub installs it in P at once) or
+  `--global`. A new version keeps the scope and names the newest version
+  it was reviewed against (`--base v<N>`); a stale one is refused, so two
+  publishers never overwrite each other unseen. **Widen** (the publisher)
+  turns a project workflow global; a scope never narrows.
 - **Clone** derives a new workflow from a built-in lane of the host
   (its Bundle) or a public version (a deleted workflow's too, to take
   over its maintenance): the files land as `<dir>/<new-name>/` with
   their `name` changed, and clone prints the `publish` that creates the
-  new name with its derivation record (`--derived-from`). Nothing is
-  written to AIHub until that publish.
+  new name with its derivation record (`--derived-from`); you add its
+  scope. Nothing is written to AIHub until that publish.
 - **Install** makes one version choosable by a project's new work items;
   a work item pins the version when it binds its lane and keeps it from
   its first claim on, so the host that claims it — any host — fetches
   exactly that version by its content hash. Installing a newer version
   is the upgrade: it re-pins the project's work items that were never
   claimed (`--no-repin` keeps them), and nothing upgrades on its own.
+  A project workflow installs in its own project only.
   **Uninstall** takes the choice away; pinned work items keep running.
 - **Delete** (the publisher or an admin) retires a workflow for good: no
   new install or pin, the name never reused, every version still
@@ -589,7 +616,7 @@ pf workflows --project P                                       # the project's i
 Clone and install judge the version on the host they run on and refuse
 access looser than the default unless it is confirmed (`--yes`). The
 commands' flags, documents and refusals are the [commands
-reference](reference/commands.md#pf-workflows-publishcloneinstalluninstalldelete--the-aihub-workflow-registry)'s.
+reference](reference/commands.md#pf-workflows-publishcloneinstalluninstallwidendelete--the-aihub-workflow-registry)'s.
 
 ## Sedimenting a flow into a bundle
 

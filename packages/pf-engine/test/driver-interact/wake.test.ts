@@ -173,7 +173,7 @@ test('a park whose snapshot carries an unknown key cannot start', { timeout: 20_
   const dir = await tempDir(t);
   await oldSnapshotCapsule(dir, workflow.ContractVersion);
   const p = join(dir, capsule.DirWorkflows, 'micro', workflow.WorkflowFile);
-  await writeFile(p, (await readFile(p, 'utf8')).replace('  - id: fix\n', '  - id: fix\n    access: read-only\n'));
+  await writeFile(p, (await readFile(p, 'utf8')).replace('  - id: fix\n', '  - id: fix\n    newer_key: x\n'));
   await writeFile(join(dir, capsule.CapsuleJSON), '{"work_item_id":"wi_newer","capsule_id":"cap_wi_newer","bundle_name":"micro"}');
   const ex: capsule.Execution = {
     work_item_id: 'wi_newer',
@@ -184,7 +184,7 @@ test('a park whose snapshot carries an unknown key cannot start', { timeout: 20_
   };
   const w = await wakeOf(dir, ex);
   assert.equal(w.kind, WakeCannotStart, JSON.stringify(w));
-  assert.ok(contractBlocked(w.why) && w.why.includes('steps[0](fix).access'), w.why);
+  assert.ok(contractBlocked(w.why) && w.why.includes('steps[0](fix).newer_key'), w.why);
   const refusal = cannotStartRefusal('wi_newer', w);
   assert.ok(refusal.includes('pf cancel wi_newer') && !refusal.includes('pf resume'), refusal);
 });

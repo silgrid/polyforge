@@ -46,7 +46,7 @@ func TestPF286UnknownLaneKeySnapshotParksContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newer := strings.Replace(string(raw), "  - id: fix\n", "  - id: fix\n    access: read-only\n", 1)
+	newer := strings.Replace(string(raw), "  - id: fix\n", "  - id: fix\n    newer_key: x\n", 1)
 	if newer == string(raw) {
 		t.Fatalf("the snapshot has no fix step to give a key:\n%s", raw)
 	}
@@ -61,7 +61,7 @@ func TestPF286UnknownLaneKeySnapshotParksContract(t *testing.T) {
 	d2.start()
 	inst.waitWIStatus(t, wi, "blocked", 120*time.Second)
 	reason := blockedReasonOf(t, capDir)
-	for _, want := range []string{"contract: ", "steps[0](fix).access", "WFC-111", "upgrade pf", "cancel the work item"} {
+	for _, want := range []string{"contract: ", "steps[0](fix).newer_key", "WFC-111", "upgrade pf", "cancel the work item"} {
 		if !strings.Contains(reason, want) {
 			t.Fatalf("the park's reason does not name %q: %s", want, reason)
 		}
@@ -71,20 +71,20 @@ func TestPF286UnknownLaneKeySnapshotParksContract(t *testing.T) {
 		t.Fatalf("watch shows %+v, want kind contract with the reason", b)
 	}
 	waitUntil(t, 30*time.Second, "the hub note never carried the park's reason", func() bool {
-		return strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).access") >= 1
+		return strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).newer_key") >= 1
 	})
 	if got := spawnJournal(t, capDir); len(got) != 1 {
 		t.Fatalf("spawn journal has %d dispatches, want only the first fix (nothing re-dispatched): %+v", len(got), got)
 	}
-	if !strings.Contains(inst.bareFileAtMain(t, wi, "workflows/"+vehicleLane+"/workflow.yaml"), "access: read-only") {
+	if !strings.Contains(inst.bareFileAtMain(t, wi, "workflows/"+vehicleLane+"/workflow.yaml"), "newer_key: x") {
 		t.Fatal("the chain does not carry the newer snapshot the recovery committed")
 	}
 
 	// the owner's resume re-claims: the chain's snapshot is kept and parks again
-	notes := strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).access")
+	notes := strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).newer_key")
 	d2.pfAnyExit("resume", wi)
 	waitUntil(t, 120*time.Second, "the resumed work item never parked again", func() bool {
-		return inst.wiStatus(t, wi) == "blocked" && strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).access") > notes
+		return inst.wiStatus(t, wi) == "blocked" && strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).newer_key") > notes
 	})
 	capDir2 := d2.capsuleDir(wi)
 	if got, _ := os.ReadFile(filepath.Join(capDir2, "workflows", vehicleLane, "workflow.yaml")); string(got) != newer {

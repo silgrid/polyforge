@@ -107,6 +107,11 @@ reverts), 75 locked. Every writing verb holds the flock.
   Then, in plan v2 §4.4 order (blobs → deps → base → bundle → installer → mac → android → index → site): immutables are
   hard-linked into place (`link(2)` never replaces a name) and made 0444; pointers and site files are written to a temp
   name and renamed over (old and new content kept in `pointers/`). One ledger row per change, fsynced.
+  dev.31 (b8): PROMOTE.json may also name `remove`, site paths a page build no longer writes; each is deleted last,
+  only when the ledger's last row for it is a write of the bytes on disk (pf-channel published it; the provisioned
+  placeholder or a hand-placed file is refused), its content kept in `pointers/` (revert --snapshot restores it), one
+  ledger row each (`pruned` = the time). A run may only remove (no items). An older pf-channel ignores `remove`: the
+  helper sha256 check stops a dev.31 kit before it reaches one.
 - **prune**: per (channel, series) keep the newest 5 versions ∪ live ∪ previous live; plus files the kept installers
   pin (base, deps) and blobs any kept bundle references (across arches). Never: `manifest.json`, `index.json`, files
   outside `dl/channels`, unknown names. Deletes manifests, then artifacts, then blobs; one ledger row each.

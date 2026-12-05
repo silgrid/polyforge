@@ -15,6 +15,12 @@ services:
     image: ${WORKSTATION_IMAGE:?Set WORKSTATION_IMAGE}
     pull_policy: never
     init: true
+    # Privileged (dev.31): every kernel capability and device, so the image's
+    # entrypoint starts the container engine's gate as root before it becomes
+    # PF_STATION_USER, and Kiri can mount, network and make cgroups (Settings
+    # › 开发环境 › 容器引擎; kiri/engine-gate.mjs). Root in this container, and
+    # the host user through the engine's socket, can control this machine.
+    privileged: true
     # stage 0 stops stage 1 (station, pf daemon, built-in AIHub) within 85
     # seconds, then kills what is left (boot/CONTRACT.md I1.10).
     stop_grace_period: 90s

@@ -1,5 +1,6 @@
 import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '@polyforge/shared';
-import type { BindingResult, Harness, ListFailure, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from '../../shared/contract.ts';
+import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, WorkspaceAdded, WorkspaceBinding,
+  WorkspaceDeleted } from '../../shared/contract.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { ThemeChoice } from '../ui/theme.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
@@ -40,7 +41,8 @@ export type SettingsPlace = SettingsTarget & { page?: SettingsPage };
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
 /** 使用偏好 › 入门's steps: a host to work on, a model connection, a first session. */
 export type SettingsOnboardingStep = 'workstation' | 'connection' | 'session';
-export type SettingsChoice = { value: string; label: string };
+/** A select's choice; `disabled` lists it without letting it be picked (a preset this host cannot start). */
+export type SettingsChoice = { value: string; label: string; disabled?: boolean };
 
 export type SettingsWorkstation = {
   id: string;
@@ -110,19 +112,17 @@ export type SettingsHarnessDefaults = {
   harness: Harness;
   model?: string;
   modelOptions?: readonly SettingsChoice[];
-  permission?: string;
-  permissionOptions?: readonly SettingsChoice[];
-  permissionDescription?: string;
+  /** The new-session point: the host's preset table, worded for the harness, as a session's chip has it. */
+  permission?: { requested: PermissionChoice; presets: readonly PermissionPreset[]; description?: string };
   effort?: string;
   effortOptions?: readonly SettingsChoice[];
   effortDescription?: string;
 };
 
-export type SettingsHarnessChange = {
-  harness: Harness;
-  field: 'model' | 'permission' | 'effort';
-  value: string;
-};
+/** A model or Effort field's new value, or the new-session point (one the host gave, posted back as `{harness, access}`). */
+export type SettingsHarnessChange =
+  | { harness: Harness; field: 'model' | 'effort'; value: string }
+  | { harness: Harness; access: AccessPoint };
 
 export type SettingsCell = {
   id: string;

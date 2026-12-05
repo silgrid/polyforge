@@ -9,9 +9,10 @@ import { imageUpgradeCommand } from '../src/shared/workstation-install.ts';
 // The two-layer update (owner 2026-12-03). Settings → 主机 → 此主机 →「镜像版本」 is the image (GET /api/host/image and
 // /api/host/image/check, scripted here), with its own 「检查镜像更新」 and, on a Linux host with a saved SSH target, 「升级镜像」
 // through a fake polyforgeClient.remoteInstall image upgrade job (IMGUPD2: the Mac main process owns it, one per host;
-// the fake keeps it in sessionStorage so it outlives a reload as the main process's does); this Mac's own host has no check
-// (owner Q11: the app menu's 「检查更新…」 updates it). The rail's version is the Bundle: a Bundle that needs a newer image
-// says 「需要先更新镜像」 and opens the image row.
+// the fake keeps it in sessionStorage so it outlives a reload as the main process's does); this Mac's own host checks the
+// channel's arm64 base and 「升级镜像」 hands it to the Mac app (MACSPLIT, dev.31: the local bridge's upgradeImage), while
+// in an app before dev.31 it has no check (owner Q11: the app menu's 「检查更新…」 updates it). The rail's version is the
+// Bundle: a Bundle that needs a newer image says 「需要先更新镜像」 and opens the image row.
 
 type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string };
 type Call = [string, ...unknown[]];
@@ -47,7 +48,7 @@ const mainJob = (page: Page) => page.evaluate(() => JSON.parse(sessionStorage.ge
 
 /** The Mac app's bridges in the page: its host list, SSH install (with upgradeImage unless `noUpgrade`) and the local page's. */
 async function fakeApp(page: Page, { rows, targets = {}, noUpgrade = false, local }: {
-  rows: Row[]; targets?: Record<string, unknown>; noUpgrade?: boolean; local?: { checkAppUpdate?: boolean };
+  rows: Row[]; targets?: Record<string, unknown>; noUpgrade?: boolean; local?: { checkAppUpdate?: boolean; upgradeImage?: boolean };
 }) {
   await page.addInitScript(({ rows, targets, noUpgrade, local, container }) => {
     const win = window as unknown as Record<string, unknown>;
@@ -127,6 +128,11 @@ async function fakeApp(page: Page, { rows, targets = {}, noUpgrade = false, loca
       ...(local.checkAppUpdate && { checkAppUpdate: async () => {
         record('checkAppUpdate');
         return next('checkAppUpdate', { status: 'latest', current: '0.3.0-dev.26' });
+      } }),
+      ...(local.upgradeImage && { upgradeImage: () => {
+        record('upgradeImage');
+        // The main process's upgrade runs on: the page shows that it started until it ends.
+        return new Promise<void>(() => {});
       } }),
     };
   }, { rows, targets, noUpgrade, local, container });
@@ -336,6 +342,38 @@ test('closing Settings keeps the upgrade: reopening shows its live progress, the
   await expect(steps(page)).toHaveCount(0);
 });
 
+test('an HTTP host the installer moved to HTTPS (dev.31): the outcome says the app followed it, or how to follow it by hand @host30', async ({ page }, info) => {
+  await fakeApp(page, { rows: [office], targets: { [office.id]: target } });
+  await imageRoutes(page, { image: mImage, host: linux },
+    [{ image: mImage, host: linux, latest: latest({ level: 2 }), update: { available: true, reasons: ['base-level'] }, bundle: null }]);
+  await openHost(page);
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
+  const run = async () => {
+    await imageGroup(page).getByRole('button', { name: '升级镜像', exact: true }).click();
+    await page.getByRole('button', { name: '升级镜像', exact: true }).last().click();
+    await jobChange(page, { phase: 'install', version: '0.3.0-dev.27' });
+  };
+  await run();
+  await jobChange(page, { moved: { origin: 'https://office.example.com:8080' } });
+  await jobChange(page, { result: { ok: true, version: '0.3.0-dev.27' }, finished: Date.now() });
+  await expect(imageGroup(page).getByRole('status').last()).toContainText(copy.done('0.3.0-dev.27'));
+  await expect(imageGroup(page).getByRole('status').last()).toContainText(copy.moved('https://office.example.com:8080'));
+  await expect(imageGroup(page).getByRole('alert')).toHaveCount(0);
+  await shoot(page, info, 'image-upgrade-moved');
+  // Gone back to the previous image, still moved, and the app could not follow: why, and the way that does.
+  await page.evaluate(() => sessionStorage.removeItem('fake-image-jobs'));
+  await page.reload();
+  await reopenHost(page);
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
+  await run();
+  const reason = '没取回主机的 HTTPS 证书，未添加；确认 Caddy 在运行后重试。';
+  await jobChange(page, { moved: { origin: 'https://office.example.com:8080', error: reason } });
+  await jobChange(page, { result: { ok: false, code: 'rolled-back', message: '…' }, finished: Date.now() });
+  await expect(imageGroup(page).getByRole('alert').locator('p').first()).toHaveText(copy.rolledBack);
+  await expect(imageGroup(page)).toContainText(copy.movedFailed('https://office.example.com:8080', reason));
+  await shoot(page, info, 'image-upgrade-moved-failed');
+});
+
 test('a second 「升级镜像」 while the host\'s job runs (started from another window) attaches to it instead of starting another', async ({ page }) => {
   await fakeApp(page, { rows: [office], targets: { [office.id]: target } });
   await imageRoutes(page, { image: mImage, host: linux },
@@ -412,8 +450,18 @@ test('without an SSH target (a host added by hand), an app without image upgrade
     await expect(imageGroup(page).getByLabel(copy.manualTitle)).toHaveText(command);
     await imageGroup(page).getByRole('button', { name: '复制命令', exact: true }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+    // An HTTPS host, or this browser's loopback page: nothing moves.
+    await expect(imageGroup(page).getByRole('note')).toHaveCount(0);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   }
+  // A host reached over plain HTTP on another address: the upgrade moves it to HTTPS (dev.31), said before it runs.
+  await fakeApp(page, { rows: [{ ...office, origin: 'http://office.example.com:8080' }] });
+  await imageRoutes(page, { image: mImage, host: linux }, [result]);
+  await openHost(page);
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
+  await expect(imageGroup(page).getByLabel(copy.manualTitle)).toHaveText(command);
+  await expect(imageGroup(page).getByRole('note')).toHaveText(copy.manualMoves('https://office.example.com:8080'));
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
   // The host did not say where its data is: a placeholder, and the hint says to replace it.
   await imageRoutes(page, { image: mImage, host: { platform: 'linux', dataDir: null } }, [{ ...result, host: { platform: 'linux', dataDir: null } }]);
   await openHost(page);
@@ -422,7 +470,7 @@ test('without an SSH target (a host added by hand), an app without image upgrade
   await expect(imageGroup(page)).toContainText(copy.manualPlaceholder);
 });
 
-test('this Mac\'s own host: no image check of its own; the row says the app menu\'s 「检查更新…」 updates it @host30', async ({ page }, info) => {
+test('this Mac\'s own host in an app before dev.31: no image check of its own; the row says the app menu\'s 「检查更新…」 updates it @host30', async ({ page }, info) => {
   await fakeApp(page, { rows: [localRow], local: { checkAppUpdate: true } });
   const asked = await imageRoutes(page, { image: { ...mImage, platform: 'linux/arm64' }, host: { platform: 'mac', dataDir: null } });
   await openHost(page);
@@ -434,6 +482,50 @@ test('this Mac\'s own host: no image check of its own; the row says the app menu
   // The image check of the host is not asked: on this Mac the app carries the image.
   expect(asked.map(url => new URL(url).pathname)).toEqual(['/api/host/image']);
   await shoot(page, info, 'image-mac');
+});
+
+test('this Mac\'s own host (MACSPLIT): 「检查镜像更新」 reads the channel\'s arm64 base; 「升级镜像」 asks, then hands it to the Mac app @host30', async ({ page }, info) => {
+  await fakeApp(page, { rows: [localRow], local: { upgradeImage: true } });
+  const mac = { platform: 'mac', dataDir: null } as const;
+  const arm = { ...mImage, platform: 'linux/arm64' };
+  const fresh = { version: '0.3.0-dev.31', release: '0.3.0-dev.31', level: 2, stage0: 2, security: false, published: '2026-12-05T00:00:00Z' };
+  const asked = await imageRoutes(page, { image: arm, host: mac }, [
+    { image: arm, host: mac, latest: { ...fresh, level: 1, stage0: 1 }, update: { available: false, reasons: [] }, bundle: null },
+    { image: arm, host: mac, latest: fresh, update: { available: true, reasons: ['base-level', 'stage0'] }, bundle: null },
+  ]);
+  await openHost(page);
+  // The app downloads the image now: no 「检查更新…」 line, the row checks like any host.
+  await expect(card(page).locator('.pf-settings-row', { hasText: '镜像版本' })).not.toContainText(copy.macApp);
+  const check = imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true });
+  await check.click();
+  await expect(imageGroup(page).getByRole('status')).toHaveText(copy.latest(1));
+  await expect(imageGroup(page).getByRole('button', { name: '升级镜像', exact: true })).toHaveCount(0);
+  await check.click();
+  await expect(imageGroup(page)).toContainText(copy.available('0.3.0-dev.31'));
+  await expect(imageGroup(page)).not.toContainText(copy.macBrowser);
+  await imageGroup(page).getByRole('button', { name: '升级镜像', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: copy.confirmTitle });
+  for (const point of copy.confirmBody) await expect(ask).toContainText(point);
+  await ask.getByText('了解更多').click();
+  await expect(ask).toContainText(copy.localConfirmMore('0.3.0-dev.31')[0]);
+  await shoot(page, info, 'image-mac-upgrade-confirm');
+  expect(await named(page, 'upgradeImage')).toEqual([]);
+  await ask.getByRole('button', { name: '升级镜像', exact: true }).click();
+  await expect(imageGroup(page)).toContainText(copy.localStarted);
+  expect(await named(page, 'upgradeImage')).toEqual([[]]);
+  // Its own check: the host's route, not the Mac app's 「检查更新…」.
+  expect(asked.map(url => new URL(url).pathname)).toEqual(['/api/host/image', '/api/host/image/check', '/api/host/image/check']);
+});
+
+test('a Mac host\'s page in a browser: an image update says where the Mac app upgrades it @host30', async ({ page }) => {
+  const mac = { platform: 'mac', dataDir: null } as const;
+  const arm = { ...mImage, platform: 'linux/arm64' };
+  await imageRoutes(page, { image: arm, host: mac }, [{ image: arm, host: mac, latest: { version: '0.3.0-dev.31', release: '0.3.0-dev.31',
+    level: 2, stage0: 2, security: false, published: '2026-12-05T00:00:00Z' }, update: { available: true, reasons: ['base-level'] }, bundle: null }]);
+  await openHost(page);
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
+  await expect(imageGroup(page)).toContainText(copy.macBrowser);
+  await expect(imageGroup(page).getByRole('button', { name: '升级镜像', exact: true })).toHaveCount(0);
 });
 
 test('the rail\'s version is the Bundle: 「更新」 when it fits; 「需要先更新镜像」 opens Settings → 主机 at 「镜像版本」 @host30', async ({ page }, info) => {

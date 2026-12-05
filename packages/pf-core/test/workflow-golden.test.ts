@@ -41,6 +41,7 @@ const ValidateT = go.struct('cli.validateReport', () => [
 
 const ChainT = go.struct('cli.effectiveChain', () => [go.field('models', strs), go.field('from', S)]);
 const ParamT = go.struct('cli.stepParam', () => [go.field('value', S), go.field('from', S)]);
+const AccessT = go.struct('cli.showAccess', () => [go.field('files', S, 'omitempty'), go.field('network', S, 'omitempty'), go.field('deny', strs, 'omitempty')]);
 const ShowStepT = go.struct('cli.showStep', () => [
   go.field('id', S), go.field('index', go.int), go.field('gate', go.bool), go.field('on_fail', S), go.field('waivable', go.bool),
   go.field('skippable', go.bool), go.field('rewind_only', go.bool), go.field('protected_stop', go.bool), go.field('human_mergeable', go.bool),
@@ -56,7 +57,7 @@ const ShowStepT = go.struct('cli.showStep', () => [
   go.field('skill', go.ptr(go.struct('cli.showSkill', () => [
     go.field('name', S), go.field('file', S), go.field('from', S), go.field('description', S), go.field('commands', strs)]))),
   go.field('host_effective', ChainT), go.field('effective', go.map(ChainT)), go.field('skip', go.map(go.bool)),
-  go.field('by', go.map(S)), go.field('param_values', go.map(go.map(ParamT))),
+  go.field('by', go.map(S)), go.field('param_values', go.map(go.map(ParamT))), go.field('access', go.ptr(AccessT), 'omitempty'),
 ]);
 const ShowT = go.struct('cli.showDoc', () => [
   go.field('contract', go.int), go.field('workflows_dir', S), go.field('workspace', go.ptr(S)), go.field('projects', strs),
@@ -66,7 +67,9 @@ const ShowT = go.struct('cli.showDoc', () => [
   go.field('uncounted_rewinds', go.ptr(go.struct('cli.showUncounted', () => [go.field('reason_contains', S), go.field('max', go.int)]))),
   go.field('landing_lock', go.ptr(go.struct('cli.showInterval', () => [go.field('enter', S), go.field('exit', S)]))),
   go.field('epic', go.bool), go.field('children_branch', S), go.field('resume_reset', S),
-  go.field('defaults', go.struct('cli.showDefaults', () => [go.field('model_candidates', strs), go.field('tiers', go.map(strs)), go.field('effective', go.map(ChainT))])),
+  go.field('defaults', go.struct('cli.showDefaults', () => [
+    go.field('model_candidates', strs), go.field('tiers', go.map(strs)), go.field('effective', go.map(ChainT)), go.field('access', go.ptr(AccessT), 'omitempty'),
+  ])),
   go.field('steps', go.slice(ShowStepT)),
   go.field('files', go.slice(go.struct('cli.showFile', () => [
     go.field('path', S), go.field('kind', S), go.field('size', go.int), go.field('sha256', S), go.field('symlink', go.bool)]))),
@@ -123,7 +126,7 @@ function showDoc(abs: string, lane: Lane, errors: ContractError[], hostEffective
     uncounted_rewinds: lane.uncountedRewinds && { reason_contains: lane.uncountedRewinds.reasonContains, max: lane.uncountedRewinds.max },
     landing_lock: lane.leaseInterval && { enter: lane.leaseInterval.enter, exit: lane.leaseInterval.exit },
     epic: lane.epic, children_branch: lane.childrenBranch, resume_reset: lane.resumeReset,
-    defaults: { model_candidates: nn(lane.defaults?.modelCandidates ?? null), tiers: new Map([...nm(lane.defaults?.tiers ?? null)].map(([k, v]) => [k, nn(v)])), effective: new Map() },
+    defaults: { model_candidates: nn(lane.defaults?.modelCandidates ?? null), tiers: new Map([...nm(lane.defaults?.tiers ?? null)].map(([k, v]) => [k, nn(v)])), effective: new Map(), access: lane.defaults?.access },
     steps: lane.steps.map((s, i) => {
       let skill: Rec | null = null;
       if (s.skill !== '') {
@@ -148,7 +151,7 @@ function showDoc(abs: string, lane: Lane, errors: ContractError[], hostEffective
         fast_check_proof: s.fastCheckProof && { result: s.fastCheckProof.result, command: s.fastCheckProof.command },
         facts_proof: s.factsProof && { result: s.factsProof.result, command: s.factsProof.command },
         params: nm(s.params), vars: nm(s.vars), definition: { file: def.path, from: def.from }, skill,
-        host_effective: hostEffective[i], effective: new Map(), skip: new Map(), by: new Map(), param_values: new Map(),
+        host_effective: hostEffective[i], effective: new Map(), skip: new Map(), by: new Map(), param_values: new Map(), access: s.access,
       };
     }),
     files: laneFiles(abs),

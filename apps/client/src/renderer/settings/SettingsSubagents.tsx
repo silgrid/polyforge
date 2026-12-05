@@ -275,6 +275,6 @@ function ClaudeSubagentsSection({ values, save, onOpenTiers }: {
       description={<span data-effective={values.model.effective.kind}>{claudeModelDescription(values.model)}</span>}
       onChange={saveModel} />
     <TierLink kind={values.model.effective.kind} onOpenTiers={onOpenTiers} />
-    <LearnMore>子代理不能再派子代理；项目内授权和只读两档始终没有子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。</LearnMore>
+    <LearnMore>子代理不能再派子代理；项目内隔离和只读隔离始终没有子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。</LearnMore>
   </>;
 }

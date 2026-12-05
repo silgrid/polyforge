@@ -712,14 +712,14 @@ async function run() {
       if (pi) {
         const piPermissions = await page.request.get(`${origin}/api/sessions/${id}/permissions`);
         assert.equal(piPermissions.status(), 200);
-        const { available } = await piPermissions.json();
-        if (available.includes('read-only')) {
-          await permission.click();
-          const piMenu = page.getByRole('menu', { name: /Pi.*会话权限/i });
-          await check(piMenu.getByRole('menuitemradio', { name: '只读', exact: true })).toBeVisible();
-          await check(piMenu.getByRole('menuitemradio', { name: '项目内授权', exact: true })).toBeVisible();
-          await page.keyboard.press('Escape');
-        } else await check(permission).toBeDisabled();
+        const { presets } = await piPermissions.json();
+        await permission.click();
+        const piMenu = page.getByRole('menu', { name: /Pi.*会话权限/i });
+        // The five presets are listed whether or not this host can start them; the host says why one cannot.
+        await check(piMenu.getByRole('menuitemradio', { name: /^只读隔离 · 隔离/ })).toBeVisible();
+        await check(piMenu.getByRole('menuitemradio', { name: /^项目内隔离 · 隔离/ })).toBeVisible();
+        assert.equal(presets.length, 5);
+        await page.keyboard.press('Escape');
       } else {
         await permission.click();
         const permissionMenu = page.getByRole('menu', { name: 'Claude Code · 会话权限', exact: true });
@@ -1432,23 +1432,23 @@ async function run() {
     const isolatedPi = await createSession(page, 'project', 'pi');
     const profiles = await page.request.get(`${origin}/api/sessions/${isolatedPi}/permissions`);
     assert.equal(profiles.status(), 200);
-    if ((await profiles.json()).available.includes('read-only')) {
+    if ((await profiles.json()).presets.some(preset => preset.id === 'read-only' && preset.available)) {
       const isolatedPermission = page.getByRole('button', { name: /^会话权限，/ });
       await isolatedPermission.click();
-      await page.getByRole('menuitemradio', { name: '只读', exact: true }).click();
-      await check(isolatedPermission).toHaveAccessibleName('会话权限，已请求 只读，当前生效 未报告');
+      await page.getByRole('menuitemradio', { name: '只读隔离 · 隔离', exact: true }).click();
+      await check(isolatedPermission).toHaveAccessibleName('会话权限，已请求 只读隔离 · 隔离，当前生效 未报告');
       const stored = await page.request.get(`${origin}/api/sessions/${isolatedPi}/permissions`);
-      assert.equal((await stored.json()).requested, 'read-only');
+      assert.equal((await stored.json()).requested.id, 'read-only');
       await writeFile(modelsPath, JSON.stringify(modelConfig));
       await page.reload();
       const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === `/api/sessions/${isolatedPi}/permissions`);
       await page.getByRole('complementary', { name: '会话导航', exact: true }).getByRole('button', { name: '新会话 Pi', exact: true }).first().click();
       assert.equal((await refreshed).status(), 200);
       await isolatedPermission.click();
-      const restore = page.getByRole('menuitem', { name: '恢复原生默认权限', exact: true });
+      const restore = page.getByRole('menuitemradio', { name: '全部放行', exact: true });
       await check(restore).toBeEnabled();
       await restore.click();
-      await check(isolatedPermission).toHaveAccessibleName(/^会话权限，已请求 未报告，/);
+      await check(isolatedPermission).toHaveAccessibleName(/^会话权限，已请求 全部放行，/);
       console.log('PASS browser saves Pi read-only and can clear it after the selected model becomes unavailable');
     }
 

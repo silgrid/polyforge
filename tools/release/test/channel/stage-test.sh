@@ -137,6 +137,48 @@ pfc_at "$M" promote 20261202T000001Z-test-site-0-3-0-dev-26 --dry-run > "$T/s2-d
 ok 'site：pf-channel 接受这个 run（dry-run 只有 replace site/style.css）' bash -c '
   [[ $(jq -c "[.actions[] | [.action, .path]]" "$1") == "[[\"replace\",\"site/style.css\"]]" ]]' _ "$T/s2-dry.json"
 no 'site：输出目录已存在 → 拒绝' site_only "$T/s2"
+# b8 (dev.31): a site file pf-channel published that the build no longer writes is removed (PROMOTE.json remove, the
+# plan's site.remove); one it never published (old/gone.html, put there by hand) stays live only. legacy.html is
+# published through pf-channel first, as an older page build would have.
+mkdir -p "$M/incoming/20261202T000002Z-test-legacy/files/site"
+printf 'legacy\n' > "$M/incoming/20261202T000002Z-test-legacy/files/site/legacy.html"
+jq -n --arg s "$(printf 'legacy\n' | sha256sum | cut -c1-64)" '{schema: 1, run: "20261202T000002Z-test-legacy", channel: "test",
+  version: "0.3.0-dev.26", items: [{path: "site/legacy.html", sha256: $s, size: 7}]}' > "$M/incoming/20261202T000002Z-test-legacy/PROMOTE.json"
+pfc_at "$M" promote 20261202T000002Z-test-legacy --confirm 0.3.0-dev.26 > /dev/null
+ok 'site：发布过而这次不再生成的 legacy.html → remove；手放的 old/gone.html 只在线上（保留）' bash -c '
+  node "$1" site --mirror "$2" --channel test --out "$3" --run 20261202T000003Z-test-site-0-3-0-dev-26 --site-builder "$4" \
+    --public-key "$5" < /dev/null &&
+  jq -e ".noop == false and .site.remove == [\"legacy.html\"] and .site.liveOnly == [\"old/gone.html\"]" "$3/plan.json" &&
+  jq -e ".remove == [\"site/legacy.html\"]" "$3/upload/PROMOTE.json"' _ "$STAGE_MJS" "$M" "$T/s5" "$SV/site/build.mjs" "$T/pub.pem"
+cp -a "$T/s5/upload" "$M/incoming/20261202T000003Z-test-site-0-3-0-dev-26"
+ok 'site：pf-channel 的 dry-run 列出 remove site/legacy.html（最后一步），promote 后它不在了，old/gone.html 还在' bash -c '
+  PF_CHANNEL_ROOT=$1 python3 -I "$2" promote 20261202T000003Z-test-site-0-3-0-dev-26 --dry-run > "$3" &&
+  [[ $(jq -r ".actions[-1] | \"\(.action) \(.path)\"" "$3") == "remove site/legacy.html" ]] &&
+  PF_CHANNEL_ROOT=$1 python3 -I "$2" promote 20261202T000003Z-test-site-0-3-0-dev-26 --confirm 0.3.0-dev.26 > /dev/null &&
+  test ! -e "$1/site/legacy.html" -a -f "$1/site/old/gone.html"' _ "$M" "$PF_CHANNEL" "$T/s5-dry.json"
+ok 'site：删完再跑 → 没有可删的，noop' bash -c '
+  node "$1" site --mirror "$2" --channel test --out "$3" --run 20261202T000004Z-test-site-0-3-0-dev-26 --site-builder "$4" \
+    --public-key "$5" < /dev/null && jq -e ".noop == true and .site.remove == []" "$3/plan.json" && test ! -e "$3/upload"' \
+  _ "$STAGE_MJS" "$M" "$T/s6" "$SV/site/build.mjs" "$T/pub.pem"
+# ... and the same in a release run's stage (stage.mjs build --site-builder): a mac-only 0.3.0-dev.27 upload over M.
+mkdir -p "$M/incoming/20261202T000005Z-test-legacy/files/site/old"
+printf 'legacy2\n' > "$M/incoming/20261202T000005Z-test-legacy/files/site/old/legacy2.html"
+jq -n --arg s "$(printf 'legacy2\n' | sha256sum | cut -c1-64)" '{schema: 1, run: "20261202T000005Z-test-legacy", channel: "test",
+  version: "0.3.0-dev.26", items: [{path: "site/old/legacy2.html", sha256: $s, size: 8}]}' > "$M/incoming/20261202T000005Z-test-legacy/PROMOTE.json"
+pfc_at "$M" promote 20261202T000005Z-test-legacy --confirm 0.3.0-dev.26 > /dev/null
+jq -n --arg m "$T/mac.zip" '{channel: "test", version: "0.3.0-dev.27", items: [
+  {kind: "mac-app", file: $m, name: "Polyforge-0.3.0-dev.27-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc", baseLevel: 1}}]}' > "$T/items-27.json"
+ok 'build --site-builder：镜像目录里发布过、这次主页不再生成的 old/legacy2.html → remove（plan 的 site.remove 与 PROMOTE.json）' bash -c '
+  node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000006Z-test-0-3-0-dev-27 --envelope "$5" --key-name test \
+    --public-key "$6" --published 2026-12-02T00:00:06Z --site-builder "$7" < "$8" &&
+  jq -e ".site.remove == [\"old/legacy2.html\"]" "$4/plan.json" && jq -e ".remove == [\"site/old/legacy2.html\"]" "$4/upload/PROMOTE.json" &&
+  ! jq -e ".pointers | has(\"site/old/legacy2.html\")" "$4/plan.json"' \
+  _ "$STAGE_MJS" "$T/items-27.json" "$M" "$T/o13" "$ENV" "$T/pub.pem" "$APPS/site/build.mjs" "$T/key.pem"
+ok 'build 不带 --site-builder：不删任何主页文件（没有 remove）' bash -c '
+  node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000007Z-test-0-3-0-dev-27 --envelope "$5" --key-name test \
+    --public-key "$6" --published 2026-12-02T00:00:07Z < "$7" &&
+  jq -e "has(\"remove\") | not" "$4/upload/PROMOTE.json" && jq -e "(.site.remove // []) == []" "$4/plan.json"' \
+  _ "$STAGE_MJS" "$T/items-27.json" "$M" "$T/o14" "$ENV" "$T/pub.pem" "$T/key.pem"
 mkdir -p "$T/empty"
 no 'site：镜像目录没有 index.json（频道未上线）→ 拒绝' site_only "$T/s3" "$T/empty"
 no 'site：信封验签失败（换了公钥）→ 拒绝' node "$STAGE_MJS" site --mirror "$M" --channel test --out "$T/s4" \
