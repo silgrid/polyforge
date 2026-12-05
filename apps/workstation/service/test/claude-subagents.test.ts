@@ -196,7 +196,7 @@ test('a native Claude start passes the published subagent settings; without them
   async function launchArgs(): Promise<string[]> {
     const before = (await launches()).length;
     const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ id: randomUUID(), cwd, stateDir, onEvent: noop, onExit });
+    const runtime = await claude.start({ id: randomUUID(), cwd, stateDir, access: undefined, onEvent: noop, onExit });
     const deadline = Date.now() + 5000;
     while ((await launches()).length === before && Date.now() < deadline) await pause(10);
     runtime.close();

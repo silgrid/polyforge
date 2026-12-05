@@ -64,8 +64,9 @@ export interface Pf {
 /**
  * Why a pf call did not answer. `code`: pf's typed refusal code ('' for a local check). `declined`: pf refused — a
  * client-class failure (exitCode 1): nothing was written. `timedOut`: no answer within the time limit — a write's
- * outcome is unknown. Neither: a server-class failure (exitCode 2), a write's outcome unknown too. `context`: the line pf
- * says ahead of the refusal (an answer to a parked work item); `extra`: the refusal envelope's extra object.
+ * outcome is unknown. Neither: a server-class failure (exitCode 2), a write's outcome unknown too. `busy`: the service's
+ * queue of waiting calls was full, so the call never ran (declined, no code). `context`: the line pf says ahead of the
+ * refusal (an answer to a parked work item); `extra`: the refusal envelope's extra object.
  */
 export class PfRefusal extends Error {
   readonly op: string;
@@ -75,7 +76,9 @@ export class PfRefusal extends Error {
   readonly context: string | undefined;
   readonly declined: boolean;
   readonly timedOut: boolean;
-  constructor(op: string, r: { code?: string; detail: string; extra?: Data; context?: string; declined: boolean; timedOut?: boolean }, options?: ErrorOptions) {
+  readonly busy: boolean;
+  constructor(op: string, r: { code?: string; detail: string; extra?: Data; context?: string; declined: boolean; timedOut?: boolean; busy?: boolean },
+    options?: ErrorOptions) {
     super(r.code ? `${r.code}: ${r.detail}` : r.detail, options);
     this.name = 'PfRefusal';
     this.op = op;
@@ -85,6 +88,7 @@ export class PfRefusal extends Error {
     this.context = r.context;
     this.declined = r.declined;
     this.timedOut = r.timedOut === true;
+    this.busy = r.busy === true;
   }
 
   /** pf's words on one line: `<code>: <detail>`, or the detail alone without a code. */
@@ -118,22 +122,30 @@ function refusalOf(op: string, error: unknown, secret?: string): PfRefusal {
 /**
  * At most this many pf calls run at once across the whole service: every call goes through one Pf, and the callers'
  * own limits (a list merges its pairs four at a time) still apply inside it. A call over the limit waits for a slot in
- * arrival order — it is queued, never refused — and its time limit counts only once it started. A waiting call whose
- * signal aborts (its request ended) leaves the queue.
+ * arrival order, and its time limit counts only once it started. A waiting call whose signal aborts (its request ended)
+ * leaves the queue.
  */
 export const pfConcurrency = 8;
+/**
+ * At most this many calls wait for a slot: one more is refused `busy` at once (pfBusy, 429) and never runs. A page's
+ * reads queue a few dozen at most, so only a pf that stopped answering fills it; the cap keeps the waiting bounded.
+ */
+export const pfQueueLimit = 128;
+/** The detail of a call refused because the queue was full. */
+export const pfBusy = `主机正忙：已有 ${pfQueueLimit} 个 pf 调用在排队，请稍后重试。`;
 
 /** The service-wide slots, the abort of a waiting call, the time limit: `task` runs once it holds a slot. */
 function slots() {
   let running = 0;
   const waiting: (() => void)[] = [];
 
-  function acquire(signal?: AbortSignal): Promise<void> {
+  function acquire(op: string, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     if (running < pfConcurrency) {
       running++;
       return Promise.resolve();
     }
+    if (waiting.length >= pfQueueLimit) return Promise.reject(new PfRefusal(op, { detail: pfBusy, declined: true, busy: true }));
     return new Promise((resolve, reject) => {
       const turn = () => {
         signal?.removeEventListener('abort', leave);
@@ -156,7 +168,7 @@ function slots() {
   }
 
   return async <R>(op: string, { timeoutMs = 10_000, signal, secret }: PfCallOptions, task: (deadline: AbortSignal) => Promise<R>): Promise<R> => {
-    await acquire(signal);
+    await acquire(op, signal);
     const deadline = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<never>((_, reject) => {
@@ -299,12 +311,14 @@ export function wireDoc(value: unknown): unknown {
 // ---- refusals as the routes answer them (U4) ------------------------------------------------------------------
 
 /**
- * A refusal's HTTP status, one table for every route: no answer in time 504; a server-class failure 502; pf's
- * refusal by its code — AUTH-401 and any other *-401 502 (the Cell's key, never the page's login), DAEMON-410 503 (no
- * engine), HTTP-404/405 501 (an AIHub that predates the route), any other <family>-4nn nn, a local check (no code) 409.
+ * A refusal's HTTP status, one table for every route: no answer in time 504; the queue full (busy) 429; a server-class
+ * failure 502; pf's refusal by its code — AUTH-401 and any other *-401 502 (the Cell's key, never the page's login),
+ * DAEMON-410 503 (no engine), HTTP-404/405 501 (an AIHub that predates the route), any other <family>-4nn nn, a local
+ * check (no code) 409.
  */
 export function pfStatus(refusal: PfRefusal): number {
   if (refusal.timedOut) return 504;
+  if (refusal.busy) return 429;
   if (!refusal.declined) return 502;
   if (!refusal.code) return 409;
   if (refusal.code === 'DAEMON-410') return 503;
