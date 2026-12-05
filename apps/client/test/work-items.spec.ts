@@ -108,13 +108,19 @@ async function mock(page: Page, options: {
   /** GET /api/workflows (the create form's 工作流 choices) fails. */
   workflowsFail?: boolean;
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
+  /** A blocked work item wi_290 pinned to a public version whose step loosens network access this host has not confirmed. */
+  laneConfirm?: boolean;
 } = {}) {
   /** The host's watch answer of a work item other than wi_286 (default `{ status: null }`); setWatch changes it. */
   const watches = new Map<string, unknown>();
   const requests: string[] = [];
   const answers: unknown[] = [];
   const overrides: unknown[] = [];
-  const queue = [...items, ...(options.long ? [longRow] : []), ...extraRows(options.more ?? 0)];
+  const queue = [...items, ...(options.long ? [longRow] : []), ...extraRows(options.more ?? 0),
+    ...(options.laneConfirm ? [{ id: 'wi_290', slug: 'polyforge#290', project: 'polyforge', profile: 'public', status: 'blocked', goal: '抓取发布说明',
+      bundle_name: 'net-x', updatedAt: at }] : [])];
+  const confirmations: unknown[] = [];
+  let confirmed = false;
   const workspaces = options.long ? longIndex : index;
   const pageSize = options.pageSize ?? 50;
   let failPage = options.failPage;
@@ -177,6 +183,19 @@ async function mock(page: Page, options: {
       if (row.models) row.effective = row.models;
       dispatch.set(input.step, row);
       return send({ ok: true, result: { changed: true, posture: 'running', published: true, step: row } });
+    }
+    // 确认并继续 (workstation/service/workflows.ts /api/workflow-confirmations): the pinned version's unconfirmed keys.
+    if (pathname === '/api/workflow-confirmations') {
+      if (request.method() === 'POST') {
+        confirmations.push(request.postDataJSON());
+        confirmed = true;
+        const row = queue.find(item => item.id === 'wi_290');
+        if (row) row.status = 'queued';
+        return send({ ok: true, wi: 'wi_290', confirmed: ['fetch.network=open'], resumed: true });
+      }
+      const pinned = searchParams.get('wi') === 'wi_290';
+      return send({ wi: searchParams.get('wi'), pin: pinned ? { name: 'net-x', version: 2, hash: 'sha256:aa' } : null,
+        looser: pinned ? ['fetch.network=open'] : [], unconfirmed: pinned && !confirmed ? ['fetch.network=open'] : [] });
     }
     if (pathname === '/api/polyforge/work-items' && request.method() === 'POST') {
       const input = request.postDataJSON();
@@ -310,7 +329,7 @@ async function mock(page: Page, options: {
     }
     return send({}, 404);
   });
-  return { requests, transcripts, answers, overrides, created, setWatch(wi: string, answer: unknown) {
+  return { requests, transcripts, answers, overrides, created, confirmations, setWatch(wi: string, answer: unknown) {
     watches.set(wi, answer);
   }, changeQuestion(text: string) {
     pending = { id: 'review:2', question: text, step: 'review', askedAt: '2026-11-29T09:40:00Z' };
@@ -1063,6 +1082,24 @@ test('建工单：标题与目标必填，工作流默认不执行即「登记�
   await expect(list(page).getByRole('button', { name: /#287/ })).toContainText('排队中');
   expect(created).toEqual([{ workspace: home, profile: 'public', project: 'polyforge', goal: '检查发布说明',
     content: '核对升级章节。\n## Acceptance\n- AC1 章节齐全', bundle: 'develop' }]);
+});
+
+test('阻塞工单钉住的公共工作流有本机未确认的放宽项时，写明原因并给「确认并继续」', async ({ page }, testInfo) => {
+  const { confirmations } = await mock(page, { laneConfirm: true });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#290/ }).click();
+  const note = detail(page).locator('.work-lane-confirm');
+  await expect(note).toContainText('钉住的公共工作流 net-x@v2 有本机未确认的放宽项');
+  await expect(note).toContainText('fetch.network=open');
+  await expect(note).toContainText('确认只记在本机，不进 AIHub。');
+  await page.screenshot({ path: testInfo.outputPath('client-work-lane-confirm-1440x980.png') });
+  await note.getByRole('button', { name: '确认并继续' }).click();
+  await expect(page.getByText('已确认放宽项，net-x@v2 的工单已恢复')).toBeVisible();
+  expect(confirmations).toEqual([{ profile: 'public', wi: 'wi_290', workspace: home, hash: 'sha256:aa', keys: ['fetch.network=open'] }]);
+  await expect(note).toHaveCount(0);
+  // Another work item (not pinned to such a version) shows nothing of it.
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  await expect(detail(page).locator('.work-lane-confirm')).toHaveCount(0);
 });
 
 test('建工单被拒绝时保留表单，显示拒绝说明，pf 的原因收在详情里', async ({ page }, testInfo) => {
