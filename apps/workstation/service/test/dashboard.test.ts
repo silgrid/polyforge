@@ -10,6 +10,7 @@ import type { AttentionRow, DashboardStatus, Row, RowLive } from '../dashboard-t
 import { serveRoute, stubScope } from './data-routes.ts';
 import { builtinLanes, fakeStation, ok, refuse } from './station-fake.ts';
 import type { FakeReply } from './station-fake.ts';
+import type { DefaultCell } from '../host-aihub.ts';
 
 const now = Date.parse('2026-12-05T12:00:00Z');
 const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString().replace('.000Z', 'Z');
@@ -43,7 +44,8 @@ type World = {
   faults?: Record<string, FakeReply>;
 };
 
-async function fixture(t: TestContext, world: World, options: { pairs?: { workspace: string; profile: string; project: string }[] } = {}) {
+async function fixture(t: TestContext, world: World,
+  options: { pairs?: { workspace: string; profile: string; project: string }[]; builtin?: () => Promise<DefaultCell> } = {}) {
   const s = fakeStation({ cells: { default: {}, public: { server: 'http://public-hub.invalid:1' } } });
   t.after(() => s.close());
   const fault = (op: string) => world.faults?.[op];
@@ -84,10 +86,13 @@ async function fixture(t: TestContext, world: World, options: { pairs?: { worksp
     { work_item: req.params.wi, known: false, hub_status: 'running', events: [], last_seq: 0 }));
   let clock = now;
   const { scope } = stubScope(options.pairs ?? [{ workspace: '/workspace/pf', profile: 'public', project: 'polyforge' }]);
-  const served = await serveRoute(t, createDashboardRoute({ pf: s.pf, cwd: s.root, scope, now: () => clock }));
-  /** The AIHub requests made since the last call: `<METHOD> <path>` and the query as an object. */
+  const served = await serveRoute(t, createDashboardRoute({ pf: s.pf, cwd: s.root, scope, now: () => clock,
+    ...(options.builtin ? { builtin: options.builtin } : {}) }));
+  /** The AIHub requests made since the last call (each a GET: the dashboard changes nothing): the path and the query. */
   const hubCalls = () => {
-    const calls = s.seen.filter(line => line.includes('|GET /aihub/')).map(line => {
+    const lines = s.seen.filter(line => line.includes(' /aihub/'));
+    for (const line of lines) assert.match(line, /^[a-z0-9-]*\|GET \/aihub\//, line);
+    const calls = lines.map(line => {
       const url = new URL(line.slice(line.indexOf('/aihub/') + 6), 'http://x');
       return { path: url.pathname, query: Object.fromEntries(url.searchParams) };
     });
@@ -387,6 +392,12 @@ test('GET only, listed parameters once each, a known AIHub; no answer names a fo
   }
   assert.equal((await f.get('/api/dashboard?profile=nowhere')).status, 404);
   assert.equal((await f.get('/api/dashboard/unknown?profile=public')).status, 404);
+  // every route read through GETs only (hubCalls checks each AIHub request's method)
+  for (const path of ['/api/dashboard?profile=public', '/api/dashboard/active?profile=public&status=running',
+    '/api/dashboard/project?profile=public&project=polyforge', '/api/dashboard/machines?profile=public']) {
+    assert.equal((await f.get(path)).status, 200, path);
+  }
+  assert.ok(f.hubCalls().length > 0);
   const texts = JSON.stringify([(await f.get('/api/dashboard?profile=nowhere')).body, (await f.get('/api/dashboard?profile=public&x=1')).body]);
   for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.equal(texts.includes(word), false, word);
 });
@@ -394,3 +405,21 @@ test('GET only, listed parameters once each, a known AIHub; no answer names a fo
 /** Every status the dashboard knows, for a compile-time check of the union. */
 const statuses: DashboardStatus[] = ['running', 'paused', 'blocked', 'queued'];
 void statuses;
+
+test('an AIHub that is not serving, or a built-in AIHub that is not running, reads nothing and says why', async t => {
+  const f = await fixture(t, { me, projects: projects(), items: [wi('running')] });
+  // a second Cell on the default Cell's server is invalid in the registry
+  f.s.cell('broken', {});
+  const inactive = (await f.get('/api/dashboard?profile=broken')).body;
+  assert.equal(inactive.issue.reason, 'inactive');
+  assert.match(inactive.issue.error, /invalid/);
+  assert.equal((await f.get('/api/dashboard/active?profile=broken&status=running')).body.issue.reason, 'inactive');
+  assert.equal((await f.get('/api/dashboard/item?profile=broken&wi=wi_x1')).status, 503);
+  assert.deepEqual(f.hubCalls(), []);
+
+  const stopped = await fixture(t, { me, projects: projects(), items: [] }, { builtin: async () => ({ identity: 'builtin', state: 'stopped' }) });
+  assert.deepEqual((await stopped.get('/api/dashboard?profile=default')).body.issue, { reason: 'stopped', error: '内置 AIHub 未运行。' });
+  assert.deepEqual(stopped.hubCalls(), []);
+  const placeholder = await fixture(t, { me, projects: projects(), items: [] }, { builtin: async () => ({ identity: 'placeholder', state: 'unknown' }) });
+  assert.equal((await placeholder.get('/api/dashboard?profile=default')).status, 404);
+});
