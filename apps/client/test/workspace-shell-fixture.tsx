@@ -7,6 +7,7 @@ import { mergePreferences, terminalPreferences } from '../src/renderer/shell-pre
 import { SettingsView } from '../src/renderer/SettingsView.tsx';
 import { call, workstationTransport } from '../src/renderer/transport.ts';
 import { WorkspaceShell } from '../src/renderer/WorkspaceShell.tsx';
+import { useDocumentTheme } from '../src/renderer/ui/theme.ts';
 import { SettingsVersionPopover } from '../src/renderer/settings/SettingsVersionPopover.tsx';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
@@ -26,6 +27,8 @@ function Fixture() {
   const [settings, setSettings] = useState(false);
   // As App has them: the page's preferences live in the host's client state, read once signed in.
   const [state, store] = useClientState();
+  // As App shows it: 设置 › 外观's theme on the page, which 跟随界面 follows.
+  const theme = useDocumentTheme(state.theme);
   return <div className="workstation-app" style={{ height: '100vh' }}>
     <nav>
       <button onClick={() => void store.load().then(() => call(transport, 'connect', { address: location.origin, auth: 'none', password: '' }))
@@ -39,10 +42,11 @@ function Fixture() {
     <div style={{ width: 'min(100%, 480px)', height: '85vh' }}>
       {/* As App mounts it: once per connection, hidden while collapsed, so its terminals keep running. */}
       <WorkspaceShell key={key ?? 'disconnected'} hidden={!open} session={{ id: ids[session], cwd: `/fixture/${session}` }}
-        transport={transport} connection={key} station="Fixture" onClose={() => setOpen(false)} preferences={terminalPreferences(state)} />
+        transport={transport} connection={key} station="Fixture" onClose={() => setOpen(false)} preferences={terminalPreferences(state)}
+        theme={theme} />
     </div>
     <SettingsView open={settings} onClose={() => setSettings(false)} place={{ page: 'terminal' }} preferences={state}
-      onChangePreferences={patch => store.update(mergePreferences(state, patch))} />
+      onChangePreferences={patch => store.update({ ...mergePreferences(state, patch), ...(patch.theme && { theme: patch.theme }) })} />
     {/* As main.tsx mounts it: the page's one connection bar, which the terminals report to. */}
     <ConnectionBar />
   </div>;

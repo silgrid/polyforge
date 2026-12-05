@@ -1,3 +1,5 @@
+import { useId } from 'react';
+import type { CSSProperties } from 'react';
 import type { SettingsOnboardingStep, SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './types.ts';
 import type { SettingsPageContext } from './nav.tsx';
 import { hideRules, maxRecentDays, recentDays } from '../session-filter.ts';
@@ -5,6 +7,10 @@ import { defaultPreferences, fontStackProblem, rangePreferences, scrollbackProbl
   uiFontSizeKey } from '../shell-preferences.ts';
 import type { RangePreference, TerminalFont } from '../shell-preferences.ts';
 import { useHighDpi } from '../screen-density.ts';
+import { ansiKeys, terminalTheme, terminalThemeChoices } from '../terminal-themes.ts';
+import type { TerminalThemeChoice } from '../terminal-themes.ts';
+import { useResolvedTheme } from '../ui/theme.ts';
+import type { Theme } from '../ui/theme.ts';
 import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
 import { Button, choices, Icon, PageHead, Row, Section, StatusBadge } from './ui.tsx';
 
@@ -143,15 +149,48 @@ export function PreferencesPage({ props, navigate }: { props: SettingsViewProps;
 }
 
 const cursorStyles = choices([['block', '方块'], ['bar', '竖线'], ['underline', '下划线']]);
+
+/**
+ * 主题 in 终端面板: each palette as a small screen in its own colours — a prompt, a listing and its 16 ANSI colours —
+ * applied to the running terminals on change. 跟随界面 shows the palette it takes on the page's theme now (`page`).
+ */
+function TerminalThemeOptions({ value, page, onChange }: {
+  value?: TerminalThemeChoice; page: Theme; onChange?: (choice: TerminalThemeChoice) => void | Promise<void>;
+}) {
+  const instant = useInstant(value, onChange && ((next?: TerminalThemeChoice) => onChange(next ?? 'default')));
+  const name = useId();
+  return <fieldset className="pf-inline-choice pf-settings-row pf-terminal-themes" disabled={!instant.enabled}>
+    <legend>主题<InlineStatus phase={instant.phase} /></legend>
+    <div className="pf-terminal-theme-options">
+      {terminalThemeChoices.map(([choice, label]) => {
+        const { colors } = terminalTheme(choice, page);
+        const style = { '--pf-tt-bg': colors.background, '--pf-tt-fg': colors.foreground, '--pf-tt-cursor': colors.cursor,
+          '--pf-tt-blue': colors.blue, '--pf-tt-green': colors.green } as CSSProperties;
+        return <label key={choice} data-theme-choice={choice}>
+          <input className="pf-settings-sr" type="radio" name={name} checked={instant.value === choice} onChange={() => instant.change(choice)} />
+          <span className="pf-terminal-theme-preview" style={style} aria-hidden="true">
+            <span><b>~/app</b> $ ls<i /></span>
+            <span><em>src/</em> <b>run.sh*</b></span>
+            <span className="pf-terminal-theme-ansi">{ansiKeys.map(key => <i key={key} style={{ background: colors[key] }} />)}</span>
+          </span>
+          <span>{label}</span>
+        </label>;
+      })}
+    </div>
+    <small className="pf-inline-description">跟随界面：浅色、雾青界面用 GitHub Light，深色界面用默认。</small>
+    {instant.error && <p className="pf-settings-error pf-inline-error" role="alert">{instant.error}</p>}
+  </fieldset>;
+}
 const fonts = [...Object.entries(terminalFonts).map(([value, [label]]) => ({ value, label })), { value: 'custom', label: '自定义' }];
 
 /**
  * 终端: the Shell panel's terminals. Each value applies to the running terminals at once; a new font or size fits them
- * to the panel again. Every value waits for the saved ones to be known.
+ * to the panel again, a new 主题 repaints them and the panel. Every value waits for the saved ones to be known.
  */
 export function TerminalPage({ props }: { props: SettingsViewProps }) {
   const { prefs, save } = usePreferences(props);
   const write = save && prefs?.terminalScrollback !== undefined ? save : undefined;
+  const page = useResolvedTheme(prefs?.theme ?? 'system');
   return <>
     <PageHead title="终端" />
     <Section title="终端面板" scope="host">
@@ -170,6 +209,7 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
         onSave={write && (value => write({ terminalFontCustom: value }))} />}
       <InlineRange label="字号" {...terminalFontSizes} step={1} reset={defaultPreferences.terminalFontSize} value={prefs?.terminalFontSize}
         onChange={write && (value => write({ terminalFontSize: value }))} />
+      <TerminalThemeOptions value={prefs?.terminalTheme} page={page} onChange={write && (terminalTheme => write({ terminalTheme }))} />
     </Section>
   </>;
 }

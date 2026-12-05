@@ -1,9 +1,10 @@
-// carries: apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/workspace-shell.css, apps/client/src/renderer/terminal-keys.ts, apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css
+// carries: apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/workspace-shell.css, apps/client/src/renderer/terminal-keys.ts, apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css, apps/client/src/renderer/terminal-themes.ts, apps/client/src/renderer/settings-view.css
 // The Shell panel on a phone, once per phone width (playwright.config.ts phone-*), mounted by itself
 // (workspace-shell-fixture.tsx) while the phone apps still hide its entry: the key bar and its sticky Ctrl and Alt,
 // none of whose buttons takes the keyboard from the terminal; the long-press menu; 粘贴 through the app's
 // readClipboard; A−/A+ in the 44 px tab bar; the 30-minute banner; a double-tapped word that no longer eats the next
-// composed word (M-SPIKE defect A) and a selection that outlives the keyboard opening and closing (defect B).
+// composed word (M-SPIKE defect A) and a selection that outlives the keyboard opening and closing (defect B); 设置 › 终端 ›
+// 主题's previews and a tap on one.
 // workspace-shell.spec.ts: the desktop, unchanged.
 import { expect, test } from '@playwright/test';
 import type { CDPSession, Locator, Page } from '@playwright/test';
@@ -327,6 +328,38 @@ test('a dropped stream shows 「已断开 · 30 分钟内重新连上可接着�
     await expect(f.status).toHaveText('已连接', { timeout: 3_000 });
     await f.command("printf 'AFTER_%s\\n' DROP");
     await expect(f.screen).toContainText('AFTER_DROP');
+  } finally {
+    await f.close();
+  }
+});
+
+test('设置 › 终端 › 主题 on a phone: the previews run under the label, two or more to a row, and a tap repaints the terminal', async ({ page }, info) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  try {
+    await connect(page, f);
+    await page.getByRole('button', { name: '设置', exact: true }).tap();
+    const settings = page.getByRole('dialog', { name: '设置', exact: true });
+    const themes = settings.getByRole('group', { name: /^主题/ });
+    await themes.scrollIntoViewIfNeeded();
+    // Across the row under its label, with room for at least two previews side by side, each a finger's height.
+    const row = (await themes.boundingBox())!;
+    const options = themes.locator('.pf-terminal-theme-options');
+    const grid = (await options.boundingBox())!;
+    const legend = (await themes.locator('legend').boundingBox())!;
+    expect(grid.y).toBeGreaterThanOrEqual(legend.y + legend.height - 1);
+    expect(grid.width).toBeGreaterThan(row.width * 0.9);
+    const previews = await options.locator('.pf-terminal-theme-preview').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect())
+      .map(({ top, height, width }) => ({ top: Math.round(top), height, width })));
+    expect(previews).toHaveLength(10);
+    expect(previews[1].top).toBe(previews[0].top);
+    for (const preview of previews) expect(preview.height).toBeGreaterThanOrEqual(44);
+    await page.screenshot({ path: info.outputPath('phone-terminal-themes.png') });
+    await themes.getByText('Nord', { exact: true }).tap();
+    await expect(themes.getByRole('radio', { name: 'Nord', exact: true })).toBeChecked();
+    await expect.poll(() => f.rows.evaluate(rows => getComputedStyle(rows).color)).toBe('rgb(216, 222, 233)');
+    await expect.poll(() => f.shell.evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(46, 52, 64)');
+    await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/client-state')).json()).state.terminalTheme)).toBe('nord');
   } finally {
     await f.close();
   }

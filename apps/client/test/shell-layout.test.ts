@@ -151,6 +151,20 @@ test('terminal preferences: 10 000 lines, a blinking block and 13 px by default;
     { terminalScrollback: 2000, terminalFontSize: 13, terminalCursorStyle: 'bar' });
 });
 
+test('terminal colours: 默认 unless chosen; a known palette or 跟随界面 is kept, anything else is not', { timeout: 10_000 }, () => {
+  assert.equal(defaultPreferences.terminalTheme, 'default');
+  for (const choice of ['follow', 'one-dark', 'dracula', 'nord', 'solarized-dark', 'solarized-light', 'gruvbox-dark', 'tokyo-night', 'github-light']) {
+    assert.equal(mergePreferences(defaultPreferences, { terminalTheme: choice }).terminalTheme, choice);
+  }
+  for (const patch of [{ terminalTheme: 'solarized' }, { terminalTheme: 'Dracula' }, { terminalTheme: '' }, { terminalTheme: 7 }, { terminalTheme: null }]) {
+    assert.deepEqual(mergePreferences(defaultPreferences, patch), defaultPreferences, JSON.stringify(patch));
+  }
+  assert.deepEqual(mergePreferences({ ...defaultPreferences, terminalTheme: 'nord' }, { terminalTheme: 'monokai' }).terminalTheme, 'nord');
+  // Saved on the host it comes back with the page's state; an unknown one is left out (the default shows).
+  assert.deepEqual(decodeClientState({ terminalTheme: 'tokyo-night' }), { terminalTheme: 'tokyo-night' });
+  assert.deepEqual(decodeClientState({ terminalTheme: 'monokai' }), { terminalTheme: 'default' });
+});
+
 test('a terminal draws with the preset\'s font stack, or a valid custom one ending in the monospace face', () => {
   assert.equal(terminalFontFamily({ terminalFont: 'system', terminalFontCustom: 'Iosevka' }), 'ui-monospace, SFMono-Regular, Menlo, monospace');
   assert.equal(terminalFontFamily({ terminalFont: 'menlo', terminalFontCustom: '' }), 'Menlo, monospace');

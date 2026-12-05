@@ -1,6 +1,8 @@
 import type { SettingsPreferences } from './settings/types.ts';
+import { terminalThemeChoices } from './terminal-themes.ts';
 
-type TerminalKey = 'terminalScrollback' | 'terminalCursorStyle' | 'terminalCursorBlink' | 'terminalFont' | 'terminalFontCustom' | 'terminalFontSize';
+type TerminalKey = 'terminalScrollback' | 'terminalCursorStyle' | 'terminalCursorBlink' | 'terminalFont' | 'terminalFontCustom' | 'terminalFontSize'
+  | 'terminalTheme';
 /** The Shell panel's terminals (WorkspaceShell.tsx), set under 设置 › 界面 › 终端. */
 export type TerminalPreferences = Required<Pick<SettingsPreferences, TerminalKey>>;
 export type TerminalFont = TerminalPreferences['terminalFont'];
@@ -36,13 +38,14 @@ export const terminalFonts: Record<Exclude<TerminalFont, 'custom'>, readonly [st
   'cascadia-code': ['Cascadia Code', '"Cascadia Code", monospace'],
 };
 
-// The defaults match the rendering before these preferences existed, except the terminal history (owner: 10 000 lines)
-// and 界面字号 on a 普通屏, one px over the design's 12 (owner 12-04: its small text read as blurred on a 1x screen).
+// The defaults match the rendering before these preferences existed (the terminal's colours are the palette 默认), except
+// the terminal history (owner: 10 000 lines) and 界面字号 on a 普通屏, one px over the design's 12 (owner 12-04: its small
+// text read as blurred on a 1x screen).
 export const defaultPreferences: ShellPreferences = {
   chatFontSize: '14', uiFontSizeStandard: '13', uiFontSizeHighDpi: '12',
   chatContentWidth: 'tiled', chatSendKey: 'enter', paneMinWidth: '640', compact: false,
   terminalScrollback: 10_000, terminalCursorStyle: 'block', terminalCursorBlink: true, terminalFont: 'system',
-  terminalFontCustom: '', terminalFontSize: 13,
+  terminalFontCustom: '', terminalFontSize: 13, terminalTheme: 'default',
 };
 
 const choices = {
@@ -50,6 +53,7 @@ const choices = {
   chatSendKey: ['enter', 'modifier'],
   terminalCursorStyle: ['block', 'bar', 'underline'],
   terminalFont: [...Object.keys(terminalFonts), 'custom'],
+  terminalTheme: terminalThemeChoices.map(([choice]) => choice),
 } as const;
 
 const within = (value: unknown, range: { min: number; max: number }): value is number =>
@@ -83,8 +87,8 @@ export function terminalFontFamily(preferences: Pick<TerminalPreferences, 'termi
 }
 
 export function terminalPreferences(state: TerminalPreferences): TerminalPreferences {
-  const { terminalScrollback, terminalCursorStyle, terminalCursorBlink, terminalFont, terminalFontCustom, terminalFontSize } = state;
-  return { terminalScrollback, terminalCursorStyle, terminalCursorBlink, terminalFont, terminalFontCustom, terminalFontSize };
+  const { terminalScrollback, terminalCursorStyle, terminalCursorBlink, terminalFont, terminalFontCustom, terminalFontSize, terminalTheme } = state;
+  return { terminalScrollback, terminalCursorStyle, terminalCursorBlink, terminalFont, terminalFontCustom, terminalFontSize, terminalTheme };
 }
 
 /** Keeps only known values; anything else falls back to the current value. */

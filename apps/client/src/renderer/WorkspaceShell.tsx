@@ -1,5 +1,5 @@
 import type { FitAddon } from '@xterm/addon-fit';
-import type { ITerminalOptions, Terminal } from '@xterm/xterm';
+import type { ITerminalOptions, ITheme, Terminal } from '@xterm/xterm';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject, SyntheticEvent } from 'react';
 import { connectionLink, retryConnections } from '../shared/connection-status.ts';
@@ -14,9 +14,11 @@ import { clipboardReadable, readClipboardText } from './save-file.ts';
 import { terminalFontFamily } from './shell-preferences.ts';
 import type { TerminalPreferences } from './shell-preferences.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
+import { terminalPanelStyle, terminalTheme } from './terminal-themes.ts';
 import { comboLabel, keyBytes, withFirstKey } from './terminal-keys.ts';
 import type { Modifiers } from './terminal-keys.ts';
 import { call } from './transport.ts';
+import type { Theme } from './ui/theme.ts';
 import '@xterm/xterm/css/xterm.css';
 import './workspace-shell.css';
 
@@ -154,17 +156,18 @@ function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
  * a status line above it, a long press for the menu, 「复制全部可见内容」 (a finger cannot drag a selection), 粘贴
  * through the app, a banner with 「重新连接」 while the stream is down, and two fixes for the soft keyboard: a word
  * selected by a double tap no longer eats the next composed word, and a selection outlives the keyboard opening.
- * None of its buttons takes the focus from the terminal, so the keyboard stays where it is. `fontSize`: A−/A+'s size.
+ * None of its buttons takes the focus from the terminal, so the keyboard stays where it is. `fontSize`: A−/A+'s size;
+ * `colors`: the palette's (terminal-themes.ts), a constant per palette, so a new one is a new object.
  */
 type RunProps = {
-  tab: Tab; active: boolean; shown: boolean; phone: boolean; fontSize?: number; preferences: TerminalPreferences; transport: Transport;
+  tab: Tab; active: boolean; shown: boolean; phone: boolean; fontSize?: number; preferences: TerminalPreferences; colors: ITheme; transport: Transport;
   connection: string; onStatus: (run: string, status: Status, notice?: string) => void; onHost: (run: string, host: string) => void;
   onRestart: () => void;
 };
 /** xterm and its fit addon: their own chunk (LazyRun). */
 type Xterm = { Terminal: typeof Terminal; FitAddon: typeof FitAddon };
 
-function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, transport, connection, onStatus, onHost, onRestart }:
+function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, colors, transport, connection, onStatus, onHost, onRestart }:
   RunProps & { xterm: Xterm }) {
   const container = useRef<HTMLDivElement>(null);
   const run = useRef<HTMLDivElement>(null);
@@ -179,6 +182,8 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
   const options = { ...terminalOptions(preferences), ...(fontSize && { fontSize }) };
   const latest = useRef(options);
   latest.current = options;
+  const palette = useRef(colors);
+  palette.current = colors;
   // Read by the terminal's own handlers, which live as long as the run: a phone browser may turn across the layout.
   const onAPhone = useRef(phone);
   onAPhone.current = phone;
@@ -236,8 +241,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     let queue = Promise.resolve();
     // Input waits for the host's terminal-ready (disableStdin): there is nothing to send it to before.
     const terminal = new xterm.Terminal({
-      ...latest.current, disableStdin: true, screenReaderMode: true, lineHeight: 1.25,
-      theme: { background: '#171c24', foreground: '#dce0e6', cursor: '#8bbaff', selectionBackground: '#394f73' },
+      ...latest.current, disableStdin: true, screenReaderMode: true, lineHeight: 1.25, theme: palette.current,
     });
     view.current = terminal;
     const fit = new xterm.FitAddon();
@@ -519,6 +523,11 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     if ('fontFamily' in changed || 'fontSize' in changed) refit.current?.();
     if ('fontSize' in changed && phone && shown) say(`字号 ${size} · 约 ${terminal.cols} 列`);
   }, [scrollback, cursorStyle, cursorBlink, fontFamily, size]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new palette repaints the running terminal; xterm rewrites its colour rules, which adoptTerminalStyles carries over.
+  useEffect(() => {
+    const terminal = view.current;
+    if (terminal && terminal.options.theme !== colors) terminal.options.theme = colors;
+  }, [colors]);
 
   // The tab shown takes the keyboard, also when the panel is shown again: a focused cursor blinks.
   useEffect(() => { if (shown && tab.status === 'ready') view.current?.focus(); }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -806,11 +815,13 @@ function keepTabs(station: string, tabs: Tab[]) {
  * tab until it is restarted or closed. The running tabs are kept in the page's sessionStorage: after a reload (or a new
  * connection to the same host) the panel attaches their terminals again instead of starting one. On a phone its tab bar
  * is 44 px high and carries A−/A+, which size this panel's text only (TerminalRun has the rest of the phone's terminal).
+ * The panel and its terminals take the palette 设置 names; 跟随界面 picks one by `theme`, the page's theme shown.
  */
-export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences }: {
+export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences, theme }: {
   session?: Session; transport: Transport; connection?: string; station: string; onClose: () => void; hidden: boolean;
   /** 设置 › 界面 › 终端; a change applies to the running terminals at once. */
   preferences: TerminalPreferences;
+  theme: Theme;
 }) {
   const panelId = useId();
   const [tabs, setTabs] = useState<Tab[]>(() => connection ? keptTabs(station) : []);
@@ -880,7 +891,9 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
   </>;
 
   const shown = tabs.findIndex(tab => tab.n === active);
-  return <aside className="shell-sidepanel shell-shell-panel workspace-shell" aria-label="终端" hidden={hidden} data-phone={phone || undefined}>
+  const palette = terminalTheme(preferences.terminalTheme, theme);
+  return <aside className="shell-sidepanel shell-shell-panel workspace-shell" aria-label="终端" hidden={hidden} data-phone={phone || undefined}
+    style={terminalPanelStyle(palette)}>
     <SidePanelTabs label="终端" panelId={panelId} active={String(active ?? '')} onSelect={id => setActive(Number(id))} onClose={close}
       tabs={tabs.map(tab => ({
         id: String(tab.n), label: `终端 ${tab.n}`, closeLabel: `关闭终端 ${tab.n}（结束其中的进程）`,
@@ -892,7 +905,8 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
     <div id={panelId} className="workspace-shell-panel" role="tabpanel"
       {...(shown >= 0 ? { 'aria-labelledby': sidePanelTabId(panelId, shown) } : { 'aria-label': '终端' })}>
       {connection && tabs.map(tab => <LazyRun key={tab.run} tab={tab} active={tab.n === active} shown={!hidden && tab.n === active}
-        phone={phone} fontSize={phone ? fontSize : undefined} preferences={preferences} transport={transport} connection={connection} onStatus={report} onHost={attached}
+        phone={phone} fontSize={phone ? fontSize : undefined} preferences={preferences} colors={palette.colors} transport={transport}
+        connection={connection} onStatus={report} onHost={attached}
         onRestart={() => restart(tab.n)} />)}
       {!connection ? <p className="workspace-shell-info">连接主机后可使用终端。</p> : !tabs.length &&
         <div className="workspace-shell-empty">
