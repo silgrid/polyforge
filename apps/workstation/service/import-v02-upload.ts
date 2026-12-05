@@ -15,8 +15,8 @@ import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 // leaves a verified package in a workspace; landPackage puts it under <ws>/v02-import/<first 8 hex>/package/ (or takes
 // it there), writes import.json and the import token (import-v02-sessions.ts), and opens an ordinary conversation in
 // that workspace whose first message asks the import-v02 skill to import. The host never opens the package. exportKit
-// is this Bundle's export tool (station/migrate-v02: export-v02.mjs and the export-v02 skill) as export-v02/ in a
-// tar.gz, for the v0.2 workstation. The sidebar workspace menu's 「导出」 is the one route left here: an ordinary
+// is this Bundle's export tool (station/migrate-v02: export-v02.mjs, the export-v02 skill and export-guide.json's text
+// as 使用说明.txt) as export-v02/ in a tar.gz, for the v0.2 workstation. The sidebar workspace menu's 「导出」 is the one route left here: an ordinary
 // conversation in the workspace whose first message runs the export-v02 skill. It is a station route behind the host
 // login; a step agent holds no host login, so it never reaches it.
 
@@ -252,9 +252,33 @@ function tarball(files: readonly { name: string; body: Buffer; mtime: number }[]
 
 const kits = new Map<string, Promise<ExportKit | undefined>>();
 
+/** migrate-v02/export-guide.json: the 「数据迁移」 page's step ① (client shared/export-guide.ts) and the kit's 使用说明. */
+export type ExportGuide = {
+  title: string; intro: string; sha256: string;
+  environments: { label: string; steps: { text: string; code?: string; hint?: string }[]; notes: string[] }[];
+};
+export const guideFile = 'export-v02/使用说明.txt';
+
+/** The guide as plain text: each old environment's numbered steps, its commands indented, `{sha256}` the page's own words for it. */
+export function guideText(guide: ExportGuide): string {
+  const fill = (text: string) => text.replaceAll('{file}', kitFile).replaceAll('{sha256}', guide.sha256);
+  const lines = [guide.title, '', guide.intro];
+  for (const environment of guide.environments) {
+    lines.push('', `【${environment.label}】`);
+    environment.steps.forEach((step, at) => {
+      lines.push(`${at + 1}. ${fill(step.text)}`);
+      if (step.code) lines.push(`   ${fill(step.code)}`);
+      if (step.hint) lines.push(`   ${fill(step.hint)}`);
+    });
+    for (const note of environment.notes) lines.push(`· ${fill(note)}`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
 /**
  * The export kit from this Bundle's migrate-v02 directory `dir`, made once per directory (its files never change
- * under a running station); none without the directory or its files (a service run from source).
+ * under a running station): the script, its skill and the guide's text; none without the directory or its files
+ * (a service run from source).
  */
 export function exportKit(dir: string | undefined): Promise<ExportKit | undefined> {
   if (!dir) return Promise.resolve(undefined);
@@ -264,6 +288,9 @@ export function exportKit(dir: string | undefined): Promise<ExportKit | undefine
       const files = [['export-v02/SKILL.md', join(dir, 'skills', 'export-v02', 'SKILL.md')], ['export-v02/export-v02.mjs', join(dir, 'export-v02.mjs')]];
       try {
         const read = await Promise.all(files.map(async ([name, path]) => ({ name, body: await readFile(path), mtime: (await stat(path)).mtimeMs / 1000 })));
+        const guidePath = join(dir, 'export-guide.json');
+        const guide = JSON.parse(await readFile(guidePath, 'utf8')) as ExportGuide;
+        read.push({ name: guideFile, body: Buffer.from(guideText(guide)), mtime: (await stat(guidePath)).mtimeMs / 1000 });
         const bytes = gzipSync(tarball(read));
         return { bytes, sha256: createHash('sha256').update(bytes).digest('hex') };
       } catch (error) {

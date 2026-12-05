@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
 import { SessionIcon } from './SessionIcon.tsx';
 import { elapsed } from './session-running.ts';
+import { useNow } from './session-time.ts';
 import type { RunningItem } from './session-running.ts';
 import './session-running-detail.css';
 
@@ -14,14 +14,7 @@ const kindLabel = { agent: '子 Agent', bash: '后台命令', monitor: '监视' 
 export function SessionRunningList({ items, onOpen, onDetail }: {
   items: RunningItem[]; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
 }) {
-  const [now, setNow] = useState(() => Date.now());
-  const ticking = items.some(item => item.startedAt !== undefined);
-  useEffect(() => {
-    if (!ticking) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [ticking]);
+  const now = useNow(1_000, items.some(item => item.startedAt !== undefined));
   if (!items.length) return null;
   return <ul className="session-running" aria-label="运行中的子 Agent 和任务">
     {items.map(item => {

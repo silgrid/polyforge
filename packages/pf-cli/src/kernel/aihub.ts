@@ -6,8 +6,9 @@
 // aihub.Main(os.Args[1:]) did) — CONTRACT appendix D2. What reaches the
 // verb table is the help-only face Go kept: `pf help aihub` and an
 // in-process run of the verb print the launch surface, rendered from the
-// server's frozen flag definitions (internal/aihub/main.go DefineFlags and
-// SubcommandFlagSets, dev.28).
+// server's flag definitions (internal/aihub/main.go DefineFlags and
+// SubcommandFlagSets: dev.28's, plus dev.30's --backup-keep), kept the same
+// as the binary's.
 
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { errnoText } from '../transport/uds.ts';
@@ -23,6 +24,7 @@ export function defineAihubFlags(fs: FlagSet): void {
   fs.string('data-dir', DATA_DIR, DATA_DIR_USAGE);
   fs.string('listen', ':8420', 'HTTP listen address');
   fs.duration('git-janitor-period', 3_600_000, 'bare-repo gc/repack period');
+  fs.int('backup-keep', 3, 'how many aihub-<time>.db database snapshots backups/ keeps after each new one (at least 1: below 1 the server exits 2)');
   fs.duration('machines-stale-after', 300_000, 'machines liveness threshold for the stale projection (default 5m = 5× heartbeat default)');
   fs.bool('version', false, 'print version and exit');
 }
