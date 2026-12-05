@@ -30,8 +30,9 @@ import { base, clean, isAbs, join } from '../gostd/filepath.ts';
 import { GoOSError } from '../gostd/oserr.ts';
 import { readFile } from '../gostd/fs.ts';
 import {
-  AcceptanceNone, AcceptanceRequired, AdmissionHeavy, AdmissionNone, DefaultUncountedRewinds, HubVerbs, LockBar,
-  LockBarRemovedHint, LockMerge, MaxToolMinutes, ParamName, ParamNameSrc, SkillsDir, budgetKeys, defKeys,
+  AcceptanceNone, AcceptanceRequired, AccessActionClasses, AccessCmdPrefix, AccessFilesScopes, AccessNetworkValues,
+  AccessSessionOnlyHints, AdmissionHeavy, AdmissionNone, DefaultUncountedRewinds, HubVerbs, LockBar,
+  LockBarRemovedHint, LockMerge, MaxToolMinutes, ParamName, ParamNameSrc, SkillsDir, accessKeys, budgetKeys, defKeys,
   defaultsKeys, fastCheckProofKeys, hubKeys, idPattern, landingLockKeys, laneKeys, onFailKeys, removedKeys,
   resourcesKeys, stepKeys, uncountedRewindsKeys, wrapAttrName, wrapAttrNameSrc, type KeySpec,
 } from './registry.ts';
@@ -80,10 +81,31 @@ export interface UncountedRewinds {
   max: GoInt;
 }
 
-/** Defaults: the workflow-level fallback candidates and the tier table. */
+/** Defaults: the workflow-level fallback candidates, the tier table and the access layer under every step's own. */
 export interface Defaults {
   modelCandidates: string[] | null;
   tiers: Map<string, string[]> | null;
+  /** `defaults.access` as declared (undefined: none) */
+  access?: StepAccess;
+}
+
+/** A files scope of `access.files` (AccessFilesScopes). */
+export type AccessFiles = 'any' | 'workspace' | 'read-only';
+/** A network value of `access.network` (AccessNetworkValues). */
+export type AccessNetwork = 'open' | 'off';
+/** An action of `access.deny`: a built-in class (AccessActionClasses) or `cmd:<glob>`. */
+export type AccessAction = 'push' | 'destructive' | 'install' | `cmd:${string}`;
+
+/**
+ * StepAccess: an `access` map (a step's, `defaults.access`; auth-model §4.1) — the keys it declares, an undeclared key
+ * absent. deny holds the actions in declaration order, a cmd: glob trimmed with its blank runs folded to one space.
+ * @polyforge/harness/access's StepAccess is the same type (its loader test holds the two assignable both ways); its
+ * step compiler gives an undeclared key the built-in default. Go's twin: workflow.StepAccess.
+ */
+export interface StepAccess {
+  readonly files?: AccessFiles;
+  readonly network?: AccessNetwork;
+  readonly deny?: readonly AccessAction[];
 }
 
 /** FastCheckProof: a step's `fast_check_proof` (and `facts_proof`) templates. */
@@ -139,6 +161,11 @@ export class Step {
   fastCheckProof: FastCheckProof | null = null;
   factsProof: FastCheckProof | null = null;
   params: Map<string, string> | null = null;
+  /**
+   * the composed `access` (undefined: no layer declares a key) — each key from the step's own map, else
+   * defaults.access; deny one layer's list, never merged
+   */
+  access?: StepAccess;
 
   /** the workflow.yaml lines of the vars' keys (a vars_files var's: its vars_files key) */
   varLines: Map<string, number> | null = null;
@@ -418,6 +445,7 @@ export class Loader {
       return lane;
     }
     lane.steps = this.steps(file, off, stepsNode);
+    for (const s of lane.steps) s.access = composeAccess(s.access, lane.defaults?.access);
 
     // lane-wide rules over the steps
     const onFail = lane.steps.some((s) => s.onFailTarget !== '');
@@ -674,6 +702,8 @@ export class Loader {
     if (c !== undefined) d.modelCandidates = this.candidates(file, off, c, 'defaults.model_candidates');
     const t = keys.get('tiers');
     if (t !== undefined) d.tiers = this.tiers(file, off, t, 'defaults.tiers');
+    const a = keys.get('access');
+    if (a !== undefined) d.access = this.access(file, off, a, 'defaults.access');
     return d;
   }
 
@@ -880,7 +910,98 @@ export class Loader {
     if (v !== undefined) this.varsFiles(file, off, v, yjoin(path, 'vars_files'), s);
     v = keys.get('params');
     if (v !== undefined) s.params = this.stepParams(file, off, v, yjoin(path, 'params'), s);
+    v = keys.get('access');
+    if (v !== undefined) s.access = this.access(file, off, v, yjoin(path, 'access'));
     return s;
+  }
+
+  /**
+   * access decodes an `access` map (a step's, `defaults.access`): a duplicate key is WFC-110; a session's key
+   * (AccessSessionOnlyHints), an unknown key and a bad value are WFC-112 — a session's key with its rewrite. It answers
+   * the keys it could read.
+   */
+  access(file: string, off: number, n: Node, path: string): StepAccess {
+    const a: { files?: AccessFiles; network?: AccessNetwork; deny?: AccessAction[] } = {};
+    if (n.kind !== MappingNode) {
+      this.at(CodeInvalidValue, file, off, n, path, 'want a mapping of files, network and deny');
+      return a;
+    }
+    const keys = new Map<string, Node>();
+    for (let i = 0; i + 1 < n.content.length; i += 2) {
+      const k = n.content[i]!;
+      const p = yjoin(path, k.value);
+      if (keys.has(k.value)) {
+        this.at(CodeLaneFile, file, off, k, p, 'duplicate key');
+        continue;
+      }
+      keys.set(k.value, n.content[i + 1]!);
+      const hint = AccessSessionOnlyHints.get(k.value);
+      if (hint !== undefined) this.at(CodeInvalidValue, file, off, k, p, hint);
+      else if (!accessKeys.has(k.value)) this.at(CodeInvalidValue, file, off, k, p, `${goQuote(k.value)} is not an access key (a step's access takes files, network and deny)`);
+    }
+    let v = keys.get('files');
+    if (v !== undefined) {
+      const s = this.stringValue(file, off, v, yjoin(path, 'files'));
+      if (s !== null) {
+        if (AccessFilesScopes.includes(s)) a.files = s as AccessFiles;
+        else this.at(CodeInvalidValue, file, off, v, yjoin(path, 'files'), `${goQuote(s)} is not a files scope (want any, workspace or read-only)`);
+      }
+    }
+    v = keys.get('network');
+    if (v !== undefined) {
+      const s = this.stringValue(file, off, v, yjoin(path, 'network'));
+      if (s !== null) {
+        if (AccessNetworkValues.includes(s)) a.network = s as AccessNetwork;
+        else this.at(CodeInvalidValue, file, off, v, yjoin(path, 'network'), `${goQuote(s)} is not a network value (want open or off)`);
+      }
+    }
+    v = keys.get('deny');
+    if (v !== undefined) {
+      const deny = this.accessDeny(file, off, v, yjoin(path, 'deny'));
+      if (deny !== null) a.deny = deny;
+    }
+    return a;
+  }
+
+  /**
+   * accessDeny decodes `access.deny`: each action a built-in class or a `cmd:<glob>` whose glob, control characters
+   * aside (a tab folds like a blank), trims to a command — kept trimmed with its blank runs folded to one space — and
+   * each at most once.
+   */
+  accessDeny(file: string, off: number, n: Node, path: string): AccessAction[] | null {
+    if (n.kind !== SequenceNode) {
+      this.at(CodeInvalidValue, file, off, n, path, 'want a list of actions');
+      return null;
+    }
+    const out: AccessAction[] = [];
+    n.content.forEach((c, i) => {
+      const p = `${path}[${i}]`;
+      const v = this.stringValue(file, off, c, p);
+      if (v === null) return;
+      let action = v;
+      if (!AccessActionClasses.includes(v)) {
+        if (!v.startsWith(AccessCmdPrefix)) {
+          this.at(CodeInvalidValue, file, off, c, p, `${goQuote(v)} is not an action (want push, destructive, install or cmd:<glob>)`);
+          return;
+        }
+        const glob = v.slice(AccessCmdPrefix.length);
+        if (/[\u0000-\u001f\u007f]/.test(glob.replaceAll('\t', ' '))) {
+          this.at(CodeInvalidValue, file, off, c, p, `${goQuote(v)}: a cmd: glob holds no control character`);
+          return;
+        }
+        if (trimSpace(glob) === '') {
+          this.at(CodeInvalidValue, file, off, c, p, `${goQuote(v)} names no command (cmd:<glob>, e.g. cmd:docker push *)`);
+          return;
+        }
+        action = AccessCmdPrefix + trimSpace(glob).replace(/[ \t]+/g, ' ');
+      }
+      if (out.includes(action as AccessAction)) {
+        this.at(CodeInvalidValue, file, off, c, p, `action ${goQuote(action)} is listed twice`);
+        return;
+      }
+      out.push(action as AccessAction);
+    });
+    return out;
   }
 
   /** stepParams decodes a step's `params`. */
@@ -1129,6 +1250,22 @@ export class Loader {
     }
     this.errs.push(...parseSkill(path, s.skill, raw).errs);
   }
+}
+
+/**
+ * composeAccess: a step's access from its own map over the layer under it (defaults.access) — each key from the nearest
+ * layer that declares it; undefined when neither declares one.
+ */
+export function composeAccess(own: StepAccess | undefined, under: StepAccess | undefined): StepAccess | undefined {
+  const files = own?.files ?? under?.files;
+  const network = own?.network ?? under?.network;
+  const deny = own?.deny ?? under?.deny;
+  if (files === undefined && network === undefined && deny === undefined) return undefined;
+  return {
+    ...(files !== undefined ? { files } : {}),
+    ...(network !== undefined ? { network } : {}),
+    ...(deny !== undefined ? { deny } : {}),
+  };
 }
 
 /** A vars_files value that is no regular file inside the lane: `.message` is Go's error text. */

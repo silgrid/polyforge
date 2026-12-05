@@ -13,6 +13,11 @@ export type Severity = 'error' | 'warning' | 'info';
 /** WFC-* (pf validate, always errors), WFL-* (pf check) and WFS-* (the host's layout and size checks); `file` relative to the lane. */
 export type Finding = { code: string; file: string; line?: number; path?: string; message: string; severity: Severity; rule?: string };
 export type Chain = { models: string[]; from: string };
+/**
+ * A step's access as `pf workflows show` prints it (workflow contract, "access keys"): the keys some layer declares — the
+ * step's own, else the lane's defaults.access —, absent when none does (each undeclared key keeps the built-in default).
+ */
+export type StepAccess = { files?: 'any' | 'workspace' | 'read-only'; network?: 'open' | 'off'; deny?: string[] };
 /** One step of `pf workflows show` (WFG §1.1), the keys this page shows. */
 export type LaneStep = {
   id: string; index: number; gate: boolean; on_fail: string; waivable: boolean; skippable: boolean; rewind_only: boolean;
@@ -22,6 +27,7 @@ export type LaneStep = {
   definition: { file: string; from: Resolved };
   skill: { name: string; description: string; file: string; from: Resolved; commands: string[] } | null;
   host_effective: Chain;
+  access?: StepAccess;
 };
 export type Resolved = 'lane' | 'shared' | 'missing';
 /** `pf workflows show` (WFG §1.1). */
@@ -134,6 +140,17 @@ export function findings(value: unknown): Finding[] {
 
 const resolved = (value: unknown): Resolved => value === 'lane' || value === 'shared' ? value : 'missing';
 
+/** A step's `access` as show prints it: the keys it declares with a value of their set; undefined when it declares none. */
+function stepAccess(value: unknown): StepAccess | undefined {
+  const row = record(value);
+  const access: StepAccess = {
+    ...(row.files === 'any' || row.files === 'workspace' || row.files === 'read-only' ? { files: row.files } : {}),
+    ...(row.network === 'open' || row.network === 'off' ? { network: row.network } : {}),
+    ...(Array.isArray(row.deny) ? { deny: strings(row.deny) } : {}),
+  };
+  return Object.keys(access).length ? access : undefined;
+}
+
 function laneStep(value: unknown, index: number): LaneStep {
   const row = record(value);
   if (typeof row.id !== 'string' || !row.id) throw garbled();
@@ -142,6 +159,7 @@ function laneStep(value: unknown, index: number): LaneStep {
   const resources = record(row.resources);
   const budget = record(row.budget);
   const effective = record(row.host_effective);
+  const access = stepAccess(row.access);
   return {
     id: row.id, index: typeof row.index === 'number' ? count(row.index) : index, gate: row.gate === true, on_fail: text(row.on_fail),
     waivable: row.waivable === true, skippable: row.skippable === true, rewind_only: row.rewind_only === true,
@@ -154,6 +172,7 @@ function laneStep(value: unknown, index: number): LaneStep {
     skill: skill ? { name: text(skill.name), description: text(skill.description), file: text(skill.file), from: resolved(skill.from),
       commands: strings(skill.commands) } : null,
     host_effective: { models: strings(effective.models), from: text(effective.from) },
+    ...(access ? { access } : {}),
   };
 }
 

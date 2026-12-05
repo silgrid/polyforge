@@ -37,6 +37,13 @@ export interface ShowSkill {
   commands: string[];
 }
 
+/** A step's or the defaults' access as show prints it (each key omitted when undeclared; the whole omitted when absent). */
+export interface ShowAccess {
+  files?: string;
+  network?: string;
+  deny?: readonly string[];
+}
+
 export interface ShowStep {
   id: string;
   index: number;
@@ -65,6 +72,8 @@ export interface ShowStep {
   skip: Map<string, boolean>;
   by: Map<string, string>;
   param_values: Map<string, Map<string, StepParam>>;
+  /** the composed access (absent: no layer declares a key) */
+  access?: ShowAccess;
 }
 
 /** showDoc: `pf workflows show`'s document (every field present; a nullable object is null). */
@@ -89,7 +98,7 @@ export interface ShowDoc {
   epic: boolean;
   children_branch: string;
   resume_reset: string;
-  defaults: { model_candidates: string[]; tiers: Map<string, string[]>; effective: Map<string, EffectiveChain> };
+  defaults: { model_candidates: string[]; tiers: Map<string, string[]>; effective: Map<string, EffectiveChain>; access?: ShowAccess };
   steps: ShowStep[];
   files: LaneFile[];
   /** a public version's registry facts (`show <name>@v<N>`); absent for a local lane */
@@ -112,6 +121,7 @@ export interface ShowPublic {
 }
 
 const ProofT = go.struct('cli.showProof', () => [go.field('result', S), go.field('command', S)]);
+const AccessT = go.struct('cli.showAccess', () => [go.field('files', S, 'omitempty'), go.field('network', S, 'omitempty'), go.field('deny', strs, 'omitempty')]);
 const ShowStepT = go.struct('cli.showStep', () => [
   go.field('id', S), go.field('index', go.int), go.field('gate', go.bool), go.field('on_fail', S), go.field('waivable', go.bool),
   go.field('skippable', go.bool), go.field('rewind_only', go.bool), go.field('protected_stop', go.bool), go.field('human_mergeable', go.bool),
@@ -125,7 +135,7 @@ const ShowStepT = go.struct('cli.showStep', () => [
   go.field('skill', go.ptr(go.struct('cli.showSkill', () => [
     go.field('name', S), go.field('file', S), go.field('from', S), go.field('description', S), go.field('commands', strs)]))),
   go.field('host_effective', EffectiveChainT), go.field('effective', go.map(EffectiveChainT)), go.field('skip', go.map(go.bool)),
-  go.field('by', go.map(S)), go.field('param_values', go.map(go.map(StepParamT))),
+  go.field('by', go.map(S)), go.field('param_values', go.map(go.map(StepParamT))), go.field('access', go.ptr(AccessT), 'omitempty'),
 ]);
 
 export const ShowDocT: GoType<ShowDoc> = go.struct<ShowDoc>('cli.showDoc', () => [
@@ -136,7 +146,10 @@ export const ShowDocT: GoType<ShowDoc> = go.struct<ShowDoc>('cli.showDoc', () =>
   go.field('uncounted_rewinds', go.ptr(go.struct('cli.showUncounted', () => [go.field('reason_contains', S), go.field('max', go.int)]))),
   go.field('landing_lock', go.ptr(go.struct('cli.showInterval', () => [go.field('enter', S), go.field('exit', S)]))),
   go.field('epic', go.bool), go.field('children_branch', S), go.field('resume_reset', S),
-  go.field('defaults', go.struct('cli.showDefaults', () => [go.field('model_candidates', strs), go.field('tiers', go.map(strs)), go.field('effective', go.map(EffectiveChainT))])),
+  go.field('defaults', go.struct('cli.showDefaults', () => [
+    go.field('model_candidates', strs), go.field('tiers', go.map(strs)), go.field('effective', go.map(EffectiveChainT)),
+    go.field('access', go.ptr(AccessT), 'omitempty'),
+  ])),
   go.field('steps', go.slice(ShowStepT)),
   go.field('files', go.slice(LaneFileT)),
   go.field('public', go.ptr(go.struct('cli.showPublic', () => [
@@ -249,7 +262,7 @@ function fillShow(sl: JudgedLane, workspace: string | null, projects: string[]):
     uncounted_rewinds: lane.uncountedRewinds && { reason_contains: lane.uncountedRewinds.reasonContains, max: lane.uncountedRewinds.max },
     landing_lock: lane.leaseInterval && { enter: lane.leaseInterval.enter, exit: lane.leaseInterval.exit },
     epic: lane.epic, children_branch: lane.childrenBranch, resume_reset: lane.resumeReset,
-    defaults: { model_candidates: nonNil(lane.defaults?.modelCandidates), tiers, effective: new Map() },
+    defaults: { model_candidates: nonNil(lane.defaults?.modelCandidates), tiers, effective: new Map(), access: lane.defaults?.access },
     steps: lane.steps.map((_, i) => showStepOf(lane, i)),
     files: [],
   };
@@ -284,6 +297,7 @@ function showStepOf(lane: Lane, i: number): ShowStep {
     params: s.params ?? new Map(), vars: s.vars ?? new Map(),
     definition: { file: def.path, from: def.from }, skill,
     host_effective: { models: [], from: '' }, effective: new Map(), skip: new Map(), by: new Map(), param_values: new Map(),
+    access: s.access,
   };
 }
 
