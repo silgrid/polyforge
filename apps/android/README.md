@@ -120,7 +120,7 @@ APK (owner's phone) carries none; `SecurityGateTest` and `check_apk_hooks.py` fa
 ## S0 on Redroid
 
 ```sh
-WORK=~/.cache/pf286-s0 s0/redroid.sh up      # loads binder_linux (permanent until host reboot), starts the containers
+WORK=~/.cache/pf286-s0 HEADSCALE=<headscale_0.29.8_linux_amd64> s0/redroid.sh up   # loads binder_linux (permanent until host reboot), starts the containers
 WORK=~/.cache/pf286-s0 s0/run-s0.sh          # exit 0 = both self-checks without "fail" and TLS mismatch refused
 WORK=~/.cache/pf286-s0 s0/redroid.sh down    # PURGE=1 also drops the Redroid /data volume
 ```

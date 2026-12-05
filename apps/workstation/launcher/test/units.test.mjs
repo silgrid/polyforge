@@ -161,7 +161,7 @@ test('the image channel.json must be the new format with a key id naming its key
     keyId: vendored.keyIdFor(publicKey, 'dev'), publicKeyPem };
   const read = value => { writeFileSync(join(root, 'channel.json'), JSON.stringify(value)); return readChannel(root); };
   assert.deepEqual(Object.keys(read(good)).sort(), ['arch', 'channel', 'key', 'keyId', 'origins', 'root']);
-  for (const bad of [{ origin: 'http://34.84.200.247:30081', path: '/bundle/dev2', publicKeyPem }, { ...good, keyId: 'dev-0000000000000000' },
+  for (const bad of [{ origin: 'http://198.51.100.30:30081', path: '/bundle/dev2', publicKeyPem }, { ...good, keyId: 'dev-0000000000000000' },
     { ...good, extra: true }, { ...good, origins: ['https://dl.example.test/'] }, { ...good, origins: [] }, { ...good, root: 'channels' },
     { ...good, origins: ['ftp://dl.example.test'] }]) {
     assert.throws(() => read(bad), /channel-invalid/, JSON.stringify(bad).slice(0, 80));

@@ -210,7 +210,7 @@ describe('import: harness items into the new host\'s harness home', () => {
 describe('one encoding and one Bundle skill list across the tree', () => {
   it('both scripts encode a Claude project directory exactly as the host\'s session import does', async () => {
     const { claudeProjectDir: host } = await import(join(here, '..', '..', 'service', 'import-v02-sessions.ts'));
-    for (const cwd of ['/workspace', '/root/code/aicoding/osp-ws', '/a/b.c d_e', `/${'x'.repeat(230)}`, '/中文/路径', '/home/u/.hidden/ws']) {
+    for (const cwd of ['/workspace', '/root/code/my-ws', '/a/b.c d_e', `/${'x'.repeat(230)}`, '/中文/路径', '/home/u/.hidden/ws']) {
       assert.equal(exportEncoding(cwd), host(cwd), cwd);
       assert.equal(importEncoding(cwd), host(cwd), cwd);
     }

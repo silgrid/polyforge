@@ -8,7 +8,7 @@ import org.junit.Test
 
 /** AND-DIAG: the self-check must judge the real navigation (phone runs 1+2), not whatever callback comes first. */
 class S0JudgeTest {
-    private val url = "https://polyforge.tailaf005a.ts.net"
+    private val url = "https://polyforge.tail0000.ts.net"
 
     @Test fun abortedPreviousNavigationDoesNotFinishTheNewLoad() {
         // phone run 1: a navigation to the same URL is still in flight (tunnel dial pending); loadUrl aborts it and
@@ -33,7 +33,7 @@ class S0JudgeTest {
     @Test fun httpErrorIsRecordedAndStillReached() {
         val g = NavGate(url)
         g.onPageStarted(url); g.onHttpError(url + "/", 404); g.onCommit(url + "/")
-        val r = g.onPageFinished(url + "/", "polyforge.tailaf005a.ts.net")!!
+        val r = g.onPageFinished(url + "/", "polyforge.tail0000.ts.net")!!
         assertEquals(404, r.httpStatus)
         val v = S0Judge.page(listOf(r, r), viaProxy = true, route = S0Judge.Route(connects = 1, bytesDown = 900, plainHttp = 0, otherProxyHits = 0), url = url)
         assertEquals("pass", v.result)
@@ -62,7 +62,7 @@ class S0JudgeTest {
     }
 
     @Test fun directHostMustNotTouchTheProxy() {
-        val ok = NavGate.Result("http://34.84.200.247:30080/app/", "Polyforge", 50, null, 0, null, true, "http://34.84.200.247:30080/app/")
+        val ok = NavGate.Result("http://203.0.113.10:30080/app/", "Polyforge", 50, null, 0, null, true, "http://203.0.113.10:30080/app/")
         assertEquals("pass", S0Judge.page(listOf(ok), false, S0Judge.Route(0, 0, 0, 0), ok.url).result)
         assertEquals("fail", S0Judge.page(listOf(ok), false, S0Judge.Route(0, 0, 0, otherProxyHits = 2), ok.url).result)
     }

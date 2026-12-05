@@ -159,7 +159,7 @@ export async function checkTables(page: Page) {
 /** The fixture under a tailnet name, as the phone app opens a host (https://<host>.<tailnet>.ts.net): the browser maps the
  * name to the fixture and treats it as secure. A spec takes it with `test.use({ launchOptions: { args: tailnet.args } })`. */
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
-const tsHost = 'polyforge-gcp-dev.tailaf005a.ts.net';
+const tsHost = 'polyforge-gcp-dev.tail0000.ts.net';
 export const tailnet = {
   host: tsHost, short: 'polyforge-gcp-dev', origin: `http://${tsHost}:${port}`,
   args: [`--host-resolver-rules=MAP ${tsHost} 127.0.0.1`, `--unsafely-treat-insecure-origin-as-secure=http://${tsHost}:${port}`],

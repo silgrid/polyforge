@@ -850,7 +850,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     override fun submitManual(address: String, key: String) {
         val origin = Origins.manualOrigin(address)
-        if (origin == null) { m.pairError = "地址无效：填写 http:// 或 https:// 开头的主机地址，例如 http://34.84.200.247:30080。"; return }
+        if (origin == null) { m.pairError = "地址无效：填写 http:// 或 https:// 开头的主机地址，例如 http://203.0.113.10:30080。"; return }
         if (Origins.isCleartext(origin)) { m.dialog = Dialog.Cleartext(origin, key); return }
         cleartextAccepted(origin, key)
     }

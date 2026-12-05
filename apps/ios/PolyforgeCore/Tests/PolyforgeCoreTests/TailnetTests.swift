@@ -4,20 +4,20 @@ import XCTest
 /// Port of the Android TailnetTest (iOS wording), routes and allowlists, settings, background policy, EmbeddedNode.
 final class TailnetTests: XCTestCase {
     func testRoutes() {
-        XCTAssertEqual(Tailnet.route(mode: .embedded, origin: "https://polyforge.tailaf005a.ts.net", suffix: nil), .embeddedTailnet)
+        XCTAssertEqual(Tailnet.route(mode: .embedded, origin: "https://polyforge.tail0000.ts.net", suffix: nil), .embeddedTailnet)
         XCTAssertEqual(Tailnet.route(mode: .embedded, origin: "http://100.101.102.103:30080", suffix: nil), .embeddedTailnet)
-        XCTAssertEqual(Tailnet.route(mode: .embedded, origin: "http://34.84.200.247:30080", suffix: nil), .direct)
+        XCTAssertEqual(Tailnet.route(mode: .embedded, origin: "http://203.0.113.10:30080", suffix: nil), .direct)
         XCTAssertEqual(Tailnet.route(mode: .embedded, origin: "http://station.tse2e.test", suffix: nil), .direct, "suffix not learned yet")
         XCTAssertEqual(Tailnet.route(mode: .embedded, origin: "http://station.tse2e.test", suffix: "tse2e.test"), .embeddedTailnet)
-        XCTAssertEqual(Tailnet.route(mode: .phoneApp, origin: "https://polyforge.tailaf005a.ts.net", suffix: nil), .direct,
+        XCTAssertEqual(Tailnet.route(mode: .phoneApp, origin: "https://polyforge.tail0000.ts.net", suffix: nil), .direct,
                        "fallback: the Tailscale app's VPN carries it, the app uses the system network")
     }
 
     func testAllowlistsSplitByRoute() {
-        let a = Tailnet.allowlists(mode: .embedded, origins: ["http://34.84.200.247:30080", "https://b.tail1.ts.net", "http://100.64.0.7:30080",
+        let a = Tailnet.allowlists(mode: .embedded, origins: ["http://203.0.113.10:30080", "https://b.tail1.ts.net", "http://100.64.0.7:30080",
                                                              "https://a.tail1.ts.net", "https://a.tail1.ts.net", "garbage"], suffix: nil)
         XCTAssertEqual(a.tailnet, "100.64.0.7:30080,a.tail1.ts.net:443,b.tail1.ts.net:443")
-        XCTAssertEqual(a.direct, "34.84.200.247:30080")
+        XCTAssertEqual(a.direct, "203.0.113.10:30080")
         let p = Tailnet.allowlists(mode: .phoneApp, origins: ["https://a.tail1.ts.net", "http://10.0.0.1"], suffix: nil)
         XCTAssertEqual(p.tailnet, "")
         XCTAssertEqual(p.direct, "10.0.0.1:80,a.tail1.ts.net:443")
