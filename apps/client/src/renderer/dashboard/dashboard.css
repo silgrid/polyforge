@@ -56,7 +56,6 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
   white-space: nowrap;
 }
-.dash-status-tabs { justify-self: start; }
 .dash-lens button[aria-pressed='true'], .dash-status-tabs button[aria-pressed='true'] { border-color: var(--line); background: var(--surface); color: var(--blue); }
 
 .dash-banner, .dash-note {
@@ -104,6 +103,7 @@
 .dash-link:hover { text-decoration: underline; }
 
 .dash-card { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.dash-card > .dash-foot { padding: 6px 12px 8px; }
 .dash-card-head { padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--sub); font-size: calc(13px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium, 550); border-start-start-radius: 6px; border-start-end-radius: 6px; }
 .dash-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; align-items: start; }
@@ -157,6 +157,10 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-table th, .dash-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
 .dash-table :is(thead th, td[data-label='机器'], td[data-label='已运行'], td[data-label='步骤'], td[data-label^='已排队']) { white-space: nowrap; }
+/* 执行池's short values stay whole (owner 12-05: no 「workstatio / n」): the machine, its operator, role, launcher, version,
+   heartbeat and state; 槽位 takes what is left and wraps. */
+.dash-table :is(th[data-label='机器'], td[data-label='操作者'], td[data-label='角色'], td[data-label='启动方式'], td[data-label='版本'],
+  td[data-label='心跳'], td[data-label='状态']) { white-space: nowrap; }
 .dash-table thead th { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; background: var(--sub); }
 .dash-table tbody th { font-weight: var(--pf-ui-medium, 500); }
 .dash-table td small { display: block; }
@@ -169,12 +173,13 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-row-link:hover .dash-title { color: var(--blue); text-decoration: underline; }
 .dash-table-card { overflow: hidden; }
 
-/* 执行: status, filters, the list and its pages, the detail beside it. */
+/* 执行: status, filters, the list and its pages, the detail beside it. The statuses, the filters and the grouping share one
+   row and wrap only where the width runs out (owner 12-05); a select is at most 180 px wide. */
 .dash-active { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 12px; align-items: start; }
 .dash-list { display: grid; gap: 10px; min-width: 0; }
 .dash-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .dash-toolbar label { display: inline-flex; align-items: center; gap: 6px; }
-.dash-toolbar select { min-height: 28px; }
+.dash-toolbar select { min-height: 28px; max-width: 180px; }
 .dash-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 8px; border: 1px dashed var(--line); border-radius: 12px; color: var(--text); }
 .dash-chip button { min-width: 24px; min-height: 24px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); }
 .dash-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -185,7 +190,8 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-detail-head h3 { font-size: calc(16px * var(--pf-ui-scale, 1)); font-weight: 500; }
 .dash-detail h4 { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .dash-fields { display: grid; gap: 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.dash-fields div { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 10px; }
+/* a field's name on one line, 「harness · 模型」 included (owner 12-05) */
+.dash-fields div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 10px; }
 .dash-fields dt { color: var(--muted); }
 .dash-prose { white-space: pre-wrap; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-steps { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: calc(13px * var(--pf-ui-scale, 1)); }
@@ -196,8 +202,8 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-relay { display: grid; justify-items: start; gap: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-detail-jumps { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 
-/* 执行池 and 项目. */
-.dash-pools, .dash-project { display: grid; gap: 10px; min-width: 0; }
+/* 执行池, 项目 and 模型与 harness. */
+.dash-pools, .dash-project, .dash-models { display: grid; gap: 10px; min-width: 0; }
 .dash-summary, .dash-foot { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .dash-foot { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .dash-table tr[data-stale] th { color: var(--red); }
@@ -212,12 +218,20 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-project .dash-columns { margin-top: 0; }
 .dash-plain { display: grid; gap: 4px; margin: 0; padding: 8px 12px; list-style: none; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .dash-plain small { display: block; }
+/* A member's role follows the name on its line (owner 12-05). */
+.dash-members small { display: inline; }
 
+/* A detail in its list's place: 「返回列表」 then, on the same row, the detail's title (owner 12-05); only there, so a
+   project's detail beside its list (900–1100 px) has none. */
 @container dash (max-width: 1100px) {
   .dash-active { grid-template-columns: minmax(0, 1fr); }
   .dash-active:not([data-detail]) .dash-detail-empty { display: none; }
   .dash-active[data-detail] .dash-list { display: none; }
-  .dash-detail-back { display: inline-block; }
+  .dash-active .dash-detail-back { display: inline-block; }
+  .dash-detail { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; }
+  .dash-detail > * { grid-column: 1 / -1; }
+  .dash-detail > .dash-detail-back { grid-column: 1; }
+  .dash-detail > .dash-detail-head { grid-column: 2; }
 }
 @container dash (max-width: 900px) {
   .dash-metrics, .dash-metrics[data-count='6'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -225,9 +239,18 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-projects { grid-template-columns: minmax(0, 1fr); }
   .dash-projects:not([data-detail]) .dash-detail-empty { display: none; }
   .dash-projects[data-detail] .dash-project-list { display: none; }
+  .dash-projects .dash-detail-back { display: inline-block; }
+  .dash-project-detail { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 10px; }
+  .dash-project-detail .dash-project { display: contents; }
+  :is(.dash-project-detail, .dash-project-detail .dash-project) > * { grid-column: 1 / -1; }
+  .dash-project-detail > .dash-detail-back { grid-column: 1; }
+  .dash-project-detail .dash-project > .dash-detail-head { grid-column: 2; }
 }
 /* A phone (design v2 §11): the top bar wraps and the lens takes a row of two equal halves; the sub-pages are one row of
-   tabs on top that scrolls sideways, the current one underlined; tables become cards. */
+   tabs on top that scrolls sideways, the current one underlined; tables become cards. Less stacked (owner 12-05): 执行's
+   statuses take a row and its filters two to a row; a card's field is its column's name with the value beside it, a work
+   item's name heads its card without one and an empty 标记 is left out; a small table's card (项目分布, 现在在跑) runs its
+   numbers on one line under its name. */
 @container dash (max-width: 700px) {
   .dash-content { padding: 12px 12px 20px; }
   .dash-bar { gap: 8px 10px; }
@@ -244,9 +267,28 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-table, .dash-table tbody, .dash-table tr, .dash-table th, .dash-table td { display: block; width: 100%; }
   .dash-table tr { padding: 6px 0; border-bottom: 1px solid var(--line); }
   .dash-table th, .dash-table td { padding: 3px 12px; border: 0; }
-  .dash-table [data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: 400; }
+  /* the name in a column of its own at the field's left, its first line level with the value's (13 px × 1.5); the value
+     and its note (a workflow, how long this step has run) run on as one line, wrapping beside the name */
+  .dash-table [data-label] { position: relative; padding-inline-start: calc(12px + 6.5em + 8px); }
+  .dash-table [data-label]::before { content: attr(data-label); position: absolute; inset-inline-start: 12px; color: var(--muted);
+    font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: 400; line-height: calc(19.5 / 11); }
+  .dash-table td small { display: inline; margin-inline-start: 6px; }
+  .dash-table td[data-label='工单'] { padding-inline-start: 12px; }
+  .dash-table td[data-label='工单']::before { content: none; }
+  .dash-table td[data-label='标记']:not(:has(.dash-tag)) { display: none; }
+  .dash-table .dash-row-tags { justify-content: flex-start; }
+  .dash-compact tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; padding-inline: 12px; }
+  .dash-compact :is(th, td)[data-label] { display: flex; gap: 6px; width: auto; padding-inline: 0; }
+  .dash-compact :is(th, td)[data-label]::before { position: static; line-height: inherit; }
+  .dash-compact th[data-label] { flex: 1 1 100%; }
   .dash-table .dash-group th { padding: 6px 12px; }
   .dash-rows li { flex-wrap: wrap; padding-inline-end: 0; }
   .dash-answer { padding: 0 12px 8px; }
+  .dash-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+  .dash-toolbar > :is(.dash-status-tabs, .dash-chip) { grid-column: 1 / -1; }
+  .dash-toolbar > .dash-chip { justify-self: start; }
+  .dash-toolbar label { min-width: 0; }
+  .dash-toolbar select { flex: 1; min-width: 0; max-width: none; }
+  .dash-status-tabs { display: flex; }
   .dash-status-tabs button { flex: 1 1 auto; }
 }
