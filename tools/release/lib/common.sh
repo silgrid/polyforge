@@ -71,7 +71,7 @@ ARCHES=(arm64 amd64)
 # Base image B (kiri/base/Containerfile; plan-v2 §6, M-design §6 R row): built once per level and reused by ID.
 # ARTIFACTS/base/L<level>/<arch>/{oci/ (OCI layout: the build context the host image is built FROM), base.json}.
 ARTIFACTS=${RELEASE_ARTIFACTS:-$CH/artifacts}
-BASE_LEVEL=3                                     # the level of B (O4: M = 1; dev.27 = 2, apt security refresh; dev.29 = 3, curl + govulncheck)
+BASE_LEVEL=4                                     # the level of B (O4: M = 1; dev.27 = 2, apt security refresh; dev.29 = 3, curl + govulncheck; dev.31 = 4, build-essential)
 BUNDLE_REQUIRES_BASE=1                           # requires.base of every Bundle: level-1 (dev.26) hosts still take them
 STAGE0=2                                         # the host image's stage 0 version (base.json stage0; boot/CONTRACT.md 附录 B)
 IMAGE_GATES=8                                    # test-in-image.sh --host's gates (images: all must pass, QEMU too)

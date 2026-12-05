@@ -3675,3 +3675,29 @@ hidden.
 
 Rolling back to dev.30 needs nothing: nothing is stored or sent
 differently. A dev.30 page shows the marks in the sidebar only.
+## v0.3.0, the host image carries gcc, g++ and make: base image level 4 (polyforge#286, dev.31)
+
+Base image B now installs `build-essential` (gcc and g++ 13, make, the C
+library headers, dpkg-dev; without its recommends), so a project whose
+checks or native modules compile C or C++ — a `doctor` that asks for gcc
+and make, a pip package with a C extension, cgo, Rust's linker `cc` —
+works in a host's terminal, its agents and its work-item steps. A change
+of what B carries is a new level: B is level 4 (`PF_BASE_LEVEL`,
+`tools/release/lib/common.sh` `BASE_LEVEL`), built once for both
+architectures by this release and archived under `base/L4/`. B grows by
+about 240 MiB on disk and 64 MiB compressed (amd64, measured: the apt
+layer 131 → 378 MB, zstd -19 29 → 96 MB; arm64 about the same).
+
+Hosts on an older image see 「有新镜像可用」 under Settings › 主机 › 此主机,
+since the channel's level is higher than theirs; the image upgrade
+(Linux: 「升级镜像」 or the installer's `--upgrade`; Mac: 「升级镜像」)
+brings the compilers. Nothing requires it: Bundles keep `requires.base`
+1 and the Mac app's minimum base level stays 1, so the dev.31 Bundle runs
+on every image since dev.26. Settings › 开发环境's notes about a missing C
+compiler (Python's pip builds, Go's cgo, Rust's linker) show only where
+`/usr/bin/cc` is absent.
+
+Rollback: an older image has no compilers again; nothing on the state
+volume changes. A dev.30 Bundle runs on a level-4 image as on any other
+(its `requires.base` is 1); its 开发环境 page still says the compiler is
+missing.
