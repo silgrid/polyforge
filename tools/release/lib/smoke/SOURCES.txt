@@ -50,5 +50,6 @@
 # dev.31 (RELTOOLS, after HTTPS-HOST and KIRI): ssh-e2e/real.ts installs every host over HTTPS (a non-loopback host is
 #   HTTPS only; the Caddy image loaded before the first install; the former third install's CA checks on the first host)
 #   and checks the station is privileged; docker-install.ts's precheck plan is https; both run with Node 24's own type
-#   stripping. smokelib.Station starts a host as dev.31's apps do (--privileged --user 0:0, PF_STATION_USER=1000:1000;
+#   stripping. smokelib.Station starts a host as dev.31's Mac app does (--privileged --user 0:0, PF_STATION_USER=0:0,
+#   IS_SANDBOX=1 since MACROOT;
 #   legacy=True: an older image as its own app started it); tailscale-e2e's hosts start as the Linux installer does.
