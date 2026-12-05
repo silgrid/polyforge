@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { attachClaude } from '@polyforge/harness/frame';
 import { ClaudeContextUsage, claudeReportedModel } from '@polyforge/harness/parse';
-import { label, usageStats } from '@polyforge/shared';
-import type { UsageCategory, UsageStats } from '@polyforge/shared';
+import { label, sessionCommands, usageStats } from '@polyforge/shared';
+import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/shared';
 import { DeliveryRefused } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import { claudeTranscript } from './claude-fork.ts';
-import { claudeOptionArgs, probeClaudeCatalog } from './claude-options.ts';
+import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { claudePermissionCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
 import { workspaceAllowed, workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
@@ -272,6 +272,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let model: string | undefined;
   let effort: string | undefined;
   let permissionProfile: PermissionProfile | undefined;
+  // The names the last init frame listed after 「/」 (each turn starts with one); its skills are among them.
+  let listed: SessionCommand[] | undefined;
   const restrictedTools: readonly string[] = restricted ? workspaceToolNames(restricted.profile) : [];
   let confirmSelected = false;
   let optionRequest: { id: string; finish: (error?: Error, value?: Frame) => void } | undefined;
@@ -902,6 +904,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
         permissionProfile = restricted.profile;
       }
       reportModel(raw.model);
+      if (Array.isArray(raw.slash_commands)) {
+        const skills: unknown[] = Array.isArray(raw.skills) ? raw.skills : [];
+        listed = sessionCommands(raw.slash_commands.map((name: unknown) => ({ name, source: skills.includes(name) ? 'skill' : 'command' })));
+      }
       askUsage = summaryUsage(raw.claude_code_version);
     } else if (restricted && !permissionProfile && (raw.type === 'result' || raw.type === 'assistant')) {
       fail(new Error('Claude 未确认受限权限档已启用。'));
@@ -1004,6 +1010,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   return {
     permissionProfile: () => closing || exited ? undefined : permissionProfile,
     permissionsBusy: () => nativeTasks.size > 0,
+    commands: async () => closing || exited ? undefined : listed,
     options: () => ({ model: model ? { id: model } : undefined, effort, busy: Boolean(turn || interrupt || approvals.size || optionRequest) }),
     async configure(picks) {
       if (picks.model) {
@@ -1119,6 +1126,10 @@ export function createClaudeAdapter(select: SelectClaude): Adapter {
     async catalog(cwd) {
       const executable = await select();
       return executable ? probeClaudeCatalog(executable, cwd, childEnv()) : null;
+    },
+    async commands(cwd) {
+      const executable = await select();
+      return executable ? probeClaudeCommands(executable, cwd, childEnv()) : [];
     },
     start: input => start(input, select),
   };

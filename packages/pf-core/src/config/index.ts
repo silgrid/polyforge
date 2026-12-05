@@ -7,6 +7,7 @@ export * from './cellcfg.ts';
 export * from './mapping.ts';
 export * from './toml.ts';
 export * from './daemon.ts';
+export * from './python.ts';
 export * from './tables.ts';
 export * from './keys.ts';
 export * from './load.ts';

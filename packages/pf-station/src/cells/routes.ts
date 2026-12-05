@@ -12,29 +12,14 @@
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { DefaultProfile } from '@polyforge/pf-core/config';
-import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, cli, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { cli, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { decodeBody } from '../jobs/body.ts';
 import { answerJSON, type RouteHandler, type RouteRequest } from '../routes/index.ts';
 import type { CellsDeps } from './index.ts';
 import { applyProfile, verifyCellKey } from './lifecycle.ts';
 import { profilesResponse } from './profiles.ts';
 import { serveProxy, sessionWriterStamp } from './proxy.ts';
 import { checkMappingProposal, reloadConfig } from './reload.ts';
-
-/** Go decodeBody's read bound (io.LimitReader 8 MiB). */
-const DecodeLimit = 8 << 20;
-
-/** Go decodeBody: an empty (all-space) body decodes to nothing (null); a refusal is PfError DAEMON-400 "body: …". */
-function decodeBody<T>(t: GoType<T>, body: Uint8Array): T | null {
-  const text = gostd.decodeGoString(body.length > DecodeLimit ? body.subarray(0, DecodeLimit) : body);
-  if (gostd.trimSpace(text) === '') return null;
-  try {
-    return decode(t, text);
-  } catch (err) {
-    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'body: ' + (err as Error).message);
-  }
-}
 
 const profileBody: GoType<{ profile?: string }> = go.struct('daemon.addProfileBody', () => [go.field('profile', go.string)]);
 const apiKeyBody: GoType<{ api_key?: string }> = go.struct('daemon.verifyKeyBody', () => [go.field('api_key', go.string)]);
@@ -65,7 +50,7 @@ export function profilesRoute(deps: CellsDeps): RouteHandler {
 export function addProfileRoute(deps: CellsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(profileBody, req.body);
-    return ok(cli.ConfigReloadResponse, await applyProfile(deps.registry, body?.profile ?? ''));
+    return ok(cli.ConfigReloadResponse, await applyProfile(deps.registry, body.profile ?? ''));
   };
 }
 
@@ -73,7 +58,7 @@ export function addProfileRoute(deps: CellsDeps): RouteHandler {
 export function verifyKeyRoute(deps: CellsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(apiKeyBody, req.body);
-    return ok(cli.KeyVerifyResponse, await verifyCellKey(deps.registry, req.params['profile'] ?? '', body?.api_key ?? ''));
+    return ok(cli.KeyVerifyResponse, await verifyCellKey(deps.registry, req.params['profile'] ?? '', body.api_key ?? ''));
   };
 }
 
@@ -116,7 +101,7 @@ export function proxyRoute(deps: CellsDeps): RouteHandler {
 export function configCheckRoute(deps: CellsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(checkBody, req.body);
-    const entries = (body?.mapping ?? []).map((e) => ({ workspace: e.workspace ?? '', projects: e.projects ?? null }));
+    const entries = (body.mapping ?? []).map((e) => ({ workspace: e.workspace ?? '', projects: e.projects ?? null }));
     checkMappingProposal(deps.registry.coreOf(req.cell!), entries);
     return ok(cli.ConfigCheckResponse, { ok: true });
   };

@@ -893,3 +893,26 @@ test('reports native result and process errors, rejects a missing binary', testO
   await s.runtime.prompt('exit');
   assert.equal((await s.exit)?.message, 'Claude exited (17)');
 });
+
+// The composer's 「/」 palette (polyforge#286 dev.30 SLASHCMD).
+test('Claude\'s commands come from initialize before a session runs, and from the names each init frame lists once it does', testOptions, async t => {
+  const h = await environment(t);
+  // No session yet: a standalone initialize, as the model catalog's (descriptions cut to one line, no session started).
+  const described = await claude.commands!(h.cwd);
+  assert.deepEqual(described, [
+    { name: 'compact', description: 'Clear conversation history but keep a summary in context', source: 'command' },
+    { name: 'review', description: 'Review a pull request', source: 'command' },
+    { name: 'deep-research', description: 'Deep research harness', source: 'command' },
+    { name: 'retired', description: 'Only the report names it', source: 'command' },
+  ]);
+  const session = await h.launch();
+  // Before its first turn the runtime has seen no init frame.
+  assert.equal(await session.runtime.commands!(), undefined);
+  await session.runtime.prompt('hello');
+  await session.event('agent_settled');
+  assert.deepEqual(await session.runtime.commands!(), [
+    { name: 'compact', source: 'command' }, { name: 'review', source: 'command' },
+    { name: 'deep-research', source: 'skill' }, { name: 'release-notes', source: 'command' },
+  ]);
+  await session.close();
+});

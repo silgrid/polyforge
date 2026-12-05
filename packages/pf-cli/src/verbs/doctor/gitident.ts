@@ -10,10 +10,11 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolvePath } from '@polyforge/pf-core/config';
+import { environ } from '@polyforge/pf-core/exec';
 import { isRepoClone } from '@polyforge/pf-core/layout';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
-import { environ, gitTimeoutMs, hardening, runProc, type ProcResult } from './proc.ts';
+import { gitTimeoutMs, hardening, runProc, type ProcResult } from './proc.ts';
 import { capRows, type Row } from './report.ts';
 import { seams } from './seams.ts';
 

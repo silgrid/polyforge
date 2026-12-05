@@ -419,3 +419,46 @@ test('TestGateFailWithoutOnFailEmitsTerminal', T, async () => {
     assert.ok(i >= 0 && j > i, `terminal follows the gate_verdict: ${kinds.join(',')}`);
   });
 });
+
+// dev.30 D2a: two behaviours inherited from Go, fixed as bugs (owner 12-04).
+
+test('an epic resume that moves the position records it: owner_rewind, then epic_resume; a stale marker records nothing', T, async () => {
+  await withEnv([spec('plan'), spec('impl'), spec('review')], async ({ d, log }) => {
+    await mustInit(d);
+    await mustStart(d, 'plan', 1);
+    await resultAt(d, 'plan', 1, 'completed', '{}');
+    await mustStart(d, 'impl', 2);
+    await resultAt(d, 'impl', 2, 'completed', '{}');
+    await mustStart(d, 'review', 3);
+    log.length = 0;
+    const ownerRewind = { to: 'impl', reason: 'children changed: c1 failed', by: 'daemon' };
+    await transition(d, { kind: 'epic_resume', spawnN: 3, ownerRewind });
+    assert.deepEqual(log.map((e) => e.kind), ['owner_rewind', 'epic_resume']);
+    assert.deepEqual([log[0]!.body['from'], log[0]!.body['to']], ['review', 'impl']);
+    assert.deepEqual(log[1]!.body, { spawn_n: 3, to: 'impl', reason: 'children changed: c1 failed' });
+    assert.equal(d.exec.current_step, 'impl');
+    log.length = 0;
+    await transition(d, { kind: 'epic_resume', spawnN: 3, ownerRewind: { ...ownerRewind, to: 'review' } });
+    assert.deepEqual(log, [], 'a marker naming no step behind the position moves nothing and records nothing');
+  });
+});
+
+test('a refused step_result leaves nothing behind: the next write does not carry its changes', T, async () => {
+  await withEnv([spec('a'), spec('b')], async ({ d, execPath }) => {
+    await mustInit(d);
+    await mustStart(d, 'a', 1);
+    const before = cloneExec(d.exec);
+    // an intent with no owner message is refused after the step's dispatch was cleared and its wall booked
+    const intent = { kind: 'retry', replyAt: 'q1', to: '', reason: 'r' } as unknown as StepResult['intent'];
+    const err = await rejects(
+      transition(d, { kind: 'step_result', stepID: 'a', spawnN: 1, wallMs: 700, result: result('a', 1, 'intent', { intent }) }),
+      'an intent without its owner message is refused',
+    );
+    assert.match((err as Error).message, /carries the intent and the owner message/);
+    assert.deepEqual(cloneExec(d.exec), before, 'the refused write left the live copy as it was');
+    await transition(d, { kind: 'step_result', stepID: 'a', spawnN: 1, result: completedResult('a', 1) });
+    const exec = await readExec(execPath);
+    assert.equal(Number(stepOf(exec, 'a')?.budget_consumed?.wall_ms ?? 0), 0, "the refused write's 700 ms never reached the file");
+    assert.equal(Number(exec.budget_consumed?.wall_ms ?? 0), 0);
+  });
+});
