@@ -8,7 +8,7 @@ Linux 主机以运行安装器的用户（UID:GID）运行，见「[主机用户
 
 | 宿主机目录 | 容器路径 | 内容 |
 | --- | --- | --- |
-| 数据目录 `--data-dir` 下的 `station/` | `/var/lib/polyforge/station` | 组件版本（`components/`）、pf 配置（`polyforge-config/`）、pf daemon 数据（`polyforge-data/`）、内置 AIHub（`aihub/`，见「[内置 AIHub](#内置-aihub)」）、对外访问（`tailscale/`，见「[对外访问](#对外访问)」）、会话与主机数据，以及主机用户的家目录 `home/`（含 Pi、Claude Code 的登录） |
+| 数据目录 `--data-dir` 下的 `station/` | `/var/lib/polyforge/station` | 组件版本（`components/`）、pf 配置（`polyforge-config/`）、pf daemon 数据（`polyforge-data/`）、内置 AIHub（`aihub/`，见「[内置 AIHub](#内置-aihub)」）、对外访问（`tailscale/`，见「[对外访问](#对外访问)」）、容器引擎（`containers/`，见「[容器引擎](#容器引擎)」）、会话与主机数据，以及主机用户的家目录 `home/`（含 Pi、Claude Code 的登录） |
 | 工作空间目录 `--workspace-dir` | `/workspace` | 工作空间根目录，每个一级子目录是一个工作空间 |
 
 数据目录的 `.pf-station/` 放安装配置，不进容器。`station/` 属主机用户、权限 `0700`，其中有密钥，备份时按密钥对待。容器内路径与旧版本相同，会话、pf 映射和 `~/.claude*` 都不需要改写。
@@ -148,6 +148,19 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub restore <�
 - **关闭与退出登录**：关闭只停 tailscaled，登录保留，再打开时直接连上；退出登录让这台设备在 Tailscale 上过期。状态在 `station/tailscale/`，重装和升级都沿用。
 - **镜像要求**：需要带这项功能的镜像。旧镜像的启动器不认识它，设置页显示「需要更新主机镜像」。
 - **计划**：Tailscale 免费的 Personal 计划只限非商业使用。
+
+### 容器引擎
+
+设置 → 主机 → 开发环境 →「容器引擎」打开后，主机里可以运行容器：浏览器终端和 agent（包括工单步骤）直接用 `docker` 和 `docker buildx`。
+
+- **引擎**：Kiri（引擎本体加 Kiri 自带的 docker CLI 和 buildx）。第一次打开时从 Kiri 的 GitHub 发布下载 `kiri_<版本>_<arch>.deb`（0.3.0：amd64 约 58 MB、arm64 约 47 MB），按仓库里钉住的大小和 sha256 校验（`service/container-engine-install.ts`），只取 `kiri`、`kiri-init`、`docker`、`docker-buildx` 四个文件装进 `station/containers/bin/<版本>/`。`~/.local/bin/docker` 和 `~/.docker/cli-plugins/docker-buildx` 是指向那里的符号链接；那两处已有别的文件时不覆盖。
+- **运行方式**：引擎必须以 root 运行，而主机里其余进程都是主机用户。主机容器以特权方式启动、以 root 进入且设了 `PF_STATION_USER`（含 `0:0`）时，入口 `enter-station.sh` 在降权前起镜像里的 `engine-gate.mjs`（root，套接字 `/run/polyforge/engine.sock` 属主机用户、`0600`）。Bundle 启动器把引擎当第五个组件：经这个门运行它，崩溃后退避重启，Bundle 切换时停下、由接下来运行的 release 再起（与 tailscaled 相同）。开关在 `station/containers/engine.json`，只有启动器写。
+- **套接字**：引擎在 `/run/kiri/docker.sock`，组是主机用户的组；`/var/run/docker.sock` 指向它（docker CLI、Testcontainers 等的默认位置），不用另配 `DOCKER_HOST`。
+- **数据**：镜像层在 `station/containers/lib/`（容器里的 `/var/lib/kiri` 是指向它的链接），镜像与卷在 `station/containers/home/`，都属 root、`0700`；Kiri 不能把数据放在容器自己的 overlay 根上。关闭只停引擎（它运行的容器随之停止），数据保留，再打开即可继续；重装和升级都沿用。引擎的输出在 `station/containers/engine.log`。
+- **特权的含义**：`privileged` 让主机容器拿到全部内核能力和设备，容器引擎因此能挂载、建网络和 cgroup。同时，主机容器里的 root，以及能用引擎套接字的主机用户和 agent，都等同于能控制宿主机（Mac 上是 Kiri 的虚拟机）。
+- **网络**：默认的 bridge 网络（含 `-p` 端口映射）要宿主机内核能载入 nftables 的 masquerade 模块；关掉了内核模块自动加载的服务器（`/proc/sys/kernel/modprobe` 为空）上只有 `--network host` 和 `--network none` 能用。buildx 的 `docker-container` 构建器同理可加 `--driver-opt network=host`。
+- **不可用时**：没有 `engine-gate.mjs` 的旧镜像，设置页显示「主机镜像太旧…」；主机容器不是以特权方式启动的，显示「主机容器没有以特权方式启动…」。两种情况开关都打不开。
+- **限制**：Kiri 的 `docker save` 不带 `index.json`，发布工具的镜像核对（`tools/release/lib/steps/images.sh`）不接受，在主机里构建、测试镜像不受影响。
 
 ### SSH 自动安装
 
