@@ -1,7 +1,7 @@
 # Pi 扩展与主机之间的协议（protocol 2）
 
 两个扩展：`bg-tasks`（后台 shell 任务）和 `subagents`（`Agent` 子代理、`steer_subagent` 插话、
-`get_subagent_result` 取结果）。本文件是扩展一侧的约定，
+`get_subagent_result` 取结果）；另有授权点不是「全部放行」时才加载的访问策略扩展 `policy`（§12）。本文件是扩展一侧的约定，
 供主机（`adapters/pi.ts`、`pi-extensions.ts`、`host.ts`）和页面对接。来源与许可证见 `SOURCE.md`。
 
 ## 1. 加载
@@ -458,3 +458,96 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
   `repo` 在根目录内，且 `git worktree list` 里有这个路径；否则 404/409，什么都不动。主机不写记录。
 - 删除会话（`removePiBackground`）默认不动 worktree：保留的 worktree 里是用户的改动。删除确认框经 `GET /api/sessions/<id>/worktrees` 列出分支与路径，并给「同时移除这 N 个子代理工作树」勾选项（默认不勾）；勾选后页面发 `POST /api/sessions/<id>/delete?worktrees=remove`，主机先停会话、再逐个按上面的移除规则删 worktree，最后才删会话（任一移除被拒则 409、会话不删）。不勾时只能事后在终端里 `git worktree remove`。
 
+## 12. 访问策略扩展 `policy/`（polyforge#286 dev.31）
+
+会话授权点（`@polyforge/harness/access`）不是「全部放行」、也不是硬隔离（hard 走受限 Pi，`adapters/pi-restricted.ts`）时，
+原生 Pi 会话多加载一个扩展 `policy/index.ts`，在 `tool_call` 上逐个判定工具调用：放行、先问人、或拦下。
+**它防的是 agent 惯常写法的事故，不是安全边界**：shell 命令照样能写工作目录以外、照样能间接执行被禁的动作
+（脚本、`bash -c`、`git -C`）。
+
+### 12.1 输入与加载
+
+- `PF_PI_POLICY`：`compilePiSession(access, {cwd, readOnlyTools}).policy`（`PiPolicyConfig`）的 JSON；
+  `PF_PI_POLICY_NONCE`：本次启动的随机串。两者都不是凭据；扩展不开路由、套接字或文件，step agent 碰不到它们
+  （工作项步骤的 Pi 不加载本扩展，步骤的授权走 `PF_STEP_ACCESS` 与 guard）。
+- 解析是整份校验（`policy.ts` 的 `parsePolicy`）：缺键、多键、版本不是 1、取值越界、`writeRoots` 与 `files` 对不上、
+  `unknownTools` 不是 `deny`，都在加载时抛错。**加载失败 Pi 直接退出**，会话起不来；主机不得退回「不带扩展启动」。
+- 扩展只用 Pi 1.4.0 与 1.7.0 都声明的 API：`on('tool_call' | 'session_start')`、`getActiveTools()`；上下文的 `cwd`、
+  `mode`、`hasUI`、`signal`、`ui.confirm`、`ui.notify`。`tool_call` 处理函数抛错时 Pi 拦下该调用（失败即拦）。
+
+### 12.2 启动证明
+
+`session_start` 时（RPC 模式）发一条 `ctx.ui.notify(text, 'info')`，`text` 是 JSON：
+
+```json
+{"polyforgeExtension":"policy","nonce":"<PF_PI_POLICY_NONCE>","digest":"<sha256(PF_PI_POLICY 的 UTF-8 字节) 十六进制>","tools":["read","bash","…"],"hasUI":true}
+```
+
+`tools` 是 `pi.getActiveTools()`。主机核对 nonce、digest 与它下发的 `--tools` 一致后，才把这个授权点标成「当前生效」。
+
+### 12.3 判定表
+
+工具按「做什么」分类（`policy.ts`）；表里没有、也不在只读名单里的工具一律拦下（默认拒绝未知工具），
+所以 Bundle 扩展、操作者自己的扩展、codemode 嵌套调用都绕不过去。
+
+| 工具 | full | edits | ask |
+|---|---|---|---|
+| 命令：`bash`、`bg_run`（`command`） | deny 命中拦；confirm 命中先问；其余放行 | deny 命中拦；其余都先问 | 同 edits |
+| 写文件：`edit`、`write`（`path`） | 写入范围检查 | 写入范围检查 | 写入范围检查，通过后先问 |
+| Bundle 的动作工具：`Agent`、`steer_subagent`、`bg_stop` | 放行 | 先问 | 先问 |
+| 只读：配置的 `readOnlyTools`（Pi 的 `read,grep,find,ls,ask_question` 加主机传入的）与 `bg_status,bg_output,get_subagent_result` | 放行 | 放行 | 放行 |
+| 其他任何工具 | 拦 | 拦 | 拦 |
+
+- 命令与写文件工具先按自己的类判定，配置的只读名单不能把它们变成只读。
+- **写入范围**：`writeRoots` 为 `null` 不查；`[]`（`files: read-only`）一切 `edit`/`write` 都拦；否则按 Pi 自己的解析
+  （`@` 前缀、`~`、`file://`、相对 cwd）得到目标，取它的真实路径（已存在就跟随符号链接；不存在就取最近一级存在的祖先的真实路径再接上余下部分），
+  不在任何根（同样取真实路径）之下就拦。悬空符号链接、环、中间段不是目录：说不清落在哪里，也拦。
+- `files: read-only` 时 `--tools` 本来就不含 `edit`、`write`（编译器去掉），扩展再兜底拦一次；命令照常（软约束）。
+- `network`：Pi 没有联网工具（已 `--offline --no-mcp`），扩展不需要再去掉什么。
+- **先问**：`ctx.ui.confirm(标题, 正文, {signal})`，RPC 下即 `extension_ui_request{method:'confirm'}`，走主机现有的对话框。
+  标题 `pi 请求使用 <工具>`；命令的正文是命令本身，confirm 命中时加一行 `需确认的动作：<动作>（<命中的段>）`；写文件的正文是路径。
+  中止本轮会撤掉对话框（当作拒绝）。没有 UI（`ctx.hasUI` 为假，例如 json/print 模式）时不问、直接拦。
+
+### 12.4 固定的拦截理由
+
+模型读到的工具结果就是理由原文，一律以 `session access: blocked: ` 开头（`policy.ts` 的 `reasons`）：
+
+| 情形 | 理由 |
+|---|---|
+| deny 命中 | `the command matches the denied action <动作> (<段>). Do not try another way around it; tell the user if the task needs it.` |
+| 写到范围外 | `<路径> is outside the directories this session may write. Do not try …` |
+| 只读会话 | `this session is read-only; no file may be written. Do not try …` |
+| 路径说不清 | `the path <路径> cannot be resolved, so it is not written.` |
+| 缺参数 | `<工具> was called without a <字段>.` |
+| 未知工具 | `<工具> is not a tool this session's access allows.` |
+| 没有 UI | `<工具> needs the user's confirmation and no one can answer one here.` |
+| 子代理里要确认 | `<工具> needs the user's confirmation, which a subagent cannot ask for. Leave this step to the main session: say in your result what it should do.` |
+| 用户拒绝 | `the user declined this <工具> call.` |
+
+### 12.5 子代理
+
+子代理的环境带着父进程的 `PF_PI_POLICY`/`PF_PI_POLICY_NONCE`（`childEnv` 继承）。父进程的 `subagents/rpc-child.ts`
+从不回答子 Pi 的 `extension_ui_request`，所以环境里 `POLYFORGE_SUBAGENT=1` 时，需要确认的调用一律拦下（理由见上表），
+不会挂住；deny、写入范围、未知工具照常。把确认转到父会话的对话框是以后的事。
+
+### 12.6 命令匹配与 Claude 规则的差异
+
+分段器与匹配器各只有一份，扩展用的是两份**提交入库的逐字节副本**（`test/policy-copies.test.ts` 守着）：
+
+| 副本 | 源文件 |
+|---|---|
+| `policy/guard-rules.ts` | `packages/pf-engine/stepagentassets/extensions/guard/rules.ts`（`parseCommandSegments`） |
+| `policy/match.ts` | `packages/harness/src/access/match.ts`（`matchWith`） |
+
+源文件一改，这条测试就红，`cp <源> <副本>` 刷新。规则：命令按 `&& || ; | &` 与换行切段，去掉 `cd` 段、前缀赋值与
+`command/builtin/exec/env/nice/sudo/timeout/nohup` 包装，每段的词以一个空格连起来，整段对每条 glob 匹配（`*` 是唯一通配符）。
+Claude 会话同一组 glob 编译成 `Bash(<glob>)`，由 Claude 自己匹配。两侧用同一份命令 fixture
+（`packages/harness/test/fixtures/access-commands.json`）对拍；已知或未核实的差异：
+
+| 命令 | Pi（本扩展） | Claude |
+|---|---|---|
+| `FOO=1 git push`、`env GIT_TRACE=1 git push`、`sudo apt-get install -y jq` | 去掉赋值与包装后命中 | 未核实 |
+| `echo $(git push)` | 命令替换平铺扫描，命中 | 未核实 |
+| `bash -c 'git push'`、`python merge.py`、`xargs rm -rf < list.txt` | 看不见 | 看不见 |
+| `git -C repo push` | v1 glob 不覆盖 | 同左 |
+| `npm install`（不带包名） | v1 表只有 `npm install *`，不算安装 | 同左 |
