@@ -362,6 +362,37 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   font-size: max(var(--pf-ui-min-font, 0px), calc(14px * var(--pf-ui-scale, 1)));
 }
 .pf-settings[data-phone] :is(.pf-inline-range-reset, .pf-inline-revert) { width: 44px; height: 44px; }
+/* The other finger targets of the pages: 「＋ 添加…」, a fold's summary (了解更多, 详情, a catalog), a list's rows. */
+.pf-settings[data-phone] :is(.pf-inline-add-button, .pf-settings-list-row, .pf-settings-harness-list button, summary) { min-height: 44px; }
+.pf-settings[data-phone] summary { padding-block: 12px; }
+/* What a desktop shows on hover only, shown on a phone: a subagent type's model in full, the folder a project is taken by. */
+.pf-settings[data-phone] .pf-subagent-type-badge { white-space: normal; overflow-wrap: anywhere; }
+.pf-settings[data-phone] .pf-settings-taken[title]::after { content: ' · ' attr(title); }
+/* A page's dialogs on a phone: a confirm (ui ConfirmDialog, the small dialog) is a sheet across the screen's foot, its
+   two keys sharing the row; the others (an edit, a wizard) fill the screen. Both stay above an iPhone's keyboard. */
+.pf-settings[data-phone] .desktop-dialog[data-size='small'] {
+  inset: auto 0 var(--pf-keyboard-inset, 0px);
+  width: 100%;
+  margin: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-width: 1px 0 0;
+  border-radius: 16px 16px 0 0;
+}
+.pf-settings[data-phone] .desktop-dialog[data-size='small'] .desktop-dialog-footer { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
+.pf-settings[data-phone] .desktop-dialog:not([data-size='small']) {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) max(env(safe-area-inset-bottom), var(--pf-keyboard-inset, 0px)) env(safe-area-inset-left);
+  border: 0;
+  border-radius: 0;
+}
+.pf-settings[data-phone] .desktop-dialog-head { min-height: 52px; }
+.pf-settings[data-phone] .desktop-dialog-head h2 { font-size: calc(17px * var(--pf-ui-scale, 1)); }
+.pf-settings[data-phone] .desktop-dialog-close.desktop-button { width: 44px; }
+.pf-settings[data-phone] .desktop-dialog-footer .desktop-button { font-size: inherit; }
 /* 工作空间: per-AIHub project choices. */
 .pf-settings-projects { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .pf-settings-projects legend { margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }

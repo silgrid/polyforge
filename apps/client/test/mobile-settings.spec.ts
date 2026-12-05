@@ -1,8 +1,9 @@
-// carries: apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/ui.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/settings/inline.tsx, apps/client/src/renderer/settings/inline.css, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/test/settings-place-fixture.tsx
+// carries: apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/ui.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/settings/inline.tsx, apps/client/src/renderer/settings/inline.css, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/test/settings-place-fixture.tsx, apps/client/src/renderer/settings/terms.ts, apps/client/src/renderer/settings/SettingsRemote.tsx, apps/client/src/renderer/settings/SettingsDevices.tsx, apps/client/src/renderer/settings/SettingsWorkstations.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/ui/Dialog.tsx
 // 设置 on a phone (dev.30 M-SETTINGS), once per phone width (playwright.config.ts phone-*): two levels on the whole
 // screen, from the desktop's one navigation table (settings/nav.tsx) — its groups listed, then one page under ← with its
 // title and path. ←, Esc and the phone app's back go up one level and close 设置 from the list; opened at a page, it
-// shows that page. A row keeps a narrow control on its label's line and puts a wide one under the label.
+// shows that page. A row keeps a narrow control on its label's line and puts a wide one under the label. An action that
+// cuts this phone off says so first (owner Q1), in a sheet at the screen's foot; the app's pages have no 「退出此浏览器」.
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -48,14 +49,15 @@ async function level(page: Page, title: string, path: string | undefined, backNa
 }
 
 test.describe('in the page, a phone browser', () => {
-  test.beforeEach(async ({ page }) => {
-    expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  /** Signs in to the fixture host, its state reset to `data` (test/fixture.mjs reset). */
+  async function signIn(page: Page, data: Record<string, unknown> = {}) {
+    expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
     await page.goto('/');
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
     await page.getByLabel('主机密码').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  });
+  }
 
   async function open(page: Page) {
     await page.getByRole('button', { name: '会话导航', exact: true }).click();
@@ -65,6 +67,7 @@ test.describe('in the page, a phone browser', () => {
 
   test('设置 opens on the whole screen at its list of pages; a page shows under ← with its path; ← and Esc go back up', async ({ page }) => {
     test.setTimeout(90_000);
+    await signIn(page);
     await open(page);
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
@@ -117,6 +120,7 @@ test.describe('in the page, a phone browser', () => {
 
   test('a row keeps a switch on its label\'s line; a field, a drop-down, a slider and segments sit under the label; every control is 44px', async ({ page }) => {
     test.setTimeout(90_000);
+    await signIn(page);
     await open(page);
     await go(page, '终端');
     const content = settings(page).locator('.pf-settings-content');
@@ -164,6 +168,41 @@ test.describe('in the page, a phone browser', () => {
     expect(await lines.getByRole('textbox').evaluate(field => getComputedStyle(field).fontSize)).toBe('16px');
     await fitsWidth(page);
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  });
+
+  test('关闭对外访问 and 退出 Tailscale first say 「这台手机会断开」 in a sheet at the screen\'s foot; a browser keeps 「退出此浏览器」', async ({ page, baseURL }) => {
+    test.setTimeout(90_000);
+    // The fixture's own origin stands in for the ts.net address the phone opened the page on (settings-remote.spec.ts D7).
+    await signIn(page, { remote: { view: { state: 'connected', enabled: true, hostname: 'polyforge-gcp', allowTailnet: false,
+      address: new URL(baseURL!).origin, login: 'owner@example.com', keyExpiry: new Date(Date.now() + 170 * 86_400_000).toISOString(),
+      installed: '1.104.7', latest: '1.104.7' } } });
+    await open(page);
+    await go(page, '对外访问');
+    const { width, height } = page.viewportSize()!;
+    await settings(page).getByRole('switch', { name: '开启对外访问', exact: true }).click();
+    const off = page.getByRole('dialog', { name: '关闭对外访问？' });
+    await expect(off).toContainText('这台手机会断开。');
+    await expect(off).not.toContainText('此页经 Tailscale 打开');
+    // A sheet across the foot of the screen, its two keys side by side, each a finger's size.
+    const sheet = await box(off);
+    expect([sheet.x, sheet.width, Math.round(sheet.y + sheet.height)]).toEqual([0, width, height]);
+    const [cancel, confirm] = await Promise.all([box(off.getByRole('button', { name: '取消', exact: true })),
+      box(off.getByRole('button', { name: '关闭对外访问', exact: true }))]);
+    expect(Math.abs(cancel.y - confirm.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(cancel.width - confirm.width)).toBeLessThanOrEqual(1);
+    expect(Math.min(cancel.height, confirm.height)).toBeGreaterThanOrEqual(44);
+    await off.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(off).toHaveCount(0);
+
+    await settings(page).getByRole('button', { name: '退出 Tailscale', exact: true }).click();
+    const logout = page.getByRole('dialog', { name: /退出 Tailscale 账号/ });
+    await expect(logout).toContainText('这台手机会断开。');
+    await logout.getByRole('button', { name: '取消', exact: true }).click();
+
+    // A phone browser signed in with the host key itself: its 此主机 keeps 「退出此浏览器」 (only the app hides it).
+    await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
+    await go(page, '此主机');
+    await expect(settings(page).getByRole('button', { name: '退出此浏览器', exact: true })).toBeVisible();
   });
 });
 
@@ -236,6 +275,26 @@ test.describe('opened at a place, the phone app', () => {
     expect(await back(page)).toBe(true);
     await expect(settings(page)).toHaveCount(0);
     await expect(page.getByRole('status')).toHaveText('设置已关闭');
+  });
+
+  test('removing this phone says 「这台手机会断开」; 此主机 has no 「退出此浏览器」: the app signs in itself', async ({ page }) => {
+    test.setTimeout(90_000);
+    const at = Date.parse('2026-12-02T09:30:00');
+    await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { max: 32, canPair: false, devices: [
+      { id: '0011223344556677', name: 'Galaxy S24', platform: 'android', createdAt: at, lastSeenAt: at, origin: 'https://polyforge.tail1234.ts.net', current: true },
+    ] } }));
+    await openAt(page, { page: 'devices' });
+    await settings(page).getByRole('listitem', { name: 'Galaxy S24' }).getByRole('button', { name: '移除', exact: true }).click();
+    const remove = page.getByRole('dialog', { name: '移除「Galaxy S24」？' });
+    await expect(remove).toContainText('这台手机会断开。');
+    await expect(remove).not.toContainText('这是此设备');
+    await remove.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(remove).toHaveCount(0);
+
+    expect(await back(page)).toBe(true);
+    await go(page, '此主机');
+    await level(page, '此主机', '设置 › 主机', '返回设置列表');
+    await expect(settings(page).getByRole('button', { name: '退出此浏览器', exact: true })).toHaveCount(0);
   });
 
   test('opened at no page it shows the list; a page\'s link to another page shows that one, and back returns to the list', async ({ page }) => {
