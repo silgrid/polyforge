@@ -11,7 +11,7 @@ has one owner under `docs/`; this page links there and never restates it. A Chin
 [docs/zh/getting-started.md](zh/getting-started.md).
 
 The app's interface is in Simplified Chinese. This page names each control by
-its English meaning (Settings › Polyforge › Workspaces, say); the Chinese
+its English meaning (Settings › AIHub › Projects, say); the Chinese
 version quotes the exact labels.
 
 Where a command runs is always named: the install line runs **on your Mac**
@@ -78,9 +78,9 @@ local host (this Mac) and is where every other host joins later.
 The built-in AIHub is **on by default on the Mac**: it starts with the local
 host, you are its administrator, and its data lives in the local host's data
 volume (the app's data export backs it up with everything else). A first-use
-prompt — "Built-in AIHub is ready" — appears on Settings › Polyforge until a
+prompt — "Built-in AIHub is ready" — appears on Settings › AIHub until a
 workspace is bound to it, and its next step is step 4 below. Settings ›
-Polyforge › AIHub shows the built-in AIHub's state, address and data
+AIHub › Connections shows the built-in AIHub's state, address and data
 location, and stops or starts it; a stop keeps the data. Its projects never
 mix with a team AIHub's — a team AIHub is an extra (step 6).
 
@@ -115,7 +115,7 @@ The **Connect existing host** mode adds a host that already runs, by its
 address and key. Every host works the same from here on: steps 4 and 5 apply
 to whichever host the host menu shows, and a host's own settings — its
 key, a remote host's resource limits, its updates — live on Settings ›
-General › Host.
+Host › This host.
 
 ## 4. Bind a workspace to an AIHub project
 
@@ -125,7 +125,7 @@ list, press **+** (**Add workspace**): create a new folder or pick an
 existing one, then **Add**. The dialog's optional "link AIHub projects" list
 is empty on a fresh built-in AIHub — there is no project yet.
 
-Then open Settings › Polyforge › Workspaces (the first-use prompt's
+Then open Settings › Workspaces (the first-use prompt's
 **Go bind a workspace** button lands there) and select the workspace. Under
 **Built-in AIHub**, the one-click **Create project `<folder>` and bind**
 makes a project named after the folder in the built-in AIHub — you become
@@ -149,7 +149,7 @@ the goal. This page stops at explaining them; what running one takes is
 taught in full elsewhere. In short, execution needs a project whose
 repositories are registered (a project created in one click lists none
 yet), a model connection (step 2) and the host's GitHub login (Settings ›
-General › GitHub), and the work item has to be submitted before the
+Host › GitHub), and the work item has to be submitted before the
 host's station claims it — filing alone runs nothing.
 
 [The user guide](user-guide.md#the-flow-of-a-work-item) walks the whole
@@ -161,24 +161,24 @@ and their steps are [concepts](concepts.md).
 
 ## 6. Optional extras
 
-- **A team AIHub.** Settings › Polyforge › AIHub › **Add AIHub** connects
+- **A team AIHub.** Settings › AIHub › Connections › **Add AIHub** connects
   the host to a team's AIHub with a name, the server address and your
   personal key (`pf_k1_…`, from its admin); its projects then bind to workspaces exactly
   as in step 4, beside the built-in AIHub's. One host serves several AIHubs,
   one Cell per AIHub ([concepts](concepts.md)).
-- **Remote access (Tailscale).** Settings › General › Remote access puts the
+- **Remote access (Tailscale).** Settings › Host › Remote access puts the
   shown host on your own tailnet with an HTTPS address — no domain or server
   needed; the page installs Tailscale inside the host and walks the login.
   Each host joins on its own.
-- **Development environment (mise).** Settings › General › Development
+- **Development environment (mise).** Settings › Host › Development
   environment installs Python, Node.js, Go, Java and Rust on the shown host
   through mise; the host's terminals, sessions and work-item steps use them.
 - **The Android app (dev channel).** The home page's dev-channel section
   offers the Android app (arm64, Android 8.0 and later). It reaches a host
-  over its built-in Tailscale: pair it from Settings › General › Remote
-  access › Phone by scanning the QR code in the app.
+  over its built-in Tailscale: pair it from Settings › Host › Phones by
+  scanning the QR code in the app.
 - **Updates.** The Mac app updates through **Check for Updates…** (or the
-  install line again); a host's updates show on Settings › General › Host. The per-version history is
+  install line again); a host's updates show on Settings › Host › This host. The per-version history is
   [upgrade](upgrade.md).
 
 ## Where to read next
