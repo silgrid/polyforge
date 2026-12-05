@@ -36,11 +36,10 @@ import { defaultBarLoadThreshold, DefaultMaxConcurrentBars } from '@polyforge/pf
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
-import { ENGINE_EXIT, EngineRefusal, type DrainAnswer, type DrainRequest, type EngineHost, type EngineOptions } from './host.ts';
+import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from './host.ts';
 import type { EngineLaunch } from './launch.ts';
 import { lookPath, resolvePython } from './python.ts';
-import { UpgradeDrain, cellOpsConfigRoute, cellStatusRoute, drainHost, hostOpsConfigRoute, hostOpsDrainRoute, hostStatus, hostStatusRoute, type HarnessProvider, type HostView } from './status.ts';
-import type { cli } from '@polyforge/pf-core/contract';
+import { UpgradeDrain, cellOpsConfigRoute, cellStatusRoute, hostOpsConfigRoute, hostOpsDrainRoute, hostStatusRoute, type HarnessProvider, type HostView } from './status.ts';
 
 /** Go cellStartBound: how long the Host waits for one Cell to reach its serving point. */
 export const cellStartBoundMs = 60_000;
@@ -339,14 +338,6 @@ class Station implements EngineHost {
       else void Promise.all(timedOut.map((c) => c.drainForever())).then(() => lock.release());
     }
     this.#doneResolve(ENGINE_EXIT.OK);
-  }
-
-  async status(q?: { harnesses?: boolean }): Promise<cli.StatusResponse> {
-    return hostStatus(this.#view(), q?.harnesses === true);
-  }
-
-  async drain(req: DrainRequest): Promise<DrainAnswer> {
-    return drainHost(this.#view(), req.upgrade, req.force);
   }
 }
 

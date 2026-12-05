@@ -1,9 +1,10 @@
 // render.ts — `pf ops status`'s human face (polyforge#286 dev.29 C5; Go:
 // internal/polyforge/cli/render.go renderStatus, renderReloadStatus,
-// verifyQueueFace, retryFace, mmssAgo, renderModelHealthSummary,
-// renderTasksSummary, and verbs_daemon.go onOff).
+// verifyQueueFace, retryFace, mmssAgo, renderTasksSummary, and
+// verbs_daemon.go onOff).
 //
-// Not ported: renderModels (`pf ops models`, Y1 deferred), the
+// Not ported: renderModels (`pf ops models`, Y1 deferred) and
+// renderModelHealthSummary (no station sends a summary; dev.30 D6), the
 // "(shutting down)" mark (TS-SPLIT §9.1 C-5: only the deleted `pf ops
 // shutdown` set it).
 
@@ -11,7 +12,7 @@ import type { cli, protocol } from '@polyforge/pf-core/contract';
 import type { Writer } from '../../kernel/flag.ts';
 import { orDash, printTable } from '../../render/index.ts';
 import { displayName } from '../../shared/wi.ts';
-import { fixed1, sortStrings } from './shared.ts';
+import { sortStrings } from './shared.ts';
 
 /** verbs_daemon.go onOff. */
 export function onOff(b: boolean | undefined): string {
@@ -22,8 +23,7 @@ export function onOff(b: boolean | undefined): string {
 const n = (v: number | bigint | null | undefined): number => Number(v ?? 0);
 
 /**
- * render.go renderStatus: the daemon line, the model-health, reload and
- * task summaries, the workspace set (sorted), then one row per job — the
+ * render.go renderStatus: the daemon line, the reload and task summaries, the workspace set (sorted), then one row per job — the
  * CANDIDATE, RETRY, VERIFY and ORIGIN columns only while some job has one.
  */
 export function renderStatus(w: Writer, s: Partial<cli.StatusResponse>): void {
@@ -32,7 +32,6 @@ export function renderStatus(w: Writer, s: Partial<cli.StatusResponse>): void {
   head += `  auto: ${onOff(s.auto)}  max: ${n(s.queue?.max_concurrent)}`;
   head += `  queue: ${n(s.queue?.pending)} pending / ${n(s.queue?.running)} running\n`;
   w.write(head);
-  renderModelHealthSummary(w, s.model_health ?? null);
   renderReloadStatus(w, s.reload ?? null);
   renderTasksSummary(w, s.tasks ?? null);
   w.write(`workspaces: ${sortStrings(s.workspaces ?? []).join(', ')}\n\n`);
@@ -91,29 +90,6 @@ function mmssAgo(sec: number): string {
   const s = Math.max(sec, 0);
   const two = (x: number): string => String(x).padStart(2, '0');
   return `${two(Math.trunc(s / 60))}:${two(s % 60)}`;
-}
-
-/** modelhealth.Key: the model, ":<effort>" when one is set. */
-const key = (model: string | undefined, effort: string | undefined): string => (effort ? `${model ?? ''}:${effort}` : (model ?? ''));
-
-/** render.go renderModelHealthSummary: the firing warnings and the pointer to the full profile, or one explicit silence line. */
-function renderModelHealthSummary(w: Writer, s: cli.ModelhealthSummary | null): void {
-  if (s === null) {
-    w.write('model health: no model-health summary from this daemon\n');
-    return;
-  }
-  const warnings = s.warnings ?? [];
-  if (warnings.length === 0) {
-    w.write('model health: no model-health warnings\n');
-    return;
-  }
-  for (const warning of warnings) {
-    const step = warning.step || '-';
-    let numbers = `${n(warning.model_deaths)} model death(s)`;
-    if (n(warning.dispatches) > 0) numbers += ` / ${n(warning.dispatches)} dispatch(es), ${fixed1((warning.rate ?? 0) * 100)}%`;
-    w.write(`model health: WARN ${key(warning.model, warning.effort)} step ${step} — ${numbers} (${warning.rule ?? ''})\n`);
-  }
-  w.write('model health: see `pf ops models` for the full profile\n');
 }
 
 /** render.go renderTasksSummary: the one-line task summary; nothing when the status carries none. */

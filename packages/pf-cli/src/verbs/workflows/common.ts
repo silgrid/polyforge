@@ -21,6 +21,7 @@ import {
 } from '@polyforge/pf-core/workflow';
 import type { CliContext, FlagSet } from '../../kernel/index.ts';
 import { readHostFacts } from '../../shared/lanes.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** An error carrying its cause (Go's fmt.Errorf with %w): a typed refusal inside stays the one rendered. */
 export class Wrapped extends Error {
@@ -28,11 +29,6 @@ export class Wrapped extends Error {
     super(message, { cause });
     this.name = 'Wrapped';
   }
-}
-
-/** err.Error() of anything thrown. */
-export function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 /** Go's string order (bytes of the UTF-8 encoding). */
@@ -204,13 +200,13 @@ export async function loadLaneDir(cli: CliContext, d: string): Promise<JudgedLan
   try {
     root = (await laneSetRoot(cli)).root;
   } catch (e) {
-    throw new Wrapped(`${d} is a user lane of ${ws}, judged over the built-in lanes: ${errText(e)}`, e);
+    throw new Wrapped(`${d} is a user lane of ${ws}, judged over the built-in lanes: ${errorText(e)}`, e);
   }
   let lanes: SetLane[];
   try {
     lanes = LaneSet.forWorkspace(root, ws).userLanes();
   } catch (e) {
-    throw new Wrapped(`the user lanes of ${ws} are unreadable: ${errText(e)}`, e);
+    throw new Wrapped(`the user lanes of ${ws} are unreadable: ${errorText(e)}`, e);
   }
   for (const sl of lanes) if (sl.dir === abs) return sl;
   return notAUserLane(root, abs);

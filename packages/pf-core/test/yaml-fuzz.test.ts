@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compareRecord, compareTyped, type GoRecord, type TypedVec } from '../src/yaml/conformance.ts';
+import { compareRecord, compareTyped, type GoRecord, type TypedVec } from './yaml-conformance.ts';
 
 const out = process.env.PF_YAML_FUZZ_OUT;
 
