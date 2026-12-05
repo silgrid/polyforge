@@ -44,7 +44,7 @@ async function open(page: Page, fake: { rows?: Row[]; local: boolean }) {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
   await expect(card(page)).toBeVisible();
 }
 
@@ -139,9 +139,9 @@ test('本机: 「复制主机密钥」 asks first, then says the clipboard clear
   await group.getByRole('button', { name: '显示主机密钥' }).click();
   await page.getByRole('dialog', { name: '显示本机的主机密钥？' }).getByRole('button', { name: '显示', exact: true }).click();
   await expect(group.getByLabel('主机密钥', { exact: true })).toHaveValue(hostKey);
-  const nav = settings(page).getByRole('navigation', { name: '常规分类' });
+  const nav = settings(page).getByRole('navigation', { name: '设置分类' });
   await nav.getByRole('button', { name: '外观' }).click();
-  await nav.getByRole('button', { name: '主机', exact: true }).click();
+  await nav.getByRole('button', { name: '此主机', exact: true }).click();
   await expect(keyGroup(page).getByRole('button', { name: '显示主机密钥' })).toBeVisible();
   await expect(keyGroup(page).getByLabel('主机密钥', { exact: true })).toHaveCount(0);
 
