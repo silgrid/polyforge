@@ -537,13 +537,14 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 // - the v0.3.0 section appended with YAML and JSON syntax errors in new words and a few rare YAML forms read differently (polyforge#286, dev.30 COMPAT: npm yaml parses and compose.ts builds yaml.v3's node trees, the typed-decode texts kept; JSON.parse under gojson; the forms dev.29 read and dev.30 refuses, and the three dev.30 reads and dev.29 refuses; rollback: rewrite a hand-written file in one of those three)
 // - the v0.3.0 section appended with the host page's AIHub dashboard replacing the AIHub page (polyforge#286, dev.30 DASH-UI: left-rail 「AIHub」 with four read-only pages and a remembered lens; the bottom-left aihub link and /app/aihub gone, not redirected, /app/* answers the main page; ?work-item= no longer opens the 工单 panel; client-state.json gains dashboardAihub/dashboardTab/dashboardLens/dashboardPanel and stops writing aihubTheme; no route, stream message or SQL; rollback: dev.29 ignores the unknown keys)
 // - the v0.3.0 section appended with a repeat pf pause finishing a pause aihub did not take and a project delete taking its comments (polyforge#286, dev.30 SMALL2: Stop's turn calls repeatPause for a paused record — verify, then the reconcile's replayPause while aihub says running, settle as is when it says paused with clean_pause, 503 nothing changed when unanswered; a parked pause or a pending close of a paused record now answers its 409; DeleteProject's cascade deletes wi_comments of the project's work items; no state.json field, no SQL, rollback needs nothing)
+// - the v0.3.0 section appended with the dev.28 rollback window closing (polyforge#286, dev.30: from dev.30 only a rollback to dev.29 is supported, every dev.30 section naming what it needs; a host upgrading straight from dev.28 keeps dev.28 as previous and its fallback or revert to dev.28 is untested; the page split needs nothing; no SQL)
 // upgrade-sections:end
 // The file is only routed to, from the install ops page and the README
 // landing page.
 func TestW254UpgradeByteIdentical(t *testing.T) {
 	raw := []byte(w254Read(t, "docs/upgrade.md"))
 	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != "b2e6964a25baf50aed15b302c77c94c1c3b320206afe509f0d24da94f363d5e1" {
+	if got := hex.EncodeToString(sum[:]); got != "ba3a619ec9814e1fd08b691e5f8f056c61fd439bc69e9b3af0d5271518422af9" {
 		t.Fatalf("docs/upgrade.md must stay byte-identical (only routed to, never rewritten): sha256 %s != the pinned pre-move sha256", got)
 	}
 	// the list beside the pin: one whole `// - ` line per appended section

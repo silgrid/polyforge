@@ -31,7 +31,7 @@ PKG = "dev.polyforge.android"
 ADB = ["adb", "-s", "127.0.0.1:15555"]
 GW = "172.31.226.1"
 CDP_PORT = 9333
-VERSION = "0.3.0-dev.28"
+VERSION = "0.3.0-dev.30"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--work", required=True)

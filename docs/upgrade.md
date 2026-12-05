@@ -2631,3 +2631,19 @@ Rolling back to dev.29 needs nothing: no file or table changed. A dev.29
 station answers a repeat pause `already_paused` again and sends a pending
 pause only at its next start; a dev.29 AIHub refuses the delete of a
 project with comments again.
+
+## v0.3.0, the rollback window to dev.28 closes (polyforge#286, dev.30)
+
+dev.29 kept dev.28 readable: its sections above froze the AIHub SQL, the on-disk
+shapes and workflow contract 1 at dev.28, so a host could go back to dev.28.
+From dev.30 that promise moves up one release: every dev.30 section above says
+what a rollback to dev.29 needs, and a rollback to dev.29 is the only one
+supported. Nothing dev.30 writes is checked against dev.28.
+
+A host that upgrades straight from dev.28 to dev.30 keeps dev.28 as its
+previous release, so the launcher's fallback after a failed start and
+`bundle.mjs revert` lead back to dev.28; that path is not tested. Such a host
+that must keep a supported rollback upgrades to dev.29 first.
+
+The page split of dev.30 (the main script loaded in parts) changes no route,
+stored shape or SQL; rolling back needs nothing for it.
