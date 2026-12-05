@@ -323,6 +323,24 @@ ok 'preflight（dry-run）：dev2 的 amd64 不是冻结值 → ✗，说出哪�
 ok 'preflight（dry-run，app）：不再要上次镜像发布的 Mac 镜像存档 ARTIFACTS/image/<v>/arm64（MACSPLIT）' bash -c '
   [[ $1 == *"运行 app 0.3.0-dev.29"* && $1 != *"Mac 镜像存档"* && $1 != *"/image/"*"/arm64"* ]]' _ "$(preflight_dry "$T/pf-frozen" app)"
 no 'common.sh：mac_base_dir 已删（唯一的读者 preflight 的 mac_archive_ok 随 MACSPLIT 删掉）' declare -F mac_base_dir
+# A2: image/full build and test arm64 images under QEMU; binfmt's qemu-aarch64 registration is lost when the Docker
+# host reboots (dev.29's release stalled on it), so preflight runs `uname -m` in an arm64 container of the recorded
+# arm64 host image first. A fake docker (a function) answers like a working, a lost and a broken emulation.
+probe() {   # probe ANSWER RC: arm64_runs IMAGE with a docker that logs its arguments, prints ANSWER and exits RC
+  bash -c '. "$1"; a=$2 r=$3 f=$4; docker() { printf "%s\n" "$*" > "$f"; printf "%s\n" "$a"; return "$r"; }; PFX=pf286-dev31-; arm64_runs img:arm64' \
+    _ "$LIB/common.sh" "$1" "$2" "$T/probe-args"
+}
+ok 'arm64_runs：arm64 容器里 uname -m = aarch64 → 通过' probe aarch64 0
+ok 'arm64_runs：按 linux/arm64 起记录的镜像（--rm、无网络、本次前缀的名字），入口换成 uname -m' bash -c '
+  [[ $(cat "$1") == "run --rm --name pf286-dev31-arm64-probe --network none --platform linux/arm64 --entrypoint uname img:arm64 -m" ]]' _ "$T/probe-args"
+no 'arm64_runs：uname -m 是 x86_64（模拟没生效）→ 停' probe x86_64 0
+ok 'arm64_runs：停下时说出 uname -m 的结果、binfmt 重启后会丢、怎么重新注册' bash -c '
+  out=$(. "$1"; docker() { echo x86_64; }; PFX=x-; arm64_runs img 2>&1); [[ $out == *"x86_64"*"aarch64"* && $out == *binfmt* &&
+    $out == *"docker run --privileged --rm tonistiigi/binfmt --install arm64"* ]]' _ "$LIB/common.sh"
+no 'arm64_runs：容器起不来（exec format error）→ 停' probe 'exec /usr/bin/uname: exec format error' 1
+ok 'preflight：image/full 实跑时在 Docker 检查之后跑 arm64 运行探针（记录的 arm64 起点镜像）；dry-run 说明它' bash -c '
+  d=$(grep -n "verdict .Docker 可用" "$1" | cut -d: -f1); p=$(grep -n "arm64_runs \"\$FULL_IMAGE_arm64\"" "$1" | cut -d: -f1)
+  [[ -n $d && -n $p ]] && (( d < p )) && [[ $2 == *"arm64 运行探针"*"uname -m"*"aarch64"* ]]' _ "$LIB/steps/preflight.sh" "$(preflight_dry "$T/pf-frozen" image)"
 # ... it asks for the channel's live base/arm64 instead (live_mac_base, the checkout's envelope.mjs: no freeze yet). The
 # kit's pinned DEV_KEY_ID is not the throwaway key's, so here only the refusals: no pointer, and a pointer that does
 # not verify (envelope.mjs found and run, not a missing module).

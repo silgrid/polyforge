@@ -14,7 +14,8 @@
 #    buildable, the checkout's channel/envelope.mjs, site/build.mjs, kiri/base;
 #  - the last release / last full release recorded in the state (the smoke's start image);
 #  - the external fixtures (Playwright browsers, GTK libraries, certutil; full: rcodesign, Kiri runtime);
-#  - full: none of this version's image tags exists yet;
+#  - full: none of this version's image tags exists yet; image/full: an arm64 container runs (uname -m = aarch64 in the
+#    recorded arm64 host image: binfmt's qemu-aarch64 is registered, A2);
 #  - W/channel-before/<arch>: a verified copy of what /bundle/dev2 serves now (mac's UPGRADE.md {{VIA}}).
 # A dry run evaluates the local, read-only checks (no network, no Docker) and prints what a real run would find.
 set -euo pipefail
@@ -199,6 +200,7 @@ if dry; then
   note "VM（只读，$PUB_USER）：status --json --verify；helper sha = kit、无锁、ledger +a、$DIST_CHANNEL 与镜像目录一致；dl 与主页证书 ≥ 14 天"
   note "Docker：docker info；记录的起点镜像 ID：${FULL_IMAGE_amd64:-<last-full 缺>} ${FULL_IMAGE_ID_amd64:-}；$CADDY_IMAGE = $CADDY_IMAGE_ID、RepoDigests 含 ${CADDY_SOURCE##*@}"
   [[ $MODE == bundle ]] || note "full：$(host_tag '{arm64,amd64}') 尚不存在；$SSHD_IMAGE 在本机；docker buildx 可用"
+  ! builds_images "$MODE" || note "arm64 运行探针：docker run --platform linux/arm64 ${FULL_IMAGE_arm64:-<last-full arm64>} 的 uname -m 必须是 aarch64（binfmt 重启后会丢：tonistiigi/binfmt --install arm64 重新注册）"
   for arch in "${ARCHES[@]}"; do
     note "频道快照：$PUBLIC/bundle/$CHANNEL/$arch/{manifest.json,manifest.sig,bundle-<当前>-$arch.zip} → $W/channel-before/$arch/（验签、核 sha）"
   done
@@ -212,6 +214,7 @@ verdict "dl 与主页证书 ≥ 14 天" tls_days
 verdict 'Docker 可用' docker info --format '{{.ServerVersion}}'
 verdict "$CADDY_IMAGE 在本机，ID 与来源 digest 是钉值" caddy_pinned
 verdict '起点镜像在本机且 ID 与记录一致' images_recorded
+! builds_images "$MODE" || verdict "arm64 容器能运行：$FULL_IMAGE_arm64 里 uname -m = aarch64（binfmt 的 qemu-aarch64）" arm64_runs "$FULL_IMAGE_arm64"
 ! in_plan "$MODE" smoke-bundle || verdict "smoke-bundle 的 M 起点镜像 $M_IMAGE_amd64 在本机且 ID 一致" m_image_ok
 if builds_images "$MODE"; then
   verdict 'docker buildx 可用' docker buildx version

@@ -710,6 +710,17 @@ android_snapshot() {
     --exclude=__pycache__ -cf - .) | tar -xf - -C "$dest" || return 1
   for f in tsbridge.aar licenses-go.json; do cp "$src/build/tsbridge/$f" "$dest/build/tsbridge/$f" || return 1; done
 }
+# arm64_runs IMAGE: an arm64 container of IMAGE (local; preflight passes the recorded arm64 host image) runs `uname -m`
+# and says aarch64, i.e. the Docker host emulates arm64 for the images, drill and export steps (A2: binfmt's
+# qemu-aarch64 registration is lost when that host reboots; dev.29's release stalled on it). Says how to fix it.
+arm64_runs() {
+  local got
+  docker rm -f "${PFX}arm64-probe" > /dev/null 2>&1 || true
+  got=$(docker run --rm --name "${PFX}arm64-probe" --network none --platform linux/arm64 --entrypoint uname "$1" -m 2>&1)
+  [[ $got == aarch64 ]] && return 0
+  echo "arm64 容器里 uname -m 是「${got:-空}」，应为 aarch64：Docker 宿主没有注册 binfmt 的 qemu-aarch64（宿主重启后会丢）。重新注册：docker run --privileged --rm tonistiigi/binfmt --install arm64，再重跑 preflight" >&2
+  return 1
+}
 builder_name() { printf 'pf286-%s-builder\n' "$TAG"; }   # this run's docker-container builder (removed by its step)
 # key_id PUBKEY NAME: the envelope key id <name>-<16 hex of sha256(SPKI DER)> (envelope.mjs keyIdFor).
 key_id() {
