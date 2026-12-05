@@ -182,7 +182,8 @@ async function station(t: TestContext) {
     available: async () => true,
     async start(input) {
       starts.push(input);
-      return { async prompt() { input.onEvent({ type: 'agent_start' }); input.onEvent({ type: 'agent_settled' }); }, async abort() {}, close() {} };
+      // close() ends the runtime as a real one does (a session deleted with its history waits for that).
+      return { async prompt() { input.onEvent({ type: 'agent_start' }); input.onEvent({ type: 'agent_settled' }); }, async abort() {}, close() { input.onExit(); } };
     },
   };
   const served = createStation(config, { pi: fake, claude: fake });
@@ -319,6 +320,29 @@ test('POST /api/sessions makes a draft\'s one workflow-author session, left out 
     await delay(20);
   }
   assert.equal((await s.call(`/api/sessions/${sessionId}`)).status, 404);
+});
+
+test('deleting a workflow-author session the ordinary way removes its system prompt file too (b11)', { timeout: 20_000 }, async t => {
+  const s = await station(t);
+  const draft = await s.call('/api/workflow-drafts', { method: 'POST', body: { workspace: s.ws, name: 'notes', from: { source: 'blank' } } });
+  assert.equal(draft.status, 201, JSON.stringify(draft.body));
+  const created = await s.call('/api/sessions', { method: 'POST', body: { kind: 'workflow-author', draftId: draft.body.draft.id } });
+  const sessionId = created.body.sessionId;
+  assert.equal((await s.call(`/api/agent/${sessionId}`, { method: 'POST', body: { type: 'prompt', message: '加一个评审步骤' } })).status, 200);
+  for (let index = 0; index < 100 && !s.starts.length; index++) await delay(10);
+  const prompt = join(s.state, 'workflows', 'author', `${sessionId}.md`);
+  assert.equal(s.starts[0]?.hosted?.systemPrompt, prompt);
+  assert.match(await readFile(prompt, 'utf8'), /草稿/);
+  let deleted;
+  for (let index = 0; index < 100; index++) {
+    deleted = await s.call(`/api/sessions/${sessionId}/delete`, { method: 'POST' });
+    if (deleted.status !== 409) break;
+    await delay(20);
+  }
+  assert.equal(deleted?.status, 200, JSON.stringify(deleted?.body));
+  await assert.rejects(readFile(prompt, 'utf8'), { code: 'ENOENT' });
+  // The draft stays: only its session went.
+  assert.equal((await s.call(`/api/workflow-drafts/${draft.body.draft.id}`)).status, 200);
 });
 
 test('the settings snapshot no longer carries workflows and its validate route is gone', { timeout: 20_000 }, async t => {

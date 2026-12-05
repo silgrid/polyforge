@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/workflows.ts apps/workstation/service/pi-extensions/workflow-author/index.ts apps/workstation/service/test/station-fake.ts
+// carries: apps/workstation/service/workflows.ts apps/workstation/service/pi-extensions/workflow-author/index.ts apps/workstation/service/test/station-fake.ts apps/workstation/service/test/registry-fake.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -12,6 +12,7 @@ import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import type { Data } from '../http.ts';
 import { authorBridge, authorTools, createWorkflows } from '../workflows.ts';
 import { serveRoute, stubScope } from './data-routes.ts';
+import { fakeRegistry } from './registry-fake.ts';
 import { fakeStation, ok } from './station-fake.ts';
 
 const origin = 'https://station.test';
@@ -40,8 +41,8 @@ const scenario = (name: string, final = 'completed') =>
  * `_shared` and `_authoring`, and the workflows route served alone over the in-process station (test/station-fake.ts):
  * pf's own workflows validate, check, show and simulate judge the lanes, the station's status names the built-in lane
  * root, and the Cell `cell-a` maps ws to the project `app` (its AIHub answers the queue from `queue`,
- * `<profile>/<project>/<status>` → items). The Host's [step_tiers] default row gives every step a model. `custom` is a
- * user lane of ws already published by hand.
+ * `<profile>/<project>/<status>` → items) and its workflow registry (test/registry-fake.ts, `registry`). The Host's
+ * [step_tiers] default row gives every step a model. `custom` is a local lane of ws written by hand.
  */
 async function fixture(t: TestContext, options: { queue?: Record<string, unknown[]>; extension?: string } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-workflows-')));
@@ -64,6 +65,7 @@ async function fixture(t: TestContext, options: { queue?: Record<string, unknown
     'steps/review.md': '---\nname: review\ndescription: r\n---\nReview.\n', 'skills/lint.md': '---\nname: lint\ndescription: lint\ncommands: []\n---\nLint.\n' });
   await lane(join(builtin, '_authoring'), { 'SKILL.md': '---\nname: workflow-authoring\n---\nAUTHORING-SKILL-BODY\n' });
   await lane(join(ws, '.polyforge', 'workflows', 'custom'), { 'workflow.yaml': yaml('custom'), 'steps/work.md': definition('work', 'Custom.') });
+  const registry = fakeRegistry(station);
   const frames: Data[] = [];
   const sessions = { list: new Map<string, string>(), busy: new Set<string>(), dropped: [] as string[] };
   const { scope } = stubScope([{ workspace: ws, profile: 'cell-a', project: 'app' }], [ws]);
@@ -79,10 +81,10 @@ async function fixture(t: TestContext, options: { queue?: Record<string, unknown
   const served = await serveRoute(t, workflows.handle);
   const q = (path: string) => `${path}${path.includes('?') ? '&' : '?'}workspace=${encodeURIComponent(ws)}`;
   const create = async (body: Record<string, unknown>) => served.raw('/api/workflow-drafts', { method: 'POST', body: { workspace: ws, ...body } });
-  return { root, ws, other, state, builtin, station, frames, sessions, workflows, served, q, create };
+  return { root, ws, other, state, builtin, station, registry, frames, sessions, workflows, served, q, create };
 }
 
-test('the list names the built-in and custom lanes of a workspace with their validate verdicts and drafts', async t => {
+test('the list names the built-in and local lanes of a workspace with their validate verdicts and drafts, and its AIHubs', async t => {
   const f = await fixture(t);
   await lane(join(f.ws, '.polyforge', 'workflows', 'develop'), { 'workflow.yaml': yaml('develop'), 'steps/work.md': definition('work', 'Work.') });
   await lane(join(f.ws, '.polyforge', 'workflows', 'broken'), { 'workflow.yaml': broken('broken'), 'steps/work.md': definition('work', 'Work.') });
@@ -94,9 +96,13 @@ test('the list names the built-in and custom lanes of a workspace with their val
   assert.equal(list.body.workflowsDir, f.builtin);
   assert.deepEqual(list.body.builtin.map((row: Data) => [row.name, row.source, row.ok, row.steps, row.description]),
     [['develop', 'builtin', true, 2, 'develop lane']]);
-  assert.deepEqual(list.body.custom.map((row: Data) => [row.name, row.ok, row.errors, row.shadowed]),
+  assert.deepEqual(list.body.local.map((row: Data) => [row.name, row.ok, row.errors, row.shadowed]),
     [['broken', false, 1, false], ['custom', true, 0, false], ['develop', false, 1, true]]);
   assert.deepEqual(list.body.drafts.map((row: Data) => [row.lane, row.head, row.ok, row.sessionId]), [['notes', 1, true, null]]);
+  // The AIHubs the workspace maps: one, with no public workflow yet, and its project without installs.
+  assert.deepEqual(list.body.hubs, [{ profile: 'cell-a', builtin: false, registry: 'ok', me: { id: 'usr_owner', admin: false }, catalog: [], deleted: [],
+    projects: [{ project: 'app', installs: [] }] }]);
+  assert.deepEqual(list.body.migration, []);
   // An unregistered workspace is a 404, a missing one a 400.
   assert.equal((await f.served.raw(`/api/workflows?workspace=${encodeURIComponent(f.other)}`)).status, 404);
   assert.equal((await f.served.raw('/api/workflows')).status, 400);
@@ -110,7 +116,7 @@ test('the list says why when the engine is down: no lane set to judge or list, t
   const list = await f.served.raw(f.q('/api/workflows'));
   assert.equal(list.status, 200);
   assert.match(list.body.issue, /daemon is not reachable/);
-  assert.deepEqual([list.body.builtin, list.body.custom, list.body.workflowsDir], [[], [], null]);
+  assert.deepEqual([list.body.builtin, list.body.local, list.body.workflowsDir], [[], [], null]);
   assert.deepEqual(list.body.drafts.map((row: Data) => row.lane), ['notes']);
 });
 
@@ -153,18 +159,19 @@ test('a draft is a mirror-layout lane whose rev 1 is its source; names may not s
   assert.equal(copy.status, 201, JSON.stringify(copy.body));
   assert.deepEqual(copy.body.skipped, ['assets/logo.png']);
   assert.match(copy.body.rev.files.find((file: Data) => file.path === 'workflow.yaml').text, /^name: my-develop$/m);
-  assert.deepEqual(copy.body.draft.base, { source: 'builtin', lane: 'develop' });
+  // A copy of a built-in lane is a clone: its derivation record (lane, this host's release, content hash) goes with its first publish.
+  assert.match(copy.body.draft.base.derivedFrom, /^builtin:develop@dev#sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(copy.body.draft.base, { source: 'builtin', lane: 'develop', derivedFrom: copy.body.draft.derivedFrom });
   assert.equal(copy.body.draft.editing, false);
 
-  // Editing the existing custom lane keeps its name and records the content it started from.
-  const edit = await f.create({ name: 'custom', from: { source: 'workspace', lane: 'custom' } });
-  assert.equal(edit.status, 201);
-  assert.equal(edit.body.draft.editing, true);
-  assert.equal(edit.body.draft.base.source, 'workspace');
-  assert.match(edit.body.draft.base.contentHash, /^[0-9a-f]{64}$/);
+  // A local lane copies under its own name too: publishing that draft is how it moves to AIHub.
+  const local = await f.create({ name: 'custom', from: { source: 'workspace', lane: 'custom' } });
+  assert.equal(local.status, 201, JSON.stringify(local.body));
+  assert.deepEqual([local.body.draft.editing, local.body.draft.base, local.body.draft.derivedFrom], [false, { source: 'workspace', lane: 'custom' }, null]);
+  assert.equal((await f.create({ name: 'custom', from: { source: 'blank' } })).status, 201);
 
   assert.equal((await f.create({ name: 'develop', from: { source: 'blank' } })).body.code, 'name-builtin');
-  assert.equal((await f.create({ name: 'custom', from: { source: 'blank' } })).body.code, 'name-taken');
+  assert.equal((await f.create({ name: 'x', from: { source: 'history', lane: 'custom', version: 1 } })).status, 400);
   assert.equal((await f.create({ name: 'Bad_Name', from: { source: 'blank' } })).status, 400);
   assert.equal((await f.create({ name: 'x', from: { source: 'builtin', lane: 'nope' } })).status, 404);
   assert.equal((await f.served.raw('/api/workflow-drafts', { method: 'POST', body: { workspace: f.other, name: 'x', from: { source: 'blank' } } })).status, 404);
@@ -297,51 +304,61 @@ test('simulate runs pf on the rev mirror, stores the result with the rev and rep
 
 // The list's search matches step ids (WorkflowRow.stepIds, from pf workflows); a draft whose head is exactly what the
 // workspace runs says so (DraftRow.matchesPublished), so the lane does not read as having unpublished changes.
-test('the list gives each lane its step ids and marks a draft whose head is the published lane', async t => {
+/** The publish review of a draft's rev and the POST that publishes exactly it (`input` overrides what is sent). */
+async function publishDraft(f: Awaited<ReturnType<typeof fixture>>, id: string, rev?: number, input: Record<string, unknown> = {}) {
+  const preview = await f.served.raw(`/api/workflow-drafts/${id}/publish${rev ? `?rev=${rev}` : ''}`);
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  const done = await f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', headers: { origin }, body: { rev: preview.body.rev,
+    profile: preview.body.profile, base: preview.body.base, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash, ...input } });
+  return { preview: preview.body, done };
+}
+
+const notesFiles = { 'workflow.yaml': yaml('shared-x'), 'steps/work.md': definition('work', 'Shared.') };
+
+test('the list gives each lane its step ids and marks a draft whose head is the version it published', async t => {
   const f = await fixture(t);
   const id = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
   const list = async () => (await f.served.raw(f.q('/api/workflows'))).body;
   let body = await list();
   assert.deepEqual(body.builtin.map((row: Data) => [row.name, row.stepIds]), [['develop', ['plan', 'review']]]);
-  assert.deepEqual(body.custom.map((row: Data) => [row.name, row.stepIds]), [['custom', ['work']]]);
-  assert.deepEqual(body.drafts.map((row: Data) => [row.id, row.matchesPublished]), [[id, false]]);
+  assert.deepEqual(body.local.map((row: Data) => [row.name, row.stepIds]), [['custom', ['work']]]);
+  assert.deepEqual(body.drafts.map((row: Data) => [row.id, row.matchesPublished, row.published]), [[id, false, null]]);
 
-  const preview = (await f.served.raw(`/api/workflow-drafts/${id}/publish`)).body;
-  const done = await f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', headers: { origin },
-    body: { rev: 1, contentHash: preview.contentHash, reviewHash: preview.reviewHash, target: null } });
+  const { done } = await publishDraft(f, id);
   assert.equal(done.status, 200, JSON.stringify(done.body));
   body = await list();
-  assert.deepEqual(body.custom.map((row: Data) => [row.name, row.drafts, row.stepIds]), [['custom', [], ['work']], ['notes', [id], ['work']]]);
-  assert.deepEqual(body.drafts.map((row: Data) => [row.id, row.matchesPublished]), [[id, true]]);
-
-  // A change in the draft, or by hand in the workspace, makes them differ again.
+  // The workspace is not written: the published workflow is listed under its AIHub, the draft beside it.
+  assert.deepEqual(body.local.map((row: Data) => row.name), ['custom']);
+  assert.deepEqual(body.hubs[0].catalog.map((row: Data) => [row.name, row.latest, row.publisher, row.mine, row.canDelete, row.drafts]),
+    [['notes', 1, 'Owner', true, true, [id]]]);
+  assert.deepEqual(body.drafts.map((row: Data) => [row.id, row.matchesPublished, row.published]), [[id, true, { profile: 'cell-a', version: 1 }]]);
+  // A change in the draft makes them differ again.
   await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 1, files: [{ path: 'README.md', op: 'replace', text: '# v2\n' }] } });
-  assert.deepEqual((await list()).drafts.map((row: Data) => [row.head, row.matchesPublished]), [[2, false]]);
-  await writeFile(join(f.ws, '.polyforge', 'workflows', 'notes', 'README.md'), '# v2\n');
-  assert.deepEqual((await list()).drafts.map((row: Data) => [row.head, row.matchesPublished]), [[2, true]]);
-  await writeFile(join(f.ws, '.polyforge', 'workflows', 'notes', 'README.md'), '# by hand\n');
   assert.deepEqual((await list()).drafts.map((row: Data) => [row.head, row.matchesPublished]), [[2, false]]);
 });
 
-test('publishing needs the reviewed script contents and lands the rev atomically in the workspace with its history', async t => {
+test('publishing uploads the reviewed rev to AIHub: the script contents reviewed, base the optimistic lock, the workspace untouched', async t => {
   const f = await fixture(t);
   const id = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
   const script = 'print("lint")\n';
   const patched = await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 1,
     files: [{ path: 'scripts/lint.py', op: 'create', text: script }, { path: 'workflow.yaml', op: 'edit', edits: [{ oldText: '    budget', newText: '    hub: { verbs: [get] }\n    budget' }] }] } });
   assert.equal(patched.status, 200, JSON.stringify(patched.body));
+  const workspaceBefore = (await readdir(join(f.ws, '.polyforge', 'workflows'), { recursive: true })).sort();
 
   const preview = await f.served.raw(`/api/workflow-drafts/${id}/publish`);
   assert.equal(preview.status, 200, JSON.stringify(preview.body));
-  assert.equal(preview.body.ok, true);
-  assert.equal(preview.body.refusal, null);
-  assert.equal(preview.body.rev, 2);
+  assert.deepEqual([preview.body.ok, preview.body.blockers, preview.body.rev, preview.body.profile, preview.body.profiles],
+    [true, [], 2, 'cell-a', [{ profile: 'cell-a', builtin: false }]]);
+  // A new workflow: based on nothing (v0), becoming v1, the whole lane its diff.
+  assert.deepEqual([preview.body.name, preview.body.exists, preview.body.base, preview.body.version], ['notes', false, 0, 1]);
+  assert.match(preview.body.contentHash, /^sha256:[0-9a-f]{64}$/);
   assert.deepEqual(preview.body.review.map((item: Data) => [item.kind, item.path, item.sha256 ?? item.value, item.text]),
     [['key', 'steps[0](work).hub.verbs', 'get', undefined], ['script', 'scripts/lint.py', sha(script), script]]);
-  assert.deepEqual(preview.body.target, { exists: false, contentHash: null, version: null, editing: false });
   assert.deepEqual(preview.body.diff.map((file: Data) => [file.path, file.status]),
     [['README.md', 'added'], ['scripts/lint.py', 'added'], ['steps/work.md', 'added'], ['workflow.yaml', 'added']]);
-  const body = { rev: 2, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash, target: null };
+  assert.deepEqual(preview.body.looser, []);
+  const body = { rev: 2, profile: 'cell-a', base: 0, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash };
   const publish = (input: Record<string, unknown>, headers: Record<string, string> = { origin }) =>
     f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', body: input, headers });
 
@@ -350,208 +367,213 @@ test('publishing needs the reviewed script contents and lands the rev atomically
   assert.equal(unreviewed.status, 409);
   assert.equal(unreviewed.body.code, 'stale-preview');
   assert.equal(unreviewed.body.preview.reviewHash, preview.body.reviewHash);
-  assert.equal((await publish({ ...body, contentHash: sha('x') })).body.code, 'stale-preview');
+  assert.equal((await publish({ ...body, contentHash: 'sha256:' + sha('x') })).body.code, 'stale-preview');
+  assert.equal((await publish({ ...body, profile: 'other' })).status, 404);
+  assert.equal(f.registry.workflows.size, 0);
 
   const done = await publish(body);
   assert.equal(done.status, 200, JSON.stringify(done.body));
-  assert.equal(done.body.version, 1);
-  const published = join(f.ws, '.polyforge', 'workflows', 'notes');
-  assert.equal(done.body.dir, published);
-  assert.equal(await readFile(join(published, 'scripts', 'lint.py'), 'utf8'), script);
-  assert.deepEqual((await readdir(join(f.ws, '.polyforge', 'workflows'))).sort(), ['custom', 'notes']);
+  assert.deepEqual([done.body.lane, done.body.profile, done.body.version, done.body.contentHash], ['notes', 'cell-a', 1, preview.body.contentHash]);
+  const stored = f.registry.workflows.get('notes')!;
+  assert.deepEqual([stored.publisher_user_id, stored.derived_from, stored.versions.map(row => row.content_hash)], ['usr_owner', null, [preview.body.contentHash]]);
+  assert.deepEqual(stored.versions[0].files.map(file => file.path), ['README.md', 'scripts/lint.py', 'steps/work.md', 'workflow.yaml']);
+  assert.deepEqual((await readdir(join(f.ws, '.polyforge', 'workflows'), { recursive: true })).sort(), workspaceBefore);
   assert.deepEqual(f.frames.slice(-2), [{ type: 'workflow-draft', draftId: id, workspace: f.ws, lane: 'notes', change: 'published', head: 2 },
-    { type: 'workflows', workspace: f.ws, lane: 'notes', change: 'published' }]);
-
-  // A second publish replaces the lane; the target changed under the first preview, so that one is stale.
-  await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 2, files: [{ path: 'README.md', op: 'replace', text: '# v2\n' }] } });
-  assert.equal((await publish({ ...body, rev: 3 })).body.code, 'stale-preview');
-  const second = await f.served.raw(`/api/workflow-drafts/${id}/publish?rev=3`);
-  // Having published it, the draft now edits that lane.
-  assert.deepEqual(second.body.target, { exists: true, contentHash: done.body.contentHash, version: 1, editing: true });
-  assert.deepEqual(second.body.diff.map((file: Data) => [file.path, file.status, file.patch]), [['README.md', 'modified', '@@ -1,3 +1,1 @@\n-# notes\n-\n-草稿。\n+# v2']]);
-  const v2 = await publish({ rev: 3, contentHash: second.body.contentHash, reviewHash: second.body.reviewHash, target: done.body.contentHash });
-  assert.equal(v2.status, 200, JSON.stringify(v2.body));
-  assert.equal(v2.body.version, 2);
-  assert.equal(await readFile(join(published, 'README.md'), 'utf8'), '# v2\n');
-  assert.deepEqual((await readdir(join(f.ws, '.polyforge', 'workflows'))).sort(), ['custom', 'notes']);
-
-  const history = await f.served.raw(f.q('/api/workflows/notes/history'));
-  assert.deepEqual(history.body.versions.map((row: Data) => [row.version, row.contentHash, row.draftId, row.rev]),
-    [[2, v2.body.contentHash, id, 3], [1, done.body.contentHash, id, 2]]);
-  const list = await f.served.raw(f.q('/api/workflows'));
-  assert.deepEqual(list.body.custom.map((row: Data) => [row.name, row.version]), [['custom', null], ['notes', 2]]);
+    { type: 'workflows', workspace: f.ws, profile: 'cell-a', lane: 'notes', change: 'published' }]);
   const view = await f.served.raw(`/api/workflow-drafts/${id}`);
-  assert.deepEqual(view.body.published, { contentHash: v2.body.contentHash, version: 2 });
+  assert.deepEqual([view.body.draft.editing, view.body.published], [true, { profile: 'cell-a', version: 1, rev: 2 }]);
 
-  // Roll back: a draft from history version 1 publishes the old content again as version 3.
-  const back = await f.create({ name: 'notes', from: { source: 'history', lane: 'notes', version: 1 } });
-  assert.equal(back.status, 201, JSON.stringify(back.body));
-  assert.equal(back.body.draft.editing, true);
-  assert.equal(back.body.rev.contentHash, done.body.contentHash);
-  // Its publish is a new version; the versions before it stay as they were.
-  const restored = await f.served.raw(`/api/workflow-drafts/${back.body.draft.id}/publish`);
-  const rolled = await f.served.raw(`/api/workflow-drafts/${back.body.draft.id}/publish`, { method: 'POST', headers: { origin },
-    body: { rev: 1, contentHash: restored.body.contentHash, reviewHash: restored.body.reviewHash, target: v2.body.contentHash } });
-  assert.equal(rolled.status, 200, JSON.stringify(rolled.body));
-  assert.equal(rolled.body.version, 3);
-  const after = await f.served.raw(f.q('/api/workflows/notes/history'));
-  assert.deepEqual(after.body.versions.map((row: Data) => [row.version, row.contentHash]),
-    [[3, done.body.contentHash], [2, v2.body.contentHash], [1, done.body.contentHash]]);
-  assert.equal(await readFile(join(published, 'README.md'), 'utf8'), '# notes\n\n草稿。\n');
+  // The next version is reviewed against v1; a version landing meanwhile makes that review stale.
+  await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 2, files: [{ path: 'README.md', op: 'replace', text: '# v2\n' }] } });
+  const second = await f.served.raw(`/api/workflow-drafts/${id}/publish?rev=3`);
+  assert.deepEqual([second.body.exists, second.body.base, second.body.version, second.body.latest], [true, 1, 2, 1]);
+  assert.deepEqual(second.body.diff.map((file: Data) => [file.path, file.status, file.patch]), [['README.md', 'modified', '@@ -1,3 +1,1 @@\n-# notes\n-\n-草稿。\n+# v2']]);
+  f.registry.seed('notes', { 'workflow.yaml': yaml('notes'), 'steps/work.md': definition('work', 'Elsewhere.') });
+  const late = await publish({ rev: 3, profile: 'cell-a', base: 1, contentHash: second.body.contentHash, reviewHash: second.body.reviewHash });
+  assert.equal(late.status, 409);
+  assert.equal(late.body.code, 'stale-preview');
+  assert.deepEqual([late.body.preview.base, late.body.preview.version], [2, 3]);
+  const v3 = await publish({ rev: 3, profile: 'cell-a', base: 2, contentHash: late.body.preview.contentHash, reviewHash: late.body.preview.reviewHash });
+  assert.equal(v3.status, 200, JSON.stringify(v3.body));
+  assert.equal(v3.body.version, 3);
+  // The editor's diff against the last publish compares with the rev it published.
+  const diff = await f.served.raw(`/api/workflow-drafts/${id}/diff?from=published`);
+  assert.deepEqual(diff.body.files, []);
 });
 
-test('a history version reads its files and its diff to the lane the workspace runs now, without writing anything', async t => {
+test('a draft from a public version continues it under its own name, clones it under another, and only its publisher adds versions', async t => {
   const f = await fixture(t);
-  const id = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
-  const publish = async (rev: number) => {
-    const preview = await f.served.raw(`/api/workflow-drafts/${id}/publish?rev=${rev}`);
-    return f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', headers: { origin },
-      body: { rev, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash, target: preview.body.target.contentHash } });
-  };
-  assert.equal((await publish(1)).body.version, 1);
-  await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 1, files: [{ path: 'README.md', op: 'replace', text: '# v2\n' }] } });
-  assert.equal((await publish(2)).body.version, 2);
-  const tree = async () => (await readdir(join(f.state, 'workflows'), { recursive: true })).sort();
-  const before = await tree();
+  f.registry.seed('shared-x', notesFiles, 'usr_other');
+  f.registry.seed('shared-x', { ...notesFiles, 'README.md': '# v2\n' }, 'usr_other');
+  const clone = await f.create({ name: 'my-x', from: { source: 'public', profile: 'cell-a', name: 'shared-x', version: 1 } });
+  assert.equal(clone.status, 201, JSON.stringify(clone.body));
+  assert.deepEqual([clone.body.draft.base, clone.body.draft.derivedFrom, clone.body.draft.editing],
+    [{ source: 'public', profile: 'cell-a', name: 'shared-x', version: 1 }, 'shared-x@v1', false]);
+  assert.match(clone.body.rev.files.find((file: Data) => file.path === 'workflow.yaml').text, /^name: my-x$/m);
+  assert.equal(clone.body.rev.note, '来自 shared-x@v1');
+  const { preview, done } = await publishDraft(f, clone.body.draft.id);
+  assert.deepEqual([preview.base, preview.derivedFrom], [0, 'shared-x@v1']);
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(f.registry.workflows.get('my-x')!.derived_from, 'shared-x@v1');
 
-  const v1 = await f.served.raw(f.q('/api/workflows/notes/history/1'));
-  assert.equal(v1.status, 200, JSON.stringify(v1.body));
-  assert.equal(v1.body.lane, 'notes');
-  assert.deepEqual([v1.body.version.version, v1.body.version.draftId, v1.body.version.rev], [1, id, 1]);
-  assert.equal(v1.body.files['README.md'], '# notes\n\n草稿。\n');
-  assert.deepEqual(Object.keys(v1.body.files).sort(), ['README.md', 'steps/work.md', 'workflow.yaml']);
-  assert.equal(v1.body.current.version, 2);
-  // From the version to what runs now; only the changed files, without their whole texts.
-  assert.deepEqual(v1.body.diff, [{ path: 'README.md', status: 'modified', patch: '@@ -1,3 +1,1 @@\n-# notes\n-\n-草稿。\n+# v2', added: 1, removed: 3 }]);
-  const v2 = await f.served.raw(f.q('/api/workflows/notes/history/2'));
-  assert.deepEqual(v2.body.diff, []);
-  assert.deepEqual(await tree(), before);
+  // The newest version by default; the same name continues the workflow — its publisher alone adds a version.
+  const same = await f.create({ name: 'shared-x', from: { source: 'public', profile: 'cell-a', name: 'shared-x' } });
+  assert.deepEqual([same.body.draft.base.version, same.body.draft.derivedFrom, same.body.draft.editing], [2, null, true]);
+  await f.served.raw(`/api/workflow-drafts/${same.body.draft.id}/patch`, { method: 'POST', body: { baseRev: 1, files: [{ path: 'README.md', op: 'replace', text: '# mine\n' }] } });
+  const refused = await publishDraft(f, same.body.draft.id);
+  assert.deepEqual([refused.preview.base, refused.preview.ok], [2, true]);
+  assert.equal(refused.done.status, 403, JSON.stringify(refused.done.body));
+  assert.deepEqual([refused.done.body.code, refused.done.body.outcome], ['AUTH-403', 'refused']);
+  assert.equal(f.registry.workflows.get('shared-x')!.versions.length, 2);
 
-  // Once the lane is deleted, a version compares with nothing.
-  const preview = await f.served.raw(f.q('/api/workflows/notes/delete'));
-  await f.served.raw(f.q(`/api/workflows/notes?expect=${preview.body.expect}`), { method: 'DELETE', headers: { origin } });
-  const gone = await f.served.raw(f.q('/api/workflows/notes/history/1'));
-  assert.equal(gone.body.current, null);
-  assert.deepEqual(gone.body.diff.map((file: Data) => [file.path, file.status]),
-    [['README.md', 'removed'], ['steps/work.md', 'removed'], ['workflow.yaml', 'removed']]);
-  assert.equal((await f.served.raw(f.q('/api/workflows/notes/history/3'))).body.version.deleted, true);
-
-  for (const path of ['/api/workflows/notes/history/9', '/api/workflows/notes/history/0', '/api/workflows/notes/history/x',
-    '/api/workflows/NOTES/history/1']) {
-    assert.equal((await f.served.raw(f.q(path))).status, 404, path);
-  }
-  assert.equal((await f.served.raw(f.q('/api/workflows/notes/history/1'), { method: 'POST', body: {} })).status, 405);
-  assert.equal((await f.served.raw(`/api/workflows/notes/history/1?workspace=${encodeURIComponent(f.other)}`)).status, 404);
+  assert.equal((await f.create({ name: 'y', from: { source: 'public', profile: 'cell-a', name: 'nope' } })).status, 404);
+  assert.equal((await f.create({ name: 'y', from: { source: 'public', profile: 'other', name: 'shared-x' } })).status, 404);
 });
 
-test('a publish whose rev fails the checks now, or that would take another lane, is refused', async t => {
+test('a publish whose rev fails the checks is refused; an AIHub without the registry greys publishing and installing out', async t => {
   const f = await fixture(t);
   const copy = await f.create({ name: 'my-develop', from: { source: 'builtin', lane: 'develop' } });
   await writeFile(join(f.state, 'workflows', 'drafts', copy.body.draft.id, 'rev', '1', 'ws', '.polyforge', 'workflows', 'my-develop', 'workflow.yaml'),
     yaml('my-develop').replace('id: work', 'id: plan').replace('    budget: { wall_minutes: 30 }\n', ''));
-  const preview = await f.served.raw(`/api/workflow-drafts/${copy.body.draft.id}/publish`);
-  assert.equal(preview.body.ok, false);
-  assert.match(preview.body.refusal, /校验/);
-  const refused = await f.served.raw(`/api/workflow-drafts/${copy.body.draft.id}/publish`, { method: 'POST', headers: { origin },
-    body: { rev: 1, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash, target: null } });
-  assert.equal(refused.status, 409);
-  assert.equal(refused.body.code, 'checks-failed');
+  const { preview, done } = await publishDraft(f, copy.body.draft.id);
+  assert.equal(preview.ok, false);
+  assert.match(preview.blockers.join(' '), /check finds 1 error/);
+  assert.equal(done.status, 409);
+  assert.equal(done.body.code, 'checks-failed');
+  assert.equal(f.registry.workflows.size, 0);
 
-  const id = (await f.create({ name: 'later', from: { source: 'blank' } })).body.draft.id;
-  await lane(join(f.ws, '.polyforge', 'workflows', 'later'), { 'workflow.yaml': yaml('later') });
-  const taken = await f.served.raw(`/api/workflow-drafts/${id}/publish`);
-  assert.equal(taken.body.ok, false);
-  const reply = await f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', headers: { origin },
-    body: { rev: 1, contentHash: taken.body.contentHash, reviewHash: taken.body.reviewHash, target: taken.body.target.contentHash } });
-  assert.equal(reply.body.code, 'name-taken');
-  assert.equal(await readFile(join(f.ws, '.polyforge', 'workflows', 'later', 'workflow.yaml'), 'utf8'), yaml('later'));
+  f.registry.absent = true;
+  const list = await f.served.raw(f.q('/api/workflows'));
+  assert.deepEqual([list.body.hubs[0].registry, list.body.hubs[0].issue], ['absent', '这个 AIHub 不支持公共工作流（版本过旧）。']);
+  const blank = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
+  const old = await f.served.raw(`/api/workflow-drafts/${blank}/publish`);
+  assert.deepEqual([old.status, old.body.code, old.body.error], [501, 'registry-absent', '这个 AIHub 不支持公共工作流（版本过旧）。']);
+  const installs = await f.served.raw('/api/workflow-installs?profile=cell-a&project=app');
+  assert.deepEqual([installs.status, installs.body.registry], [200, 'absent']);
 });
 
-test('a crash leftover in the lane root is cleared by the next publish and never read as a lane', async t => {
+test('a public version reads its files and its diff to the newest; deleting needs the name typed and leaves a readable, clonable tombstone', async t => {
   const f = await fixture(t);
-  const root = join(f.ws, '.polyforge', 'workflows');
-  await lane(join(root, '_pf-staging-notes-abc123'), { 'workflow.yaml': yaml('notes') });
-  await lane(join(root, '_pf-trash-custom-def456'), { 'workflow.yaml': yaml('custom') });
-  const id = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
-  const preview = await f.served.raw(`/api/workflow-drafts/${id}/publish`);
-  assert.equal(preview.body.target.exists, false);
-  const done = await f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', headers: { origin },
-    body: { rev: 1, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash, target: null } });
-  assert.equal(done.status, 200);
-  assert.deepEqual((await readdir(root)).sort(), ['custom', 'notes']);
-});
+  f.registry.seed('shared-x', notesFiles, 'usr_other');
+  f.registry.seed('shared-x', { ...notesFiles, 'README.md': '# v2\n' }, 'usr_other');
+  const detail = await f.served.raw(`/api/public-workflows/shared-x?profile=cell-a&workspace=${encodeURIComponent(f.ws)}`);
+  assert.equal(detail.status, 200, JSON.stringify(detail.body));
+  assert.deepEqual([detail.body.version, detail.body.show.name, detail.body.show.source, detail.body.workflow.versions.map((row: Data) => row.version)],
+    [2, 'shared-x', 'public', [2, 1]]);
+  assert.deepEqual([detail.body.workflow.mine, detail.body.workflow.canDelete, detail.body.workflow.publisher], [false, false, 'usr_other']);
+  assert.equal(detail.body.texts['README.md'], '# v2\n');
+  assert.deepEqual(detail.body.definitions.work, { from: 'lane', text: definition('work', 'Shared.') });
+  const v1 = await f.served.raw('/api/public-workflows/shared-x?profile=cell-a&version=1');
+  assert.deepEqual([v1.body.version, v1.body.texts['README.md']], [1, undefined]);
+  const version = await f.served.raw('/api/public-workflows/shared-x/versions/1?profile=cell-a');
+  assert.equal(version.status, 200, JSON.stringify(version.body));
+  assert.deepEqual([version.body.version.version, version.body.latest, Object.keys(version.body.files).sort()], [1, 2, ['steps/work.md', 'workflow.yaml']]);
+  assert.deepEqual(version.body.diff.map((file: Data) => [file.path, file.status]), [['README.md', 'added']]);
+  assert.equal((await f.served.raw('/api/public-workflows/shared-x/versions/9?profile=cell-a')).status, 404);
+  assert.equal((await f.served.raw('/api/public-workflows/nope?profile=cell-a')).status, 404);
+  assert.equal((await f.served.raw('/api/public-workflows/shared-x')).status, 400);
 
-test('deleting a custom lane lists its unfinished work items, needs the confirmation token and keeps a history copy', async t => {
-  const item = (id: string, bundle: string, status: string) => ({ id, slug: `app#${id}`, project: 'app', status, goal: `goal ${id}`, bundle_name: bundle,
-    created_at: '2026-12-01T00:00:00Z' });
-  const f = await fixture(t, { queue: { 'cell-a/app/queued': [item('wi_1', 'custom', 'queued'), item('wi_2', 'develop', 'queued')],
-    'cell-a/app/blocked': [item('wi_3', 'custom', 'blocked')] } });
-  const preview = await f.served.raw(f.q('/api/workflows/custom/delete'));
-  assert.equal(preview.status, 200, JSON.stringify(preview.body));
-  assert.deepEqual(preview.body.workItems.map((row: Data) => [row.id, row.status, row.profile, row.project]),
-    [['wi_1', 'queued', 'cell-a', 'app'], ['wi_3', 'blocked', 'cell-a', 'app']]);
-  assert.deepEqual(preview.body.queueIssues, []);
-  // One summary read per unfinished status, through the Cell that maps the workspace.
-  const reads = f.station.seen.filter(line => line.includes('/aihub/api/v1/work-items/summary'));
-  assert.deepEqual(reads.map(line => line.split('|')[0]), Array(4).fill('cell-a'));
-  assert.deepEqual(reads.map(line => new URLSearchParams(line.slice(line.indexOf('?') + 1)).get('status')).sort(), ['blocked', 'paused', 'queued', 'running']);
-
-  const remove = (expect: string, headers: Record<string, string> = { origin }) =>
-    f.served.raw(f.q(`/api/workflows/custom?expect=${expect}`), { method: 'DELETE', headers });
-  assert.equal((await remove(preview.body.expect, {})).status, 403);
-  const stale = await remove('0'.repeat(64));
-  assert.equal(stale.status, 409);
-  assert.equal(stale.body.code, 'stale-preview');
-  assert.equal(stale.body.preview.expect, preview.body.expect);
-  const done = await remove(preview.body.expect);
+  const remove = (query: string, headers: Record<string, string> = { origin }) =>
+    f.served.raw(`/api/public-workflows/shared-x?profile=cell-a${query}`, { method: 'DELETE', headers });
+  assert.equal((await remove('&confirm=shared-x', {})).status, 403);
+  assert.equal((await remove('&confirm=shared')).status, 400);
+  // Only its publisher or an admin deletes it: AIHub refuses anyone else.
+  const refused = await remove('&confirm=shared-x');
+  assert.deepEqual([refused.status, refused.body.code, refused.body.outcome], [403, 'AUTH-403', 'refused']);
+  f.registry.me = { ...f.registry.me, role: 'admin' };
+  assert.equal((await f.served.raw(f.q('/api/workflows'))).body.hubs[0].catalog[0].canDelete, true);
+  const done = await remove('&confirm=shared-x');
   assert.equal(done.status, 200, JSON.stringify(done.body));
-  assert.equal(done.body.version, 1);
-  assert.deepEqual(await readdir(join(f.ws, '.polyforge', 'workflows')), []);
-  const history = await f.served.raw(f.q('/api/workflows/custom/history'));
-  assert.deepEqual(history.body.versions.map((row: Data) => [row.version, row.deleted]), [[1, true]]);
-  // The deleted content is kept: a draft from that version restores it.
-  const back = await f.create({ name: 'custom', from: { source: 'history', lane: 'custom', version: 1 } });
-  assert.equal(back.status, 201);
-  assert.match(back.body.rev.files.find((file: Data) => file.path === 'steps/work.md').text, /Custom\./);
-  assert.deepEqual(f.frames.at(-2), { type: 'workflows', workspace: f.ws, lane: 'custom', change: 'deleted' });
-
-  assert.equal((await f.served.raw(f.q('/api/workflows/develop/delete'))).body.code, 'builtin');
-  assert.equal((await f.served.raw(f.q('/api/workflows/gone/delete'))).status, 404);
+  assert.deepEqual([done.body.status, done.body.latest], ['deleted', 2]);
+  assert.deepEqual(f.frames.at(-1), { type: 'workflows', profile: 'cell-a', lane: 'shared-x', change: 'public-deleted' });
+  const list = await f.served.raw(f.q('/api/workflows'));
+  assert.deepEqual([list.body.hubs[0].catalog, list.body.hubs[0].deleted.map((row: Data) => [row.name, row.latest, row.canDelete])], [[], [['shared-x', 2, false]]]);
+  assert.equal((await f.served.raw('/api/public-workflows/shared-x/versions/1?profile=cell-a')).status, 200);
+  const taken = await f.create({ name: 'mine-x', from: { source: 'public', profile: 'cell-a', name: 'shared-x', version: 1 } });
+  assert.equal(taken.status, 201, JSON.stringify(taken.body));
 });
 
-test('a deleted custom lane is listed with its last version until it is published again from its history', async t => {
-  const f = await fixture(t);
-  assert.deepEqual((await f.served.raw(f.q('/api/workflows'))).body.deleted, []);
-  const preview = await f.served.raw(f.q('/api/workflows/custom/delete'));
-  const removed = await f.served.raw(f.q(`/api/workflows/custom?expect=${preview.body.expect}`), { method: 'DELETE', headers: { origin } });
-  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+test('installing reviews the version judged here, installs exactly it, upgrades with the re-pin and uninstalls', async t => {
+  const queued = (id: string, bundle: string) => ({ id, slug: `app#${id}`, project: 'app', status: 'queued', goal: id, bundle_name: bundle, created_at: '2026-12-01T00:00:00Z' });
+  const f = await fixture(t, { queue: { 'cell-a/app/queued': [queued('wi_1', 'shared-x'), queued('wi_2', 'develop'), queued('wi_3', 'shared-x')] } });
+  f.registry.seed('shared-x', notesFiles, 'usr_other');
+  f.registry.seed('shared-x', { ...notesFiles, 'README.md': '# v2\n' }, 'usr_other');
+  const plan = (version: number) => f.served.raw(`/api/workflow-installs/plan?profile=cell-a&project=app&name=shared-x&version=${version}&workspace=${encodeURIComponent(f.ws)}`);
+  const first = await plan(1);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.deepEqual([first.body.version, first.body.latest, first.body.from, first.body.looser, first.body.blockers, first.body.queued], [1, 2, null, [], [], 2]);
+  assert.deepEqual(first.body.diff.map((file: Data) => [file.path, file.status]), [['steps/work.md', 'added'], ['workflow.yaml', 'added']]);
+  const put = (body: Record<string, unknown>, headers: Record<string, string> = { origin }) => f.served.raw('/api/workflow-installs', { method: 'PUT', body, headers });
+  assert.equal((await put({ profile: 'cell-a', project: 'app', name: 'shared-x', version: 1 }, {})).status, 403);
+  assert.equal((await put({ profile: 'cell-a', project: 'app', name: 'shared-x' })).status, 400);
+  const installed = await put({ profile: 'cell-a', project: 'app', name: 'shared-x', version: 1 });
+  assert.equal(installed.status, 200, JSON.stringify(installed.body));
+  assert.deepEqual([installed.body.install.version, installed.body.install.latest, installed.body.from], [1, 2, null]);
+  assert.deepEqual(f.frames.at(-1), { type: 'workflows', profile: 'cell-a', project: 'app', lane: 'shared-x', change: 'installed' });
   const listed = await f.served.raw(f.q('/api/workflows'));
-  assert.deepEqual(listed.body.custom.map((row: Data) => row.name), []);
-  assert.deepEqual(listed.body.deleted.map((row: Data) => [row.name, row.version, typeof row.at]), [['custom', 1, 'number']]);
-  // Its history reads as any lane's; a draft from the deleted version is a new lane, not an edit.
-  const v1 = await f.served.raw(f.q('/api/workflows/custom/history/1'));
-  assert.equal(v1.body.current, null);
-  const back = await f.create({ name: 'custom', from: { source: 'history', lane: 'custom', version: 1 } });
-  assert.equal(back.status, 201, JSON.stringify(back.body));
-  assert.equal(back.body.draft.editing, false);
-  assert.deepEqual((await f.served.raw(f.q('/api/workflows'))).body.deleted.map((row: Data) => row.name), ['custom']);
-  const id = back.body.draft.id;
-  const again = await f.served.raw(`/api/workflow-drafts/${id}/publish`);
-  const done = await f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', headers: { origin },
-    body: { rev: 1, contentHash: again.body.contentHash, reviewHash: again.body.reviewHash, target: null } });
+  assert.deepEqual(listed.body.hubs[0].projects[0].installs.map((row: Data) => [row.name, row.version, row.latest, row.status]), [['shared-x', 1, 2, 'active']]);
+
+  // The upgrade shows v1 → v2 and moves the project's unclaimed work items unless told not to.
+  const upgrade = await plan(2);
+  assert.deepEqual([upgrade.body.from.version, upgrade.body.diff.map((file: Data) => [file.path, file.status])], [1, [['README.md', 'added']]]);
+  f.registry.unclaimed.set('app\0shared-x', ['wi_1']);
+  const kept = await put({ profile: 'cell-a', project: 'app', name: 'shared-x', version: 2, repinUnclaimed: false });
+  assert.deepEqual([kept.body.install.version, kept.body.repinned], [2, []]);
+  const moved = await put({ profile: 'cell-a', project: 'app', name: 'shared-x', version: 1 });
+  assert.deepEqual([moved.body.install.version, moved.body.repinned, moved.body.from.version], [1, ['wi_1'], 2]);
+
+  const removed = await f.served.raw('/api/workflow-installs?profile=cell-a&project=app&name=shared-x', { method: 'DELETE', headers: { origin } });
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.equal(removed.body.removed.version, 1);
+  assert.deepEqual((await f.served.raw('/api/workflow-installs?profile=cell-a&project=app')).body.installs, []);
+  const again = await f.served.raw('/api/workflow-installs?profile=cell-a&project=app&name=shared-x', { method: 'DELETE', headers: { origin } });
+  assert.deepEqual([again.status, again.body.code], [404, 'CORE-404']);
+});
+
+test('the migration offers the local lanes dev.30\'s editor published, reading its history only, and publishes and installs one once', async t => {
+  const f = await fixture(t);
+  const history = join(f.state, 'workflows', 'history', sha(f.ws).slice(0, 16));
+  const version = async (lane: string, n: number, extra: Record<string, unknown> = {}) => {
+    await mkdir(join(history, lane, String(n), 'lane'), { recursive: true });
+    await writeFile(join(history, lane, String(n), 'meta.json'), JSON.stringify({ version: n, at: 1, contentHash: 'x', ...extra }));
+  };
+  await version('custom', 1);
+  await version('custom', 2);
+  // A lane whose last version is its delete, and one no longer in the workspace, are not offered.
+  await lane(join(f.ws, '.polyforge', 'workflows', 'gone'), { 'workflow.yaml': yaml('gone'), 'steps/work.md': definition('work', 'Gone.') });
+  await version('gone', 1);
+  await version('gone', 2, { deleted: true });
+  await version('elsewhere', 1);
+  const tree = async () => (await readdir(join(f.state, 'workflows', 'history'), { recursive: true })).sort();
+  const before = await tree();
+  assert.deepEqual((await f.served.raw(f.q('/api/workflows'))).body.migration, [{ lane: 'custom', published: [] }]);
+
+  const preview = await f.served.raw(f.q('/api/workflow-migrations?lane=custom&profile=cell-a'));
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  assert.deepEqual([preview.body.name, preview.body.base, preview.body.version, preview.body.projects, preview.body.ok], ['custom', 0, 1, ['app'], true]);
+  assert.equal((await f.served.raw(f.q('/api/workflow-migrations?lane=gone&profile=cell-a'))).status, 404);
+  const migrate = (body: Record<string, unknown>) => f.served.raw('/api/workflow-migrations', { method: 'POST', headers: { origin },
+    body: { workspace: f.ws, lane: 'custom', profile: 'cell-a', projects: ['app'], contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash, ...body } });
+  assert.equal((await migrate({ projects: ['other'] })).status, 400);
+  assert.equal((await migrate({ contentHash: 'sha256:' + sha('x') })).body.code, 'stale-preview');
+  const done = await migrate({});
   assert.equal(done.status, 200, JSON.stringify(done.body));
-  assert.equal(done.body.version, 2);
-  const after = await f.served.raw(f.q('/api/workflows'));
-  assert.deepEqual(after.body.deleted, []);
-  assert.deepEqual(after.body.custom.map((row: Data) => [row.name, row.version]), [['custom', 2]]);
-  assert.deepEqual((await f.served.raw(f.q('/api/workflows/custom/history'))).body.versions.map((row: Data) => [row.version, row.deleted ?? false]),
-    [[2, false], [1, true]]);
-  // A lane deleted once but written again by hand runs: it is no deleted lane.
-  const gone = await f.served.raw(f.q('/api/workflows/custom/delete'));
-  await f.served.raw(f.q(`/api/workflows/custom?expect=${gone.body.expect}`), { method: 'DELETE', headers: { origin } });
-  assert.deepEqual((await f.served.raw(f.q('/api/workflows'))).body.deleted.map((row: Data) => [row.name, row.version]), [['custom', 3]]);
-  await lane(join(f.ws, '.polyforge', 'workflows', 'custom'), { 'workflow.yaml': yaml('custom') });
-  assert.deepEqual((await f.served.raw(f.q('/api/workflows'))).body.deleted, []);
+  assert.deepEqual([done.body.version, done.body.installed, done.body.failed], [1, ['app'], []]);
+  assert.deepEqual([...f.registry.installs.values()].map(row => [row.project_id, row.name, row.version]), [['app', 'custom', 1]]);
+  // Once: the name is on that AIHub now. The local lane and dev.30's history are left as they were.
+  assert.deepEqual((await f.served.raw(f.q('/api/workflows'))).body.migration, [{ lane: 'custom', published: ['cell-a'] }]);
+  assert.equal((await migrate({})).body.code, 'stale-preview');
+  assert.deepEqual(await tree(), before);
+  assert.equal(await readFile(join(f.ws, '.polyforge', 'workflows', 'custom', 'workflow.yaml'), 'utf8'), yaml('custom'));
+});
+
+test('the editor no longer writes a workspace: the local-lane delete and the host history routes are gone', async t => {
+  const f = await fixture(t);
+  for (const path of ['/api/workflows/custom/history', '/api/workflows/custom/history/1', '/api/workflows/custom/delete']) {
+    assert.equal((await f.served.raw(f.q(path))).status, 404, path);
+  }
+  assert.equal((await f.served.raw(f.q('/api/workflows/custom'), { method: 'DELETE', headers: { origin } })).status, 405);
+  assert.equal(await readFile(join(f.ws, '.polyforge', 'workflows', 'custom', 'workflow.yaml'), 'utf8'), yaml('custom'));
 });
 
 test('deleting a draft removes its workflow-author session unless that session runs', async t => {
@@ -573,9 +595,13 @@ test('deleting a draft removes its workflow-author session unless that session r
   assert.deepEqual(f.frames.at(-1), { type: 'workflow-draft', draftId: id, workspace: f.ws, lane: 'notes', change: 'deleted', head: null });
 });
 
-test('the diff route compares two revs or a rev with the published lane', async t => {
+test('the diff route compares two revs, or a rev with the rev the draft published last', async t => {
   const f = await fixture(t);
   const id = (await f.create({ name: 'custom', from: { source: 'workspace', lane: 'custom' } })).body.draft.id;
+  // Not published yet: the last publish is nothing.
+  assert.deepEqual((await f.served.raw(`/api/workflow-drafts/${id}/diff`)).body.files.map((file: Data) => [file.path, file.status]),
+    [['steps/work.md', 'added'], ['workflow.yaml', 'added']]);
+  assert.equal((await publishDraft(f, id)).done.status, 200);
   await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 1,
     files: [{ path: 'steps/work.md', op: 'replace', text: definition('work', 'Changed.') }, { path: 'README.md', op: 'create', text: 'r\n' }] } });
   const published = await f.served.raw(`/api/workflow-drafts/${id}/diff`);

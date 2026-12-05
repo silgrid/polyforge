@@ -194,7 +194,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // the wf_* tools, created by POST /api/sessions and left out of the session list.
   const authorSessions = (draftId: string) => [...store.sessions.values()].filter(session => session.kind === 'workflow-author' && session.draftId === draftId);
   const workflows = createWorkflows({ state, pf, extension: config.workflowAuthorExtension,
-    registered: () => workspaces.registered(), scope: workspaces.scope,
+    registered: () => workspaces.registered(), scope: workspaces.scope, builtin: aihub.defaultCell,
     broadcast: frame => events.broadcast(frame), sessions: {
       of: draftId => authorSessions(draftId).map(session => session.id),
       draftOf: id => store.sessions.get(id)?.draftId,
@@ -340,6 +340,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
 
   /** Drops a session the checks let go: its host (closing a runtime it still has), its streams and its directory. */
   function dropSession(id: string): void {
+    // A workflow-author session's system prompt file goes with it, however it is deleted (b11).
+    if (store.sessions.get(id)?.draftId) workflows.sessionGone(id);
     hosts.get(id)?.close();
     hosts.delete(id);
     events.endSession(id);
