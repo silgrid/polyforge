@@ -21,9 +21,12 @@ import './pair-landing.css';
 
 let ticket: string | undefined;
 
-/** Read and drop the fragment before anything renders: the ticket must not linger in history or a shared screenshot. */
+/**
+ * Read and drop the fragment before anything renders: the ticket must not linger in history or a shared screenshot. A
+ * CA pin after it (a host signing its HTTPS itself, dev.31) is for the phone app: a browser trusts the page already.
+ */
 export function takePairingFragment(): boolean {
-  const match = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(location.hash);
+  const match = /^#v1\.([A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]{43})?$/.exec(location.hash);
   ticket = match?.[1];
   if (location.hash) history.replaceState(null, '', `${location.pathname}${location.search}`);
   return Boolean(match);

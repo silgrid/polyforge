@@ -401,22 +401,37 @@ def sc_outage(origin):
 def sc_restart(station, down_s=15):
     """The host restarts: its station process stops for `down_s` seconds and starts again on the same state, key and
     port, while the tailnet path (node, forwarder) stays up — a station crash or a Bundle switch the launcher restarts.
-    No network event reaches the shell, so the page reconnects by itself: kept (no reload), its device login still
-    good, no error state from the shell, working within a minute of the host's return."""
+    No network event reaches the shell, so the page reconnects by itself: its own connection bar (ConnectionBar.tsx)
+    shows a link to the host down while the host is away (its short requests, or its event stream when one is open)
+    and leaves once they answer again; the page is kept (no reload), its device login still good, no error state from
+    the shell, working within a minute of the host's return."""
     origin = station.origin
+    bar_js = ("(() => { const b = document.querySelector('.connection-bar'); "
+              "return b ? { phase: b.dataset.phase, sources: b.dataset.sources } : { phase: 'hidden', sources: '' }; })()")
     set_marker("restart"); t0 = now_dev()
     station.stop()
     time.sleep(down_s)
     shot("restart-a-host-down")
     err_down = E.find(desc="web-error")
+    bar_down = E.cdp(bar_js)
     station.start()
     back = time.time()
     st = page_ok(origin, 60)
+    bar_back = bar_down
+    end = time.time() + 60
+    while time.time() < end:
+        bar_back = E.cdp(bar_js)
+        if bar_back.get("phase") != "down":
+            break
+        time.sleep(1)
     took = time.time() - back
     shot("restart-b-host-back")
     row = measure("restart", t0, origin, "restart", expect_recoveries=0, allow_more=True,
-                  extra={"downSeconds": down_s, "secondsToWork": round(took, 1)})
+                  extra={"downSeconds": down_s, "secondsToWork": round(took, 1), "barWhileDown": bar_down, "barAfter": bar_back})
     if NEW:
+        check("restart: the page's own bar shows the host down while it is away, and leaves once it is back",
+              bar_down.get("phase") == "down" and bar_back.get("phase") != "down",
+              json.dumps({"whileDown": bar_down, "after": bar_back}))
         check("restart: no shell error state while the host restarts, the page works again within 60 s of its return",
               err_down is None and st is not None and E.find(desc="web-error") is None,
               json.dumps({"errorWhileDown": err_down is not None, "works": st is not None, "seconds": round(took, 1)}))

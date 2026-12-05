@@ -39,6 +39,9 @@ test('a pasted pairing link: only this host\'s address, only a whole v1 ticket',
   const ticket = 'Ab3_-'.repeat(9).slice(0, 43);
   assert.deepEqual(pairingLinkTicket(` ${origin}/app/pair#v1.${ticket}\n`, origin), { ticket });
   assert.deepEqual(pairingLinkTicket(`${origin}/app/pair/#v1.${ticket}`, origin), { ticket });
+  // A host signing its HTTPS itself appends its CA's SHA-256 (dev.31): a browser pairs with the ticket alone.
+  assert.deepEqual(pairingLinkTicket(`${origin}/app/pair#v1.${ticket}.${'Zq9_-'.repeat(9).slice(0, 43)}`, origin), { ticket });
+  assert.match((pairingLinkTicket(`${origin}/app/pair#v1.${ticket}.short`, origin) as { error: string }).error, /^这不是配对链接。/);
   for (const text of ['', 'hello', `${origin}/app/#v1.${ticket}`, `${origin}/app/pair#v1.short`, `${origin}/app/pair#v2.${ticket}`, `${origin}/app/pair`]) {
     assert.match((pairingLinkTicket(text, origin) as { error: string }).error, /^这不是配对链接。/, text);
   }

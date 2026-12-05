@@ -456,9 +456,11 @@ async function main() {
     return;
   }
   if (command === 'exec') {
-    const interactive = rest[0] === '-i';
-    const c = rest[interactive ? 1 : 0];
-    const argv = rest.slice(interactive ? 2 : 1);
+    // exec [-i] [--user U] <container> <argv…>
+    let at = 0;
+    while (rest[at] === '-i' || rest[at] === '--user') at += rest[at] === '--user' ? 2 : 1;
+    const c = rest[at];
+    const argv = rest.slice(at + 1);
     if (!fs.existsSync(box(c)) || fs.existsSync(path.join(box(c), 'stopped'))) { console.error('container not running'); process.exit(1); }
     const fsRoot = path.join(box(c), 'root');
     const mapped = argv.map(arg => arg.startsWith('/') ? fsRoot + arg : arg);
@@ -606,7 +608,8 @@ test('the pump moves the rest from B\'s offset into the part file, then tells B;
   const tails = world.calls().filter(call => call[1] === 'exec' && call[3] === 'tail');
   assert.deepEqual(tails.map(call => [call[0], call[5]]), [['desktop', '+1001'], ['desktop', '+301001']]);
   const writes = world.calls().filter(call => call[0] === 'kiri');
-  assert.deepEqual(writes[0], ['kiri', 'exec', '-i', 'kiri-host', 'sh', '-c', 'cat >> "$1"', '_', job.partPath]);
+  // As node (dev.31: the local host is entered as root, so a plain exec would be root's and leave a root-owned part).
+  assert.deepEqual(writes[0], ['kiri', 'exec', '-i', '--user', 'node', 'kiri-host', 'sh', '-c', 'cat >> "$1"', '_', job.partPath]);
   assert.equal(world.local.pumping(id), false);
 });
 
@@ -858,7 +861,10 @@ test('real Docker: list, find and pump a package from one container into another
   const dir = mkdtempSync(join(root, 'real-'));
   try {
     const srcId = docker('run', '-d', '--name', src, '--label', 'com.docker.compose.service=workstation-1', 'alpine:3', 'sleep', '600');
-    docker('run', '-d', '--name', kiri, '--user', 'node', 'node:24.22.2-bookworm-slim', 'sleep', '600');
+    // Entered as root, as kiri/start.mjs runs the local host since dev.31: the pump's exec must say --user node.
+    docker('run', '-d', '--name', kiri, '--user', '0:0', 'node:24.22.2-bookworm-slim', 'sleep', '600');
+    docker('exec', kiri, 'mkdir', '-p', '/home/node');
+    docker('exec', kiri, 'chown', 'node:node', '/home/node');
     const pkg = makePackage(24 * 1024 * 1024);
     const local = join(dir, 'pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz');
     writeFileSync(local, pkg);
@@ -866,7 +872,7 @@ test('real Docker: list, find and pump a package from one container into another
     docker('exec', src, 'mkdir', '-p', '/workspace/proj');
     docker('cp', local, `${src}:${PKG_PATH}`);
     docker('cp', `${local}.sha256`, `${src}:${PKG_PATH}.sha256`);
-    docker('exec', kiri, 'mkdir', '-p', '/home/node/ws/v02-import');
+    docker('exec', '--user', 'node', kiri, 'mkdir', '-p', '/home/node/ws/v02-import');
     const partPath = `/home/node/ws/v02-import/.part-${id}`;
     const job = { id, status: 'waiting-pump', source: { kind: 'mac-local', label: 'x', container: srcId, path: PKG_PATH }, package: { name: 'p', size: pkg.length, sha256: sha(pkg) }, partPath };
     const told: string[] = [];
@@ -890,7 +896,7 @@ test('real Docker: list, find and pump a package from one container into another
     const listed = await pump.packages({ engine: 'docker-desktop', container: srcId });
     assert.deepEqual(listed.ok && listed.packages.map(({ path, size, sha256 }) => ({ path, size, sha256 })), [{ path: PKG_PATH, size: pkg.length, sha256: sha(pkg) }]);
     // B already has the first 3 MiB + 7 bytes (an earlier run stopped there).
-    execFileSync('docker', ['exec', '-i', kiri, 'sh', '-c', 'cat > "$1"', '_', partPath], { input: pkg.subarray(0, 3 * 1024 * 1024 + 7) });
+    execFileSync('docker', ['exec', '-i', '--user', 'node', kiri, 'sh', '-c', 'cat > "$1"', '_', partPath], { input: pkg.subarray(0, 3 * 1024 * 1024 + 7) });
     assert.equal(await pump.resumeAll(), true);
     await pump.idle(id);
     assert.deepEqual(told, [`pumped ${pkg.length}`]);
@@ -902,7 +908,7 @@ test('real Docker: list, find and pump a package from one container into another
     docker('stop', '-t', '0', src);
     const stoppedList = await pump.packages({ engine: 'docker-desktop', container: srcId, path: PKG_PATH });
     assert.deepEqual(stoppedList.ok && stoppedList.packages.map(({ size, sha256 }) => ({ size, sha256 })), [{ size: pkg.length, sha256: sha(pkg) }]);
-    execFileSync('docker', ['exec', '-i', kiri, 'sh', '-c', 'cat > "$1"', '_', partPath], { input: pkg.subarray(0, 5_000_001) });
+    execFileSync('docker', ['exec', '-i', '--user', 'node', kiri, 'sh', '-c', 'cat > "$1"', '_', partPath], { input: pkg.subarray(0, 5_000_001) });
     job.status = 'waiting-pump';
     told.length = 0;
     assert.deepEqual(await pump.pump({ jobId: id, engine: 'docker-desktop', container: srcId, path: PKG_PATH }), { ok: true });

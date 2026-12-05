@@ -10,9 +10,10 @@ const read = name => readFile(new URL(name, import.meta.url), 'utf8');
 
 // The image's own user is node. Its two long-running starts enter it as root with PF_STATION_USER (dev.31: the
 // engine gate needs that root moment): the Linux installer's override (`user: "0:0"`) and the Mac's start.mjs
-// (`--user 0:0`, PF_STATION_USER=1000:1000, node itself). The Mac app's `docker exec ID node bundle.mjs
-// check|upgrade` (client/src/main/local-workstation.ts) and start.mjs's one-shot stage 0 runs carry no --user, so
-// they run as node, the image's user.
+// (`--user 0:0`, PF_STATION_USER=1000:1000, node itself). A `docker exec` into either is root's unless it says
+// --user: the Mac app's `docker exec ID node bundle.mjs check|upgrade` (client/src/main/local-workstation.ts) becomes
+// PF_STATION_USER first (boot/bootloader.mjs), its migration pump passes --user node. start.mjs's one-shot stage 0
+// runs (`docker run`, no --user) are node, the image's user.
 test('the image runs as node; the Linux installer and the Mac start enter it as root with PF_STATION_USER', async () => {
   const lines = (await read('./Containerfile')).split('\n').filter(line => /^(USER|ENTRYPOINT|CMD) /.test(line));
   assert.deepEqual(lines.slice(-3), ['USER node', 'ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]',

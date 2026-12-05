@@ -233,7 +233,7 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 - 镜像默认以 `node` 运行。Mac 的 `kiri/start.mjs` 以 `--privileged --user 0:0`、`PF_STATION_USER=1000:1000`（即 `node` 本身，入口什么都不改写）启动它。`compose.linux.yaml` 给 station 加 `privileged: true`，安装器写的 `install.override.yaml` 给 station 加 `user: "0:0"` 和 `PF_STATION_USER=UID:GID`：容器以 root 启动，入口 `enter-station.sh` 变成主机用户，再以同一进程运行 `boot-station.sh`；`init: true` 的 tini 仍是 PID 1，信号照常转发。没有 `PF_STATION_USER` 时入口原样运行命令。
 - UID `0`：直接以 root 运行（GID 不为 `0` 时也是 `root:root`，GID 不生效），root 的 passwd 家目录改为 `HOME`；安装器同时设置 `IS_SANDBOX=1`，否则 Claude Code 拒绝在 root 下绕过权限确认（主机的 Claude 会话默认如此）。服务、Pi Web 和浏览器终端继承它；pf daemon 只带白名单变量，工单步骤的 Claude 用 `dontAsk`，不受这项检查影响。Pi 没有 root 限制。
 - 其他 UID：`node` 的 UID/GID 改为目标值（passwd 中占用该 UID 的其他条目删除，已有该 GID 的组保留原名），`id`、`whoami`、`getent passwd`、git 和 ssh 都能解析这个用户，家目录仍是 `HOME`；镜像里原属 `node` 的路径随之改属。两个绑定目录不在入口里改属主。
-- Linux 上 `docker exec` 默认以 root 运行（Compose 以 root 启动容器）。`node /opt/polyforge/bootstrap/bundle.mjs check|upgrade` 和 `pf` 以 root 运行时先变成 `PF_STATION_USER`，不会留下 root 的文件；其他命令在主机用户不是 root 时加 `--user node`（`node` 已是主机用户的 UID）。Mac 上 `docker exec` 照旧是 `node`。
+- Linux 上 `docker exec` 默认以 root 运行（Compose 以 root 启动容器）。`node /opt/polyforge/bootstrap/bundle.mjs check|upgrade` 和 `pf` 以 root 运行时先变成 `PF_STATION_USER`，不会留下 root 的文件；其他命令在主机用户不是 root 时加 `--user node`（`node` 已是主机用户的 UID）。Mac 本机（dev.31 起同样以 root 启动）也一样：`bundle.mjs` 先变成 `PF_STATION_USER`，应用的迁移写包加 `--user node`。
 - 安装器要求镜像带这个入口；更早的镜像报 `the workstation image predates running as the installing user`，请用与安装器同版本的镜像。
 
 ### HTTPS 与外层代理
@@ -249,6 +249,8 @@ project=pf-station-替换为安装输出的项目名
 caddy=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=caddy)
 docker exec "$caddy" cat /data/caddy/pki/authorities/local/root.crt > workstation-ca.crt
 ```
+
+手机（dev.31）：经「对外访问」的 ts.net 地址用 Tailscale 签发的公网受信证书（`tailscale serve --https=443`），手机什么都不用装。直连 IP 时，安卓 App 扫「添加手机」的码：码里带这张根证书的 SHA-256，App 配对前从主机下载根证书（`GET /api/devices/ca`）、核对指纹，之后只对这台主机信任由它签发、与主机地址相符、在有效期内的证书，系统信任库和其他主机不受影响（安卓 App 说明「主机自己签发的证书」）。主机经 Caddy 拿到根证书：`Caddyfile.linux` 在 compose 网络里另开一个明文监听 `:8079`，任何路径都只回 `root.crt`（同目录的私钥永远不出），安装器不发布这个端口；station 的 `PF_STATION_HTTPS_CA_URL`（`compose.linux.yaml`）指向它。这两处都由安装器写入，dev.31 之前装的主机要用 0.3.0-dev.31 或更新的安装包 `--upgrade` 一次，否则「添加手机」提示主机没有给出证书指纹。手机浏览器直连仍须先手动信任上面导出的根证书，或改走 ts.net 地址。
 
 外层 Caddy 已负责公网 TLS 时，以 `--bind 127.0.0.1` 安装，两层使用同一个域名，外层转发 Host 和 Origin 并用该域名做 SNI。
 

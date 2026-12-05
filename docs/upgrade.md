@@ -3241,7 +3241,11 @@ idle — its launcher has no `containers` command and never reads
 `station/containers/` — so the engine does not run and its data stays on
 the volume; back on dev.31 with the switch still on, the engine starts
 again with it. A dev.31 Bundle on an image before dev.31 has no gate and
-shows the image message above.
+shows the image message above. Reinstalling with the dev.30 installer, or
+starting the local host from a dev.30 Mac app, recreates the container
+unprivileged: no gate, the engine unavailable, its data kept; the dev.30
+installer, run by another host user, would hand `station/containers/` to
+that user too, image layers included.
 
 ## v0.3.0, the built-in AIHub restores, deletes and purges from 设置, checks itself after an unclean stop and reissues a refused key (polyforge#286, dev.31)
 
@@ -3595,6 +3599,41 @@ provides runs mise's version — `node` too, when mise has one. Set
 
 Rolling back to dev.30 needs nothing: nothing is stored. A dev.30 station
 runs its steps under its own `PATH` again.
+
+## v0.3.0, the Android app trusts a host on an IP address through the CA its pairing code names (polyforge#286, dev.31)
+
+A Linux host published on an IP address serves HTTPS under Caddy's internal
+CA, which no phone trusts; until now the Android app refused it ("主机的 HTTPS
+证书无法验证"). Its 「添加手机」 code now carries the CA certificate's SHA-256
+(`…/app/pair#v1.<ticket>.<pin>`) and the settings page shows the same
+fingerprint under it. The app reads the CA from the new `GET
+/api/devices/ca` (no login) before the ticket leaves the phone, keeps it only
+when the hash matches, and from then on trusts, for that host alone and on top
+of the system's roots, a certificate issued under it for the host's address.
+App 设置 → 主机证书 lists such hosts and removes the trust. A ts.net address
+(public certificates) and plain HTTP get the same code as before.
+
+- **The host gets its CA from Caddy** on a listener inside the compose network
+  (`Caddyfile.linux`, `:8079`, root certificate only) through
+  `PF_STATION_HTTPS_CA_URL` (`compose.linux.yaml`). Both files are the
+  installer's: a host installed before dev.31 needs one `--upgrade` with a
+  dev.31 installer, until then its 「添加手机」 says the fingerprint is missing.
+  A Bundle update alone does not rewrite them.
+- **Phones paired before** keep working as they did; a direct-IP HTTPS host
+  that was refused before needs one new scan.
+- **Not covered**: a host with its own CA reached through the Android app's
+  built-in Tailscale (a 100.x address; use the ts.net address or the phone's
+  Tailscale app), a typed address (「手动填写」 has no fingerprint), the
+  iPhone app (not shipped in this release), and phone browsers on an IP
+  address (import the CA by hand, or use the ts.net address).
+
+Rolling back to dev.30: its host answers `/api/devices/ca` with 401 and its
+codes carry no fingerprint; its installer's `--upgrade` writes the Caddyfile
+and compose file without the listener and the variable, which nothing then
+reads. A dev.30 app ignores the `ca` field in `hosts.json` (it reads its
+fields by name) and refuses such a host's certificate as before; a code with
+a fingerprint is no pairing code to it. A downgraded app needs a reinstall
+anyway (a lower version code).
 
 ## v0.3.0, a session's tab shows the sidebar's running, waiting and unread marks (polyforge#286, dev.31)
 
