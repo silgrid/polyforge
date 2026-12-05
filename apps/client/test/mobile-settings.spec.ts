@@ -23,9 +23,9 @@ const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设�
 const go = (page: Page, name: string) => nav(page).getByRole('button', { name, exact: true }).click();
 const head = (page: Page) => settings(page).locator('.pf-settings-head');
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-/** The navigation's groups as listed: each its title ('' for none), then its pages. */
+/** The navigation's groups as listed: each its title ('' for none), then its pages (a phone's row also says its value). */
 const listed = (page: Page) => nav(page).getByRole('group').evaluateAll(groups => groups.map(group =>
-  [group.querySelector('.pf-settings-nav-title')?.textContent ?? '', ...[...group.querySelectorAll('button')].map(row => row.textContent)]));
+  [group.querySelector('.pf-settings-nav-title')?.textContent ?? '', ...[...group.querySelectorAll('button')].map(row => row.ariaLabel ?? row.textContent)]));
 
 async function box(locator: Locator) {
   const found = await locator.boundingBox();
@@ -176,7 +176,7 @@ test.describe('in the page, a phone browser', () => {
     await signIn(page, { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
       projects: { cells: [{ profile: 'team', state: 'serving', server: 'https://hub.example.test', me: 'usr_root', projects: [] }] } });
     await open(page);
-    const names = await nav(page).getByRole('button').allTextContents();
+    const names = await nav(page).getByRole('button').evaluateAll(rows => rows.map(row => row.ariaLabel ?? row.textContent ?? ''));
     expect(names).toContain('用户');
     const problems: string[] = [];
     for (const name of names) {
@@ -359,23 +359,29 @@ test.describe('opened at a place, the phone app', () => {
 
   // The places the app's entries open (App.tsx openSettings, M-NAV batch 3; a workspace's 「⋯」 below, the drawer's 设置
   // above): 「设置 Polyforge」 and the work items' AIHub link, 「前往镜像设置」, 「管理连接」, 「+」 with no Harness. Each
-  // shows its page with its place in view, fits the width with 44px targets, and goes back up.
-  for (const [entry, place, title, shown] of [
-    ['「设置 Polyforge」、工单栏 AIHub', { page: 'cells' }, '连接', undefined],
-    ['「前往镜像设置」', { page: 'workstation', section: 'image' }, '此主机', '[data-settings-section="image"]'],
-    ['「管理连接」', { page: 'models', harness: 'claude', section: 'auth' }, 'Harness', '[data-settings-section="auth"]'],
-    ['无 Harness 时「+」', { page: 'models', section: 'install' }, 'Harness', '[data-settings-section="install"]'],
+  // shows its page with its place in view, fits the width with 44px targets, and goes back up. A place in one Harness's
+  // sections shows that Harness a level deeper (dev.31 PHONESET): back goes to Harness's list first.
+  for (const [entry, place, title, path, shown] of [
+    ['「设置 Polyforge」、工单栏 AIHub', { page: 'cells' }, '连接', '设置 › AIHub', undefined],
+    ['「前往镜像设置」', { page: 'workstation', section: 'image' }, '此主机', '设置 › 主机', '[data-settings-section="image"]'],
+    ['「管理连接」', { page: 'models', harness: 'claude', section: 'auth' }, 'Claude Code', '设置 › Harness', '[data-settings-section="auth"]'],
+    ['无 Harness 时「+」', { page: 'models', section: 'install' }, 'Pi', '设置 › Harness', '[data-settings-section="install"]'],
   ] as const) {
     test(`${entry} opens its page with its place in view; it fits, and back goes to the list`, async ({ page }) => {
       test.setTimeout(90_000);
       await openAt(page, place);
-      await level(page, title, { Harness: '设置', 连接: '设置 › AIHub', 此主机: '设置 › 主机' }[title], '返回设置列表');
+      const deeper = path === '设置 › Harness';
+      await level(page, title, path, deeper ? '返回 Harness' : '返回设置列表');
       if (shown) await expect(settings(page).locator('.pf-settings-content').locator(shown).first()).toBeInViewport();
       const content = settings(page).locator('.pf-settings-content');
       expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
       await fitsWidth(page);
       for (const target of await content.locator('button, select, input:not([type="checkbox"], [type="radio"], [type="range"])').all()) {
         if (await target.isVisible()) expect((await box(target)).height, String(target)).toBeGreaterThanOrEqual(44);
+      }
+      if (deeper) {
+        expect(await back(page)).toBe(true);
+        await level(page, 'Harness', '设置', '返回设置列表');
       }
       expect(await back(page)).toBe(true);
       await level(page, '设置', undefined, '关闭设置');
@@ -390,8 +396,10 @@ test.describe('opened at a place, the phone app', () => {
     await level(page, '设置', undefined, '关闭设置');
     await go(page, '使用偏好');
     await level(page, '使用偏好', '设置 › 界面', '返回设置列表');
-    // 入门's second step goes to Harness.
+    // 入门's second step goes to Harness, at Pi's 授权状态 a level deeper.
     await settings(page).getByRole('button', { name: '管理连接', exact: true }).click();
+    await level(page, 'Pi', '设置 › Harness', '返回 Harness');
+    expect(await back(page)).toBe(true);
     await level(page, 'Harness', '设置', '返回设置列表');
     expect(await back(page)).toBe(true);
     await level(page, '设置', undefined, '关闭设置');
@@ -435,7 +443,8 @@ test.describe('a workspace\'s 「⋯」 in the phone app', () => {
       await page.getByRole('button', { name: '会话导航', exact: true }).click();
       await rail(page).locator('summary[aria-label="work 工作空间菜单"]').click();
       await rail(page).getByRole('menuitem', { name: item, exact: true }).click();
-      await level(page, '工作空间', '设置', '返回设置列表');
+      // That workspace a level deeper (dev.31 PHONESET): back goes to the workspace list first.
+      await level(page, 'work', '设置 › 工作空间', '返回工作空间');
       const content = settings(page).locator('.pf-settings-content');
       await expect(content.locator(shown).first()).toBeInViewport();
       expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
@@ -443,6 +452,8 @@ test.describe('a workspace\'s 「⋯」 in the phone app', () => {
       for (const target of await content.locator('button, select, input:not([type="checkbox"], [type="radio"], [type="range"])').all()) {
         if (await target.isVisible()) expect((await box(target)).height, String(target)).toBeGreaterThanOrEqual(44);
       }
+      expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
+      await level(page, '工作空间', '设置', '返回设置列表');
       expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
       await level(page, '设置', undefined, '关闭设置');
       expect(await page.evaluate(() => window.__pfBack!())).toBe(true);

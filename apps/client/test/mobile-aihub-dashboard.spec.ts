@@ -157,33 +157,38 @@ test.describe('at 375×812', () => {
 test('in the app each 「去设置 ›」 opens 设置 on its page, and the back button returns to the AIHub page', async ({ page }, info) => {
   test.setTimeout(90_000);
   await openInApp(page);
-  /** Back from a page 设置 opened on: up to 设置's list, then out to the AIHub page as it was left. */
-  async function backToDash() {
+  /**
+   * Back from a page 设置 opened on: up to 设置's list, then out to the AIHub page as it was left. Opened at an object (an
+   * AIHub, a project) a phone shows it a level deeper (dev.31 PHONESET): one more back, to its page's list, first.
+   */
+  async function backToDash(deeper = false) {
+    if (deeper) expect(await back(page)).toBe(true);
     expect(await back(page)).toBe(true);
     expect(await back(page)).toBe(true);
     await expect(settings(page)).toHaveCount(0);
     await expect(dash(page)).toBeVisible();
   }
   await dash(page).getByRole('button', { name: '管理 AIHub 连接 ›', exact: true }).click();
-  await settingsAt(page, '连接', '设置 › AIHub');
+  await settingsAt(page, 'AIHub default', '设置 › AIHub › 连接');
   await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^default/ })).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: info.outputPath(`aihub-phone-settings-${page.viewportSize()!.width}.png`) });
-  await backToDash();
+  await backToDash(true);
   await dash(page).getByRole('region', { name: '项目分布' }).getByRole('row', { name: /^项目 web / }).getByRole('button', { name: '去设置 › 工作空间', exact: true }).click();
   await settingsAt(page, '工作空间', '设置');
   await backToDash();
   await tabs(page).getByRole('button', { name: '项目', exact: true }).click();
   await dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: /^polyforge/ }).click();
   await dash(page).getByRole('region', { name: '项目详情' }).getByRole('button', { name: '去设置 › 项目', exact: true }).click();
-  await settingsAt(page, '项目', '设置 › AIHub');
-  await backToDash();
+  await settingsAt(page, 'polyforge', '设置 › AIHub › 项目');
+  await backToDash(true);
   // The project shown before the jump is still the one shown.
   await expect(dash(page).getByRole('region', { name: '项目详情' })).toBeVisible();
   await tabs(page).getByRole('button', { name: '执行池', exact: true }).click();
   await dash(page).getByRole('button', { name: '去设置 › 用户', exact: true }).click();
-  // 设置 › AIHub › 用户 is listed only while the key is an AIHub admin's; this fixture's key is not, so it opens on 连接.
-  await settingsAt(page, '连接', '设置 › AIHub');
-  await backToDash();
+  // 设置 › AIHub › 用户 is listed only while the key is an AIHub admin's; this fixture's key is not, so it opens on 连接, at
+  // that AIHub.
+  await settingsAt(page, 'AIHub default', '设置 › AIHub › 连接');
+  await backToDash(true);
   await expect(tabs(page).getByRole('button', { name: '执行池', exact: true })).toHaveAttribute('aria-current', 'page');
 });
 
@@ -197,7 +202,7 @@ test('a refused key in the app: 「去设置 › AIHub（更换密钥）」 open
   await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
   await expect(dash(page).getByText('AIHub 拒绝了此主机保存的密钥。')).toBeVisible();
   await dash(page).getByRole('button', { name: '去设置 › AIHub（更换密钥）', exact: true }).click();
-  await settingsAt(page, '连接', '设置 › AIHub');
+  await settingsAt(page, 'AIHub default', '设置 › AIHub › 连接');
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeVisible();
 });
 
