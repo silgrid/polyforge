@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backOrder, closeLayers, keyboardInset, shellPlatform, shellUserAgentTokens } from '../src/renderer/mobile-shell.ts';
+import { backOrder, closeLayers, keyboardInset, onPhone, shellPlatform, shellUserAgentTokens } from '../src/renderer/mobile-shell.ts';
 import type { BackLayer } from '../src/renderer/mobile-shell.ts';
 import type { ClientAppBridge } from '../src/shared/client-app-bridge.ts';
 
@@ -61,4 +61,12 @@ test('a visual viewport WebKit panned down leaves less to lift: the lifted conte
   assert.equal(keyboardInset(844, { height: 508, offsetTop: 120 }), 216);
   assert.equal(keyboardInset(844, { height: 508, offsetTop: 0 }), 336);
   assert.equal(keyboardInset(844, { height: 844, offsetTop: 0 }), 0);
+});
+
+test('without a phone app a browser is a phone at the phone layout, the stylesheets\' query', { timeout: 10_000 }, () => {
+  const asked: string[] = [];
+  const browser = (matches: boolean) => ({ matchMedia: (query: string) => { asked.push(query); return { matches }; } }) as unknown as Window;
+  assert.equal(onPhone(browser(true)), true);
+  assert.equal(onPhone(browser(false)), false);
+  assert.deepEqual([...new Set(asked)], ['(max-width: 700px) and (pointer: coarse)']);
 });

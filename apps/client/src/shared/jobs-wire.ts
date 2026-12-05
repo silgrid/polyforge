@@ -12,7 +12,8 @@ const line = (value: unknown, max = 256): value is string =>
 const words = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.length <= max && value.trim() !== '' && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value);
 export const validOwnerText = (value: unknown): value is string => words(value, 16_000);
-const isoTime = (value: unknown): value is string => typeof value === 'string' &&
+/** A UTC time as pf and the AIHub write it: 2026-12-04T19:15:00Z, fractions of a second allowed. */
+export const isoTime = (value: unknown): value is string => typeof value === 'string' &&
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
 export const validStep = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(value);
 

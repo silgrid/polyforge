@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { errorText, WriteRefused } from '../shared/contract.ts';
+import { errorText } from '../shared/contract.ts';
 import type { ContextUsage } from '@polyforge/shared';
 import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
 import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '../shared/jobs-wire.ts';
+import { writeRefused } from './host-login.ts';
 import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
 import { StepTranscript } from './StepTranscript.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
@@ -229,7 +230,7 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
       const skipped = changes.some(change => change.action === 'skip');
       setState({ saved: [skipped ? '已保存 · 跳过此步骤' : '已保存', ...notes].join(' · ') });
     } catch (error) {
-      setState(error instanceof WriteRefused ? { error: '主机拒绝了此设置。', detail: error.message } : { error: errorText(error) });
+      setState(writeRefused(error) ? { error: '主机拒绝了此设置。', detail: error.message } : { error: errorText(error) });
     }
     onSaved();
   }

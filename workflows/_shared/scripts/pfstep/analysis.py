@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import gostr
+from . import gotext
 from .unitruns import run_shape_problem
 
 # The supplement cap when the analysis names none (the lane's build step
@@ -125,24 +125,24 @@ def static_problem(d: AnalysisDecl, repo_name: str, is_dir: Callable[[str], bool
     problem, cwd = run_shape_problem(d.argv, d.cwd, d.marker, repo_name, is_dir)
     if problem:
         return problem, cwd
-    p = gostr.clean_rel(d.file)
+    p = gotext.clean_rel(d.file)
     if p == "" or p.startswith("/") or p == ".." or p.startswith("../"):
-        return "its file %s is not a repo-relative path" % gostr.quote(d.file), cwd
+        return "its file %s is not a repo-relative path" % gotext.quote(d.file), cwd
     if not tracked(p):
         return ("its file %s is not a tracked file of repos/%s at HEAD: the analysis lists a"
-                " test that does not exist" % (gostr.quote(p), repo_name)), cwd
+                " test that does not exist" % (gotext.quote(p), repo_name)), cwd
     if d.name != "":
         body = body_of(p)
         segs = name_segments(d.name)
         if segs is None:
             if d.name not in body:
                 return ("its name %s appears nowhere in %s at HEAD: the analysis lists a test"
-                        " that does not exist" % (gostr.quote(d.name), gostr.quote(p))), cwd
+                        " that does not exist" % (gotext.quote(d.name), gotext.quote(p))), cwd
         else:
             for seg in segs:
                 if seg not in body:
                     return ("its name segment %s appears nowhere in %s at HEAD: the analysis"
-                            " lists a test that does not exist" % (gostr.quote(seg), gostr.quote(p))), cwd
+                            " lists a test that does not exist" % (gotext.quote(seg), gotext.quote(p))), cwd
     return "", cwd
 
 
@@ -163,7 +163,7 @@ def selected_problem(d: SelectedDecl, head: str) -> str:
     then the caller's to report)."""
     if head and d.head != head:
         return ("its head %s is not the tree it is judged at (%s): a selection record of another"
-                " tree is stale — recompute it at the final tree" % (gostr.quote(d.head), head))
+                " tree is stale — recompute it at the final tree" % (gotext.quote(d.head), head))
     if d.status not in ("green", "pre_existing"):
         return ("its selection is %s: %s" % (d.status, d.reason or "nothing ran")) if d.status else \
             "its selection records no status: the close's scoped run never completed"
@@ -251,7 +251,7 @@ def read_analysis(path: str) -> Analysis:
         v = doc["supplement_limit"]
         if isinstance(v, bool) or not isinstance(v, int) or v < 1:
             raise ValueError("%s: supplement_limit is a positive whole number of test runs, not %s"
-                             % (path, gostr.quote(json.dumps(v))))
+                             % (path, gotext.quote(json.dumps(v))))
         limit = v
 
     # the machine selection records: one per task repo, each the close's
@@ -262,22 +262,22 @@ def read_analysis(path: str) -> Analysis:
         raise ValueError("%s is not %s: selected is not an object of repo → selection record" % (path, shape))
     selected: Dict[str, SelectedDecl] = {}
     for repo, ent in selected_raw.items():
-        at = "selected[%s]" % gostr.quote(repo)
+        at = "selected[%s]" % gotext.quote(repo)
         if not isinstance(ent, dict):
             raise ValueError("%s: %s is not an object" % (path, at))
         for key in ("head", "engine", "mode", "status"):
             if not isinstance(ent.get(key, ""), str):
                 raise ValueError("%s: %s.%s is not a string" % (path, at, key))
-        if gostr.trim_space(ent.get("head", "")) == "":
+        if gotext.trim_space(ent.get("head", "")) == "":
             raise ValueError("%s: %s names no head: a selection record is bound to the tree it was computed at" % (path, at))
-        if gostr.trim_space(ent.get("engine", "")) == "":
+        if gotext.trim_space(ent.get("engine", "")) == "":
             raise ValueError("%s: %s names no engine invocation: a selection record states its own identity" % (path, at))
         cmds_raw = ent.get("commands", [])
         if not isinstance(cmds_raw, list) or not all(isinstance(c, dict) for c in cmds_raw):
             raise ValueError("%s: %s.commands is not an array of objects" % (path, at))
         cmds: List[SelectedCommand] = []
         for c in cmds_raw:
-            if gostr.trim_space(_text(c.get("cmd", ""), at + ".cmd")) == "":
+            if gotext.trim_space(_text(c.get("cmd", ""), at + ".cmd")) == "":
                 raise ValueError("%s: %s.commands names a command with no cmd" % (path, at))
             exit_code = c.get("exit_code")
             if exit_code is not None and (isinstance(exit_code, bool) or not isinstance(exit_code, int)):
@@ -292,10 +292,10 @@ def read_analysis(path: str) -> Analysis:
                 complete=_text(c.get("complete", ""), at + ".complete"),
             ))
         sel = SelectedDecl(
-            head=gostr.trim_space(ent.get("head", "")),
+            head=gotext.trim_space(ent.get("head", "")),
             tree=_text(ent.get("tree", ""), at + ".tree"), base=_text(ent.get("base", ""), at + ".base"),
             default_branch=_text(ent.get("default_branch", ""), at + ".default_branch"),
-            engine=gostr.trim_space(ent.get("engine", "")), conf=_text(ent.get("conf", ""), at + ".conf"),
+            engine=gotext.trim_space(ent.get("engine", "")), conf=_text(ent.get("conf", ""), at + ".conf"),
             conf_changed_in_diff=bool(ent.get("conf_changed_in_diff", False)),
             mode=_text(ent.get("mode", ""), at + ".mode"),
             paths=list(strings(list(ent.get("paths", [])), at + ".paths")) if isinstance(ent.get("paths", []), list) else [],
@@ -318,20 +318,20 @@ def read_analysis(path: str) -> Analysis:
         if not isinstance(t, dict):
             raise ValueError("%s: %s is not an object" % (path, at))
         d = AnalysisDecl(
-            id=gostr.trim_space(_text(t.get("id", ""), at + ".id")) or ("a%d" % (i + 1)),
-            repo=gostr.trim_space(_text(t.get("repo"), at + ".repo")),
-            file=gostr.trim_space(_text(t.get("file"), at + ".file")),
+            id=gotext.trim_space(_text(t.get("id", ""), at + ".id")) or ("a%d" % (i + 1)),
+            repo=gotext.trim_space(_text(t.get("repo"), at + ".repo")),
+            file=gotext.trim_space(_text(t.get("file"), at + ".file")),
             name=_text(t.get("name", ""), at + ".name"),
             cwd=_text(t.get("cwd", ""), at + ".cwd"),
             marker=_text(t.get("marker"), at + ".marker"),
-            why=gostr.trim_space(_text(t.get("why"), at + ".why")),
+            why=gotext.trim_space(_text(t.get("why"), at + ".why")),
         )
         argv = t.get("argv")
         if isinstance(argv, list) and all(isinstance(a, str) for a in argv):
             d.argv = list(argv)
         if d.repo == "" or d.file == "":
             raise ValueError("%s: %s names no repo or no file" % (path, at))
-        if not d.argv or gostr.trim_space(d.argv[0]) == "":
+        if not d.argv or gotext.trim_space(d.argv[0]) == "":
             raise ValueError("%s: %s names no run (argv is empty): nothing to run as written" % (path, at))
         if d.why == "":
             raise ValueError("%s: %s names no why (what the test pins of the change)" % (path, at))

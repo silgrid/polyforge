@@ -3,7 +3,8 @@
 // job and launcher state), kept in step by the tests on each side. Read once connected, polled while a state is on its way
 // to another.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchWithLogin } from '../host-login.ts';
+import { HostError, hostJson } from '../host-login.ts';
+import type { HostJsonInit } from '../host-login.ts';
 
 export type RemoteState = 'unsupported' | 'off' | 'installing' | 'starting' | 'waiting-login' | 'waiting-approval' | 'waiting-https'
   | 'connected' | 'needs-reauth' | 'error';
@@ -95,17 +96,6 @@ export function remoteReason(code: string): string {
   return reasons[code] ?? `对外访问操作未完成（${code}）。`;
 }
 
-/** A refusal in the page's sentence for its code, the host's words as the detail. */
-export class RemoteError extends Error {
-  readonly code?: string;
-  readonly detail?: string;
-  constructor(message: string, code?: string, detail?: string) {
-    super(message);
-    this.code = code;
-    this.detail = detail;
-  }
-}
-
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
@@ -153,29 +143,22 @@ export function hostRemoteOf(value: unknown): HostRemote {
   };
 }
 
-async function request(init: RequestInit = {}): Promise<HostRemote> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin(hostRemotePath, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init });
-  } catch (failure) {
-    if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
-    throw new RemoteError('无法连接主机，请重试。');
-  }
-  const body = object(await response.json().catch(() => undefined));
-  if (!response.ok || !body) {
-    const code = text(body?.code);
-    const said = text(body?.error);
-    const message = code ? remoteReason(code) : said ?? `主机请求失败（HTTP ${response.status}）。`;
-    const detail = [said !== message ? said : undefined, text(body?.detail)].filter(Boolean).join('\n');
-    throw new RemoteError(message, code, detail || undefined);
+/** A refusal with a code reads in the page's sentence for it, the host's words as the detail. */
+async function request(init: HostJsonInit = {}): Promise<HostRemote> {
+  let body: Record<string, unknown>;
+  try { body = await hostJson(hostRemotePath, init); }
+  catch (error) {
+    if (!(error instanceof HostError) || !error.code) throw error;
+    const said = text(error.body.error);
+    const message = remoteReason(error.code);
+    throw error.reworded(message, [said !== message ? said : undefined, error.detail].filter(Boolean).join('\n') || undefined);
   }
   return hostRemoteOf(body);
 }
 
 export const readHostRemote = (signal?: AbortSignal) => request({ signal });
 
-export const changeHostRemote = (action: RemoteAction) => request({ method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify(action) });
+export const changeHostRemote = (action: RemoteAction) => request({ method: 'POST', body: action });
 
 /** Whether the page waits on the host: a state on its way to another, or an install, update, login or serve under way. */
 export const remoteMoving = (remote: HostRemote) => moving.has(remote.state) || Boolean(remote.job);
@@ -184,7 +167,7 @@ export type HostRemoteRead = {
   data?: HostRemote;
   loading: boolean;
   /** Why the route could not be read. */
-  error?: RemoteError;
+  error?: HostError;
   /** A poll failed; the page keeps the last answer and tries again. */
   pollFailed: boolean;
   refresh: () => Promise<void>;
@@ -196,7 +179,7 @@ export type HostRemoteRead = {
 export function useHostRemote(connected: boolean): HostRemoteRead {
   const [data, setData] = useState<HostRemote>();
   const [loading, setLoading] = useState(connected);
-  const [error, setError] = useState<RemoteError>();
+  const [error, setError] = useState<HostError>();
   const [pollFailed, setPollFailed] = useState(false);
   // Each read that answered or failed: the next poll is timed from it.
   const [round, setRound] = useState(0);
@@ -218,7 +201,7 @@ export function useHostRemote(connected: boolean): HostRemoteRead {
       if (poll) setPollFailed(true);
       else {
         setData(undefined);
-        setError(failure instanceof RemoteError ? failure : new RemoteError('无法读取对外访问状态。'));
+        setError(failure instanceof HostError ? failure : new HostError('无法读取对外访问状态。'));
       }
     } finally {
       if (!controller.signal.aborted) {

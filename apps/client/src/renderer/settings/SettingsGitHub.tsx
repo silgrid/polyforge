@@ -5,7 +5,8 @@ import { errorText } from '../../shared/contract.ts';
 import { copyText } from '../clipboard.ts';
 import { ConfirmDialog } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
-import { changeGitHub, GitHubActionError, readGitHub } from './github-client.ts';
+import { HostError } from '../host-login.ts';
+import { changeGitHub, readGitHub } from './github-client.ts';
 import type { GitHubAction, GitHubJob, GitHubStatus } from './github-client.ts';
 import { InlineStatus } from './inline.tsx';
 import type { InlinePhase } from './inline.tsx';
@@ -137,7 +138,7 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
       if (!alive.current) return;
       if (git) setGitPhase('idle');
       after?.();
-      setFailure(error instanceof GitHubActionError ? { message: error.message, detail: error.detail, localOnly: error.localOnly }
+      setFailure(error instanceof HostError ? { message: error.message, detail: error.detail, localOnly: error.body.localOnly === true }
         : { message: errorText(error), localOnly: false });
     } finally {
       busy.current = false;

@@ -5,8 +5,9 @@ import type {
 } from '@polyforge/shared';
 import { errorText } from '../../shared/contract.ts';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
+import { HostError } from '../host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from './inline.tsx';
-import { ProjectsError, readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
+import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
 import type { SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
@@ -249,7 +250,8 @@ function RepoSection({ data, role, onWrite }: { data: ProjectDetail; role: strin
   // A host refusal about one field (a name the project has) shows under that field of the group.
   async function write(input: ProjectWrite) {
     try { await onWrite(input); } catch (failure) {
-      throw failure instanceof ProjectsError && failure.field ? new InlineRefusal(failure.message, failure.field) : failure;
+      throw failure instanceof HostError && typeof failure.body.field === 'string' && failure.body.field
+        ? new InlineRefusal(failure.message, failure.body.field) : failure;
     }
   }
   const note = !project.canManage

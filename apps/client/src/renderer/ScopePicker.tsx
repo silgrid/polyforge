@@ -8,7 +8,7 @@ import { ChoiceSelect } from './CheckboxSelect.tsx';
 import type { ChoiceGroup } from './CheckboxSelect.tsx';
 import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
 import { WorkspaceIcon } from './ui/icons.tsx';
-import { fetchWithLogin } from './host-login.ts';
+import { hostJson } from './host-login.ts';
 import './scope-picker.css';
 
 /**
@@ -63,18 +63,7 @@ type Index = { workspaces: Workspace[]; cells: Pick<CellRef, 'profile' | 'builti
 
 /** `GET /api/workspaces`: the registered workspaces with each Cell's projects (shared/workspace-wire.ts). */
 async function readIndex(signal: AbortSignal): Promise<Index> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin('/api/workspaces', {
-      method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-    });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    throw new Error('无法连接主机，请稍后重试。', { cause: error });
-  }
-  if (response.status === 401) throw new Error('主机登录已失效，请重新登录主机。');
-  if (!response.ok) throw new Error(`工作空间读取失败（HTTP ${response.status}）。`);
-  const { workspaces, cells, unavailable } = workspaceIndex(await response.json().catch(() => null));
+  const { workspaces, cells, unavailable } = workspaceIndex(await hostJson('/api/workspaces', { signal }));
   // A disabled workspace (停用) is hidden from every picker until it is enabled again.
   return { workspaces: workspaces.filter(row => !row.disabled), cells, ...(unavailable !== undefined ? { unavailable } : {}) };
 }

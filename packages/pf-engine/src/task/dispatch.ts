@@ -61,6 +61,33 @@ export interface RunSpec {
   onContext?: ((u: protocol.ContextUsage | null) => void) | null;
 }
 
+/** The exit facts of one failed run the classifier reads — the ones a step's death carries (G9FIX). */
+export interface RunExitFacts {
+  exitCode: number;
+  signal: string;
+  stderrTail: string;
+  /** the harness's last error texts (its exit record's, then its stream's), "" when none */
+  lastErrors: string[];
+  turnError: boolean;
+  turnOK: boolean;
+}
+
+/**
+ * RunFailure (G9FIX): a run that ended without a usable result, with the failure class the step's own classifier
+ * gave its exit facts (the station's ExecRunnerOptions.classify: the driver loop's classifyExitFacts, the Host's added
+ * patterns included; "" with none bound). The manager walks the candidates by it (supervise/failover.ts): a
+ * transient class retries the same candidate, anything else moves on.
+ */
+export class RunFailure extends PfError {
+  readonly failureCause: string;
+
+  constructor(message: string, failureCause: string) {
+    super('', message);
+    this.name = 'RunFailure';
+    this.failureCause = failureCause;
+  }
+}
+
 /**
  * Go StuckError: the runner's stuck verdict — rule 0 harness_silent, 2 model_hung or 3 tool_hung fired, the
  * candidate's process group was killed, and the manager switches to the next candidate inside the remaining budget.
@@ -153,6 +180,11 @@ export interface ExecRunnerOptions {
   nodeCompileCacheDir?: string;
   /** the station's environment stepEnv filters (default process.env) */
   baseEnv?: (() => Readonly<Record<string, string | undefined>>) | null;
+  /**
+   * classifies a failed run's exit facts into the step's failure cause (G9FIX: the station binds the driver's one
+   * classifier, the driver loop's classifyExitFacts, over the Host's live added patterns); null = unclassified ("")
+   */
+  classify?: ((f: RunExitFacts) => string) | null;
 }
 
 const noResult = (): RunResult => ({ report: '', tokens: 0, tokenCapped: false });
@@ -337,11 +369,22 @@ export class ExecRunner implements Runner {
     }
     if (capped || signal.aborted) return { result: res, err: null };
     const werr = waitError(info);
+    let failed = '';
     if (werr !== '') {
       const detail = info.stderrTail;
-      return { result: res, err: new PfError('', detail !== '' ? `${cmd.bin} failed: ${werr}: ${detail}` : `${cmd.bin} failed: ${werr}`) };
+      failed = detail !== '' ? `${cmd.bin} failed: ${werr}: ${detail}` : `${cmd.bin} failed: ${werr}`;
+    } else if (res.tokens === 0) {
+      failed = `${candidateString(c)} reported no token usage, so the task cannot be measured`;
     }
-    if (res.tokens === 0) return { result: res, err: new PfError('', `${candidateString(c)} reported no token usage, so the task cannot be measured`) };
-    return { result: res, err: null };
+    if (failed === '') return { result: res, err: null };
+    // the step's classification of the same exit facts (G9FIX): which class this failure is
+    const snap = tracker.snapshot(new Date());
+    const cause = o.classify
+      ? o.classify({
+        exitCode: info.code, signal: info.signal, stderrTail: info.stderrTail, lastErrors: [snap.exit?.lastError ?? '', snap.lastError],
+        turnError: snap.turnError, turnOK: snap.turnEnded && !snap.turnError,
+      })
+      : '';
+    return { result: res, err: new RunFailure(failed, cause) };
   }
 }

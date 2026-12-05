@@ -9,6 +9,9 @@ import { agentLabel, toolStateLabel, toolTitle } from './SessionTools.tsx';
 import { elapsed, fullLog, logLimit, mergeLog } from './session-running.ts';
 import type { LogRange } from './session-running.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
+import { usePhone } from './mobile-shell.ts';
+import { usePoll } from './poll.ts';
+import { useNow } from './session-time.ts';
 import { call } from './transport.ts';
 import { WorktreePanel } from './SubagentWorktree.tsx';
 import './session-running-detail.css';
@@ -19,34 +22,19 @@ const transcriptPollMs = 3_000;
 const bytes = (count: number) => count < 1024 ? `${count} B` : count < 1024 * 1024 ? `${(count / 1024).toFixed(1)} KiB`
   : `${(count / 1024 / 1024).toFixed(1)} MiB`;
 
-/** Reads `read` now, every `everyMs` while `running`, and once more when it stops running. */
-function usePoll<T>(read: () => Promise<T>, running: boolean, everyMs: number, apply: (value: T) => void) {
+/** Reads `read` now, every `everyMs` while `running` (and the page shows: poll.ts), and once more when it stops running. */
+function useTaskRead<T>(read: () => Promise<T>, running: boolean, everyMs: number, apply: (value: T) => void) {
   const [error, setError] = useState('');
-  const latest = useRef({ read, apply });
-  useLayoutEffect(() => { latest.current = { read, apply }; });
-  useEffect(() => {
-    let live = true;
-    let busy = false;
-    const load = async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        const value = await latest.current.read();
-        if (live) {
-          latest.current.apply(value);
-          setError('');
-        }
-      } catch (failure) {
-        if (live) setError(errorText(failure));
-      } finally { busy = false; }
-    };
-    void load();
-    const timer = running ? setInterval(() => void load(), everyMs) : undefined;
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [running, everyMs]);
+  usePoll(async signal => {
+    try {
+      const value = await read();
+      if (signal.aborted) return;
+      apply(value);
+      setError('');
+    } catch (failure) {
+      if (!signal.aborted) setError(errorText(failure));
+    }
+  }, running ? everyMs : undefined, [running]);
   return error;
 }
 
@@ -82,7 +70,7 @@ function TaskLog({ read, running }: { read: (before?: number) => Promise<Backgro
   const [back, setBack] = useState<'idle' | 'loading' | 'unsupported'>('idle');
   const [backError, setBackError] = useState('');
   const paging = useRef(false);
-  const error = usePoll(() => read(), running, outputPollMs, (next: BackgroundOutput) => setLog(range => mergeLog(range, next)));
+  const error = useTaskRead(() => read(), running, outputPollMs, (next: BackgroundOutput) => setLog(range => mergeLog(range, next)));
   const view = useFollow(log);
   const full = Boolean(log && fullLog(log));
 
@@ -128,7 +116,7 @@ function AgentTranscript({ read, running, onProfile, onTranscript }: {
   onTranscript?: (transcript: BackgroundTranscript) => void;
 }) {
   const [transcript, setTranscript] = useState<BackgroundTranscript>();
-  const error = usePoll(read, running, transcriptPollMs, (next: BackgroundTranscript) => {
+  const error = useTaskRead(read, running, transcriptPollMs, (next: BackgroundTranscript) => {
     setTranscript(next);
     onTranscript?.(next);
     if (next.subagentType) onProfile(next.subagentType);
@@ -178,6 +166,7 @@ const steerLimit = 8 * 1024;
  */
 function SteerBox({ send, transcript }: { send: (message: string) => Promise<void>; transcript?: BackgroundTranscript }) {
   const [draft, setDraft] = useState('');
+  const phone = usePhone();
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<{ text: string; unknown: boolean }>();
   const [sent, setSent] = useState<SentSteer[]>([]);
@@ -211,7 +200,8 @@ function SteerBox({ send, transcript }: { send: (message: string) => Promise<voi
   return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); void submit(); }}>
     <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={2} value={draft} disabled={sending} placeholder="给子 Agent 补充说明…"
       onChange={event => setDraft(event.target.value)} onKeyDown={event => {
-        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+        // On a phone Enter only breaks the line; 插话 sends (owner 2026-12-05).
+        if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
         event.preventDefault();
         void submit();
       }} />
@@ -249,7 +239,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, task
   const running = task.status === 'running';
   const agent = task.kind === 'agent';
   const target = { key: connectionKey, id: sessionId, taskId: task.taskId };
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow(1_000, running);
   const [endedAt, setEndedAt] = useState<number>();
   const [profile, setProfile] = useState<string>();
   const [transcript, setTranscript] = useState<BackgroundTranscript>();
@@ -265,9 +255,6 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, task
       return;
     }
     setEndedAt(undefined);
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
   }, [running]);
 
   // Focus moves into the drawer when it opens and back to the opener when it closes.

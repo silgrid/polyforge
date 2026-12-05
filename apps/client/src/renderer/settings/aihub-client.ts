@@ -4,17 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AihubQuarantine, AihubSnapshot, HostAihub } from '@polyforge/shared';
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
-import { fetchWithLogin } from '../host-login.ts';
-
-/** A refusal in the page's own sentence for its code (shared/bundle-update-reasons.ts), the host's words as the detail. */
-class AihubError extends Error {
-  readonly detail?: string;
-
-  constructor(message: string, detail?: string) {
-    super(message);
-    this.detail = detail;
-  }
-}
+import { HostError, hostJson } from '../host-login.ts';
+import type { HostJsonInit } from '../host-login.ts';
 
 const hostAihubPath = '/api/host/aihub';
 const states = new Set(['running', 'starting', 'stopped', 'failed', 'disabled', 'unknown']);
@@ -71,21 +62,15 @@ export function hostAihubOf(value: unknown): HostAihub {
   };
 }
 
-async function request(init: RequestInit = {}): Promise<HostAihub> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin(hostAihubPath, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init });
-  } catch (failure) {
-    if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
-    throw new AihubError('无法连接主机，请重试。');
-  }
-  const body = object(await response.json().catch(() => undefined));
-  if (!response.ok || !body) {
-    const code = text(body?.code);
-    const said = text(body?.error);
-    const counts = { running: size(body?.running), pending: size(body?.pending) };
-    const message = code ? aihubReason(code, counts) : said ?? `主机请求失败（HTTP ${response.status}）。`;
-    throw new AihubError(message, said && said !== message ? said : undefined);
+/** A refusal with a code reads in the page's own sentence for it (shared/bundle-update-reasons.ts), the host's words as the detail. */
+async function request(init: HostJsonInit = {}): Promise<HostAihub> {
+  let body: Record<string, unknown>;
+  try { body = await hostJson(hostAihubPath, init); }
+  catch (error) {
+    if (!(error instanceof HostError) || !error.code) throw error;
+    const said = text(error.body.error);
+    const message = aihubReason(error.code, { running: size(error.body.running), pending: size(error.body.pending) });
+    throw error.reworded(message, said && said !== message ? said : undefined);
   }
   return hostAihubOf(body);
 }
@@ -93,8 +78,7 @@ async function request(init: RequestInit = {}): Promise<HostAihub> {
 const readHostAihub = (signal?: AbortSignal) => request({ signal });
 
 /** Starts or stops the built-in AIHub; the answer is its status after (or `pending` while it goes on). */
-const changeHostAihub = (action: 'start' | 'stop') => request({ method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ action }) });
+const changeHostAihub = (action: 'start' | 'stop') => request({ method: 'POST', body: { action } });
 
 export type HostAihubRead = {
   /** undefined until the first read answers, and after a read that failed. */

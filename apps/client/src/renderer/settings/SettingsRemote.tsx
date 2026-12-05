@@ -7,7 +7,8 @@ import { FailureReason } from '../ReadFailure.tsx';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { InlineStatus, InlineSwitch } from './inline.tsx';
 import { QrCode } from './QrCode.tsx';
-import { hostnamePattern, hostnameRule, RemoteError, remoteMoving, remoteReason, useHostRemote } from './remote-client.ts';
+import { HostError } from '../host-login.ts';
+import { hostnamePattern, hostnameRule, remoteMoving, remoteReason, useHostRemote } from './remote-client.ts';
 import type { HostRemote, HostRemoteRead, RemoteAction, RemoteJob, RemoteState } from './remote-client.ts';
 import { Button, Empty, Icon, SectionHead } from './ui.tsx';
 import './settings-remote.css';
@@ -134,8 +135,8 @@ function RemoteCard({ remote, read }: { remote: HostRemote; read: HostRemoteRead
     } catch (error) {
       setConfirming(undefined);
       // The host refused the name: say so under the field, where it is fixed.
-      if (error instanceof RemoteError && error.code === 'tailscale-hostname-invalid' && firstUse) setInvalid(error.message);
-      else setFailure(error instanceof RemoteError ? { message: error.message, detail: error.detail } : { message: errorText(error) });
+      if (error instanceof HostError && error.code === 'tailscale-hostname-invalid' && firstUse) setInvalid(error.message);
+      else setFailure(error instanceof HostError ? { message: error.message, detail: error.detail } : { message: errorText(error) });
     } finally {
       acting.current = false;
       setPending(undefined);

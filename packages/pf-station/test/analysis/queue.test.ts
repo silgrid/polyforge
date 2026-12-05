@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { autoAnalysisMarker, confirmAnalysisSection, hasAnalysis, analysisUnconfirmed, replaceAnalysisSection } from '@polyforge/pf-core/workflow';
 import { GateRunner, Hub, T, World, readQueue, sleep, waitFor, writeLane } from './fixtures.ts';
+import { ErrorTransientCapped, StateCapped, type Task } from '@polyforge/pf-engine/task';
+import { onAnalysisTaskTerminal } from '../../src/analysis/analysis_queue.ts';
 
 test('W72AnalysisEnqueueSpawnsImmediately: a free slot schedules one analysis task bound to the ticket', T, async () => {
   const w = await new World().start();
@@ -468,6 +470,37 @@ test('a request for a ticket the walk is spawning right now never makes a second
     for (let i = 0; i < 5; i++) await w.face.dispatch();
     assert.deepEqual(again, { state: 'queued' });
     assert.equal((await w.tasksOf('wi_dup')).length, 1);
+  } finally {
+    await w.dispose();
+  }
+});
+
+// G9FIX (polyforge#286 dev.30, owner ruling 2026-12-05): an analysis the wall budget ended while every attempt failed
+// transiently (an upstream outage: ErrorTransientCapped) is re-queued once; a re-queued one capped the same way stops
+// for a person; a plain cap still re-queues nothing.
+test('G9FIX: an outage-capped analysis is re-queued once, then stops; a plain cap is not re-queued', T, async () => {
+  const w = await new World().start();
+  try {
+    w.hub.ticket('wi_g9_out', '## 背景\n\nx\n\n## Acceptance\n\n- AC1 — carried by build\n');
+    const capped = (retries: number, error?: string): Task => ({
+      id: 'task_00000000000000a' + retries, spec: { project: 'proj', prompt: 'p', max_duration_ns: 1, max_tokens: 1, analysis_of: 'wi_g9_out', analysis_retries: retries },
+      state: StateCapped, created_at: new Date().toISOString(), wall_consumed_ns: 0, tokens_consumed: 0, truncated: true,
+      ...(error ? { error } : {}),
+    });
+    await onAnalysisTaskTerminal(w.face, capped(0, ErrorTransientCapped));
+    let c = w.hub.commentsOf('wi_g9_out').at(-1)!;
+    for (const want of ['截停', '临时失败', '已重新入队一次']) assert.ok(c.includes(want), `${want}: ${c}`);
+    assert.deepEqual(w.queueEntries().map((e) => [e.work_item_id, e.retries]), [['wi_g9_out', 1]]);
+    // the re-queued analysis capped by the outage again: no second re-queue
+    await onAnalysisTaskTerminal(w.face, capped(1, ErrorTransientCapped));
+    c = w.hub.commentsOf('wi_g9_out').at(-1)!;
+    for (const want of ['截停', '已自动重排过一次', '不再重排']) assert.ok(c.includes(want), `${want}: ${c}`);
+    assert.equal(w.queueEntries().length, 1, 'still only the first re-queue');
+    // a plain cap (no outage) comments and re-queues nothing, as before
+    await onAnalysisTaskTerminal(w.face, capped(0));
+    c = w.hub.commentsOf('wi_g9_out').at(-1)!;
+    assert.ok(c.includes('截停') && !c.includes('重新入队') && !c.includes('重排'), c);
+    assert.equal(w.queueEntries().length, 1);
   } finally {
     await w.dispose();
   }

@@ -63,8 +63,11 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   expect(await style(page, 'html', '--titlebar-inset')).toBe('78px');
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('78px');
   expect((await page.locator('.shell-brand-mark').boundingBox())!.x).toBeGreaterThanOrEqual(78);
-  // The traffic lights centre in the 48px brand row (main/window-chrome.ts y 16); the toolbar beside it is 42px.
-  expect((await page.locator('.shell-brand').boundingBox())!.height).toBe(48);
+  // The traffic lights centre in the brand block's top 48px (main/window-chrome.ts y 16), and so do its mark and name; the
+  // block itself reaches the session tab bar's bottom line (42 + 32); the toolbar beside it is 42px.
+  expect((await page.locator('.shell-brand').boundingBox())!.height).toBe(74);
+  const mark = (await page.locator('.shell-brand-mark').boundingBox())!;
+  expect(Math.abs(mark.y + mark.height / 2 - 24)).toBeLessThanOrEqual(1);
   expect((await page.locator('.shell-topbar').boundingBox())!.height).toBe(42);
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('drag');
   // The brand row is only the mark, so it moves the window too; every control in the toolbar stays clickable.

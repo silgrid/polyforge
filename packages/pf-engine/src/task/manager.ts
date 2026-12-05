@@ -3,7 +3,9 @@
 // The in-memory task manager of one Cell: the task lane's concurrency bound (the Host's max_concurrent_tasks,
 // shared by every Cell's manager through one Slots; DefaultLimit when unset — outside the job slots), the spawn path
 // (live candidate resolution, the project's workspace, the task's scratch directories, the background run),
-// candidate rotation inside ONE shared wall/token budget, the four terminal states, the truncated-output capture and
+// candidate rotation inside ONE shared wall/token budget — by the step's own walk (supervise/failover.ts, G9FIX): a
+// transient failure retries the same candidate after the backoff, the third in a row moves on, anything else moves on
+// at once, the last candidate keeps backing off — the four terminal states, the truncated-output capture and
 // list/show/cancel. A finished task lives in the store only.
 //
 // Shutdown (W72, GATE-3C batch3c/report.md:22): close() is one linearization point. From its call on, spawn
@@ -20,8 +22,8 @@ import { PfError } from '@polyforge/pf-core/errors';
 import { conciseRule, of as harnessOf, parseCandidate, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { EnvScratchDir, EnvScratchRawDir, taskScratch } from '@polyforge/pf-core/layout';
 import { supportsUsage } from '@polyforge/harness/parse';
-import type { Defaults } from '../supervise/index.ts';
-import { StuckError, type Runner, type RunOutcome } from './dispatch.ts';
+import { failover, transientBackoff, transientCause, type Defaults } from '../supervise/index.ts';
+import { RunFailure, StuckError, type Runner, type RunOutcome } from './dispatch.ts';
 import { createdNs, type Store } from './store.ts';
 import {
   DefaultLimit, DefaultMaxDurationMs, DefaultMaxTokens, ReportCapBytes, StateCapped, StateCompleted, StateFailed,
@@ -70,6 +72,15 @@ export class ErrClosed extends PfError {
 
 /** Go ErrorCancelled: the error of a task `pf task cancel` ended (the analysis re-queue tells it from a shutdown). */
 export const ErrorCancelled = 'cancelled by `pf task cancel`';
+
+/**
+ * ErrorTransientCapped (G9FIX): the error of a task its wall budget ended while every attempt had failed transiently
+ * and no model was answering — an upstream outage, not the work; the analysis re-queue tells it from a plain cap.
+ */
+export const ErrorTransientCapped = 'the wall budget ran out while every attempt failed with a temporary upstream error (rate limit or unavailable upstream)';
+
+/** The longest evidence a transient attempt keeps (the error text, cut on a code point). */
+const attemptEvidenceRunes = 1000;
 
 /** Go Slots: the Host's one shared task bound (max_concurrent_tasks; DefaultLimit when unset or 0), adjustable live. */
 export class Slots {
@@ -126,6 +137,30 @@ export interface Config {
   limits?: (() => Defaults) | null;
   /** Go PromptFor: the prompt ONE candidate runs with, consulted before every dispatch (analysis re-read); "" = the spec's */
   promptFor?: ((t: Task) => Promise<string>) | null;
+  /** waits the transient backoff (ms), ending early when signal aborts; null = the clock (tests inject one) */
+  sleep?: ((ms: number, signal: AbortSignal) => Promise<void>) | null;
+}
+
+/** The transient backoff's wait on the clock, ended early by the task's signal. */
+function sleepUntil(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    const stop = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal.addEventListener('abort', stop, { once: true });
+  });
+}
+
+/** s cut to at most n code points. */
+function cutRunes(s: string, n: number): string {
+  const r = Array.from(s);
+  return r.length <= n ? s : r.slice(0, n).join('');
 }
 
 /** What spawn takes: the spec's own facts (0 / absent budgets = the defaults; candidates are resolved live). */
@@ -327,8 +362,11 @@ export class Manager {
   }
 
   /**
-   * Go run: the candidates in order inside the one shared budget; ends the task in exactly one terminal state. A
-   * candidate the stuck detection ends is recorded as an Attempt and the walk goes on — its tokens stay spent.
+   * Go run: the candidates in order inside the one shared budget, walked by the step's rule (G9FIX,
+   * supervise/failover.ts); ends the task in exactly one terminal state. A candidate the stuck detection ends is
+   * recorded as an Attempt and the walk moves on — its tokens stay spent; a transient failure is recorded too and
+   * retries the same candidate after the backoff, the third in a row on it moving on, the last candidate backing off
+   * until the wall budget ends; any other failure moves on at once (a task has no session to resume).
    */
   async #run(e: Entry, dir: string): Promise<void> {
     const t = e.t;
@@ -339,7 +377,11 @@ export class Manager {
     let capped = false;
     let completed = false;
     const attempts: Attempt[] = [];
+    // whether every outcome so far was a transient failure, and the tokens of the last run (a model answering)
+    let transientOnly = true;
+    let lastRunTokens = 0;
     const limits = (): Defaults => this.cfg.limits?.() ?? {};
+    const sleep = this.cfg.sleep ?? sleepUntil;
     // the prompt of ONE candidate: the spec's own behind the prohibited actions, or the analysis hook's re-read —
     // consulted before EVERY dispatch — closed by the # Scratch section
     const promptOf = async (): Promise<string> => {
@@ -351,36 +393,46 @@ export class Manager {
       if (e.scratchTask !== '') p += scratchNote(e.scratchTask, e.scratchRaw);
       return p;
     };
-    for (const [i, cand] of (t.spec.candidates ?? []).entries()) {
+    const cands = t.spec.candidates ?? [];
+    let i = 0;
+    let streak = 0; // the transient failures in a row on cands[i]
+    let n = 0; // the runs so far: each run's ordinal is its token's spawnN
+    while (i < cands.length) {
       if (signal.aborted) break;
+      const cand = cands[i]!;
       const c = parseCandidate(cand);
-      // a candidate starts with no context of its own (polyforge#230 AC1)
+      // a run starts with no context of its own (polyforge#230 AC1)
       e.t.candidate = cand;
       delete e.t.context;
       const prompt = await promptOf();
+      n++;
       let out: RunOutcome;
       try {
         out = await this.cfg.runner.run(signal, {
           candidate: c, prompt, maxTokens: t.spec.max_tokens - tokens, workDir: dir, taskID: t.id,
-          workItem: t.spec.analysis_of ?? '', attempt: i + 1, scratchTaskDir: e.scratchTask, scratchRawDir: e.scratchRaw,
+          workItem: t.spec.analysis_of ?? '', attempt: n, scratchTaskDir: e.scratchTask, scratchRawDir: e.scratchRaw,
           limits: limits(),
           onContext: (u) => {
             if (u) e.t.context = u;
             else delete e.t.context;
           },
-        }, (n) => {
-          e.t.tokens_consumed = tokens + n;
+        }, (k) => {
+          e.t.tokens_consumed = tokens + k;
         });
       } catch (err) {
         out = { result: { report: '', tokens: 0, tokenCapped: false }, err: err instanceof Error ? err : new Error(String(err)) };
       }
       const { result: res, err } = out;
       tokens += res.tokens;
+      lastRunTokens = res.tokens;
       if (err instanceof StuckError && !signal.aborted) {
+        transientOnly = false;
         attempts.push({ candidate: cand, cause: err.stuckCause, evidence: err.evidence });
         e.t.attempts = attempts.map((a) => ({ ...a }));
         lastErr ??= `${cand} judged stuck (${err.stuckCause}): ${err.evidence}`;
-        continue; // the next candidate, inside the same budget
+        i++; // a stuck verdict is model-class: the next candidate, inside the same budget
+        streak = 0;
+        continue;
       }
       report = res.report;
       if (res.tokenCapped || tokens >= t.spec.max_tokens) {
@@ -389,15 +441,37 @@ export class Manager {
       }
       if (err !== null && !signal.aborted) {
         lastErr = `${cand}: ${errText(err)}`;
+        const cause = err instanceof RunFailure ? err.failureCause : '';
+        if (transientCause(cause)) {
+          attempts.push({ candidate: cand, cause, evidence: cutRunes(errText(err), attemptEvidenceRunes) });
+          e.t.attempts = attempts.map((a) => ({ ...a }));
+          if (failover('transient', streak, i < cands.length - 1).kind === 'next') {
+            i++;
+            streak = 0;
+            continue;
+          }
+          const wait = transientBackoff(streak);
+          streak++;
+          await sleep(wait, signal);
+          continue;
+        }
+        transientOnly = false;
+        i++;
+        streak = 0;
         continue;
       }
+      // completed, or the signal ended it mid-run (an outage only while no model answered: lastRunTokens)
       completed = err === null && !signal.aborted;
       break;
     }
-    await this.#finish(e, report, tokens, capped, completed, lastErr, attempts);
+    const outage = transientOnly && attempts.length > 0 && lastRunTokens === 0;
+    await this.#finish(e, report, tokens, capped, completed, lastErr, attempts, outage);
   }
 
-  async #finish(e: Entry, rawReport: string, tokens: number, capped: boolean, completed: boolean, lastErr: string | null, attempts: Attempt[]): Promise<void> {
+  async #finish(
+    e: Entry, rawReport: string, tokens: number, capped: boolean, completed: boolean, lastErr: string | null, attempts: Attempt[],
+    outage: boolean,
+  ): Promise<void> {
     const t = cloneTask(e.t);
     const cause = e.ctl.signal.aborted ? (e.ctl.signal.reason as EndCause) : null;
     if (attempts.length > 0) t.attempts = attempts.map((a) => ({ ...a }));
@@ -409,6 +483,8 @@ export class Manager {
     } else if (capped || cause === 'deadline') {
       t.state = StateCapped;
       t.truncated = true;
+      // the wall budget ended an upstream outage, not the work (G9FIX): the analysis re-queue tells it apart
+      if (!capped && outage) t.error = ErrorTransientCapped;
     } else if (cause !== null) {
       t.state = StateInterrupted;
       t.error = ErrorStopped;
@@ -471,11 +547,25 @@ export class Manager {
     }
   }
 
+  /**
+   * A live entry's answer: a copy whose wall time is the time since its start while it runs (G9: show printed 0s
+   * until the end). The entry itself and the stored record are left alone: #finish writes the final value.
+   */
+  #liveCopy(e: Entry): Task {
+    const t = cloneTask(e.t);
+    if (t.state !== StateRunning) return t;
+    const started = t.started_at ? parseRFC3339Nano(t.started_at) : null;
+    if (started === null) return t;
+    const ns = BigInt(this.#now().getTime()) * 1_000_000n - started;
+    t.wall_consumed_ns = ns > 0n ? Number(ns) : 0;
+    return t;
+  }
+
   /** Go List: every known task newest first — the stored records overlaid with this manager's running ones. */
   async list(): Promise<Task[]> {
     const stored = await this.cfg.store.list();
     const live = new Map<string, Task>();
-    for (const [id, e] of this.#tasks) live.set(id, cloneTask(e.t));
+    for (const [id, e] of this.#tasks) live.set(id, this.#liveCopy(e));
     const out: Task[] = [];
     for (const t of stored) {
       const l = live.get(t.id);
@@ -494,7 +584,7 @@ export class Manager {
   /** Go Show: one task (the live record while it runs, else the store's); ErrNotFound. */
   async show(id: string): Promise<Task> {
     const e = this.#tasks.get(id);
-    if (e) return cloneTask(e.t);
+    if (e) return this.#liveCopy(e);
     const t = await this.cfg.store.load(id);
     if (t === null) throw new ErrNotFound();
     return t;

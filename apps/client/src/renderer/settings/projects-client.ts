@@ -3,44 +3,16 @@
 import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsIssue, ProjectsList, ProjectUser, ProjectWrite,
 } from '@polyforge/shared';
-import { fetchWithLogin } from '../host-login.ts';
+import { hostJson } from '../host-login.ts';
 
-/**
- * A refusal in the host's words; pf's own text rides along as `detail` for the 「详情」 fold (ui.tsx useSettingsAction),
- * and `field` names the request field it is about (a repo's `name`, `url` or `description`).
- */
-export class ProjectsError extends Error {
-  readonly detail?: string;
-  readonly field?: string;
-
-  constructor(message: string, detail?: string, field?: string) {
-    super(message);
-    this.detail = detail;
-    this.field = field;
-  }
-}
-
+// A refusal is a HostError in the host's words; pf's own text rides along as its `detail` for the 「详情」 fold (ui.tsx
+// useSettingsAction), and the host's `field` names the request field it is about (a repo's `name`, `url` or `description`).
 const api = '/api/settings/projects';
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin(path, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init });
-  } catch (failure) {
-    if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
-    throw new ProjectsError('无法连接主机，请重试。');
-  }
-  const body = object(await response.json().catch(() => undefined));
-  if (!response.ok || !body) {
-    const text = (key: string) => typeof body?.[key] === 'string' ? body[key] as string : undefined;
-    throw new ProjectsError(text('error') ?? `主机请求失败（HTTP ${response.status}）。`, text('detail'), text('field'));
-  }
-  return body;
-}
 
 const isRole = (value: unknown): value is ProjectRole => value === 'viewer' || value === 'writer' || value === 'maintainer';
 
@@ -85,7 +57,7 @@ function detailOf(value: unknown): ProjectDetail {
 }
 
 export async function readProjects(signal?: AbortSignal): Promise<ProjectsList> {
-  const body = await request(api, { signal });
+  const body = await hostJson(api, { signal });
   if (!Array.isArray(body.cells)) throw new Error('主机返回了无法识别的项目列表。');
   const cells = body.cells.flatMap((raw): ProjectsCell[] => {
     const cell = object(raw);
@@ -108,11 +80,11 @@ export async function readProjects(signal?: AbortSignal): Promise<ProjectsList> 
 }
 
 export async function readProject(profile: string, project: string, signal?: AbortSignal): Promise<ProjectDetail> {
-  return detailOf(await request(`${api}/detail?${new URLSearchParams({ profile, project })}`, { signal }));
+  return detailOf(await hostJson(`${api}/detail?${new URLSearchParams({ profile, project })}`, { signal }));
 }
 
 export async function searchUsers(profile: string, q: string, signal?: AbortSignal): Promise<{ users: ProjectUser[]; total: number }> {
-  const body = await request(`${api}/users?${new URLSearchParams({ profile, q })}`, { signal });
+  const body = await hostJson(`${api}/users?${new URLSearchParams({ profile, q })}`, { signal });
   if (!Array.isArray(body.users)) throw new Error('主机返回了无法识别的用户列表。');
   const users = body.users.flatMap(raw => {
     const user = object(raw);
@@ -123,6 +95,6 @@ export async function searchUsers(profile: string, q: string, signal?: AbortSign
 
 /** A project write; the answer's detail is the project after it (absent when the host could not derive it: read again). */
 export async function writeProject(input: ProjectWrite): Promise<{ detail?: ProjectDetail }> {
-  const body = await request(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+  const body = await hostJson(api, { method: 'POST', body: input });
   return body.detail === undefined ? {} : { detail: detailOf(body.detail) };
 }

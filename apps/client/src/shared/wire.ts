@@ -4,8 +4,11 @@ import type { Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, 
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
 import type { SubagentWorktreeState, WorktreeChanges } from './contract.ts';
 
-export const record = (value: unknown): Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+/** A JSON object: not null, not an array. */
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+/** `value` if it is a JSON object, else an empty one. */
+export const record = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {};
 /** A non-negative safe integer: a count or a size. */
 export const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 /** A positive safe integer: a time in epoch milliseconds. */
@@ -119,17 +122,15 @@ function toolOutput(value: unknown): string | undefined {
 
 const validToolKey = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // The workstation bounds these fields; the client only refuses what exceeds its own display limits.
 function toolArgs(value: unknown, limit = 8_192): ToolArgs | undefined {
-  if (!isObject(value) || !Object.keys(value).length) return;
+  if (!isRecord(value) || !Object.keys(value).length) return;
   return JSON.stringify(value).length <= limit ? value : undefined;
 }
 
 function toolDiff(value: unknown): ToolDiff | undefined {
-  if (!isObject(value) || typeof value.patch !== 'string' || !isCount(value.added) ||
+  if (!isRecord(value) || typeof value.patch !== 'string' || !isCount(value.added) ||
       (value.removed !== undefined && !isCount(value.removed))) return;
   const limit = 32_000;
   const patch = value.patch.length > limit ? `${value.patch.slice(0, limit)}\n…（diff 已截断）` : value.patch;
@@ -137,11 +138,11 @@ function toolDiff(value: unknown): ToolDiff | undefined {
 }
 
 function subagent(value: unknown): SubagentRun | undefined {
-  if (!isObject(value) || !['running', 'completed', 'failed', 'stopped'].includes(value.status as string) ||
+  if (!isRecord(value) || !['running', 'completed', 'failed', 'stopped'].includes(value.status as string) ||
       !isCount(value.toolCount) || !Array.isArray(value.tools)) return;
   const tools: SubagentRun['tools'] = [];
   for (const item of value.tools.slice(-20)) {
-    if (!isObject(item) || !validRequestId(item.name) || !['running', 'success', 'error'].includes(item.status as string)) return;
+    if (!isRecord(item) || !validRequestId(item.name) || !['running', 'success', 'error'].includes(item.status as string)) return;
     const args = toolArgs(item.args, 2_048);
     tools.push({ name: item.name, status: item.status as SubagentRun['tools'][number]['status'], ...(args ? { args } : {}) });
   }

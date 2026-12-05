@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { ModelRef, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/shared';
 import type { History, HistoryImage, HistoryNotice, Message, ToolEvent } from '../shared/contract.ts';
 import { HistoryImages } from './HistoryImages.tsx';
+import { isRecord } from '../shared/wire.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
 import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
@@ -106,8 +107,6 @@ export const toolStateLabel = { running: '运行中', success: '已完成', erro
 export const agentLabel = { running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止' } as const;
 const agentState = { running: 'running', completed: 'success', failed: 'error', stopped: 'unknown' } as const;
 const planLabel = { completed: '已完成', in_progress: '进行中', pending: '排队中' };
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function argText(args: ToolArgs | undefined, ...keys: string[]): string | undefined {
   for (const key of keys) {
@@ -152,7 +151,7 @@ type PlanItem = { text: string; status: keyof typeof planLabel };
 function planItems(run: ToolRun): PlanItem[] | undefined {
   const todos = run.args?.todos;
   if (run.name !== 'TodoWrite' || run.status === 'error' || !Array.isArray(todos)) return;
-  const items = todos.flatMap((item): PlanItem[] => isObject(item) && typeof item.content === 'string'
+  const items = todos.flatMap((item): PlanItem[] => isRecord(item) && typeof item.content === 'string'
     ? [{ text: item.content, status: item.status === 'completed' || item.status === 'in_progress' ? item.status : 'pending' }]
     : []);
   return items.length ? items : undefined;

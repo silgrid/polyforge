@@ -70,7 +70,7 @@ function Cells({ props, id, select, aihub }: { props: SettingsViewProps; id?: st
   const read = props.polyforgeSettingsRead;
   const blocked = !workstation?.connected ? '未连接主机' :
     read?.loading ? '正在读取 AIHub…' :
-    read?.status === 401 ? '主机登录已失效，请重新登录。' :
+    read?.status === 401 ? read.error ?? '主机登录已失效，请重新登录。' :
     read?.status === 403 ? '当前账号无权读取或添加 AIHub。' :
     read?.error ? '无法读取 AIHub 配置，请重试。' :
     props.canAddCells === false ? (props.issues?.cellAdd ?? '主机未开放添加 AIHub。') :

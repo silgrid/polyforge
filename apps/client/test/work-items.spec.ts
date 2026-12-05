@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/work-step-preview.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/JobAnswer.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/scope-picker.css, apps/client/src/renderer/ReadFailure.tsx, apps/client/src/renderer/read-failure.css, apps/client/src/renderer/markdown-list-continuation.ts
+// carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/work-step-preview.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/JobAnswer.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/scope-picker.css, apps/client/src/renderer/ReadFailure.tsx, apps/client/src/renderer/read-failure.css, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { join } from 'node:path';
@@ -2461,6 +2461,33 @@ test('右栏的工单链接只用一次：目标不在列表里时不切换标�
   await expect(jobs.getByRole('button', { name: '返回列表', exact: true })).toHaveCount(0);
 });
 
+// CU6: the 工单 pane's list notes, as the work page's and the memory page's: a read under way is a polite status, a failed
+// read an alert, 刷新 reads again, and nothing to list a plain note (no alert, no status).
+test('右栏工单列表的提示：读取中是状态，失败是警示，刷新后重读，空列表是普通提示', async ({ page }) => {
+  await mock(page, { pane: true });
+  let answer: 'held' | 'empty' = 'held';
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => url.pathname === '/api/polyforge/cards', async route => {
+    if (answer === 'empty') return route.fulfill({ json: { pfPresent: true, cards: [] } });
+    await held;
+    return route.fulfill({ status: 500, json: { error: '主机读取工单失败。' } });
+  });
+  await page.goto(url + '?pane=1');
+  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  await expect(jobs.getByRole('status').filter({ hasText: '正在读取工单列表…' })).toBeVisible();
+  await expect(jobs.getByRole('alert')).toHaveCount(0);
+  release();
+  await expect(jobs.getByRole('alert')).toBeVisible();
+  await expect(jobs.getByText('正在读取工单列表…')).toHaveCount(0);
+  answer = 'empty';
+  await jobs.getByRole('button', { name: '刷新工单', exact: true }).click();
+  const empty = jobs.getByText('暂无活动工单', { exact: true });
+  await expect(empty).toBeVisible();
+  await expect(jobs.getByRole('alert')).toHaveCount(0);
+  await expect(jobs.getByRole('status').filter({ hasText: '暂无活动工单' })).toHaveCount(0);
+});
+
 test('右栏刷新：任务详情刷新时保持显示，两个刷新按钮都不抢走焦点', async ({ page }) => {
   const { requests } = await mock(page, { pane: true });
   let gate: Promise<void> | undefined;
@@ -2564,4 +2591,26 @@ test('答复原文与建工单的「目标」换行时续写 Markdown 列表，�
   await expect(goal).toHaveValue('## Acceptance\n- [ ] AC1 章节齐全\n- [ ] ');
   await goal.press('Enter');
   await expect(goal).toHaveValue('## Acceptance\n- [ ] AC1 章节齐全\n');
+});
+
+// On a phone Enter only breaks the line; the send button submits (owner 2026-12-05).
+test.describe('手机上', () => {
+  test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+
+  test('答复原文里回车换行并续写列表，提示随之改写，只有提交按钮提交', async ({ page }) => {
+    const { answers } = await mock(page, { answer: 'ack' });
+    const item = await openWaitingItem(page);
+    const input = item.getByRole('textbox', { name: '答复原文' });
+    await expect(item.locator('.jobs-answer-hint')).toHaveText('回车换行，点右侧按钮提交。');
+    await input.pressSequentially('1. 先做 Linux');
+    await input.press('Enter');
+    await expect(input).toHaveValue('1. 先做 Linux\n2. ');
+    await input.press('Enter');
+    await input.pressSequentially('其余稍后');
+    await expect(input).toHaveValue('1. 先做 Linux\n其余稍后');
+    expect(answers).toEqual([]);
+    await item.getByRole('button', { name: '提交答复' }).click();
+    await expect(item.getByRole('status').getByText('已记录答复 · 尚未确认投递（已排队）')).toBeVisible();
+    expect(answers).toEqual([{ wi: 'wi_286', profile: 'public', text: '1. 先做 Linux\n其余稍后' }]);
+  });
 });

@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/markdown-list-continuation.ts
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -11,7 +11,9 @@ import { createFixture } from './fixture.mjs';
 
 // SessionView mounted alone with the props App.tsx passes (sendKey, location, onManageConnections and the
 // composer's memory references), backed by the same fake workstation as the App fixture.
-const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
+// The page's own viewport meta (index.html), so a phone lays it out at its width.
+const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div>' +
   '<script type="module" src="/test/session-view-fixture.tsx"></script></html>';
 
 let server: Server | undefined;
@@ -320,34 +322,37 @@ test('a line break an input method inserts while composing leaves the list alone
   await expect(draft).toHaveValue('- a\n- ');
 });
 
+// On a phone Enter only breaks the line; the send button sends (owner 2026-12-05). A phone is a touch screen at the phone
+// layout's width, as the stylesheets have it, or one of the phone apps (session-composer-layout.spec.ts).
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
 
-  test('Enter that breaks the line continues the list: an input method Enter and the Ctrl/⌘+Enter send mode', async ({ page }) => {
-    await open(page);
-    const draft = page.getByRole('textbox', { name: '消息' });
-    await draft.pressSequentially('1. a');
-    // A phone input method reports its Enter as keyCode 229: the box does not send, the textarea breaks the line.
-    const cdp = await page.context().newCDPSession(page);
-    const imeEnter = async () => {
-      for (const type of ['keyDown', 'keyUp'] as const) {
-        await cdp.send('Input.dispatchKeyEvent', {
-          type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, ...(type === 'keyDown' ? { text: '\r' } : {}),
-        });
-      }
-    };
-    await imeEnter();
-    await expect(draft).toHaveValue('1. a\n2. ');
-    await imeEnter();
-    await expect(draft).toHaveValue('1. a\n');
-    expect(await prompts(page)).toBe(0);
-
-    await open(page, '?sendKey=modifier');
-    await draft.pressSequentially('- [x] done');
-    await draft.press('Enter');
-    await expect(draft).toHaveValue('- [x] done\n- [ ] ');
-    await draft.press('Enter');
-    await expect(draft).toHaveValue('- [x] done\n');
-    expect(await prompts(page)).toBe(0);
-  });
+  for (const sendKey of ['enter', 'modifier'] as const) {
+    test(`with the ${sendKey} send key Enter breaks the line and continues the list, the send button sends`, async ({ page }) => {
+      await open(page, sendKey === 'modifier' ? '?sendKey=modifier' : '');
+      const draft = page.getByRole('textbox', { name: '消息' });
+      const send = page.getByRole('button', { name: '发送', exact: true });
+      // The button names no key: none sends here.
+      await expect(send).toHaveAttribute('title', '发送');
+      await expect(send).not.toHaveAttribute('aria-keyshortcuts');
+      await draft.pressSequentially('第一行');
+      await draft.press('Enter');
+      await draft.pressSequentially('- a');
+      await draft.press('Enter');
+      await expect(draft).toHaveValue('第一行\n- a\n- ');
+      await draft.pressSequentially('b');
+      await draft.press('Enter');
+      await draft.press('Enter');
+      await expect(draft).toHaveValue('第一行\n- a\n- b\n');
+      // Neither does Ctrl+Enter from a keyboard attached to the phone.
+      await draft.press('Control+Enter');
+      expect(await prompts(page)).toBe(0);
+      const text = await draft.inputValue();
+      expect(text.startsWith('第一行\n- a\n- b\n')).toBe(true);
+      const prompt = page.waitForRequest(isPrompt);
+      await send.click();
+      expect((await prompt).postDataJSON().message).toBe(text);
+      await expect(draft).toHaveValue('');
+    });
+  }
 });
