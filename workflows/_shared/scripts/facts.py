@@ -1363,7 +1363,7 @@ WORK_ITEM_DOC = "runtime-state/work-item.json"
 _DECIDED_SECTION = "## 已定"
 _DECIDED_HEADING = "## 已定对照"
 _DECIDED_ITEM = re.compile(r"^(?:[-*+]|\d{1,9}[.)])\s+(.+)$", re.ASCII)
-_DECIDED_MAP_LINE = re.compile("^已定\s*(\d{1,9})\s*[:\uff1a]\s*(.*)$", re.ASCII)
+_DECIDED_MAP_LINE = re.compile(r"^已定\s*(\d{1,9})\s*[:\uff1a]\s*(.*)$", re.ASCII)
 _BOLD_ID = re.compile(r"\*\*([^*\n]+)\*\*", re.ASCII)
 
 

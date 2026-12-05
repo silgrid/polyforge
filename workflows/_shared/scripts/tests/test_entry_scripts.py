@@ -7,6 +7,7 @@ True`` (no ``__pycache__`` lands in a capsule's lane snapshot) and its
 import os
 import re
 import unittest
+import warnings
 from typing import List
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -58,6 +59,21 @@ class EntryScriptTest(unittest.TestCase):
         late = "import sys\nfrom pfstep import result\nsys.dont_write_bytecode = True\nsys.path.insert(0, 'x')\n"
         self.assertEqual(len(prologue_problems(late)), 2, "a prologue after the import is too late")
         self.assertEqual(prologue_problems("print('no pfstep')\n"), [])
+
+    def test_every_script_compiles_without_a_warning(self) -> None:
+        """A SyntaxWarning (an invalid escape in a non-raw string) is a
+        SyntaxError in a later Python: every Python file of the shared tree
+        and the lanes' entry scripts compile clean."""
+        paths = list(entry_scripts())
+        for root, dirs, files in os.walk(SCRIPTS):
+            dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+            paths += [os.path.join(root, n) for n in sorted(files) if n.endswith(".py") and root != SCRIPTS]
+        for path in paths:
+            with open(path, encoding="utf-8") as f:
+                src = f.read()
+            with self.subTest(path=os.path.relpath(path, WORKFLOWS)), warnings.catch_warnings():
+                warnings.simplefilter("error")
+                compile(src, path, "exec")
 
 
 if __name__ == "__main__":
