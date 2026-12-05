@@ -163,7 +163,7 @@ test('outside a secure context (a host page over plain HTTP elsewhere than loopb
   expect(await copiedTexts(page)).toHaveLength(2);
 });
 
-test('the host menu lists the hosts, opens one, says when it is offline and asks in place for a refused key', async ({ page }, info) => {
+test('the host menu lists the hosts, opens one, says when it is offline and asks in place for a refused key @host30', async ({ page }, info) => {
   await openSignedIn(page, { rows: [localRow(), office, lab], installer });
   await expect(summary(page)).toHaveAccessibleName('切换主机，当前为 本机');
   await summary(page).click();
@@ -195,11 +195,13 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expect(summary(page)).toBeFocused();
   await expect(settings(page)).toHaveCount(0);
 
-  // A refused key opens Settings on that host's page with the caret in its key field, which keeps the saved key until replaced.
+  // A refused key opens 设置 › 主机 › 这台 Mac 保存的主机 on that host's page with the caret in its key field, which keeps
+  // the saved key until replaced.
   await setResults(page, { open: { [office.id]: { ok: false, code: 'key-rejected', field: 'key', message: '办公室 Linux 拒绝了密钥，请更新密钥。' } } });
   await summary(page).click();
   await options(page).getByRole('button', { name: /^办公室 Linux/ }).click();
   await expect(toastBox(page)).toHaveText('办公室 Linux 拒绝了密钥，请更新密钥。');
+  await expect(category(page, '这台 Mac 保存的主机')).toHaveAttribute('aria-current', 'page');
   const detail = settings(page).getByRole('region', { name: '办公室 Linux' });
   const key = detail.getByLabel('密钥', { exact: true });
   await expect(key).toBeFocused();
@@ -690,6 +692,36 @@ test('「从这台 Mac 移除」 is only on a shown remote host\'s 此主机: ne
   const olderCard = settings(older).getByRole('region', { name: '连接', exact: true });
   await expect(olderCard.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(settings(older).getByRole('button', { name: /移除/ })).toHaveCount(0);
+});
+
+test('the Mac app menu\'s 「设置…」 (⌘,) opens 设置 on the page shown last @host30', async ({ page }) => {
+  // The bridge member of a Mac app with the menu item: the page's listeners, and the item chosen.
+  await page.addInitScript(() => {
+    const listeners = new Set<() => void>();
+    Object.assign(window, {
+      polyforgeClient: {
+        setThemeSource() {},
+        onSettingsRequest(listener: () => void) {
+          listeners.add(listener);
+          return () => { listeners.delete(listener); };
+        },
+      },
+      settingsListeners: () => listeners.size,
+      chooseSettings: () => { for (const listener of listeners) listener(); },
+    });
+  });
+  await openSignedIn(page);
+  // One listener per page: the app enables nothing else for it.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { settingsListeners(): number }).settingsListeners())).toBe(1);
+  await expect(settings(page)).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { chooseSettings(): void }).chooseSettings());
+  await expect(settings(page)).toBeVisible();
+  // On the page shown last (S17): 对外访问, then closed and chosen again.
+  await category(page, '对外访问').click();
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(settings(page)).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { chooseSettings(): void }).chooseSettings());
+  await expect(category(page, '对外访问')).toHaveAttribute('aria-current', 'page');
 });
 
 test('a narrow window keeps the menu on screen and the address beside its port, under it below 350px', async ({ page }) => {
