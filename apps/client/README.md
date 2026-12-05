@@ -25,7 +25,7 @@ xvfb-run -a npm run test:desktop
 
 ### Playwright 并行
 
-`npm run test:browser` 默认多个 worker 并行（dev.31 起）。spec 会改 fixture 服务器的状态（`/__fixture/reset`、`/__fixture/emit` 等），所以每个 worker 独占一路：第 i 路有自己的 fixture 服务器，端口是基准端口加 20·i（基准端口为 `CLIENT_FIXTURE_PORT`，默认 31866）；spec 自己起的服务（pwa-host +1、connection-offline +7、session-reply-replay +8、engine-down +11、debug-pool +13、pool-hint +14 与 +15）都落在本路的 20 个端口之内。worker 里的 `CLIENT_FIXTURE_PORT` 就是本路端口。
+`npm run test:browser` 默认多个 worker 并行（dev.31 起）。spec 会改 fixture 服务器的状态（`/__fixture/reset`、`/__fixture/emit` 等），所以每个 worker 独占一路：第 i 路有自己的 fixture 服务器，端口是基准端口加 20·i（基准端口为 `CLIENT_FIXTURE_PORT`，默认 31866）；spec 自己起的服务（pwa-host +1、connection-offline +7、session-reply-replay +8、engine-down +11、debug-pool +13、pool-hint +14 与 +15）都落在本路的 20 个端口之内；`test/playwright-slots.test.ts`（test:unit）检查每个这样的偏移都小于 20，越界就红。worker 里的 `CLIENT_FIXTURE_PORT` 就是本路端口。
 
 - worker 数取 `CLIENT_BROWSER_WORKERS`；不设时取本机空闲核数（核数减 1 分钟负载）的四分之一，限在 1–6。fixture 服务器按这个数启动，所以命令行的 `--workers` 只能调小；要串行跑，设 `CLIENT_BROWSER_WORKERS=1`。
 - 渲染层只由第 0 路的服务器构建一次（`.cache/browser-fixture-<基准端口>/`），其余各路服务同一份文件。

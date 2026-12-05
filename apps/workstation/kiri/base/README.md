@@ -1,6 +1,6 @@
 # 基础镜像 B
 
-分发方案 v2 §6 的基础镜像：Ubuntu 24.04 + Polyforge 私有 Node 24 + python3 + git + ssh + curl + mise + govulncheck。B 只含运行环境和用户布局，**不含** pf、Bundle 种子、stage 0、`channel.json`；这些由主机镜像 `../Containerfile` 叠在 B 上（见「上层」）。迁移版 M（dev.26）起主机镜像就是 B 加上层；dev.25 及以前的 `workstation/Containerfile`（node 官方镜像 + 服务 + Web 构建）已删除。
+分发方案 v2 §6 的基础镜像：Ubuntu 24.04 + Polyforge 私有 Node 24 + python3 + git + ssh + curl + build-essential（gcc、g++、make）+ mise + govulncheck。B 只含运行环境和用户布局，**不含** pf、Bundle 种子、stage 0、`channel.json`；这些由主机镜像 `../Containerfile` 叠在 B 上（见「上层」）。迁移版 M（dev.26）起主机镜像就是 B 加上层；dev.25 及以前的 `workstation/Containerfile`（node 官方镜像 + 服务 + Web 构建）已删除。
 
 | 文件 | 作用 |
 |---|---|
@@ -30,14 +30,14 @@ workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           
 | 项 | 位置 | 说明 |
 |---|---|---|
 | `ubuntu:24.04` | 按 index digest 钉住 | 自带 bash、util-linux（`flock`、`setpriv`）、bsdutils（`script`）、tar、gzip、mawk、findutils |
-| apt（`--no-install-recommends`） | `ca-certificates curl git libatomic1 openssh-client python3 unzip` | git 带 perl。`curl`（level 3，owner 2026-12-04）：终端与 agent 的 shell 里发 HTTP 请求用，链接 OpenSSL 的 `libcurl4t64`（git 用的是另一份 `libcurl3t64-gnutls`）。`libatomic1`：用户经 mise 装的 Node 26 及以后版本链接 `libatomic.so.1`，ubuntu:24.04 默认没有（dev.26 ENV 路发现）。用到其余包的代码见下表 |
+| apt（`--no-install-recommends`） | `build-essential ca-certificates curl git libatomic1 openssh-client python3 unzip` | `build-essential`（level 4，owner 2026-12-05）：gcc、g++（13）、make、libc6-dev 与 dpkg-dev，项目的检查或原生模块要编译 C/C++ 时用（项目的 doctor 要 gcc、make；带 C 扩展的 pip 包、cgo、Rust 的链接器 `cc`），不装它的 recommends。git 带 perl。`curl`（level 3，owner 2026-12-04）：终端与 agent 的 shell 里发 HTTP 请求用，链接 OpenSSL 的 `libcurl4t64`（git 用的是另一份 `libcurl3t64-gnutls`）。`libatomic1`：用户经 mise 装的 Node 26 及以后版本链接 `libatomic.so.1`，ubuntu:24.04 默认没有（dev.26 ENV 路发现）。用到其余包的代码见下表 |
 | 私有 Node 24.22.2 | `/opt/polyforge/node` | nodejs.org 官方 tarball，sha256 钉住。删 `include/`、`share/`、corepack（也就没有 yarn）、CHANGELOG/README，留 LICENSE 和完整 npm。`/usr/local/bin/{node,npm,npx}` 是指向它的 root 符号链接 |
 | npm 全局配置 | `/opt/polyforge/node/etc/npmrc` = `prefix=${HOME}/.local` | npm 读 `$PREFIX/etc/npmrc`，PREFIX 是私有 Node 目录，不再是 `/usr/local` |
 | mise 2026.12.0 | `/usr/local/bin/mise` | 官方 `linux-<arch>-musl` 单文件，sha256 钉住，构建时 strip（182→138 MiB）。`/usr/local/lib/mise/.disable-self-update` 让 `mise self-update` 直接拒绝：mise 只随新 B 更新 |
 | govulncheck v1.10.0 | `/usr/local/bin/govulncheck` | 依赖审计门的 Go 扫描器（`docs/contributing.md`「Dependency-audit gate」）。一次性阶段用钉住的 Go（官方 tarball，sha256 钉住）`go install golang.org/x/vuln/cmd/govulncheck@v1.10.0`（`CGO_ENABLED=0 -trimpath -ldflags=-s -w`；模块经 proxy.golang.org 下载、go 命令按 sum.golang.org 校验），只拷二进制（amd64 10.4 MB），B 里没有 Go。审计门还要 `go` 命令，项目经 mise 装 |
 | 用户 | `node` 1000:1000，shell `/bin/bash`，passwd 家目录 = `HOME` | 与 `node:24.22.2-bookworm-slim` + dev.25 运行时镜像相同。Ubuntu 自带的 uid 1000 `ubuntu` 用户和 `/home/ubuntu` 已删除 |
 | 目录 | `/var/lib/polyforge/station`（0700）、`HOME`（0700）、`/workspace`（0750），均属 node | 同现在 |
-| label | `ai.silgrid.polyforge.base=1`、`…base.level=3`、`…base.node`、`…base.mise`、`…base.govulncheck` | level 对应 Bundle 清单的 `requires.base`（O4，M = 1；dev.27 = 2：构建时 `apt-get upgrade` 带上 updates/security 源；dev.29 = 3：加 curl 与 govulncheck；Bundle 仍声明 `requires.base` 1） |
+| label | `ai.silgrid.polyforge.base=1`、`…base.level=4`、`…base.node`、`…base.mise`、`…base.govulncheck` | level 对应 Bundle 清单的 `requires.base`（O4，M = 1；dev.27 = 2：构建时 `apt-get upgrade` 带上 updates/security 源；dev.29 = 3：加 curl 与 govulncheck；dev.31 = 4：加 build-essential；Bundle 仍声明 `requires.base` 1） |
 
 ### 环境变量
 
@@ -68,6 +68,7 @@ workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           
 | `git`、`ssh` | `service/github.ts:273`；git over ssh |
 | `tar`（+gzip） | `service/github.ts:469`（gh 安装） |
 | `du` | `launcher/supervise.mjs:429` |
+| `gcc`、`g++`、`cc`、`c++`、`make` | 产品自己不用；给终端、agent 与工单步骤里的项目用（level 4） |
 | `awk`、`getent`、`find`、`chown` | `kiri/enter-station.sh:88-107` |
 | `/bin/sh` | `service/pi-extensions/bg-tasks/supervisor.ts:100` |
 
@@ -82,6 +83,7 @@ workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           
 - npm：版本、真实路径到 `/` 的每一级都是 root 所有且不可被组和他人写（与 `harnesses.ts:266-275` 同一规则）、全局前缀 = `$HOME/.local`；
 - python3 是 3.12，`-I -S` 下导入 worker 和 helper 用到的全部标准库模块（含 ctypes、pty、zipfile、termios、selectors）；
 - git、ssh、unzip、curl、flock、setpriv、script 等命令存在；`curl --version` 支持 https；CA 证书包存在；`libatomic.so.1` 存在；
+- gcc、g++、cc、c++、make 存在；在临时目录里由 make 用 `cc` 和 `c++` 各编译、链接一个 C 和一个 C++ 程序并运行（不留文件）；
 - mise：root 所有 0755、`--version` = 钉住的版本、self-update 已禁用；
 - govulncheck：root 所有 0755、`-version` 报 `Scanner: govulncheck@<钉住的版本>`（断网时不报数据库日期，不算失败）；PATH 上没有 `go`、`gofmt`，没有 `/usr/local/go`；
 - root 下：setuid/setgid 文件正好是 ubuntu:24.04 自带的 12 个加 openssh-client 的 `ssh-keysign`、`ssh-agent`（与现在的镜像相同，多一个就失败）；`/tmp`、`/var/tmp` 之外没有全局可写的文件或目录。
@@ -96,6 +98,8 @@ npm、mise 和 govulncheck 在自检里用临时 HOME、临时 TMPDIR 运行，�
 2. 一条 `RUN --network=none` 自检（只建 `/usr/local/bin/pf` 链接，40 字节）：`channel.json` 的 `keyId`（默认 dev key）、没有 pf 与种子、`bundle.mjs self-check`（stage0 2、seed null）等，清单见 `../README.md`。B 已经保证的（flock/setpriv/ssh、npm 前缀 `/opt/polyforge/node/etc/npmrc`、HOME 与 PATH）不再重复。
 
 `ENV` 只加 `NODE_ENV=production`、`XDG_CONFIG_HOME`、`POLYFORGE_DATA_DIR`；`USER node`、`ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]`、`CMD ["/opt/polyforge/bootstrap/boot-station.sh"]`。不设 `WORKDIR`。label 全部继承自 B（`ai.silgrid.polyforge.base=1`、`…base.level/node/mise`），另加 `org.opencontainers.image.revision`。
+
+level 4（dev.31 BASEDEV 实测，amd64，对照 dev.30 主机镜像里的 L3）：apt 层由 131.3 MB 增到 377.6 MB（+246.2 MB），`zstd -19` 由 29.3 MB 增到 96.4 MB（+67.1 MB）；`build-essential` 带进 49 个包，安装大小 240.3 MiB，最大的是 gcc-13（61 MB）、g++-13（34 MB）、cpp-13（31 MB）、libstdc++-13-dev（22 MB）。arm64 未实测，同一组包，估计相近。
 
 level 3（dev.29 BASETOOLS 实测，amd64，同一天构建的 L2 对照）：B 的 `docker save` / `zstd -19` 由 473.5 / 117.6 MiB 增到 484.5 / 121.3 MiB（+11.1 / +3.7 MiB）：apt 层 +1.2 MB（curl 及其库），govulncheck 一层 10.4 MB。
 
