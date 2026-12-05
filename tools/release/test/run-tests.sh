@@ -746,9 +746,9 @@ ok 'android-smoke：主机用 station_argv 启动（station.mjs），不再起 s
   grep -q "subprocess.Popen(station_argv(self.a.station, state)," "$1" && ! grep -q "\"src.ts\")" "$1"' _ "$LIB/smoke/android-smoke.py"
 ok 'android-cdp.mjs 语法' node --check "$LIB/smoke/android-cdp.mjs"
 ok '指纹不算 SwiftPM 构建产物（.build、.swiftpm）' bash -c '[[ " ${0} " == *" .build "* && " ${0} " == *" .swiftpm "* ]]' "${PRUNE_NAMES[*]}"
-ok 'knobs.tsv 覆盖 V 当前产品源码里的全部测试开关（client、workstation、site、android、ios）' \
+ok 'knobs.tsv 覆盖 V 当前产品源码里的全部测试开关（client、workstation、site、android、ios、packages）' \
   python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" client="$APPS/client" workstation="$APPS/workstation" \
-  site="$APPS/site" android="$APPS/android" ios="$APPS/ios"
+  site="$APPS/site" android="$APPS/android" ios="$APPS/ios" packages="$REPO/packages"
 KT=$T/knobs
 mkdir -p "$KT/ws/service/test" "$KT/ws/boot"
 printf 'const a = process.env.PF_NEW_TEST_KNOB;\n' > "$KT/ws/service/x.ts"
@@ -854,10 +854,47 @@ ok 'android-smoke（dry-run）：本次 Bundle 的 station/web 组件、自己�
 KAD=$(env RELEASE_ARTIFACTS="$AA" DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/knob-audit.sh" 2>&1)
 ok 'knob-audit（dry-run）：清单扫冻结快照，镜像（inspect + 发布的 tar + Mac base）、安装包、start.mjs、JS 包、APK 都查' bash -c '
   for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/client workstation=/w/source/apps/workstation site=/w/source/apps/site" \
+    "packages=/w/source/packages" "/w/bundle/arm64/components/pf.zip" \
     "image-inspect --registry $2/knobs.tsv --label" "image-tar --registry $2/knobs.tsv --label Linux" "/w/host/polyforge-base-0.3.0-dev.26-amd64.tar.zst" \
     "Polyforge.app/Contents/Resources/kiri/base/base.tar.zst" "/w/knob-audit/installer/polyforge-host-installer/compose.linux.yaml" \
     "--own workstation/install-workstation.sh" "/w/knob-audit/mac/start.mjs" "/w/bundle/arm64/components/web.zip" "/w/mac-verify-asar/out" \
     "apk --registry $2/knobs.tsv $3/android/0.3.0-dev.26/"; do [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done' _ "$KAD" "$LIB" "$AA"
+# A real knob-audit run (bundle) on a frozen snapshot of its own: the TS pf's packages/ are product sources too, and the
+# Bundle's pf component (bin/pf, one node script without an extension) is shipped JS like web and station.
+KW=$T/knob-run
+mkdir -p "$KW/w/source/apps/workstation/kiri" "$KW/w/source/packages/pf-x/src" "$KW/w/source/packages/pf-x/test" \
+  "$KW/w/bundle/amd64/components" "$KW/zip/bin" "$KW/zip/web" "$KW/zip/station"
+cp "$APPS/workstation/kiri/enter-station.sh" "$APPS/workstation/kiri/boot-station.sh" "$KW/w/source/apps/workstation/kiri/"
+printf 'export const x = 1;\n' > "$KW/w/source/packages/pf-x/src/x.ts"
+printf 'const t = process.env.PF_PKG_ONLY_IN_TESTS_TEST;\n' > "$KW/w/source/packages/pf-x/test/x.test.ts"
+printf '<!doctype html>\n' > "$KW/zip/web/index.html"; printf 'export const s = 1;\n' > "$KW/zip/station/station.mjs"
+printf '#!/opt/polyforge/node/bin/node\nconsole.log(1);\n' > "$KW/zip/bin/pf"
+knob_zips() {   # the amd64 components pf.zip, web.zip, station.zip from $KW/zip
+  local c
+  for c in bin:pf web:web station:station; do
+    rm -f "$KW/w/bundle/amd64/components/${c#*:}.zip"
+    (cd "$KW/zip" && python3 -I -m zipfile -c "$KW/w/bundle/amd64/components/${c#*:}.zip" "${c%%:*}")
+  done
+}
+knob_run() {   # knob-audit.sh, a real bundle run on $KW/w: its output and exit code
+  env RELEASE_ARTIFACTS="$KW/artifacts" MODE=bundle VERSION=0.3.0-dev.30 TAG=dev30 PFX=pf286-dev30- W="$KW/w" L="$KW/l" \
+    bash "$LIB/steps/knob-audit.sh" 2>&1
+  echo "rc=$?"
+}
+knob_zips
+KR=$(knob_run)
+ok 'knob-audit（实跑，bundle）：干净的快照与 Bundle 通过，packages/ 与 pf 组件都查到' bash -c '
+  [[ $1 == *"rc=0" && $1 == *"PASS inventory"* && $1 == *"Bundle amd64 pf+web+station: 3 个脚本文件"* ]]' _ "$KR"
+printf 'export const k = process.env.PF_PKG_NEW_TEST_KNOB;\n' > "$KW/w/source/packages/pf-x/src/knob.ts"
+KR=$(knob_run)
+ok 'knob-audit（实跑）：packages/ 里读未登记的测试开关 → 失败并指名' bash -c '
+  [[ $1 != *"rc=0" && $1 == *"FAIL inventory: packages/pf-x/src/knob.ts 读未登记的测试开关 PF_PKG_NEW_TEST_KNOB"* ]]' _ "$KR"
+rm "$KW/w/source/packages/pf-x/src/knob.ts"
+printf '#!/opt/polyforge/node/bin/node\nconst k = process.env.PF_PF_NEW_TEST_KNOB;\n' > "$KW/zip/bin/pf"
+knob_zips
+KR=$(knob_run)
+ok 'knob-audit（实跑）：Bundle 的 bin/pf（无扩展名的 node 脚本）含未登记的测试开关名 → 失败并指名' bash -c '
+  [[ $1 != *"rc=0" && $1 == *"FAIL Bundle amd64 pf+web+station: bin/pf 含未登记的测试开关名 PF_PF_NEW_TEST_KNOB"* ]]' _ "$KR"
 
 # ---------------------------------------------------------------- RELFLOW, RELFLOW2: environment outside the kit
 # The kit lives in the monorepo (dev.29): no private key path, VM host or account, mirror, origin or local path of this
