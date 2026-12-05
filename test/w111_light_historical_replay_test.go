@@ -167,7 +167,7 @@ func w111lrReplayMods(t *testing.T, wt, base, root string, paths []string, mods 
 	for rel, body := range mods {
 		w25e2eWrite(t, wt, rel, body)
 	}
-	w25e2eCommit(t, wt, "w111 replay")
+	w25ioCommit(t, wt, "w111 replay")
 	dir := wt
 	if root != "" {
 		dir = filepath.Join(wt, filepath.FromSlash(root))
