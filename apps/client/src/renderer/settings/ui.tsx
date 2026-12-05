@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { createContext, useContext, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { Button } from '../ui/Button.tsx';
@@ -75,12 +75,26 @@ export function StatusBadge({ label, tone }: { label: ReactNode; tone?: BadgeTon
   return <span className="pf-settings-badge" data-tone={tone}>{label}</span>;
 }
 
-/** A page's (or an object's) title: its name, its state badge, one line under it at most, and its page-wide actions. */
+/**
+ * The title a phone's 设置 shows in its head for the page around (SettingsView): a PageHead of that title leaves its
+ * title out rather than say it twice. Undefined on a desktop.
+ */
+const frameTitle = createContext<string | undefined>(undefined);
+export const FrameTitle = ({ value, children }: { value?: string; children: ReactNode }) =>
+  <frameTitle.Provider value={value}>{children}</frameTitle.Provider>;
+
+/**
+ * A page's (or an object's) title: its name, its state badge, one line under it at most, and its page-wide actions. On
+ * a phone, a title its head already shows is left out (its badge, line and actions stay).
+ */
 export function PageHead({ title, badge, description, actions }: {
   title: string; badge?: { label: ReactNode; tone?: BadgeTone }; description?: string; actions?: ReactNode;
 }) {
+  const shown = useContext(frameTitle) !== title;
+  if (!shown && !badge && !description && !actions) return null;
   return <header className="pf-settings-page-head">
-    <div><h2 tabIndex={-1}>{title}{badge && <StatusBadge {...badge} />}</h2>{description && <p>{description}</p>}</div>
+    <div>{shown ? <h2 tabIndex={-1}>{title}{badge && <StatusBadge {...badge} />}</h2> : badge && <StatusBadge {...badge} />}
+      {description && <p>{description}</p>}</div>
     {actions && <div className="pf-settings-actions">{actions}</div>}
   </header>;
 }

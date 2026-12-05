@@ -54,7 +54,7 @@ import { WorkspaceShell } from './WorkspaceShell.tsx';
 import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
-import { phoneShell, useBackLayer } from './mobile-shell.ts';
+import { onPhone, phoneShell, useBackLayer } from './mobile-shell.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeChoiceUpdate, themeScheme, themeSwitch, toast, useDocumentTheme } from './ui/index.ts';
 import { BackIcon } from './ui/icons.tsx';
 import './pull-refresh.css';
@@ -809,7 +809,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   /**
    * Opens 设置 at `page` and where on it (settings/types.ts SettingsTarget: a host that refused its saved key is
    * `{ host, focus: 'key' }`, the rail's 「需要先更新镜像」 is 此主机 at `{ section: 'image' }`). Without a page, on the
-   * page shown last (S17, kept in the client state), else the first.
+   * page shown last (S17, kept in the client state), else the first; a phone on 设置's list.
    */
   function openSettings(page?: SettingsPage, target: SettingsTarget = {}) {
     if (phoneShell()) {
@@ -819,7 +819,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setDialog(undefined);
     if (stationMenu.current) stationMenu.current.open = false;
     setMobileNav(false);
-    setSettings({ ...target, page: page ?? settingsPageOf(clientStore.snapshot().settingsPage) ?? 'appearance' });
+    setSettings({ ...target, page: page ?? (onPhone() ? undefined : settingsPageOf(clientStore.snapshot().settingsPage) ?? 'appearance') });
   }
 
   function closeMobileNav() {
