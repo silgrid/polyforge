@@ -200,7 +200,9 @@ record exactly what ran.
    `details.baseline` naming the commit, the setup and the runs it judged on): that one is
    not this change's, and the close hands off `done` citing the result file, its `details.selected`
    status `pre_existing` the shared validator's green-equivalent evidence —
-   fix the change and re-run it, a full-tier fallback being the owner's to settle, a residual the
+   fix the change and re-run it, a full-tier fallback being the owner's to settle (a repo whose
+   conf pins `stack=none` is no fallback: its conf's own commands are its whole selection, run
+   and judged like a light one), a residual the
    owner accepted keeping its record in the result file, cited in the hand-off — and a green
    or pre-existing result's `details.selected` merges into the change analysis's `selected`, keyed by
    the repo, verbatim. Once the close's scoped selection has run, a step that changes no code does not re-run it — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a step that does change code re-runs the selection only on the new tree, and on a host close the roots it did not touch are reused by `--reuse` (a boxed close consumes none). A red the scoped selection reports is reported from the result file's own baseline record (`details.baseline` and its `reds[]` classification); never reproduce it by hand on the base worktree. Then the step's close runs the facts lines review judges with, the same

@@ -170,7 +170,10 @@ the serial plan), each group's own commands in the plan's order.
 develop lane's build close runs the same light selection before its
 hand-off (`fast_checks.py --close-scoped`): the existing tests the engine
 selects run there, not first at verification, and a full-tier fallback
-records `incomplete` and is the owner's to settle. A lane's
+records `incomplete` and is the owner's to settle — a repository whose
+conf pins `stack=none` excepted: it declares no analyzer, so the conf's
+own commands are its whole selection and the close runs and judges them
+like a light one. A lane's
 verification step runs the tier it declares (`with: { tier: light }`, else
 `full`); a work item chooses no tier (workflow contract 1). The
 scope comes from the engine `workflows/_shared/scripts/verify-scope` (with

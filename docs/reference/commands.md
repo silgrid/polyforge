@@ -1932,7 +1932,9 @@ full reference.
   answers with the full tier, or a selected command that cannot run,
   records `incomplete` with the reason kept and exits non-zero, claiming
   nothing (the full bar stays `verification`'s; the owner decides a
-  full-tier fallback). The result's `details.selected` is the change
+  full-tier fallback) — except a root or nested root whose conf pins
+  `stack=none` with no fallback diagnostic: its full answer is its
+  declared bar, run and recorded like a light selection. The result's `details.selected` is the change
   analysis's machine selection record — the repo's head, tree, base and
   default branch, the engine invocations, the conf's identity, the
   selection's paths and suites, every command with its evidence (or its

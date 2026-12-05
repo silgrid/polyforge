@@ -145,7 +145,7 @@ container the close cannot build, start or keep is the run's error (exit 2, neve
 result (the engine answered full, or a selected command cannot run) never hands off `done` without the owner's ruling — with one exception — a
 `pass`-verdict result whose selection status is `pre_existing` (every entry of its `reds[]` pre-existing on the `details.baseline` the run names): not
 this change's, handed off `done` citing the result file, the shared validator's green-equivalent evidence. Any other red or `incomplete`: fix the
-change and re-run it — a real environment blocker is `blocked`, a full-tier fallback is the owner's to settle (`pf step ask`), a residual keeping its
+change and re-run it — a real environment blocker is `blocked`, a full-tier fallback is the owner's to settle (`pf step ask`; a `stack=none` pin is no fallback — the conf's own commands are its whole selection, run and judged like a light one), a residual keeping its
 record in the result file, cited in the hand-off. Merge each touched repo's `details.selected` of its green or pre-existing result into the change
 analysis's `selected` (below), keyed by the repo, verbatim. Once the close's scoped selection has run, a step that changes no code does not re-run it
 — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a
