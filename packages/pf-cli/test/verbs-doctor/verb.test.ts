@@ -42,6 +42,7 @@ test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   const ws = m.ws.polyforge!;
   writeFileSync(m.cfgPath, `\n[memory_policy."${ws}".default]\nrecord = ["r"]\n\n[step_tiers]\ndefault = ["pi:prov/model-a"]\n`, { flag: 'a' });
   writeFileSync(join(ws, '.polyforge.yaml'), 'steps:\n  polyforge:\n    default: { models: [pi:prov/model-a] }\n');
+  writeFileSync(join(m.home, '.gitconfig'), '[user]\n\tname = Station\n\temail = station@example.com\n');
   const r = await doctorJSON(m.env);
   for (const c of r.doc.checks) {
     if (c.name === 'disk watermark' && c.status === 'warn' && c.detail.includes('above the 70% watermark')) continue; // the host's own filesystem
@@ -154,7 +155,7 @@ test('TestDoctorUnloadableConfigDoesNotFakeGreen', T, async () => {
     assert.deepEqual([x.status, x.detail], ['skip', 'config-dependent check not run: the config could not be loaded']);
     skips++;
   }
-  assert.equal(skips, 24, 'every rung of the ladder reports its skip');
+  assert.equal(skips, 25, 'every rung of the ladder reports its skip');
   assert.equal(r.doc.cells, undefined, 'no Cell is probed without a config');
 });
 

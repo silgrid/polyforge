@@ -4,6 +4,7 @@ import { chmod, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { compareVersions } from '@polyforge/shared';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import type { RemoteOrigin } from './origins.ts';
@@ -12,7 +13,7 @@ import {
   cleanOutput, defaultInstallTimeouts, installedVersion, installTailscale, latestRelease, minimumTailscaleVersion, pkgsRequest,
   pruneVersions, readSmallFile, reapInstallLeftovers, tailscaleBinary, tailscalePaths, validVersion, writeCurrent,
 } from './tailscale-install.ts';
-import { compareVersions, fail, messageOf, passEnv, proxyKeys, reapRecorded, runFile, runLong as runGroup, seconds, StepFailure } from './tool-install.ts';
+import { fail, messageOf, passEnv, proxyKeys, reapRecorded, runFile, runLong as runGroup, seconds, StepFailure } from './tool-install.ts';
 import type { Long } from './tool-install.ts';
 import { askSupervisor, bundleBootstrap, bundleSupervised, hostRoute } from './supervisor.ts';
 import type { InstallTimeouts, TailscaleRelease } from './tailscale-install.ts';
