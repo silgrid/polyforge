@@ -170,7 +170,7 @@ export const claudeCommandExclusions: ReadonlyMap<string, string> = new Map([
   ['usage', 'its output is hidden bookkeeping; the session\'s usage statistics answer it'],
   ['list-agents', 'its output is hidden bookkeeping; the session\'s sub-agent cards answer it'],
   // These change state the host does not track, so its history and options would no longer match Claude's.
-  ['clear', 'clears Claude\'s context inside the process: the history, 「从此处编辑」 and forks would no longer match it'],
+  ['clear', 'clears Claude\'s context in its own session: the history, 「从此处编辑」 and forks would no longer match it'],
   ['rename', 'renames Claude\'s own title: the session\'s name would no longer match it'],
   ['model', 'bypasses the guarded model change (set_harness_options) and the picker\'s state'],
   ['effort', 'bypasses the guarded Effort change (set_harness_options) and the picker\'s state'],
