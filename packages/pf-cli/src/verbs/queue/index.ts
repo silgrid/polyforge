@@ -27,7 +27,7 @@ import {
 import { markNeedsInteraction, MemoryPage, QueueDoc, QueueSummaryDoc, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
 
 // the ops (F1 calls queue, recall and readMemory directly)
-export { cancel, memoryRedact, queue, queueItems, readMemory, recall, remember } from './ops.ts';
+export { cancel, memoryRedact, MINE_VALUES, queue, queueItems, readMemory, recall, remember } from './ops.ts';
 export type { QueueInput, RecallInput, RememberInput } from './ops.ts';
 export { markNeedsInteraction, renderMemoryPage, renderWITable, type WIView } from './render.ts';
 // the shared pieces the ops' callers render and check with (one copy: src/shared)
@@ -62,7 +62,7 @@ const cliFacts = (cli: CliContext): FactsReader => () => readHostFacts(cli);
 // ---------------------------------------------------------------------------
 
 const queueVerb: Verb = {
-  usage: 'pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary]\n' +
+  usage: 'pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--mine M] [--limit N] [--summary]\n' +
     'pf queue --project P [<filters>] [--limit N] [--summary] --after <cursor>\n' +
     'pf queue --readable [<filters>] [--limit N] [--summary] [--after <cursor>]\n' +
     'pf queue --ready [--project P]\n\n' +
@@ -73,6 +73,14 @@ const queueVerb: Verb = {
     '(?bundle=L, ?attr=<path>:<value>; each --attr is split at its first\n' +
     '\'=\', the rest is the value verbatim, aihub checks the path), e.g.\n' +
     'pf queue --bundle <lane> --attr x.y=z.\n\n' +
+    '--mine any|reported|assigned|ran lists only your own work items (the\n' +
+    'user of the AIHub key): reported = you filed it, assigned = assigned to\n' +
+    'you (a claim assigns the claiming machine\'s operator), ran = its session\n' +
+    'is on a machine you operate (so running or paused), any = one of those.\n' +
+    'AIHub filters (?mine=) and echoes the value; an AIHub that predates the\n' +
+    'filter ignores it and answers every work item, so an answer without the\n' +
+    'echo is refused (exit 1), never shown. It is one of the filters\n' +
+    '(<filters>) and cannot be combined with --ready.\n\n' +
     '--summary reads aihub\'s summary list (GET /api/v1/work-items/summary):\n' +
     'the same rows and table without the ticket bodies — no content,\n' +
     'attrs, labels or comments; each row\'s content_facts keep the marks.\n' +
@@ -98,6 +106,8 @@ const queueVerb: Verb = {
     fs.string('bundle', '', 'filter: the lane (bundle) name, passed to aihub as ?bundle= (list mode only)');
     fs.var(new StringList(), 'attr', 'filter <path>=<value>: the attr at the dot path is that string, passed to aihub as ' +
       '?attr=<path>:<value> (repeatable, all must hold; split at the first \'=\'; list mode only)');
+    fs.string('mine', '', 'filter: only your own work items — any|reported|assigned|ran, passed to aihub as ?mine= ' +
+      '(list mode only; an AIHub whose answer does not echo it is refused)');
     fs.int('limit', 0, 'cap the list at N items (1..200; default list mode only — ' +
       'cannot be combined with --ready; omitted = the server\'s default cap)');
     fs.bool('summary', false, 'list the summary rows only — no content, attrs, labels or comments ' +
@@ -111,6 +121,7 @@ const queueVerb: Verb = {
     const input: QueueInput = {
       project, readable: bool(fs, 'readable'), ready: bool(fs, 'ready'), summary: bool(fs, 'summary'), status: str(fs, 'status'), bundle: str(fs, 'bundle'),
       attrs: (fs.lookup('attr')!.value as StringList).items, limit: fs.changed('limit') ? int(fs, 'limit') : undefined, after: str(fs, 'after'),
+      mine: fs.changed('mine') ? str(fs, 'mine') : undefined,
     };
     // local checks ahead of any config resolution or wire call
     queueFilter(input);

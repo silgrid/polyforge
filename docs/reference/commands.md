@@ -365,12 +365,15 @@ summary list, `GET /api/v1/work-items/summary`, in place of `GET
 /api/v1/work-items`: the same filters (`--status`, `--bundle`, `--attr`,
 `--limit`), read gate, order and limit, each row cut to the fields a list
 shows — `id`, `slug`, `seq`, `project`, `goal`, `status`, `priority`,
-`parent_id`, `bundle_name`, `created_at`, `updated_at`, `closed_at`, and
-when present `session_fingerprint`, `landing_lock` and `waiting_for` —
-plus `content_facts` `{acceptance, analysis, analysis_unconfirmed}`, what
+`parent_id`, `reporter`, `assignee`, `bundle_name`, `created_at`,
+`updated_at`, `closed_at`, and when present `session_fingerprint`,
+`session_machine`, `session_started_at`, `landing_lock` and `waiting_for`
+— plus `content_facts` `{acceptance, analysis, analysis_unconfirmed}`, what
 the omitted content carries, and `child_count`, how many work items name
-the row their parent (any status; a row with children is an epic). No `content`, `attrs`, `labels`, `comments`,
-`reporter`, `assignee` or `repo_inventory` is sent. The human table is the
+the row their parent (any status; a row with children is an epic). No `content`, `attrs`, `labels`, `comments`
+or `repo_inventory` is sent. (`reporter`, `assignee`, `session_machine`
+and `session_started_at` come from a dev.31 AIHub on; an older one leaves
+them out.) The human table is the
 plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败)
 read off `content_facts`; `--json` with `--project` is the server's raw
 page, `{items, total, next_cursor}`, without it the merged document whose
@@ -429,6 +432,32 @@ a directory several Cells map it reads one AIHub, so the Cell is named
 with `--profile` (else `DAEMON-400`). Inside a workflow step or a task
 agent it is refused `DAEMON-403` like every data-plane verb, and the
 station's `/aihub` proxy refuses a step or task token.
+
+## `pf queue --mine` — only my work items
+
+`pf queue … --mine any|reported|assigned|ran` (polyforge#286 dev.31)
+sends `?mine=<value>` with the list query, in every list form —
+`--project P`, `--readable`, and the merged mapping (each project's query
+carries it) — beside `--status`, `--bundle`, `--attr`, `--limit`,
+`--summary` and `--after` as above. AIHub keeps the work items of the
+key's user: `reported` — they filed it (`reporter`); `assigned` — it is
+assigned to them (`assignee`; a claim assigns the claiming machine's
+operator); `ran` — its current session is on a machine they operate (a
+session's machine is cleared when it ends, so only running or paused work
+items); `any` — one of the three. The condition holds together with the
+read gate and the other filters. The answer echoes the value it applied,
+`{items, total, next_cursor, mine}` (`--json` shows it as is). An AIHub
+before dev.31 ignores the unknown parameter and answers every work item
+without `mine`; the verb then fails, exit 1, nothing on stdout — `queue
+--mine: this AIHub does not filter the list by owner (its answer does not
+echo mine=<value>: the AIHub predates the filter) — upgrade the AIHub, or
+list without --mine` — and never shows that list as the caller's. Another
+value, an empty one, or `--ready` beside it is refused before anything is
+sent (`queue: --mine must be any, reported, assigned or ran (got "x")`,
+`queue: --mine cannot be combined with --ready …`); `--mine` without a
+value is a flag error (exit 2). Inside a workflow step or a task agent it
+is refused `DAEMON-403` like every data-plane verb. The host page's AIHub
+dashboard reads 只看我的 this way (`--mine any`).
 
 Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a client
 whose `Accept-Encoding` takes gzip (`Vary: Accept-Encoding` on each); pf's

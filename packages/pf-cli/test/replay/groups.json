@@ -27,6 +27,9 @@
  "d30_queue_readable": [
   "TestD30QueueReadable"
  ],
+ "d31_queue_mine": [
+  "TestD31QueueMine"
+ ],
  "daemon": [
   "TestAnswerRelaysTheWords",
   "TestDaemonClientAnswerRoundtrip",

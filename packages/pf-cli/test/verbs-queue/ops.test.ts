@@ -120,6 +120,51 @@ test('queueItems: every mapped project, a deactivated one skipped, rows marked t
   assert.equal(items[0]!.analysis_missing, false);
 });
 
+// --mine (polyforge#286 dev.31): AIHub filters the list by the key's user and echoes the value it applied
+const minePage = (mine: string | null) => page.slice(0, -1) + (mine === null ? '' : `,"mine":"${mine}"`) + '}';
+
+test('queue --mine: each of any, reported, assigned and ran goes to AIHub as ?mine=, the echoed page byte for byte', { timeout: 10_000 }, async () => {
+  for (const mine of ['any', 'reported', 'assigned', 'ran']) {
+    const one = `GET /api/v1/work-items/summary?limit=25&mine=${mine}&project=p&status=queued`;
+    const all = `GET /api/v1/work-items?after=c1&bundle=develop&mine=${mine}`;
+    const { ctx, hubSeen } = fakeCtx({ [one]: { body: minePage(mine) }, [all]: { body: minePage(mine) } });
+    assert.equal((await queue(ctx, { project: 'p', summary: true, status: 'queued', limit: 25, mine }))?.toString(), minePage(mine), mine);
+    assert.equal((await queue(ctx, { readable: true, bundle: 'develop', after: 'c1', mine }))?.toString(), minePage(mine), mine);
+    assert.deepEqual(hubSeen, [one, all], mine);
+  }
+});
+
+test('queue --mine: an answer that does not echo it (an AIHub before the filter) or echoes another value is refused, never returned', { timeout: 10_000 }, async () => {
+  const { ctx, hubSeen } = fakeCtx({
+    'GET /api/v1/work-items/summary?mine=any': { body: minePage(null) },
+    'GET /api/v1/work-items?mine=ran&project=p': { body: minePage('any') },
+  });
+  await assert.rejects(queue(ctx, { readable: true, summary: true, mine: 'any' }),
+    /^Error: queue --mine: this AIHub does not filter the list by owner \(its answer does not echo mine=any: the AIHub predates the filter\) — upgrade the AIHub, or list without --mine$/);
+  await assert.rejects(queue(ctx, { project: 'p', mine: 'ran' }), /^Error: queue --mine: this AIHub does not filter the list by owner \(its answer does not echo mine=ran:/);
+  assert.deepEqual(hubSeen, ['GET /api/v1/work-items/summary?mine=any', 'GET /api/v1/work-items?mine=ran&project=p']);
+});
+
+test('queue --mine: a value outside the four, or beside --ready, is refused before anything is sent', { timeout: 10_000 }, async () => {
+  const { ctx, hubSeen } = fakeCtx({});
+  await assert.rejects(queue(ctx, { readable: true, mine: 'everyone' }), /^Error: queue: --mine must be any, reported, assigned or ran \(got "everyone"\)$/);
+  await assert.rejects(queue(ctx, { readable: true, mine: '' }), /^Error: queue: --mine must be any, reported, assigned or ran \(got ""\)$/);
+  await assert.rejects(queue(ctx, { project: 'p', ready: true, mine: 'any' }),
+    /^Error: queue: --mine cannot be combined with --ready \(it filters the default list mode only\)$/);
+  assert.deepEqual(hubSeen, []);
+});
+
+test('queueItems --mine: every mapped project\'s query carries it; a project whose answer does not echo it fails the read naming it', { timeout: 10_000 }, async () => {
+  const mapping = planOf({ '/ws/a': ['p', 'q'] });
+  const { ctx, hubSeen } = fakeCtx({
+    'GET /api/v1/work-items?mine=assigned&project=p': { body: minePage('assigned') },
+    'GET /api/v1/work-items?mine=assigned&project=q': { body: minePage(null) },
+  });
+  const facts = async () => ({ reachable: false, workflowsDir: '' });
+  await assert.rejects(queueItems(ctx, mapping, { mine: 'assigned' }, facts), /^WrappedError: queue: project q: queue --mine: this AIHub does not filter the list by owner/);
+  assert.deepEqual(hubSeen.filter((k) => k.includes('/work-items')), ['GET /api/v1/work-items?mine=assigned&project=p', 'GET /api/v1/work-items?mine=assigned&project=q']);
+});
+
 test('recall: the Cell AIHub for a session, the station task face for a task, the writer filter proven', { timeout: 10_000 }, async () => {
   const hit = '{"items":[{"id":"mem_1","type":"fact.note","writer_kind":"session"}],"total":1}';
   const s = fakeCtx({ 'GET /api/v1/memories/search?excerpt=120&limit=20&project=p&q=needle': { body: hit } });
