@@ -7,14 +7,22 @@ import assert from 'node:assert/strict';
 import { TokenRegistry, type Claims } from '@polyforge/pf-engine/token';
 import { asPfError } from '@polyforge/pf-core/errors';
 import { agentRefusal, guardRefusal, identify, stepOriginRefusal, taskOriginRefusal } from '../../src/guard/index.ts';
-import { STATION_ROUTES, type Identity, type StationRoute } from '../../src/routes/index.ts';
+import { STATION_ROUTES } from '../../src/engine/station.ts';
+import { Router, answerJSON, type Identity, type StationRoute } from '../../src/routes/index.ts';
 
 const disp: Claims = { cell: 'default', wi: 'wi_a', step: 's1', round: 1, spawnN: 1, kind: 'step' };
 const task: Claims = { cell: 'default', wi: 'wi_t', step: 'task_7', round: 0, spawnN: 1, kind: 'task' };
 const T = { timeout: 5_000 };
 
+/** The station's rows as its Router serves them (userOnly included). */
+const ROWS: readonly StationRoute[] = (() => {
+  const r = new Router({ cells: { resolve: (profile) => ({ profile }) } });
+  for (const row of STATION_ROUTES) r.registerRoute(row.method, row.path, row.scope, async () => answerJSON(200, '{}'));
+  return r.routes();
+})();
+
 function hostRow(method: string, path: string): StationRoute {
-  const r = STATION_ROUTES.find((x) => x.scope === 'host' && x.method === method && x.path === path);
+  const r = ROWS.find((x) => x.scope === 'host' && x.method === method && x.path === path);
   assert.ok(r, `host row ${method} ${path}`);
   return r;
 }
@@ -134,13 +142,13 @@ test('the Host routes a step or task agent never reaches, read or write (agentRe
   const reg = new TokenRegistry();
   const step = 'Bearer ' + reg.mint(disp);
   const tk = 'Bearer ' + reg.mint(task);
-  const userOnly = STATION_ROUTES.filter((r) => r.scope === 'host' && r.userOnly);
+  const userOnly = ROWS.filter((r) => r.scope === 'host' && r.userOnly);
   assert.deepEqual(
     userOnly.map((r) => `${r.method} ${r.path}`).sort(),
     [' /aihub/{path...}', 'GET /profiles', 'POST /config/reload', 'POST /ops/config', 'POST /ops/drain', 'POST /profiles', 'POST /profiles/{profile}/verify-key'],
   );
-  assert.deepEqual(STATION_ROUTES.filter((r) => r.scope === 'host' && !r.userOnly).map((r) => `${r.method} ${r.path}`), ['GET /status']);
-  assert.equal(STATION_ROUTES.some((r) => r.scope === 'cell' && r.userOnly), false);
+  assert.deepEqual(ROWS.filter((r) => r.scope === 'host' && !r.userOnly).map((r) => `${r.method} ${r.path}`), ['GET /status']);
+  assert.equal(ROWS.some((r) => r.scope === 'cell' && r.userOnly), false);
   assert.equal(
     decide(reg, 'GET', '/profiles', step, hostRow('GET', '/profiles')),
     'GET /profiles refused: the caller (step s1, spawn 1) belongs to the step process tree of work item wi_a — this route serves a human session only',
