@@ -268,9 +268,10 @@ try {
     await page.screenshot({ path: join(shots, 'jobs-unconfigured.png') });
     await jobs.getByRole('button', { name: '打开 设置 → AIHub', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    const aihubTab = settings.getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name: 'AIHub', exact: true });
+    // dev.30 (SETFRAME): one grouped navigation; the button lands on AIHub › 连接, the page shown is aria-current.
+    const aihubTab = settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true });
     await aihubTab.waitFor();
-    assert.equal(await aihubTab.getAttribute('aria-pressed'), 'true');
+    assert.equal(await aihubTab.getAttribute('aria-current'), 'page');
     // Settings → Harness: Pi installed on dev.22, its extensions not checked yet (no native Pi session ran), the npm
     // registry npmmirror, no 「检查安装状态」 on a ready harness.
     await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
