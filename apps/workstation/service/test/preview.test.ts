@@ -309,6 +309,9 @@ test('a streamed answer arrives as it is written; a dev server that hangs up is 
   const gone = await get(`/preview/${dev}/hangup`);
   assert.equal(gone.status, 502);
   assert.match(gone.text, new RegExp(`连不上端口 ${dev} 上的服务`));
+  // With a body on its way too: the browser still gets the page, not a dropped connection.
+  const posted = await send(port, 'POST', `/preview/${dev}/hangup`, { host, cookie, origin: primary, 'content-type': 'text/plain' }, 'x'.repeat(64 * 1024));
+  assert.equal(posted.status, 502);
 });
 
 test('a dev server listening on ::1 only is reached there', T, async t => {
