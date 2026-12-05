@@ -25,8 +25,7 @@ import { WrappedError } from '../errors/index.ts';
 import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny } from './go/text.ts';
 import { isNotExist, readFileError } from './go/oserr.ts';
 import { parseSectionHeader, parseTableHeader, stripTOMLComment, arrayClosed, isBareName, StepTiersSection } from './toml.ts';
-import { normalizeSummarizeModels } from './tables.ts';
-import { parseModelList } from './yamledit.ts';
+import { normalizeCandidateList } from './tables.ts';
 import { parseConfigKey, type ConfigKey } from './keys.ts';
 import { DefaultKey, defaultMemoryPolicy, type PolicyEntry } from './memorypolicy.ts';
 import { mappingWriteConflict, parseConfigText, projectTakenError, validateConfigForDaemon, type Config } from './load.ts';
@@ -274,10 +273,6 @@ export class ConfigLines {
     this.remove(h, end);
   }
 
-  private findSummarizeHeader(): number {
-    return this.findTableHeader((kind) => kind === 'summarize');
-  }
-
   private findPolicyHeader(path: string, entry: string): number {
     return this.findTableHeader((kind, p, e) => kind === 'policy' && p === path && e === entry);
   }
@@ -306,14 +301,6 @@ export class ConfigLines {
     this.unsetTableKey(this.findStepTiersHeader(), tier);
   }
 
-  setSummarize(name: string, value: string): void {
-    this.setTableKey(this.findSummarizeHeader(), summarizeHeader, name, value);
-  }
-
-  unsetSummarize(name: string): void {
-    this.unsetTableKey(this.findSummarizeHeader(), name);
-  }
-
   setPolicyList(path: string, entry: string, list: string, items: readonly string[]): void {
     this.setTableKey(this.findPolicyHeader(path, entry), policyHeader(path, entry), list, '[' + quoteList(items) + ']');
   }
@@ -323,7 +310,6 @@ export class ConfigLines {
   }
 }
 
-const summarizeHeader = '[summarize]';
 const stepTiersHeader = '[' + StepTiersSection + ']';
 
 /** `["a", "b"]`'s inner body, every item strconv.Quote'd. */
@@ -428,8 +414,6 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
   if (args.length !== 1) throw new Error(`config set ${k.raw}: expected exactly one value`);
   const val = args[0]!;
   switch (k.kind) {
-    case 'summarize':
-      return { value: summarizeTOMLValue(k.name, val), items: [] };
     case 'step_tiers': {
       const r0 = unmarshalStringList(val);
       if (!r0.ok) {
@@ -437,7 +421,7 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
       }
       const items = r0.items ?? [];
       if (items.length === 0) throw new Error(`config set ${k.raw}: name at least one candidate, or unset the tier`);
-      const r = normalizeSummarizeModels(items);
+      const r = normalizeCandidateList(items);
       if (!r.ok) throw new Error(`config set ${k.raw}: ${r.reason}`);
       return { value: '[' + quoteCandidateList(k.raw, r.value) + ']', items: [] };
     }
@@ -472,20 +456,6 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
   return { value: val, items: [] };
 }
 
-/** summarizeTOMLValue: models a quoted array, language quoted (trimmed, one line), interval_sec bare. */
-export function summarizeTOMLValue(key: string, raw: string): string {
-  switch (key) {
-    case 'summarize.models':
-      return '[' + quoteList(parseModelList(raw)) + ']';
-    case 'summarize.language':
-      if (containsAny(raw, '\r\n')) throw new Error('summarize.language: must be a single line');
-      return goQuote(trimSpace(raw));
-    case 'summarize.interval_sec':
-      return trimSpace(raw);
-  }
-  throw new Error(`config: unknown key ${goQuote(key)}`);
-}
-
 /** One `pf config set|unset` of a cli.toml key, as a pure text edit. */
 export interface ConfigEdit {
   op: 'set' | 'unset';
@@ -514,7 +484,6 @@ export function planConfigEdit(e: ConfigEdit): { key: ConfigKey; apply: (text: s
         switch (k.kind) {
           case 'workspace': c.unsetWorkspace(k.name); break;
           case 'daemon': c.unsetDaemon(k.name); break;
-          case 'summarize': c.unsetSummarize(k.name.slice('summarize.'.length)); break;
           case 'model': c.unsetModel(k.name.slice('model.'.length)); break;
           case 'step_tiers': c.unsetStepTiers(k.name); break;
           case 'policy': c.unsetPolicyList(ws, k.name, k.list); break;
@@ -533,7 +502,6 @@ export function planConfigEdit(e: ConfigEdit): { key: ConfigKey; apply: (text: s
       switch (k.kind) {
         case 'workspace': c.setWorkspace(k.name, items); break;
         case 'daemon': c.setDaemon(k.name, value); break;
-        case 'summarize': c.setSummarize(k.name.slice('summarize.'.length), value); break;
         case 'model': c.setModel(k.name.slice('model.'.length), value); break;
         case 'step_tiers': c.setStepTiers(k.name, value); break;
         case 'policy': c.setPolicyList(ws, k.name, k.list, items); break;

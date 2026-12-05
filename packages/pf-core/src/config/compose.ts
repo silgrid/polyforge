@@ -26,8 +26,6 @@
 // Go → TS: a Go map is a Map, a Go nil map/slice that differs from an empty
 // one is null; Go's (value, error) returns throw the error; the catalog
 // (map[string][]string, nil = none) is a ReadonlyMap or null.
-// SummarizeSettings, DefaultSummarizeLanguage and the summarize interval
-// constants of compose.go live in memorypolicy.ts.
 
 import type { ParamOverride, StepOverride, StepOverrides } from '../capsule/overrides.ts';
 import { asLoadError, type Lane, type LaneSet, type Step } from '../workflow/index.ts';

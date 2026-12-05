@@ -179,7 +179,6 @@ export class CellEngine implements Cell {
     const ns = (ms: number): bigint => BigInt(Math.round(ms * 1e6));
     const live = new LiveState(cfg.mapping, cfg.claudeBin, ns(cfg.supervision.stepTimeoutMs), ns(cfg.supervision.stallWindowMs));
     const f = cfg.startupFile;
-    live.setSummarize(f.summarize);
     live.setAgentLanguage(f.daemon.agentLanguage);
     live.setTransientErrorPatterns(f.daemon.transientErrorPatterns);
     live.setModelErrorPatterns(f.daemon.modelErrorPatterns);

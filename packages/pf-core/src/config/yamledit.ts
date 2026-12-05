@@ -119,8 +119,7 @@ export function stepLeafValue(key: string, leaf: string, raw: string): string {
 
 /**
  * stepValue renders the yaml text of one step-key value: a models list
- * (the summarize.models parser: a JSON/flow list or a comma list) as a
- * quoted flow list.
+ * (a JSON/flow list or a comma list) as a quoted flow list.
  */
 export function stepValue(raw: string): string {
   return quotedList(parseModelList(raw));

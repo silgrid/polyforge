@@ -101,7 +101,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
 
   let cfg: Config = {
     server: defaultServer, apiKey: '', daemonSocket: defaultDaemonSocket(), userID: '', mapping: Plan.empty(), claudeBin: '',
-    daemon: zeroDaemonSettings(), summarize: null, memoryPolicy: null, modelSource: '', stepTiers: null,
+    daemon: zeroDaemonSettings(), memoryPolicy: null, modelSource: '', stepTiers: null,
   };
   if (!cmd.noConfigLoad) {
     try {

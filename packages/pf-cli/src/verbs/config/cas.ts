@@ -12,7 +12,7 @@
 import { ERROR_CODES, GoRawJSON, GoTyped, marshal, go } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import { configKeyDefs, gotext, parseConfigText, parseConfigTOML, type Config } from '@polyforge/pf-core/config';
-import { daemonValue, memoryPolicyList, PolicyListEntry, summarizeValueOf } from './view.ts';
+import { daemonValue, memoryPolicyList, PolicyListEntry } from './view.ts';
 import { sha256Hex } from './common.ts';
 
 /** A set/unset write's precondition (Go configExpectation without the state half). */
@@ -144,7 +144,6 @@ export function configSnapshotValues(text: string, exists: boolean): Map<string,
     if (val === '' && !seen.has(key)) continue;
     out.set(key, val);
   }
-  for (const key of configKeyDefs.filter((d) => d.kind === 'summarize').map((d) => d.name)) out.set(key, summarizeValueOf(cfg.summarize, key).value);
   out.set('memory_policy', memoryPolicyList(cfg));
   return out;
 }

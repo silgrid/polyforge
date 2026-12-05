@@ -2344,3 +2344,17 @@ engine's restart reconciliation then treats them like a crash. Rolling
 back to dev.28 needs no step of its own: no SQL changed, so the built-in
 AIHub keeps its data, and dev.28 reads the state dev.29 wrote; a token
 means nothing to dev.28 and none is on disk.
+
+## v0.3.0, a `[summarize]` table is read as nothing (polyforge#286, dev.30)
+
+The summarize lane went in dev.29; dev.30 also stops reading its
+`cli.toml` table. A file that still carries `[summarize]` loads as before
+— now whatever its rows say — and nothing uses it; `pf config set|unset
+summarize.*` refuses the key as unknown and `pf config list` no longer
+shows the three keys. Nothing rewrites your file.
+
+Rolling back to dev.29: dev.29 validates the table and refuses a file
+whose `[summarize]` rows it rejects (no `models`, an unprefixed candidate,
+an `interval_sec` outside 10–3600, an unknown key). A table written by
+dev.28 or dev.29 passes; if you edited one by hand since, fix or delete it
+before the rollback.

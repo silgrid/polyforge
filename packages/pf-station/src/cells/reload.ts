@@ -22,7 +22,6 @@ import {
   configKeys,
   gotext,
   hostOnly,
-  summarizeLane,
   validateConfigForDaemon,
   type Config,
 } from '@polyforge/pf-core/config';
@@ -268,11 +267,6 @@ function applyLive(core: CellCore, key: string, cfg: Config): void {
     case 'slow_model_p90_latency':
       live.setSlowModelP90Latency(d.slowModelP90Latency);
       return;
-    case 'summarize.models':
-    case 'summarize.language':
-    case 'summarize.interval_sec':
-      live.setSummarize(cfg.summarize); // the table is one value
-      return;
     case 'max_concurrent_jobs': {
       let n = d.maxConcurrentJobs;
       if (n <= 0) n = DefaultMaxConcurrentJobs;
@@ -482,12 +476,6 @@ export function configValueChanged(next: Config, baseline: Config, key: string):
       return a.slowModelMedianLatency !== b.slowModelMedianLatency;
     case 'slow_model_p90_latency':
       return a.slowModelP90Latency !== b.slowModelP90Latency;
-    case 'summarize.models':
-      return !deepEqual(summarizeLane(next.summarize).models, summarizeLane(baseline.summarize).models);
-    case 'summarize.language':
-      return summarizeLane(next.summarize).language !== summarizeLane(baseline.summarize).language;
-    case 'summarize.interval_sec':
-      return summarizeLane(next.summarize).intervalSec !== summarizeLane(baseline.summarize).intervalSec;
   }
   return false;
 }

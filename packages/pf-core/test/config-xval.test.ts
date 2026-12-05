@@ -155,7 +155,6 @@ function dumpConfig(c: Config): Record<string, unknown> {
       transient_error_patterns: qs(d.transientErrorPatterns), model_error_patterns: qs(d.modelErrorPatterns),
       slow_model_median_latency: String(d.slowModelMedianLatency), slow_model_p90_latency: String(d.slowModelP90Latency),
     },
-    summarize: c.summarize === null ? null : { models: qs(c.summarize.models), language: q(c.summarize.language), interval_sec: String(c.summarize.intervalSec) },
     memory_policy: mp,
     step_tiers: c.stepTiers === null ? null : Object.fromEntries([...c.stepTiers].map(([t, l]) => [q(t), qs(l)])),
   };
@@ -178,6 +177,13 @@ function tsAnswer(fn: () => Answer): Answer {
     if (err instanceof ApiError) a.code = q(err.code);
     return a;
   }
+}
+
+/** A Go answer without its config dumps' `summarize` members (always null here; the TS config carries no [summarize], dev.30 D4). */
+function noSummarize<V>(v: V): V {
+  if (Array.isArray(v)) return v.map(noSummarize) as V;
+  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'summarize').map(([k, x]) => [k, noSummarize(x)])) as V;
+  return v;
 }
 
 /** The Host set at path as the tool's hostset op answered it. */
@@ -316,7 +322,7 @@ test('write: `pf cell add` and `pf init`\'s memory_policy block are the TS rende
     writeFileSync(join(cfgDir, name), encodeGoString(expand(f.text)));
     chmodSync(join(cfgDir, name), parseInt(f.mode, 8));
   }
-  assert.deepEqual(norm(dumpHostSet(join(cfgDir, 'cli.toml'))), table.cells.hostset);
+  assert.deepEqual(norm(dumpHostSet(join(cfgDir, 'cli.toml'))), noSummarize(table.cells.hostset));
 });
 
 test('host sets: named Cells isolated, conflicts and symlinked workspaces judged as Go judged them', T, () => {
@@ -327,7 +333,7 @@ test('host sets: named Cells isolated, conflicts and symlinked workspaces judged
   const hs = table.host_sets;
   for (const [n, body] of Object.entries(hs.files)) writeFileSync(join(dir, n), expand(body), { mode: 0o600 });
   mkdirSync(join(dir, 'cli-dir.toml'));
-  assert.deepEqual(norm(dumpHostSet(join(dir, 'cli.toml'))), hs.hostset);
+  assert.deepEqual(norm(dumpHostSet(join(dir, 'cli.toml'))), noSummarize(hs.hostset));
   assert.deepEqual(norm({ ok: true, files: discover(dir).map((f) => ({ profile: q(f.profile), path: q(f.path), name_err: q(f.nameErr) })) }), hs.discover);
   // validation of every file
   for (const v of hs.validate) {

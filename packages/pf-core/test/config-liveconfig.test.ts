@@ -7,7 +7,7 @@ import { tempDir } from './config-helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DefaultKey, DefaultSummarizeIntervalSec, DefaultSummarizeLanguage, LiveState, Plan, defaultMemoryPolicy, memoryPolicyFor,
+  DefaultKey, LiveState, Plan, defaultMemoryPolicy, memoryPolicyFor,
   type PolicyEntry,
 } from '../src/config/index.ts';
 
@@ -30,16 +30,8 @@ test('TestStateDefaultsAndSwaps', () => {
   assert.ok(new LiveState(null, '', 0n, 0n).getMapping().isEmpty());
 });
 
-test('TestSummarizeAndPolicyCopies', () => {
+test('TestPolicyCopies', () => {
   const s = new LiveState(null, '', 0n, 0n);
-  assert.deepEqual(s.getSummarize(), { models: null, language: DefaultSummarizeLanguage, intervalSec: DefaultSummarizeIntervalSec });
-  const input = { models: ['pi:a'], language: 'English', intervalSec: 30 };
-  s.setSummarize(input);
-  input.models[0] = 'pi:mutated';
-  const got = s.getSummarize();
-  assert.deepEqual(got, { models: ['pi:a'], language: 'English', intervalSec: 30 });
-  got.models![0] = 'pi:mutated';
-  assert.equal(s.getSummarize().models![0], 'pi:a');
   s.setMemoryPolicy(new Map([['/ws', new Map([['default', { record: ['r'], skip: null }]])]]));
   const mp = s.memoryPolicyOf('/ws')!;
   mp.get('default')!.record![0] = 'mutated';

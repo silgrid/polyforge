@@ -2004,8 +2004,7 @@ write); dev.29 dropped `workspace` (TS-SPLIT §9.1 K-2: `pf workflows --cwd`
 is the read of a workspace's chains), `reload` (M5) and `migrate`
 (cut-list D6), each now an unknown subcommand. A key is a flat name
 (`server`, `claude_bin`, …), a `[daemon]` key (`max_concurrent_jobs`, …), a
-`[summarize]` key (`summarize.models|language|interval_sec` — flat and
-machine-level, refusing `--workspace`/`--cwd`), a step_tiers catalog tier
+step_tiers catalog tier
 (`step_tiers.<tier> '<JSON list of <harness>:<model>[:<effort>] candidates>'`
 — flat, machine-level and Host-only: `--host` or the default Cell writes
 it, a named Cell's scope refuses it), a memory_policy list
@@ -2023,7 +2022,7 @@ and it serves every Cell's reads. A
 `set` that maps a project another section of the Cell already maps is
 refused `project "<p>" is already mapped to workspace <dir> in this Cell`,
 nothing written: moving a project is two writes, unmap then map.
-`pf config list` is the one read face of the summarize keys, the
+`pf config list` is the one read face of the
 per-path memory_policy blocks and the `[step_tiers]` catalog; `get` refuses
 them pointing at it. Writes preserve every
 other byte, are crash-atomic, keep the mode (a new file is `0600`) and
@@ -2053,7 +2052,7 @@ edit, say) is refused `DAEMON-409` and applies nothing:
 
 The running station applies live keys on the write (`max_concurrent_jobs`,
 `cell_max_concurrent_jobs`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`,
-`ask_auto_reply_enabled`, `ask_auto_reply_timeout`, `summarize.*`,
+`ask_auto_reply_enabled`, `ask_auto_reply_timeout`,
 the `[step_tiers]` catalog — reported `applied` as one `[step_tiers]`
 outcome; the Host's reload swaps the live snapshot every dispatch's
 composition reads, so the next dispatch takes it, polyforge#286), takes the
@@ -2491,8 +2490,7 @@ none on its `default` row wherever the workspace yaml names no list of
 its own (polyforge#286; the precedence: config.md's `steps:` section),
 the daemon reading the live snapshot at every dispatch — doctor's `step
 tiers catalog` row warns when a user-written candidate (a workspace yaml
-`steps.*.models` or `tiers.*.models` list, or the `[summarize]` models)
-sits outside it — while a pi candidate's admission stays the Cell's
+`steps.*.models` or `tiers.*.models` list) sits outside it — while a pi candidate's admission stays the Cell's
 `step-agent/models.json` hard check (`pf override --models` answers
 `DAEMON-400` for a model it does not declare, catalog or no catalog;
 claude candidates are not file-checked).
