@@ -1,0 +1,929 @@
+{
+ "comment": "YAML texts the Go pf (gopkg.in/yaml.v3 v3.0.1, yaml.Unmarshal into interface{}) refuses and npm yaml 2.9.1 alone (core schema, merge keys) accepts: the compat-exp corpus of polyforge#286 dev.30 (3,533 texts: hand vectors, mutations, the repository, frozen tables), recomputed by its own rules. test/yaml-compose.test.ts requires each to stay refused, so a text pf validates and writes is one dev.29 reads (in = base64 bytes; go = the Go refusal).",
+ "samples": [
+  {
+   "src": "vec-hand",
+   "name": "whitespace-lines",
+   "in": "IAoJCiAgCg==",
+   "go": "yaml: line 2: found character that cannot start any token"
+  },
+  {
+   "src": "vec-hand",
+   "name": "alias-recursive",
+   "in": "JmEgWyphXQ==",
+   "go": "yaml: anchor 'a' value contains itself"
+  },
+  {
+   "src": "vec-hand",
+   "name": "alias-recursive-map",
+   "in": "JmEge3g6ICphfQ==",
+   "go": "yaml: anchor 'a' value contains itself"
+  },
+  {
+   "src": "vec-hand",
+   "name": "anchor-bad-char",
+   "in": "YTogJnhAIDEK",
+   "go": "yaml: found character that cannot start any token"
+  },
+  {
+   "src": "vec-hand",
+   "name": "merge-seq-key-struct",
+   "in": "PDw6IHthOiAxfQpbeF06IHkK",
+   "go": "yaml: invalid map key: []interface {}{\"x\"}"
+  },
+  {
+   "src": "vec-hand",
+   "name": "merge-seq-key-in-merged",
+   "in": "PDw6IHtbeF06IDF9CmE6IDIK",
+   "go": "yaml: unmarshal errors:"
+  },
+  {
+   "src": "vec-hand",
+   "name": "merge-dup",
+   "in": "bToKICA8PDoge3g6IDF9CiAgPDw6IHt5OiAyfQo=",
+   "go": "yaml: unmarshal errors:"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-int-abc",
+   "in": "YTogISFpbnQgYWJjCg==",
+   "go": "yaml: cannot decode !!str `abc` as a !!int"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-int-float",
+   "in": "YTogISFpbnQgMS41Cg==",
+   "go": "yaml: cannot decode !!float `1.5` as a !!int"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-bool",
+   "in": "YTogISFib29sIHRydWUKYjogISFib29sIHllcwo=",
+   "go": "yaml: cannot decode !!str `yes` as a !!bool"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-float-uint",
+   "in": "YTogISFmbG9hdCAxODQ0Njc0NDA3MzcwOTU1MTYxNQo=",
+   "go": "yaml: cannot decode !!int `18446744073709551615` as a !!float"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-float-abc",
+   "in": "YTogISFmbG9hdCBhYmMK",
+   "go": "yaml: cannot decode !!str `abc` as a !!float"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-null-x",
+   "in": "YTogISFudWxsIHgK",
+   "go": "yaml: cannot decode !!str `x` as a !!null"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-binary-invalid",
+   "in": "YTogISFiaW5hcnkgbm90IGJhc2U2NCEK",
+   "go": "yaml: !!binary value contains invalid base64 data"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-binary-nopad",
+   "in": "YTogISFiaW5hcnkgYUdWc2JHOAo=",
+   "go": "yaml: !!binary value contains invalid base64 data"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-verbatim-empty",
+   "in": "YTogITw+IHYK",
+   "go": "yaml: did not find expected tag URI"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-dup-directive",
+   "in": "JVRBRyAhZSEgdGFnOmE6CiVUQUcgIWUhIHRhZzpiOgotLS0KYTogMQo=",
+   "go": "yaml: line 1: found duplicate %TAG directive"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-uri-escape-ff",
+   "in": "YTogIWZvbyVGRiB4Cg==",
+   "go": "yaml: found an incorrect leading UTF-8 octet"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-uri-escape-trailing",
+   "in": "YTogIWZvbyVDMyU0MSB4Cg==",
+   "go": "yaml: found an incorrect trailing UTF-8 octet"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-handle-directive-bad",
+   "in": "JVRBRyBlISB0YWc6YToKLS0tCmE6IDEK",
+   "go": "yaml: did not find expected '!'"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-handle-directive-bad2",
+   "in": "JVRBRyAhZSB0YWc6YToKLS0tCmE6IDEK",
+   "go": "yaml: did not find expected '!'"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-bool-maybe",
+   "in": "YTogISFib29sIHkK",
+   "go": "yaml: cannot decode !!str `y` as a !!bool"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tag-key",
+   "in": "ISFpbnQgMTogYQohIXN0ciAxOiBiCg==",
+   "go": "yaml: unmarshal errors:"
+  },
+  {
+   "src": "vec-hand",
+   "name": "null !!null x",
+   "in": "YTogISFudWxsIHgK",
+   "go": "yaml: cannot decode !!str `x` as a !!null"
+  },
+  {
+   "src": "vec-hand",
+   "name": "block-tab-after-indent",
+   "in": "YTogfAogIAl4Cg==",
+   "go": "yaml: line 2: found a tab character where an indentation space is expected"
+  },
+  {
+   "src": "vec-hand",
+   "name": "dq-surrogate",
+   "in": "YTogIlx1ZDgwMCIK",
+   "go": "yaml: found invalid Unicode character escape code"
+  },
+  {
+   "src": "vec-hand",
+   "name": "dq-surrogate-hi",
+   "in": "YTogIlx1REZGRiIK",
+   "go": "yaml: found invalid Unicode character escape code"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-map-empty-key",
+   "in": "ezogMX0=",
+   "go": "yaml: did not find expected node content"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-seq-pair-empty",
+   "in": "WzogYl0=",
+   "go": "yaml: did not find expected node content"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-key",
+   "in": "WzEsIDJdOiBhCg==",
+   "go": "yaml: invalid map key: []interface {}{1, 2}"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-key-map",
+   "in": "e2E6IDF9OiBiCg==",
+   "go": "yaml: invalid map key: map[string]interface {}{\"a\":1}"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-complex-key",
+   "in": "PyBbYSwgYl0KOiBjCg==",
+   "go": "yaml: invalid map key: []interface {}{\"a\", \"b\"}"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-complex-key-map",
+   "in": "PyB7YTogMX0KOiBiCg==",
+   "go": "yaml: invalid map key: map[string]interface {}{\"a\":1}"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-invalid-map-key",
+   "in": "e1sxLDJdOiB4fQ==",
+   "go": "yaml: invalid map key: []interface {}{1, 2}"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-invalid-map-key-map",
+   "in": "e3thOiAxfTogeH0=",
+   "go": "yaml: invalid map key: map[string]interface {}{\"a\":1}"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-invalid-map-key-mixed",
+   "in": "e3sxOiBhLCBiOiBjfTogZH0=",
+   "go": "yaml: invalid map key: map[interface {}]interface {}{\"b\":\"c\", 1:\"a\"}"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-invalid-key-time",
+   "in": "e1syMDAxLTEyLTE0LCB+LCAxLjUsIHRydWUsIDE4NDQ2NzQ0MDczNzA5NTUxNjE1XTogeH0=",
+   "go": "yaml: invalid map key: []interface {}{time.Date(2001, time.December, 14, 0, 0, 0, 0, time.UTC), interface {}(nil), 1.5, true, 0xffffffffffffffff}"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-key-long-line",
+   "in": "e2EKOiAxfQ==",
+   "go": "yaml: line 1: did not find expected ',' or '}'"
+  },
+  {
+   "src": "vec-hand",
+   "name": "flow-tag-only",
+   "in": "WyEhc3RyXQ==",
+   "go": "yaml: line 1: did not find expected ',' or ']'"
+  },
+  {
+   "src": "vec-hand",
+   "name": "block-explicit-key-seq",
+   "in": "PyAtIGEKICAtIGIKOiBjCg==",
+   "go": "yaml: invalid map key: []interface {}{\"a\", \"b\"}"
+  },
+  {
+   "src": "vec-hand",
+   "name": "block-explicit-only-value",
+   "in": "OiBhCg==",
+   "go": "yaml: did not find expected key"
+  },
+  {
+   "src": "vec-hand",
+   "name": "block-simple-key-flow-long",
+   "in": "e2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2trOiB2fQ==",
+   "go": "yaml: did not find expected ',' or '}'"
+  },
+  {
+   "src": "vec-hand",
+   "name": "block-tab-after-dash",
+   "in": "LQlhCg==",
+   "go": "yaml: found character that cannot start any token"
+  },
+  {
+   "src": "vec-hand",
+   "name": "doc-end-only",
+   "in": "Li4uCg==",
+   "go": "yaml: did not find expected node content"
+  },
+  {
+   "src": "vec-hand",
+   "name": "doc-end-then-content",
+   "in": "Li4uCmEK",
+   "go": "yaml: did not find expected node content"
+  },
+  {
+   "src": "vec-hand",
+   "name": "yaml-1.2",
+   "in": "JVlBTUwgMS4yCi0tLQphOiAxCg==",
+   "go": "yaml: found incompatible YAML document"
+  },
+  {
+   "src": "vec-hand",
+   "name": "yaml-1.3",
+   "in": "JVlBTUwgMS4zCi0tLQphOiAxCg==",
+   "go": "yaml: found incompatible YAML document"
+  },
+  {
+   "src": "vec-hand",
+   "name": "yaml-2.0",
+   "in": "JVlBTUwgMi4wCi0tLQphOiAxCg==",
+   "go": "yaml: found incompatible YAML document"
+  },
+  {
+   "src": "vec-hand",
+   "name": "yaml-dup",
+   "in": "JVlBTUwgMS4xCiVZQU1MIDEuMQotLS0KYTogMQo=",
+   "go": "yaml: line 1: found duplicate %YAML directive"
+  },
+  {
+   "src": "vec-hand",
+   "name": "yaml-long-number",
+   "in": "JVlBTUwgMTIzLjEKLS0tCmE6IDEK",
+   "go": "yaml: found extremely long version number"
+  },
+  {
+   "src": "vec-hand",
+   "name": "yaml-long-minor",
+   "in": "JVlBTUwgMS4xMjMKLS0tCmE6IDEK",
+   "go": "yaml: found extremely long version number"
+  },
+  {
+   "src": "vec-hand",
+   "name": "directive-unknown",
+   "in": "JUZPTyBiYXIKLS0tCmE6IDEK",
+   "go": "yaml: found unknown directive name"
+  },
+  {
+   "src": "vec-hand",
+   "name": "directive-percent-alone",
+   "in": "JQotLS0KYTogMQo=",
+   "go": "yaml: could not find expected directive name"
+  },
+  {
+   "src": "vec-hand",
+   "name": "directive-bad-name-char",
+   "in": "JVlBIU1MIDEuMQotLS0K",
+   "go": "yaml: found unexpected non-alphabetical character"
+  },
+  {
+   "src": "vec-hand",
+   "name": "yaml-09",
+   "in": "JVlBTUwgMDkuMQotLS0K",
+   "go": "yaml: found incompatible YAML document"
+  },
+  {
+   "src": "vec-hand",
+   "name": "cr-in-scalar",
+   "in": "YTogeA15Cg==",
+   "go": "yaml: line 2: could not find expected ':'"
+  },
+  {
+   "src": "vec-hand",
+   "name": "utf16le-nobom",
+   "in": "YQA6ACAAMQAKAA==",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "utf16le-odd",
+   "in": "//5hADoAIAAxAAoAeA==",
+   "go": "yaml: incomplete UTF-16 character"
+  },
+  {
+   "src": "vec-hand",
+   "name": "utf16be-odd",
+   "in": "/v8AYQA6ACAAMQAKeA==",
+   "go": "yaml: incomplete UTF-16 character"
+  },
+  {
+   "src": "vec-hand",
+   "name": "utf16le-lone-low",
+   "in": "//5hADoAIAAA3AoA",
+   "go": "yaml: unexpected low surrogate area"
+  },
+  {
+   "src": "vec-hand",
+   "name": "utf16le-lone-high",
+   "in": "//5hADoAIAAA2HgACgA=",
+   "go": "yaml: expected low surrogate area"
+  },
+  {
+   "src": "vec-hand",
+   "name": "utf16be-lone-high-eof",
+   "in": "/v8AYQA6ACDYAA==",
+   "go": "yaml: incomplete UTF-16 surrogate pair"
+  },
+  {
+   "src": "vec-hand",
+   "name": "utf16le-control",
+   "in": "//5hADoAIAABAAoA",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "utf16le-1byte",
+   "in": "/w==",
+   "go": "yaml: invalid leading UTF-8 octet"
+  },
+  {
+   "src": "vec-hand",
+   "name": "utf16le-pair-split",
+   "in": "//5hADoAIAA92AA=",
+   "go": "yaml: incomplete UTF-16 surrogate pair"
+  },
+  {
+   "src": "vec-hand",
+   "name": "invalid-leading-ff",
+   "in": "YTog/wo=",
+   "go": "yaml: invalid leading UTF-8 octet"
+  },
+  {
+   "src": "vec-hand",
+   "name": "invalid-leading-80",
+   "in": "YToggAo=",
+   "go": "yaml: invalid leading UTF-8 octet"
+  },
+  {
+   "src": "vec-hand",
+   "name": "invalid-truncated-eof",
+   "in": "YTog4oI=",
+   "go": "yaml: incomplete UTF-8 octet sequence"
+  },
+  {
+   "src": "vec-hand",
+   "name": "invalid-truncated-mid",
+   "in": "YTog4oJ4Cg==",
+   "go": "yaml: invalid trailing UTF-8 octet"
+  },
+  {
+   "src": "vec-hand",
+   "name": "invalid-overlong",
+   "in": "YTogwIAK",
+   "go": "yaml: invalid length of a UTF-8 sequence"
+  },
+  {
+   "src": "vec-hand",
+   "name": "invalid-overlong3",
+   "in": "YTog4ICvCg==",
+   "go": "yaml: invalid length of a UTF-8 sequence"
+  },
+  {
+   "src": "vec-hand",
+   "name": "invalid-surrogate",
+   "in": "YTog7aCACg==",
+   "go": "yaml: invalid Unicode character"
+  },
+  {
+   "src": "vec-hand",
+   "name": "invalid-above-max",
+   "in": "YTog9JCAgAo=",
+   "go": "yaml: invalid Unicode character"
+  },
+  {
+   "src": "vec-hand",
+   "name": "invalid-f8",
+   "in": "YTog+IiAgIAK",
+   "go": "yaml: invalid leading UTF-8 octet"
+  },
+  {
+   "src": "vec-hand",
+   "name": "control-01",
+   "in": "YTogAQo=",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "control-7f",
+   "in": "YTogfwo=",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "control-1b",
+   "in": "YTogGwo=",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "control-c1",
+   "in": "YTogwoAK",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "control-fffe",
+   "in": "YTog77++Cg==",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "control-ffff",
+   "in": "YTog77+/Cg==",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "nul",
+   "in": "YTogYgBjCg==",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "nul-start",
+   "in": "AA==",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "nul-after-doc",
+   "in": "YTogMQoAYjogMgo=",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-hand",
+   "name": "tab-only",
+   "in": "CQ==",
+   "go": "yaml: found character that cannot start any token"
+  },
+  {
+   "src": "vec-hand",
+   "name": "boundary-invalid-same-chunk",
+   "in": "YTogMQotLS0KYjog/wo=",
+   "go": "yaml: invalid leading UTF-8 octet"
+  },
+  {
+   "src": "vec-hand",
+   "name": "boundary-invalid-far",
+   "in": "YTogMQotLS0KIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKIyBwYWQKYjog/wo=",
+   "go": "yaml: invalid leading UTF-8 octet"
+  },
+  {
+   "src": "vec-hand",
+   "name": "boundary-straddle-truncated",
+   "in": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4OiDigg==",
+   "go": "yaml: incomplete UTF-8 octet sequence"
+  },
+  {
+   "src": "vec-hand",
+   "name": "doc-anchor-alias-self",
+   "in": "LS0tICZ4CmE6ICp4Cg==",
+   "go": "yaml: anchor 'x' value contains itself"
+  },
+  {
+   "src": "vec-hand",
+   "name": "empty-key-block",
+   "in": "OiB2Cg==",
+   "go": "yaml: did not find expected key"
+  },
+  {
+   "src": "vec-hand",
+   "name": "emoji-anchor",
+   "in": "YTogJvCfmIAgMQo=",
+   "go": "yaml: did not find expected alphabetic or numeric character"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-6",
+   "in": "//5hAAAgAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAOkA6QDpAA==",
+   "go": "yaml: incomplete UTF-16 character"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-7",
+   "in": "MTogYQo6IGIK",
+   "go": "yaml: line 1: did not find expected key"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-13",
+   "in": "YTolIKB4Cg==",
+   "go": "yaml: invalid leading UTF-8 octet"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-14",
+   "in": "Wz8JXQ==",
+   "go": "yaml: line 1: did not find expected ',' or ']'"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-34",
+   "in": "JVRBRyAhZSEgdGFnOmE6CiVUQUcgIWUhIHRhZzpiOgotLS0KICBhIjogMQo=",
+   "go": "yaml: line 1: found duplicate %TAG directive"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-45",
+   "in": "JVkhTUwgMS4xCi0tLQo=",
+   "go": "yaml: found unexpected non-alphabetical character"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-52",
+   "in": "OgpiOgpjOiAxCg==",
+   "go": "yaml: did not find expected key"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-53",
+   "in": "IGE6ICEhbnVsbCB4Jwo=",
+   "go": "yaml: cannot decode !!str `x'` as a !!null"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-113",
+   "in": "eyZhIDotIDF9",
+   "go": "yaml: did not find expected node content"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-122",
+   "in": "IyDkuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuK3kuOS4reS4reS4reS4reS4reS4reS4reS4reS4reS4rQ==",
+   "go": "yaml: invalid trailing UTF-8 octet"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-174",
+   "in": "YSABCic=",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-196",
+   "in": "YTogfAogIAl4CiAgfQl4Cg==",
+   "go": "yaml: line 2: found a tab character where an indentation space is expected"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-208",
+   "in": "CgolCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCg==",
+   "go": "yaml: line 3: could not find expected directive name"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-254",
+   "in": "YTogMQouLi4KJVl9TUwgMS4xCi0tLQoJYjogMgo=",
+   "go": "yaml: line 3: found unexpected non-alphabetical character"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-312",
+   "in": "JVlBTUwgMDkuMQolWUFNISAwOS4xCi0tLQo=",
+   "go": "yaml: line 2: found unexpected non-alphabetical character"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-465",
+   "in": "IDog4oI=",
+   "go": "yaml: incomplete UTF-8 octet sequence"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-580",
+   "in": "JSNZQU1MIDEuMQolWUFNTCAxLjEKLS0tCmE6IDEK",
+   "go": "yaml: could not find expected directive name"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-703",
+   "in": "YTogMQotLS0KLS0tCnzvu79iOiAyCg==",
+   "go": "yaml: line 4: did not find expected comment or line break"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-842",
+   "in": "ICBhOiD0kICACg==",
+   "go": "yaml: invalid Unicode character"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-865",
+   "in": "YTrAgAo=",
+   "go": "yaml: invalid length of a UTF-8 sequence"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-912",
+   "in": "YTogMQotLS0KJVlBTUwgMTIzLjEK",
+   "go": "yaml: line 3: found extremely long version number"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-975",
+   "in": "//5hADoAIAAA2HgACiw=",
+   "go": "yaml: expected low surrogate area"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1046",
+   "in": "JVlBTUwgMS4xMjMKJVlBTUwgMS4xMjMKLS0tCmE6IDEK",
+   "go": "yaml: found extremely long version number"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1099",
+   "in": "YTogISFmbG9hdCA6YmMK",
+   "go": "yaml: cannot decode !!str `:bc` as a !!float"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1143",
+   "in": "ICAgICAgIGE6ICEhZmxvYXQgMTg0NDY3NDQwNzM3MDk1NTE2MTUK",
+   "go": "yaml: cannot decode !!int `18446744073709551615` as a !!float"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1198",
+   "in": "//5hADp7ACAA3AoA",
+   "go": "yaml: unexpected low surrogate area"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1212",
+   "in": "YTogISFmbG9hdCAxODQ0Njc0NDA3MzcwOSw1CTE2MTUK",
+   "go": "yaml: cannot decode !!str `18446744073709,5\t1615` as a !!float"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1411",
+   "in": "CmE6ICEhaW50IGFiYwo=",
+   "go": "yaml: cannot decode !!str `abc` as a !!int"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1555",
+   "in": "ICBbMSwgMl06IGEK",
+   "go": "yaml: invalid map key: []interface {}{1, 2}"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1567",
+   "in": "IGE6ICEhZmxvYXQgYWJjCg==",
+   "go": "yaml: cannot decode !!str `abc` as a !!float"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1712",
+   "in": "IyBoCi0gYSAjIGwxCiMgZjEKLSBiICMgbDIKCSMgZjIK",
+   "go": "yaml: line 5: found character that cannot start any token"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1854",
+   "in": "OjogISFib29sIHkK",
+   "go": "yaml: cannot decode !!str `y` as a !!bool"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-1960",
+   "in": "YTogISFpbnQgMSU1Cg==",
+   "go": "yaml: cannot decode !!str `1%5` as a !!int"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-2046",
+   "in": "JVlBTUwgMS4xCi0tLSBhCi4uLgolWUEiTCAxLjEKLS0tIGIK",
+   "go": "yaml: line 4: found unexpected non-alphabetical character"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-2082",
+   "in": "LS0tICZ4CiAgYTogKngK",
+   "go": "yaml: anchor 'x' value contains itself"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-2445",
+   "in": "YTogb25lCgogIHR3bwoKCjogIHRocmVlCg==",
+   "go": "yaml: line 5: did not find expected key"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-2576",
+   "in": "YTogISFiaW5hcnkgbm90IGJhc2U2fCEK",
+   "go": "yaml: !!binary value contains invalid base64 data"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-2734",
+   "in": "ICBhOiAhIWZsb2F0IDE4NDQ2NzQ0MDczNzA5NTUxNjE1Cg==",
+   "go": "yaml: cannot decode !!int `18446744073709551615` as a !!float"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-2914",
+   "in": "YTogISFiaW5hcnkgYSNHVnNiRzg9Cg==",
+   "go": "yaml: !!binary value contains invalid base64 data"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-2937",
+   "in": "YTogMQotLS0KJVRBRyBlISB0YWc6YToK",
+   "go": "yaml: line 3: did not find expected '!'"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-3110",
+   "in": "ICAgIHtbMSwyXTogeH0=",
+   "go": "yaml: invalid map key: []interface {}{1, 2}"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-3812",
+   "in": "YTogISFpbnQgIjJdIgo=",
+   "go": "yaml: cannot decode !!str `2]` as a !!int"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-3965",
+   "in": "YTogISFiaW5hcnkgYUdWc2JAOD0K",
+   "go": "yaml: !!binary value contains invalid base64 data"
+  },
+  {
+   "src": "vec-mut",
+   "name": "mut-4439",
+   "in": "e1sxLDIJXTogeH0=",
+   "go": "yaml: invalid map key: []interface {}{1, 2}"
+  },
+  {
+   "src": "lanes-load-cases",
+   "name": "file/tag-int-bad:lane/workflow.yaml",
+   "in": "Y29udHJhY3Q6ICEhaW50IGFiYwpuYW1lOiBsYW5lCmRlc2NyaXB0aW9uOiBkCnN0ZXBzOgogIC0gaWQ6IHdvcmsK",
+   "go": "yaml: cannot decode !!str `abc` as a !!int"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[65]",
+   "in": "c3RlcHM6CiAgYWxwaGE6CiAgICBncmlsbDogeyBtb2RlbHM6IFthXSwgcGFyYW1zOiB7ICIiOiBlbXB0eSwgPyA6IG5vdmFsdWUsIFt4XTogc2Vxa2V5LCB7eTogen06IG1hcGtleSB9IH0K",
+   "go": "yaml: unmarshal errors:"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[107]",
+   "in": "c3RlcHM6CiAgcDoKICAgIHM6CiAgICAgIHBhcmFtczogeyAiXHUwMDg1IjogJmEwIHsgJ3RyYWlsICc6ICZhMSBbKmExLCsxMiwiYTogYiJdLCAndHJ1ZSc6ICJhICNiIiwgYSdiOiAnMScgfSAsIHggeTogJmEyIFtdIH0K",
+   "go": "yaml: anchor 'a1' value contains itself"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[160]",
+   "in": "c3RlcHM6CiAgcDogeyBzOiB7IPCfmIA6ICEhc3RyLCAtYTogWyAmYTAgw7w6w7YgXSwgY2xhdWRlOng6ICJcdTAwZTkiIH0sIHQ6IHsgbnVsbDogJ3RyYWlsICcsIlx1MDBlOSI6IFsgW10sICEhc3RyICJxIiwgISFpbnQgJzEnIF0gfSB9Cg==",
+   "go": "yaml: line 1: did not find expected ',' or '}'"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[180]",
+   "in": "c3RlcHM6CiAgcDoKICAgIHM6IHsgMS41OiAhYmFyLCB0cnVlOiBbICdhIGInICwgIm51bGwiICwgJmEwIHsgbm86IHBpOmEgLCBwYXJhbXM6IFsgImFcXGIiLGEjYiwqYTAgXSB9IF0sIC1hOiAqYTAgfQo=",
+   "go": "yaml: line 2: did not find expected ',' or '}'"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[184]",
+   "in": "c3RlcHM6CiAgcDogeyBzOiB7IGE6IFsgIlxuIiBdIH0sIHQ6IHsgJyN4JzogJmEwIFsgKmEwICwgWyBhICBiIF0gLCBbIC5pbmYgXSBdLGEjYjogKmEwLGEgIGI6ICFiYXIgfSB9Cg==",
+   "go": "yaml: anchor 'a0' value contains itself"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[223]",
+   "in": "c3RlcHM6CiAgcDogeyBzOiB7ICJcdUZGRkUiOiAmYTAgW3sgeCB5OiAqYTAgLCAiXFUwMDAxRjYwMCI6IGEJYiAsICdhImInOiAiYVxcYiIgfV0sIHNraXA6IHsgYSAgYjogInRyYWlsXG4iLG51bGw6IHsgbm86ICphMCxza2lwOiBbICZhMSDwn5iALCArMTIgXSzwn5iAOiBbYQliLCEhc3RyICJxIiwiI2MiXSB9IH0gfSwgdDoge30gfQo=",
+   "go": "yaml: anchor 'a0' value contains itself"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[248]",
+   "in": "c3RlcHM6CiAgcDoKICAgIHM6CiAgICAgIHBhcmFtczogeyB+OiBbXSAsICJsaW5lXHIiOiAmYTAgWyBbICcjeCcgLCBudWxsIF0sICZhMSAhIXN0ciwgKmExIF0gfQo=",
+   "go": "yaml: line 3: did not find expected ',' or ']'"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[290]",
+   "in": "c3RlcHM6CiAgcDoKICAgIHM6CiAgICAgIHBhcmFtczogeyA8PDogeyAnaXQnJ3MnOiBbIDIwMDEtMTItMTQgXSxhI2I6ICJhXG5iIiwnW3pdJzogeyBubzogW10gfSB9ICwgJ2EiYic6IFsgJmEwIFsgJ/CfmIAnICwgKmEwICwgJmExICJcVTAwMDFGNjAwIiBdIF0gLCAxOiAiMSIgfQo=",
+   "go": "yaml: anchor 'a0' value contains itself"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[304]",
+   "in": "c3RlcHM6CiAgcDogeyBzOiB7IG5vOiAhYmFyLCAndHJ1ZSc6IGEtYiB9LCB0OiB7fSB9Cg==",
+   "go": "yaml: line 1: did not find expected ',' or '}'"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[319]",
+   "in": "c3RlcHM6CiAgcDogeyBzOiB7ICJ4XHUwMDA3IjogeyB+OiBbICZhMCBbKmEwXSBdLCAncGk6YSc6ICphMCB9LCdhImInOiAqYTAgfSwgdDogeyB4Onk6ICEhYm9vbCB0cnVlICwgc2tpcDogISFzdHIgdHJ1ZSB9IH0K",
+   "go": "yaml: anchor 'a0' value contains itself"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[381]",
+   "in": "c3RlcHM6CiAgcDoKICAgIHM6IHsgbW9kZWxzOiB7IHNraXA6IFsgw7w6w7YgLCB7IGEgIGI6IG1vZGVscyB9ICwgeyBhI2I6ICZhMCAxLCAieFx1MDAwNyI6ICJ4XHUwMDA3IiwgLmluZjogJmExIHNraXAgfSBdIH0gLCAnJzogeyAnYSBiJzogWyAqYTAsMG83LCphMCBdLDE6ICZhMiBbISFzdHJdLH46ICZhMyBbIMOpIF0gfSAsICcxJzogJmE0ICd4LCB5JyB9Cg==",
+   "go": "yaml: line 2: did not find expected ',' or ']'"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[432]",
+   "in": "c3RlcHM6CiAgcDoKICAgIHM6IHsgMS41OiAmYTAgeyAxLjU6IHsgIiV4IjogJ2E6IGInLCI6IHgiOiB7fSxwaTphOiAiOiB4IiB9LCJ0cmFpbFxuIjogKmEwIH0gLCAidHJhaWxcblxuIjoge30gfQo=",
+   "go": "yaml: anchor 'a0' value contains itself"
+  },
+  {
+   "src": "polyforge-yaml-texts",
+   "name": "b2-yamledit.texts[462]",
+   "in": "c3RlcHM6CiAgcDoKICAgIHM6IHsgMS41OiAiIGxlYWQiICwgc2tpcDogJmEwIFsgWyBbKmEwXSAsICJsaW5lXHIiIF0gLCAiYSIgXSB9Cg==",
+   "go": "yaml: anchor 'a0' value contains itself"
+  },
+  {
+   "src": "adversarial",
+   "name": "complex-key",
+   "in": "PyBbYSwgYl0KOiAxCg==",
+   "go": "yaml: invalid map key: []interface {}{\"a\", \"b\"}"
+  },
+  {
+   "src": "adversarial",
+   "name": "bad-explicit-int",
+   "in": "YTogISFpbnQgeAo=",
+   "go": "yaml: cannot decode !!str `x` as a !!int"
+  },
+  {
+   "src": "adversarial",
+   "name": "directive-bad",
+   "in": "JVlBTUwgMi4wCi0tLQphOiAxCg==",
+   "go": "yaml: found incompatible YAML document"
+  },
+  {
+   "src": "adversarial",
+   "name": "invalid-utf8",
+   "in": "YTog//4K",
+   "go": "yaml: invalid leading UTF-8 octet"
+  },
+  {
+   "src": "adversarial",
+   "name": "nul-byte",
+   "in": "YTogIngAeSIKYjogeAB5Cg==",
+   "go": "yaml: control characters are not allowed"
+  },
+  {
+   "src": "adversarial",
+   "name": "empty-key",
+   "in": "OiAxCg==",
+   "go": "yaml: did not find expected key"
+  }
+ ]
+}

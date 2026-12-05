@@ -438,7 +438,9 @@ test('`.polyforge.yaml`: the TS loader reads one corpus as Go\'s workspace loade
       return;
     }
     try {
-      assert.deepEqual(ts, go);
+      // a YAML syntax error is npm yaml's since dev.30 COMPAT: compared up to its "yaml: "
+      const cut = (a: Record<string, unknown>) => JSON.parse(JSON.stringify(a).replace(/yaml: (?!unmarshal errors)(?:[^"\\]|\\.)*?(\\")"/g, 'yaml: <syntax error>$1"'));
+      assert.deepEqual(cut(ts), cut(go));
     } catch {
       failures++;
       if (failures <= 8) console.log(`yaml case ${i} ${JSON.stringify(text)}\n  go: ${JSON.stringify(go)}\n  ts: ${JSON.stringify(ts)}`);

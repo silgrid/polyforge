@@ -4,7 +4,7 @@
 // verbs/workflows/scenario.ts), which conformance/tables/c7-scenario-vectors.json pins against the Go reader.
 //
 // Go decodes a scenario with yaml.v3 (KnownFields) into a struct whose `project` and each `script` outcome carry
-// their own UnmarshalYAML. The TS yaml port models no custom unmarshaler, so those slots decode as yaml nodes and
+// their own UnmarshalYAML. The TS yaml decoder models no custom unmarshaler, so those slots decode as yaml nodes and
 // are read here the way the Go methods read them: an error of theirs ends the decode (it wins over the type errors
 // the rest of the document collected), the first one in document order. Go walks two maps in random order (a step
 // of project.steps with two switches failing to decode; an outcome with several keys it does not allow): Go itself

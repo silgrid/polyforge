@@ -14,6 +14,7 @@
 
 import { build } from 'esbuild';
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -29,6 +30,9 @@ const { values } = parseArgs({
   },
 });
 const outfile = resolve(values.outfile);
+// npm yaml's CommonJS build (the one Node picks) requires node builtins, which an ESM bundle cannot serve: bundle its
+// ES module build, the same code
+const yamlESM = join(dirname(createRequire(import.meta.url).resolve('yaml/package.json')), 'browser', 'index.js');
 
 // the verb modules present: src/verbs/<dir>/index.ts, each a lazy import (kernel/verbs-index.ts)
 const verbsDir = join(pkg, 'src', 'verbs');
@@ -52,6 +56,7 @@ const result = await build({
   format: 'esm',
   target: 'node24',
   conditions: ['source'],
+  alias: { yaml: yamlESM },
   define: { __PF_VERSION__: JSON.stringify(values.version), __PF_COMMIT__: JSON.stringify(values.commit) },
   banner: { js: `#!${values.shebang}` },
   footer: { js: 'boot();\nawait main(process.argv.slice(2));' },

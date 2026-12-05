@@ -26,6 +26,7 @@
 // depend on the working directory or the checkout's place: esbuild works from the repository root, so its module
 // comments name sources relative to it.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -38,6 +39,9 @@ export const service = resolve(here, '..', 'service');
 export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts', 'hub-key.mjs': 'hub-key.ts' });
 
 const loaders = { '.ts': 'ts', '.mts': 'ts', '.mjs': 'js', '.js': 'js' };
+// npm yaml's CommonJS build (the one Node picks) requires node builtins, which an ESM bundle cannot serve: bundle its
+// ES module build, the same code
+const yamlESM = join(dirname(createRequire(import.meta.url).resolve('yaml/package.json')), 'browser', 'index.js');
 const metaPattern = /\bimport\.meta(\.\w+)/g;
 // A dynamic import whose specifier is not a string literal (a comment's "import(" followed by a name counts too).
 const computedImport = /\bimport\(\s*[A-Za-z_$]/;
@@ -106,6 +110,7 @@ export async function buildStation({ out, version = 'dev', commit = '', metafile
     format: 'esm',
     target: 'node24',
     conditions: ['source'],
+    alias: { yaml: yamlESM },
     define: { __PF_VERSION__: JSON.stringify(version), __PF_COMMIT__: JSON.stringify(commit) },
     legalComments: 'none',
     metafile: true,
