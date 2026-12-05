@@ -377,6 +377,18 @@ test('a soft point runs the native Pi under the policy extension: compiled tools
   assert.match(env!.nonce!, /^[0-9a-f-]{36}$/);
 });
 
+test('a soft point starts in a directory whose name holds parentheses or brackets: its write root is that path', { timeout: 5_000 }, async t => {
+  const { dir, exit, input } = await fixture(t);
+  const { envs } = await policyFixture(dir);
+  const cwd = join(dir, 'demo (2) [x]');
+  await mkdir(cwd);
+  const runtime = await createPiAdapter(undefined, checkedExtensions(), policyPath).start({ ...input, cwd, access: presets.guard });
+  assert.deepEqual(runtime.access?.(), presets.guard);
+  runtime.close();
+  assert.equal(await exit, undefined);
+  assert.deepEqual(JSON.parse((await envs())[0]!.policy!).writeRoots, [cwd]);
+});
+
 test('a read-only soft point leaves edit and write out of --tools; without the Bundle extensions only the policy is loaded', { timeout: 5_000 }, async t => {
   const { dir, exit, input } = await fixture(t);
   const { launches } = await policyFixture(dir);
