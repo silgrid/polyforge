@@ -135,6 +135,21 @@ type w113Env struct {
 	extra  []string
 }
 
+// w113IdentityHome answers a scratch HOME whose ~/.gitconfig names a
+// default git identity, as a set-up station HOME does (dev.30 GITID: pf
+// doctor's "git identity" row warns on a HOME without one, and names
+// every clone that resolves no committer identity). The doctor runs that
+// stand for a healthy machine, or that judge another row by the clones
+// it names, take this HOME; the bare w113Env HOME stays identity-less.
+func w113IdentityHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = pf-e2e\n\temail = pf-e2e@invalid\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
 // w113Pf runs the real pf binary once and returns (combined output,
 // exit code) with NO assertion on the code.
 func w113Pf(t *testing.T, inst *v1Install, e w113Env, args ...string) (string, int) {
@@ -1554,11 +1569,14 @@ func TestW113DoctorHealthyMachine(t *testing.T) {
 	d.start()
 	defer d.stop()
 
-	out := w113PfWant(t, inst, -1, w113Env{config: cfgPath}, "doctor")
+	// a healthy machine's HOME names a default git identity (the
+	// "git identity" row)
+	home := w113IdentityHome(t)
+	out := w113PfWant(t, inst, -1, w113Env{home: home, config: cfgPath}, "doctor")
 	if out == "" {
 		t.Fatal("pf doctor (healthy, human): no output")
 	}
-	jout := w113PfWant(t, inst, -1, w113Env{config: cfgPath, json: true}, "doctor")
+	jout := w113PfWant(t, inst, -1, w113Env{home: home, config: cfgPath, json: true}, "doctor")
 	doc := w113DoctorJSON(t, jout)
 	if !doc.OK {
 		t.Fatalf("pf doctor --json (healthy): ok is false (checks %+v, output %q)", doc.Checks, jout)
