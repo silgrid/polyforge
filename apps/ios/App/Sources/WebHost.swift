@@ -73,7 +73,162 @@ final class BridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
                 let ok = await page.events?.reauth(hostId: page.host.id) ?? false
                 replyHandler(ok, nil)
             }
+        case .transfer(let t): page.files.begin(t) { replyHandler($0, nil) }
+        case .chunk(let id, let data): replyHandler(page.files.chunk(id: id, data: data), nil)
+        case .end(let id, let size): page.files.end(id: id, size: size) { replyHandler($0, nil) }
+        case .clipboard: replyHandler(PageFiles.clipboard(), nil)
         }
+    }
+}
+
+/// saveFile, share and readClipboard's native side (M-BRIDGE, dev.30; owner Q3: one entry for saving and sharing, the
+/// share sheet). A host route is read by WKDownload in the page's own data store (its cookie, its proxy); bytes arrive
+/// as base64 chunks into a file; either file, or a text, goes to UIActivityViewController (存储到"文件", 拷贝, other
+/// apps); the file's directory is removed once the sheet closes, and stale ones (over an hour) when the next starts.
+/// An <a download> or an attachment the page did not hand to saveFile (an older host page) is downloaded the same way.
+@MainActor
+final class PageFiles: NSObject, WKDownloadDelegate {
+    typealias Reply = (Any?) -> Void
+    weak var webView: WKWebView?
+    let origin: String
+    private let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-share", isDirectory: true)
+    private struct Incoming { let transfer: Bridge.Transfer; let file: URL; let handle: FileHandle; var count: Int }
+    private var incoming: Incoming?
+    /// A download in flight: the name the page gave, where it goes, its HTTP status, who waits (nil: no page asked).
+    private final class Download { var name = ""; var file: URL?; var status = 0; var reply: Reply? }
+    private var downloads: [ObjectIdentifier: Download] = [:]
+
+    init(origin: String) { self.origin = origin }
+
+    static func ok() -> [String: Any] { ["ok": true] }
+    static func failure(_ code: String, _ message: String, status: Int = 0) -> [String: Any] {
+        var o: [String: Any] = ["ok": false, "code": code, "message": message]
+        if status > 0 { o["status"] = status }
+        return o
+    }
+
+    /// The clipboard's text for 粘贴 (iOS may ask 「允许粘贴」 first), at most Bridge.maxText characters; NSNull for none.
+    static func clipboard() -> Any {
+        guard UIPasteboard.general.hasStrings, let s = UIPasteboard.general.string, !s.isEmpty else { return NSNull() }
+        let cut = String(s.prefix(Bridge.maxText))
+        return ["text": cut, "truncated": cut.count < s.count] as [String: Any]
+    }
+
+    /// A new directory of its own for one file; directories over an hour old are removed first.
+    private func newDirectory() throws -> URL {
+        let fm = FileManager.default
+        if let old = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey]) {
+            for d in old where ((try? d.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) < Date().addingTimeInterval(-3600) {
+                try? fm.removeItem(at: d)
+            }
+        }
+        let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    func begin(_ t: Bridge.Transfer, reply: @escaping Reply) {
+        if let text = t.text { return present([text], cleanup: nil, reply: reply) }
+        if let url = t.url {
+            guard Origins.hostRoute(active: origin, url: url), let u = URL(string: url), let webView else {
+                return reply(Self.failure("refused", "只能保存当前主机的文件。"))
+            }
+            webView.startDownload(using: URLRequest(url: u)) { [weak self] download in
+                guard let self else { return }
+                let d = Download(); d.name = t.name; d.reply = reply
+                self.downloads[ObjectIdentifier(download)] = d
+                download.delegate = self
+            }
+            return
+        }
+        abandonIncoming()
+        do {
+            let file = try newDirectory().appendingPathComponent(SaveNames.clean(t.name, mime: t.mime))
+            guard FileManager.default.createFile(atPath: file.path, contents: nil) else { return reply(false) }
+            incoming = Incoming(transfer: t, file: file, handle: try FileHandle(forWritingTo: file), count: 0)
+            reply(true)
+        } catch { reply(false) }
+    }
+
+    func chunk(id: Int, data: Data) -> Bool {
+        guard var i = incoming, i.transfer.id == id else { return false }
+        do { try i.handle.write(contentsOf: data) } catch { abandonIncoming(); return false }
+        i.count += data.count
+        incoming = i
+        return true
+    }
+
+    func end(id: Int, size: Int, reply: @escaping Reply) {
+        guard let i = incoming, i.transfer.id == id else { return reply(Self.failure("failed", "文件没有传完整，未能保存。")) }
+        incoming = nil
+        try? i.handle.close()
+        let dir = i.file.deletingLastPathComponent()
+        guard i.count == size else {
+            try? FileManager.default.removeItem(at: dir)
+            return reply(Self.failure("failed", "文件没有传完整，未能保存。"))
+        }
+        present([i.file], cleanup: dir, reply: reply)
+    }
+
+    private func abandonIncoming() {
+        guard let i = incoming else { return }
+        incoming = nil
+        try? i.handle.close()
+        try? FileManager.default.removeItem(at: i.file.deletingLastPathComponent())
+    }
+
+    /// The share sheet over the page (an iPad's popover anchored at the page's bottom centre); `cleanup` goes when it closes.
+    private func present(_ items: [Any], cleanup: URL?, reply: @escaping Reply) {
+        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, completed, _, _ in
+            if let cleanup { try? FileManager.default.removeItem(at: cleanup) }
+            reply(completed ? Self.ok() : Self.failure("cancelled", "已取消。"))
+        }
+        guard let webView, var top = webView.window?.rootViewController else {
+            if let cleanup { try? FileManager.default.removeItem(at: cleanup) }
+            return reply(Self.failure("failed", "现在无法打开分享面板。"))
+        }
+        while let next = top.presentedViewController { top = next }
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = webView
+            pop.sourceRect = CGRect(x: webView.bounds.midX, y: webView.bounds.maxY - 1, width: 1, height: 1)
+            pop.permittedArrowDirections = []
+        }
+        top.present(sheet, animated: true)
+    }
+
+    /// A download the page did not ask for through saveFile (an <a download>, an attachment): tracked without a reply.
+    func adopt(_ download: WKDownload) {
+        if downloads[ObjectIdentifier(download)] == nil { downloads[ObjectIdentifier(download)] = Download() }
+        download.delegate = self
+    }
+
+    // MARK: WKDownloadDelegate
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping (URL?) -> Void) {
+        let d = downloads[ObjectIdentifier(download)] ?? Download()
+        downloads[ObjectIdentifier(download)] = d
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            d.status = http.statusCode
+            return completionHandler(nil) // cancelled: didFailWithError answers
+        }
+        guard let dir = try? newDirectory() else { return completionHandler(nil) }
+        let file = dir.appendingPathComponent(SaveNames.clean(d.name.isEmpty ? suggestedFilename : d.name, mime: response.mimeType ?? ""))
+        d.file = file
+        completionHandler(file)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let d = downloads.removeValue(forKey: ObjectIdentifier(download)), let file = d.file else { return }
+        present([file], cleanup: file.deletingLastPathComponent()) { result in d.reply?(result) }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        guard let d = downloads.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        if let file = d.file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        d.reply?(d.status > 0 ? Self.failure("failed", "主机拒绝了下载（HTTP \(d.status)）。", status: d.status)
+                              : Self.failure("failed", "下载没有完成，未能保存。"))
     }
 }
 
@@ -83,6 +238,7 @@ final class HostPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     let host: PairedHost
     let route: Route
     let webView: WKWebView
+    let files: PageFiles
     weak var events: WebHostEvents?
     var bridgeSeen = false
     private var nav = NavGate()
@@ -118,7 +274,9 @@ final class HostPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         ucc.addScriptMessageHandler(handler, contentWorld: .page, name: Bridge.handlerName)
         cfg.userContentController = ucc
         webView = WKWebView(frame: .zero, configuration: cfg)
+        files = PageFiles(origin: host.origin)
         super.init()
+        files.webView = webView
         handler.page = self
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -187,6 +345,13 @@ final class HostPage: NSObject, WKNavigationDelegate, WKUIDelegate {
                  decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
         guard let url = action.request.url else { return decisionHandler(.cancel, preferences) }
         let s = url.absoluteString
+        // M-BRIDGE: an <a download> the page did not hand to saveFile (an older host page): the host's own routes and the
+        // page's blob:/data: are downloaded into the share sheet (PageFiles), nothing else.
+        if action.shouldPerformDownload, Origins.hostRoute(active: host.origin, url: s) || s.hasPrefix("blob:") || s.hasPrefix("data:") {
+            return decisionHandler(.download, preferences)
+        }
+        // A main-frame load of a host route: only its response tells whether it is a file (decidePolicyFor response).
+        if action.targetFrame?.isMainFrame == true, Origins.hostRoute(active: host.origin, url: s) { return decisionHandler(.allow, preferences) }
         if s == "about:blank" || s.hasPrefix("about:srcdoc") || s.hasPrefix("blob:") || s.hasPrefix("data:") {
             return decisionHandler(action.targetFrame?.isMainFrame == true ? .cancel : .allow, preferences)
         }
@@ -202,6 +367,14 @@ final class HostPage: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if response.isForMainFrame, let u = response.response.url?.absoluteString, Origins.hostRoute(active: host.origin, url: u) {
+            // A host route in the main frame: a file (an attachment, or a type WebKit cannot show) is downloaded into the
+            // share sheet; anything else never replaces the page.
+            let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
+            let file = !response.canShowMIMEType || disposition.lowercased().hasPrefix("attachment")
+            navLog.add(file ? "download \(path(response.response.url))" : "kept out: \(path(response.response.url))")
+            return decisionHandler(file ? .download : .cancel)
+        }
         if response.isForMainFrame, let r = response.response as? HTTPURLResponse {
             nav.response(status: r.statusCode)
             navLog.add("http \(r.statusCode) \(path(r.url))")
@@ -217,6 +390,10 @@ final class HostPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         decisionHandler(.allow)
     }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { files.adopt(download) }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { files.adopt(download) }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         nav.commit(url: webView.url?.absoluteString ?? "")

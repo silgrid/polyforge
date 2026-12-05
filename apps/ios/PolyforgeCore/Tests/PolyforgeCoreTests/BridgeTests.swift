@@ -16,6 +16,60 @@ final class BridgeTests: XCTestCase {
         XCTAssertNil(Bridge.parse(["t": "reauth", "a": 1, "b": 2]))
     }
 
+    /// M-BRIDGE: saveFile and share as a header (a host route's URL, or bytes in base64 chunks and an end), a text, the clipboard.
+    func testFileMessages() {
+        let url = "http://10.0.0.5:30190/api/sessions/s/file-download?path=a.txt"
+        XCTAssertEqual(Bridge.parse(["t": "save", "id": 3, "url": url, "name": "a.txt", "mime": ""]),
+                       .transfer(.init(kind: .save, id: 3, name: "a.txt", mime: "", url: url, text: nil)))
+        XCTAssertEqual(Bridge.parse(["t": "save", "id": 4, "name": "image.svg", "mime": "image/svg+xml"]),
+                       .transfer(.init(kind: .save, id: 4, name: "image.svg", mime: "image/svg+xml", url: nil, text: nil)))
+        XCTAssertEqual(Bridge.parse(["t": "share", "id": 5, "name": "p.png", "mime": "image/png"]),
+                       .transfer(.init(kind: .shareFile, id: 5, name: "p.png", mime: "image/png", url: nil, text: nil)))
+        XCTAssertEqual(Bridge.parse(["t": "share", "id": 6, "text": "你好"]),
+                       .transfer(.init(kind: .shareText, id: 6, name: "", mime: "text/plain", url: nil, text: "你好")))
+        XCTAssertNil(Bridge.parse(["t": "share", "id": 6, "text": String(repeating: "x", count: Bridge.maxText + 1)]), "text too long")
+        XCTAssertNil(Bridge.parse(["t": "save", "name": "a", "mime": ""]), "no id")
+        XCTAssertNil(Bridge.parse(["t": "save", "id": 3, "name": "a"]), "no mime")
+        XCTAssertNil(Bridge.parse(["t": "save", "id": 3, "url": 7, "name": "a", "mime": ""]), "a url that is no string")
+        XCTAssertNil(Bridge.parse(["t": "save", "id": 3, "name": "a", "mime": "", "extra": 1]))
+        XCTAssertEqual(Bridge.parse(["t": "chunk", "id": 4, "data": "PHN2Zy8+"]), .chunk(id: 4, data: Data("<svg/>".utf8)))
+        XCTAssertNil(Bridge.parse(["t": "chunk", "id": 4, "data": "@@"]), "not base64")
+        XCTAssertNil(Bridge.parse(["t": "chunk", "id": 4, "data": String(repeating: "A", count: (Bridge.chunkBytes / 3 + 2) * 4)]), "over a chunk")
+        XCTAssertEqual(Bridge.parse(["t": "end", "id": 4, "size": 6]), .end(id: 4, size: 6))
+        XCTAssertNil(Bridge.parse(["t": "end", "id": 4, "size": -1]))
+        XCTAssertEqual(Bridge.parse(["t": "clipboard"]), .clipboard)
+        XCTAssertNil(Bridge.parse(["t": "clipboard", "x": 1]))
+    }
+
+    func testHostRoute() {
+        let o = "http://10.0.0.5:30190"
+        XCTAssertTrue(Origins.hostRoute(active: o, url: "\(o)/api/migrations/kit"))
+        XCTAssertTrue(Origins.hostRoute(active: o, url: "\(o)/api/sessions/s/file-download?path=%E8%BF%81%2Fa.txt"), "a query may hold anything")
+        XCTAssertFalse(Origins.hostRoute(active: o, url: "\(o)/app/"))
+        XCTAssertFalse(Origins.hostRoute(active: o, url: "http://10.0.0.5:30191/api/x"))
+        XCTAssertFalse(Origins.hostRoute(active: o, url: "http://u:p@10.0.0.5:30190/api/x"))
+        XCTAssertFalse(Origins.hostRoute(active: o, url: "\(o)/api/../app/"))
+        XCTAssertFalse(Origins.hostRoute(active: o, url: "\(o)/api/%2e%2e/app/"))
+        XCTAssertFalse(Origins.hostRoute(active: o, url: "\(o)/api%2Fx"))
+        XCTAssertFalse(Origins.hostRoute(active: nil, url: "\(o)/api/x"))
+    }
+
+    func testSaveNames() {
+        XCTAssertEqual(SaveNames.clean("pf-v02/迁移数据包 (1).tar.gz", mime: ""), "迁移数据包 (1).tar.gz")
+        XCTAssertEqual(SaveNames.clean("../../etc/passwd", mime: ""), "passwd")
+        XCTAssertEqual(SaveNames.clean("a<b>c:d?.txt", mime: ""), "a_b_c_d_.txt")
+        XCTAssertEqual(SaveNames.clean("...bashrc..", mime: ""), "bashrc")
+        XCTAssertEqual(SaveNames.clean("  a   b.txt ", mime: ""), "a b.txt")
+        XCTAssertEqual(SaveNames.clean(" ./ ", mime: ""), "download")
+        XCTAssertEqual(SaveNames.clean("", mime: "image/png"), "download.png")
+        XCTAssertEqual(SaveNames.clean("image", mime: "image/svg+xml;charset=utf-8"), "image.svg")
+        let long = SaveNames.clean(String(repeating: "长", count: 200) + ".tar.gz", mime: "")
+        XCTAssertEqual(long.count, SaveNames.max)
+        XCTAssertTrue(long.hasSuffix("长.tar.gz"))
+        XCTAssertEqual(SaveNames.split("kit.tar.gz").1, ".tar.gz")
+        XCTAssertEqual(SaveNames.split("Makefile").1, "")
+    }
+
     func testFrameOrigin() {
         let o = "http://10.0.0.5:30190"
         XCTAssertTrue(Bridge.accepts(isMainFrame: true, scheme: "http", host: "10.0.0.5", port: 30190, active: o))
