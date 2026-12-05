@@ -44,7 +44,10 @@ const IMPORT_FORMATS = Object.freeze(['pf-v02-import/1']);
  * holds at least the same Bundle's station/migrate-v02/export-v02.mjs). A release that changes export-v02.mjs appends
  * the previous release's digest here, so packages written by an older export kit keep importing.
  */
-export const KNOWN_EXPORTER_SHAS = Object.freeze(['452bef50c5a81a5c69a227ba364ca656e2aa9559c86f086bfc0ce2b43cf6cf72']);
+export const KNOWN_EXPORTER_SHAS = Object.freeze([
+  '452bef50c5a81a5c69a227ba364ca656e2aa9559c86f086bfc0ce2b43cf6cf72', // dev.28
+  '82dde5254e8a7a7826045054d9782c0b48afcaa1f07881f5606a6c022bd07aac', // dev.29, dev.30
+]);
 const MAX_RATIO = 50;
 const RATIO_FLOOR = 64 * 1024 * 1024;
 const MAX_MANIFEST = 64 * 1024 * 1024;
