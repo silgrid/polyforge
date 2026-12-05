@@ -103,6 +103,7 @@ const aihubReasons: Record<string, string> = {
   'aihub-key-rejected': '内置 AIHub 拒绝了此主机保存的密钥，自动重新签发 3 次后仍被拒绝。请停止后再启动内置 AIHub 重试。',
   'aihub-identity-mismatch': '内置 AIHub 的数据里管理员与此主机记录的不同，为保护绑定拒绝启动。请从快照恢复，或删除数据后重建。',
   'aihub-quarantine-invalid': '隔离区里没有这些条目，或它们正在使用。请刷新后重新选择。',
+  'aihub-delete-unfinished': '内置 AIHub 的数据删除没有做完，已保持停止；已挪走的部分在隔离区。再次启动时会先把删除做完，仍失败时请按主机文档处理。',
   // A remark on the last start, not a failure (the status `notice`).
   'aihub-check-timeout': '上次非正常停止后的数据库检查超过 10 分钟未完成，已照常启动。',
   // pf from G 50c1d190: a restore was killed midway; stage 1 finishes it from its journal on the next start.

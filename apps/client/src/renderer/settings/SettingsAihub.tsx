@@ -10,7 +10,7 @@
 // The quarantine line shows only for an entry newer than the one the owner saw (「知道了」, or their own restore or
 // delete: client-state's aihubQuarantineSeen) and offers 「清理…」; a store the check after an unclean stop found damaged
 // offers 从快照恢复… (or 删除数据… without a snapshot) where it says so.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AihubQuarantine, AihubSnapshot, HostAihub } from '@polyforge/shared';
 import { errorText } from '../../shared/contract.ts';
@@ -161,6 +161,12 @@ export function BuiltinDetails({ read, connected, local, config, hostName, seen,
   };
   const openPurge = (current: HostAihub) => setDanger({ kind: 'purge', names: (current.quarantine ?? []).map(item => item.name),
     bytes: current.usage?.quarantineBytes });
+  // The host names the aside of an own restore or delete that answered late (202): marked seen as one that answered in
+  // time is (its dialog's done), so the owner's own action raises no quarantine line.
+  const lateAside = hub?.aside;
+  useEffect(() => {
+    if (lateAside && lateAside !== seen) see(lateAside);
+  }, [lateAside]); // eslint-disable-line react-hooks/exhaustive-deps -- once per aside the host names
   return <>
     <PageHead title={builtinName} badge={{ label: badge.text, tone: badge.tone }} description="本机自带：个人项目和工单只存本机，不与团队 AIHub 互通。" />
     {!hub ? <ReadState loading={read.loading} error={read.loading ? undefined : '无法读取内置 AIHub 的状态。'} detail={read.error}
