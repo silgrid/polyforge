@@ -430,8 +430,8 @@ test('a re-claim keeps a snapshot whose only defects are unknown keys', { timeou
   git(work, 'init', '-q', '-b', 'main');
   fs.cpSync(path.join(wf, 'demo-bundle'), path.join(work, 'workflows', 'demo-bundle'), { recursive: true });
   const p = path.join(work, 'workflows', 'demo-bundle', 'workflow.yaml');
-  const newer = fs.readFileSync(p, 'utf8').replace('{ id: step,', '{ id: step, access: read-only,');
-  assert.ok(newer.includes('access: read-only'));
+  const newer = fs.readFileSync(p, 'utf8').replace('{ id: step,', '{ id: step, newer_key: x,');
+  assert.ok(newer.includes('newer_key: x'));
   fs.writeFileSync(p, newer);
   git(work, 'add', '-A');
   git(work, 'commit', '-q', '-m', "a newer pf's lane snapshot");

@@ -18,7 +18,7 @@ import type { RouteHandler } from './workspace-index.ts';
 //
 // GET /api/host/image       the image facts this station can read without the network (cheap; the settings card).
 // GET /api/host/image/check the facts, the channel's newest image (the signed installer envelope for a Linux host,
-//                           the signed mac-app envelope for the Mac's), the verdict, and the Bundle channel's
+//                           the signed base/arm64 envelope for the Mac's, MACSPLIT), the verdict, and the Bundle channel's
 //                           `requires.base` gate (the settings check, bundle.mjs check).
 // GET only. Neither route takes a query: a query is refused with 400, as on every host route (supervisor.ts hostRoute)
 // — the page never adds one (the dev.26 banner's `?for=channel` read was refused that way, lanes/D26-dist/BANNER).
@@ -55,9 +55,9 @@ export type HostImageView = { image: ImageFacts; host: { platform: 'mac' | 'linu
 
 /** The channel's newest image as its signed envelope describes it. */
 export type ChannelImage = {
-  /** The image's version (the installer's `base.version`; a Mac app's own version, which carries its image). */
+  /** The image's version (the installer's `base.version`; the arm64 base's own version on a Mac). */
   version: string;
-  /** The release that carries it (the installer's or the Mac app's version; may differ from the image's). */
+  /** The release that carries it (the installer's version, which may differ from its image's; the arm64 base's on a Mac). */
   release: string;
   level: number; stage0: number; security: boolean; published: string;
   /** Linux: the installer package the upgrade downloads (verified again by the Mac app before it runs it). */
@@ -133,14 +133,15 @@ function optional<T>(value: unknown, fallback: T, valid: (value: unknown) => boo
 /**
  * The channel's newest image from a verified payload. Linux reads the installer payload (package-installer.sh: `base`
  * {version, level, …}, `file`, `sha256`, `size`; the installer's version may differ from its image's, SPLIT §4.5); the Mac
- * reads the mac-app payload (`baseLevel`). Both may carry `security` (boolean, default false) and the image's stage 0
- * version (`base.stage0` / `stage0`, integer, default 1).
+ * reads the arm64 base payload (MACSPLIT, dev.31: the Mac app downloads that image and no longer carries one; `platform`
+ * linux/arm64, `level`). Both may carry `security` (boolean, default false) and the image's stage 0 version
+ * (`base.stage0` / `stage0`, integer, default 1).
  */
 export function channelImage(payload: Data, platform: 'mac' | 'linux', url: (file: string) => string): ChannelImage {
   const security = optional(payload.security, false, value => typeof value === 'boolean');
   if (platform === 'mac') {
-    if (!positive(payload.baseLevel)) throw new Error('manifest-invalid');
-    return { version: payload.version as string, release: payload.version as string, level: payload.baseLevel,
+    if (payload.platform !== 'linux/arm64' || !positive(payload.level)) throw new Error('manifest-invalid');
+    return { version: payload.version as string, release: payload.version as string, level: payload.level,
       stage0: optional(payload.stage0, 1, positive), security, published: payload.published as string };
   }
   const base = record(payload.base);
@@ -214,7 +215,7 @@ export function createHostImage({ host = {}, baseFile, channelFile, seedVersionF
     const channel = facts.image.kind === 'legacy' ? migration : readChannelIdentity(channelFile);
     if (!channel) throw new HttpError(502, checkFailures['channel-invalid'], { code: 'channel-invalid' });
     const platform = facts.host.platform;
-    const path = platform === 'linux' ? 'installer/manifest.json' : 'mac/manifest.json';
+    const path = platform === 'linux' ? 'installer/manifest.json' : 'base/arm64/manifest.json';
     let failure = 'channel-unavailable';
     // The image's origins in order (CONTRACT §I6.3 without the Bundle's override: the station reads the image's list).
     for (const origin of channel.origins) {
@@ -224,7 +225,7 @@ export function createHostImage({ host = {}, baseFile, channelFile, seedVersionF
       if (answer.status === 404) return null;
       if (answer.status !== 200) continue;
       try {
-        const payload = openEnvelope(answer.body, { keyId: channel.keyId, channel: channel.channel, kind: platform === 'linux' ? 'installer' : 'mac-app' },
+        const payload = openEnvelope(answer.body, { keyId: channel.keyId, channel: channel.channel, kind: platform === 'linux' ? 'installer' : 'base' },
           (bytes, signature) => verify(null, bytes, createPublicKey(channel.publicKeyPem), signature));
         return channelImage(payload, platform, file => `${base}installer/${file}`);
       } catch (error) {

@@ -258,11 +258,11 @@ export async function readPublicVersion(hub: AihubClient, ref: VersionRef, read?
 
 /**
  * laneSummary: the lane's per-step access summary and its looser keys (OD-AM15), through the authorization model's
- * one summarizer. A step's access is the loader's — until the lane key `access` lands (AUTH-STEP-KEY) every step
- * keeps the built-in default; whoever merges second passes each step's `access` here.
+ * one summarizer. A step's access is the loader's composed one (its own `access`, else `defaults.access`; undefined:
+ * the built-in default).
  */
 export function laneSummary(lane: Lane): LaneAccessSummary {
-  return summarizeLane(lane.steps.map((s) => ({ id: s.id })));
+  return summarizeLane(lane.steps.map((s) => ({ id: s.id, access: s.access })));
 }
 
 /** looserText: the looser keys as one phrase ("step build network open, …"). */

@@ -1,6 +1,8 @@
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { ClientRequest, IncomingMessage, ServerResponse } from 'node:http';
+import { connect } from 'node:net';
+import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { pipeline } from 'node:stream';
 import { homedir } from 'node:os';
@@ -84,11 +86,14 @@ function address(hex: string): string {
   return `${groups.slice(0, best[0]).join(':')}::${groups.slice(best[0] + best[1]).join(':')}`;
 }
 
-/** Where to connect for a listener's address: the loopback of its family for a wildcard, else the address itself. */
-const target = (address: string) => address === '0.0.0.0' ? '127.0.0.1' : address === '::' ? '::1' : address;
+/**
+ * Where to connect for a listener's address, in order: the loopback of its family for a wildcard, else the address
+ * itself; `::` also 127.0.0.1 after ::1, for a host without ::1 (Linux's `::` takes IPv4 unless bindv6only).
+ */
+const targets = (address: string) => address === '0.0.0.0' ? ['127.0.0.1'] : address === '::' ? ['::1', '127.0.0.1'] : [address];
 const rank = (address: string) => address === '0.0.0.0' ? 0 : address.startsWith('127.') ? 1 : address === '::' ? 2 : address === '::1' ? 3 : 4;
 
-export type Verdict = { ok: true; address: string } | { ok: false; status: 403 | 404; reason: 'privileged' | 'host' | 'user' | 'closed' };
+export type Verdict = { ok: true; addresses: string[] } | { ok: false; status: 403 | 404; reason: 'privileged' | 'host' | 'user' | 'closed' };
 export type PreviewPort = { port: number; process: string | null; cwd: string | null };
 
 export type PreviewOptions = {
@@ -127,7 +132,7 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
     return reading;
   }
 
-  /** Whether `port` may be previewed, and the address its listener answers on. */
+  /** Whether `port` may be previewed, and the addresses its listener answers on, to try in order. */
   async function check(port: number): Promise<Verdict> {
     if (port < 1024) return { ok: false, status: 403, reason: 'privileged' };
     if (deniedPorts.has(port)) return { ok: false, status: 403, reason: 'host' };
@@ -139,7 +144,7 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
     // Only the host service's own user: a root process (Kiri's container engine, say) or another account's stays out.
     const mine = found.filter(listener => listener.uid === uid);
     if (!mine.length) return { ok: false, status: 403, reason: 'user' };
-    return { ok: true, address: target(mine.toSorted((a, b) => rank(a.address) - rank(b.address))[0].address) };
+    return { ok: true, addresses: targets(mine.toSorted((a, b) => rank(a.address) - rank(b.address))[0].address) };
   }
 
   /** The ports `check` admits, each with the command and folder of the process that listens there (null when unknown). */
@@ -184,8 +189,11 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
     }
     const verdict = await check(named.port);
     if (!verdict.ok) return portPage(res, named.port, verdict);
-    const upstream = request({ host: verdict.address, port: named.port, method: req.method, path: url.pathname + url.search,
-      headers: forwardHeaders(req, origin, named.port), setHost: false, agent: false });
+    const peer = await connectFirst(verdict.addresses, named.port).catch(() => undefined);
+    if (!peer) return page(res, 502, `连不上端口 ${named.port} 上的服务`, ['服务可能刚退出或正在重启，稍后刷新本页。']);
+    if (res.destroyed) return void peer.destroy();
+    const upstream = request({ createConnection: () => peer, method: req.method, path: url.pathname + url.search,
+      headers: forwardHeaders(req, origin, named.port), setHost: false });
     const done = { destroy: () => { upstream.destroy(); res.destroy(); } };
     open.add(done);
     res.once('close', () => {
@@ -193,14 +201,21 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
       if (!res.writableFinished) upstream.destroy();
     });
     upstream.on('response', answer => {
+      // The dev server's answer as it wrote it: not the station's own no-store and nosniff (station.ts).
+      res.removeHeader('cache-control');
+      res.removeHeader('x-content-type-options');
       res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answerHeaders(answer, named.port));
       pipeline(answer, res, () => undefined);
     });
     upstream.on('error', () => {
+      // A body still arriving is read and dropped (pipe has already unpiped it): destroying the request would reset the
+      // browser's connection before it reads the 502 page.
+      req.unpipe(upstream);
+      req.resume();
       if (!res.headersSent) page(res, 502, `连不上端口 ${named.port} 上的服务`, ['服务可能刚退出或正在重启，稍后刷新本页。']);
       else res.destroy();
     });
-    pipeline(req, upstream, () => undefined);
+    req.pipe(upstream);
   }
 
   /** A WebSocket (or any upgrade) the station gate admitted: tunnel it to the listener once it switches protocols. */
@@ -211,8 +226,11 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
       const status = !named?.slash ? 400 : verdict && !verdict.ok ? verdict.status : 400;
       return rawReply(socket, status, status === 400 ? '预览地址无效。' : status === 404 ? '端口上没有服务在监听。' : '这个端口不能预览。');
     }
-    const upstream: ClientRequest = request({ host: verdict.address, port: named.port, method: req.method, path: url.pathname + url.search,
-      headers: forwardHeaders(req, origin, named.port, true), setHost: false, agent: false });
+    const peer = await connectFirst(verdict.addresses, named.port).catch(() => undefined);
+    if (!peer) return rawReply(socket, 502, `连不上端口 ${named.port} 上的服务。`);
+    if (socket.destroyed) return void peer.destroy();
+    const upstream: ClientRequest = request({ createConnection: () => peer, method: req.method, path: url.pathname + url.search,
+      headers: forwardHeaders(req, origin, named.port, true), setHost: false });
     const tunnel = { destroy: () => { upstream.destroy(); socket.destroy(); } };
     open.add(tunnel);
     socket.once('close', () => {
@@ -274,6 +292,28 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
   }
 
   return { check, ports, serve, upgrade, refusePage, route, close };
+}
+
+/** A connection to `port` at the first of `addresses` that takes it; rejects with the last one's error. */
+function connectFirst(addresses: string[], port: number): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const attempt = (at: number) => {
+      const socket = connect({ host: addresses[at], port });
+      const failed = (error: Error) => {
+        socket.destroy();
+        if (at + 1 < addresses.length) attempt(at + 1);
+        else reject(error);
+      };
+      socket.once('error', failed);
+      socket.once('connect', () => {
+        socket.off('error', failed);
+        // Until the request takes the socket over (its own error listener), an error must not go unhandled.
+        socket.on('error', () => undefined);
+        resolve(socket);
+      });
+    };
+    attempt(0);
+  });
 }
 
 /** The socket inodes a process (`/proc/<pid>` or `/proc/self`) holds open; empty when its descriptors cannot be read. */

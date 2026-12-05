@@ -128,6 +128,14 @@ case "${'$'}{FAKE_INSTALL:-ok}" in
       echo 'install-workstation: the new host image abcdef012345 did not start (health-timeout); the host runs the previous image 0123456789ab again. The new image stays for a retry.'
       exit 10 ;;
   rollback-quiet) exit 10 ;;
+  # install-workstation.sh moving an HTTP host on a non-loopback address to HTTPS (dev.31): the station's origin
+  # changes; move-rollback goes back to the previous image afterwards (exit 10), still on HTTPS.
+  move|move-rollback)
+      sed -i 's|PF_STATION_ORIGIN=http://|PF_STATION_ORIGIN=https://|' "$FAKE/hosts"
+      echo 'Moving the host from http://office.example.com:8080 to https://office.example.com:8080: a host published on 0.0.0.0 is HTTPS only (Caddy in front).'
+      [ "$FAKE_INSTALL" = move ] || exit 10
+      echo 'Workstation available at https://office.example.com:8080/app/ (Compose project pf-station-0123)'
+      echo 'Resources: cpus=2 memory=4096m' ;;
   hang) echo 'Starting the host (waiting up to 180 s for its health check)…'; sleep 30 ;;
   # Ctrl-C ignored, as a migration stopping the old station with its 90 s grace takes its time.
   stubborn) trap '' INT; echo 'Starting the host (waiting up to 180 s for its health check)…'; sleep 30 ;;
@@ -785,12 +793,16 @@ test('HTTPS: the host\'s internal CA is read from its own Caddy front and goes w
     // Read-only: docker exec … cat, never the key beside it.
     assert.ok(!caScripts(server)[0].script.includes('root.key'));
   } finally { await server.close(); }
-  // HTTP: no front, nothing read, nothing trusted.
-  server = await sshServer({ env: { FAKE_ORIGIN: 'http://office.example.com:8080' } });
+  // HTTP (only on a loopback host since dev.31: another is refused before anything runs): no front, nothing read, nothing trusted.
+  server = await sshServer({ env: { FAKE_ORIGIN: 'http://localhost:8080' } });
   made = installer();
   try {
     const id = await session(made.core, server);
-    const started = await made.core.install(1, id, { name: '办公室', plan: { ...plan, scheme: 'http', port: 8080 }, key: { kind: 'new', key: 'k-0123456789' } });
+    const runs = server.execs.length;
+    assert.deepEqual(await made.core.install(1, id, { name: '办公室', plan: { ...plan, scheme: 'http', port: 8080 }, key: { kind: 'new', key: 'k-0123456789' } }),
+      { ok: false, code: 'invalid', message: '远程主机只能用 HTTPS；HTTP 只用于 localhost、127.0.0.0/8 或 ::1。', field: 'address' });
+    assert.equal(server.execs.length, runs);
+    const started = await made.core.install(1, id, { name: '办公室', plan: { ...plan, scheme: 'http', host: 'localhost', port: 8080 }, key: { kind: 'new', key: 'k-0123456789' } });
     assert.ok(started.ok, JSON.stringify(started));
     assert.deepEqual(await made.done(started.run), { ok: true, id: 'r-00000000000000aa' });
     assert.equal(made.calls.add[0].ca, undefined);
@@ -1098,6 +1110,78 @@ test('image upgrade job: the newest installer checked by sha256, --upgrade on th
       assert.deepEqual(notes.at(-1), [office.id, null]);
     } finally { await server.close(); }
   }
+});
+
+test('image upgrade job: an HTTP host the installer moved to HTTPS is followed: the front\'s CA read over SSH, the saved host moved to the new address', async () => {
+  const container = 'a'.repeat(64);
+  const http = { ...office, origin: 'http://office.example.com:8080' };
+  const moved = 'https://office.example.com:8080';
+  const project = `pf-station-${'a'.repeat(24)}`;
+  // Moved, with exit 0 and with exit 10 (the previous image again, still on HTTPS): the saved host follows.
+  for (const install of ['move', 'move-rollback']) {
+    const server = await sshServer({ env: { FAKE_INSTALL: install } });
+    stationOn(server, container, { origin: http.origin });
+    const { core, calls, notes, ended } = await jobInstaller(server, { saved: () => [http] });
+    try {
+      assert.equal((await core.startImageUpgrade(office.id)).ok, true);
+      const job = await ended();
+      assert.equal(job.result?.ok ? 'ok' : (job.result as { code: string }).code, install === 'move' ? 'ok' : 'rolled-back');
+      assert.deepEqual(job.moved, { origin: moved });
+      assert.deepEqual(calls.update, [[office.id, { origin: moved, ca }, { open: false }]]);
+      assert.equal(readFileSync(join(server.dir, 'caddy-projects'), 'utf8').trim(), project);
+      // The page hears of the move before the outcome.
+      const movedAt = notes.findIndex(([, note]) => note?.moved && !note.result);
+      assert.ok(movedAt >= 0 && movedAt < notes.findIndex(([, note]) => note?.result), JSON.stringify(notes.map(([, note]) => note && [note.moved, note.result?.ok])));
+    } finally { await server.close(); }
+  }
+  // Moved, but the front's CA cannot be read, or the main process refuses the new address: the job says why.
+  for (const [options, overrides, error] of [
+    [{ ca: false as const }, {}, '没取回主机的 HTTPS 证书，未添加；确认 Caddy 在运行后重试。'],
+    [{}, { updateHost: async () => ({ ok: false as const, code: 'unreachable' as const, message: '办公室 当前离线。' }) }, '办公室 当前离线。'],
+  ] as const) {
+    const server = await sshServer({ env: { FAKE_INSTALL: 'move' }, ...options });
+    stationOn(server, container, { origin: http.origin });
+    const { core, calls, ended } = await jobInstaller(server, { saved: () => [http], ...overrides });
+    try {
+      assert.equal((await core.startImageUpgrade(office.id)).ok, true);
+      const job = await ended();
+      assert.equal(job.result?.ok, true);
+      assert.deepEqual(job.moved, { origin: moved, error });
+      if (!('updateHost' in overrides)) assert.deepEqual(calls.update, []);
+    } finally { await server.close(); }
+  }
+  // Not moved (a loopback HTTP install stays HTTP), and an HTTPS host: nothing followed.
+  for (const saved of [http, office]) {
+    const server = await sshServer();
+    stationOn(server, container, { origin: saved.origin });
+    const { core, calls, ended } = await jobInstaller(server, { saved: () => [saved] });
+    try {
+      assert.equal((await core.startImageUpgrade(office.id)).ok, true);
+      const job = await ended();
+      assert.equal(job.result?.ok, true);
+      assert.equal(job.moved, undefined);
+      assert.deepEqual(calls.update, []);
+      assert.ok(!existsSync(join(server.dir, 'caddy-projects')));
+    } finally { await server.close(); }
+  }
+});
+
+test('a saved HTTP host the installer moved to HTTPS: the SSH login lists it as saved, and connecting moves it with its CA (no new host)', async () => {
+  const server = await sshServer();
+  const http = { id: 'r-00000000000000aa', name: '办公室', origin: 'http://office.example.com:8080' };
+  const made = installer({ saved: () => [http] });
+  try {
+    stations(server, [['a'.repeat(64), 'https://office.example.com:8080'], ['c'.repeat(64), 'https://office.example.com:9443']]);
+    const id = await session(made.core, server);
+    const found = await made.core.hosts(1, id);
+    assert.ok(found.ok);
+    assert.deepEqual(found.hosts.map(host => [host.origin, host.savedId]), [
+      ['https://office.example.com:8080', http.id], ['https://office.example.com:9443', undefined]]);
+    assert.deepEqual(await made.core.connectExisting(1, id, { container: 'a'.repeat(64), name: '' }), { ok: true, id: http.id });
+    assert.deepEqual(made.calls.add, []);
+    assert.deepEqual(made.calls.update, [[http.id, { key: 'station key ✓', origin: 'https://office.example.com:8080', ca }, { open: true }]]);
+    assert.deepEqual(await made.core.targets(), { [http.id]: server.target });
+  } finally { await server.close(); }
 });
 
 test('image upgrade job: the page that started it closing or reloading leaves it running; a second start attaches; one installer run', async () => {

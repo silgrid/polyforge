@@ -6,7 +6,6 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { allowAll, sameAccess } from '@polyforge/harness/access';
 import type { Access } from '@polyforge/harness/access';
 import { sameModel } from '@polyforge/shared';
 import type { HarnessPicks, ModelRef } from '@polyforge/shared';
@@ -288,7 +287,10 @@ export function restrictedPiProfile(access: Access): PermissionProfile | undefin
   return access.files === 'read-only' ? 'read-only' : access.autonomy === 'ask' ? 'confirm' : 'workspace';
 }
 
-/** What a Pi session can start here: 全部放行 always, a hard point once the restricted Pi's prerequisites hold. */
+/**
+ * What a Pi session can start here: a soft point always (全部放行 natively, any other under the policy extension,
+ * adapters/pi.ts), a hard point once the restricted Pi's prerequisites hold.
+ */
 export async function restrictedPiCapability(executable: string, cwd: string, requested?: HarnessPicks, stateDir?: string): Promise<AccessCapability> {
   let restricted: string | undefined;
   try {
@@ -297,7 +299,7 @@ export async function restrictedPiCapability(executable: string, cwd: string, re
     restricted = error instanceof ReadinessError ? error.message : '无法核验 Pi 运行环境。';
   }
   return {
-    refusal: access => sameAccess(access, allowAll) ? undefined : restrictedPiProfile(access) ? restricted : unsupportedPoint,
+    refusal: access => access.enforce === 'soft' ? undefined : restrictedPiProfile(access) ? restricted : unsupportedPoint,
   };
 }
 

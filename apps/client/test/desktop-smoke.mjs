@@ -996,12 +996,46 @@ try {
     // The app's own session (the launcher's) trusts none of it.
     assert.match(await app.evaluate(({ net }, url) => net.fetch(url).then(response => String(response.status), error => String(error)), `${vault.origin}/api/web-auth`),
       /ERR_CERT|certificate|net::/i);
+    // An HTTP host the installer moved to HTTPS on the same host and port (dev.31): connected over SSH once, the saved
+    // HTTP row (same id, no new row) moves to the HTTPS address with the front's CA and opens there.
+    const moving = await fakeHost('迁移', 'move-key');
+    const movingOpening = app.waitForEvent('window');
+    assert.equal((await client(rotatedPage, `add(${JSON.stringify({ name: '迁移', origin: moving.origin, key: moving.key })})`)).ok, true);
+    const movingPage = await movingOpening;
+    await expect(movingPage.getByText('已登录')).toBeVisible();
+    const movingId = (await client(movingPage, 'list()')).find(row => row.name === '迁移').id;
+    assert.deepEqual(await client(movingPage, `open(${JSON.stringify(joined.id)})`), { ok: true });
+    await expect.poll(() => visible(app)).toEqual([vaultApp]);
+    moving.server.closeAllConnections();
+    moving.server.close();
+    await once(moving.server, 'close');
+    servers.splice(servers.indexOf(moving.server), 1);
+    const moved = await fakeHost('迁移', 'move-key', { tls: true, certificate: chain, key: ownKey, port: moving.port });
+    assert.equal(moved.origin, moving.origin.replace('http://', 'https://'));
+    caddy.state.stations = [[moved.origin, moved.key]];
+    caddy.state.ca = ownRoot;
+    const moveLogin = await rotatedInstall(`connect(${JSON.stringify(login)})`);
+    assert.equal(moveLogin.ok, true, JSON.stringify(moveLogin));
+    const moveHosts = await rotatedInstall(`hosts(${JSON.stringify(moveLogin.session)})`);
+    assert.deepEqual(moveHosts.hosts?.map(host => [host.origin, host.savedId]), [[moved.origin, movingId]], JSON.stringify(moveHosts));
+    const movedOpening = app.waitForEvent('window');
+    assert.deepEqual(await rotatedInstall(`connectExisting(${JSON.stringify(moveLogin.session)}, ${JSON.stringify({ container: moveHosts.hosts[0].container, name: '' })})`),
+      { ok: true, id: movingId });
+    const movedPage = await movedOpening;
+    await expect(movedPage.getByText('已登录')).toBeVisible();
+    await expect.poll(() => visible(app)).toEqual([`${moved.origin}/app/`]);
+    const movedRows = await client(movedPage, 'list()');
+    assert.deepEqual(movedRows.filter(row => row.name === '迁移').map(row => [row.id, row.origin, row.ca]), [[movingId, moved.origin, { fingerprint }]]);
+    assert.equal(movedRows.length, 3);
+    const savedMoved = JSON.parse(await readFile(join(netData, 'remote-workstations.json'), 'utf8')).workstations.find(row => row.id === movingId);
+    assert.equal(savedMoved.origin, moved.origin);
+    assert.equal(new X509Certificate(savedMoved.ca).fingerprint256, fingerprint);
   } finally {
     caddy.close();
   }
   await quit(app);
   for (const end of tunnels) end.destroy();
-  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an HTTPS host internal CA read over SSH and trusted in its partition only, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site, Android app download) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
+  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an HTTPS host internal CA read over SSH and trusted in its partition only, an HTTP host the installer moved to HTTPS followed over SSH (same id, its CA), window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site, Android app download) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
 } catch (error) {
   await evidence.fail(error);
   throw error;

@@ -1,6 +1,6 @@
 # Polyforge 主机 v0.3.0
 
-Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（`boot/bootloader.mjs`）、启动脚本、`segfetch.mjs`、`channel.json` 和 `base.json`。镜像不带 Bundle（stage 0 第 2 版起无种子，[契约附录 B](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf` 与 stage 1，`launcher/`），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
+Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（`boot/bootloader.mjs`）、启动脚本、`segfetch.mjs`、`channel.json` 和 `base.json`。镜像不带 Bundle（stage 0 第 2 版起无种子，[契约附录 B](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf` 与 stage 1，`launcher/`），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
 
 ## 持久化与 harness
 
@@ -169,7 +169,7 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 
 1. 预检：root、Linux amd64、Docker 与 Compose v2、端口、磁盘、两个目录等，并显示容器用户（与 SSH 登录用户一致，第一期为 root）。服务器没有 Docker 时，用户确认后由应用用官方脚本安装。
 2. 安装：服务器下载安装包，应用以 `--key-stdin` 把密钥经 SSH 通道的 stdin 交给本安装器。对话框里填写的 CPU、内存上限作为 `--cpus`、`--memory` 传入，不填时按上一节的规则取值。勾选「同时启动内置 AIHub」（默认不勾）时传 `--aihub`。应用每次都把这台 Mac 的账户全名（取不到时用登录名）作为 `--aihub-owner` 传入，以后在设置里启动内置 AIHub 时也用它当管理员。
-3. 完成：应用实时显示安装日志，成功后自动添加并打开这台主机。HTTPS 主机先经同一个 SSH 会话取回 Caddy 内部 CA 的根证书，只在这台主机的页面里信任（见「HTTPS 与外层代理」）；对话框的协议默认是 HTTPS，HTTP 仍可选。内置 AIHub 没能启动时，主机照常添加但不自动打开：对话框停在「完成」，给出警告（不是错误）、中文原因和「可以稍后在 设置 → AIHub 中启动」，点「打开主机」再打开。
+3. 完成：应用实时显示安装日志，成功后自动添加并打开这台主机。HTTPS 主机先经同一个 SSH 会话取回 Caddy 内部 CA 的根证书，只在这台主机的页面里信任（见「HTTPS 与外层代理」）；对话框的协议默认是 HTTPS；HTTP 只能配 localhost、127.0.0.0/8 或 `::1`（其他地址安装器只装 HTTPS），地址可以是 IPv6。内置 AIHub 没能启动时，主机照常添加但不自动打开：对话框停在「完成」，给出警告（不是错误）、中文原因和「可以稍后在 设置 → AIHub 中启动」，点「打开主机」再打开。
 
 应用按以下约定读取安装器的输出：
 

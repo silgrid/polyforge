@@ -78,7 +78,9 @@ export const WORKSTATION_COPY = {
   err: {
     address: '请输入完整的 HTTP 或 HTTPS 地址。',
     root: `${TERM.host}地址须为根地址，不含路径、参数或凭据。`,
-    installHost: `新建${TERM.host}的地址须为域名或 IPv4 地址。`,
+    installHost: `新建${TERM.host}的地址须为域名或 IP 地址。`,
+    /** install-workstation.sh serves a host published on a non-loopback address over HTTPS only (dev.31). */
+    httpRemote: `远程${TERM.host}只能用 HTTPS；HTTP 只用于 localhost、127.0.0.0/8 或 ::1。`,
     installHostMissing: `请输入${TERM.host}的域名或 IP 地址。`,
     duplicate: '已添加这个连接地址。',
     isLocal: `这是${TERM.local}的地址。`,
@@ -113,6 +115,12 @@ export const WORKSTATION_COPY = {
       if (saved.ssh) return `无法验证 ${name} 的 HTTPS 证书：到 ${where} › ${saved.name} › 网络，点「重新取回证书」。`;
       return `无法验证 ${name} 的 HTTPS 证书：${system}；或在 ${where} 移除「${saved.name}」，再${login}。`;
     },
+    /**
+     * A saved HTTP address whose port now answers TLS (main/remote-auth.ts): the installer moved the host to HTTPS on the
+     * same host and port (dev.31). The add dialog's SSH login reads its CA and moves the saved one (「直接连接」).
+     */
+    movedToHttps: (name: string) =>
+      `${name} 已改用 HTTPS（远程${TERM.host}升级镜像后只走 HTTPS）：用「添加${TERM.remote} › 新建 Docker ${TERM.host}」登录这台服务器，在已有${TERM.host}里选「直接连接」，会经 SSH 取回证书并改好保存的地址（不重装）。`,
     hostMismatch: `地址与${TERM.host}安装时的地址不一致（主机名或端口不同）。`,
     notWorkstation: `这个地址不是 Polyforge ${TERM.host}。`,
     rateLimited: (seconds: number) => `登录尝试过多，请 ${seconds} 秒后重试。`,
@@ -252,14 +260,15 @@ export const WORKSTATION_COPY = {
    * This Mac's host runs its previous host image (workstation/kiri/start.mjs `image`): the app's new image did not
    * become healthy and was rolled back ('reverted'), or it failed on an earlier start and is held back ('held').
    */
+  /** This Mac's host image did not start (start.mjs reverted or held it back); the image comes from the channel (MACSPLIT). */
   localImage: {
     reverted: {
-      message: '新版本无法启动，已回到上一版本',
-      detail: `这个应用自带的${TERM.host}镜像没有正常启动，${TERM.local}已经换回之前的镜像运行，数据未受影响。请把这个情况反馈给我们。`,
+      message: '新镜像无法启动，已回到上一镜像',
+      detail: `从分发频道下载的${TERM.host}镜像没有正常启动，${TERM.local}已经换回之前的镜像运行，数据未受影响。请把这个情况反馈给我们。`,
     },
     held: {
-      message: '新版本无法启动，已回到上一版本',
-      detail: `这个应用自带的${TERM.host}镜像上次没能启动，${TERM.local}继续用之前的镜像运行。安装更新的 Polyforge 后会再试。请把这个情况反馈给我们。`,
+      message: '新镜像无法启动，已回到上一镜像',
+      detail: `从分发频道下载的${TERM.host}镜像上次没能启动，${TERM.local}继续用之前的镜像运行。频道有更新的镜像后，可在 设置 › ${TERM.host} › 此${TERM.host}「升级镜像」再试。请把这个情况反馈给我们。`,
     },
   },
   /** The add dialog's SSH login (新建 Docker 主机). A `fix` is commands to run on the server as root, one per line. */
@@ -595,6 +604,11 @@ export const WORKSTATION_COPY = {
     done: (version: string) => `镜像已升级到 ${version}。主机已重启，重新加载页面以连接新镜像。`,
     reload: '重新加载页面',
     rolledBack: `新镜像没能通过健康检查，安装器已回到上一镜像，${TERM.host}继续可用，数据未受影响。`,
+    /** The installer moved this HTTP host to HTTPS (dev.31) and the app followed it over SSH (ImageUpgradeJob.moved). */
+    moved: (origin: string) => `${TERM.host}已改用 HTTPS：应用已经 SSH 取回它的证书，保存的地址改为 ${origin}。`,
+    /** …and could not follow it: the way that does. */
+    movedFailed: (origin: string, reason: string) =>
+      `${TERM.host}已改用 HTTPS（${origin}），应用没能自动跟上：${reason} 请用「添加${TERM.remote} › 新建 Docker ${TERM.host}」登录这台服务器，在已有${TERM.host}里选「直接连接」（不重装）。`,
     failed: '镜像升级失败。',
     shaMismatch: `安装包校验不符，已停止，${TERM.host}未改动。请稍后重试。`,
     copyDetail: '复制详情',
@@ -603,12 +617,27 @@ export const WORKSTATION_COPY = {
     manualTitle: '在服务器上运行以下命令升级镜像：',
     manualHint: `用安装时的账户运行，按提示输入${TERM.host}密钥。`,
     manualPlaceholder: '把命令里的 <安装时的数据目录> 换成安装时的 --data-dir。',
+    /** The manual upgrade of a host reached over plain HTTP on a non-loopback address: the installer moves it to HTTPS. */
+    manualMoves: (origin: string) =>
+      `这台${TERM.host}现在用 HTTP 访问：升级后改用 HTTPS（${origin}），现在的 http:// 地址不再可用。Polyforge 应用里经 SSH 连接一次即可跟上（「添加${TERM.remote} › 新建 Docker ${TERM.host}」登录这台服务器，在已有${TERM.host}里选「直接连接」，不重装）；浏览器要先信任它的证书。`,
     copyCommand: '复制命令',
     commandCopied: '已复制命令。',
-    /** The Mac's local host (owner Q11): the image ships inside the app, so only the app menu's 「检查更新…」 updates it. */
+    /**
+     * The Mac's local host in an app before MACSPLIT (dev.30 and older: the image ships inside the app), whose bridge has
+     * no upgradeImage: only the app menu's 「检查更新…」 updates it.
+     */
     macApp: '随 Polyforge 应用更新，用菜单「检查更新…」。',
-    /** A Mac host's page in a browser: the app updates it. */
-    macBrowser: '在这台 Mac 上用菜单「检查更新…」更新应用即可。',
+    /** A Mac host's page in a browser: the Mac app upgrades its own host's image (an app before dev.31 updates itself first). */
+    macBrowser: `在这台 Mac 上打开 Polyforge 应用，到 设置 › ${TERM.host} › 此${TERM.host} 点「升级镜像」（旧版应用先用菜单「检查更新…」更新应用）。`,
+    /** This Mac's own host since MACSPLIT (dev.31): the image comes from the channel, the app downloads and loads it. */
+    localConfirmMore: (version: string) => [
+      `从分发频道下载主机镜像 ${version}（arm64），按签名清单核对 sha256 后载入本机的 Kiri，再用它重启${TERM.local}。`,
+      '保留（都在数据卷里）：已装的 Bundle、AIHub 数据、会话、凭据、$HOME/.local 下的 Harness、mise 工具链、Tailscale 登录。',
+    ],
+    /** The main process took the upgrade: its steps show in the page's update strip, its outcome as a toast. */
+    localStarted: `正在升级${TERM.local}镜像，进度显示在页面顶部；${TERM.local}重启后页面会自动刷新。`,
+    localDone: (version: string) => `${TERM.local}镜像已升级到 ${version}，${TERM.local}已重启。`,
+    localRolledBack: `新镜像没能通过健康检查，已回到上一镜像，${TERM.local}继续可用，数据未受影响。`,
   },
   resources: {
     title: '资源上限',
