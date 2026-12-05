@@ -25,7 +25,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from . import gomatch, gostr
+from . import goglob, gostr
 from .engine import ReportDecl
 from .rerun import UnitState
 from .units import KIND_JUNIT, Unit, norm_sig
@@ -73,8 +73,8 @@ def snapshot_report(repo_dir: str, d: ReportDecl) -> Dict[str, Stamp]:
     if d.format != FORMAT_JUNIT or gostr.clean_rel(d.path) == "":
         return snap
     try:
-        matches = gomatch.glob(os.path.join(repo_dir, d.path))
-    except gomatch.BadPattern:
+        matches = goglob.glob(os.path.join(repo_dir, d.path))
+    except goglob.BadPattern:
         return snap
     for m in matches:
         rel = _rel(repo_dir, m)
@@ -202,8 +202,8 @@ def read_declared_report(repo_dir: str, d: ReportDecl, before: Dict[str, Stamp])
         rd.note = "the declared report path %s is not repository-relative" % gostr.quote(d.path)
         return rd, []
     try:
-        gomatch.glob(os.path.join(repo_dir, d.path))
-    except gomatch.BadPattern as err:
+        goglob.glob(os.path.join(repo_dir, d.path))
+    except goglob.BadPattern as err:
         rd.note = "the declared report path %s is not a valid glob: %s" % (gostr.quote(d.path), err)
         return rd, []
     fresh: List[str] = []
