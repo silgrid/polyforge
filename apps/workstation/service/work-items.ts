@@ -129,7 +129,7 @@ function matches(value: unknown, pattern: RegExp): value is string {
   return typeof value === 'string' && !controls.test(value) && pattern.test(value);
 }
 
-function line(value: unknown, max = 256): string | undefined {
+export function line(value: unknown, max = 256): string | undefined {
   return typeof value === 'string' && value.length <= max && value.isWellFormed() && value.trim() && !controls.test(value) ? value : undefined;
 }
 
@@ -138,7 +138,7 @@ function timestamp(value: unknown): string | undefined {
 }
 
 // Go marshals an unset time.Time as year 1.
-function moment(value: unknown): string | undefined {
+export function moment(value: unknown): string | undefined {
   const at = timestamp(value);
   return at && !at.startsWith('0001-') ? at : undefined;
 }
@@ -180,7 +180,7 @@ function byteCapped(value: string, maxBytes: number): string {
   return bytes.toString('utf8', 0, end);
 }
 
-function cappedText(value: unknown, maxBytes: number): string | undefined {
+export function cappedText(value: unknown, maxBytes: number): string | undefined {
   if (typeof value !== 'string' || !value.isWellFormed() || textControls.test(value)) return;
   return byteCapped(value, maxBytes);
 }
@@ -190,13 +190,13 @@ function slugInProject(value: unknown, project: string): value is string {
 }
 
 /** The project a work-item slug ("<project>#<seq>") names. */
-function slugProject(value: unknown): string | undefined {
+export function slugProject(value: unknown): string | undefined {
   if (typeof value !== 'string') return;
   const project = value.slice(0, value.lastIndexOf('#'));
   return isProject(project) && slugInProject(value, project) ? project : undefined;
 }
 
-function workRow(value: unknown, pair: Readonly<{ profile: string; project: string }>) {
+export function workRow(value: unknown, pair: Readonly<{ profile: string; project: string }>) {
   const row = record(value);
   if (!row || !matches(row.id, workItemId) || row.project !== pair.project || !slugInProject(row.slug, pair.project)) return;
   const status = line(row.status, 64);
@@ -350,7 +350,7 @@ function watchedExecution(raw: Data | undefined, id: string, slug: string) {
 }
 
 /** The running-job face of one watch snapshot: where it is and what it waits for. */
-function jobState(raw: Data | undefined, id: string, slug: string) {
+export function jobState(raw: Data | undefined, id: string, slug: string) {
   const watched = watchedExecution(raw, id, slug);
   if (!watched) return;
   const currentStep = line(watched.execution.current_step);
@@ -362,7 +362,7 @@ function jobState(raw: Data | undefined, id: string, slug: string) {
 
 const byCodeUnit = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
-function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<typeof workRow>>) {
+export function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<typeof workRow>>) {
   const watched = watchedExecution(raw, item.id, item.slug);
   if (!raw || !watched) return;
   const { execution, workflowStatus } = watched;
@@ -406,7 +406,7 @@ function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<typeof 
  * yet, or the machine running it did not answer (a lock-only relay, polyforge#249 Q3). undefined for an answer of another
  * shape: the caller reports that as a failure.
  */
-function watchNote(raw: Data | undefined, item: WorkRow): string | undefined {
+export function watchNote(raw: Data | undefined, item: WorkRow): string | undefined {
   if (raw?.work_item !== item.id || typeof raw.known !== 'boolean') return;
   if (raw.lock_only === true) {
     const code = line(raw.progress_error, 64);
@@ -425,7 +425,7 @@ function watchNote(raw: Data | undefined, item: WorkRow): string | undefined {
 }
 
 /** pf's refusals of a watch that mean the steps are on a machine this one cannot read them from (progresslookup.go). */
-const watchElsewhere = new Map([
+export const watchElsewhere = new Map([
   ['CORE-410', '执行此工单的机器已从 AIHub 注销，看不到它的执行步骤'],
   ['CORE-501', '执行此工单的机器不支持跨机查看，本机看不到它的执行步骤'],
 ]);
