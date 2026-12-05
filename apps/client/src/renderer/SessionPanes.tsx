@@ -4,6 +4,9 @@ import type { Session } from '../shared/contract.ts';
 import { menuClosing } from './details-menu.ts';
 import { listPanes, maxPanes, minSize, placePanes } from './pane-layout.ts';
 import type { Pane, PaneAction, PaneLayout, Split } from './pane-layout.ts';
+import { activityText } from './session-activity.ts';
+import type { SessionActivity } from './session-activity.ts';
+import { ActivityMark } from './SessionRows.tsx';
 import './session-panes.css';
 
 type PaneIcon = ComponentType<{ name: 'plus' | 'grid' | 'close' | 'arrow' | 'chevron' | 'check' }>;
@@ -15,6 +18,8 @@ type Props = {
   /** Desktop splits that cannot keep every pane this wide scroll sideways. */
   minPaneWidth: number;
   icon: PaneIcon;
+  /** A session's status mark by id, the sidebar row's own (App.tsx, session-activity.ts). */
+  activity: (id: string) => SessionActivity | undefined;
   renderContent: (pane: Pane, session?: Session) => ReactNode;
   onOpen: (session: Session, pane: number) => void;
   onAdd: (pane: number) => void;
@@ -36,7 +41,7 @@ function paneLabel(pane: Pane, index: number) {
   return pane.tabs.find(row => row.id === pane.active)?.title ?? `窗格 ${index + 1}`;
 }
 
-function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, icon: Icon, renderContent, onOpen, onAdd, focusAfter }: Props & {
+function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter }: Props & {
   pane: Pane; panes: Pane[]; focusAfter: RefObject<{ pane: number; target: string } | undefined>;
 }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -94,26 +99,33 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ic
           }}><span>{paneLabel(item, index)}</span>{item.id === pane.id && <Icon name="check" />}</button>)}
       </PaneMenu>}
       <div ref={strip} className="pane-tabs" role="tablist" aria-label="会话标签">
-        {pane.tabs.map((row, index) => <div className="pane-tab" data-active={row.id === pane.active} role="presentation" key={row.id}>
-          <button type="button" id={tabId(index)} className="pane-tab-select" role="tab" title={row.title} aria-controls={content}
-            aria-selected={row.id === pane.active} tabIndex={row.id === pane.active ? 0 : -1} aria-keyshortcuts="Delete" onClick={() => onOpen(row, pane.id)}
-            onKeyDown={event => {
-              let next: number;
-              switch (event.key) {
-                case 'ArrowLeft': next = (index - 1 + pane.tabs.length) % pane.tabs.length; break;
-                case 'ArrowRight': next = (index + 1) % pane.tabs.length; break;
-                case 'Home': next = 0; break;
-                case 'End': next = pane.tabs.length - 1; break;
-                case 'Delete': event.preventDefault(); closeTab(index); return;
-                default: return;
-              }
-              event.preventDefault();
-              onOpen(pane.tabs[next], pane.id);
-              focusTab(next);
-            }}><span>{row.title}</span></button>
-          <button type="button" className="shell-button shell-icon-button pane-tab-close" aria-label={`关闭 ${row.title}`}
-            title={`关闭 ${row.title}`} tabIndex={row.id === pane.active ? 0 : -1} onClick={() => closeTab(index)}><Icon name="close" /></button>
-        </div>)}
+        {pane.tabs.map((row, index) => {
+          // The sidebar row's mark before the title (owner 2026-12-05), its words the tab's description and in its tooltip.
+          const mark = activity(row.id);
+          const status = `${tabId(index)}-status`;
+          return <div className="pane-tab" data-active={row.id === pane.active} role="presentation" key={row.id}>
+            <button type="button" id={tabId(index)} className="pane-tab-select" role="tab" title={mark ? `${row.title} · ${activityText[mark]}` : row.title}
+              aria-describedby={mark ? status : undefined} aria-controls={content}
+              aria-selected={row.id === pane.active} tabIndex={row.id === pane.active ? 0 : -1} aria-keyshortcuts="Delete" onClick={() => onOpen(row, pane.id)}
+              onKeyDown={event => {
+                let next: number;
+                switch (event.key) {
+                  case 'ArrowLeft': next = (index - 1 + pane.tabs.length) % pane.tabs.length; break;
+                  case 'ArrowRight': next = (index + 1) % pane.tabs.length; break;
+                  case 'Home': next = 0; break;
+                  case 'End': next = pane.tabs.length - 1; break;
+                  case 'Delete': event.preventDefault(); closeTab(index); return;
+                  default: return;
+                }
+                event.preventDefault();
+                onOpen(pane.tabs[next], pane.id);
+                focusTab(next);
+              }}>{mark && <ActivityMark activity={mark} />}<span className="pane-tab-title">{row.title}</span></button>
+            {mark && <span id={status} hidden>{activityText[mark]}</span>}
+            <button type="button" className="shell-button shell-icon-button pane-tab-close" aria-label={`关闭 ${row.title}`}
+              title={`关闭 ${row.title}`} tabIndex={row.id === pane.active ? 0 : -1} onClick={() => closeTab(index)}><Icon name="close" /></button>
+          </div>;
+        })}
       </div>
       <button ref={add} type="button" className="shell-button shell-icon-button pane-tab-add" aria-label={panes.length === 1 ? '新建标签' : '打开会话标签页'}
         title={panes.length === 1 ? '新建标签' : '打开会话标签页'} disabled={!connected} onClick={() => onAdd(pane.id)}><Icon name="plus" /></button>

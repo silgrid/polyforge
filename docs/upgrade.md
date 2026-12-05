@@ -3647,3 +3647,22 @@ reads. A dev.30 app ignores the `ca` field in `hosts.json` (it reads its
 fields by name) and refuses such a host's certificate as before; a code with
 a fingerprint is no pairing code to it. A downgraded app needs a reinstall
 anyway (a lower version code).
+
+## v0.3.0, a session's tab shows the sidebar's running, waiting and unread marks (polyforge#286, dev.31)
+
+The host page's session tabs, in the desktop and the phone tab bar, now
+show before their title the mark the session's sidebar row shows: a
+spinner while it runs, amber while it waits for an answer, a green dot for
+messages not seen yet. The tab on show never has the green dot, as its row
+never does. Row and tab read one rule, by session id from the host's
+session list (read every 5 seconds while the page is visible), so they
+never disagree. A tab without a mark starts with its title, as before; a
+marked tab's screen-reader description and tooltip add 运行中, 等待答复 or
+有新消息.
+
+On a phone only the selected pane counts as on show: a session open in
+another pane now gets its green dot, where before it was marked seen while
+hidden.
+
+Rolling back to dev.30 needs nothing: nothing is stored or sent
+differently. A dev.30 page shows the marks in the sidebar only.
