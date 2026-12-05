@@ -3069,3 +3069,54 @@ Nothing is stored in an AIHub and there is no `deploy/sql` change. Rolling the
 installer back to dev.30 keeps the host on HTTPS (its `--upgrade` reads the
 saved https origin), and a dev.30 Mac app reads the moved entry as it is (an
 https address with its CA): there is nothing to migrate or undo.
+## v0.3.0, session permissions become authorization points with a new preset 防误操作; rolling back keeps them as strict or stricter (polyforge#286, dev.31)
+
+A session's permission, and each harness's 新会话默认权限, is now an
+authorization point — autonomy × files × network × confirm/deny actions ×
+strength — chosen from five presets the host words for the session's
+harness: 全部放行 (the default, unchanged: Claude still starts with
+`--permission-mode bypassPermissions` and no rule), 按需确认, **防误操作**
+(new: edits inside the project only, `git push` and destructive commands
+asked first; on Claude through an inline `--settings` whose ask rules prompt
+even under bypassPermissions), 项目内隔离 and 只读隔离 (the former 项目内授权
+and 只读, still the isolated file tools). The chip shows the preset with its
+strength tag (软约束 / 隔离); a point that is no preset shows 自定义. A preset
+this host cannot start stays listed with the host's reason. The soft presets
+bind the file and web tools and commands as written, not a script that runs
+one: they prevent accidents, they are no security boundary.
+
+- **Existing sessions and defaults read as the point they ran**: no profile
+  as 全部放行, `confirm` on Claude as 按需确认, `confirm` on Pi as the isolated
+  workspace asking before each write (shown as 自定义), `workspace` and
+  `read-only` as 项目内隔离 and 只读隔离. Nothing needs re-choosing.
+- **The routes changed shape**: `POST /api/sessions/:id/permissions` takes
+  `{access: <point> | null}` instead of `{profile}`, and the answer is
+  `{requested, active, presets, reason?}`; `POST /api/settings/session-defaults`
+  takes `{harness, access}` for the new-session point. A script that posted
+  `{profile}` gets 400. Both take the host login only, as before.
+- **A Claude session confirms its point**: the mode echoed at launch, and an
+  `init` frame that still lists a tool the point removed ends the session
+  with 「Claude 未按下发的权限启动（…）。」.
+- **On Pi, 按需确认 keeps bash and asks before each change and command**
+  (dev.30's Pi 按需确认 had no shell), through a policy extension the soft
+  presets load; 防误操作 asks before push and destructive commands the same
+  way. When the policy extension fails to load the session refuses to
+  start instead of running without it, and inside a sub-agent a call that
+  needs a confirmation is blocked (nobody can answer it there).
+- The v0.2 import's conversation starts on 按需确认 when the new-session
+  default is a hard point (项目内隔离, 只读隔离, or Pi's old 按需确认), which
+  has no shell for the import script; before, Pi's old 按需确认 stayed and the
+  script could not run.
+
+Rolling back to dev.30: `meta.json` and `session-defaults.json` keep the
+point as `access` and, beside it, the `permissionProfile` dev.30 reads,
+the same or stricter: any soft point but 全部放行 rolls back as 按需确认, so
+防误操作 asks before every change there, and on Pi it becomes the isolated
+profile, which refuses to start on a model it does not support and says
+why (failing closed, never silently 全部放行); 项目内隔离 and 只读隔离 roll back
+as themselves. dev.30 keeps the `access` key of a session it rewrites, but
+rewrites `session-defaults.json` without it when a default changes there;
+upgrading again then reads that default as its stricter profile. Upgrading
+again takes a profile changed during the rollback over the point it sat
+beside. The projection is written until
+v0.3.0 ships.

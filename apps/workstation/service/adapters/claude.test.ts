@@ -11,7 +11,7 @@ import { agentEvent } from '../../../client/src/shared/wire.ts';
 import { claude } from './fixtures/claude-adapter.ts';
 import { DeliveryRefused } from './types.ts';
 import type { Runtime, RuntimeInput } from './types.ts';
-import { allowAll, presets } from '@polyforge/harness/access';
+import { allowAll, compileClaudeSession, presets } from '@polyforge/harness/access';
 import type { Access } from '@polyforge/harness/access';
 import { projectNotice } from '../store.ts';
 import { SESSION_RULES } from './session-rules.ts';
@@ -213,6 +213,65 @@ for (const behavior of ['refuse', 'mismatch', 'no-echo', 'missing']) {
     assert.deepEqual(turns(await h.records()).map(frame => frame.type), ['control_request']);
   });
 }
+
+/** Sets the fixture's init-frame fault (PF_STATION_CLAUDE_FIXTURE_ECHO) for this test. */
+function echoFault(t: TestContext, fault: 'tools' | 'mode') {
+  const previous = process.env.PF_STATION_CLAUDE_FIXTURE_ECHO;
+  process.env.PF_STATION_CLAUDE_FIXTURE_ECHO = fault;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PF_STATION_CLAUDE_FIXTURE_ECHO;
+    else process.env.PF_STATION_CLAUDE_FIXTURE_ECHO = previous;
+  });
+}
+
+test('a soft point launches in its mode with the host prompt flags, its rules in the one --settings beside the subagent env, the mode echoed', testOptions, async t => {
+  const h = await environment(t);
+  const edits: Access = { ...allowAll, autonomy: 'edits', files: 'read-only', network: 'off' };
+  for (const [access, mode] of [[presets.guard, 'bypassPermissions'], [edits, 'acceptEdits']] as const) {
+    const live = await h.launch(access);
+    assert.equal(live.runtime.access!(), access);
+    await live.runtime.prompt('hello');
+    await live.event('agent_settled');
+    assert.equal(live.runtime.access!(), access);
+    await live.close();
+    const launch = (await h.records()).filter(row => row.kind === 'launch').at(-1)!;
+    const args: string[] = launch.args;
+    const at = args.indexOf('--permission-mode');
+    assert.deepEqual(args.slice(at, at + 6), ['--permission-mode', mode, '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio']);
+    assert.equal(args.filter(arg => arg === '--settings').length, 1);
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+    assert.deepEqual(settings, { env: { CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1' }, permissions: compileClaudeSession(access).permissions });
+    const launched = (await h.records()).filter(row => row.pid === launch.pid && row.kind === 'stdin').map(row => row.frame);
+    assert.deepEqual(launched[0].request, { subtype: 'set_permission_mode', mode });
+  }
+  // 防误操作's rules: writes inside the working directories, push and destructive commands asked even under bypass
+  const guard = compileClaudeSession(presets.guard).permissions!;
+  assert.equal(guard.blockWritesOutsideWorkingDirectories, true);
+  assert.ok(guard.ask?.includes('Bash(git push *)') && guard.ask.includes('Bash(rm -rf *)'));
+  assert.deepEqual(compileClaudeSession(edits).permissions?.deny, ['Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*']);
+});
+
+test('a tool a deny removed, listed in an init frame, ends the session with the reason', testOptions, async t => {
+  const h = await environment(t);
+  echoFault(t, 'tools');
+  const live = await h.launch({ ...allowAll, files: 'read-only' });
+  await live.runtime.prompt('hello');
+  const error = await live.exit;
+  assert.match(error?.message ?? '', /Claude 未按下发的权限启动（Edit、Write、NotebookEdit）/);
+});
+
+test('another mode in the first init frame ends a soft point\'s session; 全部放行 is not checked', testOptions, async t => {
+  const h = await environment(t);
+  echoFault(t, 'mode');
+  const native = await h.launch();
+  await native.runtime.prompt('hello');
+  await native.event('agent_settled');
+  assert.equal(native.runtime.access!(), allowAll);
+  await native.close();
+  const guarded = await h.launch(presets.guard);
+  await guarded.runtime.prompt('hello');
+  assert.match((await guarded.exit)?.message ?? '', /Claude 未按下发的权限启动（permissionMode）/);
+});
 
 test('one stream-json process per live session, with native history loaded by --resume after restart', testOptions, async t => {
   const h = await environment(t);

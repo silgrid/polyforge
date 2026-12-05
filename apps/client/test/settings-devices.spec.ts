@@ -63,8 +63,8 @@ async function open(page: Page, state: Partial<Devices> = {}): Promise<Devices> 
   expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
   await page.context().clearCookies();
   await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [
-    { harness: 'pi', model: '', modelOptions: [], effort: '', effortOptions: [], permission: '', permissionOptions: [] },
-    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [], permission: '', permissionOptions: [] },
+    { harness: 'pi', model: '', modelOptions: [], effort: '', effortOptions: [] },
+    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [] },
   ] } }));
   await page.route('**/api/settings/connections', route => route.fulfill({ json: { connections: [] } }));
   await serveDevices(page, devices);

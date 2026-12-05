@@ -154,7 +154,7 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     await expect(protocol.getByRole('option')).toHaveText(['OpenAI 兼容（Chat Completions）', 'OpenAI Responses', 'Anthropic Messages']);
     await form.getByLabel('显示名称').fill(piName);
     // Pi's restricted profiles run only Chat Completions connections; the form says so once another protocol is picked.
-    const restricted = '受限模式（项目内授权、只读）只支持 Chat Completions 协议。';
+    const restricted = '隔离权限（项目内隔离、只读隔离）只支持 Chat Completions 协议。';
     await expect(form.getByRole('note')).toHaveCount(0);
     await protocol.selectOption('openai-responses');
     await expect(form.getByRole('note')).toHaveText(restricted);
