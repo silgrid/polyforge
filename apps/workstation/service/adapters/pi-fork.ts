@@ -144,13 +144,11 @@ function projectMessage(entry: PiSessionEntry): PiForkMessage | undefined {
   return { role, content: blocks };
 }
 
-function anchorFor(entry: PiSessionEntry): PiForkAnchor | undefined {
-  if (message(entry)?.role !== 'user') return;
-  const projected = projectMessage(entry);
-  if (!projected) return;
+/** A fork point's preview of a user message: its text blocks joined, cut at 240 characters with an ellipsis, and its image count. */
+export function forkPreview(content: readonly PreviewBlock[]): Omit<PiForkAnchor, 'entryId'> {
   let text = '';
   let imageCount = 0;
-  for (const block of projected.content) {
+  for (const block of content) {
     if (block.type === 'image') imageCount++;
     else if (text.length <= previewLength) {
       if (text) text += '\n';
@@ -158,7 +156,14 @@ function anchorFor(entry: PiSessionEntry): PiForkAnchor | undefined {
     }
   }
   if (text.length > previewLength) text = `${text.slice(0, previewLength).replace(/[\uD800-\uDBFF]$/u, '')}…`;
-  return { entryId: entry.id, text, imageCount };
+  return { text, imageCount };
+}
+
+function anchorFor(entry: PiSessionEntry): PiForkAnchor | undefined {
+  if (message(entry)?.role !== 'user') return;
+  const projected = projectMessage(entry);
+  if (!projected) return;
+  return { entryId: entry.id, ...forkPreview(projected.content) };
 }
 
 export function listPiForkAnchors(source: PiForkSource): PiForkAnchor[] {

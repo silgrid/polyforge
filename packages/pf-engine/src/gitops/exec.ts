@@ -3,7 +3,8 @@
 // (polyforge#286 dev.29 D3b). Internal to the gitops module.
 
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { command, ctxError, environ, ExitError, isDeadline } from '../taskrepo/taskrepo.ts';
+import { environ } from '@polyforge/pf-core/exec';
+import { command, ctxError, ExitError, isDeadline } from '../taskrepo/taskrepo.ts';
 import { formatDurationMs } from '@polyforge/pf-core/gostd';
 
 export { ctxError, environ, isDeadline };
