@@ -200,7 +200,7 @@ function issueOf(failures: readonly ReadFailure[], whole: boolean): DashboardIss
   const named = rejected ?? old ?? failures.find(failure => failure.refusal?.code);
   const code = named?.refusal?.code;
   return {
-    reason: rejected ? 'keyRejected' : old ? 'unsupported' : 'unavailable',
+    reason: rejected ? 'keyRejected' : old ? (mineIgnored(old) ? 'mineUnsupported' : 'unsupported') : 'unavailable',
     error: rejected ? text.keyRejected : old ? (mineIgnored(old) ? text.mineUnsupported : text.unsupported)
       : `${text.unreadable}${reason ? `（${reason.replace(/。$/, '')}）` : ''}`,
     ...(code ? { code } : {}), ...(detail ? { detail } : {}),

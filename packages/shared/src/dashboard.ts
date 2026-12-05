@@ -55,10 +55,11 @@ export type AttentionRow = Row & { reasons: AttentionReason[] };
 /**
  * Why nothing could be read: `inactive` the AIHub connection is not serving, `stopped` the host's built-in AIHub is not
  * running, `keyRejected` the AIHub refused the host's key (AUTH-401), `unsupported` the AIHub predates the dashboard's
- * reads, `unavailable` pf or the AIHub failed (`detail`: what 「复制详情」 copies).
+ * reads, `mineUnsupported` (lens=mine) it predates the `mine` filter of dev.31 — 运维视角 still reads —,
+ * `unavailable` pf or the AIHub failed (`detail`: what 「复制详情」 copies).
  */
 export type DashboardIssue = {
-  reason: 'inactive' | 'stopped' | 'keyRejected' | 'unsupported' | 'unavailable'; error: string; code?: string; detail?: string;
+  reason: 'inactive' | 'stopped' | 'keyRejected' | 'unsupported' | 'mineUnsupported' | 'unavailable'; error: string; code?: string; detail?: string;
 };
 /** A part of an answer that could not be read while the rest could: the sentence, its one-line cause, 「复制详情」. */
 export type DashboardGap = { unavailable?: string; reason?: string; detail?: string };

@@ -220,14 +220,14 @@ test('B6: 只看我的 pages at the AIHub: 25 a page, its cursor passed through 
 test('B6: an AIHub before dev.31 does not echo mine: 只看我的 says it is too old and shows nothing; 运维视角 still reads', async t => {
   const f = await fixture(t, { me, projects: projects(), items: [wi('running', { reporter: 'usr_lin' }), wi('running'), wi('queued')], oldHub: true });
   const overview = (await f.get('/api/dashboard?profile=public&lens=mine')).body;
-  assert.equal(overview.issue.reason, 'unsupported');
+  assert.equal(overview.issue.reason, 'mineUnsupported');
   assert.equal(overview.issue.error, '此 AIHub 版本过旧，不支持「只看我的」，请切换到运维视角，或联系 AIHub 管理员升级。');
   assert.match(overview.issue.detail, /queue --mine: this AIHub does not filter the list by owner/);
   assert.match(overview.issue.detail, /AIHub 版本过旧，不支持按我筛选，请升级 AIHub/);
   assert.deepEqual(overview.counts, { running: null, paused: null, blocked: null, queued: null, awaitingLocal: 0, capped: [] });
   assert.equal(overview.attention.length, 0);
   const page = (await f.get('/api/dashboard/active?profile=public&lens=mine&status=running')).body;
-  assert.equal(page.issue.reason, 'unsupported');
+  assert.equal(page.issue.reason, 'mineUnsupported');
   assert.equal('items' in page, false);
   const ops = (await f.get('/api/dashboard?profile=public&lens=ops')).body;
   assert.equal(ops.issue, undefined);
