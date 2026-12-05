@@ -83,7 +83,7 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { cellStepEnv, commandEnv, recallSnapshot, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
+import { cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
@@ -552,6 +552,9 @@ export class CellEngine implements Cell {
       params: inp.params ?? null,
       interrupted: interruptedFromCause(inp.interruptedCause ?? ''),
       stepEnded: inp.stepEnded ?? null,
+      // FLEET (dev.31): every dispatch end sums its transcripts' tokens into the local dispatch_ended event — the
+      // hand-off header's reading, so a completed dispatch's two numbers are one
+      dispatchUsage: (step, n) => handoffUsage(this.stepCell.locateTranscript, capsuleDir, step, n),
       claudeConfigDir: claudeConfigDir(),
       log: this.obs.events(),
       link: this.sup.link(wi),
