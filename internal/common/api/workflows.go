@@ -1,9 +1,14 @@
 package api
 
 // workflows.go: the wire contract of the AIHub workflow registry
-// (polyforge#286 dev.31 REG-HUB). AIHub stores the public workflows users
-// publish — globally visible names, immutable versions, per-project
-// installs — and a work item's pinned lane (lane_pin). The built-in lanes
+// (polyforge#286 dev.31 REG-HUB). AIHub stores the workflows users
+// publish — names unique across the AIHub, a scope (global, or one
+// project: owner 12-05), immutable versions, per-project installs — and a
+// work item's pinned lane (lane_pin). A project workflow is visible only
+// to that project's readers (members, viewers included, and a global
+// admin); to anyone else every route answers what an unknown name gets
+// (CORE-404). A scope only widens: project → global, by the original
+// publisher. The built-in lanes
 // never enter AIHub: they ship with the host Bundle. AIHub never parses a
 // lane: it checks the content hash, the size and path limits, the name
 // rule, the publisher's right, version monotonicity and the optimistic
@@ -19,6 +24,7 @@ package api
 //	GET    /api/v1/workflow-archives/{sha256 hex}        the archive bytes
 //	POST   /api/v1/workflows/{name}/versions             WorkflowPublishRequest → WorkflowVersion
 //	DELETE /api/v1/workflows/{name}                      Workflow (tombstoned)
+//	POST   /api/v1/workflows/{name}/widen                Workflow (scope now global)
 //	GET    /api/v1/projects/{id}/workflows               WorkflowInstallsList
 //	PUT    /api/v1/projects/{id}/workflows/{name}        WorkflowInstallRequest → WorkflowInstallResult
 //	DELETE /api/v1/projects/{id}/workflows/{name}        WorkflowInstall (the removed row)
@@ -42,6 +48,15 @@ const (
 	LaneSourceBuiltin   = "builtin"
 	LaneSourceWorkspace = "workspace"
 	LaneSourcePublic    = "public"
+)
+
+// Workflow scopes: a global workflow is visible to every key; a project
+// workflow belongs to exactly one project (Workflow.ProjectID), is visible
+// to that project's readers only and installs there only. The scope
+// belongs to the workflow, not to a version.
+const (
+	WorkflowScopeGlobal  = "global"
+	WorkflowScopeProject = "project"
 )
 
 // Workflow statuses: a deleted workflow is a tombstone — out of the
@@ -92,6 +107,9 @@ const (
 	// ReasonWorkItemNotBlocked: CORE-409, an explicit repin on a work item
 	// that is not blocked.
 	ReasonWorkItemNotBlocked = "NOT_BLOCKED"
+	// ReasonWorkflowProjectScoped: CORE-409, an install of a project
+	// workflow into another project (it installs in its own project only).
+	ReasonWorkflowProjectScoped = "WORKFLOW_PROJECT_SCOPED"
 )
 
 // LanePin is a work item's pinned lane: written when the work item binds
@@ -134,9 +152,10 @@ type WorkflowVersion struct {
 	Files         []WorkflowFile  `json:"files,omitempty"`
 }
 
-// Workflow is one public workflow: its global name, original publisher
-// (user id and display name), the derivation record of a clone, its
-// status and its newest version. Latest (no files) rides the catalog and
+// Workflow is one published workflow: its AIHub-unique name, original
+// publisher (user id and display name), the derivation record of a clone,
+// its status, its scope (global, or project with the project's id and
+// name) and its newest version. Latest (no files) rides the catalog and
 // the detail read; Versions (ascending, no files) rides the detail read
 // only.
 type Workflow struct {
@@ -145,6 +164,9 @@ type Workflow struct {
 	PublisherName   string            `json:"publisher_name,omitempty"`
 	DerivedFrom     *string           `json:"derived_from"`
 	Status          string            `json:"status"`
+	Scope           string            `json:"scope"`
+	ProjectID       string            `json:"project_id,omitempty"`
+	ProjectName     string            `json:"project,omitempty"`
 	CreatedAt       string            `json:"created_at"`
 	DeletedAt       *string           `json:"deleted_at,omitempty"`
 	DeletedBy       *string           `json:"deleted_by,omitempty"`
@@ -153,8 +175,9 @@ type Workflow struct {
 	Versions        []WorkflowVersion `json:"versions,omitempty"`
 }
 
-// WorkflowCatalog is GET /api/v1/workflows: the active workflows by name
-// (the tombstones too with ?include_deleted=1).
+// WorkflowCatalog is GET /api/v1/workflows: the active workflows the
+// caller can see by name — every global one and the project workflows of
+// the projects it reads (the tombstones too with ?include_deleted=1).
 type WorkflowCatalog struct {
 	Workflows []Workflow `json:"workflows"`
 }
@@ -164,10 +187,18 @@ type WorkflowCatalog struct {
 // not exist), N adds version N+1 (N must be the newest — else CORE-409
 // WORKFLOW_BASE_STALE). DerivedFrom (a clone's source,
 // "builtin:<name>@<release>#<hash>" or "<name>@v<N>") is recorded with
-// the name and refused on a later version. Archive is the version's
-// archive (base64 on the wire); ContentHash its declared hash, checked.
+// the name and refused on a later version. Scope is required with base 0
+// — "global", or "project" with Project naming the project (name or id);
+// a missing or unknown scope is CORE-400, there is no implicit global — and
+// a project publish installs the new workflow in that project in the same
+// transaction; a later version inherits the workflow's scope (Scope and
+// Project omitted, or equal to it — else CORE-400). Archive is the
+// version's archive (base64 on the wire); ContentHash its declared hash,
+// checked.
 type WorkflowPublishRequest struct {
 	Base          int64           `json:"base"`
+	Scope         string          `json:"scope,omitempty"`
+	Project       string          `json:"project,omitempty"`
 	DerivedFrom   *string         `json:"derived_from,omitempty"`
 	Contract      int64           `json:"contract"`
 	BuiltAgainst  string          `json:"built_against,omitempty"`

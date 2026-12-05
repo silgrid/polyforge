@@ -2372,6 +2372,23 @@
           "type": "string"
         },
         {
+          "name": "scope",
+          "go": "Scope",
+          "type": "string"
+        },
+        {
+          "name": "project_id",
+          "go": "ProjectID",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "project",
+          "go": "ProjectName",
+          "type": "string",
+          "omitempty": true
+        },
+        {
           "name": "created_at",
           "go": "CreatedAt",
           "type": "string"
@@ -2531,6 +2548,18 @@
           "name": "base",
           "go": "Base",
           "type": "int64"
+        },
+        {
+          "name": "scope",
+          "go": "Scope",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "project",
+          "go": "Project",
+          "type": "string",
+          "omitempty": true
         },
         {
           "name": "derived_from",

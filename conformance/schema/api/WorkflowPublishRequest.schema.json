@@ -29,6 +29,12 @@
     },
     "policy_summary": {
       "description": "json.RawMessage: any JSON value"
+    },
+    "project": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "string"
     }
   },
   "required": [
