@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { presets } from '@polyforge/harness/access';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
 import { HttpError, json } from '../http.ts';
@@ -75,7 +76,7 @@ async function setup(t: TestContext, { harnesses = ['pi', 'claude'], disabled = 
       update(session, patch) { Object.assign(session, patch); },
     },
     available: async harness => harnesses.includes(harness),
-    initialOptions: harness => harness === 'pi' ? defaults ?? { permissionProfile: 'confirm' } : undefined,
+    initialOptions: harness => harness === 'pi' ? defaults ?? { access: presets.ask } : undefined,
     prompt: (session, text) => { sessions.find(row => row.session === session)!.prompts.push(text); },
   };
   /** A finished transfer: `bytes` at <ws>/v02-import/.part-<tag>, as the migration's stream leaves it. */
@@ -152,7 +153,7 @@ test('landPackage moves a finished transfer into place, writes import.json and a
   // The conversation: an ordinary session in the workspace, the default harness and options, the first message.
   assert.equal(sessions.length, 1);
   assert.deepEqual([sessions[0].session.cwd, sessions[0].session.harness, sessions[0].session.title], [ws, 'pi', importTitle(pkg8)]);
-  assert.deepEqual(sessions[0].options, { permissionProfile: 'confirm' });
+  assert.deepEqual(sessions[0].options, { access: presets.ask });
   assert.deepEqual(sessions[0].prompts, [importMessage(pkg8)]);
   assert.equal(importMessage(pkg8), `用 import-v02 skill 导入 v02-import/${pkg8}/import.json`);
 });
@@ -260,11 +261,15 @@ test('without any harness the package and import.json stay and the answer says w
   const byClaude = await claudeOnly.land({ file: await claudeOnly.part(six), bytes: six });
   assert.equal('harness' in byClaude.session && byClaude.session.harness, 'claude');
   assert.equal(claudeOnly.sessions[0].options, undefined);
-  const restricted = await setup(t, { defaults: { permissionProfile: 'workspace', requested: { model: { provider: 'p', id: 'm' } } } as never });
+  const restricted = await setup(t, { defaults: { access: presets.workspace, requested: { model: { provider: 'p', id: 'm' } } } });
   const seven = pkg(4096, 7);
   await restricted.land({ file: await restricted.part(seven), bytes: seven });
-  assert.deepEqual(restricted.sessions[0].options, { permissionProfile: 'confirm', requested: { model: { provider: 'p', id: 'm' } } });
-  assert.deepEqual(conversationOptions({ permissionProfile: 'read-only' }), { permissionProfile: 'confirm' });
+  assert.deepEqual(restricted.sessions[0].options, { access: presets.ask, requested: { model: { provider: 'p', id: 'm' } } });
+  // Every hard point has no shell: 只读隔离, and dev.30's Pi 按需确认 (the isolated workspace asking each write) too.
+  assert.deepEqual(conversationOptions({ access: presets['read-only'] }), { access: presets.ask });
+  assert.deepEqual(conversationOptions({ access: { ...presets.workspace, autonomy: 'ask' } }), { access: presets.ask });
+  // A soft point keeps its shell and stays.
+  assert.deepEqual(conversationOptions({ access: presets.guard }), { access: presets.guard });
   assert.equal(conversationOptions(undefined), undefined);
 });
 
@@ -327,7 +332,7 @@ test('「导出」 opens an ordinary conversation in the workspace whose first m
   const done = await call('POST', '/api/import-v02/export', { workspace: ws });
   assert.equal(done.status, 200, JSON.stringify(done.body));
   assert.deepEqual(done.body.session, { id: 's1', title: '导出数据 · alpha', harness: 'pi' });
-  assert.deepEqual([sessions[0].session.cwd, sessions[0].session.title, sessions[0].options], [ws, exportTitle('alpha'), { permissionProfile: 'confirm' }]);
+  assert.deepEqual([sessions[0].session.cwd, sessions[0].session.title, sessions[0].options], [ws, exportTitle('alpha'), { access: presets.ask }]);
   assert.deepEqual(sessions[0].prompts, [exportMessage(ws)]);
   assert.equal(exportMessage(ws), `用 export-v02 skill 导出当前工作空间 ${ws}`);
   assert.equal((await call('POST', '/api/import-v02/export', { workspace: '/elsewhere' })).body.code, 'workspace-missing');

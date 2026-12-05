@@ -5,7 +5,7 @@ import { ErrorDetail } from '../ui/index.ts';
 import { installationLabels } from '../useHarnessSetup.ts';
 import { errorText, harnessLabel } from '../../shared/contract.ts';
 import { effortLabel } from '@polyforge/shared';
-import type { Harness, PiExtensionsState } from '../../shared/contract.ts';
+import type { Harness, PermissionChoice, PiExtensionsState } from '../../shared/contract.ts';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
 import { isEditableConnection, providerLabel } from './connection-types.ts';
 import type { EditableConnection } from './connection-types.ts';
@@ -500,13 +500,10 @@ function HarnessDefaults({ values, disabled, onChange }: {
   // The host's labels name a managed connection's models by the connection (session-defaults.ts, settings-service.ts).
   const fields = [
     { field: 'model', label: '新会话默认模型', options: values.modelOptions, description: undefined, unavailable: '目录未报告可用模型。' },
-    { field: 'permission', label: '新会话默认权限', options: values.permissionOptions, description: values.permissionDescription,
-      unavailable: '当前运行时未报告可选的权限档。' },
     { field: 'effort', label: `新会话默认${SETTINGS_TERMS.effort}`, options: values.effortOptions, description: values.effortDescription,
       unavailable: `所选模型没有可用的${SETTINGS_TERMS.effort}。` },
   ] as const;
-  return <div className="pf-settings-default-fields">
-    {fields.map(({ field, label, options, description, unavailable }) => {
+  const [modelField, effortField] = fields.map(({ field, label, options, description, unavailable }) => {
       const value = values[field];
       if (!options?.length) return <Row key={field} className="pf-settings-default-readonly" label={label} help={description ?? unavailable}>
         {value && <span>{field === 'effort' ? effortLabel(value) : field === 'model' ? modelValueLabel(value) : value}</span>}
@@ -515,10 +512,50 @@ function HarnessDefaults({ values, disabled, onChange }: {
       return <InlineSelect key={field} label={label} description={description ?? (!hasAlternative && onChange ? '仅此一项可用。' : undefined)}
         value={value} options={options} disabled={disabled || !hasAlternative}
         onChange={onChange && (next => onChange({ harness: values.harness, field, value: next }))} />;
-    })}
+  });
+  return <div className="pf-settings-default-fields">
+    {modelField}
+    <DefaultPermission harness={values.harness} permission={values.permission} disabled={disabled} onChange={onChange} />
+    {effortField}
     {/* An older host reads its defaults with the settings and has no route to write them (App's harnessDefaults). */}
     {!onChange && !disabled && <Help>只读：此主机版本不支持在这里修改默认值。</Help>}
   </div>;
+}
+
+/** A point's name as the host words it: its label, then its strength tag (none on 全部放行). */
+const permissionCaption = (choice: PermissionChoice) => choice.tag ? `${choice.label} · ${choice.tag}` : choice.label;
+
+/**
+ * 新会话默认权限: the host's five presets for this harness, the same table as a session's chip (SessionPermissions.tsx),
+ * worded by the host; a preset this host cannot start stays listed, not choosable, with the host's reason under the field.
+ * A saved point that is no preset (dev.30's Pi 按需确认) shows as 自定义 until another is chosen.
+ */
+function DefaultPermission({ harness, permission, disabled, onChange }: {
+  harness: Harness;
+  permission: SettingsHarnessDefaults['permission'];
+  disabled: boolean;
+  onChange?: (change: SettingsHarnessChange) => Promise<void>;
+}) {
+  const label = '新会话默认权限';
+  if (!permission?.presets.length) return <Row className="pf-settings-default-readonly" label={label} help={permission?.description ?? '当前运行时未报告可选的权限。'}>
+    {permission && <span>{permissionCaption(permission.requested)}</span>}
+  </Row>;
+  const { requested, presets } = permission;
+  const listed = presets.some(preset => preset.id === requested.id);
+  const options = [
+    ...(listed ? [] : [{ value: requested.id, label: permissionCaption(requested), disabled: true }]),
+    ...presets.map(preset => ({ value: preset.id, label: preset.available ? permissionCaption(preset) : `${permissionCaption(preset)}（本机不可用）`,
+      disabled: !preset.available })),
+  ];
+  const refused = presets.filter(preset => !preset.available).map(preset => `${preset.label}：${preset.reason ?? '主机未说明原因。'}`);
+  const description = [requested.description, permission.description, ...(refused.length ? [`本机不可用——${refused.join(' ')}`] : [])]
+    .filter(Boolean).join(' ');
+  return <InlineSelect label={label} description={description} value={requested.id} options={options}
+    disabled={disabled || !presets.some(preset => preset.available && preset.id !== requested.id)}
+    onChange={onChange && (async id => {
+      const preset = presets.find(row => row.id === id);
+      if (preset?.available) await onChange({ harness, access: preset.access });
+    })} />;
 }
 
 /**

@@ -2935,24 +2935,30 @@ preview rides the host's own address.
 Rolling back to dev.30: its host answers `/preview/` with 404 and its page
 has no 「预览」; nothing else needs a step.
 
-## v0.3.0, pf publishes, clones and installs public workflows (polyforge#286, dev.31)
+## v0.3.0, pf publishes, clones and installs workflows, each global or one project's (polyforge#286, dev.31)
 
 `pf workflows` gains the AIHub workflow registry's subcommands. `publish
 <lane-dir>` judges a lane the way a claiming host will and uploads it as a
-public workflow's next version (a new name takes no `--base`, a new version
-names the newest one it was reviewed against); `clone <name>[@vN] --as
-<new-name> --out <dir>` writes a built-in lane or a public version as a new
-workflow of yours and prints the publish that creates it; `install
+workflow's next version. A new workflow names its scope: `--project <p>`
+(only that project's members see it, and it is installed there with its
+first version) or `--global` (everyone on the AIHub sees it); its name is
+unique across the AIHub either way. A new version takes `--base vN`, the
+newest version it was reviewed against, and keeps the scope. `widen
+<name>` makes a project workflow global (its publisher only; a scope never
+narrows again). `clone <name>[@vN] --as <new-name> --out <dir>` writes a
+built-in lane or a published version you can see as a new workflow of
+yours and prints the publish that creates it (you add its scope); `install
 <name>[@vN] --project <p>` makes a version choosable by the project's new
 work items, upgrades it, and re-pins the project's unclaimed work items
-unless `--no-repin`; `uninstall` and `delete` take an install or a
-workflow away. Clone and install refuse access looser than the default
-unless `--yes`. The listing reads AIHub only when asked: `--public` adds
-the public catalog, `--project <p>` the project's installs with their newer
-versions; `show <name>@vN` reads a public version. Without these the
-listing's output is unchanged. The routing skill's new `workflow` verb
-routes these intents (17 routing verbs). The commands reference has the
-flags and refusals.
+unless `--no-repin` — a project workflow installs in its own project only;
+`uninstall` and `delete` take an install or a workflow away. Clone and
+install refuse access looser than the default unless `--yes`. The listing
+reads AIHub only when asked: `--public` adds the workflows you can see,
+each with its scope, `--project <p>` the project's installs with their
+scope and newer versions; `show <name>@vN` reads a published version.
+Without these the listing's output is unchanged. The routing skill's new
+`workflow` verb routes these intents. The commands reference has the flags
+and refusals.
 
 On an AIHub that predates the registry — or one whose store lacks the
 v0.3.1 schema — every registry subcommand is refused `HTTP-404: this AIHub
@@ -2966,6 +2972,7 @@ reads like any user lane under `.polyforge/workflows/`; a staging directory
 an interrupted clone leaves (`_pf-clone-*`) is skipped by every lane set,
 dev.30's included. A dev.30 pf has no registry subcommand and its routing
 skill no `workflow` verb.
+
 ## v0.3.0, the Mac app downloads its host image from the channel; 「升级镜像」 works on the Mac (polyforge#286, dev.31)
 
 The Mac app no longer carries the host image. Its package holds the local
@@ -3069,6 +3076,83 @@ Nothing is stored in an AIHub and there is no `deploy/sql` change. Rolling the
 installer back to dev.30 keeps the host on HTTPS (its `--upgrade` reads the
 saved https origin), and a dev.30 Mac app reads the moved entry as it is (an
 https address with its CA): there is nothing to migrate or undo.
+## v0.3.0, session permissions become authorization points with a new preset 防误操作; rolling back keeps them as strict or stricter (polyforge#286, dev.31)
+
+A session's permission, and each harness's 新会话默认权限, is now an
+authorization point — autonomy × files × network × confirm/deny actions ×
+strength — chosen from five presets the host words for the session's
+harness: 全部放行 (the default, unchanged: Claude still starts with
+`--permission-mode bypassPermissions` and no rule), 按需确认, **防误操作**
+(new: edits inside the project only, `git push` and destructive commands
+asked first; on Claude through an inline `--settings` whose ask rules prompt
+even under bypassPermissions), 项目内隔离 and 只读隔离 (the former 项目内授权
+and 只读, still the isolated file tools). The chip shows the preset with its
+strength tag (软约束 / 隔离); a point that is no preset shows 自定义. A preset
+this host cannot start stays listed with the host's reason. The soft presets
+bind the file and web tools and commands as written, not a script that runs
+one: they prevent accidents, they are no security boundary.
+
+- **Existing sessions and defaults read as the point they ran**: no profile
+  as 全部放行, `confirm` on Claude as 按需确认, `confirm` on Pi as the isolated
+  workspace asking before each write (shown as 自定义), `workspace` and
+  `read-only` as 项目内隔离 and 只读隔离. Nothing needs re-choosing.
+- **The routes changed shape**: `POST /api/sessions/:id/permissions` takes
+  `{access: <point> | null}` instead of `{profile}`, and the answer is
+  `{requested, active, presets, reason?}`; `POST /api/settings/session-defaults`
+  takes `{harness, access}` for the new-session point. A script that posted
+  `{profile}` gets 400. Both take the host login only, as before.
+- **A Claude session confirms its point**: the mode echoed at launch, and an
+  `init` frame that still lists a tool the point removed ends the session
+  with 「Claude 未按下发的权限启动（…）。」.
+- **On Pi, 按需确认 keeps bash and asks before each change and command**
+  (dev.30's Pi 按需确认 had no shell), through a policy extension the soft
+  presets load; 防误操作 asks before push and destructive commands the same
+  way. When the policy extension fails to load the session refuses to
+  start instead of running without it, and inside a sub-agent a call that
+  needs a confirmation is blocked (nobody can answer it there).
+- The v0.2 import's conversation starts on 按需确认 when the new-session
+  default is a hard point (项目内隔离, 只读隔离, or Pi's old 按需确认), which
+  has no shell for the import script; before, Pi's old 按需确认 stayed and the
+  script could not run.
+
+Rolling back to dev.30: `meta.json` and `session-defaults.json` keep the
+point as `access` and, beside it, the `permissionProfile` dev.30 reads,
+the same or stricter: any soft point but 全部放行 rolls back as 按需确认, so
+防误操作 asks before every change there, and on Pi it becomes the isolated
+profile, which refuses to start on a model it does not support and says
+why (failing closed, never silently 全部放行); 项目内隔离 and 只读隔离 roll back
+as themselves. dev.30 keeps the `access` key of a session it rewrites, but
+rewrites `session-defaults.json` without it when a default changes there;
+upgrading again then reads that default as its stricter profile. Upgrading
+again takes a profile changed during the rollback over the point it sat
+beside. The projection is written until
+v0.3.0 ships.
+## v0.3.0, a step's access takes effect at its dispatch: Claude rules, the pi guard, a prompt line and the header stamp (polyforge#286, dev.31)
+
+A step whose lane declares `access` now runs under it. A Claude step gets
+its rules in its own `--settings` — `files: read-only` refuses an edit
+under the capsule's `repos/` (`artifacts/` stays writable), `files:
+workspace` an edit outside the capsule, each denied command its
+`Bash(<glob>)` rule — and, with `network: open`, `WebFetch` and
+`WebSearch`; under the step's `dontAsk` Claude Code refuses such a call at
+once. A pi step's guard refuses the same writes and commands, every
+refusal starting `step access: blocked`; `network: open` changes nothing
+on pi (it has no web tool and its shell reaches the network either way)
+and is recorded as not enforced. The first part of the step's prompt
+states the access, so a refused call is not retried, and a resumed
+conversation whose access changed gets it restated. The dispatch's
+spawn-journal line records it as `access`, and the hand-off section
+header gains an Access row (授权 in Chinese) with the access in effect
+and what the harness did not enforce. A step that declares no access —
+every built-in lane's — runs exactly as before: the same arguments,
+environment, prompt, journal line and header.
+
+Rolling back to dev.30: a lane that declares `access` is refused, as the
+section "a lane step declares what its tools may touch" says. dev.30 reads a spawn-journal line carrying `access`
+with the key ignored, and the step agent directory keeps the guard's two
+new files (`access.ts`, `match.ts`), which dev.30's guard does not load,
+until a dev.31 station refreshes it again. Nothing to migrate or undo.
+
 
 ## v0.3.0, the host page's workflow editor publishes to AIHub; the page installs, clones and deletes public workflows (polyforge#286, dev.31)
 
