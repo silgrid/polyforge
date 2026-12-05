@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { qrPath } from '../src/renderer/settings/qr.ts';
 
-// 设置 → 常规 → 对外访问 (Tailscale private mode) against the fixture's GET/POST /api/host/remote (test/fixture.mjs
+// 设置 → 主机 → 对外访问 (Tailscale private mode) against the fixture's GET/POST /api/host/remote (test/fixture.mjs
 // createRemote): every state of the route, the switch and what each state asks for, the QR codes, the version row (D6),
 // the access switch (D2), and the confirmation before 关闭 or 退出登录 cuts off a page opened through the tailnet (D7).
 
@@ -39,7 +39,7 @@ async function open(page: Page, remote?: Record<string, unknown>) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
   await expect(card(page)).toBeVisible();
   await expect(card(page).getByText('正在读取', { exact: false })).toHaveCount(0);
 }
@@ -384,17 +384,18 @@ test('the address QR says it opens in the phone\'s browser and is no pairing cod
   await expect(figure.locator('figcaption')).toHaveText('在手机浏览器中打开（不是配对码）');
   await expect(card(page).getByText('用手机扫码打开', { exact: true })).toHaveCount(0);
   const pointer = main(page).getByRole('note', { name: '配对安卓 App' });
-  await expect(pointer).toHaveText('要在 Polyforge 安卓 App 里添加此主机，请用下方「手机」里的「添加手机」。');
+  await expect(pointer).toHaveText('要在 Polyforge 安卓 App 里添加此主机，请用「手机」页的「添加手机」。');
   await expectFits(page, 'address-qr-pointer');
   await shoot(page, testInfo, 'address-qr-pointer');
 
-  // A short window: the 手机 block starts below the fold, and the pointer brings its 添加手机 into view with the focus.
+  // A short window: the pointer brings 添加手机 into view with the focus.
   await page.setViewportSize({ width: 1280, height: 560 });
   const phones = settings(page).getByRole('region', { name: '手机', exact: true });
   const add = phones.getByRole('button', { name: '添加手机', exact: true });
-  await expect(add).toBeVisible();
-  await expect(add).not.toBeInViewport();
+  // 手机 is a page of its own (dev.30): the pointer opens it with the focus on its 添加手机.
   await pointer.getByRole('button', { name: '添加手机', exact: true }).click();
+  await expect(settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '手机', exact: true }))
+    .toHaveAttribute('aria-current', 'page');
   await expect(add).toBeInViewport();
   await expect(add).toBeFocused();
   // Only leads there: no pairing code is asked for until 添加手机 itself is pressed.
@@ -407,11 +408,10 @@ test('the address QR says it opens in the phone\'s browser and is no pairing cod
 
   // A host too old for phones has no 添加手机: the pointer leads to the block itself, which says why.
   devices = 'old';
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: 'GitHub', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
-  await expect(phones.getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();
-  await expect(phones).not.toBeInViewport({ ratio: 1 });
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'GitHub', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
   await main(page).getByRole('note', { name: '配对安卓 App' }).getByRole('button', { name: '添加手机', exact: true }).click();
+  await expect(phones.getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();
   await expect(phones).toBeFocused();
   await expect(phones.getByRole('heading', { name: '手机', exact: true })).toBeInViewport();
   await page.setViewportSize({ width: 1280, height: 900 });

@@ -11,7 +11,8 @@
 
 import { statSync } from 'node:fs';
 import { go, type GoType } from '@polyforge/pf-core/contract';
-import { asLoadError, ContractVersion, GoPathError } from '@polyforge/pf-core/workflow';
+import { fsError } from '@polyforge/pf-core/gostd';
+import { asLoadError, ContractVersion } from '@polyforge/pf-core/workflow';
 import * as simulate from '@polyforge/pf-engine/simulate';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { emitJSON, goAbs, loadLaneDir, onlyFlags, stringFlag, Wrapped } from './common.ts';
@@ -40,9 +41,7 @@ function goStat(p: string): { isDir: boolean } {
   try {
     return { isDir: statSync(p).isDirectory() };
   } catch (e) {
-    const err = e as NodeJS.ErrnoException;
-    if (typeof err?.code !== 'string') throw e;
-    throw new GoPathError('stat', p, err.code, err.errno);
+    throw fsError('stat', p, e);
   }
 }
 

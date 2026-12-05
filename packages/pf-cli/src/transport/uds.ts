@@ -8,6 +8,7 @@
 // soon as the framed body is complete.
 
 import { connect, type Socket } from 'node:net';
+import { errnoText as goErrnoText } from '@polyforge/pf-core/gostd';
 
 /** One exchange: the request head's parts (binary strings: UTF-8 bytes as latin1) and the body. */
 export interface UdsExchange {
@@ -28,27 +29,9 @@ export interface UdsAnswer {
   body: Buffer;
 }
 
-/** Go's syscall.Errno texts for the errors a unix-socket dial or exchange meets. */
-const ERRNO: Record<string, string> = {
-  ENOENT: 'no such file or directory',
-  ECONNREFUSED: 'connection refused',
-  EACCES: 'permission denied',
-  EPERM: 'operation not permitted',
-  ENOTSOCK: 'socket operation on non-socket',
-  ENOTDIR: 'not a directory',
-  ENAMETOOLONG: 'file name too long',
-  EAGAIN: 'resource temporarily unavailable',
-  ECONNRESET: 'connection reset by peer',
-  EPIPE: 'broken pipe',
-  ETIMEDOUT: 'connection timed out',
-  EINVAL: 'invalid argument',
-  EPROTOTYPE: 'protocol wrong type for socket',
-  ELOOP: 'too many levels of symbolic links',
-};
-
-/** Go's text for a system error code (the code itself when unknown). */
+/** Go's syscall.Errno text for a system error code (the code itself, lower-cased, when the table has none). */
 export function errnoText(code: string | undefined): string {
-  return (code && ERRNO[code]) ?? (code ?? 'unknown error').toLowerCase();
+  return (code && goErrnoText(code)) ?? (code ?? 'unknown error').toLowerCase();
 }
 
 /** The socket could not be dialled (Go: *net.OpError Op "dial"): "dial unix <sock>: connect: <strerror>". */

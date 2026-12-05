@@ -13,10 +13,10 @@
 // src/engine/datalock.ts).
 
 import { readdirSync, realpathSync, statSync } from 'node:fs';
-import { compareGo, decodeGoString, fsPath, goLen, goQuote, goToLower, trimSpace } from './go/text.ts';
-import { abs, clean, isAbs, join, rel } from './go/filepath.ts';
-import { parseURL } from './go/url.ts';
-import { isNotExist, pathError } from './go/oserr.ts';
+import { compareGo, decodeGoString, fsPath, goLen, goQuote, goToLower, trimSpace } from '../gostd/text.ts';
+import { abs, clean, isAbs, join, rel } from '../gostd/filepath.ts';
+import { parseURL } from '../gostd/url.ts';
+import { isNotExist, pathError } from '../gostd/oserr.ts';
 
 // ---------------------------------------------------------------------------
 // profile.go

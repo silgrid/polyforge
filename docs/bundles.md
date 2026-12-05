@@ -27,8 +27,8 @@ station's execution engine):
         skills/<name>.md     # shared skills
       _schema/               # not a bundle: the lane file's JSON Schema
         workflow-1.schema.json
-      _authoring/            # not a bundle: the authoring skill Pi Web's
-        SKILL.md            # workflow editor gives its AI session
+      _authoring/            # not a bundle: the authoring skill the host
+        SKILL.md            # page's Workflows view gives its AI session
       develop/               # a shipped bundle
         workflow.yaml        # the lane: the steps, their order, budgets, candidates
         README.md            # the lane's narrative (the daemon never reads it)
@@ -468,7 +468,7 @@ lane set.
 ## Checking and simulating a custom lane
 
 A custom lane — a user lane one workspace keeps, written by hand or
-drafted in Pi Web's workflow editor (an AI session that edits a draft
+drafted in the host page's Workflows view (an AI session that edits a draft
 only through patches these checks pass; the session's instructions are
 the release's `workflows/_authoring/SKILL.md`) — is judged by three
 read-only verbs before it is published
@@ -535,8 +535,8 @@ the same files statically: each is a valid scenario of the lane, and on a
 lane that requires acceptance each criterion of its work item names the
 step that carries it.
 
-Pi Web keeps a draft in a mirror of a workspace
-(`<drafts>/<id>/ws/.polyforge/workflows/<lane>/`), so
+The host page's Workflows view keeps each revision of a draft in a mirror
+of a workspace (`<drafts>/<id>/rev/<n>/ws/.polyforge/workflows/<lane>/`), so
 `pf workflows validate` judges the draft as the user lane it will become,
 and publishing it writes the reviewed files to the workspace's
 `.polyforge/workflows/<lane>/`.

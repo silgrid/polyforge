@@ -10,9 +10,7 @@
 // match plus the job's project — a cursor or a sort value a caller may send is dropped, and the empty-q browse
 // shape is refused before anything is forwarded.
 
-import { capsule, stepmem } from '@polyforge/pf-core';
-import { pathEscape, GoValues } from '@polyforge/pf-core/aihub';
-import { gotext } from '@polyforge/pf-core/config';
+import { capsule, gostd, stepmem } from '@polyforge/pf-core';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
@@ -61,10 +59,10 @@ export async function forwardMemorySearchQuery(cell: StepCell, q: QueryGet, proj
   const get = (k: string) => q.get(k) ?? '';
   const p = get('project');
   if (p !== '' && p !== project) {
-    return answerError(ERROR_CODES.ErrDaemonForbidden, `${who} reads project ${gotext.goQuote(project)} only (asked for ${gotext.goQuote(p)})`);
+    return answerError(ERROR_CODES.ErrDaemonForbidden, `${who} reads project ${gostd.goQuote(project)} only (asked for ${gostd.goQuote(p)})`);
   }
-  if (gotext.trimSpace(get('q')) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'a query (q) is required');
-  const v = new GoValues().set('project', project).set('q', get('q')).set('excerpt', '120');
+  if (gostd.trimSpace(get('q')) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'a query (q) is required');
+  const v = new gostd.GoValues().set('project', project).set('q', get('q')).set('excerpt', '120');
   for (const k of ['type', 'tags', 'limit', 'match']) if (get(k) !== '') v.set(k, get(k));
   const raw: Uint8Array | null = await hubOf(cell).doRaw('GET', '/api/v1/memories/search?' + v.encode());
   return answerRawJSON(raw);
@@ -87,12 +85,12 @@ export async function forwardMemoryRead(cell: StepCell, id: string, project: str
   const hub: StepHub = hubOf(cell);
   let meta: Buffer | null;
   try {
-    meta = await hub.doRaw('GET', '/api/v1/memories/' + pathEscape(id));
+    meta = await hub.doRaw('GET', '/api/v1/memories/' + gostd.pathEscape(id));
   } catch (e) {
     return fail(e);
   }
   const entry = parseIDs(meta);
-  const proj = parseIDs(await hub.doRaw('GET', '/api/v1/projects/' + pathEscape(project)), true);
+  const proj = parseIDs(await hub.doRaw('GET', '/api/v1/projects/' + gostd.pathEscape(project)), true);
   if (!entry.project_id || entry.project_id !== (proj.id ?? '')) return fail(new PfError(ERROR_CODES.ErrMemNotFound, ''));
   let body: Buffer;
   try {
@@ -100,7 +98,7 @@ export async function forwardMemoryRead(cell: StepCell, id: string, project: str
   } catch (e) {
     return fail(e);
   }
-  const out = { meta: meta === null ? null : new GoRawJSON(gotext.decodeGoString(meta)), content: gotext.decodeGoString(body) };
+  const out = { meta: meta === null ? null : new GoRawJSON(gostd.decodeGoString(meta)), content: gostd.decodeGoString(body) };
   return answerJSON(200, marshal(go.any, out));
 }
 
@@ -108,7 +106,7 @@ export async function forwardMemoryRead(cell: StepCell, id: string, project: str
 function parseIDs(raw: Uint8Array | null, strict = false): { id?: string; project_id?: string } {
   if (raw === null) return {};
   try {
-    return decode(IDs, gotext.decodeGoString(raw)) ?? {};
+    return decode(IDs, gostd.decodeGoString(raw)) ?? {};
   } catch (e) {
     if (strict) throw e;
     return {};
@@ -144,10 +142,10 @@ export async function stepRememberAs(cell: StepCell, j: StepJob, req: StepRememb
   const project = req.Project ?? '';
   const workItem = req.work_item ?? '';
   if (project !== '' && project !== j.project) {
-    return answerError(ERROR_CODES.ErrDaemonForbidden, `a step of ${j.wi} writes to project ${gotext.goQuote(j.project)} only (got ${gotext.goQuote(project)})`);
+    return answerError(ERROR_CODES.ErrDaemonForbidden, `a step of ${j.wi} writes to project ${gostd.goQuote(j.project)} only (got ${gostd.goQuote(project)})`);
   }
   if (workItem !== '' && workItem !== j.wi && workItem !== j.slug) {
-    return answerError(ERROR_CODES.ErrDaemonForbidden, `a step memory is attributed to its own work item ${j.wi} (got ${gotext.goQuote(workItem)})`);
+    return answerError(ERROR_CODES.ErrDaemonForbidden, `a step memory is attributed to its own work item ${j.wi} (got ${gostd.goQuote(workItem)})`);
   }
   const title = req.Title ?? '';
   const content = req.Content ?? '';
@@ -159,7 +157,7 @@ export async function stepRememberAs(cell: StepCell, j: StepJob, req: StepRememb
   if (!trusted) {
     return answerError(
       ERROR_CODES.ErrDaemonBadInput,
-      `a step memory is stamped with its own dispatch's model, and work item ${j.wi}'s execution record does not name the calling dispatch (step ${gotext.goQuote(j.step)}, attempt ${j.attempt}) as its current one; nothing was stored`,
+      `a step memory is stamped with its own dispatch's model, and work item ${j.wi}'s execution record does not name the calling dispatch (step ${gostd.goQuote(j.step)}, attempt ${j.attempt}) as its current one; nothing was stored`,
     );
   }
   // Q4's 可空约定: a trusted dispatch whose candidate is empty stores a null model, never an invented one.
@@ -168,7 +166,7 @@ export async function stepRememberAs(cell: StepCell, j: StepJob, req: StepRememb
     work_item_id: j.wi,
     type: req.Type ?? '',
     visibility: 'project',
-    title: gotext.trimSpace(title),
+    title: gostd.trimSpace(title),
     content,
     tags: req.Tags ?? null,
     idempotency_key: stepmem.idempotencyKey(j.wi, j.step, j.attempt),
@@ -189,7 +187,7 @@ export async function stepRememberAs(cell: StepCell, j: StepJob, req: StepRememb
   // rather than dropped
   let id = '';
   try {
-    id = stored === null ? '' : (decode(StoredID, gotext.decodeGoString(stored))?.ID ?? '');
+    id = stored === null ? '' : (decode(StoredID, gostd.decodeGoString(stored))?.ID ?? '');
   } catch {
     id = '';
   }
@@ -200,7 +198,7 @@ export async function stepRememberAs(cell: StepCell, j: StepJob, req: StepRememb
     } catch {
       prev = null;
     }
-    if (prev !== null && gotext.trimSpace(gotext.decodeGoString(prev)) !== gotext.trimSpace(content)) {
+    if (prev !== null && gostd.trimSpace(gostd.decodeGoString(prev)) !== gostd.trimSpace(content)) {
       return answerError(ERROR_CODES.ErrDaemonConflict, `this step already stored its summary ${id}; summaries are not edited — put corrections into the one call`);
     }
   }

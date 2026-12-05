@@ -26,10 +26,9 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, GoTyped, protocol } from '@polyforge/pf-core/contract';
 import * as harness from '@polyforge/pf-core/harness';
-import { durationString } from '@polyforge/pf-core/aihub';
 import {
   isCredentialRefused,
   isLocalGitlink,
@@ -199,7 +198,7 @@ function toError(err: unknown): Error {
 /** Go: Duration.Round(time.Second).String() of a span in ms (halfway rounds away from zero). */
 function roundSecondString(ms: number): string {
   const s = Math.floor((ms + 500) / 1000);
-  return durationString(BigInt(s) * 1_000_000_000n);
+  return gostd.formatDuration(BigInt(s) * 1_000_000_000n);
 }
 
 /** Go: Monitor — supervises one work item. Built by the Observe hub (newMonitor) or a test. */
@@ -911,7 +910,7 @@ export class Monitor {
   async onPushResult(res: PushResult): Promise<void> {
     this.#pushInFlight = null; // release the single-in-flight slot
     // an honest result is either (pushed, null) or an error; (null, not pushed) is classified retry-worthy
-    if (res.err === null && !res.pushed) res.err = new Error(`push reported success without pushing (sha=${gotext.goQuote(res.sha)})`);
+    if (res.err === null && !res.pushed) res.err = new Error(`push reported success without pushing (sha=${gostd.goQuote(res.sha)})`);
     if (res.err === null) {
       if (res.version > this.pushedVersion) this.pushedVersion = res.version;
       this.failedPushes = 0;

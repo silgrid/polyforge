@@ -4,7 +4,8 @@
 // hands in CellLifecycle for the runtime add/repair the lifecycle routes do.
 
 import { join } from 'node:path';
-import { DefaultProfile, cellFileName, conflicts, gotext, mappedWorkspaces, unknownProfileDetail, type CellConfig, type Plan } from '@polyforge/pf-core/config';
+import { DefaultProfile, cellFileName, conflicts, mappedWorkspaces, unknownProfileDetail, type CellConfig, type Plan } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import { cellDir } from '@polyforge/pf-core/layout';
@@ -77,7 +78,7 @@ export class CellRegistry implements CellResolver {
     if (e.cell === null) {
       throw new PfError(
         ERROR_CODES.ErrDaemonNotFound,
-        `Cell ${gotext.goQuote(profile)} has no live runtime: ${e.invalid} — nothing was sent to any other Cell`,
+        `Cell ${gostd.goQuote(profile)} has no live runtime: ${e.invalid} — nothing was sent to any other Cell`,
       );
     }
     return e.cell;
@@ -99,7 +100,7 @@ export class CellRegistry implements CellResolver {
       const da = a.profile === DefaultProfile;
       const db = b.profile === DefaultProfile;
       if (da !== db) return da ? -1 : 1;
-      return gotext.compareGo(a.profile, b.profile);
+      return gostd.compareGo(a.profile, b.profile);
     });
   }
 
@@ -131,7 +132,7 @@ export class CellRegistry implements CellResolver {
    */
   mappingConflict(profile: string, proposed: Plan): string {
     const others = this.sorted().filter((e) => e.profile !== profile && e.cell !== null);
-    others.sort((a, b) => gotext.compareGo(a.profile, b.profile));
+    others.sort((a, b) => gostd.compareGo(a.profile, b.profile));
     const self = { profile, server: '', workspaces: mappedWorkspaces(proposed) };
     const why: string[] = [];
     for (const e of others) {

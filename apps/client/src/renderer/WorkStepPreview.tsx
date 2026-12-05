@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { errorText } from '../shared/contract.ts';
-import type { JobCandidate, JobContext, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
+import { effortLabel } from '@polyforge/shared';
+import type { ContextUsage } from '@polyforge/shared';
+import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
 import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '../shared/jobs-wire.ts';
 import { writeRefused } from './host-login.ts';
 import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
@@ -42,7 +44,6 @@ const eventLabels = new Map([
 ]);
 
 const harnessLabels = { pi: 'Pi', claude: 'Claude Code' } as const;
-const effortLabels = new Map([['off', '关闭'], ['minimal', '最低'], ['low', '低'], ['medium', '中'], ['high', '高'], ['xhigh', '极高'], ['max', '最高']]);
 const tokens = new Intl.NumberFormat('zh-CN');
 export const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
 export const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
@@ -53,13 +54,13 @@ const day = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
 export function candidateLabel(value: string): string {
   const candidate = parseCandidate(value);
   if (!candidate) return value;
-  return [harnessLabels[candidate.harness], candidate.model, candidate.effort && (effortLabels.get(candidate.effort) ?? candidate.effort)]
+  return [harnessLabels[candidate.harness], candidate.model, candidate.effort && effortLabel(candidate.effort)]
     .filter(Boolean).join(' · ');
 }
 
-export function contextLabel({ tokens: used, window, percent }: JobContext): string | undefined {
+export function contextLabel({ usedTokens: used, contextWindow: window }: ContextUsage): string | undefined {
   if (used === undefined && window === undefined) return;
-  const share = percent ?? (used !== undefined && window ? used / window * 100 : undefined);
+  const share = used !== undefined && window ? used / window * 100 : undefined;
   return `${used === undefined ? '?' : tokens.format(used)} / ${window ? tokens.format(window) : '?'} tokens${
     share === undefined ? '' : ` · ${Math.round(share)}%`}`;
 }
@@ -258,7 +259,7 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
         <select aria-label="Effort" value={effort} disabled={!canModels || !thinking || state.saving}
           onChange={event => change({ effort: event.target.value })}>
           <option value="">沿用模型默认</option>
-          {effortChoices.map(value => <option key={value} value={value}>{effortLabels.get(value) ?? value}</option>)}
+          {effortChoices.map(value => <option key={value} value={value}>{effortLabel(value)}</option>)}
         </select></label>
       <Button size="small" className="step-dispatch-save" title="保存下次派发设置" disabled={!changes.length || reading || Boolean(state.saving)}
         onClick={() => void submit()}>{state.saving ? '保存中…' : '保存'}</Button>
@@ -316,7 +317,7 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
   const receipts = step ? (detail.replyReceipts ?? []).filter(receipt => receipt.step === step.name) : [];
   const current = step && step.name === detail.currentStep;
   const usage = current && detail.context ? contextLabel(detail.context) : undefined;
-  const model = current ? detail.context?.model : undefined;
+  const model = current ? detail.context?.stats?.model : undefined;
   return <div className="step-preview" data-variant={variant}>
     {steps.length > 0 && <StepNavigation steps={steps} selected={step?.name} current={detail.currentStep} onSelect={onSelect} />}
     {step ? <section className="step-progress" aria-label={`${stepLabel(step.name)}进度`}>

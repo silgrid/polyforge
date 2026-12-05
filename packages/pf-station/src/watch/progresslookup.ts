@@ -16,7 +16,7 @@
 
 import { ERROR_CODES, api, decode, marshal, protocol } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, errorText } from '@polyforge/pf-core/errors';
-import { config } from '@polyforge/pf-core';
+import { gostd } from '@polyforge/pf-core';
 import { stepOriginRefusal } from '../guard/index.ts';
 import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { contextOf, type WatchCell, type WatchCtx, type WatchDeps } from './deps.ts';
@@ -164,7 +164,7 @@ function rawText(v: unknown): string {
 }
 
 /** Go strconv.Quote (fmt %q). */
-const goQuote = config.gotext.goQuote;
+const goQuote = gostd.goQuote;
 
 /**
  * Go artifactRoute: GET /jobs/{wi}/artifact?path=<relpath> — the same gate and decision order as progress, never

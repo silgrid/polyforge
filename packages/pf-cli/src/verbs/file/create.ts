@@ -19,8 +19,8 @@ import { cli as clic, decode, go, GoRawJSON, marshal, type GoType } from '@polyf
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { hasAnalysis, LaneSet, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';
-import { goList, KVList, OptString, parseCommandArgs, StringList, goQuote, subFlags } from '../../kernel/flag.ts';
-import { goTrimSpace } from '../../kernel/gostd.ts';
+import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
+import { goList, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 import type { OpContext, RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
@@ -290,7 +290,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   f.var(attrs, 'attr', 'business attr path=json-value (repeatable; a dotted path nests — split.origin=X stores {"split":{"origin":"X"}}, the same dot path pf queue\'s --attr filters on)');
   const rest = parseCommandArgs(f, args);
   if (rest.length !== 0) throw new Error(`file create: unexpected arguments ${goList(rest)} (file create takes flags only)`);
-  for (const a of after.items) if (goTrimSpace(a) === '') throw new Error('file create: --after needs a work item id or slug');
+  for (const a of after.items) if (trimSpace(a) === '') throw new Error('file create: --after needs a work item id or slug');
 
   let req: CreateWorkItemRequest = {};
   if (useStdin.value) {
@@ -301,7 +301,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
       throw new WrappedError('stdin JSON: ', e);
     }
     const { repo_inventory_base: base, ...fields } = body ?? {};
-    const b = base instanceof GoRawJSON ? goTrimSpace(base.text) : '';
+    const b = base instanceof GoRawJSON ? trimSpace(base.text) : '';
     if (b !== '' && b !== 'null' && b !== '[]') throw new Error("stdin JSON: repo_inventory_base is not supported; omit it (the work machine clones each repo's default branch)");
     req = fields;
   }

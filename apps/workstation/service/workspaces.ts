@@ -4,6 +4,11 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { projectsGet, projectsList } from '@polyforge/pf-cli/verbs/admin';
 import { initWorkspace } from '@polyforge/pf-cli/verbs/config';
 import { opsStatus } from '@polyforge/pf-cli/verbs/exec';
+import { matchWorkspace } from '@polyforge/shared';
+import type {
+  Binding, BindingConflict, BindingError, BuiltinState, CellRef, CellState, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder,
+  WorkspaceFolders, WorkspaceIndex,
+} from '@polyforge/shared';
 import { cellRows, fileHash, readCellConfig, readRegistry, writeConfig } from './cells.ts';
 import { contains } from './config.ts';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
@@ -15,11 +20,7 @@ import type { Pf } from './station-pf.ts';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
 import type { ConfigWriteInput } from '@polyforge/pf-cli/verbs/config';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
-import { matchWorkspace } from './workspace-index.ts';
-import type {
-  Binding, BindingConflict, BindingError, BuiltinState, CellRef, CellState, InitResult, Pair, RouteHandler, Workspace, WorkspaceActivity,
-  WorkspaceDeletePlan, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex, WorkspaceScope,
-} from './workspace-index.ts';
+import type { Pair, RouteHandler, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
 
 // The workstation's workspace registry: which directories under the root are
 // workspaces, their names, sidebar order and whether one is disabled (停用), and

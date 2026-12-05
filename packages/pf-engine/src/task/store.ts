@@ -8,7 +8,7 @@
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
+import { isNotExist, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { decode, marshal } from '@polyforge/pf-core/contract';
 import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { RetentionAgeMs, RetentionMaxEntries, Task } from './task.ts';
@@ -22,10 +22,6 @@ const zeroTimeNs = -62135596800n * 1_000_000_000n;
 /** A record's created_at as Unix nanoseconds (Go compares time.Time instants, never the text). */
 export function createdNs(t: Task): bigint {
   return (t.created_at ? parseRFC3339Nano(t.created_at) : null) ?? zeroTimeNs;
-}
-
-function isNotExist(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
 /** Go Store: the task report store. */

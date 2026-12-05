@@ -2,6 +2,8 @@
 // (FileView). The sanitiser (svg-sanitize.ts, DOMPurify) and mermaid (mermaid-render.ts) load on first use.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
+import { PictureZoom } from './ImageZoom.tsx';
+import { saveFile } from './save-file.ts';
 import type { SvgFailure, SvgPicture } from './svg-sanitize.ts';
 import './markdown-diagram.css';
 
@@ -110,14 +112,18 @@ export const useSvgPicture = (code: string) => usePicture(code, 'svg', false);
 /**
  * A picture in a shadow root of its own (svg-sanitize.ts), the host the accessible image. The box around it scrolls
  * sideways when the picture is wider than it may shrink, and holds whatever the picture's own rules do to the host.
+ * A click (or Enter) on the picture zooms it (ImageZoom.tsx), mounted again from the same sanitised picture.
  */
 export function PictureView({ picture, label }: { picture: Extract<Picture, { mount: unknown }>; label: string }) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (host.current) picture.mount(host.current);
   }, [picture]);
-  return <div className="svg-picture" tabIndex={0}>
-    <div ref={host} className="svg-picture-host" role="img" aria-label={picture.title || label} />
+  const name = picture.title || label;
+  return <div className="svg-picture">
+    <PictureZoom picture={picture} label={name} className="svg-picture-zoom">
+      <div ref={host} className="svg-picture-host" role="img" aria-label={name} />
+    </PictureZoom>
   </div>;
 }
 
@@ -136,20 +142,13 @@ const toggleTitles: Record<DiagramLanguage, { source: string; picture: string }>
   mermaid: { source: '显示 Mermaid 源码', picture: '预览 Mermaid 图表' },
 };
 
-// How long a saved picture's blob: URL stays valid; its download (the Mac app's save panel too) has the data by then.
-const blobLifetimeMs = 60_000;
-
-/** Hands an SVG file to the browser's downloads; the Mac app saves it through its save panel (main/host-downloads.ts). */
-function saveSvg(markup: string, name: string) {
-  const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.hidden = true;
-  document.body.append(link);
-  try { link.click(); }
-  finally { link.remove(); }
-  setTimeout(() => URL.revokeObjectURL(url), blobLifetimeMs);
+/**
+ * Saves an SVG file through the page's one save (save-file.ts): the browser's downloads, the Mac app's save panel
+ * (main/host-downloads.ts), a phone app's 「下载」 or share sheet. Resolves to the phone app's failure sentence, if any.
+ */
+async function saveSvg(markup: string, name: string): Promise<string | undefined> {
+  const saved = await saveFile({ bytes: new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }) }, name, 'image/svg+xml');
+  return saved.ok || saved.code === 'cancelled' ? undefined : saved.message;
 }
 
 /** 源代码 while the picture shows, 预览 while the code does (pi-web's PreviewToggleButton); off while the reply streams. */
@@ -181,6 +180,7 @@ function DiagramCard({ code, language, source }: { code: string; language: Diagr
   const root = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [showSource, setShowSource] = useState(false);
+  const [saveFailure, setSaveFailure] = useState('');
   const picture = usePicture(code, language, useDarkScope(root, language === 'mermaid'), frame);
   const name = language === 'svg' ? 'SVG' : 'mermaid';
   const toggle = <PreviewToggle language={language} picture={!showSource} onToggle={() => setShowSource(shown => !shown)} />;
@@ -193,10 +193,11 @@ function DiagramCard({ code, language, source }: { code: string; language: Diagr
         <span className="session-code-language">{language}</span>
         <span className="session-code-actions">
           {picture && <button type="button" className="session-code-action" title="下载文件 (SVG)" aria-label="下载文件 (SVG)"
-            onClick={() => saveSvg(picture.file(), files[language])}>SVG</button>}
+            onClick={() => { setSaveFailure(''); void saveSvg(picture.file(), files[language]).then(failure => setSaveFailure(failure ?? '')); }}>SVG</button>}
           {toggle}
         </span>
       </div>
+      {saveFailure && <p className="session-diagram-note" role="alert">无法保存 SVG：{saveFailure}</p>}
       <div ref={frame} className="session-diagram-frame">
         {picture ? <PictureView picture={picture} label={`${name} 图`} />
           : <p className="session-diagram-pending" role="status">正在渲染 {name} 图…</p>}

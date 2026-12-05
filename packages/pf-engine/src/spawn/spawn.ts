@@ -5,7 +5,7 @@
 // milliseconds named `…Ms`, an error return a rejected Promise (or a throw for pure code); a struct the caller
 // fills has optional fields (undefined = Go's zero value), one the callee answers has required fields.
 
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 
 /** Params describes one agent derivation. */
 export interface Params {
@@ -206,7 +206,7 @@ export interface Capability {
 export class InvalidPiSubagentsError extends Error {
   readonly value: string;
   constructor(value: string) {
-    super(`pi_subagents ${gotext.goQuote(value)} is invalid: want on or off`);
+    super(`pi_subagents ${gostd.goQuote(value)} is invalid: want on or off`);
     this.name = 'InvalidPiSubagentsError';
     this.value = value;
   }
@@ -219,7 +219,7 @@ export class InvalidPiSubagentsError extends Error {
  * an ASCII lower-casing compares the same.)
  */
 export function piSubagents(params: ReadonlyMap<string, string> | null | undefined): boolean {
-  const value = gotext.trimSpace(params?.get('pi_subagents') ?? '');
+  const value = gostd.trimSpace(params?.get('pi_subagents') ?? '');
   const folded = value.toLowerCase();
   if (value === '' || folded === 'off') return false;
   if (folded === 'on') return true;

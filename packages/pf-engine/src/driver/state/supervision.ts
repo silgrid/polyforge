@@ -17,7 +17,7 @@
 // The streaks are read from the archived attempts within the streak era, so a crash-recovered driver decides
 // exactly as its predecessor would have.
 
-import { capsule, config } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import {
   CauseEndedWithoutResult,
   CauseHarnessSilent,
@@ -218,7 +218,7 @@ export function retryOwed(exec: capsule.Execution | null, now: Date): [waitMs: n
   }
   const backoff = decidedBackoff(list.slice(0, j), a.failure_cause, a.candidate ?? '');
   if (backoff <= 0) return [0, ''];
-  const at = capsule.parseRFC3339Nano(a.interrupted_at ?? '');
+  const at = gostd.parseRFC3339Nano(a.interrupted_at ?? '');
   if (at === null) return [0, ''];
   const backoffNs = BigInt(backoff) * 1_000_000n;
   const waitNs = at + backoffNs - BigInt(now.getTime()) * 1_000_000n;
@@ -306,7 +306,7 @@ export function decideFailureLocked(d: DriverCore, stepID: string, st: capsule.S
       dec.relaxWallMs = doubledMs(wall, Number(sup.relaxed_wall_ms ?? 0));
       break;
   }
-  const q = config.gotext.goQuote;
+  const q = gostd.goQuote;
   if (transientCause(cause)) {
     dec.count = Number(sup.failure_count ?? 0);
     const cands = effectiveCandidates(d, stepID) ?? [];

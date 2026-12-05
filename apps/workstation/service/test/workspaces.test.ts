@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/workspaces.ts apps/workstation/service/cells.ts apps/workstation/service/station-pf.ts apps/workstation/service/workspace-index.ts apps/workstation/service/test/station-fake.ts
+// carries: apps/workstation/service/workspaces.ts apps/workstation/service/cells.ts apps/workstation/service/station-pf.ts apps/workstation/service/workspace-index.ts packages/shared/src/workspaces.ts apps/workstation/service/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

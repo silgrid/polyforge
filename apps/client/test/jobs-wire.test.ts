@@ -299,14 +299,15 @@ test('the in-flight guard prevents parallel POSTs to the same Cell/WI', async t 
 });
 
 test('cards and watch carry the running step, open question, in-flight model and context usage', () => {
-  const context = { tokens: 68_600, window: 272_000, percent: 25.2, model: 'gpt-6.1-sol' };
+  // A step's context use in the session's shape (@polyforge/shared ContextUsage).
+  const context = { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } };
   assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), question: '选哪一个？', model: 'pi:gpt-6.1-sol:high',
     context: { ...context, asOf: 'ignored' } }] }).jobs, [
     { wi, slug: 'work', profile: 'lab', status: 'needs_input', goal: '目标', currentStep: 'build', question: '选哪一个？',
       model: 'pi:gpt-6.1-sol:high', context },
   ]);
   // Unreadable display facts are dropped; the card stays.
-  assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), question: 'a\nb', model: 7, context: { tokens: -1 } }] }).jobs,
+  assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), question: 'a\nb', model: 7, context: { usedTokens: -1 } }] }).jobs,
     [{ wi, slug: 'work', profile: 'lab', status: 'needs_input', goal: '目标', currentStep: 'build' }]);
   const receipt = { step: 'build', askedAt, recordedAt: at, deliveredAt: at };
   const detail = jobDetail({ status: { ...snapshot, context, updatedAt: '2026-11-10T10:00:02Z',

@@ -8,7 +8,7 @@
 // Reach: station code only; a step or task agent sees the projection through the watch route (E3), never this cache.
 
 import { performance } from 'node:perf_hooks';
-import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import type { api } from '@polyforge/pf-core/contract';
 
 /** Go: a copy of the projection — its keys slice copied (nil when empty, as append(nil, keys...) answers). */

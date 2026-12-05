@@ -16,7 +16,7 @@ import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { lanePresent, load as loadLane } from '@polyforge/pf-core/workflow';
 import type { JobCore } from './core.ts';
-import { isNotExist } from './state.ts';
+import { isNotExist } from '@polyforge/pf-core/gostd';
 
 /** Runtime.LoadWorkspace (runtime.go:1196, D1d): the project's yaml through the strict load; throws the typed refusal. */
 export type LoadWorkspaceFn = (project: string) => Promise<WorkspaceConfig | null>;

@@ -8,7 +8,7 @@
 
 import type { ContentFacts } from '../contract/gen/api.ts';
 import { hasAcceptance } from './acceptance.ts';
-import { trimRightASCII, trimSpace } from './gofs.ts';
+import { trimRightASCII, trimSpace } from '../gostd/text.ts';
 
 /** `(?i)^##\s+(?:analysis\b|分析)` */
 const analysisHeadingRe = /^##[\t\n\f\r ]+(?:[aA][nN][aA][lL][yY][sSſ][iI][sSſ]\b|分析)/;

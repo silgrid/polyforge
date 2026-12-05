@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { GoPathError } from '@polyforge/pf-core/workflow';
+import { fsError, pathError } from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../kernel/context.ts';
 
 type Input = Pick<CliContext, 'stdin' | 'cwd'>;
@@ -29,13 +29,11 @@ export function readValueOrStdin(cli: Input, v: string): string {
   if (v.startsWith('@')) {
     const path = v.slice(1);
     // os.ReadFile("") fails to open; a directory opens, then fails to read
-    if (path === '') throw new GoPathError('open', path, 'ENOENT');
+    if (path === '') throw pathError('open', path, { code: 'ENOENT' });
     try {
       return readFileSync(resolve(cli.cwd, path)).toString('utf8');
     } catch (e) {
-      const err = e as NodeJS.ErrnoException;
-      if (typeof err?.code !== 'string') throw e;
-      throw new GoPathError(err.syscall === 'read' ? 'read' : 'open', path, err.code, err.errno);
+      throw fsError('open', path, e);
     }
   }
   return v;

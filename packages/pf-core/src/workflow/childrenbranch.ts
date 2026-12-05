@@ -2,7 +2,7 @@
 // internal/common/workflow/childrenbranch.go, polyforge#286 dev.29 B1): a
 // lane's declaration of the branch its work items' sub-tickets work on.
 
-import { goQuote } from '../yaml/goquote.ts';
+import { goQuote } from '../gostd/text.ts';
 
 /** ChildrenSeqPlaceholder substitutes the parent's seq (a template must carry it). */
 export const ChildrenSeqPlaceholder = '{seq}';

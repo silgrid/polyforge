@@ -5,12 +5,12 @@ import { onHostNotice } from '../../shared/page-stream.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import { ConfirmDialog } from '../ui/index.ts';
 import { InlineRadio } from './inline.tsx';
-import { Button, Empty, Icon, SectionHead } from './ui.tsx';
-import { fetchWithLogin } from '../host-login.ts';
+import { Button, Empty, failureDetail, Icon, SectionHead } from './ui.tsx';
+import { hostJson } from '../host-login.ts';
 import './settings-environment.css';
 
-// The page's side of /api/host/env (workstation/service/host-env.ts): the host's language toolchains through mise. The
-// Bundle ships only the service directory, so these shapes are kept in step with host-env.ts by hand and by
+// The page's side of /api/host/env (workstation/service/host-env.ts): the host's language toolchains through mise. These
+// shapes are the route's answers as the page reads them (host-env.ts builds them from its own job state), kept in step by
 // client/test/settings-environment.spec.ts, which runs this page against the real route with a scripted mise.
 
 type ToolId = 'node' | 'python' | 'go' | 'java' | 'rust';
@@ -83,22 +83,9 @@ function readStatus(value: unknown): Status {
   };
 }
 
+/** GET the status, or POST a request; a refusal is hostJson's HostError (its `detail` under 「详情」). */
 async function call(body?: Request, signal?: AbortSignal): Promise<Status> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin('/api/host/env', {
-      method: body ? 'POST' : 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-      ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    });
-  } catch (failure) {
-    if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
-    throw new EnvironmentError('无法连接主机，请重试。');
-  }
-  const data = object(await response.json().catch(() => undefined));
-  if (!response.ok) {
-    throw new EnvironmentError(text(data?.error) ? data.error : `主机请求失败（HTTP ${response.status}）。`, text(data?.detail) ? data.detail : undefined);
-  }
-  return readStatus(data);
+  return readStatus(await hostJson('/api/host/env', body ? { method: 'POST', body, signal } : { signal }));
 }
 
 function duration(ms: number) {
@@ -223,7 +210,7 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
       accept(next);
     } catch (error) {
       if (!alive.current) return;
-      setFailure({ reason: errorText(error), detail: error instanceof EnvironmentError ? error.detail : undefined });
+      setFailure({ reason: errorText(error), detail: failureDetail(error) || undefined });
     } finally {
       busy.current = false;
       if (alive.current) setPending(undefined);

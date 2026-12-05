@@ -10,12 +10,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { HostAihub } from '@polyforge/shared';
 import type { Adapter } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
 import {
   createHostAihub, defaultCellFacts, defaultCellIdentity, hostAihubRoute, isBuiltinServer, readBuiltinRecord, statusFrom,
 } from '../host-aihub.ts';
-import type { DefaultCell, HostAihubView } from '../host-aihub.ts';
+import type { DefaultCell } from '../host-aihub.ts';
 import { HttpError, json } from '../http.ts';
 import { createProjectsRoute } from '../projects.ts';
 import { createSettingsService } from '../settings-service.ts';
@@ -117,7 +118,7 @@ async function serveAihub(t: TestContext, host: Awaited<ReturnType<typeof bundle
   const get = async () => {
     const response = await fetch(origin.origin + hostAihubRoute);
     assert.equal(response.status, 200);
-    return await response.json() as HostAihubView;
+    return await response.json() as HostAihub;
   };
   return { origin, aihub, post, get, changed: () => changed };
 }
@@ -392,7 +393,7 @@ test('the station serves the route behind its login and Origin, and admits a sta
   assert.equal((await request(hostAihubRoute, 'POST', { cookie, origin: 'http://evil.test' }, { action: 'stop' })).status, 403);
   assert.equal((await request(hostAihubRoute, 'POST', { cookie }, { action: 'stop' })).status, 403);
   assert.ok(!host.requests.some(item => item.action === 'stop'));
-  const view = await (await request(hostAihubRoute, 'GET', { cookie })).json() as HostAihubView;
+  const view = await (await request(hostAihubRoute, 'GET', { cookie })).json() as HostAihub;
   assert.equal(view.state, 'running');
   assert.equal(view.identity, 'builtin');
   assert.equal(view.dataPath, '/srv/polyforge/station/aihub/data');

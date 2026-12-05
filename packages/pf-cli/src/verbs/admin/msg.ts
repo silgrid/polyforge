@@ -20,7 +20,8 @@
 
 import { api, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { goQuote, parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
+import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { finish, finishAs, finishLine, printTable } from '../../render/index.ts';
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from './ops.ts';
 import { msgText, renderConversations, renderMembers, renderMessages } from './render.ts';

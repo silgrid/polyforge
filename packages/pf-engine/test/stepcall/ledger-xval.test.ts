@@ -24,7 +24,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decode, go, marshal } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import {
   Line, LedgerReadError, MaxLineBytes, append, endedWith, executions, handoffOf, lastHandoff, path, pendingOps, read, stepHandoffs,
   writesUnfinished, Op,
@@ -113,14 +113,14 @@ function genScript(seed: number, n: number): Step[] {
 
 /** json.Unmarshal(raw, &l) of an append input, as the Go tool does it (an invalid byte in a string is U+FFFD, a RawMessage keeps it). */
 function lineInput(raw: Buffer): Line {
-  const l = decode(Line, gotext.decodeGoString(raw));
+  const l = decode(Line, gostd.decodeGoString(raw));
   for (const op of l?.pending ?? []) checkAny(op?.if);
   return normalizeDecoded(l) as Line;
 }
 
 /** The oracle's json.Marshal of a []Line (nil when empty). */
 function linesJSON(lines: readonly Line[]): Buffer {
-  return gotext.encodeGoString(lines.length === 0 ? 'null' : marshal(go.slice(Line), lines));
+  return gostd.encodeGoString(lines.length === 0 ? 'null' : marshal(go.slice(Line), lines));
 }
 
 async function runTS(dir: string, steps: readonly Step[]): Promise<{ line?: Buffer; err: string }[]> {
@@ -136,9 +136,9 @@ async function runTS(dir: string, steps: readonly Step[]): Promise<{ line?: Buff
       }
       try {
         const got = await append(dir, l);
-        out.push({ line: gotext.encodeGoString(marshal(Line, got)), err: '' });
+        out.push({ line: gostd.encodeGoString(marshal(Line, got)), err: '' });
       } catch (e) {
-        out.push({ line: gotext.encodeGoString(marshal(Line, { ...l, seq: l.seq ?? 0, at: l.at ?? '', kind: l.kind ?? '' })), err: (e as Error).message });
+        out.push({ line: gostd.encodeGoString(marshal(Line, { ...l, seq: l.seq ?? 0, at: l.at ?? '', kind: l.kind ?? '' })), err: (e as Error).message });
       }
       continue;
     }
@@ -162,7 +162,7 @@ const QUERIES: [string, string, string][] = [];
 for (const step of ['build', 'review', 'close', '']) for (const n of ['0', '1', '2']) QUERIES.push([step, n, n === '0' ? '2' : n]);
 
 function opsJSON(ops: readonly Op[]): Buffer {
-  return gotext.encodeGoString(ops.length === 0 ? 'null' : marshal(go.slice(Op), ops));
+  return gostd.encodeGoString(ops.length === 0 ? 'null' : marshal(go.slice(Op), ops));
 }
 
 test('ledger xval 1: Go writes, TS reads — read() and every query equal the oracle', { timeout: 600_000 }, async (t) => {
@@ -185,15 +185,15 @@ test('ledger xval 1: Go writes, TS reads — read() and every query equal the or
         const q = qs[k]!;
         const what = `${s.dir} ${step}/${spawn}/${round}`;
         const of = handoffOf(ts.lines, step, BigInt(spawn));
-        assert.deepEqual(of ? gotext.encodeGoString(marshal(Line, of)) : null, q.handoff_of === null ? null : unb64(q.handoff_of), `${what}: handoffOf`);
+        assert.deepEqual(of ? gostd.encodeGoString(marshal(Line, of)) : null, q.handoff_of === null ? null : unb64(q.handoff_of), `${what}: handoffOf`);
         assert.deepEqual(linesJSON(stepHandoffs(ts.lines, step)), unb64(q.step_handoffs), `${what}: stepHandoffs`);
         assert.deepEqual(opsJSON(pendingOps(ts.lines, step, BigInt(round))), unb64(q.pending_ops), `${what}: pendingOps`);
-        assert.deepEqual(gotext.encodeGoString(marshal(go.map(Line), executions(ts.lines))), unb64(q.executions), `${what}: executions`);
+        assert.deepEqual(gostd.encodeGoString(marshal(go.map(Line), executions(ts.lines))), unb64(q.executions), `${what}: executions`);
         assert.equal(endedWith(ts.lines, step, BigInt(spawn)), q.ended_with, `${what}: endedWith`);
         const last = lastHandoff(ts.lines, step);
-        assert.deepEqual(last ? gotext.encodeGoString(marshal(Line, last)) : null, q.last_handoff === null ? null : unb64(q.last_handoff), `${what}: lastHandoff`);
+        assert.deepEqual(last ? gostd.encodeGoString(marshal(Line, last)) : null, q.last_handoff === null ? null : unb64(q.last_handoff), `${what}: lastHandoff`);
         assert.equal(writesUnfinished(ts.lines, step, BigInt(round)), q.writes_unfinished, `${what}: writesUnfinished`);
-        assert.deepEqual(gotext.encodeGoString(marshal(go.map(go.raw), wrapAttrs(ts.lines))), unb64(q.wrap_attrs), `${what}: wrapAttrs`);
+        assert.deepEqual(gostd.encodeGoString(marshal(go.map(go.raw), wrapAttrs(ts.lines))), unb64(q.wrap_attrs), `${what}: wrapAttrs`);
         compared++;
         if (of) hits.handoffOf++;
         if (q.pending_ops !== b64('null')) hits.pendingOps++;

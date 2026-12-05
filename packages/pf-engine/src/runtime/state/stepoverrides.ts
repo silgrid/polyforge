@@ -24,9 +24,10 @@ import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decode, go, marshalIndent } from '@polyforge/pf-core/contract';
 import {
-  Execution, ExecutionJSON, StepInProgress, DirWorkflows, StepOverride, parseRFC3339Nano, readStepOverrides, writeStepOverrides,
+  Execution, ExecutionJSON, StepInProgress, DirWorkflows, StepOverride, readStepOverrides, writeStepOverrides,
   type ParamOverride, type StepOverrides,
 } from '@polyforge/pf-core/capsule';
+import { isNotExist, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { contractErrorText, load as loadLane, type ContractError } from '@polyforge/pf-core/workflow';
@@ -36,7 +37,7 @@ import type { JobCore, RuntimeCore } from './core.ts';
 import { StatePaused, StateRunning } from './core.ts';
 import { canonicalID, jobOf } from './info.ts';
 import { loadManualModels } from './manualmodels.ts';
-import { isNotExist, nowStamp } from './state.ts';
+import { nowStamp } from './state.ts';
 
 /** seams.OverrideChange (K0 F3): one overlay write as the station's route validated it. */
 export type OverrideChange = seams.OverrideChange;

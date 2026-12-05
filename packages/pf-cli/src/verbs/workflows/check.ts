@@ -20,9 +20,10 @@ import {
 } from '@polyforge/pf-core/workflow';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import {
-  compareGo, cwdWorkspace, emitJSON, exists, goAbs, goReadFile, isDir, laneFiles, loadLaneDir, onlyFlags, S, stringFlag, Wrapped,
+  cwdWorkspace, emitJSON, exists, goAbs, isDir, laneFiles, loadLaneDir, onlyFlags, S, stringFlag, Wrapped,
   type JudgedLane,
 } from './common.ts';
+import { compareGo, readFile } from '@polyforge/pf-core/gostd';
 import * as simulate from '@polyforge/pf-engine/simulate';
 import { errorText } from '@polyforge/pf-core/errors';
 
@@ -365,7 +366,7 @@ class Linter {
     const out: CheckRef[] = [];
     const textHas = (file: string): boolean => {
       try {
-        return goReadFile(file).includes(Buffer.from(base, 'utf8'));
+        return readFile(file).includes(Buffer.from(base, 'utf8'));
       } catch {
         return false;
       }

@@ -13,11 +13,11 @@ import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { go, GoTyped, marshal } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { DefaultProfile, gotext, HostSet, initMemoryPolicy } from '@polyforge/pf-core/config';
+import { DefaultProfile, HostSet, initMemoryPolicy } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { init as initLayout, ScratchDir, type InitResult } from '@polyforge/pf-core/layout';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import { goQuote } from '../../kernel/flag.ts';
 import { out } from '../../render/index.ts';
 import { noStationAnswer } from '../../transport/index.ts';
 import { configReload } from './config.ts';
@@ -85,7 +85,7 @@ export async function initWorkspace(cli: CliContext, input: { dir?: string; host
   const abs = resolve(cli.cwd, dirs[0] ?? '.');
   let isDir = false;
   try {
-    isDir = statSync(gotext.fsPath(abs)).isDirectory();
+    isDir = statSync(gostd.fsPath(abs)).isDirectory();
   } catch {
     isDir = false;
   }
@@ -117,7 +117,7 @@ export async function initWorkspace(cli: CliContext, input: { dir?: string; host
   }
   let hint = '';
   if (policy === 'unmapped') {
-    hint = `${abs} is not mapped in ${cfgPath}: map it first with a [workspace.${goQuote(abs)}] section (\`pf config set '[workspace.${goQuote(abs)}]' projects=<a,b>\`), then re-run \`pf init\` to write its default memory_policy block`;
+    hint = `${abs} is not mapped in ${cfgPath}: map it first with a [workspace.${gostd.goQuote(abs)}] section (\`pf config set '[workspace.${gostd.goQuote(abs)}]' projects=<a,b>\`), then re-run \`pf init\` to write its default memory_policy block`;
   } else if (policy === 'inserted') {
     // the family is next-claim: a running station reloads; no station is no note, a refusal is reported
     try {
@@ -127,7 +127,7 @@ export async function initWorkspace(cli: CliContext, input: { dir?: string; host
     }
   }
   const lines = [`workspace ${res.workspace}`, `  ${ScratchDir}/  ${res.scratch}`, `  ${res.notes_path}  layout section ${res.notes_file}`,
-    `  ${cfgPath}  [memory_policy.${goQuote(abs)}.default] ${policy}`, ...(hint !== '' ? [`  note: ${hint}`] : [])];
+    `  ${cfgPath}  [memory_policy.${gostd.goQuote(abs)}.default] ${policy}`, ...(hint !== '' ? [`  note: ${hint}`] : [])];
   return { doc: new GoTyped(oneT, { ...res, memory_policy: policy, hint }), lines };
 }
 
@@ -173,6 +173,6 @@ async function initCells(cli: CliContext, res: InitResult, ws: string, targets: 
     }
   }
   const lines = [`workspace ${res.workspace}`, `  ${ScratchDir}/  ${res.scratch}`, `  ${res.notes_path}  layout section ${res.notes_file}`,
-    ...targets.map((t) => `  ${t.path}  [memory_policy.${goQuote(ws)}.default] ${t.memory_policy}`), ...hints.map((h) => `  note: ${h}`)];
+    ...targets.map((t) => `  ${t.path}  [memory_policy.${gostd.goQuote(ws)}.default] ${t.memory_policy}`), ...hints.map((h) => `  note: ${h}`)];
   return { doc: new GoTyped(cellsT, { ...res, memory_policy: summary, cells: targets, hint: hints.join('; ') }), lines };
 }

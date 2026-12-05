@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { attachPi, PiCommandError, type PiFrames } from '@polyforge/harness/frame';
 import type { PiRecord } from '@polyforge/harness/parse';
 import { piExtensionHandshake, type PiExtensionLaunch } from '@polyforge/harness/picompat';
+import { label, modelRef, piEfforts, sameModel } from '@polyforge/shared';
+import type { HarnessPicks, RuntimeOptions } from '@polyforge/shared';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
-import { label, modelRef, piEfforts, sameModel } from '../harness-options.ts';
-import type { Picks, RuntimeOptions } from '../harness-options.ts';
 import { readPi } from '../settings-service.ts';
 import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
@@ -246,7 +246,7 @@ class PiRuntime implements Runtime {
     return permitted !== undefined && native?.api === 'openai-completions' && native.baseUrl === permitted.baseUrl;
   }
 
-  async configure(picks: Picks): Promise<void> {
+  async configure(picks: HarnessPicks): Promise<void> {
     if (this.restricted && picks.model && !this.restricted.models.some(model => sameModel(model, picks.model))) {
       throw new Error('Model is outside the restricted Pi configuration.');
     }

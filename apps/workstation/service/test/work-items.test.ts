@@ -678,7 +678,8 @@ test('cards and watch carry the in-flight model and context usage, never the tra
         declared_steps: [{ id: 'build', on_fail: null }, { id: 'review', on_fail: 'build' }, { id: 'merge', on_fail: null, skippable: true }] },
       events: [] } },
   });
-  const projected = { tokens: 68_600, window: 272_000, percent: 25.2, model: 'gpt-6.1-sol', asOf: '2026-11-29T16:27:41Z' };
+  // The page's one shape of context use (@polyforge/shared ContextUsage): the percent follows from the counts.
+  const projected = { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } };
   assert.deepEqual((await f.raw(`${prefix}/cards`)).body.cards[0], {
     job: { wi, slug: row.slug, profile: 'fixture-cell', project: 'polyforge', status: 'running' }, goal: row.goal,
     currentStep: 'review', model: 'pi:gpt-6.1-sol:high', context: projected,

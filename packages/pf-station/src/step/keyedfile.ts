@@ -7,7 +7,7 @@
 // writes of its `pf step hub` calls, made by the station when its round hands off done (a step process holds no
 // AIHub key and no machine key).
 
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, type GoType } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
@@ -63,7 +63,7 @@ export async function fileKeyed(
   if (raw === null) err = 'unexpected end of JSON input';
   else {
     try {
-      wi = decode(Created, gotext.decodeGoString(raw)) ?? {};
+      wi = decode(Created, gostd.decodeGoString(raw)) ?? {};
     } catch (e) {
       err = (e as Error).message;
     }
