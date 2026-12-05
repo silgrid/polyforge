@@ -29,7 +29,8 @@ const cookie = `pi_web_session=${token}`;
 const old = 'a'.repeat(64);
 const previousId = `sha256:${'e'.repeat(64)}`;
 const volumes = { state: 'polyforge-kiri-state', workspace: 'polyforge-kiri-workspace' };
-// The app's base image as export-base.mjs writes it; base.json's version is this package's release (「检查更新…」).
+// This package's release (Resources/kiri/release.json, 「检查更新…」); the host image the app downloaded earlier is
+// userData/host-base (MACSPLIT, dev.31: main/host-base.ts, base.json and <sha256>.tar.zst).
 const release = '0.3.0-dev.24';
 const seedRaw = Buffer.from('synthetic bundled save');
 const seed = zstdCompressSync(seedRaw);
@@ -149,6 +150,11 @@ async function prepare(name, docker = {}) {
   await mkdir(scenario);
   await mkdir(profile);
   await writeFile(join(profile, credentialName), Buffer.concat([Buffer.from([0]), Buffer.from(password)]), { mode: 0o600 });
+  const hostBase = join(profile, 'host-base');
+  await mkdir(hostBase);
+  await writeFile(join(hostBase, `${seedHash}.tar.zst`), seed);
+  await writeFile(join(hostBase, 'base.json'), JSON.stringify({ schema: 1, platform: 'linux/arm64', version: release, level: 1,
+    imageId: previousId, sha256: seedHash, size: seed.length, rawSize: seedRaw.length }));
   await writeFile(db, JSON.stringify({ containers: {} }));
   await writeFile(eventsFile, '');
   await writeFile(dockerConfig, JSON.stringify({ dir: scenario, db, events: eventsFile, previousId, seedHash, volumes, old, password,
@@ -204,10 +210,7 @@ try {
   channel = `https://127.0.0.1:${secure.address().port}`;
   for (const name of ['main', 'preload', 'renderer']) await cp(resolve(`out/${name}`), join(appPath, `out/${name}`), { recursive: true });
   await cp(resolve('../workstation/kiri/start.mjs'), join(kiri, 'start.mjs'));
-  await mkdir(join(kiri, 'base'), { recursive: true });
-  await writeFile(join(kiri, 'base', 'base.tar.zst'), seed);
-  await writeFile(join(kiri, 'base', 'base.json'), JSON.stringify({ schema: 1, platform: 'linux/arm64', version: release, level: 1,
-    imageId: previousId, sha256: seedHash, size: seed.length, rawSize: seedRaw.length }));
+  await writeFile(join(kiri, 'release.json'), JSON.stringify({ version: release, minBaseLevel: 1 }));
   await writeFile(join(appPath, 'package.json'), JSON.stringify({ name: 'kiri-update-fixture', main: 'fixture.cjs' }));
   await writeFile(join(appPath, 'fixture.cjs'), `
     ${fakeAppleRuntime}
@@ -279,7 +282,7 @@ try {
   assert.equal(await launcher.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
   assert.deepEqual(await ownedPage.evaluate(() => Object.keys(window.polyforgeLocalWorkstation).sort()),
     ['checkAppUpdate', 'copyHostKey', 'exportData', 'hostKey', 'onExportProgress', 'onUpdatePhase', 'onUpdateResult', 'resources', 'restartLocal',
-      'revealExport', 'revealWorkspace', 'setResources', 'update']);
+      'revealExport', 'revealWorkspace', 'setResources', 'update', 'upgradeImage']);
   assert.equal(await ownedPage.evaluate(() => {
     const frame = document.body.appendChild(document.createElement('iframe'));
     try { return typeof frame.contentWindow.polyforgeLocalWorkstation; }
