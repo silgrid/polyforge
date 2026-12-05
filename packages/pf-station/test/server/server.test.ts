@@ -189,21 +189,29 @@ test('a client that half-closes after its request still gets a slow answer (A1 S
   });
 });
 
-test('the three answer framings, as Go net/http writes them: Content-Length, chunked, close-delimited', T, async () => {
+test('every answer is framed by Content-Length, large or small, HTTP/1.1 or 1.0 (dev.30 P4)', T, async () => {
   await withStation(async (s) => {
     const small = await exchange(s.socket, req('GET', '/jobs/w/artifact?n=10'));
     assert.equal(small.framing, 'content-length');
     assert.equal(small.body, JSON.stringify('x'.repeat(10)) + '\n');
     assert.equal(small.headers['content-type'], 'application/json');
     const big = await exchange(s.socket, req('GET', '/jobs/w/artifact?n=5000'));
-    assert.equal(big.framing, 'chunked');
+    assert.equal(big.framing, 'content-length');
+    assert.equal(big.headers['transfer-encoding'], undefined);
     assert.equal(big.body, JSON.stringify('x'.repeat(5000)) + '\n');
     const old = await exchange(s.socket, req('GET', '/jobs/w/artifact?n=5000', {}, '', '1.0'));
-    assert.equal(old.framing, 'close');
+    assert.equal(old.framing, 'content-length');
     assert.equal(old.body, JSON.stringify('x'.repeat(5000)) + '\n');
     const head = await exchange(s.socket, req('HEAD', '/jobs/w/artifact?n=10'));
     assert.equal(head.status, 200);
     assert.equal(head.body, '');
+  });
+});
+
+test('an absolute-form request target is not served: 400 (dev.30 P4; every client sends the origin form)', T, async () => {
+  await withStation(async (s) => {
+    const r = await exchange(s.socket, req('GET', 'http://daemon/status'));
+    assert.deepEqual([r.status, r.body], [400, '400 Bad Request']);
   });
 });
 
