@@ -2,10 +2,7 @@
 
 ## 打包（package.mjs，接口 I3）
 
-`package.mjs` 一次只打包一种架构。同一份字节同时产出两样东西：
-
-1. 新频道用的 4 个组件 ZIP，加签名的 Bundle 信封（payload schema 2）。
-2. `/bundle/dev2` 用的老格式单 ZIP。
+`package.mjs` 一次只打包一种架构，产出新频道用的 4 个组件 ZIP，加签名的 Bundle 信封（payload schema 2）。`/bundle/dev2` 的老格式单 ZIP 不再产出：dev2 冻结在 0.3.0-dev.28（dev.22–25 的运行时能跑的最后一版），dev.30 起删掉了 `legacy/` 输出。
 
 release 布局、`.release.json` 和树摘要 `pf-tree-v1` 以 `../boot/CONTRACT.md` §I2 为准（已冻结）。本节定义 payload（I3），消费方是 R 的 stage、stage 1 的 `check`/安装，以及 stage 0 的首启下载（镜像不再带种子，CONTRACT 附录 B）。
 
@@ -25,7 +22,7 @@ pf-artifact/
 
 `workflows/` 和两个 skill 可以用 `git archive <commit> workflows skills/polyforge skills/output-format | tar -x -C pf-artifact` 取得，目录里的其他文件不打包。打包器检查 `pf`：首行必须是上面的 shebang，并且通过 `node --check`（dev.28 及以前的 ELF `pf` 被拒）；再运行一次 `pf --json version`，取它的 version 和 commit 给 station 盖戳。`aihub` 核对实际写入的字节与 `--aihub-sha256`，并检查 ELF 架构，所以一台机器可以给两种架构打包（CONTRACT 附录 D1、D2）。
 
-station 由打包器当场构建（`build-station.mjs`，A1 H1）：esbuild 把 `service/src.ts` 连同引擎和全部 `@polyforge/*` 包打成 `station/station.mjs`，把 `service/hub-key.ts` 打成 `station/hub-key.mjs`（launcher 绑定内置 AIHub 的 key 时 import 它，O-a）。两者都只依赖 `node:` 内置模块，Bundle 里没有 `node_modules`。也可以单独构建：`node workstation/bundle/build-station.mjs --out DIR [--version V] [--commit C]`。
+station 由打包器当场构建（`build-station.mjs`，A1 H1）：esbuild 把 `service/src.ts` 连同引擎和全部 `@polyforge/*` 包打成 `station/station.mjs`，把 `service/hub-key.ts` 打成 `station/hub-key.mjs`（launcher 绑定内置 AIHub 的 key 时 import 它，O-a）。两者都只依赖 `node:` 内置模块，Bundle 里没有 `node_modules`。也可以单独构建：`node workstation/bundle/build-station.mjs --out DIR [--version V] [--commit C]`。产物与在哪个目录构建、checkout 在哪里无关：esbuild 以仓库根为工作目录，模块注释只写相对仓库根的路径（R 的 bundle-check 重建后逐字节比）。
 
 ```sh
 node workstation/bundle/package.mjs --version 0.3.0-dev.29 --channel dev --arch arm64 \
@@ -57,7 +54,6 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.29 --channel dev --arch 
 | `manifest-<v>.json` | 签名信封 `{"key","payload","signature"}\n`（`envelope.mjs` 的 `createEnvelope`） | `<root>/bundle/<arch>/manifest-<v>.json` |
 | `payload-<v>.json` | 被签名的 payload 原始字节（紧凑 JSON，没有换行） | 不发；供核对 |
 | `components/{pf,station,web,workflows}.zip` | 4 个组件 | `<root>/blobs/sha256/<sha256>` |
-| `legacy/bundle-<v>-<arch>.zip`、`legacy/manifest.json`、`legacy/manifest.sig` | 老格式 | `/bundle/dev2/<arch>/` |
 
 **R 的 stage 必须原样上传 `manifest-<v>.json`，不得重新组 payload 或重新签名**：stage 0/stage 1 安装时写的 `.release.json` 就是频道上的信封（stage 0 的「候选等同补签」比的就是它）。Ed25519 签名是确定性的，同一个 payload 用同一把钥匙签出来的字节相同。
 
@@ -114,13 +110,6 @@ pf 的 skill（polyforge、output-format）和两个 Pi 扩展只在 Bundle 里�
 
 整份清单必须满足以下检查，否则打包失败（`checkEntries`）：顶层正好是这 4 个根目录，而且每个都不为空；`bin/` 下只有 `pf`；名字不重复；`bin/pf`、`station/station.mjs`、`station/hub-key.mjs`、`station/src.ts`、`station/aihub/aihub`、`web/index.html` 和 3 个 launcher 入口都在。
 
-### 老格式（`/bundle/dev2`，给 dev.22–25 镜像）
-
-- `legacy/bundle-<v>-<arch>.zip` 由 4 个组件 ZIP 的全部成员合成，按路径字节序排列。每个成员的字节、CRC、大小、压缩数据和模式都与组件里的那份相同（同一次运行，同一个写入器）。两者不一致时打包失败。
-- stage 1 在 `station/launcher/` 下，所以老启动器的根目录白名单（`bin station web workflows`）照样放行。老启动器只把它当普通文件，不会执行。
-- `legacy/manifest.json` 正好 5 个键：`{version, platform, archive, sha256, size}`，用 2 空格缩进，以换行结尾，≤ 8192 字节。`manifest.sig` 是同一把私钥对 `manifest.json` 原始字节的 64 字节 Ed25519 签名。
-- 过渡代码：dev2 冻结后（plan-v2 S4，preflight 断言 `DEV2_FROZEN=M`），删除 `legacy/` 输出和测试里的老解压器副本。
-
 ### 可复现
 
 输入、`--published` 和私钥相同时，输出逐字节相同：成员按路径字节序排列；时间戳固定为 1980-01-01；文件模式统一为 0755（有任一执行位）或 0644；Ed25519 签名是确定性的。只改 `--published` 时，只有 `manifest-<v>.json`、`payload-<v>.json` 两个文件变化。注意，DEFLATE 的字节取决于 Python 所链接的 zlib，跨机器复现要用同一个 Python/zlib。
@@ -133,14 +122,14 @@ node --test workstation/bundle/build-station.test.mjs workstation/bundle/package
 
 测试需要 `unzip`、`python3` 和仓库根的依赖（esbuild；package 测试从解出的 Bundle 起一次 station，本地 HTTP，在网络命名空间里跑），覆盖：
 
-- `build-station.mjs`：service 模块的 `import.meta.url` 指向 `station/` 下的位置；`import.meta.main` 只在入口为真；版本戳；拒绝 service 以外的 `import.meta.url`、`import.meta.dirname`、计算出的动态 import、找不到的模块；真实 station 两个文件能单独加载。
+- `build-station.mjs`：service 模块的 `import.meta.url` 指向 `station/` 下的位置；`import.meta.main` 只在入口为真；版本戳；拒绝 service 以外的 `import.meta.url`、`import.meta.dirname`、计算出的动态 import、找不到的模块；真实 station 两个文件能单独加载；从两个工作目录构建，字节相同、不含构建路径。
 - `bin/pf` 必须是 TS pf：ELF、别的首行、`node --check` 不过、`--json version` 不答都拒绝，缺 `aihub` 也拒绝，什么都不写。
 
 - `boot/test/vectors/vectors.json` 的全部 tree、treeErrors、release、releaseErrors 向量（与参考实现一致）。
 - 双架构的信封用 `envelope.mjs` 验签。
 - payload 字段与顺序；组件的 sha256、size、expanded 和根目录前缀。
 - 解压后用本实现和 CONTRACT 参考实现分别重算 tree。
-- 老格式：manifest 规则、原始签名、dev.25 解压器的逐字副本、`verifyLayout` 的成员；解压结果与组件逐文件一致，成员记录也一致。
+- 组件用 dev.25 解压器的逐字副本解开（stage 1 的 `launcher/release.mjs` 按同样的规则解压）；`verifyLayout` 要的成员都在；没有 `legacy/`。
 - 可复现。
 - origins 校验。
 - launcher 缺失、缺入口、多余文件、越界或 npm import、符号链接都被拒；多余根目录和 `bin/` 多余文件被拒。

@@ -212,7 +212,8 @@ test('every recorded --json document re-encodes byte-identically (untyped), and 
   assert.deepEqual(untypedFail, [], 'every recorded document re-encodes byte-identically');
   // every --json envelope is an api.Error, re-encoded from the type
   const envelopes = docs.filter((d) => d.kind === 'envelope').length;
-  assert.equal(envelopes, 15);
+  // 14 since the dev.30 re-record dropped the cut-list runs (`--json watch dismiss 4`'s DAEMON-403 went with D1)
+  assert.equal(envelopes, 14);
   assert.deepEqual(envelopeRoots, new Array(envelopes).fill('api.Error'));
   // the analysis notice, through a hand-written descriptor of its Go struct
   const notices = docs.filter((d) => d.kind === 'notice');
@@ -234,8 +235,9 @@ const analysisNotice = go.struct('cli.analysisNote', () => [
   ])),
 ]);
 
-// The floor of typed verification on today's recordings (raise it with them).
-const TYPED_FLOOR = 159;
+// The floor of typed verification on today's recordings (raise it with them; 148 since the dev.30 re-record
+// dropped the cut-list runs, 159 before).
+const TYPED_FLOOR = 148;
 // At most this many passthrough fake bodies may be non-Go (11 today: the
 // hand-written raw literals of internal/polyforge/cli/verbs_test.go:20
 // cannedWI and resume_accept_lost_work_test.go:16 style, verbs_test.go:997).
@@ -245,10 +247,6 @@ const NOT_GO_CEILING = 11;
 const TYPED_MISS_EXPLAINED = new Map<string, string>([
   ['cli-unit/TestOpsEndSessionJSON.jsonl#run1(TestOpsEndSessionJSON) {status,work_item_id}',
     'the end-session answer, not a cli.StatusJob (StatusJob writes work_item_id first)'],
-  ['cli-unit/TestOpsModelsTableAndJSON.jsonl#run2(TestOpsModelsTableAndJSON) {window,cells,warnings}',
-    'the fake daemon\'s hand-written /models body: its warning carries "step":"" which modelhealth.Warning (step omitempty) never writes'],
-  ['cli-unit/TestOpsModelsTableAndJSON.jsonl#run2(TestOpsModelsTableAndJSON) {model,step,rule,model_deaths}',
-    'the same hand-written warning ("step":"" under omitempty)'],
   ['cli-unit/TestStepHubAndAskPostTheirCalls.jsonl#11 {name,value}',
     'hub.wrap-attrs args (value is an object), not a protocol.OverrideParam (value string)'],
   ['cli-unit/TestW78ConfigWorkflowsParams.jsonl#run1(TestW78ConfigWorkflowsParams) {id,params}',

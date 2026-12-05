@@ -381,7 +381,7 @@ test('`.polyforge.yaml`: the TS loader reads one corpus as Go\'s workspace loade
     }
     const goReason = String(go.reason ?? '');
     if (goReason.endsWith(MigrateHintSuffix + '"')) {
-      // dev.29 cut D6 (`pf config migrate` deleted; allowed difference C8-3): the same refusal — each retired
+      // dev.29 cut D6 (`pf config migrate` deleted): the same refusal — each retired
       // section's key and line — without Go's pointer to the deleted verb
       cut++;
       const cutHint = (v: unknown) => String(v).replace(MigrateHintSuffix + '"', '"');

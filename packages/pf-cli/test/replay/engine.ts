@@ -22,6 +22,16 @@ export interface SeenRequest {
   body: string;
   /** The recorded request it answered (its seq), or null when nothing matched. */
   seq: number | null;
+  /** The request's headers in the recorder's spelling (Content-Type and X-PF-*, canonical keys, volatile ones masked). */
+  headers: Record<string, string>;
+  /** How its headers differ from the recorded request's (null = alike, or nothing matched). */
+  headerProblem: string | null;
+  /** What the engine answered. */
+  status: number;
+  response: string;
+  responseHeaders: Record<string, string>;
+  /** The recorded spelling of the socket it came in on (when the engine was given one). */
+  socket?: string;
 }
 
 /** The engine's view of how a recorded value reaches the wire and how a live value is normalized. */
@@ -35,13 +45,21 @@ export interface EngineIO {
 export class FakeEngine {
   private readonly pending: ReqRec[];
   private readonly io: EngineIO;
+  private readonly socket: string | undefined;
   private readonly servers: Server[] = [];
   readonly seen: SeenRequest[] = [];
   readonly problems: string[] = [];
 
-  constructor(recorded: readonly ReqRec[], io: EngineIO) {
+  /** socket = the recorded spelling of the one socket this engine stands for (stamped on what it sees). */
+  constructor(recorded: readonly ReqRec[], io: EngineIO, socket?: string) {
     this.pending = [...recorded].sort((a, b) => a.seq - b.seq);
     this.io = io;
+    this.socket = socket;
+  }
+
+  /** The recorded requests not made (yet). */
+  unanswered(): readonly ReqRec[] {
+    return this.pending;
   }
 
   /** Serves the engine on a unix socket path. */
@@ -87,17 +105,21 @@ export class FakeEngine {
     const method = req.method ?? '';
     const path = this.io.norm(req.url ?? '');
     const body = this.io.norm(Buffer.concat(chunks).toString('utf8'));
+    const reqHeaders = this.recordedSpelling(req);
+    const socket = this.socket !== undefined ? { socket: this.socket } : {};
     const i = this.pending.findIndex((r) => r.method === method && samePath(r.path, path) && sameBody(r.body, body));
     if (i < 0) {
-      this.seen.push({ method, path, body, seq: null });
+      const response = JSON.stringify({ code: 'REPLAY-UNRECORDED', detail: `the cli-unit replay has no recorded answer for ${method} ${path}` });
+      const responseHeaders = { 'Content-Type': 'application/json' };
+      this.seen.push({ method, path, body, seq: null, headers: reqHeaders, headerProblem: null, status: 599, response, responseHeaders, ...socket });
       this.problems.push(`unrecorded request: ${method} ${path}${body ? ' body ' + clip(body) : ''}${this.nearest(method, path)}`);
-      res.writeHead(599, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ code: 'REPLAY-UNRECORDED', detail: `the cli-unit replay has no recorded answer for ${method} ${path}` }));
+      res.writeHead(599, responseHeaders);
+      res.end(response);
       return;
     }
     const rec = this.pending.splice(i, 1)[0] as ReqRec;
-    this.seen.push({ method, path, body, seq: rec.seq });
     const hdrProblem = this.headerProblem(rec, req);
+    this.seen.push({ method, path, body, seq: rec.seq, headers: reqHeaders, headerProblem: hdrProblem, status: rec.status, response: rec.response, responseHeaders: rec.response_headers, ...socket });
     if (hdrProblem) this.problems.push(`${method} ${path}: ${hdrProblem}`);
     const payload = Buffer.from(this.io.fill(rec.response), 'utf8');
     const headers: Record<string, string> = {};
@@ -105,6 +127,17 @@ export class FakeEngine {
     headers['Content-Length'] = String(payload.length);
     res.writeHead(rec.status, headers);
     res.end(payload);
+  }
+
+  /** The live request's headers the recorder kept (Content-Type, X-PF-*), canonical keys, normalized values. */
+  private recordedSpelling(req: IncomingMessage): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(req.headers)) {
+      const key = k.toLowerCase();
+      if (v === undefined || (key !== 'content-type' && !key.startsWith('x-pf-'))) continue;
+      out[canonicalKey(key)] = VOLATILE_HEADERS.has(key) ? '<volatile>' : this.io.norm(Array.isArray(v) ? v.join(', ') : v);
+    }
+    return out;
   }
 
   /** The recorded request headers the live request does not carry alike (null = alike). */
@@ -134,6 +167,14 @@ export class FakeEngine {
     const same = this.pending.find((r) => r.method === method && samePath(r.path, path));
     return same ? ` (recorded body for it: ${clip(same.body)})` : '';
   }
+}
+
+/** Go's canonical MIME header key (x-pf-profile → X-Pf-Profile). */
+function canonicalKey(k: string): string {
+  return k
+    .split('-')
+    .map((w) => (w === '' ? w : w[0]!.toUpperCase() + w.slice(1)))
+    .join('-');
 }
 
 function clip(s: string): string {
