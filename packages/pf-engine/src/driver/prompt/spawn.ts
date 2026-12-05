@@ -60,7 +60,7 @@ import {
   type Spawner,
 } from '../../spawn/index.ts';
 import { DefaultLanguage, LangZhCN, isLanguage, labelsOf } from '../../stepcall/index.ts';
-import { GranularityToken, type Link, type Tracker, type Translator } from '../../supervise/index.ts';
+import { GranularityToken, TransientSwitchStreak, type Link, type Tracker, type Translator } from '../../supervise/index.ts';
 import { loadWorkflow, treeHashSeams, type Workflow } from '../state/index.ts';
 import { ledgerHandoff, renderStepOrderLines } from './handoff.ts';
 import { newDeliveryWatch, renderOwnerMessages, type DeliveryWatch, type RelayRun } from './relay.ts';
@@ -261,6 +261,7 @@ export class StepSpawnAdapter implements driver.StepSpawner {
     // the owner messages this dispatch carries: alone on a resume of the conversation that ended awaiting the
     // owner, as a section of the full prompt otherwise
     parts.ownerMessages = sp.ownerMessages ?? null;
+    if ((sp.transientSwitchFrom ?? '') !== '') parts.transientSwitch = { from: sp.transientSwitchFrom!, to: sp.candidate ?? '' };
     parts.shortMessageResume = resume && (sp.messageResume ?? false) && (sp.ownerMessages?.length ?? 0) > 0;
     if (sp.fresh && !parts.reference) {
       // a retry starts a NEW conversation; the previous transcript, when readable, rides as read-only reference
@@ -784,6 +785,8 @@ export interface PromptParts {
   harness?: string;
   /** the fast-path reference wording (the tree is byte-identical to the previous attempt's death) */
   continueInPlace?: boolean;
+  /** the transient switch this dispatch follows (G9FIX): the model left and the one this dispatch runs; null = none */
+  transientSwitch?: { from: string; to: string } | null;
   /** the step params whose value changed since the dispatch a resumed conversation continues (null = none) */
   paramsChanged?: ReadonlyMap<string, string> | null;
 }
@@ -920,6 +923,13 @@ export function continuationPart(p: PromptParts): string {
     b += '## Your previous turn ended without `pf step handoff`\n\n';
     b +=
       'The previous turn on this step ended without handing off. Finishing your reply is not handing off: the step only completes with one `pf step handoff`. Do the remaining work, then hand off before you stop.\n';
+  }
+  if (p.transientSwitch) {
+    if (b.length > 0) b += '\n';
+    b += '## Model switched\n\n';
+    b +=
+      `This step switched from model \`${p.transientSwitch.from}\` to \`${p.transientSwitch.to}\` after \`${p.transientSwitch.from}\` failed with a temporary upstream error ${TransientSwitchStreak} times in a row (a rate limit or an unavailable upstream). ` +
+      'This is a new conversation: the capsule, the work item and what earlier dispatches wrote are as they left them.\n';
   }
   if (p.reference) {
     if (b.length > 0) b += '\n';

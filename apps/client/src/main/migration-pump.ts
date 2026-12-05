@@ -18,6 +18,7 @@ import type {
   LocalContainer, LocalEngine, LocalEngineId, LocalPackage, LocalSourceKind, MigrationFailure, MigrationFailureCode,
   MigrationRelayResult, MigrationResult,
 } from '../shared/client-app-bridge.ts';
+import { isRecord } from '../shared/wire.ts';
 import { REFUSED } from './remote-install.ts';
 
 /** The Kiri container of this Mac's host (workstation/kiri/start.mjs containerName). */
@@ -88,7 +89,6 @@ type Ran = { code: number | null; stdout: Buffer; stderr: string };
 type PumpJob = { size: number; received: number; partPath: string };
 type Run = { id: string; source: Source; stopped: boolean; children: Set<ChildProcess>; done?: Promise<void>; wake?: () => void };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const refuse = (): never => { throw new Error(REFUSED); };
 const failure = (code: MigrationFailureCode, extra: Partial<MigrationFailure> = {}): MigrationFailure => ({ ok: false, code, ...extra });
 const lastLine = (text: string) => text.split('\n').map(line => line.trim()).filter(Boolean).at(-1);

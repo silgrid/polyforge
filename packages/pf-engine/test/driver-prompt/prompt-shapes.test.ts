@@ -340,3 +340,18 @@ test('TestOwnerMessagesPromptForms', { timeout: 5_000 }, () => {
   const none = assembleStepPrompt({ wiID: 'wi', stepID: 'fix', spawnN: 1, capsuleRoot: '/c', definition: 'do' });
   assert.ok(!none.includes('Owner messages') && !none.includes('[pf-msg:'));
 });
+
+// G9FIX (polyforge#286 dev.30): the fresh dispatch after a transient switch names it — the model it left, the one it
+// runs and why — before the previous attempt's reference; every other dispatch carries no such section.
+test('a dispatch after a transient switch names the model switch', { timeout: 5_000 }, () => {
+  const base = { wiID: 'wi', stepID: 'build', spawnN: 5, capsuleRoot: '/c', definition: 'do', reference: 'session/session-4.jsonl' };
+  const switched = assembleStepPrompt({ ...base, transientSwitch: { from: 'pi:p/glm', to: 'pi:p/gpt' } });
+  assert.ok(switched.includes('## Model switched'), switched);
+  assert.ok(
+    switched.includes('This step switched from model `pi:p/glm` to `pi:p/gpt` after `pi:p/glm` failed with a temporary upstream error 3 times in a row'),
+    switched,
+  );
+  assert.ok(switched.indexOf('## Model switched') < switched.indexOf('## Previous attempt (read-only reference)'));
+  const plain = assembleStepPrompt(base);
+  assert.ok(!plain.includes('Model switched') && !plain.includes('temporary upstream error'), plain);
+});

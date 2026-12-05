@@ -123,6 +123,9 @@ type Flags struct {
 	dataDir     string
 	listen      string
 	janitorFreq time.Duration
+	// backupKeep: how many aihub-<time>.db database snapshots backups/
+	// keeps after each POST /api/v1/admin/backup (core.AdminManager.Backup).
+	backupKeep int
 	// Machines liveness threshold for GET /api/v1/machines: 5× the
 	// daemon heartbeat default (60s). Tune to ≥5× the actual
 	// -heartbeat-every the fleet runs with.
@@ -143,11 +146,13 @@ func DefineFlags(fs *flag.FlagSet) *Flags {
 		dataDir:     "/var/lib/polyforge/aihub",
 		listen:      ":8420",
 		janitorFreq: time.Hour,
+		backupKeep:  core.DefaultBackupKeep,
 		staleAfter:  5 * time.Minute,
 	}
 	fs.StringVar(&f.dataDir, "data-dir", f.dataDir, "AIHub data directory")
 	fs.StringVar(&f.listen, "listen", ":8420", "HTTP listen address")
 	fs.DurationVar(&f.janitorFreq, "git-janitor-period", f.janitorFreq, "bare-repo gc/repack period")
+	fs.IntVar(&f.backupKeep, "backup-keep", f.backupKeep, "how many aihub-<time>.db database snapshots backups/ keeps after each new one (at least 1: below 1 the server exits 2)")
 	fs.DurationVar(&f.staleAfter, "machines-stale-after", f.staleAfter, "machines liveness threshold for the stale projection (default 5m = 5× heartbeat default)")
 	fs.BoolVar(&f.showVersion, "version", false, "print version and exit")
 	return f
@@ -202,6 +207,10 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, version.Version)
 		return 0
 	}
+	if fl.backupKeep < 1 {
+		fmt.Fprintf(stderr, "pf aihub: --backup-keep must be at least 1 (the newest snapshot is never removed), got %d\n", fl.backupKeep)
+		return 2
+	}
 
 	// Single-active guard: exclusive lock on the data dir (CORE-508).
 	release, err := lockDataDir(fl.dataDir)
@@ -242,6 +251,7 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	srv := server.New(db, fl.dataDir, gitMgr)
 	srv.StaleAfter = fl.staleAfter
+	srv.Admin.BackupKeep = fl.backupKeep
 	httpSrv := server.NewHTTPServer(fl.listen, srv)
 
 	// Bind first, then migrate, then serve: a client connecting during the

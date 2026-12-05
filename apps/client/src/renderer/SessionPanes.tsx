@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, ReactNode, RefObject } from 'react';
 import type { Session } from '../shared/contract.ts';
+import { menuClosing } from './details-menu.ts';
 import { listPanes, maxPanes, minSize, placePanes } from './pane-layout.ts';
 import type { Pane, PaneAction, PaneLayout, Split } from './pane-layout.ts';
 import './session-panes.css';
@@ -21,15 +22,7 @@ type Props = {
 
 function PaneMenu({ button, children, switcher = false }: { button: ReactNode; children: ReactNode; switcher?: boolean }) {
   const label = switcher ? '切换会话窗格' : '窗格布局';
-  return <details className={switcher ? 'pane-menu pane-switcher' : 'pane-menu pane-layout-menu'}
-    onBlur={event => {
-      if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-    }} onKeyDown={event => {
-      if (event.key !== 'Escape' || !event.currentTarget.open) return;
-      event.preventDefault();
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector('summary')?.focus({ preventScroll: true });
-    }}>
+  return <details className={switcher ? 'pane-menu pane-switcher' : 'pane-menu pane-layout-menu'} {...menuClosing}>
     <summary className="shell-button shell-icon-button" aria-label={label} title={label}>{button}</summary>
     <div className="pane-menu-popover" onClick={event => {
       const detail = event.currentTarget.closest('details');

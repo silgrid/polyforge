@@ -93,6 +93,28 @@ test('task show: created/ended in RFC 3339 (no fraction, Z for a zero offset), w
   }
 });
 
+test('task show: a stuck attempt reads stuck:, a transient one failed: (G9FIX)', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'c5-show-'));
+  const st = await station(dir, {
+    'GET /profiles': '{"profiles":[],"index":[]}',
+    'GET /task/show/task_2': JSON.stringify({ id: 'task_2', spec: { project: 'p', max_duration_ns: 2_400_000_000_000, max_tokens: 1000000 }, state: 'completed',
+      created_at: '2026-12-04T00:00:00Z', ended_at: '2026-12-04T00:05:00Z', wall_consumed_ns: 300_000_000_000, tokens_consumed: 9, report: 'r',
+      attempts: [
+        { candidate: 'pi:p/glm', cause: 'upstream_transient', evidence: 'pi failed: exit status 1: 503' },
+        { candidate: 'pi:p/kimi', cause: 'model_hung', evidence: 'no token for 5m' },
+      ] }),
+  });
+  try {
+    const r = await pf(['task', 'show', 'task_2'], { PATH: process.env.PATH ?? '', HOME: dir, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: st.sock }, new Date());
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(r.stdout.includes('failed: pi:p/glm (upstream_transient): pi failed: exit status 1: 503\n'), r.stdout);
+    assert.ok(r.stdout.includes('stuck: pi:p/kimi (model_hung): no token for 5m\n'), r.stdout);
+  } finally {
+    st.server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some job has one; display name, reload and tasks lines', { timeout: 10_000 }, () => {
   const w = new Sink();
   renderStatus(w, {

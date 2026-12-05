@@ -2,7 +2,7 @@
 // one install or login in progress. The Bundle ships only the service directory, so these shapes are kept in step with
 // github.ts by hand and by client/test/github-auth.spec.ts, which runs the page against the real route.
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
-import { fetchWithLogin } from '../host-login.ts';
+import { hostJson } from '../host-login.ts';
 
 export type GitHubGh =
   | { state: 'missing' }
@@ -32,17 +32,6 @@ export type GitHubJob = {
 /** `issue`: why this host cannot install gh or log in (an outdated image, an unsupported platform). */
 export type GitHubStatus = { gh: GitHubGh; location: string; configDir: string; account?: GitHubAccount; job?: GitHubJob; issue?: string };
 export type GitHubAction = { action: 'install' | 'login' | 'cancel' | 'setup-git' } | { action: 'logout'; revoke?: false };
-
-/** A refused action: the host's sentence, gh's own words under 「详情」, and whether a local-only logout is offered. */
-export class GitHubActionError extends Error {
-  readonly detail?: string;
-  readonly localOnly: boolean;
-  constructor(message: string, detail?: string, localOnly = false) {
-    super(message);
-    this.detail = detail;
-    this.localOnly = localOnly;
-  }
-}
 
 const object = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
@@ -104,23 +93,12 @@ export function readGitHubStatus(value: unknown): GitHubStatus {
     ...(account && { account }), ...(job && { job }), ...(text(status.issue) && { issue: status.issue }) };
 }
 
+/**
+ * A refused action is a HostError: the host's sentence, gh's own words as its `detail`, and the host's `localOnly`: a
+ * local-only logout is offered.
+ */
 async function request(path: string, body?: GitHubAction, signal?: AbortSignal): Promise<GitHubStatus> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin(path, {
-      method: body ? 'POST' : 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-      ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    });
-  } catch (failure) {
-    if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
-    throw new GitHubActionError('无法连接主机，请重试。');
-  }
-  const data = object(await response.json().catch(() => undefined));
-  if (!response.ok) {
-    throw new GitHubActionError(text(data?.error) ? data.error : `主机请求失败（HTTP ${response.status}）。`,
-      text(data?.detail) ? data.detail : undefined, data?.localOnly === true);
-  }
-  return readGitHubStatus(data);
+  return readGitHubStatus(await hostJson(path, { signal, ...(body ? { method: 'POST', body } : {}) }));
 }
 
 /** The status; `fresh` asks GitHub again instead of the host's last answer (kept 30 s). */

@@ -98,7 +98,7 @@ whose frozen modes name no mode runs the default of this skill unchanged.
      the current `origin/<base>` (the step header's base branch) with the verifying result's recorded base. The
      human-merge mode never exits 1.
    - **2** — not judged (a file unreadable, a head missing, gh or git unreachable, the
-     deadline). Wait one minute and run 3 again, at most twice more; still 2: hand off
+     deadline). Run 3 again at once, at most twice more; still 2: hand off
      `blocked`, the result's `summary` in the body and what the forge or the machine needs
      as `--reason`.
 

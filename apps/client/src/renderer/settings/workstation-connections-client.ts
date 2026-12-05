@@ -3,7 +3,7 @@ import { isEditableConnection } from './connection-types.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, EditableConnection, GatewayModel, ModelProbe, ModelProbeResult,
   SetModelsInput } from './connection-types.ts';
 import type { SettingsModel, SettingsModelConnection, SettingsModelMetadata, SettingsViewProps } from './types.ts';
-import { fetchWithLogin } from '../host-login.ts';
+import { hostJson } from '../host-login.ts';
 
 function sameMetadata(model: SettingsModel | undefined, input: SettingsModelMetadata) {
   const same = (actual: unknown, wanted: unknown) => (wanted ?? undefined) === actual;
@@ -23,13 +23,8 @@ function sameMetadata(model: SettingsModel | undefined, input: SettingsModelMeta
 }
 
 async function readConnections(signal: AbortSignal, body?: Record<string, unknown>): Promise<EditableConnection[]> {
-  const response = await fetchWithLogin('/api/settings/connections', {
-    method: body ? 'POST' : 'GET', signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-    ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-  });
-  const result = await response.json().catch(() => undefined);
-  if (!response.ok) throw new Error(typeof result?.error === 'string' ? result.error : `主机请求失败（HTTP ${response.status}）。`);
-  if (!Array.isArray(result?.connections)) throw new Error('主机未返回连接列表。');
+  const result = await hostJson('/api/settings/connections', { signal, ...(body ? { method: 'POST', body } : {}) });
+  if (!Array.isArray(result.connections)) throw new Error('主机未返回连接列表。');
   const rows: SettingsModelConnection[] = result.connections;
   if (!rows.every(row => row && typeof row.id === 'string' && typeof row.name === 'string' && isEditableConnection(row))) {
     throw new Error('主机返回了无效的连接列表。');
@@ -46,13 +41,8 @@ function gatewayModel(value: unknown): value is GatewayModel {
 
 // The host reads the gateway's list; nothing is saved, so the page's connection rows stay as they are.
 async function probeModels(signal: AbortSignal, input: ModelProbe): Promise<ModelProbeResult> {
-  const response = await fetchWithLogin('/api/settings/connections/models', {
-    method: 'POST', signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-    headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
-  });
-  const result = await response.json().catch(() => undefined);
-  if (!response.ok) throw new Error(typeof result?.error === 'string' ? result.error : `主机请求失败（HTTP ${response.status}）。`);
-  if (!Array.isArray(result?.models) || !result.models.every(gatewayModel) ||
+  const result = await hostJson('/api/settings/connections/models', { method: 'POST', signal, body: input });
+  if (!Array.isArray(result.models) || !result.models.every(gatewayModel) ||
       (result.keyRef !== undefined && typeof result.keyRef !== 'string')) throw new Error('主机返回了无效的模型列表。');
   return { models: result.models, ...(typeof result.keyRef === 'string' ? { keyRef: result.keyRef } : {}) };
 }

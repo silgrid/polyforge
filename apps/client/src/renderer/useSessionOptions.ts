@@ -3,6 +3,7 @@ import { errorText } from '../shared/contract.ts';
 import type { Transport } from '../shared/contract.ts';
 import type { HarnessOptions, HarnessPicks } from '../shared/harness-options.ts';
 import { call } from './transport.ts';
+import { whenShown } from './poll.ts';
 
 type Catalog = NonNullable<HarnessOptions['catalog']>;
 
@@ -78,8 +79,10 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
   }, [refresh, leaseKnown, running]);
   useEffect(() => {
     if (!value?.locked || running || !leaseKnown) return;
-    const timer = setTimeout(() => void refresh(), 750);
-    return () => clearTimeout(timer);
+    // Locked while idle: read again shortly, deferred while the page is hidden (poll.ts).
+    const controller = new AbortController();
+    const timer = setTimeout(() => whenShown(() => void refresh(), controller.signal), 750);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [refresh, leaseKnown, running, value]);
 
   async function loadCatalog() {
