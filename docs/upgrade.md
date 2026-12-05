@@ -2739,11 +2739,12 @@ the older AIHub ignores `mine=` and answers no `mine`, and a client that
 asked for `mine` refuses such an answer rather than show the unfiltered list.
 Rolling back needs nothing: no data to migrate or undo.
 
-## v0.3.0, the AIHub workflow registry: public workflows, project installs, a work item's lane pin (polyforge#286, dev.31)
+## v0.3.0, the AIHub workflow registry: published workflows, project installs, a work item's lane pin (polyforge#286, dev.31)
 
-AIHub now stores the workflows users publish. A public workflow has one
-global name (the lane name rule, `^[a-z][a-z0-9-]{0,39}$`), the user who
-first published it, and immutable versions v1, v2, …; each version keeps
+AIHub now stores the workflows users publish. A published workflow has a
+name unique across the AIHub (the lane name rule,
+`^[a-z][a-z0-9-]{0,39}$`), the user who first published it, a scope —
+global, or one project — and immutable versions v1, v2, …; each version keeps
 the lane directory's files (the authoring layout only: `workflow.yaml`,
 `README.md`, `steps|skills|fragments/<file>.md`, `tests/<file>.yaml`,
 `scripts/<file>.py`; at most 200 files, 256 KiB a file, 1 MiB in all) and
@@ -2753,20 +2754,33 @@ run as `lane_pin` (`{source, name, version, hash}`), written when it binds
 its lane and frozen at its first claim, like `bundle_name`. The built-in
 lanes never enter AIHub: they ship with the host Bundle.
 
-Who may do what: reading is open to every key; publishing a new name
-needs a human user whose key is not scoped to a project, and only that
-first publisher adds versions; deleting (a tombstone — the name is never
-reused, every version stays readable, a work item pinned to it keeps
-running, a new work item can no longer choose it) is the publisher's or
-a global admin's; installing, upgrading and uninstalling are a project
-writer's. A step agent reaches none of it: a step process holds no AIHub
+The scope is chosen at the first publish and belongs to the workflow, not
+to a version. A global workflow is readable by every key. A project
+workflow is readable only by that project's readers (its members, viewers
+included, and a global admin; not a key scoped to another project) —
+to anyone else it answers exactly as a name that does not exist — and it
+installs in its own project only; publishing it installs it there. A
+scope only widens: the original publisher can make a project workflow
+global, never the reverse. A project hard delete takes the project's
+project workflows with every version (they are installed and pinned in
+that project only); a widened one stays, and the freed name can be
+published again.
+
+Who may do what: publishing a new name needs a human user whose key is
+not scoped to a project — and, for a project workflow, the write right on
+that project; only that first publisher adds versions or widens the
+scope; deleting (a tombstone — the name is never reused, every version
+stays readable, a work item pinned to it keeps running, a new work item
+can no longer choose it) is the publisher's or a global admin's, and for
+a project workflow also that project's maintainer's; installing,
+upgrading and uninstalling are a project writer's. A step agent reaches none of it: a step process holds no AIHub
 key and the station's `/aihub` proxy refuses a step or task agent. The
 routes and their errors (existing codes only) are listed in
 `docs/design/polyforge-vnext/reference.md` §4.1, from `/workflows` on.
 
 The tables and the column ship as `deploy/sql/v0.3.1` (purely additive,
-one transaction, run-once by its probe — `0` once the three tables and
-`work_items.lane_pin` exist):
+one transaction, run-once by its probe — `0` once the three tables,
+`workflows.project_id` and `work_items.lane_pin` exist):
 
 ```sql
 -- deploy/sql/v0.3.1/upgrade.sql — the AIHub workflow registry (polyforge#286 dev.31).
@@ -2775,6 +2789,7 @@ CREATE TABLE IF NOT EXISTS workflows (
   publisher_user_id TEXT NOT NULL REFERENCES users(id),
   derived_from      TEXT,
   status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
+  project_id        TEXT REFERENCES projects(id),
   created_at        TEXT NOT NULL,
   deleted_at        TEXT,
   deleted_by        TEXT REFERENCES users(id)
@@ -3152,6 +3167,64 @@ section "a lane step declares what its tools may touch" says. dev.30 reads a spa
 with the key ignored, and the step agent directory keeps the guard's two
 new files (`access.ts`, `match.ts`), which dev.30's guard does not load,
 until a dev.31 station refreshes it again. Nothing to migrate or undo.
+
+## v0.3.0, a container engine on the host: Kiri on demand, run as root through the image's engine gate (polyforge#286, dev.31)
+
+Settings › 主机 › 开发环境 gains 容器引擎. Switched on, the host downloads
+Kiri's Debian package (`kiri_0.3.0_<amd64|arm64>.deb` from Kiri's GitHub
+release, pinned by size and sha256 in
+`apps/workstation/service/container-engine-install.ts`; a download that
+differs is refused), keeps four of its files — the engine, `kiri-init`,
+the docker CLI and buildx — in `station/containers/bin/0.3.0/`, links
+`~/.local/bin/docker` and `~/.docker/cli-plugins/docker-buildx` there
+(only where nothing else is), and the Bundle launcher runs the engine as
+its fifth component: crash restarts with backoff, a stop with every
+Bundle switch and a start by the release that runs next, the switch kept
+in `station/containers/engine.json`. Terminals and agents, work-item
+steps included, then use `docker` and `docker buildx` against
+`/var/run/docker.sock`. Switched off, the engine and its containers stop;
+images, volumes and layers stay in `station/containers/` (root's, `0700`).
+
+The engine runs as root, everything else in the host container as the
+host user, so the host image now carries a root gate,
+`/opt/polyforge/bootstrap/engine-gate.mjs`. `enter-station.sh` starts it,
+before it drops root, only in a privileged container started as root with
+`PF_STATION_USER` (`0:0` included). Its socket
+`/run/polyforge/engine.sock` is the host user's (`0600`); it runs nothing
+but `station/containers/bin/<version>/kiri daemon` with fixed arguments
+and environment, one engine at a time. The engine therefore needs the
+dev.31 host image and a privileged host container, and from this release
+both host starts give it: `compose.linux.yaml` runs the station
+`privileged: true` (entered as root with `PF_STATION_USER`, as before),
+and the Mac app's `start.mjs` runs the local host with `--privileged
+--user 0:0 --env PF_STATION_USER=1000:1000` — `node` itself, so
+`enter-station.sh` rewrites nothing and the volume keeps node's files.
+An installed Linux host becomes privileged when the installer recreates
+its container: a reinstall, or `--upgrade` (Settings' 「升级镜像」
+included); a Bundle update alone keeps the container as it was. A Mac
+starts its local host privileged once the app is updated. When the
+installer hands `station/` to another host user, `station/containers/home`
+and `station/containers/lib` keep their owners (image layers carry their
+own). On an older image the
+setting says 「主机镜像太旧，没有运行容器引擎所需的组件…」; in a container
+that is not privileged it says 「主机容器没有以特权方式启动…」; either way
+the switch cannot be turned on and nothing else changes.
+
+Privileged means the host container holds every kernel capability and
+device: root in it, and the host user and its agents through the engine
+socket, can control the machine that runs it (on a Mac, Kiri's VM). The
+default bridge network (and `-p`) needs the kernel to load nftables'
+masquerade module; on a server that disabled module loading
+(`/proc/sys/kernel/modprobe` empty) only `--network host` and
+`--network none` work, and buildx's `docker-container` builder takes
+`--driver-opt network=host`.
+
+Rollback to dev.30: a dev.30 Bundle on the new image leaves the gate
+idle — its launcher has no `containers` command and never reads
+`station/containers/` — so the engine does not run and its data stays on
+the volume; back on dev.31 with the switch still on, the engine starts
+again with it. A dev.31 Bundle on an image before dev.31 has no gate and
+shows the image message above.
 
 
 ## v0.3.0, the host page's workflow editor publishes to AIHub; the page installs, clones and deletes public workflows (polyforge#286, dev.31)

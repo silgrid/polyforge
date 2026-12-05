@@ -23,6 +23,7 @@ import { createGitIdentity } from './git-identity.ts';
 import { createHarnesses } from './harnesses.ts';
 import { SessionHost } from './host.ts';
 import { createHostAihub } from './host-aihub.ts';
+import { createHostContainers } from './host-containers.ts';
 import { createHostEnv } from './host-env.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
@@ -142,6 +143,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // GET/POST /api/host/env (开发环境, host-env.ts): language toolchains through mise; progress goes to every open page.
   const hostEnv = createHostEnv({ state, stationIssue: config.stationIssue, broadcast: frame => events.broadcast(frame) });
   routes.push(hostEnv.handle);
+  // GET/POST /api/host/containers (开发环境 › 容器引擎, host-containers.ts): Kiri installed on demand, run by the Bundle
+  // launcher through the image's engine gate. Host login cookie only (no step agent); a POST is admitted as a write.
+  const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue });
+  routes.push(containers.handle);
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list. Step agents hold no host login: neither answers them.
   const preview = createPreview({ denied: [...hostPorts, config.port], workspace });
@@ -271,7 +276,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         const { running, awaitingInput } = host.status();
         return running || awaitingInput;
       });
-      if (writes || harnesses.busy || workspaceShell.busy || claudeAccount.busy || github.busy || remote.busy || hostEnv.busy || active()) throw new HttpError(409, 'Workstation is busy.');
+      if (writes || harnesses.busy || workspaceShell.busy || claudeAccount.busy || github.busy || remote.busy || hostEnv.busy || containers.busy || active()) throw new HttpError(409, 'Workstation is busy.');
       // Reserve write admission before observing hosts. Their lock snapshots also
       // cover native activity and retiring or dispatching runtimes outside a turn.
       checkingMaintenance = true;
@@ -1017,6 +1022,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     // A login's or serve's CLI ends with the station; tailscaled is the launcher's and stays.
     const remoteClosed = remote.close();
     const envClosed = hostEnv.close();
+    // An install stops (its scratch directory goes); the engine is the launcher's and stays.
+    const containersClosed = containers.close();
     // Terminals tell their pages why (an exit frame) before the streams end.
     const shellClosed = workspaceShell.close();
     hostMemory.stop();
@@ -1028,7 +1035,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       server.close(() => resolve());
       server.closeAllConnections();
     });
-    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, envClosed, shellClosed, ...forks]);
+    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, envClosed, containersClosed, shellClosed, ...forks]);
   }
 
   return { server, close, origins };
