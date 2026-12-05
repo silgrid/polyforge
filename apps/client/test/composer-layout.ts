@@ -9,6 +9,9 @@ import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 const model = { id: 'glm-5.3', provider: 'fixture' };
 const catalog = { models: [{ ...model, name: 'glm-5.3', efforts: ['low', 'medium', 'high'] },
   { id: 'kimi-k2', provider: 'fixture', name: 'kimi-k2' }] };
+/** The idle message box's placeholder: pi-web's words on the desktop, their short form on a phone (owner 2026-12-05). */
+export const idlePlaceholder = '消息…输入 / 使用命令，输入 @ 查找文件';
+export const phoneIdlePlaceholder = '消息… / 命令，@ 文件';
 export const text = (role: 'user' | 'assistant', value: string, extra: Record<string, unknown> = {}) =>
   ({ role, content: [{ type: 'text', text: value }], ...extra });
 
@@ -187,7 +190,8 @@ export async function checkNoRule(page: Page) {
 }
 
 /** The message box's placeholder: the lines it takes (its height against a one-character placeholder's) and whether its
- * whole text fits the box's text width; `text` replaces it for the measurement and is put back. */
+ * whole text fits the box's text width (measured: an empty box's scrollWidth never counts a clipped placeholder); `text`
+ * replaces it for the measurement and is put back. */
 export async function placeholderFit(page: Page, text?: string) {
   return page.locator('.session-composer textarea').evaluate((area: HTMLTextAreaElement, replacement) => {
     const own = area.placeholder;
@@ -228,8 +232,8 @@ export async function checkCompactBox(page: Page, kind: Kind, names: string[]) {
 export async function checkCompactComposer(page: Page, request: APIRequestContext, info: TestInfo, kind: Kind) {
   await checkShortHost(page);
   await checkNoRule(page);
-  // pi-web's words (owner 2026-12-05): one line at every width, whole from 412 px up (the box clips its end at 360 and 390).
-  expect(await placeholderFit(page)).toEqual({ text: '消息…输入 / 使用命令，输入 @ 查找文件', lines: 1, fits: page.viewportSize()!.width >= 412 });
+  // pi-web's words on the desktop, their short form on a phone (owner 2026-12-05): one line, whole, at every width.
+  expect(await placeholderFit(page)).toEqual({ text: kind === 'touch' ? phoneIdlePlaceholder : idlePlaceholder, lines: 1, fits: true });
   // However long a placeholder gets, it keeps one line and ends in an ellipsis.
   expect((await placeholderFit(page, '输入消息以引导当前回复，或排队一条在 Agent 完成后送达的后续消息'.repeat(3))).lines).toBe(1);
   await checkCompactBox(page, kind, ['发送']);

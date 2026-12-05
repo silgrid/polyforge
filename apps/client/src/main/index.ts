@@ -12,7 +12,7 @@ import {
   WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { ConnectResult, LauncherWorkstation, LocalStartStep } from '../launcher/bridge.ts';
-import { CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
+import { androidDownloadUrl, CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
 } from '../shared/client-app-bridge.ts';
@@ -36,7 +36,7 @@ import { LocalWorkstation } from './local-workstation.ts';
 import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
 import { registerMigration } from './migration.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
-import { authFailure, failureStatus, netRequest, probe, signIn } from './remote-auth.ts';
+import { authFailure, failureStatus, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
@@ -364,13 +364,19 @@ function probeStale() {
   }
 }
 
-/** Signs `origin`'s partition in with `key`; `name` names the host in the failure sentences. */
+/**
+ * Signs `origin`'s partition in with `key`; `name` names the host in the failure sentences. A certificate this Mac
+ * cannot verify says how this Mac gets the host's internal CA: by the saved host at that address and its SSH target.
+ */
 async function signInRemote(origin: string, name: string, key: string, reuse: boolean, signal?: AbortSignal) {
   const profile = await remoteSession(origin);
-  return signIn({
+  const result = await signIn({
     request: netRequest(net, profile, origin, undefined, signal), name, key, reuse,
     hasCookie: async () => (await profile.cookies.get({ url: origin, name: 'pi_web_session' })).length > 0,
   });
+  if (result.ok || result.code !== 'tls') return result;
+  const targets = await remoteInstall.targets().catch(() => ({}));
+  return { ...result, message: tlsMessage(name, origin, remotes.list(), targets) };
 }
 
 // ---- Host pages ----
@@ -549,10 +555,10 @@ function createHostView(id: WorkstationId, origin: string): HostView {
 
   contents.setWindowOpenHandler(({ url }) => {
     // An image of the page in a window of its own (imageWindow); the version popover links to the public release notes,
-    // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and the old channel's notice to
-    // the home page; nothing else leaves the app.
+    // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and 「下载安卓 App」 (设置 › 主机 ›
+    // 手机, the pairing page) to the Android app's download page, each address exactly; nothing else leaves the app.
     if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
-    if (url === releasesUrl || url === githubDeviceUrl || isTailscaleLoginPage(url)) void shell.openExternal(url);
+    if (url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   contents.on('did-create-window', (window, { url }) => lockImageWindow(window, url));

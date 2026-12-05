@@ -140,6 +140,16 @@ export function authFailure(code: AuthFailureCode, name: string, retryAfter?: nu
   };
 }
 
+/**
+ * A TLS failure's sentence for a sign-in to `origin` (fail.tls): the saved host at that address and whether it has a
+ * saved SSH target (remote-install.ts targets) decide which way to its internal CA the sentence names.
+ */
+export function tlsMessage(name: string, origin: string, saved: readonly { id: string; name: string; origin: string }[],
+  targets: Readonly<Record<string, unknown>>): string {
+  const row = saved.find(item => item.origin === origin);
+  return fail.tls(name, row && { name: row.name, ssh: Object.hasOwn(targets, row.id) });
+}
+
 function networkFailure(error: unknown, name: string): WorkstationFailure {
   if (!(error instanceof AuthNetworkError)) return authFailure('unreachable', name);
   return authFailure(error.kind === 'redirect' ? 'not-workstation' : error.kind, name);

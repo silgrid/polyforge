@@ -434,7 +434,7 @@ test('projects: the placeholder default is left out, the built-in AIHub comes fi
   cell = { identity: 'builtin', state: 'starting' };
   assert.equal((await served.raw('/api/settings/projects')).body.cells[0].issue.error, '内置 AIHub 正在启动，就绪后可管理项目。');
   cell = { identity: 'builtin', state: 'failed' };
-  assert.equal((await served.raw('/api/settings/projects')).body.cells[0].issue.error, '内置 AIHub 出现故障，请在「AIHub」标签查看原因。');
+  assert.equal((await served.raw('/api/settings/projects')).body.cells[0].issue.error, '内置 AIHub 出现故障，可在「连接」页查看原因。');
 
   // Running: its projects as any Cell's, an admin may create (「还没有项目」 offers 「新建项目」).
   cell = { identity: 'builtin', state: 'running' };
