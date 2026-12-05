@@ -7,7 +7,6 @@ import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.CertPathValidator
-import java.security.cert.CertPathValidatorException
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.PKIXParameters
@@ -93,12 +92,11 @@ object PinnedCa {
         try {
             val params = PKIXParameters(setOf(TrustAnchor(ca, null))).apply { isRevocationEnabled = false; date = now }
             CertPathValidator.getInstance("PKIX").validate(CertificateFactory.getInstance("X.509").generateCertPath(path), params)
-        } catch (e: CertPathValidatorException) {
-            val reason = e.reason
-            return if (reason == CertPathValidatorException.BasicReason.EXPIRED || reason == CertPathValidatorException.BasicReason.NOT_YET_VALID)
-                Verdict.EXPIRED else Verdict.OTHER_CA
         } catch (_: Exception) {
-            return Verdict.OTHER_CA
+            // Not every PKIX provider names its reason (Android's says "timestamp check failed" without one): a
+            // certificate of the path outside its validity is the reason given.
+            val stale = path.any { c -> try { c.checkValidity(now); false } catch (_: Exception) { true } }
+            return if (stale) Verdict.EXPIRED else Verdict.OTHER_CA
         }
         if (!names(leaf, host)) return Verdict.OTHER_ADDRESS
         val eku = try { leaf.extendedKeyUsage } catch (_: Exception) { null }
