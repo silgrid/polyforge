@@ -4581,3 +4581,11 @@ Nothing to do on a host. Accessible names that changed: the region
 names 「AIHub 列表」 and 「工作空间列表」, and a section whose title a tab
 hides keeps it for a screen reader. Rolling back to dev.31 brings the old
 words back; no stored data changes.
+
+## v0.3.0, the Android app's manual pairing names where the host key shows (polyforge#317, beta.1)
+
+The 常规 group of 设置 went with polyforge#314. The Android app's manual
+pairing screen said the host key was under 「设置 → 常规」; it now says
+「设置 › 主机 › 此主机」. The host's READMEs name 对外访问 and 开发环境 under
+设置 › 主机 too. Nothing else changes; rolling back to the dev.31 app brings
+the old sentence back.
