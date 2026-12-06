@@ -144,7 +144,7 @@ function docker(runtime: Runtime, args: string[], signal?: AbortSignal, timeout?
 /**
  * How long `docker stop` gives the host before it kills it: stage 0 sends stage 1 SIGTERM and kills its process group
  * 85 s later (boot/CONTRACT.md), so AIHub and the station end cleanly; 90 s as Linux's compose stop_grace_period and
- * workstation/kiri/start.mjs's own stop. Quitting the app may wait that long (index.ts shows 「正在停止主机…」).
+ * workstation/kiri/start.mjs's own stop. Quitting the app may wait that long (app-quit.ts: 「正在保存本机现场…」).
  */
 export const STOP_GRACE_SECONDS = 90;
 /** The docker CLI's own limit for that stop: the grace and some margin. */

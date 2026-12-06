@@ -30,7 +30,10 @@ export type MenuActions = {
    * launcher on screen, an older host page) the launcher's host list.
    */
   openSettings(): void;
-  /** 「主机列表」: the launcher's host list, in the same window; the host pages stay and the local host keeps running. */
+  /**
+   * 「切换主机」: the launcher's host list, in the same window; the host pages stay and the local host keeps running. The
+   * way to another host now that closing the window quits the app (app-quit.ts).
+   */
   connectionSettings(): void;
   reloadWorkstation(): void;
   /**
@@ -71,12 +74,13 @@ export function applicationMenu(platform: string, actions: MenuActions): MenuIte
     ] },
     { label: '主机', submenu: [
       ...(mac ? [] : [settings]),
-      { id: 'connection-settings', label: '主机列表', click: actions.connectionSettings },
+      { id: 'connection-settings', label: '切换主机', click: actions.connectionSettings },
       { id: 'reload-workstation', label: '刷新主机界面', accelerator: 'CmdOrCtrl+R', click: actions.reloadWorkstation },
       { id: 'update-workstation', label: '检查主机更新…', enabled: false, accelerator: 'CommandOrControl+Shift+U',
         click: actions.updateWorkstation },
       { id: 'cancel-local-update', label: '取消本机更新', enabled: false, click: actions.cancelLocalUpdate },
       { type: 'separator' },
+      // ⌘W closes the window as the red button does: the app quits (app-quit.ts).
       { role: 'close', label: '关闭窗口' },
       { role: 'quit', label: `退出 ${APP_NAME}` },
     ] },
