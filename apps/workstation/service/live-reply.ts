@@ -69,3 +69,27 @@ export class LiveReply {
     return { type: 'message_start', message: { ...this.message, content } };
   }
 }
+
+/**
+ * What the model writes now that shows no text — a thinking block, a call's arguments (adapters/call-progress.ts) — each
+ * as its latest frame, by content index. Kept by the turn, not the reply: Claude thinks and writes a call before any text
+ * of its own starts a reply (adapters/claude.ts). A watch that joins gets these after the reply so far (host.ts
+ * subscribe), so the page names them at once (#328). A frame's end, the end of an assistant message or of the run clears.
+ */
+export class Writing {
+  private readonly frames = new Map<number, Data>();
+
+  follow(event: Data): void {
+    if (event.type === 'message_update') {
+      const update = record(event.assistantMessageEvent);
+      if (!update || !validIndex(update.contentIndex)) return;
+      if (update.type === 'thinking_start' || update.type === 'toolcall_start' || update.type === 'toolcall_delta') this.frames.set(update.contentIndex, event);
+      if (update.type === 'thinking_end' || update.type === 'toolcall_end') this.frames.delete(update.contentIndex);
+    } else if ((event.type === 'message_end' && record(event.message)?.role === 'assistant')
+      || event.type === 'agent_end' || event.type === 'agent_settled' || event.type === 'prompt_done') this.frames.clear();
+  }
+
+  current(): Data[] {
+    return [...this.frames.values()];
+  }
+}

@@ -6,7 +6,7 @@ import { ClaudeContextUsage, claudeReportedModel } from '@polyforge/harness/pars
 import { claudeCommands, label, sessionCommands, usageStats } from '@polyforge/shared';
 import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/shared';
 import { CallProgress } from './call-progress.ts';
-import { DeliveryRefused } from './types.ts';
+import { compactionNotice, DeliveryRefused, roundMark } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { allowAll, claudeEchoMismatches, compileClaudeSession, sameAccess } from '@polyforge/harness/access';
 import type { ClaudePermissionRules } from '@polyforge/harness/access';
@@ -72,6 +72,15 @@ type Subagent = {
 };
 const subagentToolMemory = 32;
 const agentRunMemory = 256;
+const ownCallMemory = 4096;
+
+/**
+ * An agent that stopped with background work of its own still running: Claude reports it `completed`, its summary
+ * saying it waits on that work (claude 2.1.x, `Agent "…" is waiting on its own background work`), and runs it again when
+ * the work ends. It has not ended: its card stays running and nothing wakes the main session for it (#328).
+ */
+const waitsOnOwnWork = (raw: Record<string, unknown>) =>
+  typeof raw.summary === 'string' && /\bis waiting on its own background work\.?$/.test(raw.summary.trim());
 const subagentToolsShown = 12;
 const subagentTextLimit = 2048;
 
@@ -312,6 +321,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const thinking = new Set<number>();
   const calls = new CallProgress();
   const tools = new Map<string, ToolCall>();
+  // The main session's own calls, kept across turns (the latest ownCallMemory): a background task is the session's only
+  // when one of them started it. A sub-agent's background command reports at the top level too, naming the sub-agent's
+  // call (#328); that is the sub-agent's business, as its other frames are.
+  const ownCalls = new Set<string>();
   const agents = new Map<string, Subagent>();
   const approvals = new Map<string, Approval>();
   // Restricted requests the file worker is still checking, by native id: a cancel drops one before its dialog.
@@ -523,6 +536,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       const { type, id, name, input } = record(item);
       if (type !== 'tool_use' || typeof id !== 'string' || !id || typeof name !== 'string' || !name || tools.has(id)) continue;
       tools.set(id, { toolCallId: id, toolName: name, ended: false, input });
+      ownCalls.add(id);
+      if (ownCalls.size > ownCallMemory) ownCalls.delete(ownCalls.values().next().value!);
       emit({ type: 'tool_execution_start', toolCallId: id, toolName: name, args: input });
     }
   }
@@ -546,6 +561,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (raw.subtype === 'task_started') {
       if (raw.task_type !== 'local_bash' || shellTasks.has(taskId)) return;
       const toolCallId = typeof raw.tool_use_id === 'string' && raw.tool_use_id ? raw.tool_use_id : undefined;
+      if (!toolCallId || !ownCalls.has(toolCallId)) return;
       const call = toolCallId ? tools.get(toolCallId) : undefined;
       const monitor = call?.toolName === 'Monitor';
       const args = record(call?.input);
@@ -590,6 +606,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (raw.subtype === 'task_started' && raw.task_type === 'local_agent') {
       if (agentTasks.has(taskId)) return;
       const run = agentRuns.get(taskId);
+      // The session's when its first run's call or the call that names it now is one of the session's own: an agent the
+      // main agent's SendMessage wakes long after its call left ownCalls is still the session's.
+      const named = typeof raw.tool_use_id === 'string' ? raw.tool_use_id : undefined;
+      if (!(run && ownCalls.has(run.toolCallId)) && !(named && ownCalls.has(named))) return;
       const agent = { label: run?.label ?? agentLabel(raw), background: raw.is_backgrounded === true,
         ...(run ? { toolCallId: run.toolCallId } : {}), startedAt: Date.now(), reported: false };
       agentTasks.set(taskId, agent);
@@ -603,7 +623,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       agent.background = true;
       reportAgentTask(taskId, 'running');
     }
-    if (raw.subtype !== 'task_notification') return;
+    if (raw.subtype !== 'task_notification' || waitsOnOwnWork(raw)) return;
     const status = shellTaskStatus(raw.status ?? 'completed');
     endAgentTask(taskId, status && status !== 'running' ? status : 'stopped');
     if (agent.background && (status === 'completed' || status === 'failed')) {
@@ -687,7 +707,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (turn || closing || !started) return;
     turn = { commands: new Map(), nativeActive: true, canSteer: false, steered: false, own: true };
     emit({ type: 'agent_start' });
-    for (const message of notices) emit({ type: 'message_end', message });
+    // With no notice — an agent waiting on its own work, a reminder — a mark still starts the round on the page (#328).
+    for (const message of notices.length ? notices : [roundMark()]) emit({ type: 'message_end', message });
   }
 
   function reportShellTask(taskId: string, task: ShellTask, status: 'running' | 'completed' | 'failed' | 'stopped'): void {
@@ -774,7 +795,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
         agent.background = true;
         emitAgent(parentId);
       }
-    } else if (raw.subtype === 'task_notification') {
+    } else if (raw.subtype === 'task_notification' && !waitsOnOwnWork(raw)) {
       const agent = agents.get(parentId);
       if (!agent) return;
       // One reading of a task's end with the wake notice's (agentTask): a status it does not name is completed.
@@ -1097,6 +1118,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       return;
     }
     if (raw.type === 'system' && raw.subtype === 'background_tasks_changed') taskLevel(raw);
+    // Claude compacted the context (its /compact, or automatically within a turn): a notice row marks it (#328).
+    if (raw.type === 'system' && raw.subtype === 'compact_boundary') emit({ type: 'message_end', message: compactionNotice() });
     if (raw.type === 'system' && typeof raw.task_id === 'string' && raw.task_id) {
       if (raw.subtype === 'task_started') nativeTasks.add(raw.task_id);
       if (raw.subtype === 'task_notification') {

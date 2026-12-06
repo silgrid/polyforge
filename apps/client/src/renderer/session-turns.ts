@@ -12,6 +12,11 @@ import { formatDuration } from './format.ts';
  * place, its reply becomes the turn's answer, and the answer before it becomes part of the process (owner ruling D24;
  * pi-web isMessageGroupAnchor starts a turn there instead).
  *
+ * A notice row (a run of them: one wake) or a compaction row starts a round of the turn (#328). While the turn runs,
+ * only its current round is open: the rounds before it fold under one line 「已唤醒 N 次 · …」, each still showing its last
+ * reply (it is often written to the owner, as pi-web shows each wake's answer). Ended, the turn folds as one, the last
+ * reply of each round shown before its answer.
+ *
  * Each model call of a turn is a reply row of its own, so a turn reads as one reply under one head: the harness and
  * the model. A turn in progress (or with nothing folded) shows it right after the anchor; a folded turn shows it after
  * the fold line, right over its answer, where pi-web puts the model label of a reply (owner 2026-12-03). The replies
@@ -27,6 +32,8 @@ export type TurnRow = {
   timestamp?: number;
   /** The model that wrote a reply, as recorded with it. */
   model?: ModelRef;
+  /** A notice row that marks a compaction of the context rather than a wake. */
+  compaction?: boolean;
 };
 
 /** The head of a turn with any reply or tool call; `model`: its first recorded model, else the runtime's while it runs. */
@@ -51,12 +58,23 @@ type TurnLayout<T> = Heading<T> & { final?: T } & (
     outside: T[];
     /** With the process folded the final answer follows the head: whether it shows its model then. */
     finalSwitchedFolded: boolean;
-    /** Replies and tool calls folded in `process`. */
+    /** With the process folded, the replies shown (`shown`, `current`, `final`) that show their model. */
+    switchedFolded: ReadonlySet<T>;
+    /** The last reply of each round before the current one, in `process`: with the process folded they show after the head. */
+    shown: T[];
+    /** The round in progress, after the fold: open whether the process is folded or not. */
+    current: T[];
+    /** Rounds a wake started, and rounds a compaction started. */
+    woken: number;
+    compacted: number;
+    /** Replies (other than `shown`) and tool calls folded in `process`. */
     messages: number;
     tools: number;
     durationMs?: number;
     /** The turn ended with an answer: its process starts folded. */
     answered: boolean;
+    /** The process starts open: a turn of one round that ended without an answer, or was stopped. */
+    open: boolean;
   });
 
 export const isAnchor = (row: TurnRow) => row.role === 'user';
@@ -68,6 +86,34 @@ export const isAnchor = (row: TurnRow) => row.role === 'user';
 const sameRecordedModel = (a: ModelRef, b: ModelRef) => a.id === b.id && (!a.provider || !b.provider || a.provider === b.provider);
 
 const isReply = (row: TurnRow) => !row.tool && row.role === 'assistant';
+
+/** The replies of `visible`, in order, whose model differs from the one shown before them (the head's first). */
+function switchedAmong<T extends TurnRow>(visible: readonly T[], headModel?: ModelRef): Set<T> {
+  const switched = new Set<T>();
+  let shown = headModel;
+  for (const row of visible) {
+    if (!isReply(row) || !row.model) continue;
+    if (shown && !sameRecordedModel(shown, row.model)) switched.add(row);
+    shown = row.model;
+  }
+  return switched;
+}
+
+/** A turn's body in rounds: a notice row (or a run of them) starts one, as a compaction row does. */
+function splitRounds<T extends TurnRow>(body: readonly T[]): T[][] {
+  const rounds: T[][] = [[]];
+  body.forEach((row, index) => {
+    if (row.role === 'notice' && index > 0 && body[index - 1].role !== 'notice') rounds.push([]);
+    rounds.at(-1)!.push(row);
+  });
+  return rounds;
+}
+
+/** A round's last reply with no tool call after it. */
+function roundAnswer<T extends TurnRow>(round: readonly T[]): T | undefined {
+  const lastReply = round.findLastIndex(isReply);
+  return lastReply > round.findLastIndex(row => row.tool) ? round[lastReply] : undefined;
+}
 
 function heading<T extends TurnRow>(body: readonly T[], runtimeModel?: ModelRef): Heading<T> {
   const switched = new Set<T>();
@@ -101,6 +147,8 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     const anchor = isAnchor(segment[0]) ? segment[0] : undefined;
     const body = anchor ? segment.slice(1) : segment;
     const head = heading(body, last && running ? runtimeModel : undefined);
+    const rounds = splitRounds(body);
+    if (rounds.length > 1) return roundsLayout(rounds, { anchor, segment, head, last, running, interrupted });
     if (last && running) return { kind: 'flat', rows: segment, ...head };
     const lastTool = body.findLastIndex(row => row.tool);
     const lastReply = body.findLastIndex(isReply);
@@ -113,20 +161,63 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     if (!process.length) return flat;
     const durationMs = anchor?.timestamp !== undefined && final?.timestamp !== undefined && final.timestamp >= anchor.timestamp
       ? final.timestamp - anchor.timestamp : undefined;
-    const headModel = head.head?.model;
+    const switchedFolded = switchedAmong(final ? [final] : [], head.head?.model);
+    const answered = Boolean(final) && !(last && interrupted);
     return {
       kind: 'turn', anchor, process, outside, final, durationMs, ...head,
-      finalSwitchedFolded: Boolean(final?.model && headModel && !sameRecordedModel(headModel, final.model)),
+      finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown: [], current: [], woken: 0, compacted: 0,
       messages: process.filter(isReply).length,
       tools: process.filter(row => row.tool).length,
-      answered: Boolean(final) && !(last && interrupted),
+      answered, open: !answered,
     };
   });
 }
 
-/** The fold's line: 「N 条消息 · M 次工具调用 · 耗时 X」, leaving out the parts that are zero or unknown. */
-export function processLabel({ messages, tools, durationMs }: { messages: number; tools: number; durationMs?: number }): string {
+/**
+ * A turn of several rounds (#328). Running, or ended with no answer (on a call, or stopped): the rounds before the last
+ * one fold, the last one stays open after the fold — the same live and read back. Ended with an answer: everything but
+ * the answer folds. Either way, folded, each earlier round's last reply shows after the head; the fold starts folded.
+ */
+function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head, last, running, interrupted }: {
+  anchor?: T; segment: T[]; head: Heading<T>; last: boolean; running: boolean; interrupted: boolean;
+}): TurnLayout<T> {
+  const live = last && running;
+  const earlier = rounds.slice(0, -1);
+  const starts = rounds.slice(1).map(round => round.filter(row => row.role === 'notice'));
+  const woken = starts.filter(rows => rows.some(row => !row.compaction)).length;
+  const compacted = starts.filter(rows => rows.some(row => row.compaction)).length;
+  const body = rounds.flat();
+  const final = live ? undefined : roundAnswer(body);
+  const opened = live || !final;
+  const folded = opened ? earlier.flat() : body.filter(row => row !== final);
+  const shown = earlier.flatMap(round => { const answer = roundAnswer(round); return answer && answer !== final ? [answer] : []; });
+  const current = opened ? rounds.at(-1)! : [];
+  const outside = folded.filter(row => row.tool && row.active);
+  const process = folded.filter(row => !(row.tool && row.active));
+  if (!process.length) return { kind: 'flat', rows: segment, ...(final ? { final } : {}), ...head };
+  const durationMs = anchor?.timestamp !== undefined && final?.timestamp !== undefined && final.timestamp >= anchor.timestamp
+    ? final.timestamp - anchor.timestamp : undefined;
+  const switchedFolded = switchedAmong([...shown, ...current, ...(final ? [final] : [])], head.head?.model);
+  const answered = Boolean(final) && !(last && interrupted);
+  return {
+    kind: 'turn', anchor, process, outside, final, durationMs, ...head,
+    finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown, current, woken, compacted,
+    messages: process.filter(row => isReply(row) && !shown.includes(row)).length,
+    tools: process.filter(row => row.tool).length,
+    answered, open: false,
+  };
+}
+
+/**
+ * The fold's line: 「已唤醒 W 次 · 上下文压缩 C 次 · N 条消息 · M 次工具调用 · 耗时 X」, leaving out the parts that are zero
+ * or unknown.
+ */
+export function processLabel({ messages, tools, durationMs, woken = 0, compacted = 0 }: {
+  messages: number; tools: number; durationMs?: number; woken?: number; compacted?: number;
+}): string {
   return [
+    woken ? `已唤醒 ${woken} 次` : '',
+    compacted ? `上下文压缩 ${compacted} 次` : '',
     messages ? `${messages} 条消息` : '',
     tools ? `${tools} 次工具调用` : '',
     durationMs !== undefined ? `耗时 ${formatDuration(durationMs)}` : '',
