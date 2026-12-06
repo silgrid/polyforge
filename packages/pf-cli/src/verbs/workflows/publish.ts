@@ -142,7 +142,7 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
   const hub = await hubFor(cli);
   let workflow: api.Workflow | null = null;
   try {
-    workflow = await onRegistry(hub.getWorkflow(name));
+    workflow = await onRegistry(hub, hub.getWorkflow(name));
   } catch (e) {
     if (!notFound(e)) throw e;
   }
@@ -207,7 +207,7 @@ async function send(p: Prepared): Promise<api.WorkflowVersion> {
     ...(plan.policy_summary !== null ? { policy_summary: new GoRawJSON(JSON.stringify(plan.policy_summary)) } : {}),
   };
   try {
-    return await onRegistry(p.hub.publishWorkflow(plan.name, req));
+    return await onRegistry(p.hub, p.hub.publishWorkflow(plan.name, req));
   } catch (e) {
     const code = asPfError(e)?.code ?? '';
     const reason = reasonOf(e);

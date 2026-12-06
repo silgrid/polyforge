@@ -13,6 +13,10 @@ KIT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)   # this kit (R)
 # The builds and tests never inherit the caller's NODE_ENV: with NODE_ENV=production `npm ci` leaves out devDependencies
 # (pf's webui-build then has no tsc) and the client's test servers run in another mode than every lane tested.
 unset NODE_ENV
+# The kit prints and matches UTF-8 text (step notes, dry-run commands with their Chinese words): a machine that sets no
+# locale (a polyforge host container has no LANG) would print it escaped. Character handling only: collation stays each
+# command's own (LC_ALL=C sort where an order matters), and a caller's LC_ALL still wins.
+export LC_CTYPE=C.UTF-8
 LIB=$KIT/lib
 # shellcheck source=config.sh
 . "$LIB/config.sh"

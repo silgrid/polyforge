@@ -7,14 +7,13 @@ import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { skipHub } from './fixtures.mjs';
 import { hubRun } from './hub-run.mjs';
 
 const starts = run => run.engineEvents.filter(entry => entry.event === 'start').map(entry => entry.version);
 const terms = run => run.engineEvents.filter(entry => entry.event === 'term').map(entry => entry.version);
 
 test('the engine starts and stops through the gate, keeps its switch across launcher restarts and restarts with backoff after a crash',
-  { skip: skipHub, timeout: 120_000 }, async t => {
+  { timeout: 120_000 }, async t => {
     const run = await hubRun(t, { engine: { versions: ['0.3.0'], current: '0.3.0' }, plan: [
       { do: 'start' }, { do: 'containers', action: 'status' }, { do: 'containers', action: 'start' }, { do: 'engine-pids' },
       { do: 'containers', action: 'bogus' }, { do: 'stop' }, { do: 'engine-pids' },
@@ -56,7 +55,7 @@ test('the engine starts and stops through the gate, keeps its switch across laun
   });
 
 test('a host that cannot run the engine says why and keeps the switch; a version that is not installed is refused',
-  { skip: skipHub, timeout: 120_000 }, async t => {
+  { timeout: 120_000 }, async t => {
     const outdated = await hubRun(t, { engine: { versions: ['0.3.0'], current: '0.3.0', enabled: true, gate: 'absent' }, plan: [
       { do: 'start' }, { do: 'containers', action: 'status' }, { do: 'containers', action: 'start' }, { do: 'engine-pids' }, { do: 'stop' },
     ] });
@@ -80,7 +79,7 @@ test('a host that cannot run the engine says why and keeps the switch; a version
   });
 
 test('a crash at start answers engine-start-failed and is retried with backoff; off, a restart changes nothing',
-  { skip: skipHub, timeout: 120_000 }, async t => {
+  { timeout: 120_000 }, async t => {
     const run = await hubRun(t, { engine: { versions: ['0.3.0', '0.4.0'], current: '0.3.0', fixture: { '0.3.0': { crash: true } } }, plan: [
       { do: 'start' }, { do: 'containers', action: 'start' }, { do: 'containers', action: 'status' },
       { do: 'until-engine', state: 'never', ms: 6000 }, { do: 'containers', action: 'stop' },
@@ -104,7 +103,7 @@ test('a crash at start answers engine-start-failed and is retried with backoff; 
 // Across a Bundle switch (tailscaled's rule, owner Q4): the engine stops with the old release and starts with the next.
 for (const healthy of [true, false]) {
   test(`the engine stops for a Bundle upgrade that ${healthy ? 'commits' : 'rolls back'} and runs again under the release that serves next`,
-    { skip: skipHub, timeout: 180_000 }, async t => {
+    { timeout: 180_000 }, async t => {
       const run = await hubRun(t, { nextHealthy: healthy, engine: { versions: ['0.3.0'], current: '0.3.0', enabled: true }, plan: [
         { do: 'start' }, { do: 'until-engine', state: 'running', ms: 15_000 }, { do: 'engine-pids' },
         { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'until-engine', state: 'running', ms: 15_000 },

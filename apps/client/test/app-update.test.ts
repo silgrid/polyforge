@@ -1,7 +1,7 @@
 // carries: apps/client/src/main/app-update.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createAppUpdate, installCommand, installScript } from '../src/main/app-update.ts';
+import { APP_UPDATE_PERIOD_MS, APP_UPDATE_RETRY_MS, createAppUpdate, installCommand, installScript, watchAppUpdate } from '../src/main/app-update.ts';
 import type { AppUpdateChoice } from '../src/main/app-update.ts';
 import { macPayload, testChannel } from './fixtures/channel-keys.ts';
 
@@ -125,4 +125,68 @@ test('the check answers its outcome (Settings → 主机 →「镜像版本」 s
   assert.deepEqual(await update.check(), { status: 'busy' });
   release();
   await first;
+});
+
+// The newer-version mark (polyforge#313): peek() is the check without any dialog, for the background watch.
+test('peek finds a newer app without a dialog or notice, says null when none, and undefined when it cannot tell', { timeout: 10_000 }, async () => {
+  const newer = fixture();
+  assert.equal(await newer.update.peek(), '0.3.0-dev.27');
+  assert.deepEqual(newer.calls, [['fetch', 'https://dl.example.test/channels/dev/mac/manifest.json']]);
+  const same = fixture({ release: '0.3.0-dev.27' });
+  assert.equal(await same.update.peek(), null);
+  const down = fixture({ live: () => 503 });
+  assert.equal(await down.update.peek(), undefined);
+  assert.ok(!down.calls.some(call => Array.isArray(call) && ['ask', 'notice'].includes(call[0] as string)));
+  const none = fixture({ release: undefined });
+  assert.equal(await none.update.peek(), undefined);
+  assert.deepEqual(none.calls, []);
+});
+
+/** A fake clock for watchAppUpdate: the pending timers, run by hand. */
+function clock() {
+  let now = 0;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  let next = 0;
+  return {
+    timers: {
+      setTimeout: (run: () => void, ms: number) => { timers.set(++next, { at: now + ms, run }); return next; },
+      clearTimeout: (id: number) => { timers.delete(id); },
+    },
+    pending: () => [...timers.values()].map(timer => timer.at - now),
+    async advance(ms: number) {
+      now += ms;
+      for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); }
+      await settle();
+      await settle();
+    },
+  };
+}
+
+test('the watch checks once a minute after start, then every 6 hours, a failure again after 30 minutes; it tells each change', { timeout: 10_000 }, async () => {
+  const answers: (string | null | undefined)[] = ['0.3.0-dev.27', '0.3.0-dev.27', undefined, null];
+  const published: (string | null)[] = [];
+  const time = clock();
+  const watch = watchAppUpdate(async () => answers.shift(), version => published.push(version), time.timers);
+  assert.equal(watch.version, null);
+  assert.deepEqual(time.pending(), [60_000]);
+  await time.advance(60_000);
+  assert.equal(watch.version, '0.3.0-dev.27');
+  assert.deepEqual(published, ['0.3.0-dev.27']);
+  assert.deepEqual(time.pending(), [APP_UPDATE_PERIOD_MS]);
+  // The same answer is no change.
+  await time.advance(APP_UPDATE_PERIOD_MS);
+  assert.deepEqual(published, ['0.3.0-dev.27']);
+  // It cannot tell (offline): no mark, and again sooner.
+  await time.advance(APP_UPDATE_PERIOD_MS);
+  assert.equal(watch.version, null);
+  assert.deepEqual(published, ['0.3.0-dev.27', null]);
+  assert.deepEqual(time.pending(), [APP_UPDATE_RETRY_MS]);
+  // The menu's own check answers too (set), and the watch keeps its one timer.
+  watch.set('0.3.0-dev.28');
+  assert.deepEqual(published, ['0.3.0-dev.27', null, '0.3.0-dev.28']);
+  await time.advance(APP_UPDATE_RETRY_MS);
+  assert.equal(watch.version, null);
+  assert.deepEqual(time.pending(), [APP_UPDATE_PERIOD_MS]);
+  watch.stop();
+  assert.deepEqual(time.pending(), []);
 });

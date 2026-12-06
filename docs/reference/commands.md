@@ -795,7 +795,9 @@ so the re-claim runs `vN`. Refused before anything is sent for a work item
 that is not blocked (its pin unchanged); AIHub refuses a pin that is not
 public (`CORE-409`), a version that does not exist (`CORE-404`) or equals
 the current one (`CORE-409`); an AIHub without the workflow registry is
-named too old. It is the one way to move a claimed work item's pin (the
+refused with the registry verbs' sentence for it (its program predates
+public workflows, or its database awaits the registry upgrade — see
+`pf workflows`). It is the one way to move a claimed work item's pin (the
 first claim freezes it); a step agent cannot reach it — the repin goes
 through the station's `/aihub` proxy, which refuses a step or task token
 (`DAEMON-403`).
@@ -2503,9 +2505,20 @@ version or install — or a project workflow the caller cannot see),
 name, a scope missing from a new workflow or changed on a new version), `CORE-413` (over a limit), `AUTH-403`, `CORE-403
 PROJECT_DEACTIVATED`. An AIHub without the registry (an older one, or one
 whose store lacks the v0.3.1 schema) answers each registry route the
-router's plain-text 404: every subcommand is refused `HTTP-404: this
-AIHub does not support public workflows (its version is too old)` with
-`extra.reason` `REGISTRY_ABSENT`. Exit codes: 0 done (a dry run
+router's plain-text 404, and pf then probes `GET /api/v1/fleet/live`
+(registered whatever the store, shipped with the registry) once per
+invocation to say which: every subcommand is refused `HTTP-404` with the
+probe's `extra.reason` — `REGISTRY_ABSENT` (the probe is a 404 too: `this
+AIHub's program predates public workflows (its administrator upgrades
+it); local lanes and drafts still work in this workspace`),
+`REGISTRY_NOT_MIGRATED` (the probe answers: `this AIHub has not enabled
+public workflows yet (its database awaits the registry upgrade); local
+lanes and drafts still work in this workspace`) or `REGISTRY_UNCONFIRMED`
+(the probe fails otherwise: `this AIHub has no public workflows (its
+program predates them, or its database awaits the registry upgrade);
+local lanes and drafts still work in this workspace`). The probe goes with
+the store's v0.3.1 check, in the release after both shared AIHubs carry
+v0.3.1. Exit codes: 0 done (a dry run
 included), 1 a local refusal, a blocker or a 4xx answer, 2 a 5xx answer
 or a flag parse error.
 
