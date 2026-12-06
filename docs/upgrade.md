@@ -4023,3 +4023,28 @@ previous release, so the launcher's fallback after a failed start and
 
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
+
+## v0.3.0, a host polls a slim ready queue (polyforge#295, beta.1)
+
+A host with auto-pull on reads every project's ready queue every few
+seconds. The answer carried the running and paused tickets' full rows,
+which the host never reads; at a fleet of 10 hosts × 3 projects with 100
+tickets running per project that was about 7 MB/s out of the AIHub and
+0.4 of a core.
+
+- The ready queue (`GET /api/v1/projects/{project}/ready-queue`) takes
+  `?view=items`: it answers `{project, view: "items", items}`, the same
+  executable tickets, each row without `content` and `attrs` and with the
+  `content_facts` a summary row carries. Any other `view` value is
+  `CORE-400`. Without the parameter the answer is unchanged.
+- The host asks for this view. At the scale above (measured with
+  `tools/measure-ready-queue`) the poll costs about 13 KB/s and 0.05 of a
+  core.
+
+Upgrade the AIHub first, as always; a host of this release works with an
+older AIHub too: that AIHub ignores the parameter, answers the full queue
+without the `view` echo, and the host reads the tickets' content as
+before. A host older than this release never sends the parameter.
+
+Nothing is stored differently. Rolling back the AIHub or a host to dev.31
+needs nothing.
