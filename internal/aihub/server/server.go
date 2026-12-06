@@ -1342,11 +1342,8 @@ func (s *Server) authorizeMachineRegistration(idn *identity) error {
 // machine's operator, and the server's cryptographic verdict (signature,
 // freshness, replay) rides into core as a HeartbeatProof. Reachability: a
 // daemon holding its operator's API key plus the machine key reaches it;
-// during the transition the operator's key alone refreshes an
-// already-registered machine's liveness, and only while that row's stored
-// runtime_version still predates v2.20.8 — core's version gate, which a
-// signed v2.20.8+ beat ratchets closed. A step agent holds no aihub key
-// and reaches neither.
+// the operator's key alone (an unsigned beat) is refused. A step agent
+// holds no aihub key and reaches it not.
 func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
 	if err != nil {
