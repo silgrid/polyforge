@@ -415,6 +415,12 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
   const val = args[0]!;
   switch (k.kind) {
     case 'step_tiers': {
+      // polyforge#316: the capability tier is gone — only the `default` row (the host default chain) is read
+      if (k.name !== 'default') {
+        throw new Error(
+          `config set ${k.raw}: the capability tier is gone and only step_tiers.default, the host default chain, is read — set that row, or name a step's models in the workspace yaml (steps.<project>.<step>.models); \`pf config unset ${k.raw} --host\` removes the old row`,
+        );
+      }
       const r0 = unmarshalStringList(val);
       if (!r0.ok) {
         throw new Error(`config set ${k.raw}: the value is a JSON list of \`<harness>:<model>\` candidates, e.g. '["pi:prov/model", "claude:sonnet"]': ${r0.err}`);

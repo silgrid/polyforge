@@ -131,7 +131,16 @@ async function main() {
         items = items.filter(w => path.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), w.attrs) === value);
       }
       if (f.summary) items = items.map(({ id: wid, slug, goal, status, bundle_name, session_fingerprint, parent_id }) => ({ id: wid, slug, goal, status, bundle_name, parent_id, ...(session_fingerprint ? { session_fingerprint } : {}) }));
-      return out({ items, next_cursor: '' });
+      // pages as the real pf and AIHub do: --limit 1..200 (pf refuses anything else, nothing sent), else AIHub's default
+      // page of 500; --after continues one project's list; next_cursor is "" on the last page
+      let size = 500;
+      if (f.limit !== undefined) {
+        size = Number(f.limit);
+        if (!Number.isInteger(size) || size < 1 || size > 200) fail('', 'queue: --limit must be 1..200');
+      }
+      const from = f.after ? Number(f.after) : 0;
+      const page = items.slice(from, from + size);
+      return out({ items: page, next_cursor: from + size < items.length ? String(from + size) : '' });
     }
     case 'cancel': {
       const wi = findWi(rest[1]);

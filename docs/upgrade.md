@@ -4189,8 +4189,10 @@ The export kit (`export-v02.mjs` 2.0.0) writes packages of format
   bundle of the commits no remote has (and the tags on them), with their
   prerequisites; only a repository without a remote still travels whole.
   Whether a commit is on a remote is read from the old host's
-  remote-tracking refs (the export never fetches: fetch first). Stashes
-  do not travel; the probe counts them per repository. Repositories
+  remote-tracking refs (the export never fetches: fetch first). A tag on
+  a commit no branch holds cannot be told pushed offline, so it travels
+  and the probe and the build answer name such tags with their size.
+  Stashes do not travel; the probe counts them per repository. Repositories
   under `capsules/` and `scratch/` carry their unpushed commits only,
   one bundle per repository however many worktrees it has (a worktree
   records the branch it had checked out and, as `of`, the repository
@@ -4204,8 +4206,12 @@ The export kit (`export-v02.mjs` 2.0.0) writes packages of format
   left out, by reason (`rebuildable`, the same key in the probe, the
   dry run and the build answer).
 - The package holds an environment snapshot of the old host (read-only
-  `mise`, `dpkg-query`, `docker image`, version lines) and the
-  credentials to log in again by name and purpose.
+  `mise`, `dpkg-query`, `docker image`, version lines) in the shape the
+  host's rebuild page reads (`pf-environment-snapshot/1`: `tools`,
+  `systemPackages`, `images`, `harnesses`, plus `unavailable`, the
+  commands that did not answer), and the credentials to log in again by
+  name and purpose, named by the same rule as a repository's
+  `.polyforge/environment.json`.
 - `build --dry-run` answers the expected size before anything is
   written; `--scratch` refuses an unknown mode with `scratch-mode`.
 
@@ -4213,15 +4219,21 @@ The importer reads `pf-v02-export/1` and `/2`. For v2 it clones a
 missing `.repo/<name>` from the recorded remote, adds and fetches the
 other recorded remotes, and applies the bundle; a branch that diverged
 because the remote moved on after the export keeps the remote's commit
-and the old host's goes to `refs/heads/v02/<old path>/<branch>`.
-Capsule and scratch repositories' commits land in their `.repo/<name>`
-under `refs/heads/v02/<old path>/*`. A repository that fails is listed
+and the old host's goes to `refs/heads/v02/<old path>/<branch>`; a
+branch the remote moved past stays on the remote's newer commit, and the
+report names both commits. Capsule and scratch repositories' commits
+land in their `.repo/<name>` under `refs/heads/v02/<old path>/*`. In
+`<old path>` a segment starting with `.` starts with `_` instead:
+`.repo/app`'s `main` is `refs/heads/v02/_repo/app/main`. A repository that fails is listed
 with its reason, whether a retry helps, and its bundle copied out
 beside the import; running `apply` again after the import retries those
 a retry can fix (a remote out of reach). The snapshot lands as
 `v02-import/<pkg8>/environment-snapshot.json`; `RESUME.md` lists the
-failed repositories (to retry, or to recover by hand from the bundle)
-and the credentials. The dev.31 export kit's digest is
+failed repositories (to retry, or to recover by hand from the bundle),
+then the last step — the workspace's 「⋯ → 重建环境」, which rebuilds
+the environment from the repositories' declarations and shows the
+snapshot's versions beside each item — and the credentials. The dev.31
+export kit's digest is
 registered, so its packages keep importing. The host's package list
 accepts both formats.
 
@@ -4822,3 +4834,448 @@ has no `schema.json`, so no check in the binary stands in for the script's.
 This is how a dev target behaves already (polyforge#301 reworks the SQL
 plan). A running rc build without a tag in the deployer's clone is refused
 as a foreign version line (fetch the tags).
+
+## v0.3.0, a job whose work item the AIHub no longer has is released, not parked for good (polyforge#305, beta.1)
+
+dev.31 released a held job whose work item the AIHub answers `CORE-404`
+only right after a key rotation the AIHub forced. Anywhere else — the
+AIHub restored to an earlier snapshot, the project membership removed,
+the key's scope changed — the start parked the job `end_pending` for good:
+it held one of the Cell's concurrency slots, `pf cancel` answered
+`DAEMON-409`, and every later start parked it again. The 30 s session
+revalidation of a paused job ignored the `CORE-404`.
+
+- A `CORE-404` to a held job's session verify now always releases the
+  job the way dev.31 does after a forced rotation: its process tree is
+  stopped, its capsule is renamed `<capsule>.quarantined.<time>` (nothing
+  deleted), the record is dropped, a `work_item_gone` event and a log line
+  `has no work item <id>` name the cause, and nothing is sent to the
+  AIHub or retried. This happens at a start and at the resume door.
+- The periodic session revalidation also checks idle `end_pending` and
+  `sealing` jobs (where a close the AIHub refused parks), besides paused
+  ones; a `CORE-404` releases them within one tick. Any other answer
+  changes nothing; a job parked on another refusal (for example
+  `CORE-403` for a deactivated project) still waits for a human.
+- `pf watch <wi_…id> --once` of a released work item answers its events
+  (the last one `work_item_gone`) instead of `CORE-404 … unknown or
+  unreadable at aihub`; a `<project>#<seq>` no longer resolves once the
+  AIHub has no such work item.
+- The auto-pull re-reads the execution plane right before it queues a
+  ticket: a reload that removed the Cell's last workspace while the wave
+  waited for the AIHub no longer leaves an auto entry that is never taken.
+- The v0.2 import, when it asks the team AIHub for this user's paused and
+  blocked work items itself (an external-mode package whose export could
+  not), reads the whole list page by page (`pf queue … --limit 200
+  --after <next_cursor>`); before, it read the first page only (the
+  AIHub's default 500 rows), so a project with more missed the rest.
+
+Nothing is stored differently: the quarantined capsule, the dropped record
+and the `work_item_gone` event are dev.31's. Rolling a host back to dev.31
+needs nothing; a job dev.31 then meets in this state is parked as before.
+To recover a job released while its access was only removed for a while:
+once access is back, `pf ops end-session <id> --reason …`, then `pf submit
+<id>` (published progress is on the AIHub's chain; unpushed commits stay in
+the quarantined capsule).
+
+## v0.3.0, a session's reply streams evenly and names what it writes while it shows no text (polyforge#327, beta.1)
+
+While a turn runs, its at-work line under the reply now says what the model
+is at when the reply shows no text: 「思考中 · 12 秒」 while it thinks, and
+「正在写 Write 参数 · 8.4 KB」 while it writes a call's arguments (a long
+Write or Bash takes half a minute). Before, the line read only 「正在处理」
+(the host passed on neither of them for a Claude session), so a reply seemed
+to stall and then arrive at once.
+
+- The streaming reply renders once a frame however many chunks came in it,
+  and the end of a turn no longer renders every message above it again; a
+  long session stays smooth while a reply streams beside a busy call.
+- The host sends a running call's output and a sub-agent's progress at most
+  once each 150 ms per call (the latest), and a call's arguments only as
+  their size, at most once each 250 ms, for Pi and Claude alike; before,
+  each update went out on its own, and so did each piece of a Pi call's
+  arguments.
+- The host's ingress sends each event as soon as it is written (no Nagle
+  delay on its two connections).
+
+Rolling back to dev.31 keeps every session as it was: the new frames are of
+a kind dev.31's page ignores, and nothing stored changed.
+
+## v0.3.0, 端口 opens a dev server's page in a 网页 tab and names who started each port (polyforge#308, beta.1)
+
+The rail's 「端口」 (beside 「设置」 since polyforge#313) is no longer only a
+list of links. On a desktop it reads 「端口 N」 and opens a small popover
+above the button: each listening port with its command, its folder and who
+started it — the session's title, 「终端」, or 「工单 <id>」 for a step.
+In a desktop browser, clicking a row opens the port in a 网页 tab of the
+selected pane: a toolbar (back, forward, reload, address, open in a new
+window) over the dev server's page in an iframe of the host page. A reply's
+`/preview/<port>/` link does the same; Cmd, Ctrl or Shift keeps the new
+tab. An address that resolves out of its port (`..`, `%2e%2e`) is refused.
+The tab stays loaded behind other tabs and comes back after a reload. The
+Mac app opens no 网页 tab — its host page carries the app's bridges, which
+a same-origin dev page could reach — and keeps its own preview window, as
+in dev.31. A phone keeps the dialog and a new page per port.
+
+- A port nobody listens on, or a server the host cannot reach, shows the
+  tab's own state in the chosen theme, with the usual causes and 「重试」;
+  it checks again every 5 s and, once the server is up, loads the page the
+  user was on. A refused port or an expired login gives the host's reason,
+  without the causes and without retrying. The host's
+  own preview pages (seen in a plain new tab) now follow light or dark,
+  list the same causes, offer 「重试」 and 「返回主机」, and a 502 reloads
+  itself every 5 s.
+- Only for that iframe (a same-origin request whose Fetch Metadata says
+  `iframe`) the host drops the dev server's `X-Frame-Options` and the
+  `frame-ancestors` part of its `Content-Security-Policy`. A dev server's
+  clickjacking protection therefore does not hold inside the host's own
+  logged-in origin; a new tab, a typed address and every other site keep
+  it.
+- Sessions and the terminal now start their processes with
+  `PF_STATION_SESSION` (the session id, or `terminal`); the port list reads
+  it, or a step's `PF_WI_ID`, from the listener's environment and nothing
+  else. A script that relied on that name being unset should not.
+- The Mac app's preview window: a `target=_blank` link to another site
+  opens in the system browser (at most one a second); a page that moves
+  itself to another site stays where it is; the 401 page's 「打开主机页面」
+  brings that host's window to the front.
+
+Nothing to do on a host or an AIHub. Rolling back to dev.31: the saved pane
+layout's 网页 tabs (`web:<port><path>`) are skipped as sessions that no
+longer exist, and the next save drops them; the port list's new `owner`
+field is ignored; nothing else on disk or on the wire changed.
+
+## v0.3.0, the host runs as root only and HOME is /root, the same directory as before (polyforge#321, beta.1)
+
+The host, on Linux and on a Mac, runs as root only, and its home is `/root`:
+
+- **Installer.** `install-workstation.sh` runs as root only: a root shell,
+  or sudo (whoever ran sudo, the host is root). Any other user is refused
+  before anything changes (`主机只用 root 运行：请用 root 或 sudo
+  运行安装器。这次没有改动任何东西。`). The host is `0:0` with
+  `IS_SANDBOX=1` on every install; a sudo install no longer makes the user
+  before sudo the host user or hands a new workspace directory to them, and
+  the built-in AIHub administrator's login (and default name) is `root`. The
+  output line reads `The host runs as root, its HOME /root
+  (<data-dir>/station/home); the workspace directory belongs to …`, and an
+  image without the entry point is refused with `the workstation image has
+  no enter-station.sh entrypoint`.
+- **HOME.** The override adds `HOME: /root` and binds
+  `<data-dir>/station/home` to `/root` (the installer makes it `0700`
+  first and refuses a symbolic link there). The Mac's `kiri/start.mjs` binds
+  the state volume's `home/` to `/root` the same way, through the volume's
+  directory in Kiri (Kiri ignores `volume-subpath` and would mount the whole
+  volume). `/root` and `/var/lib/polyforge/station/home` are one directory:
+  the Pi and Claude Code logins, pf's configuration and git and ssh state
+  stay where they were, survive an image swap, and paths already written
+  either way keep working. The image is unchanged: its `HOME`, `PATH` and
+  `MISE_*_DIR` still name the old path, which is the same directory.
+- **Entry point and stage 0.** `enter-station.sh` refuses a
+  `PF_STATION_USER` other than `0:0`, and stage 0 no longer switches users
+  (`apps/workstation/boot/CONTRACT.md`, appendix F).
+- **Where `~` is.** In the browser terminal, sessions and steps `~` is
+  `/root`; a terminal still starts in the workspace root. 设置 › 主机 ›
+  开发环境 › 系统软件包, on a host that is not root, now says to rerun the
+  installer as root or with sudo.
+
+An existing host gains the mount by itself: on Linux the next install,
+`--upgrade` or 「升级镜像」 rewrites the override and Compose recreates the
+station; on a Mac the first start after the app update replaces the
+container, its start arguments having changed. Nothing else to do on a host.
+The station recognises `/root` as the state's home by device and inode, so
+its settings stay unlocked. `/root/…` and
+`/var/lib/polyforge/station/home/…` are one directory on two mounts: a
+rename between the two prefixes fails with `EXDEV`, so use one prefix per
+operation. Run under sudo, the installer loses the shell's proxy variables
+(sudo resets the environment) and drops them from the override; use
+`sudo -E` or `sudo --preserve-env=https_proxy,no_proxy` to keep them.
+
+Going back to dev.31: dev.31's installer rewrites the override with its two
+binds and no `HOME`, and dev.31's Mac app replaces the container with its
+own arguments. A failed upgrade that goes back to the previous image by
+itself (the installer's exit 10, the Mac's reverted or held start) runs that
+image without `HOME=/root` and the `/root` bind, still as root: a dev.31
+image's station would otherwise take its HOME for an outdated image's and
+lock its settings. Either way `HOME` is the old path again, the same
+directory, so every file is still there. Only absolute `/root/…` paths a tool wrote during
+beta.1 point at the image's empty `/root` under dev.31 and fail as not
+found (the station's own paths go through the unchanged `PATH` and mise
+directories); write such paths as `~/…` or the old path to keep them
+working both ways.
+
+## v0.3.0, deploy.sh applies the schema its target carries: the beta brings the workflow registry to a shared AIHub (polyforge#301, beta.1)
+
+A shared AIHub running v0.3.0-dev.31 has the registry's program but not
+its database: dev.31's deploy only took `deploy/sql/v0.3.0`, and a plain
+range of tags never reaches `deploy/sql/v0.3.1` before a v0.3.1 tag, so
+the registry routes stayed off (the page said 这个 AIHub 还没开通公共工作流).
+`deploy.sh` now adds to its upgrade-SQL plan every `deploy/sql/<version>`
+dir of the target's own tree that sorts after the running version — the
+set the target's binary embeds, as `pf aihub migrate` already applies it
+to a host's built-in AIHub; a dir whose own tag was never fetched no
+longer slips through. Deploying v0.3.0-rc.1 over dev.31 therefore names
+`v0.3.0` (its probe finds it applied: skipped) and `v0.3.1` (applied in
+the window; a failed window runs its `rollback.sql`, and the dev.31
+binary then recreates its three empty tables). The later formal v0.3.0
+finds v0.3.1 applied and skips it. The retired internal `v2.x` dirs
+never take part; a dir after the target on another major line is
+refused.
+
+**A `deploy/sql/<version>` dir is frozen from the first tag that carries
+it, a dev or rc tag included.** Once rc.1 has shipped `deploy/sql/v0.3.1`,
+an edit to it would be read as applied by its structural probe and never
+run; `deploy.sh` refuses such a deploy, even with `--force` — a fix ships
+as a new version dir.
+
+For the AIHub's operator:
+
+- Run the beta's dry-run first: its candidate line reads
+  `v0.3.0 v0.3.1`. After the real deploy the registry answers (`pf
+  workflows --public` carries no `registry_reason`).
+- The deploying clone needs the running version's tag too (`git fetch
+  --tags`): it is what the frozen check compares against. A clone that
+  cannot list a tree's `deploy/sql` (a missing object) is refused.
+- A downgrade is now judged by the two trees instead of the tags between
+  them: it is refused (even with `--force`) when the running version's
+  tree carries a `deploy/sql` dir the target's tree does not. Going back
+  from v0.3.0-rc.1 to v0.3.0-dev.31 is allowed with `--force` — dev.31
+  carries v0.3.1 and runs the registry on that store. A downgrade from
+  v0.3.1 to a build that carries v0.3.1 is no longer refused. Going back
+  from today's dev.31 (deployed without v0.3.1) to dev.30 is refused,
+  although v0.3.1 was never applied there: check with its `probe.sql`
+  (nonzero: not applied) and deploy dev.30 by hand, or stay on dev.31.
+
+Rolling back to dev.31's `deploy.sh` brings back the old plan, which
+leaves v0.3.1 to its own tag, judges a downgrade by tags and has no
+frozen check; nothing on disk or on the wire changes.
+
+## v0.3.0, the capability tier is gone (polyforge#316, beta.1)
+
+A step's models are its own lists again, over one machine-level fallback,
+the host default chain. The capability tier — a lane step's `model_tier`,
+a lane's `defaults.tiers`, the workspace yaml's `tiers:`, the
+`[step_tiers]` rows other than `default`, `pf override --tier` /
+`--clear-tier`, the analysis report's 「步骤能力档建议」 section and the
+Settings page 能力档 — is removed.
+
+- **The chain.** `pf override --models` > `pf submit --models` > the
+  workspace yaml's `steps.<project>.<step-id>.models` > the lane step's
+  `model_candidates` > the yaml's `steps.<project>.default.models` > the
+  host default chain (`cli.toml` `[step_tiers]` `default`) > the lane's
+  `defaults.model_candidates`. Steps that named a tier — develop's
+  `verification`, `publish` and `merge`, integrate's `collect`, `revert`
+  and `close`, release's `release` and `deploy` — now run on the host
+  default chain unless a list closer to them names their models. To keep
+  a step on a cheaper model, name it: `steps.<project>.<step-id>.models`.
+- **Only runnable pi models are dispatched.** A dispatch skips a `pi:`
+  candidate the Cell's `step-agent/models.json` does not declare. A chain
+  that loses every candidate falls back to the host default chain,
+  narrowed the same way; when that is empty too the step runs on its
+  harness's own default model and the daemon log names the step.
+  `claude:` candidates are never skipped.
+- **Old keys are accepted and never read.** A lane that still declares
+  `model_tier` or `defaults.tiers` loads; `pf workflows check` warns
+  `WFL-172`. A workspace yaml's `tiers:` section and a `cli.toml`
+  `[step_tiers]` row other than `default` load too; `pf doctor`'s
+  `workspace yaml` row warns naming each one. Delete them when you like;
+  `pf config unset step_tiers.<name> --host` removes a row.
+  `pf config set step_tiers.<name>` refuses any row but `default`.
+- **Per-ticket overlays.** `pf override --tier` and `--clear-tier` are
+  unknown flags; the station refuses a `tier` / `clear_tier` request field
+  as unknown. A tier an older release recorded in a running capsule's
+  overlay, or in this daemon's pending record of a queued ticket, is
+  dropped as it is read: that step composes from the chain above.
+- **Settings.** The 能力档 page is gone; Settings › Harness › 默认值
+  edits the host default chain. A 子代理模型 of `tier:<name>` (Pi or
+  Claude Code) is not converted: it reads as the harness's default
+  (跟随父会话 for Pi, 沿用 Claude 默认 for Claude Code) until you pick
+  主机默认回退链 (`default`). A custom subagent type's `model: tier:<name>`
+  shows as invalid until you change it to `default`, `parent` or
+  `inherit`.
+
+Nothing to do on a host that set only `step_tiers.default`. A host that
+set other rows: name those steps' models in the workspace yaml if they
+should keep them.
+
+Rolling back to dev.31: `cli.toml` keeps its format, so dev.31 reads it
+as before. Lanes and capsule lane snapshots written by this release
+carry no tier keys, which dev.31 accepts (its steps then compose down to
+the `default` row). A 子代理模型 of `default`, or a type's
+`model: default`, is not valid in dev.31: the setting reads as its
+default and the type shows as invalid there.
+
+## v0.3.0, the Mac app's red button, ⌘W and ⌘Q all quit it, after 「正在保存本机现场…」 (polyforge#332, beta.1)
+
+Closing the Mac app's window — the red button or ⌘W, on a host page or on
+the launcher — now quits the app, exactly as ⌘Q does. In dev.31 closing a
+host page closed every page, stopped this Mac's host and showed the
+launcher (「请稍候 · 正在等待本机清理…」, then 「本机已停止」); the app quit
+only on a second close and ⌘Q. That middle page is gone.
+
+- While this Mac's host runs, the window shows a box: 「正在保存本机现场…」
+  with the seconds waited and a progress bar, and 「本机只停止、不删除，数据都
+  保留。」 The host is stopped as before (`docker stop --time 90`) and kept;
+  once it has stopped the app quits by itself, Dock icon included.
+- A remote host is never stopped: its page only closes. When one was open
+  the box adds 「远程主机只断开连接，不会停止。」 With only remote hosts open
+  the app quits at once.
+- A stop still running after 30 s adds 「停止本机比平常慢。可以继续等待，也可以
+  强制退出。」 and a 「强制退出」 button; the box keeps waiting and quits when
+  the stop ends. A stop that fails shows 「没能停止本机」 with the reason and
+  「强制退出」; closing or quitting again then quits too. Either way the box
+  says the host may still be running and that the next start takes it
+  over, as after a crash. 「强制退出」 first clears a host key copied from
+  设置 › 主机 off the clipboard, as a normal quit does (at most 2 s).
+- An image upgrade running on a remote host still asks first (「镜像升级进行
+  中，退出会中断升级」); 「仍然退出」 continues with the quit above.
+- To move to another host, use the 主机 menu's 「切换主机」 (renamed from
+  「主机列表」; same list, the local host keeps running) or the host page's
+  own host menu.
+
+The launcher page gains `polyforgeLauncher.onQuit` and `forceQuit` (the
+Electron IPC `launcher:quit-status` and `launcher:force-quit`, taken only
+from the launcher page's main frame and only while the box offers the
+button; no host page and no step agent can reach them). The code keeps one
+place for rc.2's background mode, where closing will only close the window
+(`apps/client/src/main/app-quit.ts` `closeAction`).
+
+Nothing to do on a host or an AIHub. Rolling back to dev.31 brings back its
+close behaviour; nothing on disk or on the wire changed.
+
+## v0.3.0, a session woken many times by background work shows only its current round (polyforge#328, beta.1)
+
+A turn the agent is woken in many times — background work that ends
+wakes it, a lane reporting back, say — no longer fills the page. Under
+the user message, each wake (and each compaction of the context) starts
+a round of the turn. While the turn runs, only the round since the last
+wake is open; the rounds before fold under one line
+「已唤醒 N 次 · M 条消息 · K 次工具调用」, each still showing its last reply,
+which is often written to you. Ended, the turn folds as one, those
+replies shown before its answer. Before, every round of a running turn
+was open, often hundreds of rows. A turn with no wake reads as before.
+
+- A page left open for hours no longer piles the calls of earlier turns
+  under the last one: its fold counted them (「402 次工具调用」 under a
+  turn of ten); nor, once a long turn ends, the turn's own first calls
+  the page no longer holds; it now counts what a refreshed page counts.
+- A turn that ended without an answer (stopped, or on a call) reads as
+  it did while it ran, folded, also after a refresh; before, a refresh
+  opened every row of it.
+- A Claude session no longer shows a sub-agent's own background command
+  as its background task, nor notes its end; an agent that stopped to
+  wait for its own background work still shows running, and its end is
+  noted once, when it finishes. Before, each such wait read as the
+  agent's end. Claude still wakes the session for the wait: that round
+  starts a round of its own on the page, with no line of its own.
+- A compaction of the context leaves a line 「上下文已压缩」 in the
+  conversation, Claude's and Pi's alike.
+- A page that opens a session while the model thinks or writes a call's
+  arguments names it at once (「思考中」, 「正在写 X 参数」).
+- A pane divider removed while dragged (the window narrowed to one pane)
+  no longer leaves its resize cursor over the panes.
+
+Rolling back to dev.31 keeps every session: the compaction line and
+the mark where a round starts with nothing to note are history rows
+dev.31's page leaves out, and nothing else stored changed.
+
+
+## v0.3.0, the phone keeps the main things and shows content in the first screen (polyforge#318, beta.1)
+
+A phone — the Android or iPhone app at any width, or a touch browser up to
+700 px wide — keeps the main things and leaves the rest to a computer or a
+tablet: what it does not do has no entry there at all (owner 12-06). A
+tablet's browser and a computer are unchanged; the phone app on a tablet
+is a phone.
+
+- Sessions: no tab bar. The session shown is named in the top bar, its
+  status mark before the name; tapping the name opens the drawer, where
+  sessions are switched (the phone app wider than 760 px keeps the
+  rail beside the page, and the name moves the focus there). The host
+  still saves the pane layout the phone opens sessions in; a split saved
+  on a computer shows its selected pane alone. A prompt or an answer less than ten minutes after the
+  last time shown has no time under it; tapping the message shows it with
+  its actions.
+- The top bar holds 工单, 团队消息, 文件 and 终端; the theme menu is gone
+  (设置 › 外观 picks the theme) and the host button shows its icon and a
+  dot for its state (green connected, amber reconnecting, red offline or
+  refused).
+- The drawer manages no workspace: no workspace ⋯, no 添加工作空间, no
+  添加为工作空间, so no way to 数据迁移 either. A data page without a
+  workspace says 「请在电脑或平板上添加工作空间。」.
+- Files are read only: no 编辑, no edit toolbar.
+- 回答提问 puts the question right under the work item's title, says
+  「已完成 N/M 步」 beside the status and has no 「下次派发设置」. A work item's and a workflow's detail has one title row,
+  「←」 then the name, instead of the page's head. The workflow list has no
+  drafts; a draft left open as a wider touch screen turns into a phone's
+  reads only, as before.
+- AIHub: 运行态势 and 我的工单 only, always 只看我的. The sub-page and the
+  lens are the visit's own: a phone never writes `dashboardTab` or
+  `dashboardLens`, and a computer's saved ones do not move it. One head
+  row holds the sub-pages, the AIHub and 「⋯」 (刷新, 管理 AIHub 连接, who
+  reads, when); 运行态势 has five numbers (running, queued, awaiting my
+  answer, lost, throttled); 我的工单 is the statuses' row over cards of two
+  lines.
+  No ops view, 执行池, 项目, 模型与 harness, filters or 「去设置 ›」 but the
+  AIHub's own connection; an AIHub too old for 只看我的 says to look on a
+  computer or a tablet.
+- 设置 lists no 使用偏好, 开发环境, 项目, 用户 or 工作空间; 外观 has no
+  会话宽度 or 窗格最小宽度, 连接 no 添加 AIHub, Git 与 GitHub no gh
+  section, 健康检查 no button to a page a phone does not list. Opened at
+  such a page from elsewhere, 设置 shows its name and 「请在电脑或平板上操作。」.
+
+Nothing to do on a host. Scripts that drive the phone pages by the removed
+entries (a session tab, the theme menu, a workspace's ⋯, 编辑, the AIHub
+sub-pages and lens) find them on a computer only. Rolling back to dev.31
+brings them back; no stored data changes, and the pane layout and the
+AIHub choices a computer saved read as before.
+
+## v0.3.0, upgrade a shared AIHub from Settings (polyforge#302, beta.1)
+
+A shared AIHub's administrator can upgrade it from the Mac app: Settings
+› AIHub › the AIHub › 「版本与升级」 shows the running version and the
+channel's newest. 「设置 SSH 登录…」 saves a root SSH login to the AIHub's
+server once (per AIHub address, prefilled from a host saved on the same
+server); 「检查」 reads the server; 「升级…」 runs a drill first (read
+only: from → to, the upgrade SQL, where the backup goes, the old backups
+that would be deleted), then the upgrade once the new version is typed
+again. There is no rollback button: a failed upgrade rolls itself back
+(the page says so), and a manual one follows the commands deploy.sh
+prints. The run lives on the server, so closing the app or losing the
+connection does not stop it; 「检查」 finds it again.
+
+What makes it work:
+
+- **The Bundle channel carries the shared AIHub** (`aihub/amd64`,
+  `aihub/arm64`): the image archive and a deploy package (deploy.sh,
+  `sql/<version>/`, the compose example) under one signed envelope,
+  built in every bundle and full release from the Bundle's own `aihub`.
+  The channel's server needs its pf-channel reinstalled once
+  (`tools/release/vm/PROVISION.md`); after aihub series are published it
+  cannot go back to an older pf-channel without pruning them first.
+- **`deploy.sh --on-server --package <dir>`** runs on the server from
+  that package, configured by the running aihub container; the backup
+  stays on the server, and it only upgrades.
+- **One lock for both ways of deploying**: `<compose dir>/.deploy.lock`.
+
+For the AIHub's operator:
+
+- Before the first upgrade from Settings, check the deploy configuration
+  of the command line deploy: `DEPLOY_LOCK_FILE` must be the
+  `.deploy.lock` beside `COMPOSE_FILE` (deploy.sh refuses any other file
+  now, exit 2), and `COMPOSE_FILE` must be the compose file the aihub
+  container was started from (refused otherwise), so the two ways lock
+  one file and never run at once.
+- The server needs root SSH, Docker with the compose plugin, python3,
+  zstd, rsync, flock and curl; the aihub container must be the compose
+  service with `/data` bind-mounted (a named volume is refused) and port
+  8080 published on the host. To keep more (or every) old backup, write
+  `all` or a number into `.deploy.keep` beside the compose file; the drill
+  names any backup the upgrade would delete.
+- A release now refuses to cut the deploy package when a
+  `deploy/sql/<version>` dir some shipped version carried has changed;
+  the package seals its SQL files, and the server checks them.
+- A backup made from Settings stays on the server
+  (`aihub-backup-<version>-<time>` beside the data directory); keep an
+  off-host copy with the command line deploy, which still makes one.
+- Going back to v0.3.0-dev.31 is unaffected: nothing here changes the
+  AIHub's data, and dev.31's deploy.sh deploys and rolls back as before
+  as long as it locks the same file.

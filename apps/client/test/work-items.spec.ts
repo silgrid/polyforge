@@ -439,8 +439,9 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   expect(detailRect.x).toBeCloseTo(637.64, 1);
   // The filter row heads the list column right under the page's title row (design work-tasks: 203 under its 44px toolbar,
   // 201 under the 42px one since dev.23, 163 without 「返回会话」 since dev.25, 102 with 「工单｜任务」 as the title since
-  // UI-COPY); the detail column starts level with it, the list under it.
-  expect(toolbarRect.y).toBeCloseTo(102, 0);
+  // UI-COPY, 106 since the title row keeps 建工单's 34px on 任务 too — polyforge#318: the page no longer moves when 建工单
+  // comes or goes, and 任务's filter row lines up with 工单's); the detail column starts level with it, the list under it.
+  expect(toolbarRect.y).toBeCloseTo(106, 0);
   expect(toolbarRect.x).toBe(listRect.x);
   expect(detailRect.y).toBe(toolbarRect.y);
   expect(listRect.y - toolbarRect.y).toBe(46);

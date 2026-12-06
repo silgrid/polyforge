@@ -269,10 +269,6 @@ export class CellEngine implements Cell {
       workspaceFor: (project) => this.plan().workspaceFor(project),
       laneOf: (project, bundle, pin) => laneOf(this.jobsCell, project, bundle, pin ?? null),
       claimRepoNames: (wi, project) => claimRepoNamesOf(this.hub, wi, project),
-      stepTiersCatalog: () => {
-        const m = this.hostLive().getStepTiers();
-        return m === null ? null : Object.fromEntries(m);
-      },
       jobHeld: (wi) => this.q.isRunning(wi) || this.q.isPending(wi),
       log: (line) => host.log(line),
       now: () => host.now(),
@@ -835,8 +831,9 @@ export class CellEngine implements Cell {
         continue;
       }
       if (this.q.isRunning(it.id) || this.q.isPending(it.id)) continue;
-      // the drain check, the redo guard and the reservation are one synchronous step (Go: under drainGate)
-      if (drainRefusal(this.core) !== null) return;
+      // the drain check, the redo guard and the reservation are one synchronous step (Go: under drainGate); the plane
+      // is re-read here too: an unbind may have closed it while the wave awaited the hub (polyforge#305 B8)
+      if (drainRefusal(this.core) !== null || this.executionDisabled() !== '') return;
       if (this.analysis.redoBlocks(it.id, it.updated_at)) continue;
       const release = beginAdmit(this.core);
       let ok: boolean;

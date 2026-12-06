@@ -7,12 +7,14 @@ import type { CellRef } from '@polyforge/shared';
 import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/shared';
 import { aihubName, cellLabel } from '../aihub-label.ts';
 import type { ClientState } from '../client-state.ts';
+import { menuClosing } from '../details-menu.ts';
+import { usePhone } from '../mobile-shell.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import type { SettingsPage, SettingsTarget } from '../settings/types.ts';
 import { Button, EmptyState, ErrorDetail } from '../ui/index.ts';
 import { ActivePage } from './ActivePage.tsx';
 import type { ActiveView } from './ActivePage.tsx';
-import { dashboardTabs, isDashboardStatus, lensHints, lensLabels, shownLens, timeText } from './model.ts';
+import { dashboardTabs, isDashboardStatus, lensHints, lensLabels, phoneTabs, shownLens, timeText } from './model.ts';
 import type { ActiveTag, DashboardTab } from './model.ts';
 import { OverviewPage } from './OverviewPage.tsx';
 import { ModelsPage } from './ModelsPage.tsx';
@@ -64,11 +66,15 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   const profile = hub?.profile;
   const name = profile ? aihubName(cells, profile) : '';
   const problem = hub && cellProblem(hub, name);
-  const tab: DashboardTab = saved.dashboardTab ?? 'overview';
+  // A phone (polyforge#318, owner 12-06): 运行态势 and 我的工单 (只看我的's 执行) only, its own choice for the visit — the
+  // desktop's saved page and lens stay as they are.
+  const phone = usePhone();
+  const [phoneTab, setPhoneTab] = useState<DashboardTab>('overview');
+  const tab: DashboardTab = phone ? phoneTab : saved.dashboardTab ?? 'overview';
   const [project, setProject] = useState('');
   // Whether the key is an AIHub admin's, from this AIHub's last overview: the lens it opens on (v2 §18-Q3).
   const [me, setMe] = useState<{ profile: string; admin: boolean }>();
-  const lens = shownLens(saved.dashboardLens, me?.profile === profile ? me?.admin : undefined);
+  const lens = phone ? 'mine' : shownLens(saved.dashboardLens, me?.profile === profile ? me?.admin : undefined);
   const [token, setToken] = useState(0);
   const readable = !blocked && profile !== undefined && !problem;
   const read = usePolledRead(readable ? dashboardPaths.overview(profile, lens ?? 'ops', project || undefined) : undefined, readOverview,
@@ -106,7 +112,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
   const jumps = useMemo<SettingsJumps>(() => ({ profile, open: openSettings }), [profile, openSettings]);
 
-  const showTab = (next: DashboardTab) => save({ dashboardTab: next });
+  const showTab = (next: DashboardTab) => phone ? setPhoneTab(next === 'overview' ? 'overview' : 'active') : save({ dashboardTab: next });
   const showActive = (status: DashboardStatus, tag?: ActiveTag) => {
     setSelected(undefined);
     setView(current => ({ ...current, status, tag, filter: {} }));
@@ -139,17 +145,18 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
             <FailureReason failure={{ reason: issue.error, detail: issue.detail }} />
             <Button size="small" onClick={read.refresh}>重试</Button>
           </div> : <EmptyState tone="alert" actions={issue.reason === 'unsupported' ? undefined
-            : issue.reason === 'mineUnsupported' ? <Button onClick={() => chooseLens('ops')}>切换到运维视角</Button>
+            : issue.reason === 'mineUnsupported' ? !phone && <Button onClick={() => chooseLens('ops')}>切换到运维视角</Button>
               : <SettingsJump jump={{ to: issue.reason === 'keyRejected' ? 'key' : 'aihub' }} />}>{{
             inactive: `${name} 当前不可用。`, stopped: '内置 AIHub 未运行。', keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
             unsupported: '此 AIHub 版本过旧，不支持大盘。请联系 AIHub 管理员升级。',
-            mineUnsupported: '此 AIHub 版本过旧，不支持「只看我的」。请切换到运维视角，或联系 AIHub 管理员升级。',
+            mineUnsupported: phone ? '此 AIHub 版本过旧，不支持「只看我的」。请在电脑或平板上用运维视角查看，或联系 AIHub 管理员升级。'
+              : '此 AIHub 版本过旧，不支持「只看我的」。请切换到运维视角，或联系 AIHub 管理员升级。',
           }[issue.reason]}</EmptyState>
             : !overview ? read.error ? <ReadError error={read.error} retry={read.refresh} what={`无法读取 ${name} 的大盘`} /> : <Loading what="大盘" />
               : undefined;
   const content = overview && profile && lens && (tab === 'overview'
-    ? <OverviewPage overview={overview} aihub={name} now={now} onActive={showActive} onItem={openItem} onAnswer={onAnswer} />
-    : tab === 'active' ? <ActivePage profile={profile} lens={lens} project={project} overview={overview} now={now} view={view} onView={setView}
+    ? <OverviewPage phone={phone} overview={overview} aihub={name} now={now} onActive={showActive} onItem={openItem} onAnswer={onAnswer} />
+    : tab === 'active' ? <ActivePage phone={phone} profile={profile} lens={lens} project={project} overview={overview} now={now} view={view} onView={setView}
       selected={selected} onSelect={setSelected} bundles={bundles.profile === profile ? bundles.list : []} onRows={onRows}
       projectOf={name => overview.projects?.find(row => row.name === name)} onAnswer={onAnswer} onOpenWorkItem={onOpenWorkItem} token={token} />
       : tab === 'pools' ? <PoolsPage profile={profile} onMachine={machine => showActive('running', { kind: 'machine', machine })} token={token} />
@@ -157,20 +164,42 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
         : <ProjectsPage profile={profile} aihub={name} overview={overview} selected={projectShown ?? (project || undefined)} onSelect={setProjectShown}
           onItem={openItem} token={token} />);
 
+  const tabs = <nav className="dash-tabs" aria-label="AIHub 子页">{(phone ? phoneTabs : dashboardTabs).map(item => <button key={item.id}
+    type="button" aria-current={tab === item.id ? 'page' : undefined} onClick={() => showTab(item.id)}>{item.label}</button>)}</nav>;
+
   return <SettingsJumpContext.Provider value={jumps}>
-    <main ref={page} className="dash" aria-labelledby={label} tabIndex={-1}>
+    <main ref={page} className="dash" aria-labelledby={label} tabIndex={-1} data-phone={phone || undefined}
+      data-detail={phone && tab === 'active' && selected ? true : undefined}>
       <div className="dash-content">
         {/* The title, then the AIHub it shows: the picker names only the AIHub, 「AIHub」 being its accessible name (UI-COPY
             R1, owner 12-06); the page says it only reads by having nothing that writes. */}
         <header className="dash-head">
-          <h1 id={label}>AIHub</h1>
+          {/* a phone: the sub-pages take the title's place, the title read aloud only (one row above the content) */}
+          <h1 id={label} className={phone ? 'shell-visually-hidden' : undefined}>AIHub</h1>
+          {phone && readable && !issue && tabs}
           {!blocked && profile && (hubs.length > 1
             ? <select className="dash-hub" aria-label="AIHub" value={profile} onChange={event => save({ dashboardAihub: event.target.value })}>
               {hubs.map(cell => <option key={cell.profile} value={cell.profile}>{cellLabel(cells, cell.profile)}
                 {cellProblem(cell, '') ? '（不可用）' : ''}</option>)}</select>
             : <strong className="dash-hub">{cellLabel(cells, profile)}</strong>)}
+          {phone && !blocked && hubs.length > 0 && <details className="dash-phone-menu" {...menuClosing}>
+            <summary className="shell-button shell-icon-button" aria-label="更多" title="更多" aria-haspopup="menu">⋯</summary>
+            <div className="shell-group-popover dash-phone-menu-popover" role="menu" aria-label="AIHub 操作">
+              {readable && <button type="button" role="menuitem" className="shell-button" disabled={read.reading} onClick={event => {
+                (event.currentTarget.closest('details') as HTMLDetailsElement).open = false;
+                setToken(value => value + 1);
+              }}>刷新</button>}
+              <button type="button" role="menuitem" className="shell-button" onClick={event => {
+                (event.currentTarget.closest('details') as HTMLDetailsElement).open = false;
+                openSettings('cells', profile ? { cell: profile } : {});
+              }}>管理 AIHub 连接</button>
+              {answer?.me && <p className="shell-menu-note">以 {answer.me.displayName} 身份（{answer.me.admin ? '管理员' : '成员'}）
+                {answer.me.projectScope && <> · 此密钥仅限项目 {answer.me.projectScope}</>}</p>}
+              {answer && <p className="shell-menu-note">更新于 {timeText(answer.readAt)}</p>}
+            </div>
+          </details>}
         </header>
-        {!blocked && hubs.length > 0 && <div className="dash-bar">
+        {!phone && !blocked && hubs.length > 0 && <div className="dash-bar">
           <SettingsJump jump={{ to: 'aihub' }} label="管理 AIHub 连接 ›" />
           {readable && <>
             {/* 项目's own list picks the project there (R2) */}
@@ -188,8 +217,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
           </>}
         </div>}
         {readable && !issue ? <div className="dash-body">
-          <nav className="dash-tabs" aria-label="AIHub 子页">{dashboardTabs.map(item => <button key={item.id} type="button"
-            aria-current={tab === item.id ? 'page' : undefined} onClick={() => showTab(item.id)}>{item.label}</button>)}</nav>
+          {!phone && tabs}
           <div className="dash-page">
             {overview && <GapNote gap={overview} retry={read.refresh} />}
             {overview && read.error && <ReadError error={read.error} retry={read.refresh} what="刷新失败" />}

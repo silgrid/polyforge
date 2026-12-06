@@ -316,6 +316,8 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   }
   // Colours: xterm's 24-bit palette is announced; ls and grep get dircolors' colours (the service's rcfile).
   assert.match(environment, /^COLORTERM=truecolor\r?$/m);
+  // 端口 (PORTS): a server started here is named the terminal's (preview.ts sessionMarker).
+  assert.match(environment, /^PF_STATION_SESSION=terminal\r?$/m);
   assert.match(environment, /^LS_COLORS=.+$/m);
   // mise trusts the workspaces' own .mise.toml: the workspace root, the directory the station serves.
   assert.equal(environment.match(/^MISE_TRUSTED_CONFIG_PATHS=([^\r\n]+?)\r?$/m)?.[1], f.workspace);

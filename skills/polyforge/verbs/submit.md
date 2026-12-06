@@ -26,8 +26,8 @@ ticket — the section "Adopting an exported capsule chain" below; without it
 
 `--priority` defaults to `normal`. `--models` is a manual model-candidate
 list for this work item: it is the candidate chain of every step below the
-per-step overlay (a `pf override --models` chain or an overlay capability
-tier set later outranks it; advancing on model-class failures like any
+per-step overlay (a `pf override --models` chain set later outranks it;
+advancing on model-class failures like any
 list), kept by this daemon only (across its
 restarts and `pf resume`); a re-claim on another machine uses that machine's
 settings. Non-empty, comma-separated, no empty
@@ -35,14 +35,12 @@ or duplicate candidates, else a local bad-input refusal. Every candidate is
 `<harness>:<model>[:<effort>]` (e.g. `--models
 claude:claude-opus-5-5:high,pi:example-gateway/model-a`); a candidate without a
 prefix, with an unknown prefix, an empty model or an effort the harness does
-not take is refused up front, naming it. The machine's tier models live in
-cli.toml's `[step_tiers]` catalog (the step tier list, `pf config list --host`;
-doctor's `step tiers catalog` row warns when a written candidate sits outside
-it) — every step without a list of its own runs on it (a step's tier row, else
-the `default` row; polyforge#286), and `--models` outranks it; it never gates:
-a candidate it does not name still submits. Syntax and precedence (the
-per-step overlay, an overlay capability tier included, is the highest
-level; `--models` is the highest bulk layer): the "Model candidates" subsection of
+not take is refused up front, naming it. The machine's host default chain
+is cli.toml's `[step_tiers]` `default` row (`pf config list --host`) — a step
+the workspace yaml and its lane name no list for runs on it, and `--models`
+outranks it; it never gates: a candidate it does not name still submits.
+There is no capability tier. Syntax and precedence (the per-step overlay is
+the highest level; `--models` is the highest bulk layer): the "Model candidates" subsection of
 docs/extending.md (routing to docs/reference/config.md's `steps:`
 section, the one authority). Before the daemon is
 involved, the CLI prechecks the work item against Core with the caller's own
@@ -177,19 +175,6 @@ such a ticket with a plain `pf submit` (polyforge#47).
   `pf file edit` (`pf file edit <id> --content @file`); on the owner's
   explicit skip, one dated line 「免分析（<date>，<who>）」 goes in that
   section. Then submit.
-- **步骤能力档建议 (polyforge#81)**: when the prompt attaches the Host
-  `[step_tiers]` catalog and the lane's step table, the report's separate
-  `### 步骤能力档建议` section (after `### 升级 epic 建议`) recommends one
-  catalog tier per step with a reason, or 「不设」. It is text only: the
-  confirmation and `pf file analysis confirm` set nothing. After the owner
-  confirms and the ticket is submitted, the session offers the
-  recommendations — each step's tier is set with `pf override <id> --step
-  <step-id> --tier <name>` (the owner may change or skip any), one step at a
-  time; a failed set stops the run and shows the daemon's reason, and the
-  ticket is not submitted as "fully configured". A queued ticket's tier
-  rides this daemon's local pending record (only a claim here inherits it);
-  an explicit `pf override --models` chain on a step outranks its tier.
-  `--tier default` means "unset" and must itself be in the catalog.
 - **The boundary against grilling**: the analysis only establishes facts —
   what the code does, what memory answers, which existing tests and docs
   assert the old behavior — and lists the open questions with a
@@ -262,6 +247,7 @@ came back on the spot or at a later claim.
 | (no code) `submit: <slug> has no acceptance section …` | An execution ticket with no criterion under `## Acceptance` / `## 验收`, on a lane that requires acceptance (`acceptance`, default `required`; CLI check, exit 1; nothing submitted) | 这张票需要先交互、补齐验收才能提交 — run the acceptance check above, then submit. |
 | (no code) `submit: <slug> has no analysis section …` | An execution ticket with no content under `## 分析` / `## Analysis`, on a lane that requires acceptance (the same lanes as the acceptance check; CLI check, exit 1; nothing submitted) | 这张票需要先提交前分析 — run the analysis check above (a read-only sub-agent errand of your own session, the report into `## 分析`), or the owner's dated 免分析, then submit; `--allow-no-analysis` only on the owner's explicit say-so. |
 | `DAEMON-409` | The work item is already active or queued on this daemon, or a `pf wrap` / `pf pause` landed while this submit's claim was materializing | Wait for the running attempt; after a wrap or pause, `pf watch <id> --once` shows where it stands. |
+| `DAEMON-409` `execution is disabled on this Cell: <reason>` | This Cell's execution is closed — the reason names why: no `[workspace]` mapping (`no workspace configured …`), no model-credential source (`no model-credential source declared …`), or its last workspace was removed while the submit was on its way (exit 1; nothing was claimed or kept queued) | Nothing was submitted. Relay the reason and its fix as it reads (add the mapping and reload, or declare the model source and restart); `pf doctor` checks the mapping. Submit again once the Cell admits work; queries, cancel and running work go on meanwhile. |
 | `DAEMON-410` (`SHUTTING_DOWN`) | The daemon is shutting down | Wait for the shutdown to finish and the daemon to restart, then submit again. |
 | (exit 0) `queued: aihub could not be reached; …` | The hub could not be reached when the daemon went to claim (transient) | Nothing was claimed yet; the entry stays queued in the daemon and is retried with backoff (1s doubling to 30s). Check aihub reachability; `pf watch <id> --once` shows it once claimed, or the `submit_rejected` event if the claim is later refused. |
 | `CORE-409` `DEPENDENCY_BLOCKED` | aihub refused the claim: a blocker of the work item (an `--after` edge, or a child of a bundle-bound parent — `waiting_for` entries with `via: "child"`) is not merged yet (exit 1). The message reads `<slug> was not submitted — aihub refused the claim; nothing stays queued: …; waiting for <blocker> (<status>) — wait until the blocker is merged (wrapped), then pf submit <slug> again, or remove the edge: pf file dep rm <blocker> <slug>`; when it waits for a child the guidance follows each entry's via: `…, or detach the child: pf file edit <child> --parent ""` (with the edge clause too only when an edge is also unfinished) | Nothing was submitted or kept queued. Tell the user which blocker or child it waits for and its status; submit again once it is wrapped, or — only if the owner says the dependency is wrong — `pf file dep rm <blocker> <id>` for an edge, or — only if the owner says the child no longer belongs to it — `pf file edit <child> --parent ""` for a child, then submit. If you promised the owner to submit again once it is wrapped, how you learn the blocker is wrapped is SKILL.md's follow-up rule (`Rules for you`, rule 4) — a monitor may run `pf submit` only with the owner's prior approval for that exact action. |

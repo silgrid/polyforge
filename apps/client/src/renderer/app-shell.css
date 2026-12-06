@@ -145,7 +145,11 @@
 .shell-filter input { width: 100%; min-width: 0; padding: 4px 2px; border: 0; background: transparent; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .shell-filter input::placeholder { color: var(--muted); }
 .shell-filter input:focus-visible { outline: 0; }
-.shell-session-list { flex: 1; overflow: auto; padding-block-start: 2px; overscroll-behavior: contain; }
+.shell-session-list { flex: 1; display: flex; flex-direction: column; overflow: auto; padding-block-start: 2px; overscroll-behavior: contain; }
+/* The rows in one block as before; 已删除的工作空间 and the filter note after them sit on the list's last line while the
+   list is shorter than the rail, and simply follow the rows once it scrolls (owner 12-06, polyforge#330). */
+.shell-list-main { flex: none; min-width: 0; }
+.shell-list-foot { flex: none; min-width: 0; margin-top: auto; }
 .shell-directory { min-width: 0; margin-block: 1px; }
 /* A group header: its chevron (a workspace adds a folder), a name in the design's 550 (a workspace's own name bold and in
    the text colour, below), and its count and 「+」 on the right; the 「+」 is the rightmost control of every group. */
@@ -404,6 +408,22 @@
 @media (max-width: 350px) {
   .shell-station-menu summary .shell-icon:first-child { display: none; }
 }
+/* A phone (polyforge#318): the host is its icon (its name in the menu and the button's name), the open session's name
+   takes the bar's middle — a phone has no session tab bar — and opens the drawer, where sessions are switched. */
+.shell-top-title { display: none; }
+.app-shell[data-phone] .shell-station-menu summary :is(span:not(.shell-station-dot), .shell-icon:last-child) { display: none; }
+.app-shell[data-phone] .shell-station-menu summary { justify-content: center; min-width: 40px; }
+.app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: block; width: 18px; height: 18px; }
+.shell-station-dot { display: none; }
+.app-shell[data-phone] .shell-station-menu summary { position: relative; }
+.app-shell[data-phone] .shell-station-dot { position: absolute; inset-block-start: 7px; inset-inline-end: 7px; display: block; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--green); }
+.app-shell[data-phone] .shell-station-dot[data-state='down'] { background: var(--amber); }
+.app-shell[data-phone] .shell-station-dot[data-state='off'] { background: var(--red); }
+.app-shell[data-phone] .shell-top-title { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; min-height: 37px;
+  padding-inline: 4px; border: 0; background: none; font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; }
+.app-shell[data-phone] .shell-top-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell[data-phone] .shell-top-title .shell-session-status { flex: none; }
 
 /* 删除会话's confirmation: the worktrees its sub-agents kept (branch, path below it) and whether they go too. */
 .session-delete-worktrees { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.2em; }

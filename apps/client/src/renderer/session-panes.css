@@ -18,6 +18,8 @@
   min-width: 0;
   background: var(--surface);
 }
+/* A phone has no tab bar (polyforge#318): the content is the whole pane. */
+.conversation-pane[data-phone] { grid-template-rows: minmax(0, 1fr); }
 .pane-content { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden; }
 .pane-content .session-view { grid-template-rows: minmax(36px, 1fr) minmax(0, auto); }
 .pane-content .session-dock { min-height: 0; overflow-y: auto; }
@@ -28,7 +30,7 @@
 .pane-workspace[data-split='true'] .conversation-pane[data-selected='true'][data-session=''] .pane-tabbar { border-bottom-color: var(--blue); }
 .pane-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 /* At most 180 px at interface scale 1, growing with the scale as the tab's 12 px type does; a shorter title keeps its
-   own width (owner 2026-12-05: 22vw made a tab up to 374 px in a 1700 px window). A phone's is narrower, below. */
+   own width (owner 2026-12-05: 22vw made a tab up to 374 px in a 1700 px window). */
 .pane-tab {
   display: flex;
   flex: 0 0 auto;
@@ -98,8 +100,9 @@
 .pane-divider[data-axis='rows']::after { inset: 5px 0 4px; }
 .pane-divider:is(:hover, :focus-visible, :active)::after { background: var(--blue); }
 .pane-divider:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
-.pane-workspace:has(.pane-divider[data-axis='columns']:active) * { cursor: col-resize; user-select: none; }
-.pane-workspace:has(.pane-divider[data-axis='rows']:active) * { cursor: row-resize; user-select: none; }
+/* While a divider is dragged (SessionPanes.tsx PaneDivider). */
+.pane-workspace[data-resizing='columns'] * { cursor: col-resize; user-select: none; }
+.pane-workspace[data-resizing='rows'] * { cursor: row-resize; user-select: none; }
 
 .pane-overflow-nav {
   display: flex;
@@ -128,10 +131,4 @@
 .pane-workspace[data-single='true'] .pane-canvas, .pane-workspace[data-single='true'] .pane-placement { position: absolute; inset: 0; }
 @media (pointer: coarse) {
   .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { width: 34px; min-height: 38px; }
-}
-/* A phone's 36 px tab bar (app-shell.css, owner 2026-12-03): its buttons 85% too, 38 → 32 px. Its tabs at most 140 px
-   at scale 1 (owner 2026-12-05): a 390 px bar shows two and a bit, so the rest reads as more to scroll to. */
-@media (max-width: 700px) and (pointer: coarse) {
-  .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { min-height: 32px; }
-  .pane-tab { max-width: min(calc(140px * var(--pf-ui-scale, 1)), 100%); }
 }

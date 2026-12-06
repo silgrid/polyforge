@@ -121,6 +121,14 @@ done
     echo "| Bundle 信封 $arch | \`$ch/bundle/$arch/manifest-$VERSION.json\`（组件在 blobs/sha256/） | \`$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
   done
   echo "| /bundle/dev、/bundle/$CHANNEL | 未动，应为 $DEV_FROZEN、$DEV2_FROZEN（preflight 断言） | — |"
+  if stages_kind "$MODE" aihub; then   # the shared AIHub's channel files (aihub step; polyforge#302)
+    for arch in "${ARCHES[@]}"; do
+      hub_file=polyforge-aihub-$VERSION-$arch.tar.zst
+      echo "| 共享 AIHub 镜像 $arch（设置里的「升级…」下载到 AIHub 的服务器） | \`$ch/aihub/$arch/$hub_file\`（镜像 \`$(jq -r .imageId "$W/aihub/${hub_file%.tar.zst}.json" 2> /dev/null || echo -)\`） | \`$(cut -d ' ' -f1 "$W/aihub/$hub_file.sha256" 2> /dev/null || echo -)\` |"
+    done
+    hub_kit=polyforge-aihub-deploy-$VERSION.tar.gz
+    echo "| 共享 AIHub 部署包 | \`$ch/aihub/{amd64,arm64}/$hub_kit\`（两个系列同一份字节） | \`$(cut -d ' ' -f1 "$W/aihub/$hub_kit.sha256" 2> /dev/null || echo -)\` |"
+  fi
   if builds_images "$MODE"; then
     for arch in "${ARCHES[@]}"; do
       echo "| 主机镜像 $arch | \`$(host_tag "$arch")\`（FROM B \`$(jq -r .manifestDigest "$(base_dir "$arch")/base.json" 2> /dev/null || echo -)\`） | \`$(first "$W/image-$arch/image-id.txt")\` |"
@@ -163,7 +171,7 @@ done
     echo "2. **第二次启动不再 load**（日志计时 < 5 s）；\`docker --context kiri exec polyforge-kiri-workstation /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status\` 为 running/ready。"
     echo "3. **菜单「检查更新…」**：已是最新版本 $VERSION；断网时给出无法检查的提示。"
     echo "4. **新建 Docker 主机**：安装命令指向 \`$DL_ORIGIN/channels/$DIST_CHANNEL/installer/$installer\`，带 sha256sum -c、没有 --version。"
-    echo "5. **Landlock / 受限模式、arm64 断电矩阵**：QEMU 下验不了，真 Mac 上用一次文件工具；退出应用时「正在停止主机…」，90 s 内退出。"
+    echo "5. **Landlock / 受限模式、arm64 断电矩阵**：QEMU 下验不了，真 Mac 上用一次文件工具；退出应用（红色按钮、⌘W、⌘Q）时「正在保存本机现场…」，90 s 内完全退出。"
     echo "6. **回退**：降级回 ${FULL_VERSION:-上一版} 应用前先离线 revert（UPGRADE.md 的命令）；本机已演练 dev.25 卷被接管 → 离线 revert → dev.25 镜像启动（L/drill-*.log、L/smoke-local-revert.log）。"
     if [[ -f $W/notes/mac-only.md ]]; then
       echo

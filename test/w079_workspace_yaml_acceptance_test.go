@@ -820,7 +820,8 @@ func TestW079RotationUntouchedWithoutYaml(t *testing.T) {
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "cli.toml"),
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg))
+	// the lane copy carries micro's defaults list (the shipped lanes name no models, polyforge#316)
+	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", reviewStepListWorkflowsDir(t)))
 	d.start()
 	defer d.stop()
 
@@ -1179,7 +1180,8 @@ func TestW079PlacementFollowsCliTomlOnly(t *testing.T) {
 			{key: wsX, projects: []string{"acme-ops"}},
 			{key: wsY, projects: []string{"e2e"}},
 		})
-	d := w113NewDaemon(t, inst, w113DOptConfig(cfg))
+	// the lane copy carries micro's defaults list (the shipped lanes name no models, polyforge#316)
+	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--workflows-dir", reviewStepListWorkflowsDir(t)))
 	d.start()
 	defer d.stop()
 

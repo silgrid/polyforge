@@ -181,7 +181,7 @@ export type RevContent = { show: Lane | null; files: readonly FileText[] };
 const stepFields: [string, (step: LaneStep) => unknown][] = [
   ['门禁', step => step.gate], ['失败回退至', step => step.on_fail], ['可豁免', step => step.waivable], ['可跳过', step => step.skippable],
   ['仅回退', step => step.rewind_only], ['人工确认点', step => step.protected_stop], ['可人工合并', step => step.human_mergeable],
-  ['能力档', step => step.model_tier], ['候选模型', step => step.model_candidates], ['预算', step => step.budget],
+  ['候选模型', step => step.model_candidates], ['预算', step => step.budget],
   ['资源', step => step.resources], ['AIHub 授权', step => step.hub.verbs], ['工具权限', step => step.access ?? null], ['收尾属性', step => step.wrap_attrs],
   ['Skill', step => step.skill && [step.skill.name, step.skill.from, step.skill.commands]], ['定义', step => step.definition.from],
 ];

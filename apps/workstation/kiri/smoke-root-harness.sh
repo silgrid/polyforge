@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Opt-in smoke on the local Docker engine (polyforge#286 dev.31, b16②): a host that runs as root installs Pi and
 # Claude Code through 设置 → Harness and starts a session on each, in a real container of a cached host image. The
-# container is run as the Linux installer runs it for a root host user — root with PF_STATION_USER=0:0 and IS_SANDBOX=1,
-# through the image's enter-station.sh and tini (--init), the state directory and the workspace bound from directories
-# root owns — with no network: the station (this tree's service, run from source) and an https npm registry holding
+# container is run as the Linux installer's override runs it — root with PF_STATION_USER=0:0, IS_SANDBOX=1 and
+# HOME=/root, through the image's enter-station.sh and tini (--init), the state directory and the workspace bound from
+# directories root owns and the state's home bound at /root (polyforge#321) — with no network: the station (this tree's service, run from source) and an https npm registry holding
 # the two harness packages both listen on the container's 127.0.0.1 (smoke-root-harness.mjs, which names its checks;
 # the packages are the service's fake Pi and fake Claude, so no model is ever called). The service and its packages are
 # mounted as base/test-in-image.sh mounts them: apps/ read-only at /v, the root's packages/, node_modules/ (the root
@@ -39,23 +39,25 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -p -- "$work/state" "$work/workspace" "$work/fixture" "$out"
-# the installer's directories for a root host user: root's own, the workspace 0750 (install-workstation.sh)
+# the installer's directories: root's own, the workspace 0750, station/home 0700 (install-workstation.sh)
 chmod 0750 "$work/workspace"
+mkdir -m 0700 -- "$work/state/home"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 \
   -keyout "$work/fixture/key.pem" -out "$work/fixture/cert.pem" >/dev/null 2>&1 || fail 'openssl could not make the certificate'
 chmod 0644 "$work/fixture/key.pem"
 mounts=(--mount "type=bind,src=$apps,dst=/v,readonly" --mount "type=bind,src=$work/fixture,dst=/fixture,readonly"
   --mount "type=bind,src=$out,dst=/out" --mount "type=bind,src=$work/state,dst=/var/lib/polyforge/station"
+  --mount "type=bind,src=$work/state/home,dst=/root"
   --mount "type=bind,src=$work/workspace,dst=/workspace")
 for dir in packages node_modules workflows; do mounts+=(--mount "type=bind,src=$root/$dir,dst=/tmp/$dir,readonly"); done
-printf 'smoke-root-harness: %s as root (PF_STATION_USER=0:0, IS_SANDBOX=1), container %s, output %s\n' "$image" "$name" "$out"
+printf 'smoke-root-harness: %s as root (PF_STATION_USER=0:0, IS_SANDBOX=1, HOME=/root), container %s, output %s\n' "$image" "$name" "$out"
 rc=0
 # shellcheck disable=SC2016 # expanded inside the container
 "${engine[@]}" run --rm --pull=never --network none --init --name "$name" --user 0:0 \
-  --env PF_STATION_USER=0:0 --env IS_SANDBOX=1 "${mounts[@]}" \
+  --env PF_STATION_USER=0:0 --env IS_SANDBOX=1 --env HOME=/root "${mounts[@]}" \
   --entrypoint /opt/polyforge/bootstrap/enter-station.sh "$image" bash -c '
   set -euo pipefail
-  # boot-station.sh makes HOME on the state volume; the copy is base/test-in-image.sh'"'"'s
+  # HOME is /root, the state'"'"'s home bound there; the copy is base/test-in-image.sh'"'"'s
   install -d -m 0700 "$HOME"
   mkdir -p /tmp/v/client/src && cp -a /v/workstation /tmp/v/ && cp -a /v/client/src/shared /tmp/v/client/src/
   rm -rf /tmp/v/workstation/service/node_modules

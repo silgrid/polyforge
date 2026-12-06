@@ -97,6 +97,7 @@ inputs() {
 # verify_item NAME SRC WORK: check NAME (one of VERIFY_ITEMS) through sub on the installed snapshot SRC (a checkout's
 # root, dependencies installed by snapshot_deps), its scratch under WORK (desktop/, local/), the browser test results
 # under VERIFY_OUT/test-results.
+# shellcheck disable=SC2016  # launcher-test's bash -c works out its own concurrency (3 on 8 CPUs or more, else 1)
 verify_item() {
   local name=$1 src=$2 work=$3
   local apps=$src/apps client=$src/apps/client
@@ -155,7 +156,7 @@ verify_item() {
     launcher-test) inputs 'apps/workstation/launcher/*' 'apps/workstation/boot/*' 'apps/workstation/channel/*' \
         "${WS_LAUNCHER_READS[@]}" "${GATE_STATION[@]}" \
         --not "${WS_BOOT_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
-      sub launcher-test "$apps" bash -c 'node --test --test-concurrency=1 workstation/launcher/test/*.test.mjs' ;;
+      sub launcher-test "$apps" bash -c 'node --test --test-concurrency=$(( $(getconf _NPROCESSORS_ONLN) < 8 ? 1 : 3 )) workstation/launcher/test/*.test.mjs' ;;
     channel-test) inputs 'apps/workstation/channel/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" &&
       sub channel-test "$apps" "${netns[@]}" bash -c 'node --test workstation/channel/envelope.test.mjs && workstation/channel/test/run-tests.sh' ;;
     # migrate's harness test imports the host's session import (service TS): the workspace packages run from source.

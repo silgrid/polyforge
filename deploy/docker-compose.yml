@@ -7,7 +7,9 @@ services:
     # ghcr.io/silgrid/polyforge-aihub:<tag>) and pulled /
     # loaded by .polyforge/deploy.sh (for the rollback image of a release
     # without a GHCR image, deploy.sh reuses the running container's image
-    # when its ID verifies), never by compose: a
+    # when its ID verifies; deploy.sh --on-server, the Mac app's 「升级…」,
+    # loads the Bundle channel's archive and tags it by its image ID; both
+    # lock .deploy.lock beside this file), never by compose: a
     # container recreate must not silently fall back to an older image. Production pins the literal tag
     # (polyforge/aihub:<tag>); here it comes from the environment.
     image: polyforge/aihub:${AIHUB_TAG:?set AIHUB_TAG to a built tag}

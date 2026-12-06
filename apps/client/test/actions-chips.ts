@@ -2,7 +2,8 @@
 // Shared by session-actions-chips.spec.ts (desktop) and mobile-actions-chips.spec.ts (phones), owner 2026-12-04:
 // - a message's actions (复制 · 从此处编辑 · 新会话 under a prompt, 复制 under a reply) show as on the desktop: hidden until
 //   the message is hovered or a button has keyboard focus; a phone has no hover, so a tap on the message shows them and a
-//   second tap, or a tap elsewhere, hides them. The time always shows.
+//   second tap, or a tap elsewhere, hides them. The time always shows on a desktop; a phone's shows ten minutes or more
+//   after the last one shown, a closer one with the actions a tap shows (polyforge#318, session-time.ts quietTimes).
 // - the composer's Harness, model and Effort pickers are their text only, without the chevron after it.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test';
@@ -59,9 +60,15 @@ export async function openThread(page: Page, request: APIRequestContext, history
   await expect(message(page, '先查一下')).toBeVisible();
 }
 
-/** From an open session, a new one with no message, whose composer offers the Harness. */
-export async function openNewSession(page: Page) {
-  await page.getByRole('button', { name: '新建标签', exact: true }).click();
+/**
+ * From an open session, a new one with no message, whose composer offers the Harness: the tab bar's 「新建标签」, or on a
+ * phone (`phone`, no tab bar) the drawer's 「在 … 新建会话」.
+ */
+export async function openNewSession(page: Page, phone = false) {
+  if (phone) {
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^在 .+ 新建会话$/ }).first().click();
+  } else await page.getByRole('button', { name: '新建标签', exact: true }).click();
   await expect(page.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('pi');
 }
 
@@ -86,10 +93,18 @@ export async function expectShown(page: Page, value: string, shown: boolean, poi
   }
 }
 
-/** The time stays shown under a prompt and a turn's answer whatever the buttons do. */
-export async function expectTimes(page: Page) {
+/**
+ * The time stays shown under a prompt and a turn's answer whatever the buttons do. On a phone (`phone`) only the first
+ * prompt's: the others, a minute apart, are quiet at rest (their rows take no line) — a tap on one shows its time.
+ */
+export async function expectTimes(page: Page, phone = false) {
   for (const value of ['第一问', '查完了', '第二问', '第二答']) {
     const time = actions(page, value).locator('time');
+    if (phone && value !== '第一问') {
+      await expect(time, `${value} time`).toHaveCount(0);
+      expect((await actions(page, value).boundingBox())?.height ?? 0, `${value} row`).toBe(0);
+      continue;
+    }
     await expect(time).toBeVisible();
     expect(await time.evaluate(el => getComputedStyle(el).opacity), `${value} time`).toBe('1');
   }

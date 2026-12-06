@@ -30,13 +30,14 @@ def client_build_checks(out_dir, package_json):
     # The menu update's terminal confirmation with the host's refusal in words (dev.24: one table for 本机 and 主机,
     # shared/bundle-update-reasons.ts). M (MCL): 检查更新… reads the channel's signed mac envelope (dev key built in), the
     # installer source is the channel's installer envelope, the local host records host-image.json, quitting stops it with a
-    # 90 s grace (「正在停止主机…」); the Squirrel feed is gone. MACSPLIT (dev.31): no image in the app; the local host runs
+    # 90 s grace (CLOSE-QUIT, beta.1: the red button, ⌘W and ⌘Q are one quit whose box 「正在保存本机现场…」 offers
+    # 「强制退出」 over the launcher's launcher:force-quit); the Squirrel feed is gone. MACSPLIT (dev.31): no image in the app; the local host runs
     # the channel's base/arm64 the app downloaded into userData/host-base, its release is kiri/release.json, and Settings
     # →「升级镜像」 reaches the main process (local-workstation:upgrade-image).
     for needle in ('use-mock-keychain', 'hiddenInset', '关于 ', '检查更新…', '本机更新结果无法确认', '检查本机更新',
                    '关闭终端并更新', '/api/workstation/terminals', '未更新：', '主机正忙（有终端或会话在运行，或正在安装）',
                    'mac/manifest.json', 'installer/manifest-', 'dev-1a312310322d2bf5', 'host-image.json', 'base/arm64',
-                   'host-base', 'release.json', 'local-workstation:upgrade-image', '正在停止主机…'):
+                   'host-base', 'release.json', 'local-workstation:upgrade-image', 'launcher:force-quit'):
         need(needle in main, f'main has {needle!r}')
     for gone in ('autoUpdater', 'PF_CLIENT_UPDATE_FEED_URL', 'seed-manifest.json', 'seed.tar', 'base/base.json'):
         need(gone not in main, f'main has no {gone!r}')
@@ -51,7 +52,10 @@ def client_build_checks(out_dir, package_json):
     # lockImageWindow on did-create-window; and dev.31 PREVIEW's preview window (main/index.ts openPreview), a host's
     # /preview/<port>/ pages in a BrowserWindow of the host page's session with the isolated preferences and no preload,
     # opened only for a page isPreviewPage accepts (same origin, /preview/<port>/), whose navigations, redirects and new
-    # windows stay on such pages and which attaches no webview. The word may appear there and nowhere else.
+    # windows stay on such pages and which attaches no webview; where else it may go is previewExit's (PORTS B3, beta.1):
+    # the host's own page brings that host's window forward (showHost), a new window for another site opens in the system
+    # browser at most once a second, a page navigating itself off the host stays. The word may appear there and nowhere
+    # else.
     preview = re.search(r'\nfunction openPreview\(.*?\n\}\n', main, re.S)
     preview_text = preview.group(0) if preview else ''
     created = re.findall(r'new (?:[\w$]+\.)?BrowserWindow\(', main)
@@ -59,6 +63,10 @@ def client_build_checks(out_dir, package_json):
     need(main.count('BrowserWindow') == main.count('overrideBrowserWindowOptions') + len(in_preview) and
          main.count('overrideBrowserWindowOptions') <= 1 and len(in_preview) <= 1 and len(created) == len(in_preview),
          "main names BrowserWindow only in the image window's overrideBrowserWindowOptions and the preview window (openPreview)")
+    # The host page's window carries the app's bridges (preload): no subframe of it navigates, so a dev server's page can
+    # never sit in a frame of it and reach them through `parent` (PORTS beta.1 review: the app opens no 网页 tab).
+    need('contents.on("will-frame-navigate", (event) => {\n    if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();\n  });' in main
+         and '!event.isMainFrame && isPreviewPage' not in main, 'host page: no subframe navigates (no dev page beside the bridges)')
     if 'overrideBrowserWindowOptions' in main:
         for needle in ('javascript: false', 'lockImageWindow', 'did-create-window'):
             need(needle in main, f'image window: main has {needle!r}')
@@ -74,11 +82,15 @@ def client_build_checks(out_dir, package_json):
         guards = {
             'the host page\'s session, the isolated preferences, no preload':
                 'webPreferences: { ...isolatedPreferences, session: profile }' in preview_text and 'preload' not in preview_text,
-            'a new window only for another preview page, else denied': bool(re.search(
-                r'setWindowOpenHandler\(\(\{ url: (\w+) \}\) => \{\s*if \(isPreviewPage\(origin, \1\)\) openPreview\(origin, profile, \1\);'
+            'a page leaves only as previewExit says: the host\'s window, or the system browser at most once a second': bool(re.search(
+                r'const leave = \((\w+), (\w+)\) => \{\s*const where = previewExit\(origin, \1, \2\);\s*if \(where === "host"\) showHost\(\);'
+                r'\s*if \(where === "browser" && Date\.now\(\) - (\w+) >= 1e3\) \{\s*\3 = Date\.now\(\);\s*void (?:[\w$]+\.)?shell\.openExternal\(\1\);'
+                r'\s*\}\s*return where;\s*\};', preview_text)) and preview_text.count('openExternal') == 1,
+            'a new window only for another preview page, else left or denied': bool(re.search(
+                r'setWindowOpenHandler\(\(\{ url: (\w+) \}\) => \{\s*if \(leave\(\1, "window"\) === "preview"\) openPreview\(origin, profile, \1, showHost\);'
                 r'\s*return \{ action: "deny" \};\s*\}\);', preview_text)),
-            'navigations stay on preview pages': bool(re.search(
-                r'on\("will-navigate", \(event\) => \{\s*if \(!isPreviewPage\(origin, event\.url\)\) event\.preventDefault\(\);\s*\}\);', preview_text)),
+            'navigations stay on preview pages, else left as a navigation (never the system browser)': bool(re.search(
+                r'on\("will-navigate", \(event\) => \{\s*if \(leave\(event\.url, "navigate"\) !== "preview"\) event\.preventDefault\(\);\s*\}\);', preview_text)),
             'redirects stay on preview pages': bool(re.search(
                 r'on\("will-redirect", \(event\) => \{\s*if \(event\.isMainFrame && !isPreviewPage\(origin, event\.url\)\) '
                 r'event\.preventDefault\(\);\s*\}\);', preview_text)),
@@ -88,9 +100,21 @@ def client_build_checks(out_dir, package_json):
             need(held, f'preview window: {what}')
         # Every other call opens it only for a page isPreviewPage accepted, with the same address.
         callers = [line.strip() for line in main.splitlines() if 'openPreview(' in line and 'function openPreview(' not in line]
-        need(bool(callers) and all(re.fullmatch(r'if \(isPreviewPage\(origin, (\w+)\)\) openPreview\(origin, [\w.]+, \1\);', line)
+        need(bool(callers) and all(re.fullmatch(r'if \(isPreviewPage\(origin, (\w+)\)\) openPreview\(origin, [\w.]+, \1, showHost\);', line)
+                                   or re.fullmatch(r'if \(leave\((\w+), "window"\) === "preview"\) openPreview\(origin, profile, \1, showHost\);', line)
                                    for line in callers),
-             f'preview window: opened only after isPreviewPage: {callers}')
+             f'preview window: opened only after isPreviewPage (previewExit): {callers}')
+        exit_rule = re.search(r'\nfunction previewExit\(origin, address, how\) \{(.*?)\n\}\n', main, re.S)
+        exit_text = exit_rule.group(1) if exit_rule else ''
+        need(all(line in exit_text for line in ('if (isPreviewPage(origin, address)) return "preview";',
+                                                'if (allowsAppNavigation(origin, address)) return "host";',
+                                                'return how === "window" && isExternalWebPage(origin, address) ? "browser" : "refuse";')),
+             'preview window: previewExit hands the system browser only a new window for another site')
+        ext = re.search(r'\nfunction isExternalWebPage\(origin, address\) \{(.*?)\n\}\n', main, re.S)
+        ext_rule = ext.group(1) if ext else ''
+        need('url.username || url.password' in ext_rule and 'url.protocol !== "https:" && url.protocol !== "http:"' in ext_rule
+             and 'url.origin !== origin' in ext_rule,
+             'preview window: isExternalWebPage accepts only another origin\'s http(s) without credentials')
     local_preload = open(f'{out_dir}/preload/local-workstation.js', encoding='utf8').read()
     for needle in ('onHostUpdateRequest', 'upgradeImage'):
         need(needle in local_preload, f'preload/local-workstation.js has {needle}')

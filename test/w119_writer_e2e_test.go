@@ -35,7 +35,7 @@ func TestW107DaemonCLIWriterStampE2E(t *testing.T) {
 	// the step's scripted `pf step remember` needs the real pf binary on
 	// the step's command PATH
 	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
-	d := newV1Daemon(t, inst, optDaemonKeys("command_path = "+strconv.Quote(commandPath)))
+	d := newV1Daemon(t, inst, optDaemonKeys("command_path = "+strconv.Quote(commandPath)), optHostChain())
 	d.start()
 
 	// The human CLI's config: the daemon's workspace mapped to the

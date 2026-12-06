@@ -488,7 +488,8 @@ try {
   await click();
   await expect.poll(async () => (await execs('upgrade')).length).toBe(upgradesBeforeShutdown + 1);
   const bundleShutdown = exit({ shutdown: true });
-  await expect(launcher.getByRole('status')).toContainText('正在停止主机…');
+  // The quit's box (app-quit.ts) while the update finishes and the host stops.
+  await expect(launcher.getByRole('heading', { name: '正在保存本机现场…' })).toBeVisible();
   assert.deepEqual(await stops(), []);
   await rm(upgradeGate);
   await bundleShutdown;

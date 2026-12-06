@@ -147,8 +147,8 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
   return host;
 }
 
-const launcherApi = ['addWorkstation', 'cancel', 'dark', 'localAvailability', 'onStatus', 'onTheme', 'onWorkstations', 'openWorkstation',
-  'startLocal', 'workstations'];
+const launcherApi = ['addWorkstation', 'cancel', 'dark', 'forceQuit', 'localAvailability', 'onQuit', 'onStatus', 'onTheme', 'onWorkstations',
+  'openWorkstation', 'startLocal', 'workstations'];
 const addressKey = 'polyforge.workstation.address';
 const partition = origin => `workstation-${createHash('sha256').update(origin).digest('hex')}`;
 const field = (launcher, label) => launcher.getByLabel(label, { exact: true });
@@ -479,9 +479,18 @@ try {
   assert.equal((await remote.evaluate(() => window.polyforgeClient.migration.relay('r-00000000000000ff', { method: 'GET', path: '/api/migrations' }))).code, 'not-found');
   assert.match(await remote.evaluate(() => window.polyforgeClient.migration.relay('r-00000000000000ff', { method: 'GET', path: '/api/web-auth' })
     .then(() => 'sent', error => error.message)), /此页面无权管理主机/);
-  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['cancel', 'close', 'connect',
-    'connectExisting', 'dismissImageUpgrade', 'fetchHostCa', 'hosts', 'identity', 'imageUpgradeJob', 'install', 'installDocker', 'onEvent',
-    'onImageUpgrade', 'precheck', 'startExisting', 'startImageUpgrade', 'targets', 'updateResources']);
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['aihubTargets', 'aihubUpgradeJob',
+    'cancel', 'checkAihubUpgrade', 'close', 'connect', 'connectExisting', 'dismissAihubUpgrade', 'dismissImageUpgrade', 'fetchHostCa',
+    'forgetAihubTarget', 'hosts', 'identity', 'imageUpgradeJob', 'install', 'installDocker', 'onAihubUpgrade', 'onEvent', 'onImageUpgrade',
+    'precheck', 'saveAihubTarget', 'startAihubUpgrade', 'startExisting', 'startImageUpgrade', 'targets', 'updateResources']);
+  // A shared AIHub's SSH target and upgrade (polyforge#302) answer through the main process: none saved, so no job, and a
+  // check or start is refused before any login; a session that is not this page's saves nothing.
+  assert.deepEqual(await remote.evaluate(() => window.polyforgeClient.remoteInstall.aihubTargets()), {});
+  assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.aihubUpgradeJob('https://hub.example.test')), null);
+  assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.checkAihubUpgrade('https://hub.example.test'))).code, 'not-found');
+  assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.startAihubUpgrade('https://hub.example.test',
+    { kind: 'drill', version: '0.3.0-beta.1' }))).code, 'not-found');
+  assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.saveAihubTarget('0123456789abcdef', 'https://hub.example.test'))).code, 'not-found');
   // The image upgrade jobs answer through the main process: none for a host, a start for a host not saved is refused.
   assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.imageUpgradeJob('r-00000000000000ff')), null);
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.startImageUpgrade('r-00000000000000ff'))).code, 'not-found');
@@ -822,21 +831,25 @@ try {
   assert.deepEqual(await client(restored, `open(${JSON.stringify(spareAdded.id)})`),
     { ok: false, code: 'unreachable', message: '临时 当前离线。' });
   assert.deepEqual(await visible(app), [officeApp]);
-  // Closing the window (⌘W, the red button) while a host shows closes every host page and shows the list in the same
-  // window, which stays; the closed pages are gone from the app's webContents.
-  await app.evaluate(({ BaseWindow }, url) => BaseWindow.getAllWindows()
-    .find(window => window.contentView.children.some(view => view.webContents?.getURL() === url)).close(), officeApp);
+  // 「切换主机」 shows the list in the same window; the host page stays (detached) and its row brings it back.
+  await menu(app, 'connection-settings');
   await expect.poll(() => visible(app)).toEqual([launcher.url()]);
-  assert.equal((await windowState(app)).length, 1);
   assert.deepEqual(await windowKinds(app), [1, []]);
-  assert.deepEqual((await stagePages(app)).map(({ url, visible: shown }) => [url, shown]), [[launcher.url(), true]]);
   await expect(launcher.locator('#hosts .badge.offline')).toHaveText('离线');
   await launcher.getByRole('button', { name: '临时', exact: true }).click();
   await expect(launcher.getByRole('status')).toHaveText('临时 当前离线。');
-  // On the launcher the window really closes; off macOS the app quits with it.
+  await launcher.getByRole('button', { name: '办公室', exact: true }).click();
+  await expect.poll(() => visible(app)).toEqual([officeApp]);
+  // Closing the window (⌘W, the red button) while a host shows quits the app, as ⌘Q does (app-quit.ts): no local host
+  // runs here, so nothing waits, and the remote host is only disconnected — the app sends it nothing more.
+  const officeSeen = [office.posts.length, office.pages.length];
   const closedExit = once(app.process(), 'exit');
-  await app.evaluate(({ BaseWindow }) => { setTimeout(() => BaseWindow.getAllWindows()[0].close(), 10); });
+  await app.evaluate(({ BaseWindow }, url) => {
+    setTimeout(() => BaseWindow.getAllWindows()
+      .find(window => window.contentView.children.some(view => view.webContents?.getURL() === url)).close(), 10);
+  }, officeApp);
   assert.deepEqual(await Promise.race([closedExit, delay(5000, [-1, 'timeout'], { ref: false })]), [0, null]);
+  assert.deepEqual([office.posts.length, office.pages.length], officeSeen);
 
   // The last host is offline at the next start: the launcher stays, with the list and the reason. The last chosen
   // theme colours that first window before any page has loaded; a damaged cache starts with the system theme.

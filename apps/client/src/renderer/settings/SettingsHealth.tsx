@@ -9,6 +9,7 @@ import { usePoll } from '../poll.ts';
 import { ConfirmDialog } from '../ui/Dialog.tsx';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { hostAihubOf } from './aihub-client.ts';
+import { navPage } from './nav.tsx';
 import { healthCall, systemPackagesCall } from './health-client.ts';
 import type { HealthRun, PruneTarget, SystemPackagesView } from './health-client.ts';
 import { healthCounts, healthRows, healthSections, healthStatusText, phoneRows } from './health-rows.ts';
@@ -85,12 +86,16 @@ function RowAction({ action, row, busy, onAct }: { action: HealthAction; row: He
   </span>;
 }
 
-function PartItem({ part, row, busy, onAct }: { part: HealthPart; row: HealthRow; busy: boolean; onAct: Act }) {
+/** A phone offers no way to a page it does not show (polyforge#318, nav.tsx desktopOnly). */
+const offered = (action: HealthAction | undefined, phone: boolean): action is HealthAction =>
+  action !== undefined && !(phone && action.kind === 'open' && navPage(action.page)?.desktopOnly);
+
+function PartItem({ part, row, busy, phone, onAct }: { part: HealthPart; row: HealthRow; busy: boolean; phone: boolean; onAct: Act }) {
   return <li className="pf-settings-health-part" role="group" aria-label={part.title} data-status={part.status}>
     <div className="pf-settings-health-head">
       <StatusBadge label={healthStatusText[part.status]} tone={tones[part.status]} />
       <span>{part.title}</span>
-      {part.action && <RowAction action={part.action} row={row} busy={busy} onAct={onAct} />}
+      {offered(part.action, phone) && <RowAction action={part.action} row={row} busy={busy} onAct={onAct} />}
     </div>
     <p>{part.summary}</p>
   </li>;
@@ -102,11 +107,11 @@ function HealthItem({ row, busy, phone, onAct }: { row: HealthRow; busy: boolean
       <StatusBadge label={healthStatusText[row.status]} tone={tones[row.status]} />
       <strong>{row.title}</strong>
       {row.connection && <span className="pf-settings-muted">{row.connection}</span>}
-      {row.action && <RowAction action={row.action} row={row} busy={busy} onAct={onAct} />}
+      {offered(row.action, phone) && <RowAction action={row.action} row={row} busy={busy} onAct={onAct} />}
     </div>
     <p>{row.summary}</p>
     {row.parts && row.parts.length > 0 && <ul className="pf-settings-health-parts" aria-label={`${row.title}：逐项`}>
-      {row.parts.map(part => <PartItem key={part.id} part={part} row={row} busy={busy} onAct={onAct} />)}
+      {row.parts.map(part => <PartItem key={part.id} part={part} row={row} busy={busy} phone={phone} onAct={onAct} />)}
     </ul>}
     {!phone && row.detail && row.detail !== row.summary && <RowDetail text={row.detail} />}
   </li>;

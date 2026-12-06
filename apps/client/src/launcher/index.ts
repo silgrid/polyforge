@@ -1,7 +1,7 @@
 import { version } from '../../package.json';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
-import { LOCAL_LAUNCHER_SEARCH, LOCAL_START_STEPS, LOCAL_STARTING } from './bridge.ts';
-import type { Launcher, LauncherWorkstation, LocalStartStep } from './bridge.ts';
+import { LOCAL_LAUNCHER_SEARCH, LOCAL_START_STEPS, LOCAL_STARTING, QUIT_LAUNCHER_SEARCH } from './bridge.ts';
+import type { Launcher, LauncherWorkstation, LocalStartStep, QuitView } from './bridge.ts';
 
 declare global {
   interface Window { polyforgeLauncher: Launcher }
@@ -38,6 +38,8 @@ const keyInput = $<HTMLInputElement>('#host-key');
 const submit = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
 const cancel = $<HTMLButtonElement>('#cancel');
 const status = $('#status');
+// The quit's box (main/app-quit.ts): this page shows only it, until the app quits.
+const quitView = window.location.search === QUIT_LAUNCHER_SEARCH;
 // The bundled local start opens on its own view; 「连接其他主机」 switches this page to the host list.
 let localView = window.location.search === LOCAL_LAUNCHER_SEARCH;
 let localReason: string | null = '正在检查本地运行环境…';
@@ -211,7 +213,44 @@ function showConnection() {
   void refreshAvailability();
 }
 
-if (localView) {
+/**
+ * The quit's state: this Mac's host stopping, with the seconds waited (and 「强制退出」 past the patience), or the
+ * reason it did not stop with 「强制退出」. A remote host only disconnected: the box says so.
+ */
+function showQuit(view: QuitView) {
+  const text = copy.quit;
+  const failed = view.phase === 'failed';
+  const offered = view.phase !== 'stopping';
+  $('#quitting-title').textContent = failed ? text.failedTitle : text.title;
+  const step = $<HTMLElement>('#quitting-step');
+  step.textContent = failed ? '' : text.waited(view.seconds);
+  step.hidden = failed;
+  $<HTMLElement>('#quitting-progress').hidden = failed;
+  // A host whose stop failed may still run: 「只停止、不删除」 no longer describes it.
+  $<HTMLElement>('#quitting-kept').hidden = failed;
+  $<HTMLElement>('#quitting-remote').hidden = !view.remote;
+  $<HTMLElement>('#quitting-after').hidden = !offered;
+  $<HTMLButtonElement>('#force-quit').hidden = !offered;
+  status.textContent = failed ? view.reason : view.phase === 'slow' ? text.slow : '';
+  status.classList.toggle('error', failed);
+}
+
+if (quitView) {
+  $('#quitting-kept').textContent = copy.quit.kept;
+  $('#quitting-remote').textContent = copy.quit.remote;
+  $('#quitting-after').textContent = copy.quit.after;
+  const force = $<HTMLButtonElement>('#force-quit');
+  force.textContent = copy.quit.force;
+  // The status line (a slow stop's words, a failed one's reason) right under the title's step line, above the rest.
+  $('#quitting-step').after(status);
+  force.addEventListener('click', () => {
+    force.disabled = true;
+    void window.polyforgeLauncher.forceQuit().catch(() => { force.disabled = false; });
+  });
+  $<HTMLElement>('#quitting').hidden = false;
+  showQuit({ phase: 'stopping', seconds: 0, remote: false });
+  window.polyforgeLauncher.onQuit(showQuit);
+} else if (localView) {
   startup.hidden = false;
   showLocal(LOCAL_STARTING, true);
   retry.addEventListener('click', startLocal);

@@ -183,8 +183,12 @@ test('TestW85bCatalogSetUnsetList (text half)', () => {
   let text = '[daemon]\nmax_concurrent_jobs = 2\n';
   text = editConfigText(text, { op: 'set', key: 'step_tiers.default', value: ' ["pi:prov/main", "claude:sonnet"]' });
   assert.equal(text, '[daemon]\nmax_concurrent_jobs = 2\n\n[step_tiers]\ndefault = ["pi:prov/main", "claude:sonnet"]\n');
-  text = editConfigText(text, { op: 'set', key: 'step_tiers.cheap', value: ' [" pi:flash : low "]' });
-  assert.ok(text.includes('cheap = ["pi:flash:low"]'));
+  text = editConfigText(text, { op: 'set', key: 'step_tiers.default', value: ' [" pi:flash : low "]' });
+  assert.ok(text.includes('default = ["pi:flash:low"]'));
+  // polyforge#316: another row is refused on set; an earlier release's row still unsets
+  assert.equal(errorOf(() => editConfigText(text, { op: 'set', key: 'step_tiers.cheap', value: '["pi:x"]' })).message,
+    "config set step_tiers.cheap: the capability tier is gone and only step_tiers.default, the host default chain, is read — set that row, or name a step's models in the workspace yaml (steps.<project>.<step>.models); `pf config unset step_tiers.cheap --host` removes the old row");
+  text += 'cheap = ["pi:old"]\n';
   text = editConfigText(text, { op: 'unset', key: 'step_tiers.default' });
   text = editConfigText(text, { op: 'unset', key: 'step_tiers.cheap' });
   assert.equal(text, '[daemon]\nmax_concurrent_jobs = 2\n');

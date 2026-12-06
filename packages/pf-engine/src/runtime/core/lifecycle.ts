@@ -63,7 +63,7 @@ export interface Lifecycle {
   restart(signal: AbortSignal): Promise<void>;
   /** Runtime.reconcile (restart.go:185): one record's reconciliation, run as a turn of wi's actor (the retry timer posts it). */
   reconcile(wi: string): Promise<void>;
-  /** Runtime.revalidatePaused (restart.go:904): posts every retained PAUSED record's revalidation (Run's tick). */
+  /** Runtime.revalidatePaused (restart.go:904): posts every idle PAUSED, END_PENDING and SEALING record's revalidation (Run's tick). */
   revalidatePaused(): void;
   /**
    * reverifyHeld (dev.31 ROTDRAIN, not Go): after a key rotation the AIHub forced, verifies every held record once on

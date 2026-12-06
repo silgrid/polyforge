@@ -10,7 +10,8 @@ import { piExtensionHandshake, type PiExtensionLaunch } from '@polyforge/harness
 import { allowAll, compilePiSession, sameAccess } from '@polyforge/harness/access';
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '@polyforge/shared';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/shared';
-import { DeliveryRefused } from './types.ts';
+import { CallProgress } from './call-progress.ts';
+import { compactionNotice, DeliveryRefused } from './types.ts';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '../settings-service.ts';
 import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
@@ -27,6 +28,7 @@ import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
+import { sessionMarker } from '../preview.ts';
 
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
@@ -132,6 +134,24 @@ const unread = (event: RecordValue) => event.type === 'turn_end' || event.type =
   ((event.type === 'message_start' || event.type === 'message_end') && record(event.message)?.role === 'toolResult');
 
 class PiRuntime implements Runtime {
+  /**
+   * Pi's frames of a call whose arguments are being written (toolcall_start/delta/end), as their throttled size: a
+   * delta carries a piece of the arguments, the end all of them, and the call's own start carries them again. Any other
+   * update goes out as Pi wrote it.
+   */
+  private callUpdate(event: RecordValue): RecordValue | undefined {
+    const update = record(event.assistantMessageEvent);
+    const index = update?.contentIndex;
+    if (!update || typeof update.type !== 'string' || !update.type.startsWith('toolcall_')) return event;
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) return;
+    if (update.type === 'toolcall_start') {
+      const { toolName, id } = update;
+      return typeof toolName === 'string' && toolName ? this.calls.start(index, toolName, typeof id === 'string' && id ? id : undefined) : undefined;
+    }
+    if (update.type === 'toolcall_delta') return typeof update.delta === 'string' ? this.calls.delta(index, update.delta) : undefined;
+    if (update.type === 'toolcall_end') return this.calls.end(index);
+  }
+
   private readonly input: RuntimeInput;
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly childClosed: Promise<void>;
@@ -146,6 +166,8 @@ class PiRuntime implements Runtime {
   private readonly dialogs = new Map<string, Dialog>();
   // Native arguments of calls still running, for a write's patch at its end.
   private readonly toolInputs = new Map<string, unknown>();
+  // The reply's calls whose arguments are being written: their frames go out as a throttled size (call-progress.ts).
+  private readonly calls = new CallProgress();
   private ready = false;
   private closing = false;
   private failure?: Error;
@@ -183,9 +205,10 @@ class PiRuntime implements Runtime {
     ]);
     const policyEnv = this.policy ? { [POLICY_ENV]: this.policy.text, [POLICY_NONCE_ENV]: this.policy.nonce } : {};
     // The owner's variables (设置 › Harness › 环境变量) go over the station's own; the launch's own protocol variables
-    // over them. A restricted Pi keeps its minimal environment.
+    // over them, and last the session's marker (preview.ts sessionMarker), by which 端口 names this session for a server
+    // its tools start. A restricted Pi keeps its minimal environment (it has no shell).
     this.child = spawn(launch.command, launch.args, { cwd: restricted?.cwd ?? hosted?.cwd ?? input.cwd,
-      env: restricted?.env ?? { ...childEnv(), ...variables, ...hosted?.env, ...policyEnv }, stdio: 'pipe', windowsHide: true });
+      env: restricted?.env ?? { ...childEnv(), ...variables, ...hosted?.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
     this.child.once('exit', (code, signal) => { this.exitStatus = { code, signal }; });
     // The end of stderr is the exit's diagnostic; a restricted Pi's is not kept.
     this.frames = attachPi(this.child, record => this.read(record), {
@@ -561,7 +584,15 @@ class PiRuntime implements Runtime {
       for (const id of this.dialogs.keys()) this.closeDialog(id);
       if (error && !aborted) this.input.onEvent({ type: 'prompt_error', errorMessage: error });
     }
-    if (!unread(event)) this.input.onEvent(event.type === 'agent_end' ? { type: 'agent_end' } : projectMessageEvent(event, this.save));
+    if (event.type === 'message_start' && record(event.message)?.role === 'assistant') for (const frame of this.calls.clear()) this.input.onEvent(frame);
+    if (event.type === 'agent_settled') this.calls.clear();
+    const out = event.type === 'agent_end' ? { type: 'agent_end' } : event.type === 'message_update' ? this.callUpdate(event)
+      : projectMessageEvent(event, this.save);
+    if (out && !unread(event)) this.input.onEvent(out);
+    // A compaction that took place (not cancelled, not refused as needless) leaves a notice row, as Claude's does (#328).
+    if (event.type === 'compaction_end' && event.aborted !== true && record(event.result)) {
+      this.input.onEvent({ type: 'message_end', message: compactionNotice() });
+    }
     // A listener can submit a new prompt as soon as an independent run settles.
     if (event.type === 'agent_settled' && turn?.accepted) this.finishPrompt(turn, event.aborted === true);
     if (event.type === 'agent_settled' || event.type === 'compaction_end') this.refreshUsage();

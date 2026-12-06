@@ -443,11 +443,10 @@ function overrideRow(value: unknown) {
   const models = chain(row.models);
   const effective = chain(row.effective);
   const source = line(row.source, 256);
-  const tier = line(row.tier, 64);
   const reason = line(row.model_override_reason, 1024);
   return { id, skippable: row.skippable === true, canOverrideModels: row.can_override_models === true,
     ...(status ? { status } : {}), ...(models ? { models } : {}), ...(typeof row.skip === 'boolean' ? { skip: row.skip } : {}),
-    ...(tier ? { tier } : {}), ...(effective ? { effective } : {}), ...(source ? { source } : {}),
+    ...(effective ? { effective } : {}), ...(source ? { source } : {}),
     ...(reason ? { modelOverrideReason: reason } : {}), ...(row.pending === true ? { pending: true } : {}) };
 }
 
@@ -526,8 +525,8 @@ function answerRefusal(result: PfRefusal, wi: string): HttpError | undefined {
 /** The override op's input: the view of `wi`, or one step's change. */
 function overrideInput(wi: string, change?: { step: string; action: OverrideAction }) {
   const a = change?.action;
-  return { wi, step: change?.step ?? '', models: a && 'models' in a ? a.models : '', clearModels: !!a && 'clearModels' in a, tier: '',
-    clearTier: false, skip: !!a && 'skip' in a, unskip: !!a && 'unskip' in a, param: '', clearParam: '', by: '' };
+  return { wi, step: change?.step ?? '', models: a && 'models' in a ? a.models : '', clearModels: !!a && 'clearModels' in a,
+    skip: !!a && 'skip' in a, unskip: !!a && 'unskip' in a, param: '', clearParam: '', by: '' };
 }
 
 /**

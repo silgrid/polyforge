@@ -64,6 +64,10 @@ test('only known, valid saved values are taken', () => {
   // The files panel's tree beside the file: its width and whether it is hidden.
   assert.deepEqual(decodeClientState({ fileTreeWidth: 240, fileTreeHidden: true }), { fileTreeWidth: 240, fileTreeHidden: true });
   assert.deepEqual(decodeClientState({ fileTreeWidth: -1, fileTreeHidden: 'yes' }), {});
+  // The sidebar's 已删除的工作空间 fold (polyforge#330).
+  assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: true }), { deletedWorkspacesFolded: true });
+  assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: false }), { deletedWorkspacesFolded: false });
+  assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });
   // The client's theme defaults to and may be saved as 'system' (follow the OS). The removed AIHub page's own theme
   // (aihubTheme, polyforge#286 dev.30) is not read back.

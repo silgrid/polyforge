@@ -1,6 +1,6 @@
 // deps.ts — what the analysis face and the task routes are handed (polyforge#286 dev.29 E7). TS-only: Go reads these
 // off its *Daemon (d.hub, d.tasks, d.cfg.DataDir/WorkflowsDir/DrainInterval, d.taskSlots(), d.modes, d.execDisabledRefusal,
-// d.drainRefusal, d.plan(), d.laneOf, d.claimRepoNames, d.rt.StepTiersCatalog, d.q); the station hands them in once per
+// d.drainRefusal, d.plan(), d.laneOf, d.claimRepoNames, d.q); the station hands them in once per
 // Cell (AnalysisPorts), where Go has one Daemon per Cell. The engine assembly (E6) builds one AnalysisFace per Cell and
 // its task manager through newTaskManager (tasks.ts), which binds the analysis hooks.
 
@@ -46,8 +46,6 @@ export interface AnalysisPorts {
   laneOf(project: string, bundle: string, pin?: api.LanePin | null): workflow.Lane | null;
   /** Go d.claimRepoNames: the repo names a claim of wi clones (its repo_inventory, else the project's); null = unread */
   claimRepoNames(wi: string, project: string): Promise<string[] | null>;
-  /** Go d.rt.StepTiersCatalog: the Host [step_tiers] catalog (tier → ordered candidates); null/empty = none */
-  stepTiersCatalog(): Readonly<Record<string, readonly string[]>> | null;
   /** Go d.q.IsRunning(wi) || d.q.IsPending(wi): a local execution job holds wi */
   jobHeld(wi: string): boolean;
   /** the station log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */

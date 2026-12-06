@@ -13,7 +13,7 @@ type StepIn = { id: string } & Json;
 function step(input: StepIn, index: number) {
   return {
     index, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, protected_stop: false, human_mergeable: false,
-    model_tier: '', model_candidates: [], tier_candidates: [], budget: { wall_minutes: 0, tool_minutes: 0 }, resources: { admission: '', locks: [] },
+    model_candidates: [], budget: { wall_minutes: 0, tool_minutes: 0 }, resources: { admission: '', locks: [] },
     hub: { verbs: [], attrs: [], allowed: [] }, wrap_attrs: [], fast_check_proof: null, facts_proof: null, params: {}, vars: {},
     definition: { file: `/release/workflows/_shared/steps/${input.id}.md`, from: 'shared' }, skill: null,
     host_effective: { models: [], from: '' }, effective: {}, skip: {}, by: {}, param_values: {}, ...input,
@@ -25,14 +25,14 @@ function show(name: string, source: 'builtin' | 'workspace', steps: StepIn[], ex
     contract: 1, workflows_dir: '/release/workflows', workspace: home, projects: ['polyforge'], reason: '', name, dir: `/x/${name}`, source,
     shared: '/release/workflows/_shared', ok: true, errors: [], description: '', acceptance: 'required', exclusive: false, max_rewinds: 0,
     uncounted_rewinds: null, landing_lock: null, epic: false, children_branch: '', resume_reset: '',
-    defaults: { model_candidates: [], tiers: {}, effective: {} }, steps: steps.map(step), files: [], ...extra,
+    defaults: { model_candidates: [], effective: {} }, steps: steps.map(step), files: [], ...extra,
   };
 }
 
 const developSteps: StepIn[] = [
-  { id: 'build', model_tier: 'standard', budget: { wall_minutes: 60, tool_minutes: 0 }, host_effective: { models: ['pi:gw/sol'], from: 'step_tiers.standard' },
+  { id: 'build', budget: { wall_minutes: 60, tool_minutes: 0 }, host_effective: { models: ['pi:gw/sol'], from: 'step_tiers.default' },
     skill: { name: 'build', description: '构建', file: '/release/workflows/_shared/skills/build.md', from: 'shared', commands: [] } },
-  { id: 'review', gate: true, on_fail: 'build', model_tier: 'strong', host_effective: { models: ['pi:example-gateway/model-a'], from: 'bundle' } },
+  { id: 'review', gate: true, on_fail: 'build', host_effective: { models: ['pi:example-gateway/model-a'], from: 'bundle' } },
   { id: 'sync' },
   { id: 'verification', gate: true, on_fail: 'sync' },
   { id: 'publish', protected_stop: true },
@@ -113,8 +113,10 @@ type Options = {
   /** A draft of develop exists already (id d000000000000001), in this workspace (default the fixture's polyforge). */
   existingDraft?: boolean;
   draftWorkspace?: string;
-  /** The workspace's AIHub is too old for public workflows (its registry routes answer the router's 404). */
+  /** The workspace's AIHub has no public workflows (its registry routes answer the router's 404). */
   oldHub?: boolean;
+  /** With oldHub: the host's sentence for it (the service picks it by pf's reason); default the unmigrated one. */
+  hubIssue?: string;
   /** The page's key is an admin's on the AIHub (it may delete anyone's public workflow). */
   admin?: boolean;
   /** The local lane `notes` was published by the old editor: the one-time migration offers it. */
@@ -137,6 +139,7 @@ type Options = {
 type Held = 'create' | 'publishPreview' | 'publish' | 'discard' | 'install';
 
 const absentText = '这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。';
+const oldProgramText = '这个 AIHub 的程序版本过旧，不支持公共工作流，请 AIHub 管理员升级；草稿仍可在本工作空间使用。';
 const teamV1 = { 'workflow.yaml': 'name: team-review\nsteps:\n  - id: review\n', 'README.md': '# team-review\n\n团队评审。\n', 'steps/review.md': '# review\n' };
 const teamV2 = { ...teamV1, 'workflow.yaml': 'name: team-review\nsteps:\n  - id: review\n  - id: check\n', 'steps/check.md': '# check\n' };
 
@@ -174,7 +177,7 @@ async function fakeHost(page: Page, options: Options = {}) {
   const installRow = (name: string, version: number) => ({ name, version, latest: latestOf(publics.get(name)!).version,
     status: publics.get(name)!.status, contentHash: `h-${name}-${version}`, installedBy: 'usr_owner', installedAt: '2026-12-03T09:00:00Z' });
   const hubOf = (workspace: string) => workspace !== home ? [] : [{ profile: 'public', builtin: false,
-    registry: options.oldHub ? 'absent' : 'ok', ...(options.oldHub ? { issue: absentText } : {}), me: options.oldHub ? null : me,
+    registry: options.oldHub ? 'absent' : 'ok', ...(options.oldHub ? { issue: options.hubIssue ?? absentText } : {}), me: options.oldHub ? null : me,
     catalog: options.oldHub ? [] : [...publics.values()].filter(item => item.status === 'active').map(publicRow).sort((a, b) => a.name.localeCompare(b.name)),
     deleted: options.oldHub ? [] : [...publics.values()].filter(item => item.status === 'deleted').map(publicRow),
     projects: [{ project: 'polyforge', installs: options.oldHub ? [] : [...installs].map(([name, version]) => installRow(name, version)) }] }];
@@ -314,7 +317,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     const publicMatch = pathname.match(/^\/api\/public-workflows\/([a-z0-9-]+)(?:\/versions\/(\d+)|\/widen)?$/);
     if (publicMatch) {
       const item = publics.get(publicMatch[1]);
-      if (options.oldHub) return send({ error: absentText, code: 'registry-absent' }, 501);
+      if (options.oldHub) return send({ error: options.hubIssue ?? absentText, code: 'registry-absent' }, 501);
       if (!item) return send({ error: '无法读取公共工作流：CORE-404: workflow not found', code: 'CORE-404' }, 404);
       if (publicMatch[2]) {
         const at = item.versions.find(entry => entry.version === Number(publicMatch[2]))!;
@@ -427,7 +430,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     }
     if (draft && draftMatch![2] === 'publish' && method === 'GET') {
       if (await held('publishPreview')) return;
-      if (options.oldHub) return send({ error: absentText, code: 'registry-absent' }, 501);
+      if (options.oldHub) return send({ error: options.hubIssue ?? absentText, code: 'registry-absent' }, 501);
       return send(preview(draft, undefined, { scope: searchParams.get('scope'), project: searchParams.get('project') }));
     }
     if (draft && draftMatch![2] === 'publish' && method === 'POST') {
@@ -583,7 +586,7 @@ test('a built-in workflow is read-only: its DAG, step table, documents and check
   await expect(detail(page).locator('.wf-steps-source')).toHaveText('定义：内置 _shared');
   await expect(table.locator('tbody th small')).toHaveCount(0);
   await expect(table.locator('tr[data-step="build"]')).toContainText('build内置 _shared');
-  await expect(table.locator('tr[data-step="build"]')).toContainText('pi:gw/sol（主机能力档 standard）');
+  await expect(table.locator('tr[data-step="build"]')).toContainText('pi:gw/sol（主机默认回退链）');
   await expect(table.locator('tr[data-step="review"]')).toContainText('门禁 · build');
   await expect(table.locator('tr[data-step="review"]')).toContainText('pi:example-gateway/model-a（工作流自带（bundle））');
   await expect(table.locator('tr[data-step="merge"]')).toContainText('锁 merge');
@@ -937,10 +940,10 @@ test('a step\'s access shows in the step table and the inspector, and is edited 
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 
 test.describe('on a phone', () => {
-  // A touch screen at the phone layout (owner 12-04 Q4: workflows stay read-only on a phone).
+  // A touch screen at the phone layout (owner 12-04 Q4: workflows stay read-only on a phone; polyforge#318: no drafts).
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
 
-  test('the list and details are read-only, one column at a time, and a draft opens without editing', async ({ page }, info) => {
+  test('the list and details are read-only, one column at a time, and the list has no drafts', async ({ page }, info) => {
     await fakeHost(page, { existingDraft: true });
     await page.goto(url);
     await expect(names(page, '内置工作流')).toHaveCount(5);
@@ -970,11 +973,24 @@ test.describe('on a phone', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await detail(page).getByRole('button', { name: '返回列表' }).click();
     await expect(list(page)).toBeVisible();
+    await expect(group(page, '草稿')).toHaveCount(0);
+  });
+
+  // A draft is opened only where it can be edited; one left open as the screen turns into a phone's (a phone's browser
+  // turned upright) reads only, its steps' access too.
+  test('a draft opened on a wider touch screen reads only once the screen is a phone\'s', async ({ page }, info) => {
+    await fakeHost(page, { access: true, existingDraft: true });
+    await page.setViewportSize({ width: 900, height: 420 });
+    await page.goto(url);
     await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
+    await expect(editor(page).getByRole('note')).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
     await expect(editor(page).getByRole('note')).toHaveText('手机上只能查看草稿：编辑工作流请在电脑或平板上打开。');
     await expect(page.getByRole('button', { name: '开始对话' })).toHaveCount(0);
     await expect(editor(page).getByRole('button', { name: /^(发布到 AIHub…|放弃草稿|手动编辑|收起 AI 对话)$/ })).toHaveCount(0);
-    await expect(editor(page).getByRole('region', { name: 'docs-flow 草稿步骤图' })).toBeVisible();
+    await editor(page).getByRole('region', { name: 'docs-flow 草稿步骤图' }).getByRole('button', { name: '步骤 build' }).click();
+    await expect(editor(page).getByRole('region', { name: '步骤 build 检查器' })).toContainText('工具权限 access文件 不限（默认） · 联网 开 · 禁止 无（默认）');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await page.screenshot({ path: info.outputPath('wfc-editor-390.png'), fullPage: true });
   });
 });
@@ -982,7 +998,7 @@ test.describe('on a phone', () => {
 test.describe('on a phone, a step\'s access', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
 
-  test('reads in the step table and the draft\'s inspector, with nothing to edit it', async ({ page }) => {
+  test('reads in the step table, with nothing to edit it', async ({ page }) => {
     await fakeHost(page, { access: true, existingDraft: true });
     await page.goto(url);
     await group(page, '本地工作流').getByRole('button', { name: /^notes/ }).click();
@@ -990,11 +1006,7 @@ test.describe('on a phone, a step\'s access', () => {
     // A step's card lists no empty field (UI-COPY R3): draft has no skill, gate, flag or resource.
     const draft = detail(page).getByRole('region', { name: '步骤表' }).locator('tr[data-step="draft"]');
     for (const label of ['Skill', '门禁', '标记']) await expect(draft.locator(`td[data-label="${label}"]`), label).toBeHidden();
-    await detail(page).getByRole('button', { name: '返回列表' }).click();
-    await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
-    await editor(page).getByRole('region', { name: 'docs-flow 草稿步骤图' }).getByRole('button', { name: '步骤 build' }).click();
-    await expect(editor(page).getByRole('region', { name: '步骤 build 检查器' })).toContainText('工具权限 access文件 不限（默认） · 联网 开 · 禁止 无（默认）');
-    await expect(editor(page).getByRole('button', { name: '手动编辑' })).toHaveCount(0);
+    await expect(detail(page).getByRole('button', { name: /^(复制为草稿|编辑)$/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 });
@@ -1023,20 +1035,18 @@ test.describe('in a phone app', () => {
   // The Android app at a tablet's width (phoneShell): still a phone, still read-only.
   test.use({ viewport: { width: 1024, height: 768 }, userAgent: `${phoneAgent} PolyforgeAndroid/0.3.0` });
 
-  test('a draft opens read-only however wide the app is', async ({ page }) => {
+  test('lists no drafts and creates none however wide the app is', async ({ page }) => {
     await fakeHost(page, { existingDraft: true });
     await page.goto(url);
     await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
+    await expect(names(page, '内置工作流')).toHaveCount(5);
     await expect(page.getByRole('button', { name: '新建工作流' })).toHaveCount(0);
-    await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
-    await expect(editor(page).getByRole('note')).toContainText('手机上只能查看草稿');
-    await expect(page.getByRole('button', { name: '开始对话' })).toHaveCount(0);
-    await expect(editor(page).getByRole('button', { name: /^(发布到 AIHub…|放弃草稿)$/ })).toHaveCount(0);
+    await expect(group(page, '草稿')).toHaveCount(0);
   });
 
-  // 「返回列表」 is what the app's back does on a lane and on a draft (mobile-shell.ts [data-back-action]); the page, here
+  // 「返回列表」 is what the app's back does on a lane (mobile-shell.ts [data-back-action]); the page, here
   // the fixture's, is left only from the list.
-  test('the app\'s back returns from a lane and from a draft to the list', async ({ page }) => {
+  test('the app\'s back returns from a lane to the list', async ({ page }) => {
     await page.addInitScript(() => {
       const root = window as unknown as { __wfBack?: () => boolean; polyforgeClient: unknown };
       root.polyforgeClient = Object.freeze({ platform: 'android', version: '0.3.0-test',
@@ -1051,11 +1061,7 @@ test.describe('in a phone app', () => {
     await expect(list(page)).toBeHidden();
     expect(await back()).toBe(true);
     await expect(list(page)).toBeVisible();
-    await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
-    await expect(editor(page).getByRole('note')).toContainText('手机上只能查看草稿');
-    expect(await back()).toBe(true);
-    await expect(list(page)).toBeVisible();
-    await expect(editor(page)).toHaveCount(0);
+    await expect(detail(page)).toHaveCount(0);
     // Nothing open on the list: the app goes on.
     expect(await back()).toBe(false);
   });
@@ -1278,16 +1284,23 @@ test('安装到项目 reviews the version on this host; an upgrade shows vN → 
   expect(installs.get('team-review')).toBe(2);
 });
 
-test('an AIHub without public workflows (its database awaits the upgrade): the page says which and publishing and installing are greyed out', async ({ page }, info) => {
-  await fakeHost(page, { oldHub: true, existingDraft: true });
-  await page.goto(url);
-  await expect(group(page, '公共目录 AIHub public')).toContainText(absentText);
-  await expect(names(page, '本项目已安装')).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath('wfreg-old-hub-1440.png') });
-  await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
-  await expect(editor(page).getByRole('note')).toHaveText(absentText);
-  await expect(editor(page).getByRole('button', { name: '发布到 AIHub…' })).toBeDisabled();
-});
+// owner 12-06: the two cases read differently — a current AIHub whose database awaits the upgrade is "not enabled yet",
+// an AIHub whose program predates the registry is "too old"; publishing and installing are greyed out in both.
+for (const [what, issue, shot] of [
+  ['its database awaits the upgrade', absentText, 'wfreg-unmigrated-hub-1440.png'],
+  ['its program predates the registry', oldProgramText, 'wfreg-old-hub-1440.png'],
+] as const) {
+  test(`an AIHub without public workflows (${what}): the page says which and publishing and installing are greyed out`, async ({ page }, info) => {
+    await fakeHost(page, { oldHub: true, hubIssue: issue, existingDraft: true });
+    await page.goto(url);
+    await expect(group(page, '公共目录 AIHub public')).toContainText(issue);
+    await expect(names(page, '本项目已安装')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(shot) });
+    await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
+    await expect(editor(page).getByRole('note')).toHaveText(issue);
+    await expect(editor(page).getByRole('button', { name: '发布到 AIHub…' })).toBeDisabled();
+  });
+}
 
 test('the one-time migration offers a local lane the old editor published: reviewed, published to AIHub and installed, then no longer offered', async ({ page }, info) => {
   const { bodies } = await fakeHost(page, { migration: true });

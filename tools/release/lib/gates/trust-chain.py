@@ -4,6 +4,7 @@ release uploads, public data only (no private key involved).
 
   python3 -I trust-chain.py --pubkey PEM --key-id ID --channel CH --version V --stage0 N
                             [--linux-image TAR.ZST] [--mac-image TAR.ZST] [--mac-zip ZIP] [--install-mac SH]
+                            [--upload FILES_DIR]
 
 - each host image as shipped (--linux-image: the base/amd64 tar.zst; --mac-image: the base/arm64 tar.zst, which the Mac
   app downloads since MACSPLIT, dev.31):
@@ -13,7 +14,13 @@ release uploads, public data only (no private key involved).
   ai.silgrid.polyforge.stage0 = N;
 - the Mac app's app.asar: every embedded PEM public key = PEM, key ids only ID; the app carries no host image (no
   Resources/kiri/base/);
-- install-mac.sh: exactly one embedded PEM public key = PEM, PF_KEY_ID = ID.
+- install-mac.sh: exactly one embedded PEM public key = PEM, PF_KEY_ID = ID;
+- the shared AIHub (polyforge#302; --upload: the upload's files/ directory, stage.mjs's layout), for each
+  aihub/<arch>/manifest-V.json there: the image archive and the deploy package it names are in the upload with those
+  sha256 and sizes; the archive's index.json names one manifest, manifestDigest, and its manifest.json Config is
+  imageId; the image's /aihub and the same upload's bundle/<arch> (station/aihub/aihub in its station component) both
+  have the payload's aihub.sha256: the shared AIHub and the hosts' built-in one are the same bytes. Signatures are
+  envelopes.mjs's (gate 2b); an upload without aihub manifests passes this part.
 One PASS/FAIL line per check (INFO lines for the record); exit 0 = no FAIL.
 """
 import argparse
@@ -21,6 +28,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -38,6 +46,7 @@ ap.add_argument('--linux-image')
 ap.add_argument('--mac-image')
 ap.add_argument('--mac-zip')
 ap.add_argument('--install-mac')
+ap.add_argument('--upload')
 a = ap.parse_args()
 
 PEM = open(a.pubkey, 'rb').read()
@@ -118,8 +127,8 @@ def image(label, stream):
     res(not other, f"{label}: key ids under /opt/polyforge: {sorted(state['ids'])}")
 
 
-def zstd_stream(label, src):
-    """Feed SRC (a readable binary object) through zstd -dc into image()."""
+def zstd_stream(label, src, consume=image):
+    """Feed SRC (a readable binary object) through zstd -dc into CONSUME(label, stream) (image() by default)."""
     p = subprocess.Popen(['zstd', '-dcq'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
     def feed():
@@ -131,7 +140,7 @@ def zstd_stream(label, src):
     th = threading.Thread(target=feed)
     th.start()
     try:
-        image(label, p.stdout)
+        consume(label, p.stdout)
         while p.stdout.read(1 << 20):
             pass
     finally:
@@ -166,6 +175,85 @@ if a.install_mac:
     res(len(keys) == 1 and keys[0] == KEY_B64, f'install-mac.sh: embedded PEM = --pubkey ({len(keys)} key)')
     m = re.search(rb"PF_KEY_ID='?([A-Za-z0-9-]+)", sh)
     res(bool(m) and m.group(1).decode() == a.key_id, f"install-mac.sh PF_KEY_ID {m.group(1).decode() if m else None}")
+
+def payload_of(path):
+    return json.loads(base64.b64decode(json.loads(open(path, 'rb').read())['payload']))
+
+
+def file_sha(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def same_file(path, sha, size):
+    return os.path.isfile(path) and os.path.getsize(path) == size and file_sha(path) == sha
+
+
+def aihub_archive(found):
+    """A consumer for zstd_stream: index.json's manifest digests, manifest.json's Config, the /aihub sha256s of every layer."""
+    def consume(_label, stream):
+        with tarfile.open(fileobj=stream, mode='r|') as t:
+            for m in t:
+                if not m.isfile():
+                    continue
+                br = io.BufferedReader(t.extractfile(m), 1 << 16)
+                if m.name == 'index.json':
+                    found['index'] = [x.get('digest') for x in json.loads(br.read()).get('manifests', [])]
+                elif m.name == 'manifest.json':
+                    found['config'] = [x.get('Config') for x in json.loads(br.read())]
+                else:
+                    head = br.peek(512)[:512]
+                    if head[:2] == b'\x1f\x8b' or head[257:262] == b'ustar':
+                        with tarfile.open(fileobj=br, mode='r|*') as layer:
+                            for x in layer:
+                                if x.isfile() and x.name in ('aihub', './aihub'):
+                                    found['aihub'].append(hashlib.sha256(layer.extractfile(x).read()).hexdigest())
+    return consume
+
+
+def aihub_series(root):
+    base = os.path.join(root, 'dl', 'channels', a.channel)
+    for arch in ('amd64', 'arm64'):
+        label = f'aihub/{arch}'
+        manifest = os.path.join(base, 'aihub', arch, f'manifest-{a.version}.json')
+        if not os.path.isfile(manifest):
+            continue
+        p = payload_of(manifest)
+        want = (p.get('aihub') or {}).get('sha256')
+        res(p.get('kind') == 'aihub' and p.get('platform') == f'linux/{arch}' and isinstance(want, str) and len(want) == 64,
+            f'{label}: payload kind {p.get("kind")}, platform {p.get("platform")}, aihub.sha256 {want}')
+        archive = os.path.join(base, 'aihub', arch, str(p.get('file')))
+        res(same_file(archive, p.get('sha256'), p.get('size')), f'{label}: archive {p.get("file")} in the upload with the payload sha256 and size')
+        kit = p.get('deploy') or {}
+        res(same_file(os.path.join(base, 'aihub', arch, str(kit.get('file'))), kit.get('sha256'), kit.get('size')),
+            f'{label}: deploy package {kit.get("file")} in the upload with the payload sha256 and size')
+        if os.path.isfile(archive):
+            found = {'index': None, 'config': None, 'aihub': []}
+            with open(archive, 'rb') as f:
+                zstd_stream(f'{label} archive', f, aihub_archive(found))
+            res(found['index'] == [p.get('manifestDigest')], f'{label}: index.json {found["index"]} = manifestDigest {p.get("manifestDigest")}')
+            image_id = str(p.get('imageId'))
+            res(found['config'] == [f'blobs/sha256/{image_id.removeprefix("sha256:")}'], f'{label}: manifest.json Config {found["config"]} = imageId {image_id}')
+            res(found['aihub'] == [want], f'{label}: image /aihub sha256 {found["aihub"]} = aihub.sha256')
+        bundle = os.path.join(base, 'bundle', arch, f'manifest-{a.version}.json')
+        if not os.path.isfile(bundle):
+            res(False, f'{label}: no bundle/{arch} manifest {a.version} in this upload (the shared AIHub ships with its Bundle)')
+            continue
+        station = [c for c in payload_of(bundle).get('components', []) if c.get('name') == 'station']
+        blob = os.path.join(base, 'blobs', 'sha256', str(station[0].get('sha256'))) if len(station) == 1 else ''
+        if not os.path.isfile(blob):
+            res(False, f'{label}: the station component of bundle/{arch} is not in this upload')
+            continue
+        with zipfile.ZipFile(blob) as z:
+            built_in = hashlib.sha256(z.read('station/aihub/aihub')).hexdigest() if 'station/aihub/aihub' in z.namelist() else None
+        res(built_in == want, f'{label}: bundle/{arch} station/aihub/aihub sha256 {built_in} = aihub.sha256 {want}')
+
+
+if a.upload:
+    aihub_series(a.upload)
 
 print(f'fails={fails}')
 sys.exit(1 if fails else 0)

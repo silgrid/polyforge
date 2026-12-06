@@ -52,7 +52,8 @@ type OwnedPage = { contents: WebContents; window: BaseWindow };
  * 主机 →「升级镜像」 on this Mac (index.ts: the channel's arm64 base, MACSPLIT).
  */
 export function registerLocalIpc(local: LocalWorkstation, owned: () => OwnedPage | undefined, update: () => Promise<void>,
-  checkApp: () => Promise<AppUpdateCheck> = async () => ({ status: 'unavailable' }), upgradeImage: () => Promise<void> = async () => {}) {
+  checkApp: () => Promise<AppUpdateCheck> = async () => ({ status: 'unavailable' }), upgradeImage: () => Promise<void> = async () => {}):
+  { clearHostKey(): Promise<void> } {
   // The backups exported since the app started: the only files the page may select in Finder.
   const exported = new Set<string>();
   function ownedSender(event: IpcMainInvokeEvent, refusal = refused) {
@@ -136,4 +137,6 @@ export function registerLocalIpc(local: LocalWorkstation, owned: () => OwnedPage
     catch { return { ok: false, message: '本机已重启，但无法登录。请重新打开本机。' }; }
     return result;
   });
+  // The quit's 「强制退出」 (app-quit.ts) exits without will-quit: it clears the copied key through this first.
+  return { clearHostKey: () => hostKey.clearClipboard() };
 }

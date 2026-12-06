@@ -1,5 +1,7 @@
 // The Electron client exposes this bridge to the workstation page it shows; a browser tab has none.
 // The app checks and installs its own updates from its menu, so the page never reads or drives them.
+import type { AihubCheck, AihubUpgradeInput, AihubUpgradeJob } from './aihub-upgrade.ts';
+
 export const releasesUrl = 'https://github.com/silgrid/polyforge/releases';
 /** GitHub's device-code page, which 设置 › 主机 › Git 与 GitHub opens for a gh login (workstation/service/github.ts). */
 export const githubDeviceUrl = 'https://github.com/login/device';
@@ -400,6 +402,25 @@ export type RemoteInstall = {
   fetchHostCa?(host: WorkstationId): Promise<SshResult<{ fingerprint: string }>>;
   /** Calls `listener` with each change of any host's job (null: dismissed); returns the unsubscribe function. */
   onImageUpgrade?(listener: (host: WorkstationId, job: ImageUpgradeJob | null) => void): () => void;
+  /** The shared AIHubs' SSH targets saved in this Mac app, by AIHub address (aihubAddress). Absent before beta.1. */
+  aihubTargets?(): Promise<Record<string, SshTarget>>;
+  /** 「设置 SSH 登录…」: saves the target of `session` (connect, root on the AIHub's server) for the AIHub at `aihub`. */
+  saveAihubTarget?(session: string, aihub: string): Promise<SshResult<{ target: SshTarget }>>;
+  forgetAihubTarget?(aihub: string): Promise<void>;
+  /** 「检查」 over the AIHub's saved target: its containers and versions, a run on the server, the channel's newest. */
+  checkAihubUpgrade?(aihub: string): Promise<SshResult<AihubCheck>>;
+  /**
+   * Starts a drill or the upgrade of the shared AIHub at `aihub` (main/aihub-upgrade.ts), a job of the main process; an
+   * upgrade only for the version (and container) this app drilled last, deleting the old backups that drill named.
+   * `follow`: the job follows the run 「检查」 found on the server. A start while the AIHub's job runs attaches to it.
+   */
+  startAihubUpgrade?(aihub: string, input: AihubUpgradeInput & { follow?: boolean }): Promise<SshResult<{ job: AihubUpgradeJob; attached: boolean }>>;
+  /** The AIHub's upgrade job, running or ended and not dismissed; null when there is none. */
+  aihubUpgradeJob?(aihub: string): Promise<AihubUpgradeJob | null>;
+  /** Drops the AIHub's ended job; a running job stays. */
+  dismissAihubUpgrade?(aihub: string): Promise<void>;
+  /** Calls `listener` with each change of any AIHub's upgrade job (null: dismissed); returns the unsubscribe function. */
+  onAihubUpgrade?(listener: (aihub: string, job: AihubUpgradeJob | null) => void): () => void;
   /** Calls `listener` with every run's events; returns the unsubscribe function. */
   onEvent(listener: (event: RemoteInstallEvent) => void): () => void;
   /**
@@ -640,12 +661,21 @@ export const CLIENT_REMOTE_INSTALL = {
   imageUpgradeJob: 'client-remote-install:image-upgrade-job',
   dismissImageUpgrade: 'client-remote-install:dismiss-image-upgrade',
   fetchHostCa: 'client-remote-install:fetch-host-ca',
+  aihubTargets: 'client-remote-install:aihub-targets',
+  saveAihubTarget: 'client-remote-install:save-aihub-target',
+  forgetAihubTarget: 'client-remote-install:forget-aihub-target',
+  checkAihubUpgrade: 'client-remote-install:check-aihub-upgrade',
+  startAihubUpgrade: 'client-remote-install:start-aihub-upgrade',
+  aihubUpgradeJob: 'client-remote-install:aihub-upgrade-job',
+  dismissAihubUpgrade: 'client-remote-install:dismiss-aihub-upgrade',
   /** Main → page: RemoteInstallEvent, to the page that started the run only. */
   event: 'client-remote-install:event',
   /** Main → every host page that used this bridge: (host, ImageUpgradeJob | null) on each change of a job. */
   imageUpgradeEvent: 'client-remote-install:image-upgrade',
+  /** Main → every host page that used this bridge: (AIHub address, AihubUpgradeJob | null) on each change of a job. */
+  aihubUpgradeEvent: 'client-remote-install:aihub-upgrade',
   close: 'client-remote-install:close',
-} as const satisfies Record<Exclude<keyof RemoteInstall, 'onEvent' | 'onImageUpgrade'> | 'event' | 'imageUpgradeEvent', string>;
+} as const satisfies Record<Exclude<keyof RemoteInstall, 'onEvent' | 'onImageUpgrade' | 'onAihubUpgrade'> | 'event' | 'imageUpgradeEvent' | 'aihubUpgradeEvent', string>;
 
 // ---- Data migration (Mac app, dev.29; MIGX design §1.1, §2, §6, appendix A.3) ----
 // The panel lives in the shown host's page; a job belongs to its target host B. To a target other than its own host

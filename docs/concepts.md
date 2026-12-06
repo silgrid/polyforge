@@ -13,7 +13,10 @@ that stores the work, the memories and the git revision chain, and a
 work machine — a **host** — whose **daemon** executes the work. The
 aihub is a Go program: the team's shared server is its image, and a
 host's built-in AIHub is the same binary inside the host Bundle, which
-`pf aihub …` forwards to. On a host, `pf` is the command line, and the
+`pf aihub …` forwards to. The shared server is upgraded by
+`.polyforge/deploy.sh` — from the command line, or by its administrator
+from the Mac app's Settings › AIHub (「升级…」: a drill first, then the
+upgrade, run on the server from the Bundle channel's signed AIHub image). On a host, `pf` is the command line, and the
 **station** — the host's one resident process, kept alive by the
 launcher — runs the execution engine; that engine is what this manual
 calls the daemon (the frozen names `daemon.sock`, `PF_DAEMON_*`,
@@ -682,22 +685,18 @@ The develop lane is the fast first stage of three, and each
 work item merges itself at its end — its conflicts with the default branch
 are resolved then, while they are its own, never in a later batch. Every
 step of the lane is an agent step: `sync`,
-`verification`, `publish` and `merge` are mechanical steps on the lane's
-`cheap` tier (a lane-declared tier, distinct from the per-ticket
-capability tier below; its models are the workspace yaml's step or
-`cheap` list, else the Host `[step_tiers]` catalog's `cheap` row —
-configured once per machine, polyforge#286 — else the project default:
-the lane's own `cheap` list is a placeholder), each following a shared skill
+`verification`, `publish` and `merge` are mechanical steps (their models
+are the workspace yaml's step key, else the project default, else the
+host default chain — the Host `[step_tiers]` `default` row, configured
+once per machine; there is no capability tier, polyforge#316), each
+following a shared skill
 (`workflows/_shared/skills/<name>.md`, rendered into its prompt) that runs
 one pre-written command verbatim — `sync.py`, `verify.py`, `merge.py` — and
 routes on the exit code the command's result file carries; each first
 checks what the step before it handed off (its skill says what: the
 result file and the commits stamped in `handoff.md`). A work item's
-**capability tier** is the per-ticket layer above these lane tiers: the
-pre-submit analysis recommends one Host `[step_tiers]` tier per step as
-text, and the session sets it with `pf override <id> --step <s> --tier
-<name>` after the owner confirms (an explicit `--models` chain on the same
-step outranks it). A models/tier overlay is accepted on a step that already
+per-step model chain is `pf override <id> --step <s> --models …`, the
+layer above every other. A models overlay is accepted on a step that already
 ran or is running too, governing that step's next dispatch (the finished
 round or live dispatch is unchanged) — a step the lane will not dispatch
 again refuses it (polyforge#270). The daemon
@@ -895,7 +894,7 @@ with its own credentials (a step agent holds none) once the step hands off
 `done`. The batch's record is the wrap attr `integration_batch` that
 `close` records:
 
-- `collect` (`integrate.py collect`, the workflow's script; the mid tier) — the command reads the
+- `collect` (`integrate.py collect`, the workflow's script) — the command reads the
   project's integration pool through the daemon (the landed items, the
   open batches, the heads the newest red batch failed on, the state of
   every registered fix ticket), pins each task repo's default-branch head and
@@ -925,7 +924,7 @@ with its own credentials (a step agent holds none) once the step hands off
   the `integration_fix` attr that makes its own verification run the full bar —
   the hold reads its registered tickets, so it is open again while the new one
   can release it).
-- `repair` (`rewind_only`, no tier — its step key, else the project
+- `repair` (`rewind_only`; its step key, else the project
   default; no hub verbs: it fixes on files alone) — the gate handed the
   batch back over a red every unit of which is attributed and fixable by
   touching only tests or documentation: it fixes exactly those units on
@@ -938,13 +937,13 @@ with its own credentials (a step agent holds none) once the step hands off
   the fix tickets as it did before). A round that reached it with no
   repair brief changes nothing.
 - `review` (`rewind_only`, a gate whose FAIL rewinds to the repair
-  step; no tier, no skill: its definition is the whole procedure) — the
+  step; no skill: its definition is the whole procedure) — the
   fresh judgment of the repair's branch: the diff from the pinned base
   touches only test and documentation files, every brief unit fixed, no
   fix that weakens a test to pass it. Findings land in
   `artifacts/review.md`; a blocking finding rewinds to the repair step
   charged.
-- `revert` (`revert.py`, the cheap tier; the single-dispatch landing lease) — carries out the
+- `revert` (`revert.py`; the single-dispatch landing lease) — carries out the
   reverts the owner ruled, collect's and a red gate's (the ones its
   decision file names), and lands the batch's repair branches the same
   way: each item and its landed fix tickets reverted per repo, newest
@@ -958,8 +957,8 @@ with its own credentials (a step agent holds none) once the step hands off
   Nothing to revert and nothing to land only copies the pins. A revert
   the forge refuses is a `pf step ask`: the
   owner fixes it and the agent retries, or rewinds, or cancels.
-- `full-gate` (the script `gate.py --isolation container --capsule --pins`,
-  no tier — its step key, else
+- `full-gate` (the script `gate.py --isolation container --capsule --pins`;
+  its step key, else
   the project default; heavy admission; the lane's gate) — runs the full gate once on every
   gated repo's pinned head — never the live tip, which keeps moving (the
   batch's pins are the release lane's release object, polyforge#154; never
@@ -1014,7 +1013,7 @@ with its own credentials (a step agent holds none) once the step hands off
   step (or `pf resume`) and it gates the same pinned heads again. The fix
   tickets go through the develop lane and merge themselves like any work
   item; a later batch gates them.
-- `close` (`integrate.py close`, the cheap tier) — decides the result from
+- `close` (`integrate.py close`) — decides the result from
   the gate (green: every judged repo passed and carries its tag; red: a
   repo failed; empty: refused, nothing gated or no gate ran), moves to
   `merged` every landed item each of whose merges is in a green-tagged

@@ -33,7 +33,7 @@ const AccessT = go.struct('workflow.StepAccess', () => [
   go.field('Files', S, 'omitempty'), go.field('Network', S, 'omitempty'), go.field('Deny', strs, 'omitempty'),
 ]);
 const DefaultsT = go.struct('workflow.Defaults', () => [
-  go.field('ModelCandidates', strs), go.field('Tiers', go.map(strs)), go.field('Access', go.ptr(AccessT), 'omitempty'),
+  go.field('ModelCandidates', strs), go.field('TiersDeclared', go.bool), go.field('Access', go.ptr(AccessT), 'omitempty'),
 ]);
 const ResourcesT = go.struct('workflow.Resources', () => [go.field('Admission', S), go.field('Locks', strs)]);
 const ProofT = go.struct('workflow.FastCheckProof', () => [go.field('Result', S), go.field('Command', S)]);
@@ -41,7 +41,7 @@ const StepT = go.struct('workflow.Step', () => [
   go.field('ID', S), go.field('Gate', go.bool), go.field('OnFailTarget', S), go.field('WallMinutes', go.int),
   go.field('ModelCandidates', strs), go.field('Vars', go.map(S)), go.field('Waivable', go.bool), go.field('Skippable', go.bool),
   go.field('RewindOnly', go.bool), go.field('HumanMergeable', go.bool), go.field('ProtectedStop', go.bool),
-  go.field('ToolMinutes', go.int), go.field('ModelTier', S), go.field('Skill', S), go.field('Resources', go.ptr(ResourcesT)),
+  go.field('ToolMinutes', go.int), go.field('ModelTierDeclared', go.bool), go.field('Skill', S), go.field('Resources', go.ptr(ResourcesT)),
   go.field('Hub', strs), go.field('HubAttrs', strs), go.field('WrapAttrs', strs), go.field('FastCheckProof', go.ptr(ProofT)),
   go.field('FactsProof', go.ptr(ProofT)), go.field('Params', go.map(S)), go.field('Access', go.ptr(AccessT), 'omitempty'),
 ]);
@@ -56,7 +56,7 @@ function goStep(s: Step): unknown {
   return {
     ID: s.id, Gate: s.gate, OnFailTarget: s.onFailTarget, WallMinutes: s.wallMinutes, ModelCandidates: s.modelCandidates,
     Vars: s.vars, Waivable: s.waivable, Skippable: s.skippable, RewindOnly: s.rewindOnly, HumanMergeable: s.humanMergeable,
-    ProtectedStop: s.protectedStop, ToolMinutes: s.toolMinutes, ModelTier: s.modelTier, Skill: s.skill,
+    ProtectedStop: s.protectedStop, ToolMinutes: s.toolMinutes, ModelTierDeclared: s.modelTierDeclared, Skill: s.skill,
     Resources: s.resources && { Admission: s.resources.admission, Locks: s.resources.locks },
     Hub: s.hub, HubAttrs: s.hubAttrs, WrapAttrs: s.wrapAttrs,
     FastCheckProof: s.fastCheckProof && { Result: s.fastCheckProof.result, Command: s.fastCheckProof.command },
@@ -76,7 +76,7 @@ function goLane(l: Lane | null): unknown {
     UncountedRewinds: l.uncountedRewinds && { ReasonContains: l.uncountedRewinds.reasonContains, Max: l.uncountedRewinds.max },
     Exclusive: l.exclusive, Acceptance: l.acceptance, ChildrenBranch: l.childrenBranch, Epic: l.epic, ResumeReset: l.resumeReset,
     LeaseInterval: l.leaseInterval && { Enter: l.leaseInterval.enter, Exit: l.leaseInterval.exit },
-    Defaults: l.defaults && { ModelCandidates: l.defaults.modelCandidates, Tiers: l.defaults.tiers, Access: goAccess(l.defaults.access) },
+    Defaults: l.defaults && { ModelCandidates: l.defaults.modelCandidates, TiersDeclared: l.defaults.tiersDeclared, Access: goAccess(l.defaults.access) },
     Steps: l.steps.length === 0 ? null : l.steps.map(goStep),
   };
 }
@@ -96,7 +96,7 @@ const SkillReadT = go.struct('lanedump.skillRead', () => [
 ]);
 const StepDumpT = go.struct('lanedump.stepDump', () => [
   go.field('id', S), go.field('yaml_path', S), go.field('key_lines', go.map(go.int)), go.field('hub_allowed', strs),
-  go.field('tier_candidates', strs), go.field('heavy', go.bool), go.field('holds_merge', go.bool),
+  go.field('heavy', go.bool), go.field('holds_merge', go.bool),
   go.field('definition_file', S), go.field('definition_from', S), go.field('step_definition_path', S),
   go.field('read_definition', TextReadT), go.field('render_definition', TextReadT),
   go.field('skill_file', S), go.field('skill_from', S), go.field('skill_path', S),
@@ -105,6 +105,7 @@ const StepDumpT = go.struct('lanedump.stepDump', () => [
 export const LaneDumpT = go.struct('lanedump.laneDump', () => [
   go.field('op', OpT), go.field('errors', go.slice(ContractErrorType)), go.field('load_error', S),
   go.field('lane_present', go.bool), go.field('content_hash', S), go.field('lane', go.ptr(LaneT)), go.field('requires_acceptance', go.bool),
+  go.field('retired_keys', strs),
   go.field('key_lines', go.map(go.int)), go.field('steps', go.slice(StepDumpT)),
 ]);
 const SetLaneT = go.struct('lanedump.setLane', () => [
@@ -162,7 +163,7 @@ function dumpLaneValue(o: Op, dir: string, lane: Lane | null, errs: ContractErro
       }
       const def = lane.definitionFile(s.id);
       const sd: Record<string, unknown> = {
-        id: s.id, yaml_path: s.yamlPath(), key_lines: kl, hub_allowed: s.hubAllowed(), tier_candidates: lane.tierCandidates(s),
+        id: s.id, yaml_path: s.yamlPath(), key_lines: kl, hub_allowed: s.hubAllowed(),
         heavy: s.resources !== null && s.resources.heavy(), holds_merge: resourcesHolds(s.resources, LockMerge),
         definition_file: def.path, definition_from: def.from, step_definition_path: stepDefinitionPath(lane.dir, s.id),
         skill_file: '', skill_from: '', skill_path: '', skill: null, read_skill: null,
@@ -194,7 +195,7 @@ function dumpLaneValue(o: Op, dir: string, lane: Lane | null, errs: ContractErro
   return {
     op: o, errors: errs.length === 0 ? null : errs, load_error: errText(asLoadError(dir, errs)), lane_present: lanePresent(goDir(dir), base(dir)),
     content_hash: contentHashOf(dir),
-    lane: goLane(lane), requires_acceptance: requiresAcceptance(lane), key_lines: keyLines, steps,
+    lane: goLane(lane), requires_acceptance: requiresAcceptance(lane), retired_keys: (lane?.retiredKeys() ?? []).length > 0 ? lane!.retiredKeys() : null, key_lines: keyLines, steps,
   };
 }
 

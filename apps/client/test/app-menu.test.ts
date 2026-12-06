@@ -55,7 +55,7 @@ test('the edit and workstation menus keep their items; other platforms have no a
   const [edit, workstation] = applicationMenu('linux', all);
   assert.deepEqual(items(edit), ['undo:撤销', 'redo:重做', '—', 'cut:剪切', 'copy:复制', 'paste:粘贴', 'selectAll:全选']);
   assert.deepEqual(items(workstation), [
-    'open-settings:设置…', 'connection-settings:主机列表', 'reload-workstation:刷新主机界面', 'update-workstation:检查主机更新…',
+    'open-settings:设置…', 'connection-settings:切换主机', 'reload-workstation:刷新主机界面', 'update-workstation:检查主机更新…',
     'cancel-local-update:取消本机更新', '—', 'close:关闭窗口', 'quit:退出 Polyforge',
   ]);
   for (const item of workstation.submenu as MenuItemConstructorOptions[]) (item.click as (() => void) | undefined)?.();
@@ -64,7 +64,7 @@ test('the edit and workstation menus keep their items; other platforms have no a
   assert.equal(entries.find(item => item.id === 'open-settings')?.accelerator, 'CmdOrCtrl+,');
   assert.equal(entries.find(item => item.id === 'connection-settings')?.accelerator, undefined);
   // On macOS the 主机 menu has the host list and no 「设置…」 of its own (the app menu has it).
-  assert.deepEqual(items(applicationMenu('darwin', all)[2]).slice(0, 2), ['connection-settings:主机列表', 'reload-workstation:刷新主机界面']);
+  assert.deepEqual(items(applicationMenu('darwin', all)[2]).slice(0, 2), ['connection-settings:切换主机', 'reload-workstation:刷新主机界面']);
 });
 
 test('the app is named Polyforge while userData stays in the polyforge-client directory', () => {

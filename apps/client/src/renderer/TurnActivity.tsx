@@ -1,0 +1,90 @@
+import { useEffect, useLayoutEffect, useState } from 'react';
+import type { Event } from '../shared/contract.ts';
+
+/** A part of the reply that shows no text while the model writes it (contract.ts `activity`). */
+export type ActivityItem = { kind: 'thinking'; since: number } | { kind: 'toolcall'; toolName: string; id?: string; bytes: number };
+type ActivityEvent = Extract<Event, { type: 'activity' }>;
+
+/**
+ * What the turn's reply is at while it shows no text — thinking, or writing a call's arguments — kept out of SessionView's
+ * state as the streamed reply is (SessionMessage.tsx StreamedReply): a call's size frames render only the at-work line.
+ */
+export class TurnActivity {
+  private readonly items = new Map<number, ActivityItem>();
+  private readonly listeners = new Set<() => void>();
+
+  /** The part the model writes now: the last one that started and has not ended. */
+  get current(): ActivityItem | undefined {
+    return [...this.items.values()].at(-1);
+  }
+
+  set(event: ActivityEvent, now = Date.now()) {
+    const held = this.items.get(event.index);
+    this.items.set(event.index, event.kind === 'thinking'
+      ? { kind: 'thinking', since: held?.kind === 'thinking' ? held.since : now }
+      : { kind: 'toolcall', toolName: event.toolName, ...(event.id ? { id: event.id } : {}), bytes: event.bytes });
+    this.changed();
+  }
+
+  end(index: number) {
+    if (this.items.delete(index)) this.changed();
+  }
+
+  /** A call started running: whatever part wrote its arguments is done (its end may come after its start). */
+  endCall(id: string) {
+    let ended = false;
+    for (const [index, item] of this.items) if (item.kind === 'toolcall' && item.id === id) ended = this.items.delete(index);
+    if (ended) this.changed();
+  }
+
+  /** The turn started, ended, or the view joined it again: nothing is being written that the view knows of. */
+  clear() {
+    if (!this.items.size) return;
+    this.items.clear();
+    this.changed();
+  }
+
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private changed() {
+    for (const listener of this.listeners) listener();
+  }
+}
+
+/** A size as the at-work line shows it. */
+export function shownSize(bytes: number) {
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+/**
+ * The turn's at-work line: what the reply is at — 「思考中 · 12 秒」, 「正在写 Write 参数 · 8.4 KB」 — or, with nothing of
+ * that, 「正在处理」 while the turn is `working` (SessionTools). The changing count is not announced, only the line.
+ */
+export function WorkingLine({ activity, working }: { activity?: TurnActivity; working: boolean }) {
+  const [item, setItem] = useState(activity?.current);
+  const [now, setNow] = useState(Date.now);
+  useLayoutEffect(() => {
+    if (!activity) return;
+    setItem(activity.current);
+    return activity.subscribe(() => setItem(activity.current));
+  }, [activity]);
+  const thinking = item?.kind === 'thinking';
+  useEffect(() => {
+    if (!thinking) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [thinking]);
+  if (!item && !working) return null;
+  const label = !item ? '正在处理' : item.kind === 'thinking' ? '思考中' : `正在写 ${item.toolName} 参数`;
+  const seconds = item?.kind === 'thinking' ? Math.floor((now - item.since) / 1_000) : 0;
+  const detail = item?.kind === 'thinking' ? seconds >= 1 ? `${seconds} 秒` : '' : item && item.bytes > 0 ? shownSize(item.bytes) : '';
+  return <div className="session-working" role="status" data-activity={item?.kind}>
+    <span>{label}</span>
+    {detail && <span className="session-working-detail" aria-hidden="true">{detail}</span>}
+    <span className="session-working-dots" aria-hidden="true"><i /><i /><i /></span>
+  </div>;
+}

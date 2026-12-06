@@ -2,7 +2,8 @@
 // (polyforge#286 dev.29 B2), against frozen Go answers. The vectors in
 // conformance/tables/b2-compose-xval-vectors.json were frozen from
 // conformance/go/b2composexval at 7b0efeb9 (the tool is deleted with the Go
-// pf): the Go pf's own exported API (workflow.Load, workspace.Load,
+// pf; polyforge#316 dropped the ops that named the capability tier, see the
+// table's "method"): the Go pf's own exported API (workflow.Load, workspace.Load,
 // ComposeCandidatesWithTier, ComposeCandidates, StepModelSourcesWithTier,
 // ResolveSteps + Harnesses, ComposeStepParams(+WithOverlay),
 // StepParamSources, TaskModels, Bundles, NormalizeModels,
@@ -11,7 +12,7 @@
 // lanes, workspace yaml files, user lanes and Host catalogs this test used to
 // write — which the table carries and this test writes into its temp dir.
 // TS answers every frozen operation over that tree, and every answer (lists,
-// nil-vs-empty, source labels, fallbacks, refusal texts) must equal Go's,
+// nil-vs-empty, source labels, refusal texts) must equal Go's,
 // with the temp root read as <root>. The table is deduplicated (its "method"
 // says how): an op's inputs and answer are indices into pools of distinct
 // values, resolved here before the comparison.
@@ -24,8 +25,8 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import {
-  bundles, composeCandidatesWithTier, composeStepParams, composeStepParamsWithOverlay, isPlaceholder,
-  missingTaskModelsError, normalizeModels, resolveSteps, stepModelSourcesWithTier, stepParamSources, stepResolutionHarnesses,
+  bundles, composeCandidates, composeStepParams, composeStepParamsWithOverlay, isPlaceholder,
+  missingTaskModelsError, normalizeModels, resolveSteps, stepModelSources, stepParamSources, stepResolutionHarnesses,
   taskModels, type StepResolution,
 } from '../src/config/compose.ts';
 import { loadWorkspaceYAML, type WorkspaceConfig } from '../src/config/wsyaml.ts';
@@ -95,16 +96,12 @@ function tsCompose(o: Op): Answer {
   const bundle = o.bundle ?? '';
   const manual = o.manual ?? null;
   const catalog = o.catalog === undefined || o.catalog === null ? null : new Map(Object.entries(o.catalog));
-  const { lists, fallbacks } = composeCandidatesWithTier(fm, cfg, project, manual, ov, catalog);
   const task = taskModels(cfg, project, catalog);
   return {
     lane_errors: laneErrors,
-    lists: obj(lists),
-    fallbacks: fallbacks === null ? null : fallbacks.map((f) => ({ step: f.step, tier: f.tier, reason: f.reason, next_source: f.nextSource, scope: f.scope })),
-    plain: obj(composeCandidatesWithTier(fm, cfg, project, manual, {}, null).lists),
-    sources: obj(stepModelSourcesWithTier(fm, cfg, project, manual, ov, catalog), (s) => ({
-      models: s.models, source: s.source, from_overlay: s.fromOverlay, tier_governs: s.tierGoverns, tier_fallback: s.tierFallback,
-    })),
+    lists: obj(composeCandidates(fm, cfg, project, manual, ov, catalog)),
+    plain: obj(composeCandidates(fm, cfg, project, manual, {}, null)),
+    sources: obj(stepModelSources(fm, cfg, project, manual, ov, catalog), (s) => ({ models: s.models, source: s.source, from_overlay: s.fromOverlay })),
     resolve: resolveSteps(bundle, fm, cfg, project, manual, catalog)?.map(resolution) ?? null,
     params: obj(composeStepParams(fm, cfg, project), (m) => obj(m)),
     params_ov: obj(composeStepParamsWithOverlay(fm, cfg, project, ov), (m) => obj(m)),
@@ -152,7 +149,8 @@ interface Table {
   parts: Obj<unknown[]>;
   /** the distinct Go answers an op's go indexes */
   answers: Answer[];
-  groups: { name: string; ops: { op: Op & Obj<unknown>; go: number }[] }[];
+  /** an op's tier_steps: the steps a tier governed in Go's answer (polyforge#316), deleted from it and from the TS answer */
+  groups: { name: string; ops: { op: Op & Obj<unknown>; go: number; tier_steps?: string[] }[] }[];
 }
 
 const table = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'b2-compose-xval-vectors.json'), 'utf8')) as Table;
@@ -182,7 +180,22 @@ const expandAnswer = (i: number): Answer => {
   for (const [k, pool] of Object.entries(table.parts)) if (k in a) a[k] = pick(pool, a[k], k);
   return a;
 };
-const groups = table.groups.map(({ name, ops }) => ({ name, vectors: ops.map(({ op, go }) => ({ op: expandOp(op), go: expandAnswer(go) })) }));
+const groups = table.groups.map(({ name, ops }) => ({
+  name,
+  vectors: ops.map(({ op, go, tier_steps }) => ({ op: expandOp(op), go: expandAnswer(go), tierSteps: tier_steps ?? [] })),
+}));
+
+/** a compose answer without the named steps (lists, plain, sources and resolve), as the table stores Go's. */
+function withoutSteps(a: Answer, steps: string[]): Answer {
+  if (steps.length === 0) return a;
+  const out: Answer = { ...a };
+  for (const k of ['lists', 'plain', 'sources']) {
+    const m = out[k];
+    if (m !== null && typeof m === 'object') out[k] = Object.fromEntries(Object.entries(m as Obj<unknown>).filter(([st]) => !steps.includes(st)));
+  }
+  if (Array.isArray(out.resolve)) out.resolve = (out.resolve as Answer[]).filter((r) => !steps.includes(r.step as string));
+  return out;
+}
 
 /** Every string in v, keys included, with from replaced by to; anything but a string, an array or a plain object is kept as it is. */
 function swap(v: unknown, from: string, to: string): unknown {
@@ -198,8 +211,8 @@ for (const { name, vectors } of groups) {
   test(`Go↔TS (frozen Go answers): ${name} (${vectors.length} ops)`, { timeout: 120_000 }, () => {
     assert.ok(vectors.length > 0, 'an empty group');
     const bad: string[] = [];
-    for (const { op, go } of vectors) {
-      const ts = swap(tsRun(swap(op, ROOT, root) as Op), root, ROOT);
+    for (const { op, go, tierSteps } of vectors) {
+      const ts = withoutSteps(swap(tsRun(swap(op, ROOT, root) as Op), root, ROOT) as Answer, tierSteps);
       if (!isDeepStrictEqual(ts, go)) bad.push(`op ${JSON.stringify(op)}\n  go: ${JSON.stringify(go)}\n  ts: ${JSON.stringify(ts)}`);
     }
     assert.equal(bad.length, 0, `${bad.length}/${vectors.length} answers differ; first:\n${bad.slice(0, 3).join('\n')}`);
@@ -210,16 +223,14 @@ const goAnswers = groups.flatMap((g) => g.vectors.map((v) => v.go));
 
 test('Go↔TS: the corpus reaches every level of the chain', { timeout: 120_000 }, () => {
   const composed = goAnswers.filter((a) => 'lists' in a);
-  const reasons = new Set(composed.flatMap((a) => ((a.fallbacks as { reason: string }[] | null) ?? []).map((f) => f.reason)));
-  assert.deepStrictEqual([...reasons].sort(), ['empty', 'missing']);
   const labels = new Set(composed.flatMap((a) => Object.values((a.sources as Obj<{ source: string }> | null) ?? {}).map((s) => s.source)));
   for (const re of [
-    /^step override$/, /^step override tier main$/, /^pf submit --models$/, /^steps\.p\.[\w-]+\.models$/, /^steps\.p\.default\.models$/,
-    /^tiers\.p\.\w+\.models$/, /^step_tiers\.default$/, /^step_tiers\.(cheap|mid)$/, /^bundle {2}step \S+ model_tier \S+ \(defaults\.tiers\)$/,
+    /^step override$/, /^pf submit --models$/, /^steps\.p\.[\w-]+\.models$/, /^steps\.p\.default\.models$/, /^step_tiers\.default$/,
     /^bundle {2}step \S+ model_candidates$/, /^bundle {2}defaults\.model_candidates$/, /^$/,
   ]) assert.ok([...labels].some((l) => re.test(l)), `no source label matches ${re}`);
   assert.ok(goAnswers.some((a) => typeof a.cfg_err === 'string'), 'a refused yaml');
   assert.ok(goAnswers.some((a) => typeof a.harness_err === 'string'), 'a harness refusal');
-  assert.ok(goAnswers.some((a) => a.lists === null && Array.isArray(a.fallbacks) && a.sources !== null), 'fallbacks over a lane where no list applies');
+  assert.ok(goAnswers.some((a) => 'lists' in a && a.lists === null), 'a lane where no list applies');
+  assert.ok(groups.some((g) => g.vectors.some((v) => v.tierSteps.length === 0 && 'lists' in v.go)), 'a compose op no tier touched');
   assert.ok(goAnswers.some((a) => a.params_ov !== null && !isDeepStrictEqual(a.params_ov, a.params)), 'an overlay param that governs');
 });

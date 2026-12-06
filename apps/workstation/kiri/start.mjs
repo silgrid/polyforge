@@ -26,8 +26,9 @@ const stage0 = ['/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle
 const entrypoint = '/opt/polyforge/bootstrap/enter-station.sh';
 // The Mac's host user is root (dev.31), as an SSH-installed Linux host's (README 主机用户): the container runs
 // privileged and is entered as root with PF_STATION_USER=0:0, so enter-station.sh starts the container engine's gate
-// (engine-gate.mjs, Kiri inside the host) and stays root, with root's passwd home moved to HOME; IS_SANDBOX=1 lets
-// Claude Code bypass permissions as root. The volumes are Kiri's named volumes inside its VM, so nothing on macOS
+// (engine-gate.mjs, Kiri inside the host) and stays root; IS_SANDBOX=1 lets Claude Code bypass permissions as root.
+// HOME is root's own /root, the state volume's home bound there (stateHome): the same directory the image's HOME
+// names (/var/lib/polyforge/station/home). The volumes are Kiri's named volumes inside its VM, so nothing on macOS
 // becomes root's. The one-shot stage 0 runs (offlineArgs) are root too, not privileged.
 const stationUser = '0:0';
 // Every host image carries the base image's label (workstation/kiri/base/Containerfile); only those are collected.
@@ -422,15 +423,63 @@ async function handVolumes(docker, image) {
  */
 const configLabel = 'ai.silgrid.polyforge.config';
 
-/** The `docker run` arguments of the host container, with its configuration label, and the label's value. */
-function runArgs({ imageId, origin, port }, station) {
-  const args = ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', stationUser,
+// ---- HOME (/root) ----
+
+/**
+ * The state volume's `home` in Kiri, which the host container binds to /root (HOME=/root): `volume create` (a no-op
+ * when the volume is there), then its `Mountpoint`. Only home goes to /root, never the whole volume (the AIHub's
+ * data, the container engine's, the host's components stay out of ~). Not `--mount type=volume,volume-subpath=home`:
+ * Kiri accepts that option and ignores it, mounting the whole volume. The bind source must exist (makeHome) or the
+ * run fails, never a container with an empty /root.
+ */
+async function stateHome(docker) {
+  await docker(['volume', 'create', volumes.state]);
+  const mountpoint = await docker(['volume', 'inspect', '--format', '{{.Mountpoint}}', volumes.state]);
+  if (!/^\/[^\0-\x1f,]+$/.test(mountpoint) || `${mountpoint}/`.includes('/../') || mountpoint.endsWith('/')) {
+    throw new Error('Kiri did not report the state volume\'s directory.');
+  }
+  return `${mountpoint}/home`;
+}
+
+/** `sh -c homeScript home STATE`: STATE/home made 0700 unless it is there; a symbolic link there exits 3. */
+export const homeScript = `set -eu
+home=$1/home
+if [ -L "$home" ]; then exit 3; fi
+[ -d "$home" ] || mkdir -m 0700 "$home"
+`;
+
+/** `docker run --rm --network none` of `image` as root with the state volume, running homeScript. */
+export function homeArgs(image) {
+  return ['run', '--rm', '--network', 'none', '--init', '--user', '0:0', '--platform', platform, '--pull', 'never',
+    '--mount', `type=volume,src=${volumes.state},dst=${volumeTargets.state}`,
+    '--entrypoint', '/bin/sh', image, '-c', homeScript, 'home', volumeTargets.state];
+}
+
+/** Makes the state volume's home before a new host container binds it to /root. */
+async function makeHome(docker, image) {
+  const { code } = await docker.result(homeArgs(image), 120_000);
+  if (code !== 0) throw new Error('Could not make the host\'s HOME in the state volume; start again.');
+}
+
+/**
+ * The `docker run` arguments of the host container, with its configuration label, and the label's value. Without
+ * `home` (the previous image a failed upgrade goes back to, which may be dev.31's: its station takes a HOME outside the
+ * state directory for an outdated image and locks its settings) neither HOME=/root nor the /root bind: the image's own
+ * HOME is that same directory. PF_STATION_USER=0:0 and IS_SANDBOX stay.
+ */
+function runArgs({ imageId, origin, port, home }, station) {
+  // The label hashes a fixed word for the bind's source: its path (Kiri's directory of the state volume) is read only
+  // when a new container is made, so keeping a container needs no `volume inspect`.
+  const build = source => ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', stationUser,
     '--name', containerName, '--label', hostLabel, '--platform', platform, '--pull', 'never',
     '--publish', `${host}:${port}:${containerPort}/tcp`,
     ...Object.entries(volumeTargets).flatMap(([key, target]) => ['--mount', `type=volume,src=${volumes[key]},dst=${target}`]),
+    ...(source ? ['--mount', `type=bind,src=${source},dst=/root`] : []),
     '--env', `PF_STATION_ORIGIN=${origin}`, '--env', `PF_STATION_USER=${stationUser}`, '--env', 'IS_SANDBOX=1',
+    ...(source ? ['--env', 'HOME=/root'] : []),
     ...Object.keys(station).flatMap(key => ['--env', key]), imageId];
-  const config = createHash('sha256').update(JSON.stringify([args, station])).digest('hex');
+  const config = createHash('sha256').update(JSON.stringify([build(home && 'state-volume-home'), station])).digest('hex');
+  const args = build(home);
   args.splice(args.indexOf(hostLabel) + 1, 0, '--label', `${configLabel}=${config}`);
   return { args, config };
 }
@@ -449,11 +498,12 @@ async function findLocal(docker) {
 /**
  * The host container for `options.imageId`: the kept one when its configuration matches (started when it is stopped;
  * one that cannot start is replaced), otherwise a new one, run after the old one is stopped and removed and the
- * volumes are handed to root (handVolumes: only before a new container).
+ * volumes are handed to root and the state volume's home is made (handVolumes, makeHome: only before a new container).
+ * `options.previous` (going back after a failed upgrade, reverted or held): no HOME=/root and no /root bind (runArgs).
  */
 async function hostContainer(docker, options) {
   const station = stationEnv(options.password, options.owner, options.aihubDefault);
-  const { args, config } = runArgs(options, station);
+  const { config } = runArgs({ ...options, home: options.previous ? undefined : 'pending' }, station);
   const found = await findLocal(docker);
   if (found?.config === config) {
     if (found.running) return found.id;
@@ -462,8 +512,13 @@ async function hostContainer(docker, options) {
       return found.id;
     } catch { /* Replaced below. */ }
   }
+  // A new container: the state volume's home is read and made now (before anything is removed: a Kiri that gives
+  // no usable directory stops the start with the old container in place).
+  const home = options.previous ? undefined : await stateHome(docker);
+  const { args } = runArgs({ ...options, home }, station);
   if (found) await removeLocal(docker, found.id);
   await handVolumes(docker, options.imageId);
+  if (home) await makeHome(docker, options.imageId);
   const container = await docker(args, station);
   if (!containerID.test(container)) throw new Error('Kiri did not return a container ID.');
   return container;
@@ -610,7 +665,7 @@ export async function startLocal({ base: basePath, archive, hostImage, password,
     return finish(container, 'current', { ...state, trial: null, rejected: null });
   }
   if (state.rejected === target && state.current && !state.trial && await hasImage(docker, state.current)) {
-    const container = await launch(docker, options, state.current, gate);
+    const container = await launch(docker, { ...options, previous: true }, state.current, gate);
     return finish(container, 'held', state);
   }
 
@@ -646,7 +701,7 @@ export async function startLocal({ base: basePath, archive, hostImage, password,
   const back = { ...state, trial: null, rejected: target };
   await save(back);
   let container;
-  try { container = await launch(docker, options, previous, gate); }
+  try { container = await launch(docker, { ...options, previous: true }, previous, gate); }
   catch { throw new Error('Neither the new nor the previous image became healthy (recovery-required).'); }
   return finish(container, 'reverted', back);
 }

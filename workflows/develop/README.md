@@ -20,11 +20,11 @@ the person's landing and wraps the work item `landed`, into the integration lane
 
 The lane is built for speed and ends with the work item's PRs merged into the default
 branch — each work item merges itself, and resolves its conflicts with the default branch
-then, while they are its own. `build` and `review` run on the lane's strong candidates;
-`sync`, `verification`, `publish` and `merge` are **mechanical steps** on the `cheap` tier
-(the workspace yaml's `tiers.<project>.cheap.models`, else the Host `cli.toml`'s
-`[step_tiers]` `cheap` row — the machine's, set once for every workspace —, else the project
-default: the lane's `defaults.tiers.cheap` is a placeholder), each following a shared skill
+then, while they are its own. `build` and `review` judge; `sync`, `verification`, `publish`
+and `merge` are **mechanical steps**. The lane names no models: every step runs on its step
+key in the workspace yaml (`steps.<project>.<step>.models` — give a mechanical step a cheaper
+chain there), else the project default there, else the host default chain set once per
+machine. Each mechanical step follows a shared skill
 (`workflows/_shared/skills/<name>.md`) that runs one pre-written command verbatim and
 routes on the exit code its result file carries. The integration lane then runs the full
 gate over the default branch's merged work items, triages a red one to fix tickets, and

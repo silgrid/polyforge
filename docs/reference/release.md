@@ -107,11 +107,9 @@ copied out of a `handoff.md` body) — each skill's read-and-verify-first
 section says what to check, and a check that does not hold is the gate's
 FAIL. `deploy` hands off `done` (an earlier `defer`, for a project with
 no deploy procedure, is `done` with the reason in its body). `release`
-and `deploy` name `model_tier: mid`; the lane's tiers are placeholders, so
-their models come from the workspace yaml (`steps.<project>.<step-id>.models`,
-then `tiers.<project>.mid.models`) or the project default ([config](config.md),
-"Tiers"). `verify` names no tier: it runs on its step key or the project
-default, the strong model.
+and `deploy`, like `verify`, run on their step key in the workspace yaml
+(`steps.<project>.<step-id>.models`), else the project default, else the
+host default chain ([config](config.md), `steps:`).
 No gate of the lane is waivable (`waivable: false`) and none declares
 `on_fail`: a FAIL ends the work item, and a `waive` hand-off is refused. A step process killed mid-procedure (kill -9, say) takes
 the procedure with it; the step's next dispatch reads what was published
@@ -142,7 +140,17 @@ only dispatches):
   only if all pass.
 - `.polyforge/deploy.sh <version> --confirm <version>` deploys exactly
   that version; production ends on it or rolled back, rollback exits
-  non-zero.
+  non-zero. Before a deploy — the first one on a machine, and the first
+  upgrade of a shared AIHub from the Mac app — check the deploy
+  configuration (`deploy.env`, or each Cell's `deploy-<profile>.env`)
+  against the server: `DEPLOY_LOCK_FILE` is the `.deploy.lock` beside
+  `COMPOSE_FILE`, `COMPOSE_FILE` is the compose file the aihub container
+  was started from (its `com.docker.compose.project.config_files` label),
+  `/data` is a bind mount, and the server has root SSH, Docker with the
+  compose plugin, python3 (SQLite 3.35 or newer), zstd, rsync, flock and
+  curl. `deploy.sh --preflight` and step 0 refuse the first two
+  otherwise; changing the file is a deployment change for the owner,
+  made while no deploy runs.
 
 This repository's own procedures are the authority for everything they
 do — the version scheme, the PR-only check, the test gate, the
@@ -211,6 +219,35 @@ reachable by the release workflow's deploy step and a human operator (both
 need the confirmation). (The `pi-web` component left with `pi-web/` in
 polyforge#286 dev.30, and with it the `--component` flag that chose
 between the two: it is an unknown flag now, exit 2.)
+
+The same script has a second mode for the AIHub's own server
+(polyforge#302): `./deploy.sh <version> --on-server --package <dir>`
+(`--dry-run`, or `--confirm <version>` with any `--confirm-prune`), run
+from the deploy package the Bundle channel publishes beside the AIHub's
+image archive. The Mac app's Settings › AIHub 「升级…」 downloads both onto
+the server, checks them against the signed channel envelope and runs it
+there, detached; an operator can run the same command. It needs no deploy
+configuration, ssh or GitHub: the running aihub container states the
+compose file, project, service, `/data` and published port; the archive
+is checked against the package's `imageId` before anything changes, then
+loaded and tagged by that ID; the upgrade SQL is the package's
+`sql/<version>/` tree; the rollback image is the running one, reused when
+it verifies. The package's `sql/` must match the `sql/SHA256SUMS` the
+release kit sealed it with (a missing `sql/` refuses, never reads as "no
+SQL"), and the release kit cuts no package whose `deploy/sql/<version>`
+dirs differ from any shipped revision's — every `v*` tag and every
+Bundle channel release it recorded (`sql_frozen`): server mode has no git
+to compare them again. A running pre-release must be one of the
+package's `released-versions`. `/data` must be a bind mount, and
+`BACKUP_KEEP` comes from `<compose dir>/.deploy.keep` (`all` or a number;
+default 3). The backup stays on the server (no off-host copy; the plan
+says so), and the mode only upgrades (`--force`, `--preflight`
+refused). Both modes take one lock, `<compose dir>/.deploy.lock` — a
+deploy configuration whose `DEPLOY_LOCK_FILE` names another file is
+refused, as is a `COMPOSE_FILE` that is not the container's own compose
+file — so a command line deploy and the Mac app's upgrade never run at
+once, and both print the plan once more as `@plan<TAB><key><TAB><value>`
+lines (`from`, `to`, `sql`, `backup`, `prune`).
 
 The deploy configuration follows the work item's Cell: the daemon gives
 every step process its Cell's facts — `PF_CELL` (the Cell's name),
@@ -285,15 +322,42 @@ each publish action and refuses, with nothing more pushed, if either
 changed since its first read.
 
 The upgrade-SQL plan of a deploy is the `deploy/sql/<tag>` dirs in
-(running, target] by plain SemVer precedence. A downgrade (`v0.3.1` →
-`v0.3.0`) needs `--force` and is refused across a schema change. A
-`deploy/sql/<version>` dir runs only when the target tag is that version
-or later: a pre-release target sorts below its core release, so
-`v0.3.0-<name>.N` skips `deploy/sql/v0.3.0`. A development target
-`vX.Y.Z-dev.N` or a beta target `vX.Y.Z-rc.N` is the exception: such a build
-carries the schema its core release is building, so when the running version is below `vX.Y.Z` and the
-target's tree has `deploy/sql/vX.Y.Z`, that dir (read from the target's
-tree) is one more candidate, and its probe decides like every other's.
+(running, target] by plain SemVer precedence, together with the schema the
+target carries: every `deploy/sql/<version>` dir of the target's own tree
+that sorts after the running version (polyforge#301), each version once,
+ascending. A pre-release target sorts below its core release, a build may
+embed a later dir — `v0.3.0-rc.1` carries `deploy/sql/v0.3.0` and
+`deploy/sql/v0.3.1` — and a dir's own tag may never have been fetched (or
+released), so no range of tags reaches them; yet the binary carries their
+schema, exactly as `pf aihub migrate` compares the embedded set with a
+host's store. Each such dir is read from the target's tree, and its probe
+decides like every other's: applied, it is skipped; not applied, it runs
+in the window and is rolled back with the rest on failure. The retired
+internal `v2.4.0` … `v2.20.x` dirs never take part; any other dir that
+sorts after the target on another major line is refused (the tool does
+not guess whether that binary carries it).
+
+**A `deploy/sql/<version>` dir is frozen from the first tag whose tree
+carries it — a dev or rc tag included.** Its probe is structural, so a
+store that took the shipped `upgrade.sql` would read an edited one as
+applied and the new binary would run without the change. `deploy.sh`
+compares every dir the running version's tree and the target's tree share
+(and each candidate with its own tag, when that tag is here) and refuses a
+difference, even with `--force`; a fix ships as a new version dir. This
+needs the running version's tag in the local repo (`git fetch --tags`)
+whenever the target's tree has a `deploy/sql` dir to compare.
+If `git` cannot list a tree's `deploy/sql` (a missing object of a partial
+or shallow clone), the deploy is refused.
+
+A downgrade (`v0.3.1` → `v0.3.0`) needs `--force`, and is refused when the
+running version's tree carries a `deploy/sql/<version>` dir the target's
+tree does not — that older binary would start on a schema it does not
+know, and `deploy.sh` runs no rollback SQL for a downgrade. By hand, with
+the service stopped: for each crossed version, newest first, whose
+`probe.sql` answers 0 (applied), run its `rollback.sql`; a version whose
+probe answers nonzero was never applied and needs nothing. A target whose
+tree carries every dir of the running one is allowed: `v0.3.0-rc.1` →
+`v0.3.0-dev.31` (both carry `v0.3.1`).
 
 A suffixed release version `vX.Y.Z-<name>.N` is ordered by SemVer 2.0
 precedence wherever `deploy.sh` compares versions — its
@@ -370,8 +434,13 @@ how a failed run resumes are in
 one-line installer's local development channel this section used to
 describe is removed together with the host-installed `pf`.
 
-The shared AIHub of a development version does not come from
-`dev-release.sh`: `.polyforge/release.sh --channel dev --version
+The Bundle channel carries the shared AIHub too, from beta.1
+(polyforge#302): the bundle and full runs build its image per
+architecture around the same `aihub` the Bundle's built-in AIHub ships
+(release gate 2 compares them) and publish `aihub/amd64`, `aihub/arm64` —
+the image archive and the deploy package under one signed envelope — for
+the Mac app's 「升级…」 above. The GHCR release of the shared AIHub stays
+the command line's source: `.polyforge/release.sh --channel dev --version
 vX.Y.Z-dev.N --commit <sha>` releases it (a beta, `vX.Y.Z-rc.N`, the same
 way: SemVer ranks rc.N above every dev.N of its X.Y.Z), and `.polyforge/deploy.sh`
 deploys it like any release — still the only two entry points. The dev
@@ -660,7 +729,13 @@ The root `package.json` scripts run the workspaces' own scripts and the
 station-side suites (`tools/test-station.sh`, the same commands as the
 release kit's verify step; `tools/test-station.sh launcher channel` runs
 only the suites named, and its summary gives each suite's exit code and
-seconds). `tools/netns-run.sh` needs root; `PF_NETNS=0`
+seconds). On 8 CPUs or more it runs launcher (its test files three at a
+time) beside the other suites; each suite's output goes to a log as it
+runs and is printed whole when that suite ends, and an interrupt or a
+timeout prints what the unfinished suites said so far and ends every
+process they started. `TEST_STATION_SERIAL=1`, or fewer than 8 CPUs, runs
+them one after another with live output (launcher one file at a time).
+`tools/netns-run.sh` needs root; `PF_NETNS=0`
 runs without the namespace, where the channel and site suites refuse to
 run beside a default route. `npm run build:pf` bundles the TypeScript
 `pf` CLI (`packages/pf-cli`) into one JavaScript file,

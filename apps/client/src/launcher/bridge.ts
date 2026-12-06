@@ -17,6 +17,19 @@ export const THEME = 'launcher:theme';
 export const LOCAL_STARTING = '正在启动本机，首次启动可能需要几分钟…';
 export const LOCAL_LAUNCHER_SEARCH = '?view=local';
 /**
+ * The quit's box (main/app-quit.ts): the launcher's page at QUIT_LAUNCHER_SEARCH shows only it. QUIT_STATUS, main →
+ * page, each state; FORCE_QUIT, page → main, its 「强制退出」 (taken only while offered). Electron IPC of the Mac app's
+ * own launcher page: no host page and no step agent reaches it.
+ */
+export const QUIT_LAUNCHER_SEARCH = '?view=quit';
+export const QUIT_STATUS = 'launcher:quit-status';
+export const FORCE_QUIT = 'launcher:force-quit';
+/**
+ * The box's state: this Mac's host stopping (`seconds` waited; 'slow' past the patience, 「强制退出」 offered) or a
+ * stop that failed (`reason`, 「强制退出」). `remote`: a remote host's page was open (it only disconnected).
+ */
+export type QuitView = { phase: 'stopping' | 'slow'; seconds: number; remote: boolean } | { phase: 'failed'; reason: string; remote: boolean };
+/**
  * A local start's steps, in order: the Kiri runtime (install or verify, then wake its VM), the host image (the stored
  * one, or the channel's downloaded and checked: the first start, MACSPLIT), the container (load the image when Kiri
  * lacks it, run it and wait for the service) and the interface (sign in and load the page). The main process sends each
@@ -42,6 +55,9 @@ export type Launcher = {
   addWorkstation: (input: { name: string; origin: string; key: string }) => Promise<WorkstationResult<{ id: WorkstationId }>>;
   /** `step` comes only with LOCAL_STARTING, once the local start reaches it; `detail`, the image download's progress. */
   onStatus: (listener: (message: string, busy: boolean, step?: LocalStartStep, detail?: string) => void) => void;
+  /** The quit view's state (QUIT_STATUS) and its 「强制退出」 (FORCE_QUIT). */
+  onQuit: (listener: (view: QuitView) => void) => void;
+  forceQuit: () => Promise<void>;
   /** The theme when the page loaded; onTheme reports each later change. */
   dark: boolean;
   onTheme: (listener: (dark: boolean) => void) => void;

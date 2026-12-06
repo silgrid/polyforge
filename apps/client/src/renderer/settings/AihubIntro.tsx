@@ -41,13 +41,13 @@ function useDismissed(connected: boolean) {
 }
 
 /**
- * The prompt. `onNext` opens 工作空间. `onLoadProjects` reads the built-in AIHub's projects (each time the page shows: a
+ * The prompt. `onNext` opens 工作空间; a phone, which has no 工作空间 page (polyforge#318), gets none and is told where. `onLoadProjects` reads the built-in AIHub's projects (each time the page shows: a
  * project may have been made in 项目): any project there means it is in use already.
  */
 export function AihubIntro({ hub, index, connected, local, onLoadProjects, onNext }: {
   hub?: HostAihub; index?: WorkspaceIndex; connected: boolean; local: boolean;
   onLoadProjects?: (profile: string) => Promise<ProjectCandidates>;
-  onNext: () => void;
+  onNext?: () => void;
 }) {
   const { dismissed, dismiss } = useDismissed(connected);
   const profile = firstUseProfile(hub, index);
@@ -68,10 +68,10 @@ export function AihubIntro({ hub, index, connected, local, onLoadProjects, onNex
     <div className="pf-settings-grow">
       <h3>内置 AIHub 已就绪</h3>
       <p>{`${name ? `管理员 ${name}，` : ''}数据只存${local ? '本机' : '此主机'}，不与团队 AIHub 互通。`}</p>
-      <p>下一步：在「工作空间」里点「新建项目并绑定」。</p>
+      <p>{onNext ? '下一步：在「工作空间」里点「新建项目并绑定」。' : '下一步：在电脑或平板上的「工作空间」里点「新建项目并绑定」。'}</p>
     </div>
     <div className="pf-aihub-intro-actions">
-      <Button size="small" onClick={onNext}>去绑定工作空间</Button>
+      {onNext && <Button size="small" onClick={onNext}>去绑定工作空间</Button>}
       <Button size="small" onClick={() => void dismiss()}>不再提示</Button>
     </div>
   </section>;
