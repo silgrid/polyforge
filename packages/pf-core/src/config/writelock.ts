@@ -14,7 +14,7 @@
 // writer takes it over).
 //
 // Names and the holder record stay as dev.29 wrote them: a CLI or station
-// rolled back to dev.29 must still contend on the same entry (never Go's
+// rolled back to dev.31 must still contend on the same entry (never Go's
 // flock names, which meant something else to the dev.28 Go pf):
 //   cli.toml, cli-<profile>.toml  →  <file>.wlock       (Go: <file>.lock)
 //   <workspace>/.polyforge.yaml   →  <workspace>/.polyforge.wlock

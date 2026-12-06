@@ -12,7 +12,7 @@
 // Not ported (TS-SPLIT §9.1, cut-list Y1): the append observer (SetObserver, E-1: only modelhealth and the decision
 // feed registered one), ReadEventsDir (E-2: only modelhealth read it), Newest (no caller), and the kinds
 // EvRetiredEnvIgnored / EvModelUnhealthy (E-3: their writers are gone; dev.28 still reads files without them), and
-// EvConfigReload / EvConfigReloadFailed (dev.30 D5: nothing read them; dev.29 reads an event file without them).
+// EvConfigReload / EvConfigReloadFailed (dev.30 D5: nothing read them; dev.31 reads an event file without them).
 
 import { appendFile, lstat, mkdir, readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';

@@ -660,9 +660,6 @@ read as nothing. A `cli.toml` that still carries `[summarize]` loads (only
 the file grammar applies: one such table, line syntax), whatever its rows
 say; `pf config set|unset summarize.*` refuses the key as unknown and
 `pf config list` shows none. Nothing removes the table from your file.
-Before rolling back to dev.29 — which validates the table and refuses a
-file whose rows it rejects — make sure any `[summarize]` table you edited
-since is valid (or delete it).
 
 ### `[step_tiers]` — the step tier catalog
 
