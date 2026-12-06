@@ -20,14 +20,16 @@ import { errorText } from '@polyforge/pf-core/errors';
  * and 1 s after a configuration write (engine-state.ts; the launcher serves the pages degraded meanwhile). An engine
  * that stops on its own ends the station, which the launcher restarts (crash equals shutdown).
  */
-async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
+async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, state: string, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
   // The engine's environment: the station's (its secrets already removed), mise's shims first on PATH so the steps it
   // spawns find the toolchains Settings installed (the launcher's withMiseShims for the old daemon, plan-arch §5.1).
   const env = withMiseShims({ ...process.env });
   try {
     // GET /status?harnesses=1 answers each Cell's harness facts from the station's own probes (harnesses.ts statuses).
     const engine = await createEngine(launch, { env, home: homedir(), cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`),
-      harnesses: cell => harnesses.statuses(cell) });
+      harnesses: cell => harnesses.statuses(cell),
+      // 设置 › Harness › 环境变量: every pi step and pi task carries the owner's Pi variables, read at its start.
+      piEnv: () => piVariables(state) });
     await engine.start();
     void engine.done.then(onStopped);
     return { engine };
@@ -118,7 +120,7 @@ async function main(): Promise<void> {
     if (!launch || engine || attempting || stopping) return;
     attempting = true;
     retry = undefined;
-    const started = await startEngine(launch, harnesses, code => {
+    const started = await startEngine(launch, harnesses, config.state, code => {
       engine = undefined;
       down = `stopped with exit code ${code}`;
       if (code !== 0) process.exitCode = code;
