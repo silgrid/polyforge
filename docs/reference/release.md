@@ -153,23 +153,10 @@ comments of [.polyforge/release.sh](../../.polyforge/release.sh) and
 `release.sh` (vX.Y.Z, or vX.Y.Z-<name>.N with the suffix configuration
 below; patch bumps only — no argument means `patch`;
 `minor`/`major` are refused, a middle-number jump needs an explicit
-owner ruling; the one named exception is the version-line cutover: a
-`v2.20.x` floor, or the existing public `v0.1.x` floor, releases exactly
-`v0.2.0`, the unified product line's first tag, after which the floor is
- the highest tag of the unified line (`v0.2.x`, `v0.3.x`, …: major 0,
-minor ≥ 2 — a `v0.3.0` on origin moves it past every `v0.2.x`) and
-`--verify` judges such a tag inside that line, taking the highest
-`v2.20.x` tag (public `v0.1.x` when no retired internal tag exists) as
-`v0.2.0`'s previous release; every other version compare
-of the product ranks the unified line above the whole retired line:
-`deploy.sh` treats a running `v2.20.x` → a `v0.2.x` or
-`v0.3.x` target as an upgrade (and `v0.3.0` above every `v0.2.x`), the
-AIHub's unsigned-heartbeat gate counts such a daemon as at or after the
-signing release `v2.20.8` (and Pi Web's pf capability floors counted
-such a pf as newer than every `2.20.x` floor until `pi-web/` left in
-polyforge#286 dev.30);
-it is all transition code, deleted together once no `v2.20.x` release is
-the current line anywhere — every other downgrade stays refused) is the one release entry for every artifact of a tag: it
+owner ruling; the floor is the highest plain release tag on origin, by
+plain SemVer precedence — the version-line cutover that once ranked
+`v0.2.x` above the retired `v2.x` line left in polyforge#300) is the one
+release entry for every artifact of a tag: it
 publishes the one payload asset its header lists — `aihub-image.digest` —
 plus `SHA256SUMS` covering it and `release-manifest.json` (the tag, the
 commit, every payload with its sha256 and the ordering statement), and one
@@ -214,7 +201,9 @@ upgrade order is needed only for a change to the daemon↔aihub wire
 contract. `deploy.sh` promotes the image onto the aihub service host with
 seconds of downtime (no startup auto-migration, see
 [upgrade.md](../upgrade.md)), reading the new server's version with
-`pf aihub -version`.
+`/aihub -version`. It deploys onto a running AIHub of `v0.3.0-dev` or
+later only: a `v0.2.x` AIHub (whose image answers `/pf aihub -version`)
+is first upgraded with a `v0.3.0-dev.31` checkout's `deploy.sh`.
 
 `deploy.sh` deploys the AIHub path above and nothing else:
 `.polyforge/deploy.sh <version> --confirm <version>`,
@@ -264,13 +253,10 @@ before a failed one is production state `partial`, still a
 failure. Every run, one target or several, refuses a target running a
 foreign version line — a running version with a pre-release suffix this
 repo has no tag for (another fork's build): its schema and rollback are
-unknown here, so it is handled by hand (`not_changed`). The one exception
-is a development version (`vX.Y.Z-dev.N`, this repository's own channel)
-deployed by hand before `release.sh --channel dev` existed (the shared
-AIHubs' v0.3.0-dev.25): `--running-image <image ID>` names the image the
-container must run, from that deploy's record, and any other image refuses
-(transition, deleted once no shared AIHub runs such a build). A dev release
-carries its tag, so it passes like any release.
+unknown here, so it is handled by hand (`not_changed`). A development
+version (`vX.Y.Z-dev.N`, this repository's own channel) is no exception: a
+dev release carries its tag, so it passes like any release, and a dev
+build deployed by hand without a release record is handled by hand too.
 
 Both procedures check their machine before anything is published.
 `release.sh` runs a preflight after computing the version and before its
@@ -298,13 +284,9 @@ resumed release re-reads the GitHub release and the registry right before
 each publish action and refuses, with nothing more pushed, if either
 changed since its first read.
 
-The version-line cutover on the aihub component: with a `v2.20.x` server
-running, a `v0.2.x` or `v0.3.x` target is an upgrade, not a downgrade — no `--force`,
-and its upgrade-SQL plan is the `deploy/sql/<tag>` dirs in (running,
-target] by the line-aware rank, i.e. only the unified line's dirs, never the
-retired `v2.4.0`…`v2.20.x` dirs below the running version. An ordinary
-downgrade (`v0.3.0` → `v0.2.4`, `v0.2.2` → `v0.2.0`, `v2.20.22` → `v0.1.9`) still needs
-`--force` and is still refused across a schema change. A
+The upgrade-SQL plan of a deploy is the `deploy/sql/<tag>` dirs in
+(running, target] by plain SemVer precedence. A downgrade (`v0.3.1` →
+`v0.3.0`) needs `--force` and is refused across a schema change. A
 `deploy/sql/<version>` dir runs only when the target tag is that version
 or later: a pre-release target sorts below its core release, so
 `v0.3.0-<name>.N` skips `deploy/sql/v0.3.0`. A development target
@@ -314,15 +296,13 @@ target's tree has `deploy/sql/vX.Y.Z`, that dir (read from the target's
 tree) is one more candidate, and its probe decides like every other's.
 
 A suffixed release version `vX.Y.Z-<name>.N` is ordered by SemVer 2.0
-precedence wherever the product compares versions — `deploy.sh`'s
-upgrade/downgrade check and its
-upgrade-SQL plan and the AIHub's unsigned-heartbeat gate: the core
-numerically (with the line-aware rank above),
+precedence wherever `deploy.sh` compares versions — its
+upgrade/downgrade check and its upgrade-SQL plan: the core numerically,
 then a pre-release below its core release, pre-release identifiers one by
 one (numeric ones as numbers and below alphanumeric ones, alphanumeric ones
-in ASCII order, a shorter prefix first). So `v0.2.0-<name>.9` →
-`v0.2.0-<name>.10` → `v0.2.1-<name>.1` are upgrades, `v0.2.0-<name>.2` →
-`v0.2.0-<name>.1` and `v0.2.12` → `v0.2.0-<name>.1` are downgrades, and
+in ASCII order, a shorter prefix first). So `v0.3.0-<name>.9` →
+`v0.3.0-<name>.10` → `v0.3.1-<name>.1` are upgrades, `v0.3.0-<name>.2` →
+`v0.3.0-<name>.1` and `v0.3.12` → `v0.3.0-<name>.1` are downgrades, and
 `deploy.sh`'s SQL plan for (running, target] follows the same order. A
 running version that is not a release tag (`dev`) has nothing to compare:
 `deploy.sh` refuses when it cannot read a release tag from the running
@@ -342,7 +322,7 @@ version nor conflict with it. The previous release (the PR-only and
 contract checks, the generated notes) is the highest `-<name>.N` tag below
 the version on origin, else the public base tag, each at the commit its own
 `ls-remote` reports; resume and `--verify` judge the same shape the same
-way, and the version-line cutover does not apply. The name lives only in
+way. The name lives only in
 that file: the procedure names none. The generated notes of the line's
 first release (whose previous release is the public base tag) list only
 the absorption's descendants (`git log --ancestry-path`): the history
@@ -401,7 +381,7 @@ that belong to the formal main line: it reads no green-batch pins (its notes
 say its test evidence is the dev channel's own release gates), it runs no
 PR-only check (the dev line's first parents are lane merges), and its
 version is `--version`, which must rank above every other dev tag and every
-plain tag of the unified line on origin. Its release object is `--commit`:
+plain release tag on origin. Its release object is `--commit`:
 a clean release worktree detached at that commit, the commit already on a
 branch of origin (a tag push would publish it otherwise); the binary is
 built from `git archive` of the commit. Publishing is public and cannot be
@@ -656,7 +636,7 @@ classes.
 | E. PR-only gate logic | #118 (genuine owner-direct commits: the gate was right; allowlist added later), #340 (index-blind `commits/<sha>/pulls`, fixed earlier by 5c7ab5b3) | left over: a failed GitHub read was reported as "without a merged PR" (`release.sh:254,269`) | a failed lookup is "PR lookup failed ... retryable, not a missing PR" (fail closed, before the claim); a merge commit the list lacks is confirmed through the PR its GitHub merge subject names | `TestW372PROnlyLookupFailureIsRetryableNotAMissingPR`, `TestW372PROnlyConfirmsAMergeCommitThroughItsOwnPR`, `TestW341ReleasePROnlyReliableAssociation` |
 | F. test gate red | #155 (`deploy_sql_test.go:174`, a test bug since fixed), #184 (`TestW167ReportTailEmptyAndNoFallback`), #353 (`TestV5Kill9ChaosMatrix/quarantine_split`) | the gate ran before the claim but exited through `set -e` without a word (`release.sh:507`); the flaky tests are not fixed here | the gate refuses with "nothing built or published, no version claimed (V is still free)" or, on a resume, "V stays claimed and resumable" | `TestW372FailingTestGateConsumesNoVersion`, `TestW372FailingTestGateKeepsAResumedVersionResumable` (renamed by polyforge#154 to the audit-gate shapes below, the release running no test gate any more) |
 | I. the release re-ran the batch's tests (polyforge#154) | — (closed in analysis, before it cost a release) | the release once re-gated the origin head itself: an integrate batch green, main moving on, meant either a second full gate (12 repos, about 64 minutes) or shipping a head nothing had tested as a batch | the release object is the most recent green integrate batch's pinned commits (passed with `--pins`); the batch's own full-gate run is the test evidence, and the script runs no test gate of its own | `TestReleaseScriptReleasesThePinnedCommitBehindTheHead`, `TestW405ReleaseRunsNoTestGate` |
-| G. deploy procedure logic (fixed earlier) | #71 (rollback: the row-count guard read the migration's intended row deletion as loss), #240 #242 (a failed `/pf` probe read as version "directory") | `deploy.sh` post-swap baseline guard; `probe_ctr`'s last-word parse | 75a86952 (`expected_deltas`); 303d5555 and 9a4e9590 | `TestDeployAcceptsDeclaredRowDelta`, `TestDeployRefusesUndeclaredRowLoss`, `TestW243DualLayoutContainerDeploys`, `TestW243OldAihubLayoutPreflight` |
+| G. deploy procedure logic (fixed earlier) | #71 (rollback: the row-count guard read the migration's intended row deletion as loss), #240 #242 (a failed `/pf` probe read as version "directory") | `deploy.sh` post-swap baseline guard; `probe_ctr`'s last-word parse | 75a86952 (`expected_deltas`); 303d5555 and 9a4e9590 | `TestDeployAcceptsDeclaredRowDelta`, `TestDeployRefusesUndeclaredRowLoss`, `TestW243ProbeReadFailureCarriesRawOutput`, `TestW243OldAihubLayoutPreflight` |
 | H. release notes over GitHub's 125000-character body limit | #14 (found in analysis: a suffix line's first release once listed 3243 commits; closed before a release ran into it) | `git log $PREV..HEAD` listed the whole absorbed history on a suffix line's first release, and no length check existed anywhere, so `gh release create` would fail only after the tag was pushed and the image shipped | the suffix line's first release lists only the absorption's descendants (`--ancestry-path`); the generated list is cut to the newest commits within a byte budget (a 「还有 N 个提交」 notice and a compare link on the previous release's commit id); an overlong committed notes file refuses the release before the claim | `TestReleaseScriptSuffixVersion`, `TestReleaseScriptNotesTooLongAreTruncated`, `TestReleaseScriptNotesTooLongResume`, `TestReleaseScriptCommittedNotesTooLongRefused` |
 
 ## Build and test

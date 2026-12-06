@@ -2,8 +2,8 @@
 package test
 
 // Fake-environment tests for .polyforge/deploy.sh and the dev channel
-// (polyforge#286 dev.30, D30-DEPLOYFIX): a running dev build without a
-// release record is accepted only on --running-image; a dev target's core
+// (polyforge#286 dev.30, D30-DEPLOYFIX): a running dev build is recognized
+// by its tag (one without a release record is refused); a dev target's core
 // deploy/sql dir is a probe-judged candidate; a backup is deleted only when
 // --confirm-prune names it (BACKUP_KEEP=all keeps every one); the plan names
 // the AIHub snapshots a v0.3.0-dev.30+ AIHub would remove at its next
@@ -18,8 +18,7 @@ import (
 	"testing"
 )
 
-// devRunID is the running dev.25 container's image ID in these worlds (a
-// real-shaped one: --running-image takes sha256:<64 hex> only).
+// devRunID is the running dev.25 container's image ID in these worlds.
 const devRunID = "sha256:f99f7c4aa535c627149aae7b638471755e45e9d5adc3734feb0ce9eb3665e911"
 
 // setRunningID rewrites the running container's image ID (line 1 of its
@@ -34,18 +33,18 @@ func (d *deployWorld) setRunningID(id string) {
 	wf(d.t, f, id+"\n"+lines[1], 0o644)
 }
 
-// newDevDeployWorld: the server runs v0.3.0-dev.25 deployed by hand - the
-// v0.2.x-style pf layout, image devRunID, no tag, no GitHub release, no
-// GHCR image of it here - and v0.3.0-dev.30 is released (tag, release,
-// GHCR image). With sql, the commit tagged v0.3.0-dev.30 carries
+// newDevDeployWorld: the server runs v0.3.0-dev.25 - image devRunID, its
+// tag fetched, no GitHub release and no GHCR image of it here (the
+// rollback image is the running image, reused) - and v0.3.0-dev.30 is
+// released (tag, release, GHCR image). With sql, the commit tagged v0.3.0-dev.30 carries
 // deploy/sql/v0.3.0 (the core release's dir, no tag of its own), removed
 // from the working tree afterwards; oldShape gives the fixture db the
 // column that dir's upgrade drops (its probe then says "not applied").
 func newDevDeployWorld(t *testing.T, sql, oldShape bool) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v0.3.0-dev.25")
-	d.setRunningLayout("pf")
 	d.setRunningID(devRunID)
+	d.git("tag", "v0.3.0-dev.25")
 	if sql {
 		dir := filepath.Join(d.repo, "deploy", "sql", "v0.3.0")
 		wf(t, filepath.Join(dir, "upgrade.sql"), testUpgradeSQL, 0o644)
@@ -75,7 +74,7 @@ func (d *deployWorld) addProjectsColumn(col string) {
 
 // TestDeployDevRunningWithoutRecordRefused: a running dev-channel build
 // with no tag here is refused - a real deploy and a dry-run alike - naming
-// the way out (--running-image) and nothing is changed.
+// the way out (git fetch --tags, else by hand) and nothing is changed.
 func TestDeployDevRunningWithoutRecordRefused(t *testing.T) {
 	for name, args := range map[string][]string{
 		"real deploy": {"v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30"},
@@ -83,32 +82,31 @@ func TestDeployDevRunningWithoutRecordRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newDevDeployWorld(t, false, false)
+			d.git("tag", "-d", "v0.3.0-dev.25") // a build deployed by hand, never released
 			out, err := d.run("", args...)
-			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") || !strings.Contains(out, "--running-image") || !strings.Contains(out, "v0.3.0-dev.25") {
-				t.Fatalf("want exit 1 + REFUSED naming --running-image, got %v\n%s", err, out)
+			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") || !strings.Contains(out, "git fetch --tags") || !strings.Contains(out, "v0.3.0-dev.25") {
+				t.Fatalf("want exit 1 + REFUSED naming git fetch --tags, got %v\n%s", err, out)
 			}
 			d.assertNothingMutated("v0.3.0-dev.25")
 		})
 	}
 }
 
-// TestDeployDevRunningImageConfirmed: --running-image naming the running
-// container's image lets the dev.25 -> dev.30 upgrade through (SemVer
-// pre-release order: an upgrade, no --force): the rollback image is the
-// running image, reused (nothing built), and the deploy ends on dev.30.
-func TestDeployDevRunningImageConfirmed(t *testing.T) {
+// TestDeployDevRunningTaggedUpgrades: a running dev build whose tag is
+// here upgrades dev.25 -> dev.30 (SemVer pre-release order: an upgrade, no
+// --force): the rollback image is the running image, reused (nothing
+// built), and the deploy ends on dev.30.
+func TestDeployDevRunningTaggedUpgrades(t *testing.T) {
 	d := newDevDeployWorld(t, false, false)
-	out, err := d.run("", "v0.3.0-dev.30", "--dry-run", "--running-image", devRunID)
+	out, err := d.run("", "v0.3.0-dev.30", "--dry-run")
 	if err != nil {
 		t.Fatalf("dry-run failed: %v\n%s", err, out)
 	}
-	for _, want := range []string{"as --running-image confirms", "accepted on --running-image", "upgrade SQL: none"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("dry-run lacks %q:\n%s", want, out)
-		}
+	if !strings.Contains(out, "upgrade SQL: none") {
+		t.Errorf("dry-run lacks the SQL plan:\n%s", out)
 	}
 	d.assertNothingMutated("v0.3.0-dev.25")
-	out, err = d.run("", "v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30", "--running-image", devRunID)
+	out, err = d.run("", "v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30")
 	if err != nil {
 		t.Fatalf("deploy failed: %v\n%s", err, out)
 	}
@@ -123,49 +121,34 @@ func TestDeployDevRunningImageConfirmed(t *testing.T) {
 	}
 }
 
-// TestDeployDevRunningImageRefusals: a --running-image that is not the
-// running image refuses; it never launders another suffix (a foreign
-// line stays foreign); a malformed one is a usage error; --preflight takes
-// none.
-func TestDeployDevRunningImageRefusals(t *testing.T) {
-	t.Run("another image", func(t *testing.T) {
-		d := newDevDeployWorld(t, false, false)
-		other := "sha256:" + strings.Repeat("e", 64)
-		out, err := d.run("", "v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30", "--running-image", other)
-		if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: --running-image is "+other) || !strings.Contains(out, devRunID) {
-			t.Fatalf("want exit 1 naming both images, got %v\n%s", err, out)
-		}
-		d.assertNothingMutated("v0.3.0-dev.25")
-	})
+// TestDeployDevForeignLineAndRetiredFlag: a foreign line stays foreign, and
+// the retired --running-image is an unknown flag (exit 2, nothing read).
+func TestDeployDevForeignLineAndRetiredFlag(t *testing.T) {
 	t.Run("a foreign line stays foreign", func(t *testing.T) {
 		d := newDeployWorld(t, "v0.3.0-gmi.1")
 		d.setRunningID(devRunID)
 		d.release("v0.3.0-dev.30", true, digNew, digNew)
-		out, err := d.run("", "v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30", "--running-image", devRunID)
+		out, err := d.run("", "v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30")
 		if exitCode(err) != 1 || !strings.Contains(out, "foreign version line") || !strings.Contains(out, "by hand") {
 			t.Fatalf("want the foreign-line refusal, got %v\n%s", err, out)
 		}
 		d.assertNothingMutated("v0.3.0-gmi.1")
 	})
-	t.Run("malformed", func(t *testing.T) {
+	t.Run("--running-image is unknown", func(t *testing.T) {
 		d := newDevDeployWorld(t, false, false)
-		out, err := d.run("", "v0.3.0-dev.30", "--dry-run", "--running-image", "f99f7c4a")
-		if exitCode(err) != 2 || !strings.Contains(out, "sha256:<64 hex>") {
-			t.Fatalf("want exit 2, got %v\n%s", err, out)
+		out, err := d.run("", "v0.3.0-dev.30", "--dry-run", "--running-image", devRunID)
+		if exitCode(err) != 2 || !strings.Contains(out, "unknown flag --running-image") {
+			t.Fatalf("want exit 2 naming the unknown flag, got %v\n%s", err, out)
 		}
-	})
-	t.Run("preflight takes none", func(t *testing.T) {
-		d := newDevDeployWorld(t, false, false)
-		out, err := d.run("", "--preflight", "--running-image", devRunID)
-		if exitCode(err) != 2 {
-			t.Fatalf("want exit 2, got %v\n%s", err, out)
+		if d.logOf("log-ssh") != "" {
+			t.Errorf("a usage error reached the server:\n%s", d.logOf("log-ssh"))
 		}
 	})
 }
 
 // TestDeployDevReleaseRecordIsTheTag: a dev version released by release.sh
 // --channel dev carries its tag (and its release), so it is recognized
-// like any release with no --running-image; a dev downgrade still needs
+// like any release; a dev downgrade still needs
 // --force.
 func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	d := newDeployWorld(t, "v0.3.0-dev.30")
@@ -192,14 +175,14 @@ func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 func TestDeployDevCoreSQLIsAProbedCandidate(t *testing.T) {
 	t.Run("dry-run names it", func(t *testing.T) {
 		d := newDevDeployWorld(t, true, false)
-		out, err := d.run("", "v0.3.0-dev.30", "--dry-run", "--running-image", devRunID)
+		out, err := d.run("", "v0.3.0-dev.30", "--dry-run")
 		if err != nil || !strings.Contains(out, "upgrade SQL candidates (dry-run - the probes run at deploy time): v0.3.0") {
 			t.Fatalf("dry-run must name v0.3.0 as a candidate: %v\n%s", err, out)
 		}
 	})
 	t.Run("applied: skipped", func(t *testing.T) {
 		d := newDevDeployWorld(t, true, false)
-		out, err := d.run("", "v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30", "--running-image", devRunID)
+		out, err := d.run("", "v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30")
 		if err != nil {
 			t.Fatalf("deploy failed: %v\n%s", err, out)
 		}
@@ -209,7 +192,7 @@ func TestDeployDevCoreSQLIsAProbedCandidate(t *testing.T) {
 	})
 	t.Run("not applied: run in the window", func(t *testing.T) {
 		d := newDevDeployWorld(t, true, true)
-		out, err := d.run("", "v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30", "--running-image", devRunID)
+		out, err := d.run("", "v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30")
 		if err != nil {
 			t.Fatalf("deploy failed: %v\n%s", err, out)
 		}
@@ -333,7 +316,7 @@ func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 	t.Run("default keep", func(t *testing.T) {
 		d := newDevDeployWorld(t, false, false)
 		dir := seed(d)
-		out, err := d.run("", "v0.3.0-dev.30", "--dry-run", "--running-image", devRunID)
+		out, err := d.run("", "v0.3.0-dev.30", "--dry-run")
 		if err != nil {
 			t.Fatalf("dry-run failed: %v\n%s", err, out)
 		}
@@ -350,7 +333,7 @@ func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 		seed(d)
 		cf := filepath.Join(d.w, "srv", "compose", "docker-compose.yml")
 		wf(t, cf, strings.Replace(d.composeText(), "    ports:\n", "    command: [\"--backup-keep\", \"5\"]\n    ports:\n", 1), 0o644)
-		out, err := d.run("", "v0.3.0-dev.30", "--dry-run", "--running-image", devRunID)
+		out, err := d.run("", "v0.3.0-dev.30", "--dry-run")
 		if err != nil {
 			t.Fatalf("dry-run failed: %v\n%s", err, out)
 		}
@@ -359,9 +342,11 @@ func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 		}
 	})
 	t.Run("an older target names none", func(t *testing.T) {
-		d := newReadyWorld(t)
+		d := newDeployWorld(t, "v0.3.0-dev.25")
+		d.git("tag", "v0.3.0-dev.25")
+		d.release("v0.3.0-dev.29", true, digNew, digNew)
 		seed(d)
-		out, err := d.run("", "v2.3.0", "--dry-run")
+		out, err := d.run("", "v0.3.0-dev.29", "--dry-run")
 		if err != nil {
 			t.Fatalf("dry-run failed: %v\n%s", err, out)
 		}
@@ -399,14 +384,14 @@ func TestDevThirtyFullFlowBothShapes(t *testing.T) {
 	for _, s := range []shape{{"public", "polyforge-public/aihub", true}, {"gmi", "polyforge/aihub", false}} {
 		t.Run(s.name, func(t *testing.T) {
 			d := newDeployWorld(t, "v0.3.0-dev.25")
-			d.setRunningLayout("pf")
 			d.setRunningID(devRunID)
+			d.git("tag", "v0.3.0-dev.25")
 			d.env = append(d.env, "IMAGE_REPO="+s.imageRepo)
 			cf := filepath.Join(d.w, "srv", "compose", "docker-compose.yml")
 			wf(t, cf, strings.Replace(d.composeText(), "image: polyforge/aihub:v0.3.0-dev.25", "image: "+s.imageRepo+":v0.3.0-dev.25", 1), 0o644)
 			// the hand deploy left the rollback tag on the server: the running image
 			key := strings.NewReplacer("/", "_", ":", "_").Replace(s.imageRepo + ":v0.3.0-dev.25")
-			wf(t, filepath.Join(d.w, "dk-server", "img", key), devRunID+"\nv0.3.0-dev.25\n\npf\n", 0o644)
+			wf(t, filepath.Join(d.w, "dk-server", "img", key), devRunID+"\nv0.3.0-dev.25\n\naihub\n", 0o644)
 			// what release.sh published, as the deployer fetches it
 			for _, f := range []string{"aihub-image.digest", "SHA256SUMS"} {
 				b, err := os.ReadFile(filepath.Join(produced, f))
@@ -425,11 +410,11 @@ func TestDevThirtyFullFlowBothShapes(t *testing.T) {
 					"aihub-backup-v0.3.0-dev.23-986fdf0b-20261202T081345Z", "aihub-backup-v0.3.0-dev.23-986fdf0b-20261202T082142Z")
 				extra = []string{"--confirm-prune", "aihub-backup-v0.2.4-20261125T044510Z"}
 			}
-			out, err := d.run("", devVer, "--dry-run", "--running-image", devRunID)
+			out, err := d.run("", devVer, "--dry-run")
 			if err != nil {
 				t.Fatalf("deploy dry-run failed: %v\n%s", err, out)
 			}
-			for _, want := range []string{"digest " + relFakeDigest + " verified", "accepted on --running-image", "upgrade SQL: none",
+			for _, want := range []string{"digest " + relFakeDigest + " verified", "upgrade SQL: none",
 				"rollback image " + s.imageRepo + ":v0.3.0-dev.25", "dry-run: steps 0-1 ran read-only"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("deploy dry-run lacks %q:\n%s", want, out)
@@ -438,7 +423,7 @@ func TestDevThirtyFullFlowBothShapes(t *testing.T) {
 			if s.prune && !strings.Contains(out, "--confirm-prune aihub-backup-v0.2.4-20261125T044510Z") {
 				t.Errorf("the dry-run must name the kit backup it would delete:\n%s", out)
 			}
-			out, err = d.run("", append([]string{devVer, "--confirm", devVer, "--running-image", devRunID}, extra...)...)
+			out, err = d.run("", append([]string{devVer, "--confirm", devVer}, extra...)...)
 			if err != nil {
 				t.Fatalf("deploy failed: %v\n%s", err, out)
 			}
