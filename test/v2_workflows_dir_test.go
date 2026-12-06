@@ -107,12 +107,17 @@ func setMicroMaxRewinds(t testing.TB, dir string, n int) {
 // reviewStepCandidates is the step-level candidate list a test-local copy
 // gives micro's review (reviewStepListWorkflowsDir): the model-precedence
 // scenarios pin "a bundle step list outranks the project default", and no
-// shipped micro or develop agent step declares a list of its own (micro's
-// review names its lane's mid tier instead, a placeholder tier that never
-// outranks the project default). Its names are no placeholders (a
+// shipped micro or develop agent step declares a list of its own. Its
+// names are no placeholders (a
 // `<harness>:example-…` step list is undeclared), so the
 // list really governs.
 const reviewStepCandidates = "[pi:lane-step/model-a, pi:lane-step/model-b]"
+
+// laneDefaultCandidates is the defaults.model_candidates the same copy
+// gives micro: the bundle-defaults level of the model-precedence
+// scenarios (the shipped lanes dropped their placeholder defaults,
+// polyforge#316). It is the list micro shipped before.
+const laneDefaultCandidates = "[pi:example-gateway/model-a, pi:example-claude/claude-opus-5, pi:example-openai/gpt-x]"
 
 // reviewStepListWorkflowsDir is strippedWorkflowsDir of the shipped tree
 // whose micro review declares reviewStepCandidates.
@@ -124,12 +129,19 @@ func reviewStepListWorkflowsDir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the review step gains its own list (the shipped lanes name no models, polyforge#316)
+	// the review step gains its own list and the lane its defaults (the
+	// shipped lanes name no models, polyforge#316)
 	const at = "  - id: review\n    gate: true\n    on_fail: { target: fix }\n"
 	out := strings.Replace(string(raw), at, at+"    model_candidates: "+reviewStepCandidates+"\n", 1)
 	if out == string(raw) {
 		t.Fatal("micro review block not found for the step-list copy")
 	}
+	const rewinds = "max_rewinds: 3\n"
+	withDefaults := strings.Replace(out, rewinds, rewinds+"defaults:\n  model_candidates: "+laneDefaultCandidates+"\n", 1)
+	if withDefaults == out {
+		t.Fatal("micro max_rewinds line not found for the defaults copy")
+	}
+	out = withDefaults
 	if err := os.WriteFile(p, []byte(out), 0o644); err != nil {
 		t.Fatal(err)
 	}

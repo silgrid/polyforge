@@ -1,18 +1,15 @@
 // carries: internal/polyforge/workspace/compose.go
 package test
 
-// w286_host_catalog_dispatch_test.go (polyforge#286, option A): a real
-// daemon dispatches a lane step that names a tier on the Host
-// [step_tiers] catalog's row of that tier when the workspace configures
-// no list of its own — the vehicle lane's (micro) fix and review name
-// the `mid` tier, whose lane list is a placeholder — and a hand edit of
-// the Host catalog applied by `pf config reload` governs the next
-// dispatch of the same work item: no restart, no re-claim. The task lane
-// takes the same default-chain tail: with no task list and no project
-// default a `pf task spawn` runs on the catalog's `default` row, and a
-// reload governs the next spawn. The real pf/aihub/fakepi binaries, the
-// fakepi journal and `pf task show` are the only surfaces read; the
-// models are this fixture's markers.
+// w286_host_catalog_dispatch_test.go (polyforge#286, option A; since
+// polyforge#316 the host default chain): a real daemon dispatches a lane
+// step with no list of its own — the vehicle lane's (micro) fix and
+// review — on the host default chain ([step_tiers] default) when the
+// workspace configures none, and a hand edit of that row applied by the
+// engine's reload governs the next dispatch of the same work item: no
+// restart, no re-claim. A row other than default is never read. The real
+// pf/aihub/fakepi binaries and the fakepi journal are the only surfaces
+// read; the models are this fixture's markers.
 
 import (
 	"bytes"
@@ -25,8 +22,9 @@ func TestW286HostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	rig := w33RigAt(t, inst, ws)
-	// no .polyforge.yaml: only the Host catalog and the lane remain
-	if err := os.WriteFile(rig.cfg, append(w22Read(t, rig.cfg), "\n[step_tiers]\nmid = [\"pi:w286-mid-a\"]\n"...), 0o600); err != nil {
+	// no .polyforge.yaml: only the host default chain and the lane remain;
+	// an older release's other row is never read
+	if err := os.WriteFile(rig.cfg, append(w22Read(t, rig.cfg), "\n[step_tiers]\ndefault = [\"pi:w286-default-a\"]\nmid = [\"pi:w286-mid-a\"]\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d := rig.daemon(t)
@@ -43,12 +41,12 @@ func TestW286HostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	w113WaitCapsule(t, capDir, 90*time.Second)
 
 	models := w33WaitModels(t, capDir, 1, 60*time.Second)
-	if models[0] != "w286-mid-a" {
-		t.Fatalf("fix's first dispatch ran on %q, want w286-mid-a (the Host catalog's mid row; the lane's mid list is a placeholder)", models[0])
+	if models[0] != "w286-default-a" {
+		t.Fatalf("fix's first dispatch ran on %q, want w286-default-a (the host default chain; the mid row is never read)", models[0])
 	}
 	// the Host hand edit lands while fix's first dispatch is in flight
 	raw := w22Read(t, rig.cfg)
-	edited := bytes.Replace(raw, []byte(`mid = ["pi:w286-mid-a"]`), []byte(`mid = ["pi:w286-mid-b"]`), 1)
+	edited := bytes.Replace(raw, []byte(`default = ["pi:w286-default-a"]`), []byte(`default = ["pi:w286-default-b"]`), 1)
 	if bytes.Equal(raw, edited) {
 		t.Fatal("the catalog row to edit is missing from the fixture's cli.toml")
 	}
@@ -60,6 +58,6 @@ func TestW286HostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 
 	w113WaitCompleted(t, capDir, 180*time.Second)
 	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
-	// the retry and review recompose from the reloaded catalog
-	w33WantModels(t, capDir, []string{"w286-mid-a", "w286-mid-b", "w286-mid-b"})
+	// the retry and review recompose from the reloaded chain
+	w33WantModels(t, capDir, []string{"w286-default-a", "w286-default-b", "w286-default-b"})
 }
