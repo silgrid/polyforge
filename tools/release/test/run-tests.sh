@@ -569,8 +569,12 @@ ok 'images（dry-run）：FROM B（L4）的 OCI 布局（按 digest），无种�
      $1 != *"build-context bundle="* && $1 != *PF_ARTIFACT_* && $1 == *"--build-arg PF_IMAGE_VERSION=0.3.0-dev.26 --build-arg PF_BASE_LEVEL=4"* &&
      $1 == *"env TMPDIR=/w/tmp bash /w/source/apps/workstation/kiri/base/test-in-image.sh polyforge-workstation-kiri:286-dev26-amd64 --host >"* && $1 != *"--key-id"* &&
      $1 != *PF_CHANNEL_KEY_ID* && $1 == *"polyforge-base-0.3.0-dev.26-amd64.tar.zst"* && $1 == *"docker buildx rm pf286-dev26-builder"* ]]' _ "$IM"
-ok 'images（dry-run，MACSPLIT）：arm64 也导出为频道文件（export-base：docker image save 按 ID + zstd，Node 解压核对）→ W/host 的 arm64 tar.zst 与描述' bash -c '
-  [[ $1 == *"export-base.mjs "*" 0.3.0-dev.26 /w/host-arm64) > /l/images-export-arm64.log"* && $1 == *"polyforge-base-0.3.0-dev.26-arm64.tar.zst"* &&
+ok 'images（dry-run）：存档由 BuildKit 在同一次构建里导出（载入 + type=docker,dest=W/image-<arch>/image.tar，层不压缩），不用 docker save（Kiri 的不带 index.json）' bash -c '
+  [[ $1 == *"--platform linux/amd64 --provenance=false --progress plain --output type=docker --output type=docker"*"dest=/w/image-amd64/image.tar"*"compression=uncompressed"*"force-compression=true"* &&
+     $1 == *"--platform linux/arm64 --provenance=false --progress plain --output type=docker --output type=docker"*"dest=/w/image-arm64/image.tar"*"compression=uncompressed"*"force-compression=true"* &&
+     $1 != *"--load"* && $1 != *"docker save"* && $1 == *"rm -f /w/image-amd64/image.tar /w/image-arm64/image.tar"* ]]' _ "$IM"
+ok 'images（dry-run，MACSPLIT）：arm64 也导出为频道文件（export-base：BuildKit 的存档核对镜像 ID + zstd，Node 解压核对）→ W/host 的 arm64 tar.zst 与描述' bash -c '
+  [[ $1 == *"export-base.mjs "*" 0.3.0-dev.26 /w/image-arm64/image.tar /w/host-arm64) > /l/images-export-arm64.log"* && $1 == *"polyforge-base-0.3.0-dev.26-arm64.tar.zst"* &&
      $1 == *"polyforge-base-0.3.0-dev.26-arm64.json"* && $1 == *manifestDigest* ]]' _ "$IM"
 IN=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/installer.sh" 2>&1)
 ok 'installer（dry-run）：package-installer.sh --base --caddy --caddy-source --channel' bash -c '

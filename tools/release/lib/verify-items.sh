@@ -65,7 +65,7 @@ WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts' 'apps/workstation/se
 WS_KIRI_BUNDLE_TESTS=('apps/workstation/kiri/*.test.mjs' 'apps/workstation/bundle/*.test.mjs')
 WS_BOOT_TESTS=('apps/workstation/boot/*.test.mjs')   # boot/*.test.mjs and boot/test/vectors/*.test.mjs
 WS_LAUNCHER_TESTS=('apps/workstation/launcher/test/*.test.mjs')
-WS_LAUNCHER_READS=(apps/workstation/kiri/engine-gate.mjs apps/workstation/bundle/station-src.ts)
+WS_LAUNCHER_READS=(apps/workstation/kiri/engine-gate.mjs apps/workstation/bundle/station-src.ts apps/workstation/test-host.mjs)
 WS_CHANNEL_TESTS=(apps/workstation/channel/envelope.test.mjs apps/workstation/channel/test/run-tests.sh)
 WS_MIGRATE_TESTS=('apps/workstation/migrate-v02/test/*.test.mjs')
 WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}"
@@ -150,8 +150,8 @@ verify_item() {
     boot-test) inputs 'apps/workstation/boot/*' 'apps/workstation/channel/*' 'apps/workstation/launcher/*' "${GATE_STATION[@]}" \
         --not "${WS_LAUNCHER_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
       sub boot-test "$apps" bash -c 'node --test workstation/boot/*.test.mjs workstation/boot/test/vectors/*.test.mjs' ;;
-    # the launcher's tests also start the image's engine gate (hub-run) and put the bundle's station placeholder in a
-    # fake release (fixtures)
+    # the launcher's tests also start the image's engine gate (hub-run), put the bundle's station placeholder in a
+    # fake release (fixtures) and keep the machine's own host out (test-host.mjs)
     launcher-test) inputs 'apps/workstation/launcher/*' 'apps/workstation/boot/*' 'apps/workstation/channel/*' \
         "${WS_LAUNCHER_READS[@]}" "${GATE_STATION[@]}" \
         --not "${WS_BOOT_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { asideName, checkStore, checkTimeout, deleteHub, hubCheckMs, issueIdentity, keyProbe, keyVerdict, listQuarantine, pfEnv,
   purgeQuarantine, releasePf, restoreSnapshot, resumeRestore, rollbackHub, settleQuarantine, sweepTrash } from '../hub.mjs';
-import { directory, fixtureAihub, fixturePf, skipHub } from './fixtures.mjs';
+import { directory, fixtureAihub, fixturePf } from './fixtures.mjs';
 import { commands, hubRun } from './hub-run.mjs';
 
 // dev.30's rules for a quarantine name (launcher/hub.mjs of v0.3.0-dev.30): the restore journal's aside charset and
@@ -291,7 +291,7 @@ const owner = { PF_STATION_AIHUB_DEFAULT: 'on', PF_STATION_OWNER_LOGIN: 'alice',
 const snapshotSteps = (name, schema = ['v0.3.0']) => [['aihub.db', 'snapshot store\n'], ['schema.json', JSON.stringify({ versions: schema })],
   ['user', 'usr_fixture1\n'], ['manifest.json', JSON.stringify({ schema })]].map(([file, value]) => ({ do: 'write', path: `aihub/snapshots/${name}/${file}`, value }));
 
-test('aihub restore: the snapshot comes back under an enabled hub, the store moves aside, a newer snapshot changes nothing', { skip: skipHub }, async t => {
+test('aihub restore: the snapshot comes back under an enabled hub, the store moves aside, a newer snapshot changes nothing', async t => {
   const newer = '20261203T000000Z-enable-0.3.0-dev.9';
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, ...snapshotSteps(snapshot), ...snapshotSteps(newer, ['v0.3.0', 'v0.9.0']),
@@ -315,7 +315,7 @@ test('aihub restore: the snapshot comes back under an enabled hub, the store mov
 });
 
 test('aihub delete: busy refused; the data into quarantine, an empty store for the same admin, the switch kept; purge clears it',
-  { skip: skipHub }, async t => {
+  async t => {
     const run = await hubRun(t, { env: owner, plan: [
       { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, ...snapshotSteps(snapshot),
       { do: 'write', path: 'fixture.json', value: '{"work":{"pending":1,"running":0}}' }, { do: 'cli', args: ['aihub', 'delete'] },
@@ -355,7 +355,7 @@ test('aihub delete: busy refused; the data into quarantine, an empty store for t
 
 // The data moved is the delete done: a start or init that fails afterwards leaves the hub failed with its reason, and the
 // answer is still the delete's (its aside; the page marks it seen and shows the failure in the status).
-test('a delete whose init fails afterwards answers the delete with its aside and the hub failed; a start recovers', { skip: skipHub }, async t => {
+test('a delete whose init fails afterwards answers the delete with its aside and the hub failed; a start recovers', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, { do: 'write', path: 'fixture.json', value: '{"init":"fail"}' },
     { do: 'cli', args: ['aihub', 'delete'] }, { do: 'write', path: 'fixture.json', value: '{}' },
@@ -373,7 +373,7 @@ test('a delete whose init fails afterwards answers the delete with its aside and
 // Review J1/J2: a delete that cannot finish its renames — at the next start (a `.partial` whose rename fails), or in
 // the action itself (a read-only quarantine) — holds the hub stopped with aihub-delete-unfinished instead of starting
 // it on whatever is left (or showing 启动中 for ever); a start after the cause is gone finishes the delete.
-test('a delete that cannot finish holds the hub with aihub-delete-unfinished until a start finishes it', { skip: skipHub }, async t => {
+test('a delete that cannot finish holds the hub with aihub-delete-unfinished until a start finishes it', async t => {
   const partial = '20261205T010203Z-deleted.partial';
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, { do: 'stop' },
@@ -395,7 +395,7 @@ test('a delete that cannot finish holds the hub with aihub-delete-unfinished unt
   assert.equal(commands(run).filter(item => item.startsWith('serve')).length, 2);
 });
 
-test('aihub purge removes the named quarantine entries for good and frees their space', { skip: skipHub }, async t => {
+test('aihub purge removes the named quarantine entries for good and frees their space', async t => {
   // Three long names: one request line past dev.30's 512-byte bound of the control socket.
   const names = ['20261201T000000Z-before-a', '20261202T000000Z-deleted', '20261203T000000Z-0.3.0-dev.2-to-0.3.0-dev.3']
     .map(name => `${name}${'x'.repeat(150)}`);
@@ -413,7 +413,7 @@ test('aihub purge removes the named quarantine entries for good and frees their 
   assert.match(run.diagnostics, /launcher aihub-purged/);
 });
 
-test('a hub that did not exit cleanly is checked before its next start; a damaged store is held until a restore', { skip: skipHub }, async t => {
+test('a hub that did not exit cleanly is checked before its next start; a damaged store is held until a restore', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, { do: 'read', path: 'aihub/running.json' }, ...snapshotSteps(snapshot),
     { do: 'cli', args: ['aihub', 'stop'] }, { do: 'read', path: 'aihub/running.json' }, { do: 'cli', args: ['aihub', 'start'] },
@@ -436,7 +436,7 @@ test('a hub that did not exit cleanly is checked before its next start; a damage
   assert.match(run.diagnostics, /launcher aihub-check-ok[\s\S]*launcher aihub-integrity-failed/);
 });
 
-test('a key the hub refuses (401) is reissued for the same administrator and bound again; never while the Cell drains', { skip: skipHub }, async t => {
+test('a key the hub refuses (401) is reissued for the same administrator and bound again; never while the Cell drains', async t => {
   const garbage = 'server = "http://localhost:8420"\nuser_id = "usr_fixture1"\napi_key = "not-the-key"\n';
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, { do: 'stop' },
