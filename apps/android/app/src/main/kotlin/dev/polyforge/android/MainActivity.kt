@@ -22,7 +22,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -53,7 +52,8 @@ import java.io.File
 
 /**
  * The shell (plan §2.2, S5/S6/S9): native Compose screens (hosts, adding, settings, licenses) over one WebView that shows
- * the active host's page. Every host switch logs the device in again first (cookies ignore ports, §2.6). Tailnet hosts
+ * the active host's page. A host switch logs the device in first unless the host's own login of this run is still in the
+ * WebView (DeviceAuth.holds: B21, a port's own cookie, #307; a 401 meanwhile is the page's reauth). Tailnet hosts
  * go through the embedded Tailscale node in the 「内置」 mode (EmbeddedTs): the node must be Running (login, device
  * approval handled here) before a page or a device login goes out. AND4: the page is never reloaded to reconnect; the
  * ConnectionWatch (Reconnect.kt) decides from debounced network callbacks, node restarts and main-frame failures whether
@@ -69,8 +69,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     internal val app get() = application as PolyforgeApp
     internal val m = UiModel()
     internal var shell: WebShell? = null
-    /** The host whose device login wrote the WebView's session cookie last (one cookie per IP, §2.6). */
-    internal var cookieHost: String? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     internal var webViewVersion = "?"
     private var exitHintAt = 0L
@@ -309,7 +307,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     // ---------------------------------------------------------------- opening hosts
 
-    /** Opens `host`: a device login (always, unless its page is the one loaded with its own cookie), then its page. */
+    /** Opens `host`: a device login (unless its own login is still in the WebView, DeviceAuth.holds), then its page. */
     override fun open(host: Host) {
         val s = shell ?: return
         m.notice = null
@@ -317,18 +315,20 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         m.webHost = host; m.webError = null; m.webBanner = null
         m.screen = Screen.Web
         // Its page is there or still loading (back from the host list): nothing to redo.
-        if (s.hostId == host.id && cookieHost == host.id && (pageLoad.outcome == PageLoad.Outcome.Ready || pageLoad.outcome == PageLoad.Outcome.Loading)) return
+        val held = app.auth.holds(host)
+        if (s.hostId == host.id && held && (pageLoad.outcome == PageLoad.Outcome.Ready || pageLoad.outcome == PageLoad.Outcome.Loading)) return
         m.webGate = null
         val carried = EmbeddedTs.carries(host.origin)
-        beginLoad(listOfNotNull(PageLoad.Step.TAILNET.takeIf { carried }, PageLoad.Step.LOGIN, PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
+        beginLoad(listOfNotNull(PageLoad.Step.TAILNET.takeIf { carried }, PageLoad.Step.LOGIN.takeIf { !held }, PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
         lifecycleScope.launch {
             if (carried) {
                 val g = EmbeddedTs.awaitReady(host.origin)
                 if (g != Tailnet.Gate.Ready) { needsTs(g) { open(host) }; return@launch }
-                pageLoad.step(PageLoad.Step.LOGIN)
+                if (!held) pageLoad.step(PageLoad.Step.LOGIN)
             }
+            if (held) { Log.i(TAG, "open: the host's own login is still in the WebView"); show(host); return@launch }
             when (val o = loginRetrying(host.id) { pageLoad.note("主机正在重新连接，稍后自动重试…") }) {
-                is DeviceAuth.Outcome.Ok -> { cookieHost = host.id; show(o.host) }
+                is DeviceAuth.Outcome.Ok -> show(o.host)
                 is DeviceAuth.Outcome.Revoked -> revoked(o.host, o.message)
                 is DeviceAuth.Outcome.Failed -> showError(failureText(host.origin, o.failure))
             }
@@ -428,7 +428,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         m.webGate = null; m.webError = null
         run(watch.reset())
         unavailable.reset(); barFrom503 = false; bar()
-        cookieHost = null; open(app.hosts.get(h.id) ?: h)
+        app.auth.forget(h.id); open(app.hosts.get(h.id) ?: h)
     }
 
     // ---------------------------------------------------------------- connection watch (AND4)
@@ -559,7 +559,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         EmbeddedTs.logout { err ->
             m.tsBusy = false
             m.notice = if (err == null) "已退出 Tailscale 登录。" else "退出登录时连不上 Tailscale（$err），本机登录信息已保留，请稍后再试。"
-            cookieHost = null
+            app.auth.forgetAll()
             refreshTs()
         }
     }
@@ -568,7 +568,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         if (mode == app.settings.tsMode) return
         app.settings.tsMode = mode
         Log.i(TAG, "tailscale mode: ${mode.key}")
-        cookieHost = null // the next open logs in again through the new path
+        app.auth.forgetAll() // the next open logs in again through the new path
         if (mode == AppSettings.TsMode.PHONE_APP) EmbeddedTs.stop { refreshTs() }
         else { if (m.hosts.any { Origins.isTailnet(it.origin) }) EmbeddedTs.start(); refreshTs() }
     }
@@ -601,7 +601,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         if (u.isNotEmpty() && Origins.origin(u) == null) { m.notice = "控制服务器地址无效。"; return }
         if (u == app.settings.tsControl) return
         EmbeddedTs.changeControl(u)
-        cookieHost = null
+        app.auth.forgetAll()
         refreshTs()
     }
 
@@ -627,7 +627,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private fun revoked(host: Host, message: String) {
         Log.i(TAG, "device revoked by ${host.origin}")
         if (shell?.hostId == host.id) shell?.unload()
-        if (cookieHost == host.id) cookieHost = null
         refreshHosts()
         pageLoad.cancel(); m.loading = null; m.webError = null
         m.screen = Screen.Hosts
@@ -640,7 +639,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         val id = shell?.hostId ?: return reply(false)
         lifecycleScope.launch {
             when (val o = loginRetrying(id) { barFrom503 = true; bar() }.also { barFrom503 = false; bar() }) {
-                is DeviceAuth.Outcome.Ok -> { cookieHost = id; Log.i(TAG, "reauth ok"); reply(true) }
+                is DeviceAuth.Outcome.Ok -> { Log.i(TAG, "reauth ok"); reply(true) }
                 is DeviceAuth.Outcome.Revoked -> { Log.i(TAG, "reauth: revoked"); reply(false); revoked(o.host, o.message) }
                 is DeviceAuth.Outcome.Failed -> {
                     Log.i(TAG, "reauth failed: ${o.failure.javaClass.simpleName}")
@@ -711,34 +710,40 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     }
 
     override fun switchHost(id: String, reply: (JSONObject) -> Unit) {
-        when (val p = HostSwitch.plan(id, app.hosts.all(), shell?.hostId)) {
+        when (val p = HostSwitch.plan(id, app.hosts.all(), shell?.hostId, app.auth::holds)) {
             HostSwitch.Plan.Current -> reply(HostSwitch.ok())
             is HostSwitch.Plan.Refuse -> reply(p.json())
-            is HostSwitch.Plan.Login -> lifecycleScope.launch {
-                val host = p.host
-                Log.i(TAG, "page asked to switch hosts")
-                if (EmbeddedTs.carries(host.origin)) {
-                    val g = EmbeddedTs.awaitReady(null)
-                    if (g != Tailnet.Gate.Ready) { reply(HostSwitch.failure("tailscale", Tailnet.gateText(g))); return@launch }
-                }
-                // The device login first: only a host that let this phone in replaces the page.
-                when (val o = loginRetrying(host.id) {}) {
-                    is DeviceAuth.Outcome.Ok -> {
-                        reply(HostSwitch.ok())
-                        cookieHost = host.id
-                        m.webHost = o.host; m.webError = null; m.webBanner = null; m.webGate = null
-                        beginLoad(listOf(PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
-                        show(o.host)
-                    }
-                    is DeviceAuth.Outcome.Revoked -> { refreshHosts(); reply(HostSwitch.failure("revoked", o.message)) }
-                    is DeviceAuth.Outcome.Failed -> {
-                        val why = failureText(host.origin, o.failure)
-                        // What the login met is the host list's newest look at that host too.
-                        m.status = m.status + (host.id to if (o.failure is HostApi.Failure.Refused) HostStatus.Refused(why) else HostStatus.Offline(why))
-                        reply(HostSwitch.failure(HostSwitch.code(o.failure), why))
-                    }
+            is HostSwitch.Plan.Show -> switchTo(p.host, login = false, reply)
+            is HostSwitch.Plan.Login -> switchTo(p.host, login = true, reply)
+        }
+    }
+
+    /**
+     * switchHost to `host`: its node path, then (`login`) the device login first, since only a host that let this phone
+     * in replaces the page; without `login` its own login is still in the WebView (DeviceAuth.holds, B21).
+     */
+    private fun switchTo(host: Host, login: Boolean, reply: (JSONObject) -> Unit) {
+        lifecycleScope.launch {
+            Log.i(TAG, "page asked to switch hosts" + if (login) "" else "; its own login is still in the WebView")
+            if (EmbeddedTs.carries(host.origin)) {
+                val g = EmbeddedTs.awaitReady(null)
+                if (g != Tailnet.Gate.Ready) { reply(HostSwitch.failure("tailscale", Tailnet.gateText(g))); return@launch }
+            }
+            val shown = if (!login) host else when (val o = loginRetrying(host.id) {}) {
+                is DeviceAuth.Outcome.Ok -> o.host
+                is DeviceAuth.Outcome.Revoked -> { refreshHosts(); reply(HostSwitch.failure("revoked", o.message)); return@launch }
+                is DeviceAuth.Outcome.Failed -> {
+                    val why = failureText(host.origin, o.failure)
+                    // What the login met is the host list's newest look at that host too.
+                    m.status = m.status + (host.id to if (o.failure is HostApi.Failure.Refused) HostStatus.Refused(why) else HostStatus.Offline(why))
+                    reply(HostSwitch.failure(HostSwitch.code(o.failure), why))
+                    return@launch
                 }
             }
+            reply(HostSwitch.ok())
+            m.webHost = shown; m.webError = null; m.webBanner = null; m.webGate = null
+            beginLoad(listOf(PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
+            show(shown)
         }
     }
 
@@ -755,11 +760,13 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    override fun openExternal(url: String) {
-        val uri = Uri.parse(url)
-        try { CustomTabsIntent.Builder().build().launchUrl(this, uri) } catch (_: ActivityNotFoundException) {
-            try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: ActivityNotFoundException) { }
-        }
+    override fun openExternal(url: String) = openExternalLink(this, url)
+
+    /** B4 (#307): the active host's preview in the app's preview screen, with that host's login and pinned CA. */
+    override fun openPreview(url: String) {
+        val host = shell?.hostId?.let { app.hosts.get(it) } ?: return
+        Log.i(TAG, "preview of the active host")
+        PreviewActivity.open(this, PreviewActivity.Request(url, host.origin, host.pinnedCa))
     }
 
     override fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
@@ -863,7 +870,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private fun paired(host: Host) {
         Log.i(TAG, "paired with ${host.origin}")
         m.pairBusy = false
-        cookieHost = host.id
         refreshHosts()
         EmbeddedTs.applyProxy()
         beginLoad(listOf(PageLoad.Step.DOWNLOAD, PageLoad.Step.START)) // Tailscale and the login were the pairing's
@@ -901,7 +907,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun forgetTrust(host: Host) {
         app.hosts.update(host.id) { it.copy(ca = null) }
         if (shell?.hostId == host.id) shell?.unload()
-        if (cookieHost == host.id) cookieHost = null
+        app.auth.forget(host.id)
         shell?.forgetTrust(host.id)
         refreshHosts()
         m.notice = "已移除对 ${Origins.displayName(host.origin)} 证书的信任。要再连这台主机，请在主机上重新生成二维码扫码配对。"
@@ -910,7 +916,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun remove(host: Host) {
         lifecycleScope.launch {
             if (shell?.hostId == host.id) shell?.unload()
-            if (cookieHost == host.id) cookieHost = null
             val told = app.auth.remove(host.id)
             refreshHosts()
             EmbeddedTs.applyProxy()
