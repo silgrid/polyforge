@@ -37,6 +37,17 @@ export function isPreviewPage(origin: string, address: string): boolean {
 }
 
 /**
+ * Whether `address` is a web page off the host at `origin`, which the Mac app hands to the system browser from a preview
+ * (PORTS polyforge#308 B3: a dev page's link out, in its window or its 网页 tab): http(s) of another origin, no
+ * credentials. Another scheme stays refused.
+ */
+export function isExternalWebPage(origin: string, address: string): boolean {
+  const url = URL.parse(address);
+  if (!url || url.username || url.password || (url.protocol !== 'https:' && url.protocol !== 'http:')) return false;
+  return url.origin !== origin;
+}
+
+/**
  * Whether `address` is a page of Tailscale's login site a host page may open in the browser: `https:` on exactly
  * tailscaleLoginHost at its default port, no credentials. A subdomain, a look-alike host or another scheme is not one.
  */

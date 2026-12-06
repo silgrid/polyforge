@@ -1,7 +1,7 @@
 // carries: apps/client/src/main/workstation-url.ts, apps/client/src/shared/client-app-bridge.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isPageBlob, isPreviewPage, isTailscaleLoginPage, workstationOrigin } from '../src/main/workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, workstationOrigin } from '../src/main/workstation-url.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
 const { err } = WORKSTATION_COPY;
@@ -132,5 +132,16 @@ test('a preview the Mac app opens in a window of its own: the host\'s own /previ
     `${origin}/app/`, `${origin}/api/preview/ports`, `${origin}/preview/5173%2f..%2fapp/`, 'https://evil.example.com:8443/preview/5173/',
     'https://office.example.com/preview/5173/', `https://user@office.example.com:8443/preview/5173/`, `blob:${origin}/preview/5173/`]) {
     assert.equal(isPreviewPage(origin, address), false, address);
+  }
+});
+
+test('a link out of a preview the Mac app hands to the system browser: http(s) of another origin, no credentials (PORTS B3)', { timeout: 10_000 }, () => {
+  const origin = 'https://office.example.com:8443';
+  for (const address of ['https://vitejs.dev/guide/', 'http://example.com/', 'https://office.example.com/docs', 'http://office.example.com:8443/x']) {
+    assert.equal(isExternalWebPage(origin, address), true, address);
+  }
+  for (const address of [`${origin}/app/`, `${origin}/preview/5173/`, 'https://user:pw@example.com/', 'file:///etc/passwd', 'javascript:alert(1)',
+    'mailto:a@example.com', `blob:${origin}/x`, 'not a url', '']) {
+    assert.equal(isExternalWebPage(origin, address), false, address);
   }
 });

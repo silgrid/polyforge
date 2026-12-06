@@ -51,7 +51,9 @@ def client_build_checks(out_dir, package_json):
     # lockImageWindow on did-create-window; and dev.31 PREVIEW's preview window (main/index.ts openPreview), a host's
     # /preview/<port>/ pages in a BrowserWindow of the host page's session with the isolated preferences and no preload,
     # opened only for a page isPreviewPage accepts (same origin, /preview/<port>/), whose navigations, redirects and new
-    # windows stay on such pages and which attaches no webview. The word may appear there and nowhere else.
+    # windows stay on such pages and which attaches no webview; a link out of the host goes to the system browser
+    # (isExternalWebPage) and the host's own page brings that host's window to the front (showHost) (PORTS B3, beta.1).
+    # The word may appear there and nowhere else.
     preview = re.search(r'\nfunction openPreview\(.*?\n\}\n', main, re.S)
     preview_text = preview.group(0) if preview else ''
     created = re.findall(r'new (?:[\w$]+\.)?BrowserWindow\(', main)
@@ -74,11 +76,15 @@ def client_build_checks(out_dir, package_json):
         guards = {
             'the host page\'s session, the isolated preferences, no preload':
                 'webPreferences: { ...isolatedPreferences, session: profile }' in preview_text and 'preload' not in preview_text,
-            'a new window only for another preview page, else denied': bool(re.search(
-                r'setWindowOpenHandler\(\(\{ url: (\w+) \}\) => \{\s*if \(isPreviewPage\(origin, \1\)\) openPreview\(origin, profile, \1\);'
-                r'\s*return \{ action: "deny" \};\s*\}\);', preview_text)),
-            'navigations stay on preview pages': bool(re.search(
-                r'on\("will-navigate", \(event\) => \{\s*if \(!isPreviewPage\(origin, event\.url\)\) event\.preventDefault\(\);\s*\}\);', preview_text)),
+            'a link out leaves only for the system browser (another origin\'s http(s)) or the host\'s own window': bool(re.search(
+                r'const leave = \((\w+)\) => \{\s*if \(isExternalWebPage\(origin, \1\)\) void (?:[\w$]+\.)?shell\.openExternal\(\1\);'
+                r'\s*else if \(allowsAppNavigation\(origin, \1\)\) showHost\(\);\s*\};', preview_text)),
+            'a new window only for another preview page, else left or denied': bool(re.search(
+                r'setWindowOpenHandler\(\(\{ url: (\w+) \}\) => \{\s*if \(isPreviewPage\(origin, \1\)\) openPreview\(origin, profile, \1, showHost\);'
+                r'\s*else leave\(\1\);\s*return \{ action: "deny" \};\s*\}\);', preview_text)),
+            'navigations stay on preview pages, else left': bool(re.search(
+                r'on\("will-navigate", \(event\) => \{\s*if \(isPreviewPage\(origin, event\.url\)\) return;\s*event\.preventDefault\(\);'
+                r'\s*leave\(event\.url\);\s*\}\);', preview_text)),
             'redirects stay on preview pages': bool(re.search(
                 r'on\("will-redirect", \(event\) => \{\s*if \(event\.isMainFrame && !isPreviewPage\(origin, event\.url\)\) '
                 r'event\.preventDefault\(\);\s*\}\);', preview_text)),
@@ -88,9 +94,19 @@ def client_build_checks(out_dir, package_json):
             need(held, f'preview window: {what}')
         # Every other call opens it only for a page isPreviewPage accepted, with the same address.
         callers = [line.strip() for line in main.splitlines() if 'openPreview(' in line and 'function openPreview(' not in line]
-        need(bool(callers) and all(re.fullmatch(r'if \(isPreviewPage\(origin, (\w+)\)\) openPreview\(origin, [\w.]+, \1\);', line)
+        need(bool(callers) and all(re.fullmatch(r'if \(isPreviewPage\(origin, (\w+)\)\) openPreview\(origin, [\w.]+, \1, showHost\);', line)
                                    for line in callers),
              f'preview window: opened only after isPreviewPage: {callers}')
+        ext = re.search(r'\nfunction isExternalWebPage\(origin, address\) \{(.*?)\n\}\n', main, re.S)
+        ext_rule = ext.group(1) if ext else ''
+        need('url.username || url.password' in ext_rule and 'url.protocol !== "https:" && url.protocol !== "http:"' in ext_rule
+             and 'url.origin !== origin' in ext_rule,
+             'preview window: isExternalWebPage accepts only another origin\'s http(s) without credentials')
+        # A host page's 网页 tab (renderer WebTab.tsx): a subframe navigates only to a preview page; a link out of the
+        # tab's own frame goes to the system browser, nothing else.
+        need(bool(re.search(r'if \(isPreviewPage\(origin, event\.url\)\) return;\s*event\.preventDefault\(\);\s*if \(event\.frame\?\.parent === '
+                            r'contents\.mainFrame && isExternalWebPage\(origin, event\.url\)\) void (?:[\w$]+\.)?shell\.openExternal\(event\.url\);', main)),
+             'host page: a subframe navigates only to its preview pages (the 网页 tab); a link out to the system browser')
     local_preload = open(f'{out_dir}/preload/local-workstation.js', encoding='utf8').read()
     for needle in ('onHostUpdateRequest', 'upgradeImage'):
         need(needle in local_preload, f'preload/local-workstation.js has {needle}')
