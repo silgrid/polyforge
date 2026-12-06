@@ -4316,7 +4316,13 @@ upgrade, and the target tree's `deploy/sql/v0.3.0` is a candidate its
 probe judges, as for a dev target.
 
 Nothing to do on a shared AIHub. Rolling back to dev.31 with dev.31's
-deploy.sh is a downgrade (rc.1 is above dev.31 by SemVer there too): it
-needs `--force` and is refused across a schema change, as before. A
-running rc build without a tag in the deployer's clone is refused as a
-foreign version line (fetch the tags).
+deploy.sh is a downgrade (rc.1 is above dev.31 by SemVer there too) and
+needs `--force`. Its schema check looks only at the `deploy/sql` dirs of
+the tags between the two versions, and there are none: the
+`deploy/sql/v0.3.0` an rc (or dev) target applies from its own tree lies
+outside that range, so the check does not see it. That dir is written once
+and dev.31 applies the same one, so dev.31 reads the store; a shared AIHub
+has no `schema.json`, so no check in the binary stands in for the script's.
+This is how a dev target behaves already (polyforge#301 reworks the SQL
+plan). A running rc build without a tag in the deployer's clone is refused
+as a foreign version line (fetch the tags).
