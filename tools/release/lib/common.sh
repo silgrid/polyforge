@@ -13,6 +13,10 @@ KIT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)   # this kit (R)
 # The builds and tests never inherit the caller's NODE_ENV: with NODE_ENV=production `npm ci` leaves out devDependencies
 # (pf's webui-build then has no tsc) and the client's test servers run in another mode than every lane tested.
 unset NODE_ENV
+# The kit prints and matches UTF-8 text (step notes, dry-run commands with their Chinese words): a machine that sets no
+# locale (a polyforge host container has no LANG) would print it escaped. Character handling only: collation stays each
+# command's own (LC_ALL=C sort where an order matters), and a caller's LC_ALL still wins.
+export LC_CTYPE=C.UTF-8
 LIB=$KIT/lib
 # shellcheck source=config.sh
 . "$LIB/config.sh"
@@ -231,7 +235,7 @@ step_title() {   # step_title STEP [MODE]
     pf) echo 'pf 制品：TS pf（快照的 build.mjs，两架构同一份字节）与每架构的 AIHub（W/source.tar 的 make dev-build），workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
     package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security；私钥只走 stdin）" ;;
     bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、禁用文案、导出脚本登记' ;;
-    migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）；面板五步的浏览器 e2e（真 station）' ;;
+    migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）；面板四步的浏览器 e2e（真 station）' ;;
     base) echo "基础镜像 B（level $BASE_LEVEL）：已存档就核对复用，没有才构建（ARTIFACTS/base/L$BASE_LEVEL/<arch>/oci）" ;;
     images) echo '无种子主机镜像（两个架构）：FROM B + stage 0（stage0 2），门禁 test-in-image.sh --host（真 dev key，8 道含本地测试频道首启），Env 对比，amd64 导出 zstd' ;;
     caddy) echo 'Caddy 镜像：zstd docker save 存档（不可变），核对镜像 ID 与来源 digest' ;;

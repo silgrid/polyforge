@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync,
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync,
   unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -290,7 +290,7 @@ describe('§I1.8 starting stage 1, 附录 B2 first boot of an empty volume (the 
     assert.ok(ranges.size >= 5 && ranges.has('bytes=0-0'), [...ranges].join());
     await h.stop();
   });
-  test('附录 E: behind a proxy the first boot gets the manifest and the ZIPs through HTTP_PROXY; NO_PROXY goes directly; an unparseable proxy is download-proxy-invalid, never its text', async t => {
+  test('附录 E: behind a proxy the first boot gets the manifest and the ZIPs through HTTP_PROXY; NO_PROXY goes directly; an unparseable proxy is download-proxy-invalid and a 407 download-proxy-refused, never its text', async t => {
     const proxy = await startProxy(t, { hosts: { 'channel.invalid': '127.0.0.1' } });
     const img = image(t);
     const ch = await img.serve();
@@ -308,6 +308,15 @@ describe('§I1.8 starting stage 1, 附录 B2 first boot of an empty volume (the 
     await h.stop();
     assert.ok(!h.stderr.includes('s3cret') && !JSON.stringify(h.state()).includes('s3cret'), h.stderr);
     assert.deepEqual([ch.requests, proxy.log], [[], []]);
+    // A proxy that answers 407 (Proxy Authentication Required): download-proxy-refused, install.reason says so, no
+    // credentials in the log or boot-state.
+    const refusing = await startProxy(t, { hosts: { 'channel.invalid': '127.0.0.1' }, deny: true });
+    h = img.boot({ env: { HTTP_PROXY: refusing.withAuth('user', 's3cret') } });
+    await h.until('install-failed', { code: 'download-proxy-refused', n: 1 });
+    await h.stop();
+    assert.equal(h.state().install.reason, 'download-proxy-refused');
+    assert.ok(!h.stderr.includes('s3cret') && !JSON.stringify(h.state()).includes('s3cret'), h.stderr);
+    assert.deepEqual([ch.requests.length, refusing.log.map(entry => entry.target.split('/').pop())], [0, ['manifest.json']]);
     // HTTP_PROXY: the manifest and the four ZIPs come through the proxy, segmented as before.
     h = img.boot({ env: { HTTP_PROXY: proxy.url } });
     await h.until('ready');
@@ -1047,7 +1056,11 @@ describe('§I1.18 subcommands', concurrent, () => {
     chmodSync(img.root, 0o755);
     spawnSync('chmod', ['-R', 'a+rX', img.bootstrap]);
     spawnSync('chown', ['-R', '12345:12345', img.state, img.fake]);
-    const r = img.run(['check'], { env: { PF_STATION_USER: '12345:12345' } });
+    // The forward execs this Node as uid 12345: a copy it can reach (this one may sit under a home only root enters).
+    const node = join(img.root, 'node');
+    copyFileSync(process.execPath, node);
+    chmodSync(node, 0o755);
+    const r = spawnSync(node, [img.bundle, 'check'], { env: { ...img.env, PF_STATION_USER: '12345:12345' }, encoding: 'utf8', timeout: 60000 });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(jsonl(img.file('cli.jsonl')).at(-1).uid, 12345);
   });

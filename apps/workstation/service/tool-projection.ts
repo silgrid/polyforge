@@ -1,4 +1,4 @@
-import { subagentWorktree } from '@polyforge/shared';
+import { backgroundId, subagentWorktree } from '@polyforge/shared';
 import type { BackgroundTask, SubagentRun, SubagentTool, ToolArgs, ToolDiff } from '@polyforge/shared';
 import { record } from './http.ts';
 import type { Data } from './http.ts';
@@ -193,6 +193,7 @@ export function subagentProjection(input: unknown): SubagentRun | undefined {
   }
   if (Number.isSafeInteger(value.startedAt) && (value.startedAt as number) > 0) projection.startedAt = value.startedAt as number;
   if (value.background === true) projection.background = true;
+  if (backgroundId(value.agentId)) projection.agentId = value.agentId;
   return projection;
 }
 

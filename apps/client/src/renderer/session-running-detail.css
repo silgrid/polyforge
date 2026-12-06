@@ -1,4 +1,4 @@
-/* The running list's colours by kind and the detail drawer of Pi background work (SessionRunningDetail.tsx).
+/* The running list's colours by kind and the detail panel of background work and sub-agents (SessionRunningDetail.tsx).
    Colours come from the document tokens plus two of this file, set per theme: sub-agents violet, tasks teal (pi-web's
    running list). */
 .session-view {
@@ -32,22 +32,60 @@
   color: var(--session-kind);
 }
 
-/* The drawer: over the right of the session, as the narrow shell's side panel; it does not block the rest. */
+/* The panel: floats over the foot of the transcript, right above the running list and the composer, in the message
+   column (pi-web's subagent panel); its height its content's up to min(60vh, 560px), or what its top edge was dragged to,
+   never more than the transcript's room. It does not block the rest. */
+.session-transcript-frame {
+  position: relative;
+}
+
 .session-running-detail {
   --session-kind: var(--session-task);
   position: absolute;
-  z-index: 2;
-  inset-block: 0;
-  inset-inline-end: 0;
+  z-index: 3;
+  inset-block-end: 6px;
+  inset-inline: 0;
   display: flex;
   flex-direction: column;
-  width: min(440px, 100%);
+  box-sizing: border-box;
+  width: calc(min(100%, var(--session-chat-width)) - 2 * var(--session-gutter));
+  height: var(--session-detail-height, auto);
+  max-height: min(var(--session-detail-height, min(60vh, 560px)), calc(100% - 12px));
   min-height: 0;
-  border-inline-start: 1px solid var(--line);
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--session-kind) 35%, var(--line));
+  border-inline-start: 3px solid var(--session-kind);
+  border-radius: 8px;
   background: var(--surface);
   box-shadow: var(--desktop-menu-shadow);
   color: var(--text);
   font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+
+.session-view[data-rail] .session-running-detail {
+  inset-inline-end: var(--session-rail-width);
+}
+
+/* A phone: no drag, the full width. */
+.session-running-detail:not(:has(> .session-running-detail-resize)) {
+  width: calc(100% - 12px);
+}
+
+/* The top edge: a drag or ↑/↓ sets the height. */
+.session-running-detail-resize {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: 6px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.session-running-detail-resize:focus-visible {
+  outline: 2px solid var(--session-kind);
+  outline-offset: -2px;
 }
 
 .session-running-detail[data-kind='agent'] {
@@ -67,8 +105,7 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 12px 10px 8px 14px;
-  border-block-start: 3px solid var(--session-kind);
+  padding: 10px 10px 8px 14px;
 }
 
 .session-running-detail-kind {
@@ -287,7 +324,7 @@
   user-select: text;
 }
 
-/* 「插话」 at the foot of a running sub-agent's drawer (SteerBox). */
+/* 「插话」 at the foot of a running sub-agent's panel (SteerBox). */
 .session-running-steer {
   display: grid;
   gap: 6px;
