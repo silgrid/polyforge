@@ -238,7 +238,7 @@ INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树�
 
 ### 两路并行（owner 12-05）
 
-要跑的项里有 test-browser 且还有别的项时，`verify_items_run` 让 test-browser 单独一路、其余各项另一路依次跑，**一次**拿重任务锁（`HEAVY_LOCK`），各项不再各自 flock。两路不共享东西：浏览器那路在自己的网络命名空间里（fixture 端口 4490、各 spec 自己的服务器），写 `L/verify/test-results` 与客户端的 `.cache/browser-fixture-4490*`；test-desktop、test-local 在 `W/desktop`、`W/local` 里构建客户端副本；e2e 的 build:web 写它自己的目录；Xvfb（desktop、local）自选空闲显示；launcher-test 的 `--test-concurrency=1` 不变。1 分钟负载超过 `VERIFY_PARALLEL_MAX_LOAD`（默认 CPU 数的 3/4）、`VERIFY_PARALLEL=0` 或只有一路有项时串行。浏览器那路的 Playwright worker 数：`VERIFY_BROWSER_WORKERS`（默认 2，经 `CLIENT_BROWSER_WORKERS` 交给客户端的 playwright.config.ts：每个 worker 一路 fixture 服务器，端口 4490＋20·i，即 4490、4510，都在浏览器那路自己的网络命名空间里，另一路碰不到），与门禁的多 worker 设置错开，免得两路叠加压垮 CPU。
+要跑的项里有 test-browser 且还有别的项时，`verify_items_run` 让 test-browser 单独一路、其余各项另一路依次跑，**一次**拿重任务锁（`HEAVY_LOCK`），各项不再各自 flock。两路不共享东西：浏览器那路在自己的网络命名空间里（fixture 端口 4490、各 spec 自己的服务器），写 `L/verify/test-results` 与客户端的 `.cache/browser-fixture-4490*`；test-desktop、test-local 在 `W/desktop`、`W/local` 里构建客户端副本；e2e 的 build:web 写它自己的目录；Xvfb（desktop、local）自选空闲显示；launcher-test 的测试文件在 8 个 CPU 以上三个一起跑，不到 8 个时一个一个跑（`--test-concurrency` 由命令自己按 `getconf _NPROCESSORS_ONLN` 定，与 `tools/test-station.sh` 同一条命令，GATESPEED）。文件之间不共享东西，靠的是：起服务的用例要么在自己的命名空间里（hubRun、release.test、segfetch 的 TLS 那例），要么只用系统挑的临时端口（listen 0：cli、units、segfetch）；临时目录各自 mkdtemp。不许写死端口或临时目录以外的固定路径，否则并发下会撞车。1 分钟负载超过 `VERIFY_PARALLEL_MAX_LOAD`（默认 CPU 数的 3/4）、`VERIFY_PARALLEL=0` 或只有一路有项时串行。浏览器那路的 Playwright worker 数：`VERIFY_BROWSER_WORKERS`（默认 2，经 `CLIENT_BROWSER_WORKERS` 交给客户端的 playwright.config.ts：每个 worker 一路 fixture 服务器，端口 4490＋20·i，即 4490、4510，都在浏览器那路自己的网络命名空间里，另一路碰不到），与门禁的多 worker 设置错开，免得两路叠加压垮 CPU。
 
 ## verify 只重跑失败项
 
