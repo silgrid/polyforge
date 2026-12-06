@@ -143,7 +143,8 @@ function workspace(f) {
   gitIn(proj, 'checkout', '-q', '-b', 'feature');
   put(join(proj, 'feature.txt'), 'unpushed work\n');
   // v2: the repository's own declarations (the credentials it needs, its rebuildable directories)
-  put(join(proj, '.polyforge', 'environment.json'), `${JSON.stringify({ format: 'pf-environment/1', credentials: [{ name: 'github-ssh', purpose: 'push to the git host' }] })}\n`);
+  put(join(proj, '.polyforge', 'environment.json'), `${JSON.stringify({ format: 'pf-environment/1', credentials: [{ name: 'github-ssh', purpose: 'push to the git host' },
+    { name: 'Bad_Name', purpose: 'not a host credential name' }, { name: 'two-lines', purpose: 'first\nsecond' }] })}\n`);
   put(join(proj, '.polyforge', 'capsule-gc.conf'), 'rebuild_dir=gen/out\n');
   commitAll(proj, 'unpushed feature');
   // v2: the capsule directory is itself a repository (its chain, pushed to the hub), holding a worktree of .repo/proj whose
@@ -367,6 +368,7 @@ export function makeV03Host(root) {
   credentials(f);
   put(join(state, 'imports', 'deadbeef', 'token'), `{"token":"${SENTINEL}-token"}`);
   put(join(state, 'aihub', '.issue', 'key'), `${SENTINEL}-hubkey\n`);
+  put(join(state, 'harness-env.json'), JSON.stringify({ pi: { OWN_KEY: `${SENTINEL}-pi-env` } }));
   const meta = (id, extra) => put(join(state, 'sessions', id, 'meta.json'), JSON.stringify({ id, createdAt: 1764700000000, inFlight: false, ...extra }));
   const piHeader = (cwd) => JSON.stringify({ type: 'session', version: 3, id: V03.native, timestamp: '2026-12-01T00:00:00.000Z', cwd });
   meta(V03.pi, { harness: 'pi', cwd: f.ws, firstMessage: 'hello v03', title: 'Pi 会话' });

@@ -463,7 +463,11 @@ export function presentCredentials(ctx) {
   for (const name of cellKeys) file(join(ctx.dataDir, name));
   cells(join(ctx.dataDir, 'cells'), cellKeys);
   file(join(ctx.aihubDir, 'bootstrap-admin.key'));
-  if (ctx.state) file(join(dirname(ctx.aihubDir), '.issue', 'key'));
+  if (ctx.state) {
+    file(join(dirname(ctx.aihubDir), '.issue', 'key'));
+    // 设置 › Harness › Pi › 环境变量 (polyforge#326): the host keeps Pi's variables, a key among them perhaps.
+    file(join(ctx.state, 'harness-env.json'));
+  }
   return found;
 }
 
@@ -480,10 +484,13 @@ function credentialKind(ctx, path) {
   if (base === '.npmrc') return ['npm', 'npm 源的 token'];
   if (base === 'config.json' && basename(dirname(path)) === '.docker') return ['docker-registry', '镜像仓库的登录'];
   if (base === 'bootstrap-admin.key' || base === 'key') return ['aihub-admin', '内置 AIHub 的管理员 key'];
+  if (base === 'harness-env.json' && ctx.state && isInside(ctx.state, path)) return ['pi-env', 'Pi 的环境变量（可能含 key）'];
   return ['pf-cell', 'pf 的机器密钥和步骤代理的模型登录'];
 }
 
-const CREDENTIAL_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+// The host's rules for a declared credential (service/env-declaration.ts): a slug, and one line of 1–200 characters.
+export const CREDENTIAL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const credentialPurposeOk = purpose => typeof purpose === 'string' && !!purpose.trim() && purpose.length <= 200 && !/[\x00-\x1f\x7f]/.test(purpose);
 
 /**
  * The credentials the new host needs logged in again, by name and purpose only (v2): those the workspace's repositories
@@ -499,7 +506,7 @@ export function credentialList(ctx, excluded) {
     const doc = readSmallJson(join(repoRoot, name, '.polyforge', 'environment.json'));
     if (doc?.format !== 'pf-environment/1' || !Array.isArray(doc.credentials)) continue;
     for (const item of doc.credentials) {
-      if (CREDENTIAL_NAME.test(item?.name ?? '') && typeof item.purpose === 'string' && item.purpose.length <= 200) add(item.name, item.purpose, 'declared');
+      if (CREDENTIAL_NAME.test(item?.name ?? '') && credentialPurposeOk(item.purpose)) add(item.name, item.purpose, 'declared');
     }
   }
   for (const item of excluded) if (item.reason === 'credential') add(...credentialKind(ctx, item.path), 'found');
@@ -520,43 +527,61 @@ const firstLine = result => {
   return line ? line.slice(0, 200) : null;
 };
 const strings = value => (Array.isArray(value) ? value.filter(item => typeof item === 'string') : []);
+/** The version number in a tool's version line (`v24.1.0`, `go version go1.26.11 linux/amd64`, `2.1.0 (Claude Code)`). */
+const versionOf = line => /(\d+(?:\.\d+)+[0-9A-Za-z.+_~-]*)/.exec(line ?? '')?.[1] ?? null;
 
 /**
- * Read-only: mise's installed tool versions, the toolchains' and harnesses' own version lines, the system packages
- * (dpkg) and the container images (id, tags, digests — nothing else of an image's config). null = the tool is missing
- * or failed.
+ * Read-only, in the shape the new host's rebuild page reads (pf-environment-snapshot/1, service/env-declaration.ts
+ * parseSnapshot, which shows each beside its item as 「旧主机：<版本>」): `tools` — mise's installed versions by tool, and
+ * node, go, python, rust and java by their own version line; `systemPackages` — dpkg's packages and versions;
+ * `images` — each tagged container image by tag, id and repo digests (nothing else of an image's config); `harnesses`
+ * — the pi and claude versions. `unavailable` names the commands that did not answer (the page ignores it).
  */
 export function environmentSnapshot() {
-  const version = (command, ...args) => firstLine(runTool(command, args));
-  let mise = null;
-  const listed = runTool('mise', ['ls', '--installed', '--json']);
+  const unavailable = new Set();
+  const run = (command, args) => { const result = runTool(command, args); if (!result) unavailable.add(command); return result; };
+  const tools = {};
+  const listed = run('mise', ['ls', '--installed', '--json']);
   try {
-    if (listed) mise = Object.fromEntries(Object.entries(JSON.parse(listed.stdout)).filter(([, rows]) => Array.isArray(rows))
-      .map(([name, rows]) => [name, rows.map(row => row?.version).filter(v => typeof v === 'string')]));
-  } catch { mise = null; }
-  const dpkg = runTool('dpkg-query', ['-W', '-f=${Package}\t${Version}\n']);
-  const packages = dpkg ? lines(dpkg.stdout).map(line => { const [name, ver = ''] = line.split('\t'); return { name, version: ver }; }).filter(p => p.name) : null;
-  let images = null;
-  const ids = runTool('docker', ['image', 'ls', '-q', '--no-trunc']);
+    if (listed) {
+      for (const [name, rows] of Object.entries(JSON.parse(listed.stdout))) {
+        const versions = Array.isArray(rows) ? rows.map(row => row?.version).filter(v => typeof v === 'string') : [];
+        if (versions.length) tools[name] = versions;
+      }
+    }
+  } catch { unavailable.add('mise'); }
+  for (const [name, command, args] of [['node', 'node', ['--version']], ['go', 'go', ['version']], ['python', 'python3', ['--version']],
+    ['rust', 'rustc', ['--version']], ['java', 'java', ['-version']]]) {
+    const found = versionOf(firstLine(run(command, args)));
+    if (found && !tools[name]?.includes(found)) tools[name] = [...(tools[name] ?? []), found];
+  }
+  const systemPackages = {};
+  const dpkg = run('dpkg-query', ['-W', '-f=${Package}\t${Version}\n']);
+  for (const line of dpkg ? lines(dpkg.stdout) : []) {
+    const [name, ver] = line.split('\t');
+    if (name && ver) systemPackages[name] = ver;
+  }
+  const images = [];
+  const ids = run('docker', ['image', 'ls', '-q', '--no-trunc']);
   if (ids) {
     const unique = [...new Set(lines(ids.stdout))].slice(0, 500);
     try {
-      images = unique.length ? JSON.parse(runTool('docker', ['image', 'inspect', ...unique])?.stdout ?? 'null')
-        .map(image => ({ id: String(image.Id), tags: strings(image.RepoTags), digests: strings(image.RepoDigests) })) : [];
-    } catch { images = null; }
+      for (const image of unique.length ? JSON.parse(runTool('docker', ['image', 'inspect', ...unique])?.stdout ?? '[]') : []) {
+        for (const ref of strings(image.RepoTags)) images.push({ ref, id: String(image.Id), repoDigests: strings(image.RepoDigests) });
+      }
+    } catch { unavailable.add('docker'); }
   }
-  return {
-    format: SNAPSHOT_FORMAT, takenAt: new Date().toISOString(), mise,
-    toolchains: { node: version('node', '--version'), go: version('go', 'version'), python: version('python3', '--version'), rust: version('rustc', '--version'),
-      java: version('java', '-version') },
-    packages, images,
-    harnesses: { pi: version('pi', '--version'), claude: version('claude', '--version') },
-  };
+  const harnesses = {};
+  for (const name of ['pi', 'claude']) {
+    const found = versionOf(firstLine(run(name, ['--version'])));
+    if (found) harnesses[name] = found;
+  }
+  return { format: SNAPSHOT_FORMAT, takenAt: new Date().toISOString(), tools, systemPackages, images, harnesses, unavailable: [...unavailable].sort() };
 }
 
-/** What probe tells about the snapshot: counts and which harnesses answered. */
-const snapshotSummary = snap => ({ packages: snap.packages?.length ?? null, images: snap.images?.length ?? null,
-  mise: snap.mise ? Object.keys(snap.mise).length : null, harnesses: Object.keys(snap.harnesses).filter(name => snap.harnesses[name]).sort() });
+/** What probe tells about the snapshot: counts, which harnesses answered, which commands did not. */
+const snapshotSummary = snap => ({ tools: Object.keys(snap.tools).length, systemPackages: Object.keys(snap.systemPackages).length, images: snap.images.length,
+  harnesses: Object.keys(snap.harnesses).sort(), unavailable: snap.unavailable });
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Walking
@@ -854,6 +879,18 @@ export function inspectRepo(abs, rel, location, workspace = null) {
   const tagsUnpushed = refs.some(ref => ref.startsWith('refs/tags/'))
     ? Number(git(['rev-list', '--count', '--tags', '--not', '--remotes', '--'], { cwd: abs, allowFail: true })?.trim() ?? 0)
     : 0;
+  // tags on commits no branch and no remote-tracking ref holds: offline, a pushed one and a never-pushed one look the
+  // same, so they travel (in the bundle, with --tags) and are named with their size (owner ruling 12-06)
+  const offBranchTags = { count: 0, bytes: 0 };
+  if (tagsUnpushed > 0) {
+    const loose = new Set(lines(git(['rev-list', '--tags', '--not', '--branches', '--remotes', '--'], { cwd: abs, allowFail: true })));
+    if (loose.size) {
+      const peeled = lines(git(['for-each-ref', '--format=%(objectname) %(*objectname)', 'refs/tags'], { cwd: abs, allowFail: true }));
+      offBranchTags.count = peeled.filter(line => { const [oid, deref] = line.split(' '); return loose.has(deref || oid); }).length;
+      const size = git(['rev-list', '--objects', '--disk-usage', '--tags', '--not', '--branches', '--remotes', '--'], { cwd: abs, allowFail: true });
+      offBranchTags.bytes = size && /^\d+\s*$/.test(size) ? Number(size.trim()) : 0;
+    }
+  }
   const stashes = refs.includes('refs/stash') ? lines(git(['reflog', 'show', '--format=%H', 'refs/stash', '--'], { cwd: abs, allowFail: true })).length : 0;
   const status = git(['status', '--porcelain=v1', '-z', '--untracked-files=no'], { cwd: abs, allowFail: true }) ?? '';
   const untracked = nul(git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: abs, allowFail: true }));
@@ -882,7 +919,7 @@ export function inspectRepo(abs, rel, location, workspace = null) {
   else if (dirty) reason = 'dirty';
   else reason = 'all-pushed-clean';
   const bundleArgs = reason === 'no-remote' ? ['--all'] : reason === 'unpushed' ? ['--branches', ...(tagsUnpushed > 0 ? ['--tags'] : []), ...(detachedUnpushed > 0 ? ['HEAD'] : []), '--not', '--remotes'] : null;
-  return { abs, path: rel, location, head, commit, hasHead, remotes, branches, worktrees, tracked, untracked, dirty, reason, detachedUnpushed, stashes, of: null,
+  return { abs, path: rel, location, head, commit, hasHead, remotes, branches, worktrees, tracked, untracked, dirty, reason, detachedUnpushed, stashes, offBranchTags, of: null,
     gitDir, commonDir, linked: !!gitDir && !!commonDir && gitDir !== commonDir, bundleArgs, bundleScope: bundleArgs ? (reason === 'no-remote' ? 'all' : 'unpushed') : null, into: null };
 }
 
@@ -1740,7 +1777,7 @@ export async function probe(context) {
   // bare-metal: the projects pf maps the workspace to (the AI asks which one when source.project is null)
   if (source.environment === 'bare-metal') projects = source.projects;
   const repos = s.repos.map(r => ({ path: r.path, location: r.location, unpushed: r.branches.reduce((n, b) => n + b.unpushed, 0) + r.detachedUnpushed,
-    dirty: r.dirty, reason: r.reason, into: r.into, of: r.of, stashes: r.stashes, bytes: bundleBytes(r) }));
+    dirty: r.dirty, reason: r.reason, into: r.into, of: r.of, stashes: r.stashes, offBranchTags: r.offBranchTags, bytes: bundleBytes(r) }));
   // One row per category the AI asks about; the database categories share one copy (`bytes` null, see estimate).
   const local = s.source.mode === 'local';
   const daemon = daemonStatus(ctx);
@@ -2085,6 +2122,7 @@ export async function build(context, opts) {
       records: recordsBlock && recordsBlock.counts,
       excluded: excludedSummary(excluded),
       rebuildable,
+      offBranchTags: repos.length ? s.repos.filter(r => r.offBranchTags?.count > 0).map(r => ({ path: r.path, ...r.offBranchTags })) : [],
     };
   } catch (error) {
     try { closeSync(bodyFd); } catch { /* already closed */ }

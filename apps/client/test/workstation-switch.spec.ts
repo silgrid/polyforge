@@ -220,8 +220,8 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expect(key).toBeFocused();
   await expect(key).toHaveValue('');
   await expect(key).toHaveAttribute('placeholder', '已配置');
-  await expect(detail.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
-  await expect(detail.getByLabel('主机地址')).toHaveValue(office.origin);
+  await expect(detail.getByLabel('名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(detail.getByLabel('地址', { exact: true })).toHaveValue(office.origin);
   // Enter saves the new key and opens nothing; 「打开主机」 opens the host.
   await key.fill('a-new-key');
   await key.press('Enter');
@@ -411,8 +411,8 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   // The shown host's record is this Mac's (本设备); its two layers are the host's (此主机).
   const current = dialog.getByRole('region', { name: '连接', exact: true });
   await expect(current).toContainText('本设备');
-  await expect(current.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
-  await expect(current.getByLabel('主机地址')).toHaveValue(office.origin);
+  await expect(current.getByLabel('名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(current.getByLabel('地址', { exact: true })).toHaveValue(office.origin);
   await expect(current.getByLabel('密钥', { exact: true })).toHaveAttribute('placeholder', '已配置');
   // Its tabs (dev.31): 连接 first, then 资源与安装 with the two layers and the install; a remote host keeps no 数据 here.
   await expect(dialog.getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab')).toHaveText(['连接', '资源与安装']);
@@ -436,7 +436,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   // 「管理…」 on the shown host's row is 此主机 itself.
   await manageHost(page, '办公室 Linux');
   await expectSettingsPage(page, '此主机');
-  await expect(dialog.getByRole('region', { name: '连接', exact: true }).getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(dialog.getByRole('region', { name: '连接', exact: true }).getByLabel('名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(dialog.getByRole('button', { name: '返回此主机' })).toHaveCount(0);
   await manageHost(page, '实验室');
   await expectSettingsPage(page, '此主机');
@@ -452,7 +452,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect.poll(() => named(page, 'open')).toEqual([[lab.id]]);
 
   // The name: a taken one is refused in red and saves nothing; Esc puts the saved name back; Enter saves.
-  const name = detail.getByLabel('主机名称', { exact: true });
+  const name = detail.getByLabel('名称', { exact: true });
   await expect(name).toHaveValue('实验室');
   await name.fill('办公室 Linux');
   await name.press('Enter');
@@ -468,7 +468,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
 
   // The address and key are one group: plain HTTP is warned about, a taken address is refused, × or focus leaving drops the change.
   const link = detail.getByRole('group', { name: '地址与密钥' });
-  const address = link.getByLabel('主机地址');
+  const address = link.getByLabel('地址', { exact: true });
   const key = link.getByLabel('密钥', { exact: true });
   await expect(address).toHaveValue('http://lab.example.com:30141');
   await expect(link.getByText('HTTP 会明文传输密钥，只适合内网或 VPN。')).toBeVisible();
@@ -731,7 +731,7 @@ test('「从这台 Mac 移除」 is only on a shown remote host\'s 此主机: ne
   await openSignedIn(noLocal, { rows: [{ ...office, current: true }, lab], installer });
   await openHostSettings(noLocal);
   const noLocalCard = settings(noLocal).getByRole('region', { name: '连接', exact: true });
-  await expect(noLocalCard.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(noLocalCard.getByLabel('名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(settings(noLocal).getByRole('button', { name: /移除/ })).toHaveCount(0);
 
   // A Mac app before removeCurrent: still the other hosts' removal on their own pages, nothing on the shown one.
@@ -739,7 +739,7 @@ test('「从这台 Mac 移除」 is only on a shown remote host\'s 此主机: ne
   await openSignedIn(older, { rows: [localRow(false), { ...office, current: true }, lab], installer, noRemoveCurrent: true });
   await openHostSettings(older);
   const olderCard = settings(older).getByRole('region', { name: '连接', exact: true });
-  await expect(olderCard.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(olderCard.getByLabel('名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(settings(older).getByRole('button', { name: /移除/ })).toHaveCount(0);
 });
 

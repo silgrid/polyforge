@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
+import { parseSnapshot } from '../../service/env-declaration.ts';
 import {
   ALL_LOCAL, CLAUDE_ID, FAKE_IMAGE, GIT_ONLY, LONG_REL, PI_ID, PI_ID2, SCHEMA, SENTINEL, STEP_MARKER, V03, gitEnv, gitIn, hostFlags, jsonl, locationFlags,
   answer, makeV03Host, makeWorkstation, pfCalls, readPackage, runExport, schemaErrors, setStatus, sha,
@@ -180,7 +181,7 @@ describe('local mode (built-in AIHub)', () => {
       ['scratch/sessions/20261203T000000Z-s2/proj-copy', 'scratch', 'unpushed', '.repo/proj'], ['tools/sub', 'nested', 'no-remote', null]]);
     assert.deepEqual(p.credentials.filter(c => c.source === 'declared'), [{ name: 'github-ssh', purpose: 'push to the git host', source: 'declared' }]);
     for (const name of ['pi-provider', 'claude', 'aihub', 'ssh']) assert.ok(p.credentials.some(c => c.name === name && c.source === 'found'), name);
-    assert.deepEqual(p.environment, { packages: 2, images: 1, mise: 2, harnesses: ['claude', 'pi'] });
+    assert.deepEqual(p.environment, { tools: 5, systemPackages: 2, images: 1, harnesses: ['claude', 'pi'], unavailable: [] });
     assertNoSecrets(r.stdout + r.stderr, 'probe output');
     assert.ok(!r.stdout.includes('hello pi') && !r.stdout.includes('paused goal'), 'probe prints no content');
     assert.deepEqual([...new Set(pfCalls(f))].sort(), ['--json ops status', '--json version']);
@@ -518,12 +519,13 @@ describe('local mode (built-in AIHub)', () => {
       assert.equal(manifest.entries.find(e => e.path === 'environment/snapshot.json').kind, 'environment');
       const snap = JSON.parse(member.data);
       assert.equal(snap.format, 'pf-environment-snapshot/1');
-      assert.deepEqual(snap.mise, { node: ['24.22.2'], go: ['1.26.11', '1.27.4'] });
-      assert.deepEqual(snap.toolchains, { node: 'v24.22.2', go: 'go version go1.26.11 linux/amd64', python: 'Python 3.12.3', rust: 'rustc 1.98.0',
-        java: 'openjdk version "21.0.5" 2024-10-15' });
-      assert.deepEqual(snap.packages, [{ name: 'jq', version: '1.7.1-3' }, { name: 'zstd', version: '1.5.6+dfsg-1' }]);
-      assert.deepEqual(snap.images, [{ id: FAKE_IMAGE, tags: ['caddy:2.10.2-alpine'], digests: [`caddy@sha256:${'b'.repeat(64)}`] }]);
-      assert.deepEqual(snap.harnesses, { pi: '0.70.0', claude: '2.1.0 (Claude Code)' });
+      // the shape the host's rebuild page reads (service/env-declaration.ts parseSnapshot): it drops nothing of it
+      assert.deepEqual(snap.tools, { node: ['24.22.2'], go: ['1.26.11', '1.27.4'], python: ['3.12.3'], rust: ['1.98.0'], java: ['21.0.5'] });
+      assert.deepEqual(snap.systemPackages, { jq: '1.7.1-3', zstd: '1.5.6+dfsg-1' });
+      assert.deepEqual(snap.images, [{ ref: 'caddy:2.10.2-alpine', id: FAKE_IMAGE, repoDigests: [`caddy@sha256:${'b'.repeat(64)}`] }]);
+      assert.deepEqual(snap.harnesses, { pi: '0.70.0', claude: '2.1.0' });
+      assert.deepEqual(snap.unavailable, []);
+      assert.deepEqual(parseSnapshot(snap), { takenAt: snap.takenAt, tools: snap.tools, systemPackages: snap.systemPackages, images: snap.images, harnesses: snap.harnesses });
       assert.ok(!member.data.includes('SECRET'), 'of an image only its id, tags and digests');
       assert.deepEqual(manifest.credentials.filter(c => c.source === 'declared'), [{ name: 'github-ssh', purpose: 'push to the git host', source: 'declared' }]);
       for (const name of ['pi-provider', 'claude', 'aihub', 'ssh', 'gh']) assert.ok(manifest.credentials.some(c => c.name === name && c.source === 'found'), name);
@@ -552,15 +554,15 @@ describe('external mode (team AIHub)', () => {
     manifest = JSON.parse(pkg.members[0].data);
   });
 
-  it('without the snapshot tools (v2) the snapshot records null for each, and the build still succeeds', () => {
+  it('without the snapshot tools (v2) the snapshot is empty and names the tools that did not answer, and the build still succeeds', () => {
     const bare = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'none', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'no-tools'), ...locationFlags(f)],
       { env: { PATH: GIT_ONLY } });
     assert.equal(bare.status, 0, bare.stdout + bare.stderr);
     const members = readPackage(bare.json.package).members;
     const snap = JSON.parse(members.find(m => m.path === 'environment/snapshot.json').data);
-    assert.deepEqual([snap.mise, snap.packages, snap.images], [null, null, null]);
-    assert.deepEqual(snap.toolchains, { node: null, go: null, python: null, rust: null, java: null });
-    assert.deepEqual(snap.harnesses, { pi: null, claude: null });
+    assert.deepEqual([snap.tools, snap.systemPackages, snap.images, snap.harnesses], [{}, {}, [], {}]);
+    assert.deepEqual(snap.unavailable, ['claude', 'docker', 'dpkg-query', 'go', 'java', 'mise', 'node', 'pi', 'python3', 'rustc']);
+    assert.deepEqual(parseSnapshot(snap), { takenAt: snap.takenAt, tools: {}, systemPackages: {}, images: [], harnesses: {} });
   });
 
   it('carries no AIHub record and no capsule, even with an AIHub database on disk', () => {
@@ -667,6 +669,12 @@ describe('v0.3 host (station sessions, built-in AIHub)', () => {
     assert.deepEqual(probe.json.categories.map(c => [c.name, c.available, c.count]), [['sessions', true, 2], ['files', true, 2], ['repos', true, 0],
       ['work-items', true, 2], ['memories', true, 1], ['messages', true, 1], ['capsules', true, 1]]);
     assert.deepEqual(probe.json.scratch.map(x => x.id), ['raw/20261201T000000Z-batch-a1', 'tasks/t9']);
+  });
+
+  it('names the host\'s Pi variables among the credentials to set again (polyforge#326), never their values', () => {
+    assert.ok(probe.json.credentials.some(c => c.name === 'pi-env' && c.purpose === 'Pi 的环境变量（可能含 key）' && c.source === 'found'),
+      JSON.stringify(probe.json.credentials));
+    assertNoSecrets(probe.stdout + probe.stderr, 'the v0.3 probe');
   });
 
   it('packs this workspace\'s plain sessions from the station store, with their station metadata', () => {

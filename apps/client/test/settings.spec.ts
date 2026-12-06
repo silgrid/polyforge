@@ -66,12 +66,15 @@ const cellProfile = (page: Page) => settings(page).getByRole('region', { name: '
 const blueBg = 'rgb(237, 242, 252)';
 const blue = 'rgb(36, 91, 206)';
 
-/** A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (安装状态, 授权状态), 模型 (模型列表管理), 默认值, 子代理 (polyforge#314). */
-const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值' | '子代理') => harnessDetail(page).getByRole('tab', { name, exact: true });
+/**
+ * A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (安装状态, 授权状态), 模型 (模型列表管理), 默认值, 子代理 (polyforge#314), 环境变量
+ * (polyforge#326).
+ */
+const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值' | '子代理' | '环境变量') => harnessDetail(page).getByRole('tab', { name, exact: true });
 
 async function expectHarnessSections(page: Page) {
-  await expect(harnessDetail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理']);
-  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '子代理']);
+  await expect(harnessDetail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量']);
+  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '子代理', '环境变量']);
 }
 
 function json(response: ServerResponse, body: unknown, status = 200) {
@@ -313,8 +316,10 @@ test('opens the general, Harness and version surfaces with honest availability',
   // Each section says once where it writes, on its tab.
   for (const [tab, names] of [['安装与登录', ['安装状态', '授权状态（登录）']], ['模型', ['模型列表管理']], ['默认值', ['默认值']]] as const) {
     await harnessTab(page, tab).click();
-    for (const name of names) await expect(harnessSection(page, name).locator('.pf-settings-section-head .pf-settings-scope-tag')).toHaveText('此主机');
+    for (const name of names) await expect(harnessSection(page, name).locator('.pf-settings-section-head .pf-settings-scope-tag')).toHaveCount(0);
   }
+  // Where they write is the page's: said once beside its title (UI-COPY A22).
+  await expect(harnessPanel(page).locator('.pf-settings-page-scope')).toHaveText('此主机');
   const defaults = harnessSection(page, '默认值');
   await harnessTab(page, '安装与登录').click();
   await expect(harnessSection(page, '安装状态').getByRole('status')).toHaveText('已安装');
@@ -938,7 +943,9 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-head h2')).toHaveText('此主机已连接');
   const row = (region: string, label: string) => settings(page).getByRole('region', { name: region, exact: true })
     .locator('.pf-settings-row', { has: page.locator('.pf-settings-row-label', { hasText: label }) });
-  await expect(row('连接', '主机地址')).toHaveText(/127\.0\.0\.1:\d+$/);
+  // On 此主机 its rows say 名称 and 地址: the page says whose (UI-COPY A25).
+  await expect(row('连接', '地址')).toHaveText(/127\.0\.0\.1:\d+$/);
+  await expect(settings(page).getByRole('region', { name: '连接', exact: true }).locator('.pf-settings-row-label')).toHaveText(['名称', '地址']);
   // Two layers (owner 2026-12-03): 镜像版本 (the real GET /api/host/image on an M image's base.json) and the Bundle's
   // version with its popover, each with a check of its own name (K9).
   const environment = versions(page);
@@ -1352,8 +1359,8 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await cellRows.first().hover();
   await expect(cellRows.first()).toHaveCSS('background-color', blueBg);
   // The Cell's settings are edited where they show: no edit button and no dialog.
-  const cellConfig = cellDetail.getByRole('region', { name: 'AIHub 配置' });
-  const limit = cellConfig.getByRole('textbox', { name: 'AIHub 并发上限', exact: true });
+  const cellConfig = cellDetail.getByRole('region', { name: '运行参数' });
+  const limit = cellConfig.getByRole('textbox', { name: '并发上限', exact: true });
   const stepTimeout = cellConfig.getByRole('textbox', { name: '单步超时', exact: true });
   const stall = cellConfig.getByRole('textbox', { name: '停滞／空闲超时', exact: true });
   await expect(limit).toHaveValue('2');
@@ -1366,7 +1373,7 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   // A change shows ×; Esc reverts only the field, not Settings, and focus leaving drops the draft.
   await limit.click();
   await limit.fill('3');
-  await expect(cellConfig.getByRole('button', { name: '撤销「AIHub 并发上限」的修改' })).toBeVisible();
+  await expect(cellConfig.getByRole('button', { name: '撤销「并发上限」的修改' })).toBeVisible();
   await limit.press('Escape');
   await expect(limit).toHaveValue('2');
   await expect(settings(page)).toBeVisible();
@@ -1384,7 +1391,7 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await stepTimeout.press('Enter');
   await expect(cellConfig.getByRole('alert')).toHaveText('单步超时须为正时长，例如 45m。');
   await expect(stepTimeout).toHaveAttribute('aria-invalid', 'true');
-  await expectFits(page, 'AIHub 配置 with a refused value');
+  await expectFits(page, '运行参数 with a refused value');
   await page.screenshot({ path: info.outputPath('client-settings-cells.png') });
   await cellConfig.getByRole('button', { name: '撤销「单步超时」的修改' }).click();
   await expect(stepTimeout).toHaveValue('');
@@ -1427,8 +1434,8 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   await expect(settings(page).getByRole('alert').filter({ hasText: '设置读取暂不可用' })).toHaveCount(1);
   rejectReads = false;
   await settings(page).getByRole('button', { name: '重试' }).click();
-  const cellConfig = settings(page).getByRole('region', { name: 'AIHub 配置' });
-  const limit = cellConfig.getByRole('textbox', { name: 'AIHub 并发上限', exact: true });
+  const cellConfig = settings(page).getByRole('region', { name: '运行参数' });
+  const limit = cellConfig.getByRole('textbox', { name: '并发上限', exact: true });
   await expect(limit).toHaveValue('2');
   station.state({ limit: 5, tiers: {} });
   await limit.fill('4');
@@ -1437,7 +1444,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   await expect(cellConfig.getByRole('alert')).toContainText('AIHub 并发上限已变化');
   await expect(limit).toHaveAttribute('aria-invalid', 'true');
   await expect(limit).toHaveValue('4');
-  await expect(settings(page).getByText('AIHub 并发上限已保存')).toHaveCount(0);
+  await expect(settings(page).getByText('并发上限已保存')).toHaveCount(0);
   await limit.press('Escape');
   await expect(limit).toHaveValue('2');
   await expect(cellConfig.getByRole('alert')).toHaveCount(0);
@@ -1477,13 +1484,14 @@ test('能力档 lists default and the lanes\' tiers as 未配置, adds models to
   await signIn(page);
   await openSettings(page);
   await goToSettings(page, '能力档');
-  // The page says it is this host's only; the section says where it writes.
-  await expect(settings(page).getByText('只对此主机：步骤按顺序尝试模型，未配置的档位用工作流默认值。')).toBeVisible();
+  // The page says once, beside its title, that it is this host's (UI-COPY A22); its line does not say it again.
+  await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
+  await expect(settings(page).getByText('步骤按顺序尝试模型，未配置的档位用工作流默认值。', { exact: true })).toBeVisible();
   // The built-in names, each with its one line, read 未配置 though the catalog holds none of them.
   await expect(tierList(page).getByRole('button')).toHaveText(['default主力模型未配置', 'cheap便宜、快未配置', 'mid中等未配置', '新增档位']);
   await tierList(page).getByRole('button', { name: /^cheap/ }).click();
   await expect(tierDetail(page).getByRole('heading', { name: 'cheap · 模型顺序' })).toBeVisible();
-  await expect(tierDetail(page).locator('.pf-settings-scope-tag')).toHaveText('此主机');
+  await expect(tierDetail(page).locator('.pf-settings-scope-tag')).toHaveCount(0);
   await expect(tierDetail(page).getByText('未配置：选择模型后，指定此档位的步骤按顺序使用它们。')).toBeVisible();
   // 添加模型 picks from the host's configured models (no ID typed by hand); they join in the order checked.
   await tierDetail(page).getByRole('button', { name: '添加模型', exact: true }).click();
@@ -2128,8 +2136,8 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   const secret = config.getByLabel('AIHub 密钥', { exact: true });
   await expect(detail.getByRole('button', { name: /更换/ })).toHaveCount(0);
   // This Cell reports no limit or timeouts: they read 未知 and stay read only, and the section says why.
-  const settingsSection = detail.getByRole('region', { name: /^AIHub 配置/ });
-  const limit = settingsSection.getByRole('textbox', { name: 'AIHub 并发上限', exact: true });
+  const settingsSection = detail.getByRole('region', { name: /^运行参数/ });
+  const limit = settingsSection.getByRole('textbox', { name: '并发上限', exact: true });
   await expect(limit).toHaveAttribute('readonly', '');
   await expect(limit).toHaveAttribute('placeholder', '未知');
   await expect(settingsSection.locator('.pf-settings-help').first()).toHaveText('主机未报告这些设置。');
@@ -2233,24 +2241,29 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   await expect(details.getByRole('region', { name: '危险操作' })).toHaveCount(0);
 });
 
-// SETFIX C1, owner Q5 (dev.30): where a page's changes are written is said once per section, beside its title, in one of
-// four ways; nothing atop the page says it again.
-test('each section says once where its changes are written', async ({ page }) => {
+// SETFIX C1, owner Q5 (dev.30), as owner 12-06 changed it (UI-COPY A22): where a page's changes are written is said once,
+// beside the page's title, in one of four ways; a section says it only where it writes somewhere else.
+test('a page says once where its changes are written; a section only where it writes elsewhere', async ({ page }) => {
   await signIn(page);
   await openSettings(page);
   const dialog = settings(page);
-  const scopeOf = (title: string) => dialog.locator('.pf-settings-section-head').filter({ has: page.getByRole('heading', { name: title, exact: true }) })
-    .locator('.pf-settings-scope-tag');
-  // 外观 and 使用偏好 are the shown host's client state: another host has its own, every device on this one shares it.
-  await goToSettings(page, '外观');
-  for (const title of ['主题', '字号', '布局']) await expect(scopeOf(title), title).toHaveText('此主机');
-  await goToSettings(page, '使用偏好');
-  for (const title of ['对话', '侧栏']) await expect(scopeOf(title), title).toHaveText('此主机');
-  // 入门 writes nothing.
-  await expect(scopeOf('入门')).toHaveCount(0);
-  await goToSettings(page, '终端');
-  await expect(scopeOf('终端面板')).toHaveText('此主机');
-  await expect(dialog.locator('.pf-settings-scope')).toHaveCount(0);
+  const shownPage = dialog.locator('.pf-settings-page:not([hidden])');
+  const pageScope = shownPage.locator('.pf-settings-page-scope');
+  const sectionScopes = shownPage.locator('.pf-settings-section-head .pf-settings-scope-tag');
+  // 外观, 使用偏好 and 终端 are the shown host's client state: another host has its own, every device on this one shares it.
+  for (const name of ['外观', '使用偏好', '终端']) {
+    await goToSettings(page, name);
+    await expect(pageScope, name).toHaveText('此主机');
+    await expect(sectionScopes, name).toHaveCount(0);
+  }
+  // Git 与 GitHub writes on the host, but GitHub's account is an outside one: that section says so.
+  await goToSettings(page, 'Git 与 GitHub');
+  await expect(pageScope).toHaveText('此主机');
+  await expect(sectionScopes).toHaveText(['外部账号']);
+  // 此主机's title says it already; a section of it says only 本设备 (this Mac's own record or limits).
+  await goToSettings(page, '此主机');
+  await expect(pageScope).toHaveCount(0);
+  await expect(sectionScopes.filter({ hasText: '此主机' })).toHaveCount(0);
   // Harness writes Pi's and Claude Code's own configuration on the host, which they use outside Polyforge as well.
   await goToSettings(page, 'Harness');
   await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true }).locator('xpath=..').getByRole('paragraph'))

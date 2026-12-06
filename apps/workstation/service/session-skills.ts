@@ -15,6 +15,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
  * (lanes/D26-dist/MIG-UP/interface.md §4, 增量 2). The link's name is the last part.
  */
 const bundledSkills = ['skills/polyforge', 'skills/output-format', 'skills/import-v02', 'migrate-v02/skills/export-v02'];
+/** Their link names: 重建环境 (env-rebuild.ts) never installs a repository's skill under one of them. */
+export const bundledSkillNames: readonly string[] = bundledSkills.map(place => basename(place));
 
 export type SkillLink = {
   /** `~/.claude/skills/polyforge` (Claude Code) or `~/.pi/agent/skills/polyforge` (Pi's default agent directory). */

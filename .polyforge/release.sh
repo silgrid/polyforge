@@ -3,8 +3,8 @@
 #
 # Usage:
 #   sh .polyforge/release.sh [patch] --pins <file>   release (default: patch)
-#   sh .polyforge/release.sh --channel dev --version vX.Y.Z-dev.N --commit <sha> \
-#        (--dry-run | --confirm vX.Y.Z-dev.N)       dev-channel release (below)
+#   sh .polyforge/release.sh --channel dev --version vX.Y.Z-dev.N|vX.Y.Z-rc.N --commit <sha> \
+#        (--dry-run | --confirm <version>)          dev-channel release (below)
 #   sh .polyforge/release.sh --verify <tag>          read-only audit of a release
 #   sh .polyforge/release.sh --help
 #
@@ -26,22 +26,10 @@
 #
 # Version scheme: vX.Y.Z semver. The floor is the highest semver among the tags
 # on ORIGIN (git ls-remote; local tags are ignored, and a failing ls-remote is
-# fatal - there is no silent fallback); the bump is applied to it.
-# The one named version-line cutover (CUTOVER_* below): the
-# internal v2.20.x line is retired for the unified product line, whose first
-# release is v0.2.0. While origin carries no v0.2.0 and the floor is a v2.20.x
-# tag (or the public v0.1.x floor), the next version is exactly v0.2.0
-# (not a patch of that floor); once
-# v0.2.0 is on origin, the floor is the highest tag of the unified line
-# (v0.2.x, v0.3.x, ...: major 0, minor >= 2), so the retired, numerically
-# higher tags never decide a version again and a v0.3.0 on origin moves the
-# floor past every v0.2.x. Every other floor patch-bumps as before. --verify
-# judges a unified-line tag inside that line and, for v0.2.0 alone, takes the highest retired v2.20.x tag as the
-# previous release (public v0.1.x when there is no retired internal tag). This is rollback-safe transition code: delete the
-# CUTOVER_* constants and their branches once no v2.20.x release is the
-# current line anywhere (every deployed aihub and installed pf runs v0.2.x),
-# together with the matching exceptions in deploy.sh's
-# VLINE_AWK and internal/aihub/core/admin.go's belowSigningRelease.
+# fatal - there is no silent fallback); the bump is applied to it. Versions
+# compare by plain SemVer precedence, with no version-line exception (the
+# v2.20.x / v0.1.x -> v0.2.0 cutover was deleted in polyforge#300); --verify
+# judges a tag against every other one.
 # Suffixed versions: a repository that carries the optional
 # .polyforge/release.conf - lines `suffix=<name>` (one alphanumeric identifier
 # starting with a letter) and `upstream=<git url or path of the public
@@ -55,7 +43,7 @@
 # previous release (the PR-only and contract checks, the notes) is the highest
 # -<name>.N tag below the version on origin, else the public base tag itself,
 # each with the commit its own ls-remote reports. Resume and --verify judge
-# the same shape the same way (the cutover exceptions do not apply). The
+# the same shape the same way. The
 # generated notes of the line's FIRST release (whose previous release is the
 # public base tag) list only the absorption's descendants (git log
 # --ancestry-path): the history before that point belongs to no version of
@@ -69,7 +57,10 @@
 #
 # Dev channel (polyforge#286 dev.30): `--channel dev --version vX.Y.Z-dev.N
 # --commit <sha>` releases the shared AIHub of a development-channel version
-# (the version tools/release/dev-release.sh ships to hosts as X.Y.Z-dev.N)
+# (the version tools/release/dev-release.sh ships to hosts as X.Y.Z-dev.N;
+# the beta ships as vX.Y.Z-rc.N on the same channel - polyforge#322 - and
+# every rule below that names dev.N holds for rc.N alike, rc.N ranking
+# above every dev.N of its X.Y.Z by SemVer)
 # so .polyforge/deploy.sh can deploy it. It publishes the same objects as a
 # formal release - the annotated tag, the image <image>:<tag>, a GitHub
 # release (marked --prerelease) carrying the same three assets - and runs
@@ -89,9 +80,8 @@
 #   - the PR-only check is skipped: it judges main's first-parent history,
 #     and the dev line's first parents are lane merges, not merged PRs;
 #   - the version is --version, never computed: it must have the shape
-#     vX.Y.Z-dev.N on the unified line (major 0, minor >= 2) and be strictly
-#     above (SemVer precedence) every other dev tag and every plain tag of
-#     the unified line on ORIGIN; a commit already carrying another release
+#     vX.Y.Z-dev.N and be strictly above (SemVer precedence) every other
+#     dev tag and every plain release tag on ORIGIN; a commit already carrying another release
 #     tag on origin refuses. --version's tag already on origin at the same
 #     commit is RESUMED exactly like a formal release; on another commit it
 #     refuses;
@@ -352,16 +342,10 @@ IMAGE="${RELEASE_IMAGE:-ghcr.io/silgrid/polyforge-aihub}"
 GH_REPO="${RELEASE_GH_REPO:-silgrid/polyforge}"
 SEMVER_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
 # The dev channel's versions (see "Dev channel" in the header).
-DEV_RE='^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$'
+DEV_RE='^v[0-9]+\.[0-9]+\.[0-9]+-(dev|rc)\.[0-9]+$'
 # Suffixed versions (see the header): set from .polyforge/release.conf below.
 RELEASE_CONF=".polyforge/release.conf"
 SUFFIX=""; UPSTREAM=""; ULS=""; TAG_RE="$SEMVER_RE"
-# The named version-line cutover (see the header; delete with its branches).
-CUTOVER_FROM='v2.20.'   # the retired internal line's tag prefix
-CUTOVER_PUBLIC_FROM='v0.1.' # the public baseline's pre-unification line
-CUTOVER_TAG='v0.2.0'    # the unified product line's first release
-# the line CUTOVER_TAG opens: v0.2.x, v0.3.x, ... (major 0, minor >= 2)
-CUTOVER_LINE_RE='^v0\.([2-9]|[1-9][0-9]+)\.'
 # GitHub rejects a release body over 125000 characters (gh release create
 # fails on it); counted in BYTES here - under UTF-8 that is the character
 # count or more, the conservative side - and always before the version is
@@ -403,7 +387,7 @@ remote_urls() {
 usage() {
   cat <<'USAGE'
 usage: release.sh [patch] --pins <file>   cut a release (bump: patch, default patch)
-       release.sh --channel dev --version vX.Y.Z-dev.N --commit <sha> (--dry-run | --confirm vX.Y.Z-dev.N)
+       release.sh --channel dev --version vX.Y.Z-dev.N|vX.Y.Z-rc.N --commit <sha> (--dry-run | --confirm <version>)
                                           dev-channel release of the shared AIHub (a GitHub pre-release)
        release.sh --verify <tag>          read-only verification of a published release
        release.sh --help
@@ -577,12 +561,9 @@ notes_commit_list() {
 # monotonicity rule --verify judges and a resumed release must satisfy): sets
 # NOTGT (every other tag whose key is >= <tag>'s - a newer release, or a
 # spelling like v1.02.0 of the same key), HIGH (the highest other tag below
-# <tag>: its previous release) and OTHERS (how many tags were compared). A tag
-# of the cutover line is judged inside that line only (the retired and older
-# lines are numerically higher and never its successors), and the cutover
-# tag's previous release is the highest retired v2.20.x (else public v0.1.x)
-# tag. A suffixed tag (vX.Y.Z-<name>.N, all of one name) is keyed on its four
-# numbers, no cutover applies, and with no lower suffixed tag its previous
+# <tag>: its previous release) and OTHERS (how many tags were compared). A
+# suffixed tag (vX.Y.Z-<name>.N, all of one name) is keyed on its four
+# numbers, and with no lower suffixed tag its previous
 # release is its public base vX.Y.Z on UPSTREAM. HIGHC: HIGH's commit, read
 # from the ls-remote HIGH comes from (LS, or ULS for the public base).
 key() {
@@ -593,19 +574,17 @@ key() {
   fi
 }
 gt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort | tail -n1)" = "$1" ]; }
-# devkey <tag>: the dev channel's comparison key of a plain vX.Y.Z or a
-# vX.Y.Z-dev.N tag - SemVer precedence for these two shapes: the core
-# numerically, a pre-release below its core release, then N.
+# devkey <tag>: the dev channel's comparison key of a plain vX.Y.Z, a
+# vX.Y.Z-dev.N or a vX.Y.Z-rc.N tag - SemVer precedence for these three
+# shapes: the core numerically, then dev.N < rc.N < vX.Y.Z, then N.
 devkey() {
-  printf '%s\n' "$1" | sed 's/^v//' | awk -F'[.-]' '{ n = ($4 == "dev") ? $5 : 999999999999; printf "%012d%012d%012d%012d", $1, $2, $3, n }'
+  printf '%s\n' "$1" | sed 's/^v//' | awk -F'[.-]' '{ r = ($4 == "dev") ? 0 : ($4 == "rc") ? 1 : 2; n = (r < 2) ? $5 : 0
+    printf "%012d%012d%012d%d%012d", $1, $2, $3, r, n }'
 }
 rank_against() {
   _mykey=$(key "$2")
   NOTGT=""; OTHERS=0; HIGH=""
   _cmp=$(printf '%s\n' "$1" | grep -vx "$2" || true)
-  if [ -z "$SUFFIX" ]; then
-    if printf '%s\n' "$2" | grep -Eq "$CUTOVER_LINE_RE"; then _cmp=$(printf '%s\n' "$_cmp" | grep -E "$CUTOVER_LINE_RE" || true); fi
-  fi
   for _t in $_cmp; do
     OTHERS=$((OTHERS + 1))
     _k=$(key "$_t")
@@ -613,10 +592,6 @@ rank_against() {
       if [ -z "$HIGH" ] || gt "$_k" "$(key "$HIGH")"; then HIGH=$_t; fi
     fi
   done
-  if [ "$2" = "$CUTOVER_TAG" ] && [ -z "$HIGH" ]; then
-    HIGH=$(printf '%s\n' "$1" | awk -v p="$CUTOVER_FROM" -v q="$CUTOVER_PUBLIC_FROM" 'index($0, p) == 1 || index($0, q) == 1' | tail -n 1 || true)
-    [ -z "$HIGH" ] || OTHERS=$((OTHERS + 1))
-  fi
   HIGHC=""
   if [ -n "$HIGH" ]; then
     HIGHC=$(tag_commit "$LS" "$HIGH")
@@ -840,9 +815,8 @@ if [ -n "$CHANNEL$DEV_VERSION$DEV_COMMIT$DEV_DRY$DEV_CONFIRM_SET" ]; then
   DEV=1
   [ -z "$PINS$BUMP_SET" ] || die "--channel dev takes no --pins and no bump: its release object is --commit and its version --version; nothing built or published"
   [ -z "$SUFFIX" ] || die "--channel dev: this repository releases the suffixed line $SUFFIX ($RELEASE_CONF), which has no dev channel; nothing built or published"
-  [ -n "$DEV_VERSION" ] || die "--channel dev needs --version vX.Y.Z-dev.N; nothing built or published"
-  printf '%s\n' "$DEV_VERSION" | grep -Eq "$DEV_RE" || die "--version \"$DEV_VERSION\" is not vX.Y.Z-dev.N; nothing built or published"
-  printf '%s\n' "$DEV_VERSION" | grep -Eq "$CUTOVER_LINE_RE" || die "--version $DEV_VERSION is not on the unified line (v0.2 or later on major 0), the only line deploy.sh ranks it in; nothing built or published"
+  [ -n "$DEV_VERSION" ] || die "--channel dev needs --version vX.Y.Z-dev.N or vX.Y.Z-rc.N; nothing built or published"
+  printf '%s\n' "$DEV_VERSION" | grep -Eq "$DEV_RE" || die "--version \"$DEV_VERSION\" is not vX.Y.Z-dev.N or vX.Y.Z-rc.N; nothing built or published"
   [ -n "$DEV_COMMIT" ] || die "--channel dev needs --commit <sha> (the commit it releases); nothing built or published"
   [ -z "$DEV_DRY" ] || [ -z "$DEV_CONFIRM_SET" ] || die "--dry-run and --confirm exclude each other; nothing built or published"
   if [ -z "$DEV_DRY" ]; then
@@ -932,8 +906,8 @@ RESUME=""; PREVCOMMIT=""
 if [ -n "$DEV" ]; then
   # 1b (dev). the version is --version: its tag on origin at this commit is
   # resumed, on another commit refused; this commit under another release
-  # tag refuses; it must rank above every other dev tag and every plain tag
-  # of the unified line on origin (devkey: SemVer precedence).
+  # tag refuses; it must rank above every other dev tag and every plain
+  # release tag on origin (devkey: SemVer precedence).
   TAG="$DEV_VERSION"
   _tc=$(tag_commit "$LS" "$TAG")
   if [ -n "$_tc" ] && [ "$_tc" != "$COMMIT" ]; then
@@ -942,12 +916,12 @@ if [ -n "$DEV" ]; then
   _other=$(printf '%s\n' "$LS" | awk -v c="$COMMIT" '$1 == c {print $2}' | sed -n 's|^refs/tags/||p' | sed 's/\^{}$//' | grep -E "$SEMVER_RE|$DEV_RE" | grep -vx "$TAG" | sort -Vu | tr '\n' ' ' | sed 's/ $//' || true)
   [ -z "$_other" ] || die "commit $COMMIT already carries release tag(s) $_other on $REMOTE: one commit is released under one version; nothing published, a human decides"
   _mykey=$(devkey "$TAG"); _notgt=""; PREVTAG=""
-  for _t in $( { tags_of "$LS" "$SEMVER_RE" | grep -E "$CUTOVER_LINE_RE"; tags_of "$LS" "$DEV_RE"; } | grep -vx "$TAG" || true); do
+  for _t in $( { tags_of "$LS" "$SEMVER_RE"; tags_of "$LS" "$DEV_RE"; } | grep -vx "$TAG" || true); do
     _k=$(devkey "$_t")
     if [ "$_k" = "$_mykey" ] || gt "$_k" "$_mykey"; then _notgt="$_notgt $_t"; continue; fi
     if [ -z "$PREVTAG" ] || gt "$_k" "$(devkey "$PREVTAG")"; then PREVTAG=$_t; fi
   done
-  [ -z "$_notgt" ] || die "version $TAG is not above every release tag of the unified line on $REMOTE (not below it:$_notgt) - deploy.sh would rank it a downgrade; nothing published, a human decides"
+  [ -z "$_notgt" ] || die "version $TAG is not above every release tag on $REMOTE (not below it:$_notgt) - deploy.sh would rank it a downgrade; nothing published, a human decides"
   [ -z "$PREVTAG" ] || PREVCOMMIT=$(tag_commit "$LS" "$PREVTAG")
   if [ -n "$_tc" ]; then
     RESUME=1
@@ -978,23 +952,12 @@ case "$(printf '%s\n' "$HEADTAGS" | grep -c . || true)" in
       echo "release: public base $BASE ($UPSTREAM) -> version $TAG (suffix $SUFFIX), commit $COMMIT"
     else
       # version = bump(max semver of the ORIGIN tags); local tags are ignored.
-      # After the cutover the floor is the highest tag of the cutover line.
-      if printf '%s\n' "$RT" | grep -qx "$CUTOVER_TAG"; then
-        FLOOR=$(printf '%s\n' "$RT" | grep -E "$CUTOVER_LINE_RE" | tail -1)
-      else
-        FLOOR=$(printf '%s\n' "$RT" | tail -1)
-      fi
+      FLOOR=$(printf '%s\n' "$RT" | tail -1)
       [ -n "$FLOOR" ] || die "no vX.Y.Z tag on $REMOTE - refusing to invent a base version"
-      case "$FLOOR" in
-        "$CUTOVER_FROM"*|"$CUTOVER_PUBLIC_FROM"*)
-          TAG="$CUTOVER_TAG"
-          echo "release: floor $FLOOR -> version $TAG (the named ${FLOOR%.*}.x -> $CUTOVER_TAG version-line cutover), commit $COMMIT" ;;
-        *)
-          _v=${FLOOR#v}; _maj=${_v%%.*}; _r=${_v#*.}; _min=${_r%%.*}; _pat=${_r#*.}
-          _pat=$((_pat + 1))
-          TAG="v${_maj}.${_min}.${_pat}"
-          echo "release: floor $FLOOR -> version $TAG ($BUMP bump), commit $COMMIT" ;;
-      esac
+      _v=${FLOOR#v}; _maj=${_v%%.*}; _r=${_v#*.}; _min=${_r%%.*}; _pat=${_r#*.}
+      _pat=$((_pat + 1))
+      TAG="v${_maj}.${_min}.${_pat}"
+      echo "release: floor $FLOOR -> version $TAG ($BUMP bump), commit $COMMIT"
       PREVTAG="$FLOOR"; PREVCOMMIT=$(tag_commit "$LS" "$PREVTAG")
     fi
     if printf '%s\n' "$LS" | grep -q "[[:space:]]refs/tags/$TAG\(\^{}\)\{0,1\}\$"; then

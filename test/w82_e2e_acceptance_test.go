@@ -307,55 +307,39 @@ func TestW82ConcurrentLegacyClaimKeepsOneOwner(t *testing.T) {
 	}
 }
 
-// W82-S5: an unsigned beat is accepted only when the request and the stored
-// version are both pre-v2.20.8, fails closed on dev/empty/unparseable, and a
-// signed v2.20.8+ refresh ratchets the row closed.
-func TestW82UnsignedTransitionIsVersionGatedAndRatcheted(t *testing.T) {
+// W82-S5, since polyforge#300 (#11 AC3): there is no version-gated unsigned
+// transition. The operator's unsigned beat is 401 AUTH-401 and writes no
+// liveness, whatever version it claims or the row stores; a signed beat
+// still refreshes the row.
+func TestW82UnsignedBeatIsAlwaysRefused(t *testing.T) {
 	inst := newV1Install(t)
 	uid, _, opKey := w57User(t, inst, "w82-unsigned-op", "writer", "maintainer")
 	pub, priv := w57Key(t, 0x95)
 	const id = "w82-unsigned-row"
 	w57SeedRow(t, inst, id, uid, pub)
-	w82SetVersion(t, inst, id, "v2.20.6")
-
-	w82WantOK(t, "pre-signing unsigned beat", w82UnsignedBeat(t, inst, opKey, id, "v2.20.6", "run", []string{"wi-pre"}))
-	row := w57Row(t, inst, id)
-	if row["runtime_version"] != "v2.20.6" || row["mode"] != "run" {
-		t.Fatalf("pre-signing unsigned beat did not refresh liveness: %v", row)
-	}
-	before := w82Liveness(t, inst, id)
-	for _, version := range []string{"v2.20.8", "v2.20.9", "dev", "", "garbage"} {
-		ans := w82UnsignedBeat(t, inst, opKey, id, version, "bad", []string{"wi-bad"})
+	for _, c := range []struct{ stored, claimed string }{
+		{"v2.20.6", "v2.20.7"},
+		{"v2.20.6", "v2.20.6"},
+		{"v0.2.4", "v0.2.4"},
+		{"v0.2.0-fork.1", "v0.2.0-fork.1"},
+		{"dev", "dev"},
+	} {
+		w82SetVersion(t, inst, id, c.stored)
+		before := w82Liveness(t, inst, id)
+		ans := w82UnsignedBeat(t, inst, opKey, id, c.claimed, "run", []string{"wi-u"})
 		if ans.Status != http.StatusUnauthorized || ans.Code != api.ErrAuthUnauthorized {
-			t.Fatalf("unsigned request version %q on a pre-v2.20.8 row = %s, want 401 %s", version, ans, api.ErrAuthUnauthorized)
+			t.Fatalf("unsigned beat claiming %q on a row stored at %q = %s, want 401 %s", c.claimed, c.stored, ans, api.ErrAuthUnauthorized)
 		}
-		w82SameLiveness(t, fmt.Sprintf("refused unsigned beat with version %q", version), before, w82Liveness(t, inst, id))
+		w82SameLiveness(t, fmt.Sprintf("refused unsigned beat (claimed %q, stored %q)", c.claimed, c.stored), before, w82Liveness(t, inst, id))
 	}
 
 	signed := w57JSON(t, map[string]any{
-		"machine_id": id, "runtime_version": "v2.20.9", "mode": "signed", "live_wi_ids": []string{"wi-signed"},
+		"machine_id": id, "runtime_version": "v0.3.0", "mode": "signed", "live_wi_ids": []string{"wi-signed"},
 	})
-	w82WantOK(t, "signed v2.20.9 beat", w82Beat(t, inst, opKey, signed, id, priv, 0))
-	if got := w57Row(t, inst, id)["runtime_version"]; got != "v2.20.9" {
-		t.Fatalf("signed beat stored runtime_version %v, want v2.20.9", got)
+	w82WantOK(t, "signed beat", w82Beat(t, inst, opKey, signed, id, priv, 0))
+	if row := w57Row(t, inst, id); row["runtime_version"] != "v0.3.0" || row["mode"] != "signed" {
+		t.Fatalf("signed beat did not refresh the row: %v", row)
 	}
-	before = w82Liveness(t, inst, id)
-	ans := w82UnsignedBeat(t, inst, opKey, id, "v2.20.6", "old", []string{"wi-old"})
-	if ans.Status != http.StatusUnauthorized || ans.Code != api.ErrAuthUnauthorized {
-		t.Fatalf("unsigned beat after a signed v2.20.9 refresh = %s, want 401 %s", ans, api.ErrAuthUnauthorized)
-	}
-	w82SameLiveness(t, "ratcheted unsigned beat", before, w82Liveness(t, inst, id))
-
-	// Fail closed on the stored side too: an unparseable stored version.
-	const devID = "w82-unsigned-stored-dev"
-	w57SeedRow(t, inst, devID, uid, pub)
-	w82SetVersion(t, inst, devID, "dev")
-	before = w82Liveness(t, inst, devID)
-	ans = w82UnsignedBeat(t, inst, opKey, devID, "v2.20.6", "run", []string{"wi-x"})
-	if ans.Status != http.StatusUnauthorized || ans.Code != api.ErrAuthUnauthorized {
-		t.Fatalf("unsigned beat on a row with stored version dev = %s, want 401 %s", ans, api.ErrAuthUnauthorized)
-	}
-	w82SameLiveness(t, "stored-version dev", before, w82Liveness(t, inst, devID))
 }
 
 // W82-S6: a PATCH records the authenticated user as the wi_content_updated

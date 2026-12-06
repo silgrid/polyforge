@@ -477,7 +477,9 @@ export function normalizeManifest(doc, accepted = acceptedExporters()) {
   const version = doc.format === 'pf-v02-export/2' ? 2 : 1;
   const environment = version === 2 && typeof doc.environment === 'string' ? doc.environment : null;
   if (environment && !entries.has(environment)) throw new Refusal('pkg-bad-manifest', `environment (${environment}) is not a member`);
-  const credentials = version === 2 ? list(doc.credentials).filter(c => /^[A-Za-z0-9._-]{1,64}$/.test(c?.name ?? '') && typeof c.purpose === 'string')
+  // the host's rules for a declared credential (service/env-declaration.ts): a slug, one line of 1–200 characters
+  const credentials = version === 2 ? list(doc.credentials).filter(c => /^[a-z0-9][a-z0-9-]{0,63}$/.test(c?.name ?? '') && typeof c.purpose === 'string'
+    && !!c.purpose.trim() && c.purpose.length <= 200 && !/[\x00-\x1f\x7f]/.test(c.purpose))
     .map(c => ({ name: c.name, purpose: c.purpose, source: c.source === 'declared' ? 'declared' : 'found' })) : [];
   const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
   const rebuildable = version === 2 && doc.rebuildable && typeof doc.rebuildable === 'object' ? { files: count(doc.rebuildable.files), bytes: count(doc.rebuildable.bytes) } : null;
@@ -1085,9 +1087,17 @@ function resumeCheck(ctx, entry, info, laneCache, repos) {
 function externalCandidates(ctx, target, me) {
   const rows = [];
   for (const status of ['paused', 'blocked']) {
-    const listed = ctx.pf(['queue', '--project', target.project, '--status', status, '--summary'], { profile: target.profile });
-    if (listed.exit !== 0) throw new Refusal('pf-failed', `pf queue --status ${status}: ${listed.code ?? ''} ${listed.detail}`.trim());
-    for (const row of listed.json?.items ?? []) rows.push(row);
+    // every page: pf takes --limit 1..200 and continues with --after the previous page's next_cursor ("" = the last)
+    const seen = new Set();
+    let after = '';
+    do {
+      const argv = ['queue', '--project', target.project, '--status', status, '--summary', '--limit', '200', ...(after ? ['--after', after] : [])];
+      const listed = ctx.pf(argv, { profile: target.profile });
+      if (listed.exit !== 0) throw new Refusal('pf-failed', `pf queue --status ${status}: ${listed.code ?? ''} ${listed.detail}`.trim());
+      for (const row of listed.json?.items ?? []) rows.push(row);
+      seen.add(after);
+      after = listed.json?.next_cursor ?? '';
+    } while (after !== '' && !seen.has(after));
   }
   // the summary rows carry no assignee: read each candidate's record for it
   return rows.filter(row => row.session_fingerprint).flatMap(row => {
@@ -1435,6 +1445,10 @@ function resumeMd(ctx, rows, deps, profile, fix, report = null) {
       out.push('');
     }
   }
+  if (report) {
+    out.push('## 重建环境', '', '导入只带数据，开发环境要在这台主机上按各仓库的环境声明重建：在工作空间菜单打开「⋯ → 重建环境」，看清单、勾选后执行。'
+      + (report.environment?.snapshot ? `旧主机装了什么记在 \`${report.environment.snapshot}\`，重建页会在各项旁边显示「旧主机：<版本>」。` : ''), '');
+  }
   if (report?.credentials.length) {
     out.push('## 要重新登录的凭据', '', '凭据和私钥不进数据包，只带了名字和用途；请在这台主机上重新登录或另行搬运：', '');
     for (const c of report.credentials) out.push(`- \`${c.name}\`：${c.purpose}${c.source === 'declared' ? '（仓库的环境声明要求）' : ''}`);
@@ -1533,7 +1547,8 @@ function lackingRefusal(repo, lacking, unreachable) {
  * A v2 .repo/<name> that is missing: cloned from its recorded remote (or, without one, from its whole-history bundle);
  * the other recorded remotes added and fetched (the bundle's prerequisites may be on any of them); the bundle fetched
  * into a temporary namespace; each recorded branch placed — created when the clone lacks it, left when the clone's
- * already contains its commit, fast-forwarded when the commit is ahead of it, and when the two diverged (the remote
+ * already contains its commit (`behind`: the remote moved on, the clone stays on its newer commit), fast-forwarded when
+ * the commit is ahead of it, and when the two diverged (the remote
  * moved on after the export) the clone's kept and the old machine's put at refs/heads/v02/<path>/<branch> (`diverged`);
  * the bundle's tags likewise (refs/tags/v02/<path>/<tag> when the name is taken); HEAD checked out where it was;
  * upstreams restored; untracked files placed. A branch whose commit neither the remotes nor the bundle have is named in
@@ -1568,13 +1583,15 @@ function cloneRepoV2(ctx, repo, dest) {
     }
     const missing = [];
     const diverged = [];
+    const behind = [];
     for (const b of repo.branches ?? []) {
       if (!OID.test(b?.commit ?? '') || !gitOk(['check-ref-format', '--branch', String(b.name)])) continue;
       if (!gitOk(['-C', dest, 'cat-file', '-e', `${b.commit}^{commit}`])) { missing.push(b.name); continue; }
       const ref = `refs/heads/${b.name}`;
       const current = refOid(dest, ref);
       if (!current) git(['-C', dest, 'update-ref', ref, b.commit, '']);
-      else if (current === b.commit || isAncestor(dest, b.commit, current)) continue;
+      else if (current === b.commit) continue;
+      else if (isAncestor(dest, b.commit, current)) behind.push({ name: b.name, remote: current, old: b.commit });
       else if (isAncestor(dest, current, b.commit)) git(['-C', dest, 'update-ref', ref, b.commit, current]);
       else {
         git(['-C', dest, 'update-ref', `refs/heads/${prefix}${b.name}`, b.commit, '']);
@@ -1596,7 +1613,7 @@ function cloneRepoV2(ctx, repo, dest) {
     for (const b of repo.branches ?? []) if (b.upstream && !missing.includes(b.name)) gitOk(['-C', dest, 'branch', '--quiet', `--set-upstream-to=${b.upstream}`, b.name]);
     placeUntracked(ctx, repo, dest);
     return { target: relative(ctx.workspace, dest), mode: 'clone', refs: refsDigest(dest), status: statusDigest(dest),
-      ...(missing.length ? { missing } : {}), ...(diverged.length ? { diverged } : {}) };
+      ...(missing.length ? { missing } : {}), ...(diverged.length ? { diverged } : {}), ...(behind.length ? { behind } : {}) };
   } catch (error) {
     rmSync(dest, { recursive: true, force: true });
     throw error;
@@ -1732,6 +1749,10 @@ async function importRepos(ctx, pkg, plan, report, only = null) {
     if (done.mode === 'clone') {
       report.repos.cloned++;
       if (done.missing?.length) report.repos.notes.push(`${repo.path} 的分支 ${done.missing.join('、')} 的提交远端和包里都没有，没有建出来。`);
+      for (const b of done.behind ?? []) {
+        report.repos.notes.push(`${repo.path} 的分支 ${b.name} 停在远端更新的 ${b.remote.slice(0, 12)}，旧主机在 ${b.old.slice(0, 12)}（远端在导出后前进了）`
+          + `${b.name === repo.head && repo.diff ? `；${ctx.outRel}/${repo.diff} 是按旧主机的 HEAD 做的，对照时以 ${b.old.slice(0, 12)} 为准` : ''}。`);
+      }
       if (done.diverged?.length) report.repos.notes.push(`${repo.path}：远端在导出后前进了，和旧主机的版本分叉；克隆保留远端的版本，旧主机的版本在 ${done.diverged.join('、')}，未自动合并。`);
     } else {
       report.repos.fetched++;

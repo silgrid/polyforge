@@ -1,4 +1,4 @@
-// carries: docs/getting-started.md, docs/zh/getting-started.md, docs/zh.md, docs/install.md, docs/quickstart-macos.md, docs/quickstart-developers.md, docs/user-guide.md, README.md, skills/polyforge/verbs/help.md, skills/polyforge/verbs/init.md, internal/polyforge/cli/doctor_display.go, .polyforge/verify-scope.conf
+// carries: docs/getting-started.md, docs/zh/getting-started.md, docs/zh.md, docs/install.md, docs/quickstart-developers.md, docs/user-guide.md, README.md, skills/polyforge/verbs/help.md, skills/polyforge/verbs/init.md, internal/polyforge/cli/doctor_display.go, .polyforge/verify-scope.conf
 
 package test
 
@@ -209,10 +209,11 @@ func TestW91SupportedPlatforms(t *testing.T) {
 	if regexp.MustCompile(`(?i)windows\s+(?:is|are)\s+supported|supports?\s+windows`).MatchString(norm) {
 		t.Fatalf("the platform section must make no Windows support promise:\n%s", norm)
 	}
-	for _, link := range []string{"install.md", "quickstart-macos.md"} {
-		if !strings.Contains(norm, link) {
-			t.Fatalf("the platform section links the hosts' install page and the removed macOS path's record — it never links %s:\n%s", link, norm)
-		}
+	if !strings.Contains(norm, "install.md") {
+		t.Fatalf("the platform section links the hosts' install page — it never links install.md:\n%s", norm)
+	}
+	if !regexp.MustCompile(`(?i)\bdata\s+migration\s+page\b`).MatchString(norm) {
+		t.Fatalf("the platform section routes a v0.2.x machine's data to the app's data migration page:\n%s", norm)
 	}
 }
 
@@ -403,7 +404,6 @@ func TestW91EntryPointersAndModes(t *testing.T) {
 
 	for _, c := range []struct{ rel, label string }{
 		{"docs/install.md", "Host installation"},
-		{"docs/quickstart-macos.md", "Host installation"},
 		{"docs/quickstart-developers.md", "from source"},
 	} {
 		top := w91Norm(w91BeforeFirstH2(w91Read(t, c.rel)))
@@ -421,7 +421,6 @@ func TestW91EntryPointersAndModes(t *testing.T) {
 		{"docs/zh.md", "getting-started.md"},
 		{"docs/zh.md", "zh/getting-started.md"},
 		{"docs/install.md", "getting-started.md"},
-		{"docs/quickstart-macos.md", "getting-started.md"},
 		{"docs/quickstart-developers.md", "getting-started.md"},
 		{"docs/user-guide.md", "getting-started.md"},
 	} {

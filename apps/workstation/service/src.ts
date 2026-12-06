@@ -4,6 +4,7 @@ import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '
 import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
 import { readConfig } from './config.ts';
 import { createHarnesses } from './harnesses.ts';
+import { piVariables } from './harness-env.ts';
 import { withMiseShims } from './mise-shims.ts';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
 import { createStationPf, pfEnv } from './station-pf.ts';
@@ -19,14 +20,16 @@ import { errorText } from '@polyforge/pf-core/errors';
  * and 1 s after a configuration write (engine-state.ts; the launcher serves the pages degraded meanwhile). An engine
  * that stops on its own ends the station, which the launcher restarts (crash equals shutdown).
  */
-async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
+async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, state: string, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
   // The engine's environment: the station's (its secrets already removed), mise's shims first on PATH so the steps it
   // spawns find the toolchains Settings installed (the launcher's withMiseShims for the old daemon, plan-arch §5.1).
   const env = withMiseShims({ ...process.env });
   try {
     // GET /status?harnesses=1 answers each Cell's harness facts from the station's own probes (harnesses.ts statuses).
     const engine = await createEngine(launch, { env, home: homedir(), cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`),
-      harnesses: cell => harnesses.statuses(cell) });
+      harnesses: cell => harnesses.statuses(cell),
+      // 设置 › Harness › 环境变量: every pi step and pi task carries the owner's Pi variables, read at its start.
+      piEnv: () => piVariables(state) });
     await engine.start();
     void engine.done.then(onStopped);
     return { engine };
@@ -54,7 +57,8 @@ async function main(): Promise<void> {
     // In a Bundle the station runs from <release>/station, whose skills/polyforge is pf's routing skill (session-skills.ts);
     // run from source there is none and nothing is linked.
     config = { ...readConfig(), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)),
-      workflowAuthorExtension: fileURLToPath(new URL('./pi-extensions/workflow-author/index.ts', import.meta.url)) };
+      workflowAuthorExtension: fileURLToPath(new URL('./pi-extensions/workflow-author/index.ts', import.meta.url)),
+      ociFixup: fileURLToPath(new URL('./adapters/oci-fixup.mjs', import.meta.url)) };
   }
   catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : 'Invalid workstation configuration.'}\n`);
@@ -73,7 +77,8 @@ async function main(): Promise<void> {
   const [{ createPiAdapter }, { createClaudeAdapter }] = await Promise.all([import('./adapters/pi.ts'), import('./adapters/claude.ts')]);
   const harnesses = createHarnesses(config);
   const adapters = {
-    pi: createPiAdapter(() => harnesses.executable('pi')),
+    // 设置 › Harness › 环境变量: the owner's Pi variables, read at each start (Claude Code reads its own settings.json).
+    pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, () => piVariables(config.state)),
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
   };
   // pf in this process (station-pf.ts): the engine's Router once it serves; until then, and when it is down, each call
@@ -116,7 +121,7 @@ async function main(): Promise<void> {
     if (!launch || engine || attempting || stopping) return;
     attempting = true;
     retry = undefined;
-    const started = await startEngine(launch, harnesses, code => {
+    const started = await startEngine(launch, harnesses, config.state, code => {
       engine = undefined;
       down = `stopped with exit code ${code}`;
       if (code !== 0) process.exitCode = code;

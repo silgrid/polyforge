@@ -3,7 +3,8 @@
 # Ed25519 key made here (never the bundle key). Every step is a real release step (lib/steps/*.sh) or a forced
 # command of the publishing account; nothing touches dev/stable, the site or Caddy.
 #   v1 stage → rehearse → publish-vm → HTTPS download + sha256 → overwrite attempt refused (stage and VM) →
-#   v2..v6 → prune-vm (5 kept) → revert --snapshot to the state before v6 (VM and mirror) → ledger only grew →
+#   v2..v6 → prune-vm (5 kept) → revert --snapshot to the state before v6 (VM and mirror) → rc.1 published over the
+#   dev builds (SemVer: dev.N < rc.N, the beta's version shape) → ledger only grew →
 #   purge-test (VM and mirror; the ledger keeps every row) → final status.
 # WORK_DIR (default scratch/sessions/<UTC>-d26A-channel-e2e-<hex>): keys/ (the private key is deleted at exit), w<N>/ (each release's W), e2e.log,
 # summary.tsv (step, expected rc, rc), vm-final.json. Exit 0 = every step as expected.
@@ -38,12 +39,13 @@ export DIST_CHANNEL=test DIST_KEY_NAME=test DIST_KEY=$E/keys/test-private.pem DI
 export ENVELOPE_MJS=$APPS/workstation/channel/envelope.mjs DRY=0
 seed=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 base=0.0.$(date +%s)
-say "work $E；版本 $base-dev.1..6；测试公钥 $(node "$ENVELOPE_MJS" key-id --name test --public-key "$DIST_PUBKEY")"
+say "work $E；版本 $base-dev.1..6、$base-rc.1；测试公钥 $(node "$ENVELOPE_MJS" key-id --name test --public-key "$DIST_PUBKEY")"
 
-release() {   # release N STEP...: the given steps for version base-dev.N in W=E/wN
-  local n=$1 s
-  shift
-  export VERSION=$base-dev.$n W=$E/w$n L=$E/w$n/logs
+release() { release_as "$base-dev.$1" "w$1" "${@:2}"; }   # release N STEP...: version base-dev.N in W=E/wN
+release_as() {   # release_as VERSION DIR STEP...: the given steps for VERSION in W=E/DIR
+  local s
+  export VERSION=$1 W=$E/$2 L=$E/$2/logs
+  shift 2
   mkdir -p "$L"
   [[ -f $W/channel-input/items.json ]] || bash "$VM_KIT/lib/dummy-items.sh" "$W/channel-input" test "$VERSION" "$seed" || return 1
   for s in "$@"; do bash "$LIB/steps/$s.sh" || return $?; done
@@ -109,6 +111,13 @@ step 'revert：https 上 bundle/amd64 是 v5' 0 test "$(https_version bundle/amd
 pub_ssh status --json --verify > "$E/vm-after-revert.json"
 pfc_at "$MIRROR_ROOT" status --json --verify > "$E/mirror-after-revert.json"
 step 'revert：VM 与镜像目录一致' 0 test "$(channel_view "$E/vm-after-revert.json" test)" = "$(channel_view "$E/mirror-after-revert.json" test)"
+abort_if_bad
+
+# An rc after the dev builds (beta.1 ships as X.Y.Z-rc.1): stage, the VM's pf-channel and the hosts take it as newer
+# than every X.Y.Z-dev.N by SemVer precedence, so it goes live over v5 (and over v6, whose files are still there).
+step 'rc.1：stage → rehearse → publish-vm（rc 排在全部 dev 之后）' 0 release_as "$base-rc.1" wrc1 stage rehearse publish-vm
+step 'rc.1：https 上 mac 是 rc.1' 0 test "$(https_version mac)" = "$base-rc.1"
+step 'rc.1：https 上 bundle/amd64 是 rc.1' 0 test "$(https_version bundle/amd64)" = "$base-rc.1"
 
 pub_ssh ledger > "$E/ledger-1.tsv"
 step 'ledger：发布前的内容原样是现在的前缀，且更长' 0 bash -c 'head -c "$(wc -c < "$1")" "$2" | cmp - "$1" && (( $(wc -c < "$2") > $(wc -c < "$1") ))' _ "$E/ledger-0.tsv" "$E/ledger-1.tsv"

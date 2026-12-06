@@ -3,8 +3,9 @@
 The one authority for Polyforge's two configuration files: `cli.toml`
 (the CLI and daemon config) and `.polyforge.yaml` (the workspace-level
 per-step settings) — plus the per-repository verification bar,
-`.polyforge/verify-scope.conf`, and its dependency-audit exemption ledger,
-`.polyforge/audit-exemptions.conf`. Every key that exists is documented here; a
+`.polyforge/verify-scope.conf`, its dependency-audit exemption ledger,
+`.polyforge/audit-exemptions.conf`, and its environment declaration,
+`.polyforge/environment.json`. Every key that exists is documented here; a
 key not on this page does not exist. The load behavior (precedence, validation,
 refusals) is stated once per file; the [commands page](commands.md) owns
 the command surface, and [extending](../extending.md) indexes the
@@ -533,7 +534,7 @@ Reload classes (one class per key):
 | --- | --- | --- |
 | live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, the whole `[step_tiers]` catalog | applied in the running daemon (the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; every dispatch's composition reads the catalog — its rows are levels of every step's chain and a per-ticket capability tier expands through it — so a Host reload swaps the live snapshot and the next dispatch uses the new tiers with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`, `pf workflows`) take the new value too) |
 | next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed; removing the Cell's last mapping closes its execution plane at once — refused while the Cell holds work — and the first mapping opens it again, the `[workspace]` outcome's `detail` saying which; a mapping that would conflict with another serving Cell's live mapping is refused `DAEMON-409`, nothing applied — [Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
-| connection-change | `server`, `api_key` | identity-stable: a changed `server` is refused ("create a new profile"; nothing applied); a changed `api_key` is verified with one heartbeat first — a different Hub user is refused, an unverifiable key is not taken for the same user (refused, retry later); a verified same-identity rotation is reported `pending-drain`: the Cell refuses new submits and automatic claims (`DAEMON-409` naming the pending connection rotation; nothing is queued — an analysis request waits queued) until it is safe-idle (no job record of any state, nothing queued or in flight, no running one-off task), then switches by itself with no second reload — or at once, whatever the Cell holds, when the AIHub refuses the effective key: `GET /api/v1/me` answers it with the typed `AUTH-401` and the pending key with 200 (probed at the Cell's start before its records are reconciled, and while a rotation waits on held work at most every 10 s; any other answer keeps the wait), since no work can drain on a refused key. That switch writes `reverify_held: true` into `effective-connection.json`; the runtime then verifies every held record once against the AIHub, and a work item that AIHub answers `CORE-404` for (its store was replaced, e.g. the built-in AIHub's data deleted) is released: its tree killed, its capsule quarantined (`<capsule>.quarantined.<time>`), the record dropped with a `work_item_gone` event, nothing sent to the AIHub; a match, an outage or another refusal changes nothing. The mark goes once that check ran; a start that finds it reconciles a `CORE-404` record the same way (a start without it parks one, as before). Each admission's pending check and its enqueue or slot reservation are one step against the switch's idle decision, so an admission is either refused or seen by the switch, which then waits. The effective and pending credential are persisted in the Cell's `effective-connection.json` (0600, never echoed); the record is written at the Cell's first start. Every assembly (Host start, a Cell added or repaired in the host page's settings) checks the file's normalized `server` against the Cell's recorded identity (`identity.json`): another server refuses the Cell with the new-profile route (an invalid default Cell blocks the Host start). A Host restart starts on the effective key and treats a differing file `api_key` as a pending change through the same identity check — a newer file value never switches the Cell's user nor bypasses the idle gate; one that is not adopted is reported on `GET /profiles`. An `api_key` removed from the file (`pf config unset api_key`, or a hand edit) is never shadowed by the persisted copy: a reload reports it `pending-restart` and on `GET /profiles`, drops a pending rotation, and the running Cell keeps its effective key until the Host restarts; the next start deletes the record and the Cell holds no credential — a named Cell is invalid (`api_key is not set`), the default Cell reads degraded naming the missing key, claims nothing and the proxy refuses its business (`DAEMON-409`); a key of the same Hub user set later is taken at once on reload (`applied`: nothing on the Hub to drain). A heartbeat answered for another Hub user than the recorded one degrades the Cell (claims stop) and the data-plane proxy refuses business on it (`DAEMON-409`) |
+| connection-change | `server`, `api_key` | identity-stable: a changed `server` is refused ("create a new profile"; nothing applied); a changed `api_key` is verified with one heartbeat first — a different Hub user is refused, an unverifiable key is not taken for the same user (refused, retry later); a verified same-identity rotation is reported `pending-drain`: the Cell refuses new submits and automatic claims (`DAEMON-409` naming the pending connection rotation; nothing is queued — an analysis request waits queued) until it is safe-idle (no job record of any state, nothing queued or in flight, no running one-off task), then switches by itself with no second reload — or at once, whatever the Cell holds, when the AIHub refuses the effective key: `GET /api/v1/me` answers it with the typed `AUTH-401` and the pending key with 200 (probed at the Cell's start before its records are reconciled, and while a rotation waits on held work at most every 10 s; any other answer keeps the wait), since no work can drain on a refused key. That switch writes `reverify_held: true` into `effective-connection.json`; the runtime then verifies every held record once against the AIHub, and a work item that AIHub answers `CORE-404` for (its store was replaced, e.g. the built-in AIHub's data deleted) is released: its tree killed, its capsule quarantined (`<capsule>.quarantined.<time>`), the record dropped with a `work_item_gone` event, nothing sent to the AIHub; a match, an outage or another refusal changes nothing. The mark goes once that check ran; a start that finds it reconciles a `CORE-404` record the same way, and so does every other start and the periodic session revalidation (polyforge#305: a `CORE-404` is never parked; the mark only words the release as the rotation's). Each admission's pending check and its enqueue or slot reservation are one step against the switch's idle decision, so an admission is either refused or seen by the switch, which then waits. The effective and pending credential are persisted in the Cell's `effective-connection.json` (0600, never echoed); the record is written at the Cell's first start. Every assembly (Host start, a Cell added or repaired in the host page's settings) checks the file's normalized `server` against the Cell's recorded identity (`identity.json`): another server refuses the Cell with the new-profile route (an invalid default Cell blocks the Host start). A Host restart starts on the effective key and treats a differing file `api_key` as a pending change through the same identity check — a newer file value never switches the Cell's user nor bypasses the idle gate; one that is not adopted is reported on `GET /profiles`. An `api_key` removed from the file (`pf config unset api_key`, or a hand edit) is never shadowed by the persisted copy: a reload reports it `pending-restart` and on `GET /profiles`, drops a pending rotation, and the running Cell keeps its effective key until the Host restarts; the next start deletes the record and the Cell holds no credential — a named Cell is invalid (`api_key is not set`), the default Cell reads degraded naming the missing key, claims nothing and the proxy refuses its business (`DAEMON-409`); a key of the same Hub user set later is taken at once on reload (`applied`: nothing on the Hub to drain). A heartbeat answered for another Hub user than the recorded one degrades the Cell (claims stop) and the data-plane proxy refuses business on it (`DAEMON-409`) |
 | restart-only | `daemon_socket`, `harness_root`, `operator_agent_dir`, `python`, `container_engine` | reported pending; the running station keeps its value and its next start applies it |
 | CLI-only | `user_id` | never read by the station |
 
@@ -659,9 +660,6 @@ read as nothing. A `cli.toml` that still carries `[summarize]` loads (only
 the file grammar applies: one such table, line syntax), whatever its rows
 say; `pf config set|unset summarize.*` refuses the key as unknown and
 `pf config list` shows none. Nothing removes the table from your file.
-Before rolling back to dev.29 — which validates the table and refuses a
-file whose rows it rejects — make sure any `[summarize]` table you edited
-since is valid (or delete it).
 
 ### `[step_tiers]` — the step tier catalog
 
@@ -1602,3 +1600,53 @@ resolver takes its model like a step, from the `sync` step's list
 the integration lane dispatches no sub-agent: its fix tickets and the
 owner's rulings are its steps' own `pf step hub` writes and `pf step
 ask`s, on the steps' lists.
+
+## `.polyforge/environment.json` — the environment declaration
+
+A repository says here what its development, gates and releases need on a
+host beyond the code, so that a host can rebuild that environment from the
+declaration alone: 重建环境 (the workspace menu's 「⋯ → 重建环境」, the
+workstation's `GET/POST /api/host/rebuild`, see
+`apps/workstation/README.md`) lists every entry of every repository under
+the workspace's `.repo/`, skips what the host already has, and installs the
+rest the owner ticked. A fresh host and an imported one (polyforge#319) use
+the same declaration; a migration package carries only data.
+
+Toolchains are not in this file: they stay in the repository's root
+`.mise.toml`, which mise reads (`mise ls --current --json` in the
+repository; the host never parses TOML). mise reads it untrusted, so
+plain tool versions are listed while a file that needs trust (a template,
+`[env]`, a hook: each could run a command) is refused and shown as that
+repository's error; an earlier `mise trust` of the file does not count,
+and reading it records none. 重建环境 installs each version it
+names with `mise install` — the repository's directory selects it, the
+host's global default (设置 › 开发环境) is left as it is. A repository
+with neither file has nothing to rebuild; one with only `.mise.toml` gets
+its toolchains.
+
+The file is JSON, `"format": "pf-environment/1"`; every other key is
+optional:
+
+| Key | Value | What 重建环境 does |
+|---|---|---|
+| `systemPackages` | Debian package names (`jq`, `openssh-server`) | installs the missing ones through 系统软件包 and adds them to its list, so 「主机启动后自动重装」 covers them |
+| `images` | `{ref, purpose}` plus exactly one of `pull: "<repo>@sha256:<digest>"`, `build: {context, file}` (paths in the repository) or `carry: true` with `id: "sha256:<id>"` | pulls by digest and tags `ref` (skipped when `ref` already has that digest); builds `ref` (skipped when it exists); a carried image is only checked by ID — one that is missing or differs is listed as 「需从旧主机搬」, never fetched |
+| `harnesses` | `"pi"`, `"claude"` | installs a missing harness as 设置 › Harness does |
+| `skills` | `{name, path}`, `path` a directory of the repository (not its root `.`) | copies it to `~/.claude/skills/<name>` and `~/.pi/agent/skills/<name>`; skipped when the content is the same; one whose files cannot be read is listed as a manual step with why |
+| `piPackages` | `"npm:<name>@<version>"` | `pi install` of that exact version; skipped when Pi's settings already list it |
+| `claudePlugins` | `{name, marketplace}` | listed as a manual step (`/plugin` in Claude Code); never installed by the host |
+| `setup` | `{id, label, check, run}`, two shell commands | shown verbatim; when ticked, runs `check` in the repository as the host user and `run` only when `check` fails |
+| `credentials` | `{name, purpose}` | listed as what to log in to or bring over by hand; never a value |
+
+A key or a value the host does not know refuses the whole file, naming the
+field: a newer shape is a new `format` string, never a field an older host
+skips. No declared command runs while the list is read: `setup` checks run
+only when the owner starts the rebuild, and only for the entries ticked.
+
+An import of a migration package may leave the old host's snapshot,
+`v02-import/<package>/environment-snapshot.json`
+(`"format": "pf-environment-snapshot/1"`: `takenAt`, `tools` — versions by
+mise tool, `systemPackages` — Debian name to version, `images` — `ref`,
+`id`, `repoDigests`, `harnesses` — version by harness). 重建环境 shows its
+versions beside each entry for comparison; another format reads as no
+snapshot.

@@ -30,6 +30,8 @@ export type Config = {
   skill?: string;
   /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */
   workflowAuthorExtension?: string;
+  /** oci-fixup.mjs (adapters/; src.ts sets it), which linkCli copies beside Kiri's docker CLI (container-engine-install.ts). */
+  ociFixup?: string;
   /**
    * The failed start precondition (station-preflight.ts) that src.ts found, if any: an outdated Mac app or image.
    * Transition code: delete at the v0.3.0 release.
