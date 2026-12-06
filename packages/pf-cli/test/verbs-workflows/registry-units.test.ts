@@ -3,7 +3,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { derivedFromProblem, inProject, looserRefusal, parseRef, parseVersion, reasonOf, registryRefusal, REGISTRY_ABSENT, scopeText } from '../../src/verbs/workflows/registry.ts';
+import {
+  derivedFromProblem, inProject, looserRefusal, parseRef, parseVersion, reasonOf, registryRefusal, REGISTRY_ABSENT, REGISTRY_NOT_MIGRATED,
+  REGISTRY_UNCONFIRMED, scopeText,
+} from '../../src/verbs/workflows/registry.ts';
+import { AihubError, type AihubClient } from '@polyforge/pf-core/aihub';
 import { publishScopeProblem } from '../../src/verbs/workflows/publish.ts';
 import { renamed } from '../../src/verbs/workflows/clone.ts';
 import { diffFiles, unifiedPatch } from '../../src/verbs/workflows/diff.ts';
@@ -34,11 +38,36 @@ test('looserRefusal: no looser key, or confirmed, passes; else it names each loo
   assert.equal(looserRefusal('alpha@v1', looser, false), 'alpha@v1 is looser than the default access — step research network open, step docs network open; confirm it (--yes)');
 });
 
-test('registryRefusal: HTTP-404 with extra.reason REGISTRY_ABSENT (the page words it in Chinese)', T, () => {
-  const e = registryRefusal(new Error('HTTP 404: 404 page not found'));
-  assert.equal(e.message, 'HTTP-404: this AIHub does not support public workflows (its version is too old)');
+// owner 12-06: an AIHub whose program is current but whose store lacks the registry's schema must not read "too old".
+// The probe is GET /api/v1/fleet/live (same release as the registry, registered unconditionally).
+const probing = (answer: () => Promise<unknown>) => ({ fleetLive: answer }) as unknown as AihubClient;
+const plain404 = () => Promise.reject(new AihubError('HTTP-404', 'HTTP 404: 404 page not found\n'));
+
+test('registryRefusal: fleet/live also a 404 — the program predates the registry (REGISTRY_ABSENT)', T, async () => {
+  const e = await registryRefusal(probing(plain404), new Error('HTTP 404: 404 page not found'));
+  assert.equal(e.message, "HTTP-404: this AIHub's program predates public workflows (its administrator upgrades it); local lanes and drafts still work in this workspace");
   assert.equal(reasonOf(e), REGISTRY_ABSENT);
   assert.equal(reasonOf(new Error('x')), '');
+});
+
+test('registryRefusal: fleet/live answers — a current program whose database lacks the registry (REGISTRY_NOT_MIGRATED)', T, async () => {
+  const e = await registryRefusal(probing(() => Promise.resolve({ as_of: 'x', machines: [] })), new Error('HTTP 404'));
+  assert.equal(e.message, 'HTTP-404: this AIHub has not enabled public workflows yet (its database awaits the registry upgrade); local lanes and drafts still work in this workspace');
+  assert.equal(reasonOf(e), REGISTRY_NOT_MIGRATED);
+});
+
+test('registryRefusal: the probe fails otherwise — neither case is claimed (REGISTRY_UNCONFIRMED)', T, async () => {
+  const e = await registryRefusal(probing(() => Promise.reject(new AihubError('HTTP-502', 'bad gateway'))), new Error('HTTP 404'));
+  assert.equal(e.message, 'HTTP-404: this AIHub has no public workflows (its program predates them, or its database awaits the registry upgrade); local lanes and drafts still work in this workspace');
+  assert.equal(reasonOf(e), REGISTRY_UNCONFIRMED);
+});
+
+test('registryRefusal: one probe per AIHub client, however many registry reads fail', T, async () => {
+  let probes = 0;
+  const hub = probing(() => { probes++; return plain404(); });
+  await registryRefusal(hub, new Error('a'));
+  await registryRefusal(hub, new Error('b'));
+  assert.equal(probes, 1);
 });
 
 test('renamed: only workflow.yaml\'s top-level name line changes', T, () => {

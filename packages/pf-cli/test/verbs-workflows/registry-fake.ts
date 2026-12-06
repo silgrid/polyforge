@@ -74,6 +74,11 @@ const T0 = '2026-12-05T12:00:00Z';
 /** The in-memory registry. absent: every registry route answers the router's plain-text 404 (an older AIHub). */
 export class FakeRegistry {
   absent = false;
+  /**
+   * GET /api/v1/fleet/live (the registry absence probe): 404 the router's plain text (a program before the registry),
+   * 200 an empty live view (a current program), anything else a typed failure of that status
+   */
+  fleetLive = 404;
   workflows = new Map<string, Wf>();
   installs = new Map<string, Install>();
   items: PinnedItem[] = [];
@@ -138,6 +143,11 @@ export class FakeRegistry {
     const ok = (v: unknown, status = 200) => ({ status, body: JSON.stringify(v) });
     const url = new URL('http://h' + r.path);
     const p = url.pathname;
+    if (r.method === 'GET' && p === '/api/v1/fleet/live') {
+      if (this.fleetLive === 404) return { status: 404, body: '404 page not found\n' };
+      if (this.fleetLive === 200) return ok({ as_of: T0, stale_after_seconds: 60, drop_after_seconds: 300, admin_view: false, machines: [] });
+      return err(this.fleetLive, 'HTTP-' + this.fleetLive, 'fake failure');
+    }
     const registry = p.startsWith('/api/v1/workflows') || p.startsWith('/api/v1/workflow-archives/') || /^\/api\/v1\/projects\/[^/]+\/workflows/.test(p);
     if (!registry) return err(404, 'CORE-404', 'no such route in the fake');
     if (this.absent) return { status: 404, body: '404 page not found\n' };
