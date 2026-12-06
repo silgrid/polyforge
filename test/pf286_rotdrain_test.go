@@ -65,6 +65,14 @@ type rotdrainRig struct {
 	wsAlpha string
 	wi      string
 	k1ID    string
+	// earlierLogs holds the station logs of this test's earlier starts: every start truncates the log file
+	earlierLogs string
+}
+
+// stationLog is everything the station logged in this test: the earlier starts' logs, then the current one.
+func (r *rotdrainRig) stationLog() string {
+	raw, _ := os.ReadFile(r.h.logPath)
+	return r.earlierLogs + string(raw)
 }
 
 func newRotdrainRig(t *testing.T, plan []map[string]any) *rotdrainRig {
@@ -179,7 +187,7 @@ func (r *rotdrainRig) waitReleased(t *testing.T, bound time.Duration) {
 	if !quarantined {
 		t.Fatalf("the released job's capsule was not quarantined under %s", r.wsAlpha)
 	}
-	if raw, _ := os.ReadFile(r.h.logPath); !strings.Contains(string(raw), "has no work item "+r.wi) {
+	if !strings.Contains(r.stationLog(), "has no work item "+r.wi) {
 		t.Fatalf("the station log does not say why %s was released (log tail: %s)", r.wi, r.h.logTail())
 	}
 	if out, code := r.h.pf("", "--profile", "alpha", "--json", "projects", "list"); code != 0 {
