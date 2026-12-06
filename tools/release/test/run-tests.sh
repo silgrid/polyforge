@@ -1284,7 +1284,7 @@ no '配置有错时 common.sh 停下（不带默认值继续）' bash -c 'PF_REL
 # ---------------------------------------------------------------- RELFLOW A+B: the six security gates as one step
 ok '门 1 扫描器自测：临时密钥藏在 zip>gzip>zstd>tar 与全零大文件里能查出，另一把查不出；缓存只按自己的密钥回放' \
   python3 -I "$LIB/gates/secret-scan.py" --self-test
-ok '门 1 扫描器病态输入：8 MiB 的换行、空白、CRLF、长串、随机、无 END 的 PEM 头、Bearer/sk 洪水，每条规则 < 0.5 s' \
+ok '门 1 扫描器病态输入：8 MiB 的换行、空白、CRLF、长串、随机、无 END 的 PEM 头、Bearer/sk 洪水，每类规则 < 0.5 s CPU' \
   python3 -I "$LIB/gates/secret-scan.py" --fuzz 0.5
 ok '门 1 白名单格式正确（类别、sha:16 位、理由）' bash -c '. "$1"; printf x > "$2/allow-probe"; openssl genpkey -algorithm ed25519 -out "$2/allow-k.pem" 2> /dev/null
   python3 -I "$3" --allow "$4" "$2/allow-probe" < "$2/allow-k.pem" > /dev/null' _ "$LIB/common.sh" "$T" "$LIB/gates/secret-scan.py" "$LIB/gates/secret-allow.tsv"
