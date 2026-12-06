@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/style.css, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/SettingsView.tsx
+// carries: apps/client/src/renderer/style.css, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/ThemeMenu.tsx
 // What the 雾青 specs share (theme-mist.spec.ts desktop, mobile-theme-mist.spec.ts phone): the mapped tokens and the steps.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -67,4 +67,70 @@ export async function pickTheme(page: Page, label: string) {
   await theme.getByText(label, { exact: true }).click();
   await expect(theme.getByRole('radio', { name: label })).toBeChecked();
   return theme;
+}
+
+/** The top bar's theme button (ThemeMenu.tsx): its name says the choice, 「主题：雾青」. */
+export const themeButton = (page: Page) => page.getByRole('button', { name: /^主题：/ });
+/** The top bar's theme menu, open. */
+export const themeMenu = (page: Page) => page.getByRole('menu', { name: '主题', exact: true });
+
+/** Picks `label` in the top bar's theme menu; the menu closes and the button names the choice. */
+export async function chooseTheme(page: Page, label: '跟随系统' | '浅色' | '雾青' | '深色') {
+  await themeButton(page).click();
+  await themeMenu(page).getByRole('menuitemradio', { name: label, exact: true }).click();
+  await expect(themeMenu(page)).toBeHidden();
+  await expect(themeButton(page)).toHaveAccessibleName(`主题：${label}`);
+}
+
+/**
+ * The top bar's theme menu, on a desktop or a phone: the same four choices as 设置 › 外观, the current one checked; a pick
+ * applies and is saved (a reload keeps it); 跟随系统 follows the system's changes; Esc and a click outside close it.
+ */
+export async function checkThemeMenu(page: Page) {
+  const html = page.locator('html');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await signIn(page);
+  const button = themeButton(page);
+  await expect(button).toHaveAccessibleName('主题：跟随系统');
+  await expect(button).toHaveAttribute('aria-haspopup', 'menu');
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await button.click();
+  const menu = themeMenu(page);
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  const items = menu.getByRole('menuitemradio');
+  await expect(items).toHaveText(['跟随系统', '浅色', '雾青', '深色']);
+  for (const [i, checked] of ['true', 'false', 'false', 'false'].entries()) await expect(items.nth(i)).toHaveAttribute('aria-checked', checked);
+  // Below the button, its right edge at the button's, inside the window.
+  const [box, list] = [await button.boundingBox(), await menu.boundingBox()];
+  expect(list!.y).toBeGreaterThanOrEqual(box!.y + box!.height - 1);
+  expect(Math.abs(list!.x + list!.width - (box!.x + box!.width))).toBeLessThanOrEqual(1);
+  expect(list!.x).toBeGreaterThanOrEqual(0);
+  // Esc closes it and gives the button the focus back; so does a click outside, without choosing.
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+  await button.click();
+  await expect(menu).toBeVisible();
+  await page.locator('.shell-main').click({ position: { x: 5, y: 5 } });
+  await expect(menu).toBeHidden();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+
+  await chooseTheme(page, '雾青');
+  await expect(html).toHaveAttribute('data-theme', 'mist');
+  await expect.poll(() => savedTheme(page)).toBe('mist');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'mist');
+  await expect(themeButton(page)).toHaveAccessibleName('主题：雾青');
+  await themeButton(page).click();
+  await expect(themeMenu(page).getByRole('menuitemradio', { name: '雾青', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+
+  // 跟随系统: the system's dark, then its light.
+  await chooseTheme(page, '跟随系统');
+  await expect.poll(() => savedTheme(page)).toBe('system');
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(html).toHaveAttribute('data-theme', 'light');
 }

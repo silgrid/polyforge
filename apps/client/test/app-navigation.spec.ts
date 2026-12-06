@@ -1,6 +1,7 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, apps/client/src/shared/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/client/src/renderer/LocalUpdateStatus.tsx, apps/client/src/renderer/local-update-status.css, apps/brand/icon-small.svg
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, apps/client/src/shared/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/client/src/renderer/LocalUpdateStatus.tsx, apps/client/src/renderer/local-update-status.css, apps/brand/icon-small.svg, apps/client/src/renderer/ThemeMenu.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { chooseTheme } from './theme-mist-fixture.ts';
 import { expectBrandMark } from './brand-mark.ts';
 import { fontSize, fontWeight, px, screens } from './screens.ts';
 
@@ -486,7 +487,7 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await split(page);
   await rail(page).getByRole('button', { name: 'Claude 历史', exact: false }).click();
-  await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+  await chooseTheme(page, '深色');
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('slider', { name: '对话字号' }).fill('18');

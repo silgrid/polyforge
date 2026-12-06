@@ -337,9 +337,12 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   await expect(page.getByText(/实时事件已连接/)).toBeVisible();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await expect(page.getByText('断线期间完成的消息', { exact: true })).toHaveCount(1);
-  await expect(page.getByText('需要权限', { exact: true })).toHaveCount(1);
+  // The prompt shows once in the history: never replayed. (The session's name, from its first message, is in the
+  // sidebar and the tab too: the list is read at once when the turn starts.)
+  await expect(page.getByRole('region', { name: '会话历史' }).getByText('需要权限', { exact: true })).toHaveCount(1);
   await expect(page.getByLabel('消息', { exact: true })).toHaveValue('保留下一条草稿');
-  await expect(page.getByRole('button', { name: '新会话 Claude Code' })).toHaveAttribute('aria-current', 'true');
+  // The row is current, named after its first message by now.
+  await expect(page.getByRole('button', { name: '需要权限 Claude Code' })).toHaveAttribute('aria-current', 'true');
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(page.getByText('已暂停', { exact: true })).toBeVisible();
   const trace = await (await request.get('/__fixture/trace')).json();

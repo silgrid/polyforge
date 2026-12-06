@@ -10,7 +10,7 @@
 // the retired-env events (E-3), the per-Cell socket (one station socket, E0).
 
 import { dirname, join } from 'node:path';
-import { AihubClient } from '@polyforge/pf-core/aihub';
+import { AihubClient, type ReadyItem } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, LiveState, Plan, type Config as FileConfig } from '@polyforge/pf-core/config';
 import { protocol, type api, type cli } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
@@ -775,7 +775,7 @@ export class CellEngine implements Cell {
     if (!this.modes.admitAutoPull() || this.executionDisabled() !== '' || pendingChange(this.core) !== '' || degradedReason(this.core) !== '') return;
     let budget = this.q.freeSlots() - this.q.lenPending();
     if (budget <= 0) return;
-    const items: api.WorkItem[] = [];
+    const items: ReadyItem[] = [];
     let denied = false;
     const log = this.host.log;
     for (const project of this.plan().projects()) {
@@ -790,9 +790,9 @@ export class CellEngine implements Cell {
         continue;
       }
       this.#yamlRefused.delete(project);
-      let pis: api.WorkItem[];
+      let pis: ReadyItem[];
       try {
-        pis = (await this.hub.queue(project)) ?? [];
+        pis = await this.hub.readyItems(project);
       } catch (err) {
         if (authDenied(err)) {
           denied = true;
@@ -810,16 +810,16 @@ export class CellEngine implements Cell {
     let badBundles = new Map<string, Error>();
     if (items.length > 0) {
       const pairs: [string, string, api.LanePin | null][] = [];
-      for (const it of items) if (it.bundle_name) pairs.push([it.project, it.bundle_name, it.lane_pin ?? null]);
+      for (const { item: it } of items) if (it.bundle_name) pairs.push([it.project, it.bundle_name, it.lane_pin ?? null]);
       badBundles = await this.facade.refusedBundles(pairs);
     }
     for (const key of [...this.#bundleRefused.keys()]) if (!badBundles.has(key)) this.#bundleRefused.delete(key);
-    for (const it of items) {
+    for (const { item: it, facts } of items) {
       if (budget === 0) break;
       const bundle = it.bundle_name;
       if (!bundle) continue; // registration tickets never execute
-      const content = it.content ?? '';
-      if ((!workflow.hasAcceptance(content) || !workflow.hasAnalysis(content) || workflow.analysisUnconfirmed(content)) && requiresAcceptance(laneOf(this.jobsCell, it.project, bundle, it.lane_pin ?? null))) continue;
+      // the content's facts: AIHub's content_facts (the ready queue's items view, polyforge#295)
+      if ((!facts.acceptance || !facts.analysis || facts.analysis_unconfirmed) && requiresAcceptance(laneOf(this.jobsCell, it.project, bundle, it.lane_pin ?? null))) continue;
       const key = bundleKey(it.project, bundle, it.lane_pin ?? null);
       const berr = badBundles.get(key);
       if (berr !== undefined) {
