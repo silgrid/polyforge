@@ -4023,3 +4023,53 @@ previous release, so the launcher's fallback after a failed start and
 
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
+
+## v0.3.0, a workspace rebuilds its development environment from what its repositories declare (polyforge#319, beta.1)
+
+A workspace's 「⋯ → 重建环境」 opens a page listing what the workspace's
+repositories declare, judged against this host. A repository declares its
+toolchains in its root `.mise.toml` (read by `mise ls --current --json`), and
+everything else in `.polyforge/environment.json`, format `pf-environment/1`
+(docs/reference/config.md). That covers system packages, images (pulled by
+digest, built from a Dockerfile in the repository, or `carry`: pinned by ID,
+only checked), harnesses, skills, Pi packages, setup commands, and the
+credentials it needs (name and purpose only). Claude plugins are listed for a
+manual install. A project bound to the workspace whose repository is not
+cloned yet comes first, cloned with the host's own git credentials. Listing
+runs no declared command. A setup entry's check and run commands are shown
+verbatim and run only when ticked. Every runnable entry starts ticked, and an
+unticked one is skipped. 执行 runs the ticked entries one at a time:
+
+1. clones
+2. system packages (one apt run, as 系统软件包)
+3. toolchains (`mise install` only, never made global)
+4. setup commands
+5. images
+6. harnesses
+7. skills
+8. Pi packages
+
+Then it runs the health check. The end lists the entries that failed and the
+health check's rows that need handling. What is already there is skipped, so a
+second run does nothing. When 添加工作空间 binds projects, the page opens on
+the new workspace behind the dialog's result. When a workspace has a v0.2
+import package with an `environment-snapshot.json`, the old host's versions
+show beside each entry, for comparison only.
+
+New route `GET/POST /api/host/rebuild`, a host login only; a step agent
+cannot reach it. A run keeps its command's pid in `station/rebuild/` on the
+state volume while it goes, so a host that restarts mid-run stops what it
+left behind. Nothing else is stored; the last run's outcome lives until the
+host restarts.
+
+This repository now declares its own environment: `.mise.toml` (node, go, also
+1.27 for the Android AAR, python, rust, java) and `.polyforge/environment.json`.
+The release kit's sshd fixture is built from
+`tools/release/lib/smoke/ssh/sshd/Dockerfile`.
+
+Rolling back to a dev.31 Bundle: the page and the route go with the Bundle.
+dev.31 does not read `.polyforge/environment.json`. `.mise.toml` is mise's
+own file, not the Bundle's, so under any Bundle a terminal or step in this
+repository's directory runs the versions it names, as it does for any
+repository with a `.mise.toml`. What a rebuild installed stays.
+`station/rebuild/` is left on the volume and not read.

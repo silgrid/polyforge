@@ -451,7 +451,7 @@ test('the station serves /api/host/env to a signed-in page only (registration in
   }
 });
 
-test('重建环境: a repository .mise.toml is read in its directory (trusted for that read only); installOnly installs without the global config', async t => {
+test('重建环境: a repository .mise.toml is read in its directory, untrusted, so one needing trust is refused; installOnly installs without the global config', async t => {
   const { hostEnv, calls, home, root } = await fixture(t);
   const repo = join(root, 'repo');
   await mkdir(repo);
@@ -468,7 +468,7 @@ test('重建环境: a repository .mise.toml is read in its directory (trusted fo
     { tool: 'go', requested: '1.27.4', version: '1.27.4', installed: false },
   ] });
   const read = (await calls()).find(call => call.args.join(' ') === 'ls --current --json')!;
-  assert.equal(read.env.MISE_TRUSTED_CONFIG_PATHS, repo);
+  assert.equal(read.env.MISE_TRUSTED_CONFIG_PATHS, undefined);
   assert.equal(read.env.GITHUB_TOKEN, undefined);
   const job = await hostEnv.installOnly('go', '1.27.4');
   assert.equal(job.state, 'done', JSON.stringify(job));
@@ -487,6 +487,11 @@ test('重建环境: a repository .mise.toml is read in its directory (trusted fo
   await assert.rejects(hostEnv.installOnly('node', '26'), (error: unknown) => error instanceof HttpError && error.status === 409);
   await writeFile(join(home, '.fake-mise', 'release'), '');
   assert.equal((await held).state, 'done');
+  // A file that needs trust to be read (a template could run a command) is refused, never trusted for the read.
+  await writeFile(join(repo, '.mise.toml'), '[tools]\nnode = "{{ exec(command=\'id\') }}24"\n');
+  const template = await hostEnv.declared(repo);
+  assert.ok('error' in template, JSON.stringify(template));
+  assert.match(template.error, /^无法读取 \.mise\.toml 声明的版本（mise ls 退出码 1：mise ERROR Config files in .* are not trusted\.）。$/);
   // A file mise cannot read is an error naming the command, not an empty list.
   await writeFile(join(repo, '.mise.toml'), 'node = x\n');
   const broken = await hostEnv.declared(repo);

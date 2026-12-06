@@ -27,7 +27,8 @@ import { errorText } from '@polyforge/pf-core/errors';
 // The Python, Go and Rust notes say what a missing C compiler costs only where /usr/bin/cc is absent: base level 4
 // (dev.31) brings build-essential, earlier images have no compiler.
 // 重建环境 (env-rebuild.ts, polyforge#319) reads a repository's root `.mise.toml` through `declared` (`mise ls --current
-// --json` in that directory, the file trusted for that read only through MISE_TRUSTED_CONFIG_PATHS) and installs each
+// --json` in that directory, the file left untrusted: mise reads plain tool versions from it but refuses a template, an
+// [env] or a hook, which would run a command while the list is read) and installs each
 // version it names through `installOnly`: `mise install <tool>@<version>` — the same job, mirrors and Python adoption as an
 // install here, but the global config is left as it is (the repository's directory selects the version). Neither is a
 // route of its own: both run only under /api/host/rebuild, which has this route's gates.
@@ -747,14 +748,15 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
 
   /**
    * 重建环境: the versions `dir`'s own `.mise.toml` names (the global config's entries left out), each with whether mise
-   * has it installed; no file is an empty list. The file is trusted for this read only (MISE_TRUSTED_CONFIG_PATHS).
+   * has it installed; no file is an empty list. The file stays untrusted (miseEnv passes no MISE_TRUSTED_CONFIG_PATHS):
+   * one that needs trust (a template, [env], a hook) is refused by mise, so reading it never runs a command.
    */
   async function declared(dir: string): Promise<{ tools: DeclaredTool[] } | { error: string }> {
     const file = join(dir, '.mise.toml');
     try { if (!statSync(file).isFile()) return { tools: [] }; } catch { return { tools: [] }; }
     const refused = issue();
     if (refused) return { error: refused };
-    const ran = await quick(['ls', '--current', '--json'], dir, { MISE_TRUSTED_CONFIG_PATHS: dir });
+    const ran = await quick(['ls', '--current', '--json'], dir);
     let parsed: Data | undefined;
     try { parsed = ran.code === 0 ? record(JSON.parse(ran.stdout || '{}')) : undefined; } catch { parsed = undefined; }
     if (!parsed) {

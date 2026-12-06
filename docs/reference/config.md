@@ -1617,7 +1617,10 @@ the same declaration; a migration package carries only data.
 
 Toolchains are not in this file: they stay in the repository's root
 `.mise.toml`, which mise reads (`mise ls --current --json` in the
-repository; the host never parses TOML). 重建环境 installs each version it
+repository; the host never parses TOML). mise reads it untrusted, so
+plain tool versions are listed while a file that needs trust (a template,
+`[env]`, a hook: each could run a command) is refused and shown as that
+repository's error. 重建环境 installs each version it
 names with `mise install` — the repository's directory selects it, the
 host's global default (设置 › 开发环境) is left as it is. A repository
 with neither file has nothing to rebuild; one with only `.mise.toml` gets

@@ -85,7 +85,8 @@ else if (command === 'ls' && rest[0] === '--json') {
   }
   console.log(JSON.stringify(out, null, 2));
 } else if (command === 'ls' && rest[0] === '--current' && rest[1] === '--json') {
-  // The global config's tools, then the directory's .mise.toml (trusted only through MISE_TRUSTED_CONFIG_PATHS).
+  // The global config's tools, then the directory's .mise.toml: plain versions are read untrusted; a template, [env],
+  // [hooks] or [tasks] needs the file trusted (MISE_TRUSTED_CONFIG_PATHS), as real mise does.
   const local = join(process.cwd(), '.mise.toml');
   const out = {};
   const add = (tool, requested, path) => {
@@ -95,7 +96,8 @@ else if (command === 'ls' && rest[0] === '--json') {
   };
   for (const [tool, version] of Object.entries(readConfig())) add(tool, version, configFile);
   if (existsSync(local)) {
-    if (!(env.MISE_TRUSTED_CONFIG_PATHS ?? '').split(':').includes(process.cwd())) {
+    if (/\{\{|\{%|^\s*\[(?:env|hooks|tasks)\b/m.test(readFileSync(local, 'utf8')) &&
+        !(env.MISE_TRUSTED_CONFIG_PATHS ?? '').split(':').includes(process.cwd())) {
       console.error(`mise ERROR Config files in ${local} are not trusted.`);
       process.exit(1);
     }
