@@ -1620,7 +1620,8 @@ Toolchains are not in this file: they stay in the repository's root
 repository; the host never parses TOML). mise reads it untrusted, so
 plain tool versions are listed while a file that needs trust (a template,
 `[env]`, a hook: each could run a command) is refused and shown as that
-repository's error. 重建环境 installs each version it
+repository's error; an earlier `mise trust` of the file does not count,
+and reading it records none. 重建环境 installs each version it
 names with `mise install` — the repository's directory selects it, the
 host's global default (设置 › 开发环境) is left as it is. A repository
 with neither file has nothing to rebuild; one with only `.mise.toml` gets
@@ -1634,7 +1635,7 @@ optional:
 | `systemPackages` | Debian package names (`jq`, `openssh-server`) | installs the missing ones through 系统软件包 and adds them to its list, so 「主机启动后自动重装」 covers them |
 | `images` | `{ref, purpose}` plus exactly one of `pull: "<repo>@sha256:<digest>"`, `build: {context, file}` (paths in the repository) or `carry: true` with `id: "sha256:<id>"` | pulls by digest and tags `ref` (skipped when `ref` already has that digest); builds `ref` (skipped when it exists); a carried image is only checked by ID — one that is missing or differs is listed as 「需从旧主机搬」, never fetched |
 | `harnesses` | `"pi"`, `"claude"` | installs a missing harness as 设置 › Harness does |
-| `skills` | `{name, path}`, `path` a directory of the repository | copies it to `~/.claude/skills/<name>` and `~/.pi/agent/skills/<name>`; skipped when the content is the same |
+| `skills` | `{name, path}`, `path` a directory of the repository (not its root `.`) | copies it to `~/.claude/skills/<name>` and `~/.pi/agent/skills/<name>`; skipped when the content is the same; one whose files cannot be read is listed as a manual step with why |
 | `piPackages` | `"npm:<name>@<version>"` | `pi install` of that exact version; skipped when Pi's settings already list it |
 | `claudePlugins` | `{name, marketplace}` | listed as a manual step (`/plugin` in Claude Code); never installed by the host |
 | `setup` | `{id, label, check, run}`, two shell commands | shown verbatim; when ticked, runs `check` in the repository as the host user and `run` only when `check` fails |

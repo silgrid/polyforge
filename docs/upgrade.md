@@ -4549,7 +4549,9 @@ only checked), harnesses, skills, Pi packages, setup commands, and the
 credentials it needs (name and purpose only). Claude plugins are listed for a
 manual install. A project bound to the workspace whose repository is not
 cloned yet comes first, cloned with the host's own git credentials. Listing
-runs no declared command. A setup entry's check and run commands are shown
+runs no declared command: `.mise.toml` is read untrusted, so one that needs
+trust (a template, `[env]`, a hook) is refused with why, even if it was
+`mise trust`ed before. A setup entry's check and run commands are shown
 verbatim and run only when ticked. Every runnable entry starts ticked, and an
 unticked one is skipped. 执行 runs the ticked entries one at a time:
 
@@ -4564,7 +4566,12 @@ unticked one is skipped. 执行 runs the ticked entries one at a time:
 
 Then it runs the health check. The end lists the entries that failed and the
 health check's rows that need handling. What is already there is skipped, so a
-second run does nothing. When 添加工作空间 binds projects, the page opens on
+second run does nothing. 取消 stops the step that is running, also a
+system-package, toolchain or harness install the rebuild started; an install
+started from its own settings page goes on. An SSH clone of a server the host
+does not know yet fails with the command to confirm its host key once in a
+terminal (`ssh -T git@<host>`); the rebuild never accepts a host key itself.
+A clone URL's user and password show as `***`. When 添加工作空间 binds projects, the page opens on
 the new workspace behind the dialog's result. When a workspace has a v0.2
 import package with an `environment-snapshot.json`, the old host's versions
 show beside each entry, for comparison only.
@@ -4576,7 +4583,9 @@ left behind. Nothing else is stored; the last run's outcome lives until the
 host restarts.
 
 This repository now declares its own environment: `.mise.toml` (node, go, also
-1.27 for the Android AAR, python, rust, java) and `.polyforge/environment.json`.
+1.27 for the Android AAR, python, rust, java) and `.polyforge/environment.json`;
+every download there is checked against a pinned sha256, and the ones pinned
+for x86_64 stop with an explanation on another architecture.
 The release kit's sshd fixture is built from
 `tools/release/lib/smoke/ssh/sshd/Dockerfile`.
 
