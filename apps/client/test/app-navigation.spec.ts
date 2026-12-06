@@ -61,10 +61,11 @@ test('work-item navigation opens a full-width central page and the toolbar contr
   const workNav = rail(page).getByRole('button', { name: '工单入口', exact: true });
   const memoryNav = rail(page).getByRole('button', { name: '记忆', exact: true });
   const workPage = page.locator('.shell-center-page');
-  const crumbs = page.getByRole('navigation', { name: '面包屑' });
   await workNav.click();
   await expect(workNav).toHaveAttribute('aria-current', 'page');
-  await expect(crumbs.getByText('工单', { exact: true })).toHaveAttribute('aria-current', 'page');
+  // No breadcrumb (UI-COPY R4): the page's own title names it.
+  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
+  await expect(workPage.getByRole('heading', { level: 1, name: '工单', exact: true })).toBeAttached();
   await expect(workPage).toBeVisible();
   await expect(page.getByRole('region', { name: '会话分屏区域' })).toHaveCount(0);
   await expect(jobsPanel(page)).toBeHidden();
@@ -73,7 +74,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 
   await topJobs(page).click();
   await expect(topJobs(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(jobsPanel(page).getByRole('tab', { name: /进行中的工单/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(jobsPanel(page).getByRole('tab', { name: /^工单/ })).toHaveAttribute('aria-selected', 'true');
   await expect(workNav).toHaveAttribute('aria-current', 'page');
   await expect(workPage).toBeVisible();
   await topJobs(page).click();
@@ -96,7 +97,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
   const claudeRow = rail(page).getByRole('button', { name: 'Claude 历史', exact: false });
   await claudeRow.click();
   await expect(claudeRow).toBeFocused();
-  await expect(crumbs.getByText('会话', { exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(workPage).toHaveCount(0);
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
   await expect(composer(page)).toHaveValue('另一个窗格的草稿');
   await expect(page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('textbox', { name: '消息', exact: true }))
@@ -525,9 +526,9 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   } finally { await context.close(); }
 });
 
-test('the jobs tool counts running work items and the breadcrumb starts at Polyforge', async ({ page, request }) => {
+test('the jobs tool counts running work items; the top bar has no breadcrumb', async ({ page, request }) => {
   await signIn(page);
-  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveText('Polyforge/会话');
+  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
   await expect(tool(page, '工单').locator('.shell-tool-count')).toHaveText('1');
   await expect(tool(page, '工单')).toHaveAccessibleDescription('1 个工单进行中');
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
@@ -552,7 +553,7 @@ test('the jobs tool counts running work items and the breadcrumb starts at Polyf
   await page.mouse.wheel(0, -120);
   await expect(tool(page, '工单').locator('.shell-tool-count')).toHaveCount(0);
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
-  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveText('Polyforge/工单');
+  await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
 
 test('without a workspace the sidebar says so in one line, and an empty list adds no line of its own', async ({ page, request }) => {

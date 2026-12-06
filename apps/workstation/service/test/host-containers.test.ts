@@ -125,7 +125,8 @@ test('enable installs the pinned package, links docker and buildx, then has the 
     cli: '~/.local/bin/docker', buildx: '~/.docker/cli-plugins/docker-buildx', version: '0.3.0' });
   assert.deepEqual(calls, [release.url]);
   assert.equal(readFileSync(join(state, 'containers', 'current'), 'utf8'), '0.3.0\n');
-  assert.equal(readlinkSync(join(home, '.local/bin/docker')), join(state, 'containers/bin/0.3.0/docker'));
+  assert.equal(readlinkSync(join(home, '.local/bin/docker')), join(state, 'containers/bin/0.3.0/docker-pf'));
+  assert.match(readFileSync(join(state, 'containers/bin/0.3.0/docker-pf'), 'utf8'), /^#!\/bin\/sh\n/);
   assert.equal(readlinkSync(join(home, '.docker/cli-plugins/docker-buildx')), join(state, 'containers/bin/0.3.0/docker-buildx'));
   assert.ok(launcher.asked.includes('start'));
   assert.equal(containers.busy, false);
