@@ -1399,7 +1399,7 @@ no 'trust-chain.py：Mac 应用里还有 kiri/base（MACSPLIT 后不该带镜像
 # ---------------------------------------------------------------- RELFLOW C: keep-going and the pre-freeze checks
 for s in migrate-e2e smoke-local ssh-e2e drill smoke-bundle android-smoke; do ok "keep-going：$s 是可以接着跑的检查步骤" keep_going_step "$s"; done
 for s in preflight verify package bundle-check images mac knob-audit stage gates rehearse publish-vm handoff; do no "keep-going：$s 失败就停" keep_going_step "$s"; done
-# dev-release.sh itself on a fake kit: the real dev-release.sh, common.sh and config.sh at tools/release of a git
+# dev-release.sh itself on a fake kit: the real dev-release.sh, common.sh, config.sh and verify-items.sh at tools/release of a git
 # checkout of its own (FKR: a release ships its kit's checkout's HEAD), every step a stub whose exit code (FK/rc/<step>)
 # or sleep (FK/sleep/<step>) the case sets (freeze also records HEAD as the frozen commit, verify prints VERIFY_ONLY);
 # its own sessions, logs, state and lock.
@@ -1407,7 +1407,7 @@ FK=$T/fk
 FKR=$FK/repo
 FKK=$FKR/tools/release
 mkdir -p "$FKK/lib/steps" "$FK/rc" "$FK/sleep" "$FKR/apps"
-cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$FKK/lib/"
+cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$FKK/lib/"
 sed -i 's/^step_limits() {$/step_limits() {\n  [[ -z ${FK_LIMITS:-} || $1 != "${FK_LIMITS%% *}" ]] || { echo "${FK_LIMITS#* }"; return 0; }/' "$FKK/lib/common.sh"
 for s in $(plan_for bundle) handoff; do   # one stub per script
   read -r script _ <<< "$(step_script "$s")"
@@ -1843,10 +1843,35 @@ ok 'verify_hits：apps/client/src 的文件是全部 6 个客户端项的输入'
   for n in typecheck test-unit test-browser test-e2e-workstation test-desktop test-local; do [[ " $1 " == *" $n "* ]] || exit 1; done' _ "$(vh apps/client/src/main/index.ts)"
 ok 'verify_hits：锁文件与 kit 的 verify-items.sh 是每一项的输入' bash -c '[[ $(wc -w <<< "$1") == 14 && $(wc -w <<< "$2") == 14 ]]' _ \
   "$(vh package-lock.json)" "$(vh tools/release/lib/verify-items.sh)"
-eq 'verify_hits：docs/ 与 kit 的别的文件不是任何项的输入' '- -' bash -c 'echo "$1 $2"' _ "$(vh docs/install.md)" "$(vh tools/release/lib/smoke/verify-mac.py)"
+eq 'verify_hits：docs/ 只是 site-test 的输入（首页链到文档的标题），kit 的别的文件不是任何项的输入' 'site-test -' bash -c 'echo "$1 $2"' _ "$(vh docs/install.md)" "$(vh tools/release/lib/smoke/verify-mac.py)"
 eq 'verify_hits：归不了类的路径 → ?（全量）' '?' vh somewhere/new-top-level.txt
 eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/workstation/service/test/store.test.ts
 eq 'verify_hits：migrate 测试引到的 service 模块算 migrate-test 的输入' yes bash -c '[[ " $1 " == *" migrate-test "* ]] && echo yes' _ "$(vh apps/workstation/service/import-v02-sessions.ts)"
+# What the checks' tests read beyond their own directory (GATESPEED): the shells' sources the client's shims read, the
+# boot and launcher sources the client's unit tests run, the export guide the client imports, the transcripts the
+# service's adapter tests replay; the gates' runners (tools/test-station.sh, tools/netns-run.sh) for the checks they run.
+has() { [[ " $1 " == *" $2 "* ]] && echo yes; }
+eq 'verify_hits：安卓外壳的 ShellPolicy.kt 是 test-browser 的输入（android-shim.ts 读它）' yes has \
+  "$(vh apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt)" test-browser
+eq 'verify_hits：iOS 的 Bridge.swift 是 test-browser 的输入（ios-shim.ts、两个 spec 读它）' yes has \
+  "$(vh apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)" test-browser
+eq 'verify_hits：boot/bootloader.mjs 是 test-unit 的输入（bundle-update-reasons.test.ts 跑它）' yes has "$(vh apps/workstation/boot/bootloader.mjs)" test-unit
+eq 'verify_hits：apps/brand/ 的图标是 test-unit、test-browser、site-test 的输入' 'yes yes yes' bash -c 'echo $(for n in test-unit test-browser site-test; do [[ " $1 " == *" $n "* ]] && echo yes; done)' \
+  _ "$(vh apps/brand/icon-master.svg)"
+ok 'verify_hits：客户端 import 的 migrate-v02/export-guide.json 是 6 个客户端项与 service 两项的输入' bash -c '
+  for n in typecheck test-unit test-browser test-e2e-workstation test-desktop test-local service-typecheck service-test; do [[ " $1 " == *" $n "* ]] || exit 1; done' \
+  _ "$(vh apps/workstation/migrate-v02/export-guide.json)"
+eq 'verify_hits：仓库 test/fixtures/transcripts 是 service-test 的输入（adapter 测试回放它）' service-test vh test/fixtures/transcripts/claude-2.1.319/x.jsonl
+eq 'verify_hits：tools/test-station.sh 是 station 六项的输入（门禁的 G8 用它跑这六项）' \
+  'kiri-bundle-test boot-test launcher-test channel-test migrate-test site-test' vh tools/test-station.sh
+eq 'verify_hits：tools/netns-run.sh 是经它跑的 browser、e2e 与 station 四项的输入' \
+  'test-browser test-e2e-workstation kiri-bundle-test channel-test migrate-test site-test' vh tools/netns-run.sh
+# The guard: every existing path a check's tests name by a relative path (followed through the apps/ modules they reach)
+# is one of its inputs (test/inputs-reach.mjs; it reads the globs verify_inputs prints).
+for n in "${VERIFY_ITEMS[@]}"; do verify_inputs "$n" | sed "s|^|$n\t|"; done > "$T/inputs.tsv"
+ok 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' node "$HERE/inputs-reach.mjs" "$REPO" "$T/inputs.tsv"
+no 'inputs-reach.mjs：少一条输入（客户端不再读 export-guide.json 的来源）就报出来' bash -c '
+  grep -v "export-guide.json" "$2" > "$3" && node "$1" "$4" "$3"' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-short.tsv" "$REPO"
 # verify_plan on FR: commits made from C2's tree (plumbing; HEAD stays), the record of C2 (14 × 0) as the earlier result
 fr_commit() {   # fr_commit PATH CONTENT: a commit on top of C2 that writes PATH; prints it
   local idx=$T/fr-idx blob tree
@@ -1868,11 +1893,13 @@ fr_move() {   # fr_move FROM TO: a commit on top of C2 that moves FROM to TO (sa
 }
 FR_MOVE=$(fr_move apps/client/src/a.ts docs/a.ts)
 FR_DOC=$(fr_commit docs/x.md 'docs only')
+FR_GO=$(fr_commit internal/x.go 'package x')   # a path no check reads
 FR_LOCALTEST=$(fr_commit apps/client/test/local-workstation-smoke.mjs '// changed smoke')
 FR_SRC=$(fr_commit apps/client/src/b.ts 'export const b = 1;')
 FR_ODD=$(fr_commit somewhere/new.txt 'what is this')
 ok 'verify_plan：同一提交、同一工具链、14 项全 0 → 14 项复用' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]]' _ "$(vp "$FR_C2")"
-ok 'verify_plan：只改 docs/ → 14 项复用自 C2 的记录' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]] && [[ $(cut -f4 "$2" | sort -u) == "$3" ]]' _ "$(vp "$FR_DOC")" "$T/vp.tsv" "$FR_C2"
+ok 'verify_plan：只改 docs/ → site-test 跑，其余 13 项复用自 C2 的记录' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 13 && " $1 " == *" site-test:run "* ]] &&
+  [[ $(grep -v "^site-test" "$2" | cut -f4 | sort -u) == "$3" ]]' _ "$(vp "$FR_DOC")" "$T/vp.tsv" "$FR_C2"
 eq 'verify_plan：只改 test-local 的测试 → 13 项复用、只跑 test-local' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_LOCALTEST")"
 eq 'verify_plan：改 apps/client/src → 6 个客户端项与 import 它的 service、migrate 都跑' \
   'typecheck:run test-unit:run test-browser:run test-e2e-workstation:run test-desktop:run test-local:run service-typecheck:run service-test:run migrate-test:run' \
@@ -1884,10 +1911,22 @@ cp -a "$FW/w/source/package-lock.json" "$T/lock.keep"; echo '{"changed": true}' 
 ok 'verify_plan：锁文件不同（工具链指纹不同）→ 14 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "工具链不同" "$2"' _ "$(vp "$FR_DOC")" "$T/vp.tsv"
 cp -a "$T/lock.keep" "$FW/w/source/package-lock.json"
 ok 'verify_plan：VERIFY_REUSE=0 → 14 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "VERIFY_REUSE=0" "$2"' _ "$(VERIFY_REUSE=0 vp "$FR_DOC")" "$T/vp.tsv"
-ok 'verify_plan：门禁台的 GATE_REUSE=0 与发布工具无关（不读它，照常复用）' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]]' _ "$(GATE_REUSE=0 vp "$FR_DOC")"
+ok 'verify_plan：门禁台的 GATE_REUSE=0 与发布工具无关（不读它，照常复用）' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]]' _ "$(GATE_REUSE=0 vp "$FR_GO")"
 sed 's/^\(item\ttest-local\t\)0/\11/' "$REC" > "$T/rec-fail.txt"
 cp "$T/rec-fail.txt" "$REC"
-eq 'verify_plan：那次失败的项（test-local=1）重跑，其余复用' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_DOC")"
+eq 'verify_plan：那次失败的项（test-local=1）重跑，其余复用' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_GO")"
+# lib/item-hits.sh REPO A B (GATESPEED): the same per-check judgement for a dev session's gates, no release config read
+ih() {   # ih A B: item-hits.sh on FR without any release config, as "name:what" pairs
+  env -u PF_RELEASE_CONFIG bash "$FRK/lib/item-hits.sh" "$FR" "$1" "$2" | cut -f1,2 | tr "\t\n" ": " | sed "s/ $//"
+}
+ok 'item-hits.sh：同一提交 → 14 项 keep（不读发布配置）' bash -c '[[ $(grep -o ":keep" <<< "$1" | wc -l) == 14 ]]' _ "$(ih "$FR_C2" "$FR_C2")"
+eq 'item-hits.sh：只改 test-local 的测试 → 只有 test-local 要跑' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(ih "$FR_C2" "$FR_LOCALTEST")"
+eq 'item-hits.sh：只改 internal/ → 14 项 keep' 14 bash -c 'grep -o ":keep" <<< "$1" | wc -l' _ "$(ih "$FR_C2" "$FR_GO")"
+ok 'item-hits.sh：改了归不了类的文件 → 14 项都跑，原因说出是哪个文件' bash -c '
+  out=$(env -u PF_RELEASE_CONFIG bash "$1" "$2" "$3" "$4") && [[ $(grep -c "	run	" <<< "$out") == 14 && $(grep -c "somewhere/new.txt" <<< "$out") == 14 ]]' \
+  _ "$FRK/lib/item-hits.sh" "$FR" "$FR_C2" "$FR_ODD"
+ok 'item-hits.sh：读不了 diff（没有这个提交）→ 14 项都跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]]' _ "$(ih "$FR_C2" 0000000000000000000000000000000000000000)"
+no 'item-hits.sh：参数不对 → 退出码非 0' env -u PF_RELEASE_CONFIG bash "$FRK/lib/item-hits.sh" "$FR" "$FR_C2"
 gate_record_write "$REC" "$FW/l/verify/fingerprint.txt" "$T/codes14" /gate-work
 : > "$VS/calls"
 VRF_OUT=$(vrf 2>&1)

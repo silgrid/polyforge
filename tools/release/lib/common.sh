@@ -102,8 +102,10 @@ PRUNE_PATHS=(apps/client/release)
 # reuses a record whose fingerprint (commit, root lockfile, Node, npm, Go, Playwright) is its own and whose checks all
 # ended 0, else it runs them all.
 GATE_RECORDS=${RELEASE_GATE_RECORDS:-$CH/gate-records}
-VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop test-local service-typecheck service-test
-  kiri-bundle-test boot-test launcher-test channel-test migrate-test site-test)
+# VERIFY_ITEMS, the checks' commands and inputs: lib/verify-items.sh (it needs no release config: lib/item-hits.sh
+# sources it alone)
+# shellcheck source=verify-items.sh
+. "$LIB/verify-items.sh"
 # The built page's JavaScript must not carry these (bundle-check on the Bundle's web/, precheck on a fresh build:web).
 PAGE_FORBIDDEN=('工作站' '客户端' 'randomUUID')
 # Self-hosted distribution channel (plan-distribution v2 §4; kit and VM tooling in vm/, README: 分发频道).
