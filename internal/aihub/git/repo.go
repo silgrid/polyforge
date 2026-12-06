@@ -102,13 +102,6 @@ func (m *Manager) EnsureBare(wiID string) error {
 	if _, err := git(dir, nil, "config", "core.hooksPath", "hooks"); err != nil {
 		return err
 	}
-	// git's protocol rule: a server that does not advertise push options
-	// REJECTS any push that carries them. Transition: daemons older than
-	// this hub still send --push-option=session-fingerprint=<fp> (ignored);
-	// delete this once no such daemon is deployed.
-	if _, err := git(dir, nil, "config", "receive.advertisePushOptions", "true"); err != nil {
-		return err
-	}
 	// The carrier lane pushes each task repo's WI-owned commits with the
 	// upstream history cut off (a shallow push): without this the receive
 	// side refuses every such push ("shallow update not allowed"), so the

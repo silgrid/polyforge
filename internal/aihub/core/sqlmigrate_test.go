@@ -40,9 +40,9 @@ func embeddedSQLVersion(t *testing.T, name string) SQLVersion {
 	return v
 }
 
-// lineRank answers a release version's precedence key on the unified
-// line (deploy.sh's VLINE_AWK: v0.2 and later rank above the retired
-// v2.x line).
+// lineRank answers a release version's key in the order the directories
+// were historically applied: the retired v2.x line first, then v0.2 and
+// later (the kept old directories; deploy.sh itself orders plain SemVer).
 func lineRank(t *testing.T, v string) [3]int {
 	t.Helper()
 	parts := strings.Split(strings.TrimPrefix(v, "v"), ".")

@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -380,10 +379,8 @@ const machineStaleDefault = 5 * time.Minute
 // who sent it, whether it proved possession of a key, and which key the
 // signature verified against. The server owns the verdict (signature,
 // freshness, replay); this package owns the write decision. Signed=false is
-// the bounded transition for an already-registered pre-signing daemon —
-// accepted only while both the request version and the stored runtime_version
-// predate v2.20.8 (the gate, see refreshLivenessOnly; the
-// deletion condition stays at its branch in refreshMachine).
+// refused: a first registration needs the key it presents, and a refresh of
+// a bound row is AUTH-401 (refreshMachine).
 type HeartbeatProof struct {
 	CallerID string // the authenticated caller's user id
 	Signed   bool   // a machine signature verified
@@ -469,12 +466,12 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 		return nil, err
 	}
 	defer tx.Rollback()
-	var curRole, curSuperseded, curOperator, curPublicKey, curVersion string
+	var curRole, curSuperseded, curOperator, curPublicKey string
 	err = tx.QueryRow(`SELECT COALESCE(role,'runner'),
 		COALESCE(superseded_at,''), COALESCE(operator_id,''),
-		COALESCE(public_key,''), COALESCE(runtime_version,'')
+		COALESCE(public_key,'')
 		FROM machines WHERE id=?1`, req.MachineID).
-		Scan(&curRole, &curSuperseded, &curOperator, &curPublicKey, &curVersion)
+		Scan(&curRole, &curSuperseded, &curOperator, &curPublicKey)
 	switch {
 	case err == nil:
 		if curOperator != "" && curOperator != proof.CallerID {
@@ -491,7 +488,7 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 				return nil, Fail(api.ErrAuthUnauthorized, "", "claiming machine %q requires a signature by the public key it presents", req.MachineID)
 			}
 		}
-		res, rerr := m.refreshMachine(tx, req, proof, curRole, curSuperseded, curOperator, curPublicKey, curVersion, live)
+		res, rerr := m.refreshMachine(tx, req, proof, curRole, curSuperseded, curOperator, curPublicKey, live)
 		if rerr != nil {
 			return nil, rerr
 		}
@@ -590,17 +587,10 @@ func (m *AdminManager) insertMachineRow(tx *sql.Tx, req MachineHeartbeat, operat
 // act. No loser path rewrites another operator's operator_id or public_key:
 // the collision check in HeartbeatAuthorized refuses first.
 //
-// An UNSIGNED heartbeat is the one bounded transition (AGENTS.md's
-// rollback exception): it is accepted only from the row's operator, only on
-// a row that already has a bound key, only while BOTH the request version
-// and the stored runtime_version parse and predate the signing release
-// v2.20.8 (the gate — see refreshLivenessOnly), and it touches
-// liveness fields only.
-// DELETION CONDITION: the owner confirms `GET /machines` shows no live
-// unsigned machine — a live row (stale=false) whose runtime_version
-// predates this release, because this release's daemon signs — and the next
-// release deletes this branch.
-func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof HeartbeatProof, curRole, curSuperseded, curOperator, curPublicKey, curVersion string, live any) (*HeartbeatResult, error) {
+// An UNSIGNED heartbeat is refused (AUTH-401) and writes nothing, whatever
+// version it claims or the row stores: every daemon since v2.20.8 signs
+// its beats (polyforge#300 deleted the pre-signing transition).
+func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof HeartbeatProof, curRole, curSuperseded, curOperator, curPublicKey string, live any) (*HeartbeatResult, error) {
 	operator := curOperator
 	if operator == "" {
 		operator = proof.CallerID
@@ -609,7 +599,7 @@ func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof He
 		if curPublicKey == "" {
 			return nil, Fail(api.ErrAuthUnauthorized, "", "machine %q has no bound public key; only a beat signed by the key it presents can bind one", req.MachineID)
 		}
-		return m.refreshLivenessOnly(tx, req, operator, curRole, curSuperseded, curVersion, live)
+		return nil, Fail(api.ErrAuthUnauthorized, "", "machine %q unsigned heartbeat refused: every heartbeat must be signed by the machine's bound key", req.MachineID)
 	}
 	if req.PublicKey != "" && curPublicKey != "" && req.PublicKey != curPublicKey {
 		return nil, Fail(api.ErrAuthForbidden, "", "machine %q is bound to a different public key; a heartbeat cannot rebind it (admin rekey only)", req.MachineID)
@@ -701,150 +691,6 @@ func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof He
 		SupersededBy:       resultSuperseded,
 		InteractiveRefused: refused,
 	}, nil
-}
-
-// heartbeatSigningVersion is the release whose daemon signs every beat;
-// the unsigned-heartbeat transition accepts only daemons older than it.
-var heartbeatSigningVersion = [3]int{2, 20, 8}
-
-// parseMachineVersion parses "vX.Y.Z" (the v is optional, exactly three
-// numeric components). dev, empty and every other unparseable shape answer
-// ok=false — the version gate fails closed.
-func parseMachineVersion(v string) ([3]int, bool) {
-	s := strings.TrimSpace(v)
-	if strings.HasPrefix(s, "v") {
-		s = s[1:]
-	}
-	parts := strings.Split(s, ".")
-	if len(parts) != 3 {
-		return [3]int{}, false
-	}
-	var out [3]int
-	for i, p := range parts {
-		if p == "" {
-			return [3]int{}, false
-		}
-		for _, c := range p {
-			if c < '0' || c > '9' {
-				return [3]int{}, false
-			}
-		}
-		n, err := strconv.Atoi(p)
-		if err != nil {
-			return [3]int{}, false
-		}
-		out[i] = n
-	}
-	return out, true
-}
-
-// validPreRelease answers whether pre is a SemVer 2.0 pre-release: dot-
-// separated, non-empty identifiers of [0-9A-Za-z-].
-func validPreRelease(pre string) bool {
-	for _, id := range strings.Split(pre, ".") {
-		if id == "" {
-			return false
-		}
-		for _, c := range id {
-			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-') {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// belowSigningRelease answers whether v parses and predates the signing
-// release v2.20.8. v is "vX.Y.Z" (see parseMachineVersion) or a suffixed
-// release version "vX.Y.Z-<pre>", ordered by SemVer 2.0
-// precedence: the core numerically, then a pre-release below its core
-// release (v2.20.8-<name>.N predates v2.20.8). Any other shape fails closed.
-//
-// The named version-line cutover: the unified product line
-// v0.2.x, v0.3.x, ... follows the retired internal v2.20.x line, so a daemon
-// of major 0 / minor >= 2 is at or after the signing release although it
-// compares numerically lower (v0.1.x is the public pre-unification line and
-// predates it).
-// Delete this branch together with .polyforge/release.sh's CUTOVER_*
-// branches, once no v2.20.x release is the current line anywhere (every
-// deployed aihub and installed pf runs v0.2.x).
-func belowSigningRelease(v string) bool {
-	core, pre, hasPre := strings.Cut(strings.TrimSpace(v), "-")
-	if hasPre && !validPreRelease(pre) {
-		return false
-	}
-	got, ok := parseMachineVersion(core)
-	if !ok {
-		return false
-	}
-	if got[0] == 0 && got[1] >= 2 {
-		return false
-	}
-	for i := range got {
-		if got[i] != heartbeatSigningVersion[i] {
-			return got[i] < heartbeatSigningVersion[i]
-		}
-	}
-	// The signing release's core: its daemon signs, its pre-releases predate it.
-	return hasPre
-}
-
-// refreshLivenessOnly is the bounded unsigned transition (see refreshMachine
-// for its deletion condition): only last_heartbeat_at, runtime_version, mode
-// and live_wi_ids are written, through the heartbeat's open transaction.
-// Role, launcher, capability, public_key and operator_id are never touched —
-// an old daemon restates them in its body, and the identity fields on an
-// unproven beat mean nothing.
-//
-// The version gate and the ratchet: the unsigned beat is
-// accepted only while BOTH the request version and the stored runtime_version
-// parse and predate v2.20.8 — dev, empty or unparseable on either side is
-// refused (AUTH-401) and writes nothing. The ratchet needs no extra state:
-// an unsigned beat can never raise the stored version to the signing
-// release (both sides must already be below it), so a stored runtime_version
-// that parses at v2.20.8 or later means a signed v2.20.8+ beat refreshed
-// this row — and the row is closed. Accepted residual (the owner's ruling):
-// a signed beat that omits runtime_version leaves the stored value in place
-// (COALESCE), and one that claims a pre-v2.20.8 version writes that value —
-// both require the machine key (the daemon itself), not the leaked operator
-// API key this gate targets; and on the gate's other side a leaked operator
-// API key alone keeps a retired pre-v2.20.8 machine online (its unsigned
-// beats never ratchet the row closed, so the row stays open for as long as
-// the key is held); only deleting the branch closes both.
-func (m *AdminManager) refreshLivenessOnly(tx *sql.Tx, req MachineHeartbeat, operator, curRole, curSuperseded, curVersion string, live any) (*HeartbeatResult, error) {
-	if !belowSigningRelease(req.RuntimeVersion) || !belowSigningRelease(curVersion) {
-		return nil, Fail(api.ErrAuthUnauthorized, "",
-			"machine %q unsigned heartbeat refused: both the request version %q and the stored runtime_version %q must parse and predate v2.20.8 (a signed v2.20.8+ beat ratchets the row closed)",
-			req.MachineID, req.RuntimeVersion, curVersion)
-	}
-	var rv, md any
-	if req.RuntimeVersion != "" {
-		rv = req.RuntimeVersion
-	}
-	if req.Mode != "" {
-		md = req.Mode
-	}
-	if _, err := tx.Exec(`UPDATE machines SET last_heartbeat_at=?2,
-		runtime_version=COALESCE(?3, runtime_version),
-		mode=COALESCE(?4, mode), live_wi_ids=COALESCE(?5, live_wi_ids)
-		WHERE id=?1`, req.MachineID, Now(), rv, md, live); err != nil {
-		return nil, err
-	}
-	if curRole == "" {
-		curRole = api.MachineRoleRunner
-	}
-	res := &HeartbeatResult{
-		MachineID:          req.MachineID,
-		OperatorID:         operator,
-		MachineFaceVersion: api.MachineFaceVersion,
-		Role:               curRole,
-	}
-	if curRole == api.MachineRoleRunner && curSuperseded != "" {
-		if by, err := interactiveHolderTx(tx, operator, req.MachineID); err == nil && by != "" {
-			res.Superseded, res.SupersededBy = true, by
-		}
-	}
-	return res, nil
 }
 
 func interactiveHolderTx(tx *sql.Tx, operatorID, except string) (string, error) {

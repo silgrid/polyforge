@@ -4736,3 +4736,40 @@ own file, not the Bundle's, so under any Bundle a terminal or step in this
 repository's directory runs the versions it names, as it does for any
 repository with a `.mise.toml`. What a rebuild installed stays.
 `station/rebuild/` is left on the volume and not read.
+## v0.3.0, v0.2-only code removed: unsigned heartbeats refused, the version-line cutover gone (polyforge#300, beta.1)
+
+beta.1 deletes the code that only a v0.2.x machine, server or release
+still needed.
+
+- **Every unsigned heartbeat is refused.** The AIHub no longer reads the
+  version an unsigned heartbeat claims: from its operator it answers
+  `AUTH-401`, from anyone else `AUTH-403`, and nothing is written. Every
+  pf from v0.3.0-dev.29 on signs its heartbeats, so a current host sees no
+  change; a daemon too old to sign (before v2.20.8) can no longer report
+  in. Work item repositories stop advertising git push options: no pf
+  sends any, and a push that does is refused by git.
+- **`release.sh` bumps plainly.** The next release is the highest plain
+  release tag on origin plus one patch, by plain SemVer; the one-time
+  v2.20.x / v0.1.x → v0.2.0 cutover is gone, and `--verify` judges a tag
+  against the release tags below it.
+- **`deploy.sh` deploys onto v0.3 only.** It orders versions by plain
+  SemVer and reads every version with `/aihub -version`. A running v0.2.x
+  AIHub (its image answers `/pf aihub -version`) is refused at step 0 with
+  nothing changed: upgrade it with a v0.3.0-dev.31 checkout's `deploy.sh`
+  first. The legacy rollback-image build from the saved old binary is
+  gone: when the running version has no GHCR image and the running
+  container's image does not verify as that version, step 0 refuses. The
+  `--running-image` flag is gone (an unknown flag, exit 2): a dev build
+  deployed by hand without a release record is handled by hand.
+- **`tools/clean-summarize-sessions` is gone.** It cleaned the summarize
+  sessions a v0.2.x daemon left behind; run it from a v0.3.0-dev.31
+  checkout if a v0.2.x machine still needs it.
+- **Two v0.2-era pages are gone.** The retired workstation image's page
+  and the macOS Quickstart (which only recorded the removed native macOS
+  `pf`) left the documentation; a v0.2.x machine's data moves to v0.3
+  through the app's 「数据迁移」 page.
+
+A rollback to dev.31 needs nothing: beta.1 changes no stored format, the
+dev.31 AIHub accepts every heartbeat beta.1 accepts, a work item
+repository beta.1 created works the same under dev.31, and dev.31's
+`deploy.sh` deploys its own image back over a beta.1 AIHub.
