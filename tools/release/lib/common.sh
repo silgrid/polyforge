@@ -509,6 +509,15 @@ link_into() {   # link_into SRC DEST: DEST holds SRC's bytes — a hard link, or
   ln "$1" "$2" 2> /dev/null && return 0
   cp --preserve=mode,timestamps "$1" "$2" && cmp -s "$1" "$2"
 }
+can_hardlink() {   # can_hardlink SRC DEST: a hard link from SRC's tree into the directory DEST works — probed with one
+  # of SRC's files (the probe link is removed). Not st_dev: two mounts of one filesystem (a bind mount, as a host
+  # container's home and its workspace) share st_dev and link() between them still fails with EXDEV. Fails when SRC
+  # has no regular file (nothing to probe with: copying it costs nothing).
+  local f probe=$2/.can-hardlink-probe.$$
+  f=$(find "$1" -type f -print -quit) && [[ -n $f ]] || return 1
+  ln "$f" "$probe" 2> /dev/null || return 1
+  rm -f "$probe"
+}
 run_in() {   # run_in DIR LOG CMD...: as run_to, in DIR
   local dir=$1 log=$2
   shift 2

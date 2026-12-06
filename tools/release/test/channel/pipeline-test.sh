@@ -140,7 +140,16 @@ ok '被拒后 VM 一字未改' test "$before" = "$(cd "$VMROOT" && find dl -type
 ok 'drop-incoming 清掉恶意上传' pub_ssh drop-incoming "$evil"
 
 # A failed HTTPS post-check reverts the VM (exit 10); resuming the same run then publishes it.
-ok 'v7：stage → rehearse' release 7 stage rehearse
+# v7's rehearse with the run directory on its own mount of the mirror's filesystem (a bind mount: one st_dev, two mounts,
+# like a host container's home and its workspace): link() across mounts is EXDEV, so rehearse must copy the mirror
+# (polyforge#337, rc.1). The case first proves the setup really is cross-mount and same st_dev.
+ok 'v7：stage' release 7 stage
+ok 'v7：rehearse 跨挂载点（同 st_dev、硬链接被拒）→ 完整复制镜像目录，通过' in_w 7 unshare -m bash -c '
+  mount --bind "$1" "$1" || exit 1
+  [[ $(stat -c %d "$1") == "$(stat -c %d "$2")" ]] || { echo "setup: not one st_dev"; exit 1; }
+  ! ln "$(find "$2" -type f -print -quit)" "$1/link-probe" 2> /dev/null || { echo "setup: link() works, not cross-mount"; exit 1; }
+  out=$(bash "$3" 2>&1); rc=$?; printf "%s\n" "$out"
+  [[ $rc == 0 && $out == *"完整复制"* ]]' _ "$T/w7" "$MIRROR_ROOT" "$LIB/steps/rehearse.sh"
 rc_is 'v7：公网后检查失败 → 回退，exit 10' 10 in_w 7 env FAKE_CURL_CORRUPT=1 bash "$LIB/steps/publish-vm.sh"
 ok 'v7 回退后 VM 指针仍是 v6' test "$(vm_pointer_version mac)" = "$base-dev.6"
 ok 'v7 回退后镜像目录与 VM 相同' bash -c 'diff <(cd "$1/dl" && find . -type f -exec sha256sum {} + | sort) <(cd "$2/dl" && find . -type f -exec sha256sum {} + | sort)' _ "$VMROOT" "$MIRROR_ROOT"

@@ -5307,3 +5307,26 @@ Nothing to do on a release machine. Rolling back to dev.31's kit: it still
 requires `PF_RELEASE_LEGACY_ORIGIN`, the old server running and its
 `public/` files, so keep that line in the release config while the
 rollback window is open; this kit accepts it unread.
+
+## v0.3.0, the release kit's rehearse copies across mounts and provision needs a DNS answer (polyforge#337, rc.1)
+
+Two release-kit defects that only showed on a host container, where the
+release data under the home and the run directory in the workspace are
+two mounts of one filesystem:
+
+- `rehearse` chose between a hard-link copy (`cp -al`) and a full copy of
+  the channel mirror by comparing `st_dev`. Two mounts of one filesystem
+  share `st_dev`, yet Linux refuses `link()` between them (EXDEV), so every
+  file failed and `rehearse` stopped. It now tries one probe link from the
+  mirror into the run directory (`can_hardlink` in `lib/common.sh`) and
+  copies the whole mirror when that fails.
+- `vm/provision.sh` turned the `dl` site off whenever `dig` printed
+  something other than the VM's address, including when `dig` was not
+  installed: the Caddyfile then lost the `dl` site and every download
+  broke. It now stops before reaching the VM when `dig` is missing, the
+  query fails or there is no answer; only an answer that names another
+  address leaves `dl` out.
+
+Nothing to do on a release machine beyond having `dig` (dnsutils /
+bind-utils) before running `vm/provision.sh`. Rolling back to dev.31's
+kit brings both defects back; no file format changes.
