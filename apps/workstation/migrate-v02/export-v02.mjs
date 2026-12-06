@@ -904,7 +904,10 @@ function placeRepo(repo, mains) {
 // Directories a repository search never descends into: what can be rebuilt, and git's own.
 const searchPruned = name => name === '.git' || REBUILDABLE_DIRS.has(name);
 
-/** The repositories under capsules/ and scratch/ (not inside another repository, at most 8 levels deep). */
+/**
+ * The repositories under capsules/ and scratch/, at most 8 levels deep. A repository is searched further: a capsule
+ * directory is itself a repository (its chain) holding the task repositories under repos/<name>.
+ */
 export function findNestedRepos(ctx, outDir) {
   const found = [];
   const visit = (abs, rel, location, depth) => {
@@ -916,7 +919,7 @@ export function findNestedRepos(ctx, outDir) {
       if (searchPruned(name) || !lstatOrNull(childAbs)?.isDirectory()) continue;
       if (outDir && isInside(outDir, childAbs)) continue;
       if (/^scratch\/raw\/[^/]+$/.test(childRel) && EXPORT_BATCH.test(name)) continue;
-      if (isRepoClone(childAbs)) { found.push({ abs: childAbs, rel: childRel, location }); continue; }
+      if (isRepoClone(childAbs)) found.push({ abs: childAbs, rel: childRel, location });
       if (depth < 8) visit(childAbs, childRel, location, depth + 1);
     }
   };

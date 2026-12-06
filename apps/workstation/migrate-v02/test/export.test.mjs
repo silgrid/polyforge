@@ -145,7 +145,7 @@ describe('local mode (built-in AIHub)', () => {
       serverHost: '127.0.0.1', pfVersion: 'v0.2.4', versions: { image: 'v0.2.4', imageBaseLevel: null, imageStage0: null, imagePlatform: null, components: 'v0.2.4', bundle: null }, workspace: f.ws, home: f.home });
     assert.deepEqual(p.daemon, { reachable: true, auto: false, running: 0, pending: 0,
       jobs: [{ workItemId: 'wi_paused', slug: 'workstation#1', status: 'paused' }] });
-    assert.deepEqual(p.categories.map(c => [c.name, c.available, c.count]), [['sessions', true, 3], ['files', true, 8], ['repos', true, 5],
+    assert.deepEqual(p.categories.map(c => [c.name, c.available, c.count]), [['sessions', true, 3], ['files', true, 8], ['repos', true, 6],
       ['work-items', true, 6], ['memories', true, 2], ['messages', true, 1], ['capsules', true, 1]]);
     assert.ok(p.categories.find(c => c.name === 'sessions').bytes > 0);
     assert.equal(p.sessions.pi, 2);
@@ -175,7 +175,7 @@ describe('local mode (built-in AIHub)', () => {
     }
     assert.deepEqual(p.repos.map(x => [x.path, x.location, x.reason, x.into]), [
       ['.repo/clean', 'repo-dir', 'all-pushed-clean', null], ['.repo/proj', 'repo-dir', 'unpushed', null],
-      ['capsules/workstation-1/repos/proj', 'capsule', 'worktree', '.repo/proj'],
+      ['capsules/workstation-1', 'capsule', 'all-pushed-clean', null], ['capsules/workstation-1/repos/proj', 'capsule', 'worktree', '.repo/proj'],
       ['scratch/sessions/20261203T000000Z-s2/proj-copy', 'scratch', 'unpushed', '.repo/proj'], ['tools/sub', 'nested', 'no-remote', null]]);
     assert.deepEqual(p.credentials.filter(c => c.source === 'declared'), [{ name: 'github-ssh', purpose: 'push to the git host', source: 'declared' }]);
     for (const name of ['pi-provider', 'claude', 'aihub', 'ssh']) assert.ok(p.credentials.some(c => c.name === name && c.source === 'found'), name);

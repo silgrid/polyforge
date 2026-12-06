@@ -146,7 +146,17 @@ function workspace(f) {
   put(join(proj, '.polyforge', 'environment.json'), `${JSON.stringify({ format: 'pf-environment/1', credentials: [{ name: 'github-ssh', purpose: 'push to the git host' }] })}\n`);
   put(join(proj, '.polyforge', 'capsule-gc.conf'), 'rebuild_dir=gen/out\n');
   commitAll(proj, 'unpushed feature');
-  // v2: a capsule's worktree of .repo/proj, its own branch one unpushed commit ahead
+  // v2: the capsule directory is itself a repository (its chain, pushed to the hub), holding a worktree of .repo/proj whose
+  // own branch is one unpushed commit ahead
+  const chainOrigin = join(f.root, 'remotes', 'chain.git');
+  mkdirSync(chainOrigin, { recursive: true });
+  gitIn(chainOrigin, 'init', '-q', '--bare');
+  const chain = join(f.ws, 'capsules', 'workstation-1');
+  gitIn(chain, 'init', '-q');
+  put(join(chain, '.gitignore'), 'repos/\n');
+  commitAll(chain, 'chain');
+  gitIn(chain, 'remote', 'add', 'origin', chainOrigin);
+  gitIn(chain, 'push', '-q', '-u', 'origin', 'main');
   const worktree = join(f.ws, 'capsules', 'workstation-1', 'repos', 'proj');
   gitIn(proj, 'worktree', 'add', '-q', '-b', 'wi-1', worktree, 'main');
   put(join(worktree, 'wi.txt'), 'capsule work\n');
