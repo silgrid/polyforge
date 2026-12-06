@@ -63,12 +63,14 @@ c.commit()`
 	}
 	compose := filepath.Join(w2, "srv", "compose", "docker-compose.yml")
 	wf(t, compose, "services:\n  aihub:\n    image: polyforge/aihub2:"+old+"\n    ports:\n      - \"8080:8080\"\n  other:\n    image: busybox\n", 0o644)
+	// the running container's own record of its compose file (deploy.sh locks the .deploy.lock beside it)
+	wf(t, filepath.Join(sdk, "inspect.json"), `[{"Config":{"Labels":{"com.docker.compose.project.config_files":"`+compose+`"}}}]`, 0o644)
 	env := filepath.Join(d.w, "cfg", "deploy-public.env")
 	wf(t, env, "AIHUB_HOST=root@fakehost2\n"+
 		"AIHUB_DATA="+data+"\n"+
 		"COMPOSE_FILE="+compose+"\n"+
 		"COMPOSE_PROJECT=aihub-app2\n"+
-		"DEPLOY_LOCK_FILE="+filepath.Join(w2, "srv", "deploy.lock")+"\n"+
+		"DEPLOY_LOCK_FILE="+filepath.Join(w2, "srv", "compose", ".deploy.lock")+"\n"+
 		"BACKUP_ROOT="+filepath.Join(w2, "backups")+"\n"+
 		"IMAGE_REPO=polyforge/aihub2\n", 0o600)
 	d.env = append(d.env, "FAKE_W2="+w2)
@@ -85,7 +87,7 @@ func (d *deployWorld) defaultCellDeployEnv(t *testing.T) string {
 		"AIHUB_DATA="+filepath.Join(d.w, "srv", "data", "aihub")+"\n"+
 		"COMPOSE_FILE="+filepath.Join(d.w, "srv", "compose", "docker-compose.yml")+"\n"+
 		"COMPOSE_PROJECT=aihub-app\n"+
-		"DEPLOY_LOCK_FILE="+filepath.Join(d.w, "srv", "deploy.lock")+"\n"+
+		"DEPLOY_LOCK_FILE="+filepath.Join(d.w, "srv", "compose", ".deploy.lock")+"\n"+
 		"BACKUP_ROOT="+filepath.Join(d.w, "backups")+"\n", 0o600)
 	return env
 }

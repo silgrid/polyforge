@@ -642,26 +642,65 @@ printf 'package sql\n' > "$AK/src/deploy/sql/embed.go"
 printf 'select 1;\n' > "$AK/src/deploy/sql/v0.3.0/001.sql"
 printf 'select 2;\n' > "$AK/src/deploy/sql/v0.3.1/001.sql"
 printf 'services: {}\n' > "$AK/src/deploy/docker-compose.yml"
+printf 'v0.3.0-dev.31\nv0.3.0-rc.1\n' > "$AK/versions"
 ok 'aihub_kit：部署包 = deploy.sh（可执行）+ sql/<版本>/ + docker-compose.yml，不带 embed.go' bash -c '
-  . "$1"; aihub_kit "$2/src" "$2/a.tar.gz" 1765000000 || exit 1
-  [[ $(tar -tzf "$2/a.tar.gz" | LC_ALL=C sort | tr "\n" " ") == "./ ./deploy.sh ./docker-compose.yml ./sql/ ./sql/v0.3.0/ ./sql/v0.3.0/001.sql ./sql/v0.3.1/ ./sql/v0.3.1/001.sql " ]] || exit 1
+  . "$1"; aihub_kit "$2/src" "$2/a.tar.gz" 1765000000 "$2/versions" || exit 1
+  [[ $(tar -tzf "$2/a.tar.gz" | LC_ALL=C sort | tr "\n" " ") == "./ ./deploy.sh ./docker-compose.yml ./released-versions ./sql/ ./sql/SHA256SUMS ./sql/v0.3.0/ ./sql/v0.3.0/001.sql ./sql/v0.3.1/ ./sql/v0.3.1/001.sql " ]] || exit 1
   [[ $(tar -tvzf "$2/a.tar.gz" ./deploy.sh) == -rwxr-xr-x\ 0/0* ]]' _ "$LIB/common.sh" "$AK"
 ok 'aihub_kit：同一快照两次打包字节相同（排序、属主 0、mtime 固定、gzip 不带时间）' bash -c '
-  . "$1"; sleep 1; aihub_kit "$2/src" "$2/b.tar.gz" 1765000000 && cmp -s "$2/a.tar.gz" "$2/b.tar.gz"' _ "$LIB/common.sh" "$AK"
+  . "$1"; sleep 1; aihub_kit "$2/src" "$2/b.tar.gz" 1765000000 "$2/versions" && cmp -s "$2/a.tar.gz" "$2/b.tar.gz"' _ "$LIB/common.sh" "$AK"
 # Two runs on one file system read directories in the same order, so the byte comparison above cannot see a lost
 # --sort=name: the archive's own order (not re-sorted here) must be the sorted one. The 0/0 above holds because the
 # names are numeric (--numeric-owner); run as root without it, tar would list root/root.
-eq 'aihub_kit：包里条目按名排序（原始顺序，不靠目录读出的顺序）' './ ./deploy.sh ./docker-compose.yml ./sql/ ./sql/v0.3.0/ ./sql/v0.3.0/001.sql ./sql/v0.3.1/ ./sql/v0.3.1/001.sql ./sql/v0.3.1/002.sql ./sql/v0.3.1/010.sql ./sql/v0.3.1/a.sql ./sql/v0.3.1/b.sql ./sql/v0.3.1/z.sql' \
+eq 'aihub_kit：包里条目按名排序（原始顺序，不靠目录读出的顺序）' './ ./deploy.sh ./docker-compose.yml ./released-versions ./sql/ ./sql/SHA256SUMS ./sql/v0.3.0/ ./sql/v0.3.0/001.sql ./sql/v0.3.1/ ./sql/v0.3.1/001.sql ./sql/v0.3.1/002.sql ./sql/v0.3.1/010.sql ./sql/v0.3.1/a.sql ./sql/v0.3.1/b.sql ./sql/v0.3.1/z.sql' \
   bash -c '. "$1"; for f in z b 010 a 002; do printf "select 3;\n" > "$2/src/deploy/sql/v0.3.1/$f.sql"; done
-    aihub_kit "$2/src" "$2/o.tar.gz" 1765000000 && tar -tzf "$2/o.tar.gz" | tr "\n" " " | sed "s/ $//"
+    aihub_kit "$2/src" "$2/o.tar.gz" 1765000000 "$2/versions" && tar -tzf "$2/o.tar.gz" | tr "\n" " " | sed "s/ $//"
     rm -f "$2"/src/deploy/sql/v0.3.1/{z,b,010,a,002}.sql' _ "$LIB/common.sh" "$AK"
+# polyforge#302 deploy review 1: the package seals its sql/ (sql/SHA256SUMS, deploy.sh --on-server checks it) and
+# lists the versions a server may run (released-versions: a running pre-release must be one).
+ok 'aihub_kit：sql/SHA256SUMS 逐个文件封住 sql/（服务器模式核对），released-versions 是给的版本清单' bash -c '
+  rm -rf "$2/x" && mkdir -p "$2/x" && tar -xzf "$2/a.tar.gz" -C "$2/x" || exit 1
+  [[ $(cut -d " " -f3 "$2/x/sql/SHA256SUMS" | tr "\n" " ") == "v0.3.0/001.sql v0.3.1/001.sql " ]] || exit 1
+  (cd "$2/x/sql" && sha256sum -c --strict --quiet SHA256SUMS) && cmp -s "$2/x/released-versions" "$2/versions"' _ "$LIB/common.sh" "$AK"
+no 'aihub_kit：没有版本清单文件 → 失败' bash -c '. "$1"; aihub_kit "$2/src" "$2/e.tar.gz" 1765000000 "$2/no-such-file"' _ "$LIB/common.sh" "$AK"
+# The frozen rule at release time (deploy review 1): a deploy/sql/<v> a shipped revision (a v* tag, or the commit of a
+# release the kit recorded) carries must be byte for byte the one this commit ships; the retired v2.x line excepted.
+FZ=$T/frozen-repo
+git init -q -b main "$FZ"
+fz() { git -C "$FZ" -c user.email=t@t -c user.name=t "$@"; }
+mkdir -p "$FZ/deploy/sql/v1.0.0" "$FZ/deploy/sql/v2.20.6"
+printf 'select 1;\n' > "$FZ/deploy/sql/v1.0.0/upgrade.sql"; printf 'select 2;\n' > "$FZ/deploy/sql/v2.20.6/upgrade.sql"
+fz add -A && fz commit -q -m one && fz tag v1.0.0
+mkdir -p "$FZ/deploy/sql/v1.1.0"; printf 'select 3;\n' > "$FZ/deploy/sql/v1.1.0/upgrade.sql"
+fz add -A && fz commit -q -m two
+FZ_REL=$(git -C "$FZ" rev-parse HEAD)   # a channel release of this commit (no tag): it shipped v1.1.0
+ok 'sql_frozen：已发出的目录都没动、新目录（只在本次提交里）→ 通过' bash -c '. "$1"; sql_frozen "$2" HEAD v1.0.0 "$3"' _ "$LIB/common.sh" "$FZ" "$FZ_REL"
+printf 'select 2; -- edited\n' > "$FZ/deploy/sql/v2.20.6/upgrade.sql"; fz commit -q -am retired
+ok 'sql_frozen：退役的 v2.x 目录改了不算（deploy.sh 也按名排除它们）' bash -c '. "$1"; sql_frozen "$2" HEAD v1.0.0 "$3"' _ "$LIB/common.sh" "$FZ" "$FZ_REL"
+printf 'select 3; -- edited\n' > "$FZ/deploy/sql/v1.1.0/upgrade.sql"; fz commit -q -am edited-channel
+no 'sql_frozen：改了某次频道发布（记录的提交，没有 tag）发出的目录 → 拒绝' bash -c '. "$1"; sql_frozen "$2" HEAD v1.0.0 "$3"' _ "$LIB/common.sh" "$FZ" "$FZ_REL"
+ok 'sql_frozen：停下时说出目录和发出它的版本' bash -c '. "$1"; out=$(sql_frozen "$2" HEAD v1.0.0 "$3") && exit 1; [[ $out == *"deploy/sql/v1.1.0"*"${3:0:12}"* ]]' _ "$LIB/common.sh" "$FZ" "$FZ_REL"
+fz checkout -q "$FZ_REL" -- deploy/sql/v1.1.0 && fz commit -q -m restore
+printf 'select 1; -- edited\n' > "$FZ/deploy/sql/v1.0.0/upgrade.sql"; fz commit -q -am edited-tag
+no 'sql_frozen：改了已发版 tag 里的目录 → 拒绝' bash -c '. "$1"; sql_frozen "$2" HEAD v1.0.0 "$3"' _ "$LIB/common.sh" "$FZ" "$FZ_REL"
+no 'sql_frozen：记录的发布提交读不到（不能比对）→ 拒绝' bash -c '. "$1"; sql_frozen "$2" HEAD "$(printf 0%.0s {1..40})"' _ "$LIB/common.sh" "$FZ"
+eq 'shipped_revs：仓库的 v* tag 加 releases.tsv 记的提交（第 6 列）' "v1.0.0 $FZ_REL" bash -c '
+  . "$1"; REPO=$2; STATE_DIR=$3; mkdir -p "$3"
+  printf "0.3.0-rc.2\tbundle\tt\tw\tf\t%s\n0.3.0-dev.28\tbundle\tt\tw\tf\n" "$4" > "$3/releases.tsv"
+  shipped_revs | tr "\n" " " | sed "s/ $//"' _ "$LIB/common.sh" "$FZ" "$T/fz-state" "$FZ_REL"
+eq 'released_versions：v* tag 加 releases.tsv 记的版本（加 v），排序去重' 'v0.3.0-dev.28 v0.3.0-rc.2 v1.0.0' bash -c '
+  . "$1"; REPO=$2; STATE_DIR=$3; released_versions | tr "\n" " " | sed "s/ $//"' _ "$LIB/common.sh" "$FZ" "$T/fz-state"
+ok 'preflight：有 aihub 步的计划核对目录冻结（sql_frozen 对 HEAD 与已发版本）' bash -c '
+  grep -q "^! in_plan \"\$MODE\" aihub || verdict .*sql_frozen \"\$REPO\" HEAD \$(shipped_revs)" "$1"' _ "$LIB/steps/preflight.sh"
+ok 'aihub 步：打包前再核目录冻结，部署包带上 released-versions' bash -c '
+  grep -q "sql_frozen \"\$REPO\" \"\$(cat \"\$W/source-commit.txt\")\" \$(shipped_revs)" "$1" && grep -q "released_versions > " "$1"' _ "$LIB/steps/aihub.sh"
 no 'aihub_kit：快照的 deploy.sh 没有服务器模式（--on-server）→ 失败' bash -c '
   . "$1"; mkdir -p "$2/old/.polyforge" "$2/old/deploy/sql" && printf "#!/bin/sh\necho deploy\n" > "$2/old/.polyforge/deploy.sh" &&
-  printf "services: {}\n" > "$2/old/deploy/docker-compose.yml" && aihub_kit "$2/old" "$2/d.tar.gz" 1765000000' _ "$LIB/common.sh" "$AK"
+  printf "services: {}\n" > "$2/old/deploy/docker-compose.yml" && aihub_kit "$2/old" "$2/d.tar.gz" 1765000000 "$2/versions"' _ "$LIB/common.sh" "$AK"
 ok 'aihub_deploy_ready：停下时说缺服务器模式、Mac 应用的「升级…」装不上' bash -c '
   out=$(. "$1"; aihub_deploy_ready "$2/old/.polyforge/deploy.sh" 2>&1) && exit 1; [[ $out == *"--on-server"*"「升级…」"* ]]' _ "$LIB/common.sh" "$AK"
 ok 'aihub_deploy_ready：有 --on-server 的 deploy.sh 通过' bash -c '. "$1"; aihub_deploy_ready "$2/src/.polyforge/deploy.sh"' _ "$LIB/common.sh" "$AK"
-no 'aihub_kit：快照里没有 .polyforge/deploy.sh → 失败' bash -c '. "$1"; mkdir -p "$2/empty/deploy/sql"; aihub_kit "$2/empty" "$2/c.tar.gz" 1765000000' _ "$LIB/common.sh" "$AK"
+no 'aihub_kit：快照里没有 .polyforge/deploy.sh → 失败' bash -c '. "$1"; mkdir -p "$2/empty/deploy/sql"; aihub_kit "$2/empty" "$2/c.tar.gz" 1765000000 "$2/versions"' _ "$LIB/common.sh" "$AK"
 mkdir -p "$AK/w/aihub"
 for a in amd64 arm64; do
   printf '{"platform":"linux/%s","imageId":"sha256:%s","manifestDigest":"sha256:%s","aihub":{"sha256":"%s"}}\n' "$a" "$(printf 'a%.0s' {1..64})" \

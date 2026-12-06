@@ -16,8 +16,9 @@
 #    The verdicts are common.sh's aihub_image_ok (tested without Docker); this step only gathers what it reads;
 #  - W/aihub/polyforge-aihub-<v>-<arch>.tar.zst (zstd -19 of the archive) + .sha256, and
 #    W/aihub/polyforge-aihub-<v>-<arch>.json {platform, imageId, manifestDigest, aihub {sha256}} (stage.sh's item).
-# And once: W/aihub/polyforge-aihub-deploy-<v>.tar.gz, the deploy package (aihub_kit: deploy.sh, sql/<version>/,
-# docker-compose.yml from the snapshot; mtime the frozen commit's time).
+# And once: W/aihub/polyforge-aihub-deploy-<v>.tar.gz, the deploy package (aihub_kit: deploy.sh, sql/<version>/ sealed
+# by sql/SHA256SUMS, docker-compose.yml from the snapshot, released-versions; mtime the frozen commit's time) - cut
+# only when the snapshot's deploy/sql dirs are those every shipped revision carries (sql_frozen).
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -30,9 +31,13 @@ kit=polyforge-aihub-deploy-$VERSION.tar.gz
 run rm -rf "$out"
 run mkdir -p "$out"
 note "W/aihub/$kit ← 快照的 $src/.polyforge/deploy.sh（deploy.sh）、$src/deploy/sql 的版本目录（sql/）、$src/deploy/docker-compose.yml；按名排序、属主 0、mtime 为发布提交的时间"
+note "目录冻结：快照的 deploy/sql 与每个已发版本（v* tag、releases.tsv 记的发布）发出的同名目录逐字节相同；部署包带 sql/SHA256SUMS 与 released-versions"
 if ! dry; then
+  # shellcheck disable=SC2046 # one revision per word
+  frozen=$(sql_frozen "$REPO" "$(cat "$W/source-commit.txt")" $(shipped_revs)) || die "目录冻结不成立，不打部署包：$frozen"
   epoch=$(git -C "$REPO" log -1 --format=%ct "$(cat "$W/source-commit.txt")") || die '读不到发布提交的时间'
-  aihub_kit "$src" "$out/$kit" "$epoch" || die "打不出部署包 $kit"
+  released_versions > "$W/aihub-released-versions" || die '读不到已发版本'
+  aihub_kit "$src" "$out/$kit" "$epoch" "$W/aihub-released-versions" || die "打不出部署包 $kit"
   (cd "$out" && sha256sum "$kit" > "$kit.sha256")
   say "部署包 $kit $(stat -c %s "$out/$kit") B sha256 $(cut -d ' ' -f1 "$out/$kit.sha256")"
 fi

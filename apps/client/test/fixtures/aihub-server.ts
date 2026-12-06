@@ -49,4 +49,3 @@ export function publish(s: ReturnType<typeof server>, version = '0.3.0-beta.1', 
     sha256: sha(readFileSync(join(s.served, name))), size: statSync(join(s.served, name)).size });
   return { version, arch: 'amd64', archive: file(archiveFile), deploy: file(kitFile), imageId: `sha256:${'a'.repeat(64)}`, manifestDigest: `sha256:${'b'.repeat(64)}` };
 }
-
