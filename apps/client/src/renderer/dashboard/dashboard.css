@@ -19,7 +19,7 @@
 /* the AIHub the page shows, right after the title: a select when there are several, else its name */
 .dash-hub { min-width: 0; max-width: 260px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
 select.dash-hub { min-height: 30px; }
-strong.dash-hub { color: var(--text); font-weight: var(--pf-ui-medium, 500); overflow-wrap: anywhere; }
+strong.dash-hub { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
 .dash small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .dash code { font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 
