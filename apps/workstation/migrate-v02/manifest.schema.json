@@ -169,7 +169,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path", "location", "head", "commit", "remotes", "branches", "worktrees", "dirty", "bundle", "bundleScope", "refs", "prerequisites", "diff", "untracked", "reason", "into"],
+        "required": ["path", "location", "head", "commit", "remotes", "branches", "worktrees", "dirty", "bundle", "bundleScope", "refs", "prerequisites", "diff", "untracked", "reason", "into", "of"],
         "properties": {
           "path": { "$ref": "#/$defs/memberPath" },
           "location": { "description": "repo-dir: .repo/<name>; nested: elsewhere in the workspace files; capsule / scratch (v2): under capsules/ or scratch/, only their unpushed commits travel (no diff, no untracked files).", "enum": ["repo-dir", "nested", "capsule", "scratch"] },
@@ -216,7 +216,7 @@
           "bundle": { "type": ["string", "null"] },
           "bundleScope": { "description": "unpushed: the commits no remote-tracking ref reaches, applied on a clone of the remote; all: the whole history (no remote); null: no bundle.", "enum": ["unpushed", "all", null] },
           "refs": {
-            "description": "The bundle's refs (name, oid).",
+            "description": "The bundle's refs (name, oid): branches, the tags on commits no remote has, a detached HEAD.",
             "type": "array",
             "items": {
               "type": "object",
@@ -232,7 +232,8 @@
           "diff": { "type": ["string", "null"] },
           "untracked": { "type": "array", "items": { "$ref": "#/$defs/memberPath" } },
           "reason": { "description": "v2: worktree = a capsule or scratch worktree of an exported repository, its branch in that repository's bundle.", "enum": ["unpushed", "no-remote", "dirty", "all-pushed-clean", "empty", "worktree"] },
-          "into": { "description": "capsule / scratch: the .repo/<name> the import fetches this repository's commits into (refs/heads/v02/<path>/*); null otherwise or when none matches.", "type": ["string", "null"] }
+          "into": { "description": "capsule / scratch: the .repo/<name> the import fetches this repository's commits into (refs/heads/v02/<path>/*); null otherwise or when none matches.", "type": ["string", "null"] },
+          "of": { "description": "capsule / scratch worktree (v2): the exported repository whose bundle carries this worktree's commits (head names the branch it had checked out); one bundle per repository however many worktrees it has. null otherwise.", "type": ["string", "null"] }
         }
       }
     },

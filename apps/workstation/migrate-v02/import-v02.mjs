@@ -1187,7 +1187,7 @@ export async function inspect(ctx, decisionsPath) {
     // per repository what apply will do: clone (from `from`), fetch (into an existing clone, or `into`), worktree, reference, skip
     repos: plan.repos.filter(r => safeRel(r.path ?? '')).map(r => {
       const action = repoAction(ctx, manifest, r);
-      return { path: r.path, location: r.location ?? null, action, from: action === 'clone' && manifest.version === 2 ? pickRemote(r)?.url ?? null : null, into: r.into ?? null };
+      return { path: r.path, location: r.location ?? null, action, from: action === 'clone' && manifest.version === 2 ? pickRemote(r)?.url ?? null : null, into: r.into ?? null, of: r.of ?? null };
     }),
     credentials: manifest.credentials,
     environment: manifest.environment,
@@ -1419,9 +1419,21 @@ function resumeMd(ctx, rows, deps, profile, fix, report = null) {
     out.push('');
   }
   if (report?.repos.failed.length) {
-    out.push('## 没克隆成功的仓库', '', `原因修好后（例如在这台主机登录了需要的凭据），对导入对话再运行一次 \`node <导入脚本> apply ${importRel}\`：只重试这些仓库。以最近一次 apply 的回答为准。`, '');
-    for (const r of report.repos.failed) out.push(`- \`${r.path}\`：${r.reason}`);
-    out.push('');
+    const row = r => `- \`${r.path}\`：${r.reason}${r.bundle ? `。未推送的提交在 \`${r.bundle}\`` : ''}`;
+    const retry = report.repos.failed.filter(r => r.retry);
+    const manual = report.repos.failed.filter(r => !r.retry);
+    out.push('## 没导入成功的仓库', '');
+    if (retry.length) {
+      out.push('### 重试有用（网络、凭据或远端暂时不可达）', '', `原因修好后（例如在这台主机登录了需要的凭据），对导入对话再运行一次 \`node <导入脚本> apply ${importRel}\`：只重试这些仓库。以最近一次 apply 的回答为准。`, '');
+      for (const r of retry) out.push(row(r));
+      out.push('');
+    }
+    if (manual.length) {
+      out.push('### 重试没用（缺依赖的提交，或包里的 bundle 用不上）：手工取回', '',
+        '未推送的提交在下面写的 bundle 文件里。手工取回：`git clone <远端> <目录>`，缺的依赖提交还在别处（例如旧机器）时先取进这个目录，再在里面 `git fetch <bundle 文件> \'refs/heads/*:refs/heads/v02/*\'`。', '');
+      for (const r of manual) out.push(row(r));
+      out.push('');
+    }
   }
   if (report?.credentials.length) {
     out.push('## 要重新登录的凭据', '', '凭据和私钥不进数据包，只带了名字和用途；请在这台主机上重新登录或另行搬运：', '');
@@ -1494,15 +1506,44 @@ function placeUntracked(ctx, repo, dest) {
   }
 }
 
+/** A ref's commit in DEST, or null. */
+const refOid = (dest, ref) => spawnSync('git', ['-C', dest, 'rev-parse', '-q', '--verify', `${ref}^{commit}`], { encoding: 'utf8' }).stdout?.trim() || null;
+const isAncestor = (dest, a, b) => gitOk(['-C', dest, 'merge-base', '--is-ancestor', a, b]);
+/** Deletes every ref under PREFIX in DEST (a temporary namespace). */
+function dropRefs(dest, prefix) {
+  for (const ref of git(['-C', dest, 'for-each-ref', '--format=%(refname)', prefix]).split('\n').filter(Boolean)) gitOk(['-C', dest, 'update-ref', '-d', ref]);
+}
+
+/** The bundle's prerequisite commits DEST does not have. */
+const lackingIn = (dest, repo) => (repo.prerequisites ?? []).filter(oid => OID.test(oid) && !gitOk(['-C', dest, 'cat-file', '-e', `${oid}^{commit}`]));
+
 /**
- * A v2 .repo/<name> that is missing: cloned from its recorded remote (or, without one, from its whole-history bundle),
- * the unpushed bundle fetched on top, every recorded branch set to its commit, HEAD checked out where it was (branch or
- * commit), the other remotes and upstreams restored, untracked files placed. A branch whose commit the clone cannot
- * reach is named in `missing`. Anything failing removes the clone again (it did not exist before).
+ * Why a bundle cannot apply: its prerequisites are missing. Retryable (`repo-unavailable`) when a recorded remote could
+ * not be reached (network, credentials, a remote away); not (`repo-prerequisites`) when every remote answered and none
+ * has them (a branch deleted or force-pushed on the remote after the old machine last fetched).
+ */
+function lackingRefusal(repo, lacking, unreachable) {
+  const what = `缺少 ${repo.path} 的未推送提交所依赖的 ${lacking.length} 个提交（${lacking[0].slice(0, 12)}${lacking.length > 1 ? ' 等' : ''}）`;
+  return unreachable.length
+    ? new Refusal('repo-unavailable', `${what}：远端 ${unreachable.join('、')} 取不到，网络或凭据修好后再运行一次 apply`)
+    : new Refusal('repo-prerequisites', `${what}：记录的远端都没有它们（远端分支可能在导出前被删除或强推过），重试没用`);
+}
+
+/**
+ * A v2 .repo/<name> that is missing: cloned from its recorded remote (or, without one, from its whole-history bundle);
+ * the other recorded remotes added and fetched (the bundle's prerequisites may be on any of them); the bundle fetched
+ * into a temporary namespace; each recorded branch placed — created when the clone lacks it, left when the clone's
+ * already contains its commit, fast-forwarded when the commit is ahead of it, and when the two diverged (the remote
+ * moved on after the export) the clone's kept and the old machine's put at refs/heads/v02/<path>/<branch> (`diverged`);
+ * the bundle's tags likewise (refs/tags/v02/<path>/<tag> when the name is taken); HEAD checked out where it was;
+ * upstreams restored; untracked files placed. A branch whose commit neither the remotes nor the bundle have is named in
+ * `missing`. Anything failing removes the clone again (it did not exist before).
  */
 function cloneRepoV2(ctx, repo, dest) {
   const bundle = repo.bundle && ctx.pkg.manifest.entries.has(repo.bundle) ? join(ctx.pkg.dir, repo.bundle) : null;
   const remote = pickRemote(repo);
+  const prefix = v02Prefix(repo.path);
+  const tmp = 'refs/v02-bundle/';
   mkdirSync(dirname(dest), { recursive: true });
   try {
     if (remote) netGit(['clone', '--quiet', '--no-checkout', '--origin', REMOTE_NAME.test(remote.name) ? remote.name : 'origin', remote.url, dest]);
@@ -1510,26 +1551,52 @@ function cloneRepoV2(ctx, repo, dest) {
       git(['clone', '--quiet', '--no-checkout', bundle, dest]);
       git(['-C', dest, 'remote', 'remove', 'origin']);
     }
+    const unreachable = [];
+    for (const r of repo.remotes ?? []) {
+      if (r === remote || !REMOTE_NAME.test(r?.name ?? '') || typeof r.url !== 'string' || !r.url || gitOk(['-C', dest, 'remote', 'get-url', r.name])) continue;
+      git(['-C', dest, 'remote', 'add', r.name, r.url]);
+      try { netGit(['-C', dest, 'fetch', '--quiet', r.name]); } catch (error) {
+        if (!(error instanceof Refusal)) throw error;
+        unreachable.push(r.name);
+      }
+    }
     if (bundle && remote) {
+      const lacking = lackingIn(dest, repo);
+      if (lacking.length) throw lackingRefusal(repo, lacking, unreachable);
       const head = (repo.refs ?? []).some(r => r?.name === 'HEAD');
-      git(['-C', dest, 'fetch', '--quiet', '--update-head-ok', bundle, 'refs/heads/*:refs/heads/*', ...(head ? ['HEAD'] : [])]);
+      git(['-C', dest, 'fetch', '--quiet', '--no-tags', bundle, `refs/heads/*:${tmp}heads/*`, `refs/tags/*:${tmp}tags/*`, ...(head ? [`HEAD:${tmp}HEAD`] : [])]);
     }
     const missing = [];
+    const diverged = [];
     for (const b of repo.branches ?? []) {
       if (!OID.test(b?.commit ?? '') || !gitOk(['check-ref-format', '--branch', String(b.name)])) continue;
-      if (gitOk(['-C', dest, 'cat-file', '-e', `${b.commit}^{commit}`])) git(['-C', dest, 'update-ref', `refs/heads/${b.name}`, b.commit]);
-      else missing.push(b.name);
+      if (!gitOk(['-C', dest, 'cat-file', '-e', `${b.commit}^{commit}`])) { missing.push(b.name); continue; }
+      const ref = `refs/heads/${b.name}`;
+      const current = refOid(dest, ref);
+      if (!current) git(['-C', dest, 'update-ref', ref, b.commit, '']);
+      else if (current === b.commit || isAncestor(dest, b.commit, current)) continue;
+      else if (isAncestor(dest, current, b.commit)) git(['-C', dest, 'update-ref', ref, b.commit, current]);
+      else {
+        git(['-C', dest, 'update-ref', `refs/heads/${prefix}${b.name}`, b.commit, '']);
+        diverged.push(`refs/heads/${prefix}${b.name}`);
+      }
     }
-    for (const r of repo.remotes ?? []) {
-      if (r !== remote && REMOTE_NAME.test(r?.name ?? '') && typeof r.url === 'string' && !gitOk(['-C', dest, 'remote', 'get-url', r.name])) git(['-C', dest, 'remote', 'add', r.name, r.url]);
+    for (const line of git(['-C', dest, 'for-each-ref', '--format=%(objectname) %(refname)', `${tmp}tags/`]).split('\n').filter(Boolean)) {
+      const [oid, ref] = line.split(' ');
+      const name = ref.slice(`${tmp}tags/`.length);
+      const current = spawnSync('git', ['-C', dest, 'rev-parse', '-q', '--verify', `refs/tags/${name}`], { encoding: 'utf8' }).stdout?.trim() || null;
+      if (!current) git(['-C', dest, 'update-ref', `refs/tags/${name}`, oid, '']);
+      else if (current !== oid) { git(['-C', dest, 'update-ref', `refs/tags/${prefix}${name}`, oid, '']); diverged.push(`refs/tags/${prefix}${name}`); }
     }
     const onBranch = (repo.branches ?? []).some(b => b.name === repo.head && !missing.includes(b.name) && OID.test(b.commit ?? ''));
     if (onBranch) git(['-C', dest, 'checkout', '--quiet', '--force', repo.head]);
     else if (OID.test(repo.commit ?? '') && gitOk(['-C', dest, 'cat-file', '-e', `${repo.commit}^{commit}`])) git(['-C', dest, 'checkout', '--quiet', '--force', '--detach', repo.commit]);
     else gitOk(['-C', dest, 'reset', '--quiet', '--hard']);
+    dropRefs(dest, tmp);
     for (const b of repo.branches ?? []) if (b.upstream && !missing.includes(b.name)) gitOk(['-C', dest, 'branch', '--quiet', `--set-upstream-to=${b.upstream}`, b.name]);
     placeUntracked(ctx, repo, dest);
-    return { target: relative(ctx.workspace, dest), mode: 'clone', refs: refsDigest(dest), status: statusDigest(dest), ...(missing.length ? { missing } : {}) };
+    return { target: relative(ctx.workspace, dest), mode: 'clone', refs: refsDigest(dest), status: statusDigest(dest),
+      ...(missing.length ? { missing } : {}), ...(diverged.length ? { diverged } : {}) };
   } catch (error) {
     rmSync(dest, { recursive: true, force: true });
     throw error;
@@ -1537,28 +1604,39 @@ function cloneRepoV2(ctx, repo, dest) {
 }
 
 /**
- * A v2 bundle fetched into an existing clone DEST under refs/heads/<prefix>* (a detached HEAD as <prefix>detached); the
- * bundle's prerequisites come from the recorded remote first when the clone lacks them.
+ * A v2 bundle fetched into an existing clone DEST under refs/heads/<prefix>* and refs/tags/<prefix>* (a detached HEAD as
+ * refs/heads/<prefix>detached). When DEST lacks the bundle's prerequisites, every recorded remote is fetched first (by
+ * URL, into a temporary namespace dropped afterwards: DEST's own remotes and config are untouched).
  */
 function fetchRepoV2(ctx, repo, dest, prefix) {
   const target = relative(ctx.workspace, dest);
   if (!lstatOrNull(join(dest, '.git'))) throw new Refusal('repo-unavailable', `${target} 还没有（它的克隆没成功）：它克隆成功后，再运行一次 apply`);
   const bundle = join(ctx.pkg.dir, repo.bundle);
-  const lacking = (repo.prerequisites ?? []).filter(oid => OID.test(oid) && !gitOk(['-C', dest, 'cat-file', '-e', `${oid}^{commit}`]));
-  const remote = pickRemote(repo);
-  if (lacking.length) {
-    const name = remote && REMOTE_NAME.test(remote.name) && gitOk(['-C', dest, 'remote', 'get-url', remote.name]) ? remote.name : null;
-    if (!name) throw new Refusal('repo-unavailable', `${target} 缺少 ${repo.path} 的未推送提交所依赖的 ${lacking.length} 个提交：先在 ${target} 里 git fetch 它的远端，再运行一次 apply`);
-    netGit(['-C', dest, 'fetch', '--quiet', name]);
+  const tmp = 'refs/v02-remote/';
+  try {
+    let lacking = lackingIn(dest, repo);
+    const unreachable = [];
+    if (lacking.length) {
+      for (const [i, r] of (repo.remotes ?? []).entries()) {
+        if (typeof r?.url !== 'string' || !r.url) continue;
+        try { netGit(['-C', dest, 'fetch', '--quiet', '--no-tags', r.url, `+refs/heads/*:${tmp}${i}/*`]); } catch (error) {
+          if (!(error instanceof Refusal)) throw error;
+          unreachable.push(REMOTE_NAME.test(r.name ?? '') ? r.name : r.url);
+        }
+      }
+      lacking = lackingIn(dest, repo);
+      if (lacking.length) throw lackingRefusal(repo, lacking, unreachable);
+    }
+    const before = new Set(git(['-C', dest, 'for-each-ref', '--format=%(refname)', `refs/heads/${prefix}`, `refs/tags/${prefix}`]).split('\n').filter(Boolean));
+    const head = (repo.refs ?? []).some(r => r?.name === 'HEAD');
+    git(['-C', dest, 'fetch', '--quiet', '--no-tags', bundle, `refs/heads/*:refs/heads/${prefix}*`, `refs/tags/*:refs/tags/${prefix}*`, ...(head ? [`HEAD:refs/heads/${prefix}detached`] : [])]);
+    const created = git(['-C', dest, 'for-each-ref', '--format=%(objectname) %(refname)', `refs/heads/${prefix}`, `refs/tags/${prefix}`]).split('\n').filter(Boolean)
+      .map(line => line.split(' ')).filter(([, ref]) => !before.has(ref)).map(([sha, ref]) => ({ ref, sha }));
+    if (repo.location === 'repo-dir') for (const path of (repo.untracked ?? []).filter(p => ctx.pkg.manifest.entries.has(p))) copyOut(ctx, join(ctx.pkg.dir, path), path);
+    return { target, mode: 'fetch', created };
+  } finally {
+    dropRefs(dest, tmp);
   }
-  const base = `refs/heads/${prefix}`;
-  const before = new Set(git(['-C', dest, 'for-each-ref', '--format=%(refname)', base]).split('\n').filter(Boolean));
-  const head = (repo.refs ?? []).some(r => r?.name === 'HEAD');
-  git(['-C', dest, 'fetch', '--quiet', bundle, `refs/heads/*:${base}*`, ...(head ? [`HEAD:${base}detached`] : [])]);
-  const created = git(['-C', dest, 'for-each-ref', '--format=%(objectname) %(refname)', base]).split('\n').filter(Boolean)
-    .map(line => line.split(' ')).filter(([, ref]) => !before.has(ref)).map(([sha, ref]) => ({ ref, sha }));
-  if (repo.location === 'repo-dir') for (const path of (repo.untracked ?? []).filter(p => ctx.pkg.manifest.entries.has(p))) copyOut(ctx, join(ctx.pkg.dir, path), path);
-  return { target, mode: 'fetch', created };
 }
 const statusDigest = dest => sha256(git(['-C', dest, 'status', '--porcelain', '--untracked-files=all']));
 
@@ -1614,8 +1692,13 @@ async function importRepos(ctx, pkg, plan, report, only = null) {
       continue;
     }
     if (action === 'worktree') {
-      report.repos.notes.push(repo.into ? `${repo.path} 是 ${repo.into} 的 worktree：分支 ${repo.head} 随 ${repo.into} 一起导入，没有重建 worktree。`
-        : `${repo.path} 是一个 worktree：它的分支 ${repo.head} 在它所属仓库的提交里。`);
+      // v2: `of` is the repository whose one bundle carries this worktree's branch (it lands where that one's commits do)
+      const owner = repo.of ? plan.repos.find(r => r.path === repo.of) : null;
+      const where = !owner ? null : owner.location === 'repo-dir' ? `${owner.path} 的分支 ${repo.head}`
+        : owner.into ? `${owner.into} 的 refs/heads/${v02Prefix(owner.path)}${repo.head}` : `${ctx.outRel}/${owner.bundle ?? `repos/${owner.path}/repo.bundle`}`;
+      report.repos.notes.push(owner ? `${repo.path} 是 ${owner.path} 的 worktree：它检出的分支 ${repo.head} 随 ${owner.path} 的提交导入（在 ${where}），没有重建 worktree。`
+        : repo.into ? `${repo.path} 是 ${repo.into} 的 worktree：分支 ${repo.head} 随 ${repo.into} 一起导入，没有重建 worktree。`
+          : `${repo.path} 是一个 worktree：它的分支 ${repo.head} 在它所属仓库的提交里。`);
       continue;
     }
     if (action === 'reference') {
@@ -1637,14 +1720,19 @@ async function importRepos(ctx, pkg, plan, report, only = null) {
       done = await journal.act('repo', key, () => (manifest.version === 1 ? importRepoV1(ctx, repo, dest)
         : action === 'clone' ? cloneRepoV2(ctx, repo, dest) : fetchRepoV2(ctx, repo, dest, prefix)));
     } catch (error) {
-      if (manifest.version === 1 || !(error instanceof Refusal) || !['repo-unavailable', 'git-failed'].includes(error.code)) throw error;
-      journal.record(key, { kind: 'repo', state: 'failed', reason: error.message });
-      report.repos.failed.push({ path: repo.path, reason: error.message });
+      if (manifest.version === 1 || !(error instanceof Refusal) || !['repo-unavailable', 'repo-prerequisites', 'git-failed'].includes(error.code)) throw error;
+      // a retry helps only when a remote was out of reach; the unpushed commits stay at hand either way
+      const retry = error.code === 'repo-unavailable';
+      const bundle = repo.bundle && manifest.entries.has(repo.bundle) ? (copyOut(ctx, join(pkg.dir, repo.bundle), repo.bundle), `${ctx.outRel}/${repo.bundle}`) : null;
+      const reason = error.code === 'git-failed' ? `导入失败，重试没用：${error.message}` : error.message;
+      journal.record(key, { kind: 'repo', state: 'failed', reason, retry });
+      report.repos.failed.push({ path: repo.path, reason, retry, bundle });
       continue;
     }
     if (done.mode === 'clone') {
       report.repos.cloned++;
       if (done.missing?.length) report.repos.notes.push(`${repo.path} 的分支 ${done.missing.join('、')} 的提交远端和包里都没有，没有建出来。`);
+      if (done.diverged?.length) report.repos.notes.push(`${repo.path}：远端在导出后前进了，和旧主机的版本分叉；克隆保留远端的版本，旧主机的版本在 ${done.diverged.join('、')}，未自动合并。`);
     } else {
       report.repos.fetched++;
       report.repos.notes.push(nested ? `${repo.path} 的未推送提交取到了 ${repo.into} 的 refs/heads/${prefix}*，没有重建它的目录。`
@@ -1656,10 +1744,13 @@ async function importRepos(ctx, pkg, plan, report, only = null) {
 // ---------------------------------------------------------------------------------------------------------------
 // apply
 
-/** Done already: the repositories whose clone failed are retried (v2), nothing else; the saved result is updated. */
+/**
+ * Done already: the repositories whose import failed for a reason a retry can fix (a remote out of reach) are retried
+ * (v2), nothing else; the saved result is updated (the failures not retried stay listed).
+ */
 async function retryRepos(ctx) {
   const journal = ctx.journal;
-  const failed = [...journal.items.values()].filter(item => item.kind === 'repo' && item.state === 'failed');
+  const failed = [...journal.items.values()].filter(item => item.kind === 'repo' && item.state === 'failed' && item.retry !== false);
   const result = journal.state.result ?? null;
   if (!failed.length) return { ok: true, command: 'apply', already: 'imported', detail: '这个包已经导入过了。', result };
   const { pkg, plan } = await load(ctx);
@@ -1667,7 +1758,9 @@ async function retryRepos(ctx) {
   await importRepos(ctx, pkg, plan, report, new Set(failed.map(item => item.key)));
   if (result?.report?.repos) {
     const repos = result.report.repos;
-    Object.assign(repos, { cloned: repos.cloned + report.repos.cloned, fetched: repos.fetched + report.repos.fetched, failed: report.repos.failed,
+    const retried = new Set(failed.map(item => item.key));
+    Object.assign(repos, { cloned: repos.cloned + report.repos.cloned, fetched: repos.fetched + report.repos.fetched,
+      failed: [...repos.failed.filter(r => !retried.has(`repo:${r.path}`)), ...report.repos.failed],
       notes: [...repos.notes, ...report.repos.notes] });
   }
   journal.saveState({ result });

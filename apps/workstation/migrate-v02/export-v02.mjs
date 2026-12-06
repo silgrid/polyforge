@@ -827,8 +827,10 @@ const nul = text => (text ?? '').split('\0').filter(Boolean);
 
 /**
  * A repository's facts (read-only git calls) and what of its history travels (v2): with a remote, a bundle of the commits
- * no remote-tracking ref reaches (every branch, and a detached HEAD); without one, the whole history; nothing when every
- * commit is on a remote. `bundleArgs` are the rev-list arguments of that bundle (null: no bundle).
+ * no remote-tracking ref reaches (every branch, the tags on such commits, and a detached HEAD); without one, the whole
+ * history; nothing when every commit is on a remote. `bundleArgs` are the rev-list arguments of that bundle (null: no
+ * bundle). Stashes never travel (a v2 bundle names branches and tags only): `stashes` counts them for the report. The
+ * remote-tracking refs are trusted as they are: the export never fetches (it stays read-only on the old machine).
  */
 export function inspectRepo(abs, rel, location, workspace = null) {
   const refs = lines(git(['for-each-ref', '--format=%(refname)'], { cwd: abs, allowFail: true }));
@@ -849,6 +851,10 @@ export function inspectRepo(abs, rel, location, workspace = null) {
   const detachedUnpushed = !symbolic && hasHead
     ? Number(git(['rev-list', '--count', 'HEAD', '--not', '--remotes', '--branches', '--'], { cwd: abs, allowFail: true })?.trim() ?? 0)
     : 0;
+  const tagsUnpushed = refs.some(ref => ref.startsWith('refs/tags/'))
+    ? Number(git(['rev-list', '--count', '--tags', '--not', '--remotes', '--'], { cwd: abs, allowFail: true })?.trim() ?? 0)
+    : 0;
+  const stashes = refs.includes('refs/stash') ? lines(git(['reflog', 'show', '--format=%H', 'refs/stash', '--'], { cwd: abs, allowFail: true })).length : 0;
   const status = git(['status', '--porcelain=v1', '-z', '--untracked-files=no'], { cwd: abs, allowFail: true }) ?? '';
   const untracked = nul(git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: abs, allowFail: true }));
   const tracked = status.length > 0;
@@ -872,37 +878,39 @@ export function inspectRepo(abs, rel, location, workspace = null) {
   let reason;
   if (!refs.length && !hasHead) reason = 'empty';
   else if (remotes.length === 0) reason = 'no-remote';
-  else if (branches.some(b => b.unpushed > 0) || detachedUnpushed > 0) reason = 'unpushed';
+  else if (branches.some(b => b.unpushed > 0) || detachedUnpushed > 0 || tagsUnpushed > 0) reason = 'unpushed';
   else if (dirty) reason = 'dirty';
   else reason = 'all-pushed-clean';
-  const bundleArgs = reason === 'no-remote' ? ['--all'] : reason === 'unpushed' ? ['--branches', ...(detachedUnpushed > 0 ? ['HEAD'] : []), '--not', '--remotes'] : null;
-  return { abs, path: rel, location, head, commit, hasHead, remotes, branches, worktrees, tracked, untracked, dirty, reason, detachedUnpushed,
+  const bundleArgs = reason === 'no-remote' ? ['--all'] : reason === 'unpushed' ? ['--branches', ...(tagsUnpushed > 0 ? ['--tags'] : []), ...(detachedUnpushed > 0 ? ['HEAD'] : []), '--not', '--remotes'] : null;
+  return { abs, path: rel, location, head, commit, hasHead, remotes, branches, worktrees, tracked, untracked, dirty, reason, detachedUnpushed, stashes, of: null,
     gitDir, commonDir, linked: !!gitDir && !!commonDir && gitDir !== commonDir, bundleArgs, bundleScope: bundleArgs ? (reason === 'no-remote' ? 'all' : 'unpushed') : null, into: null };
 }
 
 /**
  * A repository under capsules/ or scratch/ (owner ruling ⑤): only its unpushed commits travel, never its worktree,
- * diff or untracked files. A worktree of a repository the export inspects already has its branch in that repository's
- * bundle (`worktree`, no bundle of its own) unless it sits on a detached HEAD nothing else reaches. `into` is the
- * workspace's .repo/<name> clone the import fetches these commits into: the one it is a worktree of, else the one
- * sharing a remote URL (or whose directory is its remote).
+ * diff or untracked files. One bundle per repository (its git common dir), however many worktrees it has: a worktree of
+ * a repository in OWNERS (the workspace's repositories, the capsule and scratch clones, then the first worktree of a
+ * repository none of those is) has its branch in that one's bundle — `worktree`, `of` naming it, no bundle of its own —
+ * unless it sits on a detached HEAD nothing else reaches. `into` is the workspace's .repo/<name> clone the import
+ * fetches these commits into: the owner's (a .repo clone itself, else its `into`), else the one sharing a remote URL (or
+ * whose directory is its remote).
  */
-function placeRepo(repo, mains) {
-  const main = repo.linked ? mains.find(m => m.commonDir === repo.commonDir) : null;
-  const repoDirs = mains.filter(m => m.location === 'repo-dir');
+function placeRepo(repo, owners) {
+  const main = repo.linked ? owners.find(m => m.commonDir === repo.commonDir && m.path !== repo.path) : null;
+  const repoDirs = owners.filter(m => m.location === 'repo-dir');
   const local = url => { try { return realOr(url.startsWith('file://') ? fileURLToPath(url) : resolve(url)); } catch { return null; } };
-  const into = main ? (main.location === 'repo-dir' ? main.path : null)
+  const into = main ? (main.location === 'repo-dir' ? main.path : main.into)
     : repoDirs.find(m => repo.remotes.some(r => m.remotes.some(x => x.url === r.url) || (isAbsolute(r.url) || r.url.startsWith('file://')) && local(r.url) === realOr(m.abs)))?.path ?? null;
   const out = { ...repo, into, tracked: false, untracked: [], worktrees: [] };
   if (main && repo.reason !== 'empty') {
     const detached = repo.detachedUnpushed > 0;
-    return { ...out, reason: detached ? 'unpushed' : 'worktree', bundleArgs: detached ? ['HEAD', '--not', '--remotes', '--branches'] : null, bundleScope: detached ? 'unpushed' : null };
+    return { ...out, of: main.path, reason: detached ? 'unpushed' : 'worktree', bundleArgs: detached ? ['HEAD', '--not', '--remotes', '--branches'] : null, bundleScope: detached ? 'unpushed' : null };
   }
   return out.reason === 'dirty' ? { ...out, reason: 'all-pushed-clean' } : out;
 }
 
 // Directories a repository search never descends into: what can be rebuilt, and git's own.
-const searchPruned = name => name === '.git' || REBUILDABLE_DIRS.has(name);
+const searchPruned = name => name === '.git' || REBUILDABLE_DIRS.has(name) || LOG_DIRS.has(name);
 
 /**
  * The repositories under capsules/ and scratch/, at most 8 levels deep. A repository is searched further: a capsule
@@ -992,15 +1000,24 @@ function isInside(root, path) {
 // What can be rebuilt never travels, whatever the user chose (owner 12-06, ruling ⑥): counted by reason, never packed.
 const REBUILDABLE_DIRS = new Map(Object.entries({
   node_modules: 'dependencies', '.venv': 'dependencies', '.next': 'build-output', dist: 'build-output', build: 'build-output', target: 'build-output',
-  'go-build': 'build-output', '.cache': 'cache', __pycache__: 'cache', '.gradle': 'cache', 'ms-playwright': 'cache', logs: 'log',
+  'go-build': 'build-output', '.cache': 'cache', __pycache__: 'cache', '.gradle': 'cache', 'ms-playwright': 'cache',
   tmp: 'test-temp', '.tmp': 'test-temp', 'test-results': 'test-temp', 'playwright-report': 'test-temp',
 }));
 const REBUILDABLE_FILES = [[/\.(tar(\.[A-Za-z0-9]+)?|tgz|zst|img|apk|aab|dmg)$/i, 'archive'], [/\.log$/i, 'log']];
+// Under a logs/ directory the raw output is rebuildable (`log`), but a report written there is not: these stay.
+const LOG_DIRS = new Set(['logs']);
+const REPORT_EXTENSIONS = new Set(['md', 'html', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'drawio']);
 // A scratch entry chosen as `docs` carries only these.
 const DOC_EXTENSIONS = new Set(['md', 'html', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'txt', 'csv', 'tsv', 'json', 'yaml', 'yml', 'toml', 'drawio']);
 export const SCRATCH_MODES = Object.freeze(['full', 'docs']);
 const isDoc = rel => { const name = rel.slice(rel.lastIndexOf('/') + 1); const dot = name.lastIndexOf('.'); return dot > 0 && DOC_EXTENSIONS.has(name.slice(dot + 1).toLowerCase()); };
 const rebuildableFile = name => REBUILDABLE_FILES.find(([test]) => test.test(name))?.[1] ?? null;
+const extension = name => { const dot = name.lastIndexOf('.'); return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''; };
+/** A file's rebuildable reason by its path inside a scratch entry: its name, else raw output under a logs/ directory. */
+const rebuildablePath = rel => {
+  const name = rel.slice(rel.lastIndexOf('/') + 1);
+  return rebuildableFile(name) ?? (rel.split('/').slice(0, -1).some(dir => LOG_DIRS.has(dir)) && !REPORT_EXTENSIONS.has(extension(name)) ? 'log' : null);
+};
 
 /** The rebuild_dir lines of the workspace's repositories (<ws>/.repo/<name>/.polyforge/capsule-gc.conf, repo-root relative). */
 export function rebuildDirs(ctx) {
@@ -1049,7 +1066,7 @@ function sumRebuildable(tallies) {
 
 /**
  * One scratch entry's walk: its files (each marked `doc` or not) and what was left out as rebuildable, by reason — a
- * rebuildable directory or file name, a repository inside (its unpushed commits travel with the repositories), a
+ * rebuildable directory or file name, a logs/ directory's raw output (its reports stay), a repository inside (its unpushed commits travel with the repositories), a
  * directory a repository declares rebuildable (matched as a path suffix).
  */
 function walkScratch(abs, id, dirs) {
@@ -1067,7 +1084,7 @@ function walkScratch(abs, id, dirs) {
     const name = rel.slice(rel.lastIndexOf('/') + 1);
     const childAbs = join(abs, rel);
     const reason = isDir ? (isRepoClone(childAbs) ? 'repository' : REBUILDABLE_DIRS.get(name) ?? (dirs.some(dir => rel === dir || rel.endsWith(`/${dir}`)) ? 'rebuild-dir' : null))
-      : rebuildableFile(name);
+      : rebuildablePath(rel);
     if (!reason) return false;
     const st = isDir ? null : lstatOrNull(childAbs);
     tally(reason, isDir ? usage(childAbs) : { files: 1, bytes: st?.size ?? 0, newest: st?.mtimeMs ?? 0 });
@@ -1676,7 +1693,15 @@ function survey(ctx, source, outDir, want = null) {
   let repos = [];
   if (wants('repos')) {
     const mains = walked.repos.map(r => inspectRepo(r.abs, r.rel, r.location, ctx.workspace));
-    const nested = findNestedRepos(ctx, outDir).map(r => placeRepo(inspectRepo(r.abs, r.rel, r.location, ctx.workspace), mains));
+    const found = findNestedRepos(ctx, outDir).map(r => inspectRepo(r.abs, r.rel, r.location, ctx.workspace));
+    // clones first, then worktrees: a repository carrying its own commits may own the worktrees placed after it
+    const owners = [...mains];
+    const nested = [];
+    for (const repo of [...found.filter(r => !r.linked), ...found.filter(r => r.linked)]) {
+      const placed = placeRepo(repo, owners);
+      if (!placed.of) owners.push(placed);
+      nested.push(placed);
+    }
     repos = [...mains, ...nested].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
   const scratch = listScratch(ctx, excluded, outDir);
@@ -1715,7 +1740,7 @@ export async function probe(context) {
   // bare-metal: the projects pf maps the workspace to (the AI asks which one when source.project is null)
   if (source.environment === 'bare-metal') projects = source.projects;
   const repos = s.repos.map(r => ({ path: r.path, location: r.location, unpushed: r.branches.reduce((n, b) => n + b.unpushed, 0) + r.detachedUnpushed,
-    dirty: r.dirty, reason: r.reason, into: r.into, bytes: bundleBytes(r) }));
+    dirty: r.dirty, reason: r.reason, into: r.into, of: r.of, stashes: r.stashes, bytes: bundleBytes(r) }));
   // One row per category the AI asks about; the database categories share one copy (`bytes` null, see estimate).
   const local = s.source.mode === 'local';
   const daemon = daemonStatus(ctx);
@@ -1746,7 +1771,8 @@ export async function probe(context) {
     harness: s.harness.map(({ id, kind, files, bytes }) => ({ id, kind, files, bytes })),
     credentials: s.credentials,
     environment: snapshotSummary(environmentSnapshot()),
-    excluded: excludedSummary(s.excluded, sumRebuildable(s.scratch.map(entry => entry.walk.rebuildable))),
+    excluded: excludedSummary(s.excluded),
+    rebuildable: sumRebuildable(s.scratch.map(entry => entry.walk.rebuildable)),
     estimate: { bytes: sessionBytes + sumSizes(s.files) + dbBytes + capsuleBytes + repos.reduce((n, r) => n + r.bytes, 0), dbBytes },
   };
 }
@@ -1758,10 +1784,10 @@ function liveCapsuleBytes(ctx, dbPath, project) {
 }
 
 /**
- * What the AI relays: every credential file by name, the other exclusions as counts and a few examples per reason, and
- * what was left out as rebuildable (files and bytes by reason).
+ * What the AI relays: every credential file by name, the other exclusions as counts and a few examples per reason (what
+ * was left out as rebuildable is `rebuildable` beside it, the manifest's key path).
  */
-export function excludedSummary(excluded, rebuildable = sumRebuildable([])) {
+export function excludedSummary(excluded) {
   const counts = {};
   const examples = {};
   for (const item of excluded) {
@@ -1769,7 +1795,7 @@ export function excludedSummary(excluded, rebuildable = sumRebuildable([])) {
     const list = (examples[item.reason] ??= []);
     if (list.length < 5) list.push(item.path);
   }
-  return { credentials: excluded.filter(item => item.reason === 'credential').map(item => item.path), counts, examples, rebuildable };
+  return { credentials: excluded.filter(item => item.reason === 'credential').map(item => item.path), counts, examples };
 }
 
 /**
@@ -1856,7 +1882,7 @@ export async function build(context, opts) {
       estimate: { bytes: estimate, compressedBytes: Math.min(estimate, Math.ceil(sizes.text * sample.ratio) + sizes.packed), ratio: sample.ratio, sampleBytes: sample.bytes },
       counts: { sessions: s.sessions.length, files: s.files.length, repos: s.repos.length, scratch: selectedIds.length, harness: harnessIds.length },
       selection: Object.fromEntries(CATEGORIES.map(name => [camel(name), local || !LOCAL_ONLY.has(name) ? want.has(name) : null])),
-      excluded: excludedSummary(s.excluded, rebuildable) };
+      excluded: excludedSummary(s.excluded), rebuildable };
   }
   // Only a work item whose progress travels has to stand still; otherwise the v0.2 machine may keep working.
   // External mode reads the daemon only to list the work items the new host may resume.
@@ -1993,7 +2019,7 @@ export async function build(context, opts) {
       }
       repos.push({ path: repo.path, location: repo.location, head: repo.head, commit: repo.commit, remotes: repo.remotes, branches: repo.branches,
         worktrees: repo.worktrees, dirty: repo.dirty, bundle, bundleScope: bundle ? repo.bundleScope : null, refs, prerequisites, diff, untracked,
-        reason: repo.reason, into: repo.into });
+        reason: repo.reason, into: repo.into, of: repo.of });
     }
     log(`${repos.length} repositor(y|ies) recorded`);
 
@@ -2057,7 +2083,8 @@ export async function build(context, opts) {
         scratch: selectedIds.length, harness: harnessIds.length, entries: body.entries.length },
       selection: manifest.selection.categories,
       records: recordsBlock && recordsBlock.counts,
-      excluded: excludedSummary(excluded, rebuildable),
+      excluded: excludedSummary(excluded),
+      rebuildable,
     };
   } catch (error) {
     try { closeSync(bodyFd); } catch { /* already closed */ }
