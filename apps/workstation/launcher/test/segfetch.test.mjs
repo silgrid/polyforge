@@ -508,15 +508,16 @@ function suite() {
       assert.ok(server.sockets.every(socket => socket.alpnProtocol === 'http/1.1'));
       assert.ok(server.log.every(entry => entry.httpVersion === '1.1'));
       assert.ok(server.state.maxActive >= 10);
-      // A proxy that refuses the tunnel (407) fails like the network does, after the same retries.
+      // A proxy that refuses the tunnel (407) is download-proxy-refused at once: one CONNECT, no retry, no other origin.
       const refusing = await startProxy(t, { hosts, deny: true });
       await rm(dest);
-      await rejectsWith(segfetch({ urls: [url], ...bigInfo, dest, backoffMs: fast,
-        proxyEnv: { HTTPS_PROXY: refusing.withAuth('user', secret) } }), 'download-network');
-      assert.equal(refusing.log.length, 7);
+      await rejectsWith(segfetch({ urls: [url, url], ...bigInfo, dest, backoffMs: fast,
+        proxyEnv: { HTTPS_PROXY: refusing.withAuth('user', secret) } }), 'download-proxy-refused');
+      assert.equal(refusing.log.length, 1);
+      await assertFailedClean(dest, bigInfo.sha256);
     });
 
-  test('b5: NO_PROXY connects directly, the lower-case name wins, and a proxy URL Node cannot parse is download-proxy-invalid without its text', async t => {
+  test('b5: NO_PROXY connects directly, the lower-case name wins, a 407 answer is download-proxy-refused, and a proxy URL Node cannot parse is download-proxy-invalid without its text', async t => {
     const server = await serve(t, { '/s': small });
     const proxy = await startProxy(t, { hosts });
     const dir = await workdir(t);
@@ -534,6 +535,11 @@ function suite() {
     await segfetch({ urls: [`${behind(server.origin)}/s`], ...smallInfo, dest: join(dir, 'proxied'), backoffMs: [],
       proxyEnv: { HTTP_PROXY: closed, http_proxy: proxy.url, NO_PROXY: '127.0.0.1,.example.invalid' } });
     assert.deepEqual(proxy.log.map(entry => entry.target), [`${behind(server.origin)}/s`]);
+    // A proxy that answers an absolute-form request with 407 is download-proxy-refused at once (one request, no retry).
+    const refusing = await startProxy(t, { hosts, deny: true });
+    await rejectsWith(segfetch({ urls: [`${behind(server.origin)}/s`], ...smallInfo, dest: join(dir, 'refused'), backoffMs: fast,
+      proxyEnv: { HTTP_PROXY: refusing.withAuth('user', secret) } }), 'download-proxy-refused');
+    assert.equal(refusing.log.length, 1);
     // A proxy URL Node cannot parse: the fixed code before any request; the message is the code alone.
     const asked = server.log.length;
     await rejectsWith(segfetch({ urls: [server.url('/s')], ...smallInfo, dest: join(dir, 'bad'),
