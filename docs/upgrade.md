@@ -4023,3 +4023,39 @@ previous release, so the launcher's fallback after a failed start and
 
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
+
+## v0.3.0, the rail marks a newer version, 端口 moves beside 设置, roomier session rows (polyforge#313, beta.1)
+
+The rail on the left changes in four ways:
+
+- In the Mac app at full screen, the brand is centred in its whole 74 px
+  block. In a window it stays centred on the traffic lights' row, and the
+  lights do not move.
+- The page checks the host's Bundle in the background: once on
+  connecting, then every 6 hours while the page shows. The check is the
+  same `GET /api/settings/components` the version popover makes. When a
+  newer Bundle is out, the brand's version line shows it in amber,
+  「A · B ↑」 (only 「A ↑」 on a narrow rail). A failed check shows
+  nothing and tries again after 30 minutes. The host's tabs share the
+  answer through the browser's localStorage
+  (`pf.updateWatch.bundle`); nothing is written on the host.
+- The Mac app checks for its own newer version every 6 hours, once for
+  the whole app. It marks the brand 「↑」 and adds 「Polyforge 应用 X
+  可以安装了」 with 「安装…」 to the version popover. 「安装…」 is the
+  menu's 「检查更新…」 (install-mac.sh in Terminal); the app still never
+  replaces itself.
+- 「预览」 is now 「端口」 and sits at the rail's foot beside 「设置」.
+- Session rows are 44 px on a desktop and 48 px on a phone. Workspace
+  rows are 36 px and 44 px, and the drawer's one-line rows are 44 px.
+  Workspace names are bold, and session titles use the regular weight.
+  This undoes 12-05's tighter phone drawer.
+
+A Bundle that needs a newer host image now points to
+设置 › 主机 › 此主机 ›「镜像版本」. Before, it pointed to the gone
+「常规」 page.
+
+Nothing to do on a host. Rolling back to dev.31 brings back its rail. The
+localStorage entry is the browser's alone, and dev.31 does not read it. A
+dev.31 Mac app has no `polyforgeClient.appUpdate`, so a beta.1 page there
+shows no app mark. A dev.31 page in a beta.1 app ignores the app's
+messages.
