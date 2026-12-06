@@ -1,19 +1,30 @@
 // 设置 › 主机 › 健康检查 and 开发环境 › 系统软件包 as the page reads them: GET/POST /api/host/health (workstation/service/
-// host-health.ts: the last check, pf --json doctor's report and the download origins) and GET/POST
+// host-health.ts: the last check, pf --json doctor's report with its rows' items, the download origins, the state volume's
+// disk and the container network; 清理 is a check with one of doctor's prunes) and GET/POST
 // /api/host/system-packages (system-packages.ts: the list, dpkg's verdict, the running or last job). The shapes are
 // those routes' answers, kept in step by the tests on each side (client/test/health-rows.test.ts and the two specs).
 import { hostJson } from '../host-login.ts';
 import { object } from '../../shared/wire.ts';
 
 export type DoctorStatus = 'pass' | 'fail' | 'warn' | 'skip';
-export type DoctorRow = { name: string; status: DoctorStatus; detail: string; cell?: string };
+/** One part of a doctor row (pf doctor --json `items`): a tool it probed or resolved. */
+export type DoctorItem = { subject?: string; name: string; status: 'pass' | 'fail' | 'warn'; detail?: string; hint?: string };
+export type DoctorRow = { name: string; status: DoctorStatus; detail: string; cell?: string; items?: DoctorItem[] };
 export type DoctorHarness = { found: boolean; version?: string; min_version?: string; version_error?: string };
 export type HealthReport = { ok: boolean; checks: DoctorRow[]; harnesses?: Record<string, DoctorHarness> };
 export type OriginId = 'ubuntu' | 'npm' | 'github' | 'channel';
 export type HealthOrigin = { id: OriginId; host: string; ok: boolean; message?: string };
+export type PruneTarget = 'scratch' | 'capsules' | 'rebuildables';
+/** The state volume's disk (host-health.ts HealthDisk). */
+export type HealthDisk = { path: string; totalBytes: number; usedBytes: number; availableBytes: number };
+/** The container network's one try (container-network.ts): the row as the host judged it. */
+export type ContainerNetwork = { status: 'pass' | 'warn' | 'fail'; summary: string; command?: string; detail?: string };
 export type HealthRun = {
   id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; startedAt: string; elapsedMs: number;
-  doctor?: HealthReport; origins?: HealthOrigin[]; error?: string; detail?: string;
+  /** 清理: the doctor prune this check ran. */
+  prune?: PruneTarget;
+  doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk; containerNetwork?: ContainerNetwork;
+  error?: string; detail?: string;
 };
 
 export type PackageRow = { name: string; installed: boolean; version?: string };
@@ -23,10 +34,14 @@ export type SystemPackagesJob = {
 };
 export type SystemPackagesView = {
   support: 'ok' | 'not-root' | 'unsupported'; reason?: string; message?: string; auto: boolean; mirror: 'china' | 'official';
-  packages: PackageRow[]; missing: string[]; queryError?: string; job?: SystemPackagesJob;
+  packages: PackageRow[]; missing: string[]; queryError?: string;
+  /** 清单外的包: what a terminal or an agent installed with apt and the list lacks (root hosts). */
+  unlisted?: string[];
+  job?: SystemPackagesJob;
 };
-export type SystemPackagesRequest = { action: 'install'; names: string[] } | { action: 'reinstall' } | { action: 'forget'; name: string }
+export type SystemPackagesRequest = { action: 'install' | 'adopt'; names: string[] } | { action: 'reinstall' } | { action: 'forget'; name: string }
   | { action: 'auto'; on: boolean } | { action: 'cancel' };
+export type HealthRequest = { action: 'run' | 'cancel' } | { action: 'prune'; target: PruneTarget };
 
 export const healthPath = '/api/host/health';
 export const systemPackagesPath = '/api/host/system-packages';
@@ -37,6 +52,9 @@ const text = (value: unknown): value is string => typeof value === 'string' && v
 const statuses = new Set(['pass', 'fail', 'warn', 'skip']);
 const runStates = new Set(['running', 'done', 'failed', 'cancelled']);
 const origins = new Set(['ubuntu', 'npm', 'github', 'channel']);
+const itemStatuses = new Set(['pass', 'fail', 'warn']);
+const pruneTargets = new Set(['scratch', 'capsules', 'rebuildables']);
+const count = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const optional = (doc: Record<string, unknown>, ...keys: string[]) =>
   Object.fromEntries(keys.flatMap(key => text(doc[key]) ? [[key, doc[key]]] : []));
 
@@ -45,8 +63,13 @@ function reportOf(value: unknown): HealthReport | undefined {
   if (!doc || typeof doc.ok !== 'boolean' || !Array.isArray(doc.checks)) return;
   const checks = doc.checks.flatMap(item => {
     const row = object(item);
-    return row && text(row.name) && statuses.has(row.status as string) && typeof row.detail === 'string'
-      ? [{ name: row.name, status: row.status as DoctorStatus, detail: row.detail, ...optional(row, 'cell') }] : [];
+    if (!row || !text(row.name) || !statuses.has(row.status as string) || typeof row.detail !== 'string') return [];
+    const items = Array.isArray(row.items) ? row.items.flatMap(entry => {
+      const part = object(entry);
+      return part && text(part.name) && itemStatuses.has(part.status as string)
+        ? [{ ...optional(part, 'subject'), name: part.name, status: part.status as DoctorItem['status'], ...optional(part, 'detail', 'hint') }] : [];
+    }) : [];
+    return [{ name: row.name, status: row.status as DoctorStatus, detail: row.detail, ...optional(row, 'cell'), ...(items.length ? { items } : {}) }];
   });
   const harnesses = object(doc.harnesses);
   const read = harnesses && Object.fromEntries(Object.entries(harnesses).flatMap(([name, value]) => {
@@ -72,8 +95,17 @@ export function healthRunOf(value: unknown): HealthRun | undefined {
     return origin && origins.has(origin.id as string) && text(origin.host) && typeof origin.ok === 'boolean'
       ? [{ id: origin.id as OriginId, host: origin.host, ok: origin.ok, ...optional(origin, 'message') }] : [];
   }) : undefined;
+  const disk = object(run.disk);
+  const network = object(run.containerNetwork);
   return { id: run.id, state: run.state as HealthRun['state'], startedAt: run.startedAt, elapsedMs: run.elapsedMs,
-    ...(doctor ? { doctor } : {}), ...(found ? { origins: found } : {}), ...optional(run, 'error', 'detail') };
+    ...(pruneTargets.has(run.prune as string) ? { prune: run.prune as PruneTarget } : {}),
+    ...(doctor ? { doctor } : {}), ...(found ? { origins: found } : {}),
+    ...(disk && text(disk.path) && count(disk.totalBytes) && count(disk.usedBytes) && count(disk.availableBytes)
+      ? { disk: { path: disk.path, totalBytes: disk.totalBytes, usedBytes: disk.usedBytes, availableBytes: disk.availableBytes } } : {}),
+    ...(network && itemStatuses.has(network.status as string) && text(network.summary)
+      ? { containerNetwork: { status: network.status as ContainerNetwork['status'], summary: network.summary, ...optional(network, 'command', 'detail') } }
+      : {}),
+    ...optional(run, 'error', 'detail') };
 }
 
 function jobOf(value: unknown): SystemPackagesJob | undefined {
@@ -99,11 +131,12 @@ export function systemPackagesOf(value: unknown): SystemPackagesView {
       ? [{ name: row.name, installed: row.installed, ...optional(row, 'version') }] : [];
   });
   const job = jobOf(doc.job);
+  const unlisted = Array.isArray(doc.unlisted) ? doc.unlisted.filter(text) : [];
   return { support: doc.support as SystemPackagesView['support'], ...optional(doc, 'reason', 'message', 'queryError'), auto: doc.auto,
-    mirror: doc.mirror, packages, missing: doc.missing.filter(text), ...(job ? { job } : {}) };
+    mirror: doc.mirror, packages, missing: doc.missing.filter(text), ...(unlisted.length ? { unlisted } : {}), ...(job ? { job } : {}) };
 }
 
-export async function healthCall(body?: { action: 'run' | 'cancel' }, signal?: AbortSignal): Promise<HealthRun | undefined> {
+export async function healthCall(body?: HealthRequest, signal?: AbortSignal): Promise<HealthRun | undefined> {
   return healthRunOf(await hostJson(healthPath, body ? { method: 'POST', body, signal } : { signal }));
 }
 

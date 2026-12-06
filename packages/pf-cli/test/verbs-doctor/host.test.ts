@@ -15,8 +15,10 @@ import { auditToolsCheck, devNullCheck, pythonCheck, type LookPath } from '../..
 import { capsuleBytes, diskCheck, diskSeams, statfsDisk, usedPct, type DiskFS } from '../../src/verbs/doctor/disk.ts';
 import { lightFallbackKind, lightFallbacksCheck } from '../../src/verbs/doctor/lightfallbacks.ts';
 import { hostRequiresRow } from '../../src/verbs/doctor/hostrequires.ts';
-import { commandPathCheck } from '../../src/verbs/doctor/commandpath.ts';
-import { doctorChecks, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
+import { commandPathCheck, daemonCommandPathCheck } from '../../src/verbs/doctor/commandpath.ts';
+import { checkOf, doctorChecks, onceRow, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
+import { DoctorReport } from '../../src/verbs/doctor/report.ts';
+import { marshal } from '@polyforge/pf-core/contract';
 import { deadSocket, doctorJSON, find, machine, Temps } from './helpers.ts';
 
 const t = new Temps();
@@ -207,7 +209,8 @@ test('TestDoctorHostRequiresRow', T, async (tt) => {
     const ws = join(t.dir(), 'ws');
     hostReqClone(ws, 'demo', "host_requires=fake-tool|printf 'fake-tool 9.9.9\\n'|get-fake-tool --now\n");
     const c = await hostRequiresRow([ws], engine, stepPath, 10_000, process.env);
-    assert.deepEqual(c, { name: 'host prerequisites', status: 'pass', detail: `probed under the step PATH from each clone's root: \`demo\` (${ws}): fake-tool — fake-tool 9.9.9` });
+    assert.deepEqual(c, { name: 'host prerequisites', status: 'pass', detail: `probed under the step PATH from each clone's root: \`demo\` (${ws}): fake-tool — fake-tool 9.9.9`,
+      items: [{ subject: `demo (${ws})`, name: 'fake-tool', status: 'pass', detail: 'fake-tool 9.9.9', hint: 'get-fake-tool --now' }] });
   });
   await tt.test('fail', async () => {
     const ws = join(t.dir(), 'ws');
@@ -245,6 +248,21 @@ test('TestDoctorHostRequiresRow', T, async (tt) => {
     assert.equal(doctorChecks[idx]!.need, 1);
     assert.ok(readFileSync(join(repoRoot, 'skills', 'polyforge', 'verbs', 'doctor.md'), 'utf8').includes('| `host prerequisites` |'));
   });
+});
+
+test('the host prerequisites row lists each declared tool as one item of --json (its repo, verdict and install hint)', T, async () => {
+  const ws = join(t.dir(), 'ws');
+  hostReqClone(ws, 'demo', "host_requires=fake-tool|printf 'fake-tool 9.9.9\\n'|get-fake-tool --now\n" +
+    'host_requires=other-tool|echo nope; exit 3|install it: `apt-get install other-tool`\n');
+  const c = await hostRequiresRow([ws], engine, process.env.PATH ?? '', 10_000, process.env);
+  assert.equal(c.status, 'fail');
+  assert.deepEqual(c.items, [
+    { subject: `demo (${ws})`, name: 'fake-tool', status: 'pass', detail: 'fake-tool 9.9.9', hint: 'get-fake-tool --now' },
+    { subject: `demo (${ws})`, name: 'other-tool', status: 'fail', detail: 'probe `echo nope; exit 3` exited 3: nope',
+      hint: 'install it: `apt-get install other-tool`' },
+  ]);
+  // The human words are those of the row without items.
+  assert.ok(c.detail.startsWith("unmet under the step PATH, probed from each clone's root: `demo`"), c.detail);
 });
 
 test('TestDoctorHostRequiresOwnConf', T, async () => {
@@ -312,6 +330,40 @@ test('TestW386DoctorCommandPath', T, () => {
   assert.equal(st, 'warn');
   assert.ok(detail.includes('`pf` does not resolve') && !detail.includes('`git` does not'), detail);
   assert.deepEqual(check([goRepo], '', false), ['skip', 'not run: the daemon is unreachable, so the PATH its steps run under is unknown (start the station — the workstation launcher runs it — then re-run the doctor)']);
+});
+
+test('the command path row lists each tool it resolves as one item of --json, a missing one with its fix', T, () => {
+  const goRepo = goWorkspace({ 'go.mod': 'module x.test/app\n' });
+  const dir = toolDir('pf', 'git');
+  const c = daemonCommandPathCheck(true, dir, [goRepo], [], null, '');
+  assert.equal(c.status, 'warn');
+  assert.deepEqual(c.items?.map(({ hint, ...rest }) => rest), [
+    { name: 'pf', status: 'pass', detail: join(dir, 'pf') },
+    { name: 'git', status: 'pass', detail: join(dir, 'git') },
+    { name: 'go', status: 'warn', detail: `does not resolve (needed by the engine's \`go list\` for ${goRepo})` },
+  ]);
+  assert.deepEqual(c.items?.slice(0, 2).map(item => item.hint), [undefined, undefined]);
+  assert.match(c.items?.[2]?.hint ?? '', /^set `\[daemon\] command_path`/);
+  assert.equal(daemonCommandPathCheck(false, dir, [], []).items, undefined);
+});
+
+test('--json carries a row\'s items after its cell and omits them when there are none; the ladder keeps them', T, async () => {
+  const doc = JSON.parse(marshal(DoctorReport, { ok: true, checks: [
+    { name: 'a', status: 'warn', detail: 'd', cell: 'default', items: [{ name: 'x', status: 'warn', detail: 'gone', hint: 'h' }, { subject: 's', name: 'y', status: 'pass' }] },
+    { name: 'b', status: 'pass', detail: 'd', items: [] },
+  ] })) as { checks: Record<string, unknown>[] };
+  assert.deepEqual(Object.keys(doc.checks[0]!), ['name', 'status', 'detail', 'cell', 'items']);
+  assert.deepEqual(doc.checks[0]!.items, [{ name: 'x', status: 'warn', detail: 'gone', hint: 'h' }, { subject: 's', name: 'y', status: 'pass' }]);
+  assert.deepEqual(Object.keys((doc.checks[0]!.items as object[])[0]!), ['name', 'status', 'detail', 'hint']);
+  assert.deepEqual(Object.keys(doc.checks[1]!), ['name', 'status', 'detail']);
+  const items = [{ name: 'x', status: 'fail' }];
+  assert.deepEqual(checkOf('host prerequisites', 'default', ['fail', 'd', items]), { name: 'host prerequisites', status: 'fail', detail: 'd', cell: 'default', items });
+  assert.deepEqual(checkOf('pf build', undefined, ['pass', 'd']), { name: 'pf build', status: 'pass', detail: 'd' });
+  // A workspace another Cell judges first: the row's note is added, its items stay.
+  const ws = t.dir();
+  const once = onceRow(() => ['fail', 'd', items]);
+  assert.deepEqual(await once(run({ present: [ws, '/elsewhere'], firstCell: new Map([[ws, 'default'], ['/elsewhere', 'other']]) })),
+    ['fail', "d; a workspace several Cells map is judged once, in the first Cell's rows: /elsewhere (Cell other)", items]);
 });
 
 test('the command path row names mise when mise holds a tool the step PATH misses, and never asks for a version directory', T, () => {

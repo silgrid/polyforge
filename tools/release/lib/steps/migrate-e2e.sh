@@ -15,7 +15,7 @@
 # (resume after kill -9 and a 15 s drop, cancel, refused key, IPv6, the same-machine direct write on Docker in Docker
 # and its named-volume fallback); its images, containers, network and volume are named PFXmigx- (docker-restore
 # removes the images). Log L/migx-e2e.log. Last migx/browser.sh: this release's page (W/web) in Chromium against the
-# snapshot's station, the five steps (log L/migx-browser.log, evidence W/migx-browser).
+# snapshot's station, the four steps (log L/migx-browser.log, evidence W/migx-browser).
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -27,7 +27,7 @@ browser=$P/workstation/migrate-v02/e2e/migx/browser.sh
 commit=$(dryval '<commit>' sed -n 's/^commit=//p' "$W/pf-artifact/BUILD-INFO")
 note "MIGE_PREFIX=${PFX}mige- $e2e --g-repo $REPO --g-ref <BUILD-INFO commit> --pf-artifact W/pf-artifact/amd64 --web W/web --work W/migrate-e2e"
 note "$migx --prefix ${PFX}migx-（两台容器「机器」之间的传输，对快照的 station）"
-note "$browser --web W/web --output W/migx-browser（面板五步，Chromium 对快照的 station）"
+note "$browser --web W/web --output W/migx-browser（面板四步，Chromium 对快照的 station）"
 check '快照里有迁移端到端脚本（workstation/migrate-v02/e2e/run.sh）' test -f "$e2e"
 check '快照里有两台机器的传输 e2e（workstation/migrate-v02/e2e/migx/run.sh）' test -f "$migx"
 check '快照里有面板的浏览器 e2e（workstation/migrate-v02/e2e/migx/browser.sh）' test -f "$browser"
@@ -52,7 +52,7 @@ else
   failed+=("$L/migx-e2e.log")
 fi
 if run_to "$L/migx-browser.log" flock "$HEAVY_LOCK" bash "$browser" --web "$W/web" --output "$W/migx-browser"; then
-  say '数据迁移面板的浏览器 e2e：五步走通（L/migx-browser.log）'
+  say '数据迁移面板的浏览器 e2e：四步走通（L/migx-browser.log）'
 else
   failed+=("$L/migx-browser.log、W/migx-browser")
 fi
