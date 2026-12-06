@@ -115,3 +115,9 @@ export interface Adapter {
   available(): Promise<boolean>;
   start(input: RuntimeInput): Promise<Runtime>;
 }
+
+/** The notice row of a compaction that took place, as both adapters report it (message_end; store.ts projectNotice). */
+export const compactionNotice = () => ({
+  role: 'custom', customType: 'polyforge.compaction-notification', content: [{ type: 'text', text: '上下文已压缩' }], display: true,
+  timestamp: Date.now(),
+});

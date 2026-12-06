@@ -11,11 +11,14 @@ const noText = { type: 'thinking', thinking: '' };
  * The assistant reply streaming in a session, as its events told it: the message its `message_start` carried and the
  * text of each block so far, by content index, kept as a page keeps them (client/src/shared/wire.ts: the start's text
  * blocks, each `text_delta` added to its block, a `text_end` setting it whole). A watch that joins while it streams gets
- * it as one `message_start` (`start()`), so the page shows the reply whole and goes on with its deltas.
+ * it as one `message_start` (`start()`), so the page shows the reply whole and goes on with its deltas; then the parts
+ * still being written that show no text (`activity()`: a thinking block, a call's arguments with their size so far).
  */
 export class LiveReply {
   private readonly message: Data;
   private readonly blocks = new Map<number, string>();
+  // The latest frame of each thinking block or call still being written, by content index (adapters/call-progress.ts).
+  private readonly writing = new Map<number, Data>();
 
   private constructor(message: Data) {
     this.message = message;
@@ -45,6 +48,8 @@ export class LiveReply {
         const index = update.contentIndex;
         if (update.type === 'text_delta' && typeof update.delta === 'string') reply.blocks.set(index, (reply.blocks.get(index) ?? '') + update.delta);
         if (update.type === 'text_end' && typeof update.content === 'string') reply.blocks.set(index, update.content);
+        if (update.type === 'thinking_start' || update.type === 'toolcall_start' || update.type === 'toolcall_delta') reply.writing.set(index, event);
+        if (update.type === 'thinking_end' || update.type === 'toolcall_end') reply.writing.delete(index);
         return reply;
       }
       case 'message_end': return record(event.message)?.role === 'assistant' ? undefined : reply;
@@ -67,5 +72,10 @@ export class LiveReply {
       return text === undefined ? { ...noText } : { type: 'text', text };
     });
     return { type: 'message_start', message: { ...this.message, content } };
+  }
+
+  /** The thinking blocks and calls still being written, each as its latest frame. */
+  activity(): Data[] {
+    return [...this.writing.values()];
   }
 }

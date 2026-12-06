@@ -107,6 +107,33 @@ test('a watch that joins while a reply streams gets its start as it was, with th
   assert.equal(late.starts(), 1);
 });
 
+test('a watch that joins while the model thinks or writes a call\'s arguments gets that too, after the reply so far', opts, async t => {
+  const { id, host, emit, delta } = await held(t);
+  const update = (assistantMessageEvent: Event) => emit({ type: 'message_update', assistantMessageEvent });
+  emit(piStart(1_764_900_000_000));
+  delta(0, '先说一句');
+  update({ type: 'thinking_start', contentIndex: 1 });
+  update({ type: 'toolcall_start', contentIndex: 2, id: 'call-w', toolName: 'Write' });
+  update({ type: 'toolcall_delta', contentIndex: 2, id: 'call-w', toolName: 'Write', bytes: 2048 });
+  const activity = (events: Event[]) => events.flatMap(event => {
+    const seen = agentEvent(event, id);
+    return seen?.type === 'activity' || seen?.type === 'activity-end' ? [seen] : [];
+  });
+  const late = watch(host);
+  const at = late.events.findIndex(event => event.type === 'message_start');
+  assert.ok(at >= 0);
+  // After the reply so far: what the model is at, the call with its size so far.
+  assert.deepEqual(activity(late.events.slice(at)), [
+    { type: 'activity', index: 1, kind: 'thinking' },
+    { type: 'activity', index: 2, kind: 'toolcall', toolName: 'Write', id: 'call-w', bytes: 2048 },
+  ]);
+  // What ended is not sent again.
+  update({ type: 'thinking_end', contentIndex: 1 });
+  assert.deepEqual(activity(watch(host).events), [{ type: 'activity', index: 2, kind: 'toolcall', toolName: 'Write', id: 'call-w', bytes: 2048 }]);
+  update({ type: 'toolcall_end', contentIndex: 2, id: 'call-w', toolName: 'Write' });
+  assert.deepEqual(activity(watch(host).events), []);
+});
+
 test('a reply that ended is not sent again; the next one of the turn is; nothing once the turn is over', opts, async t => {
   const { id, host, emit, delta } = await held(t);
   emit(piStart(1_764_900_000_000));

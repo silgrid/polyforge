@@ -383,8 +383,8 @@ export class SessionHost {
 
   /**
    * `snapshot`: the listener first gets the session's state (usage, queue, open input requests, running sub-agents and
-   * background work, and last the reply streaming now, as its `message_start` with the text so far); a watch that caught
-   * up from the journal already has it.
+   * background work, and last the reply streaming now, as its `message_start` with the text so far and its thinking and
+   * calls still being written); a watch that caught up from the journal already has it.
    */
   subscribe(listener: Listener, snapshot = true): () => void {
     this.listeners.add(listener);
@@ -406,7 +406,11 @@ export class SessionHost {
     for (const task of this.background.values()) listener({ type: 'background_task', ...task });
     // The reply's next deltas go on from its text so far; one that ended is in the history, not here.
     const reply = this.turn?.reply;
-    if (reply) listener(reply.start());
+    if (reply) {
+      listener(reply.start());
+      // Then what it writes that shows no text: the page names it in the at-work line (client TurnActivity.tsx).
+      for (const frame of reply.activity()) listener(frame);
+    }
     return () => this.listeners.delete(listener);
   }
 

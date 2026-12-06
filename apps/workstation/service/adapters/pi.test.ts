@@ -10,6 +10,7 @@ import { setImmediate } from 'node:timers/promises';
 import { compilePiSession, normalize, presets } from '@polyforge/harness/access';
 import { sse } from '../../../client/src/shared/wire.ts';
 import { createStation } from '../station.ts';
+import { projectNotice } from '../store.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
 import { later } from '../test/fixtures/teardown.ts';
 import { createPiAdapter, pi } from './pi.ts';
@@ -914,8 +915,13 @@ test('/compact is Pi\'s manual compaction with the rest of the line as its instr
     }
     return events.slice(from).map(event => event.type);
   };
-  assert.deepEqual(await turn('/compact'), ['agent_start', 'compaction_start', 'compaction_end', 'prompt_done']);
-  assert.deepEqual(await turn('  /compact  保留计划\n和待办 '), ['agent_start', 'compaction_start', 'compaction_end', 'prompt_done']);
+  // A compaction that took place leaves a notice row in the history, where a round of the turn starts (#328).
+  const compactedTurn = ['agent_start', 'compaction_start', 'compaction_end', 'message_end', 'prompt_done'];
+  const first = events.length;
+  assert.deepEqual(await turn('/compact'), compactedTurn);
+  const notice = events.slice(first).find(event => event.type === 'message_end')?.message;
+  assert.deepEqual(projectNotice(notice), { role: 'notice', source: 'compaction', content: [{ type: 'text', text: '上下文已压缩' }] });
+  assert.deepEqual(await turn('  /compact  保留计划\n和待办 '), compactedTurn);
   // Pi's refusal (a session too small, one already compacted) is the turn's error.
   const from = events.length;
   assert.deepEqual(await turn('/compact refuse'), ['agent_start', 'compaction_start', 'compaction_end', 'prompt_error', 'prompt_done']);
