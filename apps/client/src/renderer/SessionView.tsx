@@ -16,9 +16,10 @@ import { FileLinkProvider, useFileLinks } from './FileLinks.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
 import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
-import { MessageRow, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
+import { MessageLocks, MessageRow, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
+import { reuseHistory } from './history-reuse.ts';
 import { SessionPermissionPicker, useSessionPermissions } from './SessionPermissions.tsx';
 import { AgentDetailContext, emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
 import { HistoryImageSession } from './HistoryImages.tsx';
@@ -421,8 +422,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       try {
         const value = await call(transport, 'history', address);
         if (closed || historyRead !== revision) return false;
-        historyView = paged ? keepLoadedHistory(historyView, value) : value;
-        if (historyView === value) paged = false;
+        const loaded = paged ? keepLoadedHistory(historyView, value) : value;
+        if (loaded === value) paged = false;
+        // The rows it shows already keep their objects, so they do not render again (history-reuse.ts).
+        historyView = reuseHistory(historyView, loaded);
         setHistory(historyView);
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
         setLive(messages => recovering ? [] : remainingMessages(value.messages, messages));
@@ -1154,6 +1157,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   </div>;
 
   const actionsLocked = !canFork || forkPhase === 'submitting';
+  // One value for every user row's 「从此处编辑」 and 「新会话」 (SessionMessage.tsx MessageLocks).
+  const messageLocks = useMemo(() => ({ edit: actionsLocked || sending, fork: actionsLocked || Boolean(fork) }), [actionsLocked, sending, fork]);
   const composerOpen = !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived && !waiting,
@@ -1210,9 +1215,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
       targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
       final={final} actions={messageActions}
-      edit={user ? editing === entryId ? 'editing' : actionsLocked || sending ? 'locked' : 'ready' : undefined}
-      fork={user && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : actionsLocked || fork ? 'locked' : 'ready'
-        : undefined} />;
+      edit={user ? editing === entryId ? 'editing' : 'ready' : undefined}
+      fork={user && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : 'ready' : undefined} />;
   }
 
   /**
@@ -1291,6 +1295,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
               : <p className="session-empty-note">开启一段新对话。</p>)}
           <AgentDetailContext.Provider value={openAgent}>
           <WorktreeActionsContext.Provider value={worktreeActions}>
+          <MessageLocks.Provider value={messageLocks}>
           <FileLinkProvider value={fileLinks.open}>
           <HistoryImageSession.Provider value={id}>
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
@@ -1301,6 +1306,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
             background={backgroundAgents} />
           </HistoryImageSession.Provider>
           </FileLinkProvider>
+          </MessageLocks.Provider>
           </WorktreeActionsContext.Provider>
           </AgentDetailContext.Provider>
         </div>

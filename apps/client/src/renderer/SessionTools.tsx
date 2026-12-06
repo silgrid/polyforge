@@ -402,6 +402,17 @@ function NoticeRow({ notice }: { notice: HistoryNotice }) {
   </p>;
 }
 
+// A live call's card made with its saved row, the same object while neither changed (nor the sub-agent it shows): a
+// card renders by identity (ToolCard), so an update of one call renders that call's card only.
+const overlays = new WeakMap<ToolRun, { saved: ToolRun | undefined; agent: ToolRun['agent']; value: ToolRun }>();
+function overlay(run: ToolRun, saved: ToolRun | undefined, agent: ToolRun['agent'], make: () => ToolRun): ToolRun {
+  const held = overlays.get(run);
+  if (held && held.saved === saved && held.agent === agent) return held.value;
+  const value = make();
+  overlays.set(run, { saved, agent, value });
+  return value;
+}
+
 export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false, activity,
   running = false, interrupted = false, foldKey = '', reveal, background }: {
   runs: ToolRuns;
@@ -441,14 +452,17 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   }
   for (const run of [...runs.previous, ...runs.current.values()]) {
     const saved = cards.get(run.key);
-    if (!saved?.ended) cards.set(run.key, { ...run, args: run.args ?? saved?.args, agent: run.agent ?? saved?.agent });
+    if (!saved?.ended) {
+      const agent = run.agent ?? saved?.agent;
+      cards.set(run.key, overlay(run, saved, agent, () => ({ ...run, args: run.args ?? saved?.args, agent })));
+    }
     else if (run.result !== undefined || run.partial !== undefined || run.agent) {
       // A live sub-agent snapshot is newer than the saved one, unless the saved one says how it ended (a reread history
       // after an end the live stream missed) and the runtime does not report it running again in the background (woken
       // after its end: Claude's SendMessage).
       const settled = saved.agent && saved.agent.status !== 'running' && run.agent?.status === 'running' && !background?.has(run.key);
       const agent = settled ? saved.agent : run.agent ?? saved.agent;
-      cards.set(run.key, { ...saved, result: run.result ?? saved.result, partial: run.partial, agent });
+      cards.set(run.key, overlay(run, saved, agent, () => ({ ...saved, result: run.result ?? saved.result, partial: run.partial, agent })));
     }
   }
 
