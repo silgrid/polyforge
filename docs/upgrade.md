@@ -4536,6 +4536,7 @@ as before. Nothing to do on a host or an AIHub. A script that matched the
 old English sentence should match `extra.reason` instead. Rolling back to
 dev.31 brings the single "too old" sentence back; nothing on disk or on the
 wire changed.
+<<<<<<< HEAD
 
 ## v0.3.0, 调试 moves into the right side panel and shows the host's resources (polyforge#315, beta.1)
 
@@ -4568,3 +4569,20 @@ Going back to dev.31: its page drops the saved `debug` value and opens
 the side panel it defaults to; nothing else this writes is new. A beta.1
 page on a dev.31 host gets 404 for the resources read and says
 此主机版本不提供资源数据; the rest of the panel works as before.
+=======
+## v0.3.0, two refusals name Settings' new places (polyforge#307, beta.1)
+
+Two sentences still named Settings' old places and now name the ones
+Settings' second round (polyforge#314) moved them to.
+
+- A device refused on the host's tailnet address (对外访问 lets in the
+  host's own Tailscale login only) is told to widen it in 设置 → 主机 →
+  对外访问; it said 设置 → 常规 → 对外访问. The Android app's hint after
+  that refusal says the same.
+- The Android app, refused by a host on a direct address that signs its
+  HTTPS itself, says to add the phone in 设置 › 主机 › 对外访问 › 手机;
+  it said 设置 › 主机 › 手机.
+
+Nothing to do. Rolling back to dev.31 brings its sentences back with its
+pages.
+>>>>>>> polyforge/beta1
