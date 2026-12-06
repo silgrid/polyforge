@@ -597,9 +597,8 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
   return <>
     {toolbar && createPortal(<>
       <span className="team-messages-count">{available ? `${contacts.length} 位联系人` : ''}</span>
-      <button type="button" className="shell-button team-messages-link team-messages-refresh" disabled={refreshing || sending} onClick={reload}>
-        <Icon name="refresh" />刷新团队消息
-      </button>
+      <button type="button" className="shell-button team-messages-link team-messages-refresh" disabled={refreshing || sending} onClick={reload}
+        aria-label="刷新团队消息"><Icon name="refresh" />刷新</button>
     </>, toolbar)}
     {creating && listing && <CreateGroup params={params} contacts={contacts} onClose={unknown => {
       setCreating(false);

@@ -241,7 +241,7 @@ test('without an AIHub · 项目 linked, the 工单 panel shows a neutral empty 
     return { own: getComputedStyle(node.querySelector('p')!).color, muted };
   });
   expect(colours.own).toBe(colours.muted);
-  await jobs.getByRole('tab', { name: /进行中的任务/ }).click();
+  await jobs.getByRole('tab', { name: /^任务/ }).click();
   await expect(note).toContainText('这里会列出进行中的任务。');
   await expect(jobs.getByRole('alert')).toHaveCount(0);
   // The button opens Settings on its AIHub page.
