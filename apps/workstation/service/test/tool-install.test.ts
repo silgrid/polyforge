@@ -180,6 +180,16 @@ async function until(check: () => boolean, ms = 5000): Promise<void> {
   }
 }
 
+/**
+ * `promise`, or a failure naming `phase` after `ms`: each runLong below ends within its own limit (timeoutMs, then
+ * SIGKILL two seconds on), so one that does not names the phase that hung instead of running into the test's timeout.
+ */
+async function within<T>(phase: string, promise: Promise<T>, ms = 15_000): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${phase}: not done within ${ms} ms`)), ms); });
+  try { return await Promise.race([promise, late]); } finally { clearTimeout(timer); }
+}
+
 /** A detached shell whose own child (a grandchild of the test) prints its pid and sleeps. */
 function family() {
   const child = spawn('sh', ['-c', 'sleep 30 >/dev/null 2>&1 & echo $!; wait'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -227,8 +237,8 @@ test('runLong: output, the pid record while it runs, and its group stopped on ca
   const pidFile = join(dir, 'long.json');
   const base = { env: { PATH: '/usr/bin:/bin' }, timeoutMs: 10_000, maxOutput: 1024, pidFile, pidFileError: '[test] 无法记录' };
   const seen: string[] = [];
-  const done = await runLong('sh', ['-c', 'echo out; echo err >&2; exit 4'], { ...base, signal: new AbortController().signal,
-    onOutput: (stdout, output) => seen.push(`${stdout}|${output}`) });
+  const done = await within('exit 4', runLong('sh', ['-c', 'echo out; echo err >&2; exit 4'], { ...base, signal: new AbortController().signal,
+    onOutput: (stdout, output) => seen.push(`${stdout}|${output}`) }));
   assert.equal(done.code, 4);
   assert.equal(done.stdout, 'out\n');
   assert.match(done.output, /out\n/);
@@ -247,22 +257,24 @@ test('runLong: output, the pid record while it runs, and its group stopped on ca
   const recorded = JSON.parse(readFileSync(pidFile, 'utf8'));
   assert.equal(recorded.start, processStat(recorded.pid)?.start);
   abort.abort();
-  const end = await cancelled;
+  const end = await within('cancel', cancelled);
   assert.equal(end.timedOut, false);
   assert.equal(end.signal, 'SIGTERM');
   await until(() => !running(grandchild));
   assert.equal(existsSync(pidFile), false);
 
-  const late = await runLong('sleep', ['30'], { ...base, timeoutMs: 100, signal: new AbortController().signal, onOutput: () => {} });
+  const late = await within('timeout', runLong('sleep', ['30'], { ...base, timeoutMs: 100, signal: new AbortController().signal, onOutput: () => {} }));
   assert.equal(late.timedOut, true);
-  const noisy = await runLong('sh', ['-c', 'yes | head -c 4096; sleep 30'], { ...base, signal: new AbortController().signal, onOutput: () => {} });
+  // Overflow stops it at once: not base's timeoutMs a few seconds on.
+  const noisy = await within('overflow', runLong('sh', ['-c', 'yes | head -c 4096; sleep 30'], { ...base, signal: new AbortController().signal, onOutput: () => {} }));
   assert.equal(noisy.overflow, true);
+  assert.equal(noisy.timedOut, false);
   assert.ok(noisy.output.length <= 1024);
   // Already cancelled: nothing starts.
   const gone = new AbortController();
   gone.abort();
   await assert.rejects(runLong('sh', ['-c', 'exit 0'], { ...base, signal: gone.signal, onOutput: () => {} }), { name: 'AbortError' });
-  const missing = await runLong('/nonexistent/tool', [], { ...base, signal: new AbortController().signal, onOutput: () => {} });
+  const missing = await within('missing', runLong('/nonexistent/tool', [], { ...base, signal: new AbortController().signal, onOutput: () => {} }));
   assert.equal(missing.code, null);
   assert.match(missing.error ?? '', /ENOENT/);
 });

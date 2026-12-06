@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Ref } from 'react';
 import { copyText } from '../clipboard.ts';
 import { countdown, dateMinute } from '../format.ts';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.ts';
@@ -11,17 +12,18 @@ import { SETTINGS_TERMS } from './terms.ts';
 import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from './devices-client.ts';
 import type { DeviceList, Pairing, PairedDevice } from './devices-client.ts';
 import { QrCode } from './QrCode.tsx';
-import { Button, Empty, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
+import { Button, Empty, Help, Icon, LearnMore, ReadState, Row, SectionHead, StatusBadge } from './ui.tsx';
 import './settings-devices.css';
 
 /*
- * 设置 › 主机 › 手机 (plan-android §3, S2, owner Q9): the pairing QR code and the host's paired phones, from the device
+ * 设置 › 主机 › 对外访问 › 手机 (plan-android §3, S2; a section of 对外访问 since owner 12-06, polyforge#314, its id
+ * 'devices'): the pairing QR code and the host's paired phones, from the device
  * routes (devices-client.ts). The same code signs in the Android app and any phone browser — an iPhone with the
  * Tailscale app scans it with its camera (PairLanding.tsx) and adds the page to its Home Screen; 对外访问's address QR
  * code only opens the page (the host key then): each QR code says so in one sentence (S15). 添加手机 asks for a
  * one-time ticket (5 minutes, one use) and shows it as `<origin>/app/pair#v1.<ticket>`; the page polls the list until the
  * phone shows up, then closes the code. Only a page logged in with the host key may add one (A4). Each phone can be
- * removed alone, asked first.
+ * removed alone, asked first. A phone lists the paired phones only (owner 12-06): adding one is a desktop's.
  */
 
 const pollMs = 2000;
@@ -38,7 +40,7 @@ type Failure = { message: string };
 /** The open QR code: when this page received it, so the countdown never depends on the host's clock. */
 type Shown = Pairing & { receivedAt: number };
 
-export function SettingsDevices({ connected }: { connected: boolean }) {
+export function SettingsDevices({ ref, connected }: { ref?: Ref<HTMLElement>; connected: boolean }) {
   const [list, setList] = useState<DeviceList>();
   const [loading, setLoading] = useState(connected);
   const [readError, setReadError] = useState<HostError>();
@@ -151,13 +153,15 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
   const full = Boolean(list && list.devices.length >= list.max);
   // An opening at 添加手机 (openSettings focus 'pair', 对外访问's pointer) lands on it; read, a host that cannot pair on
   // the page itself, which says why.
-  return <section id="settings-devices" className="pf-settings-devices" aria-label="手机" tabIndex={-1}
-    data-settings-target={!canPair && !loading ? 'pair' : undefined}>
-    <PageHead title="手机" description="「添加手机」的码免输密钥，5 分钟内有效、只能用一次。" />
+  const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} disabled={loading} onClick={() => void read()}>刷新</Button>;
+  const add = !phone && canPair && list && <Button size="small" kind="primary" icon={<Icon name="plus" />} data-settings-target="pair"
+    disabled={pending === 'pair' || full} onClick={() => void pair()}>{pending === 'pair' ? '正在生成…' : '添加手机'}</Button>;
+  return <section ref={ref} id="settings-devices" className="pf-settings-group pf-settings-devices" aria-label="手机" tabIndex={-1}
+    data-settings-section="devices" data-settings-target={!phone && !canPair && !loading ? 'pair' : undefined}>
+    <SectionHead title="手机" scope="host" actions={(add || refresh) && <>{add}{refresh}</>} />
     {!connected ? <Empty>未连接主机</Empty> : <>
-      <Section title="添加手机" scope="host" actions={canPair && list ? <Button size="small" kind="primary" icon={<Icon name="plus" />}
-        data-settings-target="pair" disabled={pending === 'pair' || full} onClick={() => void pair()}>
-        {pending === 'pair' ? '正在生成…' : '添加手机'}</Button> : undefined}>
+      {phone ? <Help>添加手机请在电脑上操作；这里可以移除已添加的手机。</Help> : <>
+        <Help>「添加手机」的码免输密钥，5 分钟内有效、只能用一次。</Help>
         {full && canPair && <Help>已满 {list!.max} 台，请先移除不用的手机。</Help>}
         {list && !list.canPair && <p className="pf-settings-note" role="note">只有用主机密钥登录的页面能添加手机；手机上的页面不能再添加别的设备。</p>}
         <ul className="pf-settings-devices-ways" aria-label="两种添加方式">
@@ -211,13 +215,11 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
             此地址手机打不开：请从局域网地址打开此页，或开启对外访问。</p>}
         </div>}
         {added && <p className="pf-settings-muted" role="status">{added}</p>}
-      </Section>
-      <Section title="已添加的手机" scope="host" actions={<Button size="small" icon={<Icon name="refresh" />} disabled={loading}
-        onClick={() => void read()}>刷新</Button>}>
-        {!list ? (readError?.status === 404 ? <Help>此主机版本过旧，不支持添加手机。请先更新主机。</Help>
-          : <ReadState loading={loading} error={readError?.message ?? '无法读取手机列表。'} what="手机列表" onRetry={() => void read()} />)
-          : <DeviceRows list={list} pending={pending === 'remove'} onRemove={removing.ask} />}
-      </Section>
+      </>}
+      <h4 className="pf-settings-subhead">已添加的手机</h4>
+      {!list ? (readError?.status === 404 ? <Help>此主机版本过旧，不支持添加手机。请先更新主机。</Help>
+        : <ReadState loading={loading} error={readError?.message ?? '无法读取手机列表。'} what="手机列表" onRetry={() => void read()} />)
+        : <DeviceRows list={list} pending={pending === 'remove'} onRemove={removing.ask} />}
     </>}
     {failure && <ErrorDetail className="pf-settings-error">{failure.message}</ErrorDetail>}
     <ConfirmActionDialog action={removing} title={`移除「${removing.subject?.name ?? ''}」？`} confirmLabel="移除" onConfirm={remove}

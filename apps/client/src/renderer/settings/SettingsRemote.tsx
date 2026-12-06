@@ -14,11 +14,12 @@ import type { HostRemote, HostRemoteRead, RemoteAction, RemoteJob, RemoteState }
 import { Button, DownloadBar, Empty, Help, Icon, installStepText, LearnMore, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import { SETTINGS_TERMS } from './terms.ts';
+import { SettingsDevices } from './SettingsDevices.tsx';
 import './settings-remote.css';
 
 /*
  * 设置 › 主机 › 对外访问: the shown host on the owner's own tailnet (Tailscale private mode), from GET/POST
- * /api/host/remote (remote-client.ts); phones are 设置 › 主机 › 手机 (owner Q9). One switch turns it on or off (off keeps
+ * /api/host/remote (remote-client.ts); phones are its 手机 section (owner 12-06; SettingsDevices.tsx). One switch turns it on or off (off keeps
  * the login), applied as every switch is (its ✓, back on a refusal); the panel under it shows each state of the route and
  * what it takes: the login link and its QR code, the admin console, the HTTPS-enable link, the address with its QR code.
  * Typing the hostname only keeps it: the switch turns access on (C10). Opened through the tailnet address itself, 关闭
@@ -66,15 +67,38 @@ function viaTailnet(address?: string) {
 
 type Failure = { message: string; detail?: string };
 
-/** `onOpenPairing`: the address QR's pointer to pairing, 设置 › 主机 › 手机 with the focus on its 添加手机. */
-export function SettingsRemote({ connected, onOpenPairing }: { connected: boolean; onOpenPairing?: () => void }) {
+/**
+ * 设置 › 主机 › 对外访问 (owner 12-06, polyforge#314): one page of two sections, 'tailscale' (this host on the owner's
+ * tailnet) and 'devices' (手机, SettingsDevices.tsx: adding a phone works with 对外访问 off too, over the page's own
+ * address). The address QR's pointer to pairing goes to 手机's 添加手机 on this page, or to the section itself when this
+ * page cannot add one (it says why).
+ */
+export function SettingsRemoteAccess({ connected }: { connected: boolean }) {
+  const devices = useRef<HTMLElement>(null);
+  function openPairing() {
+    const section = devices.current;
+    if (!section) return;
+    const target = section.matches('[data-settings-target="pair"]') ? section
+      : section.querySelector<HTMLElement>('[data-settings-target="pair"]') ?? section;
+    target.scrollIntoView({ block: 'center' });
+    target.focus({ preventScroll: true });
+  }
+  return <>
+    <PageHead title="对外访问" description="经 Tailscale 在手机上打开此主机，自带 HTTPS；手机在这里添加。" />
+    <SettingsRemote connected={connected} onOpenPairing={openPairing} />
+    <SettingsDevices ref={devices} connected={connected} />
+  </>;
+}
+
+/** 对外访问's Tailscale section. `onOpenPairing`: the address QR's pointer to pairing, 手机's 添加手机 (a desktop's only). */
+function SettingsRemote({ connected, onOpenPairing }: { connected: boolean; onOpenPairing?: () => void }) {
   const read = useHostRemote(connected);
   const remote = read.data;
   return <section className="pf-settings-remote" aria-label="对外访问">
-    <PageHead title="对外访问" description="经 Tailscale 在手机上打开此主机，自带 HTTPS。" />
-    {!connected ? <Empty>未连接主机</Empty>
-      : !remote ? <ReadState loading={read.loading} error={read.error?.message ?? '无法读取对外访问状态。'} detail={read.error?.detail}
-        what="对外访问状态" onRetry={() => void read.refresh()} />
+    {!connected ? <Section id="tailscale" title="Tailscale" scope="host"><Empty>未连接主机</Empty></Section>
+      : !remote ? <Section id="tailscale" title="Tailscale" scope="host">
+        <ReadState loading={read.loading} error={read.error?.message ?? '无法读取对外访问状态。'} detail={read.error?.detail}
+          what="对外访问状态" onRetry={() => void read.refresh()} /></Section>
       : <RemoteCard remote={remote} read={read} onOpenPairing={onOpenPairing} />}
   </section>;
 }
@@ -96,7 +120,8 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
   const hostname = draft ?? remote.hostname;
   const tailnetPage = viaTailnet(remote.address);
   // What the confirm dialogs say this page loses: on a phone, the phone itself (owner Q1).
-  const cutOff = usePhone() ? SETTINGS_TERMS.phoneCutOff : disconnects;
+  const phone = usePhone();
+  const cutOff = phone ? SETTINGS_TERMS.phoneCutOff : disconnects;
   const busy = Boolean(pending) || remoteMoving(remote);
 
   /** One action at a time; a refusal throws with what to say (the hostname's goes under its field). */
@@ -278,10 +303,11 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
           {/* One sentence for this QR (S15); the pairing QR is 手机's. */}
           <figcaption>手机浏览器扫码打开，再输入主机密钥</figcaption>
         </figure>}
-        {/* The owner scanned this QR with the Android app, which refused it (2026-12-03): the app pairs from 手机 → 添加手机. */}
-        <p className="pf-settings-muted pf-settings-remote-pointer" role="note" aria-label="配对安卓 App">
+        {/* The owner scanned this QR with the Android app, which refused it (2026-12-03): the app pairs from 手机 → 添加手机,
+            a desktop's (a phone adds no phone, owner 12-06). */}
+        {!phone && <p className="pf-settings-muted pf-settings-remote-pointer" role="note" aria-label="配对安卓 App">
           安卓 App 或免输密钥登录：<button type="button" className="pf-settings-remote-pointer-link"
-            onClick={onOpenPairing}>去「手机」添加</button></p>
+            onClick={onOpenPairing}>去「手机」添加</button></p>}
       </div>;
       break;
     }
@@ -307,7 +333,7 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
     : undefined;
 
   return <>
-    <Section title="Tailscale" scope="host" actions={<Button size="small" icon={<Icon name="refresh" />} disabled={read.loading}
+    <Section id="tailscale" title="Tailscale" scope="host" actions={<Button size="small" icon={<Icon name="refresh" />} disabled={read.loading}
       onClick={() => void read.refresh()}>刷新</Button>}>
       <div className="pf-settings-row pf-settings-remote-head" role="group" aria-label="Tailscale 连接">
         <span className="pf-settings-row-label">对外访问</span>
