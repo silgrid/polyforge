@@ -5194,13 +5194,15 @@ tablet and a computer are unchanged.
   last time shown has no time under it; tapping the message shows it with
   its actions.
 - The top bar holds 工单, 团队消息, 文件 and 终端; the theme menu is gone
-  (设置 › 外观 picks the theme) and the host button shows its icon only.
+  (设置 › 外观 picks the theme) and the host button shows its icon and a
+  dot for its state (green connected, amber reconnecting, red offline or
+  refused).
 - The drawer manages no workspace: no workspace ⋯, no 添加工作空间, no
   添加为工作空间, so no way to 数据迁移 either. A data page without a
   workspace says 「请在电脑或平板上添加工作空间。」.
 - Files are read only: no 编辑, no edit toolbar.
-- 回答提问 puts the question right under the work item's title and has no
-  「下次派发设置」. A work item's and a workflow's detail has one title row,
+- 回答提问 puts the question right under the work item's title, says
+  「已完成 N/M 步」 beside the status and has no 「下次派发设置」. A work item's and a workflow's detail has one title row,
   「←」 then the name, instead of the page's head. The workflow list has no
   drafts; a draft left open as a wider touch screen turns into a phone's
   reads only, as before.
@@ -5208,7 +5210,9 @@ tablet and a computer are unchanged.
   lens are the visit's own: a phone never writes `dashboardTab` or
   `dashboardLens`, and a computer's saved ones do not move it. One head
   row holds the sub-pages, the AIHub and 「⋯」 (刷新, 管理 AIHub 连接, who
-  reads, when); 我的工单 is the statuses' row over cards of two lines.
+  reads, when); 运行态势 has five numbers (running, queued, awaiting my
+  answer, lost, throttled); 我的工单 is the statuses' row over cards of two
+  lines.
   No ops view, 执行池, 项目, 模型与 harness, filters or 「去设置 ›」 but the
   AIHub's own connection; an AIHub too old for 只看我的 says to look on a
   computer or a tablet.

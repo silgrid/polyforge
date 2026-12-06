@@ -72,6 +72,7 @@
 .jobs-pane[data-phone] .jobs-detail > .jobs-question { margin-block: 4px 8px; }
 .jobs-detail h3 { margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
 .jobs-detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 13px; min-height: 36px; }
+.jobs-detail-steps { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .jobs-detail .jobs-note { padding: 10px 8px; }
 .jobs-question h4 { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
 .jobs-meta, .jobs-earlier { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }

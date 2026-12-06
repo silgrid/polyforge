@@ -130,8 +130,14 @@ export function OverviewPage({ phone = false, overview, aihub, now, onActive, on
           to={() => onActive('running')} />
         <Metric label="我的排队" value={countText(counts.queued, capped('queued'))} caption="可执行、等待认领" to={() => onActive('queued')} />
         <Metric label="待我答复" value={countText(awaiting)} caption={awaitingCaption} tone={awaiting ? 'amber' : undefined} to={toAwaiting} />
-        <Metric label="我的受阻 · 暂停" value={`${countText(counts.blocked, capped('blocked'))} · ${countText(counts.paused, capped('paused'))}`}
-          caption="需要我处理或续跑" to={() => onActive('blocked')} />
+        {/* A phone's five (UI audit H-B5): running, queued, awaiting, lost and throttled; 受阻 · 暂停 is in 我的工单. */}
+        {phone ? <>
+          <Metric label="失联" value={countText(stale?.items.length)} tone={stale?.items.length ? 'red' : undefined}
+            caption={stale ? '机器心跳超时的工单' : '仅 AIHub 管理员可见'}
+            to={stale?.items.length ? () => onActive('running', { kind: 'stale' }) : undefined} />
+          {throttled}
+        </> : <Metric label="我的受阻 · 暂停" value={`${countText(counts.blocked, capped('blocked'))} · ${countText(counts.paused, capped('paused'))}`}
+          caption="需要我处理或续跑" to={() => onActive('blocked')} />}
       </div>
       {!phone && <LaterLine entries={[['我的今日成本', later.cost], ['我的失败（24 小时）', later.failed]]} />}
       <div className="dash-columns">

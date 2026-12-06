@@ -11,7 +11,7 @@ import { BackIcon, NextIcon } from './ui/icons.tsx';
 import { usePhone } from './mobile-shell.ts';
 import { call } from './transport.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
-import { candidateLabel, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
+import { candidateLabel, statusLabel, stepLabel, StepProgress, stepsDoneText, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import type { DispatchClient } from './WorkStepPreview.tsx';
 
 type Read<T> = { revision: number } & ({ value: T; error?: never } | { value?: never; error: string });
@@ -327,6 +327,8 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
           </div>
           <div className="jobs-detail-meta">
             <WorkStatus value={detailStatus(row ?? selected)} />
+            {/* A phone says the steps beside the status, one row (UI audit J-B1). */}
+            {phone && value && steps.length > 0 && <small className="jobs-detail-steps">{stepsDoneText(value)}</small>}
             {onOpenWorkItem && <button type="button" className="shell-button jobs-link" onClick={() => onOpenWorkItem(selected.wi)}>
               <NextIcon />完整工单
             </button>}
@@ -335,7 +337,7 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
           {!detail ? <PaneNote kind="loading">正在读取工单详情…</PaneNote>
             : detail.error !== undefined ? <PaneNote kind="error">{detail.error || '无法读取工单详情。'}</PaneNote> : steps.length ? <StepProgress detail={detail.value} selected={step?.name} onSelect={setStepName}
               hiddenQuestionStep={hiddenQuestionStep} dispatch={dispatch} models={models} refresh={revision + openings} variant="pane"
-              shownStatus={detailStatus(row ?? selected)} />
+              shownStatus={detailStatus(row ?? selected)} progressAbove={phone} />
               : <PaneNote>暂无步骤记录</PaneNote>}
           <details className="jobs-meta">
             <summary>工单信息</summary>

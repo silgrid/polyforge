@@ -20,6 +20,9 @@ test('the top bar: four tools and the session\'s name, no theme menu; no tab bar
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
   expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual(['工单', '团队消息', '文件', '终端']);
   await expect(page.getByRole('button', { name: /^主题/ })).toHaveCount(0);
+  // The host button is its icon and its state's dot (owner Q26 ①): the page connected, green.
+  await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toBeVisible();
+  await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toHaveAttribute('data-state', 'on');
 
   await fromDrawer(page, 'Pi 历史', true);
   await expect(page.getByRole('tablist', { name: '会话标签' })).toHaveCount(0);
@@ -47,12 +50,19 @@ test('回答提问 has no 「下次派发设置」', async ({ page }) => {
   await page.locator('#workstation-panels').getByText('#999', { exact: false }).first().click();
   await expect(page.locator('#workstation-panels .jobs-question')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('group', { name: '下次派发设置' })).toHaveCount(0);
+  // The status and the steps one row (UI audit J-B1): no 「进度」 row of its own under it.
+  await expect(page.locator('#workstation-panels .jobs-detail-meta')).toContainText(/已完成 \d+\/\d+ 步/);
+  await expect(page.locator('#workstation-panels .step-progress-heading')).toHaveCount(0);
 });
 
 test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under 「⋯」; no ops view, no filters, no 「去设置 ›」', async ({ page }) => {
   await fromDrawer(page, 'AIHub');
   const dash = page.getByRole('main', { name: 'AIHub', exact: true });
   await expect(dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button')).toHaveText(['运行态势', '我的工单']);
+  // 运行态势's cards (UI audit H-B5): running, queued, awaiting an answer, lost and throttled.
+  await expect(dash.locator('.dash-overview > .dash-metrics > .dash-metric')).toHaveCount(5);
+  expect(await dash.locator('.dash-overview > .dash-metrics > .dash-metric').evaluateAll(cards => cards.map(card => card.getAttribute('aria-label'))))
+    .toEqual(['我的运行中', '我的排队', '待我答复', '失联', '限流中']);
   await expect(dash.getByRole('group', { name: '视角' })).toHaveCount(0);
   await expect(dash.getByRole('combobox', { name: '项目' })).toHaveCount(0);
   await expect(dash.getByRole('button', { name: /去设置/ })).toHaveCount(0);
