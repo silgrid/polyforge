@@ -182,12 +182,18 @@ verify_inputs() {
 }
 
 # verify_hits FILE: the checks FILE is an input of, space-separated; "-" when it is none's and in VERIFY_NOT_INPUTS;
-# "?" when neither (it cannot be judged). The globs are read once per shell (VERIFY_GLOBS).
+# "?" when neither (it cannot be judged). The globs are read once per shell (VERIFY_GLOBS); a check whose globs cannot
+# be read (verify_inputs fails or prints nothing: it always prints VERIFY_KIT_IN) is in VERIFY_GLOBS_BAD, and then no
+# file can be judged ("?"): a check with no globs would never be hit, and would be reused on any change.
 declare -A VERIFY_GLOBS=()
+VERIFY_GLOBS_BAD=''
 verify_globs_load() {
-  local name
+  local name globs
   if (( ${#VERIFY_GLOBS[@]} == 0 )); then
-    for name in "${VERIFY_ITEMS[@]}"; do VERIFY_GLOBS[$name]=$(verify_inputs "$name"); done
+    for name in "${VERIFY_ITEMS[@]}"; do
+      if globs=$(verify_inputs "$name") && [[ -n $globs ]]; then VERIFY_GLOBS[$name]=$globs
+      else VERIFY_GLOBS[$name]='' VERIFY_GLOBS_BAD+=" $name"; fi
+    done
   fi
 }
 # shellcheck disable=SC2053  # the right-hand sides are the globs: matched, on purpose
@@ -196,6 +202,7 @@ verify_hits() {
   local - IFS=$'\n'
   set -f   # the globs are patterns here ([[ == ]]), never expanded against the file system
   verify_globs_load
+  [[ -z $VERIFY_GLOBS_BAD ]] || { echo '?'; return 0; }
   for name in "${VERIFY_ITEMS[@]}"; do
     inc=0 ex=0
     for g in ${VERIFY_GLOBS[$name]}; do
@@ -210,10 +217,12 @@ verify_hits() {
 
 # verify_diff_hits REPO A B: the checks some file of `git diff --no-renames --name-only A B` in REPO is an input of (a
 # move counts both its paths), on one line, each name between spaces; or "?FILE" for the first changed file that cannot
-# be judged (verify_hits "?"; an unreadable diff is "?unreadable diff"). Readers: verify_plan, lib/item-hits.sh.
+# be judged (verify_hits "?"; an unreadable diff is "?unreadable diff", unreadable inputs "?(the inputs of NAME …)").
+# Readers: verify_plan, lib/item-hits.sh; each takes an answer that is neither (empty: this failed) as "?" too.
 verify_diff_hits() {
   local f hit hits=' '
   verify_globs_load   # once here: each verify_hits below runs in a subshell
+  [[ -z $VERIFY_GLOBS_BAD ]] || { printf '?(the inputs of%s cannot be read)\n' "$VERIFY_GLOBS_BAD"; return 0; }
   while IFS= read -r f; do
     [[ -n $f ]] || continue
     hit=$(verify_hits "$f")
@@ -243,7 +252,7 @@ verify_plan() {
         continue
       fi
       git -C "$REPO" cat-file -e "$a^{commit}" 2> /dev/null || continue
-      hits=$(verify_diff_hits "$REPO" "$a" "$commit")
+      hits=$(verify_diff_hits "$REPO" "$a" "$commit") && [[ $hits == [' ?']* ]] || hits='?(no answer from verify_diff_hits)'
       if [[ $hits == '?'* ]]; then
         for name in "${VERIFY_ITEMS[@]}"; do : "${why[$name]:=相对 ${a:0:12} 改了判断不了的 ${hits#?}}"; done
         continue

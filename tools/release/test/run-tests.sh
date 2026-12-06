@@ -1939,6 +1939,9 @@ ok 'verify_plan：锁文件不同（工具链指纹不同）→ 14 项全跑' ba
 cp -a "$T/lock.keep" "$FW/w/source/package-lock.json"
 ok 'verify_plan：VERIFY_REUSE=0 → 14 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "VERIFY_REUSE=0" "$2"' _ "$(VERIFY_REUSE=0 vp "$FR_DOC")" "$T/vp.tsv"
 ok 'verify_plan：门禁台的 GATE_REUSE=0 与发布工具无关（不读它，照常复用）' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]]' _ "$(GATE_REUSE=0 vp "$FR_GO")"
+eq 'verify_plan：判法什么都没输出 → 14 项全跑（不是都复用）' 14 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '
+  . "$1"; . "$2"; verify_diff_hits() { :; }; verify_plan "$3" "$4" "$5" && cut -f1,2 "$5" | tr "\t\n" ": "' \
+  _ "$FRK/lib/common.sh" "$FRK/lib/verify-items.sh" "$FR_GO" "$FW/w/source" "$T/vp.tsv")"
 sed 's/^\(item\ttest-local\t\)0/\11/' "$REC" > "$T/rec-fail.txt"
 cp "$T/rec-fail.txt" "$REC"
 eq 'verify_plan：那次失败的项（test-local=1）重跑，其余复用' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_GO")"
@@ -1954,6 +1957,18 @@ ok 'item-hits.sh：改了归不了类的文件 → 14 项都跑，原因说出�
   _ "$FRK/lib/item-hits.sh" "$FR" "$FR_C2" "$FR_ODD"
 ok 'item-hits.sh：读不了 diff（没有这个提交）→ 14 项都跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]]' _ "$(ih "$FR_C2" 0000000000000000000000000000000000000000)"
 no 'item-hits.sh：参数不对 → 退出码非 0' env -u PF_RELEASE_CONFIG bash "$FRK/lib/item-hits.sh" "$FR" "$FR_C2"
+# a judgement that fails runs every check, never keeps one: item-hits.sh beside a verify-items.sh with a fault appended
+FRB=$T/kit-broken
+mkdir -p "$FRB/lib" && cp "$FRK/lib/item-hits.sh" "$FRB/lib/"
+FR_LAUNCHER=$(fr_commit apps/workstation/launcher/x.mjs 'export {};')
+ihb() {   # ihb FAULT A B: ih with FAULT (bash) appended to verify-items.sh
+  { cat "$FRK/lib/verify-items.sh"; printf '%s\n' "$1"; } > "$FRB/lib/verify-items.sh"
+  env -u PF_RELEASE_CONFIG bash "$FRB/lib/item-hits.sh" "$FR" "$2" "$3" 2> /dev/null | cut -f1,2 | tr "\t\n" ": " | sed "s/ $//"
+}
+eq 'item-hits.sh：判法什么都没输出 → 14 项都跑（不是都 keep）' 14 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ \
+  "$(ihb 'verify_diff_hits() { :; }' "$FR_C2" "$FR_LAUNCHER")"
+eq 'item-hits.sh：某项的输入表读不出（引用了没设的变量）→ 14 项都跑，那一项不会因此被复用' 14 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ \
+  "$(ihb 'eval "orig_$(declare -f verify_inputs)"; verify_inputs() { [[ $1 != launcher-test ]] || : "$NOPE_UNSET"; orig_verify_inputs "$@"; }' "$FR_C2" "$FR_LAUNCHER")"
 gate_record_write "$REC" "$FW/l/verify/fingerprint.txt" "$T/codes14" /gate-work
 : > "$VS/calls"
 VRF_OUT=$(vrf 2>&1)
