@@ -93,7 +93,7 @@ export type MessageProjection = {
  * before it on the page. It is kept under `message` so a service without notices passes it through as a message of an
  * unknown role, which its page leaves out.
  */
-export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction'; content: { type: 'text'; text: string }[] };
+export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake'; content: { type: 'text'; text: string }[] };
 // `at` is the native message time in epoch milliseconds. Rows without one have no known time.
 type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number } | { tool: ToolProjection });
 
@@ -123,10 +123,11 @@ export function projectMessage(input: unknown): MessageProjection | undefined {
 
 // The Pi extensions' wake-up messages (pi-extensions/PROTOCOL.md §6), by customType; the Claude adapter words its own so.
 // Both adapters mark a compaction of the context the same way (adapters/types.ts compactionNotice), where a round of the
-// turn starts on the page (#328).
+// turn starts on the page (#328); Claude marks a round it began with nothing to note (roundMark), which the page does not
+// show.
 const noticeSources = new Map<unknown, NoticeProjection['source']>([
   ['polyforge.bg-task-notification', 'background_task'], ['polyforge.subagent-notification', 'subagent'],
-  ['polyforge.compaction-notification', 'compaction']]);
+  ['polyforge.compaction-notification', 'compaction'], ['polyforge.wake-notification', 'wake']]);
 const noticeLimit = 4_000;
 
 export function projectNotice(input: unknown): NoticeProjection | undefined {

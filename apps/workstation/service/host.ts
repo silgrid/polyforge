@@ -9,7 +9,7 @@ import { authorizedCwd } from './config.ts';
 import { toolImages } from './history-images.ts';
 import { HttpError, record, refused } from './http.ts';
 import type { Data } from './http.ts';
-import { LiveReply } from './live-reply.ts';
+import { LiveReply, Writing } from './live-reply.ts';
 import { needsAttestation, permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
@@ -31,7 +31,7 @@ const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_e
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
 // `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe). `since`: when it was
 // asked for, then when it started (the 调试 panel's, debug()).
-type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data; reply?: LiveReply; since: number };
+type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data; reply?: LiveReply; writing?: Writing; since: number };
 type Dialog = { nativeId: string; event: Data; expiresAt?: number };
 /** `seq`: the event's place in the session's journal; a watch's replay of the session's state comes without one. */
 type Listener = (event: Data, seq?: number) => void;
@@ -406,11 +406,10 @@ export class SessionHost {
     for (const task of this.background.values()) listener({ type: 'background_task', ...task });
     // The reply's next deltas go on from its text so far; one that ended is in the history, not here.
     const reply = this.turn?.reply;
-    if (reply) {
-      listener(reply.start());
-      // Then what it writes that shows no text: the page names it in the at-work line (client TurnActivity.tsx).
-      for (const frame of reply.activity()) listener(frame);
-    }
+    if (reply) listener(reply.start());
+    // Then what it writes that shows no text, a reply streaming or not: the page names it in the at-work line (client
+    // TurnActivity.tsx).
+    for (const frame of this.turn?.writing?.current() ?? []) listener(frame);
     return () => this.listeners.delete(listener);
   }
 
@@ -675,7 +674,10 @@ export class SessionHost {
           if (echo) this.recordMessage(echo.message);
         }
       }
-      if (this.turn) this.turn.reply = LiveReply.follow(this.turn.reply, event);
+      if (this.turn) {
+        this.turn.reply = LiveReply.follow(this.turn.reply, event);
+        (this.turn.writing ??= new Writing()).follow(event);
+      }
       switch (event.type) {
         case 'connected': return;
         case 'agent_start':

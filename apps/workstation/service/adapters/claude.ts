@@ -6,7 +6,7 @@ import { ClaudeContextUsage, claudeReportedModel } from '@polyforge/harness/pars
 import { claudeCommands, label, sessionCommands, usageStats } from '@polyforge/shared';
 import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/shared';
 import { CallProgress } from './call-progress.ts';
-import { compactionNotice, DeliveryRefused } from './types.ts';
+import { compactionNotice, DeliveryRefused, roundMark } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { allowAll, claudeEchoMismatches, compileClaudeSession, sameAccess } from '@polyforge/harness/access';
 import type { ClaudePermissionRules } from '@polyforge/harness/access';
@@ -606,8 +606,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (raw.subtype === 'task_started' && raw.task_type === 'local_agent') {
       if (agentTasks.has(taskId)) return;
       const run = agentRuns.get(taskId);
-      const by = run?.toolCallId ?? (typeof raw.tool_use_id === 'string' ? raw.tool_use_id : undefined);
-      if (!by || !ownCalls.has(by)) return;
+      // The session's when its first run's call or the call that names it now is one of the session's own: an agent the
+      // main agent's SendMessage wakes long after its call left ownCalls is still the session's.
+      const named = typeof raw.tool_use_id === 'string' ? raw.tool_use_id : undefined;
+      if (!(run && ownCalls.has(run.toolCallId)) && !(named && ownCalls.has(named))) return;
       const agent = { label: run?.label ?? agentLabel(raw), background: raw.is_backgrounded === true,
         ...(run ? { toolCallId: run.toolCallId } : {}), startedAt: Date.now(), reported: false };
       agentTasks.set(taskId, agent);
@@ -705,7 +707,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (turn || closing || !started) return;
     turn = { commands: new Map(), nativeActive: true, canSteer: false, steered: false, own: true };
     emit({ type: 'agent_start' });
-    for (const message of notices) emit({ type: 'message_end', message });
+    // With no notice — an agent waiting on its own work, a reminder — a mark still starts the round on the page (#328).
+    for (const message of notices.length ? notices : [roundMark()]) emit({ type: 'message_end', message });
   }
 
   function reportShellTask(taskId: string, task: ShellTask, status: 'running' | 'completed' | 'failed' | 'stopped'): void {

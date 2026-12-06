@@ -276,7 +276,8 @@ function backgroundWake(holdMs = 0) {
 // Background work of the main session's and of a sub-agent's (#328): the main session runs a background Agent and a
 // background Bash. The sub-agent's own background command reports at the top level, naming the sub-agent's call, as
 // Claude sends it; the agent stops with that command still running, which Claude reports as `completed` with a summary
-// saying it waits on its own background work; it runs again (task_started), ends, and its end comes twice.
+// saying it waits on its own background work, and wakes the main agent for it; the agent runs again (task_started),
+// ends, and its end comes twice.
 function backgroundNoise() {
   const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
   const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
@@ -296,6 +297,10 @@ function backgroundNoise() {
     emit({ type: 'system', subtype: 'task_notification', task_id: 'sub-bash', tool_use_id: 'toolu_sub_bash', status: 'completed', summary: 'npm test' });
     emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-agent', tool_use_id: agent.id, status: 'completed',
       summary: 'Agent "复核" is waiting on its own background work' });
+    // Claude wakes the main agent for the wait all the same: a turn of its own, with nothing ended to note.
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    assistant([textFrame('复核还在等它自己的命令')]);
+    emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
     emit(started);
     for (let n = 0; n < 2; n++) {
       emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-agent', tool_use_id: agent.id, status: 'completed', summary: 'Agent "复核" finished' });
