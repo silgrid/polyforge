@@ -190,6 +190,35 @@ for await (const line of lines(process.stdin)) {
         respond({ disposition: 'started' });
         break;
       }
+      if (command.message === 'tool input stream') {
+        // A reply as Pi 1.7's RPC writes it (dist/modes/json-event.js: no partial message, toolcall_start with the call's id
+        // and name, toolcall_end with the call whole): 10 KB of text in 200 deltas, then a write whose 20 KB of arguments
+        // arrive in 200 deltas at once, before the call runs.
+        const usage = { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+        const reply = { role: 'assistant', content: [], api: 'openai-completions', provider: model.provider, model: model.id, usage,
+          stopReason: 'toolUse', timestamp: Date.now() };
+        const update = assistantMessageEvent => send({ type: 'message_update', usage, assistantMessageEvent });
+        const args = { path: 'big.md', content: 'y'.repeat(20_000) };
+        const call = { type: 'toolCall', id: 'pi-stream-write', name: 'write', arguments: args };
+        const text = '文'.repeat(50);
+        send({ type: 'agent_start' });
+        send({ type: 'message_start', message: reply });
+        update({ type: 'start' });
+        update({ type: 'text_start', contentIndex: 0 });
+        for (let n = 0; n < 200; n++) update({ type: 'text_delta', contentIndex: 0, delta: text });
+        update({ type: 'text_end', contentIndex: 0, content: text.repeat(200) });
+        update({ type: 'toolcall_start', contentIndex: 1, id: call.id, toolName: call.name });
+        const json = JSON.stringify(args);
+        for (let n = 0; n < 200; n++) update({ type: 'toolcall_delta', contentIndex: 1, delta: json.slice(n * 101, (n + 1) * 101) });
+        update({ type: 'toolcall_end', contentIndex: 1, toolCall: call });
+        send({ type: 'message_end', message: { ...reply, content: [{ type: 'text', text: text.repeat(200) }, call] } });
+        send({ type: 'tool_execution_start', toolCallId: call.id, toolName: call.name, args });
+        send({ type: 'tool_execution_end', toolCallId: call.id, toolName: call.name, isError: false, result: { content: [{ type: 'text', text: 'Wrote big.md' }] } });
+        send({ type: 'agent_end' });
+        send({ type: 'agent_settled', aborted: false });
+        respond({ disposition: 'started' });
+        break;
+      }
       if (command.message === 'edit sequence') {
         const edit = { toolCallId: 'pi-edit-1', toolName: 'edit' };
         const write = { toolCallId: 'pi-write-1', toolName: 'write' };

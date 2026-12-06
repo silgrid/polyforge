@@ -18,6 +18,7 @@ import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
 import { MessageRow, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
+import { TurnActivity } from './TurnActivity.tsx';
 import { SessionPermissionPicker, useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
 import { HistoryImageSession } from './HistoryImages.tsx';
@@ -252,6 +253,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const arrival = useRef(0);
   const arrivals = useRef(new WeakMap<Message, number>());
   const [reply] = useState(() => new StreamedReply());
+  const [activity] = useState(() => new TurnActivity());
   const [streaming, setStreaming] = useState(false);
   const [tools, dispatchTools] = useReducer(reduceToolRuns, emptyToolRuns);
   const [status, setStatus] = useState<Lease>({ running: connection.list.running.includes(id), awaiting: connection.list.awaiting.includes(id) });
@@ -603,6 +605,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           resumeToken = undefined;
           streamFailed = false;
           setStreamError('');
+          if (!event.resumed) activity.clear();
           if (event.resumed) {
             setReady(true);
             watcher.resolve(true);
@@ -651,6 +654,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         case 'started':
           setTurnFailed(false);
+          activity.clear();
           dispatchTools({ type: 'turn-start' });
           ++serial;
           report({ running: true, awaiting: false });
@@ -663,6 +667,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           setBlocks(parts => ({ ...parts, [event.index]: (parts[event.index] ?? '') + event.text }));
           break;
         case 'text-end': setBlocks(parts => ({ ...parts, [event.index]: event.text })); break;
+        case 'activity': activity.set(event); break;
+        case 'activity-end': activity.end(event.index); break;
         case 'message':
           if (event.message.role === 'assistant') setBlocks({});
           arrivals.current.set(event.message, ++arrival.current);
@@ -670,6 +676,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         case 'tool': {
           const seq = ++arrival.current;
+          if (event.phase === 'start') activity.endCall(event.toolCallId);
           dispatchTools(event.phase === 'start' ? { ...event, seenAt: Date.now(), seq } : { ...event, seq });
           if (event.phase === 'end') {
             notify.current.onToolEnd?.({ toolCallId: event.toolCallId, toolName: event.toolName, isError: Boolean(event.isError),
@@ -683,6 +690,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         case 'usage': setUsage(event.usage); break;
         case 'settled':
           setQueue(emptyQueue);
+          activity.clear();
           dispatchTools({ type: 'turn-end' });
           setStopPending(false);
           setStopOverdue(false);
@@ -697,7 +705,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           setError(event.text);
           if (current.running) setTurnFailed(true);
           break;
-        case 'lost': failed(event.text); break;
+        case 'lost':
+          activity.clear();
+          failed(event.text);
+          break;
       }
     }
 
@@ -1262,7 +1273,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
             streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
               : undefined}
-            runtimeModel={runtimeModel} working={working}
+            runtimeModel={runtimeModel} working={working} activity={activity}
             running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key} />
           </HistoryImageSession.Provider>
           </FileLinkProvider>

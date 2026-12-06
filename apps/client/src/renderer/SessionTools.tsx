@@ -5,6 +5,8 @@ import type { History, HistoryImage, HistoryNotice, Message, ToolEvent } from '.
 import { HistoryImages } from './HistoryImages.tsx';
 import { isRecord } from '../shared/wire.ts';
 import { SessionIcon } from './SessionIcon.tsx';
+import { WorkingLine } from './TurnActivity.tsx';
+import type { TurnActivity } from './TurnActivity.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
 import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
 import './session-tools.css';
@@ -395,7 +397,7 @@ function NoticeRow({ notice }: { notice: HistoryNotice }) {
   </p>;
 }
 
-export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false,
+export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false, activity,
   running = false, interrupted = false, foldKey = '', reveal }: {
   runs: ToolRuns;
   history: History;
@@ -411,6 +413,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   runtimeModel?: ModelRef;
   /** The turn in progress has nothing streaming and no call of its own running: a line says it is at work. */
   working?: boolean;
+  /** What the turn's reply is at while it shows no text (thinking, a call's arguments): the at-work line names it. */
+  activity?: TurnActivity;
   /** The last turn is in progress: it stays unfolded. */
   running?: boolean;
   /** The last turn was stopped or failed in this connection: its process stays open. */
@@ -532,8 +536,6 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   return <section className="session-tools" aria-label="工具活动">
     {nodes}
     {/* The at-work line continues the turn under its head, or stands for the reply to come. */}
-    {working && <div className="session-working" role="status">
-      <span>正在处理</span><span className="session-working-dots" aria-hidden="true"><i /><i /><i /></span>
-    </div>}
+    <WorkingLine activity={activity} working={working} />
   </section>;
 }

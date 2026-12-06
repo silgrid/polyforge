@@ -77,6 +77,15 @@
     }
    },
    {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "toolcall_start",
+     "contentIndex": 0,
+     "id": "toolu_a",
+     "toolName": "Read"
+    }
+   },
+   {
     "type": "tool_execution_start",
     "toolCallId": "toolu_a",
     "toolName": "Read",
@@ -90,6 +99,15 @@
     "toolName": "Read",
     "args": {
      "file_path": "missing.txt"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "toolcall_end",
+     "contentIndex": 0,
+     "id": "toolu_a",
+     "toolName": "Read"
     }
    },
    {
