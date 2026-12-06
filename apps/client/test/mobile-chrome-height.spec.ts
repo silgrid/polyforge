@@ -144,6 +144,36 @@ test('the drawer\'s rows are touch targets: sessions 48 px, workspaces and one-l
   await page.screenshot({ path: info.outputPath(`drawer-${page.viewportSize()!.width}.png`), animations: 'disabled' });
 });
 
+// The drawer's brand carries the newer-version mark too (owner 12-06, polyforge#313; version-popover.spec.ts covers the
+// desktop rail): the amber 「↑」 after the installed version, the new version beside it only where the 52 px brand has
+// the room, nothing cut; a tap opens the version popover.
+test('the drawer\'s brand marks a newer Bundle with the amber 「↑」, and a tap opens the version popover', async ({ page }) => {
+  await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.19' } }));
+  await page.route('**/api/settings/components', route =>
+    route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.20', upgradable: true } }));
+  await signIn(page);
+  await navButton(page).click();
+  const brand = rail(page).locator('.shell-brand');
+  await expect(brand).toBeVisible();
+  const version = brand.locator('small');
+  await expect(version).toHaveText(/^0\.3\.0-dev\.19( · dev\.20)? ↑$/);
+  const mark = brand.locator('.shell-brand-news');
+  await expect(mark).toBeVisible();
+  expect(await version.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect((await box(brand)).height).toBe(52);
+  const amber = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--amber)';
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  expect(await mark.evaluate(element => getComputedStyle(element).color)).toBe(amber);
+  await brand.locator('.shell-brand-button').click();
+  await expect(page.getByRole('dialog', { name: 'Bundle 版本', exact: true }).getByRole('status')).toHaveText('可更新到 0.3.0-dev.20');
+});
+
 test('the phone apps keep their safe areas: the bar sits below the status bar at its shorter height', async ({ page }) => {
   // The Android app pads its WebView itself (no inset); the iPhone app and an installed PWA leave the status bar and the
   // home indicator to env(safe-area-inset-*): Chromium's override stands in for an iPhone with a Dynamic Island.
