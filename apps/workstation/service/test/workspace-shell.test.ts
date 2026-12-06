@@ -479,7 +479,8 @@ test('a dropped stream leaves the terminal running: a new stream attaches it, ge
   const second = await f.attach(owner, first.terminal, first.received);
   assert.equal(second.terminal, first.terminal);
   assert.equal(second.offset, first.received);
-  await second.until(/\r\nWHILE_AWAY\r\n/);
+  // The line break before it may be the last of the bytes the first stream had, or the first of the attached ones.
+  await second.until(/(?:^|\r\n)WHILE_AWAY\r\n/);
   assert.doesNotMatch(second.output, /JOB=\d/);
   await second.input("printf 'BACK_%s\\n' AGAIN\r");
   await second.until(/\r\nBACK_AGAIN\r\n/);

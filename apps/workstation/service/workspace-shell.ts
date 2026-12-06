@@ -46,7 +46,7 @@ const bash = '/bin/bash';
  * owner's rc installs (mise activate's PROMPT_COMMAND) may still change PATH later; that is theirs.
  */
 export const terminalRc = String.raw`__pf_service=$(declare -p PATH MISE_CONFIG_DIR MISE_DATA_DIR MISE_CACHE_DIR MISE_STATE_DIR MISE_TRUSTED_CONFIG_PATHS 2>/dev/null)
-__pf_branch() { local b; b=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null) && printf ' (%s)' "$b"; }
+__pf_branch() { local b; b=$(git symbolic-ref --quiet --short HEAD 2>/dev/null); case $? in 0) ;; 1) b=$(git rev-parse --short HEAD 2>/dev/null) || return 0 ;; *) return 0 ;; esac; printf ' (%s)' "$b"; }
 PS1='\[\e[1;34m\]\w\[\e[0;33m\]$(__pf_branch)\[\e[0m\] \$ '
 command -v dircolors >/dev/null 2>&1 && eval "$(dircolors -b)"
 alias ls='ls --color=auto' grep='grep --color=auto'
