@@ -8,7 +8,7 @@ import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
-// 设置 › 主机 › Git 身份: who the commits made on this host are by. The truth lives only in git's own files under the
+// 设置 › 主机 › Git 与 GitHub: who the commits made on this host are by. The truth lives only in git's own files under the
 // station HOME — no state of ours: the default identity is ~/.gitconfig's user.name/user.email; each override rule is
 // a few `[includeIf "hasconfig:remote.*.url:<pattern>"]` sections whose path names one file this module manages,
 // ~/.config/polyforge/git-identity/<id>.gitconfig, holding the rule's [user]. A rule takes a host or host/group
@@ -28,7 +28,7 @@ const hasconfig = 'hasconfig:remote.*.url:';
 const hasconfigMinimum = [2, 36] as const;
 const gitTimeoutMs = 10_000;
 const lockWaitMs = 1_000;
-const fileHeader = '# Managed by Polyforge (设置 › 主机 › Git 身份); edits here are overwritten.\n';
+const fileHeader = '# Managed by Polyforge (设置 › 主机 › Git 与 GitHub); edits here are overwritten.\n';
 
 export type GitIdentityGit = { state: 'ready'; version: string; hasconfig: boolean } | { state: 'missing'; error: string };
 /** One override rule of this module: `remote` is a host or host/group; `patterns` the URL patterns it covers. */

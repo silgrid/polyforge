@@ -45,7 +45,8 @@ type Props = {
 const jobKey = ({ wi, profile }: JobRow) => JSON.stringify([wi, profile]);
 
 type PaneTab = 'jobs' | 'tasks';
-const tabLabels: Record<PaneTab, string> = { jobs: '进行中的工单', tasks: '进行中的任务' };
+/** The panel lists only what is running, so its tabs need not say so (UI-COPY R2). */
+const tabLabels: Record<PaneTab, string> = { jobs: '工单', tasks: '任务' };
 const taskTitle = (task: TaskRow) => task.goal.split('\n').map(line => line.trim()).find(Boolean) ?? task.id;
 const displayRef = (slug: string) => slug.match(/#\d+$/)?.[0] ?? slug;
 const titleOf = (row: Pick<JobRow, 'slug' | 'goal'>) => row.goal ? `${displayRef(row.slug)} ${row.goal}` : row.slug;
@@ -75,7 +76,7 @@ function Unconfigured({ what, onOpenSettings }: { what: string; onOpenSettings?:
 }
 
 /**
- * The 进行中的任务 tab: running tasks of every registered workspace, a row opening its report tail in place. `read` is the
+ * The 任务 tab: running tasks of every registered workspace, a row opening its report tail in place. `read` is the
  * last read: a refresh keeps it (and an open detail) until the next one lands.
  */
 function TaskList({ read, onOpenTask, onOpenSettings }: {
@@ -323,7 +324,8 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
           </div>
           {!detail ? <PaneNote kind="loading">正在读取工单详情…</PaneNote>
             : detail.error !== undefined ? <PaneNote kind="error">{detail.error || '无法读取工单详情。'}</PaneNote> : steps.length ? <StepProgress detail={detail.value} selected={step?.name} onSelect={setStepName}
-              hiddenQuestionStep={hiddenQuestionStep} dispatch={dispatch} models={models} refresh={revision + openings} variant="pane" />
+              hiddenQuestionStep={hiddenQuestionStep} dispatch={dispatch} models={models} refresh={revision + openings} variant="pane"
+              shownStatus={detailStatus(row ?? selected)} />
               : <PaneNote>暂无步骤记录</PaneNote>}
           <details className="jobs-meta">
             <summary>工单信息</summary>
