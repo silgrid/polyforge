@@ -4101,12 +4101,12 @@ route) and offers 「下载导出工具，手动装」: the kit with its sha256,
 and has no 「已装，可跳过」 marks.
 
 The package search goes ten levels down from the container's
-`/workspace`, `/root` and `/home` (the machine's: the login's home; the
-Mac app's search of a local container: the same three) and skips
-`node_modules`, `.git` and `.cache`; before it went six levels in a
-container (`/workspace` and `/root` only) and eight in the machine's home,
-so a bare-metal pf's package seven levels down in a container was not
-found.
+`/workspace`, `/root` and `/home` (the machine itself: the login's home
+and the same three; the Mac app's search of a local container: the same
+three) and skips `node_modules`, `.git` and `.cache`; before it went six
+levels in a container (`/workspace` and `/root` only) and eight in the
+machine's home only, so a bare-metal pf's package seven levels down in a
+container, or outside the login's home on the machine, was not found.
 
 A workspace whose directory is gone is marked `missing: true` in
 `GET /api/migrations`, without `free`; the page says so at 迁到 with the

@@ -535,11 +535,9 @@ test('the kit into the machine itself (POST <id>/kit without a container, polyfo
   assert.equal(inContainer.body.error, `装不进这个容器：容器的默认用户写不了自己的家目录（mkdir: cannot create directory '${claude}': Permission denied）`);
 });
 
-test('packages: the search reaches a bare-metal pf\'s workspace seven levels down in a container and nine in the machine\'s HOME, past no node_modules (polyforge#319 d)', { timeout: 60_000 }, async t => {
+test('packages: the search reaches a bare-metal pf\'s workspace seven levels down in a container and on the machine (its HOME, /workspace, /root, /home), past no node_modules (polyforge#319 d)', { timeout: 60_000 }, async t => {
   const b = await setup(t);
-  // A stand-in find: the container's /workspace, /root and /home are directories of the bench (the search's roots, as given).
-  const realFind = execFileSync('sh', ['-c', 'command -v find'], { encoding: 'utf8' }).trim();
-  writeFileSync(join(b.bin, 'find'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "$CTL/find.log"\nfor a; do shift; case "$a" in /workspace|/root|/home) set -- "$@" "$CTL/fs$a";; *) set -- "$@" "$a";; esac; done\nexec ${realFind} "$@"\n`, { mode: 0o755 });
+  // The bench's find (migrations-fixture.ts): /workspace, /root and /home are directories of the bench.
   const fs = join(b.ctl, 'fs');
   const deep = writePackage(join(fs, 'root', 'code', 'team', 'ws', 'scratch', 'raw', '20261206T000000Z-v02-export-1a2b3c4d'));
   writePackage(join(fs, 'workspace', 'app', 'node_modules', 'x'), { name: 'pf-v02-export-20261206T000000Z-ffffffff.tar.gz' });
@@ -551,8 +549,11 @@ test('packages: the search reaches a bare-metal pf\'s workspace seven levels dow
   assert.match(readFileSync(join(b.ctl, 'find.log'), 'utf8'), /^\/workspace \/root \/home /m);
   const home = writePackage(join(b.home, 'a', 'b', 'c', 'd', 'ws', 'scratch', 'raw', '20261206T000000Z-v02-export-2b3c4d5e'),
     { name: 'pf-v02-export-20261206T000000Z-2b3c4d5e.tar.gz' });
-  const inHome = (await b.ok('GET', `/api/migrations/${job.id}/packages`)).packages;
-  assert.deepEqual(inHome.map((row: { path: string }) => row.path), [home.path]);
+  // The machine itself: its HOME nine levels down, and like a container /workspace, /root and /home (a bare-metal pf's
+  // workspaces are often outside the login's HOME).
+  const onMachine = (await b.ok('GET', `/api/migrations/${job.id}/packages`)).packages;
+  assert.deepEqual(onMachine.map((row: { path: string }) => row.path), [home.path, deep.path]);
+  assert.match(readFileSync(join(b.ctl, 'find.log'), 'utf8'), new RegExp(`^${b.home} /workspace /root /home `, 'm'));
 });
 
 test('a workspace whose directory is gone (polyforge#319 e): the list marks it; a new job and a start are refused 409 workspace-dir-missing with the fix, not a 500', { timeout: 60_000 }, async t => {

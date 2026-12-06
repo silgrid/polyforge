@@ -99,7 +99,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
 6. **汇报并交给用户**：
    - 说明选了哪些类别、包的路径 `package`、大小 `bytes`、`sha256`、计数 `counts` 和 `records`、排除摘要。
    - 告诉用户包和旁边的 `.sha256` 文件都在 `package` 那个目录里，并把 `package` 的**完整路径**给用户（新主机的「数据迁移」会列出找到的数据包；列不出时，用户输入这个路径）。包留在原处，不用下载、不用拷走：
-     - v0.2：包在**本会话工作目录**下的 `pf-v02-export/<时间>-<8位>/` 里。不要加 `--out` 把包放到别处（「数据迁移」在容器的 `/workspace`、`/root`、`/home` 下、机器本身则在登录用户的家目录下往下找十层，跳过 `node_modules`、`.git`、`.cache`）。
+     - v0.2：包在**本会话工作目录**下的 `pf-v02-export/<时间>-<8位>/` 里。不要加 `--out` 把包放到别处（「数据迁移」在容器的 `/workspace`、`/root`、`/home` 下，机器本身则在登录用户的家目录和这三处下，往下找十层，跳过 `node_modules`、`.git`、`.cache`）。
      - v0.3：包在工作空间的 `scratch/raw/<时间>-v02-export-<8位>/` 里。
      - 裸机：包在工作空间的 `scratch/raw/<时间>-v02-export-<8位>/` 里。`scratch/raw/` 只保留 3 天（`pf doctor --prune-scratch` 会清），请尽快迁移。
    - 迁移与导入：在新主机要迁到的工作空间行点「⋯ → 导入」打开「数据迁移」，来源选这台机器（v0.2 工作站或 v0.3 主机再选它的容器），选中这个包开始传输；传完点「导入」，会话列表里会出现导入对话，在那里继续。

@@ -670,10 +670,11 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
   async function candidates(job: Job, where: Place): Promise<string[]> {
     const timeout = 'if command -v timeout >/dev/null 2>&1; then T="timeout 20"; else T=; fi';
     // A container: where v0.2.4 (/workspace), a v0.3 host (/workspace) and a bare-metal pf (anywhere under a home) keep
-    // their workspaces; the machine itself: the login's HOME. Ten levels down, past dependency trees (PACKAGE_FIND).
+    // their workspaces; the machine itself: the login's HOME and the same three (a bare-metal pf's workspaces are often
+    // outside that HOME). Ten levels down, past dependency trees (PACKAGE_FIND); a path found twice is listed once.
     const script = where.container
       ? `${timeout}; $T ${where.docker} exec ${q(where.container)} find /workspace /root /home ${PACKAGE_FIND} 2>/dev/null; true`
-      : `${timeout}; $T find "$HOME" ${PACKAGE_FIND} 2>/dev/null; true`;
+      : `${timeout}; $T find "$HOME" /workspace /root /home ${PACKAGE_FIND} 2>/dev/null; true`;
     const out = await ssh(job, `sh -c ${q(script)}`, { timeoutMs: 45_000 });
     const error = routeFailure(job, out);
     if (error) throw error;
