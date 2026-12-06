@@ -28,7 +28,7 @@ import {
   EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow, envParamName,
 } from '@polyforge/pf-engine/spawn';
 import { EnvStepToken, EnvTaskToken } from '@polyforge/pf-engine/token';
-import { daemonEnvAllowed } from './env.ts';
+import { daemonEnvAllowed, envNameRe } from './env.ts';
 
 /**
  * The PF_* names a step or task process may carry — closed, never a glob:
@@ -68,6 +68,20 @@ const pfNames: ReadonlySet<string> = new Set(STEP_ENV_PF_NAMES);
 /** The families the sanitize point strips from the base and admits from the additions only by name. */
 function isPolyforgeName(name: string): boolean {
   return name.startsWith('PF_') || name.startsWith('POLYFORGE_');
+}
+
+/**
+ * The owner's Pi variables a pi step or task carries (设置 › Harness › 环境变量, polyforge#326: the station's piEnv):
+ * each shell-safe name that is not polyforge's own (PF_*, POLYFORGE_*), as additions under the ones the station sets
+ * itself — a caller spreads them first. The allow-list's rule against credentials is the station's own environment's;
+ * these are the operator's explicit choice for every Pi it starts, a secret included.
+ */
+export function ownerEnv(vars: Readonly<Record<string, string>> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(vars ?? {})) {
+    if (envNameRe.test(name) && !isPolyforgeName(name) && typeof value === 'string') out[name] = value;
+  }
+  return out;
 }
 
 /** The input of stepEnv. */

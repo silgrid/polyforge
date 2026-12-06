@@ -116,8 +116,7 @@ The three pillars, in features:
   term a newcomer meets, defined once
 - Installing, platforms, upgrading a work machine: [install](docs/install.md)
   (upgrade history: [upgrade](docs/upgrade.md))
-- A first from-zero run: the quickstarts —
-  [developers](docs/quickstart-developers.md), [macOS](docs/quickstart-macos.md)
+- A first from-zero run (developers): [quickstart](docs/quickstart-developers.md)
 - Command shapes: [commands](docs/reference/commands.md) — `pf help`,
   `pf help <verb>`, the skill fragments
 - Every config key: [config](docs/reference/config.md)
@@ -129,7 +128,9 @@ The three pillars, in features:
 - Authoring a custom workflow bundle: [bundles](docs/bundles.md)
 - Contributing, filing work items, change coverage: [contributing](docs/contributing.md)
 - Daily use: [user guide](docs/user-guide.md)
-- The workstation container (retired; published v0.2.x images only) — a whole machine with podman inside: [workstation](docs/workstation.md)
+- Moving a v0.2.x machine's data (the retired workstation image, a native
+  `pf`) to v0.3: export it there, then import it on the app's 「数据迁移」
+  page (a workspace's 「⋯ → 导入」)
 
 ## Commercial licensing
 

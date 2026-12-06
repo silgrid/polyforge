@@ -191,6 +191,8 @@ interface Actions {
 /** The saved hint's line; `uri` (with `mime`) when 「打开」 opens a file, `serial` restarts its 8 s. */
 data class SavedHint(val text: String, val uri: android.net.Uri? = null, val mime: String = "", val serial: Long = System.nanoTime())
 
+/** Under the manual pairing's key field: where the key shows on the host's page (its 设置 › 主机 › 此主机 since polyforge#314). */
+const val HOST_KEY_WHERE = "主机密钥在电脑上主机页「设置 › 主机 › 此主机」里。也可以改用扫码，更省事。"
 const val CLEARTEXT_WARNING = "明文连接：主机密钥、设备凭据和登录 Cookie 在网络上可被看到，只在可信网络使用。"
 const val PINNED_CA_NOTE = "这些主机用它们自己签发的 HTTPS 证书（直连地址）。配对时已按二维码里的指纹核对，只对各自的主机信任，其他地址不受影响。"
 
@@ -455,7 +457,7 @@ fun ManualScreen(m: UiModel, a: Actions) {
                 leadingIcon = { PfIcon(Symbols.Key) },
                 trailingIcon = { IconButton(onClick = { showKey = !showKey }) { PfIcon(if (showKey) Symbols.VisibilityOff else Symbols.Visibility, desc = if (showKey) "隐藏密钥" else "显示密钥") } },
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "manual-key" })
-            Text("主机密钥在电脑上主机页「设置 → 常规」里。也可以改用扫码，更省事。", style = MaterialTheme.typography.bodySmall, color = p.muted)
+            Text(HOST_KEY_WHERE, style = MaterialTheme.typography.bodySmall, color = p.muted)
             val origin = Origins.manualOrigin(address)
             if (origin != null && Origins.isCleartext(origin)) Notice(CLEARTEXT_WARNING, Tone.Amber, Symbols.NoEncryption)
             m.pairError?.let { Notice(it, Tone.Red, Symbols.Error, desc = "pair-error") }

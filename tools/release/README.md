@@ -18,6 +18,7 @@ $R/dev-release.sh site   --channel dev                                          
 
 参数说明：
 
+- `--version V`：`0.3.0-dev.N`，或 beta 用的 `0.3.0-rc.N`（beta.1 = `0.3.0-rc.1`）。按 SemVer 排序，dev.N < rc.N < 0.3.0，频道、pf-channel、主机和应用都这样比；写成 `beta.N` 会排到全部 dev 之前，所以 kit 不收。频道仍是 `dev`。运行目录、镜像标签、Docker 前缀取 `dev<N>` 或 `rc<N>`（`pf286-rc1-`）。
 - `--channel CH`：要发布的分发频道（现在只有 `dev`），**没有默认值**；记进 `W/release.env`，续跑不能换。
 - `--until STEP`：跑完 STEP 就停（例如 `rehearse`：什么都没发布，生成未完成的 handoff）；之后用 `--resume <下一步>` 接着跑。
 - `--commit SHA`：本次要发布的提交（可以是短 sha 或 ref，解析成完整 sha 记进 `W/release.env`）；HEAD 不是它就拒绝（dev-release.sh、preflight、freeze 各查一次）。不给：发布 HEAD。
@@ -78,7 +79,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 | 步骤 | 模式 | 内容 | 主要产物、日志 |
 |---|---|---|---|
 | preflight | 两种 | 发布 worktree：干净、HEAD detached、HEAD = `--commit`；提交里有根锁文件与 client/workstation/site 的入口文件。工具（有 pf 步骤时还要 go、make）；xtrace 关闭；私钥 0600（只看权限）；公钥的 key id = `dev-1a312310322d2bf5`（镜像 channel.json 的 keyId）。`/bundle/dev` 仍是 0.3.0-dev.13；`/bundle/dev2` 两个架构仍是 `DEV2_FROZEN`；本版本新于频道（镜像目录）的全部上线系列；app：镜像目录里频道上线的 base/arm64 验签通过（Mac 应用配对它，`live_mac_base`；不再要 `artifacts/image/<v>/arm64` 存档）；实跑时只读问 VM（helper sha = kit、无锁、ledger +a、VM = 镜像目录）、两个站点证书 ≥ 14 天。full：caddy 钉值一致（本机 `caddy:2.10.2-alpine` 的 ID 与来源 digest、`artifacts/caddy/caddy.json`、`compose.linux.yaml` 不写别的 digest）；B 存档完整或待构建；本版本镜像 tag 不存在。 | `W/channel-before/<arch>/` |
-| baseline | 两种 | 清掉同版本早先运行的残留（只清 `pf286-devN-` 前缀），记录容器、卷、网络、镜像、运行中容器的 StartedAt。 | `W/baseline-*.txt` |
+| baseline | 两种 | 清掉同版本早先运行的残留（只清 `pf286-devN-` 或 `pf286-rcN-` 前缀），记录容器、卷、网络、镜像、运行中容器的 StartedAt。 | `W/baseline-*.txt` |
 | freeze | 两种 | 再查发布 worktree（干净、detached、HEAD = `--commit`），把整个提交 `git archive` 成 `W/source.tar` 并解到 `W/source`，记 `W/source-commit.txt`，算指纹（略过 node_modules、out、.cache、test-results、.build、.swiftpm 与 `apps/client/release`；文件与符号链接数必须等于提交的条目数）；与上次发布的提交（`LAST_COMMIT`）`git diff --name-status -M`。 | `W/source-commit.txt`、`W/source.tar`、`W/source-files.sha256`、`W/source-changes-vs-last.txt` |
 | deps | 两种 | `W/source` 根目录 `npm ci --include=dev --ignore-scripts`（workspaces 的唯一锁文件），client 的 `node_modules/electron` 链到根的 electron（`test/desktop-smoke.mjs` 从 client 目录找它），再单独装 Electron 二进制（`snapshot_deps`）。 | `L/deps-*.log` |
 | verify | 两种 | 14 项（`lib/verify-items.sh`，precheck --gates 用同一份命令）：typecheck、unit、browser、e2e:workstation、desktop、local、service typecheck/test、kiri+bundle、**boot**（stage 0 含断电矩阵与向量）、**launcher**（stage 1，含两级集成）、**channel**（envelope.mjs、segfetch.sh）、migrate、**site**（build.mjs、install-mac.sh）；然后 build:web。本机 HTTP 的几项在只有 lo 的网络命名空间里跑。按项复用门禁记录（工具链相同、那次是 0、之后改的文件都不是该项的输入；见「复用集成门禁」），其余照跑，test-browser 与其余各项两路并行（负载高时串行）；`--resume verify --only` 只重跑列出的子项。 | `L/verify/<项>.log`、`exit-codes.tsv`、`reused-from.txt`、`W/web` |
@@ -116,7 +117,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
   - secret-scan（owner 已同意）：私钥正文只经管道（进程替换 `<(...)`）交给 `grep -F` 当匹配模式，不落盘、不打印内容。日志和脚本用 `grep -rlF`，只列命中的文件名；制品流（`unzip -p`、`tar -O`）用 `grep -cF` 读到底只取计数（`-l`/`-q` 会提前退出，让上游 SIGPIPE，在 pipefail 下反而漏报），脚本只打印命中的制品名。
 - **老服务器**：发布不写 `/bundle/dev`、`/bundle/dev2`；preflight 断言前者是 0.3.0-dev.13（文件、签名）、后者两个架构是 `DEV2_FROZEN`（文件），在线字节与文件相同。
 - **不同号覆盖**：preflight 要求新版本严格新于频道（镜像目录）的全部上线系列；镜像 tag 已存在就拒绝；分发频道由 pf-channel 保证（不可变文件 link(2) 放入、ledger 不可覆盖）。
-- **在用容器**：只清理 `pf286-devN-` 前缀的资源，`cleanup_prefix` 拒绝其他前缀；不再重启 pf286-dev-bundle-http。buildx 只用本次自己建、自己删的 `pf286-devN-builder`，不碰已有 builder。docker-restore 会用 StartedAt 证明在用容器都没被重启。
+- **在用容器**：只清理 `pf286-devN-`（rc 版本为 `pf286-rcN-`）前缀的资源，`cleanup_prefix` 拒绝其他前缀；不再重启 pf286-dev-bundle-http。buildx 只用本次自己建、自己删的 `pf286-devN-builder`，不碰已有 builder。docker-restore 会用 StartedAt 证明在用容器都没被重启。
 - **冒烟失败不发布**：所有冒烟、stage、rehearse 都排在发布步骤 publish-vm 之前，失败即停；handoff 会写明频道没动。
 - **测试频道不用正式密钥**：msmoke.py、对外访问 e2e 的测试频道用运行内生成的一次性 Ed25519 密钥（`W/testchan/secrets`，步骤结束即删）；dev 私钥不签任何测试包或坏包。
 - **Docker 基线**：每个冒烟步骤开始和退出时都会清理自己的前缀；docker-restore 在全部发布之后对比基线。

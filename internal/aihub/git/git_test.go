@@ -181,31 +181,26 @@ func (e *gitEnv) claimSessionWI(t *testing.T, secret string) (wiID, fingerprint 
 	return wi.ID, claim.SessionFingerprint
 }
 
-// A daemon older than this hub still sends
-// --push-option=session-fingerprint=<fp>: the repo keeps advertising push
-// options (git refuses an option-carrying push to a repo that does not)
-// and the hook ignores the option — fencing is the proxy's credential
-// check, so even a value that is not the session's is harmless.
-func TestOldDaemonPushOptionIsHarmless(t *testing.T) {
+// A work item's repo advertises no push options (polyforge#300): no daemon
+// sends one any more — the pre-v0.2 daemons that sent
+// --push-option=session-fingerprint=<fp> are gone — so git refuses an
+// option-carrying push and every option-less push lands as before.
+func TestRepoAdvertisesNoPushOptions(t *testing.T) {
 	e := newGitEnv(t)
 	secret := "0123456789abcdef0123456789abcdef"
 	wiID, fp := e.claimSessionWI(t, secret)
-	if out := mustGit(t, e.mgr.RepoDir(wiID), "config", "receive.advertisePushOptions"); strings.TrimSpace(out) != "true" {
-		t.Fatalf("receive.advertisePushOptions = %q, want true", strings.TrimSpace(out))
+	if out, _ := runGit(t, e.mgr.RepoDir(wiID), "config", "receive.advertisePushOptions"); strings.TrimSpace(out) != "" {
+		t.Fatalf("receive.advertisePushOptions = %q, want unset", strings.TrimSpace(out))
 	}
 	cred := e.credURL(wiID, secret)
 	wt := newWorktree(t)
 	commitPlain(t, wt, "a.txt", "one\n")
-	if out, err := runGit(t, wt, "push", "--push-option=session-fingerprint="+fp, cred, "HEAD:refs/heads/main"); err != nil {
-		t.Fatalf("push with the session's option rejected: %v (%s)", err, out)
-	}
-	commitPlain(t, wt, "b.txt", "two\n")
-	if out, err := runGit(t, wt, "push", "--push-option=session-fingerprint=deadbeefdeadbeef", cred, "HEAD:refs/heads/main"); err != nil {
-		t.Fatalf("push with another option value rejected: %v (%s)", err, out)
-	}
-	commitPlain(t, wt, "c.txt", "three\n")
 	if out, err := runGit(t, wt, "push", cred, "HEAD:refs/heads/main"); err != nil {
 		t.Fatalf("option-less push rejected: %v (%s)", err, out)
+	}
+	commitPlain(t, wt, "b.txt", "two\n")
+	if out, err := runGit(t, wt, "push", "--push-option=session-fingerprint="+fp, cred, "HEAD:refs/heads/main"); err == nil {
+		t.Fatalf("a push carrying an option landed on a repo that advertises none (%s)", out)
 	}
 }
 

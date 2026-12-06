@@ -7,7 +7,7 @@ import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage, SettingsNavRow } from './settings/nav.tsx';
 import { settingsPath } from './settings/terms.ts';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from './settings/types.ts';
-import { Button, DetailFrameProvider, FrameTitle, Icon, PageHead, PageNotices, ReadState } from './settings/ui.tsx';
+import { Button, DetailFrameProvider, FrameTitle, Icon, PageHead, PageNotices, PageScope, ReadState } from './settings/ui.tsx';
 import type { DetailFrame } from './settings/ui.tsx';
 import { useResolvedTheme } from './ui/theme.ts';
 import './settings-view.css';
@@ -267,8 +267,10 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       aria-label={pageLabel(active ? row.label : page.label)} hidden={!active}>
       <FrameTitle value={phone && active ? deeper ? object : row.label : undefined}>
         <DetailFrameProvider value={active ? level : keptLevel}>
-          {page.render({ props, page: active ? row.id : page.id, active,
-            target: mountOf(row) === mount ? at.target : {}, navigate })}
+          <PageScope value={(active ? row : page).scope}>
+            {page.render({ props, page: active ? row.id : page.id, active,
+              target: mountOf(row) === mount ? at.target : {}, navigate })}
+          </PageScope>
         </DetailFrameProvider>
       </FrameTitle>
     </section>;

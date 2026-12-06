@@ -56,6 +56,8 @@ test('only known, valid saved values are taken', () => {
     fileTabs: { s1: { paths: ['a.md', 'b.ts'], active: 'b.ts' }, s2: { paths: ['c.md'], active: '' } },
     dataWorkspace: '/workspace/polyforge', sessionHideRules: ['Execute', 'execute', 'Review'], showFilteredSessions: true, sessionRecentDays: 30,
   });
+  // 调试 is the side panel's fifth (polyforge#315); an older page drops it the way this one drops 'drawer'.
+  assert.deepEqual(decodeClientState({ conversationPanel: 'debug', memoryPanel: 'debug' }), { conversationPanel: 'debug', memoryPanel: 'debug' });
   // The removed general-conversation list is not read back; out-of-range or relative values keep their defaults.
   assert.deepEqual(decodeClientState({ dataWorkspace: 'relative', sessionRecentDays: 400, showFilteredSessions: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 1.5 }), {});

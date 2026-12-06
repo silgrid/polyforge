@@ -199,6 +199,17 @@ export function projectOf(value: unknown, me: ProjectsMe | undefined):
   };
 }
 
+/**
+ * 重建环境 (env-rebuild.ts): the repos of `project` as the Cell `profile` reads them (`pf projects get`, run in `cwd`):
+ * name and address, or pf's refusal, or undefined when the answer is not a project.
+ */
+export async function projectRepos(pf: Pf, cwd: string, profile: string, project: string):
+  Promise<ProjectRepoRow[] | PfRefusal | undefined> {
+  const got = await settled(pf.cell('projects get', { profile, cwd }, async ctx => jsonOf(await projectsGet(ctx, { project })),
+    { timeoutMs: readTimeoutMs }));
+  return got instanceof PfRefusal ? got : projectOf(got, undefined)?.repos;
+}
+
 function createBlock(me: ProjectsMe | undefined, unsupported: boolean): string | undefined {
   if (unsupported) return projectsText.unsupported;
   if (!me) return '无法确认此 AIHub 上的账号。';

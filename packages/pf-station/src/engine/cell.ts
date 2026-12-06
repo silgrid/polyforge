@@ -122,6 +122,8 @@ export interface HostServices {
   loadFile(profile: string): FileConfig;
   /** the station's environment (never a step's) */
   env: Readonly<Record<string, string | undefined>>;
+  /** the owner's Pi variables every pi step and pi task carries (EngineOptions.piEnv); {} when none */
+  piEnv(): Readonly<Record<string, string>>;
   /** the directory of the station's own pf ("" = unknown) */
   pfDir: string;
   /** the Host data dir (this host's lane confirmations live there) */
@@ -296,6 +298,8 @@ export class CellEngine implements Cell {
     rtCfg.stepEnv = () => cellStepEnv(d.envSource());
     // a step starts from the environment the station handed its engine (mise's shims on its PATH), as a task does
     rtCfg.baseEnv = () => host.env;
+    // 设置 › Harness › 环境变量: the owner's Pi variables, read at each pi step's spawn (a claude step reads settings.json)
+    rtCfg.piEnv = () => host.piEnv();
     rtCfg.executionDisabled = () => d.executionDisabled();
     rtCfg.rotationReverify = () => d.core.reverifyHeld; // ROTDRAIN: a forced key rotation's check is due
     rtCfg.cancelRequested = (wi, intent) => void d.#cancelAnsweredWorkItem(wi, intent);
@@ -323,6 +327,7 @@ export class CellEngine implements Cell {
         envSecrets: () => [d.core.effectiveKey],
         nodeCompileCacheDir: nodeCompileCacheDir(cfg.dataDir),
         baseEnv: () => host.env,
+        piEnv: () => host.piEnv(),
         // a task's failures are classified by the step's own rules (G9FIX), the Host's live added patterns included
         classify: (f) => classifyExitFacts(f, d.#textRules()),
       }),
@@ -826,8 +831,9 @@ export class CellEngine implements Cell {
         continue;
       }
       if (this.q.isRunning(it.id) || this.q.isPending(it.id)) continue;
-      // the drain check, the redo guard and the reservation are one synchronous step (Go: under drainGate)
-      if (drainRefusal(this.core) !== null) return;
+      // the drain check, the redo guard and the reservation are one synchronous step (Go: under drainGate); the plane
+      // is re-read here too: an unbind may have closed it while the wave awaited the hub (polyforge#305 B8)
+      if (drainRefusal(this.core) !== null || this.executionDisabled() !== '') return;
       if (this.analysis.redoBlocks(it.id, it.updated_at)) continue;
       const release = beginAdmit(this.core);
       let ok: boolean;

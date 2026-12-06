@@ -174,7 +174,12 @@ export const WORKSTATION_COPY = {
     reinstallCopied: '已复制重装命令。',
     /** A Mac app before the bridge (dev.22–24). Compatibility code: delete when v0.3.0 is formally released. */
     oldApp: `更新 Polyforge Mac 应用后可添加和切换${TERM.remote}。`,
-    address: `${TERM.host}地址`,
+    /**
+     * A host's page names its rows 名称 and 地址 (UI-COPY A25): the page says whose already. The add dialog and the
+     * launcher, which name no host yet, say dialog.name and dialog.address.
+     */
+    name: '名称',
+    address: '地址',
     /** The address and key, saved together in place. */
     link: '地址与密钥',
     /** The section of a remote host's name, address and key: this Mac's record of it. */

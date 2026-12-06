@@ -15,7 +15,7 @@
 // HTTPS only (install-workstation.sh refuses plain HTTP there, the client's installPlanIssue likewise), so every install
 // here is HTTPS: CADDY_TAR (a docker save of the Caddy image the package pins, .tar or .tar.zst) is loaded into the
 // server before the first one, as IMAGE is.
-// Env (all required): SRC (client source root), PKG (installer tarball), TAG (vX.Y.Z-dev.N), IMAGE (local amd64 image),
+// Env (all required): SRC (client source root), PKG (installer tarball), TAG (vX.Y.Z-dev.N or vX.Y.Z-rc.N), IMAGE (local amd64 image),
 // EXPECT_BUNDLE (the Bundle version the installed host must run: the image's channel serves it),
 // PREFIX (container/volume name prefix, the run's pf286-devN-sshd), DIND_IMAGE, CADDY_TAR. Everything is removed at the end.
 import assert from 'node:assert/strict';

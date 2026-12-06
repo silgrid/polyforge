@@ -224,6 +224,20 @@ test('one check at a time; cancel stops it; a bad action is a 400', unix, async 
   assert.equal((await refused(health.act({ action: 'run', extra: 1 }, verify))).status, 400);
 });
 
+test('重建环境 starts a check (or joins the running one) and gets it back once it has ended, as the page sees it', unix, async t => {
+  const { fake, health } = await fixture(t);
+  const run = await health.checked();
+  assert.equal(run.state, 'done');
+  assert.deepEqual(run.doctor?.checks.filter(row => row.status === 'fail').map(row => row.name), ['host prerequisites']);
+  assert.deepEqual((await health.view()).run?.id, run.id);
+  fake.mode('stall');
+  const page = await health.act({ action: 'run' }, verify);
+  const joined = health.checked();
+  await delay(50);
+  await health.act({ action: 'cancel' }, verify);
+  assert.deepEqual([(await joined).id, (await joined).state], [page.run?.id, 'cancelled']);
+});
+
 test('the station serves /api/host/health and /api/host/system-packages to a signed-in page only (station.ts)', { ...unix, timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-health-station-'));
   const previous = process.env.HOME;

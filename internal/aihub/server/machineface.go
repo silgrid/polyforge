@@ -186,12 +186,9 @@ func replayVerdict(v machinesign.ReplayVerdict, machineID string, lane replayLan
 }
 
 // heartbeatProof is the heartbeat face's cryptographic verdict (
-// R2/R3/R7/R8). A beat with none of the X-PF-* headers at all is the bounded
-// transition for an already-registered pre-signing daemon and says so in
-// the proof (core's version gate accepts it only while both
-// the request version and the stored runtime_version predate v2.20.8 — a
-// signed v2.20.8+ beat ratchets the row closed); a partially signed beat is
-// refused. A signed beat verifies against
+// R2/R3/R7/R8). A beat with none of the X-PF-* headers at all is unsigned
+// and says so in the proof (core refuses it, AUTH-401); a partially signed
+// beat is refused here. A signed beat verifies against
 // the key the body presents (a first registration, a first bind, a claim),
 // else the row's bound key, through the same ±300 s window and the shared
 // replay cache as the rest of the machine face — one scheme, no second one

@@ -8,6 +8,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
 import { openLookSession, scrollThread } from './session-look-fixture.ts';
+import { rebuildList } from './fixtures/rebuild-view.ts';
 
 type Text = { key: string; size: number; weight: number; text: string };
 
@@ -93,6 +94,13 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
   await rail.getByRole('menu', { name: 'work 工作空间菜单' }).getByRole('menuitem', { name: '导入', exact: true }).click();
   await expect(page.getByRole('main', { name: '数据迁移' })).toBeVisible();
   await check('page 数据迁移');
+  // 重建环境, from the same menu, with a list of every kind (its route scripted).
+  await page.route('**/api/host/rebuild?*', route => route.fulfill({ json: rebuildList('/fixture/work') }));
+  await rail.locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') }).hover();
+  await rail.locator('summary[aria-label="work 工作空间菜单"]').click();
+  await rail.getByRole('menu', { name: 'work 工作空间菜单' }).getByRole('menuitem', { name: '重建环境', exact: true }).click();
+  await expect(page.getByRole('main', { name: '重建环境' }).getByRole('region', { name: '系统软件包' })).toBeVisible();
+  await check('page 重建环境');
   await rail.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect(settings).toBeVisible();
@@ -101,7 +109,7 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
     await goToSettings(page, name);
     await check(`设置 ${name}`);
   }
-  expect(views).toHaveLength(22);
+  expect(views).toHaveLength(23);
   expect(problems).toEqual([]);
 });
 

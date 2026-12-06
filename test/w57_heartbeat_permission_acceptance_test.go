@@ -12,10 +12,9 @@ package test
 // machines rows are read as raw JSON / generic sqlite columns, so the
 // baseline reds are assertion-level, never build-level.
 //
-// Scenario document: artifacts/e2e-scenarios.md (W57-S1..W57-S12 plus the
-// labelled guard). The guard, TestW57Guard..., passes on base 1ce648bd by
-// design and is therefore NOT part of the kept baseline (that baseline
-// admits only assertion-level reds); see the scenario document.
+// Scenario document: artifacts/e2e-scenarios.md (W57-S1..W57-S12). Its
+// labelled guard (the operator's unsigned beat accepted) went with the
+// unsigned transition in polyforge#300: W57-S5 now pins the refusal.
 
 import (
 	"bytes"
@@ -482,10 +481,10 @@ func TestW57NonOperatorBeatChangesNothing(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// W57-S5 (spec R4): the operator's unsigned beat is the bounded transition
-// only — it refreshes liveness and never identity, role, capability or key.
+// W57-S5 (spec R4, since polyforge#300): the operator's unsigned beat was the
+// bounded transition; now it is refused AUTH-401 and touches nothing.
 
-func TestW57UnsignedOperatorBeatTouchesLivenessOnly(t *testing.T) {
+func TestW57UnsignedOperatorBeatIsRefused(t *testing.T) {
 	inst := newV1Install(t)
 	opID, _, opKey := w57User(t, inst, "w57-transition-op", "", "maintainer")
 	pub, priv := w57Key(t, 0x41)
@@ -493,10 +492,8 @@ func TestW57UnsignedOperatorBeatTouchesLivenessOnly(t *testing.T) {
 	if ans := w57Register(t, inst, opKey, "w57-transition", priv, pub); ans.Status != http.StatusOK {
 		t.Fatalf("premise: register w57-transition: %s", ans)
 	}
-	// w57Register leaves the stored runtime_version empty, and the
-	// version gate refuses that (fail-closed), so the row is
-	// seeded with the pre-signing version the v2.20.6 daemon would have
-	// stored — the same seed TestHeartbeatUnsignedTransition uses.
+	// The row carries a pre-signing version, the one the bounded transition
+	// used to accept: since polyforge#300 nothing does.
 	db := w57DB(t, inst)
 	defer db.Close()
 	if _, err := db.Exec(`UPDATE machines SET runtime_version='v2.20.6' WHERE id='w57-transition'`); err != nil {
@@ -510,15 +507,15 @@ func TestW57UnsignedOperatorBeatTouchesLivenessOnly(t *testing.T) {
 		"capability": map[string]any{"faces": []string{"relay"}},
 	})
 	ans := w57Beat(t, inst, opKey, body, "", nil, 0)
-	if ans.Status != http.StatusOK {
-		t.Fatalf("operator's unsigned transition beat = %s, want 200", ans)
+	if ans.Status != http.StatusUnauthorized || ans.Code != api.ErrAuthUnauthorized {
+		t.Fatalf("operator's unsigned beat = %s, want 401 %s", ans, api.ErrAuthUnauthorized)
 	}
 	row := w57CheckRow(t, inst, "w57-transition", map[string]any{
 		"operator_id": opID, "public_key": pub, "role": "runner", "launcher": "pi-web",
-		"capability": nil, "mode": "run", "runtime_version": "v2.20.6",
+		"capability": nil, "runtime_version": "v2.20.6",
 	})
-	if live, _ := row["live_wi_ids"].(string); !strings.Contains(live, "wi-u") {
-		t.Fatalf("unsigned transition beat did not refresh live_wi_ids: %v", row)
+	if live, _ := row["live_wi_ids"].(string); strings.Contains(live, "wi-u") || row["mode"] == "run" {
+		t.Fatalf("a refused unsigned beat refreshed liveness: %v", row)
 	}
 }
 
@@ -757,38 +754,3 @@ func TestW57FreshSchemaHasNoMachineUserColumn(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// The labelled guard (spec R4): the operator's unsigned, liveness-only beat
-// still works during the transition. This case passes on base 1ce648bd by
-// design, so it is NOT a kept scenario in artifacts/e2e-scenarios.md's
-// baseline (that list admits only assertion-level reds); it is kept as the
-// named guard the spec asks for.
-
-func TestW57GuardUnsignedOperatorBeatAccepted(t *testing.T) {
-	inst := newV1Install(t)
-	opID, _, opKey := w57User(t, inst, "w57-guard-op", "", "maintainer")
-	pub, priv := w57Key(t, 0xc1)
-	if ans := w57Register(t, inst, opKey, "w57-guard", priv, pub); ans.Status != http.StatusOK {
-		t.Fatalf("premise: register w57-guard: %s", ans)
-	}
-	// The guard's premise is a pre-signing daemon's row: w57Register leaves
-	// the stored runtime_version empty, and the version gate
-	// refuses that (fail-closed), so the row is seeded with the version the
-	// v2.20.6 daemon would have stored. The guard's own assertions are
-	// untouched — the beat must still refresh liveness only.
-	db := w57DB(t, inst)
-	defer db.Close()
-	if _, err := db.Exec(`UPDATE machines SET runtime_version='v2.20.6' WHERE id='w57-guard'`); err != nil {
-		t.Fatalf("seed stored runtime_version: %v", err)
-	}
-	body := w57JSON(t, map[string]any{
-		"machine_id": "w57-guard", "runtime_version": "v2.20.6",
-		"mode": "run", "live_wi_ids": []string{"wi-guard"},
-	})
-	if ans := w57Beat(t, inst, opKey, body, "", nil, 0); ans.Status != http.StatusOK {
-		t.Fatalf("guard: operator's unsigned liveness beat = %s, want 200", ans)
-	}
-	row := w57CheckRow(t, inst, "w57-guard", map[string]any{"operator_id": opID, "public_key": pub, "role": "runner"})
-	if live, _ := row["live_wi_ids"].(string); !strings.Contains(live, "wi-guard") {
-		t.Fatalf("guard: unsigned beat did not refresh liveness: %v", row)
-	}
-}

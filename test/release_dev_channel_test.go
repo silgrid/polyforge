@@ -17,7 +17,7 @@ import (
 
 const devVer = "v0.3.0-dev.30"
 
-// newDevWorld is a release world whose origin carries the unified line's
+// newDevWorld is a release world whose origin carries the release tag
 // v0.2.4 and whose clone is a release worktree detached at origin/main's
 // head (the commit already on a branch of origin). It answers the world
 // and the commit.
@@ -193,14 +193,14 @@ func TestReleaseDevRefusals(t *testing.T) {
 		{"--confirm differs", func(w *relWorld, c string) []string { return dev(c, "--confirm", "v0.3.0-dev.31") }, "does not equal --version", nil},
 		{"--dry-run and --confirm", func(w *relWorld, c string) []string { return dev(c, "--dry-run", "--confirm", devVer) }, "exclude each other", nil},
 		{"not a dev version", func(w *relWorld, c string) []string {
-			return []string{"--channel", "dev", "--version", "v0.3.0-rc.1", "--commit", c, "--dry-run"}
+			return []string{"--channel", "dev", "--version", "v0.3.0-beta.1", "--commit", c, "--dry-run"}
 		}, "is not vX.Y.Z-dev.N", nil},
 		{"a plain version", func(w *relWorld, c string) []string {
 			return []string{"--channel", "dev", "--version", "v0.3.0", "--commit", c, "--dry-run"}
 		}, "is not vX.Y.Z-dev.N", nil},
-		{"off the unified line", func(w *relWorld, c string) []string {
+		{"below the latest release", func(w *relWorld, c string) []string {
 			return []string{"--channel", "dev", "--version", "v0.1.0-dev.1", "--commit", c, "--dry-run"}
-		}, "not on the unified line", nil},
+		}, "is not above every release tag on", nil},
 		{"another channel", func(w *relWorld, c string) []string {
 			return []string{"--channel", "beta", "--version", devVer, "--commit", c, "--dry-run"}
 		}, "the one channel is dev", nil},

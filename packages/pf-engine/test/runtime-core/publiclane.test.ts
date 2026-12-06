@@ -240,6 +240,29 @@ test('looser access keys: the claim ends blocked naming them before any capsule 
   }
 });
 
+test('TestPF305ConfirmedWhileTheClaimIsOnTheWire: a confirmation written between the pre-claim check and the claim\'s answer is honored — the claim runs, never ends blocked on the stale verdict', T, async () => {
+  const wi = 'wi_loose_race';
+  const pr = await pinRig(wi, {}, (o) => new LooseLanes(o));
+  try {
+    const h = pr.reg.add(laneFiles('pub-lane'));
+    pr.hub.bundle = 'pub-lane';
+    pr.hub.items.set(wi, workItem(wi, { bundle_name: 'pub-lane', lane_pin: { source: 'public', name: 'pub-lane', version: 5, hash: h } }));
+    // the pre-claim check runs unconfirmed; the claim then waits on the wire while this host confirms the keys
+    const gate = pr.hub.hangCall('claim', wi);
+    const started = start(pr.rig.r, null, wi, {});
+    await gate.entered();
+    await confirmLaneRelaxations(pr.hostData, { hash: h, name: 'pub-lane', version: 5, keys: ['fix.network=open'], by: 'operator' });
+    gate.open();
+    await started;
+    assert.equal(pr.hub.claimCount(), 1, 'one claim');
+    assert.equal(pr.hub.lastEnd(), null, `the claim was ended (${pr.hub.lastEnd()?.status}: ${pr.hub.lastEnd()?.note})`);
+    assert.equal(pr.rig.toOB.drain().at(-1)?.kind, RTStarted);
+    assert.equal(laneDirHash(join(jobOf(pr.rig.r, wi)!.capsuleDir, 'workflows', 'pub-lane')), h);
+  } finally {
+    await pr.done();
+  }
+});
+
 test('looserKeys reads each step\'s declared access (summarizeLane): only network open is looser', { timeout: 10_000 }, () => {
   const lane = { steps: [{ id: 'fix', access: { network: 'open' } }, { id: 'review', access: { files: 'read-only' } }, { id: 'merge' }] } as unknown as Lane;
   assert.deepEqual(looserKeys(lane).map(relaxationKey), ['fix.network=open']);

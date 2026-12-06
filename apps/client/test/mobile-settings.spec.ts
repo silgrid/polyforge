@@ -240,6 +240,27 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
+  test('Harness › Pi on a phone: 环境变量 only says to edit them on a computer, and reads nothing (polyforge#326)', async ({ page }) => {
+    test.setTimeout(90_000);
+    const reads: string[] = [];
+    await page.route('**/api/settings/harness-env', route => {
+      reads.push(route.request().method());
+      return route.fulfill({ json: { claude: { version: 'missing', rows: [] }, pi: { version: 'v1', rows: [{ name: 'HTTPS_PROXY' }] } } });
+    });
+    await signIn(page);
+    await open(page);
+    await go(page, 'Harness');
+    await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Pi', exact: true }).click();
+    await level(page, 'Pi', '设置 › Harness', '返回 Harness');
+    const env = settings(page).getByRole('region', { name: '环境变量', exact: true });
+    await env.scrollIntoViewIfNeeded();
+    await expect(env).toContainText('环境变量请在电脑上编辑。');
+    await expect(env.getByRole('button')).toHaveCount(0);
+    await expect(env.locator('[data-env]')).toHaveCount(0);
+    expect(reads).toEqual([]);
+    await fitsWidth(page);
+  });
+
   test('Git 与 GitHub on a phone: the default identity and the GitHub account; per-remote rules and hand-written includes are a desktop\'s', async ({ page }) => {
     test.setTimeout(90_000);
     // A host with a rule and a hand-written include (shapes of git-identity.spec.ts, the real route's).

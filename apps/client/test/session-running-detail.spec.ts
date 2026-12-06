@@ -446,14 +446,15 @@ async function openSteerDrawer(page: Page, request: APIRequestContext, task: Tas
   return drawer;
 }
 
-test('a running steerable sub-agent takes a steer: sending, 已排队 once the host queued it, 已送达 once it shows in its session', async ({ page, request }) => {
+test('a running steerable sub-agent takes a steer: listed at once as 正在发送…, 已排队 once the host queued it, 已送达 once it shows in its session', async ({ page, request }) => {
   const drawer = await openSteerDrawer(page, request);
   const box = drawer.getByRole('form', { name: '插话' });
   const input = box.getByLabel('插话内容');
   const send = box.getByRole('button', { name: '插话', exact: true });
   await expect(box).toContainText('当前这一步（含正在运行的命令）结束后送达，不会打断它。');
   await expect(send).toBeDisabled();
-  // Shift+Enter breaks the line; Enter sends. The host takes a moment: the box says so and holds the text.
+  // Shift+Enter breaks the line; Enter sends. The host takes a moment: the steer is listed at once as 正在发送… and the
+  // box is free for the next one, which goes once this one is queued (polyforge#324).
   let release: () => void = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route(/\/background\/[^/]+\/steer$/, async route => { await held; await route.continue(); });
@@ -465,14 +466,18 @@ test('a running steerable sub-agent takes a steer: sending, 已排队 once the h
   await input.press('Enter');
   const request1 = await posted;
   expect(request1.postDataJSON()).toEqual({ message: '也看看 devDependencies\n别删 typescript' });
-  await expect(box.getByRole('button', { name: '正在发送…' })).toBeDisabled();
-  await expect(input).toBeDisabled();
-  release();
   const sent = box.getByRole('list', { name: '已发送的插话' }).getByRole('listitem');
   await expect(sent).toHaveCount(1);
-  await expect(sent.getByRole('status')).toHaveText('已排队');
+  await expect(sent).toContainText('也看看 devDependencies');
+  await expect(sent.getByRole('status')).toHaveText('正在发送…');
   await expect(input).toHaveValue('');
   await expect(input).toBeEnabled();
+  await input.fill('下一条');
+  await expect(send).toBeDisabled();
+  release();
+  await expect(sent.getByRole('status')).toHaveText('已排队');
+  await expect(send).toBeEnabled();
+  await input.fill('');
   // The sub-agent reads it after its current step: it appears among its prompts, labelled 插话.
   await seed(request, steerAgent, { transcript: { subagentType: 'general-purpose',
     messages: [steerPrompt, { role: 'user', content: '也看看 devDependencies\n别删 typescript' }] } });
@@ -482,7 +487,7 @@ test('a running steerable sub-agent takes a steer: sending, 已排队 once the h
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('a steer the host refuses keeps the draft and says why; one with an unknown outcome says so', async ({ page, request }) => {
+test('a steer the host refuses stays listed with why, 重试 and 改后重发; one with an unknown outcome says so', async ({ page, request }) => {
   const drawer = await openSteerDrawer(page, request);
   const box = drawer.getByRole('form', { name: '插话' });
   const input = box.getByLabel('插话内容');
@@ -490,15 +495,33 @@ test('a steer the host refuses keeps the draft and says why; one with an unknown
     json: { ok: false, outcome: 'refused', error: '子 Agent 已经结束，插话未送达。' } }));
   await input.fill('换个思路');
   await box.getByRole('button', { name: '插话', exact: true }).click();
-  await expect(box.getByRole('alert')).toHaveText('插话未送达：子 Agent 已经结束，插话未送达。');
+  const sent = box.getByRole('list', { name: '已发送的插话' }).getByRole('listitem');
+  await expect(sent.getByRole('alert')).toHaveText('插话未送达：子 Agent 已经结束，插话未送达。');
+  await expect(sent.getByRole('status')).toHaveText('未送达');
+  await expect(input).toHaveValue('');
+  // 改后重发: back into the box, gone from the list.
+  await sent.getByRole('button', { name: '改后重发', exact: true }).click();
+  await expect(sent).toHaveCount(0);
   await expect(input).toHaveValue('换个思路');
-  await expect(box.getByRole('list', { name: '已发送的插话' })).toHaveCount(0);
+  // 重试 sends it again as it was.
+  await input.press('Enter');
+  await expect(sent.getByRole('alert')).toBeVisible();
+  await page.unroute(/\/background\/[^/]+\/steer$/);
+  await sent.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(sent.getByRole('status')).toHaveText('已排队');
+  await expect(sent.getByRole('alert')).toHaveCount(0);
   await page.unroute(/\/background\/[^/]+\/steer$/);
   await page.route(/\/background\/[^/]+\/steer$/, route => route.fulfill({ status: 504,
     json: { error: '子 Agent 已收到插话但未确认，结果未知，请查看子会话记录。' } }));
+  await input.fill('再换个思路');
   await input.press('Enter');
-  await expect(box.getByRole('alert')).toHaveText(/^插话结果未知：/);
-  await expect(input).toHaveValue('换个思路');
+  const unknown = sent.filter({ hasText: '再换个思路' });
+  await expect(unknown.getByRole('alert')).toHaveText(/^插话结果未知：/);
+  await expect(unknown.getByRole('status')).toHaveText('结果未知');
+  // An unknown outcome offers no 重试 (it may have gone); its text can still come back.
+  await expect(unknown.getByRole('button', { name: '重试', exact: true })).toHaveCount(0);
+  await unknown.getByRole('button', { name: '改后重发', exact: true }).click();
+  await expect(input).toHaveValue('再换个思路');
   // Too long for the host: not sent at all.
   await input.fill('长'.repeat(2731));
   await expect(box).toContainText('插话最长 8 KB。');

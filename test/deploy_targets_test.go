@@ -38,7 +38,7 @@ func cellTargetsVar(rows ...[3]string) string {
 // secondTarget lays a second fake deploy target (the host fakehost2) with
 // its own world (data tree, compose file, deploy lock, backup root) beside
 // the world's own fakehost, reached through the ssh stub's per-host
-// dispatch (FAKE_W2): its container runs old (the v0.2.x layout, /pf),
+// dispatch (FAKE_W2): its container runs old (the /aihub layout),
 // its compose service image lives under IMAGE_REPO=polyforge/aihub2 (so
 // the two targets' images and backups never collide), and its deploy
 // configuration lands in the Cell public's file deploy-public.env.
@@ -46,7 +46,7 @@ func (d *deployWorld) secondTarget(t *testing.T, old string) string {
 	t.Helper()
 	w2 := t.TempDir()
 	sdk := filepath.Join(w2, "dk-server")
-	wf(t, filepath.Join(sdk, "img", "aihub-app_aihub"), fmt.Sprintf("sha256:old%s\n%s\n\npf\n", old, old), 0o644)
+	wf(t, filepath.Join(sdk, "img", "aihub-app_aihub"), fmt.Sprintf("sha256:old%s\n%s\n\naihub\n", old, old), 0o644)
 	wf(t, filepath.Join(sdk, "container"), "aihub-app_aihub\n", 0o644)
 	data := filepath.Join(w2, "srv", "data", "aihub")
 	for _, sub := range []string{"memory", "git"} {

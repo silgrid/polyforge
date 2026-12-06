@@ -25,9 +25,7 @@
 # service. The release (release.sh) publishes the aihub image to the GHCR
 # package ghcr.io/silgrid/polyforge-aihub:<tag> plus the release assets
 # (aihub-image.digest, SHA256SUMS covering it and release-manifest.json;
-# the image is built from cmd/aihub and its entrypoint runs `/aihub`; a
-# v0.2.x release also published pf binaries and the pi-web tarball, and its
-# image runs `pf aihub`). The aihub deployer consumes the digest file; its
+# the image is built from cmd/aihub and its entrypoint runs `/aihub`). The aihub deployer consumes the digest file; its
 # checksum check verifies exactly that. This
 # script runs on the DEPLOYER machine (which holds the GitHub / GHCR
 # credentials), pulls that image, verifies it, and ships it to the server with
@@ -47,34 +45,28 @@
 #
 #   0 preflight   tag, release assets + SHA256SUMS (covers
 #                 aihub-image.digest), docker pull ghcr.io/silgrid/polyforge-aihub:<tag> on
-#                 this machine, repo digest == aihub-image.digest, -version (/pf aihub, else /aihub),
-#                 ssh, container, running version (/pf aihub -version, else
-#                 /aihub -version; must print a release tag), compose file,
+#                 this machine, repo digest == aihub-image.digest, /aihub -version,
+#                 ssh, container, running version (/aihub -version; must
+#                 print a release tag), compose file,
 #                 versions, disk space; for a running version without a
 #                 GHCR image the running container's image is probed by
 #                 its ID: it verifies as <old> -> it is reused (tagged
 #                 polyforge/aihub:<old> in step 2, no local tag needed);
-#                 else (the legacy fallback build) its tag
-#                 refs/tags/<old> must be in the local repo (else stop:
-#                 git fetch --tags) - its deploy/Dockerfile is read from
-#                 that tag only, never from the working tree; the
+#                 else stop (no rollback image; nothing changed); the
 #                 upgrade-SQL plan: server python3 SQLite >= 3.35 gate, then the
 #                 structural probe per version in (old, tag] with a deploy/sql dir
 #                 (read-only; the probes decide what the window will apply) -
-#                 a dev target vX.Y.Z-dev.N adds deploy/sql/vX.Y.Z from its own
-#                 tree when the running version is below vX.Y.Z (its probe
-#                 decides like every other's)
+#                 a dev or rc target (vX.Y.Z-dev.N, vX.Y.Z-rc.N) adds
+#                 deploy/sql/vX.Y.Z from its own tree when the running
+#                 version is below vX.Y.Z (its probe decides like every
+#                 other's)
 #   1 baseline    read-only: integrity_check, table row counts, file counts, sizes
-#   2 save old binary   docker cp <container>:/pf (a v0.2.x image), else
-#                       :/aihub -> <root>/aihub-bin-<old>-<TS>;
+#   2 save old binary   docker cp <container>:/aihub -> <root>/aihub-bin-<old>-<TS>;
 #                       rollback image polyforge/aihub:<old>: if the old release has
 #                       a GHCR image, ship it like the new one; otherwise reuse the
 #                       running container's image when its ID verifies as <old>
 #                       (docker tag <ID> -> polyforge/aihub:<old>, nothing is
-#                       built); else (the legacy fallback, releases before the
-#                       GHCR image existed, e.g. v2.2.0) build it on the
-#                       server from the saved old binary and the old release's
-#                       deploy/Dockerfile
+#                       built)
 #   3 online backup     rsync memory/ git/ (pass 1) -> sqlite backup-API snapshot
 #                       of aihub.db -> rsync catch-up; snapshot integrity + counts
 #   4 consistency       every active memories row in the snapshot carries its content or
@@ -130,47 +122,30 @@
 #     re-run: if it reports the version applied, its rollback.sql runs too.
 #   * The SQL plan reads the LOCAL git tags: the target tag must exist locally
 #     (refused in step 0 otherwise - `git fetch --tags`).
-#   * Server version probes: an image from polyforge#286 dev.29 on (and a
-#     pre-consolidation one) answers `/aihub -version`; a v0.2.x image (the
-#     consolidated `pf`) answers `/pf aihub -version`. A probe has read a
-#     version only when the last word it printed has the release-tag shape
-#     (tagshape); anything else - nothing, an image without /pf, or a usage
-#     error such as the dual-binary image's old /pf printing `... directory` -
-#     is "not read". EVERY probe (probe_ctr/probe_img, whoever calls it)
-#     tries `/pf aihub -version` first and, only when that did not yield a
-#     release tag, `/aihub -version`; the step-2 save copies the path that
-#     answered. An image's identity is pinned by aihub-image.digest and the
-#     repo-digest check, not by the layout. When no attempt yields a release
-#     tag, the error quotes every attempt's raw stdout (PROBE_RAW).
-#     TRANSITION (the safe-rollback exception of AGENTS.md's no-compat rule):
-#     the `/pf aihub` attempt (probe_read's first call in
-#     probe_ctr/probe_img and OLD_LAYOUT=pf) serves the v0.2.x images still
-#     met on the old side - the running container before the swap, the saved
-#     old binary, the rollback image, the rollback container; delete it once
-#     no v0.2.x release remains a deploy or rollback target.
+#   * Server version probes: an AIHub image answers `/aihub -version`
+#     (an image from polyforge#286 dev.29 on; a running v0.2.x AIHub, whose
+#     image answers `/pf aihub -version`, is upgraded with a v0.3.0-dev.31
+#     checkout's deploy.sh first). A probe has read a version only when the
+#     last word it printed has the release-tag shape (tagshape); anything
+#     else is "not read", and the error quotes what the probe printed
+#     (PROBE_RAW). An image's identity is pinned by aihub-image.digest and
+#     the repo-digest check.
 #
 # Usage:
 #   .polyforge/deploy.sh <version> --confirm <version> [--dry-run] [--force]
-#                        [--confirm-prune <backup>[,<backup>...]] [--running-image sha256:<id>]
+#                        [--confirm-prune <backup>[,<backup>...]]
 #     --confirm  REQUIRED for a real deploy; must equal <version>. There is
 #                deliberately no prompt and no --yes.
 #     --confirm-prune  the backup dirs (names, comma separated) this run may
 #                delete; a real deploy whose plan prunes a dir it does not
 #                name is refused before any change (see Safety rails).
-#     --running-image  TRANSITION: the image ID (sha256:<64 hex>) the
-#                running container must run, read from the record of a
-#                hand deploy; any other image refuses. It also lets a
-#                running dev-channel build (vX.Y.Z-dev.N) without a tag here
-#                through the foreign-line check (see "Several deploy
-#                targets"). Delete it once no shared AIHub runs a dev build
-#                without a release record (both past v0.3.0-dev.25).
 #     --dry-run  steps 0-1 run for real (strictly read-only on the server),
 #                steps 2-8 are printed as a plan; nothing is changed, no lock
 #                is taken. --confirm is not required (if given it must match).
 #     --force    allow re-deploying the running version / a downgrade
-#                (versions are ordered as VLINE_AWK below states: SemVer
-#                precedence, so v0.2.0-<name>.2 is older than
-#                v0.2.0-<name>.10 and than v0.2.0). A
+#                (versions are ordered by SemVer precedence, VORD_AWK
+#                below: v0.3.0-<name>.2 is older than v0.3.0-<name>.10
+#                and than v0.3.0). A
 #                downgrade across a deploy/sql version (a dir in (<version>,
 #                running]) is refused even with --force: no rollback SQL runs
 #                for a downgrade - roll the schema back by hand.
@@ -209,10 +184,9 @@
 # Two targets with the same BACKUP_ROOT are REFUSED before any network
 # work. Every run (one target or several) REFUSES a target whose running
 # version carries a pre-release suffix with no tag in this repo - a
-# foreign version line, handled by hand (exit 1, not_changed) - except a
-# dev-channel version vX.Y.Z-dev.N whose image --running-image confirms.
-# A dev release (release.sh --channel dev) carries its tag, so it passes
-# like any release once the tags are fetched.
+# foreign version line, handled by hand (exit 1, not_changed). A dev
+# release (release.sh --channel dev) carries its tag, so it passes like any
+# release once the tags are fetched.
 #
 # Deploy lock: `flock -n` on the server (DEPLOY_LOCK_FILE, required) taken
 # through a long-lived background ssh session that runs
@@ -272,7 +246,7 @@
 set -eu
 
 USAGE="usage: .polyforge/deploy.sh <version> --confirm <version> [--dry-run] [--force]
-                            [--confirm-prune <backup>[,<backup>...]] [--running-image sha256:<id>]
+                            [--confirm-prune <backup>[,<backup>...]]
        .polyforge/deploy.sh --preflight"
 TAG=""
 DRY=""
@@ -281,7 +255,6 @@ FORCE=""
 CONFIRM=""
 CONFIRM_SET=""
 CONFIRM_PRUNE=""; CONFIRM_PRUNE_SET=""   # the backup dirs the operator lets this run delete (see "Backup retention")
-RUNNING_IMAGE=""                          # TRANSITION: the operator's confirmation of the running image (see "--running-image")
 # The exact name of a backup directory this script makes (and the only
 # shape its retention ever considers): aihub-backup-<version>-<UTC stamp>.
 BACKUP_NAME_RE='^aihub-backup-[A-Za-z0-9._+-]+-[0-9]{8}T[0-9]{6}Z$'
@@ -298,27 +271,22 @@ while [ $# -gt 0 ]; do
       if [ $# -lt 1 ]; then echo "deploy: --confirm needs a value (the version again)" >&2; echo "$USAGE" >&2; exit 2; fi
       CONFIRM="$1"; CONFIRM_SET=1; shift ;;
     --confirm=*) CONFIRM="${a#--confirm=}"; CONFIRM_SET=1 ;;
-    --confirm-prune|--running-image)
+    --confirm-prune)
       if [ $# -lt 1 ]; then echo "deploy: $a needs a value" >&2; echo "$USAGE" >&2; exit 2; fi
-      if [ "$a" = --running-image ]; then RUNNING_IMAGE="$1"; else CONFIRM_PRUNE="$1"; CONFIRM_PRUNE_SET=1; fi
-      shift ;;
+      CONFIRM_PRUNE="$1"; CONFIRM_PRUNE_SET=1; shift ;;
     --confirm-prune=*) CONFIRM_PRUNE="${a#--confirm-prune=}"; CONFIRM_PRUNE_SET=1 ;;
-    --running-image=*) RUNNING_IMAGE="${a#--running-image=}" ;;
     --yes|-y) echo "deploy: --yes is not allowed - confirm with --confirm <version>" >&2; exit 2 ;;
-    -*) echo "deploy: unknown flag $a (use --confirm <version>, --dry-run, --force, --confirm-prune <backups>, --running-image <id>)" >&2; exit 2 ;;
+    -*) echo "deploy: unknown flag $a (use --confirm <version>, --dry-run, --force, --confirm-prune <backups>)" >&2; exit 2 ;;
     *)
       if [ -n "$TAG" ]; then echo "deploy: more than one version given" >&2; exit 2; fi
       TAG="$a" ;;
   esac
 done
 if [ -n "$PREFLIGHT" ]; then
-  if [ -n "$TAG$CONFIRM_SET$DRY$FORCE$CONFIRM_PRUNE_SET$RUNNING_IMAGE" ]; then echo "deploy: --preflight takes no version and no other flag" >&2; echo "$USAGE" >&2; exit 2; fi
+  if [ -n "$TAG$CONFIRM_SET$DRY$FORCE$CONFIRM_PRUNE_SET" ]; then echo "deploy: --preflight takes no version and no other flag" >&2; echo "$USAGE" >&2; exit 2; fi
 elif [ -z "$TAG" ]; then
   echo "$USAGE" >&2
   exit 2
-fi
-if [ -n "$RUNNING_IMAGE" ] && ! printf '%s\n' "$RUNNING_IMAGE" | grep -Eqx 'sha256:[0-9a-f]{64}'; then
-  echo "deploy: --running-image must be an image ID, sha256:<64 hex> (got \"$RUNNING_IMAGE\")" >&2; exit 2
 fi
 if [ -n "$CONFIRM_PRUNE_SET" ]; then
   for _cp in $(printf '%s' "$CONFIRM_PRUNE" | tr ',' ' '); do
@@ -684,11 +652,10 @@ ROLLING=""   # the automatic rollback is running
 FINISHED=""  # the deploy completed and verified
 LOCK_PID=""
 STEP="0"
-OLDVER=""; OLDIMG=""; NEWIMG=""; COMPOSE_BAK=""; DOCKERFILE=""; BIN_SAVED=""; SRV_BACKUP=""; LOCAL_BACKUP=""
+OLDVER=""; OLDIMG=""; NEWIMG=""; COMPOSE_BAK=""; BIN_SAVED=""; SRV_BACKUP=""; LOCAL_BACKUP=""
 NEW_LOCAL_ID=""; OLD_LOCAL_ID=""; OLD_HAS_GHCR=""
 RUNIMG_ID=""; REUSE_PLAN=""       # the running container's image ID ({{.Image}}) and the reuse plan text, set at step 0 when it verifies as $OLDVER
-OLD_LAYOUT=""; OLD_VCMD=""   # the running (old) container's layout: pf | aihub (TRANSITION), and its -version command
-GOT=""; GOT_LAYOUT=""        # probe_ctr / probe_img results
+GOT=""                       # probe_ctr / probe_img result
 PROBE_RAW=""                 # what each probe attempt printed (probe_ctr / probe_img reset it per call)
 SQL_CORE=""       # a dev target's core version vX.Y.Z when its deploy/sql dir is a candidate (step 0)
 SQLVERS=""        # release tags in (OLDVER, TAG] carrying deploy/sql/<tag>/, ascending
@@ -786,12 +753,11 @@ take_lock() {
 rollback_text() {
   cat <<EOF
   # point the aihub service back at the rollback image $OLDIMG (prepared in step 2:
-  # the old GHCR image, the reused running image, or built from the saved
-  # old binary) and recreate it
+  # the old GHCR image or the reused running image) and recreate it
   # (seconds of downtime):
   ssh $AIHUB_HOST "sed -i 's|image: $NEWIMG|image: $OLDIMG|' $COMPOSE_FILE"
   ssh $AIHUB_HOST docker compose -f $COMPOSE_FILE -p $COMPOSE_PROJECT up -d --no-deps $AIHUB_SERVICE
-  ssh $AIHUB_HOST docker exec $AIHUB_CONTAINER $OLD_VCMD   # must print $OLDVER
+  ssh $AIHUB_HOST docker exec $AIHUB_CONTAINER /aihub -version   # must print $OLDVER
   # (the pre-deploy compose file is kept as $COMPOSE_BAK, but its image/build keys
   #  point at the stale v1.0.0 image - do NOT use it to roll back the binary)
   # the schema: if upgrade SQL was applied this run, deploy.sh already ran the
@@ -888,28 +854,14 @@ auto_rollback() {
   exit 10
 }
 
-# The named version-line cutover: the unified product line
-# v0.2.x, v0.3.x, ... follows the retired internal v2.20.x line, so every
-# version compare below ranks a v0.2-or-later version above the whole
-# retired line (VLINE_AWK maps major 0 / minor >= 2 to major 1000, keeping
-# the minor: v0.3.0 is above every v0.2.x). A running v2.20.x -> a v0.2.x or
-# v0.3.x target is therefore an upgrade whose SQL plan is the tags in
-# (running, target] by that rank - the unified line's dirs only, never the
-# retired v2.4.0..v2.20.x dirs below the running version; every other
-# downgrade (v0.3.0 -> v0.2.4, v0.2.2 -> v0.2.0, v2.20.22 -> v0.1.9) is
-# still a downgrade. Delete VLINE_AWK's mapping together with
-# .polyforge/release.sh's CUTOVER_* branches, once no v2.20.x release is the
-# current line anywhere (every deployed aihub and installed pf runs the
-# unified line) - and before any v1.x release, which the mapping would rank
-# below v0.2.
 # vord(a, b) -> -1 / 0 / 1 orders two release versions vX.Y.Z[-<pre>] by
-# SemVer 2.0 precedence (build metadata +... ignored): the line-mapped core
+# SemVer 2.0 precedence (build metadata +... ignored): the core
 # numerically, then a pre-release below its core release, pre-release
 # identifiers one by one (numeric ones as numbers and below alphanumeric
 # ones, alphanumeric ones in ASCII order - run awk under LC_ALL=C - a shorter
-# prefix first). So v0.2.0-<name>.9 < v0.2.0-<name>.10 < v0.2.1-<name>.1 <
-# v0.2.1, and v0.2.0-<name>.1 is older than v0.2.12.
-VLINE_AWK='function vid(x, y,  xn, yn) {
+# prefix first). So v0.3.0-<name>.9 < v0.3.0-<name>.10 < v0.3.1-<name>.1 <
+# v0.3.1, and v0.3.0-<name>.1 is older than v0.3.12.
+VORD_AWK='function vid(x, y,  xn, yn) {
       xn = x ~ /^[0-9]+$/; yn = y ~ /^[0-9]+$/
       if (xn && yn) return (x + 0 < y + 0) ? -1 : (x + 0 > y + 0)
       if (xn) return -1
@@ -921,8 +873,6 @@ VLINE_AWK='function vid(x, y,  xn, yn) {
       pa = ""; i = index(a, "-"); if (i) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
       pb = ""; i = index(b, "-"); if (i) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
       split(a, x, "."); split(b, y, ".")
-      if (x[1] + 0 == 0 && x[2] + 0 >= 2) x[1] = 1000
-      if (y[1] + 0 == 0 && y[2] + 0 >= 2) y[1] = 1000
       for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) return -1; if (x[i] + 0 > y[i] + 0) return 1 }
       if (pa == pb) return 0
       if (pa == "") return 1
@@ -932,17 +882,17 @@ VLINE_AWK='function vid(x, y,  xn, yn) {
       return (na < nb) ? -1 : (na > nb)
     }'
 
-# vcmp A B -> -1 / 0 / 1 ordering two release versions (line-aware SemVer
-# precedence, see VLINE_AWK).
+# vcmp A B -> -1 / 0 / 1 ordering two release versions (SemVer
+# precedence, see VORD_AWK).
 vcmp() {
-  LC_ALL=C awk -v a="$1" -v b="$2" "$VLINE_AWK"'
+  LC_ALL=C awk -v a="$1" -v b="$2" "$VORD_AWK"'
   BEGIN { print vord(a, b) }'
 }
 
 # ---- upgrade SQL (deploy/sql/<TAG>/{upgrade,rollback,probe}.sql plus the
 # ---- optional expected_deltas row-delta declaration) ----
 # Sourced per version from that version's git tag, with a working-tree
-# fallback, exactly like the legacy Dockerfile fetch. One directory per
+# fallback. One directory per
 # release tag; no dir -> that release has no schema change -> the window is
 # exactly today's (no SQL step).
 
@@ -957,11 +907,11 @@ sql_candidate_versions() {
 }
 
 # sql_tags_between <lo> <hi>: the LOCAL release tags in (lo, hi], ascending
-# (line-aware SemVer precedence, see VLINE_AWK). Only the target tag must
+# (SemVer precedence, see VORD_AWK). Only the target tag must
 # exist locally (checked in step 0); lo is just a bound, so a running version
 # whose tag is absent locally is fine.
 sql_tags_between() {
-  git -C "$SCRIPT_DIR" tag -l 'v*' | LC_ALL=C awk -v old="$1" -v new="$2" "$VLINE_AWK"'
+  git -C "$SCRIPT_DIR" tag -l 'v*' | LC_ALL=C awk -v old="$1" -v new="$2" "$VORD_AWK"'
     $0 ~ /^v[0-9]+\.[0-9]+\.[0-9]+/ && vord($0, old) > 0 && vord($0, new) <= 0 { t[++n] = $0 }
     END {
       for (i = 2; i <= n; i++) {
@@ -1347,37 +1297,31 @@ lastw() { awk 'NF{v=$NF} END{print v}'; }
 # whether a -version probe read a version at all.
 tagshape() { case "$1" in v[0-9]*.[0-9]*.[0-9]*) return 0 ;; esac; return 1; }
 
-# probe_read <layout> <command...>: run one -version command (stdout only),
-# append `[<layout>] <command> -> "<stdout on one line>"` to PROBE_RAW, and set
-# GOT/GOT_LAYOUT only when the last word printed is a release tag.
+# probe_read <command...>: run one -version command (stdout only), append
+# `<command> -> "<stdout on one line>"` to PROBE_RAW, and set GOT only when
+# the last word printed is a release tag.
 # 0 = read; 1 = not a release tag (nothing, or e.g. a usage error).
 probe_read() {
-  prl="$1"; shift
   pro="$("$@" 2>/dev/null || true)"
-  PROBE_RAW="${PROBE_RAW:+$PROBE_RAW; }[$prl] $* -> \"$(printf '%s' "$pro" | tr '\n' ' ')\""
+  PROBE_RAW="${PROBE_RAW:+$PROBE_RAW; }$* -> \"$(printf '%s' "$pro" | tr '\n' ' ')\""
   prw="$(printf '%s\n' "$pro" | lastw)"
   tagshape "$prw" || return 1
-  GOT="$prw"; GOT_LAYOUT="$prl"
+  GOT="$prw"
 }
 
-# probe_ctr: read the running container's version into GOT and the layout
-# that answered into GOT_LAYOUT (pf | aihub; both "" when no attempt printed a
-# release tag - PROBE_RAW then says what each attempt printed). Tries the
-# TRANSITION `/pf aihub -version` of a v0.2.x image (see the header), then -
-# only when that did not yield a release tag - `/aihub -version`, for every
-# caller. Always returns 0.
+# probe_ctr: read the running container's version (`/aihub -version`) into
+# GOT ("" when it printed no release tag - PROBE_RAW then says what it
+# printed). Always returns 0.
 probe_ctr() {
-  GOT=""; GOT_LAYOUT=""; PROBE_RAW=""
-  probe_read pf dk exec "$AIHUB_CONTAINER" /pf aihub -version \
-    || probe_read aihub dk exec "$AIHUB_CONTAINER" /aihub -version || true
+  GOT=""; PROBE_RAW=""
+  probe_read dk exec "$AIHUB_CONTAINER" /aihub -version || true
 }
 
 # probe_img <docker|dk> <image>: probe_ctr for an image (docker = this
 # machine, dk = the server).
 probe_img() {
-  GOT=""; GOT_LAYOUT=""; PROBE_RAW=""
-  probe_read pf "$1" run --rm --entrypoint /pf "$2" aihub -version \
-    || probe_read aihub "$1" run --rm --entrypoint /aihub "$2" -version || true
+  GOT=""; PROBE_RAW=""
+  probe_read "$1" run --rm --entrypoint /aihub "$2" -version || true
 }
 
 wait_version() { # wait_version <want>  -> 0 when running and version==want
@@ -1393,45 +1337,6 @@ wait_version() { # wait_version <want>  -> 0 when running and version==want
     fi
     sleep "$POLL_SECS"; waited=$((waited + POLL_SECS))
   done
-}
-
-# shellcheck disable=SC2016
-# build_image <image> <binary-on-server> <expected-version>: LEGACY fallback
-# path only - builds on the server in a fresh temp context (service keeps
-# running), then verifies. The release image itself is never built here.
-# Reached only when the running container's image did not verify as the old
-# version (step 2): a release from before the GHCR image existed, or one
-# whose running image has drifted. The saved old binary is placed in the
-# context under the name the OLD release's deploy/Dockerfile copies - its
-# unique COPY source (`aihub`, or `pf` in a v0.2.x release); a
-# hardcoded context name is exactly what this fallback once got wrong.
-# Delete this function (and the step-0 fallback that reads the old release's
-# deploy/Dockerfile) once no release without a GHCR image remains a deploy
-# or rollback target.
-build_image() {
-  img="$1"; bin="$2"; want="$3"
-  [ -n "$DOCKERFILE" ] || die "no deploy/Dockerfile available for the legacy rollback image build"
-  # the context file must carry the name the old Dockerfile copies: its
-  # unique COPY source. 0 or several COPY lines cannot name it - refuse
-  # rather than guess.
-  src="$(sed -n 's|^COPY \([^ ]*\) /.*|\1|p' "$DOCKERFILE")"
-  case "$(printf '%s\n' "$src" | grep -c .)" in
-    1) ;;
-    *) die "cannot name the legacy build's context file: the old release's deploy/Dockerfile has no unique COPY source (need exactly one COPY <src> /... line)" ;;
-  esac
-  ctx="$SRV_ROOT/aihub-build-$TS-$$"
-  rssh "mkdir -p '$ctx' && cp '$bin' '$ctx/$src'" || die "cannot prepare build context $ctx"
-  scp -o BatchMode=yes "$DOCKERFILE" "$AIHUB_HOST:$ctx/Dockerfile" >"$WORK/scpdf.log" 2>&1 || die "scp Dockerfile failed: $(cat "$WORK/scpdf.log")"
-  if ! rssh docker build -t "$img" "$ctx" >"$WORK/build.log" 2>&1; then
-    rssh "rm -rf '$ctx'" || true
-    die "docker build $img failed: $(tail -8 "$WORK/build.log")"
-  fi
-  rssh "rm -rf '$ctx'" || true
-  probe_img dk "$img"
-  [ "$GOT" = "$want" ] || die "image $img: -version (/pf aihub, else /aihub) prints \"$GOT\", expected $want (service untouched); probe output: $PROBE_RAW"
-  dk run --rm --entrypoint git "$img" --version >/dev/null 2>&1 || die "image $img: git --version does not work"
-  dk run --rm --entrypoint curl "$img" --version >/dev/null 2>&1 || die "image $img: curl --version does not work"
-  note "image $img built; -version ($GOT_LAYOUT layout) = $want; git and curl work"
 }
 
 # ghcr_login: log in to ghcr.io from the gh credentials unless already logged in.
@@ -1453,9 +1358,8 @@ fetch_release() {
   if [ "$need" = 1 ] && [ ! -s "$fd/$ASSET_DIGEST" ]; then
     die "release $ft has no asset $ASSET_DIGEST - it was not published with a GHCR image; nothing to deploy"
   fi
-  # SHA256SUMS covers every payload asset (a v0.2.x release's pf binaries
-  # and pi-web tarball, the deployer does not consume); verify exactly the
-  # digest file.
+  # SHA256SUMS may cover payload assets the deployer does not consume;
+  # verify exactly the digest file.
   if [ -s "$fd/$ASSET_DIGEST" ]; then
     grep -E "[[:space:]]$ASSET_DIGEST\$" "$fd/SHA256SUMS" >"$fd/SHA256SUMS.deploy" \
       || die "release $ft: $ASSET_DIGEST is not covered by SHA256SUMS"
@@ -1465,8 +1369,8 @@ fetch_release() {
 
 # pull_verified <tag> <release-dir> <want-version>: pull the GHCR image on
 # THIS machine, require its repo digest == the release's aihub-image.digest
-# and its -version == <want-version> (probe_img: the TRANSITION /pf aihub of
-# a v0.2.x image, else /aihub). Sets PULLED_ID to the local image ID.
+# and its -version == <want-version> (probe_img: /aihub -version). Sets
+# PULLED_ID to the local image ID.
 pull_verified() {
   pt="$1"; pd="$2"; pv="$3"
   pref="$GHCR_IMAGE:$pt"
@@ -1489,7 +1393,7 @@ pull_verified() {
   case "$tfree" in ''|*[!0-9]*) die "could not read the free space of $WORK" ;; esac
   need_kb=$((isz / 1024 + isz / 10240 + 1))
   [ "$tfree" -ge "$need_kb" ] || die "not enough free space in $WORK for the docker save tar of $pref: ${tfree} KiB free, need ~${need_kb} KiB (set TMPDIR to a bigger disk)"
-  note "pulled $pref: digest $want verified; -version ($GOT_LAYOUT layout) = $pv; image $PULLED_ID"
+  note "pulled $pref: digest $want verified; -version = $pv; image $PULLED_ID"
 }
 
 # ship_image <tag> <local-image-id> <polyforge-image>: docker save | ssh docker load,
@@ -1627,37 +1531,20 @@ state="$(dk inspect -f '{{.State.Status}}' "$AIHUB_CONTAINER" 2>/dev/null || tru
 [ -n "$state" ] || die "container $AIHUB_CONTAINER does not exist on $AIHUB_HOST"
 [ "$state" = "running" ] || die "container $AIHUB_CONTAINER is $state, not running - fix the service first, then deploy"
 probe_ctr
-OLDVER="$GOT"; OLD_LAYOUT="$GOT_LAYOUT"
-[ -n "$OLDVER" ] || die "could not read the running version: neither docker exec $AIHUB_CONTAINER /pf aihub -version nor /aihub -version printed a release tag; probe output: $PROBE_RAW"
-if [ "$OLD_LAYOUT" = pf ]; then OLD_VCMD="/pf aihub -version"; else OLD_VCMD="/aihub -version"; fi
-note "container: running, version $OLDVER ($OLD_VCMD) -> $TAG"
-# TRANSITION (--running-image, polyforge#286 dev.30): the operator states
-# the running container's image ID from the record of a hand deploy; it
-# must be the image the container runs, or the deploy refuses. Delete the
-# flag (and its use below) once no shared AIHub runs a dev build without a
-# release record - both shared AIHubs past v0.3.0-dev.25, the last build
-# deployed by hand before release.sh --channel dev existed.
-if [ -n "$RUNNING_IMAGE" ]; then
-  runimg_now="$(dk inspect -f '{{.Image}}' "$AIHUB_CONTAINER" 2>/dev/null || true)"
-  [ "$runimg_now" = "$RUNNING_IMAGE" ] \
-    || die "REFUSED: --running-image is $RUNNING_IMAGE, but container $AIHUB_CONTAINER on $AIHUB_HOST runs image \"${runimg_now:-unreadable}\" - not the build you confirmed (nothing was changed)"
-  note "running image: $runimg_now, as --running-image confirms"
-fi
+OLDVER="$GOT"
+[ -n "$OLDVER" ] || die "could not read the running version: docker exec $AIHUB_CONTAINER /aihub -version printed no release tag (a v0.2.x AIHub answers /pf aihub -version: upgrade it with a v0.3.0-dev.31 checkout's deploy.sh first); probe output: $PROBE_RAW"
+note "container: running, version $OLDVER (/aihub -version) -> $TAG"
 # (polyforge#76, AC4) a running version with a pre-release suffix this
 # repo has no tag for is a foreign version line (another fork's build):
 # its schema and its rollback path are unknown here - never deployed over
-# automatically, single target or one of several. The one exception is a
-# dev-channel version (vX.Y.Z-dev.N, this repository's own channel) whose
-# image the operator confirmed with --running-image (TRANSITION, above):
-# a dev release from release.sh --channel dev carries its tag, so this
-# covers only a dev build deployed by hand before that existed.
+# automatically, single target or one of several. A dev release from
+# release.sh --channel dev carries its tag, so it passes once the tags are
+# fetched.
 case "$OLDVER" in
   v[0-9]*.[0-9]*.[0-9]*-*)
     if ! git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null; then
-      if printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+' && [ -n "$RUNNING_IMAGE" ]; then
-        note "running $OLDVER: a dev-channel build with no tag in this repo, accepted on --running-image (its image ID checked above)"
-      elif printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+'; then
-        die "REFUSED: $AIHUB_HOST runs $OLDVER, a dev-channel build with no tag $OLDVER in this repo (deployed by hand, no release record) - confirm it with --running-image <its image ID, from that deploy's record>, or handle this target by hand (nothing was changed)"
+      if printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+'; then
+        die "REFUSED: $AIHUB_HOST runs $OLDVER, a dev-channel build with no tag $OLDVER in this repo - git fetch --tags; a build deployed by hand without a release record is handled by hand (nothing was changed)"
       else
         die "REFUSED: $AIHUB_HOST runs $OLDVER, a foreign version line (a pre-release suffix with no tag $OLDVER in this repo) - its schema and rollback are unknown here; handle this target by hand (nothing was changed)"
       fi
@@ -1693,19 +1580,20 @@ fi
 git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
   || die "tag $TAG not in the local repo - git fetch --tags"
 
-# A dev target (vX.Y.Z-dev.N) sorts below its core release vX.Y.Z, so the
-# range (OLDVER, TAG] never reaches deploy/sql/vX.Y.Z - yet a dev build
-# carries the schema that release is building. When the target's tree has
+# A dev or rc target (vX.Y.Z-dev.N, vX.Y.Z-rc.N: the beta) sorts below its
+# core release vX.Y.Z, so the range (OLDVER, TAG] never reaches
+# deploy/sql/vX.Y.Z - yet a dev or rc build carries the schema that
+# release is building. When the target's tree has
 # that dir and the running version is below vX.Y.Z, it is one more
 # candidate (SQL_CORE), read from the target's tree and judged by its probe
 # like every other: applied -> skipped, not applied -> run in the window
 # (and rolled back with the rest on failure).
 SQL_CORE=""
-if printf '%s\n' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+'; then
+if printf '%s\n' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-(dev|rc)\.[0-9]+'; then
   sql_core="${TAG%%-*}"
   if [ "$(vcmp "$sql_core" "$OLDVER")" = 1 ] && git -C "$SCRIPT_DIR" cat-file -e "$TAG:deploy/sql/$sql_core/upgrade.sql" 2>/dev/null; then
     SQL_CORE="$sql_core"
-    note "dev target: deploy/sql/$sql_core of $TAG's tree is a candidate too (its probe decides)"
+    note "pre-release target: deploy/sql/$sql_core of $TAG's tree is a candidate too (its probe decides)"
   fi
 fi
 
@@ -1718,13 +1606,11 @@ sql_plan
 # The rollback image: the old release's GHCR image when it has one (a release
 # that published aihub-image.digest); else (no GHCR image) the running
 # container's image, reused by its ID ({{.Image}}) when it verifies as
-# $OLDVER; else the legacy fallback build from the saved old binary + the
-# old release's deploy/Dockerfile (releases before the GHCR image existed,
-# e.g. v2.2.0).
+# $OLDVER; else there is no rollback image and the deploy stops here.
 if gh release view "$OLDVER" -R "$GH_REPO" --json assets -q '.assets[].name' >"$WORK/oldassets.txt" 2>"$WORK/oldrel.err"; then
   if grep -qx "$ASSET_DIGEST" "$WORK/oldassets.txt"; then OLD_HAS_GHCR=1; fi
 else
-  note "WARNING: cannot read release $OLDVER of $GH_REPO ($(head -1 "$WORK/oldrel.err")); the rollback image falls back to the running container's image (reused when it verifies as $OLDVER), else a build from the saved old binary"
+  note "WARNING: cannot read release $OLDVER of $GH_REPO ($(head -1 "$WORK/oldrel.err")); the rollback image falls back to the running container's image (reused when it verifies as $OLDVER)"
 fi
 if [ "$OLD_HAS_GHCR" = 1 ] && [ "$OLDVER" != "$TAG" ]; then
   note "rollback image: $OLDVER has a GHCR image - pulling and verifying it"
@@ -1735,32 +1621,21 @@ elif [ "$OLD_HAS_GHCR" = 1 ]; then
   OLD_LOCAL_ID="$NEW_LOCAL_ID"
   note "rollback image: same version as the target (--force); reusing the verified pull"
 else
-  note "rollback image: $OLDVER has no GHCR image - the running container's image is reused when it verifies, else it is built from the saved old binary on the server (legacy fallback)"
+  note "rollback image: $OLDVER has no GHCR image - the running container's image is reused when it verifies as $OLDVER"
   # The running container's image is the rollback image that is actually
   # wanted: read its ID ({{.Image}} - a tag name could already point
   # elsewhere) and probe it read-only here. It answers $OLDVER -> step 2
   # tags it $OLDIMG and nothing is built; no local tag of $OLDVER is
-  # needed. Otherwise the LEGACY fallback build needs deploy/Dockerfile
-  # (the new image is never built). It is the OLD release's file - it names
-  # the binary that release shipped - so it is read from the running
-  # version's tag and nowhere else: the working tree's file copies a
-  # different binary.
+  # needed. Otherwise there is no rollback image: stop, nothing touched.
   RUNIMG_ID="$(dk inspect -f '{{.Image}}' "$AIHUB_CONTAINER" 2>/dev/null || true)"
   if [ -n "$RUNIMG_ID" ]; then
     probe_img dk "$RUNIMG_ID"
     if [ "$GOT" = "$OLDVER" ]; then
-      REUSE_PLAN="reuse: docker tag the running container's image $RUNIMG_ID as $OLDIMG (verified -version, /pf aihub else /aihub, == $OLDVER)"
+      REUSE_PLAN="reuse: docker tag the running container's image $RUNIMG_ID as $OLDIMG (verified /aihub -version == $OLDVER)"
       note "rollback image: the running container's image $RUNIMG_ID reports $OLDVER - it will be reused; no local tag of $OLDVER is needed"
     fi
   fi
-  if [ -z "$REUSE_PLAN" ]; then
-    git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null \
-      || die "tag $OLDVER (the running version) not in the local repo - git fetch --tags; the running image does not verify as $OLDVER, so its deploy/Dockerfile is needed for the legacy rollback image build (nothing on the server was touched)"
-    DOCKERFILE="$WORK/Dockerfile"
-    # shellcheck disable=SC2015 # the show and the size test refuse alike
-    git -C "$SCRIPT_DIR" show "$OLDVER:deploy/Dockerfile" >"$DOCKERFILE" 2>/dev/null && [ -s "$DOCKERFILE" ] \
-      || die "tag $OLDVER has no deploy/Dockerfile - needed for the legacy rollback image of $OLDVER (nothing on the server was touched)"
-  fi
+  [ -n "$REUSE_PLAN" ] || die "no rollback image for $OLDVER: it has no GHCR image and the running container's image ${RUNIMG_ID:-(unreadable ID)} does not verify as $OLDVER - handle this target by hand (nothing on the server was touched; probe output: $PROBE_RAW)"
 fi
 
 rssh "test -f '$COMPOSE_FILE'" || die "compose file $COMPOSE_FILE not found on $AIHUB_HOST"
@@ -1880,10 +1755,8 @@ NEWIMG="$IMAGE_REPO:$TAG"
 COMPOSE_BAK="$COMPOSE_FILE.bak-$TS"
 if [ -n "$OLD_HAS_GHCR" ]; then
   OLD_PLAN="docker save $GHCR_IMAGE:$OLDVER | ssh docker load, verify image ID, tag $OLDIMG"
-elif [ -n "$REUSE_PLAN" ]; then
-  OLD_PLAN="$REUSE_PLAN"
 else
-  OLD_PLAN="legacy fallback: docker build from the saved old binary + $OLDVER's deploy/Dockerfile (the running image did not verify as $OLDVER)"
+  OLD_PLAN="$REUSE_PLAN"
 fi
 if [ "$KEEP_BACKUPS" = all ]; then
   RETAIN_TEXT="keep every verified aihub-backup-* dir (BACKUP_KEEP=all)"
@@ -1903,8 +1776,8 @@ else
   SQL_LINE=": none (no pending deploy/sql in ($OLDVER, $TAG])"
 fi
 cat <<EOF
-2. save old binary   ssh $AIHUB_HOST docker cp $AIHUB_CONTAINER:/$OLD_LAYOUT $BIN_SAVED
-                     rollback image $OLDIMG (if absent on the server): $OLD_PLAN; verify -version (/pf aihub -version, else /aihub -version) == $OLDVER
+2. save old binary   ssh $AIHUB_HOST docker cp $AIHUB_CONTAINER:/aihub $BIN_SAVED
+                     rollback image $OLDIMG (if absent on the server): $OLD_PLAN; verify /aihub -version == $OLDVER
 3. online backup     (service keeps running; NO docker stop anywhere)
                      rsync -a $AIHUB_DATA/ -> $SRV_BACKUP/   (pass 1, excluding aihub.db, -wal, -shm, service.lock, bootstrap-admin.key, .verified)
                      python3 sqlite3 backup API: $AIHUB_DATA/aihub.db (ro) -> $SRV_BACKUP/aihub.db ; integrity_check + counts >= baseline
@@ -1917,14 +1790,14 @@ cat <<EOF
                      server $SRV_ROOT: $(words "$PLAN_SRV_PRUNE")
                      local $BACKUP_ROOT: $(words "$PLAN_LOCAL_PRUNE")
                      unverified, kept (remove by hand): server: $(words "$PLAN_SRV_UNVER") ; local: $(words "$PLAN_LOCAL_UNVER")
-6. load + swap       (already verified in step 0 on this machine: $GHCR_IMAGE:$TAG repo digest == $ASSET_DIGEST, /pf aihub -version, else /aihub -version == $TAG)
+6. load + swap       (already verified in step 0 on this machine: $GHCR_IMAGE:$TAG repo digest == $ASSET_DIGEST, /aihub -version == $TAG)
                      docker save $GHCR_IMAGE:$TAG | ssh $AIHUB_HOST docker load  (service keeps running); server image ID == $NEW_LOCAL_ID
                      docker tag on the server -> $NEWIMG ; verify git, curl in it
                      back up $COMPOSE_FILE -> $COMPOSE_BAK ; edit ONLY service $AIHUB_SERVICE (planned diff below) ; docker compose config -q (failure -> backup restored, stop)
    switch window     docker compose stop $AIHUB_SERVICE (graceful drain <= ${DRAIN_SECS}s) -> when an applied version declares expected_deltas, a read-only count of just those tables -> upgrade SQL${SQL_LINE} -> count the declared tables again -> docker compose -f $COMPOSE_FILE -p $COMPOSE_PROJECT up -d --no-deps $AIHUB_SERVICE ; poll http://127.0.0.1:$AIHUB_PORT/ every 0.2s ; downtime = stop until HTTP answers (warn > ${MAX_DOWNTIME_SECS}s, fail if not up in ${UP_WAIT_SECS}s)
    (a failure from the window on AUTO-ROLLS BACK: the rollback SQL of every version applied this run runs FIRST (descending, one transaction each), then the swap back to $OLDIMG; exits 10; rollback failure exits 11)
    lock               flock -n $DEPLOY_LOCK_FILE on $AIHUB_HOST held from step 2 to exit (not taken in dry-run)
-7. verify            container image == $NEWIMG ; wait <= ${WAIT_SECS}s for 'docker exec $AIHUB_CONTAINER /pf aihub -version, else /aihub -version' == $TAG ; docker logs --since <start>: print error lines, FAIL on Go runtime panic/fatal error
+7. verify            container image == $NEWIMG ; wait <= ${WAIT_SECS}s for 'docker exec $AIHUB_CONTAINER /aihub -version' == $TAG ; docker logs --since <start>: print error lines, FAIL on Go runtime panic/fatal error
                      integrity + row counts >= frozen baseline (read-only; a declared table is rebased to its post-SQL count, so it is still checked across the swap); local 'pf queue --limit 1'
 8. rollback + summary; rollback commands for this run:
 EOF
@@ -1974,23 +1847,14 @@ note "lock $DEPLOY_LOCK_FILE held on $AIHUB_HOST until this script exits"
 # preflight and the lock would make OLDVER (and the rollback target) stale.
 probe_ctr; nowv="$GOT"
 [ "$nowv" = "$OLDVER" ] || die "the running version changed to \"$nowv\" (was $OLDVER at preflight) - another deploy ran meanwhile; re-run (probe output: $PROBE_RAW)"
-if [ -n "$RUNNING_IMAGE" ]; then
-  runimg_now="$(dk inspect -f '{{.Image}}' "$AIHUB_CONTAINER" 2>/dev/null || true)"
-  [ "$runimg_now" = "$RUNNING_IMAGE" ] || die "the running image changed to \"$runimg_now\" (was $RUNNING_IMAGE at preflight, as --running-image confirmed) - another deploy ran meanwhile; re-run"
-fi
 
 # ---------------------------------------------------------------- step 2
 step 2 "save the old binary"
 check_lock
-# the binary the running container answered with (TRANSITION: /pf on a
-# v0.2.x image), read with its own -version invocation
-dk cp "$AIHUB_CONTAINER:/$OLD_LAYOUT" "$BIN_SAVED" >"$WORK/cp.log" 2>&1 || die "docker cp of the old binary failed: $(cat "$WORK/cp.log")"
+# the binary the running container answered with, read with its own -version
+dk cp "$AIHUB_CONTAINER:/aihub" "$BIN_SAVED" >"$WORK/cp.log" 2>&1 || die "docker cp of the old binary failed: $(cat "$WORK/cp.log")"
 rssh "test -s '$BIN_SAVED' && chmod +x '$BIN_SAVED'" || die "saved binary $BIN_SAVED is missing or empty"
-if [ "$OLD_LAYOUT" = pf ]; then
-  saved_v="$(rssh "'$BIN_SAVED' aihub -version" 2>/dev/null | lastw || true)"
-else
-  saved_v="$(rssh "'$BIN_SAVED' -version" 2>/dev/null | lastw || true)"
-fi
+saved_v="$(rssh "'$BIN_SAVED' -version" 2>/dev/null | lastw || true)"
 [ "$saved_v" = "$OLDVER" ] || die "saved binary reports version \"$saved_v\", expected $OLDVER"
 note "old binary saved: $BIN_SAVED ($OLDVER)"
 if rssh docker image inspect "$OLDIMG" >/dev/null 2>&1; then
@@ -2009,33 +1873,27 @@ elif [ -n "$OLD_HAS_GHCR" ]; then
   [ "$GOT" = "$OLDVER" ] || die "rollback image $OLDIMG reports \"$GOT\", expected $OLDVER; probe output: $PROBE_RAW"
 else
   # No GHCR image: reuse the running container's image when it verifies as
-  # $OLDVER (docker tag <ID> $OLDIMG; nothing is built), else the legacy
-  # fallback build. The ID is re-read and re-verified HERE, right before the
-  # tag - an image that does not verify is NEVER tagged: the deploy either
-  # falls back to the build or, when step 0 saw a verifying image and
-  # fetched no old deploy/Dockerfile, stops with the service untouched.
+  # $OLDVER (docker tag <ID> $OLDIMG; nothing is built). The ID is re-read
+  # and re-verified HERE, right before the tag - an image that does not
+  # verify is NEVER tagged: the deploy stops with the service untouched.
   rid="$(dk inspect -f '{{.Image}}' "$AIHUB_CONTAINER" 2>/dev/null || true)"
   reuse=""
   if [ -n "$rid" ]; then
     probe_img dk "$rid"
     [ "$GOT" = "$OLDVER" ] && reuse=1
   fi
-  if [ -n "$reuse" ]; then
-    dk tag "$rid" "$OLDIMG" || die "docker tag $rid $OLDIMG failed on the server"
-    probe_img dk "$OLDIMG"
-    [ "$GOT" = "$OLDVER" ] || die "rollback image $OLDIMG (reused from $rid) reports \"$GOT\", expected $OLDVER; probe output: $PROBE_RAW"
-    note "rollback image $OLDIMG: reused the running container's image $rid (-version ($GOT_LAYOUT layout) = $OLDVER); nothing was built"
-  elif [ -n "$DOCKERFILE" ]; then
-    [ -n "$rid" ] && note "rollback image: the running container's image $rid does not verify as $OLDVER - building the legacy fallback image from the saved old binary"
-    build_image "$OLDIMG" "$BIN_SAVED" "$OLDVER"
-  else
+  if [ -z "$reuse" ]; then
     if [ -n "$rid" ]; then
       why="the running container's image $rid does not verify as $OLDVER"
     else
       why="the running container's image ID is unreadable (docker inspect -f '{{.Image}}' $AIHUB_CONTAINER failed), so it cannot be verified as $OLDVER"
     fi
-    die "$why, and no deploy/Dockerfile of $OLDVER is available for the fallback build - git fetch --tags, then re-deploy (nothing was tagged, the service is untouched; probe output: $PROBE_RAW)"
+    die "$why (it verified at preflight), so there is no rollback image - re-deploy (nothing was tagged, the service is untouched; probe output: $PROBE_RAW)"
   fi
+  dk tag "$rid" "$OLDIMG" || die "docker tag $rid $OLDIMG failed on the server"
+  probe_img dk "$OLDIMG"
+  [ "$GOT" = "$OLDVER" ] || die "rollback image $OLDIMG (reused from $rid) reports \"$GOT\", expected $OLDVER; probe output: $PROBE_RAW"
+  note "rollback image $OLDIMG: reused the running container's image $rid (-version = $OLDVER); nothing was built"
 fi
 
 # ---------------------------------------------------------------- step 3
@@ -2198,7 +2056,7 @@ step 6 "load image, edit compose, run the switch window (stop -> upgrade SQL -> 
 check_lock
 ship_image "$TAG" "$NEW_LOCAL_ID" "$NEWIMG"
 probe_img dk "$NEWIMG"
-[ "$GOT" = "$TAG" ] || die "image $NEWIMG on the server does not report $TAG on /pf aihub -version, else /aihub -version (service untouched); probe output: $PROBE_RAW"
+[ "$GOT" = "$TAG" ] || die "image $NEWIMG on the server does not report $TAG on /aihub -version (service untouched); probe output: $PROBE_RAW"
 # (b) compose: back up, edit ONLY the aihub service, validate, show the diff.
 check_lock
 rssh "cp -p '$COMPOSE_FILE' '$COMPOSE_BAK'" || die "cannot back up $COMPOSE_FILE"

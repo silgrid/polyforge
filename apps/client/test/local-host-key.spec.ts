@@ -176,7 +176,7 @@ test('a refusal from the app shows its reason and no key', async ({ page }) => {
 test('no host key on a remote host\'s page, in a plain browser, or in a Mac app whose local bridge lacks it', async ({ page, context }) => {
   // A remote host shown in the Mac app: its page has the host bridge, never the local one.
   await open(page, { rows: [localRow(false), { ...office, current: true }], local: false });
-  await expect(settings(page).getByRole('region', { name: '连接', exact: true }).getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(settings(page).getByRole('region', { name: '连接', exact: true }).getByLabel('名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(page.getByRole('button', { name: '显示主机密钥' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '复制主机密钥' })).toHaveCount(0);
 

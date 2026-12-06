@@ -117,6 +117,7 @@ docker update --cpus 4 --memory 8g --memory-swap 8g "$station"
 - 非正常停止后的检查：内置 AIHub 被 kill -9、崩溃或主机断电后，下次启动前启动器先跑 `pf aihub check`（SQLite 的 quick_check，最多 10 分钟）。查出损坏就保持停止（`aihub-integrity-failed`），设置页直接给「从快照恢复…」（没有快照时给「删除数据…」）；不自动恢复，也没有「仍然启动」。超过 10 分钟照常启动并给一行提示。正常停止的启动不检查。
 - 密钥被拒时自动重发：每次启动后和运行中每 10 分钟，启动器经主机的 pf 套接字以 `default` Cell 查一次身份；内置 AIHub 拒绝这把 key（401）时，停下它、用同一管理员重发同名 key 并重新绑定。一天最多 3 次、两次至少隔 10 分钟；仍被拒就显示「故障」（`aihub-key-rejected`），停止再启动会重新计数。key 只在 `cli.toml` 和临时的 `.issue/key`（0600），不进日志。
 - 换了 key 而主机上还有停着的 job（等答复、暂停）时（dev.31）：重发或删除数据之后，内置 AIHub 已经拒绝旧 key，主机在几秒内改用新 key，不再等这些 job 结束。重发时库没变，job 照常继续，等答复的照样可以答复。删除数据之后，这些 job 的工单在新库里不存在：主机把它们从 job 列表里去掉（本地 job 释放；胶囊改名为 `<胶囊>.quarantined.<时间>` 留在原处，内容不删；不向 AIHub 发任何请求，也不重试），主机日志写一行 `has no work item <工单>`，该工单的事件日志记一条 `work_item_gone`。
+- 不换 key、AIHub 却没有了某个 job 的工单时（beta.1，polyforge#305）：例如内置 AIHub 恢复到较早的备份（备份之后建的工单不在了），或这把 key 已经读不到那个项目。主机照上面的方式释放这个 job：从 job 列表去掉、胶囊改名隔离、日志写 `has no work item <工单>`、事件日志记 `work_item_gone`（`pf watch <wi_…> --once` 看得到），它占的并发名额随即空出。发现的时机：下次主机启动时；暂停中的 job，以及收尾被 AIHub 拒绝而停住的 job，30 秒内的会话校验就会发现。以前这种 job 会一直停在 end_pending，占着名额，`pf cancel` 回 409，每次重启都再停一次。
 
 备份（其余数据见下文「重装、停机与故障」）：
 
@@ -170,7 +171,7 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 
 ### 对外访问
 
-设置 → 常规 →「对外访问」把主机接入你自己的 tailnet（Tailscale 的私有网络）。手机装 Tailscale 并登录同一账号后，用 `https://<主机名>.<tailnet>.ts.net` 打开主机，不需要域名、公网端口或自己的证书。
+设置 › 主机 ›「对外访问」把主机接入你自己的 tailnet（Tailscale 的私有网络）。手机装 Tailscale 并登录同一账号后，用 `https://<主机名>.<tailnet>.ts.net` 打开主机，不需要域名、公网端口或自己的证书。
 
 - **运行方式**：tailscaled 由 Bundle 启动器在容器里以用户态网络运行，不需要 `NET_ADMIN` 或 `/dev/net/tun`。
 - **安装**：Tailscale 客户端在第一次打开时从 pkgs.tailscale.com 下载，校验 Tailscale 的签名和 sha256 后装进 `station/tailscale/bin/`，不进 `PATH`。更新由设置页手动触发。
@@ -202,6 +203,16 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 只有以 root 运行的主机能装（Linux 上以 root 运行安装器的主机；Mac 本机以 root 运行时）。主机用户不是 root 时，页面只说明怎样切换：在服务器上以 root 身份（直接以 root 登录，不经 `sudo`；经 `sudo` 时主机用户是 `sudo` 前的用户，见「[主机用户](#主机用户)」）用同一个 `--data-dir` 重跑 `install-workstation.sh --upgrade`，主机改以 root 运行，`station/` 改属一次，会话和数据都保留。不提供提权助手。基础镜像（level 4 起）自带 build-essential，清单里不需要它。接口与实现见 [service/README.md](service/README.md#系统软件包)。
 
 在终端里或由 agent 直接 `apt install` 的包不会自动进清单。beta.1 起，以 root 运行的主机会在这一节和「健康检查」里列出「清单外的包」：容器建好后用 apt 点名装过、现在还在、清单里没有的包（读容器里的 apt 历史 `/var/log/apt/history.log`；镜像构建时已清空 apt 日志，所以里面只有容器建好后装的；主机自己的安装不算）。点「加入清单」只把包名写进清单，不再跑 apt，下次容器重建后会一起自动装回。用 `dpkg -i` 装的 .deb、pip 和 npm 的包不在其中。
+
+### 重建环境
+
+工作空间行的「⋯ → 重建环境」（polyforge#319）按这个工作空间里各仓库自己的环境声明把开发环境装齐：从 0 新建一个工作空间、绑定项目之后，和导入数据之后，走的是同一步。声明写在仓库里：工具链用仓库根目录的 `.mise.toml`，其余（系统软件包、测试和发版用的容器镜像、Harness、skill、Pi 包、Claude 插件、自由的 setup 命令、需要的凭据名单）写在 `.polyforge/environment.json`，格式见 [docs/reference/config.md](../../docs/reference/config.md#polyforgeenvironmentjson--the-environment-declaration)。
+
+打开时页面列出清单：先是工作空间绑定的 AIHub 项目里、`.repo/` 下还没有的仓库（用主机自己的 git 凭据克隆；`.repo/<名>` 已在但 origin 不对的只提示，不覆盖），再按 系统软件包 → 工具链 → setup → 镜像 → Harness → skill → Pi 包 的顺序列出各仓库声明的每一项，逐项写明「已有，跳过」「要装」「版本不同」或「不能自动」及原因（按 ID 钉死的 carry 镜像要从旧主机原样搬；Claude 插件在 Claude Code 里用 `/plugin` 装；不以 root 运行的主机装不了系统软件包；容器引擎没开时镜像这一组都不能做）。导入过数据包时，每项旁边还显示旧主机快照里的版本。默认全选，可以取消单项；setup 的检查命令和执行命令原样显示，列清单时不运行任何声明里的命令：`.mise.toml` 按不信任读，要信任才能读的内容（模板、`[env]`、钩子）不读，这个仓库显示一条原因；以前 `mise trust` 过也一样。克隆地址里的用户名和口令显示为 `***`。凭据只列名字和用途，要自己登录或另行搬运。
+
+点「执行」后主机按上面的顺序一次做一项（setup 排在镜像前面，因为构建镜像可能要用 setup 建好的 buildx builder），每一步都交给原本管它的模块：系统软件包走「系统软件包」的同一个安装任务（名字会加进它的清单，「主机启动后自动重装」也覆盖它们）；工具链用 `mise install` 只装不设全局（仓库目录里由 `.mise.toml` 选中版本，全局默认仍归「开发环境」管）；Harness 走「Harness」的安装。克隆、`docker pull`/`tag`/`build`、复制 skill（到 `~/.claude/skills/<名>` 和 `~/.pi/agent/skills/<名>`，不覆盖主机自带的同名 skill）、`pi install` 和 setup 命令由重建自己以主机用户在仓库目录里运行，环境变量是固定的一组（不带主机的密钥）。克隆先进隐藏的临时目录、完成后再改名，中途被杀不会留下半个仓库。做完自动跑一次健康检查，没成功的重建项和检查里需要处理的行都逐条列出。这次新克隆的仓库里的声明不会在同一次里执行，页面会提示再看一遍清单。SSH 克隆时主机还不认识对方服务器的主机密钥，这一项失败并写明服务器和命令：先在终端里执行一次 `ssh -T git@<服务器>`，核对、确认密钥后再执行；重建自己不接受新的主机密钥。重建可以随时取消：正在做的那一步马上停下，交给系统软件包、工具链、Harness 的那一步也一样，但只停重建自己发起的任务，你在设置页里自己点的安装照常进行；后面的项都标为已取消，再执行时已有的会跳过。重建中途被杀留下的克隆和 skill 临时目录，下次执行时先清掉。一台主机同时只跑一次重建。
+
+接口是 `GET /api/host/rebuild?workspace=<路径>`（清单）和 `POST /api/host/rebuild`（`{action:'run', workspace, plan, skip}`，`plan` 是页面看到的清单摘要，清单之后变了就拒绝执行，409 `plan-changed`；`{action:'cancel'}`）。只认主机登录 cookie，步骤 agent 拿不到，所以访问不了；POST 还要求本主机的 Origin，算一次写入。运行中的命令的 pid 记在 `station/rebuild/rebuild.pid`，主机被杀后下一次启动会结束它。
 
 ### SSH 自动安装
 
@@ -379,9 +390,9 @@ v0.2.4 工作站（内置 AIHub 或团队 AIHub 两种模式都支持）、裸�
 
 数据包只带必须迁移的（格式 `pf-v02-export/2`，beta.1 起；旧版导出工具写的 `pf-v02-export/1` 照样能导入，它的仓库带整份历史）：
 
-- **仓库**只记远端地址、分支和提交号，加上远端没有的提交和打在它们上面的 tag（bundle，连同它依赖的前置提交号；没有远端的仓库仍带整份历史）。stash 不带，AI 会按仓库报出条数。「远端有没有」按旧环境记下的远端分支判断，导出不联网，导出前先在各仓库 `git fetch` 一次。`capsules/`、`scratch/` 下的仓库只带未推送的提交，不带改动和未跟踪文件；同一个仓库挂多个 worktree 时只带一份。导入时缺的 `.repo/<名>` 从记下的远端克隆，其余远端也加上并取一次，再套上 bundle、恢复各分支和 HEAD，克隆用新主机的 git 凭据；远端在导出后前进、和旧主机分叉的分支，克隆保留远端的版本，旧主机的版本放在 `refs/heads/v02/<原路径>/<分支>`。`capsules/`、`scratch/` 下仓库的提交取到它所属 `.repo/<名>` 的 `refs/heads/v02/<原路径>/*`，不重建 worktree。仓库没导入成功不算导入失败：导入结果和 `RESUME.md` 逐个列出原因和未推送提交的 bundle 在哪；网络、凭据、远端不可达的，修好后让 AI 再运行一次导入，只重试这些；缺依赖提交的重试没用，照 `RESUME.md` 手工从 bundle 取回。
+- **仓库**只记远端地址、分支和提交号，加上远端没有的提交和打在它们上面的 tag（bundle，连同它依赖的前置提交号；没有远端的仓库仍带整份历史）。stash 不带，AI 会按仓库报出条数。「远端有没有」按旧环境记下的远端分支判断，导出不联网，导出前先在各仓库 `git fetch` 一次。`capsules/`、`scratch/` 下的仓库只带未推送的提交，不带改动和未跟踪文件；同一个仓库挂多个 worktree 时只带一份。导入时缺的 `.repo/<名>` 从记下的远端克隆，其余远端也加上并取一次，再套上 bundle、恢复各分支和 HEAD，克隆用新主机的 git 凭据；远端在导出后前进、和旧主机分叉的分支，克隆保留远端的版本，旧主机的版本放在 `refs/heads/v02/<原路径>/<分支>`；远端前进了而旧主机没有新提交的分支，停在远端更新的提交上，导入结果写明两边的提交号。`capsules/`、`scratch/` 下仓库的提交取到它所属 `.repo/<名>` 的 `refs/heads/v02/<原路径>/*`，不重建 worktree。「原路径」里以 `.` 开头的段改成 `_`：`.repo/app` 的 `main` 是 `refs/heads/v02/_repo/app/main`。指向不在任何分支上的提交的 tag 无法离线判断是否已推送，一律随包带上，AI 会报出条数和大小。仓库没导入成功不算导入失败：导入结果和 `RESUME.md` 逐个列出原因和未推送提交的 bundle 在哪；网络、凭据、远端不可达的，修好后让 AI 再运行一次导入，只重试这些；缺依赖提交的重试没用，照 `RESUME.md` 手工从 bundle 取回。
 - **scratch** 每项可选全带、只带文档（md、html、svg、图片、pdf、txt、csv、json、yaml、toml、drawio）或不带，`raw/` 下的批次建议只带文档。能重建的一律不带，选「全部带」也一样：依赖（`node_modules`、`.venv`）、构建产物（`dist`、`build`、`target`、`.next`、`go-build`）、缓存（`.cache`、`__pycache__`、`.gradle`、`ms-playwright`）、镜像和归档、测试临时目录、日志（`*.log`，`logs/` 里除报告类文档 md、html、图片、pdf 之外的文件）、scratch 里的仓库目录、仓库 `.polyforge/capsule-gc.conf` 声明的 `rebuild_dir`；AI 会报出按原因排除了多少。
-- **环境快照**：旧主机实际装了什么（mise 管的工具版本，node、go、python、rust、java 和 Harness 的版本，系统软件包，镜像的 ID、标签和 digest），只读命令取得，进包后导入到 `v02-import/<8 位>/environment-snapshot.json`。
+- **环境快照**：旧主机实际装了什么（mise 管的工具版本，node、go、python、rust、java 和 Harness 的版本，系统软件包，镜像的标签、ID 和 digest），只读命令取得，进包后导入到 `v02-import/<8 位>/environment-snapshot.json`。导入的最后一步是「⋯ → 重建环境」（见上文「重建环境」）：环境按仓库的声明重建，页面在各项旁边显示快照里旧主机的版本，只作对照。
 - **凭据**只带名字和用途：仓库 `.polyforge/environment.json` 声明的，加上旧机器上找到的凭据文件种类。`RESUME.md` 末尾列出要在新主机重新登录的。
 - 打包前 AI 先用 `build --dry-run` 报预计大小（未压缩，和按抽样估的压缩后大小），用户同意才打包。
 

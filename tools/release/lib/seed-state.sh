@@ -21,7 +21,7 @@ while (( $# )); do
     *) sed -n '4,7p' "$0" >&2; exit 2 ;;
   esac
 done
-version_in_line "$version" || die "--version 必须是 $LINE-dev.N"
+version_in_line "$version" || die "--version 必须是 $LINE-dev.N 或 $LINE-rc.N"
 [[ -f $run/source-files.sha256 ]] || die "$run 没有 source-files.sha256"
 [[ -z $commit ]] || commit=$(git -C "$REPO" rev-parse --verify --quiet "$commit^{commit}") || die "本 checkout 里没有提交 $commit"
 for arch in "${ARCHES[@]}"; do

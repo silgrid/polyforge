@@ -78,6 +78,8 @@ test('match: exact Host only, the remote one only while it is set; D2 lets only 
   assert.equal(gate({ 'tailscale-user-login': owner.toUpperCase() }), remoteRefused);
   assert.equal(gate({}), remoteRefused);
   assert.equal(gate({ 'tailscale-user-login': [owner, owner] }), remoteRefused);
+  // It names where the widening is: 设置 → 主机 → 对外访问 (polyforge#314: 对外访问 is a page of 主机).
+  assert.match(remoteRefused, /「设置 → 主机 → 对外访问」/);
   // The primary origin never reads the header, forged or not.
   assert.equal(remoteRefusal(incoming({ 'tailscale-user-login': 'guest@example.com' }), origins.match(incoming({ host: '127.0.0.1:30143' }))!), undefined);
 

@@ -1,9 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { accessSync, constants, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { accessSync, constants, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { HttpError, json, readJson, record } from './http.ts';
@@ -26,6 +26,13 @@ import { errorText } from '@polyforge/pf-core/errors';
 // mirror (Temurin from Adoptium). A host without mise (images before base B, dev.22–25) is read-only: 「需要更新主机镜像」.
 // The Python, Go and Rust notes say what a missing C compiler costs only where /usr/bin/cc is absent: base level 4
 // (dev.31) brings build-essential, earlier images have no compiler.
+// 重建环境 (env-rebuild.ts, polyforge#319) reads a repository's root `.mise.toml` through `declared` (`mise ls --current
+// --json` in that directory, the file left untrusted — no trusted path, MISE_YES=0 and an empty state directory of the
+// read's own: mise reads plain tool versions from it but refuses a template, an [env] or a hook, which would run a
+// command while the list is read) and installs each
+// version it names through `installOnly`: `mise install <tool>@<version>` — the same job, mirrors and Python adoption as an
+// install here, but the global config is left as it is (the repository's directory selects the version). Neither is a
+// route of its own: both run only under /api/host/rebuild, which has this route's gates.
 
 const route = '/api/host/env';
 export const defaultMise = '/usr/local/bin/mise';
@@ -103,17 +110,20 @@ export function readMirrorChoice(state: string): MirrorChoice {
 type Action = 'install' | 'remove' | 'default';
 type JobState = 'running' | 'done' | 'failed' | 'cancelled';
 type Job = {
-  id: string; action: Action; tool: ToolId; version: string; state: JobState; mirror: MirrorChoice;
+  /** `tool`: an offered tool, or (重建环境's installOnly) any tool a repository's .mise.toml names. `only`: install, no global. */
+  id: string; action: Action; tool: string; version: string; state: JobState; mirror: MirrorChoice; only?: true;
   started: number; ended?: number; error?: string; detail?: string;
   log: string[]; total: number; abort: AbortController; done?: Promise<void>;
 };
+/** A version a repository's .mise.toml names: as written (`requested`), as mise resolves it, and whether it is installed. */
+export type DeclaredTool = { tool: string; requested: string; version: string; installed: boolean };
 export type InstalledVersion = { version: string; active: boolean; requested?: string };
 export type ToolStatus = {
   id: ToolId; label: string; choices: Choice[]; note?: string; mirror?: string;
   installed: InstalledVersion[]; configured?: string;
 };
 export type HostEnvJob = {
-  id: string; action: Action; tool: ToolId; version: string; state: JobState; mirror: MirrorChoice; elapsedMs: number;
+  id: string; action: Action; tool: string; version: string; state: JobState; mirror: MirrorChoice; elapsedMs: number;
   error?: string; detail?: string;
 };
 export type HostEnvStatus = {
@@ -255,9 +265,10 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
   }
 
   /** A short mise command (ls, --version): its output, or why it failed. */
-  function quick(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string; error?: string }> {
+  function quick(args: string[], cwd = '/', extra: NodeJS.ProcessEnv = {}):
+    Promise<{ code: number | null; stdout: string; stderr: string; error?: string }> {
     return new Promise(resolve => {
-      execFile(mise, args, { env: miseEnv(mirror), cwd: '/', timeout: timeouts.commandMs, killSignal: 'SIGKILL',
+      execFile(mise, args, { env: { ...miseEnv(mirror), ...extra }, cwd, timeout: timeouts.commandMs, killSignal: 'SIGKILL',
         maxBuffer: 4 * 1024 * 1024, signal: closing.signal }, (error, stdout, stderr) => {
         const failed = error as (NodeJS.ErrnoException & { code?: number | string | null }) | null;
         resolve({ code: failed ? (typeof failed.code === 'number' ? failed.code : null) : 0, stdout: String(stdout ?? ''),
@@ -444,8 +455,9 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
   }
 
   /** `tool@version` as mise reads it, with Rust's minimal rustup profile (rustc, cargo, rust-std; no 600 MB of docs). */
-  const spec = (tool: ToolId, version: string) => tool === 'rust' ? `rust[profile=minimal]@${version}` : `${tool}@${version}`;
-  const display = (tool: ToolId, version: string) => `${toolOf(tool).label} ${version.replace(/^temurin-/, '')}`;
+  const spec = (tool: string, version: string) => tool === 'rust' ? `rust[profile=minimal]@${version}` : `${tool}@${version}`;
+  const display = (tool: string, version: string) =>
+    `${toolIds.has(tool) ? toolOf(tool as ToolId).label : tool} ${version.replace(/^temurin-/, '')}`;
 
   async function fetchLimited(url: string, limit: number, timeoutMs: number, signal: AbortSignal): Promise<Buffer> {
     const response = await request(url, { redirect: 'follow', signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) });
@@ -607,6 +619,13 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
   async function perform(current: Job): Promise<void> {
     const { tool, version } = current;
     const known = tools?.value.find(row => row.id === tool);
+    if (current.only) {
+      if (tool === 'python' && current.mirror === 'china') {
+        await adoptPython(current);
+        return;
+      }
+      return runMise(current, ['install', spec(tool, version)], `安装 ${display(tool, version)}`);
+    }
     if (current.action === 'install') {
       if (tool === 'python' && current.mirror === 'china') {
         const exact = await adoptPython(current);
@@ -625,9 +644,9 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
     return runMise(current, ['uninstall', `${tool}@${version}`], `删除 ${display(tool, version)}`);
   }
 
-  function launch(action: Action, tool: ToolId, version: string): Job {
+  function launch(action: Action, tool: string, version: string, only = false): Job {
     const current: Job = { id: randomUUID(), action, tool, version, state: 'running', mirror, started: performance.now(),
-      log: [], total: 0, abort: new AbortController() };
+      log: [], total: 0, abort: new AbortController(), ...(only && { only: true as const }) };
     if (flushTimer) clearTimeout(flushTimer);
     flushTimer = undefined;
     pendingLines = [];
@@ -728,7 +747,75 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
     if (flushTimer) clearTimeout(flushTimer);
   }
 
-  return { handle, status, act, close, get busy() { return job?.state === 'running'; } };
+  /**
+   * 重建环境: the versions `dir`'s own `.mise.toml` names (the global config's entries left out), each with whether mise
+   * has it installed; no file is an empty list. The file stays untrusted (no MISE_TRUSTED_CONFIG_PATHS, MISE_YES=0, an
+   * empty state directory of its own): one that needs trust (a template, [env], a hook) is refused by mise, so reading it
+   * never runs a command.
+   */
+  async function declared(dir: string): Promise<{ tools: DeclaredTool[] } | { error: string }> {
+    const file = join(dir, '.mise.toml');
+    try { if (!statSync(file).isFile()) return { tools: [] }; } catch { return { tools: [] }; }
+    const refused = issue();
+    if (refused) return { error: refused };
+    // Untrusted for real: mise's fixed environment carries MISE_YES=1 (installs answer its questions), which would also
+    // answer its trust question — and a trusted file's templates run while it is read. So no for that question, and a
+    // state directory of this read's own, empty: no trust the owner (or anything) recorded before counts, and none is
+    // recorded now. Whether a version is installed is read from the data directory, unaffected.
+    const scratchState = mkdtempSync(join(tmpdir(), 'pf-mise-read-'));
+    let ran: Awaited<ReturnType<typeof quick>>;
+    try { ran = await quick(['ls', '--current', '--json'], dir, { MISE_YES: '0', MISE_STATE_DIR: scratchState }); }
+    finally { rmSync(scratchState, { recursive: true, force: true }); }
+    let parsed: Data | undefined;
+    try { parsed = ran.code === 0 ? record(JSON.parse(ran.stdout || '{}')) : undefined; } catch { parsed = undefined; }
+    if (!parsed) {
+      if (/are not trusted/.test(ran.stderr)) {
+        return { error: '.mise.toml 里有要信任才能读的内容（模板、[env] 或钩子），列清单时不读它：只写 [tools] 的版本号，或者在终端里自己 mise install。' };
+      }
+      const lines = `${ran.stderr}`.trim().split('\n').filter(line => !/Run with --verbose|^mise ERROR Version:/.test(line));
+      const said = cleanLine(lines.find(line => /ERROR/.test(line)) ?? lines.at(-1) ?? '', home);
+      return { error: `无法读取 .mise.toml 声明的版本（mise ls${ran.code !== null ? ` 退出码 ${ran.code}` : ''}` +
+        `${said ? `：${said}` : ran.error ? `：${ran.error}` : ''}）。` };
+    }
+    // mise names a file by its real path: `dir` may be reached through a symbolic link, so both sides are compared resolved.
+    const real = (path: unknown) => { try { return typeof path === 'string' ? realpathSync(path) : undefined; } catch { return undefined; } };
+    const own = real(file);
+    const out: DeclaredTool[] = [];
+    for (const [tool, entries] of Object.entries(parsed)) {
+      if (!/^[a-z0-9][a-z0-9._:/-]{0,63}$/.test(tool) || !Array.isArray(entries)) continue;
+      for (const entry of entries.map(record)) {
+        if (!entry || !own || real(record(entry.source)?.path) !== own || !validToolVersion(entry.requested_version)) continue;
+        const version = validToolVersion(entry.version) ? entry.version : entry.requested_version;
+        out.push({ tool, requested: entry.requested_version, version, installed: entry.installed === true });
+      }
+    }
+    return { tools: out };
+  }
+
+  /**
+   * 重建环境: installs `tool@version` without touching the global config, as one job of this page (refused, 409, as its
+   * install is: a host that installs nothing, an operation running); answers the job once it has ended. `signal` cancels
+   * that job — the one this call started, never another.
+   */
+  async function installOnly(tool: string, version: string, signal?: AbortSignal): Promise<HostEnvJob> {
+    if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
+    if (!/^[a-z0-9][a-z0-9._:/-]{0,63}$/.test(tool) || !validToolVersion(version)) throw new HttpError(400, 'Expected a tool and a version.');
+    const refused = issue();
+    if (refused) throw new HttpError(409, refused);
+    const current = job;
+    if (current?.state === 'running') {
+      throw new HttpError(409, `正在${actionLabel(current.action)} ${display(current.tool, current.version)}，请等它完成或取消。`);
+    }
+    const started = launch('install', tool, version, true);
+    // `signal` (the rebuild's cancel) stops this job only, as its 取消 here would.
+    const stop = () => started.abort.abort();
+    signal?.addEventListener('abort', stop, { once: true });
+    if (signal?.aborted) stop();
+    try { await started.done; } finally { signal?.removeEventListener('abort', stop); }
+    return jobView(started);
+  }
+
+  return { handle, status, act, declared, installOnly, close, get busy() { return job?.state === 'running'; } };
 }
 
 const actionLabel = (action: Action) => action === 'install' ? '安装' : action === 'remove' ? '删除' : '设置';

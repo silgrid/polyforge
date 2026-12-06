@@ -147,6 +147,34 @@ await import(${JSON.stringify(new URL('./fixtures/pi.mjs', import.meta.url).href
   return async () => (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line).args as string[]);
 }
 
+test('设置 › Harness › 环境变量: a Pi the host starts carries the owner\'s variables over the station\'s own', { timeout: 5_000 }, async t => {
+  const { dir, exit, input } = await fixture(t);
+  const old = process.env.HTTPS_PROXY;
+  process.env.HTTPS_PROXY = 'http://station-proxy.example.test:1';
+  later(t, () => {
+    if (old === undefined) delete process.env.HTTPS_PROXY;
+    else process.env.HTTPS_PROXY = old;
+  });
+  const seenLog = join(dir, 'variables.jsonl');
+  const launches = await wrappedFixture(dir, `appendFileSync(${JSON.stringify(seenLog)}, JSON.stringify({
+  HTTPS_PROXY: process.env.HTTPS_PROXY, OWN_FLAG: process.env.OWN_FLAG }) + '\\n');`);
+  // Read at each start: a change saved in Settings reaches the next Pi.
+  let variables: Record<string, string> = { OWN_FLAG: 'first' };
+  const adapter = createPiAdapter(undefined, { launch: async () => undefined, startFailed: async () => false,
+    status: async () => ({ state: 'enabled' }) }, undefined, () => ({ ...variables, HTTPS_PROXY: 'http://owner-proxy.example.test:3128' }));
+  const first = await adapter.start(input);
+  first.close();
+  assert.equal(await exit, undefined);
+  variables = { OWN_FLAG: 'second' };
+  const second = await adapter.start({ ...input, onExit: () => {} });
+  second.close();
+  await setImmediate();
+  assert.equal((await launches()).length >= 1, true);
+  const seen = (await readFile(seenLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(seen[0], { HTTPS_PROXY: 'http://owner-proxy.example.test:3128', OWN_FLAG: 'first' });
+  assert.equal(seen[1]?.OWN_FLAG, 'second');
+});
+
 test('a native session loads the checked Bundle extensions with -e, allows their tools and keeps their handshakes out of its events', { timeout: 5_000 }, async t => {
   const { dir, events, exit, input } = await fixture(t);
   // Each extension announces itself from session_start, before Pi reads its first command.
@@ -582,6 +610,29 @@ test('forwards an applied edit patch, builds a write patch and reports context u
   while (!events.some(event => event.type === 'context_usage') && Date.now() < deadline) await setImmediate();
   assert.deepEqual(events.filter(event => event.type === 'context_usage'), [{ type: 'context_usage', usedTokens: 4321, contextWindow: 200000,
     stats: { model: 'fixture/pi-standard', totals: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, cost: 0.00945 } } }]);
+});
+
+test('a reply\'s frames stay small however long it grows: text deltas as Pi sends them, a call\'s arguments as a throttled size', { timeout: 5_000 }, async t => {
+  const { events, input } = await fixture(t);
+  const runtime = await pi.start(input);
+  later(t, () => runtime.close());
+  await runtime.prompt('tool input stream');
+  const deadline = Date.now() + 2_000;
+  while (!events.some(event => event.type === 'agent_settled') && Date.now() < deadline) await setImmediate();
+  const updates = events.filter(event => event.type === 'message_update');
+  const of = (type: string) => updates.filter(event => (event.assistantMessageEvent as Record<string, unknown>).type === type);
+  // Every text delta reaches the page, each as small as the first however long the reply grew (no partial message).
+  const texts = of('text_delta');
+  assert.equal(texts.length, 200);
+  assert.equal(JSON.stringify(texts.at(-1)).length, JSON.stringify(texts[0]).length);
+  // 200 deltas of a call's 20 KB arguments, written at once, are its start and its end: no frame carries the arguments.
+  const calls = updates.filter(event => String((event.assistantMessageEvent as Record<string, unknown>).type).startsWith('toolcall_'));
+  assert.ok(calls.length <= 3, `${calls.length} call frames`);
+  assert.deepEqual(calls[0].assistantMessageEvent, { type: 'toolcall_start', contentIndex: 1, id: 'pi-stream-write', toolName: 'write' });
+  assert.deepEqual(calls.at(-1)!.assistantMessageEvent, { type: 'toolcall_end', contentIndex: 1, id: 'pi-stream-write', toolName: 'write' });
+  for (const frame of [...texts, ...calls]) assert.ok(JSON.stringify(frame).length < 400, `${JSON.stringify(frame).length} bytes`);
+  // The call itself still starts with its arguments whole.
+  assert.equal(((events.find(event => event.type === 'tool_execution_start')?.args as Record<string, string>).content).length, 20_000);
 });
 
 async function usageReports(t: TestContext, compaction: 'on' | 'off') {
