@@ -4023,3 +4023,39 @@ previous release, so the launcher's fallback after a failed start and
 
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
+
+## v0.3.0, the host page says each thing once: no label beside a select, no breadcrumb, no repeated words (polyforge#317, beta.1)
+
+The pages of a host say a thing in one place (owner 12-06). Nothing changes
+in what they read, write or allow; only what is written on them.
+
+- AIHub: the AIHub picker follows the title and shows only the AIHub's name
+  (「内置 AIHub」 for the built-in one); the page has no description line.
+  The selects carry no label beside them: unfiltered they say 「全部项目」,
+  「全部工作流」, 「全部步骤」, 「全部 harness」, 「全部模型」, 「全部机器」;
+  the grouping says 「不分组」 or 「按机器分组」 and the like. A screen reader
+  still reads each by its field's name. The project select is not shown on
+  项目, whose list picks the project. 「只看我的」's explanation is the
+  button's description instead of a banner. The numbers of a later
+  release are one small line under their block (「v0.4 M1 起提供：…」)
+  instead of a dashed card each. A work item's detail lists no field
+  without a value.
+- The top bar has no breadcrumb (「Polyforge / 工单」); every page is
+  top-level and its own title names it.
+- 工单: 「工单｜任务」 is the page's title row, 建工单 at its end; the
+  「工单队列」 title and its description line are gone. 「刷新执行步骤」
+  shows 「刷新」. The right panel's tabs are 「工单」 and 「任务」 (they said
+  「进行中的工单」, 「进行中的任务」). A step's heading says 「进度」, and its
+  record shows a status only where it differs from the one in the title.
+- 工作流: the page line is 「工单按工作流执行。」; a local workflow's row has
+  no 「仅本主机」 badge (its section says it); a definition source shared
+  by every step is said once beside 「步骤」; the step inspector and a
+  phone's step card list no empty key.
+- 记忆: with one project chosen, a row says only its type and date.
+- 团队消息: the refresh button says 「刷新」.
+
+Nothing to do on a host. Accessible names of controls are unchanged, so
+scripts that find them by name keep working; ones that look for the
+removed words on screen (「工单队列」, the breadcrumb, 「进行中的工单」, the
+「只看我的：…」 banner) need the new ones. Rolling back to dev.31 brings
+the old words back; no stored data changes.
