@@ -4265,3 +4265,17 @@ last Settings page remembered by beta.1 is one dev.31 knows, or dev.31
 opens its first page. A per-remote identity file written by beta.1 names
 the new page in its header comment, which nothing reads; dev.31 writes its
 own header the next time it saves that rule.
+
+## v0.3.0, each Harness sets its own environment variables in Settings (polyforge#326, beta.1)
+
+设置 › Harness › Pi / Claude Code has a fifth tab, 环境变量: the variables every process of that harness the host starts carries, for the whole host.
+
+- **Claude Code**: the page edits the `env` block of Claude Code's own `~/.claude/settings.json`, one entry at a time. Every other key of the file and every other entry of `env` stays as it was, entries you wrote by hand included (they are listed and editable too). Claude Code applies the block itself, so a `claude` you run in a terminal gets the variables as well. A file that is not valid JSON, or whose `env` is not a map of strings, is reported and never rewritten.
+- **Pi**: Pi has no variables of its own in its configuration, so the host keeps them (`<state>/harness-env.json`) and adds them whenever it starts a Pi: a session, a step or a task. A `pi` you run in a terminal does not get them.
+- **When they apply**: to sessions and steps started after the change; a running session gets them when it is reopened.
+- **Who sees them**: every session and every step of that harness, a secret value included. The page shows values masked; 「显示」 reads one value at a time. A step agent cannot list or change them (the route needs the host login).
+- **Names you cannot set here**: `PATH`, `HOME`, `PWD`, `NODE_COMPILE_CACHE`, `CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`, `PF_*`, `POLYFORGE_*`; for Claude Code also the switches every Claude step carries and the sign-in variables (set those in 授权状态); for Pi also `PI_CODING_AGENT_SESSION_DIR`.
+- **项目内隔离 and 只读隔离 (Claude Code)**: they no longer refuse to start because `settings.json` holds entries other than the gateway's pair, as long as none of them signs in or points at other settings. Those sessions still carry only the gateway's pair, never your variables; the same holds for a restricted Pi.
+- The phone app and a phone browser only say to edit them on a computer.
+
+Rolling back to dev.31: the Claude Code entries stay in `settings.json` and keep working, since Claude Code reads them itself; dev.31's 项目内隔离 and 只读隔离 refuse to start again while there are entries besides the gateway's pair, with their usual message. dev.31 does not read `<state>/harness-env.json`, so Pi sessions, steps and tasks start without your Pi variables until you upgrade again; the file stays and is used again after the upgrade.
