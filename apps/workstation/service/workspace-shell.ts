@@ -38,6 +38,26 @@ const frameBytes = 8192;
 const python = '/usr/bin/python3';
 const bash = '/bin/bash';
 
+/**
+ * The terminal's rcfile, in place of ~/.bashrc (Bash runs with --rcfile; Debian's and Ubuntu's Bash read
+ * /etc/bash.bashrc before it). Its own defaults first — a coloured prompt with the git branch, dircolors' colours for ls
+ * and grep, history appended to ~/.bash_history — then the owner's ~/.bashrc, whose prompt and aliases win; last, PATH
+ * and the mise variables the service set go back to the service's values (the shims first, mise-shims.ts). A hook the
+ * owner's rc installs (mise activate's PROMPT_COMMAND) may still change PATH later; that is theirs.
+ */
+export const terminalRc = String.raw`__pf_service=$(declare -p PATH MISE_CONFIG_DIR MISE_DATA_DIR MISE_CACHE_DIR MISE_STATE_DIR MISE_TRUSTED_CONFIG_PATHS 2>/dev/null)
+__pf_branch() { local b; b=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null) && printf ' (%s)' "$b"; }
+PS1='\[\e[1;34m\]\w\[\e[0;33m\]$(__pf_branch)\[\e[0m\] \$ '
+command -v dircolors >/dev/null 2>&1 && eval "$(dircolors -b)"
+alias ls='ls --color=auto' grep='grep --color=auto'
+HISTFILE=~/.bash_history HISTCONTROL=ignoreboth HISTSIZE=10000 HISTFILESIZE=10000 PROMPT_COMMAND='history -a'
+shopt -s histappend
+[ -f ~/.bashrc ] && . ~/.bashrc
+eval "$__pf_service"
+unset __pf_service
+exec 3<&-
+`;
+
 // The Linux helper owns the PTY, terminal size, and child reaping. Its stdin
 // closes even if Node dies. Marking it as a subreaper gives it ownership of
 // orphaned foreground/background jobs, including jobs in another process group.
@@ -88,7 +108,7 @@ def shell_exit(pid):
             return 0
         time.sleep(0.01)
 
-def run(home, path):
+def run(home, path, rcfile):
     cols, rows = map(int, sys.argv[1:3])
     pid, master = pty.fork()
     if pid == 0:
@@ -101,15 +121,23 @@ def run(home, path):
             # directories and trusted workspace root, Node's compile cache for pf, and IS_SANDBOX (set on a host that runs as root, for Claude Code's bypass-permissions root
             # check) pass through from this helper's environment.
             env = {
-                'PATH': path, 'LANG': 'C.UTF-8',
-                'TERM': 'xterm-256color', 'HOME': home, 'SHELL': '/bin/bash',
-                'HISTFILE': '/dev/null', 'PS1': r'\w \$ ',
+                'PATH': path, 'LANG': 'C.UTF-8', 'TERM': 'xterm-256color', 'COLORTERM': 'truecolor',
+                'HOME': home, 'SHELL': '/bin/bash',
             }
             for key in ('XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET', 'IS_SANDBOX', 'MISE_CONFIG_DIR',
                         'MISE_DATA_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS', 'NODE_COMPILE_CACHE'):
                 if key in os.environ:
                     env[key] = os.environ[key]
-            os.execve('/bin/bash', ['bash', '--noprofile', '--norc', '-i'], env)
+            # The service's rcfile reaches Bash through a pipe on descriptor 3 (Bash reads it whole, then the rcfile
+            # closes it), so nothing is written to disk and the owner's ~/.bashrc stays theirs.
+            read_end, write_end = os.pipe()
+            write(write_end, rcfile.encode())
+            os.close(write_end)
+            os.dup2(read_end, 3)
+            if read_end != 3:
+                os.close(read_end)
+            os.set_inheritable(3, True)
+            os.execve('/bin/bash', ['bash', '--noprofile', '--rcfile', '/dev/fd/3', '-i'], env)
         finally:
             os._exit(126)
     os.close(3)
@@ -171,7 +199,7 @@ def run(home, path):
         os.close(master)
         reap_children()
 
-sys.exit(run(sys.argv[3], sys.argv[4]))
+sys.exit(run(sys.argv[3], sys.argv[4], sys.argv[5]))
 `;
 
 export function shellSize(body: Data) {
@@ -289,7 +317,7 @@ function deliver(sink: ShellSink, data: Buffer): boolean {
  * Bash has the workstation account's
  * OS permissions, including access outside the initial cwd, and the service's
  * own HOME (on the state volume in the image), so dotfiles, git and ssh
- * configuration persist across terminals; history is never written. PATH
+ * configuration persist across terminals, and so does history (~/.bash_history, terminalRc). PATH
  * starts with mise's shims (the owner's toolchains, mise-shims.ts), then
  * ~/.local/bin, where the workstation installs pi and claude. */
 export class WorkspaceShell {
@@ -437,7 +465,7 @@ export class WorkspaceShell {
       const mise = miseEnv(process.env, home, this.workspace);
       const path = shimmedPath(`${home}/.local/bin:/usr/local/bin:/usr/bin:/bin`, join(mise.MISE_DATA_DIR, 'shims'));
       // `pf` in the terminal starts from Node's compile cache, the one the station's step agents use (compile-cache.ts).
-      child = spawn(python, ['-I', '-c', helper, String(dimensions.cols), String(dimensions.rows), home, path], {
+      child = spawn(python, ['-I', '-c', helper, String(dimensions.cols), String(dimensions.rows), home, path, terminalRc], {
         cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...passed, ...mise, ...nodeCompileCacheEnv() }, stdio: ['pipe', 'pipe', 'ignore', cwd],
       }) as Shell['child']; // The extra cwd descriptor falls outside Node's three-stream overloads.
     } finally {
