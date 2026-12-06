@@ -35,6 +35,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- B4 (#307): a host's /preview/<port>/ page with the host page's login; not exported, MainActivity starts it. -->
+        <activity
+            android:name=".PreviewActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|navigation"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <service
             android:name=".KeepAliveService"
             android:exported="false"

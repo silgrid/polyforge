@@ -16,7 +16,7 @@ import type { App, BaseWindow, Dialog, IpcMain, IpcMainInvokeEvent, Net, Session
 import { INSTALL_KIT_SCRIPT } from '@polyforge/shared';
 import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
 import type {
-  ClientMigration, LocalEngineId, MigrationFailure, MigrationFailureCode, MigrationRelayResult, MigrationResult, SshTarget, WorkstationFailure,
+  ClientMigration, LocalEngineId, LocalSourceKind, MigrationFailure, MigrationFailureCode, MigrationRelayResult, MigrationResult, SshTarget, WorkstationFailure,
   WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
@@ -347,13 +347,15 @@ export class Migrations {
   }
 
   /**
-   * 「把导出工具装进这个容器」 for 本机 Docker 里的旧容器: this Mac's host's kit (the only target such a source has), unpacked
-   * to a plain tar, into a running container of `engine` (LocalMigration.installKit).
+   * The export tool for 本机 Docker 里的旧容器 or this Mac itself: this Mac's host's kit (the only target such a source
+   * has), unpacked to a plain tar, into a running container of `engine`, or with engine 'mac' and no container into this
+   * Mac's user's skills directories (LocalMigration.installKit).
    */
   async installKit(from: MigrationSender, input: unknown): Promise<MigrationResult<{ installed: string[] }>> {
     if (!from.shown || !isRecord(input)) return refuse();
     const { engine, container } = input;
-    if (!ENGINE_IDS.includes(engine as LocalEngineId) || typeof container !== 'string' || !CONTAINER_ID.test(container)) return refuse();
+    if (engine === 'mac' ? container !== undefined
+      : !ENGINE_IDS.includes(engine as LocalEngineId) || typeof container !== 'string' || !CONTAINER_ID.test(container)) return refuse();
     const local = this.localOrFailure();
     if (!(local instanceof LocalMigration)) return local;
     const host = this.target('local');
@@ -362,7 +364,7 @@ export class Migrations {
     if (!kit.ok) return kit;
     let tar: Buffer;
     try { tar = gunzipSync(kit.bytes); } catch { return failure('kit-corrupt'); }
-    return local.installKit(engine as LocalEngineId, container, tar, INSTALL_KIT_SCRIPT);
+    return local.installKit(engine as LocalSourceKind, container as string | undefined, tar, INSTALL_KIT_SCRIPT);
   }
 
   private localOrFailure(): LocalMigration | MigrationFailure {
@@ -474,7 +476,7 @@ export function registerMigration(reg: MigrationRegistration): Migrations {
     const docker = join(dirname(dirname(bundledEngine(reg.userData))), 'Resources', 'bin', 'docker');
     const local = core.local = new LocalMigration({
       docker, sockets: ENGINE_SOCKETS(reg.home), kiri: ['--context', 'kiri'], kiriSocket: join(reg.home, '.kiri/run/docker.sock'),
-      kiriContainer: KIRI_CONTAINER, jobs: core.localJobs(), localRunning: running,
+      kiriContainer: KIRI_CONTAINER, jobs: core.localJobs(), localRunning: running, home: reg.home,
     });
     // Each time this Mac's host is up again (the app's start included), its unfinished mac-local jobs go on.
     let resumed = false;

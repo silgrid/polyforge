@@ -6,10 +6,10 @@
 # (「数据迁移」's /api/migrations with the page's own client); this machine's sshd and docker as the old machine the
 # v0.3 host pulls the package from; the import/export skills' scripts. Models are a local stand-in (models.mjs) and
 # step agents the fake harness (G test/fakepi): nothing leaves the machine. Phases (all by default, or --only a,b):
-#   kit       a v0.3 host's 「数据迁移」 ① 「下载」 (the kit the v0.2 user uploads)
+#   kit       a v0.3 host's 「数据迁移」 「下载导出工具，手动装」 (the kit the v0.2 user uploads, GET /api/migrations/kit)
 #   local     v0.2.4 with its built-in AIHub: seed, upload the kit through Pi Web's file browser, export (probe → build),
 #             download the package through Pi Web (checked against its .sha256); then a v0.3 host's 「数据迁移」 pulls
-#             the package over SSH from the running v0.2.4 container and imports it (②③④)
+#             the package over SSH from the running v0.2.4 container and imports it (①②③)
 #   external  the same against a team AIHub (a v0.3 AIHub the workstation reaches as hub.mige.test)
 #   v03       v0.3 → v0.3: 「⋯ → 导出」 on one host, 「数据迁移」 (the path typed by hand) on another
 # Docker resources are named ${MIGE_PREFIX}* (default pf-migrate-e2e-) and removed on exit unless --keep; v0.3 hosts
@@ -133,14 +133,14 @@ check 'Bundle: station/pi-extensions/workflow-author/index.ts is in the release'
 check 'Bundle: workflows/_authoring/SKILL.md is in the release' test -f "$release/workflows/_authoring/SKILL.md"
 
 printf '127.0.0.1 localhost models.mige.test hub.mige.test\n::1 localhost\n' > "$work/hosts"
-# Inside a phase's namespace: Docker's own mounts of a container this script may run in go (the v0.3 host then runs as a
+# Inside a phase's namespace: the engine's own /etc mounts of a container this script may run in go (Docker's or Kiri's) (the v0.3 host then runs as a
 # process on the machine, never naming that container), /etc/hosts and /etc/passwd are this run's, loopback is up.
 # The Bundle's bin/pf is a node script for the workstation image: its shebang names the image's private Node
 # (bundle/package.mjs PF_SHEBANG, #!/opt/polyforge/node/bin/node). Where this machine has none, /opt in the namespace
 # becomes a tmpfs ($3, an empty directory) holding the machine's own /opt entries, bound back, and polyforge/node/bin/node,
 # a link to the node this runs on; the machine's /opt is never written.
 # shellcheck disable=SC2016
-ns_setup='for m in $(awk '"'"'$4 ~ /\/containers\/[0-9a-f]{64}\// {print $5}'"'"' /proc/self/mountinfo); do umount "$m" || exit 1; done
+ns_setup='for m in $(awk '"'"'$5 ~ /^\/etc\/(hostname|hosts|resolv\.conf)$/ && $4 ~ /\/(containers|kiri)\/[0-9a-f]{64}\// {print $5}'"'"' /proc/self/mountinfo); do umount "$m" || exit 1; done
 mount --bind "$1" /etc/hosts && mount --bind "$2" /etc/passwd && ip link set lo up || exit 1
 if [ ! -e /opt/polyforge/node/bin/node ]; then
   [ ! -e /opt/polyforge ] || { echo "mige: /opt/polyforge on this machine has no node/bin/node" >&2; exit 1; }

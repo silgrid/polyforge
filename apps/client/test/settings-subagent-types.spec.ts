@@ -2,13 +2,14 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// 设置 → 子代理 → 自定义类型 (SA3; its own section since dev.30, S8) against a scripted /api/settings/subagents(/types) in the shapes of the
+// 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a section of each Harness's 子代理 tab since polyforge#314,
+// listing the types that harness can use) against a scripted /api/settings/subagents(/types) in the shapes of the
 // host's subagent-types.ts (its own test, service/test/subagent-types.test.ts, runs them against real files).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const detail = (page: Page) => settings(page).getByRole('region', { name: '子代理设置', exact: true });
-const section = (page: Page) => detail(page).getByRole('region', { name: 'Pi', exact: true });
-const typesSection = (page: Page) => detail(page).getByRole('region', { name: '自定义类型', exact: true });
+const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
+const section = (page: Page) => detail(page).getByRole('region', { name: '子代理', exact: true });
+const typesSection = (page: Page) => detail(page).getByRole('region', { name: '可用类型', exact: true });
 const types = (page: Page) => typesSection(page).getByTestId('subagent-types');
 const editor = (page: Page) => page.getByRole('dialog', { name: /自定义类型|编辑类型/ });
 
@@ -39,14 +40,17 @@ function itemOf(type: Record<string, any>): Item {
   return { file: `${dir}/${type.name}.md`, name: type.name, valid: true, errors: [], fields: type, harnesses };
 }
 
-async function openHarness(page: Page) {
+/** Harness › `harness` › 子代理. */
+async function openHarness(page: Page, harness: 'Pi' | 'Claude Code' = 'Pi') {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '子代理', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: harness, exact: true }).click();
+  await detail(page).getByRole('tab', { name: '子代理', exact: true }).click();
 }
 
 test.beforeEach(async ({ request }) => {
@@ -78,9 +82,9 @@ test('custom types: list with where the files live, invalid files with their err
   });
   await openHarness(page);
   await expect(types(page)).toBeVisible();
-  // The types are a section of the page, after the two Harness: both share them.
-  await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['Pi', '自定义类型']);
-  await expect(types(page)).toContainText('两个 Harness 共用；对之后启动的子代理生效。');
+  // The types Pi can use are a section of its 子代理 tab, after its settings; a custom type is one file both share.
+  await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理', '可用类型']);
+  await expect(types(page)).toContainText('自定义类型两个 Harness 共用同一份文件；对之后启动的子代理生效。');
   // Where the files live folds into 「了解更多」.
   await expect(types(page).getByTestId('subagent-types-dir')).toBeHidden();
   await types(page).getByText('了解更多', { exact: true }).click();
@@ -224,4 +228,27 @@ test('a host from before SA3 sends no types: the 子代理 section shows without
   await openHarness(page);
   await expect(section(page).getByRole('combobox', { name: '子代理模型', exact: true })).toBeVisible();
   await expect(typesSection(page)).toHaveCount(0);
+});
+
+test('each Harness lists the types it can use: Pi its built-in ones and those with Pi tools, Claude Code those with Claude tools; a broken file shows on both; a new type starts with that Harness\'s tools', async ({ page }) => {
+  const items: Item[] = [
+    itemOf({ name: 'pi-only', description: 'Pi only', prompt: 'x', model: 'inherit', piTools: ['read'] }),
+    itemOf({ name: 'both', description: 'Both', prompt: 'x', model: 'inherit', piTools: ['read'], claudeTools: ['Read'] }),
+    itemOf({ name: 'claude-only', description: 'Claude only', prompt: 'x', model: 'inherit', claudeTools: ['Read'] }),
+    { file: `${dir}/broken.md`, name: 'broken', valid: false, errors: ['description 不能为空。'], fields: { name: 'broken' } },
+  ];
+  await page.route('**/api/settings/subagents', route => route.fulfill({ json: snapshot(items) }));
+  const listed = () => types(page).locator('.pf-subagent-type').evaluateAll(cards =>
+    cards.map(card => card.querySelector('.pf-subagent-type-name')?.textContent));
+  await openHarness(page);
+  await expect.poll(listed).toEqual(['general-purpose', 'explore', 'pi-only', 'both', 'broken']);
+  await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+  await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(listed).toEqual(['both', 'claude-only', 'broken']);
+  await types(page).getByRole('button', { name: '新建类型', exact: true }).click();
+  await expect(editor(page).getByLabel('给 Claude Code 用')).toBeChecked();
+  await expect(editor(page).getByLabel('给 Pi 用')).not.toBeChecked();
+  await expect(editor(page).getByLabel('Claude Code 工具')).toHaveValue('Read, Grep, Glob');
+  await editor(page).getByRole('button', { name: '取消', exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
 });

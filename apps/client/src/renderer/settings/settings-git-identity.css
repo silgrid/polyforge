@@ -1,4 +1,4 @@
-/* 设置 › 主机 › Git 身份 (SettingsGitIdentity.tsx). */
+/* 设置 › 主机 › Git 与 GitHub › 提交身份 (SettingsGitIdentity.tsx). */
 .pf-git-identity-rules, .pf-git-identity-manual { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .pf-git-identity-remove { display: flex; justify-content: flex-end; margin-top: 8px; }
 .pf-git-identity-manual .pf-settings-row-control { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; overflow-wrap: anywhere; min-width: 0; }

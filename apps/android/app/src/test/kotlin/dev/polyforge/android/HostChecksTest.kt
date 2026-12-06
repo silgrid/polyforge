@@ -89,11 +89,10 @@ class HostChecksTest {
         assertTrue("immediate failures: a handful of attempts, not a busy loop", fast.calls[lan.id]!! in 4..8)
     }
 
-    /** An answer settles at once: online, a refusal (D2 wording), a reconnecting host, TLS, not Polyforge. */
+    /** An answer settles at once: online, a refusal (D2 wording), TLS, not Polyforge (a reconnecting host: below). */
     @Test(timeout = 10_000) fun anAnswerSettlesAtOnce() = runTest {
         for ((f, want) in listOf(
             HostApi.Failure.Refused("对外访问只放行此主机登录的 Tailscale 账号。") to "被拒绝 · D2：对外访问只放行此主机登录的 Tailscale 账号。",
-            HostApi.Failure.Reconnecting(5, "") to "离线 · 主机正在重新连接，稍后自动恢复",
             HostApi.Failure.Tls("https://pf.tail1.ts.net") to "离线 · 主机的 HTTPS 证书无法验证，已拒绝连接。",
             HostApi.Failure.NotPolyforge(404) to "离线 · 这个地址不是 Polyforge 主机（HTTP 404）。",
         )) {
@@ -107,6 +106,38 @@ class HostChecksTest {
         up.checks.check(ts)
         advanceUntilIdle()
         assertEquals(listOf("检查中…", "在线"), up.lines(ts.id))
+    }
+
+    /**
+     * B15 (#307): a host answering 503 remote-reconnecting says 「稍后自动恢复」, so the row looks again after its
+     * Retry-After (1–10 s) until it answers otherwise, and settles on that answer.
+     */
+    @Test(timeout = 10_000) fun aReconnectingHostIsLookedAtAgainUntilItIsBack() = runTest {
+        val rig = Rig(this, { _, n -> if (n <= 2) err(HostApi.Failure.Reconnecting(3, "主机正在重新连接 Tailscale，请稍后重试。")) else ok })
+        rig.checks.check(ts)
+        advanceTimeBy(1)
+        assertEquals(listOf("检查中…", "离线 · 主机正在重新连接，稍后自动恢复"), rig.lines(ts.id))
+        advanceUntilIdle()
+        assertEquals(listOf("检查中…", "离线 · 主机正在重新连接，稍后自动恢复", "在线"), rig.lines(ts.id))
+        assertEquals(3, rig.calls[ts.id])
+        assertEquals("waited the host's Retry-After twice", 6_000L, testScheduler.currentTime)
+        val bounds = Rig(this, { _, n -> err(HostApi.Failure.Reconnecting(if (n == 1) 0 else 600, "")) })
+        bounds.checks.check(lan)
+        advanceTimeBy(1_001)
+        assertEquals("Retry-After 0 waits 1 s", 2, bounds.calls[lan.id])
+        advanceTimeBy(10_000)
+        assertEquals("Retry-After 600 waits 10 s", 3, bounds.calls[lan.id])
+    }
+
+    /** A host still reconnecting after `reconnectWindowMs`: the row says so and how to look again, no more probes. */
+    @Test(timeout = 10_000) fun aHostStillReconnectingAfterTheWindowSaysHowToLookAgain() = runTest {
+        val rig = Rig(this, { _, _ -> err(HostApi.Failure.Reconnecting(5, "")) })
+        rig.checks.check(ts)
+        advanceUntilIdle()
+        assertEquals(listOf("检查中…", "离线 · 主机正在重新连接，稍后自动恢复", "离线 · 主机仍在重新连接。稍后可在「⋯ › 刷新状态」再查看"),
+            rig.lines(ts.id))
+        assertTrue("bounded: ${testScheduler.currentTime}", testScheduler.currentTime <= rig.checks.cfg.reconnectWindowMs)
+        assertTrue(rig.calls[ts.id]!! in 10..13)
     }
 
     /** The embedded node does not carry the host now (closed, logging in): its state, no probe; mid-look it ends the look. */

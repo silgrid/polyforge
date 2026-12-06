@@ -92,7 +92,7 @@ test('a refusal reads as the design\'s sentence for its code, else the host\'s o
   assert.equal(failureText(failure(404, 'docker-absent'), at), copy.source.dockerAbsent);
   assert.equal(failureText(failure(409, 'container-stopped'), at), copy.source.containerStopped);
   assert.equal(failureText(failure(422, 'not-package'), at), copy.source.notPackage);
-  assert.equal(failureText(failure(404, 'kit-missing'), at), copy.export.missing);
+  assert.equal(failureText(failure(404, 'kit-missing'), at), copy.kit.missing);
   assert.equal(failureText(failure(409, 'busy'), at), copy.transfer.busy);
   assert.equal(failureText(failure(507, 'no-space', { needed: 2_576_980_378, free: 1_181_116_006 }), at),
     copy.target.noSpace('2.4 GB', '1.1 GB'));
@@ -104,19 +104,21 @@ test('a refusal reads as the design\'s sentence for its code, else the host\'s o
   assert.equal(failureText(new Error('boom'), at), 'boom');
 });
 
-test('「把导出工具装进这个容器」 refused: a host without the route (dev.29) says so; a stopped container; the script\'s failure points to the download', () => {
+test('the export tool refused: a host without the route (dev.29) or without the machine\'s own directories (dev.31) says its version cannot; a stopped container; the script\'s own reason', () => {
   const at = { name: 'gpu-01', address: '10.0.0.5', port: 22 };
   // dev.29's station answers a path it does not know with a bare 404: every refusal of the route itself names its code.
   assert.equal(kitFailureText(new MigrationError(404, 'Not found.', undefined, { error: 'Not found.' }), at), copy.kit.unsupported('gpu-01'));
-  assert.equal(copy.kit.unsupported('gpu-01'), '目标主机 gpu-01 的版本还不支持直接装进容器，请用 ① 的「下载导出工具」。');
+  assert.equal(copy.kit.unsupported('gpu-01'), '目标主机 gpu-01 的版本还不能直接装进去。');
+  // dev.30–dev.31 take a container only: their 400 for the machine itself (polyforge#319 a); a container's 400 is the host's words.
+  assert.equal(kitFailureText(new MigrationError(400, '缺少字段：container', 'invalid'), at, true), copy.kit.unsupported('gpu-01'));
+  assert.equal(kitFailureText(new MigrationError(400, '容器无效。', 'invalid'), at), '容器无效。');
   assert.equal(kitFailureText(new MigrationError(404, '主机上没有这个迁移任务。', 'not-found'), at), '主机上没有这个迁移任务。');
-  assert.equal(kitFailureText(new MigrationError(404, 'x', 'kit-missing'), at), copy.export.missing);
+  assert.equal(kitFailureText(new MigrationError(404, 'x', 'kit-missing'), at), copy.kit.missing);
   assert.equal(kitFailureText(new MigrationError(409, 'x', 'container-stopped'), at), copy.kit.stopped);
-  assert.equal(kitFailureText(new MigrationError(502, '装不进这个容器：tar: not found', 'install-failed'), at),
-    '装不进这个容器：tar: not found。可以改用 ① 的「下载导出工具」。');
+  assert.equal(kitFailureText(new MigrationError(502, '装不进这个容器：tar: not found', 'install-failed'), at), '装不进这个容器：tar: not found');
   // The Mac app's own failures, through bridgeError.
   assert.equal(kitFailureText(bridgeError({ ok: false, code: 'install-failed', detail: 'mkdir: Permission denied' }, 'gpu-01'), at),
-    '装不进这个容器：mkdir: Permission denied。可以改用 ① 的「下载导出工具」。');
+    '装不进这个容器：mkdir: Permission denied');
   assert.equal(kitFailureText(bridgeError({ ok: false, code: 'container-stopped' }, 'gpu-01'), at), copy.kit.stopped);
   assert.equal(kitFailureText(new MigrationError(502, 'x', 'unreachable'), at), copy.source.unreachable('10.0.0.5', 22));
 });
@@ -166,7 +168,7 @@ test('the Mac app\'s answers read as the host\'s refusals or in the page\'s word
   assert.equal(bridgeError({ ok: false, code: 'docker-failed', detail: 'Cannot connect to the Docker daemon' }, 'gpu-01').message,
     copy.failure.docker('Cannot connect to the Docker daemon'));
   const hostError = bridgeError({ ok: false, code: 'host-error', status: 404, body: { ok: false, error: 'no kit', code: 'kit-missing' } }, 'gpu-01');
-  assert.equal(failureText(hostError, { name: 'gpu-01' }), copy.export.missing);
+  assert.equal(failureText(hostError, { name: 'gpu-01' }), copy.kit.missing);
   // A write from a page that is not the shown one is refused by rejecting: it reads as that.
   assert.deepEqual(await settleBridge(() => Promise.reject(new Error('REFUSED'))), { ok: false, code: 'refused' });
   assert.equal(bridgeError({ ok: false, code: 'refused' }, 'gpu-01').message, copy.failure.refused);
