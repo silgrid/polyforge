@@ -55,6 +55,20 @@ test('external: the preview lists this user\'s paused or blocked work items stil
   assert.equal(s.calls().filter(c => c.argv[0] === 'aihub').length, 0, 'no database, no G3');
 });
 
+test('external (polyforge#305 B8): the team AIHub is read page by page — a held work item past the first page (AIHub\'s default 500 rows) is still found', { timeout: 60_000 }, t => {
+  const s = scene(t, pkg);
+  s.setPf(p => {
+    Object.assign(p, team()(s.ws));
+    // 550 paused work items of other users ahead of this user's one: its row is on the second page
+    for (let i = 0; i < 550; i++) p.workItems.push(wi(`wi_f${String(i).padStart(11, '0')}`, `teamproj#${100 + i}`, 'paused', 'usr_other', null));
+    p.workItems.push(wi('wi_zzzzzzzzzzzz', 'teamproj#900', 'paused', 'usr_me', 'fp9'));
+  });
+  const { code, out } = run(s, 'inspect');
+  assert.equal(code, 0, JSON.stringify(out));
+  assert.ok(out.resume.some(r => r.slug === 'teamproj#900'), `the work item on the second page is missing: ${JSON.stringify(out.resume.map(r => r.slug))}`);
+  assert.deepEqual(out.resume.map(r => r.slug).sort(), ['teamproj#10', 'teamproj#7', 'teamproj#900']);
+});
+
 test('external: apply writes files and sessions only, and RESUME.md carries end-session + submit for each candidate', async t => {
   const s = externalScene(t);
   const host = await fakeHost(t, s);

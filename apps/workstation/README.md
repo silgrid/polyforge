@@ -117,6 +117,7 @@ docker update --cpus 4 --memory 8g --memory-swap 8g "$station"
 - 非正常停止后的检查：内置 AIHub 被 kill -9、崩溃或主机断电后，下次启动前启动器先跑 `pf aihub check`（SQLite 的 quick_check，最多 10 分钟）。查出损坏就保持停止（`aihub-integrity-failed`），设置页直接给「从快照恢复…」（没有快照时给「删除数据…」）；不自动恢复，也没有「仍然启动」。超过 10 分钟照常启动并给一行提示。正常停止的启动不检查。
 - 密钥被拒时自动重发：每次启动后和运行中每 10 分钟，启动器经主机的 pf 套接字以 `default` Cell 查一次身份；内置 AIHub 拒绝这把 key（401）时，停下它、用同一管理员重发同名 key 并重新绑定。一天最多 3 次、两次至少隔 10 分钟；仍被拒就显示「故障」（`aihub-key-rejected`），停止再启动会重新计数。key 只在 `cli.toml` 和临时的 `.issue/key`（0600），不进日志。
 - 换了 key 而主机上还有停着的 job（等答复、暂停）时（dev.31）：重发或删除数据之后，内置 AIHub 已经拒绝旧 key，主机在几秒内改用新 key，不再等这些 job 结束。重发时库没变，job 照常继续，等答复的照样可以答复。删除数据之后，这些 job 的工单在新库里不存在：主机把它们从 job 列表里去掉（本地 job 释放；胶囊改名为 `<胶囊>.quarantined.<时间>` 留在原处，内容不删；不向 AIHub 发任何请求，也不重试），主机日志写一行 `has no work item <工单>`，该工单的事件日志记一条 `work_item_gone`。
+- 不换 key、AIHub 却没有了某个 job 的工单时（beta.1，polyforge#305）：例如内置 AIHub 恢复到较早的备份（备份之后建的工单不在了），或这把 key 已经读不到那个项目。主机照上面的方式释放这个 job：从 job 列表去掉、胶囊改名隔离、日志写 `has no work item <工单>`、事件日志记 `work_item_gone`（`pf watch <wi_…> --once` 看得到），它占的并发名额随即空出。发现的时机：下次主机启动时；暂停中的 job，以及收尾被 AIHub 拒绝而停住的 job，30 秒内的会话校验就会发现。以前这种 job 会一直停在 end_pending，占着名额，`pf cancel` 回 409，每次重启都再停一次。
 
 备份（其余数据见下文「重装、停机与故障」）：
 
@@ -389,9 +390,9 @@ v0.2.4 工作站（内置 AIHub 或团队 AIHub 两种模式都支持）、裸�
 
 数据包只带必须迁移的（格式 `pf-v02-export/2`，beta.1 起；旧版导出工具写的 `pf-v02-export/1` 照样能导入，它的仓库带整份历史）：
 
-- **仓库**只记远端地址、分支和提交号，加上远端没有的提交和打在它们上面的 tag（bundle，连同它依赖的前置提交号；没有远端的仓库仍带整份历史）。stash 不带，AI 会按仓库报出条数。「远端有没有」按旧环境记下的远端分支判断，导出不联网，导出前先在各仓库 `git fetch` 一次。`capsules/`、`scratch/` 下的仓库只带未推送的提交，不带改动和未跟踪文件；同一个仓库挂多个 worktree 时只带一份。导入时缺的 `.repo/<名>` 从记下的远端克隆，其余远端也加上并取一次，再套上 bundle、恢复各分支和 HEAD，克隆用新主机的 git 凭据；远端在导出后前进、和旧主机分叉的分支，克隆保留远端的版本，旧主机的版本放在 `refs/heads/v02/<原路径>/<分支>`。`capsules/`、`scratch/` 下仓库的提交取到它所属 `.repo/<名>` 的 `refs/heads/v02/<原路径>/*`，不重建 worktree。仓库没导入成功不算导入失败：导入结果和 `RESUME.md` 逐个列出原因和未推送提交的 bundle 在哪；网络、凭据、远端不可达的，修好后让 AI 再运行一次导入，只重试这些；缺依赖提交的重试没用，照 `RESUME.md` 手工从 bundle 取回。
+- **仓库**只记远端地址、分支和提交号，加上远端没有的提交和打在它们上面的 tag（bundle，连同它依赖的前置提交号；没有远端的仓库仍带整份历史）。stash 不带，AI 会按仓库报出条数。「远端有没有」按旧环境记下的远端分支判断，导出不联网，导出前先在各仓库 `git fetch` 一次。`capsules/`、`scratch/` 下的仓库只带未推送的提交，不带改动和未跟踪文件；同一个仓库挂多个 worktree 时只带一份。导入时缺的 `.repo/<名>` 从记下的远端克隆，其余远端也加上并取一次，再套上 bundle、恢复各分支和 HEAD，克隆用新主机的 git 凭据；远端在导出后前进、和旧主机分叉的分支，克隆保留远端的版本，旧主机的版本放在 `refs/heads/v02/<原路径>/<分支>`；远端前进了而旧主机没有新提交的分支，停在远端更新的提交上，导入结果写明两边的提交号。`capsules/`、`scratch/` 下仓库的提交取到它所属 `.repo/<名>` 的 `refs/heads/v02/<原路径>/*`，不重建 worktree。「原路径」里以 `.` 开头的段改成 `_`：`.repo/app` 的 `main` 是 `refs/heads/v02/_repo/app/main`。指向不在任何分支上的提交的 tag 无法离线判断是否已推送，一律随包带上，AI 会报出条数和大小。仓库没导入成功不算导入失败：导入结果和 `RESUME.md` 逐个列出原因和未推送提交的 bundle 在哪；网络、凭据、远端不可达的，修好后让 AI 再运行一次导入，只重试这些；缺依赖提交的重试没用，照 `RESUME.md` 手工从 bundle 取回。
 - **scratch** 每项可选全带、只带文档（md、html、svg、图片、pdf、txt、csv、json、yaml、toml、drawio）或不带，`raw/` 下的批次建议只带文档。能重建的一律不带，选「全部带」也一样：依赖（`node_modules`、`.venv`）、构建产物（`dist`、`build`、`target`、`.next`、`go-build`）、缓存（`.cache`、`__pycache__`、`.gradle`、`ms-playwright`）、镜像和归档、测试临时目录、日志（`*.log`，`logs/` 里除报告类文档 md、html、图片、pdf 之外的文件）、scratch 里的仓库目录、仓库 `.polyforge/capsule-gc.conf` 声明的 `rebuild_dir`；AI 会报出按原因排除了多少。
-- **环境快照**：旧主机实际装了什么（mise 管的工具版本，node、go、python、rust、java 和 Harness 的版本，系统软件包，镜像的 ID、标签和 digest），只读命令取得，进包后导入到 `v02-import/<8 位>/environment-snapshot.json`。
+- **环境快照**：旧主机实际装了什么（mise 管的工具版本，node、go、python、rust、java 和 Harness 的版本，系统软件包，镜像的标签、ID 和 digest），只读命令取得，进包后导入到 `v02-import/<8 位>/environment-snapshot.json`。导入的最后一步是「⋯ → 重建环境」（见上文「重建环境」）：环境按仓库的声明重建，页面在各项旁边显示快照里旧主机的版本，只作对照。
 - **凭据**只带名字和用途：仓库 `.polyforge/environment.json` 声明的，加上旧机器上找到的凭据文件种类。`RESUME.md` 末尾列出要在新主机重新登录的。
 - 打包前 AI 先用 `build --dry-run` 报预计大小（未压缩，和按抽样估的压缩后大小），用户同意才打包。
 
