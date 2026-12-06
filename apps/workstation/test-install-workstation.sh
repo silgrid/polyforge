@@ -355,6 +355,36 @@ real_scenario() {
   if [[ -e $three ]] || ! nothing_of "${lnx}pf-station-$(printf '%s' "$three/data" | sha256sum | cut -c1-24)"; then
     real_fail 'S8 a stopped host'"'"'s refused port changed something'
   fi
+  # S9 (--real only) a new host whose front cannot start: its port is taken after the check, by a listener in the
+  # network namespace this server's Docker publishes in (the installer's own, under unshare -n, shows nothing). The new
+  # host is removed (no container of it), both directories and no configuration stay; with the port free again the
+  # same command installs it.
+  local nine=$dir/nine nine_port=$((port + 4)) nine_project holder
+  if [[ $mode == download && $(readlink /proc/1/ns/net) != "$(readlink /proc/self/ns/net)" ]]; then
+    nine_project=${lnx}pf-station-$(printf '%s' "$nine/data" | sha256sum | cut -c1-24)
+    # shellcheck disable=SC2016 # JavaScript
+    nsenter --net=/proc/1/ns/net node -e 'require("net").createServer().listen(+process.argv[1], "127.0.0.1")' "$nine_port" &
+    holder=$!
+    for _ in $(seq 50); do
+      [[ -n $(nsenter --net=/proc/1/ns/net ss -tln "sport = :$nine_port" | tail -n +2) ]] && break
+      sleep 0.1
+    done
+    run_real 1 2 --scheme https --host localhost --port "$nine_port" --bind 127.0.0.1 --data-dir "$nine/data" --workspace-dir "$nine/ws"
+    kill "$holder"
+    wait "$holder" 2> /dev/null || true
+    has 'The new host did not start (front-start-failed); removing its containers...'
+    has 'the new host was removed (nothing of it runs) and both directories were retained'
+    [[ -z $(docker ps -aq --filter "label=com.docker.compose.project=$nine_project") ]] || real_fail 'S9 a container of the new host is left'
+    [[ -d $nine/data/station && -d $nine/ws ]] || real_fail 'S9 the directories are gone'
+    for n in compose.linux.yaml Caddyfile.linux install.override.yaml origin host-image.json new-host; do
+      [[ ! -e $nine/data/.pf-station/$n ]] || real_fail "S9 $n is left"
+    done
+    run_real 0 2 --scheme https --host localhost --port "$nine_port" --bind 127.0.0.1 --data-dir "$nine/data" --workspace-dir "$nine/ws"
+    project=$nine_project
+    [[ $(docker port "$(service caddy)" 443/tcp) == "127.0.0.1:$nine_port" && ! -e $nine/data/.pf-station/new-host ]] ||
+      real_fail 'S9 the rerun installs the host'
+    printf 'PASS: real Docker: a new host whose front cannot start is removed, the rerun installs it\n'
+  fi
   printf 'PASS: real Docker %s (%s): download/offline package, zstd load, IDs in the override, rerun, --upgrade, offline revert and exit 10, two images kept, IPv6 host, HTTP moved to HTTPS, two hosts on one server and a taken port refused\n' \
     "$(docker version --format '{{.Server.Version}}')" "$mode"
 }
@@ -2316,7 +2346,7 @@ assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
 refute_line 'Operation not permitted' "$work/output"
 # The kernel ships neither (nor has /lib/modules for it): no modprobe, a line, the install goes on.
 km absent absent absent
-rm -r "$MOCK_KMOD/lib"
+rm -r "${MOCK_KMOD:?}/lib"
 PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
 [[ ! -e $MOCK_STATE.modprobe && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'an absent module reached modprobe or modules-load.d'
 assert_line '这台服务器的内核没有模块 nft_masq nft_nat：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。' "$work/output"
@@ -2332,6 +2362,7 @@ printf 'PASS: container engine kernel modules: loaded or built in left alone, sh
 # drops them.
 px_data=$work/px-data px_ws=$work/px-ws
 px_run=(--scheme http --host localhost --port 3091 --data-dir "$px_data" --workspace-dir "$px_ws" --offline)
+# shellcheck disable=SC2016 # a literal dollar sign in the password
 px_secret='pa$s'\''w0rd'
 HTTPS_PROXY="http://user:$px_secret@proxy.example:3128" no_proxy='localhost,127.0.0.1,.corp.example' run_ok "${px_run[@]}"
 px_override=$px_data/.pf-station/install.override.yaml
