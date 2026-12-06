@@ -131,6 +131,20 @@ object Origins {
     }
 
     /**
+     * B4 (#307): a preview of the active host (dev.31 PREVIEW, station preview.ts), which the app opens in its own preview
+     * screen with the host's login (PreviewActivity) instead of a Custom Tab: that origin's /preview/<port>/ pages, http(s),
+     * no user info, no encoded separator (the Mac app's isPreviewPage, client/src/main/workstation-url.ts).
+     */
+    fun isPreviewPage(activeOrigin: String?, url: String): Boolean {
+        if (activeOrigin == null) return false
+        val u = try { URI(url) } catch (_: Exception) { return false }
+        if (u.rawUserInfo != null || origin(url) != activeOrigin) return false
+        val path = u.rawPath ?: return false
+        val port = Regex("^/preview/([1-9][0-9]{0,4})/").find(path)?.groupValues?.get(1)?.toInt() ?: return false
+        return port <= 65_535 && !Regex("%(2f|5c)", RegexOption.IGNORE_CASE).containsMatchIn(path)
+    }
+
+    /**
      * M-BRIDGE: a route of the active host a file may be saved from: its own origin, a path under /api/ without dot
      * segments or encoded separators, no user info. Anything else (another host, the page itself) is refused.
      */
