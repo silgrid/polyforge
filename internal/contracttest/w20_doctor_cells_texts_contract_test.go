@@ -1,6 +1,6 @@
 package test
 
-// carries: skills/polyforge/verbs/doctor.md, docs/reference/commands.md, docs/install.md, docs/quickstart-macos.md, docs/user-guide.md, docs/concepts.md, docs/reference/config.md, skills/polyforge/verbs/init.md, packages/pf-cli/src/verbs/config/config.ts, packages/pf-cli/src/verbs/doctor/ladder.ts
+// carries: skills/polyforge/verbs/doctor.md, docs/reference/commands.md, docs/install.md, docs/user-guide.md, docs/concepts.md, docs/reference/config.md, skills/polyforge/verbs/init.md, packages/pf-cli/src/verbs/config/config.ts, packages/pf-cli/src/verbs/doctor/ladder.ts
 
 // w20_doctor_cells_texts_contract_test.go (polyforge#20, AC7): the
 // shipped texts state the per-Cell doctor and the machine-wide ensure
@@ -73,15 +73,10 @@ func TestW20DoctorCellsTextsContract(t *testing.T) {
 		},
 		{
 			// dev.29 (polyforge#286): no host-installed pf — the install page
-			// and the macOS page no longer teach a daemon start at all
+			// no longer teaches a daemon start at all
 			"docs/install.md",
 			[]string{"Since 0.3.0-dev.29 there is no host-installed `pf` any more"},
 			[]string{"the daemon refuses to start", "does not start the daemon until at least one Cell"},
-		},
-		{
-			"docs/quickstart-macos.md",
-			[]string{"removed the native macOS `pf`"},
-			[]string{"the daemon refuses", "does not start the daemon until at least one Cell"},
 		},
 		{
 			// dev.29 (polyforge#286): no `pf daemon` — the station runs and

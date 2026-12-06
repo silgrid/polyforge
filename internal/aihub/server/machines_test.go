@@ -341,43 +341,48 @@ func TestHeartbeatRefreshMatrix(t *testing.T) {
 	}
 }
 
-// TestHeartbeatUnsignedTransition pins R6/guard: the operator's unsigned
-// beat is accepted and only liveness moves; the identity fields a v2.20.6
-// daemon restates are ignored. registerSigned leaves runtime_version empty
-// and the gate refuses that (fail-closed), so the row is
-// seeded with the pre-signing version the daemon would have stored.
-func TestHeartbeatUnsignedTransition(t *testing.T) {
+// TestHeartbeatUnsignedRefusedOverHTTP pins polyforge#300 (#11 AC3) over
+// HTTP: the operator's own unsigned beat is 401 AUTH-401 and writes
+// nothing, whatever version it claims or the row stores — there is no
+// version-gated unsigned transition. A signed beat is unchanged.
+func TestHeartbeatUnsignedRefusedOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
-	e.registerSigned(t, e.key, "m-trans", pub, priv)
-	if _, err := e.db.Exec(`UPDATE machines SET runtime_version='v2.20.6' WHERE id='m-trans'`); err != nil {
-		t.Fatalf("seed stored version: %v", err)
-	}
-	pubOther, _ := machineKey(t)
-
-	code, body := e.doSigned(t, "POST", hbPath, e.key, "m-trans", nil, 0, map[string]any{
-		"machine_id": "m-trans", "runtime_version": "v2.20.6", "mode": "run",
-		"live_wi_ids": []string{"wi-u"}, "role": "interactive", "launcher": "claude",
-		"public_key": pubOther,
-	})
-	if code != http.StatusOK {
-		t.Fatalf("operator's unsigned transition beat = %d %s, want 200", code, body)
-	}
-	for _, c := range []struct{ column, want string }{
-		{"operator_id", e.adminID},
-		{"public_key", pub},
-		{"role", "runner"},
-		{"launcher", "pi-web"},
-		{"capability", ""},
-		{"mode", "run"},
-		{"runtime_version", "v2.20.6"},
+	e.registerSigned(t, e.key, "m-unsigned", pub, priv)
+	for _, c := range []struct{ stored, claimed string }{
+		{"v2.20.6", "v2.20.7"},
+		{"v2.20.6", "v2.20.6"},
+		{"v0.2.4", "v0.2.4"},
+		{"v0.2.0-fork.1", "v0.2.0-fork.1"},
+		{"dev", "dev"},
+		{"", ""},
 	} {
-		if got := e.machineRow(t, "m-trans", c.column); got != c.want {
-			t.Errorf("unsigned beat wrote %s = %q, want %q", c.column, got, c.want)
+		if _, err := e.db.Exec(`UPDATE machines SET runtime_version=NULLIF(?1,'') WHERE id='m-unsigned'`, c.stored); err != nil {
+			t.Fatalf("seed stored version %q: %v", c.stored, err)
+		}
+		before := map[string]string{}
+		for _, col := range []string{"last_heartbeat_at", "runtime_version", "mode", "live_wi_ids", "role", "public_key", "launcher"} {
+			before[col] = e.machineRow(t, "m-unsigned", col)
+		}
+		code, body := e.doSigned(t, "POST", hbPath, e.key, "m-unsigned", nil, 0, map[string]any{
+			"machine_id": "m-unsigned", "runtime_version": c.claimed, "mode": "run", "live_wi_ids": []string{"wi-u"},
+		})
+		if code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
+			t.Fatalf("unsigned beat claiming %q on a row stored at %q = %d %s, want 401 %s", c.claimed, c.stored, code, body, api.ErrAuthUnauthorized)
+		}
+		for col, want := range before {
+			if got := e.machineRow(t, "m-unsigned", col); got != want {
+				t.Fatalf("refused unsigned beat (claimed %q, stored %q) wrote %s: %q, want %q", c.claimed, c.stored, col, got, want)
+			}
 		}
 	}
-	if live := e.machineRow(t, "m-trans", "live_wi_ids"); !strings.Contains(live, "wi-u") {
-		t.Errorf("unsigned beat did not refresh live_wi_ids: %q", live)
+	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-unsigned", priv, 0, map[string]any{
+		"machine_id": "m-unsigned", "runtime_version": "v0.3.0", "mode": "signed", "live_wi_ids": []string{"wi-s"},
+	}); code != http.StatusOK {
+		t.Fatalf("signed beat = %d %s, want 200", code, body)
+	}
+	if got := e.machineRow(t, "m-unsigned", "mode"); got != "signed" {
+		t.Fatalf("signed beat wrote mode %q, want signed", got)
 	}
 }
 
@@ -677,80 +682,5 @@ func TestHeartbeatRaceOverHTTP(t *testing.T) {
 			t.Fatalf("seed legacy row %s: %v", id, err)
 		}
 		e.checkOneRaceWinner(t, id, e.raceHeartbeats(t, id, contenders), contenders, operators)
-	}
-}
-
-// TestHeartbeatUnsignedGateAndRatchetOverHTTP pins over HTTP:
-// an unsigned beat is refused (401, nothing written) unless both the
-// request version and the stored runtime_version parse and predate v2.20.8,
-// and a signed v2.20.9 refresh ratchets the row closed.
-func TestHeartbeatUnsignedGateAndRatchetOverHTTP(t *testing.T) {
-	e := newSrvEnv(t)
-	pub, priv := machineKey(t)
-	e.registerSigned(t, e.key, "m-gate82", pub, priv)
-	seedVersion := func(v string) {
-		t.Helper()
-		if _, err := e.db.Exec(`UPDATE machines SET runtime_version=?1 WHERE id='m-gate82'`, v); err != nil {
-			t.Fatalf("seed stored version %q: %v", v, err)
-		}
-	}
-	liveness := func() map[string]string {
-		t.Helper()
-		return map[string]string{
-			"last_heartbeat_at": e.machineRow(t, "m-gate82", "last_heartbeat_at"),
-			"runtime_version":   e.machineRow(t, "m-gate82", "runtime_version"),
-			"mode":              e.machineRow(t, "m-gate82", "mode"),
-			"live_wi_ids":       e.machineRow(t, "m-gate82", "live_wi_ids"),
-		}
-	}
-
-	seedVersion("v2.20.6")
-	before := liveness()
-	for _, v := range []string{"v2.20.8", "v2.20.9", "dev", "", "garbage"} {
-		code, body := e.doSigned(t, "POST", hbPath, e.key, "m-gate82", nil, 0, map[string]any{
-			"machine_id": "m-gate82", "runtime_version": v, "mode": "bad", "live_wi_ids": []string{"wi-bad"},
-		})
-		if code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
-			t.Fatalf("unsigned request version %q = %d %s, want 401 %s", v, code, body, api.ErrAuthUnauthorized)
-		}
-		for col, want := range before {
-			if got := e.machineRow(t, "m-gate82", col); got != want {
-				t.Fatalf("refused beat (version %q) wrote %s: %q, want %q", v, col, got, want)
-			}
-		}
-	}
-
-	// Fail closed on the stored side: dev, empty and unparseable too.
-	for _, stored := range []string{"dev", "", "garbage"} {
-		seedVersion(stored)
-		code, body := e.doSigned(t, "POST", hbPath, e.key, "m-gate82", nil, 0, map[string]any{
-			"machine_id": "m-gate82", "runtime_version": "v2.20.6", "mode": "run", "live_wi_ids": []string{"wi-x"},
-		})
-		if code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
-			t.Fatalf("unsigned beat on a stored %q row = %d %s, want 401 %s", stored, code, body, api.ErrAuthUnauthorized)
-		}
-	}
-
-	// The ratchet: a signed v2.20.9 refresh closes the row.
-	seedVersion("v2.20.6")
-	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-gate82", priv, 0, map[string]any{
-		"machine_id": "m-gate82", "runtime_version": "v2.20.9", "mode": "signed", "live_wi_ids": []string{"wi-signed"},
-	}); code != http.StatusOK {
-		t.Fatalf("signed v2.20.9 beat = %d %s, want 200", code, body)
-	}
-	if got := e.machineRow(t, "m-gate82", "runtime_version"); got != "v2.20.9" {
-		t.Fatalf("signed beat stored runtime_version %q, want v2.20.9", got)
-	}
-	ratcheted := liveness()
-	code, body := e.doSigned(t, "POST", hbPath, e.key, "m-gate82", nil, 0, map[string]any{
-		"machine_id": "m-gate82", "runtime_version": "v2.20.6", "mode": "old", "live_wi_ids": []string{"wi-old"},
-	})
-	if code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
-		t.Fatalf("unsigned beat after the ratchet = %d %s, want 401 %s", code, body, api.ErrAuthUnauthorized)
-	}
-	for col, want := range ratcheted {
-		if got := e.machineRow(t, "m-gate82", col); got != want {
-			t.Fatalf("ratcheted-refused beat wrote %s: %q, want %q", col, got, want)
-		}
 	}
 }

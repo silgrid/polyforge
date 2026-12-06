@@ -53,6 +53,7 @@ import { RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
 import type { StartedSession } from './migration/migration-api.ts';
 import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
+import './lazy-styles.ts?of=./rebuild/RebuildPanel.tsx';
 import { sessionActivity, sessionsInView, unread } from './session-activity.ts';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
@@ -82,7 +83,7 @@ const listPollMs = 5_000;
  */
 const workspaceRetryMs = [1_000, 2_000, 4_000];
 
-type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub' | 'migration';
+type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub' | 'migration' | 'rebuild';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 /** The workspace index of one connection; `index` stays while a reread runs or fails. */
 type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
@@ -93,7 +94,8 @@ const deletedKey = (name: string) => `x:${name}`;
 const directoryKey = (cwd: string) => `d:${cwd}`;
 // The workstation keeps each page's side panel choice under its own key.
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
-  aihub: 'dashboardPanel', migration: 'migrationPanel' } as const satisfies
+  // 重建环境 follows 数据迁移 (an import ends there) and shares its choice.
+  aihub: 'dashboardPanel', migration: 'migrationPanel', rebuild: 'migrationPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
 
 type Drawer = SidePanelChoice;
@@ -154,6 +156,7 @@ const WorkItemsView = lazyView(() => import('./WorkItemsView.tsx').then(module =
 const WorkflowsView = lazyView(() => import('./WorkflowsView.tsx').then(module => module.WorkflowsView), pageState('工作流'));
 const DashboardView = lazyView(() => import('./dashboard/DashboardView.tsx').then(module => module.DashboardView), pageState('AIHub 大盘'));
 const MigrationPanel = lazyView(() => import('./migration/MigrationPanel.tsx').then(module => module.MigrationPanel), pageState('数据迁移'));
+const RebuildPanel = lazyView(() => import('./rebuild/RebuildPanel.tsx').then(module => module.RebuildPanel), pageState('重建环境'));
 const FileExplorer = lazyView(() => import('./FileExplorer.tsx').then(module => module.FileExplorer),
   ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
@@ -246,6 +249,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [created, setCreated] = useState<Session[]>([]);
   // 「⋯ → 导入」 of a workspace: the 数据迁移 page opens on this host and it (`serial` makes each choice count).
   const [migrationPreset, setMigrationPreset] = useState<{ workspace: string; serial: number }>();
+  // 「⋯ → 重建环境」 of a workspace (or 添加工作空间 that bound projects): the 重建环境 page shows it.
+  const [rebuildWorkspace, setRebuildWorkspace] = useState<string>();
   const createInFlight = useRef<symbol>(undefined);
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState('');
@@ -324,6 +329,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const drawers: Partial<Record<CenterPage, Drawer>> = {
     conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
     workflows: clientState.workflowsPanel, aihub: clientState.dashboardPanel, migration: clientState.migrationPanel,
+    rebuild: clientState.migrationPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>('conversation');
   const conversations = useRef<HTMLDivElement>(null);
@@ -529,6 +535,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const workflowsOpen = centerPage === 'workflows';
   const aihubOpen = centerPage === 'aihub';
   const migrationOpen = centerPage === 'migration';
+  const rebuildOpen = centerPage === 'rebuild';
   // The 数据迁移 page stays mounted once opened (hidden elsewhere): what it was choosing survives a look at a conversation.
   const [migrationMounted, setMigrationMounted] = useState(false);
   useEffect(() => { if (migrationOpen) setMigrationMounted(true); }, [migrationOpen]);
@@ -537,7 +544,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
       : workItemsOpen ? drawers['work-items'] ?? 'closed' : workflowsOpen ? drawers.workflows ?? 'closed'
-        : aihubOpen ? drawers.aihub ?? 'closed' : drawers.migration ?? 'closed';
+        : aihubOpen ? drawers.aihub ?? 'closed' : rebuildOpen ? drawers.rebuild ?? 'closed' : drawers.migration ?? 'closed';
   // 调试 saved on a desktop is no panel at a phone's width (a phone's 调试 is a settings page).
   const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
@@ -872,7 +879,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
 
   /** `closed`: added after its dialog closed, so the sidebar lists it without opening its group (owner 12-03). */
   /** `importData`: 「从旧环境导入数据」 was checked: the new workspace's migration page opens (unless the dialog was closed first). */
-  async function addedWorkspace(path: string, closed: boolean, importData: boolean) {
+  /**
+   * `bound`: it was bound to projects (and not importing): 重建环境 opens on it behind the dialog, which keeps its own
+   * result (pf init, projects not linked); its 完成 then shows the page that brings the repositories and their tools.
+   */
+  async function addedWorkspace(path: string, closed: boolean, importData: boolean, bound = false) {
     if (!connection) return;
     if (!closed) {
       setExpandedGroup(workspaceKey(path));
@@ -882,6 +893,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     if (importData && !closed) {
       setDialog(undefined);
       showMigration(path);
+    } else if (bound && !closed) {
+      showRebuild(path);
     }
   }
 
@@ -976,6 +989,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setMobileNav(false);
     setMigrationPreset(current => ({ workspace, serial: (current?.serial ?? 0) + 1 }));
     setCenterPage('migration');
+  }
+
+  /** 重建环境 of a workspace: its repositories' declared environment, checked against this host and rebuilt. */
+  function showRebuild(workspace: string) {
+    setMobileNav(false);
+    setRebuildWorkspace(workspace);
+    setCenterPage('rebuild');
   }
 
   function resizeSidebar(side: SidebarSide, width: number) {
@@ -1448,6 +1468,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
                   { label: '停用', run: () => openSettings('workspaces', { workspace: path, focus: 'enabled' }) },
                   { label: '导入', run: () => showMigration(path) },
                   { label: '导出', run: () => void exportFrom(workspace) },
+                  { label: '重建环境', run: () => showRebuild(path) },
                 ]} />}
                 <button className="shell-button shell-icon-button" aria-label={`在 ${name} 新建会话`} disabled={!canCreate}
                   onClick={() => newSession(layout.selected, path)}><Icon name="plus" /></button>
@@ -1648,6 +1669,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
             preset={migrationPreset} visible={migrationOpen} blocked={dataBlocked}
             onOpenSession={started => openStarted(started, started.cwd)} />
         </div>}
+        {rebuildOpen && rebuildWorkspace && <div className="shell-center-page">
+          <RebuildPanel key={`${connection?.key ?? 'rebuild:disconnected'}:${rebuildWorkspace}`} workspace={rebuildWorkspace}
+            name={workspaceName(rebuildWorkspace)} visible={rebuildOpen} />
+        </div>}
       </div>
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
         {panelOpen && <SidebarResize side="right" width={rightWidth} min={rightSidebarMin} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
@@ -1830,7 +1855,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
         addedFromSettings.current = undefined;
         if (added && settings) setSettings({ page: 'workspaces', workspace: added });
       }} onAdded={(workspace, closed, importData) => {
-        void addedWorkspace(workspace.path, closed, importData);
+        // Added from the sidebar with projects bound: 重建环境 opens behind the dialog (not from 设置, which shows the new one).
+        const bound = !importData && !settings && workspace.bindings.length > 0;
+        void addedWorkspace(workspace.path, closed, importData, bound);
         // Importing its data opens the migration page, behind 设置: 设置 closes then.
         if (importData && !closed) setSettings(undefined);
         else if (!closed && settings) addedFromSettings.current = workspace.path;

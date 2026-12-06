@@ -1,0 +1,8 @@
+# The toolchains this repository builds and tests with (polyforge#319): 重建环境 installs them with `mise install`
+# and never makes them global. go 1.27.4 is only for the Android AAR (apps/android/tsbridge/go.mod).
+[tools]
+node = "24.22.2"
+go = ["1.26.11", "1.27.4"]
+python = "3.12"
+rust = "1.98.0"
+java = "temurin-21"
