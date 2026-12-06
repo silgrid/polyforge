@@ -2,30 +2,33 @@
 // B10's window the submit fix left open. fetchAutoWave checks the execution plane once at the wave's start, then
 // awaits the AIHub's ready queue; a reload that removes the Cell's last workspace while it waits closes the plane
 // (and finds no held work, the wave having reserved nothing yet). The wave must then enqueue nothing: an auto entry on
-// a closed plane is never taken. The Cell here is a real CellEngine (its queue, core, modes and analysis face); only
-// the runtime facade and the AIHub's ready-queue read are scripted.
+// a closed plane is never taken. The Cell here is a real CellEngine (its queue, core, modes and analysis face) and the
+// unbind is the real reloadConfig of its file rewritten without the workspace; only the runtime facade and the AIHub's
+// ready-queue read are scripted.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LaneCache } from '@polyforge/pf-core/workflow';
-import { executionDisabled, setExecDisabled } from '../../src/cells/index.ts';
+import { executionDisabled, reloadConfig } from '../../src/cells/index.ts';
 import { CellEngine, type HostServices } from '../../src/engine/cell.ts';
-import { execDisabledNoWorkspace, type CellConfig } from '../../src/engine/cellconfig.ts';
+import type { CellConfig } from '../../src/engine/cellconfig.ts';
 import { VerifyQueue } from '../../src/resources/verifyqueue.ts';
 import { Plan, configOf, tempDir } from '../cells/harness.ts';
 
 const T = { timeout: 30_000 };
 
-function engine(t: TestContext): CellEngine {
+function engine(t: TestContext): { e: CellEngine; unbind: () => Promise<unknown> } {
   const dir = tempDir(t, 'pf305-wave-');
   const ws = join(dir, 'ws');
   const dataDir = join(dir, 'cells', 'default');
   mkdirSync(ws, { recursive: true });
   mkdirSync(dataDir, { recursive: true });
   const configPath = join(dir, 'cli.toml');
-  const startupFile = configOf(`server = "http://hub.test:8420"\napi_key = "k"\n[workspace."${ws}"]\nprojects = ["proj"]\n`, configPath);
+  const head = 'server = "http://hub.test:8420"\napi_key = "k"\n';
+  writeFileSync(configPath, head + `[workspace."${ws}"]\nprojects = ["proj"]\n`);
+  const startupFile = configOf(readFileSync(configPath, 'utf8'), configPath);
   const cfg: CellConfig = {
     profile: 'default', displayName: 'default', socketPath: join(dir, 'd.sock'), flagPinned: new Set(), workflowsDir: '',
     piBin: '', claudeBin: '', operatorAgentDir: join(dir, 'agent'), operatorAgentDirExplicit: false, python: '', containerEngine: '',
@@ -42,6 +45,8 @@ function engine(t: TestContext): CellEngine {
     pfDir: '',
     defaultLive: () => null,
     upgradeDrainRefusal: () => null,
+    loadFile: () => configOf(readFileSync(configPath, 'utf8'), configPath),
+    crossCellConflict: () => '',
     pinnedHashes: async () => [],
     log: () => {},
     now: () => new Date(),
@@ -54,7 +59,12 @@ function engine(t: TestContext): CellEngine {
     refusedBundles: async () => new Map(),
   } as unknown as CellEngine['facade'];
   e.modes.setAuto(true);
-  return e;
+  // the unbind: the Cell's file without its workspace, applied by the Host's reload (as `pf config reload` does)
+  const unbind = () => {
+    writeFileSync(configPath, head);
+    return reloadConfig(e.core);
+  };
+  return { e, unbind };
 }
 
 const ready = (id: string) => ({
@@ -63,7 +73,7 @@ const ready = (id: string) => ({
 });
 
 test('TestPF305AutoWaveEnqueuesNothingOnAPlaneClosedWhileItAwaitsTheHub (B8)', T, async (t) => {
-  const e = engine(t);
+  const { e, unbind } = engine(t);
   let release!: () => void;
   const hubAnswers = new Promise<void>((resolve) => (release = resolve));
   let asked = false;
@@ -75,8 +85,9 @@ test('TestPF305AutoWaveEnqueuesNothingOnAPlaneClosedWhileItAwaitsTheHub (B8)', T
   const wave = e.fetchAutoWave();
   for (let i = 0; i < 200 && !asked; i++) await new Promise((r) => setTimeout(r, 5));
   assert.ok(asked, 'the wave never asked the AIHub');
-  // the unbind's effect on the plane (reloadConfig of a file with no workspace, nothing held)
-  assert.ok(setExecDisabled(e.core, '', execDisabledNoWorkspace));
+  // the unbind lands while the wave waits: nothing is held or reserved yet, so the reload applies and closes the plane
+  await unbind();
+  assert.match(executionDisabled(e.core), /no workspace configured/, 'the reload did not close the plane');
   release();
   await wave;
   assert.match(executionDisabled(e.core), /no workspace configured/);
@@ -86,7 +97,7 @@ test('TestPF305AutoWaveEnqueuesNothingOnAPlaneClosedWhileItAwaitsTheHub (B8)', T
 });
 
 test('TestPF305AutoWaveOnAnOpenPlaneEnqueues (B8 control)', T, async (t) => {
-  const e = engine(t);
+  const { e } = engine(t);
   (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [ready('wi_auto2')];
   await e.fetchAutoWave();
   assert.equal(e.q.isPending('wi_auto2'), true, 'the control wave did not enqueue');
