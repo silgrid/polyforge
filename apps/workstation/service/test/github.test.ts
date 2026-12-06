@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -35,7 +35,13 @@ async function fixture(t: TestContext, { timeouts = {}, stationIssue }: { timeou
   const github = make();
   later(t, () => rm(root, { recursive: true, force: true }));
   later(t, () => github.close());
-  const ctl = (name: string, value = '') => writeFile(join(home, '.fake-gh', name), value);
+  // the fake gh polls for these files and reads them at once (deny, approve): written aside and renamed into place, so
+  // it never sees one that exists but is still empty
+  const ctl = async (name: string, value = '') => {
+    const aside = join(home, `.fake-gh-${name}.tmp`);
+    await writeFile(aside, value);
+    await rename(aside, join(home, '.fake-gh', name));
+  };
   const calls = async () => (await readFile(join(home, '.fake-gh', 'calls'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean);
   await mkdir(join(home, '.fake-gh'));
   return { root, home, state, github, release, make, ctl, calls, gh: join(home, '.local', 'bin', 'gh') };
