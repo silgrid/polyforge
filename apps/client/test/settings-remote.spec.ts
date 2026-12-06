@@ -440,9 +440,9 @@ test('the address QR says in one sentence it opens in the phone\'s browser; its 
   await page.setViewportSize({ width: 1280, height: 560 });
   const phones = settings(page).getByRole('region', { name: '手机', exact: true });
   const add = phones.getByRole('button', { name: '添加手机', exact: true });
-  // 手机 is a page of its own (dev.30): the pointer opens it with the focus on its 添加手机.
+  // 手机 is a section of this page (owner 12-06, polyforge#314): the pointer scrolls to its 添加手机 with the focus.
   await pointer.getByRole('button', { name: '去「手机」添加', exact: true }).click();
-  await expectSettingsPage(page, '手机');
+  await expectSettingsPage(page, '对外访问');
   await expect(add).toBeInViewport();
   await expect(add).toBeFocused();
   // Only leads there: no pairing code is asked for until 添加手机 itself is pressed.

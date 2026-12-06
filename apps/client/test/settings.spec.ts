@@ -668,7 +668,7 @@ test('the settings dialog is 88% of the window\'s width, 96.8% of its height, an
   writeFileSync(info.outputPath('station', 'components', 'selection.json'), JSON.stringify({ current: currentBundle, previous: null, pending: null }));
   await signIn(page);
   const pages: [string, () => Promise<void>][] = [
-    ...['外观', '使用偏好', '终端', '此主机', '对外访问', '手机'].map(name => [name, () => goToSettings(page, name)] as [string, () => Promise<void>]),
+    ...['外观', '使用偏好', '终端', '此主机', '对外访问'].map(name => [name, () => goToSettings(page, name)] as [string, () => Promise<void>]),
     ['Harness · Pi', () => goToSettings(page, 'Harness')],
     ['Harness · Claude Code', () => harnessList(page).getByRole('button', { name: 'Claude Code', exact: true }).click()],
     ...['子代理', '能力档', '连接', '项目', '工作空间'].map(name => [name, () => goToSettings(page, name)] as [string, () => Promise<void>]),

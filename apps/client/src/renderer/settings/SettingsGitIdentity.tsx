@@ -96,7 +96,7 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
       (!status.default.name || !status.default.email) && { id: 'no-default', tone: 'error', content: '还没有默认身份：工单里的提交和封存推送会失败。' },
     ]} />
 
-    <h4 className="pf-git-identity-subhead">默认身份</h4>
+    <h4 className="pf-settings-subhead">默认身份</h4>
       <InlineGroup<Draft> label="默认身份" values={{ name: status.default.name ?? '', email: status.default.email ?? '' }}
         onSave={editable ? ({ name, email }) => change({ action: 'default', name, email }) : undefined}>
         <GroupField name="name" label="名字" layout="row" maxLength={100} validate={nameProblem(true)} placeholder="例如 Zhang San" />
@@ -105,7 +105,7 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
       <Help>{phone ? '不匹配按远程地址规则的仓库，用这个身份提交。' : '不匹配下面任何规则的仓库，用这个身份提交。'}</Help>
     {phone ? <Help>按远程地址的身份和手工配置请在电脑上查看、修改。</Help> : <>
 
-    <h4 className="pf-git-identity-subhead">按远程地址</h4>
+    <h4 className="pf-settings-subhead">按远程地址</h4>
       <Help>一条规则管一个主机或组织下的全部仓库；名字留空就用默认名字。</Help>
       <LearnMore>
         <p>规则写在 {status.file} 的 <code>includeIf "hasconfig:remote.*.url:…"</code> 里，身份写在 <code>{status.managedDir}</code> 下的文件中；
@@ -132,7 +132,7 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
       </InlineAdd>}
 
     {status.manual.length > 0 && <>
-      <h4 className="pf-git-identity-subhead">手工配置</h4>
+      <h4 className="pf-settings-subhead">手工配置</h4>
       <Help>在 {status.file} 里手写的条目，此页只显示、不修改。</Help>
       <ul className="pf-git-identity-manual" aria-label="手工配置">
         {status.manual.map(entry => <li key={entry.path}>

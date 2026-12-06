@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react';
 import { ClaudeLogin } from './ClaudeLogin.tsx';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from './SettingsInterface.tsx';
-import { SettingsDevices } from './SettingsDevices.tsx';
 import { SettingsEnvironment } from './SettingsEnvironment.tsx';
 import { SettingsGitPage } from './SettingsGitHub.tsx';
 import { SettingsHealth } from './SettingsHealth.tsx';
 import { harnessSummary, SettingsModels } from './SettingsModels.tsx';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './SettingsPolyforge.tsx';
-import { SettingsRemote } from './SettingsRemote.tsx';
+import { SettingsRemoteAccess } from './SettingsRemote.tsx';
 import { SettingsSubagentsPage } from './SettingsSubagents.tsx';
 import { SettingsTiers } from './SettingsTiers.tsx';
 import { adminCells } from './SettingsUsers.tsx';
@@ -102,9 +101,8 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },
     // Git 与 GitHub (owner 12-06, polyforge#314): sections 'identity' 提交身份, 'account' GitHub 账号, 'gh' gh 命令行.
     { id: 'github', label: 'Git 与 GitHub', icon: 'link', render: ({ props }) => <SettingsGitPage connected={connected(props)} /> },
-    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote connected={connected(props)}
-      onOpenPairing={() => navigate('devices', { focus: 'pair' })} /> },
-    { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices connected={connected(props)} /> },
+    // 对外访问 (owner 12-06, polyforge#314): sections 'tailscale' and 'devices' (手机; focus 'pair' its 添加手机).
+    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props }) => <SettingsRemoteAccess connected={connected(props)} /> },
     { id: 'environment', label: '开发环境', icon: 'code', render: ({ props }) => <SettingsEnvironment connected={connected(props)} /> },
     { id: 'debug', label: '调试', icon: 'bug', shown: () => onPhone(), remember: false, render: ({ props, active }) => props.debugPanel?.(active) },
   ] },

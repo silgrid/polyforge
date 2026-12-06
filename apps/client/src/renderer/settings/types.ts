@@ -13,13 +13,13 @@ import type { UsersAccessRead } from './users-client.ts';
  */
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
-  | 'workstation' | 'health' | 'hosts' | 'github' | 'remote' | 'devices' | 'environment'
+  | 'workstation' | 'health' | 'hosts' | 'github' | 'remote' | 'environment'
   | 'models' | 'subagents' | 'tiers'
   | 'cells' | 'projects' | 'users'
   | 'workspaces'
   | 'debug';
 /**
- * What an opening puts the focus on once it shows: `key` the selected host's or AIHub's key field, `pair` 手机's
+ * What an opening puts the focus on once it shows: `key` the selected host's or AIHub's key field, `pair` 对外访问 › 手机's
  * 添加手机, `name` and `enabled` the selected workspace's name field and 启用 switch.
  */
 export type SettingsFocus = 'key' | 'pair' | 'name' | 'enabled';

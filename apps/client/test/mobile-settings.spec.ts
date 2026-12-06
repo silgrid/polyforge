@@ -290,6 +290,25 @@ test.describe('in the page, a phone browser', () => {
     await expect(settings(page).getByRole('button', { name: '退出此浏览器', exact: true })).toBeVisible();
   });
 
+  test('对外访问 on a phone: Tailscale and the paired phones, each removable; adding a phone is a desktop\'s', async ({ page }) => {
+    test.setTimeout(90_000);
+    const at = Date.parse('2026-12-02T09:30:00');
+    await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { max: 32, canPair: true, devices: [
+      { id: '0011223344556677', name: 'Pixel 7', platform: 'android', createdAt: at, lastSeenAt: at, origin: 'https://polyforge.tail1234.ts.net', current: false },
+    ] } }));
+    await signIn(page, { remote: { view: { state: 'off', enabled: false, hostname: 'polyforge-gcp', installed: '1.104.7', latest: '1.104.7' } } });
+    await open(page);
+    await go(page, '对外访问');
+    await level(page, '对外访问', '设置 › 主机', '返回设置列表');
+    await expect(settings(page).getByRole('heading', { level: 3 })).toHaveText(['Tailscale', '手机']);
+    const phones = settings(page).getByRole('region', { name: '手机', exact: true });
+    await expect(phones).toContainText('添加手机请在电脑上操作');
+    await expect(phones.getByRole('listitem', { name: 'Pixel 7' }).getByRole('button', { name: '移除', exact: true })).toBeVisible();
+    await expect(settings(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
+    await expect(settings(page).getByRole('link', { name: '下载安卓 App' })).toHaveCount(0);
+    await fitsWidth(page);
+  });
+
   test('对外访问 off with a kept login offers 退出 Tailscale too, and its hint says every tailnet member may open it once allowed; all within the width', async ({ page }) => {
     await signIn(page, { remote: { view: { state: 'off', enabled: false, hostname: 'polyforge-gcp', allowTailnet: true,
       address: 'https://polyforge-gcp.tail1234.ts.net', login: 'owner@example.com', installed: '1.104.7', latest: '1.104.7' } } });
@@ -381,7 +400,7 @@ test.describe('opened at a place, the phone app', () => {
     await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { max: 32, canPair: false, devices: [
       { id: '0011223344556677', name: 'Galaxy S24', platform: 'android', createdAt: at, lastSeenAt: at, origin: 'https://polyforge.tail1234.ts.net', current: true },
     ] } }));
-    await openAt(page, { page: 'devices' });
+    await openAt(page, { page: 'remote', section: 'devices' });
     await settings(page).getByRole('listitem', { name: 'Galaxy S24' }).getByRole('button', { name: '移除', exact: true }).click();
     const remove = page.getByRole('dialog', { name: '移除「Galaxy S24」？' });
     await expect(remove).toContainText('这台手机会断开。');
