@@ -644,6 +644,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     : (sessionPlace && groupKey(sessionPlace)) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
+  // 已删除的工作空间 folds like 工作空间, its fold kept in the host's page state so a reload keeps it (polyforge#330).
+  const deletedOpen = !clientState.deletedWorkspacesFolded || Boolean(term);
   const shownCount = generalRows.length + [...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
     .reduce((count, rows) => count + rows.length, 0);
   // The Mac app's name for this host (its list), else 本机 or the host and port.
@@ -1017,6 +1019,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     if (key) setExpandedGroup(key);
     else setGeneralExpanded(true);
     if (place.workspace) setWorkspacesExpanded(true);
+    if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
   }
 
   /** A session the host started for 「导出」 or 数据迁移's 「导入」: listed at once (as listed, when it is) and opened in the selected pane. */
@@ -1428,6 +1431,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
       {showFilter && <label className="shell-filter"><Icon name="search" /><input ref={filterInput} aria-label="筛选会话" placeholder="筛选会话"
         value={filter} onChange={event => setFilter(event.target.value)} disabled={!connection} /></label>}
       <div className="shell-session-list" aria-label="会话列表" {...listPull.handlers}>
+        {/* The list's rows in one block, so the foot below can sit on the list's last line (.shell-list-foot). */}
+        <div className="shell-list-main">
         <div className="shell-pull" aria-hidden="true" data-refreshing={pulledRefresh || undefined}
           style={{ '--pull': pulledRefresh ? 1 : listPull.pull } as CSSProperties}>
           <span className="shell-pull-bar" /><small>{pulledRefresh ? '正在刷新…' : '继续下拉刷新'}</small>
@@ -1514,10 +1519,21 @@ export function App({ transport }: { transport: BrowserTransport }) {
             </section>;
           })}
         </section>}
-        {/* A deleted workspace's sessions: read-only history to view, copy, continue in a new session, or delete one by one. */}
+        {/* An empty workstation needs no line of its own: each group already says it is empty. */}
+        {!shownCount && !workspaceGroups.length && (term || !connection) && <p className="shell-list-note">{connection ? '没有匹配的会话'
+          : restoring ? '正在连接主机…' : '未连接主机'}</p>}
+        </>}
+        </div>
+        {/* At the list's foot (owner 12-06, polyforge#330): 已删除的工作空间, a deleted workspace's sessions as read-only
+            history to view, copy, continue in a new session, or delete one by one, folded as 工作空间 is; then the note on
+            the sessions the sidebar filter leaves out. */}
+        {!archiveOpen && (deletedRows.size > 0 || (connection && (filteredCount > 0 || agedCount > 0))) && <div className="shell-list-foot">
         {deletedRows.size > 0 && <section className="shell-directory-section shell-deleted-section" aria-label="已删除的工作空间">
-          <h2 className="shell-section-heading">已删除的工作空间</h2>
-          {[...deletedRows].map(([name, rows]) => {
+          <div className="shell-projects-heading">
+            <button type="button" className="shell-button shell-section-toggle" aria-expanded={deletedOpen}
+              onClick={() => clientStore.update({ deletedWorkspacesFolded: !clientState.deletedWorkspacesFolded })}><Icon name={deletedOpen ? 'chevron' : 'arrow'} /><span>已删除的工作空间</span></button>
+          </div>
+          {deletedOpen && [...deletedRows].map(([name, rows]) => {
             const key = deletedKey(name);
             const expanded = Boolean(term) || key === openGroup;
             return <section className="shell-directory" key={key}>
@@ -1539,12 +1555,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {connection && (filteredCount > 0 || agedCount > 0) && <div className="shell-filter-note">
           {filteredCount > 0 && <label><input type="checkbox" checked={clientState.showFilteredSessions}
             onChange={event => clientStore.update({ showFilteredSessions: event.target.checked })} />显示已过滤的 {filteredCount} 个会话</label>}
-          {agedCount > 0 && <p>另有 {agedCount} 个会话早于 {clientState.sessionRecentDays} 天，未列出</p>}
+          {agedCount > 0 && <p>{agedCount} 个会话早于 {clientState.sessionRecentDays} 天未列出</p>}
         </div>}
-        {/* An empty workstation needs no line of its own: each group already says it is empty. */}
-        {!shownCount && !workspaceGroups.length && (term || !connection) && <p className="shell-list-note">{connection ? '没有匹配的会话'
-          : restoring ? '正在连接主机…' : '未连接主机'}</p>}
-        </>}
+        </div>}
       </div>
       {connection && archivedCount > 0 && !archiveOpen && <button type="button" className="shell-button shell-archive-toggle"
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
