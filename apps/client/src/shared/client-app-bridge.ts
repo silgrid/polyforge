@@ -671,7 +671,7 @@ export type MigrationFailureCode =
   | 'cancelled' | 'kit-corrupt'
   // This Mac's Docker and files (local*, pumpLocal, cancelLocal, installKit).
   | 'no-local-host' | 'engine-missing' | 'container-missing' | 'container-stopped' | 'not-package' | 'docker-failed' | 'state'
-  // installKit: the install script failed in the container (`detail`: its last stderr line).
+  // installKit: the install script failed in the container or on this Mac (`detail`: its last stderr line).
   | 'install-failed';
 
 /** A failure comes back as a value; a refused sender or argument rejects the promise instead (REFUSED). */
@@ -728,7 +728,7 @@ export type ClientMigration = {
   /** docker ps -a of `engine` (any host page). */
   localContainers(engine: LocalEngineId): Promise<MigrationResult<{ containers: LocalContainer[] }>>;
   /**
-   * Packages in a running container (find under /workspace and /root, depth 6, 20 s), or the one at `path` (also in a
+   * Packages in a running container (find under /workspace, /root and /home, PACKAGE_FIND's depth, 20 s), or the one at `path` (also in a
    * stopped container, or on this Mac with engine 'mac'). Any host page.
    */
   localPackages(input: { engine: LocalSourceKind; container?: string; path?: string }): Promise<MigrationResult<{ packages: LocalPackage[] }>>;
@@ -741,11 +741,12 @@ export type ClientMigration = {
   /** Stops the job's pump, then POST /api/migrations/<jobId>/cancel on this Mac's host; B's answer as relay's. Shown page only. */
   cancelLocal(jobId: string): Promise<MigrationRelayResult>;
   /**
-   * 「把导出工具装进这个容器」 (dev.30): this Mac's host's export kit into a running container of `engine`, as its default user:
-   * Pi's and Claude Code's skills directories get export-v02 (`installed`: their paths in the container). Shown page only.
-   * A Mac app of dev.29 has no such member: the page checks for it before offering the button.
+   * The export tool (dev.30): this Mac's host's export kit into a running container of `engine`, as its default user, or
+   * with engine 'mac' and no container (polyforge#319) into this Mac's user's own: Pi's and Claude Code's skills
+   * directories get export-v02 (`installed`: their paths there). Shown page only. A Mac app of dev.29 has no such member:
+   * the page checks for it before offering the button; one of dev.30–dev.31 refuses engine 'mac' (REFUSED).
    */
-  installKit(input: { engine: LocalEngineId; container: string }): Promise<MigrationResult<{ installed: string[] }>>;
+  installKit(input: { engine: LocalEngineId; container: string } | { engine: 'mac' }): Promise<MigrationResult<{ installed: string[] }>>;
 };
 
 /** The migration channels, for the host preload and the main process only. */

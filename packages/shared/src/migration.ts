@@ -1,13 +1,15 @@
 // What the 「数据迁移」 page, the Mac app and the host service share of a migration's export side: the script that puts
-// the export kit into an old container, and the words of the export guide (migrate-v02/export-guide.json).
+// the export kit into an old container or the machine itself, the package search, and the words of the export guide
+// (migrate-v02/export-guide.json, the kit's 使用说明 for installing it by hand).
 
 /** The export kit's file name, as the host serves it and the guide's steps name it. */
 export const EXPORT_KIT_FILE = 'export-v02-kit.tar.gz';
 
 /**
- * 「把导出工具装进这个容器」 (数据迁移 ③): run in the old container as its default user (`docker exec -i <c> sh -c <this>`)
- * with the export kit as a plain tar on stdin. The target host runs it over its ssh (workstation/service
- * migrations.ts); for 本机 Docker 里的旧容器 the Mac app runs it itself (client src/main/migration.ts).
+ * 「把导出工具装进…」 (数据迁移 ① 数据从哪里来): run in the old container as its default user (`docker exec -i <c> sh -c
+ * <this>`), or on the machine itself as the SSH login user (polyforge#319: a bare-metal pf), with the export kit as a
+ * plain tar on stdin. The target host runs it over its ssh (workstation/service migrations.ts); for 本机 Docker 里的旧容器
+ * and this Mac itself the Mac app runs it (client src/main/migration-pump.ts).
  */
 export const INSTALL_KIT_SCRIPT = `# Installs the export kit (a plain tar on stdin: export-v02/SKILL.md, export-v02/export-v02.mjs) into Pi's and
 # Claude Code's skills directories as export-v02. Each copy is unpacked into a temporary directory beside its
@@ -43,14 +45,22 @@ if [ $# -gt 1 ]; then swap "$c" || { undo "$p"; exit 34; }; fi
 for d; do printf '%s\\n' "$d/export-v02"; done
 `;
 
-/** One step of the export guide: what to do, the text to paste or type, a remark; `skippable` once the kit is in the container. */
-export type ExportGuideStep = { text: string; code?: string; hint?: string; skippable?: boolean };
+/**
+ * The package search (数据迁移 ①), after `find <roots>`: export packages up to ten levels down — a bare-metal pf's
+ * workspace can sit at /root/<a>/<b>/<name>, its package in scratch/raw/<batch>/ seven levels down (polyforge#319) —
+ * past dependency trees, git internals and caches. POSIX find, one sh word list (the parentheses escaped for sh).
+ */
+export const PACKAGE_FIND = String.raw`-maxdepth 10 \( -name node_modules -o -name .git -o -name .cache \) -prune -o -type f -name 'pf-v02-export-*.tar.gz' -print`;
+
+/** One step of the export guide: what to do, the text to paste or type, a remark. */
+export type ExportGuideStep = { text: string; code?: string; hint?: string };
 export type ExportGuideEnvironment = { id: string; label: string; steps: ExportGuideStep[]; notes: string[] };
 /**
- * migrate-v02/export-guide.json: what to do in each kind of old environment to export a package. The page shows it as
- * step ① and the host renders it as the kit's 使用说明.txt. `sha256`: its own words for the checksum while none is known.
+ * migrate-v02/export-guide.json: how to install the export kit by hand in each kind of old environment and export a
+ * package, the fallback when 数据迁移 cannot put it there itself. The host renders it as the kit's 使用说明.txt.
+ * `sha256`: its own words for the checksum while none is known.
  */
-export type ExportGuide = { format: string; title: string; intro: string; sha256: string; skippable: string; environments: ExportGuideEnvironment[] };
+export type ExportGuide = { format: string; title: string; intro: string; sha256: string; environments: ExportGuideEnvironment[] };
 
 /** A guide's words with the kit's file name and sha256 filled in; without a known sha256, the guide's own words for it. */
 export function fillExportGuide(text: string, guide: Pick<ExportGuide, 'sha256'>, kit?: { file?: string; sha256?: string } | null): string {
