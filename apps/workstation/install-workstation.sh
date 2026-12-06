@@ -488,6 +488,14 @@ if [[ ! ${seen[--aihub-owner]+yes} && ! -L $data_dir/.pf-station && -f $previous
       ${#previous_name} -le 256 ]]; then
   owner_name=$previous_name
 fi
+# The proxy variables an earlier run passed in and this shell does not set (README: 代理): this run drops them, and
+# Compose recreates the station without them; a line names them (never their values).
+proxy_dropped=()
+if [[ ! -L $data_dir/.pf-station && -f $previous_override && ! -L $previous_override ]]; then
+  for name in http_proxy HTTP_PROXY https_proxy HTTPS_PROXY no_proxy NO_PROXY; do
+    if [[ -z ${!name:-} ]] && grep -q -- "^      $name: " "$previous_override"; then proxy_dropped+=("$name"); fi
+  done
+fi
 # 对外访问's default tailnet machine name is polyforge-<this server's name> (README: 对外访问): the first label of
 # `uname -n`, lowercased, anything but a-z 0-9 - turned into -, runs of - folded, - trimmed at both ends, at most 53
 # characters. Nothing is passed when nothing is left; the host then defaults to polyforge.
@@ -1069,10 +1077,17 @@ if [[ $scheme == https ]]; then
   if [[ -n $caddy_prior && $caddy_prior != "$caddy_id" ]]; then rollback_caddy=$caddy_prior caddy_previous=$caddy_prior; fi
   [[ $caddy_previous != "$caddy_id" ]] || caddy_previous=''
 fi
-# A new host: nothing of this project ran before this run — no container, no image in host-image.json, no installer
-# configuration. One that does not start has nothing to go back to and is removed again (remove_new_host).
-new_host=0
-if [[ -z $prior && -z $caddy_prior && ! -e $previous_override && ! -L $previous_override ]]; then new_host=1; fi
+# A new host (README: 同一台服务器上的多台主机, 检查之后仍失败): nothing of this project ran before this run — no
+# container, no image in host-image.json, no installer configuration — or .pf-station/new-host, the marker such a run
+# writes before it publishes the configuration, is still there (that run was killed or failed before it finished).
+# The marker goes when an install succeeds (before host-image.json) or the new host is removed. A new host has no
+# image to go back to (an image it ran never became healthy); its front not starting after the port check removes
+# it again (remove_new_host).
+new_host=0 new_marker=$config/new-host
+if [[ -f $new_marker && ! -L $new_marker ]] ||
+   [[ -z $prior && -z $caddy_prior && ! -e $previous_override && ! -L $previous_override ]]; then
+  new_host=1 rollback_image='' base_previous='' rollback_caddy=$caddy_id caddy_previous=''
+fi
 # Images host-image.json held and stops holding.
 dropped=("$base_was" "$caddy_was")
 recorded base
@@ -1131,6 +1146,7 @@ collect_garbage() {
   ((${#removed[@]} == 0)) || printf 'Removed %s older image(s) this host no longer keeps: %s\n' "${#removed[@]}" "${removed[*]}"
 }
 
+if ((new_host)); then printf 'new host\n' > "$new_marker" || die 'cannot write the new-host marker'; fi
 # Leave unchanged files in place; Compose recreates only what changed.
 for file in "${files[@]}"; do
   if [[ -f $config/$file && ! -L $config/$file ]] && cmp -s -- "$stage/$file" "$config/$file"; then continue; fi
@@ -1146,9 +1162,10 @@ fi
 # The container engine's kernel modules (README: 容器引擎, 内核模块): Kiri inside the host (privileged) needs nft_masq
 # and nft_nat for its bridge networks and published ports. The host container has no /lib/modules to load them, and a
 # kernel with kernel.modprobe empty does not load them on demand, so the installer, on the server, does. One loaded
-# or built into the kernel is left alone; one this kernel ships (modules.dep) but has not loaded is loaded with modprobe,
-# and modules-load.d names the loadable ones so the next boot loads them; one it lacks, or one modprobe cannot load
-# (it needs root), gets a line and the install goes on without the engine's networking. Chinese, like the resource
+# or built into the kernel is not loaded again; one this kernel ships (modules.dep) but has not loaded is loaded with
+# modprobe; modules-load.d names the loaded ones that are not built in, so the next boot loads them (on systemd; other init systems may not read
+# it); one it lacks, or one modprobe cannot load (without root, or a kernel that refuses it), gets a line and the
+# install goes on without the engine's networking. Chinese, like the resource
 # messages: the SSH install shows these lines as they are.
 kiri_modules() {
   local module release modules conf=/etc/modules-load.d/polyforge-kiri.conf
@@ -1164,18 +1181,34 @@ kiri_modules() {
   for module in "${load[@]}"; do
     if command -v modprobe >/dev/null && modprobe -- "$module" >/dev/null 2>&1; then done_now+=("$module"); else failed+=("$module"); fi
   done
-  if ((${#done_now[@]})); then
+  # modules-load.d names every loaded module of the two that is not built in. It is written when one was loaded now,
+  # or when one loaded before (by hand) is not named in it yet (owner ruling 12-06).
+  local -a unlisted=()
+  for module in "${loaded[@]}"; do grep -qsx -- "$module" "$kmod_root$conf" || unlisted+=("$module"); done
+  if ((${#done_now[@]} + ${#unlisted[@]})); then
     if { [[ -d $kmod_root/etc/modules-load.d ]] || mkdir -m 0755 -- "$kmod_root/etc/modules-load.d" 2>/dev/null; } &&
        printf "# The Polyforge host's container engine (Kiri): its bridge networks and published ports.\n%s\n" \
          "$(printf '%s\n' "${loaded[@]}" "${done_now[@]}" | sort)" > "$kmod_root$conf.new" 2>/dev/null &&
        chmod 0644 -- "$kmod_root$conf.new" && mv -fT -- "$kmod_root$conf.new" "$kmod_root$conf" 2>/dev/null; then
-      printf '已加载容器引擎需要的内核模块 %s，并写入 %s（服务器重启后自动加载）。\n' "${done_now[*]}" "$conf"
+      if ((${#done_now[@]})); then
+        printf '已加载容器引擎需要的内核模块 %s，并写入 %s（用 systemd 的服务器重启后据此自动载入）。\n' "${done_now[*]}" "$conf"
+      else
+        printf '容器引擎需要的内核模块 %s 已载入，但没写进 /etc/modules-load.d：已补写 %s（用 systemd 的服务器重启后据此自动载入）。\n' "${unlisted[*]}" "$conf"
+      fi
     else
       rm -f -- "$kmod_root$conf.new" 2>/dev/null || true
-      printf '已加载容器引擎需要的内核模块 %s，但写不了 %s：服务器重启后要再加载一次（重跑安装器即可）。\n' "${done_now[*]}" "$conf"
+      if ((${#done_now[@]})); then
+        printf '已加载容器引擎需要的内核模块 %s，但写不了 %s：服务器重启后要再加载一次（重跑安装器即可）。\n' "${done_now[*]}" "$conf"
+      else
+        printf '容器引擎需要的内核模块 %s 已载入，但写不了 %s：服务器重启后要再加载一次（重跑安装器即可）。\n' "${unlisted[*]}" "$conf"
+      fi
     fi
   fi
-  if ((${#failed[@]})); then
+  # Without root modprobe cannot load anything; as root it failed for another reason (kernel lockdown, a signature).
+  if ((${#failed[@]})) && (($(id -u) == 0)); then
+    printf '内核模块 %s 没能加载（以 root 运行 modprobe 也失败了，可能是内核锁定或模块签名不符，见 dmesg）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。\n' \
+      "${failed[*]}"
+  elif ((${#failed[@]})); then
     printf '内核模块 %s 没能加载（modprobe 要 root）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。用 root 运行 modprobe %s，并把这%s名字写进 %s。安装照常继续。\n' \
       "${failed[*]}" "${failed[*]}" "$( ((${#failed[@]} == 1)) && printf 个 || printf 两个)" "$conf"
   fi
@@ -1186,6 +1219,9 @@ kiri_modules() {
 kiri_modules
 if ((${#proxy_names[@]})); then
   printf 'The host gets the proxy settings of this shell: %s (values not shown).\n' "${proxy_names[*]}"
+fi
+if ((${#proxy_dropped[@]})); then
+  printf 'Dropping the proxy settings this shell does not set: %s (Compose recreates the station without them).\n' "${proxy_dropped[*]}"
 fi
 printf 'The host runs as %s, the user who runs this installer; the workspace directory belongs to %s.\n' "$user_label" "$(label "$ws_owner")"
 # The health gate (boot/CONTRACT.md I1.18.1): healthy = stage 0 `status` says live, state running and the running
@@ -1223,6 +1259,13 @@ gate() {
       if [[ $state == backoff && $status == *'"selection":null'* && $status =~ \"install\":\{\"reason\":\"([a-z0-9-]{1,64})\" ]]; then
         install_reason=${BASH_REMATCH[1]}
       fi
+      # A proxy that refuses the download (407) or cannot be parsed does not get better on its own: the variables
+      # change only with a rerun (README: 代理). Fail at once instead of after the whole gate.
+      if [[ $install_reason == download-proxy-refused || $install_reason == download-proxy-invalid ]]; then
+        printf "The host's first start downloads the latest Bundle through the proxy this installer passed in, and the proxy did not let it through (stage 0: %s). Fix the proxy variables (or their credentials) in this shell and run the installer again.\n" "$install_reason"
+        gate_reason=first-start-needs-network
+        return 1
+      fi
     elif [[ -n $station ]] && info=$("${docker_cli[@]}" container inspect --format '{{.State.Status}} {{.RestartCount}}' \
            "$station" 2>/dev/null) && [[ $info =~ ^(exited|dead)\  || $info =~ \ ([3-9]|[1-9][0-9]+)$ ]]; then
       gate_reason=container-stopped
@@ -1245,7 +1288,7 @@ gate() {
 roll_back() {
   local reason=$1 now revert_out revert_status revert_reason
   if [[ -z $rollback_image ]]; then
-    ((new_host == 0)) || remove_new_host "$reason"
+    if ((new_host)) && [[ $reason == front-start-failed ]]; then remove_new_host "$reason"; fi
     die "workstation startup failed ($reason) in project $project; both directories were retained. Check the project in Docker and retry."
   fi
   printf 'The host did not become healthy on the new image (%s); going back to the previous image %s...\n' "$reason" "${rollback_image:7:12}"
@@ -1281,15 +1324,17 @@ roll_back() {
     "${image_id:7:12}" "$reason" "${rollback_image:7:12}" >&2
   exit 10
 }
-# remove_new_host REASON: a new host that did not start leaves nothing running (a station retrying its first download,
-# a front that lost its port): its containers and network go with compose down — the Caddy CA volumes, the loaded
-# images and both directories (station/ included) stay — then the configuration this run published, so a rerun is a
-# new install again. An existing host is never removed: an upgrade or a rerun keeps it, its data and its settings.
+# remove_new_host REASON: a new host whose front did not start after the port check (its port taken meanwhile, Caddy
+# failing) leaves nothing running: its containers and network go with compose down — the Caddy CA volumes, the loaded
+# images and both directories (station/ included) stay — then the configuration this run published and the marker
+# last, so a rerun is a new install again. Any other failure leaves a new host to stage 0's own backoff, as before. An
+# existing host is never removed: an upgrade or a rerun keeps it, its data and its settings.
 remove_new_host() {
   printf 'The new host did not start (%s); removing its containers...\n' "$1"
   PF_STATION_PASSWORD=config-check-only compose "$config" down --remove-orphans --timeout 90 >/dev/null 2>&1 ||
     die "workstation startup failed ($1) in project $project, and removing the new host failed too; remove it with: docker compose --project-name $project --project-directory $config down"
   for file in "${files[@]}"; do rm -f -- "$config/$file"; done
+  rm -f -- "$new_marker"
   local hint=''
   if [[ $1 == front-start-failed ]]; then hint=" (a port: ss -tlnp 'sport = :$port')"; fi
   die "workstation startup failed ($1) in project $project; the new host was removed (nothing of it runs) and both directories were retained. Fix the cause$hint and run the same command again."
@@ -1305,6 +1350,7 @@ elif [[ $scheme == https ]] && ! PF_STATION_PASSWORD="$key" compose "$config" up
   roll_back front-start-failed
 fi
 unset key
+rm -f -- "$new_marker" || die 'cannot remove the new-host marker'
 save_host_image "$image_id" "$base_previous" "$caddy_current" "$caddy_previous"
 collect_garbage "$image_id" "$base_previous" "$caddy_current" "$caddy_previous"
 if [[ -n $bundle_version ]]; then printf 'Bundle: %s\n' "$bundle_version"; fi
