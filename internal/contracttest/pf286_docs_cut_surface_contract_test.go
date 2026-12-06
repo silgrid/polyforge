@@ -14,8 +14,6 @@ package test
 // Out of scope, each with its reason:
 //   - docs/upgrade.md: append-only history (AGENTS.md "Coupled
 //     obligations"); its released sections keep their bytes;
-//   - docs/workstation.md: the retired v0.2.x image's page — it
-//     describes the Go pf that image ships, not a dev.29 host;
 //   - docs/design/: design records (archive/ is history; the live ones
 //     are judged by check-xrefs.py, not here).
 
@@ -72,14 +70,14 @@ func pf286LivePages(t *testing.T) []string {
 		for _, p := range m {
 			rel, _ := filepath.Rel(root, p)
 			rel = filepath.ToSlash(rel)
-			if rel == "docs/upgrade.md" || rel == "docs/workstation.md" {
+			if rel == "docs/upgrade.md" {
 				continue
 			}
 			pages = append(pages, rel)
 		}
 	}
 	sort.Strings(pages)
-	if len(pages) < 18 {
+	if len(pages) < 17 {
 		t.Fatalf("the cut-surface rule found only %d live pages — the scan lost its subject: %v", len(pages), pages)
 	}
 	return pages

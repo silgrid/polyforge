@@ -1,6 +1,6 @@
 // The yaml parse side over npm `yaml` (src/yaml/compose.ts, polyforge#286
-// dev.30 COMPAT): what a rollback to dev.29 needs — every text the Go pf
-// refused and npm `yaml` alone would take stays refused
+// dev.30 COMPAT): what a rollback to dev.31 reads alike — every text the Go
+// pf refused and npm `yaml` alone would take stays refused
 // (conformance/tables/yaml-go-rejects.json), every YAML file of the
 // repository still reads — and yaml.v3's Node trees: tags, styles,
 // positions, aliases, documents, the refusals compose.ts adds.
@@ -32,7 +32,7 @@ const refusal = (s: string | Uint8Array): string => {
 // emits any of them.
 const STILL_ACCEPTED = ['mut-113', 'mut-14', 'mut-703'];
 
-test('every text the Go pf refused and npm yaml alone takes stays refused (a rollback to dev.29 reads what pf took)', { timeout: 30_000 }, () => {
+test('every text the Go pf refused and npm yaml alone takes stays refused (a rollback to dev.31 reads what pf took)', { timeout: 30_000 }, () => {
   const table = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'yaml-go-rejects.json'), 'utf8'));
   assert.ok(table.samples.length >= 142);
   const accepted: string[] = [];

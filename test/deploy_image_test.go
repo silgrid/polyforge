@@ -10,15 +10,12 @@ package test
 // touches a real host, registry or GitHub.
 //
 // A fake image file is: line 1 image ID, line 2 version, line 3 repo
-// digest, line 4 layout - "pf" (a v0.2.x image, the consolidated pf: only
-// /pf, answering `/pf aihub -version`), "aihub" (the image the working
-// tree's deploy/Dockerfile builds, dev.29 on, and a pre-consolidation one:
-// only /aihub, answering `/aihub -version`), "dual" (the dual-binary
-// image, /aihub answers `-version`, while its old /pf has no
-// aihub subcommand and prints a usage error to stdout whose last word is
-// "directory") or "junk" (both /pf and /aihub print only a usage error -
-// nothing readable). Each fake docker verb answers only on the paths its
-// image layout really has. An image may also be referenced by its ID (line
+// digest, line 4 layout - "aihub" (the image the working tree's
+// deploy/Dockerfile builds: /aihub answers `/aihub -version`), "pf" (a
+// v0.2.x image: only /pf, so `/aihub -version` finds nothing - deploy.sh
+// refuses such a server) or "junk" (/aihub prints only a usage error to
+// stdout whose last word is "directory" - nothing readable). Each fake
+// docker verb answers only on the paths its image layout really has. An image may also be referenced by its ID (line
 // 1 of its image file): run/tag/image inspect resolve a sha256:<id>
 // reference by scanning the image files, like the real docker.
 // FAKE_RUNIMG_VER overrides the version an ID-referenced image answers in
@@ -59,9 +56,7 @@ OVR=""
 ver() {
   v=$(sed -n 2p "$1"); [ -n "$OVR" ] && v="$OVR"; lay=$(sed -n 4p "$1"); p="$2"; shift 2
   case "$lay:$p:$*" in
-    pf:/pf:"aihub -version") echo "$v" ;;
-    aihub:/aihub:-version|dual:/aihub:-version) echo "aihub $v" ;;
-    dual:/pf:*|junk:/pf:*) printf 'Usage of pf:\n  -data-dir directory\n'; return 2 ;;
+    aihub:/aihub:-version) echo "aihub $v" ;;
     junk:/aihub:*) printf 'Usage of aihub:\n  -data-dir directory\n'; return 2 ;;
     *) echo "exec: \"$p\": stat $p: no such file or directory" >&2; return 127 ;;
   esac
@@ -89,7 +84,7 @@ case "$1" in
     while [ $# -gt 0 ]; do case "$1" in --rm) shift ;; --entrypoint) ep="$2"; shift 2 ;; *) img="$1"; shift; break ;; esac; done
     f=$(imgf "$img") || exit 1
     OVR=""; case "$img" in sha256:*) OVR="${FAKE_RUNIMG_VER:-}" ;; esac
-    case "$ep" in /pf|/aihub) ver "$f" "$ep" "$@"; exit $? ;; git|curl) echo "$ep version 1" ;; esac
+    case "$ep" in /aihub) ver "$f" "$ep" "$@"; exit $? ;; git|curl) echo "$ep version 1" ;; esac
     exit 0 ;;
   save) shift; [ "$1" = -o ] && { cp "$S/img/$(key "$3")" "$2.body"; { echo "$3"; cat "$2.body"; } > "$2"; rm -f "$2.body"; }; exit 0 ;;
   load) ref=$(head -1 /dev/stdin >/dev/null 2>&1; true); in="$(cat)"; ref=$(printf '%s\n' "$in" | sed -n 1p)
@@ -119,25 +114,15 @@ case "$1" in
     # runs - after the plan, before step 5's retention
     [ -z "${FAKE_ON_CP_SEED:-}" ] || { mkdir -p "$FAKE_ON_CP_SEED"; : > "$FAKE_ON_CP_SEED/.verified"; }
     c="$S/container"; f="$S/img/$(key "$(cat "$c")")"; v=$(sed -n 2p "$f"); lay=$(sed -n 4p "$f")
-    # the copied binary answers like the path it came from (a dual image
-    # has both /pf and /aihub)
+    # the copied binary answers like the path it came from
     case "$lay:${2#*:}" in
-      pf:/pf) printf '#!/bin/sh\n[ "$*" = "aihub -version" ] && echo "%s"\n' "$v" > "$3" ;;
-      dual:/pf) printf '#!/bin/sh\nprintf "Usage of pf:\\n  -data-dir directory\\n"\n' > "$3" ;;
-      aihub:/aihub|dual:/aihub) printf '#!/bin/sh\n[ "$*" = "-version" ] && echo "aihub %s"\n' "$v" > "$3" ;;
+      aihub:/aihub) printf '#!/bin/sh\n[ "$*" = "-version" ] && echo "aihub %s"\n' "$v" > "$3" ;;
       *) echo "Error: Could not find the file ${2#*:} in container" >&2; exit 1 ;;
     esac; exit 0 ;;
   logs) [ -n "$FAKE_LOGS_FILE" ] && cat "$FAKE_LOGS_FILE"
         # simulate a TERM signal reaching the deploy script right after the swap
         if [ -n "$FAKE_TERM_ON_LOGS" ]; then kill -TERM "$(cat "$FAKE_W/deploypid")"; sleep 1; fi
         exit 0 ;;
-  build)
-    shift; t=""; while [ $# -gt 0 ]; do case "$1" in -t) t="$2"; shift 2 ;; *) ctx="$1"; shift ;; esac; done
-    # the Dockerfile in the context decides the layout: COPY <src> /<src>
-    src=$(sed -n 's|^COPY \([^ ]*\) /.*|\1|p' "$ctx/Dockerfile")
-    [ -f "$ctx/$src" ] || { echo "COPY failed: file not found in build context: $src" >&2; exit 1; }
-    case "$src" in pf) v=$(sh "$ctx/pf" aihub -version | awk '{print $NF}') ;; *) v=$(sh "$ctx/$src" -version | awk '{print $NF}') ;; esac
-    printf 'sha256:built%s\n%s\n\n%s\n' "$v" "$v" "$src" > "$S/img/$(key "$t")"; exit 0 ;;
   compose)
     shift; f=""; verb=""
     while [ $# -gt 0 ]; do case "$1" in
@@ -267,11 +252,6 @@ type deployWorld struct {
 	repo   string // the deployer's throwaway git repo: the real deploy.sh + deploy/Dockerfile; release() tags it
 	script string // the deploy.sh under test (inside repo)
 	env    []string
-	// v02x marks a release tag as a v0.2.x release: its assets carry the
-	// pf binary pf-linux-amd64 and its GHCR image has only /pf (`pf
-	// aihub`). Every other release has the working tree's layout: its
-	// assets carry the pi-web tarball and its GHCR image has only /aihub.
-	v02x map[string]bool
 }
 
 func wf(t *testing.T, path, body string, mode os.FileMode) {
@@ -286,17 +266,13 @@ func wf(t *testing.T, path, body string, mode os.FileMode) {
 
 // release lays one fake GitHub release (+ optional GHCR image) into the world.
 // digestInRelease is what aihub-image.digest says; registryDigest is what the
-// registry's image really carries (differ to simulate tampering). A tag in
-// d.v02x is laid out like a v0.2.x release (pf asset, /pf image); every
-// other one like the working tree's (pi-web tarball, /aihub image). Either
-// payload is one the deployer never downloads.
+// registry's image really carries (differ to simulate tampering). Its image
+// has the working tree's layout (/aihub); its payload asset (a pi-web
+// tarball) is one the deployer never downloads.
 func (d *deployWorld) release(tag string, withImage bool, digestInRelease, registryDigest string) {
 	t := d.t
 	rel := filepath.Join(d.w, "ghrel", tag)
 	payload, layout := "silgrid-pi-web-"+tag+".tgz", "aihub"
-	if d.v02x[tag] {
-		payload, layout = "pf-linux-amd64", "pf"
-	}
 	wf(t, filepath.Join(rel, payload), "payload-"+payload+"\n", 0o644)
 	files := []string{payload}
 	if withImage {
@@ -339,7 +315,7 @@ func newDeployWorld(t *testing.T, oldVer string) *deployWorld {
 		}
 	}
 	w := t.TempDir()
-	d := &deployWorld{t: t, w: w, v02x: map[string]bool{}}
+	d := &deployWorld{t: t, w: w}
 	bin := filepath.Join(w, "bin")
 	wf(t, filepath.Join(bin, "docker"), fakeDocker, 0o755)
 	wf(t, filepath.Join(bin, "ssh"), fakeSSH, 0o755)
@@ -400,8 +376,8 @@ c.commit()`
 	return d
 }
 
-// setRunningLayout rewrites the running container's image layout ("pf",
-// "aihub", "dual" or "junk"; see the file header), keeping its ID and version.
+// setRunningLayout rewrites the running container's image layout ("aihub",
+// "pf" or "junk"; see the file header), keeping its ID and version.
 func (d *deployWorld) setRunningLayout(layout string) {
 	f := filepath.Join(d.w, "dk-server", "img", "aihub-app_aihub")
 	b, err := os.ReadFile(f)
@@ -410,30 +386,6 @@ func (d *deployWorld) setRunningLayout(layout string) {
 	}
 	lines := strings.Split(string(b), "\n")
 	wf(d.t, f, strings.Join(append(lines[:3], layout, ""), "\n"), 0o644)
-}
-
-// legacyDockerfile is the pre-consolidation deploy/Dockerfile shape: it
-// copies the binary named aihub and runs it directly.
-const legacyDockerfile = "FROM debian:bookworm-slim\nCOPY aihub /aihub\nENTRYPOINT [\"/aihub\", \"-data-dir\", \"/data\", \"-listen\", \":8080\"]\n"
-
-// v02xDockerfile is a v0.2.x release's deploy/Dockerfile shape: it copies
-// the one pf binary and runs `pf aihub` (the working tree's copies aihub).
-const v02xDockerfile = "FROM debian:bookworm-slim\nCOPY pf /pf\nENTRYPOINT [\"/pf\", \"aihub\", \"-data-dir\", \"/data\", \"-listen\", \":8080\"]\n"
-
-// tagLegacy tags tag in the deployer repo on a commit whose deploy/Dockerfile
-// is the pre-consolidation one, then restores the current file on main: the
-// legacy rollback build must read the OLD release's Dockerfile.
-func (d *deployWorld) tagLegacy(tag string) {
-	df := filepath.Join(d.repo, "deploy", "Dockerfile")
-	cur, err := os.ReadFile(df)
-	if err != nil {
-		d.t.Fatal(err)
-	}
-	wf(d.t, df, legacyDockerfile, 0o644)
-	d.git("commit", "-q", "-am", "legacy "+tag)
-	d.git("tag", tag)
-	wf(d.t, df, string(cur), 0o644)
-	d.git("commit", "-q", "-am", "consolidated")
 }
 
 func (d *deployWorld) run(stdin string, args ...string) (string, error) {
@@ -483,14 +435,11 @@ func repoDigestOf(d string) string {
 	return imageRepoDigest(d)
 }
 
-// TestReleaseDeployImagePullSwap: the first deploy of an /aihub release over
-// a v0.2.x server - the running container, the saved binary and the
-// rollback image answer `/pf aihub -version` (the TRANSITION attempt, tried
-// first), the new image answers `/aihub -version` after it.
+// TestReleaseDeployImagePullSwap: a deploy pulls, verifies and ships the
+// new image; every probe - the running container, the saved binary, the
+// rollback and the new image - is `/aihub -version`.
 func TestReleaseDeployImagePullSwap(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
-	d.setRunningLayout("pf")                  // the running server is a v0.2.x image
-	d.v02x["v2.2.1"] = true                   // and so is its release
 	d.release("v2.2.1", true, digOld, digOld) // rollback target has a GHCR image too
 	d.release("v2.3.0", true, digNew, digNew)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
@@ -531,14 +480,10 @@ func TestReleaseDeployImagePullSwap(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_v2.2.1")); err != nil {
 		t.Errorf("rollback image polyforge/aihub:v2.2.1 missing on the server: %v", err)
 	}
-	// the v0.2.x old side (running container, saved binary, rollback
-	// image) answers the TRANSITION `/pf aihub -version` at once; the new
-	// image and the new container answer `/aihub -version` once the /pf
-	// attempt found no /pf.
 	for _, want := range []string{
-		"server docker exec aihub /pf aihub -version",
-		"server docker cp aihub:/pf ",
-		"local docker run --rm --entrypoint /pf ghcr.io/silgrid/polyforge-aihub:v2.2.1 aihub -version",
+		"server docker exec aihub /aihub -version",
+		"server docker cp aihub:/aihub ",
+		"local docker run --rm --entrypoint /aihub ghcr.io/silgrid/polyforge-aihub:v2.2.1 -version",
 		"local docker run --rm --entrypoint /aihub ghcr.io/silgrid/polyforge-aihub:v2.3.0 -version",
 		"server docker run --rm --entrypoint /aihub polyforge/aihub:v2.3.0 -version",
 	} {
@@ -546,16 +491,12 @@ func TestReleaseDeployImagePullSwap(t *testing.T) {
 			t.Errorf("docker log lacks %q\n%s", want, dl)
 		}
 	}
-	for _, bad := range []string{
-		"--entrypoint /aihub ghcr.io/silgrid/polyforge-aihub:v2.2.1", "--entrypoint /aihub polyforge/aihub:v2.2.1", "server docker cp aihub:/aihub ",
-	} {
-		if strings.Contains(dl, bad) {
-			t.Errorf("the v0.2.x old side answered /pf, yet it was probed further with %q\n%s", bad, dl)
-		}
+	if probesPF(dl) {
+		t.Errorf("deploy.sh probes only /aihub, never the v0.2.x /pf:\n%s", dl)
 	}
 	for _, want := range []string{
-		"version v2.2.1 (/pf aihub -version) -> v2.3.0", "-version (pf layout) = v2.2.1", "-version (aihub layout) = v2.3.0",
-		"docker exec aihub /pf aihub -version   # must print v2.2.1",
+		"version v2.2.1 (/aihub -version) -> v2.3.0", "-version = v2.2.1", "-version = v2.3.0",
+		"docker exec aihub /aihub -version   # must print v2.2.1",
 		"hosts: nothing to run - a host's own AIHub and pf change only through its Bundle upgrade",
 	} {
 		if !strings.Contains(out, want) {
@@ -563,85 +504,42 @@ func TestReleaseDeployImagePullSwap(t *testing.T) {
 		}
 	}
 	// the deployer downloads the digest file and SHA256SUMS only - never a
-	// binary asset (a v0.2.x release's pf-linux-amd64 included)
+	// payload asset
 	for _, ln := range strings.Split(strings.TrimSpace(d.logOf("log-gh")), "\n") {
 		if strings.HasPrefix(ln, "gh release download ") && !strings.HasSuffix(ln, "-p aihub-image.digest -p SHA256SUMS") {
 			t.Errorf("deploy must download exactly aihub-image.digest and SHA256SUMS: %q", ln)
 		}
-	}
-	if strings.Contains(d.logOf("log-gh"), "pf-linux-amd64") {
-		t.Errorf("deploy must not download the pf binary asset:\n%s", d.logOf("log-gh"))
 	}
 	if strings.Contains(out, "tools/install.sh") {
 		t.Errorf("a host is never told to re-run an installer:\n%s", out)
 	}
 }
 
-// TestReleaseDeployConsolidatedRunningServer: in a v0.2.x world (the
-// consolidated pf: running server, rollback and target images all /pf
-// only) every probe is `/pf aihub -version`, the step-2 save copies /pf
-// and the printed rollback command is the v0.2.x one.
-func TestReleaseDeployConsolidatedRunningServer(t *testing.T) {
-	d := newDeployWorld(t, "v2.2.1")
+// TestReleaseDeployRefusesV02xRunningServer: a running v0.2.x AIHub (its
+// image has only /pf) answers no `/aihub -version` - step 0 refuses, names
+// the way (a v0.3.0-dev.31 checkout's deploy.sh first) and changes nothing.
+func TestReleaseDeployRefusesV02xRunningServer(t *testing.T) {
+	d := newDeployWorld(t, "v0.2.4")
 	d.setRunningLayout("pf")
-	d.v02x["v2.2.1"], d.v02x["v2.3.0"] = true, true
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
-	if err != nil {
-		t.Fatalf("deploy failed: %v\n%s", err, out)
-	}
-	dl := d.logOf("log-docker")
-	for _, want := range []string{
-		"server docker exec aihub /pf aihub -version", "server docker cp aihub:/pf ",
-		"server docker run --rm --entrypoint /pf polyforge/aihub:v2.2.1 aihub -version",
-	} {
-		if !strings.Contains(dl, want) {
-			t.Errorf("docker log lacks %q\n%s", want, dl)
-		}
-	}
-	if strings.Contains(dl, "/aihub -version") || strings.Contains(dl, "--entrypoint /aihub") {
-		t.Errorf("a v0.2.x world never reaches the /aihub attempt:\n%s", dl)
+	d.release("v0.2.4", true, digOld, digOld)
+	d.release("v0.3.0", true, digNew, digNew)
+	out, err := d.run("", "v0.3.0", "--confirm", "v0.3.0")
+	if exitCode(err) != 1 {
+		t.Fatalf("a running v0.2.x AIHub must be refused (exit 1), got %v\n%s", err, out)
 	}
 	for _, want := range []string{
-		"old binary saved:", "docker exec aihub /pf aihub -version   # must print v2.2.1", "deployed=v2.3.0 previous=v2.2.1",
+		"FAILED at step 0",
+		"could not read the running version",
+		"upgrade it with a v0.3.0-dev.31 checkout's deploy.sh first",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q\n%s", want, out)
 		}
 	}
-}
-
-func TestReleaseDeployLegacyRollbackBuild(t *testing.T) {
-	d := newDeployWorld(t, "v2.2.0")
-	d.tagLegacy("v2.2.0")              // its deploy/Dockerfile copies the binary named aihub
-	d.release("v2.2.0", false, "", "") // first time: no GHCR image for the running version
-	d.release("v2.3.0", true, digNew, digNew)
-	// the running image no longer qualifies for reuse (the image by ID
-	// answers a different version than the container's exec does), so the
-	// legacy fallback build runs - the path this test pins
-	d.env = append(d.env, "FAKE_RUNIMG_VER=v9.9.9")
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
-	if err != nil {
-		t.Fatalf("deploy failed: %v\n%s", err, out)
+	if dl := d.logOf("log-docker"); probesPF(dl) {
+		t.Errorf("deploy.sh never probes /pf:\n%s", dl)
 	}
-	if !strings.Contains(out, "v2.2.0 has no GHCR image") {
-		t.Errorf("expected the legacy rollback note\n%s", out)
-	}
-	if !strings.Contains(d.logOf("log-docker"), "server docker build -t polyforge/aihub:v2.2.0") {
-		t.Errorf("legacy rollback image must be built on the server from the saved old binary:\n%s", d.logOf("log-docker"))
-	}
-	if strings.Contains(d.logOf("log-docker"), "server docker build -t polyforge/aihub:v2.3.0") {
-		t.Errorf("the NEW image must never be built on the server")
-	}
-	// the legacy image is built from the OLD release's Dockerfile and the
-	// saved /aihub binary, and verified through the /aihub fallback
-	if b, _ := os.ReadFile(filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_v2.2.0")); !strings.HasSuffix(string(b), "\naihub\n") {
-		t.Errorf("legacy rollback image is not the pre-consolidation layout: %q", b)
-	}
-	if !strings.Contains(out, "image polyforge/aihub:v2.2.0 built; -version (aihub layout) = v2.2.0") {
-		t.Errorf("legacy rollback image not verified through /aihub -version\n%s", out)
-	}
+	d.assertNothingMutated("v0.2.4")
 }
 
 func TestReleaseDeployDigestMismatchStopsBeforeServerChange(t *testing.T) {
@@ -747,4 +645,15 @@ func TestDeployRejectsNonCanonicalDigestFile(t *testing.T) {
 			}
 		})
 	}
+}
+
+// probesPF reports whether a docker log shows a v0.2.x /pf probe or copy
+// (the deploy's mktemp work dir, pf-deploy.*, is no such path).
+func probesPF(dockerLog string) bool {
+	for _, p := range []string{"/pf aihub", "--entrypoint /pf ", "aihub:/pf "} {
+		if strings.Contains(dockerLog, p) {
+			return true
+		}
+	}
+	return false
 }

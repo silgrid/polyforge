@@ -6,7 +6,7 @@
 # context in its environment, its output in L/steps/<NN>-<step>.log and its exit code in W/steps.tsv; a failed run
 # continues with --resume <step>.
 #
-# Usage: dev-release.sh bundle|app|image|full --version 0.3.0-dev.N --channel dev [--commit SHA] [--security]
+# Usage: dev-release.sh bundle|app|image|full --version 0.3.0-dev.N|0.3.0-rc.N --channel dev [--commit SHA] [--security]
 #                       [--resume STEP [--only CHECK,...]] [--until STEP] [--keep-going] [--dry-run]
 #        dev-release.sh site --channel dev [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
 #   bundle  frequent: page, host service, launcher or pf changed: core verification, signed Bundles (arm64, amd64),
@@ -79,7 +79,7 @@ if [[ $MODE == site ]]; then   # the run is named after the live index; site fil
   VERSION=$live
   [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die "线上 index 的版本不合规：$VERSION"
 else
-  version_in_line "$VERSION" || die "--version 必须是 $LINE-dev.N（得到 '${VERSION}'）"
+  version_in_line "$VERSION" || die "--version 必须是 $LINE-dev.N 或 $LINE-rc.N（得到 '${VERSION}'）"
 fi
 # The commit: this checkout's HEAD; --commit names the one it must be (resolved to a full sha).
 head=$(release_head) || die "$REPO 不是 git checkout：发布工具只发布它所在 checkout 的提交"

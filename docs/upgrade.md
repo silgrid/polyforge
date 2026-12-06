@@ -4666,6 +4666,163 @@ page on a dev.31 host gets 404 for the resources read and says
 
 Rolling back to dev.31: the Claude Code entries stay in `settings.json` and keep working, since Claude Code reads them itself; dev.31's 项目内隔离 and 只读隔离 refuse to start again while there are entries besides the gateway's pair, with their usual message. dev.31 does not read `<state>/harness-env.json`, so Pi sessions, steps and tasks start without your Pi variables until you upgrade again; the file stays and is used again after the upgrade.
 
+## v0.3.0, a workspace rebuilds its development environment from what its repositories declare (polyforge#319, beta.1)
+
+A workspace's 「⋯ → 重建环境」 opens a page listing what the workspace's
+repositories declare, judged against this host. A repository declares its
+toolchains in its root `.mise.toml` (read by `mise ls --current --json`), and
+everything else in `.polyforge/environment.json`, format `pf-environment/1`
+(docs/reference/config.md). That covers system packages, images (pulled by
+digest, built from a Dockerfile in the repository, or `carry`: pinned by ID,
+only checked), harnesses, skills, Pi packages, setup commands, and the
+credentials it needs (name and purpose only). Claude plugins are listed for a
+manual install. A project bound to the workspace whose repository is not
+cloned yet comes first, cloned with the host's own git credentials. Listing
+runs no declared command: `.mise.toml` is read untrusted, so one that needs
+trust (a template, `[env]`, a hook) is refused with why, even if it was
+`mise trust`ed before. A setup entry's check and run commands are shown
+verbatim and run only when ticked. Every runnable entry starts ticked, and an
+unticked one is skipped. 执行 runs the ticked entries one at a time:
+
+1. clones
+2. system packages (one apt run, as 系统软件包)
+3. toolchains (`mise install` only, never made global)
+4. setup commands
+5. images
+6. harnesses
+7. skills
+8. Pi packages
+
+Then it runs the health check. The end lists the entries that failed and the
+health check's rows that need handling. What is already there is skipped, so a
+second run does nothing. 取消 stops the step that is running, also a
+system-package, toolchain or harness install the rebuild started; an install
+started from its own settings page goes on. An SSH clone of a server the host
+does not know yet fails with the command to confirm its host key once in a
+terminal (`ssh -T git@<host>`); the rebuild never accepts a host key itself.
+A clone URL's user and password show as `***`. When 添加工作空间 binds projects, the page opens on
+the new workspace behind the dialog's result. When a workspace has a v0.2
+import package with an `environment-snapshot.json`, the old host's versions
+show beside each entry, for comparison only.
+
+New route `GET/POST /api/host/rebuild`, a host login only; a step agent
+cannot reach it. A run keeps its command's pid in `station/rebuild/` on the
+state volume while it goes, so a host that restarts mid-run stops what it
+left behind. Nothing else is stored; the last run's outcome lives until the
+host restarts.
+
+This repository now declares its own environment: `.mise.toml` (node, go, also
+1.27 for the Android AAR, python, rust, java) and `.polyforge/environment.json`;
+every download there is checked against a pinned sha256, and the ones pinned
+for x86_64 stop with an explanation on another architecture.
+The release kit's sshd fixture is built from
+`tools/release/lib/smoke/ssh/sshd/Dockerfile`.
+
+Rolling back to a dev.31 Bundle: the page and the route go with the Bundle.
+dev.31 does not read `.polyforge/environment.json`. `.mise.toml` is mise's
+own file, not the Bundle's, so under any Bundle a terminal or step in this
+repository's directory runs the versions it names, as it does for any
+repository with a `.mise.toml`. What a rebuild installed stays.
+`station/rebuild/` is left on the volume and not read.
+## v0.3.0, v0.2-only code removed: unsigned heartbeats refused, the version-line cutover gone (polyforge#300, beta.1)
+
+beta.1 deletes the code that only a v0.2.x machine, server or release
+still needed.
+
+- **Every unsigned heartbeat is refused.** The AIHub no longer reads the
+  version an unsigned heartbeat claims: from its operator it answers
+  `AUTH-401`, from anyone else `AUTH-403`, and nothing is written. Every
+  pf from v0.3.0-dev.29 on signs its heartbeats, so a current host sees no
+  change; a daemon too old to sign (before v2.20.8) can no longer report
+  in. Work item repositories stop advertising git push options: no pf
+  sends any, and a push that does is refused by git.
+- **`release.sh` bumps plainly.** The next release is the highest plain
+  release tag on origin plus one patch, by plain SemVer; the one-time
+  v2.20.x / v0.1.x → v0.2.0 cutover is gone, and `--verify` judges a tag
+  against the release tags below it.
+- **`deploy.sh` deploys onto v0.3 only.** It orders versions by plain
+  SemVer and reads every version with `/aihub -version`. A running v0.2.x
+  AIHub (its image answers `/pf aihub -version`) is refused at step 0 with
+  nothing changed: upgrade it with a v0.3.0-dev.31 checkout's `deploy.sh`
+  first. The legacy rollback-image build from the saved old binary is
+  gone: when the running version has no GHCR image and the running
+  container's image does not verify as that version, step 0 refuses. The
+  `--running-image` flag is gone (an unknown flag, exit 2): a dev build
+  deployed by hand without a release record is handled by hand.
+- **`tools/clean-summarize-sessions` is gone.** It cleaned the summarize
+  sessions a v0.2.x daemon left behind; run it from a v0.3.0-dev.31
+  checkout if a v0.2.x machine still needs it.
+- **Two v0.2-era pages are gone.** The retired workstation image's page
+  and the macOS Quickstart (which only recorded the removed native macOS
+  `pf`) left the documentation; a v0.2.x machine's data moves to v0.3
+  through the app's 「数据迁移」 page.
+
+A rollback to dev.31 needs nothing: beta.1 changes no stored format, the
+dev.31 AIHub accepts every heartbeat beta.1 accepts, a work item
+repository beta.1 created works the same under dev.31, and dev.31's
+`deploy.sh` deploys its own image back over a beta.1 AIHub.
+
+## v0.3.0, the beta ships as version 0.3.0-rc.N: the release kit, the host installer and the apps take rc versions (polyforge#322, beta.1)
+
+beta.1 is released as version `0.3.0-rc.1` (beta.2 as `0.3.0-rc.2`, and so
+on) on the `dev` channel. By SemVer precedence `0.3.0-dev.N` <
+`0.3.0-rc.N` < `0.3.0`; a `0.3.0-beta.N` would sort below every dev build
+(`beta` < `dev`), so a dev.31 host, app or channel would never take it as
+an update. The comparisons already in place (the hosts' boot and update
+path, the apps' update check, the channel's pf-channel and stage) are
+SemVer and unchanged; what only knew `-dev.N` now also takes `-rc.N`:
+
+- the release kit (`tools/release`): `--version 0.3.0-rc.N`, its run
+  directory, image tag and Docker name prefix `rc<N>` (`pf286-rc1-`),
+  `android-pin.sh`, the UI literal check;
+- the host installer's packager (`package-installer.sh`);
+- the Mac app: a host of an rc version (from its installer or its image
+  tag) is compared with the app's own version — an rc host is newer than
+  every dev build of its X.Y.Z, older than the release — instead of
+  showing as unknown.
+
+The Android app is version 0.3.0-rc.1 (versionCode 8 unchanged).
+
+Nothing to do on a host. Every dev.31 host, app and the channel take
+0.3.0-rc.1 as newer than 0.3.0-dev.31 and update as before. Rolling back
+to dev.31 goes through the usual revert (the selection's previous
+release; a revert does not compare versions). A dev.31 Mac app shows an
+rc host's version as unknown in the remote install list (its pattern only
+knows dev and gmi) and changes nothing on it.
+
+Update the Mac app before a remote host's image. A dev.31 Mac app whose
+channel's newest installer is 0.3.0-rc.1 cannot run 升级镜像: it does not
+take that installer's version and says 「读不到更新频道的安装包信息（网络不通或签名校验失败），请稍后重试。」,
+which names the wrong cause; nothing on the host changes. Update the Mac
+app to 0.3.0-rc.1 first (its own update check offers it), then upgrade the
+host's image from the app. A Mac app rolled back to dev.31 while the
+channel serves rc.1 shows the same message on 升级镜像.
+
+## v0.3.0, the shared AIHub of the beta is released and deployed as vX.Y.Z-rc.N (polyforge#322, beta.1)
+
+`.polyforge/release.sh --channel dev --version v0.3.0-rc.1 --commit <sha>`
+releases the beta's shared AIHub the way it releases a dev version (tag,
+image, GitHub pre-release). The version must be above every dev and rc tag
+and every plain tag on origin by SemVer: dev.N < rc.N < vX.Y.Z. A dev
+version below an existing rc tag is now refused (before, rc tags were not
+looked at). `vX.Y.Z-beta.N` is refused: it would sort below every dev tag.
+
+`.polyforge/deploy.sh v0.3.0-rc.1` over a running v0.3.0-dev.N is an
+upgrade, and the target tree's `deploy/sql/v0.3.0` is a candidate its
+probe judges, as for a dev target.
+
+Nothing to do on a shared AIHub. Rolling back to dev.31 with dev.31's
+deploy.sh is a downgrade (rc.1 is above dev.31 by SemVer there too) and
+needs `--force`. Its schema check looks only at the `deploy/sql` dirs of
+the tags between the two versions, and there are none: the
+`deploy/sql/v0.3.0` an rc (or dev) target applies from its own tree lies
+outside that range, so the check does not see it. That dir is written once
+and dev.31 applies the same one, so dev.31 reads the store; a shared AIHub
+has no `schema.json`, so no check in the binary stands in for the script's.
+This is how a dev target behaves already (polyforge#301 reworks the SQL
+plan). A running rc build without a tag in the deployer's clone is refused
+as a foreign version line (fetch the tags).
+
 ## v0.3.0, the phone keeps the main things and shows content in the first screen (polyforge#318, beta.1)
 
 A phone — the Android or iPhone app at any width, or a touch browser up to

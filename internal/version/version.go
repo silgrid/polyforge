@@ -21,6 +21,6 @@ var Version = "dev"
 // Commit is the source commit a development-channel build was cut from,
 // stamped at link time beside Version (make dev-build). It is empty on a
 // release build (the tag names the commit) and never part of the version
-// string: a vX.Y.Z-dev.N version compares by SemVer everywhere, and the
-// commit rides its own field.
+// string: a vX.Y.Z-dev.N or vX.Y.Z-rc.N version compares by SemVer
+// everywhere, and the commit rides its own field.
 var Commit = ""
