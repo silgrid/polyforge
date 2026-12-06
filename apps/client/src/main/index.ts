@@ -8,10 +8,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  ADD_WORKSTATION, CANCEL, LOCAL_AVAILABILITY, LOCAL_LAUNCHER_SEARCH, LOCAL_STARTING, OPEN_WORKSTATION, START_LOCAL, STATUS, THEME,
-  WORKSTATIONS, WORKSTATIONS_CHANGED,
+  ADD_WORKSTATION, CANCEL, FORCE_QUIT, LOCAL_AVAILABILITY, LOCAL_LAUNCHER_SEARCH, LOCAL_STARTING, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH,
+  QUIT_STATUS, START_LOCAL, STATUS, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
-import type { ConnectResult, LauncherWorkstation, LocalStartStep } from '../launcher/bridge.ts';
+import type { ConnectResult, LauncherWorkstation, LocalStartStep, QuitView } from '../launcher/bridge.ts';
 import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
@@ -20,6 +20,7 @@ import { isLocalWorkstationEntry, LOCAL_ORIGIN } from '../shared/local-workstati
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
 import { APP_NAME, applicationMenu, nameApp } from './app-menu.ts';
+import { quitFlow } from './app-quit.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
 import { appRelease, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
@@ -124,6 +125,7 @@ function openPreview(origin: string, profile: Electron.Session, url: string, sho
 const supportsLocal = app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64';
 const bundledLocal = supportsLocal && existsSync(join(process.resourcesPath, 'kiri'));
 const localLauncherUrl = `${launcherUrl}${LOCAL_LAUNCHER_SEARCH}`;
+const quitLauncherUrl = `${launcherUrl}${QUIT_LAUNCHER_SEARCH}`;
 const startupLauncherUrl = bundledLocal ? localLauncherUrl : launcherUrl;
 const userData = app.getPath('userData');
 /** This package's release (Resources/kiri/release.json): the version 「检查更新…」 compares and the installer it offers. */
@@ -198,7 +200,7 @@ const hosts = new Map<WorkstationId, HostView>();
 const opening = new Map<WorkstationId, HostView>();
 /** The host page on screen; undefined while the launcher is shown instead. */
 let currentId: WorkstationId | undefined;
-/** The app's one window: made by a start (startUp), gone once the user closes it on the launcher. */
+/** The app's one window: made by a start (startUp); closing it quits the app (app-quit.ts). */
 let stage: Stage | undefined;
 /** The launcher's page in that window: its own preload and the default session. */
 let launcher: WebContentsView | undefined;
@@ -518,13 +520,8 @@ function mainStage(): Stage {
     window.on('enter-full-screen', () => notify(true));
     window.on('leave-full-screen', () => notify(false));
   }
-  // ⌘W or the red button while a host shows: every host page closes, the local host stops and the launcher shows in
-  // this window. On the launcher it closes the window, and the local host stops too.
-  window.on('close', event => {
-    if (quitting || currentId === undefined) return;
-    event.preventDefault();
-    showSettings();
-  });
+  // ⌘W or the red button, on a host page or the launcher: the app quits, as ⌘Q does (app-quit.ts).
+  window.on('close', event => appQuit.closeWindow(event));
   window.on('closed', () => {
     settleLocalSwitch(switchFailure());
     closeHosts();
@@ -870,7 +867,7 @@ function showSettings(message = '', url = launcherPage?.url ?? startupLauncherUr
   }).catch(error => console.error('Cannot load the launcher:', error));
 }
 
-/** The launcher's host list (menu 「主机列表」, a remote page that failed): host pages stay, the local host keeps running. */
+/** The launcher's host list (menu 「切换主机」, a remote page that failed): host pages stay, the local host keeps running. */
 function showLauncher(message = '') {
   settleLocalSwitch(switchFailure(message));
   if (quitting) return;
@@ -975,6 +972,56 @@ async function startUp() {
   tell(result.message);
 }
 
+// ---- Quitting ----
+
+/** The quit's box (the launcher's quit view) once it shows, and its latest state. */
+let quitPage: typeof launcherPage;
+let quitState: QuitView | undefined;
+
+function sendQuitState() {
+  const contents = launcher?.webContents;
+  if (quitState && quitPage && contents && !contents.isDestroyed() && contents.getURL() === quitPage.url) contents.send(QUIT_STATUS, quitState);
+}
+
+/**
+ * The box's state. The first one puts the launcher's quit view in the window in place of the host pages, which close
+ * (a remote host's page only disconnects), and shows the window; each later one reaches that page.
+ */
+function showQuit(view: QuitView) {
+  quitState = view;
+  if (quitPage) return sendQuitState();
+  const page = quitPage = loadLauncherPage(quitLauncherUrl);
+  // First the box on top, then the host pages close: no frame without a page.
+  showLauncherPage();
+  closeHosts();
+  void page.ready.then(() => {
+    if (launcherPage !== page) return;
+    stage?.window.show();
+    sendQuitState();
+  }).catch(error => console.error('Cannot load the quit view:', error));
+}
+
+/**
+ * The red button, ⌘W and ⌘Q (app-quit.ts): this Mac's host stops (kept, local.close()) behind 「正在保存本机现场…」, a
+ * remote host's page only disconnects, then the app quits. remote-install.ts's image upgrade question holds it first.
+ */
+const appQuit = quitFlow({
+  mode: () => 'foreground',
+  held: () => remoteInstall.quitHeld(),
+  begin() {
+    quitting = true;
+    appNews?.stop();
+    settleLocalSwitch(switchFailure());
+    const remote = allHosts().some(host => host.id !== LOCAL_ID);
+    return { stop: local.close(), remote };
+  },
+  show: showQuit,
+  quit: () => app.quit(),
+  exit: () => app.exit(0),
+  // app.exit() skips will-quit, whose cleanup is the copied host key leaving the clipboard (local-ipc.ts).
+  cleanup: () => localIpc.clearHostKey(),
+});
+
 // ---- IPC: the launcher ----
 
 function fromLauncher(event: IpcMainInvokeEvent) {
@@ -987,6 +1034,8 @@ ipcMain.handle(LOCAL_AVAILABILITY, event => fromLauncher(event) ? local.unavaila
 ipcMain.handle(START_LOCAL, event => quitting || !fromLauncher(event)
   ? { error: '此页面无权启动本机。' } : startLocal());
 ipcMain.handle(CANCEL, event => { if (fromLauncher(event)) showSettings(); });
+// The quit view's 「强制退出」: taken only while the box offers it (app-quit.ts forceQuit).
+ipcMain.handle(FORCE_QUIT, event => { if (fromLauncher(event)) appQuit.forceQuit(); });
 ipcMain.handle(WORKSTATIONS, async event => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
   await remotesLoaded;
@@ -1373,7 +1422,7 @@ ipcMain.on(WINDOW_FULL_SCREEN, event => {
   const window = stage?.window;
   event.returnValue = allHosts().some(host => host.contents === event.sender) && alive(window) && window.isFullScreen();
 });
-registerLocalIpc(local, () => {
+const localIpc = registerLocalIpc(local, () => {
   const owned = ownedHost();
   return quitting || currentId !== LOCAL_ID || !owned || !stage ? undefined : { contents: owned.contents, window: stage.window };
 }, () => updateLocalWorkstation(), () => checkApp(), () => upgradeLocalImage());
@@ -1532,25 +1581,5 @@ void app.whenReady().then(() => {
   // The Dock with the window closed: a start again. A start's own window may still be hidden (quietOpen): left alone.
   app.on('activate', () => { if (!stage) void startUp(); });
 });
-app.on('before-quit', event => {
-  // remote-install.ts asks first while an image upgrade runs (its listener comes first and prevented this quit).
-  if (remoteInstall.quitHeld()) return;
-  if (quitting) {
-    if (local.close()) event.preventDefault();
-    return;
-  }
-  quitting = true;
-  appNews?.stop();
-  settleLocalSwitch(switchFailure());
-  const cleanup = local.close();
-  if (!cleanup) return;
-  event.preventDefault();
-  // The launcher's page in place of the host pages, which close, while the local host stops.
-  if (stage) showLauncherPage();
-  closeHosts();
-  if (launcher && !launcher.webContents.isDestroyed() && launcher.webContents.getURL() === launcherPage?.url) {
-    launcher.webContents.send(STATUS, '正在停止主机…', true);
-  }
-  void cleanup.catch(error => console.error(error.message)).finally(() => app.quit());
-});
+app.on('before-quit', event => appQuit.beforeQuit(event));
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

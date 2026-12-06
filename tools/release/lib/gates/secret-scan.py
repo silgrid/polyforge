@@ -6,7 +6,7 @@ searched for the signing key and for generic secrets.
   python3 -I secret-scan.py [--cache DIR] [--allow FILE] [--expect-key-id ID] [--jobs N] [--hits FILE] FILE... < key.pem
   python3 -I secret-scan.py --self-test      throwaway keys: one hidden in nested archives and in a zero-filled file is
                                              found, the other is not; the cache replays hits for its own key only
-  python3 -I secret-scan.py --fuzz SECONDS   every pattern on 8 MB pathological inputs finishes within SECONDS
+  python3 -I secret-scan.py --fuzz SECONDS   every pattern on 8 MB pathological inputs finishes within SECONDS of CPU time
 
 The private key arrives on stdin only: never printed, written, logged or put in argv (openssl derives its public half
 from a pipe). Needles: the raw 32-byte Ed25519 seed, the PKCS#8 DER, their base64/base64url/hex forms, every PEM body
@@ -603,6 +603,8 @@ def self_test():
 
 
 def fuzz(budget):
+    # The budget is this process's CPU time per category (time.process_time): what a backtracking regex would blow up;
+    # wall time also counts what other processes take on a loaded machine (a release beside other gates).
     n = 8 << 20
     r = random.Random(286)
     inputs = {
@@ -623,17 +625,17 @@ def fuzz(budget):
     worst, ok = 0.0, True
     for name, data in inputs.items():
         for cat, rules in PATTERNS.items():
-            t0 = time.perf_counter()
+            t0 = time.process_time()
             for rx, keep in rules:
                 for m in rx.finditer(data):
                     if keep:
                         keep(data, m)
-            dt = time.perf_counter() - t0
+            dt = time.process_time() - t0
             worst = max(worst, dt)
             if dt > budget:
                 ok = False
                 print(f'FAIL {cat} on {name}: {dt:.3f}s > {budget}s', flush=True)
-    print(f"fuzz {'ok' if ok else 'FAILED'}: {len(inputs)} inputs × {len(PATTERNS)} patterns, 8 MiB each, slowest {worst:.3f}s", flush=True)
+    print(f"fuzz {'ok' if ok else 'FAILED'}: {len(inputs)} inputs × {len(PATTERNS)} patterns, 8 MiB each, slowest {worst:.3f}s CPU", flush=True)
     return 0 if ok else 1
 
 
