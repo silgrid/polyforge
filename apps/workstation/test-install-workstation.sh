@@ -81,7 +81,7 @@ real_fixtures() {
   mkdir -p "$ctx/bootstrap" "$dir/files" "$dir/out"
   cat > "$ctx/bootstrap/enter-station.sh" <<'SH'
 #!/bin/sh
-# Stand-in entrypoint: the real one becomes PF_STATION_USER; these tests run as root.
+# Stand-in entrypoint: the real one starts the engine gate and gives root the passwd home HOME; these tests run as root.
 exec "$@"
 SH
   cat > "$ctx/bootstrap/boot-station.sh" <<'SH'
@@ -1404,8 +1404,8 @@ for sudo in no yes; do
   fi
   assert_line 'install-workstation: 主机只用 root 运行：请用 root 或 sudo 运行安装器。这次没有改动任何东西。' "$work/output"
 done
-MOCK_ENTRYPOINT='["docker-entrypoint.sh"]' run_bad 'the workstation image predates running as the installing user' "${base[@]}"
-MOCK_ENTRYPOINT=null run_bad 'the workstation image predates running as the installing user' "${base[@]}"
+MOCK_ENTRYPOINT='["docker-entrypoint.sh"]' run_bad 'the workstation image has no enter-station.sh entrypoint' "${base[@]}"
+MOCK_ENTRYPOINT=null run_bad 'the workstation image has no enter-station.sh entrypoint' "${base[@]}"
 MOCK_PLATFORM=linux/arm64 run_bad 'must be Linux amd64' "${base[@]}"
 rm "$MOCK_WORLD/images/base"
 run_bad "the host image is neither in Docker nor next to the installer (--offline): $base_file" "${base[@]}"

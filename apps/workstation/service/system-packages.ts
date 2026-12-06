@@ -85,7 +85,7 @@ type List = { auto: boolean; packages: string[] };
 
 /** The sentences of the fixed codes. */
 export const codeText: Record<string, string> = {
-  'not-root': '装系统软件包需要以 root 运行的主机。Linux 主机：在服务器上以 root 身份（直接以 root 登录，不经 sudo）用同一个 ' +
+  'not-root': '装系统软件包需要以 root 运行的主机。Linux 主机：在服务器上以 root（或经 sudo）用同一个 ' +
     '--data-dir 重跑安装器 install-workstation.sh --upgrade，主机改以 root 运行，会话和数据都保留；Mac 请更新应用后重启本机主机。',
   'not-supervised': '此主机不由 Bundle 引导程序运行，不能安装系统软件包。',
   platform: '此主机的平台不能安装系统软件包（只支持 Linux amd64 与 arm64）。',

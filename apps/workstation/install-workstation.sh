@@ -628,11 +628,12 @@ else
 fi
 [[ $REPLY =~ ^(sha256:[a-f0-9]{64})\ linux/amd64$ ]] || die 'workstation image must be Linux amd64'
 image_id=${BASH_REMATCH[1]}
-# Its entrypoint becomes PF_STATION_USER; an image without it would run the host as root (user 0:0 below). (Docker
-# 29 fails this template for an image without an entrypoint, which then reads as none.)
+# Its entrypoint gives root the passwd home HOME (/root) and starts the container engine's gate; an image without it
+# would run boot-station.sh straight away. (Docker 29 fails this template for an image without an entrypoint, which
+# then reads as none.)
 entrypoint=$("${docker_cli[@]}" image inspect --format '{{json .Config.Entrypoint}}' "$image_id" 2>/dev/null) || entrypoint=null
 [[ $entrypoint == '["/opt/polyforge/bootstrap/enter-station.sh"]' ]] ||
-  die 'the workstation image predates running as the installing user; use the image of this installer version'
+  die 'the workstation image has no enter-station.sh entrypoint; use the image of this installer version'
 caddy_id=''
 if [[ $scheme == https ]]; then
   obtain 'HTTPS front image (Caddy)' "$caddy_file" "$caddy_size" "$caddy_sha" deps/amd64 268435456 "$caddy_pinid" \

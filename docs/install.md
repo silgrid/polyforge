@@ -48,8 +48,10 @@ it names (`installer/manifest.json`: its base64 `payload` is JSON with
 `polyforge-host-installer/` — the installer's reference below shows the
 command. It needs Bash, GNU Coreutils, `flock`, `curl`,
 a Docker CLI that reaches the local Docker Engine (23 or newer) and Docker
-Compose v2 — no sudo. From that directory, with the host key read with echo
-off (so it never lands in your shell history):
+Compose v2, and it runs as root (a root shell, or `sudo -i` first): the host
+runs as root only, its home `/root` kept in `<data-dir>/station/home` (any
+other user is refused before anything changes). From that directory, with
+the host key read with echo off (so it never lands in your shell history):
 
 ```
 read -rsp 'Host key: ' ws_key
@@ -82,8 +84,8 @@ the installer also loads the two kernel modules the host's container engine
 needs for its networks and published ports (`nft_masq`, `nft_nat`) when the
 kernel ships them but has not loaded them, and lists them in
 `/etc/modules-load.d/polyforge-kiri.conf` for the next boot on systemd
-(modules loaded by hand are added there too); without root, or on a kernel
-without them, it says so and installs anyway. A new host whose HTTPS front
+(modules loaded by hand are added there too); on a kernel without them, or
+when loading fails, it says so and installs anyway. A new host whose HTTPS front
 does not start after the port check (its port taken meanwhile) is removed
 again — its containers, not its two directories — so the same command
 reruns as a fresh install, also after a first run that was interrupted; any

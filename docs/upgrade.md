@@ -4589,3 +4589,49 @@ pairing screen said the host key was under 「设置 → 常规」; it now says
 「设置 › 主机 › 此主机」. The host's READMEs name 对外访问 and 开发环境 under
 设置 › 主机 too. Nothing else changes; rolling back to the dev.31 app brings
 the old sentence back.
+## v0.3.0, the host runs as root only and HOME is /root, the same directory as before (polyforge#321, beta.1)
+
+The host, on Linux and on a Mac, runs as root only, and its home is `/root`:
+
+- **Installer.** `install-workstation.sh` runs as root only: a root shell,
+  or sudo (whoever ran sudo, the host is root). Any other user is refused
+  before anything changes (`主机只用 root 运行：请用 root 或 sudo
+  运行安装器。这次没有改动任何东西。`). The host is `0:0` with
+  `IS_SANDBOX=1` on every install; a sudo install no longer makes the user
+  before sudo the host user or hands a new workspace directory to them, and
+  the built-in AIHub administrator's login (and default name) is `root`. The
+  output line reads `The host runs as root, its HOME /root
+  (<data-dir>/station/home); the workspace directory belongs to …`, and an
+  image without the entry point is refused with `the workstation image has
+  no enter-station.sh entrypoint`.
+- **HOME.** The override adds `HOME: /root` and binds
+  `<data-dir>/station/home` to `/root` (the installer makes it `0700`
+  first and refuses a symbolic link there). The Mac's `kiri/start.mjs` binds
+  the state volume's `home/` to `/root` the same way, through the volume's
+  directory in Kiri (Kiri ignores `volume-subpath` and would mount the whole
+  volume). `/root` and `/var/lib/polyforge/station/home` are one directory:
+  the Pi and Claude Code logins, pf's configuration and git and ssh state
+  stay where they were, survive an image swap, and paths already written
+  either way keep working. The image is unchanged: its `HOME`, `PATH` and
+  `MISE_*_DIR` still name the old path, which is the same directory.
+- **Entry point and stage 0.** `enter-station.sh` refuses a
+  `PF_STATION_USER` other than `0:0`, and stage 0 no longer switches users
+  (`apps/workstation/boot/CONTRACT.md`, appendix F).
+- **Where `~` is.** In the browser terminal, sessions and steps `~` is
+  `/root`; a terminal still starts in the workspace root. 设置 › 主机 ›
+  开发环境 › 系统软件包, on a host that is not root, now says to rerun the
+  installer as root or with sudo.
+
+An existing host gains the mount by itself: on Linux the next install,
+`--upgrade` or 「升级镜像」 rewrites the override and Compose recreates the
+station; on a Mac the first start after the app update replaces the
+container, its start arguments having changed. Nothing else to do on a host.
+
+Going back to dev.31: dev.31's installer rewrites the override with its two
+binds and no `HOME`, and dev.31's Mac app replaces the container with its
+own arguments. `HOME` is the old path again, the same directory, so every
+file is still there. Only absolute `/root/…` paths a tool wrote during
+beta.1 point at the image's empty `/root` under dev.31 and fail as not
+found (the station's own paths go through the unchanged `PATH` and mise
+directories); write such paths as `~/…` or the old path to keep them
+working both ways.
