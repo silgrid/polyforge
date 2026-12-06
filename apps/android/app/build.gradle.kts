@@ -28,7 +28,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 8
-        versionName = "0.3.0-beta.1"
+        versionName = "0.3.0-rc.1"
         // A20 = go (owner's real-phone S0, 2026-12-02): the embedded Tailscale node ships and is the default mode;
         // 「使用手机上的 Tailscale App」 stays as the fallback setting.
         buildConfigField("boolean", "EMBEDDED_TS_ENABLED", "true")

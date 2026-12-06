@@ -4109,3 +4109,31 @@ hosts from 0.3.0-dev.26 on.
 Going back to the dev.31 app means uninstalling first (a lower versionCode),
 which removes the paired hosts; hosts, AIHub data and the station protocol
 are unchanged.
+
+## v0.3.0, the beta ships as version 0.3.0-rc.N: the release kit, the host installer and the apps take rc versions (polyforge#322, beta.1)
+
+beta.1 is released as version `0.3.0-rc.1` (beta.2 as `0.3.0-rc.2`, and so
+on) on the `dev` channel. By SemVer precedence `0.3.0-dev.N` <
+`0.3.0-rc.N` < `0.3.0`; a `0.3.0-beta.N` would sort below every dev build
+(`beta` < `dev`), so a dev.31 host, app or channel would never take it as
+an update. The comparisons already in place (the hosts' boot and update
+path, the apps' update check, the channel's pf-channel and stage) are
+SemVer and unchanged; what only knew `-dev.N` now also takes `-rc.N`:
+
+- the release kit (`tools/release`): `--version 0.3.0-rc.N`, its run
+  directory, image tag and Docker name prefix `rc<N>` (`pf286-rc1-`),
+  `android-pin.sh`, the UI literal check;
+- the host installer's packager (`package-installer.sh`);
+- the Mac app: a host of an rc version (from its installer or its image
+  tag) is compared with the app's own version — an rc host is newer than
+  every dev build of its X.Y.Z, older than the release — instead of
+  showing as unknown.
+
+The Android app is version 0.3.0-rc.1 (versionCode 8 unchanged).
+
+Nothing to do on a host. Every dev.31 host, app and the channel take
+0.3.0-rc.1 as newer than 0.3.0-dev.31 and update as before. Rolling back
+to dev.31 goes through the usual revert (the selection's previous
+release; a revert does not compare versions). A dev.31 Mac app shows an
+rc host's version as unknown in the remote install list (its pattern only
+knows dev and gmi) and changes nothing on it.

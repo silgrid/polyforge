@@ -15,7 +15,8 @@ line: `commit`, the source commit the build was cut from —
 `{"version":"v0.2.4-dev.3","commit":"05819e2…","capabilities":[…]}`.
 A release build's line omits the field entirely (the tag already names
 the commit), and the version string itself never carries the commit —
-`vX.Y.Z-dev.N` compares by SemVer everywhere, so the downgrade guard
+a pre-release version (`vX.Y.Z-dev.N`, `vX.Y.Z-rc.N`) compares by SemVer
+everywhere, so the downgrade guard
 holds; the commit rides its own field. The verb registers no local
 flags, so there is no `pf version --json` spelling (that hits the
 flag-parse error, exit 2). The

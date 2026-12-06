@@ -22,7 +22,7 @@ umask 022
 export LC_ALL=C
 die() { printf 'package-installer: %s\n' "$1" >&2; exit 1; }
 usage() {
-  printf 'Usage: %s vX.Y.Z[-dev.N] OUTPUT_DIR --base polyforge-base-VERSION-amd64.tar.zst --caddy CADDY.tar.zst\n' "$0" >&2
+  printf 'Usage: %s vX.Y.Z[-dev.N|-rc.N] OUTPUT_DIR --base polyforge-base-VERSION-amd64.tar.zst --caddy CADDY.tar.zst\n' "$0" >&2
   printf '         --caddy-source docker.io/library/caddy:TAG@sha256:DIGEST --channel channel.json\n' >&2
   exit 1
 }
@@ -42,7 +42,7 @@ while (($#)); do
   shift 2
 done
 [[ -n $base && -n $caddy && -n $caddy_source && -n $channel ]] || usage
-[[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(dev|gmi)\.[0-9]+)?$ ]] || die 'VERSION must look like vX.Y.Z[-dev.N]'
+[[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(dev|rc|gmi)\.[0-9]+)?$ ]] || die 'VERSION must look like vX.Y.Z[-dev.N|-rc.N]'
 epoch=${SOURCE_DATE_EPOCH:-0}
 [[ $epoch =~ ^[0-9]+$ ]] || die 'SOURCE_DATE_EPOCH must be a number of seconds'
 tar --version 2>/dev/null | grep -q 'GNU tar' || die 'GNU tar is required'

@@ -73,11 +73,18 @@ eq() {   # eq NAME WANT CMD...: CMD's stdout is WANT
 ok '0.3.0-dev.23 合法' version_valid 0.3.0-dev.23
 no '缺 dev 号' version_valid 0.3.0
 no '前导零' version_valid 0.3.0-dev.023
-no 'rc 预发布' version_valid 0.3.0-rc.1
+ok '0.3.0-rc.1 合法（beta.1 起的预发布）' version_valid 0.3.0-rc.1
+no 'beta 不是本线的预发布词（SemVer 下 beta 排在 dev 之前）' version_valid 0.3.0-beta.1
+no 'rc 前导零' version_valid 0.3.0-rc.01
+no '缺 rc 号' version_valid 0.3.0-rc
 no '带 v' version_valid v0.3.0-dev.1
 ok '属于 0.3.0 线' version_in_line 0.3.0-dev.7
 no '不属于 0.3.0 线' version_in_line 0.4.0-dev.1
 eq 'tag' dev23 version_tag 0.3.0-dev.23
+ok 'rc 属于 0.3.0 线' version_in_line 0.3.0-rc.1
+no 'rc 不属于 0.3.0 线' version_in_line 0.3.1-rc.1
+eq 'rc 的 tag' rc1 version_tag 0.3.0-rc.1
+eq 'rc 的 tag（两位）' rc12 version_tag 0.3.0-rc.12
 eq '23 > 22' 1 version_cmp 0.3.0-dev.23 0.3.0-dev.22
 eq '9 < 10（数值比较）' -1 version_cmp 0.3.0-dev.9 0.3.0-dev.10
 eq '同号' 0 version_cmp 0.3.0-dev.13 0.3.0-dev.13
@@ -87,6 +94,21 @@ eq 'minor 优先' 1 version_cmp 0.4.0-dev.1 0.3.0-dev.99
 eq 'patch 优先' -1 version_cmp 0.3.0-dev.50 0.3.1-dev.1
 eq '前导零按十进制' 1 version_cmp 0.3.0-dev.10 0.3.0-dev.09
 no '格式错' version_cmp 0.3.0-dev.x 0.3.0-dev.1
+no 'beta 不比' version_cmp 0.3.0-beta.1 0.3.0-dev.1
+# The release order (SemVer precedence; the same chain as packages/shared/test/versions.test.ts and
+# apps/client/test/workstation-install.test.ts): every pair compares by position.
+VERSION_ORDER=(0.2.9 0.3.0-dev.9 0.3.0-dev.10 0.3.0-dev.31 0.3.0-rc.1 0.3.0-rc.2 0.3.0-rc.10 0.3.0 0.3.1-dev.1 0.3.1-rc.1 0.3.1 0.10.0)
+order_ok() {
+  local i j want got
+  for i in "${!VERSION_ORDER[@]}"; do
+    for j in "${!VERSION_ORDER[@]}"; do
+      want=$(( (i > j) - (i < j) ))
+      got=$(version_cmp "${VERSION_ORDER[i]}" "${VERSION_ORDER[j]}") || { echo "${VERSION_ORDER[i]} ${VERSION_ORDER[j]}: 格式错"; return 1; }
+      [[ $got == "$want" ]] || { echo "${VERSION_ORDER[i]} ${VERSION_ORDER[j]}: 要 $want 得 $got"; return 1; }
+    done
+  done
+}
+ok '发布顺序 dev.N < rc.N < 正式版（两两比较）' order_ok
 
 # ---------------------------------------------------------------- a simulated channel, signed with a throwaway key
 openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null
@@ -227,6 +249,10 @@ ok 'builds_images：image、full' bash -c '. "$1"; builds_images image && builds
 ok 'dev-release.sh 接受 app、image、--security（dry-run 列出计划）' bash -c '
   out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" app --version 0.3.0-dev.40 --channel dev --security --dry-run 2>&1)
   [[ $out == *"[1/"*"preflight"* || $out == *"== [1/"* ]] && [[ $out == *"android-smoke"* && $out != *"publish-legacy —"* ]]' _ "$KIT" "$T"
+ok 'dev-release.sh full --version 0.3.0-rc.1（beta.1）：dry-run 列出计划，运行前缀 pf286-rc1-' bash -c '
+  out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" full --version 0.3.0-rc.1 --channel dev --dry-run 2>&1)
+  [[ $out == *"preflight"* && $out == *"Docker 前缀 pf286-rc1-"* && $out != *"--version 必须是"* ]]' _ "$KIT" "$T"
+no 'dev-release.sh：--version 0.3.0-beta.1 → 拒绝' env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" full --version 0.3.0-beta.1 --channel dev --dry-run
 eq 'latest_alias：mac 指针 → 302 到其文件' "$DL_ORIGIN/channels/dev/mac/latest $DL_ORIGIN/channels/dev/mac/Polyforge-0.3.0-dev.27-arm64.zip" \
   latest_alias dl/channels/dev/mac/manifest.json Polyforge-0.3.0-dev.27-arm64.zip
 eq 'latest_alias：base/amd64' "$DL_ORIGIN/channels/dev/base/amd64/latest $DL_ORIGIN/channels/dev/base/amd64/f.tar.zst" latest_alias dl/channels/dev/base/amd64/manifest.json f.tar.zst
@@ -573,6 +599,12 @@ ok 'images（dry-run，MACSPLIT）：arm64 也导出为频道文件（export-bas
   [[ $1 == *"export-base.mjs "*" 0.3.0-dev.26 /w/host-arm64) > /l/images-export-arm64.log"* && $1 == *"polyforge-base-0.3.0-dev.26-arm64.tar.zst"* &&
      $1 == *"polyforge-base-0.3.0-dev.26-arm64.json"* && $1 == *manifestDigest* ]]' _ "$IM"
 IN=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/installer.sh" 2>&1)
+ok 'package-installer.sh：v0.3.0-rc.1 过版本检查（停在下一项：文件不存在）' bash -c '
+  out=$(bash "$1/workstation/package-installer.sh" v0.3.0-rc.1 "$2/pi-out" --base "$2/none" --caddy "$2/none" --caddy-source x --channel "$2/none" 2>&1)
+  [[ $out == *"is not a file"* && $out != *"VERSION must"* ]]' _ "$APPS" "$T"
+ok 'package-installer.sh：v0.3.0-beta.1 → 版本不合规' bash -c '
+  out=$(bash "$1/workstation/package-installer.sh" v0.3.0-beta.1 "$2/pi-out" --base "$2/none" --caddy "$2/none" --caddy-source x --channel "$2/none" 2>&1)
+  [[ $out == *"VERSION must"* ]]' _ "$APPS" "$T"
 ok 'installer（dry-run）：package-installer.sh --base --caddy --caddy-source --channel' bash -c '
   [[ $1 == *"package-installer.sh v0.3.0-dev.26 /w/installer --base /w/host/polyforge-base-0.3.0-dev.26-amd64.tar.zst --caddy /w/caddy/"*"--caddy-source $2 --channel /w/channel-config/channel.json"* ]]' _ "$IN" "$CADDY_SOURCE"
 
@@ -616,6 +648,9 @@ no '清理前缀不是 pf286-devN-：拒绝（pf286-dev-）' cleanup_prefix pf28
 no '清理前缀为空：拒绝' cleanup_prefix ''
 no '清理前缀 pf286-dev-bundle-http：拒绝' cleanup_prefix pf286-dev-bundle-http
 no '清理前缀不带横线：拒绝' cleanup_prefix pf286-dev23
+no '清理前缀不带横线：拒绝（rc）' cleanup_prefix pf286-rc1
+no '清理前缀 pf286-beta1-：拒绝' cleanup_prefix pf286-beta1-
+ok 'cleanup_prefix 的守卫认 pf286-rcN-（rc 版本的运行前缀）' bash -c '[[ pf286-rc1- =~ $1 ]] && [[ pf286-dev23- =~ $1 ]] && ! [[ pf286-beta1- =~ $1 ]]' _ "$(sed -n 's/^  \[\[ \$prefix =~ \(.*\) \]\] || die "拒绝清理前缀.*/\1/p' "$LIB/common.sh")"
 ok '被拒的清理前缀一次 docker 也没调' test ! -e "$T/docker-calls"
 eq '运行上下文缺失：need_context 失败' '' bash -c '. "$1"; need_context' _ "$LIB/common.sh"
 no '运行上下文缺失：need_context 退出码非 0' bash -c 'unset MODE; . "$1"; need_context' _ "$LIB/common.sh"
@@ -951,6 +986,9 @@ no 'android-pin.sh：源码目录没有 val minHost → 拒绝' "${PIN[@]}" "$MH
 ok 'android-pin.sh：minHost 读不出时什么都不写' test ! -e "$MH/art/android/0.3.0-dev.28"
 ok 'android-pin.sh：不带源码目录 → 没有 minHost（主页不显示主机要求）' bash -c '
   "${@:2}" > /dev/null && [[ $(jq -r "has(\"minHost\")" "$1/art/android/0.3.0-dev.29/android.json") == false ]]' _ "$MH" "${PIN[@]}" "$MH/app.apk" 0.3.0-dev.29 "$MHSHA"
+ok 'android-pin.sh：rc 版本（beta.1 的 0.3.0-rc.1）照常存档' bash -c '
+  "${@:2}" > /dev/null && [[ -f $1/art/android/0.3.0-rc.1/android.json ]]' _ "$MH" "${PIN[@]}" "$MH/app.apk" 0.3.0-rc.1 "$MHSHA"
+no 'android-pin.sh：beta 版本号 → 版本无效' "${PIN[@]}" "$MH/app.apk" 0.3.0-beta.1 "$MHSHA"
 ok 'V/android/app/build.gradle.kts 有且只有一行 val minHost（发布用的真实来源）' android_min_host "$APPS/android"
 eq 'android-smoke（dry-run）：本版本没有 APK → 不跑' "本版本没有 APK（$AA/android/0.3.0-dev.40/android.json 不存在）：不跑安卓冒烟" \
   env RELEASE_ARTIFACTS="$AA" DRY=0 MODE=full VERSION=0.3.0-dev.40 TAG=dev40 PFX=pf286-dev40- W="$T/w40" L="$T/l40" bash "$LIB/steps/android-smoke.sh"
@@ -1620,6 +1658,8 @@ sed -i '/Bundle 版本/d; /旧版镜像/d' "$PV/client/src/renderer/all.ts"
 UL_OUT=$(python3 -I "$LIB/smoke/ui-literals.py" --root "$PV/client/src" "$LIB/smoke/ui-check.mjs" "$T/ui-probe.mjs" 2>&1)
 UL_RC=$?
 ok 'ui-literals.py：改名后的按钮与常量（dev.27 的「主机版本」→「Bundle 版本」那类）一次全列出来 → 1' bash -c '[[ $1 == 1 && $2 == *"Bundle 版本"* && $2 == *"旧版镜像（"* ]]' _ "$UL_RC" "$UL_OUT"
+printf 'await page.getByText(`Bundle 版本 0.3.0-rc.1`).waitFor();\n' > "$T/ui-rc.mjs"
+eq 'ui-literals.py：rc 版本号与 dev 版本号一样是数据，不是界面文字' 'Bundle 版本' python3 -I "$LIB/smoke/ui-literals.py" --list "$T/ui-rc.mjs"
 ok 'ui-literals.py：真 V 的客户端源码里能找到全部字面量（冻结前的状态）' python3 -I "$LIB/smoke/ui-literals.py" --root "$APPS/client/src" "$LIB/smoke/ui-check.mjs"
 PC_OUT=$(env PF_RELEASE_CONFIG="$T/release.env" bash "$KIT/precheck.sh" --product-root "$PV" --work "$T/pc" 2>&1)
 PC_RC=$?

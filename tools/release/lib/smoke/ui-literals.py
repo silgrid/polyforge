@@ -28,7 +28,7 @@ COMPOSED = {
     # renderer/settings/SettingsModels.tsx: `子代理、后台任务 · ${state}`, extensionStates.pending
     '子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）': ['子代理、后台任务 ·', '尚未检测（第一个 Pi 会话启动时检测）'],
 }
-VARIABLE = re.compile(r'\$\{[^}]*\}|\d+\.\d+\.\d+(?:-dev\.\d+)?|\d+')
+VARIABLE = re.compile(r'\$\{[^}]*\}|\d+\.\d+\.\d+(?:-(?:dev|rc)\.\d+)?|\d+')
 LITERAL = re.compile(r"""(?:\bname|\bhasText)\s*:\s*(?P<q>['`])(?P<s>(?:\\.|(?!(?P=q)).)*)(?P=q)"""
                      r"""|\.(?:getByLabel|getByText|getByTitle)\(\s*(?P<q2>['`])(?P<s2>(?:\\.|(?!(?P=q2)).)*)(?P=q2)""")
 
