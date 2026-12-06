@@ -56,10 +56,11 @@
 #                 upgrade-SQL plan: server python3 SQLite >= 3.35 gate, then the
 #                 structural probe per version in (old, tag] with a deploy/sql dir
 #                 (read-only; the probes decide what the window will apply) -
-#                 a dev or rc target (vX.Y.Z-dev.N, vX.Y.Z-rc.N) adds
-#                 deploy/sql/vX.Y.Z from its own tree when the running
-#                 version is below vX.Y.Z (its probe decides like every
-#                 other's)
+#                 plus every deploy/sql dir of the target's own tree that
+#                 sorts after both the target and the running version on the
+#                 target's major line (vX.Y.Z for a vX.Y.Z-dev.N or -rc.N
+#                 target, and a later one such as v0.3.1 the target embeds;
+#                 its probe decides like every other's)
 #   1 baseline    read-only: integrity_check, table row counts, file counts, sizes
 #   2 save old binary   docker cp <container>:/aihub -> <root>/aihub-bin-<old>-<TS>;
 #                       rollback image polyforge/aihub:<old>: if the old release has
@@ -146,9 +147,10 @@
 #                (versions are ordered by SemVer precedence, VORD_AWK
 #                below: v0.3.0-<name>.2 is older than v0.3.0-<name>.10
 #                and than v0.3.0). A
-#                downgrade across a deploy/sql version (a dir in (<version>,
-#                running]) is refused even with --force: no rollback SQL runs
-#                for a downgrade - roll the schema back by hand.
+#                downgrade is refused even with --force when the running
+#                version's tree carries a deploy/sql dir the target's tree
+#                does not: no rollback SQL runs for a downgrade - roll the
+#                schema back by hand.
 #
 # Exit codes (the last stdout line is machine-readable on 0 / 10 / 11):
 #   0   deployed.            deployed=<version> previous=<old>
@@ -657,7 +659,7 @@ NEW_LOCAL_ID=""; OLD_LOCAL_ID=""; OLD_HAS_GHCR=""
 RUNIMG_ID=""; REUSE_PLAN=""       # the running container's image ID ({{.Image}}) and the reuse plan text, set at step 0 when it verifies as $OLDVER
 GOT=""                       # probe_ctr / probe_img result
 PROBE_RAW=""                 # what each probe attempt printed (probe_ctr / probe_img reset it per call)
-SQL_CORE=""       # a dev target's core version vX.Y.Z when its deploy/sql dir is a candidate (step 0)
+SQL_AHEAD=""      # the target tree's deploy/sql dirs sorting after the target and the running version (step 0), ascending
 SQLVERS=""        # release tags in (OLDVER, TAG] carrying deploy/sql/<tag>/, ascending
 SQLTODO=""        # the subset whose probe reports not-yet-applied (applied in the window)
 APPLIED_VERS=""   # versions whose upgrade.sql was applied THIS run (rollback.sql targets)
@@ -899,11 +901,45 @@ vcmp() {
 # sql_candidate_versions: release tags strictly between the running version
 # (exclusive) and the target (inclusive), ascending. A same-version
 # re-deploy (--force) considers the target itself - the probe decides, so a
-# re-deploy of an already-upgraded version is a no-op for the SQL. A dev
-# target adds its core version's dir last (SQL_CORE, set in step 0).
+# re-deploy of an already-upgraded version is a no-op for the SQL. Then the
+# target tree's dirs ahead of it (SQL_AHEAD, set in step 0): all of them
+# sort after the target, so the list stays ascending.
 sql_candidate_versions() {
   if [ "$OLDVER" = "$TAG" ]; then printf '%s\n' "$TAG"; else sql_tags_between "$OLDVER" "$TAG"; fi
-  [ -z "$SQL_CORE" ] || printf '%s\n' "$SQL_CORE"
+  # shellcheck disable=SC2086 # a version list, split on purpose
+  [ -z "$SQL_AHEAD" ] || printf '%s\n' $SQL_AHEAD
+}
+
+# sql_tree_dirs <rev>: the versions vX.Y.Z whose deploy/sql/<v>/upgrade.sql
+# is in rev's tree - the schema a binary built from rev embeds.
+sql_tree_dirs() {
+  git -C "$SCRIPT_DIR" ls-tree --full-tree --name-only "$1:deploy/sql" 2>/dev/null | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' |
+    while read -r _sv; do
+      if git -C "$SCRIPT_DIR" cat-file -e "$1:deploy/sql/$_sv/upgrade.sql" 2>/dev/null; then printf '%s\n' "$_sv"; fi
+    done
+}
+
+# sql_ahead_dirs: the target tree's deploy/sql dirs that sort after both the
+# target and the running version on the target's major line, ascending
+# (polyforge#301). A pre-release target (vX.Y.Z-dev.N, vX.Y.Z-rc.N) sorts
+# below vX.Y.Z, and a release may embed a later dir (v0.3.0-rc.1 carries
+# v0.3.1), so no range of tags reaches them - yet the binary carries their
+# schema, as `pf aihub migrate` compares the embedded set with the store.
+# The major line keeps the retired internal v2.x dirs out: by SemVer they
+# sort after every v0.x target and are never its schema.
+sql_ahead_dirs() {
+  _tmaj=${TAG#v}; _tmaj=${_tmaj%%.*}
+  sql_tree_dirs "$TAG" | LC_ALL=C awk -v tag="$TAG" -v old="$OLDVER" -v maj="$_tmaj" "$VORD_AWK"'
+    { m = $0; sub(/^v/, "", m); sub(/\..*/, "", m) }
+    m == maj && vord($0, tag) > 0 && vord($0, old) > 0 { t[++n] = $0 }
+    END {
+      for (i = 2; i <= n; i++) {
+        k = t[i]
+        for (j = i - 1; j >= 1 && vord(t[j], k) > 0; j--) t[j + 1] = t[j]
+        t[j + 1] = k
+      }
+      for (i = 1; i <= n; i++) print t[i]
+    }'
 }
 
 # sql_tags_between <lo> <hi>: the LOCAL release tags in (lo, hi], ascending
@@ -928,9 +964,9 @@ sql_tags_between() {
 # version has no such file (no dir -> no schema change for it).
 sql_fetch() {
   sv="$1"; sf="$2"; dst="$3"
-  # a dev target's core version dir has no tag of its own: it is read from
-  # the target tag's tree and nowhere else
-  if [ -n "$SQL_CORE" ] && [ "$sv" = "$SQL_CORE" ]; then
+  # a dir ahead of the target has no tag of its own (or one newer than the
+  # target): it is read from the target tag's tree and nowhere else
+  if case " $SQL_AHEAD " in *" $sv "*) true ;; *) false ;; esac; then
     if git -C "$SCRIPT_DIR" show "$TAG:deploy/sql/$sv/$sf" >"$dst" 2>/dev/null && [ -s "$dst" ]; then return 0; fi
     rm -f "$dst"
     return 1
@@ -1059,7 +1095,7 @@ sql_plan() {
     for v in $DELTA_VERS; do awk '{print $1}' "$WORK/deltas-check-$v"; done \
       | sort -u >"$WORK/delta.tables"
   fi
-  [ -n "$SQLVERS" ] || { note "upgrade SQL: none (no deploy/sql dir in ($OLDVER, $TAG]) - the window is exactly today's"; return 0; }
+  [ -n "$SQLVERS" ] || { note "upgrade SQL: none (no deploy/sql dir in ($OLDVER, $TAG] nor ahead of $TAG in its tree) - the window is exactly today's"; return 0; }
   sql_version_gate
   if [ -n "$DRY" ]; then
     # shellcheck disable=SC2086 # a version list, split on purpose
@@ -1564,15 +1600,20 @@ if [ "$TAG" = "$OLDVER" ] || [ "$cmp" = "0" ]; then
 elif [ "$cmp" = "-1" ]; then
   [ -n "$FORCE" ] || die "$TAG is OLDER than the running $OLDVER - a downgrade needs --force"
   # deploy.sh runs rollback SQL only inside an auto-rollback; a downgrade
-  # across a schema change would start the old binary on the new schema.
+  # to a binary that does not carry a schema the running one may have
+  # applied would start it on a store it cannot read. The two trees decide
+  # (polyforge#301): every deploy/sql dir of the running version's tree must
+  # be in the target's too - then the older binary embeds that schema.
   git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null \
     || die "tag $OLDVER (the running version) not in the local repo - git fetch --tags (needed to check the downgrade for schema changes)"
-  for v in $(sql_tags_between "$TAG" "$OLDVER"); do
-    if sql_fetch "$v" upgrade.sql "$WORK/down-$v.sql"; then
-      die "REFUSED: the downgrade $OLDVER -> $TAG crosses the schema change of $v (deploy/sql/$v/) and deploy.sh does not run rollback SQL for a downgrade - roll back by hand (each crossed version's rollback.sql, newest first, with the service stopped) or use the rollback path; nothing was changed"
-    fi
+  down_missing=""
+  for v in $(sql_tree_dirs "$OLDVER"); do
+    git -C "$SCRIPT_DIR" cat-file -e "$TAG:deploy/sql/$v/upgrade.sql" 2>/dev/null || down_missing="$down_missing $v"
   done
-  note "WARNING: downgrade $OLDVER -> $TAG (--force; no deploy/sql dir in ($TAG, $OLDVER])"
+  if [ -n "$down_missing" ]; then
+    die "REFUSED: the downgrade $OLDVER -> $TAG crosses the schema change of${down_missing} (deploy/sql/<version>/ in $OLDVER's tree, not in $TAG's) and deploy.sh does not run rollback SQL for a downgrade - roll back by hand (each crossed version's rollback.sql, newest first, with the service stopped) or use the rollback path; nothing was changed"
+  fi
+  note "WARNING: downgrade $OLDVER -> $TAG (--force; $TAG's tree carries every deploy/sql dir of $OLDVER's)"
 fi
 # The SQL plan reads the LOCAL git tags: a stale clone without the target tag
 # would silently skip that version's SQL. Only the TARGET tag is required (a
@@ -1580,22 +1621,18 @@ fi
 git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
   || die "tag $TAG not in the local repo - git fetch --tags"
 
-# A dev or rc target (vX.Y.Z-dev.N, vX.Y.Z-rc.N: the beta) sorts below its
-# core release vX.Y.Z, so the range (OLDVER, TAG] never reaches
-# deploy/sql/vX.Y.Z - yet a dev or rc build carries the schema that
-# release is building. When the target's tree has
-# that dir and the running version is below vX.Y.Z, it is one more
-# candidate (SQL_CORE), read from the target's tree and judged by its probe
+# The target's own schema ahead of it (polyforge#301, sql_ahead_dirs): a
+# dev or rc target (vX.Y.Z-dev.N, vX.Y.Z-rc.N: the beta) sorts below its
+# core release vX.Y.Z, and a target may embed a later dir (v0.3.0-rc.1
+# carries v0.3.1), so the range (OLDVER, TAG] never reaches them. Each is
+# one more candidate, read from the target's tree and judged by its probe
 # like every other: applied -> skipped, not applied -> run in the window
 # (and rolled back with the rest on failure).
-SQL_CORE=""
-if printf '%s\n' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-(dev|rc)\.[0-9]+'; then
-  sql_core="${TAG%%-*}"
-  if [ "$(vcmp "$sql_core" "$OLDVER")" = 1 ] && git -C "$SCRIPT_DIR" cat-file -e "$TAG:deploy/sql/$sql_core/upgrade.sql" 2>/dev/null; then
-    SQL_CORE="$sql_core"
-    note "pre-release target: deploy/sql/$sql_core of $TAG's tree is a candidate too (its probe decides)"
-  fi
-fi
+SQL_AHEAD=$(sql_ahead_dirs | tr '\n' ' ')
+SQL_AHEAD=${SQL_AHEAD% }  # one line, space-separated (sql_fetch matches " $SQL_AHEAD ")
+for v in $SQL_AHEAD; do
+  note "deploy/sql/$v of $TAG's tree sorts after $TAG: a candidate too (its probe decides)"
+done
 
 # The upgrade-SQL plan (polyforge#154): which versions in (OLDVER, TAG] ship
 # a deploy/sql dir, and - outside dry-run - which of them the structural

@@ -285,15 +285,25 @@ each publish action and refuses, with nothing more pushed, if either
 changed since its first read.
 
 The upgrade-SQL plan of a deploy is the `deploy/sql/<tag>` dirs in
-(running, target] by plain SemVer precedence. A downgrade (`v0.3.1` →
-`v0.3.0`) needs `--force` and is refused across a schema change. A
-`deploy/sql/<version>` dir runs only when the target tag is that version
-or later: a pre-release target sorts below its core release, so
-`v0.3.0-<name>.N` skips `deploy/sql/v0.3.0`. A development target
-`vX.Y.Z-dev.N` or a beta target `vX.Y.Z-rc.N` is the exception: such a build
-carries the schema its core release is building, so when the running version is below `vX.Y.Z` and the
-target's tree has `deploy/sql/vX.Y.Z`, that dir (read from the target's
-tree) is one more candidate, and its probe decides like every other's.
+(running, target] by plain SemVer precedence, plus the schema the target
+carries ahead of itself: every `deploy/sql/<version>` dir of the target's
+own tree that sorts after both the target and the running version, on the
+target's major line (polyforge#301). A pre-release target sorts below its
+core release and a build may embed a later dir — `v0.3.0-rc.1` carries
+`deploy/sql/v0.3.0` and `deploy/sql/v0.3.1` — so no range of tags reaches
+them, yet the binary carries their schema, exactly as `pf aihub migrate`
+compares the embedded set with a host's store. Each such dir is read from
+the target's tree, and its probe decides like every other's: applied, it is
+skipped; not applied, it runs in the window and is rolled back with the
+rest on failure. The major line keeps the retired internal `v2.x` dirs out:
+by SemVer they sort after every `v0.x` target and are never its schema.
+
+A downgrade (`v0.3.1` → `v0.3.0`) needs `--force`, and is refused when the
+running version's tree carries a `deploy/sql/<version>` dir the target's
+tree does not — that older binary would start on a schema it does not
+know, and `deploy.sh` runs no rollback SQL for a downgrade (roll the
+schema back by hand). A target whose tree carries every dir of the running
+one is allowed: `v0.3.0-rc.1` → `v0.3.0-dev.31` (both carry `v0.3.1`).
 
 A suffixed release version `vX.Y.Z-<name>.N` is ordered by SemVer 2.0
 precedence wherever `deploy.sh` compares versions — its

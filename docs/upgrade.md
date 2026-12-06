@@ -4751,3 +4751,37 @@ has no `schema.json`, so no check in the binary stands in for the script's.
 This is how a dev target behaves already (polyforge#301 reworks the SQL
 plan). A running rc build without a tag in the deployer's clone is refused
 as a foreign version line (fetch the tags).
+
+## v0.3.0, deploy.sh applies the schema its target carries: the beta brings the workflow registry to a shared AIHub (polyforge#301, beta.1)
+
+A shared AIHub running v0.3.0-dev.31 has the registry's program but not
+its database: dev.31's deploy only took `deploy/sql/v0.3.0`, and a plain
+range of tags never reaches `deploy/sql/v0.3.1` before a v0.3.1 tag, so
+the registry routes stayed off (the page said 这个 AIHub 还没开通公共工作流).
+`deploy.sh` now adds to its upgrade-SQL plan every `deploy/sql/<version>`
+dir of the target's own tree that sorts after both the target and the
+running version on the target's major line — the set the target's binary
+embeds, as `pf aihub migrate` already applies it to a host's built-in
+AIHub. Deploying v0.3.0-rc.1 over dev.31 therefore names `v0.3.0` (its
+probe finds it applied: skipped) and `v0.3.1` (applied in the window; a
+failed window runs its `rollback.sql`, and the dev.31 binary then
+recreates its three empty tables). The later formal v0.3.0 finds v0.3.1
+applied and skips it. The retired internal `v2.x` dirs never take part:
+by SemVer they sort after every v0.x target, and they are not on its
+major line.
+
+For the AIHub's operator:
+
+- Run the beta's dry-run first: its candidate line reads
+  `v0.3.0 v0.3.1`. After the real deploy the registry answers (`pf
+  workflows --public` carries no `registry_reason`).
+- A downgrade is now judged by the two trees instead of the tags between
+  them: it is refused (even with `--force`) when the running version's
+  tree carries a `deploy/sql` dir the target's tree does not. Going back
+  from v0.3.0-rc.1 to v0.3.0-dev.31 is allowed with `--force` — dev.31
+  carries v0.3.1 and runs the registry on that store. A downgrade from
+  v0.3.1 to a build that carries v0.3.1 is no longer refused.
+
+Rolling back to dev.31's `deploy.sh` brings back the old plan, which
+leaves v0.3.1 to its own tag and judges a downgrade by tags; nothing on
+disk or on the wire changes.
