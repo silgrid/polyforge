@@ -918,10 +918,13 @@ test('工单行显示当前步骤与更新时间，详情显示当前模型、�
   await expect(fields).not.toContainText('上下文用量');
   const review = detail(page).getByRole('region', { name: '审查进度' });
   await expect(review.locator('.step-facts')).toContainText('当前模型gpt-6.1-sol上下文用量68,600 / 272,000 tokens · 25%');
+  // The current step's record does not repeat the status the title shows; another step's names its own (UI-COPY R2).
+  await expect(review.locator('.step-record-header .work-status')).toHaveCount(0);
   await detail(page).getByRole('group', { name: '工单步骤' }).getByRole('button', { name: '构建' }).click();
   const build = detail(page).getByRole('region', { name: '构建进度' });
   // The step's name is the selected step button's: the heading says 「进度」 only (UI-COPY R2).
   await expect(build.getByRole('heading', { level: 3 })).toHaveText('进度');
+  await expect(build.locator('.step-record-header .work-status')).toHaveText('已完成');
   await expect(build.locator('.step-facts')).toHaveCount(0);
   await expect(build.getByRole('list', { name: '答复回执' })).toContainText('答复已投递');
   await expect(build.getByRole('list', { name: '答复回执' }).locator('time')).toHaveCount(3);

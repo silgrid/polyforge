@@ -256,7 +256,8 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
             onClick={() => select(row)}>
             <span className="memory-row-icon"><Icon name="folder" /></span>
             <span className="memory-row-content"><strong>{row.title}</strong>
-              <small>{row.project} · <span title={row.type}>{memoryTypeLabel(row.type)}</span> · <time dateTime={row.updatedAt} title={row.updatedAt}>{updatedLabel(row.updatedAt)}</time></small>
+              {/* one project chosen: its name is the picker's, not each row's (UI-COPY R2) */}
+              <small>{!pair.project && <>{row.project} · </>}<span title={row.type}>{memoryTypeLabel(row.type)}</span> · <time dateTime={row.updatedAt} title={row.updatedAt}>{updatedLabel(row.updatedAt)}</time></small>
             </span><Icon name="arrow" />
           </button>
         </li>)}
