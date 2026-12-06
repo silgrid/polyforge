@@ -71,6 +71,8 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         fun retryConnection()
         fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
         fun openExternal(url: String)
+        /** B4 (#307): a preview of the active host (Origins.isPreviewPage), opened in the app's preview screen. */
+        fun openPreview(url: String)
         fun renderGoneTooOften()
         /** M-BRIDGE: saveFile's and share's ends in the shell (the hint with 「打开」, the share sheet, a permission). */
         val saveUi: Saves.Ui
@@ -348,6 +350,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
             if (Origins.allowsAppNavigation(activeOrigin, url)) return false
+            if (request.isForMainFrame && Origins.isPreviewPage(activeOrigin, url)) { navLog("preview", url); events.openPreview(url); return true }
             if (request.isForMainFrame && Origins.externalAllowed(url)) events.openExternal(url)
             Log.i(TAG, "navigation kept out of the app: ${pathOf(url)}")
             return true
@@ -464,20 +467,28 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         verdicts[key]?.let { done(it, false); return }
         checking[key]?.let { waiting -> waiting += { v -> done(v, false) }; return }
         checking[key] = mutableListOf({ v -> done(v, true) })
-        val u = URI(origin)
-        val port = if (u.port < 0) (if (u.scheme == "https") 443 else 80) else u.port
-        thread(name = "pf-pinned-tls", isDaemon = true) {
-            val verdict = try { PinnedCa.verify(leaf, PinnedCa.readChain(u.host, port), ca, u.host) } catch (_: Exception) { null }
-            main.post {
-                val waiting = checking.remove(key) ?: return@post
-                if (verdict != null && activeCa == ca) verdicts[key] = verdict
-                waiting.forEach { it(verdict) }
-            }
+        verifyPinned(origin, leaf, ca, main) { verdict ->
+            val waiting = checking.remove(key) ?: return@verifyPinned
+            if (verdict != null && activeCa == ca) verdicts[key] = verdict
+            waiting.forEach { it(verdict) }
         }
     }
 
     companion object {
         const val TAG = "PF-SHELL"
+
+        /**
+         * PinnedCa's verdict on `leaf` for `origin` against `ca`, read off the main thread from the chain the server sends,
+         * answered through `main`; null = the chain could not be read. The host page's shell and the preview screen.
+         */
+        fun verifyPinned(origin: String, leaf: X509Certificate, ca: X509Certificate, main: Handler, done: (PinnedCa.Verdict?) -> Unit) {
+            val u = URI(origin)
+            val port = if (u.port < 0) (if (u.scheme == "https") 443 else 80) else u.port
+            thread(name = "pf-pinned-tls", isDaemon = true) {
+                val verdict = try { PinnedCa.verify(leaf, PinnedCa.readChain(u.host, port), ca, u.host) } catch (_: Exception) { null }
+                main.post { done(verdict) }
+            }
+        }
 
         /** A WebSocket's URL in the form of the origin it belongs to (wss → https, ws → http). */
         fun httpForm(url: String?): String? = when {
