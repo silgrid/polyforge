@@ -1080,23 +1080,26 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   // Like pi-web's running poll (2.5 s), the sidebar reads the session list every 5 s while the page is visible, and at
-  // once when it shows again: a run another window started, its end and new messages show without a refresh. A read
-  // that changed nothing changes nothing; a refresh started meanwhile wins.
+  // once when it shows again: a run another window started, its end and new messages show without a refresh. A session
+  // shown on this page reads it at once when it starts or stops running or waiting for an answer (SessionView
+  // onActivity), so a short reply's spinner shows too. A read that changed nothing changes nothing; a refresh started
+  // meanwhile wins.
   const latestList = useRef<SessionList>(undefined);
   latestList.current = connection?.list;
   const takeListRef = useRef(takeList);
   takeListRef.current = takeList;
-  usePoll(async signal => {
-    const key = connection?.key;
-    if (!key) return;
+  async function readList(key: string, signal?: AbortSignal) {
     const revision = request.current;
     try {
       const result = await call(transport, 'list', { key });
-      if (signal.aborted || request.current !== revision) return;
+      if (signal?.aborted || request.current !== revision || currentConnectionKey.current !== key) return;
       // The list reads again: a refresh's failure (the network, a host restarting) no longer stands.
       setListError('');
       if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
     } catch { /* the next read or a refresh tries again */ }
+  }
+  usePoll(async signal => {
+    if (connection?.key) await readList(connection.key, signal);
   }, connection?.key ? listPollMs : undefined, [connection?.key, transport], false);
 
   /** Changes one listed session in place (its name, its archive mark, how far it was seen); its open tabs follow. */
@@ -1547,6 +1550,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
               connection={connection} sendKey={preferences.chatSendKey} onSettled={() => void refresh(connection.key)}
+              onActivity={() => void readList(connection.key)}
               onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
               onForgetFork={() => recordFork(row.id)}
               composer={composers?.sessions.get(row.id) ?? emptyComposer}
