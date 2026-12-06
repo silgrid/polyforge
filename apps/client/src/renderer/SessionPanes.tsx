@@ -16,6 +16,11 @@ type Props = {
   dispatch: Dispatch<PaneAction>;
   connected: boolean;
   narrow: boolean;
+  /**
+   * A phone (mobile-shell.ts usePhone): no tab bar (polyforge#318, owner 12-06) — the top bar names the session and the
+   * drawer switches it; the tabs themselves stay the host's layout.
+   */
+  phone?: boolean;
   /** Desktop splits that cannot keep every pane this wide scroll sideways. */
   minPaneWidth: number;
   icon: PaneIcon;
@@ -42,7 +47,7 @@ function paneLabel(pane: Pane, index: number) {
   return pane.tabs.find(row => row.id === pane.active)?.title ?? `窗格 ${index + 1}`;
 }
 
-function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter }: Props & {
+function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, phone, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter }: Props & {
   pane: Pane; panes: Pane[]; focusAfter: RefObject<{ pane: number; target: string } | undefined>;
 }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -87,10 +92,10 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ic
     dispatch({ type: 'merge', pane: pane.id });
   }
 
-  return <section className="conversation-pane" id={`session-pane-${pane.id}`} aria-label="会话窗格"
+  return <section className="conversation-pane" id={`session-pane-${pane.id}`} aria-label="会话窗格" data-phone={phone || undefined}
     data-selected={selected} data-session={activeSession?.id ?? ''}
     onFocusCapture={select} onPointerDownCapture={event => { if (event.button === 0) select(); }}>
-    <div className="pane-tabbar">
+    {!phone && <div className="pane-tabbar">
       {narrow && panes.length > 1 && <PaneMenu switcher button={<><Icon name="grid" /><Icon name="chevron" /></>}>
         {panes.map((item, index) => <button key={item.id} type="button" className="shell-button"
           aria-current={item.id === pane.id ? 'true' : undefined} onClick={event => {
@@ -144,8 +149,9 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ic
       {canMerge && <button type="button" className="shell-button shell-icon-button pane-close" aria-label="关闭窗格" title="关闭窗格" onClick={merge}>
         <Icon name="close" />
       </button>}
-    </div>
-    <div id={content} className="pane-content" role={active ? 'tabpanel' : undefined} aria-labelledby={active ? tabId(pane.tabs.indexOf(active)) : undefined}>
+    </div>}
+    <div id={content} className="pane-content" role={active && !phone ? 'tabpanel' : undefined}
+      aria-labelledby={active && !phone ? tabId(pane.tabs.indexOf(active)) : undefined}>
       {!isWebTab(active) && renderContent(pane, activeSession)}
       {/* Every 网页 tab of the pane stays mounted, hidden behind another tab, so its page is not reloaded. */}
       {pane.tabs.map(row => isWebTab(row) && <WebTabView key={row.id} tab={row} active={row.id === pane.active} dispatch={dispatch} />)}

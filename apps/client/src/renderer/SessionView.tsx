@@ -43,6 +43,7 @@ import { builtinDraft, paletteCommands } from './slash-commands.ts';
 import type { BuiltinCommand } from './slash-commands.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { usePhone } from './mobile-shell.ts';
+import { quietTimes } from './session-time.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
 import { echoedIn, fromQueued, pendingStatus, restoreDraft } from './pending-send.ts';
@@ -1305,6 +1306,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
   const streamed = streaming;
   const messages = [...history.messages, ...live];
+  // A phone writes a message's time only ten minutes or more after the one before (polyforge#318).
+  const quiet = phone ? quietTimes(messages) : undefined;
   const pendingText = pending?.text;
   const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
   const harness = session.harness === 'pi' ? 'pi' : harnessLabel(session.harness);
@@ -1424,7 +1427,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     return <MessageRow key={key} value={message} messageKey={key} sessionId={id}
       switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
       targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
-      final={final} actions={messageActions}
+      final={final} quietTime={quiet?.has(message)} actions={messageActions}
       edit={user ? editing === entryId ? 'editing' : 'ready' : undefined}
       fork={user && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : 'ready' : undefined} />;
   }

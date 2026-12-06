@@ -14,6 +14,7 @@ import type { ListNoteProps } from './ReadFailure.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { BackIcon, NextIcon } from './ui/icons.tsx';
+import { usePhone } from './mobile-shell.ts';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
@@ -288,6 +289,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
   answers: ReturnType<typeof useShellJobAnswers>; models?: DispatchModels;
 }) {
   const [selectedStep, setSelectedStep] = useState<string>();
+  // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2).
+  const phone = usePhone();
   const path = `${api}/${section}/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, ...(workspace ? { workspace } : {}) })}`;
   const { read, retry } = useRead(path, readDetail);
   const item = read?.value ?? row;
@@ -323,8 +326,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
   const elapsed = task ? taskElapsed(item) : undefined;
   return <>
     <div className="work-card work-detail-summary">
-      <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><BackIcon />返回列表</button>
-      <div className="work-detail-title"><h2 tabIndex={-1}>{task || !item.goal ? titleOf(item) : `${displayRef(item)} ${item.goal}`}</h2>
+      {!phone && <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><BackIcon />返回列表</button>}
+      <div className="work-detail-title">{phone && <button type="button" className="shell-button shell-icon-button work-detail-back"
+        data-back-action aria-label="返回列表" title="返回列表" onClick={onList}><BackIcon /></button>}<h2 tabIndex={-1}>{task || !item.goal ? titleOf(item) : `${displayRef(item)} ${item.goal}`}</h2>
         <WorkStatus value={status} /></div>
       {!task && item.content?.trim() && <WorkBody content={item.content} />}
       <dl className="work-fields">
@@ -538,6 +542,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   answers: ReturnType<typeof useShellJobAnswers>; models?: DispatchModels;
   focus?: WorkItemFocus; onFocused: () => void;
 }) {
+  const phone = usePhone();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
   /** A work item a link named that the loaded pages do not list, read on its own. */
@@ -632,8 +637,12 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   }, [focus, listing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <>
-    {actions && !task && listing && workspace && pairs.length > 0 && createPortal(<Button kind="primary" className="work-create-open"
-      icon={<Icon name="plus" />} onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>, actions)}
+    {/* A phone's is the title row's 「＋」 (polyforge#318 W-B1), named 建工单 as the desktop's button reads. */}
+    {actions && !task && listing && workspace && pairs.length > 0 && createPortal(phone
+      ? <Button kind="icon" className="work-create-open" aria-label="建工单" title="建工单" icon={<Icon name="plus" />}
+        onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }} />
+      : <Button kind="primary" className="work-create-open"
+        icon={<Icon name="plus" />} onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>, actions)}
     {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} onClose={unknown => {
       setCreating(undefined);
       if (unknown) unknownCreate();
@@ -721,12 +730,13 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
   const attach = useCallback((node: HTMLElement | null) => { page.current = node; setElement(node); }, []);
   const label = useId();
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
+  const phone = usePhone();
   // The sidebar opens and leaves this page (owner 2026-12-02: no 「返回会话」): opening it moves focus to the page itself,
   // so the next Tab reaches its section tabs.
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
   // The work item list resolves the request; the owner calls it done so it never runs again.
   useEffect(() => { if (focusRequest) setSection('task' in focusRequest ? 'tasks' : 'work-items'); }, [focusRequest]);
-  return <main ref={attach} className="work-workspace" aria-labelledby={label} tabIndex={-1}>
+  return <main ref={attach} className="work-workspace" aria-labelledby={label} tabIndex={-1} data-phone={phone || undefined}>
     <div className="work-content">
       <span className="shell-visually-hidden" id={label}>工作</span>
       {/* The title row's 「工单｜任务」 says which list this is (UI-COPY R2); the heading names it for a screen reader. */}

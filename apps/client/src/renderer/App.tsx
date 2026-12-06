@@ -49,12 +49,12 @@ import { topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
 import { PortsPopover, PreviewDialog } from './PreviewDialog.tsx';
 import { OpenWebTabContext, webTabsHere } from './web-tab-context.ts';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
-import { RailMenu, SessionRow } from './SessionRows.tsx';
+import { ActivityMark, RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
 import type { StartedSession } from './migration/migration-api.ts';
 import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
 import './lazy-styles.ts?of=./rebuild/RebuildPanel.tsx';
-import { sessionActivity, sessionsInView, unread } from './session-activity.ts';
+import { activityText, sessionActivity, sessionsInView, unread } from './session-activity.ts';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
 import { WorkspaceShell } from './WorkspaceShell.tsx';
@@ -593,8 +593,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // A session shown in a pane on the conversation page is in view: its messages are seen as they arrive (pi-web's
   // selected session is never marked unread). The sidebar's rows and the panes' tabs read one mark per session id.
   const narrow = viewport <= 700;
-  const inView = sessionsInView(panes, { page: onConversationPage, narrow, selected: layout.selected });
+  const inView = sessionsInView(panes, { page: onConversationPage, narrow: narrow || phone, selected: layout.selected });
   const activity = sessionActivity(all, connection?.list, inView);
+  // The open session as a phone's top bar names it (it has no tab bar), with its row's mark.
+  const sessionName = session ? all.find(row => row.id === session.id)?.title ?? session.title : '';
+  const sessionMark = session ? activity(session.id) : undefined;
   // Every group lists the latest message first (pi-web's order): `lastMessageAt`, which is the creation time for a session
   // without messages; a session this page created and the host has not listed yet is the newest. Ties keep the host's order.
   const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
@@ -680,7 +683,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     ? { label: '设置 Polyforge', run: () => openSettings('cells') }
     : { label: signInLabel, run: signIn } : undefined;
   // The data pages' 「尚未添加工作空间」 empty state opens the same dialog as the sidebar's 「+」.
-  const addWorkspaceAction = connection ? () => openWorkspaceAdd() : undefined;
+  // Adding a workspace is a desktop's (polyforge#318): a phone's empty state says so instead.
+  const addWorkspaceAction = connection && !phone ? () => openWorkspaceAdd() : undefined;
   const connectPolyforgeHint = restoring ? '正在检查主机登录状态…' : '请先登录主机。';
   // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
@@ -1394,7 +1398,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     });
   }
 
-  return <div className="app-shell" data-compact={compact || undefined}
+  return <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
     data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
       {/* The brand names the host's Bundle version (the Bundle layer of the two-layer update, owner 2026-12-03), marked
@@ -1425,8 +1429,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClick={() => setWorkspacesExpanded(!workspacesExpanded)}><Icon name={workspacesOpen ? 'chevron' : 'arrow'} /><span>工作空间</span></button>
         <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
           onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>
-        <button className="shell-button shell-icon-button" aria-label="添加工作空间" title="在主机根目录下添加工作空间" disabled={!connection}
-          onClick={() => openWorkspaceAdd()}><Icon name="plus" /></button>
+        {/* Managing workspaces (add, 「⋯」, 添加为工作空间) is a desktop's (polyforge#318): a phone does not render it. */}
+        {!phone && <button className="shell-button shell-icon-button" aria-label="添加工作空间" title="在主机根目录下添加工作空间" disabled={!connection}
+          onClick={() => openWorkspaceAdd()}><Icon name="plus" /></button>}
       </div>
       {showFilter && <label className="shell-filter"><Icon name="search" /><input ref={filterInput} aria-label="筛选会话" placeholder="筛选会话"
         value={filter} onChange={event => setFilter(event.target.value)} disabled={!connection} /></label>}
@@ -1470,7 +1475,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
                   <small className="shell-group-count">{rows.length}</small>
                 </button>
                 {/* 重命名, 停用 and 重新初始化 are 设置 › 工作空间's rows (Q6): the menu opens 设置 at them. */}
-                {workspace && <RailMenu icon={Icon} label={`${name} 工作空间菜单`} items={[
+                {workspace && !phone && <RailMenu icon={Icon} label={`${name} 工作空间菜单`} items={[
                   { label: '重命名', run: () => openSettings('workspaces', { workspace: path, focus: 'name' }) },
                   { label: '配置项目', run: () => configureWorkspace(path) },
                   { label: '重新初始化', run: () => openSettings('workspaces', { workspace: path, section: 'maintenance' }) },
@@ -1511,7 +1516,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
                   <Icon name={expanded ? 'chevron' : 'arrow'} /><span>{directoryLabel(cwd)}</span><small className="shell-group-count">{rows.length}</small>
                 </button>
                 {/* Only a first-level folder of the root can be a workspace. */}
-                {topFolder(root, cwd) && <button className="shell-button shell-icon-button" aria-label={`将 ${cwd} 添加为工作空间`}
+                {topFolder(root, cwd) && !phone && <button className="shell-button shell-icon-button" aria-label={`将 ${cwd} 添加为工作空间`}
                   title="添加为工作空间" disabled={!connection} onClick={() => openWorkspaceAdd(cwd)}>
                   <Icon name="workspace" /></button>}
               </div>
@@ -1581,6 +1586,21 @@ export function App({ transport }: { transport: BrowserTransport }) {
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => openSettings('workstation', { host: row.id })} />}
+      {/* A phone has no session tab bar (polyforge#318): the session's name is here, and opens the drawer to switch — or,
+          the phone app wider than 760 px (sideways, a tablet), where the rail stays beside the page, moves the focus to
+          the session's row in it. */}
+      {phone && onConversationPage && session && <button type="button" className="shell-button shell-top-title"
+        aria-label={`切换会话：${sessionName}`} aria-description={sessionMark && activityText[sessionMark]}
+        aria-controls="session-navigation" aria-expanded={viewport <= 760 ? mobileNav : undefined}
+        onClick={() => {
+          if (viewport > 760) {
+            document.querySelector<HTMLElement>('#session-navigation .shell-session-row[aria-current]')?.focus();
+            return;
+          }
+          navFromBack.current = false;
+          setMobileNav(true);
+        }}>
+        {sessionMark && <ActivityMark activity={sessionMark} />}<span>{sessionName}</span></button>}
       {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(phone ? phoneTools : deskTools).map(which =>
@@ -1595,7 +1615,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
           </button>)}
         {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
-        <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
+        {/* A phone's theme is 设置 › 外观's (polyforge#318): its top bar keeps room for the session's name. */}
+        {!phone && <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />}
       </div>
     </header>
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
@@ -1604,7 +1625,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           {/* A reply's /preview/<port>/ link opens a 网页 tab in a desktop browser (PORTS); the Mac app and a phone keep a
               page of its own (webTabsHere). */}
           <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}>
-          <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow}
+          <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
             renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} transport={transport}

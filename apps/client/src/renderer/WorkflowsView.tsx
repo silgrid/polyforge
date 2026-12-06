@@ -3,7 +3,7 @@ import { errorText } from '../shared/contract.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
 import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { useClientState } from './client-state.ts';
-import { usePhone } from './mobile-shell.ts';
+import { addWorkspaceElsewhere, usePhone } from './mobile-shell.ts';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { HostError, writeRefused } from './host-login.ts';
 import { createDraft, hubName, listWorkflows, migrateLane, migrationPreviewOf, readMigration, stalePreview } from './workflow-client.ts';
@@ -166,12 +166,17 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   const deletedCount = hubs.reduce((n, hub) => n + hub.deleted.filter(row => matches(row.name)).length, 0);
 
   const editing = selection?.kind === 'draft';
-  return <main ref={page} className="work-workspace wf-page" aria-labelledby={label} tabIndex={-1} data-editing={editing || undefined}>
+  // A phone reads only (owner 12-04 Q4) and shows what there is (polyforge#318 F-B1): no page description, no section
+  // without a workflow, no drafts.
+  const installedShown = installed.some(group => group.rows.length);
+  return <main ref={page} className="work-workspace wf-page" aria-labelledby={label} tabIndex={-1} data-editing={editing || undefined}
+    data-phone={phone || undefined}>
     <div className="work-content wf-content">
       <span className="shell-visually-hidden" id={label}>工作流</span>
       {blocked ? <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>{blocked}</EmptyState>
         : workspaces && !workspaces.length ? <EmptyState actions={onAddWorkspace && <Button onClick={onAddWorkspace}>添加工作空间</Button>}>
-          尚未添加工作空间：工作流按工作空间查看，它映射的 AIHub 与项目决定可选的公共工作流。</EmptyState>
+          尚未添加工作空间：工作流按工作空间查看，它映射的 AIHub 与项目决定可选的公共工作流。
+          {phone && <><br /><span>{addWorkspaceElsewhere}</span></>}</EmptyState>
           : !workspace ? <p className="wf-muted" role="status">正在读取工作空间…</p>
             : editing ? <WorkflowEditor key={selection.id} draftId={selection.id} readOnly={phone} renderChat={renderChat}
               publishBlocked={list ? publishBlockedBy(list.hubs) : undefined}
@@ -188,7 +193,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                   <div>
                     <h1>工作流</h1>
                     {/* the list's sections name the three sources (内置 · 只读, 公共目录, 本地 · 仅本主机): not said again here */}
-                    <p>工单按工作流执行。</p>
+                    {!phone && <p>工单按工作流执行。</p>}
                   </div>
                   {!phone && list && <Button kind="primary" className="work-create-open" icon={plusIcon}
                     onClick={() => setCreating({ name: '', from: { source: 'blank' } })}>新建工作流</Button>}
@@ -213,15 +218,15 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                         : <nav className="work-card wf-list" aria-label="工作流列表">
                           <section aria-label="内置工作流"><h2>内置 · 只读</h2>
                             {builtin.length ? <ul>{builtin.map(rowButton)}</ul> : <p className="wf-muted">{term ? '没有匹配的内置工作流' : '主机没有列出内置工作流'}</p>}</section>
-                          <section aria-label="本项目已安装"><h2>本项目已安装</h2>
+                          {(!phone || installedShown) && <section aria-label="本项目已安装"><h2>本项目已安装</h2>
                             {installed.some(group => group.rows.length) ? installed.filter(group => group.rows.length).map(group =>
                               <div key={`${group.hub.profile}:${group.project}`} className="wf-group">
                                 <h3>{severalHubs ? `${hubName(group.hub)} · ` : ''}项目 {group.project}</h3>
                                 <ul>{group.rows.map(row => installButton(group.hub, group.project, row))}</ul>
                               </div>)
                               : <p className="wf-muted">{term ? '没有匹配的已安装工作流' : installed.length ? '这个工作空间的项目还没有安装公共工作流' : '没有可读取的项目安装'}</p>}
-                            {installed.flatMap(group => group.issue ? [<p key={group.project} className="wf-muted">{group.issue}</p>] : [])}</section>
-                          {hubs.map(hub => <section key={hub.profile} aria-label={`公共目录 ${hubName(hub)}`}>
+                            {installed.flatMap(group => group.issue ? [<p key={group.project} className="wf-muted">{group.issue}</p>] : [])}</section>}
+                          {hubs.filter(hub => !phone || (hub.registry === 'ok' && hub.catalog.some(row => matches(row.name)))).map(hub => <section key={hub.profile} aria-label={`公共目录 ${hubName(hub)}`}>
                             <h2>公共目录{severalHubs || hub.builtin ? ` · ${hubName(hub)}` : ''}</h2>
                             {hub.registry !== 'ok' ? <p className="wf-muted" role="note">{hub.issue}</p>
                               : hub.catalog.filter(row => matches(row.name)).length ? scopeGroups(hub, hub.catalog.filter(row => matches(row.name))).map(group =>
@@ -229,9 +234,9 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                                   <ul>{group.rows.map(row => publicButton(hub, row))}</ul></div>)
                                 : <p className="wf-muted">{term ? '没有匹配的公共工作流' : '这个 AIHub 还没有公共工作流'}</p>}
                           </section>)}
-                          <section aria-label="本地工作流"><h2>本地 · 仅本主机</h2>
-                            {local.length ? <ul>{local.map(rowButton)}</ul> : <p className="wf-muted">{term ? '没有匹配的本地工作流' : '这个工作空间没有本地工作流'}</p>}</section>
-                          {(drafts.length > 0 || !term) && <section aria-label="草稿"><h2>草稿</h2>
+                          {(!phone || local.length > 0) && <section aria-label="本地工作流"><h2>本地 · 仅本主机</h2>
+                            {local.length ? <ul>{local.map(rowButton)}</ul> : <p className="wf-muted">{term ? '没有匹配的本地工作流' : '这个工作空间没有本地工作流'}</p>}</section>}
+                          {!phone && (drafts.length > 0 || !term) && <section aria-label="草稿"><h2>草稿</h2>
                             {drafts.length ? <ul>{drafts.map(draftButton)}</ul> : <p className="wf-muted">没有草稿</p>}</section>}
                           {/* Deleted public workflows: every version still readable and clonable; folded, open while a search finds one. */}
                           {deletedCount > 0 && <section aria-label="已删除"><details className="wf-deleted" open={term ? true : undefined}>

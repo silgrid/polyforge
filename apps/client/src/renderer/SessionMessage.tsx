@@ -197,7 +197,7 @@ function ForkButton({ entryId, actions, busy }: { entryId: string; actions: Mess
 
 /** Memoized: a finished row renders again only when its own props change, not for each streamed chunk or call update. */
 export const MessageRow = memo(function MessageRow({ value, switchedName, switchedTitle, targetId, selected, onError, streaming = false,
-  messageKey, sessionId, final = false, actions, edit, fork, pending }: {
+  messageKey, sessionId, final = false, quietTime = false, actions, edit, fork, pending }: {
   value: Message; targetId?: string; selected?: boolean; onError: (message: string) => void; streaming?: boolean;
   /** A reply continues its turn under the turn's head; one written by another model than the reply before it names it. */
   switchedName?: string;
@@ -211,6 +211,8 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
    * of a turn); the replies before it, and those of a turn still running, float 复制 at their top right instead.
    */
   final?: boolean;
+  /** A phone's message close to the one before it (session-time.ts quietTimes): its time shows only while tapped. */
+  quietTime?: boolean;
   actions?: MessageActions;
   /** 「从此处编辑」 for a user message in the history: `editing` while the composer holds its edit (locked: MessageLocks). */
   edit?: 'ready' | 'editing';
@@ -225,23 +227,27 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   const assistant = value.role === 'assistant';
   const sent = assistant ? undefined : sentAttachments(value.text);
   // pi-web's message actions: 复制 · 从此处编辑 · 新会话 · time under a prompt; 复制 · time under a turn's answer.
-  const time = value.timestamp !== undefined && (!assistant || final) && !streaming
-    ? <time dateTime={new Date(value.timestamp).toISOString()}>{dateMinute(value.timestamp)}</time> : null;
+  const timed = value.timestamp !== undefined && (!assistant || final) && !streaming;
   const canCopy = !streaming && Boolean(value.text.trim());
   // A phone has no hover (owner 2026-12-04): a tap on the message shows its actions, as hovering it does on a desktop
   // (session-view.css), and a second tap or a tap elsewhere hides them; a tap on its own buttons or links does neither.
   const [shown, setShown] = useState(false);
   const row = useRef<HTMLElement>(null);
+  // Hidden on the tap's click, before its target's own handler (capture), not on its pointerdown: a row that folds away
+  // (a phone's quiet time, polyforge#318) would move what the finger is on before the click lands.
   useEffect(() => {
     if (!shown) return;
-    const away = (event: PointerEvent) => {
+    const away = (event: Event) => {
       if (!(event.target instanceof Node && row.current?.contains(event.target))) setShown(false);
     };
-    document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
+    document.addEventListener('click', away, true);
+    return () => document.removeEventListener('click', away, true);
   }, [shown]);
+  // A quiet time (a phone's, close to the message before) shows with the actions a tap shows.
+  const time = timed && (!quietTime || shown)
+    ? <time dateTime={new Date(value.timestamp!).toISOString()}>{dateMinute(value.timestamp!)}</time> : null;
   const tap = (event: MouseEvent<HTMLElement>) => {
-    if (!(canCopy || edit || fork) || !matchMedia('(hover: none)').matches) return;
+    if (!(canCopy || edit || fork || (timed && quietTime)) || !matchMedia('(hover: none)').matches) return;
     if (event.target instanceof Element && event.target.closest(pressable)) return;
     setShown(on => !on);
   };

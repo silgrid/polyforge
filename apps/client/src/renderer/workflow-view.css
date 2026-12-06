@@ -227,6 +227,11 @@
 @container (max-width: 650px) {
   .wf-detail .wf-detail-back { display: inline-flex; }
 }
+/* A detail's title row: its 「←」 on a phone (polyforge#318 F-B2), where a detail hides the page's head and toolbar. */
+.wf-detail-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.wf-detail-title h2 { min-width: 0; overflow-wrap: anywhere; }
+.wf-page[data-phone] .wf-detail-title .wf-detail-back { display: inline-flex; flex: none; width: 40px; min-height: 40px; margin-inline-start: -8px; }
+.wf-page[data-phone] .wf-content:has(.work-columns.has-selection) :is(.work-page-head, .work-list-pane) { display: none; }
 @media (max-width: 700px) {
   .wf-row { min-height: 52px; }
   .wf-steps, .wf-steps tbody, .wf-steps tr, .wf-steps th, .wf-steps td { display: block; }
