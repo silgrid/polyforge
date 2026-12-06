@@ -4073,3 +4073,40 @@ Nothing to do on a host. Rolling back to dev.31 brings `--norc` back: the
 terminal ignores `~/.bash_history` and `~/.bashrc` again, and both files
 stay as they are. A `lightTheme` value already saved stays in the client
 state, so dev.31's switch still finds it.
+
+## v0.3.0, a job whose work item the AIHub no longer has is released, not parked for good (polyforge#305, beta.1)
+
+dev.31 released a held job whose work item the AIHub answers `CORE-404`
+only right after a key rotation the AIHub forced. Anywhere else — the
+AIHub restored to an earlier snapshot, the project membership removed,
+the key's scope changed — the start parked the job `end_pending` for good:
+it held one of the Cell's concurrency slots, `pf cancel` answered
+`DAEMON-409`, and every later start parked it again. The 30 s session
+revalidation of a paused job ignored the `CORE-404`.
+
+- A `CORE-404` to a held job's session verify now always releases the
+  job the way dev.31 does after a forced rotation: its process tree is
+  stopped, its capsule is renamed `<capsule>.quarantined.<time>` (nothing
+  deleted), the record is dropped, a `work_item_gone` event and a log line
+  `has no work item <id>` name the cause, and nothing is sent to the
+  AIHub or retried. This happens at a start and at the resume door.
+- The periodic session revalidation also checks idle `end_pending` and
+  `sealing` jobs (where a close the AIHub refused parks), besides paused
+  ones; a `CORE-404` releases them within one tick. Any other answer
+  changes nothing; a job parked on another refusal (for example
+  `CORE-403` for a deactivated project) still waits for a human.
+- `pf watch <wi_…id> --once` of a released work item answers its events
+  (the last one `work_item_gone`) instead of `CORE-404 … unknown or
+  unreadable at aihub`; a `<project>#<seq>` no longer resolves once the
+  AIHub has no such work item.
+- The auto-pull re-reads the execution plane right before it queues a
+  ticket: a reload that removed the Cell's last workspace while the wave
+  waited for the AIHub no longer leaves an auto entry that is never taken.
+
+Nothing is stored differently: the quarantined capsule, the dropped record
+and the `work_item_gone` event are dev.31's. Rolling a host back to dev.31
+needs nothing; a job dev.31 then meets in this state is parked as before.
+To recover a job released while its access was only removed for a while:
+once access is back, `pf ops end-session <id> --reason …`, then `pf submit
+<id>` (published progress is on the AIHub's chain; unpushed commits stay in
+the quarantined capsule).
