@@ -30,20 +30,24 @@ object HostSwitch {
         return out
     }
 
-    /** What switchHost does before any request: nothing for the page's own host, a refusal, or a login to `host`. */
+    /**
+     * What switchHost does before any request: nothing for the page's own host, a refusal, showing `host` at once when its
+     * own login is still in the WebView (`holds`, DeviceAuth.holds: B21, #307), or a login to `host` first.
+     */
     sealed class Plan {
         object Current : Plan()
         data class Refuse(val code: String, val message: String) : Plan() {
             fun json(): JSONObject = failure(code, message)
         }
+        data class Show(val host: Host) : Plan()
         data class Login(val host: Host) : Plan()
     }
 
-    fun plan(id: String, hosts: List<Host>, current: String?): Plan {
+    fun plan(id: String, hosts: List<Host>, current: String?, holds: (Host) -> Boolean = { false }): Plan {
         val host = hosts.firstOrNull { it.id == id } ?: return Plan.Refuse("not-found", NOT_FOUND)
         if (host.id == current) return Plan.Current
         if (host.revoked) return Plan.Refuse("revoked", HostApi.Failure.DeviceInvalid().message)
-        return Plan.Login(host)
+        return if (holds(host)) Plan.Show(host) else Plan.Login(host)
     }
 
     /** A device login that failed (the credential kept): the reason code; `message` is the sentence the app shows. */

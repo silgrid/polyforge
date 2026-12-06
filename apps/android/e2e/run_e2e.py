@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """S5/S6 end to end on the local Redroid (x86_64 redroid build) against two real local stations (the V service,
 throwaway state, two ports on one IP): QR pairing through the app's ZXing decoder, camera permission states, used
-ticket, manual entry with the cleartext confirmation, same-IP/different-port switching, back button, re-auth after a
-lost login (no page reload), revocation, removal on the phone, file chooser, cold start into the last host.
+ticket, manual entry with the cleartext confirmation, same-IP/different-port switching without a device login (each
+host's own pi_web_session_<port>), back button, a preview (/preview/<port>/ of a dev server beside the station) in the
+app's preview screen, re-auth after a lost login (no page reload), revocation, removal on the phone, file chooser, cold
+start into the last host.
 
     python3 -I e2e/run_e2e.py --work <dir> [--apk <redroid apk>] [--skip-web-build]
 
@@ -37,7 +39,7 @@ SERIAL = f"127.0.0.1:{os.environ.get('ADB_PORT', '15555')}"
 ADB = ["adb", "-s", SERIAL]
 GW = f"{NET_BASE}.1"
 CDP_PORT = int(os.environ.get("PF_E2E_CDP_PORT", "9333"))
-VERSION = "0.3.0-dev.31"
+VERSION = "0.3.0-beta.1"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--work", required=True)
@@ -460,8 +462,10 @@ def steps(a, b):
     time.sleep(1)
     shot("11b-back-to-list")
 
-    # -- switching A ↔ B on one IP: each switch logs the device in again (cookies ignore ports)
+    # -- switching A ↔ B on one IP (B21, #307): each login is also kept under pi_web_session_<port>, the name the host
+    #    reads first, so neither host takes the other's login: the switches need no device login at all
     good = True
+    mark = log_mark()
     for s in (a, b, a):
         if find(desc=f"host-{s.origin}") is None:
             back(); time.sleep(1)
@@ -472,6 +476,11 @@ def steps(a, b):
         log(f"switched to {s.name}: authenticated={st and st.get('authenticated')}")
         back_to_list()
     check("12 switch A→B→A on one IP stays signed in", good)
+    ls = lc().splitlines()[mark:]
+    held = sum("open: the host's own login is still in the WebView" in ln for ln in ls)
+    stored = sum("cookie stored for" in ln for ln in ls)
+    check("12b A→B→A on one IP: no device login, each host's own login is still in the WebView (B21)", held == 3 and stored == 0,
+          json.dumps({"opensWithoutLogin": held, "cookiesStored": stored}))
 
     # -- cold start: straight into the last opened host (A)
     adb("shell", "am", "force-stop", PKG)
@@ -479,6 +488,10 @@ def steps(a, b):
     st = wait_page(a.origin)
     check("13 cold start opens the last host", st and st.get("authenticated"))
     shot("13-cold-start-a")
+
+    # -- a preview (B4, #307): the page's /preview/<port>/ link opens in the app's preview screen with A's login, not in a
+    #    Custom Tab; back returns to A's page as it was
+    preview_step(a)
 
     # -- re-auth after a lost login: A restarts without its session file; the page keeps running
     cdp("window.__pfMarker = 'kept'; 1")
@@ -579,6 +592,84 @@ def steps(a, b):
     text = adb("logcat", "-d")
     secrets = [url_a.split("#v1.")[1], a.key, b.key]
     check("21 no ticket, host key or cookie value in logcat", not any(x in text for x in secrets) and "pi_web_session=" not in text)
+
+
+class DevServer:
+    """A dev server inside the host, as an agent would start one (station preview.ts forwards /preview/<port>/ to it):
+    loopback only, the e2e's own user (the station's), a free port; records each request's path and whether it carried
+    the host's login cookie (the station strips it)."""
+
+    def __init__(self):
+        import http.server
+        import threading
+        seen = self.seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 - http.server's name
+                seen.append({"path": self.path, "hostCookie": "pi_web_session" in (self.headers.get("cookie") or "")})
+                body = b"<!doctype html><title>pf preview</title><h1>pf preview ok</h1>"
+                self.send_response(200)
+                self.send_header("content-type", "text/html; charset=utf-8")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def preview_step(a):
+    dev = DevServer()
+    try:
+        path = f"/preview/{dev.port}/"
+        cdp("window.__pfMarker = 'before-preview'; 1")
+        mark = log_mark()
+        # PreviewDialog.tsx's link: <a href="/preview/<port>/" target="_blank" rel="noopener noreferrer">
+        cdp(f"(() => {{ const l = document.createElement('a'); l.href = '{path}'; l.target = '_blank'; l.rel = 'noopener noreferrer';"
+            " document.body.append(l); l.click(); l.remove(); return 1; })()", gesture=True)
+        opened = wait_log("preview opened", 15, mark)
+        shown = wait_for(20, contains="pf preview ok")
+        time.sleep(1)
+        shot("13b-preview")
+        top = top_activity()
+        check("13b preview: opens in the app's preview screen, signed in (the dev server got the page, not the host's cookie), no Custom Tab",
+              opened is not None and shown is not None and top.endswith(".PreviewActivity") and dev.seen
+              and dev.seen[0]["path"] == path and not any(r["hostCookie"] for r in dev.seen),
+              json.dumps({"opened": opened is not None, "shown": shown is not None, "top": top, "requests": dev.seen}))
+        back()
+        time.sleep(1.5)
+        st = page_state()
+        check("13c back closes the preview: A's page as it was", PKG + "/.MainActivity" in top_activity() and st.get("authenticated")
+              and st.get("marker") == "before-preview", json.dumps({"top": top_activity(), "marker": st.get("marker")}))
+        # the app's WebViews share one render process: when it goes with a preview open, the preview closes and the app
+        # (with the host page's own recovery) stays
+        mark = log_mark()
+        cdp(f"(() => {{ const l = document.createElement('a'); l.href = '{path}'; l.target = '_blank'; l.rel = 'noopener noreferrer';"
+            " document.body.append(l); l.click(); l.remove(); return 1; })()", gesture=True)
+        reopened = wait_log("preview opened", 15, mark) is not None and wait_for(20, contains="pf preview ok") is not None
+        pid = adb("shell", "pidof", PKG).strip()
+        renderers = [ln.split()[0] for ln in adb("shell", "ps", "-A", "-o", "PID,NAME").splitlines() if "sandboxed_process" in ln]
+        for r in renderers:
+            adb("shell", "su", "0", "kill", "-9", r)
+        closed = wait_log(r"preview: render process gone", 15, mark)
+        recovered = wait_log(r"(?<!preview: )render process gone \(crash", 15, mark)  # WebShell's
+        st = wait_page(a.origin)
+        check("13d the render process gone with a preview open: the preview closes, the app stays, A's page reloads",
+              reopened and renderers and closed is not None and recovered is not None and adb("shell", "pidof", PKG).strip() == pid
+              and PKG + "/.MainActivity" in top_activity() and st and st.get("authenticated"),
+              json.dumps({"reopened": reopened, "renderers": len(renderers), "previewClosed": closed is not None,
+                          "pageRecovered": recovered is not None, "samePid": adb("shell", "pidof", PKG).strip() == pid,
+                          "top": top_activity(), "authenticated": (st or {}).get("authenticated")}))
+    finally:
+        dev.close()
 
 
 def back_to_list():
