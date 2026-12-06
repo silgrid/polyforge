@@ -4099,18 +4099,22 @@ same):
   `channel-unavailable`) are unchanged. The stage 0 half ships with the
   next host image. The installer's health gate fails at once
   (`first-start-needs-network`) when stage 0 reports
-  `download-proxy-refused` or `download-proxy-invalid`.
+  `download-proxy-refused` or `download-proxy-invalid`; for that reason the
+  Mac app says the first start could not download and to check the server's
+  network or proxy settings, instead of pointing at the container logs.
 - **Kernel modules.** When the server's kernel ships `nft_masq` or `nft_nat`
   but has not loaded them, the installer loads them with `modprobe` and
   writes `/etc/modules-load.d/polyforge-kiri.conf` so systemd loads them at
-  boot; modules loaded by hand but missing from that file are added to it.
+  boot; run as root, it adds modules loaded by hand but missing from that
+  file (without root it neither tries nor says so).
   The host's container engine needs them for its bridge networks and `-p`.
   Without root, or on a kernel without them, a line says the engine's
   networking is unavailable and the install goes on.
 - **A new host whose front does not start.** One with no container, no
   `host-image.json` and no installer configuration before the run (or with
-  the `.pf-station/new-host` marker such a run leaves until it succeeds) is
-  removed again when its Caddy front does not start after the port check
+  the `.pf-station/new-host` marker such a run leaves until it succeeds, and
+  still no `host-image.json`) is removed again when its Caddy front does not
+  start after the port check
   (`front-start-failed`): `docker compose down` (its Caddy CA volumes and
   images stay), then the configuration that run wrote and the marker; both
   directories stay and the same command reruns as a fresh install. The last
@@ -4122,7 +4126,8 @@ same):
 Nothing to do on a host. Going back to dev.31's installer: it reads the
 override as before (the proxy lines are ordinary environment entries it
 drops on its next run, recreating the station without them); the
-modules-load.d file and a leftover `new-host` marker stay and do no harm
-(dev.31 reads neither); dev.31's stage 0 never writes
-`download-proxy-refused`, and dev.31's installer and Mac app pass
+modules-load.d file and a leftover `new-host` marker stay (dev.31 reads
+neither); once an install has succeeded, `host-image.json` makes such a
+marker stale and this installer treats the host as an existing one;
+dev.31's stage 0 never writes `download-proxy-refused`, and dev.31's installer and Mac app pass
 `install.reason` through as text.

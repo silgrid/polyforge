@@ -1079,12 +1079,14 @@ if [[ $scheme == https ]]; then
 fi
 # A new host (README: 同一台服务器上的多台主机, 检查之后仍失败): nothing of this project ran before this run — no
 # container, no image in host-image.json, no installer configuration — or .pf-station/new-host, the marker such a run
-# writes before it publishes the configuration, is still there (that run was killed or failed before it finished).
+# writes before it publishes the configuration, is still there (that run was killed or failed before it finished)
+# and host-image.json is not: every installer writes that file only after an install succeeded, so a marker beside
+# it is stale (a run that failed otherwise and whose host came up later, or dev.31's installer succeeding after it).
 # The marker goes when an install succeeds (before host-image.json) or the new host is removed. A new host has no
 # image to go back to (an image it ran never became healthy); its front not starting after the port check removes
 # it again (remove_new_host).
 new_host=0 new_marker=$config/new-host
-if [[ -f $new_marker && ! -L $new_marker ]] ||
+if [[ -f $new_marker && ! -L $new_marker && ! -e $host_image && ! -L $host_image ]] ||
    [[ -z $prior && -z $caddy_prior && ! -e $previous_override && ! -L $previous_override ]]; then
   new_host=1 rollback_image='' base_previous='' rollback_caddy=$caddy_id caddy_previous=''
 fi
@@ -1182,9 +1184,12 @@ kiri_modules() {
     if command -v modprobe >/dev/null && modprobe -- "$module" >/dev/null 2>&1; then done_now+=("$module"); else failed+=("$module"); fi
   done
   # modules-load.d names every loaded module of the two that is not built in. It is written when one was loaded now,
-  # or when one loaded before (by hand) is not named in it yet (owner ruling 12-06).
+  # or, as root, when one loaded before (by hand) is not named in it yet (owner ruling 12-06). Without root that file
+  # cannot be written: nothing is tried and nothing said (a server whose modules load on their own needs none).
   local -a unlisted=()
-  for module in "${loaded[@]}"; do grep -qsx -- "$module" "$kmod_root$conf" || unlisted+=("$module"); done
+  if (($(id -u) == 0)); then
+    for module in "${loaded[@]}"; do grep -qsx -- "$module" "$kmod_root$conf" || unlisted+=("$module"); done
+  fi
   if ((${#done_now[@]} + ${#unlisted[@]})); then
     if { [[ -d $kmod_root/etc/modules-load.d ]] || mkdir -m 0755 -- "$kmod_root/etc/modules-load.d" 2>/dev/null; } &&
        printf "# The Polyforge host's container engine (Kiri): its bridge networks and published ports.\n%s\n" \

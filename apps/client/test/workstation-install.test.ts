@@ -863,6 +863,11 @@ test('installer failures map to the page\'s sentence; every mapped English fragm
   assert.deepEqual(installerError(['install-workstation: workstation startup failed (front-start-failed) in project pf-station-abc, and removing the new host failed too; remove it with: docker compose --project-name pf-station-abc --project-directory /root/polyforge/a/data/.pf-station down']),
     { message: '新装的主机没起来，撤掉它的容器也失败了；请在服务器上运行下面的命令手工删除，再重试。',
       fix: 'docker compose --project-name pf-station-abc --project-directory /root/polyforge/a/data/.pf-station down' });
+  // The first start could not download the Bundle (a refused proxy fails the gate at once): the network or the
+  // proxy, not the container logs.
+  assert.equal(installerError(["The host's first start downloads the latest Bundle through the proxy this installer passed in, and the proxy did not let it through (stage 0: download-proxy-refused). Fix the proxy variables (or their credentials) in this shell and run the installer again.",
+    'install-workstation: workstation startup failed (first-start-needs-network) in project p; both directories were retained. Check the project in Docker and retry.'])?.message,
+    '主机第一次启动要联网下载最新的 Bundle，没能下载下来，两个目录已保留。请检查服务器的网络；经代理上网时检查安装所用 shell 里的代理变量（或代理的用户名密码），再重试。');
   // Any other startup failure keeps the general sentence.
   assert.equal(installerError(['install-workstation: workstation startup failed (health-timeout) in project p; both directories were retained. Check the project in Docker and retry.'])?.message,
     '主机启动失败，两个目录已保留。可在服务器上查看容器日志后重试。');

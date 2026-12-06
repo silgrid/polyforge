@@ -541,6 +541,9 @@ export const WORKSTATION_COPY = {
       { match: 'the new host was removed', message: `新装的${TERM.host}没起来（HTTPS 前置 Caddy 起不来，多半是端口刚被别的程序占用），已撤掉它的容器，两个目录已保留；排除原因后重试即可。` },
       { match: 'removing the new host failed too', message: `新装的${TERM.host}没起来，撤掉它的容器也失败了；请在服务器上运行下面的命令手工删除，再重试。`,
         fix: (text: string) => text.includes('remove it with: ') ? text.slice(text.indexOf('remove it with: ') + 'remove it with: '.length).trim() : undefined },
+      // The first start could not download the latest Bundle (the channel unreachable, or a proxy refusing it, which
+      // fails the health gate at once): the server's network or proxy, not the container logs.
+      { match: 'first-start-needs-network', message: `${TERM.host}第一次启动要联网下载最新的 Bundle，没能下载下来，两个目录已保留。请检查服务器的网络；经代理上网时检查安装所用 shell 里的代理变量（或代理的用户名密码），再重试。` },
       { match: 'workstation startup failed', message: `${TERM.host}启动失败，两个目录已保留。可在服务器上查看容器日志后重试。` },
       { match: 'another install holds the data directory lock', message: '上一次安装还在服务器上运行，请稍后重试。' },
       { match: 'the data directory must be owned by the installer user with mode 0700', message: '数据目录须属 root 且权限为 0700。' },

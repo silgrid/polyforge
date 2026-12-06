@@ -1949,6 +1949,92 @@ rm "$MOCK_WORLD/containers/c-other-host"
 world_images
 printf 'PASS: --upgrade and going back: settings kept, trial extends the gate, offline revert as the host user, previous image again (exit 10), two images kept, origin from an old container, HTTPS front, HTTP on a non-loopback address moved to HTTPS\n'
 
+# The container engine's kernel modules (README: 容器引擎, 内核模块): loaded or built in, nothing happens (the first
+# HTTP install above); shipped but not loaded, modprobe loads each and modules-load.d names them for the next boot;
+# absent, or modprobe failing (no root), a line says the engine's networking is out and the install goes on. Each case
+# reads its own stand-in root; modprobe is the recording stand-in.
+installer=$pkg/install-workstation.sh
+world_images
+km_data=$work/km-data km_ws=$work/km-ws
+km_run=(--scheme http --host localhost --port 3090 --data-dir "$km_data" --workspace-dir "$km_ws" --offline)
+km_conf=etc/modules-load.d/polyforge-kiri.conf
+# km CASE STATE STATE: a fresh stand-in root $work/km-CASE with the two modules' states, in MOCK_KMOD.
+km() { rm -rf -- "$work/km-$1" "$MOCK_STATE.modprobe"; kmod_root "$work/km-$1" "$2" "$3" "${4:-}"; MOCK_KMOD=$work/km-$1; }
+km builtin builtin builtin
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ ! -e $MOCK_STATE.modprobe && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'touched kernel modules that are built in'
+refute_line '内核' "$work/output"
+# Both loaded by hand but not named in modules-load.d (owner ruling 12-06, Q24): no modprobe; as root the file is
+# written so the next boot loads them too, and a line says so. Without root nothing is tried and nothing said (the
+# file is root's; a server whose modules load on their own needs none).
+km handloaded loaded loaded
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ ! -e $MOCK_STATE.modprobe ]] || fail 'modprobe for modules already loaded'
+if ((root)); then
+  [[ $(< "$MOCK_KMOD/$km_conf") == $'# The Polyforge host\'s container engine (Kiri): its bridge networks and published ports.\nnft_masq\nnft_nat' ]] ||
+    fail "modules-load.d file (loaded by hand): $(cat "$MOCK_KMOD/$km_conf" 2>&1)"
+  assert_line '容器引擎需要的内核模块 nft_masq nft_nat 已载入，但没写进 /etc/modules-load.d：已补写 /etc/modules-load.d/polyforge-kiri.conf（用 systemd 的服务器重启后据此自动载入）。' "$work/output"
+else
+  [[ ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'without root, wrote modules-load.d for modules loaded by hand'
+  refute_line '内核' "$work/output"
+fi
+# One built in, the other loaded and named in the file already: nothing.
+km persisted builtin loaded persisted
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ ! -e $MOCK_STATE.modprobe && $(head -n1 "$MOCK_KMOD/$km_conf") == '# written before' ]] || fail 'rewrote a modules-load.d file that names the loaded module'
+refute_line '内核' "$work/output"
+km shipped shipped shipped
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' ]] || fail "modprobe calls: $(cat "$MOCK_STATE.modprobe" 2>&1)"
+[[ $(< "$MOCK_KMOD/$km_conf") == $'# The Polyforge host\'s container engine (Kiri): its bridge networks and published ports.\nnft_masq\nnft_nat' ]] ||
+  fail "modules-load.d file: $(cat "$MOCK_KMOD/$km_conf" 2>&1)"
+[[ $(stat -c %a "$MOCK_KMOD/etc/modules-load.d" "$MOCK_KMOD/$km_conf") == $'755\n644' ]] || fail 'modes of modules-load.d and its file'
+assert_line '已加载容器引擎需要的内核模块 nft_masq nft_nat，并写入 /etc/modules-load.d/polyforge-kiri.conf（用 systemd 的服务器重启后据此自动载入）。' "$work/output"
+assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
+# A rerun finds them loaded: nothing more.
+rm -f "$MOCK_STATE.modprobe"
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ ! -e $MOCK_STATE.modprobe ]] || fail 'modprobe on a rerun with the modules loaded'
+refute_line '内核' "$work/output"
+# One loaded by hand, the other shipped: modprobe loads the other; the file names both, so both load at boot.
+km mixed loaded shipped
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ $(< "$MOCK_STATE.modprobe") == nft_nat ]] || fail "modprobe calls (mixed): $(cat "$MOCK_STATE.modprobe" 2>&1)"
+[[ $(tail -n2 "$MOCK_KMOD/$km_conf") == $'nft_masq\nnft_nat' ]] || fail "modules-load.d file (mixed): $(cat "$MOCK_KMOD/$km_conf" 2>&1)"
+assert_line '已加载容器引擎需要的内核模块 nft_nat，并写入 /etc/modules-load.d/polyforge-kiri.conf（用 systemd 的服务器重启后据此自动载入）。' "$work/output"
+# modules-load.d cannot be written: loaded all the same, and the line says the next boot needs them again.
+km readonly shipped shipped
+printf 'not a directory\n' > "$MOCK_KMOD/etc/modules-load.d"
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' ]] || fail 'modprobe calls (unwritable modules-load.d)'
+assert_line '已加载容器引擎需要的内核模块 nft_masq nft_nat，但写不了 /etc/modules-load.d/polyforge-kiri.conf：服务器重启后要再加载一次（重跑安装器即可）。' "$work/output"
+# modprobe fails (an installer run without root, or a kernel that refuses the module): the engine's networking is
+# out, the install goes on.
+km denied shipped shipped
+MOCK_MODPROBE=fail PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'modprobe failing wrote modules-load.d'
+# The line differs by who runs the installer: without root modprobe cannot load anything; as root it failed for
+# another reason (kernel lockdown, an unsigned module).
+if ((root)); then
+  assert_line '内核模块 nft_masq nft_nat 没能加载（以 root 运行 modprobe 也失败了，可能是内核锁定或模块签名不符，见 dmesg）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。' "$work/output"
+  refute_line 'modprobe 要 root' "$work/output"
+else
+  assert_line '内核模块 nft_masq nft_nat 没能加载（modprobe 要 root）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。用 root 运行 modprobe nft_masq nft_nat，并把这两个名字写进 /etc/modules-load.d/polyforge-kiri.conf。安装照常继续。' "$work/output"
+fi
+assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
+refute_line 'Operation not permitted' "$work/output"
+# The kernel ships neither (nor has /lib/modules for it): no modprobe, a line, the install goes on.
+km absent absent absent
+rm -r "${MOCK_KMOD:?}/lib"
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ ! -e $MOCK_STATE.modprobe && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'an absent module reached modprobe or modules-load.d'
+assert_line '这台服务器的内核没有模块 nft_masq nft_nat：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。' "$work/output"
+assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
+MOCK_KMOD=$work/kmod
+PF_INSTALL_TEST_KMOD_ROOT=relative/root run_bad 'invalid PF_INSTALL_TEST_KMOD_ROOT' "${km_run[@]}"
+rm -f "$MOCK_STATE.modprobe"
+printf 'PASS: container engine kernel modules: loaded or built in left alone, shipped ones loaded and named in modules-load.d, an unwritable modules-load.d, modprobe failing and absent modules reported, the install going on\n'
+
 if ((!root)); then
   printf 'SKIP: other host users (sudo) and the volume migration need root\n'
   exit 0
@@ -2276,86 +2362,6 @@ assert_line 'Workstation available at https://office.example.com:9447/app/' "$wo
 rm -f -- "$MOCK_WORLD/containers"/c-other-caddy "$MOCK_WORLD/containers"/c-other-stopped "$MOCK_WORLD/containers"/c-plain "$MOCK_WORLD/containers"/c-old-ws
 printf 'PASS: published port: another project'"'"'s container (running or stopped) or any listener refused before anything changes; this project'"'"'s own port and a pre-v0.3.0 project'"'"'s are not\n'
 
-# The container engine's kernel modules (README: 容器引擎, 内核模块): loaded or built in, nothing happens (the first
-# HTTP install above); shipped but not loaded, modprobe loads each and modules-load.d names them for the next boot;
-# absent, or modprobe failing (no root), a line says the engine's networking is out and the install goes on. Each case
-# reads its own stand-in root; modprobe is the recording stand-in.
-installer=$pkg/install-workstation.sh
-world_images
-km_data=$work/km-data km_ws=$work/km-ws
-km_run=(--scheme http --host localhost --port 3090 --data-dir "$km_data" --workspace-dir "$km_ws" --offline)
-km_conf=etc/modules-load.d/polyforge-kiri.conf
-# km CASE STATE STATE: a fresh stand-in root $work/km-CASE with the two modules' states, in MOCK_KMOD.
-km() { rm -rf -- "$work/km-$1" "$MOCK_STATE.modprobe"; kmod_root "$work/km-$1" "$2" "$3" "${4:-}"; MOCK_KMOD=$work/km-$1; }
-km builtin builtin builtin
-PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
-[[ ! -e $MOCK_STATE.modprobe && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'touched kernel modules that are built in'
-refute_line '内核' "$work/output"
-# Both loaded by hand but not named in modules-load.d (owner ruling 12-06, Q24): no modprobe; the file is written so
-# the next boot loads them too, and a line says so.
-km handloaded loaded loaded
-PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
-[[ ! -e $MOCK_STATE.modprobe ]] || fail 'modprobe for modules already loaded'
-[[ $(< "$MOCK_KMOD/$km_conf") == $'# The Polyforge host\'s container engine (Kiri): its bridge networks and published ports.\nnft_masq\nnft_nat' ]] ||
-  fail "modules-load.d file (loaded by hand): $(cat "$MOCK_KMOD/$km_conf" 2>&1)"
-assert_line '容器引擎需要的内核模块 nft_masq nft_nat 已载入，但没写进 /etc/modules-load.d：已补写 /etc/modules-load.d/polyforge-kiri.conf（用 systemd 的服务器重启后据此自动载入）。' "$work/output"
-# One built in, the other loaded and named in the file already: nothing.
-km persisted builtin loaded persisted
-PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
-[[ ! -e $MOCK_STATE.modprobe && $(head -n1 "$MOCK_KMOD/$km_conf") == '# written before' ]] || fail 'rewrote a modules-load.d file that names the loaded module'
-refute_line '内核' "$work/output"
-km shipped shipped shipped
-PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
-[[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' ]] || fail "modprobe calls: $(cat "$MOCK_STATE.modprobe" 2>&1)"
-[[ $(< "$MOCK_KMOD/$km_conf") == $'# The Polyforge host\'s container engine (Kiri): its bridge networks and published ports.\nnft_masq\nnft_nat' ]] ||
-  fail "modules-load.d file: $(cat "$MOCK_KMOD/$km_conf" 2>&1)"
-[[ $(stat -c %a "$MOCK_KMOD/etc/modules-load.d" "$MOCK_KMOD/$km_conf") == $'755\n644' ]] || fail 'modes of modules-load.d and its file'
-assert_line '已加载容器引擎需要的内核模块 nft_masq nft_nat，并写入 /etc/modules-load.d/polyforge-kiri.conf（用 systemd 的服务器重启后据此自动载入）。' "$work/output"
-assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
-# A rerun finds them loaded: nothing more.
-rm -f "$MOCK_STATE.modprobe"
-PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
-[[ ! -e $MOCK_STATE.modprobe ]] || fail 'modprobe on a rerun with the modules loaded'
-refute_line '内核' "$work/output"
-# One loaded by hand, the other shipped: modprobe loads the other; the file names both, so both load at boot.
-km mixed loaded shipped
-PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
-[[ $(< "$MOCK_STATE.modprobe") == nft_nat ]] || fail "modprobe calls (mixed): $(cat "$MOCK_STATE.modprobe" 2>&1)"
-[[ $(tail -n2 "$MOCK_KMOD/$km_conf") == $'nft_masq\nnft_nat' ]] || fail "modules-load.d file (mixed): $(cat "$MOCK_KMOD/$km_conf" 2>&1)"
-assert_line '已加载容器引擎需要的内核模块 nft_nat，并写入 /etc/modules-load.d/polyforge-kiri.conf（用 systemd 的服务器重启后据此自动载入）。' "$work/output"
-# modules-load.d cannot be written: loaded all the same, and the line says the next boot needs them again.
-km readonly shipped shipped
-printf 'not a directory\n' > "$MOCK_KMOD/etc/modules-load.d"
-PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
-[[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' ]] || fail 'modprobe calls (unwritable modules-load.d)'
-assert_line '已加载容器引擎需要的内核模块 nft_masq nft_nat，但写不了 /etc/modules-load.d/polyforge-kiri.conf：服务器重启后要再加载一次（重跑安装器即可）。' "$work/output"
-# modprobe fails (an installer run without root, or a kernel that refuses the module): the engine's networking is
-# out, the install goes on.
-km denied shipped shipped
-MOCK_MODPROBE=fail PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
-[[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'modprobe failing wrote modules-load.d'
-# The line differs by who runs the installer: without root modprobe cannot load anything; as root it failed for
-# another reason (kernel lockdown, an unsigned module).
-if ((root)); then
-  assert_line '内核模块 nft_masq nft_nat 没能加载（以 root 运行 modprobe 也失败了，可能是内核锁定或模块签名不符，见 dmesg）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。' "$work/output"
-  refute_line 'modprobe 要 root' "$work/output"
-else
-  assert_line '内核模块 nft_masq nft_nat 没能加载（modprobe 要 root）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。用 root 运行 modprobe nft_masq nft_nat，并把这两个名字写进 /etc/modules-load.d/polyforge-kiri.conf。安装照常继续。' "$work/output"
-fi
-assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
-refute_line 'Operation not permitted' "$work/output"
-# The kernel ships neither (nor has /lib/modules for it): no modprobe, a line, the install goes on.
-km absent absent absent
-rm -r "${MOCK_KMOD:?}/lib"
-PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
-[[ ! -e $MOCK_STATE.modprobe && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'an absent module reached modprobe or modules-load.d'
-assert_line '这台服务器的内核没有模块 nft_masq nft_nat：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。' "$work/output"
-assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
-MOCK_KMOD=$work/kmod
-PF_INSTALL_TEST_KMOD_ROOT=relative/root run_bad 'invalid PF_INSTALL_TEST_KMOD_ROOT' "${km_run[@]}"
-rm -f "$MOCK_STATE.modprobe"
-printf 'PASS: container engine kernel modules: loaded or built in left alone, shipped ones loaded and named in modules-load.d, an unwritable modules-load.d, modprobe failing and absent modules reported, the install going on\n'
-
 # The proxy (README: 代理): the proxy variables of the installer's shell (both cases, as they are) go into the
 # host's environment through the override, quoted like every value; the output names them, never their values (a
 # user:pass in them stays out of it); a control character is refused before anything changes; a rerun without them
@@ -2426,6 +2432,16 @@ MOCK_FAIL_FRONT_IMAGE=$MOCK_ID run_bad "install-workstation: workstation startup
 refute_line ' down ' "$MOCK_TRACE"
 [[ -e $MOCK_WORLD/containers/station-$nh_project && -f $nh_data/.pf-station/install.override.yaml && -f $nh_data/.pf-station/host-image.json ]] ||
   fail 'a failed rerun removed an existing host'
+# A marker beside host-image.json is stale (a run that failed otherwise and whose host then came up, or dev.31's
+# installer succeeding after it): the host is an existing one, so its front failing removes nothing.
+printf 'new host\n' > "$nh_data/.pf-station/new-host"
+: > "$MOCK_TRACE"
+MOCK_FAIL_FRONT_IMAGE=$MOCK_ID run_bad "install-workstation: workstation startup failed (front-start-failed) in project $nh_project; both directories were retained. Check the project in Docker and retry." "${nh_run[@]}"
+refute_line ' down ' "$MOCK_TRACE"
+refute_line 'the new host' "$work/output"
+[[ -e $MOCK_WORLD/containers/station-$nh_project && -f $nh_data/.pf-station/install.override.yaml ]] ||
+  fail 'a stale new-host marker removed an existing host'
+rm -f -- "$nh_data/.pf-station/new-host"
 # An existing host is any one of the three: only its container, only host-image.json, only an installer
 # configuration. Each fails as before with its front down, and nothing is removed.
 for only in container record override; do
