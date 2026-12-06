@@ -37,7 +37,9 @@ kit (`lib/config.sh`, template `config/release.env.example`: `PF_RELEASE_VM_HOST
 `PF_RELEASE_VM_HOSTKEY`'s fingerprint and goes into a known_hosts file of that run; no user ssh config, no agent identity
 (the user's ~/.ssh is not read or written).
 
-`provision.sh` refuses a changed host key, then on the VM:
+`provision.sh` first asks 1.1.1.1 for the `dl` name with `dig` (on the release machine) and stops before reaching the VM
+when `dig` is missing, the query fails or there is no answer; only an answer other than the VM IP leaves the `dl` site
+out (`dl enabled: 0`). It then refuses a changed host key, then on the VM:
 
 - 1 GiB swap, `vm.swappiness=10`;
 - Caddy from the official apt repo, held; `rsync python3 ufw chrony unattended-upgrades`;
@@ -52,7 +54,7 @@ kit (`lib/config.sh`, template `config/release.env.example`: `PF_RELEASE_VM_HOST
 - Caddyfile (`files/Caddyfile.tmpl`, unchanged by S1): HSTS, nosniff, no `Server` header, GET/HEAD only, dotfiles 404,
   no directory listing, HTTP/1.1+2 only (UDP 443 closed), bare-IP / unknown-name requests get 404 or a refused
   handshake, access logs with IPs masked to /24 (v6 /48) kept 30 days; the `dl` site is added only once its DNS points
-  here; `*.json` no-cache, everything else immutable — exactly the channel's naming (pointers are `.json`, artifacts
+  here (an answer other than the VM IP; no answer stops provision, above); `*.json` no-cache, everything else immutable — exactly the channel's naming (pointers are `.json`, artifacts
   carry their version); stable `latest` URLs (below) answer 302 with no-cache;
 - sshd drop-in `10-pf.conf`: root by key only, no password / keyboard-interactive, `MaxAuthTries 3`;
 - the daily self-check (dev.31, below): `/usr/local/bin/pf-vm-selfcheck` (the kit's bytes, compared like the helpers),

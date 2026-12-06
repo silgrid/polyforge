@@ -1368,6 +1368,52 @@ ok 'remote-provision.sh：装 pf-vm-selfcheck、按发布账号渲染 unit、写
   grep -q "install -m 0755 \"\$STAGE_DIR/pf-vm-selfcheck\" /usr/local/bin/pf-vm-selfcheck" "$1" && grep -q "s/__PUB_USER__/\$PUB_USER/" "$1" &&
   grep -q "/etc/pf-vm-check.env" "$1" && grep -q "systemctl enable --now pf-vm-check.timer" "$1" && grep -q "systemctl start pf-vm-check.service ||" "$1"' _ "$VM_KIT/files/remote-provision.sh"
 ok 'provision.sh：三个 helper（含 pf-vm-selfcheck）装好后与 kit 逐字节比对' grep -q '^for f in pf-channel pf-channel-ssh pf-vm-selfcheck; do' "$VM_KIT/provision.sh"
+# can_hardlink (rehearse's choice between cp -al and a full copy, polyforge#337, rc.1): a probe link, not st_dev; two
+# mounts of one filesystem (a bind mount) share st_dev and still refuse link() with EXDEV.
+HL=$T/hardlink
+mkdir -p "$HL/src/d" "$HL/dst" "$HL/empty" "$HL/bind"
+printf x > "$HL/src/d/f"
+hl_same() { can_hardlink "$HL/src" "$HL/dst" && [[ -z $(ls -A "$HL/dst") ]]; }
+ok 'can_hardlink：同一挂载点 → 能链（探针链接已删）' hl_same
+no 'can_hardlink：源目录没有文件 → 不链（无从探测）' can_hardlink "$HL/empty" "$HL/dst"
+ok 'can_hardlink：bind mount 造的另一挂载点（同 st_dev）→ 不链，目标目录不留探针' unshare -m bash -c '
+  . "$1"; mount --bind "$2/bind" "$2/bind" || exit 1
+  [[ $(stat -c %d "$2/src") == "$(stat -c %d "$2/bind")" ]] && ! can_hardlink "$2/src" "$2/bind" && [[ -z $(ls -A "$2/bind") ]]' _ "$LIB/common.sh" "$HL"
+# provision's dl decision (polyforge#337, rc.1): only "dig answered and the answer is not VM_IP" turns dl off; no dig, a
+# failed query or no answer stops before anything reaches the VM (a new host had no dig: dl was silently dropped from
+# the Caddyfile). PATH is a copy of the system's without dig plus fakes: ssh-keyscan/ssh-keygen pass the host key pin,
+# ssh logs and fails (no case reaches a VM); dig, when a case puts one in, answers as told.
+PV=$T/provision
+mkdir -p "$PV/sys" "$PV/fake"
+for f in /usr/local/bin/* /usr/bin/* /bin/*; do [[ ${f##*/} == dig || -e $PV/sys/${f##*/} ]] || ln -s "$f" "$PV/sys/${f##*/}"; done
+printf '#!/bin/sh\nexit 0\n' > "$PV/fake/ssh-keyscan"
+printf '#!/bin/sh\necho "256 SHA256:pvtest x (ED25519)"\n' > "$PV/fake/ssh-keygen"
+printf '#!/bin/sh\necho "ssh $*" >> "%s/ssh-calls"\nexit 1\n' "$PV" > "$PV/fake/ssh"
+chmod +x "$PV/fake/"*
+: > "$PV/pub-key"
+pv() {   # pv DIG-SCRIPT|-: provision.sh's output (rc on the last line); - = no dig on PATH
+  rm -rf "$PV/dig" "$PV/ssh-calls"; mkdir -p "$PV/dig"
+  [[ $1 == - ]] || { printf '#!/bin/sh\n%s\n' "$1" > "$PV/dig/dig"; chmod +x "$PV/dig/dig"; }
+  env -i PATH="$PV/fake:$PV/dig:$PV/sys" HOME="$PV" PF_RELEASE_CONFIG="$PF_RELEASE_CONFIG" SSH_ALLOW_FROM=198.51.100.0/24 \
+    VM_HOSTKEY=SHA256:pvtest ROOT_KEY_FILE="$PV/root-key" PUB_KEY_FILE="$PV/pub-key" DL_HOST=dl.example.test \
+    bash "$VM_KIT/provision.sh" 2>&1
+  echo "rc=$?"
+}
+pv_stops() {   # pv_stops DIG-SCRIPT|- WORD: provision stops, says WORD, never prints a dl decision, never runs ssh
+  local out
+  out=$(pv "$1")
+  [[ $out != *rc=0 && $out == *"$2"* && $out != *"dl enabled"* && ! -e $PV/ssh-calls ]] || { printf '%s\n' "$out"; return 1; }
+}
+pv_dl() {   # pv_dl DIG-SCRIPT 0|1: provision decides "dl enabled: N" (then the fake ssh stops it)
+  local out
+  out=$(pv "$1")
+  [[ $out == *"dl enabled: $2"* ]] || { printf '%s\n' "$out"; return 1; }
+}
+ok 'provision.sh：PATH 里没有 dig → 停下并说明，不判 dl 不可用、不连 VM' pv_stops - dig
+ok 'provision.sh：dig 查询失败（非 0 退出）→ 停下，不判 dl 不可用' pv_stops 'exit 9' dig
+ok 'provision.sh：dig 没有回答 → 停下，不判 dl 不可用' pv_stops 'exit 0' dl.example.test
+ok 'provision.sh：dig 答的不是 VM_IP → dl enabled: 0' pv_dl 'echo 203.0.113.9' 0
+ok 'provision.sh：dig 答 VM_IP（CNAME 之后的最后一行）→ dl enabled: 1' pv_dl 'echo edge.example.test.; echo 192.0.2.10' 1
 # ---------------------------------------------------------------- B6: rebuild a VM from the mirror (dev.31)
 ok 'root-ssh.sh：root 的 ssh 只信钉住的主机公钥（自己的 known_hosts、不读用户 ssh 配置与 agent）' bash -c '
   grep -q -- "-F /dev/null" "$1" && grep -q "UserKnownHostsFile=\$VM_KNOWN_HOSTS" "$1" && grep -q "StrictHostKeyChecking=yes" "$1" &&
