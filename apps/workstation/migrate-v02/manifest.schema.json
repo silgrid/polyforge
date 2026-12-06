@@ -266,8 +266,8 @@
         "additionalProperties": false,
         "required": ["name", "purpose", "source"],
         "properties": {
-          "name": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
-          "purpose": { "type": "string" },
+          "name": { "description": "The host's credential name rule (.polyforge/environment.json).", "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+          "purpose": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\u0000-\\u001f\\u007f]+$" },
           "source": { "enum": ["declared", "found"] }
         }
       }
