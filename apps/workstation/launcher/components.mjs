@@ -218,12 +218,17 @@ export function listen(server, ...args) {
   });
 }
 
-export function ingress() {
+// The container ingress: every connection piped to the station as it is. Both legs send each write at once (no Nagle):
+// a session's event stream is many small frames, and Nagle would hold each one back until the last is acknowledged.
+// `station`: where it pipes to, the station's own port but in a test.
+export function ingress(station = { host: internalHost, port: stationPort }) {
   const peers = new Set();
   let enabled = false;
   const proxy = createServer(downstream => {
     if (!enabled) return downstream.destroy();
-    const upstream = createConnection({ host: internalHost, port: stationPort });
+    const upstream = createConnection(station);
+    downstream.setNoDelay(true);
+    upstream.setNoDelay(true);
     peers.add(downstream);
     downstream.on('error', () => upstream.destroy());
     upstream.on('error', () => downstream.destroy());

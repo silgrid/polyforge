@@ -11,10 +11,12 @@ import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, stat, symlink, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { createConnection, createServer, Socket } from 'node:net';
+import { once } from 'node:events';
 import * as original from '../../channel/envelope.mjs';
 import { readChannel, bundlePayload } from '../channel.mjs';
 import { newer } from '../common.mjs';
-import { idleStatus, stationRetryMs } from '../components.mjs';
+import { idleStatus, ingress, listen, stationRetryMs } from '../components.mjs';
 import * as vendored from '../envelope.mjs';
 import { hubSnapshotFits, listQuarantine, repairHub, revertHub } from '../hub.mjs';
 import { adoptLegacyHome } from '../legacy-home.mjs';
@@ -71,6 +73,30 @@ function materialise(dir, entries) {
     }
   }
 }
+
+test('the ingress pipes each connection to the station with Nagle off on both legs: small event frames go out at once', async t => {
+  const calls = [];
+  const original = Socket.prototype.setNoDelay;
+  Socket.prototype.setNoDelay = function (on) { calls.push({ socket: this, on }); return original.call(this, on); };
+  t.after(() => { Socket.prototype.setNoDelay = original; });
+  // A stand-in station on an ephemeral loopback port: the station's own port is never touched.
+  const station = createServer(socket => socket.pipe(socket));
+  await listen(station, 0, '127.0.0.1');
+  const front = ingress({ host: '127.0.0.1', port: station.address().port });
+  front.expose();
+  await listen(front.proxy, 0, '127.0.0.1');
+  t.after(() => { front.hide(); front.proxy.close(); station.close(); });
+  const client = createConnection({ host: '127.0.0.1', port: front.proxy.address().port });
+  await once(client, 'connect');
+  client.write('ping');
+  const [echo] = await once(client, 'data');
+  assert.equal(String(echo), 'ping');
+  client.destroy();
+  // The proxy's two sockets (its accepted one and its connection to the station), each set once, to true.
+  const own = calls.filter(call => call.socket !== client && call.on === true);
+  assert.equal(own.length, 2, `${calls.length} setNoDelay calls`);
+  assert.ok(own.some(call => call.socket.remotePort === station.address().port), 'the station leg');
+});
 
 test('versions use SemVer precedence and match the publisher syntax', () => {
   assert.equal(newer('0.3.0-dev.10', '0.3.0-dev.2'), true);
@@ -497,6 +523,25 @@ test('moves the old harness configuration to its defaults once and never replace
   await mkdir(join(fresh, 'home'));
   await adoptLegacyHome(fresh, join(fresh, 'home'));
   assert.deepEqual(await readdir(join(fresh, 'home')), []);
+});
+
+// The host's HOME is /root with <state>/home bound there (polyforge#321): a rename from <state> into HOME would cross
+// mount points (EXDEV), so the moves go through <state>/home, the same directory on the state's own mount.
+test('HOME bound to the state\'s home elsewhere: the moves go through <state>/home and do not cross mount points', { timeout: 30_000 }, async t => {
+  needRoot('this case');
+  const root = await directory(t);
+  const state = join(root, 'state');
+  await mkdir(join(state, 'home'), { recursive: true, mode: 0o700 });
+  await mkdir(join(root, 'alias'));
+  await oldVolume(state);
+  const probe = join(root, 'probe.mjs');
+  await writeFile(probe, `import { adoptLegacyHome } from ${JSON.stringify(new URL('../legacy-home.mjs', import.meta.url).href)};
+await adoptLegacyHome(process.argv[2], process.argv[3]);
+`);
+  const run = spawnSync('unshare', ['--mount', '--propagation', 'private', 'sh', '-ec', 'mount --bind "$1/home" "$2"; shift 2; exec "$@"', 'sh',
+    state, join(root, 'alias'), process.execPath, probe, state, join(root, 'alias')], { encoding: 'utf8', timeout: 20_000 });
+  assert.equal(run.status, 0, run.stderr);
+  await assertMigrated(state, join(state, 'home'));
 });
 
 test('moves .claude.json out of ~/.claude where an earlier start moved the directory without it', async t => {

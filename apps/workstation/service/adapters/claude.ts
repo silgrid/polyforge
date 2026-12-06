@@ -5,6 +5,7 @@ import { attachClaude } from '@polyforge/harness/frame';
 import { ClaudeContextUsage, claudeReportedModel } from '@polyforge/harness/parse';
 import { claudeCommands, label, sessionCommands, usageStats } from '@polyforge/shared';
 import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/shared';
+import { CallProgress } from './call-progress.ts';
 import { DeliveryRefused } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { allowAll, claudeEchoMismatches, compileClaudeSession, sameAccess } from '@polyforge/harness/access';
@@ -20,6 +21,7 @@ import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { RawImage } from '../history-images.ts';
+import { sessionMarker } from '../preview.ts';
 
 type Frame = Record<string, unknown>;
 const object = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -234,7 +236,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const executable = restricted?.bin ?? selected;
   if (!executable) throw new Error('Claude executable not found.');
   const cwd = restricted?.cwd ?? input.cwd;
-  const env = restricted?.env ?? childEnv();
+  // The session's marker (preview.ts sessionMarker): 端口 names this session for a server its tools start. A restricted
+  // Claude has no tools that start processes and keeps its own environment.
+  const env = restricted?.env ?? { ...childEnv(), [sessionMarker]: input.id };
   // Claude owns the transcript under its native config. A launch with no transcript (a session closed before its first
   // prompt, say) still uses --session-id.
   const resume = restricted ? restricted.transcript : (await claudeTranscript(input.id))?.size ? input.id : undefined;
@@ -303,6 +307,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let optionRequest: { id: string; finish: (error?: Error, value?: Frame) => void } | undefined;
   let replyAt = 0;
   const blocks = new Map<number, string>();
+  // The reply's thinking blocks still open, and its calls whose arguments are being written (call-progress.ts): the page
+  // shows them while they last.
+  const thinking = new Set<number>();
+  const calls = new CallProgress();
   const tools = new Map<string, ToolCall>();
   const agents = new Map<string, Subagent>();
   const approvals = new Map<string, Approval>();
@@ -460,6 +468,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   function stream(event: Frame): void {
     if (event.type === 'message_start') {
       flushReply();
+      for (const index of thinking) emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: index } });
+      thinking.clear();
+      for (const frame of calls.clear()) emit(frame);
       reportModel(record(event.message).model);
       usage.reportUsage(record(event.message).usage, event.message);
       return;
@@ -471,7 +482,22 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     const index = event.index;
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 10_000) return;
     const block = record(event.content_block);
-    if (event.type === 'content_block_start' && block.type === 'text') {
+    if (event.type === 'content_block_start' && block.type === 'thinking') {
+      thinking.add(index);
+      emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start', contentIndex: index } });
+    } else if (event.type === 'content_block_stop' && thinking.delete(index)) {
+      emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: index } });
+    } else if (event.type === 'content_block_start' && block.type === 'tool_use' && typeof block.name === 'string' && block.name &&
+        block.name.length <= 512) {
+      emit(calls.start(index, block.name, typeof block.id === 'string' && block.id.length <= 512 ? block.id : undefined));
+    } else if (event.type === 'content_block_delta' && record(event.delta).type === 'input_json_delta') {
+      const text = record(event.delta).partial_json;
+      const frame = typeof text === 'string' ? calls.delta(index, text) : undefined;
+      if (frame) emit(frame);
+    } else if (event.type === 'content_block_stop' && !blocks.has(index)) {
+      const frame = calls.end(index);
+      if (frame) emit(frame);
+    } else if (event.type === 'content_block_start' && block.type === 'text') {
       if (!replyAt) {
         replyAt = Date.now();
         emit({ type: 'message_start', message: assistant([]) });

@@ -336,7 +336,8 @@ function writeHosts(dir: string) {
   const lines = [
     // New layout, running and healthy, v0.3.0-dev.20, limits set.
     [ids[0], 'pf-station-0123456789abcdef01234567', '/root/polyforge/data/.pf-station', images[0], 'running', 'healthy',
-      [bind('/root/polyforge/data/station', '/var/lib/polyforge/station'), bind('/root/polyforge/workspace', '/workspace')],
+      [bind('/root/polyforge/data/station', '/var/lib/polyforge/station'), bind('/root/polyforge/data/station/home', '/root'),
+        bind('/root/polyforge/workspace', '/workspace')],
       2_000_000_000, 4096 * 1048576, 'PF_STATION_ORIGIN=https://office.example.com:8443'],
     // Old layout in volumes, stopped, an image without a version tag.
     [ids[1], 'pf-station-89abcdef0123456789abcdef', '/srv/old/.pf-station', images[1], 'exited', null,
