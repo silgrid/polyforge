@@ -4899,6 +4899,107 @@ to stall and then arrive at once.
 Rolling back to dev.31 keeps every session as it was: the new frames are of
 a kind dev.31's page ignores, and nothing stored changed.
 
+## v0.3.0, 端口 opens a dev server's page in a 网页 tab and names who started each port (polyforge#308, beta.1)
+
+The rail's 「端口」 (beside 「设置」 since polyforge#313) is no longer only a
+list of links. On a desktop it reads 「端口 N」 and opens a small popover
+above the button: each listening port with its command, its folder and who
+started it — the session's title, 「终端」, or 「工单 <id>」 for a step.
+In a desktop browser, clicking a row opens the port in a 网页 tab of the
+selected pane: a toolbar (back, forward, reload, address, open in a new
+window) over the dev server's page in an iframe of the host page. A reply's
+`/preview/<port>/` link does the same; Cmd, Ctrl or Shift keeps the new
+tab. An address that resolves out of its port (`..`, `%2e%2e`) is refused.
+The tab stays loaded behind other tabs and comes back after a reload. The
+Mac app opens no 网页 tab — its host page carries the app's bridges, which
+a same-origin dev page could reach — and keeps its own preview window, as
+in dev.31. A phone keeps the dialog and a new page per port.
+
+- A port nobody listens on, or a server the host cannot reach, shows the
+  tab's own state in the chosen theme, with the usual causes and 「重试」;
+  it checks again every 5 s and, once the server is up, loads the page the
+  user was on. A refused port or an expired login gives the host's reason,
+  without the causes and without retrying. The host's
+  own preview pages (seen in a plain new tab) now follow light or dark,
+  list the same causes, offer 「重试」 and 「返回主机」, and a 502 reloads
+  itself every 5 s.
+- Only for that iframe (a same-origin request whose Fetch Metadata says
+  `iframe`) the host drops the dev server's `X-Frame-Options` and the
+  `frame-ancestors` part of its `Content-Security-Policy`. A dev server's
+  clickjacking protection therefore does not hold inside the host's own
+  logged-in origin; a new tab, a typed address and every other site keep
+  it.
+- Sessions and the terminal now start their processes with
+  `PF_STATION_SESSION` (the session id, or `terminal`); the port list reads
+  it, or a step's `PF_WI_ID`, from the listener's environment and nothing
+  else. A script that relied on that name being unset should not.
+- The Mac app's preview window: a `target=_blank` link to another site
+  opens in the system browser (at most one a second); a page that moves
+  itself to another site stays where it is; the 401 page's 「打开主机页面」
+  brings that host's window to the front.
+
+Nothing to do on a host or an AIHub. Rolling back to dev.31: the saved pane
+layout's 网页 tabs (`web:<port><path>`) are skipped as sessions that no
+longer exist, and the next save drops them; the port list's new `owner`
+field is ignored; nothing else on disk or on the wire changed.
+
+## v0.3.0, the host runs as root only and HOME is /root, the same directory as before (polyforge#321, beta.1)
+
+The host, on Linux and on a Mac, runs as root only, and its home is `/root`:
+
+- **Installer.** `install-workstation.sh` runs as root only: a root shell,
+  or sudo (whoever ran sudo, the host is root). Any other user is refused
+  before anything changes (`主机只用 root 运行：请用 root 或 sudo
+  运行安装器。这次没有改动任何东西。`). The host is `0:0` with
+  `IS_SANDBOX=1` on every install; a sudo install no longer makes the user
+  before sudo the host user or hands a new workspace directory to them, and
+  the built-in AIHub administrator's login (and default name) is `root`. The
+  output line reads `The host runs as root, its HOME /root
+  (<data-dir>/station/home); the workspace directory belongs to …`, and an
+  image without the entry point is refused with `the workstation image has
+  no enter-station.sh entrypoint`.
+- **HOME.** The override adds `HOME: /root` and binds
+  `<data-dir>/station/home` to `/root` (the installer makes it `0700`
+  first and refuses a symbolic link there). The Mac's `kiri/start.mjs` binds
+  the state volume's `home/` to `/root` the same way, through the volume's
+  directory in Kiri (Kiri ignores `volume-subpath` and would mount the whole
+  volume). `/root` and `/var/lib/polyforge/station/home` are one directory:
+  the Pi and Claude Code logins, pf's configuration and git and ssh state
+  stay where they were, survive an image swap, and paths already written
+  either way keep working. The image is unchanged: its `HOME`, `PATH` and
+  `MISE_*_DIR` still name the old path, which is the same directory.
+- **Entry point and stage 0.** `enter-station.sh` refuses a
+  `PF_STATION_USER` other than `0:0`, and stage 0 no longer switches users
+  (`apps/workstation/boot/CONTRACT.md`, appendix F).
+- **Where `~` is.** In the browser terminal, sessions and steps `~` is
+  `/root`; a terminal still starts in the workspace root. 设置 › 主机 ›
+  开发环境 › 系统软件包, on a host that is not root, now says to rerun the
+  installer as root or with sudo.
+
+An existing host gains the mount by itself: on Linux the next install,
+`--upgrade` or 「升级镜像」 rewrites the override and Compose recreates the
+station; on a Mac the first start after the app update replaces the
+container, its start arguments having changed. Nothing else to do on a host.
+The station recognises `/root` as the state's home by device and inode, so
+its settings stay unlocked. `/root/…` and
+`/var/lib/polyforge/station/home/…` are one directory on two mounts: a
+rename between the two prefixes fails with `EXDEV`, so use one prefix per
+operation. Run under sudo, the installer loses the shell's proxy variables
+(sudo resets the environment) and drops them from the override; use
+`sudo -E` or `sudo --preserve-env=https_proxy,no_proxy` to keep them.
+
+Going back to dev.31: dev.31's installer rewrites the override with its two
+binds and no `HOME`, and dev.31's Mac app replaces the container with its
+own arguments. A failed upgrade that goes back to the previous image by
+itself (the installer's exit 10, the Mac's reverted or held start) runs that
+image without `HOME=/root` and the `/root` bind, still as root: a dev.31
+image's station would otherwise take its HOME for an outdated image's and
+lock its settings. Either way `HOME` is the old path again, the same
+directory, so every file is still there. Only absolute `/root/…` paths a tool wrote during
+beta.1 point at the image's empty `/root` under dev.31 and fail as not
+found (the station's own paths go through the unchanged `PATH` and mise
+directories); write such paths as `~/…` or the old path to keep them
+working both ways.
 
 ## v0.3.0, the capability tier is gone (polyforge#316, beta.1)
 

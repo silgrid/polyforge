@@ -7,8 +7,13 @@
 // plain text is scanned for these.
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
-/** One row of the 「预览」 list (GET /api/preview/ports): a port, the command and folder of its listener (null: unknown). */
-export type PreviewPort = { port: number; process: string | null; cwd: string | null };
+/** Who started a listener (端口, PORTS polyforge#308): a session by id, the host's terminal, a step by its work item. */
+export type PortOwner = { kind: 'session'; id: string } | { kind: 'terminal' } | { kind: 'work-item'; id: string };
+/**
+ * One row of the 「端口」 list (GET /api/preview/ports): a port, the command and folder of its listener and who started
+ * it (null: unknown, also from a dev.31 host, which names no owner).
+ */
+export type PreviewPort = { port: number; process: string | null; cwd: string | null; owner: PortOwner | null };
 
 const portOf = (digits: string | undefined) => {
   const port = Number(digits);
@@ -71,6 +76,29 @@ function visit(node: Parent): void {
   node.children = children as typeof node.children;
 }
 
+/**
+ * The port and the path under /preview/<port> a preview address names (previewHref), for a 网页 tab, its dot segments
+ * resolved (`%2e%2e` too); undefined for none, and for one that resolves out of its port (another port, the host's API).
+ */
+export function previewTarget(text: string): { port: number; path: string } | undefined {
+  const href = previewHref(text);
+  const port = portOf(href && /^\/preview\/([^/]+)\//.exec(href)?.[1]);
+  const url = href && port ? URL.parse(href, 'http://host') : null;
+  const root = `/preview/${port}`;
+  if (!url || !url.pathname.startsWith(`${root}/`) || /%(?:2f|5c)/i.test(url.pathname)) return;
+  return { port: port!, path: `${url.pathname.slice(root.length)}${url.search}${url.hash}` };
+}
+
+const ownerId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+
+/** A row's owner as the host names it; null for none, or for one this page does not know. */
+function portOwner(value: unknown): PortOwner | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { kind, id } = value as Record<string, unknown>;
+  if (kind === 'terminal') return { kind };
+  return (kind === 'session' || kind === 'work-item') && ownerId(id) ? { kind, id } : null;
+}
+
 /** The port list as GET /api/preview/ports answers it; undefined when it is not one. */
 export function previewPorts(value: Record<string, unknown>): PreviewPort[] | undefined {
   const { ports } = value;
@@ -78,9 +106,9 @@ export function previewPorts(value: Record<string, unknown>): PreviewPort[] | un
   const rows: PreviewPort[] = [];
   for (const row of ports as unknown[]) {
     if (typeof row !== 'object' || row === null) return;
-    const { port, process, cwd } = row as Record<string, unknown>;
+    const { port, process, cwd, owner } = row as Record<string, unknown>;
     if (typeof port !== 'number' || !portOf(String(port)) || (process !== null && typeof process !== 'string') || (cwd !== null && typeof cwd !== 'string')) return;
-    rows.push({ port, process, cwd });
+    rows.push({ port, process, cwd, owner: portOwner(owner) });
   }
   return rows;
 }

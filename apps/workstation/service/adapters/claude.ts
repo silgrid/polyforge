@@ -21,6 +21,7 @@ import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { RawImage } from '../history-images.ts';
+import { sessionMarker } from '../preview.ts';
 
 type Frame = Record<string, unknown>;
 const object = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -235,7 +236,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const executable = restricted?.bin ?? selected;
   if (!executable) throw new Error('Claude executable not found.');
   const cwd = restricted?.cwd ?? input.cwd;
-  const env = restricted?.env ?? childEnv();
+  // The session's marker (preview.ts sessionMarker): 端口 names this session for a server its tools start. A restricted
+  // Claude has no tools that start processes and keeps its own environment.
+  const env = restricted?.env ?? { ...childEnv(), [sessionMarker]: input.id };
   // Claude owns the transcript under its native config. A launch with no transcript (a session closed before its first
   // prompt, say) still uses --session-id.
   const resume = restricted ? restricted.transcript : (await claudeTranscript(input.id))?.size ? input.id : undefined;
