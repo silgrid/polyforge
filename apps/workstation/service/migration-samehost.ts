@@ -16,9 +16,28 @@ import type { Outcome, SshFailure, SshTools, Target } from './migration-ssh.ts';
 export type SamehostPlan = { hostDir: string; owner: string; sudo: boolean };
 export type Judgement = { plan: SamehostPlan } | { reason: string } | { failure: SshFailure; message: string };
 
-/** This process's container id, read from /proc/self/mountinfo (docker's per-container files are mounted from there). */
+/** The per-container files an engine bind-mounts into every container it runs. */
+const engineFiles = new Set(['/etc/hostname', '/etc/hosts', '/etc/resolv.conf']);
+/**
+ * Where those files come from: Docker's `<data-root>/containers/<id>/`, Kiri's `<run dir>/kiri/<id>/` (e.g.
+ * /run/kiri/<id>/hostname). Read from a mount's root field only: a machine that is itself a container, or runs
+ * containers of its own, shows other ids elsewhere in the table (an overlay's upperdir, a child's rootfs mount point).
+ */
+const engineFile = /\/(?:containers|kiri)\/([0-9a-f]{64})\/(?:hostname|hosts|resolv\.conf)$/;
+
+/**
+ * This process's container id, read from /proc/self/mountinfo: the root (field 4) of the mount on /etc/hostname,
+ * /etc/hosts or /etc/resolv.conf (field 5) when an engine's per-container directory provides it; undefined outside
+ * a container. A host run by Docker or by Kiri is in a container alike (owner 12-06, polyforge#299).
+ */
 export function selfContainerId(mountinfo: string): string | undefined {
-  return /\/containers\/([0-9a-f]{64})\//.exec(mountinfo)?.[1];
+  for (const line of mountinfo.split('\n')) {
+    const fields = line.split(' ');
+    if (fields.length < 5 || !engineFiles.has(fields[4])) continue;
+    const id = engineFile.exec(fields[3])?.[1];
+    if (id) return id;
+  }
+  return undefined;
 }
 
 const inside = (root: string, path: string) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);

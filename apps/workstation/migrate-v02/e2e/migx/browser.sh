@@ -2,9 +2,9 @@
 # carries: client/src/renderer/migration/*, client/src/shared/migration-copy.ts, workstation/service/migrations.ts
 # The 「数据迁移」 page in Chromium against a real host (browser/: host.mjs, panel.spec.ts): builds the page from this
 # tree (vite, apps/client), then runs Playwright inside `unshare -n -m -p -f` — loopback only; an /etc/passwd whose
-# root home is a throwaway directory (the machine's sshd and the one-line command touch only that .ssh); Docker's own
-# /etc mounts of a container this runs in unmounted and the docker CLI hidden (the machine has no docker: the package
-# is in its own directory). Needs root, Node 24, sshd (openssh-server), Pi and Playwright's Chromium.
+# root home is a throwaway directory (the machine's sshd and the one-line command touch only that .ssh); the engine's
+# own /etc mounts of a container this runs in (Docker's or Kiri's, what selfContainerId reads) unmounted and the docker
+# CLI hidden (the machine has no docker: the package is in its own directory). Needs root, Node 24, sshd, Pi, Chromium.
 # Usage: browser.sh [--output DIR] [--web DIR]: Playwright's evidence (default /tmp/pw-migx-e2e); a page already built
 # (vite.web.config.ts's output, e.g. the release's W/web) instead of building one. Exit: Playwright's.
 set -euo pipefail
@@ -31,7 +31,7 @@ sed "s#^root:\([^:]*\):0:0:\([^:]*\):[^:]*:#root:\1:0:0:\2:$work/machine:#" /etc
 grep -q "^root:[^:]*:0:0:[^:]*:$work/machine:" "$work/passwd" || { echo 'browser.sh: no root entry in /etc/passwd' >&2; exit 1; }
 printf '127.0.0.1 localhost\n::1 localhost\n' > "$work/hosts"
 # shellcheck disable=SC2016
-setup='for m in $(awk '"'"'$4 ~ /\/containers\/[0-9a-f]{64}\// {print $5}'"'"' /proc/self/mountinfo); do umount "$m" || exit 1; done
+setup='for m in $(awk '"'"'$5 ~ /^\/etc\/(hostname|hosts|resolv\.conf)$/ && $4 ~ /\/(containers|kiri)\/[0-9a-f]{64}\// {print $5}'"'"' /proc/self/mountinfo); do umount "$m" || exit 1; done
 mount --bind "$1" /etc/hosts && mount --bind "$2" /etc/passwd && ip link set lo up || exit 1
 d=$(command -v docker) && { mount --bind /dev/null "$d" || exit 1; }
 shift 2

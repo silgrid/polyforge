@@ -14,7 +14,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bootloader, channelKey, fixturePf, fixtureTree, launcherFiles, makeImage, publish, releaseTree, skipHub, writeFiles } from './fixtures.mjs';
+import { bootloader, channelKey, fixturePf, fixtureTree, launcherFiles, makeImage, publish, releaseTree, writeFiles } from './fixtures.mjs';
 import { fixturePf28, fixtureTree28 } from './fixtures-dev28.mjs';
 import { commands, hubRun } from './hub-run.mjs';
 
@@ -22,7 +22,7 @@ const owner = { PF_STATION_AIHUB_DEFAULT: 'on', PF_STATION_OWNER_LOGIN: 'alice',
 const real = { stage0File: bootloader };
 const noTransition = run => assert.rejects(stat(join(run.state, 'components/transition.json')), { code: 'ENOENT' });
 
-test('first boot downloads the signed channel Bundle and an upgrade commits through the real stage 0', { skip: skipHub }, async t => {
+test('first boot downloads the signed channel Bundle and an upgrade commits through the real stage 0', async t => {
   const run = await hubRun(t, { ...real, env: owner, plan: [
     { do: 'start' }, { do: 'probe' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' },
     { do: 'cli', args: ['aihub', 'status'] }, { do: 'cli', args: ['check'] }, { do: 'stop' },
@@ -44,7 +44,7 @@ test('first boot downloads the signed channel Bundle and an upgrade commits thro
 // boot/CONTRACT.md 附录 E: the channel is http://channel.invalid:<port>, which only the proxy resolves (driver.mjs
 // FIXTURE_PROXY), so every request below reached it through HTTP_PROXY: stage 0's first boot, then stage 1's check and
 // upgrade with the variable stage 0 passed on.
-test('behind a proxy (附录 E): the first boot, check and an upgrade reach a channel only HTTP_PROXY reaches', { skip: skipHub }, async t => {
+test('behind a proxy (附录 E): the first boot, check and an upgrade reach a channel only HTTP_PROXY reaches', async t => {
   const run = await hubRun(t, { ...real, env: { ...owner, FIXTURE_PROXY: '1' }, plan: [
     { do: 'start' }, { do: 'cli', args: ['check'] }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' }, { do: 'stop' },
   ] });
@@ -64,7 +64,7 @@ test('behind a proxy (附录 E): the first boot, check and an upgrade reach a ch
   assert.ok(upgradeBlobs.length === 3 && upgradeBlobs.every(sha => !first.has(sha)), names.join());
 });
 
-test('a candidate whose stage 1 cannot load is rolled back by the real stage 0 and the snapshot is dropped', { skip: skipHub }, async t => {
+test('a candidate whose stage 1 cannot load is rolled back by the real stage 0 and the snapshot is dropped', async t => {
   const run = await hubRun(t, { ...real, env: owner, nextLauncher: 'export const broken = ;\n', plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
   ] });
@@ -79,7 +79,7 @@ test('a candidate whose stage 1 cannot load is rolled back by the real stage 0 a
   await noTransition(run);
 });
 
-test('a candidate failing health under the real stage 0: its FAIL code is the reason and the old pf restores the hub', { skip: skipHub }, async t => {
+test('a candidate failing health under the real stage 0: its FAIL code is the reason and the old pf restores the hub', async t => {
   const run = await hubRun(t, { ...real, env: owner, nextHealthy: false, plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
   ] });
@@ -93,7 +93,7 @@ test('a candidate failing health under the real stage 0: its FAIL code is the re
   await noTransition(run);
 });
 
-test('a power loss during the trial rolls back at the next boot and the old release restores the hub', { skip: skipHub }, async t => {
+test('a power loss during the trial rolls back at the next boot and the old release restores the hub', async t => {
   const run = await hubRun(t, { ...real, env: owner, plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'], background: true },
     { do: 'wait-log', text: 'mode=trial', ms: 60_000 }, { do: 'wait-log', text: 'serve', ms: 1 }, { do: 'sleep', ms: 1500 },
@@ -107,7 +107,7 @@ test('a power loss during the trial rolls back at the next boot and the old rele
   await noTransition(run);
 });
 
-test('online and offline revert through the real stage 0 bring back the previous release and its hub data', { skip: skipHub }, async t => {
+test('online and offline revert through the real stage 0 bring back the previous release and its hub data', async t => {
   const run = await hubRun(t, { ...real, env: owner, plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
     { do: 'write', path: 'aihub/data/aihub.db', value: 'written under dev.3\n', append: true },
@@ -132,7 +132,7 @@ test('online and offline revert through the real stage 0 bring back the previous
 
 // 附录 C1 (AHREV): the same two reverts when dev.3 changed no schema (nextSchema v0.3.0): dev.2's pf accepts the store, so
 // both keep what dev.3 wrote, and nothing goes to quarantine.
-test('online and offline revert through the real stage 0 keep the hub data the previous release\'s pf accepts', { skip: skipHub }, async t => {
+test('online and offline revert through the real stage 0 keep the hub data the previous release\'s pf accepts', async t => {
   const run = await hubRun(t, { ...real, env: owner, nextSchema: ['v0.3.0'], plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
     { do: 'write', path: 'aihub/data/aihub.db', value: 'written under dev.3\n', append: true },
@@ -162,7 +162,7 @@ test('online and offline revert through the real stage 0 keep the hub data the p
 
 // §I1.14 through the real stage 0: dev.3's tree no longer matches its signed digest, which stage 0 treats as a crash loop
 // (§I1.15) and falls back to dev.2; dev.2's revertHub keeps the store its pf accepts (附录 C1).
-test('a fallback through the real stage 0 keeps the hub data the previous release\'s pf accepts', { skip: skipHub }, async t => {
+test('a fallback through the real stage 0 keeps the hub data the previous release\'s pf accepts', async t => {
   const run = await hubRun(t, { ...real, env: owner, nextSchema: ['v0.3.0'], plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
     { do: 'write', path: 'aihub/data/aihub.db', value: 'written under dev.3\n', append: true }, { do: 'stop' },
@@ -220,7 +220,7 @@ async function revertPowerLoss(t, { point, offline = false, unchanged = false, a
 
 // The power loss came before any write: dev.3 runs on its own store, and a second revert decides as the first would have.
 for (const unchanged of [true, false]) {
-  test(`a power loss while the revert target judges the hub store leaves it as it was (${unchanged ? 'kept' : 'restored'} on the next revert)`, { skip: skipHub }, async t => {
+  test(`a power loss while the revert target judges the hub store leaves it as it was (${unchanged ? 'kept' : 'restored'} on the next revert)`, async t => {
     const { run, status, store, later, reverts } = await revertPowerLoss(t, { point: 'check', unchanged, again: true });
     assert.equal(store, unchanged ? original.unchanged : original.changed);
     assert.equal(status.stdout.quarantine, undefined);
@@ -234,7 +234,7 @@ for (const unchanged of [true, false]) {
 // The power loss came after restore.json: whichever rename it cut before, after or between, dev.3's start finishes that
 // restore with its own pf (or, both renames done, only drops the journal), so the store is the snapshot, migrated again.
 for (const [point, offline] of [['restore-staged', false], ['restore-between', false], ['restore-done', false], ['restore-between', true]]) {
-  test(`a power loss at ${point} during an ${offline ? 'offline' : 'online'} revert ends with the snapshot restored and the store whole in quarantine`, { skip: skipHub }, async t => {
+  test(`a power loss at ${point} during an ${offline ? 'offline' : 'online'} revert ends with the snapshot restored and the store whole in quarantine`, async t => {
     const { run, status, store } = await revertPowerLoss(t, { point, offline });
     assert.equal(store, 'store\nmigrated v0.3.1\n');
     const [aside, ...more] = await readdir(join(run.hub, 'quarantine'));
@@ -256,7 +256,7 @@ for (const [point, offline] of [['restore-staged', false], ['restore-between', f
 // station with its engine on the same data dir, Host file and socket; a failed trial, an online revert (dev.29's stage
 // 1 → dev.28's) and an offline one (dev.28's settle.mjs) leave the hub data as AHREV says (附录 C1). ----
 
-test('G5: a paused dev.28 host upgrades to dev.29 through the real stage 0 and the TS station resumes the paused record', { skip: skipHub }, async t => {
+test('G5: a paused dev.28 host upgrades to dev.29 through the real stage 0 and the TS station resumes the paused record', async t => {
   const paused = [{ id: 'wi-1', status: 'paused', pause_settled: true }];
   const run = await hubRun(t, { ...real, from28: true, env: owner, plan: [
     { do: 'start' }, { do: 'write', path: 'polyforge-data/fixture-jobs.json', value: JSON.stringify(paused) },
@@ -288,7 +288,7 @@ test('G5: a paused dev.28 host upgrades to dev.29 through the real stage 0 and t
   await noTransition(run);
 });
 
-test('G5: a dev.29 candidate failing its trial rolls back to dev.28 through the real stage 0, whose pf restores the hub', { skip: skipHub }, async t => {
+test('G5: a dev.29 candidate failing its trial rolls back to dev.28 through the real stage 0, whose pf restores the hub', async t => {
   const run = await hubRun(t, { ...real, from28: true, env: owner, nextHealthy: false, plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'probe' }, { do: 'stop' },
   ] });
@@ -306,7 +306,7 @@ test('G5: a dev.29 candidate failing its trial rolls back to dev.28 through the 
 // keep: dev.29 changes no hub schema (plan-arch §4.1: no deploy/sql of its own), dev.28's pf accepts the store and both
 // reverts keep what dev.29 wrote. restore: a newer schema (as a later Bundle may bring) is restored from the snapshot.
 for (const [kind, nextSchema] of [['keep', ['v0.3.0']], ['restore', ['v0.3.0', 'v0.3.1']]]) {
-  test(`G5: online and offline revert from dev.29 to dev.28 through the real stage 0 (${kind} the hub data)`, { skip: skipHub }, async t => {
+  test(`G5: online and offline revert from dev.29 to dev.28 through the real stage 0 (${kind} the hub data)`, async t => {
     const run = await hubRun(t, { ...real, from28: true, env: owner, nextSchema, plan: [
       { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
       { do: 'write', path: 'aihub/data/aihub.db', value: 'written under dev.3\n', append: true },
@@ -343,7 +343,7 @@ for (const [kind, nextSchema] of [['keep', ['v0.3.0']], ['restore', ['v0.3.0', '
   });
 }
 
-test('first boot of the seedless stage 0 on a dev.22–25 volume: the downloaded candidate\'s stage 1 fosters the legacy release, takes it and commits', { skip: skipHub }, async t => {
+test('first boot of the seedless stage 0 on a dev.22–25 volume: the downloaded candidate\'s stage 1 fosters the legacy release, takes it and commits', async t => {
   const seedPf = fixturePf('v0.3.0-dev.26');
   const run = await hubRun(t, { ...real, volume: { version: '0.3.0-dev.25', files: fixtureTree28('old', fixturePf28('v0.2.4')) },
     seed: { version: '0.3.0-dev.26', files: await releaseTree('new', seedPf) }, plan: [
@@ -412,7 +412,7 @@ const leftovers = async run => {
 };
 
 for (const point of ['restore-precheck', 'restore-staged', 'restore-between', 'restore-done']) {
-  test(`a power loss at ${point} of a restore from 设置 ends with the snapshot restored and the store whole in quarantine`, { skip: skipHub }, async t => {
+  test(`a power loss at ${point} of a restore from 设置 ends with the snapshot restored and the store whole in quarantine`, async t => {
     const run = await hubRun(t, { ...real, env: owner, plan: [
       { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, ...snapshotFiles(['v0.3.0']),
       { do: 'write', path: 'aihub/data/aihub.db', value: 'written later\n', append: true },
@@ -436,7 +436,7 @@ for (const point of ['restore-precheck', 'restore-staged', 'restore-between', 'r
   });
 }
 
-test('a power loss in a delete\'s init ends with the data in quarantine and an empty store for the same administrator', { skip: skipHub }, async t => {
+test('a power loss in a delete\'s init ends with the data in quarantine and an empty store for the same administrator', async t => {
   const run = await hubRun(t, { ...real, env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, ...snapshotFiles(['v0.3.0']),
     { do: 'write', path: 'fixture.json', value: JSON.stringify({ hang: 'init-committed' }) },
@@ -459,7 +459,7 @@ test('a power loss in a delete\'s init ends with the data in quarantine and an e
     [['--user-id=usr_fixture1']]);
 });
 
-test('a power loss in a 401 reissue\'s init: the next start probes again, reissues and binds', { skip: skipHub }, async t => {
+test('a power loss in a 401 reissue\'s init: the next start probes again, reissues and binds', async t => {
   const garbage = 'server = "http://localhost:8420"\nuser_id = "usr_fixture1"\napi_key = "not-the-key"\n';
   const run = await hubRun(t, { ...real, env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, { do: 'stop' },
@@ -475,7 +475,7 @@ test('a power loss in a 401 reissue\'s init: the next start probes again, reissu
   assert.match(await readFile(join(run.hub, 'aihub.log'), 'utf8'), /reissue 1\/3[\s\S]*reissue 1\/3/);
 });
 
-test('a power loss during the check after an unclean stop: the next start checks again before it serves', { skip: skipHub }, async t => {
+test('a power loss during the check after an unclean stop: the next start checks again before it serves', async t => {
   const run = await hubRun(t, { ...real, env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 },
     { do: 'write', path: 'fixture.json', value: JSON.stringify({ hang: 'quick-check' }) },
@@ -489,7 +489,7 @@ test('a power loss during the check after an unclean stop: the next start checks
   assert.match(run.diagnostics, /launcher aihub-check-ok/);
 });
 
-test('what a kill left of a delete\'s renames and a purge\'s trash is finished before the hub starts', { skip: skipHub }, async t => {
+test('what a kill left of a delete\'s renames and a purge\'s trash is finished before the hub starts', async t => {
   const partial = '20261205T010203Z-deleted.partial';
   const run = await hubRun(t, { ...real, env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, { do: 'stop' },
@@ -512,7 +512,7 @@ test('what a kill left of a delete\'s renames and a purge\'s trash is finished b
 // (aihub-schema-newer: closed, with its signal), the deleted data still in quarantine.
 for (const changed of [false, true]) {
   test(`a dev.31 delete then an offline revert to dev.30: ${changed ? 'a newer schema is refused at dev.30\'s start' : 'dev.30 binds the delete\'s key'}`,
-    { skip: skipHub }, async t => {
+    async t => {
       const run = await hubRun(t, { ...real, env: owner, from30: true, ...(changed ? {} : { nextSchema: ['v0.3.0'] }), plan: [
         { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
         { do: 'cli', args: ['aihub', 'stop'] }, { do: 'cli', args: ['aihub', 'delete'] }, { do: 'read', path: 'aihub/.issue/key' }, { do: 'stop' },

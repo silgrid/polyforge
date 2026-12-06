@@ -62,7 +62,7 @@ function Fixture() {
           onClick={() => setView('session')}>当前会话</button>
       </nav>
     </div>
-    <header className="shell-topbar"><span>本机</span><span className="shell-crumbs">Polyforge / {view === 'work' ? '工单' : view === 'memory' ? '记忆' : '会话'}</span></header>
+    <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center">
       {view === 'work' && <WorkItemsView onOpenRunning={setOpened} blocked={query.get('blocked') ?? undefined} scope={scope}
         connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} />}

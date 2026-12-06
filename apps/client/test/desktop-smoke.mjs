@@ -741,7 +741,7 @@ try {
   assert.equal(office.pages.some(request => request.url === '/app/redirect'), true);
 
   // 设置 → GitHub's device-code page, the version popover's release notes, 设置 → 对外访问's Tailscale login page and
-  // 「下载安卓 App」 (设置 › 主机 › 手机, the pairing page), all target=_blank links, go to the system browser
+  // 「下载安卓 App」 (设置 › 主机 › 对外访问 › 手机, the pairing page), all target=_blank links, go to the system browser
   // (shell.openExternal, recorded here instead); any other address, a near miss included, opens nowhere.
   const external = ['https://github.com/login/device', 'https://github.com/silgrid/polyforge/releases', 'https://login.tailscale.com/a/1f2e3d4c5b6a',
     'https://polyforge.silgrid.ai/#android'];
@@ -981,7 +981,7 @@ try {
     assert.deepEqual((await client(vaultPage, 'list()')).find(row => row.id === joined.id).ca, { fingerprint: otherFingerprint });
     // Its refusal names the way back: the host has a saved SSH target, so 「重新取回证书」 on its card.
     const refused = await vaultTest();
-    assert.deepEqual([refused.code, refused.message], ['tls', '无法验证 保险库 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › 保险库 › 网络，点「重新取回证书」。']);
+    assert.deepEqual([refused.code, refused.message], ['tls', '无法验证 保险库 的 HTTPS 证书：点顶栏主机菜单「保险库」一行的「管理…」，在「网络」点「重新取回证书」。']);
     await delay(500);
     assert.deepEqual(await visible(app), [vaultApp]);
     assert.equal(await pageFetch(vaultPage), 200);

@@ -569,8 +569,12 @@ ok 'images（dry-run）：FROM B（L4）的 OCI 布局（按 digest），无种�
      $1 != *"build-context bundle="* && $1 != *PF_ARTIFACT_* && $1 == *"--build-arg PF_IMAGE_VERSION=0.3.0-dev.26 --build-arg PF_BASE_LEVEL=4"* &&
      $1 == *"env TMPDIR=/w/tmp bash /w/source/apps/workstation/kiri/base/test-in-image.sh polyforge-workstation-kiri:286-dev26-amd64 --host >"* && $1 != *"--key-id"* &&
      $1 != *PF_CHANNEL_KEY_ID* && $1 == *"polyforge-base-0.3.0-dev.26-amd64.tar.zst"* && $1 == *"docker buildx rm pf286-dev26-builder"* ]]' _ "$IM"
-ok 'images（dry-run，MACSPLIT）：arm64 也导出为频道文件（export-base：docker image save 按 ID + zstd，Node 解压核对）→ W/host 的 arm64 tar.zst 与描述' bash -c '
-  [[ $1 == *"export-base.mjs "*" 0.3.0-dev.26 /w/host-arm64) > /l/images-export-arm64.log"* && $1 == *"polyforge-base-0.3.0-dev.26-arm64.tar.zst"* &&
+ok 'images（dry-run）：存档由 BuildKit 在同一次构建里导出（载入 + type=docker,dest=W/image-<arch>/image.tar，层不压缩），不用 docker save（Kiri 的不带 index.json）' bash -c '
+  [[ $1 == *"--platform linux/amd64 --provenance=false --progress plain --output type=docker --output type=docker"*"dest=/w/image-amd64/image.tar"*"compression=uncompressed"*"force-compression=true"* &&
+     $1 == *"--platform linux/arm64 --provenance=false --progress plain --output type=docker --output type=docker"*"dest=/w/image-arm64/image.tar"*"compression=uncompressed"*"force-compression=true"* &&
+     $1 != *"--load"* && $1 != *"docker save"* && $1 == *"rm -f /w/image-amd64/image.tar /w/image-arm64/image.tar"* ]]' _ "$IM"
+ok 'images（dry-run，MACSPLIT）：arm64 也导出为频道文件（export-base：BuildKit 的存档核对镜像 ID + zstd，Node 解压核对）→ W/host 的 arm64 tar.zst 与描述' bash -c '
+  [[ $1 == *"export-base.mjs "*" 0.3.0-dev.26 /w/image-arm64/image.tar /w/host-arm64) > /l/images-export-arm64.log"* && $1 == *"polyforge-base-0.3.0-dev.26-arm64.tar.zst"* &&
      $1 == *"polyforge-base-0.3.0-dev.26-arm64.json"* && $1 == *manifestDigest* ]]' _ "$IM"
 IN=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/installer.sh" 2>&1)
 ok 'installer（dry-run）：package-installer.sh --base --caddy --caddy-source --channel' bash -c '
@@ -1308,11 +1312,15 @@ gates_run() {   # gates_run: the gates step on GT/w (env as dev-release.sh expor
 }
 gates_run > "$GT/run1.out" 2>&1
 GT_RC=$?
+# The two real runs keep their output in T (gone after the run): a failure prints its last 40 lines (GATESPEED: they
+# went red once at load 31 with nothing to tell why).
 ok 'gates：干净的上传 → 0；报告每门一行（4、6 本次没有 → SKIP）' bash -c '[[ $1 == 0 ]] && grep -q "^PASS  门 1" "$2" && grep -q "^PASS  门 2" "$2" &&
-  grep -q "^PASS  门 3" "$2" && grep -q "^SKIP  门 4" "$2" && grep -q "^PASS  门 5" "$2" && grep -q "^SKIP  门 6" "$2"' _ "$GT_RC" "$GT/w/gates/report.txt"
+  grep -q "^PASS  门 3" "$2" && grep -q "^SKIP  门 4" "$2" && grep -q "^PASS  门 5" "$2" && grep -q "^SKIP  门 6" "$2" ||
+  { echo "gates 退出码 $1；run1.out 末尾："; tail -n 40 "$3"; exit 1; }' _ "$GT_RC" "$GT/w/gates/report.txt" "$GT/run1.out"
 gates_run > "$GT/run2.out" 2>&1
 GT_RC=$?
-ok 'gates：再跑一次，内容没变 → 扫描从缓存回放' bash -c '[[ $1 == 0 ]] && grep -Eq "cache [1-9][0-9]* archives" "$2/w/gates/gate1-scan.log"' _ "$GT_RC" "$GT"
+ok 'gates：再跑一次，内容没变 → 扫描从缓存回放' bash -c '[[ $1 == 0 ]] && grep -Eq "cache [1-9][0-9]* archives" "$2/w/gates/gate1-scan.log" ||
+  { echo "gates 退出码 $1；run2.out 末尾："; tail -n 40 "$2/run2.out"; exit 1; }' _ "$GT_RC" "$GT"
 python3 -I -c '
 import base64, sys, zipfile
 der = base64.b64decode(b"".join(l for l in open(sys.argv[1], "rb").read().splitlines() if not l.startswith(b"-----")))
@@ -1403,7 +1411,7 @@ no 'trust-chain.py：Mac 应用里还有 kiri/base（MACSPLIT 后不该带镜像
 # ---------------------------------------------------------------- RELFLOW C: keep-going and the pre-freeze checks
 for s in migrate-e2e smoke-local ssh-e2e drill smoke-bundle android-smoke; do ok "keep-going：$s 是可以接着跑的检查步骤" keep_going_step "$s"; done
 for s in preflight verify package bundle-check images mac knob-audit stage gates rehearse publish-vm handoff; do no "keep-going：$s 失败就停" keep_going_step "$s"; done
-# dev-release.sh itself on a fake kit: the real dev-release.sh, common.sh and config.sh at tools/release of a git
+# dev-release.sh itself on a fake kit: the real dev-release.sh, common.sh, config.sh and verify-items.sh at tools/release of a git
 # checkout of its own (FKR: a release ships its kit's checkout's HEAD), every step a stub whose exit code (FK/rc/<step>)
 # or sleep (FK/sleep/<step>) the case sets (freeze also records HEAD as the frozen commit, verify prints VERIFY_ONLY);
 # its own sessions, logs, state and lock.
@@ -1411,7 +1419,7 @@ FK=$T/fk
 FKR=$FK/repo
 FKK=$FKR/tools/release
 mkdir -p "$FKK/lib/steps" "$FK/rc" "$FK/sleep" "$FKR/apps"
-cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$FKK/lib/"
+cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$FKK/lib/"
 sed -i 's/^step_limits() {$/step_limits() {\n  [[ -z ${FK_LIMITS:-} || $1 != "${FK_LIMITS%% *}" ]] || { echo "${FK_LIMITS#* }"; return 0; }/' "$FKK/lib/common.sh"
 for s in $(plan_for bundle) handoff; do   # one stub per script
   read -r script _ <<< "$(step_script "$s")"
@@ -1847,10 +1855,58 @@ ok 'verify_hits：apps/client/src 的文件是全部 6 个客户端项的输入'
   for n in typecheck test-unit test-browser test-e2e-workstation test-desktop test-local; do [[ " $1 " == *" $n "* ]] || exit 1; done' _ "$(vh apps/client/src/main/index.ts)"
 ok 'verify_hits：锁文件与 kit 的 verify-items.sh 是每一项的输入' bash -c '[[ $(wc -w <<< "$1") == 14 && $(wc -w <<< "$2") == 14 ]]' _ \
   "$(vh package-lock.json)" "$(vh tools/release/lib/verify-items.sh)"
-eq 'verify_hits：docs/ 与 kit 的别的文件不是任何项的输入' '- -' bash -c 'echo "$1 $2"' _ "$(vh docs/install.md)" "$(vh tools/release/lib/smoke/verify-mac.py)"
+eq 'verify_hits：docs/ 只是 site-test 的输入（首页链到文档的标题），kit 的别的文件不是任何项的输入' 'site-test -' bash -c 'echo "$1 $2"' _ "$(vh docs/install.md)" "$(vh tools/release/lib/smoke/verify-mac.py)"
 eq 'verify_hits：归不了类的路径 → ?（全量）' '?' vh somewhere/new-top-level.txt
 eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/workstation/service/test/store.test.ts
 eq 'verify_hits：migrate 测试引到的 service 模块算 migrate-test 的输入' yes bash -c '[[ " $1 " == *" migrate-test "* ]] && echo yes' _ "$(vh apps/workstation/service/import-v02-sessions.ts)"
+# What the checks' tests read beyond their own directory (GATESPEED): the shells' sources the client's shims read, the
+# boot and launcher sources the client's unit tests run, the export guide the client imports, the transcripts the
+# service's adapter tests replay; the gates' runners (tools/test-station.sh, tools/netns-run.sh) for the checks they run.
+has() { [[ " $1 " == *" $2 "* ]] && echo yes; }
+eq 'verify_hits：安卓外壳的 ShellPolicy.kt 是 test-browser 的输入（android-shim.ts 读它）' yes has \
+  "$(vh apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt)" test-browser
+eq 'verify_hits：iOS 的 Bridge.swift 是 test-browser 的输入（ios-shim.ts、两个 spec 读它）' yes has \
+  "$(vh apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)" test-browser
+eq 'verify_hits：boot/bootloader.mjs 是 test-unit 的输入（bundle-update-reasons.test.ts 跑它）' yes has "$(vh apps/workstation/boot/bootloader.mjs)" test-unit
+eq 'verify_hits：apps/brand/ 的图标是 test-unit、test-browser、site-test 的输入' 'yes yes yes' bash -c 'echo $(for n in test-unit test-browser site-test; do [[ " $1 " == *" $n "* ]] && echo yes; done)' \
+  _ "$(vh apps/brand/icon-master.svg)"
+ok 'verify_hits：客户端 import 的 migrate-v02/export-guide.json 是 6 个客户端项与 service 两项的输入' bash -c '
+  for n in typecheck test-unit test-browser test-e2e-workstation test-desktop test-local service-typecheck service-test; do [[ " $1 " == *" $n "* ]] || exit 1; done' \
+  _ "$(vh apps/workstation/migrate-v02/export-guide.json)"
+eq 'verify_hits：仓库 test/fixtures/transcripts 是 service-test 的输入（adapter 测试回放它）' service-test vh test/fixtures/transcripts/claude-2.1.319/x.jsonl
+eq 'verify_hits：tools/test-station.sh 是 station 六项的输入（门禁的 G8 用它跑这六项）' \
+  'kiri-bundle-test boot-test launcher-test channel-test migrate-test site-test' vh tools/test-station.sh
+eq 'verify_hits：tools/netns-run.sh 是经它跑的 browser、e2e 与 station 四项的输入' \
+  'test-browser test-e2e-workstation kiri-bundle-test channel-test migrate-test site-test' vh tools/netns-run.sh
+eq 'verify_hits：kiri/engine-gate.mjs、bundle/station-src.ts 是 launcher-test 的输入（hub-run、fixtures 拼路径读它们）' 'yes yes' \
+  bash -c 'echo $(for f in "$@"; do [[ " $f " == *" launcher-test "* ]] && echo yes; done)' _ \
+  "$(vh apps/workstation/kiri/engine-gate.mjs)" "$(vh apps/workstation/bundle/station-src.ts)"
+eq 'verify_hits：playwright.config.ts 也是 test-unit 的输入（playwright-slots.test.ts 读它的 SLOT_PORTS）' yes has \
+  "$(vh apps/client/playwright.config.ts)" test-unit
+# The guard: every existing path a check's tests name by a relative path (followed through the apps/ modules they reach)
+# is one of its inputs (test/inputs-reach.mjs; it reads the globs verify_inputs prints).
+for n in "${VERIFY_ITEMS[@]}"; do verify_inputs "$n" | sed "s|^|$n\t|"; done > "$T/inputs.tsv"
+# tools/test-station.sh (npm run test:station: the gates' G8, CI) runs the station-side checks by the same commands
+ts_cmds() {   # ts_cmds: "name<TAB>wrapper<TAB>command" of each of test-station.sh's suites: what precedes its bash -c
+  # ("${netns[@]}" or nothing: whether it runs without a network) and the bash -c '…' argument
+  sed -n "s/^suite \([a-z-]*\) \(.*\)bash -c '\(.*\)'\$/\1\t\2\t\3/p" "$REPO/tools/test-station.sh"
+}
+vi_cmds() {   # vi_cmds: the same for verify-items.sh's six station checks (name without -test)
+  sed -n "s/^ *sub \(kiri-bundle\|boot\|launcher\|channel\|migrate\|site\)-test \"\$apps\" \(.*\)bash -c '\(.*\)' ;;\$/\1\t\2\t\3/p" "$LIB/verify-items.sh"
+}
+ok 'test-station.sh：六段的命令（含是否经 netns）与 verify-items.sh 的 station 六项逐字相同' bash -c '[[ $(wc -l <<< "$1") == 6 && "$1" == "$2" ]]' _ "$(ts_cmds)" "$(vi_cmds)"
+ok 'test-station.sh：未知的段名 → 退出码 2，一段都不跑' bash -c '
+  out=$(timeout 20 bash "$1" kiri-bundle nope 2>&1); rc=$?; [[ $rc == 2 && $out == *"nope"* && $out != *"== test:station"* ]]' _ "$REPO/tools/test-station.sh"
+ok 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' node "$HERE/inputs-reach.mjs" "$REPO" "$T/inputs.tsv"
+no 'inputs-reach.mjs：少一条输入（客户端不再读 export-guide.json 的来源）就报出来' bash -c '
+  grep -v "export-guide.json" "$2" > "$3" && node "$1" "$4" "$3"' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-short.tsv" "$REPO"
+ok 'inputs-reach.mjs：拼出来的路径（join(here, "..", …)）也认：删掉 launcher-test 的 engine-gate、station-src 两条就报出这两条' bash -c '
+  grep -v "^launcher-test[[:space:]]apps/workstation/\(kiri/engine-gate.mjs\|bundle/station-src.ts\)\$" "$2" > "$3"
+  (( $(wc -l < "$2") - $(wc -l < "$3") == 2 )) || exit 3
+  out=$(node "$1" "$4" "$3"); rc=$?
+  [[ $rc == 1 && $out == *"launcher-test: apps/workstation/kiri/engine-gate.mjs (named in apps/workstation/launcher/test/hub-run.mjs)"* &&
+    $out == *"launcher-test: apps/workstation/bundle/station-src.ts (named in apps/workstation/launcher/test/fixtures.mjs)"* ]]' \
+  _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-joined.tsv" "$REPO"
 # verify_plan on FR: commits made from C2's tree (plumbing; HEAD stays), the record of C2 (14 × 0) as the earlier result
 fr_commit() {   # fr_commit PATH CONTENT: a commit on top of C2 that writes PATH; prints it
   local idx=$T/fr-idx blob tree
@@ -1872,11 +1928,13 @@ fr_move() {   # fr_move FROM TO: a commit on top of C2 that moves FROM to TO (sa
 }
 FR_MOVE=$(fr_move apps/client/src/a.ts docs/a.ts)
 FR_DOC=$(fr_commit docs/x.md 'docs only')
+FR_GO=$(fr_commit internal/x.go 'package x')   # a path no check reads
 FR_LOCALTEST=$(fr_commit apps/client/test/local-workstation-smoke.mjs '// changed smoke')
 FR_SRC=$(fr_commit apps/client/src/b.ts 'export const b = 1;')
 FR_ODD=$(fr_commit somewhere/new.txt 'what is this')
 ok 'verify_plan：同一提交、同一工具链、14 项全 0 → 14 项复用' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]]' _ "$(vp "$FR_C2")"
-ok 'verify_plan：只改 docs/ → 14 项复用自 C2 的记录' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]] && [[ $(cut -f4 "$2" | sort -u) == "$3" ]]' _ "$(vp "$FR_DOC")" "$T/vp.tsv" "$FR_C2"
+ok 'verify_plan：只改 docs/ → site-test 跑，其余 13 项复用自 C2 的记录' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 13 && " $1 " == *" site-test:run "* ]] &&
+  [[ $(grep -v "^site-test" "$2" | cut -f4 | sort -u) == "$3" ]]' _ "$(vp "$FR_DOC")" "$T/vp.tsv" "$FR_C2"
 eq 'verify_plan：只改 test-local 的测试 → 13 项复用、只跑 test-local' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_LOCALTEST")"
 eq 'verify_plan：改 apps/client/src → 6 个客户端项与 import 它的 service、migrate 都跑' \
   'typecheck:run test-unit:run test-browser:run test-e2e-workstation:run test-desktop:run test-local:run service-typecheck:run service-test:run migrate-test:run' \
@@ -1888,10 +1946,37 @@ cp -a "$FW/w/source/package-lock.json" "$T/lock.keep"; echo '{"changed": true}' 
 ok 'verify_plan：锁文件不同（工具链指纹不同）→ 14 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "工具链不同" "$2"' _ "$(vp "$FR_DOC")" "$T/vp.tsv"
 cp -a "$T/lock.keep" "$FW/w/source/package-lock.json"
 ok 'verify_plan：VERIFY_REUSE=0 → 14 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "VERIFY_REUSE=0" "$2"' _ "$(VERIFY_REUSE=0 vp "$FR_DOC")" "$T/vp.tsv"
-ok 'verify_plan：门禁台的 GATE_REUSE=0 与发布工具无关（不读它，照常复用）' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]]' _ "$(GATE_REUSE=0 vp "$FR_DOC")"
+ok 'verify_plan：门禁台的 GATE_REUSE=0 与发布工具无关（不读它，照常复用）' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 14 ]]' _ "$(GATE_REUSE=0 vp "$FR_GO")"
+eq 'verify_plan：判法什么都没输出 → 14 项全跑（不是都复用）' 14 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '
+  . "$1"; . "$2"; verify_diff_hits() { :; }; verify_plan "$3" "$4" "$5" && cut -f1,2 "$5" | tr "\t\n" ": "' \
+  _ "$FRK/lib/common.sh" "$FRK/lib/verify-items.sh" "$FR_GO" "$FW/w/source" "$T/vp.tsv")"
 sed 's/^\(item\ttest-local\t\)0/\11/' "$REC" > "$T/rec-fail.txt"
 cp "$T/rec-fail.txt" "$REC"
-eq 'verify_plan：那次失败的项（test-local=1）重跑，其余复用' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_DOC")"
+eq 'verify_plan：那次失败的项（test-local=1）重跑，其余复用' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_GO")"
+# lib/item-hits.sh REPO A B (GATESPEED): the same per-check judgement for a dev session's gates, no release config read
+ih() {   # ih A B: item-hits.sh on FR without any release config, as "name:what" pairs
+  env -u PF_RELEASE_CONFIG bash "$FRK/lib/item-hits.sh" "$FR" "$1" "$2" | cut -f1,2 | tr "\t\n" ": " | sed "s/ $//"
+}
+ok 'item-hits.sh：同一提交 → 14 项 keep（不读发布配置）' bash -c '[[ $(grep -o ":keep" <<< "$1" | wc -l) == 14 ]]' _ "$(ih "$FR_C2" "$FR_C2")"
+eq 'item-hits.sh：只改 test-local 的测试 → 只有 test-local 要跑' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(ih "$FR_C2" "$FR_LOCALTEST")"
+eq 'item-hits.sh：只改 internal/ → 14 项 keep' 14 bash -c 'grep -o ":keep" <<< "$1" | wc -l' _ "$(ih "$FR_C2" "$FR_GO")"
+ok 'item-hits.sh：改了归不了类的文件 → 14 项都跑，原因说出是哪个文件' bash -c '
+  out=$(env -u PF_RELEASE_CONFIG bash "$1" "$2" "$3" "$4") && [[ $(grep -c "	run	" <<< "$out") == 14 && $(grep -c "somewhere/new.txt" <<< "$out") == 14 ]]' \
+  _ "$FRK/lib/item-hits.sh" "$FR" "$FR_C2" "$FR_ODD"
+ok 'item-hits.sh：读不了 diff（没有这个提交）→ 14 项都跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]]' _ "$(ih "$FR_C2" 0000000000000000000000000000000000000000)"
+no 'item-hits.sh：参数不对 → 退出码非 0' env -u PF_RELEASE_CONFIG bash "$FRK/lib/item-hits.sh" "$FR" "$FR_C2"
+# a judgement that fails runs every check, never keeps one: item-hits.sh beside a verify-items.sh with a fault appended
+FRB=$T/kit-broken
+mkdir -p "$FRB/lib" && cp "$FRK/lib/item-hits.sh" "$FRB/lib/"
+FR_LAUNCHER=$(fr_commit apps/workstation/launcher/x.mjs 'export {};')
+ihb() {   # ihb FAULT A B: ih with FAULT (bash) appended to verify-items.sh
+  { cat "$FRK/lib/verify-items.sh"; printf '%s\n' "$1"; } > "$FRB/lib/verify-items.sh"
+  env -u PF_RELEASE_CONFIG bash "$FRB/lib/item-hits.sh" "$FR" "$2" "$3" 2> /dev/null | cut -f1,2 | tr "\t\n" ": " | sed "s/ $//"
+}
+eq 'item-hits.sh：判法什么都没输出 → 14 项都跑（不是都 keep）' 14 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ \
+  "$(ihb 'verify_diff_hits() { :; }' "$FR_C2" "$FR_LAUNCHER")"
+eq 'item-hits.sh：某项的输入表读不出（引用了没设的变量）→ 14 项都跑，那一项不会因此被复用' 14 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ \
+  "$(ihb 'eval "orig_$(declare -f verify_inputs)"; verify_inputs() { [[ $1 != launcher-test ]] || : "$NOPE_UNSET"; orig_verify_inputs "$@"; }' "$FR_C2" "$FR_LAUNCHER")"
 gate_record_write "$REC" "$FW/l/verify/fingerprint.txt" "$T/codes14" /gate-work
 : > "$VS/calls"
 VRF_OUT=$(vrf 2>&1)

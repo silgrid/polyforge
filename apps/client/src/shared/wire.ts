@@ -1,4 +1,4 @@
-import { contextUsage, subagentWorktree } from '@polyforge/shared';
+import { backgroundId, contextUsage, subagentWorktree } from '@polyforge/shared';
 import type { BackgroundTask, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/shared';
 import type { Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, ToolDetail } from './contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
@@ -152,6 +152,7 @@ function subagent(value: unknown): SubagentRun | undefined {
   return {
     status: value.status as SubagentRun['status'], toolCount: value.toolCount, tools, ...(result ? { result } : {}),
     ...(epochMs(value.startedAt) ? { startedAt: value.startedAt } : {}), ...(value.background === true ? { background: true } : {}),
+    ...(backgroundId(value.agentId) ? { agentId: value.agentId } : {}),
   };
 }
 

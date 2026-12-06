@@ -50,11 +50,12 @@ export type MigrationJob = {
   partPath?: string;
 };
 
-/** A workspace a host can take a package into. */
-export type MigrationWorkspace = { path: string; name: string };
+/** A workspace a host can take a package into; `missing`: its directory is gone (polyforge#319 e), nothing goes in until it is back. */
+export type MigrationWorkspace = { path: string; name: string; missing?: boolean };
 /** The host's export kit (GET /api/migrations `kit`); null: the host has none. */
 export type MigrationKit = { file: string; size: number; sha256: string };
-export type MigrationContainer = { id: string; name: string; image: string; state: string; candidate: boolean };
+/** A container on the source machine; `host`: another v0.3 host, which exports from its own 「⋯ → 导出」 (nothing to install). */
+export type MigrationContainer = { id: string; name: string; image: string; state: string; candidate: boolean; host?: boolean };
 export type MigrationPackage = { path: string; size: number; mtime: number | string; sha256?: string; manifest?: Record<string, unknown> };
 export type SshSource = { kind: 'ssh'; host: string; port: number; user: string; label: string; knownHost?: string };
 /** This Mac's Docker (or, engine 'mac', its own files: no container); `sha256` from the package's `.sha256` file. */
@@ -210,8 +211,11 @@ export function migrationApi(request: HostRequest) {
       return list<MigrationPackage>(await request('GET', `${at(id, 'packages')}${query ? `?${query}` : ''}`), 'packages');
     },
     start: async (id: string, input: { container?: string; path: string }) => job(await request('POST', at(id, 'start'), input)),
-    /** 「把导出工具装进这个容器」 (dev.30): the directories the host installed the kit into, in the container's terms. */
-    installKit: async (id: string, container: string) => list<string>(await request('POST', at(id, 'kit'), { container }), 'installed'),
+    /**
+     * The export tool into a container on the source (dev.30), or without one into the machine itself as the login user
+     * (polyforge#319): the directories the host installed the kit into, in the container's or the machine's terms.
+     */
+    installKit: async (id: string, container?: string) => list<string>(await request('POST', at(id, 'kit'), container ? { container } : {}), 'installed'),
     get: async (id: string) => job(await request('GET', at(id))),
     cancel: async (id: string) => job(await request('POST', at(id, 'cancel'))),
     retry: async (id: string) => job(await request('POST', at(id, 'retry'))),
@@ -233,7 +237,7 @@ function kitName(disposition: string | null): string {
 }
 
 /**
- * ① 「下载导出工具」 from the page's own host in a browser: the kit read with the page's login (a missing kit is
+ * 「下载导出工具，手动装」 (the fallback beside the install) from the page's own host in a browser: the kit read with the page's login (a missing kit is
  * 404 kit-missing), handed to the browser's downloads, and its sha256 as the host names it (X-Kit-SHA256).
  */
 export async function downloadKit(doc: Document = document): Promise<{ file: string; sha256: string }> {

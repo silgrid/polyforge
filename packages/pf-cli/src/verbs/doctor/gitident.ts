@@ -5,7 +5,7 @@
 // under any Cell's mapped workspace (.repo/<name>, each directory once) resolves no committer identity from its
 // remote (`git var GIT_COMMITTER_IDENT`, as a commit would). The probes run git the way the engine's capsule commit
 // does — the invocation's HOME, system config read — with every inherited GIT_* stripped and the hardening
-// flags pinned (a clone's config starts no program). The settings page 「设置 › 主机 › Git 身份」 writes the rules.
+// flags pinned (a clone's config starts no program). The settings page 「设置 › 主机 › Git 与 GitHub」 writes the rules.
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,7 +19,7 @@ import { capRows, type Row } from './report.ts';
 import { seams } from './seams.ts';
 
 /** Where the owner sets the identity. */
-export const gitIdentityPage = '设置 › 主机 › Git 身份';
+export const gitIdentityPage = '设置 › 主机 › Git 与 GitHub';
 const hasconfigMinimum = [2, 36] as const;
 
 /** `git version 2.43.0` → whether includeIf hasconfig:remote.*.url works (2.36+); an unreadable version counts as new enough. */

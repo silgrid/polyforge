@@ -45,13 +45,14 @@ async function expectReadOnly(page: Page) {
   for (const word of forbiddenWords) expect(text, word).not.toContain(word);
 }
 
-/** B4: a cell of a later release holds no number of its own — only 「—」 and 「vX 起提供 · 原因」. */
-async function expectLater(cell: Locator, since: string) {
-  await expect(cell.locator('.dash-metric-value')).toHaveCount(0);
-  await expect(cell.locator('.dash-later-value')).toHaveText('—');
-  await expect(cell).toContainText(`${since} 起提供 · `);
-  const shown = (await cell.innerText()).replace(/(dev\.31|v0\.4 M\d) 起提供 · .*/s, '').replace(/近 1 小时|24 小时|（24 小时）/g, '');
-  expect(shown).not.toMatch(/\d/);
+/**
+ * The numbers of a later release (UI-COPY, owner 12-06, replacing design v2 B4's dashed cells): no cell of their own, one
+ * small line under their block naming them all — 「v0.4 M1 起提供：A、B」.
+ */
+async function expectLater(block: Locator, line: string, names: readonly string[]) {
+  await expect(block.locator(':scope > .dash-later-line')).toHaveText(line);
+  for (const name of names) await expect(block.getByRole('region', { name, exact: true })).toHaveCount(0);
+  await expect(block.locator('.dash-later-value')).toHaveCount(0);
 }
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -64,7 +65,16 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   const links = rail(page).locator('.shell-rail-links .shell-button');
   await expect(links).toHaveText(['工单', '记忆', '工作流', 'AIHub', '预览']);
   await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('AIHub');
+  // No breadcrumb (R4); the title alone names the page, with no description under it (R2).
+  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
+  await expect(dash(page).getByRole('heading', { level: 1 })).toHaveText('AIHub');
+  await expect(dash(page).locator('.dash-head p')).toHaveCount(0);
+  // R1: the AIHub picker follows the title and says only the AIHub; its field's name is its accessible name. No select
+  // of the top bar carries a visible label.
+  const hub = dash(page).locator('.dash-head').getByRole('combobox', { name: 'AIHub', exact: true });
+  await expect(hub.locator('option')).toHaveText(['default', 'team']);
+  await expect(dash(page).locator('.dash-bar').getByText(/^(AIHub|项目)$/)).toHaveCount(0);
+  await expect(dash(page).locator('.dash-bar').getByRole('combobox', { name: '项目', exact: true }).locator('option').first()).toHaveText('全部项目');
   await expect(tabs(page).getByRole('button')).toHaveText(['运行态势', '执行', '执行池', '项目', '模型与 harness']);
   await expect(dash(page).getByText('以 林 身份（管理员）')).toBeVisible();
   await expect(dash(page).getByRole('group', { name: '视角' }).getByRole('button', { name: '运维视角' })).toHaveAttribute('aria-pressed', 'true');
@@ -80,9 +90,10 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   await expect(metric(page, '等待答复')).toContainText('本机 1 · 他机 1');
   await expect(metric(page, '限流中').locator('.dash-metric-value')).toHaveText('6');
   await expect(dash(page)).not.toContainText('dev.31 起提供');
-  // What it cannot yet: whole cells of a later release.
-  for (const [name, since] of [['每小时吞吐', 'v0.4 M1'], ['成功率', 'v0.4 M1'], ['今日 token', 'v0.4 M1'], ['今日成本', 'v0.4 M1'],
-    ['卡住超时', 'v0.4 M1'], ['失败（24 小时）', 'v0.4 M1']] as const) await expectLater(metric(page, name), since);
+  // What it cannot yet: one line under each block, no cell of its own.
+  await expectLater(dash(page).locator('.dash-overview'), 'v0.4 M1 起提供：每小时吞吐、成功率、今日 token、今日成本',
+    ['每小时吞吐', '成功率', '今日 token', '今日成本']);
+  await expectLater(dash(page).locator('.dash-anomalies'), 'v0.4 M1 起提供：卡住超时、失败（24 小时）', ['卡住超时', '失败（24 小时）']);
   // 需要关注: one row per work item, in the host's order, all its reasons on that one row; 本机待答 offers 去答复; 限流中 and
   // 他机待答 come from the live view.
   const attention = dash(page).getByRole('region', { name: /^需要关注/ });
@@ -118,7 +129,10 @@ test('只看我的: mine only, my queue counted and listed too; the choice is sa
     && JSON.stringify(request.postDataJSON()).includes('dashboardLens'));
   await lens.getByRole('button', { name: '只看我的' }).click();
   expect((await saved).postDataJSON()).toMatchObject({ dashboardLens: 'mine' });
-  await expect(dash(page).getByText('只看我的：我提的、指派给我的、在我的机器上跑的。')).toBeVisible();
+  // R7: what 只看我的 means is the button's description, not a banner under the bar.
+  await expect(lens.getByRole('button', { name: '只看我的' })).toHaveAccessibleDescription('我提的、指派给我的、在我的机器上跑的。');
+  await expect(dash(page).locator('.dash-banner')).toHaveCount(0);
+  await expectLater(dash(page).locator('.dash-overview'), 'v0.4 M1 起提供：我的今日成本、我的失败（24 小时）', ['我的今日成本', '我的失败（24 小时）']);
   await expect(metric(page, '我的运行中').locator('.dash-metric-value')).toHaveText('40');
   // 我的排队: a real count now (the AIHub filters the queue too), a way into 执行
   await expect(metric(page, '我的排队').locator('.dash-metric-value')).toHaveText('8');
@@ -157,6 +171,15 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   const status = dash(page).getByRole('group', { name: '状态' });
   await expect(status.getByRole('button')).toHaveText(['运行中 112', '暂停 3', '受阻 6', '排队（可执行） 37']);
   await expect(listRows(page)).toHaveCount(25);
+  // R1: each filter says what it is by its own text (「全部机器」…), its field's name only its accessible name.
+  const toolbar = dash(page).locator('.dash-toolbar');
+  await expect(toolbar.locator('label')).toHaveCount(0);
+  for (const [name, all] of [['工作流', '全部工作流'], ['步骤', '全部步骤'], ['harness', '全部 harness'], ['模型', '全部模型'], ['机器', '全部机器'], ['分组', '不分组']]) {
+    await expect(toolbar.getByRole('combobox', { name, exact: true }).locator('option').first()).toHaveText(all);
+  }
+  // a grouping chosen still says what it does (「按机器分组」, not 「机器」)
+  await expect(toolbar.getByRole('combobox', { name: '分组', exact: true }).locator('option')).toHaveText(
+    ['不分组', '按项目分组', '按工作流分组', '按机器分组', '按步骤分组', '按 harness 分组', '按模型分组']);
   const pager = dash(page).locator('.dash-pager');
   await expect(pager.locator('span')).toHaveText('第 1–25 条，共 112 条');
   // The longest running first, over all of them; this host's own job (本机) names its step — its live summary's — and its
@@ -350,6 +373,9 @@ test('a work item\'s detail is read-only: this host\'s steps, another machine\'s
   // its current step and model on any machine: the live summary's (dev.31)
   await expect(detail.locator('dl div').filter({ hasText: /^当前步骤/ })).toContainText('审查');
   await expect(detail.locator('dl div').filter({ hasText: /^harness · 模型/ })).toContainText('Claude Code · claude-opus-5-5');
+  // R3: a field without a value is not listed (no 「—」 row).
+  await expect(detail.locator('.dash-fields dd').filter({ hasText: /^—$/ })).toHaveCount(0);
+  await expect(detail.locator('.dash-fields dt').filter({ hasText: /^(等待依赖|落地锁排位|子工单)$/ })).toHaveCount(0);
   // Another machine's work item: its steps only when asked, once.
   await dash(page).getByRole('combobox', { name: '机器' }).selectOption('ci-2');
   await list(page).getByRole('row', { name: /#301/ }).getByRole('button').click();
@@ -372,7 +398,7 @@ test('a work item\'s detail is read-only: this host\'s steps, another machine\'s
   await expect(page.getByRole('complementary', { name: '工单', exact: true })).toBeVisible();
   await expect(dash(page)).toBeVisible();
   await detail.getByRole('button', { name: '在「工单」中打开 ›' }).click();
-  await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('工单');
+  await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
 
 test('the projects the key reads: all for an admin, one for a scoped key, none for a member of none (A3)', async ({ page }) => {
@@ -385,6 +411,9 @@ test('a key scoped to one project reads that one, and says so (A3)', async ({ pa
   await openDashboard(page, dashState({ admin: false, projectScope: 'web' }), { clientState: { dashboardTab: 'projects', dashboardLens: 'ops' } });
   await expect(dash(page).getByText('此密钥仅限项目 web')).toBeVisible();
   await expect(dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button')).toHaveText([/^web/]);
+  // 项目's own list picks the project: the top bar's project select is not shown on that tab (R2).
+  await expect(dash(page).getByRole('combobox', { name: '项目', exact: true })).toHaveCount(0);
+  await tab(page, '运行态势').click();
   await expect(dash(page).getByRole('combobox', { name: '项目', exact: true }).locator('option')).toHaveText(['全部项目', 'web']);
 });
 
