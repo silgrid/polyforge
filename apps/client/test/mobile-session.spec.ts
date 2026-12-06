@@ -30,8 +30,8 @@ test('on a phone replies run edge to edge, the composer is the slim one and tabl
   await message.fill('再看一下表格');
   const inBox = page.locator('.session-composer-box');
   for (const name of ['引导', '后续消息', '停止']) await expect(inBox.getByRole('button', { name, exact: true })).toBeInViewport();
-  // One size smaller than the former 44 px (owner 2026-12-03, mobile-composer-compact.spec.ts).
-  expect((await inBox.getByRole('button', { name: '停止', exact: true }).boundingBox())!.height).toBe(composerSize.after.touch.button);
+  // As tall as the textarea's row, 44 px (owner 12-06, polyforge#330; 37 since 12-03; mobile-composer-compact.spec.ts).
+  expect((await inBox.getByRole('button', { name: '停止', exact: true }).boundingBox())!.height).toBe(composerSize.button.touch);
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await checkUnclipped(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
