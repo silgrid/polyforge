@@ -1,10 +1,13 @@
 // inputs-reach.mjs REPO INPUTS.TSV: the guard of the per-check inputs (lib/verify-items.sh; README「按项复用」). For each
 // check that runs tests, every file of the checkout its test files name by a relative path ('../x', './x', in an import,
-// a URL, a resolve() or a template's fixed head) must be one of its inputs; the modules under apps/ they reach are
+// a URL, a resolve() or a template's fixed head) or builds from its own directory out of literal pieces
+// (join(here, '..', 'x'), resolve(import.meta.dirname, 'x'), new URL('x', import.meta.url); `here` being the file's
+// directory, as every test file here defines it) must be one of its inputs; the modules under apps/ they reach are
 // followed the same way. A relative path is tried against the file's directory and against the directory the check's
-// command runs in (resolve() and readFileSync go by the latter); only paths that exist count. Not seen: paths built
-// from pieces (join(here, '..', 'x')), a directory the file or the command's directory lies in (the root or a parent
-// one, a base for such pieces), node_modules/ (the toolchain fingerprint's). The
+// command runs in (resolve() and readFileSync go by the latter), a built one against the file's directory only; only
+// paths that exist count. Not seen: pieces that are not all literals (join(dir, name)), a base other than the file's
+// own directory (join(launcherDir, 'x')), a directory the file or the command's directory lies in (the root or a
+// parent one, a base for such pieces), node_modules/ (the toolchain fingerprint's). The
 // type checks are not here (tsc reads imports only, which the client's and service's src/ globs hold).
 // INPUTS.TSV: "<check>\t<glob>" lines, "!<glob>" for one taken out (verify_inputs). Exit 1 with one line per miss.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -48,6 +51,15 @@ const filesOf = glob => {
   return existsSync(join(repo, dir)) ? readdirSync(join(repo, dir)).filter(name => re.test(name)).map(name => `${dir}/${name}`) : [];
 };
 const literal = /['"`]((?:\.\.?\/)+[\w@.\-/]*)/g;
+// join(here, 'a', 'b') / resolve(import.meta.dirname, …): the file's directory, then literal pieces only
+const joined = /\b(?:join|resolve)\(\s*(?:here|__dirname|import\.meta\.dirname)((?:\s*,\s*'[^'$\\]*'|\s*,\s*"[^"$\\]*")+)\s*\)/g;
+const urlOf = /\bnew URL\(\s*(['"])([^'"$\\]+)\1\s*,\s*import\.meta\.url\s*\)/g;
+// [relative path, the directories it is tried against]
+const named = (text, file, cwd) => [
+  ...[...text.matchAll(literal)].map(([, rel]) => [rel, [dirname(file), cwd]]),
+  ...[...text.matchAll(joined)].map(([, pieces]) => [`./${[...pieces.matchAll(/'([^']*)'|"([^"]*)"/g)].map(([, a, b]) => a ?? b).join('/')}`, [dirname(file)]]),
+  ...[...text.matchAll(urlOf)].map(([, , rel]) => [rel.startsWith('.') ? rel : `./${rel}`, [dirname(file)]]),
+];
 const misses = [];
 let seen = 0;
 for (const [check, [cwd, globs]] of Object.entries(checks)) {
@@ -59,8 +71,8 @@ for (const [check, [cwd, globs]] of Object.entries(checks)) {
     const file = todo.pop();
     if (done.has(file)) continue;
     done.add(file);
-    for (const [, rel] of readFileSync(join(repo, file), 'utf8').matchAll(literal)) {
-      for (const base of [dirname(file), cwd]) {
+    for (const [rel, bases] of named(readFileSync(join(repo, file), 'utf8'), file, cwd)) {
+      for (const base of bases) {
         const path = normalize(join(base, rel)).replace(/\/$/, '');
         if (path === '.' || path.startsWith('..') || path.split('/').includes('node_modules') || !existsSync(join(repo, path))) continue;
         const directory = statSync(join(repo, path)).isDirectory();

@@ -45,7 +45,9 @@ CLIENT_TS=('apps/client/*' 'packages/*' 'apps/workstation/service/*' "$EXPORT_GU
 CLIENT_IN=("${CLIENT_TS[@]}" 'workflows/*' 'skills/*')
 # the client's test files, each the one check's whose command runs it (no other file imports them)
 CLIENT_UNIT=('apps/client/test/*.test.ts')
-CLIENT_SPECS=('apps/client/test/*.spec.ts' apps/client/playwright.config.ts)
+# (the Playwright config is the browser check's, yet a unit test reads it too: playwright-slots)
+CLIENT_SPEC_FILES=('apps/client/test/*.spec.ts')
+CLIENT_SPECS=("${CLIENT_SPEC_FILES[@]}" apps/client/playwright.config.ts)
 CLIENT_E2E=(apps/client/test/workstation-e2e.mjs)
 CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
 CLIENT_LOCAL=(apps/client/test/local-workstation-smoke.mjs apps/client/test/local-workstation-update-smoke.mjs)
@@ -63,6 +65,7 @@ WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts' 'apps/workstation/se
 WS_KIRI_BUNDLE_TESTS=('apps/workstation/kiri/*.test.mjs' 'apps/workstation/bundle/*.test.mjs')
 WS_BOOT_TESTS=('apps/workstation/boot/*.test.mjs')   # boot/*.test.mjs and boot/test/vectors/*.test.mjs
 WS_LAUNCHER_TESTS=('apps/workstation/launcher/test/*.test.mjs')
+WS_LAUNCHER_READS=(apps/workstation/kiri/engine-gate.mjs apps/workstation/bundle/station-src.ts)
 WS_CHANNEL_TESTS=(apps/workstation/channel/envelope.test.mjs apps/workstation/channel/test/run-tests.sh)
 WS_MIGRATE_TESTS=('apps/workstation/migrate-v02/test/*.test.mjs')
 WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}"
@@ -105,7 +108,7 @@ verify_item() {
     # tsc over src/ and test/*.ts (tsconfig include): the unit and browser test files are its inputs, the .mjs smokes not
     typecheck) inputs "${CLIENT_TS[@]}" --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub typecheck "$client" npm run typecheck ;;
-    test-unit) inputs "${CLIENT_IN[@]}" "${CLIENT_UNIT_READS[@]}" --not "${CLIENT_SPECS[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" \
+    test-unit) inputs "${CLIENT_IN[@]}" "${CLIENT_UNIT_READS[@]}" --not "${CLIENT_SPEC_FILES[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" \
         "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}" &&
       sub test-unit "$client" npm run test:unit ;;
     # VERIFY_BROWSER_WORKERS: the Playwright workers (CLIENT_BROWSER_WORKERS, the client's playwright.config.ts) when given
@@ -147,7 +150,10 @@ verify_item() {
     boot-test) inputs 'apps/workstation/boot/*' 'apps/workstation/channel/*' 'apps/workstation/launcher/*' "${GATE_STATION[@]}" \
         --not "${WS_LAUNCHER_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
       sub boot-test "$apps" bash -c 'node --test workstation/boot/*.test.mjs workstation/boot/test/vectors/*.test.mjs' ;;
-    launcher-test) inputs 'apps/workstation/launcher/*' 'apps/workstation/boot/*' 'apps/workstation/channel/*' "${GATE_STATION[@]}" \
+    # the launcher's tests also start the image's engine gate (hub-run) and put the bundle's station placeholder in a
+    # fake release (fixtures)
+    launcher-test) inputs 'apps/workstation/launcher/*' 'apps/workstation/boot/*' 'apps/workstation/channel/*' \
+        "${WS_LAUNCHER_READS[@]}" "${GATE_STATION[@]}" \
         --not "${WS_BOOT_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
       sub launcher-test "$apps" bash -c 'node --test --test-concurrency=1 workstation/launcher/test/*.test.mjs' ;;
     channel-test) inputs 'apps/workstation/channel/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" &&

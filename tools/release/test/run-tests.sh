@@ -1870,22 +1870,35 @@ eq 'verify_hits：tools/test-station.sh 是 station 六项的输入（门禁的 
   'kiri-bundle-test boot-test launcher-test channel-test migrate-test site-test' vh tools/test-station.sh
 eq 'verify_hits：tools/netns-run.sh 是经它跑的 browser、e2e 与 station 四项的输入' \
   'test-browser test-e2e-workstation kiri-bundle-test channel-test migrate-test site-test' vh tools/netns-run.sh
+eq 'verify_hits：kiri/engine-gate.mjs、bundle/station-src.ts 是 launcher-test 的输入（hub-run、fixtures 拼路径读它们）' 'yes yes' \
+  bash -c 'echo $(for f in "$@"; do [[ " $f " == *" launcher-test "* ]] && echo yes; done)' _ \
+  "$(vh apps/workstation/kiri/engine-gate.mjs)" "$(vh apps/workstation/bundle/station-src.ts)"
+eq 'verify_hits：playwright.config.ts 也是 test-unit 的输入（playwright-slots.test.ts 读它的 SLOT_PORTS）' yes has \
+  "$(vh apps/client/playwright.config.ts)" test-unit
 # The guard: every existing path a check's tests name by a relative path (followed through the apps/ modules they reach)
 # is one of its inputs (test/inputs-reach.mjs; it reads the globs verify_inputs prints).
 for n in "${VERIFY_ITEMS[@]}"; do verify_inputs "$n" | sed "s|^|$n\t|"; done > "$T/inputs.tsv"
 # tools/test-station.sh (npm run test:station: the gates' G8, CI) runs the station-side checks by the same commands
-ts_cmds() {   # ts_cmds: "name<TAB>command" of each of test-station.sh's suites (its bash -c '…' argument)
-  sed -n "s/^suite \([a-z-]*\) .*bash -c '\(.*\)'\$/\1\t\2/p" "$REPO/tools/test-station.sh"
+ts_cmds() {   # ts_cmds: "name<TAB>wrapper<TAB>command" of each of test-station.sh's suites: what precedes its bash -c
+  # ("${netns[@]}" or nothing: whether it runs without a network) and the bash -c '…' argument
+  sed -n "s/^suite \([a-z-]*\) \(.*\)bash -c '\(.*\)'\$/\1\t\2\t\3/p" "$REPO/tools/test-station.sh"
 }
 vi_cmds() {   # vi_cmds: the same for verify-items.sh's six station checks (name without -test)
-  sed -n "s/^ *sub \(kiri-bundle\|boot\|launcher\|channel\|migrate\|site\)-test .*bash -c '\(.*\)' ;;\$/\1\t\2/p" "$LIB/verify-items.sh"
+  sed -n "s/^ *sub \(kiri-bundle\|boot\|launcher\|channel\|migrate\|site\)-test \"\$apps\" \(.*\)bash -c '\(.*\)' ;;\$/\1\t\2\t\3/p" "$LIB/verify-items.sh"
 }
-ok 'test-station.sh：六段的命令与 verify-items.sh 的 station 六项逐字相同' bash -c '[[ $(wc -l <<< "$1") == 6 && "$1" == "$2" ]]' _ "$(ts_cmds)" "$(vi_cmds)"
+ok 'test-station.sh：六段的命令（含是否经 netns）与 verify-items.sh 的 station 六项逐字相同' bash -c '[[ $(wc -l <<< "$1") == 6 && "$1" == "$2" ]]' _ "$(ts_cmds)" "$(vi_cmds)"
 ok 'test-station.sh：未知的段名 → 退出码 2，一段都不跑' bash -c '
   out=$(timeout 20 bash "$1" kiri-bundle nope 2>&1); rc=$?; [[ $rc == 2 && $out == *"nope"* && $out != *"== test:station"* ]]' _ "$REPO/tools/test-station.sh"
 ok 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' node "$HERE/inputs-reach.mjs" "$REPO" "$T/inputs.tsv"
 no 'inputs-reach.mjs：少一条输入（客户端不再读 export-guide.json 的来源）就报出来' bash -c '
   grep -v "export-guide.json" "$2" > "$3" && node "$1" "$4" "$3"' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-short.tsv" "$REPO"
+ok 'inputs-reach.mjs：拼出来的路径（join(here, "..", …)）也认：删掉 launcher-test 的 engine-gate、station-src 两条就报出这两条' bash -c '
+  grep -v "^launcher-test[[:space:]]apps/workstation/\(kiri/engine-gate.mjs\|bundle/station-src.ts\)\$" "$2" > "$3"
+  (( $(wc -l < "$2") - $(wc -l < "$3") == 2 )) || exit 3
+  out=$(node "$1" "$4" "$3"); rc=$?
+  [[ $rc == 1 && $out == *"launcher-test: apps/workstation/kiri/engine-gate.mjs (named in apps/workstation/launcher/test/hub-run.mjs)"* &&
+    $out == *"launcher-test: apps/workstation/bundle/station-src.ts (named in apps/workstation/launcher/test/fixtures.mjs)"* ]]' \
+  _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-joined.tsv" "$REPO"
 # verify_plan on FR: commits made from C2's tree (plumbing; HEAD stays), the record of C2 (14 × 0) as the earlier result
 fr_commit() {   # fr_commit PATH CONTENT: a commit on top of C2 that writes PATH; prints it
   local idx=$T/fr-idx blob tree
