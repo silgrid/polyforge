@@ -4109,3 +4109,26 @@ hosts from 0.3.0-dev.26 on.
 Going back to the dev.31 app means uninstalling first (a lower versionCode),
 which removes the paired hosts; hosts, AIHub data and the station protocol
 are unchanged.
+
+## v0.3.0, the host's `docker save` writes an OCI image layout (polyforge#323, beta.1)
+
+Kiri's `docker save` writes only `manifest.json` and `blobs/sha256/*`: no
+`index.json`, no `oci-layout`, no OCI manifest, so tools that read only OCI
+image layouts (buildx `--build-context …=oci-layout://`, the release's
+archive checks) could not read what a host saved. With the container engine
+on, `~/.local/bin/docker` now points at a wrapper (`docker-pf`, written by
+the station beside Kiri's docker CLI in `station/containers/bin/<version>/`
+together with `oci-fixup.mjs`). `docker save` and `docker image save`, after
+any global options, run Kiri's CLI and then add the three: `-o FILE` is
+completed in place, standard output goes through a temporary file. The
+saved members stay byte for byte and `manifest.json` stays, so the image ID
+is unchanged and `docker load` works as before; an archive that already has
+`index.json` passes through. A failed completion exits non-zero and leaves
+no `-o` file. Every other command, and any save command line the wrapper
+cannot read for sure, is Kiri's CLI unchanged (exec).
+
+A host whose engine is already installed gets the wrapper at the next
+station start (only where `~/.local/bin/docker` is the station's link; a
+file of your own there stays). Going back to dev.31 leaves the link on the
+wrapper until the engine is switched on again there, which points it back at
+Kiri's CLI; the wrapper keeps working meanwhile.
