@@ -143,7 +143,8 @@ function workspace(f) {
   gitIn(proj, 'checkout', '-q', '-b', 'feature');
   put(join(proj, 'feature.txt'), 'unpushed work\n');
   // v2: the repository's own declarations (the credentials it needs, its rebuildable directories)
-  put(join(proj, '.polyforge', 'environment.json'), `${JSON.stringify({ format: 'pf-environment/1', credentials: [{ name: 'github-ssh', purpose: 'push to the git host' }] })}\n`);
+  put(join(proj, '.polyforge', 'environment.json'), `${JSON.stringify({ format: 'pf-environment/1', credentials: [{ name: 'github-ssh', purpose: 'push to the git host' },
+    { name: 'Bad_Name', purpose: 'not a host credential name' }, { name: 'two-lines', purpose: 'first\nsecond' }] })}\n`);
   put(join(proj, '.polyforge', 'capsule-gc.conf'), 'rebuild_dir=gen/out\n');
   commitAll(proj, 'unpushed feature');
   // v2: the capsule directory is itself a repository (its chain, pushed to the hub), holding a worktree of .repo/proj whose

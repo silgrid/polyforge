@@ -55,6 +55,16 @@ function advance(root, name) {
   return gitIn(seed, 'rev-parse', 'HEAD').trim();
 }
 
+/** One more commit on main of the bare remote <root>/remotes/<name>.git, pushed from a throwaway clone. */
+function advanceBare(root, name) {
+  const work = join(root, `advance-${name}`);
+  gitIn(root, 'clone', '-q', join(root, 'remotes', `${name}.git`), work);
+  put(join(work, 'later.txt'), 'later\n');
+  commitAll(work, 'pushed later');
+  gitIn(work, 'push', '-q', 'origin', 'main');
+  return gitIn(work, 'rev-parse', 'HEAD').trim();
+}
+
 function host() {
   const root = mkdtempSync(join(tmpdir(), 'pf-repos-v2-'));
   roots.push(root);
@@ -143,10 +153,21 @@ function host() {
   put(join(lost, 'lost.txt'), 'unpushed\n');
   commitAll(lost, 'unpushed lost');
 
+  // .repo/tagged: everything on a branch is pushed; a tag (pushed too) points at a commit on no branch
+  f.taggedUrl = remote(root, 'tagged');
+  const tagged = join(repoDir, 'tagged');
+  gitIn(repoDir, 'clone', '-q', f.taggedUrl, 'tagged');
+  gitIn(tagged, 'checkout', '-q', '--detach');
+  put(join(tagged, 'release.txt'), 'release\n');
+  commitAll(tagged, 'release build');
+  gitIn(tagged, 'tag', 'v-old');
+  gitIn(tagged, 'push', '-q', 'origin', 'v-old');
+  gitIn(tagged, 'checkout', '-q', 'main');
+
   f.commits = {
     feature: rev(app, 'feature'), main: rev(app, 'main'), stale: rev(app, 'stale'), wi: rev(app, 'wi-7'),
     laneA: rev(join(c9, 'app'), 'lane-a'), laneB: rev(join(c9, 'app'), 'lane-b'), experiment: rev(copy, 'experiment'),
-    drift: rev(drift, 'main'), topic: rev(fork, 'topic'), forkMain: rev(fork, 'main'), lost: rev(lost, 'main'),
+    drift: rev(drift, 'main'), topic: rev(fork, 'topic'), forkMain: rev(fork, 'main'), lost: rev(lost, 'main'), vOld: rev(tagged, 'v-old^{commit}'),
   };
   return f;
 }
@@ -159,6 +180,7 @@ describe('package v2: repositories travel as remote + commits + unpushed bundle'
     '--out', join(f.root, 'out')], { cwd: f.ws });
   // after the export: drift's remote moves on, gone's remote loses side, lost's remote is away
   const driftRemote = advance(f.root, 'drift');
+  const forkRemote = advanceBare(f.root, 'fork');
   gitIn(join(f.root, 'remotes', 'gone.git'), 'update-ref', '-d', 'refs/heads/side');
   renameSync(join(f.root, 'remotes', 'lost.git'), join(f.root, 'remotes', 'lost.moved'));
   const script = kit();
@@ -170,6 +192,11 @@ describe('package v2: repositories travel as remote + commits + unpushed bundle'
     const byPath = Object.fromEntries(probed.json.repos.map(r => [r.path, r]));
     assert.equal(byPath['.repo/app'].stashes, 1);
     assert.equal(byPath['.repo/drift'].stashes, 0);
+    // a tag on a commit no branch holds: whether it was pushed cannot be told offline, so it travels and is named
+    assert.equal(byPath['.repo/tagged'].reason, 'unpushed');
+    assert.equal(byPath['.repo/tagged'].offBranchTags.count, 1);
+    assert.ok(byPath['.repo/tagged'].offBranchTags.bytes > 0);
+    assert.equal(byPath['.repo/app'].offBranchTags.count, 0, 'a tag on an unpushed branch commit is not off-branch');
   });
 
   it('the export is a v2 package that satisfies the schema; a capsule\'s clone and its worktrees carry one bundle', { timeout: 60_000 }, () => {
@@ -183,6 +210,8 @@ describe('package v2: repositories travel as remote + commits + unpushed bundle'
       ['capsules/c9/repos/lanes/a', 'worktree', false, 'capsules/c9/repos/app', 'lane-a'],
       ['capsules/c9/repos/lanes/b', 'worktree', false, 'capsules/c9/repos/app', 'lane-b']]);
     assert.deepEqual(c9[0].refs.map(r => r.name).sort(), ['refs/heads/lane-a', 'refs/heads/lane-b']);
+    assert.deepEqual(exported.json.offBranchTags.map(t => [t.path, t.count]), [['.repo/tagged', 1]]);
+    assert.ok(manifest.repos.find(r => r.path === '.repo/tagged').refs.some(r => r.name === 'refs/tags/v-old'));
     const app = manifest.repos.find(r => r.path === '.repo/app');
     assert.ok(app.refs.some(r => r.name === 'refs/tags/v-local' && r.oid === f.commits.feature), 'a tag on an unpushed commit travels');
     assert.ok(!app.refs.some(r => r.name === 'refs/stash'));
@@ -195,6 +224,7 @@ describe('package v2: repositories travel as remote + commits + unpushed bundle'
     assert.equal(out.package.format, 'pf-v02-export/2');
     assert.deepEqual(out.repos.map(r => [r.path, r.action, r.into]), [
       ['.repo/app', 'clone', null], ['.repo/drift', 'clone', null], ['.repo/fork', 'clone', null], ['.repo/gone', 'clone', null], ['.repo/lost', 'clone', null],
+      ['.repo/tagged', 'clone', null],
       ['capsules/app-7/repos/app', 'worktree', '.repo/app'], ['capsules/c9/repos/app', 'fetch', '.repo/app'],
       ['capsules/c9/repos/lanes/a', 'worktree', '.repo/app'], ['capsules/c9/repos/lanes/b', 'worktree', '.repo/app'], ['scratch/tasks/t1/app', 'fetch', '.repo/app']]);
     assert.equal(out.repos[0].from, f.appUrl);
@@ -229,7 +259,12 @@ describe('package v2: repositories travel as remote + commits + unpushed bundle'
     assert.equal(gitIn(fork, 'rev-parse', 'topic').trim(), f.commits.topic);
     assert.equal(gitIn(fork, 'config', '--get', 'remote.upstream.url').trim(), f.upUrl);
     assert.equal(gitIn(fork, 'rev-parse', '--abbrev-ref', 'topic@{upstream}').trim(), 'upstream/main');
-    assert.equal(out.report.repos.cloned, 3);
+    // fork's main had nothing unpushed and its remote moved on: the clone's main is the remote's newer commit, said so
+    assert.equal(gitIn(fork, 'rev-parse', 'main').trim(), forkRemote);
+    assert.ok(out.report.repos.notes.some(n => n.includes('.repo/fork') && n.includes('main') && n.includes('停在远端更新的') && n.includes(forkRemote.slice(0, 12))
+      && n.includes(f.commits.forkMain.slice(0, 12))));
+    assert.equal(gitIn(join(s.ws, '.repo', 'tagged'), 'rev-parse', 'v-old^{commit}').trim(), f.commits.vOld);
+    assert.equal(out.report.repos.cloned, 4);
     assert.equal(out.report.repos.fetched, 2);
     // the failed ones: their bundle copied out, whether a retry helps said
     assert.deepEqual(out.report.repos.failed.map(r => [r.path, r.retry]), [['.repo/gone', false], ['.repo/lost', true]]);
@@ -247,6 +282,8 @@ describe('package v2: repositories travel as remote + commits + unpushed bundle'
     assert.match(resume, /重试没用[\s\S]*\.repo\/gone/);
     assert.ok(resume.includes(out.report.repos.failed[0].bundle));
     assert.match(resume, /git-host/);
+    // the last step: the rebuild page, which shows the old host's versions from the snapshot
+    assert.match(resume, /## 重建环境[\s\S]*⋯ → 重建环境[\s\S]*environment-snapshot\.json/);
   });
 
   it('running apply again after the cause is fixed retries only the retryable clone', { timeout: 120_000 }, async () => {
@@ -266,6 +303,6 @@ describe('package v2: repositories travel as remote + commits + unpushed bundle'
     const { code, out } = await runImport(script, s, 'undo');
     assert.equal(code, 0, JSON.stringify(out));
     assert.deepEqual(out.kept, []);
-    for (const name of ['app', 'drift', 'fork', 'lost']) assert.equal(existsSync(join(s.ws, '.repo', name)), false, name);
+    for (const name of ['app', 'drift', 'fork', 'lost', 'tagged']) assert.equal(existsSync(join(s.ws, '.repo', name)), false, name);
   });
 });
