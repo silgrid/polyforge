@@ -82,7 +82,7 @@ const sidecarRows = (sessionId: string) => {
   ];
 };
 
-test('a background sub-agent reporting after its turn: its card is saved with how it ended, once', opts, async t => {
+test('a background sub-agent reporting after its turn: its card is saved with how it ended, again once woken', opts, async t => {
   const { dir, workspace } = await root(t);
   const store = new SessionStore(join(dir, 'state'));
   const { id } = store.create('claude', workspace);
@@ -113,9 +113,26 @@ test('a background sub-agent reporting after its turn: its card is saved with ho
   assert.equal(saved.length, 3);
   assert.deepEqual([...new Set(saved.map((row: any) => JSON.stringify([row.toolKey, row.agent?.status, row.agent?.agentId, row.agent?.result])))],
     [JSON.stringify([toolKey, 'completed', agentId, '复核完成'])]);
-  // An ended run is no longer followed: a late report is dropped.
-  emit(agent('failed'));
-  assert.equal(events.filter(event => event.type === 'subagent_update').length, 3);
+
+  // The main agent wakes it in a later turn (Claude's SendMessage): the woken run reports on the same card and the same
+  // background task, back to running, and its new end is saved.
+  const woken = events.length;
+  host.prompt('再看一遍');
+  while (!events.slice(woken).some(event => event.type === 'message_end')) await setImmediate();
+  emit({ type: 'tool_execution_start', toolCallId: 'toolu_send', toolName: 'SendMessage', args: { to: agentId } });
+  emit({ type: 'background_task', taskId: agentId, kind: 'agent', label: '夜间复核', status: 'running', toolCallId: 'toolu_late', detail: 'transcript' });
+  emit(agent('running', { toolCount: 3, tools: [{ name: 'Read', status: 'success' }] }));
+  emit({ type: 'tool_execution_end', toolCallId: 'toolu_send', toolName: 'SendMessage', result: { content: [{ type: 'text', text: 'Resuming' }] }, isError: false });
+  emit({ type: 'agent_settled', aborted: false });
+  emit(agent('completed', { toolCount: 4, tools: [{ name: 'Read', status: 'success' }], result: '又看了一遍' }));
+  emit({ type: 'background_task', taskId: agentId, kind: 'agent', label: '夜间复核', status: 'completed', toolCallId: 'toolu_late', detail: 'transcript' });
+  const again = events.slice(woken);
+  assert.deepEqual(again.filter(event => event.type === 'subagent_update').map(event => [event.toolKey, event.agent.status]),
+    [[toolKey, 'running'], [toolKey, 'completed']]);
+  assert.deepEqual(again.filter(event => event.type === 'background_task').map(event => [event.toolKey, event.status]),
+    [[toolKey, 'running'], [toolKey, 'completed']]);
+  const last = store.history(id, 50).messages.filter((row: any) => row.type === 'tool' && row.toolKey === toolKey).at(-1) as any;
+  assert.deepEqual([last.agent.status, last.agent.result], ['completed', '又看了一遍']);
 });
 
 test('a Claude background command: its output tail and its stop go through the live runtime; refused without one', opts, async t => {

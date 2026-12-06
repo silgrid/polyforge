@@ -648,6 +648,37 @@ test('a background Agent outlives its turn: background work with a transcript wh
   await s.close();
 });
 
+test('a background Agent SendMessage wakes after it ended runs again as itself: its card, its label, its task', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background agent resumed');
+  await s.event('agent_settled');
+  // Claude's follow-up turn after the agent's first end.
+  await s.event('agent_settled', s.events.length);
+  const sent = s.events.length;
+  await s.runtime.prompt('send message resume');
+  await s.event('agent_settled', sent);
+  // The resumed run's end and Claude's follow-up turn.
+  await s.event('agent_settled', s.events.findLastIndex(event => event.type === 'agent_settled') + 1);
+  const agentTasks = s.events.filter(event => event.type === 'background_task' && event.kind === 'agent')
+    .map(({ taskId, label, status, toolCallId }) => ({ taskId, label, status, toolCallId }));
+  const task = { taskId: 'ab1c2d3e4f5a6b7c8', label: 'B1 SELFHOST plan lane', toolCallId: 'toolu_orig' };
+  assert.deepEqual(agentTasks, [
+    { ...task, status: 'running' }, { ...task, status: 'completed' }, { ...task, status: 'running' }, { ...task, status: 'completed' },
+  ]);
+  // No card of the SendMessage call: the woken run reports on the Agent call's card, back to running, then its end.
+  assert.deepEqual(s.events.filter(event => event.type === 'subagent_update' && event.toolCallId !== 'toolu_orig'), []);
+  const updates = s.events.slice(sent).filter(event => event.type === 'subagent_update').map(event => event.agent);
+  assert.equal(updates[0].status, 'running');
+  assert.deepEqual(updates.at(-1), {
+    status: 'completed', toolCount: 2,
+    tools: [{ name: 'Read', args: { file_path: 'plan.md' }, status: 'success' }, { name: 'Read', args: { file_path: 'plan.md' }, status: 'success' }],
+    result: '又读了一遍，没有变化', background: true, agentId: 'ab1c2d3e4f5a6b7c8',
+  });
+  // The SendMessage call is an ordinary tool call of its turn.
+  assert.ok(s.events.some(event => event.type === 'tool_execution_end' && event.toolCallId === 'toolu_send' && event.toolName === 'SendMessage'));
+  await s.close();
+});
+
 test('background work Claude drops from its level of live tasks ends there, with no end of its own', testOptions, async t => {
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('background shell level');

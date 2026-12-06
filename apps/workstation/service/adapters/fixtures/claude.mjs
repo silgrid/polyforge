@@ -303,6 +303,63 @@ function backgroundAgentLate() {
   }, 50);
 }
 
+// A background Agent that ends, then the main agent's SendMessage wakes it (claude 2.1.322's relay recording, pi-web
+// lib/__fixtures__/claude-2.1.322/relay): the resume's task_started, task_progress and task_notification carry the same
+// task id and the SendMessage call's id, its sub-agent frames the Agent call's. Its text reply here names the
+// SendMessage call too, as a later Claude was seen to.
+const resumedAgentId = 'ab1c2d3e4f5a6b7c8';
+function backgroundAgentResumed() {
+  const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
+  const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
+  const agent = { type: 'tool_use', id: 'toolu_orig', name: 'Agent', input: { description: 'B1 SELFHOST plan lane', prompt: 'Plan the lane.', subagent_type: 'general-purpose' } };
+  const level = tasks => emit({ type: 'system', subtype: 'background_tasks_changed', tasks });
+  const listed = [{ task_id: resumedAgentId, task_type: 'local_agent', subagent_type: 'general-purpose', description: 'B1 SELFHOST plan lane' }];
+  assistant([agent]);
+  emit({ type: 'system', subtype: 'task_started', task_id: resumedAgentId, tool_use_id: agent.id, task_type: 'local_agent',
+    description: 'B1 SELFHOST plan lane', subagent_type: 'general-purpose', is_backgrounded: true, spawn_depth: 1 });
+  level(listed);
+  user([{ type: 'tool_result', tool_use_id: agent.id, content: `Async agent launched successfully.\nagentId: ${resumedAgentId}` }]);
+  finish('已派出');
+  setTimeout(() => {
+    const child = { parent_tool_use_id: agent.id, agent_id: resumedAgentId };
+    assistant([{ type: 'tool_use', id: 'toolu_orig_read', name: 'Read', input: { file_path: 'plan.md' } }], child);
+    user([{ type: 'tool_result', tool_use_id: 'toolu_orig_read', content: 'ok' }], child);
+    emit({ type: 'system', subtype: 'task_notification', task_id: resumedAgentId, tool_use_id: agent.id, status: 'completed', output_file: '',
+      summary: '计划写好了', usage: { total_tokens: 20, tool_uses: 1, duration_ms: 9 } });
+    level([]);
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    assistant([textFrame('计划已完成')]);
+    emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+  }, 30);
+}
+
+function sendMessageResume() {
+  const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
+  const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
+  const send = { type: 'tool_use', id: 'toolu_send', name: 'SendMessage', input: { to: resumedAgentId, message: 'Read plan.md once more.' } };
+  const level = tasks => emit({ type: 'system', subtype: 'background_tasks_changed', tasks });
+  assistant([send]);
+  level([{ task_id: resumedAgentId, task_type: 'local_agent', subagent_type: 'general-purpose', description: 'B1 SELFHOST plan lane' }]);
+  emit({ type: 'system', subtype: 'task_started', task_id: resumedAgentId, tool_use_id: send.id, task_type: 'local_agent',
+    description: 'B1 SELFHOST plan lane', subagent_type: 'general-purpose', is_backgrounded: true, spawn_depth: 1, prompt: send.input.message });
+  user([{ type: 'tool_result', tool_use_id: send.id, content: JSON.stringify({ success: true, message: 'Resuming agent ab1c2d3', resumedAgentId }) }]);
+  assistant([{ type: 'tool_use', id: 'toolu_again_read', name: 'Read', input: { file_path: 'plan.md' } }], { parent_tool_use_id: 'toolu_orig', agent_id: resumedAgentId });
+  emit({ type: 'system', subtype: 'task_progress', task_id: resumedAgentId, tool_use_id: send.id, description: 'Reading plan.md',
+    usage: { total_tokens: 30, tool_uses: 2, duration_ms: 12 } });
+  user([{ type: 'tool_result', tool_use_id: 'toolu_again_read', content: 'ok' }], { parent_tool_use_id: 'toolu_orig', agent_id: resumedAgentId });
+  finish('已转达');
+  setTimeout(() => {
+    assistant([textFrame('又读了一遍，没有变化')], { parent_tool_use_id: send.id, agent_id: resumedAgentId });
+    emit({ type: 'system', subtype: 'task_updated', task_id: resumedAgentId, patch: { status: 'completed', end_time: Date.now() } });
+    emit({ type: 'system', subtype: 'task_notification', task_id: resumedAgentId, tool_use_id: send.id, status: 'completed', output_file: '',
+      summary: '又读了一遍，没有变化', usage: { total_tokens: 40, tool_uses: 2, duration_ms: 20 } });
+    level([]);
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    assistant([textFrame('它又看了一遍')]);
+    emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+  }, 30);
+}
+
 // A background Bash whose end never comes as task_updated or task_notification: Claude drops it from the level of live
 // background tasks (its process ended, or the bookend was lost: claude's SDK says to replace the set with each level).
 function backgroundShellLevel() {
@@ -527,6 +584,14 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     if (prompt === 'background agent late') {
       backgroundAgentLate();
+      continue;
+    }
+    if (prompt === 'background agent resumed') {
+      backgroundAgentResumed();
+      continue;
+    }
+    if (prompt === 'send message resume') {
+      sendMessageResume();
       continue;
     }
     if (prompt === 'background shell level') {

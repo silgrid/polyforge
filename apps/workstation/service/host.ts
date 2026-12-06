@@ -46,6 +46,7 @@ export const journalBytes = 2 * 1024 * 1024;
 const claudeRules = '规则已下发，由 Claude 执行。';
 const queuePreviewItems = 20;
 const queuePreviewText = 200;
+const agentCallMemory = 256;
 // The adapters word an unexpected exit `<harness> exited (<signal or code>)`: SIGKILL, or 137 from a wrapper whose child
 // was killed, is what the kernel's OOM killer leaves (host-memory.ts tells the pages when it was).
 const killedExit = /\bexited \((?:SIGKILL|137)\)/;
@@ -83,8 +84,10 @@ export class SessionHost {
   private readonly dialogs = new Map<string, Dialog>();
   // The runtime's background work still running, by task id. It lives no longer than the runtime that runs it.
   private readonly background = new Map<string, BackgroundTask>();
-  // The calls of background sub-agents still running, by tool call id: their reports outlive the turn that started them
-  // (Claude's run after their launch receipt ended the turn), and their end is saved with their call's card.
+  // The calls of this runtime's sub-agents that can report after their turn, by tool call id: a background one still
+  // running (Claude's run after its launch receipt ended the turn) and one the runtime named (`agent.agentId`), which
+  // the main agent can wake after it ended (Claude's SendMessage); each end is saved with the call's card. The latest
+  // agentCallMemory.
   private readonly agentCalls = new Map<string, ToolCall>();
   // The 调试 panel's (debug()), each only assigned on a path that already runs: when the runtime last became starting,
   // ready or retiring; how many starts; the last event and the last exit.
@@ -785,12 +788,13 @@ export class SessionHost {
     // A sub-agent started with its call unless the runtime knows better.
     const agent = { ...reported, startedAt: reported.startedAt ?? call.startedAt };
     call.saved = { ...call.saved, agent };
+    // A sub-agent woken after it ended saves its next end too.
+    if (agent.status === 'running') call.agentSaved = false;
     // A running call saves its sub-agent with its end row. A finished call records only the final state.
     if (call.ended && !call.agentSaved && agent.status !== 'running') {
       this.store.appendTool(this.session.id, call.saved);
       call.agentSaved = true;
     }
-    if (agent.status !== 'running') this.agentCalls.delete(id);
     this.publish({ type: 'subagent_update', toolCallId: event.toolCallId, toolName: call.toolName, toolKey: call.toolKey, agent });
   }
 
@@ -799,7 +803,7 @@ export class SessionHost {
    * becomes that call's `toolKey`; a task that ends leaves the table.
    */
   private backgroundEvent(event: Data): void {
-    const call = typeof event.toolCallId === 'string' ? this.turn?.tools.get(event.toolCallId) : undefined;
+    const call = typeof event.toolCallId === 'string' ? this.turn?.tools.get(event.toolCallId) ?? this.agentCalls.get(event.toolCallId) : undefined;
     const task = backgroundTask({ ...event, toolKey: event.toolKey ?? call?.toolKey });
     if (!task) return;
     if (task.status === 'running') {
@@ -849,9 +853,12 @@ export class SessionHost {
 
   private finish(inFlight = false): void {
     this.store.update(this.session, { inFlight });
-    // The turn's background sub-agents still running report on after it (subagentEvent).
+    // The turn's sub-agents that can report on after it (subagentEvent).
     for (const [id, call] of this.turn?.tools ?? []) {
-      if (call.saved.agent?.background && call.saved.agent.status === 'running') this.agentCalls.set(id, call);
+      const agent = call.saved.agent;
+      if (!agent?.agentId && !(agent?.background && agent.status === 'running')) continue;
+      this.agentCalls.set(id, call);
+      if (this.agentCalls.size > agentCallMemory) this.agentCalls.delete(this.agentCalls.keys().next().value!);
     }
     this.turn = undefined;
     for (const id of this.dialogs.keys()) this.closeDialog(id);
