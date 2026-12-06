@@ -297,3 +297,12 @@ export function deployPrevious(lines: readonly string[]): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * The old backups a drill's plan says the upgrade will delete (its `prune` entry, names separated by commas or spaces):
+ * what the upgrade passes as confirmPrune, so it deletes exactly what the drill showed.
+ */
+export function planPrune(plan: AihubPlan): string[] {
+  const value = plan.find(entry => entry.key === 'prune')?.value ?? '';
+  return value.split(/[\s,]+/).filter(name => backupName.test(name)).sort();
+}

@@ -2,55 +2,15 @@
 // The shared AIHub upgrade's remote scripts run for real in sh against a temp work directory, with a fake docker and a
 // fake curl on PATH and a fake deploy.sh in the package (polyforge#302); no network, no real Docker, no inherited env.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import {
   aihubAddress, aihubArch, aihubCheckScript, aihubFollowScript, aihubInputIssue, aihubStartScript, deployLine, deployPrevious,
   deployReason, parseAihubCheck, parseAihubFollow,
 } from '../src/shared/aihub-upgrade.ts';
-import type { AihubSource } from '../src/shared/aihub-upgrade.ts';
-
-const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-
-/** A temp server: work dir, fake bins, served files (by URL base name), and a sh runner with only PATH and HOME. */
-function server(t: { after(fn: () => void): void }) {
-  const root = mkdtempSync(join(tmpdir(), 'pf-b1-hubupg-scripts-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bin = join(root, 'bin'), served = join(root, 'served'), work = join(root, 'work');
-  mkdirSync(bin); mkdirSync(served);
-  const write = (name: string, text: string) => { writeFileSync(join(bin, name), text); chmodSync(join(bin, name), 0o755); };
-  // curl --proto =https -fsSL --retry 3 -o OUT URL: copies served/<base name of URL>, fails for a missing one
-  write('curl', '#!/bin/sh\nout=; url=\nwhile [ $# -gt 0 ]; do case $1 in -o) out=$2; shift ;; https://*) url=$1 ;; esac; shift; done\n' +
-    `echo "$url" >> ${join(root, 'curl.log')}\n` +
-    `cp "${served}/\${url##*/}" "$out"\n`);
-  // No case reaches a real Docker: the default docker answers nothing and fails; a case writes its own.
-  write('docker', '#!/bin/sh\nexit 1\n');
-  const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: root, LC_ALL: 'C' };
-  const sh = (script: string) => {
-    const result = spawnSync('sh', ['-c', script], { env, encoding: 'utf8', timeout: 20_000 });
-    return { code: result.status, stdout: result.stdout.split('\n').filter(Boolean), stderr: result.stderr };
-  };
-  return { root, bin, served, work, write, sh, env };
-}
-
-/** A deploy package (deploy.sh that prints its args, a step, a plan and the env, sleeping SLEEP seconds) and an archive. */
-function publish(s: ReturnType<typeof server>, version = '0.3.0-beta.1', sleep = 0): AihubSource {
-  const kit = join(s.root, 'kit');
-  mkdirSync(join(kit, 'sql'), { recursive: true });
-  writeFileSync(join(kit, 'deploy.sh'), '#!/bin/sh\necho "args: $*"\necho "container: ${AIHUB_CONTAINER:-none}"\n' +
-    'echo "== step 0: preflight =="\nprintf "@plan\\trunning\\tv0.3.0-dev.31\\n"\nprintf "@plan\\tsql\\tnone\\n"\n' +
-    `sleep ${sleep}\necho "== step 7: verify =="\necho "deployed=v${version} previous=v0.3.0-dev.31"\n`);
-  const kitFile = `polyforge-aihub-deploy-${version}.tar.gz`, archiveFile = `polyforge-aihub-${version}-amd64.tar.zst`;
-  execFileSync('tar', ['-czf', join(s.served, kitFile), '-C', kit, '.']);
-  writeFileSync(join(s.served, archiveFile), `archive ${version}`);
-  const file = (name: string) => ({ url: `https://dl.example.test/channels/dev/aihub/amd64/${name}`, file: name,
-    sha256: sha(readFileSync(join(s.served, name))), size: statSync(join(s.served, name)).size });
-  return { version, arch: 'amd64', archive: file(archiveFile), deploy: file(kitFile), imageId: `sha256:${'a'.repeat(64)}`, manifestDigest: `sha256:${'b'.repeat(64)}` };
-}
+import { publish, server } from './fixtures/aihub-server.ts';
 
 /** Follows `log` until its @exit line (≤ 15 s): every line and the final report. */
 async function follow(s: ReturnType<typeof server>, log: string) {

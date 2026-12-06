@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
 import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
 import type { ClientMigration } from '../shared/client-app-bridge.ts';
+import type { AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import type {
   ClientAppBridge, ClientWorkstation, ClientWorkstations, ImageUpgradeJob, RemoteInstall, RemoteInstallEvent, WorkstationId,
 } from '../shared/client-app-bridge.ts';
@@ -57,6 +58,18 @@ if (process.isMainFrame) {
     imageUpgradeJob: host => ipcRenderer.invoke(ssh.imageUpgradeJob, host),
     dismissImageUpgrade: host => ipcRenderer.invoke(ssh.dismissImageUpgrade, host),
     fetchHostCa: host => ipcRenderer.invoke(ssh.fetchHostCa, host),
+    aihubTargets: () => ipcRenderer.invoke(ssh.aihubTargets),
+    saveAihubTarget: (session, aihub) => ipcRenderer.invoke(ssh.saveAihubTarget, session, aihub),
+    forgetAihubTarget: aihub => ipcRenderer.invoke(ssh.forgetAihubTarget, aihub),
+    checkAihubUpgrade: aihub => ipcRenderer.invoke(ssh.checkAihubUpgrade, aihub),
+    startAihubUpgrade: (aihub, input) => ipcRenderer.invoke(ssh.startAihubUpgrade, aihub, input),
+    aihubUpgradeJob: aihub => ipcRenderer.invoke(ssh.aihubUpgradeJob, aihub),
+    dismissAihubUpgrade: aihub => ipcRenderer.invoke(ssh.dismissAihubUpgrade, aihub),
+    onAihubUpgrade: listener => {
+      const forward = (_event: unknown, aihub: string, job: AihubUpgradeJob | null) => listener(aihub, job);
+      ipcRenderer.on(ssh.aihubUpgradeEvent, forward);
+      return () => { ipcRenderer.removeListener(ssh.aihubUpgradeEvent, forward); };
+    },
     onImageUpgrade: listener => {
       const forward = (_event: unknown, host: WorkstationId, job: ImageUpgradeJob | null) => listener(host, job);
       ipcRenderer.on(ssh.imageUpgradeEvent, forward);
