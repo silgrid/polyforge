@@ -41,6 +41,8 @@ import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { usePhone } from './mobile-shell.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
+import { echoedIn, fromQueued, pendingStatus, restoreDraft } from './pending-send.ts';
+import type { PendingSend } from './pending-send.ts';
 import { call } from './transport.ts';
 import { toast } from './ui/index.ts';
 import './pull-refresh.css';
@@ -110,14 +112,20 @@ export type ComposerState = {
   attachments: ComposerAttachment[];
   references: MemoryReference[];
   attaching?: boolean;
-  sending: boolean;
-  sendUnknown: 'check' | 'review' | null;
+  /** The message sent and not yet shown by the host (pending-send.ts): it stands at the end of the conversation. */
+  pending?: PendingSend;
   /** The user stopped the last turn; the runtime stays released until 恢复 or the next turn. */
   paused?: boolean;
   /** 「从此处编辑」: the history row id of the user message the next send replaces, with everything after it. */
   editing?: string;
 };
-export const emptyComposer: ComposerState = { draft: '', attachments: [], references: [], sending: false, sendUnknown: null };
+export const emptyComposer: ComposerState = { draft: '', attachments: [], references: [] };
+
+/**
+ * The request IDs whose echo this page saw: a lost answer for one of them does not queue it again. Page-wide, as the send
+ * queue is: a send outlives its view (a tab switch).
+ */
+const echoed = new Set<string>();
 
 const messageLimit = 100_000; // The workstation's prompt limit in UTF-16 units.
 const truncationNote = '\n[记忆正文已截断]';
@@ -259,7 +267,13 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const [loading, setLoading] = useState(true);
   const [paging, setPaging] = useState(false);
   const [ready, setReady] = useState(false);
-  const { draft, attachments, references, sending, sendUnknown, attaching, editing } = composer;
+  const { draft, attachments, references, attaching, editing, pending } = composer;
+  // A message on its way: the conversation's history and the session's controls hold still until the host answers.
+  const sending = pending?.phase === 'sending';
+  // What the stream's handlers read of the composer (its effect does not restart for it): the message waiting for its
+  // echo, and how many user messages the conversation shows that the history does not hold yet.
+  const pendingNow = useRef(pending);
+  const liveUsers = useRef(0);
   // 已暂停 lives in the composer state App.tsx keeps per session, so it survives the remount of a tab switch.
   const paused = Boolean(composer.paused);
   const composerUpdate = useRef(updateComposer);
@@ -298,6 +312,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     send: (text: string, images: ImageAttachment[], delivery?: DeliveryMode, editOf?: string, request?: { id: string; retry?: true }) => Promise<void>;
     /** Sends this session's queued message now if the view's connection allows; it stays queued while it cannot go. */
     flush: () => Promise<void>;
+    /** The host took the sent message `requestId`. */
+    took: (requestId: string, delivery?: DeliveryMode) => void;
     stop: () => Promise<'requested' | 'idle'>;
     resume: () => Promise<void>;
     refresh: () => Promise<boolean>;
@@ -330,6 +346,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const beforePrepend = useRef<{ height: number; top: number } | null>(null);
   useLayoutEffect(() => { notify.current = { onSettled, onActivity, onToolEnd }; }, [onSettled, onActivity, onToolEnd]);
   useLayoutEffect(() => { composerUpdate.current = updateComposer; }, [updateComposer]);
+  useLayoutEffect(() => {
+    pendingNow.current = pending;
+    liveUsers.current = live.filter(message => message.role === 'user').length;
+  });
   useLayoutEffect(() => {
     const el = thread.current;
     if (!el) return;
@@ -395,10 +415,62 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     let connectedToken: string | undefined;
     let resumeToken: string | undefined;
     let flushing = false;
+    // The sent message whose turn ended (or a status read found idle) before its echo was seen: the next history read
+    // says whether the runtime took it in; `lastNotice`, the run error the turn reported, says why not.
+    let settledFor: string | undefined;
+    let lastNotice = '';
     const outbox = sendQueue();
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed) setError(errorText(failure)); };
     const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp) => setStreaming(reply.update(next, stamp));
+
+    /** The host showed the message: it leaves the end of the conversation, and the send queue if it waited there. */
+    function shown(requestId: string) {
+      echoed.add(requestId);
+      outbox.remove(id, requestId);
+      composerUpdate.current(current => current.pending?.requestId === requestId ? { ...current, pending: undefined } : current);
+    }
+
+    /**
+     * A user message reached the view: live (no `value`; one send is in flight per session, so it is the sent message's
+     * echo) or in a history read (`value`), as a user row the conversation did not hold when it went. A message that never
+     * went (refused, or queued before any try) has none. A read after its turn ended without that echo fails it.
+     */
+    function heard(value?: History) {
+      const sent = pendingNow.current;
+      if (!sent || sent.phase === 'failed' || (sent.phase === 'waiting' && !sent.unknown)) return;
+      const requestId = sent.requestId;
+      const users = value?.messages.filter(message => message.role === 'user');
+      // A send that went again with its first request ID gets the first one's answer: its echo is the last prompt already.
+      if (!value || echoedIn(value, sent.before, liveUsers.current) || (settledFor === requestId && users?.at(-1)?.text === sent.text)) {
+        settledFor = undefined;
+        shown(requestId);
+        return;
+      }
+      if (settledFor !== requestId || sent.phase !== 'sent') return;
+      settledFor = undefined;
+      const reason = lastNotice || '运行时没有收下这条消息。';
+      // The run error says it under the message: the notice above the composer goes.
+      setError(current => current === lastNotice ? '' : current);
+      composerUpdate.current(current => current.pending?.requestId === requestId && current.pending.phase === 'sent'
+        ? { ...current, pending: { ...current.pending, phase: 'failed', error: reason } } : current);
+    }
+
+    /** The turn ended, or the session reads idle, while the sent message waits for its echo: the history says if it went. */
+    function settledBeforeEcho() {
+      const sent = pendingNow.current;
+      if (!sent || (sent.phase !== 'sent' && sent.phase !== 'sending')) return false;
+      settledFor = sent.requestId;
+      return true;
+    }
+
+    /** A message the send queue kept across a reload stands at the end of the conversation again, as it was. */
+    function adopt() {
+      const entry = outbox.get(id);
+      if (!entry || pendingNow.current) return;
+      const before = historyView.entryIds;
+      composerUpdate.current(current => current.pending ? current : { ...current, pending: fromQueued(entry, before) });
+    }
 
     async function readHistory(recovering = false) {
       const revision = ++historyRead;
@@ -410,6 +482,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         setHistory(historyView);
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
         setLive(messages => recovering ? [] : remainingMessages(value.messages, messages));
+        heard(value);
+        adopt();
         return true;
       } catch (failure) {
         if (historyRead === revision) outageOrError(failure, recovering);
@@ -567,6 +641,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         const finished = current.running && !value.running;
         report(value);
         if (value.contextUsage) setUsage(value.contextUsage);
+        // The host took the message and runs no turn: the turn ended unseen, or a resend got the first one's answer.
+        if (!value.running && !value.awaiting && pendingNow.current?.phase === 'sent' && settledFor === undefined && settledBeforeEcho()) {
+          void readHistory();
+        }
         if (finished && !recovering) {
           setBlocks({});
           void readHistory();
@@ -667,6 +745,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           if (event.message.role === 'assistant') setBlocks({});
           arrivals.current.set(event.message, ++arrival.current);
           setLive(messages => [...messages, event.message]);
+          if (event.message.role === 'user') heard();
           break;
         case 'tool': {
           const seq = ++arrival.current;
@@ -682,6 +761,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         case 'usage': setUsage(event.usage); break;
         case 'settled':
+          settledBeforeEcho();
           setQueue(emptyQueue);
           dispatchTools({ type: 'turn-end' });
           setStopPending(false);
@@ -694,6 +774,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           notify.current.onSettled?.();
           break;
         case 'notice':
+          lastNotice = event.text;
           setError(event.text);
           if (current.running) setTurnFailed(true);
           break;
@@ -701,35 +782,59 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       }
     }
 
+    /** The sent message `requestId` moves on: `change`, or gone (`undefined`). `entry`: the queue's, when the view has none. */
+    function mark(requestId: string, change: Partial<PendingSend> | undefined, entry?: QueuedMessage) {
+      const before = historyView.entryIds;
+      composerUpdate.current(current => {
+        if (current.pending?.requestId === requestId) {
+          return { ...current, pending: change && { ...current.pending, ...change } };
+        }
+        return entry && change && !current.pending ? { ...current, pending: { ...fromQueued(entry, before), ...change } } : current;
+      });
+    }
+
     /**
      * The session's queued message (send-queue.ts) goes once the view's connection is back: after a watch connected, a
      * lease read answered, or the page's links came up. It stays queued while the connection is down; a refusal leaves
-     * it in the composer with the host's reason.
+     * it at the end of the conversation with the host's reason.
      */
     async function flush() {
       const entry = outbox.get(id);
       if (!entry || closed || flushing || streamFailed || retryInFlight || unavailable) return;
+      const requestId = entry.requestId;
+      if (echoed.has(requestId)) return outbox.remove(id, requestId);
       flushing = true;
-      composerUpdate.current(current => ({ ...current, sending: true }));
+      mark(requestId, { phase: 'sending' }, entry);
       try {
-        await send(entry.text, entry.images, entry.delivery, entry.editOf, { id: entry.requestId, ...(entry.unknown && { retry: true as const }) });
-        outbox.remove(id, entry.requestId);
-        composerUpdate.current(current => ({ ...current, draft: '', attachments: [], references: [], editing: undefined, sendUnknown: null }));
+        await send(entry.text, entry.images, entry.delivery, entry.editOf, { id: requestId, ...(entry.unknown && { retry: true as const }) });
+        outbox.remove(id, requestId);
+        took(requestId, entry.delivery);
       } catch (failure) {
-        if (failure instanceof AnswerLost) {
-          if (!entry.unknown && outbox.get(id)?.requestId === entry.requestId) outbox.put({ ...entry, unknown: true });
-        } else if (!(failure instanceof HostUnavailable) && !streamFailed && !closed) {
-          outbox.remove(id, entry.requestId);
-          if (failure instanceof CommandOutcomeUnknown) composerUpdate.current(current => ({ ...current, sendUnknown: 'check', editing: undefined }));
-          else setError(errorText(failure));
+        if (echoed.has(requestId)) outbox.remove(id, requestId);
+        else if (failure instanceof AnswerLost) {
+          if (!entry.unknown && outbox.get(id)?.requestId === requestId) outbox.put({ ...entry, unknown: true });
+          mark(requestId, { phase: 'waiting', unknown: true });
+        } else if (failure instanceof HostUnavailable || streamFailed || closed) mark(requestId, { phase: 'waiting' });
+        else {
+          outbox.remove(id, requestId);
+          mark(requestId, failure instanceof CommandOutcomeUnknown ? { phase: 'unknown' } : { phase: 'failed', error: errorText(failure) });
         }
-      } finally {
-        flushing = false;
-        composerUpdate.current(current => ({ ...current, sending: false }));
-      }
+      } finally { flushing = false; }
+    }
+
+    /**
+     * The host took the message: a steer or follow-up leaves the conversation's end (the queue's list, or the echo, shows
+     * it); a prompt stays without a state until its echo. A turn that already ended without one is read back now.
+     */
+    function took(requestId: string, delivery?: DeliveryMode) {
+      if (echoed.has(requestId)) return;
+      if (delivery) return mark(requestId, undefined);
+      mark(requestId, { phase: 'sent' });
+      if (settledFor === requestId) void readHistory();
     }
 
     async function send(text: string, images: ImageAttachment[], delivery?: DeliveryMode, editOf?: string, request?: { id: string; retry?: true }) {
+      lastNotice = '';
       // A watch that cannot connect has taken the session's link down (failed()): the message waits for the connection.
       try { await watch(); } catch (failure) { throw new HostUnavailable(errorText(failure), { cause: failure }); }
       if (closed || !watcher) throw new Error('会话已切换或断开。');
@@ -769,6 +874,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     api.current = {
       send,
       flush,
+      took,
       async stop() {
         try { return await call(transport, 'stop', address); }
         finally { if (!closed) void sync(false); }
@@ -846,22 +952,17 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const runtimeModel = sessionOptions.value?.runtime.model;
   const permissions = useSessionPermissions(id, !unavailable && !session.archived, status.running);
   // Offline (the view's stream is down, or a link of the page): a message waits in the send queue until the connection
-  // is back, with the text left in the composer (send-queue.ts).
+  // is back, at the end of the conversation (send-queue.ts); a reloaded page shows it there again (adopt).
   const outbox = sendQueue();
-  const waiting = useSyncExternalStore(outbox.subscribe, () => outbox.get(id));
   const offline = useSyncExternalStore(subscribeConnection, () => connectionSnapshot().down) || retrying || Boolean(streamError);
-  const canCompose = !unavailable && !session.archived && !loading && !status.awaiting && !sending && !attaching && !stopping &&
-    !stopPending && !resuming && !sessionOptions.saving && sendUnknown !== 'check' && !waiting;
+  const canCompose = !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
+    !stopPending && !resuming && !sessionOptions.saving;
   const canSubmit = canCompose && !retrying && !streamError;
-  const canSend = (offline ? canCompose : canSubmit) && !status.running;
-  const canFork = canSubmit && !status.running && leaseKnown && !dialogs.length;
-  const canDeliver = (offline ? canCompose : canSubmit) && status.running;
+  // One message on its way per session: the next one can be written meanwhile, and goes once the host showed this one.
+  const canSend = (offline ? canCompose : canSubmit) && !status.running && !pending;
+  const canFork = canSubmit && !status.running && leaseKnown && !dialogs.length && !pending;
+  const canDeliver = (offline ? canCompose : canSubmit) && status.running && !pending;
   const hasDraft = Boolean(draft.trim() || attachments.length || references.length);
-  // A reloaded page finds its queued message: the composer shows its text again.
-  useEffect(() => {
-    const entry = sendQueue().get(id);
-    if (entry) composerUpdate.current(current => current.draft.trim() || current.attachments.length ? current : { ...current, draft: entry.text });
-  }, [id]);
   // The page's own commands (slash-commands.ts): /new and /model act here, /compact goes as the message it is — the host
   // compacts a Pi session on it (adapters/pi.ts) and Claude Code reads it itself.
   const ownCommands = paletteCommands([], { canCreate: Boolean(onNewSession) });
@@ -905,44 +1006,92 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       return;
     }
     const images: ImageAttachment[] = attachments.flatMap(item => item.kind === 'image' ? [item.image] : []);
+    const message: PendingSend = { requestId: randomUuid(), text, images, phase: offline ? 'waiting' : 'sending', before: history.entryIds,
+      restore: { draft: sent.draft, attachments: sent.attachments, references: sent.references, ...(sent.editing !== undefined && { editing: sent.editing }) },
+      ...(delivery && { delivery }), ...(sent.editing !== undefined && { editOf: sent.editing }) };
+    // The message leaves the composer at once and stands at the end of the conversation (polyforge#324).
+    updateComposer(current => ({
+      ...current,
+      draft: current.draft === sent.draft ? '' : current.draft,
+      attachments: current.attachments === sent.attachments ? [] : current.attachments,
+      references: current.references === sent.references ? [] : current.references,
+      editing: current.editing === sent.editing ? undefined : current.editing,
+      pending: message,
+    }));
+    await go(message);
+  }
+
+  /** Sends `message`, the session's pending one; offline it waits in the send queue. */
+  async function go(message: PendingSend) {
+    if (!api.current) return;
     follow.current = true;
     setError('');
     setPaused(false);
-    const message: QueuedMessage = { session: id, requestId: randomUuid(), text, images, queuedAt: Date.now(),
-      ...(delivery && { delivery }), ...(sent.editing !== undefined && { editOf: sent.editing }) };
-    if (offline) {
-      outbox.put(message);
+    const { requestId, text, images, delivery, editOf } = message;
+    const mark = (change: Partial<PendingSend>) =>
+      updateComposer(current => current.pending?.requestId === requestId ? { ...current, pending: { ...current.pending, ...change } } : current);
+    const queued: QueuedMessage = { session: id, requestId, text, images, queuedAt: Date.now(),
+      ...(delivery && { delivery }), ...(editOf !== undefined && { editOf }) };
+    if (message.phase === 'waiting') {
+      outbox.put(queued);
       // A link that only looked down: the message goes at once if the view's connection allows.
       void api.current.flush();
       return;
     }
-    updateComposer(current => ({ ...current, sending: true }));
     try {
-      await api.current.send(text, images, delivery, sent.editing, { id: message.requestId });
+      await api.current.send(text, images, delivery, editOf, { id: requestId });
       if (delivery) toast(delivery === 'steer' ? '已接收引导' : '已接收后续消息');
-      updateComposer(current => ({
-        ...current,
-        draft: current.draft === sent.draft ? '' : current.draft,
-        attachments: current.attachments === sent.attachments ? [] : current.attachments,
-        references: current.references === sent.references ? [] : current.references,
-        editing: current.editing === sent.editing ? undefined : current.editing,
-        sendUnknown: null,
-      }));
+      if (api.current) api.current.took(requestId, delivery);
+      // The view went meanwhile (a tab switch): the next one's history read or live echo takes the message from there.
+      else if (!echoed.has(requestId)) {
+        updateComposer(current => current.pending?.requestId !== requestId ? current
+          : { ...current, pending: delivery ? undefined : { ...current.pending, phase: 'sent' } });
+      }
     } catch (failure) {
+      // Its echo came before the answer was lost: it went.
+      if (echoed.has(requestId)) return;
       // The connection went while it was sent: it waits for the connection, and goes again with the same request ID
       // (the host runs it once) when its answer was lost on the way back.
-      if (failure instanceof AnswerLost || failure instanceof HostUnavailable) outbox.put({ ...message, ...(failure instanceof AnswerLost && { unknown: true as const }) });
-      // An edit's outcome is read back from the history: the staged edit ends either way.
-      else if (failure instanceof CommandOutcomeUnknown) updateComposer(current => ({ ...current, sendUnknown: 'check', editing: undefined }));
-      else setError(errorText(failure));
-    } finally { updateComposer(current => ({ ...current, sending: false })); }
+      if (failure instanceof AnswerLost || failure instanceof HostUnavailable) {
+        const unknown = failure instanceof AnswerLost;
+        outbox.put({ ...queued, ...(unknown && { unknown: true as const }) });
+        mark({ phase: 'waiting', ...(unknown && { unknown: true as const }) });
+      // Whether it ran is read back from the history (刷新核对).
+      } else if (failure instanceof CommandOutcomeUnknown) mark({ phase: 'unknown' });
+      else mark({ phase: 'failed', error: errorText(failure) });
+    }
   }
 
-  /** 「取消发送」: the queued message stays in the composer; one that may have gone already is checked against the history. */
-  function cancelQueued() {
-    if (!waiting) return;
-    outbox.remove(id, waiting.requestId);
-    if (waiting.unknown) updateComposer(current => ({ ...current, sendUnknown: 'check', editing: undefined }));
+  /**
+   * 「重试」: the message goes again as a new request (the host may have answered the first one), as the session now takes
+   * it: a steer while a turn runs (a follow-up stays one), a prompt when idle.
+   */
+  function retry() {
+    if (!pending || (pending.phase !== 'failed' && pending.phase !== 'unknown')) return;
+    const delivery = status.running ? pending.delivery ?? 'steer' : undefined;
+    const editOf = delivery ? undefined : pending.editOf;
+    const message: PendingSend = { ...pending, requestId: randomUuid(), phase: offline ? 'waiting' : 'sending', error: undefined, before: history.entryIds,
+      delivery, editOf };
+    updateComposer(current => current.pending?.requestId === pending.requestId ? { ...current, pending: message } : current);
+    void go(message);
+  }
+  const canRetry = Boolean(pending) && (offline ? canCompose : canSubmit) && (status.running || !noModels);
+
+  /**
+   * 「改后重发」 and 「取消发送」: the message goes back into the composer (pending-send.ts restoreDraft). A queued one leaves
+   * the queue; one whose answer was lost may have gone, so the history is read first.
+   */
+  function restore() {
+    if (!pending) return;
+    outbox.remove(id, pending.requestId);
+    if (pending.phase === 'waiting' && pending.unknown) {
+      updateComposer(current => current.pending?.requestId === pending.requestId
+        ? { ...current, pending: { ...current.pending, phase: 'unknown', unknown: undefined } } : current);
+      return;
+    }
+    updateComposer(current => current.pending?.requestId === pending.requestId ? { ...restoreDraft(current, pending), pending: undefined } : current);
+    setError('');
+    input.current?.focus({ preventScroll: true });
   }
 
   /** 「从此处编辑」: the message's text goes into the composer; sending it continues the session from before the message. */
@@ -960,12 +1109,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
   async function addAttachments(files: File[]) {
     if (session.archived || !files.length) return;
-    if (waiting) {
-      setError('有消息待发送，发送或取消后再添加附件。');
-      return;
-    }
-    if (adding.current || attaching || sending) {
-      setError(sending ? '正在发送，文件未加入，请稍后再添加。' : '正在添加附件，文件未加入，请稍后再添加。');
+    if (adding.current || attaching) {
+      setError('正在添加附件，文件未加入，请稍后再添加。');
       return;
     }
     try { checkAttachmentLimits(attachments, files); }
@@ -1018,7 +1163,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
   async function refresh() {
     if (await api.current?.refresh()) {
-      updateComposer(current => current.sendUnknown === 'check' ? { ...current, sendUnknown: 'review' } : current);
+      // The read found no echo of a message whose outcome was unknown (it would have left): it did not go.
+      updateComposer(current => current.pending?.phase === 'unknown'
+        ? { ...current, pending: { ...current.pending, phase: 'failed', error: '历史里没有这条消息，确认后可重试。' } } : current);
       void sessionOptions.refresh();
     }
   }
@@ -1067,8 +1214,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
   const streamed = streaming;
   const messages = [...history.messages, ...live];
+  const pendingText = pending?.text;
+  const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
   const harness = session.harness === 'pi' ? 'pi' : harnessLabel(session.harness);
-  const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : sending ? '正在发送…' : paused ? '已暂停' : '空闲';
+  const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : paused ? '已暂停' : '空闲';
   const needsConfirmation = status.awaiting && dialogs.some(({ dialog }) => dialog.method === 'confirm');
   // A turn at work with nothing to show yet: no reply streaming and no call of its own running.
   const working = status.running && !status.awaiting && !streamed &&
@@ -1092,8 +1241,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   // A tailnet host by its first label; the full name and the working directory in the title (owner 2026-12-03).
   const place = sessionPlace(location, session.cwd, harness);
   // Before the first message the Harness can still change: the conversation then starts in a session of the other one.
-  const unstarted = !loading && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !sending &&
-    !sendUnknown && !waiting;
+  const unstarted = !loading && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !pending;
   // While the chip moves this tab to another Harness, a send would start the session being left (and deleted).
   const switching = unstarted && Boolean(harnessChoice?.busy);
   const actions = <div className="session-send-group">
@@ -1109,10 +1257,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       {needsConfirmation && !session.archived
         ? <button type="button" className="primary session-command session-send" aria-label="发送" disabled><SessionIcon name="send" /></button>
         : showStop ? stopButton
-        : !session.archived && (sendUnknown === 'review'
-          ? <button type="submit" className="primary" disabled={!canSend || !hasDraft || noModels}>再次发送</button>
-          : <button type="submit" className="primary session-command session-send" aria-label="发送" title={keyed('发送', sendShortcut)}
-            aria-keyshortcuts={sendKeys} disabled={!canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>)}
+        : !session.archived && <button type="submit" className="primary session-command session-send" aria-label="发送"
+          title={pending ? '上一条消息送达后可发送' : keyed('发送', sendShortcut)}
+          aria-keyshortcuts={sendKeys} disabled={!canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>}
       {!session.archived && !showStop && !needsConfirmation && (paused || resumeFailed) && <button type="button"
         className="session-plain session-resume" title="重新连接运行时并回到空闲"
         disabled={loading || retrying || resuming || sending || status.awaiting || sessionOptions.saving}
@@ -1123,11 +1270,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const actionsLocked = !canFork || forkPhase === 'submitting';
   const composerOpen = !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
-  const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived && !waiting,
+  const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
     canCreate: Boolean(onNewSession), phone, run: runCommand });
   // The box holds only the textarea and 发送/停止 (with 引导 / 后续消息 while a turn runs); 添加附件, the pickers and the
   // context use sit in the row under it, the place and the state above it.
-  const textarea = <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} readOnly={Boolean(waiting)} onChange={event => {
+  const textarea = <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} onChange={event => {
     const text = event.target.value;
     updateComposer(current => ({ ...current, draft: text }));
     menus.onInput(event.target);
@@ -1145,7 +1292,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     const followUp = event.altKey && !modifier;
     if (followUp ? !status.running || !followUps : event.altKey || modifier !== (sendKey === 'modifier')) return;
     event.preventDefault();
-    if (event.repeat || sendUnknown === 'review') return;
+    if (event.repeat) return;
     void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
   }} placeholder={status.running && !status.awaiting
     // Short enough for one line beside 引导, 后续消息 and 停止 on a 360 px phone (owner 2026-12-03).
@@ -1177,9 +1324,24 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
       targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
       final={final} actions={messageActions}
-      edit={user ? editing === entryId ? 'editing' : actionsLocked || sending ? 'locked' : 'ready' : undefined}
+      edit={user ? editing === entryId ? 'editing' : actionsLocked || pending ? 'locked' : 'ready' : undefined}
       fork={user && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : actionsLocked || fork ? 'locked' : 'ready'
         : undefined} />;
+  }
+
+  /** The sent message's state under it, with what can be done about it (pending-send.ts). */
+  function pendingLine(sent: PendingSend) {
+    const line = pendingStatus(sent);
+    if (!line) return undefined;
+    const settled = sent.phase === 'failed' || sent.phase === 'unknown';
+    return <div className="session-message-status" role={line.alert ? 'alert' : 'status'} data-phase={sent.phase}>
+      <span>{line.text}</span>
+      {/* An unknown outcome is read back first: a retry could run it twice. */}
+      {sent.phase === 'unknown' && <button type="button" className="session-link" disabled={!canRefresh} onClick={refreshHistory}>刷新核对</button>}
+      {sent.phase === 'failed' && <button type="button" className="session-link" disabled={!canRetry} onClick={retry}>重试</button>}
+      {settled && <button type="button" className="session-link" onClick={restore}>改后重发</button>}
+      {sent.phase === 'waiting' && <button type="button" className="session-link" onClick={restore}>取消发送</button>}
+    </div>;
   }
 
   /**
@@ -1264,6 +1426,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
               : undefined}
             runtimeModel={runtimeModel} working={working}
             running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key} />
+          {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} sessionId={id} onError={setError}
+            pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
           </HistoryImageSession.Provider>
           </FileLinkProvider>
           </WorktreeActionsContext.Provider>
@@ -1307,11 +1471,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           {onForgetFork && <button type="button" className="session-link" onClick={onForgetFork}>已核对</button>}</div>}
         {editing && !session.archived && <div className="session-notice session-notice-action" role="status">从此处编辑：发送后替换这条消息及之后的对话。
           <button type="button" className="session-link" disabled={sending} onClick={cancelEdit}>取消编辑</button></div>}
-        {waiting && <div className="session-notice session-notice-action" role="status">
-          {waiting.unknown ? '网络中断，发送结果未知；恢复后自动重发，不会重复。' : '网络已断开，恢复后自动发送。'}
-          <button type="button" className="session-link" disabled={sending} onClick={cancelQueued}>取消发送</button></div>}
-        {sendUnknown === 'check' && <p className="session-notice" role="alert">发送结果未知，草稿已保留，下拉刷新历史核对。</p>}
-        {sendUnknown === 'review' && <p className="session-notice" role="status">请先核对历史，确认上一条未送达再重发。</p>}
         {stopPending && status.running && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
         {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
         {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
@@ -1349,7 +1508,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         }}>
         {session.archived ? <div className="session-composer-box"><div className="session-input-row">{actions}</div></div> : <>
           {menus.menu}
-          <SessionAttachments value={attachments} disabled={sending || attaching} busy={attaching}
+          <SessionAttachments value={attachments} disabled={attaching} busy={attaching}
             onAdd={files => void addAttachments(files)}
             onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}
             field={textarea} actions={actions} tools={<>
@@ -1362,7 +1521,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
             </>}>
             {references.length > 0 && <ul className="session-references" aria-label="已附上的记忆">
               {references.map(item => <li key={item.id} title={item.truncated ? '正文超过 100,000 字符，只附上开头部分。' : undefined}>
-                <button type="button" aria-label={`移除记忆引用 ${item.title}`} title="移除记忆引用" disabled={sending}
+                <button type="button" aria-label={`移除记忆引用 ${item.title}`} title="移除记忆引用"
                   onClick={() => removeReference(item.id)}><SessionIcon name="close" /></button>
                 <span>已附上记忆 · {item.title}{item.truncated && '（正文已截断）'}</span>
               </li>)}

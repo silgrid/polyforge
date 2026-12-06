@@ -793,7 +793,7 @@ export function createFixture({ tls, assets } = {}) {
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
   let remote; // 设置 → 常规 → 对外访问 (createRemote)
   let migrations; // 数据迁移 (createMigrations)
-  let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer;
+  let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails;
   let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it) or
@@ -879,6 +879,9 @@ export function createFixture({ tls, assets } = {}) {
     clientState = structuredClone(options.clientState ?? {});
     losePrompt = options.losePrompt ?? false;
     loseAnswer = options.loseAnswer ?? false;
+    // The next prompt's runtime fails to start (host.ts dispatch): the host takes the prompt and runs the turn, echoes
+    // nothing, and ends it with the run error at /__fixture/start-failed.
+    startFails = options.startFails ?? false;
     jobMode = options.jobMode;
     job = jobMode && {
       wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'needs_input',
@@ -1224,6 +1227,13 @@ export function createFixture({ tls, assets } = {}) {
         emit(row.id, { type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: 0, content: text } });
         emit(row.id, { type: 'message_end', message: reply });
         end(row);
+        return json(response, { ok: true });
+      }
+      if (pathname === '/__fixture/start-failed' && method === 'POST') {
+        const row = rows.get(input?.id);
+        if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
+        emit(row.id, { type: 'prompt_error', errorMessage: input.error ?? 'Runtime could not start.' });
+        end(row, true);
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/dialog' && method === 'POST') {
@@ -1702,6 +1712,11 @@ export function createFixture({ tls, assets } = {}) {
             return json(response, { error: 'Pi is compacting the context; send once it ends.', accepted: false, reason: 'pi-compacting' }, 409);
           }
           if (!input.streamingBehavior) row.compacting = row.harness !== 'claude' && /^\/compact(?:\s|$)/.test(input.message.trim());
+          if (startFails && !input.streamingBehavior) {
+            startFails = false;
+            row.running = true;
+            return json(response, { success: true, data: null });
+          }
           // The host keeps a prompt's images with the history; its message names them (history-images.ts).
           const images = Array.isArray(input.images) ? input.images.map(item => keepImage(id, item)) : [];
           const turn = images.length ? { role: 'user', content: [...(input.message ? [{ type: 'text', text: input.message }] : []), ...images] }

@@ -4109,3 +4109,29 @@ hosts from 0.3.0-dev.26 on.
 Going back to the dev.31 app means uninstalling first (a lower versionCode),
 which removes the paired hosts; hosts, AIHub data and the station protocol
 are unchanged.
+
+## v0.3.0, a sent message shows at once with its state under it (polyforge#324, beta.1)
+
+In a session, 发送 now empties the composer at once and puts the message at
+the end of the conversation with 「正在发送…」 under it; the state goes once
+the host takes the message, and the Harness's echo takes the message's place
+(it never shows twice). Before, the text stayed in the composer, the
+session's state read 「正在发送…」 until the host answered (on a phone, several
+round trips), and the message appeared only when the Harness echoed it.
+
+- The next message can be written, and files added, while one is on its
+  way; it goes once the first one shows.
+- A refused message stays where it is with 「未送达：<reason>」, 「重试」 and
+  「改后重发」 (back into the composer with its attachments, memory reference
+  and 「从此处编辑」). A message the host took whose turn ended without the
+  Harness taking it in (its runtime failed to start) is shown the same way;
+  before, its text was lost.
+- An answer the page could not read shows 「发送结果未知」 under the message
+  with 「刷新核对」: found in the history it goes, otherwise it can be sent
+  again. This replaces the composer's 「再次发送」.
+- A message waiting for the network (the page's send queue) stands at the
+  end of the conversation too, also after a reload; 「取消发送」 puts it back
+  into the composer, which stays writable meanwhile.
+
+Only the page changed; the host, its routes and the send queue's stored
+shape are as before, so a page of dev.31 reads a queued message as it did.
