@@ -4876,6 +4876,7 @@ To recover a job released while its access was only removed for a while:
 once access is back, `pf ops end-session <id> --reason …`, then `pf submit
 <id>` (published progress is on the AIHub's chain; unpushed commits stay in
 the quarantined capsule).
+
 ## v0.3.0, a session's reply streams evenly and names what it writes while it shows no text (polyforge#327, beta.1)
 
 While a turn runs, its at-work line under the reply now says what the model
@@ -5139,6 +5140,42 @@ place for rc.2's background mode, where closing will only close the window
 
 Nothing to do on a host or an AIHub. Rolling back to dev.31 brings back its
 close behaviour; nothing on disk or on the wire changed.
+
+## v0.3.0, a session woken many times by background work shows only its current round (polyforge#328, beta.1)
+
+A turn the agent is woken in many times — background work that ends
+wakes it, a lane reporting back, say — no longer fills the page. Under
+the user message, each wake (and each compaction of the context) starts
+a round of the turn. While the turn runs, only the round since the last
+wake is open; the rounds before fold under one line
+「已唤醒 N 次 · M 条消息 · K 次工具调用」, each still showing its last reply,
+which is often written to you. Ended, the turn folds as one, those
+replies shown before its answer. Before, every round of a running turn
+was open, often hundreds of rows. A turn with no wake reads as before.
+
+- A page left open for hours no longer piles the calls of earlier turns
+  under the last one: its fold counted them (「402 次工具调用」 under a
+  turn of ten); nor, once a long turn ends, the turn's own first calls
+  the page no longer holds; it now counts what a refreshed page counts.
+- A turn that ended without an answer (stopped, or on a call) reads as
+  it did while it ran, folded, also after a refresh; before, a refresh
+  opened every row of it.
+- A Claude session no longer shows a sub-agent's own background command
+  as its background task, nor notes its end; an agent that stopped to
+  wait for its own background work still shows running, and its end is
+  noted once, when it finishes. Before, each such wait read as the
+  agent's end. Claude still wakes the session for the wait: that round
+  starts a round of its own on the page, with no line of its own.
+- A compaction of the context leaves a line 「上下文已压缩」 in the
+  conversation, Claude's and Pi's alike.
+- A page that opens a session while the model thinks or writes a call's
+  arguments names it at once (「思考中」, 「正在写 X 参数」).
+- A pane divider removed while dragged (the window narrowed to one pane)
+  no longer leaves its resize cursor over the panes.
+
+Rolling back to dev.31 keeps every session: the compaction line and
+the mark where a round starts with nothing to note are history rows
+dev.31's page leaves out, and nothing else stored changed.
 
 
 ## v0.3.0, the phone keeps the main things and shows content in the first screen (polyforge#318, beta.1)

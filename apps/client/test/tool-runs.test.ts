@@ -1,0 +1,51 @@
+// carries: apps/client/src/renderer/tool-runs.ts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { emptyToolRuns, reduceToolRuns } from '../src/renderer/tool-runs.ts';
+import type { ToolRuns } from '../src/renderer/tool-runs.ts';
+
+// A history read keeps the live calls it holds, and the ones still running; a call it no longer holds lies before its
+// tail (the page reads the last 50 rows), and a refreshed page would not show it (#328 「402 次工具调用」).
+
+const call = (state: ToolRuns, key: string, phase: 'start' | 'end') => {
+  const identity = { type: 'tool' as const, toolCallId: `call-${key}`, toolName: 'Bash', toolKey: key };
+  return reduceToolRuns(state, phase === 'start' ? { ...identity, phase } : { ...identity, phase, output: 'ok', isError: false });
+};
+const keys = (state: ToolRuns) => ({ previous: state.previous.map(run => run.key), current: [...state.current.values()].map(run => run.key) });
+const read = (state: ToolRuns, held: string[]) => reduceToolRuns(state, { type: 'history', keys: new Set(held) });
+
+test('a read drops the calls of earlier turns it does not hold, unless running', () => {
+  let state = reduceToolRuns(emptyToolRuns, { type: 'turn-start' });
+  state = call(call(state, 'a', 'start'), 'a', 'end');
+  state = call(state, 'b', 'start');
+  state = call(call(state, 'c', 'start'), 'c', 'end');
+  state = reduceToolRuns(state, { type: 'turn-start' });
+  assert.deepEqual(keys(read(state, ['c'])), { previous: ['c'], current: [] });
+  // b was running when the turn ended: unknown now, it goes too.
+  assert.deepEqual(keys(state), { previous: ['a', 'b', 'c'], current: [] });
+});
+
+test('after its turn ends, a read drops that turn\'s calls it does not hold too; while the turn runs it keeps them', () => {
+  let state = reduceToolRuns(emptyToolRuns, { type: 'turn-start' });
+  state = call(call(state, 'early', 'start'), 'early', 'end');
+  state = call(call(state, 'late', 'start'), 'late', 'end');
+  state = call(state, 'bg', 'start');
+  // Running: the read at the turn's start does not hold its calls yet.
+  assert.deepEqual(keys(read(state, [])), { previous: [], current: ['early', 'late', 'bg'] });
+  state = reduceToolRuns(state, { type: 'turn-end' });
+  // Ended: the read's tail starts after `early`; `bg` is unknown now, and not in the read either.
+  assert.deepEqual(keys(read(state, ['late'])), { previous: [], current: ['late'] });
+  // A read that changes nothing keeps the state itself.
+  const held = read(state, ['early', 'late', 'bg']);
+  assert.equal(held, state);
+});
+
+test('a sub-agent still running after its turn stays, to report its end', () => {
+  let state = reduceToolRuns(emptyToolRuns, { type: 'turn-start' });
+  state = call(state, 'agent', 'start');
+  state = reduceToolRuns(state, { type: 'tool', toolCallId: 'call-agent', toolName: 'Bash', toolKey: 'agent', phase: 'agent',
+    agent: { status: 'running', toolCount: 0, tools: [] } });
+  state = call(state, 'agent', 'end');
+  state = reduceToolRuns(state, { type: 'turn-end' });
+  assert.deepEqual(keys(read(state, [])), { previous: [], current: ['agent'] });
+});

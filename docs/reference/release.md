@@ -685,7 +685,13 @@ The root `package.json` scripts run the workspaces' own scripts and the
 station-side suites (`tools/test-station.sh`, the same commands as the
 release kit's verify step; `tools/test-station.sh launcher channel` runs
 only the suites named, and its summary gives each suite's exit code and
-seconds). `tools/netns-run.sh` needs root; `PF_NETNS=0`
+seconds). On 8 CPUs or more it runs launcher (its test files three at a
+time) beside the other suites; each suite's output goes to a log as it
+runs and is printed whole when that suite ends, and an interrupt or a
+timeout prints what the unfinished suites said so far and ends every
+process they started. `TEST_STATION_SERIAL=1`, or fewer than 8 CPUs, runs
+them one after another with live output (launcher one file at a time).
+`tools/netns-run.sh` needs root; `PF_NETNS=0`
 runs without the namespace, where the channel and site suites refuse to
 run beside a default route. `npm run build:pf` bundles the TypeScript
 `pf` CLI (`packages/pf-cli`) into one JavaScript file,
