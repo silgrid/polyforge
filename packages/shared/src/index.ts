@@ -8,6 +8,7 @@ export * from './envelope.ts';
 export * from './harness-options.ts';
 export * from './migration.ts';
 export * from './projects.ts';
+export * from './resources.ts';
 export * from './session-tools.ts';
 export * from './versions.ts';
 export * from './workspaces.ts';
