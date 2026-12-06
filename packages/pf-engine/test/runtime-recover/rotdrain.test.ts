@@ -3,8 +3,9 @@
 // reissued), every held record is verified once on its own actor. Only the typed missing-work-item answer (CORE-404)
 // releases a record — killed, capsule quarantined, record dropped, one work_item_gone event, nothing sent to the AIHub,
 // nothing retried; a match, an outage, another refusal or another holder change nothing. The station's mark of a
-// rotation still being checked (cfg.rotationReverify) makes the start's reconciliation release a CORE-404 the same way;
-// without the mark a CORE-404 at restart keeps the W72 park (the ordinary semantics are pinned here too).
+// rotation still being checked (cfg.rotationReverify) makes the start's reconciliation release a CORE-404 the same way.
+// Since polyforge#305 B2 an ordinary start releases a CORE-404 too (workitem-gone.test.ts); the mark only keeps the
+// rotation's wording in the release's detail.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -139,27 +140,6 @@ test('TestPF286RotDrainRestartReleasesGoneUnderTheMark: a start whose Cell still
     assert.deepEqual(await persisted(rig), []);
     // the check the station then runs finds nothing left (the barrier clears the mark)
     assert.equal(await rig.r.lc.reverifyHeld(new AbortController().signal), 0);
-  } finally {
-    await rig.cleanup();
-  }
-});
-
-test('TestPF286RotDrainRestartWithoutTheMarkStillParks: an ordinary start meeting CORE-404 keeps the W72 park (session_verify_outage; end_pending, never retried)', T, async () => {
-  const rig = await newTestRuntime();
-  try {
-    await seedRecords(rig, restartCases);
-    await restart(rig.r, new AbortController().signal);
-    await settleOps(rig.r, 20_000);
-    await sleep(300);
-    for (const [wi] of restartCases) {
-      assert.notEqual(jobOf(rig.r, wi), null, `${wi} was released without the mark`);
-      assert.equal(rig.events.filter((e) => e.wi === wi && e.kind === EventWorkItemGone).length, 0);
-      assert.equal(rig.events.filter((e) => e.wi === wi && e.kind === EventSessionVerifyOutage).length, 1, `${wi}: the refused verify is named once`);
-    }
-    assert.equal(jobOf(rig.r, 'wi_r_endpending')?.state, StateEndPending);
-    assert.equal(jobOf(rig.r, 'wi_r_sealing')?.state, StateSealing);
-    assert.equal(jobOf(rig.r, 'wi_r_running')?.state, StateEndPending, 'the ordinary blocked close rests end_pending');
-    assert.deepEqual(rig.scene.quarantined, []);
   } finally {
     await rig.cleanup();
   }
