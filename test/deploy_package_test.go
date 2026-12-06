@@ -537,8 +537,8 @@ func TestDeployPackageRefusesUnsealedSQL(t *testing.T) {
 		name, want string
 		bend       func(d *pkgWorld)
 	}{
-		{"no sql dir", "has no sql/", func(d *pkgWorld) { _ = os.RemoveAll(filepath.Join(d.pkg, "sql")) }},
-		{"no SHA256SUMS", "sql/SHA256SUMS", func(d *pkgWorld) { _ = os.Remove(filepath.Join(d.pkg, "sql", "SHA256SUMS")) }},
+		{"no sql dir", "has no sql/ (the target's deploy/sql)", func(d *pkgWorld) { _ = os.RemoveAll(filepath.Join(d.pkg, "sql")) }},
+		{"no SHA256SUMS", "has no sql/SHA256SUMS", func(d *pkgWorld) { _ = os.Remove(filepath.Join(d.pkg, "sql", "SHA256SUMS")) }},
 		{"edited file", "does not match its SHA256SUMS", func(d *pkgWorld) {
 			wf(d.t, filepath.Join(d.pkg, "sql", "v0.3.0", "upgrade.sql"), "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", 0o644)
 		}},
