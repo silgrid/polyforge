@@ -50,7 +50,7 @@ workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           
 | `MISE_STATE_DIR` | `$HOME/.local/state/mise` | trust 记录、历史 |
 | `MISE_DISABLE_UPDATE_WARNING` | `1` | 用户没法自己升级 mise，「有新版本」提示没有意义 |
 
-四个目录变量写的是字面路径（`HOME` 固定为 `/var/lib/polyforge/station/home`，自检核对）。镜像 PATH **不**含 mise shims：启动器、station、pf 不进 shims（方案 §7.1），shims 由 station 只拼进用户终端、会话 agent 的 PATH，以及交给执行引擎的环境：未设 `[daemon] command_path` 时，工作流步骤和 station 为步骤跑的 git/gh 也走这份 PATH，步骤还继承四个 `MISE_*_DIR` 和 `MISE_TRUSTED_CONFIG_PATHS`。
+四个目录变量写的是字面路径（`HOME` 固定为 `/var/lib/polyforge/station/home`，自检核对）。主机长期运行时 `HOME` 被启动参数改成 `/root`，那里绑定的正是这个目录（polyforge#321，见[主机用户](../../README.md#主机用户)），所以这些字面路径照样指向 `~` 下：镜像不用改。镜像 PATH **不**含 mise shims：启动器、station、pf 不进 shims（方案 §7.1），shims 由 station 只拼进用户终端、会话 agent 的 PATH，以及交给执行引擎的环境：未设 `[daemon] command_path` 时，工作流步骤和 station 为步骤跑的 git/gh 也走这份 PATH，步骤还继承四个 `MISE_*_DIR` 和 `MISE_TRUSTED_CONFIG_PATHS`。
 
 不再有的变量：`NODE_VERSION`、`YARN_VERSION`（node 官方镜像的）。不再有的文件：`/usr/local/bin/{corepack,yarn,yarnpkg,nodejs,docker-entrypoint.sh}`、`/opt/yarn-*`。
 

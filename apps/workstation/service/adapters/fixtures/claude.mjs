@@ -96,7 +96,8 @@ assert.equal(mode === '--resume', existed);
 const history = existed ? readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
 const log = entry => appendFileSync(process.env.PF_STATION_CLAUDE_FIXTURE_LOG, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
 log({ kind: 'launch', args, cwd: process.cwd(), resumedHistory: history, execPath: process.execPath, path: process.env.PATH,
-  miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS, compileCache: process.env.NODE_COMPILE_CACHE });
+  miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS, compileCache: process.env.NODE_COMPILE_CACHE,
+  session: process.env.PF_STATION_SESSION ?? null });
 
 const emit = event => process.stdout.write(`${JSON.stringify({ session_id: id, ...event })}\r\n`);
 const stream = event => emit({ type: 'stream_event', event, parent_tool_use_id: null });
@@ -455,6 +456,28 @@ async function released(name) {
   }
 }
 
+// `tool input stream`: a thinking block for 300 ms, then a Write call whose arguments arrive as Claude streams a long tool
+// input — 32 input_json_delta frames over about 1.6 s — before its whole assistant frame; the call runs and the turn ends.
+async function toolInputStream() {
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  stream({ type: 'message_start', message: { model: activeModel } });
+  stream({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } });
+  await pause(300);
+  stream({ type: 'content_block_stop', index: 0 });
+  const input = { file_path: 'big.md', content: 'x'.repeat(3000) };
+  const write = { type: 'tool_use', id: 'toolu_stream', name: 'Write', input };
+  stream({ type: 'content_block_start', index: 1, content_block: { ...write, input: {} } });
+  const json = JSON.stringify(input);
+  for (let at = 0; at < json.length; at += 100) {
+    stream({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: json.slice(at, at + 100) } });
+    await pause(50);
+  }
+  emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [write] } });
+  stream({ type: 'content_block_stop', index: 1 });
+  emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: write.id, content: 'written' }] }, parent_tool_use_id: null });
+  emit({ type: 'result', subtype: 'success' });
+}
+
 // `stream held`: a reply (a thinking block, then its text at index 1) stops mid-stream until `.fixture-release` appears;
 // it ends, a Read call follows, and the turn holds again until `.fixture-release-2`. A test joins the session at each point.
 async function streamHeld() {
@@ -636,6 +659,10 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     if (prompt === 'background shell') {
       backgroundShell();
+      continue;
+    }
+    if (prompt === 'tool input stream') {
+      void toolInputStream();
       continue;
     }
     if (prompt === 'stream held') {

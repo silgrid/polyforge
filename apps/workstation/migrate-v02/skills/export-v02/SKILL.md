@@ -51,14 +51,14 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    - 其他排除：`excluded.counts`，例如符号链接 `symlink`、工单步骤的转录 `step-transcripts`、特殊会话 `session-kind`、裸机上其他目录的会话 `other-workspace`（只计数，不列路径；裸机上 cwd 正好是 capsule 根目录的 Claude 会话算 `step-transcripts`）。
    - 能重建、不进包的：`rebuildable`（文件数 `files`、字节 `bytes`，`reasons` 按原因分：`dependencies` 依赖、`build-output` 构建产物、`cache` 缓存、`archive` 镜像和归档、`test-temp` 测试临时目录、`log` 日志（`logs/` 目录里只有报告类文档 md、html、图片、pdf、drawio 会带，其余原始输出都不带，只带文档时也一样）、`repository` scratch 里的仓库（它的未推送提交随「仓库」一类走）、`rebuild-dir` 仓库声明的可重建目录）。到新主机按仓库的环境声明重建。
    - 要在新主机重新登录的凭据：`credentials`，每项 `name` 和 `purpose`；`source` 为 `declared` 的是仓库的环境声明要求的，`found` 的是这台机器上找到的凭据文件（只报名字，内容不进包）。
-   - 环境快照：`environment`（系统软件包数 `packages`、镜像数 `images`、mise 管的工具数 `mise`、装了的 Harness）。这份快照总会进包，导入后用来和新主机对照；某项为 null 表示这台机器上没有那个工具。
+   - 环境快照：`environment`（工具链数 `tools`、系统软件包数 `systemPackages`、镜像数 `images`、装了的 Harness `harnesses`）。这份快照总会进包，导入后新主机的「重建环境」页在各项旁边显示旧主机的版本；`unavailable` 列出这台机器上没有应答的命令（没装 docker、dpkg 等），那几类就是空的。
 3. **逐类问**：对 `categories[]` 里 `available:true` 的每一类，报数量 `count` 和大小 `bytes`，问「要不要导出」，一次问一类。`bytes` 为 null 的几类读自同一个 AIHub，总量约为 `estimate.dbBytes`。
 
    | name | 怎么说 |
    |---|---|
    | `sessions` | 会话（聊天记录），导入后在会话列表里能续聊 |
    | `files` | 工作空间文件（不含 `capsules/`、`scratch/`、`.repo/`） |
-   | `repos` | git 仓库：只带远端没有的提交（含打在这些提交上的 tag）、本地改动、未跟踪文件；远端已有的只记地址、分支和提交号，导入时从远端克隆到同一提交。`capsules/`、`scratch/` 下的仓库只带未推送的提交（`repos[].into` 是导入时放进的那个 `.repo/<名>`）；同一个仓库的多个 worktree 只带一份，worktree 的 `repos[].of` 是带它提交的那个仓库。`repos[].stashes` 是 stash 条数：stash 不随包，有的要告诉用户先处理（提交或丢弃）。「是否已推送」按旧环境本地记下的远端分支判断，导出不联网：远端分支可能过期，提醒用户导出前先在各仓库 `git fetch` 一次 |
+   | `repos` | git 仓库：只带远端没有的提交（含打在这些提交上的 tag）、本地改动、未跟踪文件；远端已有的只记地址、分支和提交号，导入时从远端克隆到同一提交。`capsules/`、`scratch/` 下的仓库只带未推送的提交（`repos[].into` 是导入时放进的那个 `.repo/<名>`）；同一个仓库的多个 worktree 只带一份，worktree 的 `repos[].of` 是带它提交的那个仓库。`repos[].stashes` 是 stash 条数：stash 不随包，有的要告诉用户先处理（提交或丢弃）。`repos[].offBranchTags` 的 `count` 大于 0 时单列一行：「N 个 tag 指向不在任何分支上的提交，无法离线判断是否已推送，已随包带上（约 X MB）」（X 由 `bytes` 换算）。「是否已推送」按旧环境本地记下的远端分支判断，导出不联网：远端分支可能过期，提醒用户导出前先在各仓库 `git fetch` 一次 |
    | `work-items` | 工单，连同评论、依赖和历史（已关闭的工单只作参考） |
    | `memories` | 记忆 |
    | `messages` | 团队消息 |
@@ -103,6 +103,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
 
 6. **汇报并交给用户**：
    - 说明选了哪些类别、包的路径 `package`、大小 `bytes`、`sha256`、计数 `counts` 和 `records`、排除摘要 `excluded` 和能重建、没带的 `rebuildable`。
+   - 回答里的 `offBranchTags` 每项照第 2 步那句单列一行（仓库 `path`、条数 `count`、大小 `bytes`）。
    - 把第 2 步的凭据名单再说一遍：凭据不进包，到新主机要重新登录或另行搬运。
    - 告诉用户包和旁边的 `.sha256` 文件都在 `package` 那个目录里，并把 `package` 的**完整路径**给用户（新主机的「数据迁移」会列出找到的数据包；列不出时，用户输入这个路径）。包留在原处，不用下载、不用拷走：
      - v0.2：包在**本会话工作目录**下的 `pf-v02-export/<时间>-<8位>/` 里。不要加 `--out` 把包放到别处（「数据迁移」在容器的 `/workspace`、`/root`、`/home` 下，机器本身则在登录用户的家目录和这三处下，往下找十层，跳过 `node_modules`、`.git`、`.cache`）。

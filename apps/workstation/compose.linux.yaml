@@ -1,12 +1,12 @@
 # Linux host: the host image (linux/amd64) that image.json pins, run by image ID (a loaded image has no repo
 # digest). install-workstation.sh copies this file next to its override
 # (published ports, the two host directories bound to /var/lib/polyforge/station
-# and /workspace, PF_STATION_WORKSPACE_HOST, PF_STATION_STATE_HOST and the
+# and /workspace, station/home bound to /root as well with HOME=/root,
+# PF_STATION_WORKSPACE_HOST, PF_STATION_STATE_HOST and the
 # built-in AIHub's administrator (PF_STATION_OWNER_LOGIN, PF_STATION_OWNER_NAME),
 # PF_STATION_MACHINE_NAME (对外访问's default tailnet name polyforge-<name>),
-# PF_STATION_USER: the user who runs the installer, whom the image's
-# entrypoint becomes, with IS_SANDBOX for root, the proxy variables of the installer's shell, and for HTTPS the
-# Caddy image's ID)
+# PF_STATION_USER 0:0 (the host runs as root) with IS_SANDBOX, the proxy variables of the installer's shell, and
+# for HTTPS the Caddy image's ID)
 # and supplies the project name, WORKSTATION_IMAGE (the host image's ID),
 # PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST and the password. A host published on
 # a non-loopback address is HTTPS only (profile https, Caddy in front); plain
@@ -17,8 +17,8 @@ services:
     pull_policy: never
     init: true
     # Privileged (dev.31): every kernel capability and device, so the image's
-    # entrypoint starts the container engine's gate as root before it becomes
-    # PF_STATION_USER, and Kiri can mount, network and make cgroups (Settings
+    # entrypoint starts the container engine's gate as root, and Kiri can
+    # mount, network and make cgroups (Settings
     # › 开发环境 › 容器引擎; kiri/engine-gate.mjs). Root in this container, and
     # the host user through the engine's socket, can control this machine.
     privileged: true

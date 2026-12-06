@@ -36,11 +36,22 @@ test('the installer of the app\'s own release comes from the channel\'s signed i
   assert.deepEqual(asked, ['https://dl.example.test/channels/dev/installer/manifest-0.3.0-dev.26.json']);
 });
 
+test('an rc release (0.3.0-rc.1, the beta) has its installer like a dev one', async () => {
+  const { channel, envelope } = testChannel();
+  const { fetch } = serve({
+    'https://dl.example.test/channels/dev/installer/manifest-0.3.0-rc.1.json': envelope(installerPayload('0.3.0-rc.1')),
+  });
+  assert.deepEqual(await installerSource(fetch, '0.3.0-rc.1', channel), {
+    url: 'https://dl.example.test/channels/dev/installer/polyforge-host-installer-v0.3.0-rc.1.tar.gz',
+    version: 'v0.3.0-rc.1', sha256: sha, size: 15000,
+  });
+});
+
 test('no installer without a release, for a version the installer cannot take, or a manifest that is missing', async () => {
   const { channel, envelope } = testChannel();
   const { fetch, asked } = serve({});
   assert.equal(await installerSource(fetch, undefined, channel), null);
-  assert.equal(await installerSource(fetch, '0.3.0-rc.1', channel), null);
+  assert.equal(await installerSource(fetch, '0.3.0-beta.1', channel), null);
   assert.equal(await installerSource(fetch, '0.3.0-dev.26', channel), null);
   assert.deepEqual(asked, ['https://dl.example.test/channels/dev/installer/manifest-0.3.0-dev.26.json']);
   void envelope;

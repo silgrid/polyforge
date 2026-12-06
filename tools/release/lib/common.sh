@@ -36,7 +36,7 @@ APPS=$REPO/apps                                  # its product tree: the self-te
 STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, last-full.env, releases.tsv, scan-cache/
 SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both elsewhere)
 RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
-LINE=0.3.0                                       # the 286 namespace (image tags 286-devN) covers this version line only
+LINE=0.3.0                                       # the 286 namespace (image tags 286-devN, 286-rcN) covers this version line only
 ORIGIN=$PF_RELEASE_LEGACY_ORIGIN                 # the old server of /bundle/dev and /bundle/dev2
 CHANNEL=dev2                                     # the old channel: dev.22-25 images update from /bundle/dev2 (legacy format)
 DEV_FROZEN=0.3.0-dev.13                          # /bundle/dev must stay this
@@ -61,7 +61,7 @@ BUNDLE_HTTP=pf286-dev-bundle-http                # the old channel's server: nev
 CADDY_IMAGE=caddy:2.10.2-alpine
 CADDY_SOURCE=docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
 CADDY_IMAGE_ID=sha256:aac61abc4024c323602ccb9ee38bd68b147601f518626b2a055e06944e01c510
-KIRI_REPO=polyforge-workstation-kiri             # local tags of the host images: KIRI_REPO:286-devN-<arch>
+KIRI_REPO=polyforge-workstation-kiri             # local tags of the host images: KIRI_REPO:286-devN-<arch> (286-rcN-<arch>)
 SSHD_IMAGE=ss-lane-sshd:286
 DIND_IMAGE=pf286-sshd-dind:e2e
 # The local test channel of smoke-local's installer modes and ssh-e2e (msmoke.py local-channel, INTEG2 dev.27): a
@@ -359,19 +359,24 @@ aihub_items() {
 }
 
 # ---------------------------------------------------------------- versions
-# A release version is LINE-dev.N (0.3.0-dev.23): the channel's Caddy route only serves bundle-X.Y.Z-dev.N ZIPs.
-version_valid() { [[ $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-dev\.(0|[1-9][0-9]*)$ ]]; }
-version_in_line() { version_valid "$1" && [[ ${1%-dev.*} == "$LINE" ]]; }
-version_tag() { printf 'dev%s\n' "${1##*-dev.}"; }   # 0.3.0-dev.23 -> dev23 (run dir, image tag, Docker name prefix)
-# version_cmp A B: prints -1, 0 or 1. Both are X.Y.Z or X.Y.Z-dev.N; X.Y.Z ranks after all its dev builds.
+# A release version is LINE-dev.N (0.3.0-dev.23) or, from beta.1, LINE-rc.N (0.3.0-rc.1: the beta, named rc so that
+# SemVer precedence puts it above every dev build - beta would sort below dev - in this kit, pf-channel, stage.mjs,
+# the hosts and the apps alike). Nothing on the distribution channel matches a version pattern of its own: pf-channel
+# takes any SemVer version, the VM's Caddy serves files by name.
+version_valid() { [[ $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-(dev|rc)\.(0|[1-9][0-9]*)$ ]]; }
+version_in_line() { version_valid "$1" && [[ ${1%-*} == "$LINE" ]]; }
+# 0.3.0-dev.23 -> dev23, 0.3.0-rc.1 -> rc1 (run dir, image tag, Docker name prefix)
+version_tag() { local pre=${1#*-}; printf '%s%s\n' "${pre%%.*}" "${pre##*.}"; }
+# version_cmp A B: prints -1, 0 or 1. Both are X.Y.Z, X.Y.Z-dev.N or X.Y.Z-rc.N, by SemVer precedence: the core
+# numerically, then dev.N < rc.N < X.Y.Z (dev before rc in ASCII), then N numerically.
 # Exit 2 (nothing printed) when either is malformed.
 version_cmp() {
-  local re='^([0-9]+)\.([0-9]+)\.([0-9]+)(-dev\.([0-9]+))?$' i x y
+  local re='^([0-9]+)\.([0-9]+)\.([0-9]+)(-(dev|rc)\.([0-9]+))?$' i x y
   local -a a b
   [[ $1 =~ $re ]] || return 2
-  a=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[5]:-}")
+  a=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[5]:-}" "${BASH_REMATCH[6]:-}")
   [[ $2 =~ $re ]] || return 2
-  b=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[5]:-}")
+  b=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[5]:-}" "${BASH_REMATCH[6]:-}")
   for i in 0 1 2; do
     x=$((10#${a[i]})) y=$((10#${b[i]}))
     if (( x < y )); then echo -1; return 0; fi
@@ -380,7 +385,9 @@ version_cmp() {
   if [[ -z ${a[3]} && -z ${b[3]} ]]; then echo 0; return 0; fi
   if [[ -z ${a[3]} ]]; then echo 1; return 0; fi
   if [[ -z ${b[3]} ]]; then echo -1; return 0; fi
-  x=$((10#${a[3]})) y=$((10#${b[3]}))
+  if [[ ${a[3]} < ${b[3]} ]]; then echo -1; return 0; fi
+  if [[ ${a[3]} > ${b[3]} ]]; then echo 1; return 0; fi
+  x=$((10#${a[4]})) y=$((10#${b[4]}))
   if (( x < y )); then echo -1; elif (( x > y )); then echo 1; else echo 0; fi
 }
 
@@ -1004,10 +1011,10 @@ gate_record_rc() {
 }
 
 # cleanup_prefix PREFIX: remove the containers, volumes and networks whose names start with PREFIX (this run's,
-# pf286-devN-...). Nothing else: other names, and the channel server pf286-dev-bundle-http, are never touched.
+# pf286-devN- or pf286-rcN-...). Nothing else: other names, and the channel server pf286-dev-bundle-http, are never touched.
 cleanup_prefix() {
   local prefix=$1 item
-  [[ $prefix =~ ^pf286-dev[0-9]+- ]] || die "拒绝清理前缀 $prefix"
+  [[ $prefix =~ ^pf286-(dev|rc)[0-9]+- ]] || die "拒绝清理前缀 $prefix"
   while IFS= read -r item; do
     if [[ -n $item && $item == "$prefix"* && $item != "$BUNDLE_HTTP" ]]; then docker rm -fv "$item" > /dev/null; fi
   done < <(docker ps -a --format '{{.Names}}')

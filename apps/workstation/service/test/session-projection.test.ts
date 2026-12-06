@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { agentEvent, historyTool, message } from '../../../client/src/shared/wire.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
-import { SessionHost } from '../host.ts';
+import { coalesceMs, SessionHost } from '../host.ts';
 import { SessionStore } from '../store.ts';
 
 type Event = Record<string, unknown>;
@@ -100,13 +100,17 @@ test('a sub-agent that outlives its call saves its final state once', async t =>
   emit({ type: 'tool_execution_end', ...agent, isError: false, result: 'Async agent launched' });
   emit({ type: 'subagent_update', ...agent, agent: snapshot('completed', 'Tests passed.') });
   emit({ type: 'subagent_update', ...agent, agent: snapshot('completed', 'Repeated.') });
-  assert.equal(updates().length, 3);
+  // Snapshots of one sub-agent within coalesceMs of the last one sent go out as the latest of them (host.ts publish).
+  assert.equal(updates().length, 1);
+  await delay(coalesceMs + 50);
+  assert.equal(updates().length, 2);
+  assert.equal((updates()[1].agent as { result?: string }).result, 'Repeated.');
   // The sub-agent started with its call.
   const startedAt = events.find(event => event.type === 'tool_execution_start')!.startedAt;
   assert.equal(typeof startedAt, 'number');
   assert.deepEqual(agentEvent(updates()[1], 'session'), {
     type: 'tool', toolCallId: 'agent', toolName: 'Agent', toolKey: updates()[1].toolKey, phase: 'agent',
-    agent: { status: 'completed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'running' }], result: 'Tests passed.', startedAt },
+    agent: { status: 'completed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'running' }], result: 'Repeated.', startedAt },
   });
 
   // The call's start, end and final rows all resolve to its final state.

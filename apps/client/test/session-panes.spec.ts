@@ -131,7 +131,11 @@ test('pointer and keyboard resize tracks, extra splits stop at four, and mobile 
   await page.mouse.move(handle.x + handle.width / 2, handle.y + 100);
   await page.mouse.down();
   await page.mouse.move(handle.x - 100, handle.y + 100, { steps: 5 });
+  // While it drags, the panes under the pointer take its cursor and select no text; after, their own again.
+  const cursor = () => message(left).evaluate(node => [getComputedStyle(node).cursor, getComputedStyle(node).userSelect].join(' '));
+  expect(await cursor()).toBe('col-resize none');
   await page.mouse.up();
+  expect(await cursor()).not.toContain('col-resize');
   expect((await left.boundingBox())!.width).toBeLessThan(initial);
 
   await split(right, '上下分屏');

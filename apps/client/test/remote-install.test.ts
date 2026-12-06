@@ -14,12 +14,20 @@ import test from 'node:test';
 // @ts-expect-error -- ssh2 ships no type declarations.
 import ssh2 from 'ssh2';
 import type { ImageUpgradeJob, RemoteInstallEvent, WorkstationInstall } from '../src/shared/client-app-bridge.ts';
-import { RemoteInstaller, savedInstall } from '../src/main/remote-install.ts';
+import { hostTagVersion, RemoteInstaller, savedInstall } from '../src/main/remote-install.ts';
 import type { RemoteInstallDeps } from '../src/main/remote-install.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';
 import { KNOWN_HOSTS_FILE, newEd25519Key, SSH_DIR, SshStore } from '../src/main/ssh-identity.ts';
 import { hostCa } from '../src/main/host-trust.ts';
 import { ipLeaf, otherRoot, root as caRoot } from './host-trust-certs.ts';
+
+test('a host image tag names its version: dev and rc builds (0.3.0-rc.1, the beta), releases; nothing else', { timeout: 10_000 }, () => {
+  for (const [tag, version] of [
+    ['polyforge-base:0.3.0-dev.26', 'v0.3.0-dev.26'], ['polyforge-base:0.3.0-rc.1', 'v0.3.0-rc.1'], ['polyforge-base:0.3.0', 'v0.3.0'],
+    ['ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.18', 'v0.3.0-dev.18'], ['polyforge-base:0.3.0-beta.1', undefined],
+    ['polyforge-base:latest', undefined], ['other:0.3.0-rc.1', undefined],
+  ] as const) assert.equal(hostTagVersion(tag), version, tag);
+});
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-remote-install-')));
 const ubuntu = 'PRETTY_NAME="Ubuntu 24.04.1 LTS"\nID=ubuntu\nID_LIKE=debian\n';

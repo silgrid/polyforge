@@ -73,11 +73,18 @@ eq() {   # eq NAME WANT CMD...: CMD's stdout is WANT
 ok '0.3.0-dev.23 合法' version_valid 0.3.0-dev.23
 no '缺 dev 号' version_valid 0.3.0
 no '前导零' version_valid 0.3.0-dev.023
-no 'rc 预发布' version_valid 0.3.0-rc.1
+ok '0.3.0-rc.1 合法（beta.1 起的预发布）' version_valid 0.3.0-rc.1
+no 'beta 不是本线的预发布词（SemVer 下 beta 排在 dev 之前）' version_valid 0.3.0-beta.1
+no 'rc 前导零' version_valid 0.3.0-rc.01
+no '缺 rc 号' version_valid 0.3.0-rc
 no '带 v' version_valid v0.3.0-dev.1
 ok '属于 0.3.0 线' version_in_line 0.3.0-dev.7
 no '不属于 0.3.0 线' version_in_line 0.4.0-dev.1
 eq 'tag' dev23 version_tag 0.3.0-dev.23
+ok 'rc 属于 0.3.0 线' version_in_line 0.3.0-rc.1
+no 'rc 不属于 0.3.0 线' version_in_line 0.3.1-rc.1
+eq 'rc 的 tag' rc1 version_tag 0.3.0-rc.1
+eq 'rc 的 tag（两位）' rc12 version_tag 0.3.0-rc.12
 eq '23 > 22' 1 version_cmp 0.3.0-dev.23 0.3.0-dev.22
 eq '9 < 10（数值比较）' -1 version_cmp 0.3.0-dev.9 0.3.0-dev.10
 eq '同号' 0 version_cmp 0.3.0-dev.13 0.3.0-dev.13
@@ -87,6 +94,21 @@ eq 'minor 优先' 1 version_cmp 0.4.0-dev.1 0.3.0-dev.99
 eq 'patch 优先' -1 version_cmp 0.3.0-dev.50 0.3.1-dev.1
 eq '前导零按十进制' 1 version_cmp 0.3.0-dev.10 0.3.0-dev.09
 no '格式错' version_cmp 0.3.0-dev.x 0.3.0-dev.1
+no 'beta 不比' version_cmp 0.3.0-beta.1 0.3.0-dev.1
+# The release order (SemVer precedence; the same chain as packages/shared/test/versions.test.ts and
+# apps/client/test/workstation-install.test.ts): every pair compares by position.
+VERSION_ORDER=(0.2.9 0.3.0-dev.9 0.3.0-dev.10 0.3.0-dev.31 0.3.0-rc.1 0.3.0-rc.2 0.3.0-rc.10 0.3.0 0.3.1-dev.1 0.3.1-rc.1 0.3.1 0.10.0)
+order_ok() {
+  local i j want got
+  for i in "${!VERSION_ORDER[@]}"; do
+    for j in "${!VERSION_ORDER[@]}"; do
+      want=$(( (i > j) - (i < j) ))
+      got=$(version_cmp "${VERSION_ORDER[i]}" "${VERSION_ORDER[j]}") || { echo "${VERSION_ORDER[i]} ${VERSION_ORDER[j]}: 格式错"; return 1; }
+      [[ $got == "$want" ]] || { echo "${VERSION_ORDER[i]} ${VERSION_ORDER[j]}: 要 $want 得 $got"; return 1; }
+    done
+  done
+}
+ok '发布顺序 dev.N < rc.N < 正式版（两两比较）' order_ok
 
 # ---------------------------------------------------------------- a simulated channel, signed with a throwaway key
 openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null
@@ -232,6 +254,10 @@ ok 'builds_images：image、full' bash -c '. "$1"; builds_images image && builds
 ok 'dev-release.sh 接受 app、image、--security（dry-run 列出计划）' bash -c '
   out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" app --version 0.3.0-dev.40 --channel dev --security --dry-run 2>&1)
   [[ $out == *"[1/"*"preflight"* || $out == *"== [1/"* ]] && [[ $out == *"android-smoke"* && $out != *"publish-legacy —"* ]]' _ "$KIT" "$T"
+ok 'dev-release.sh full --version 0.3.0-rc.1（beta.1）：dry-run 列出计划，运行前缀 pf286-rc1-' bash -c '
+  out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" full --version 0.3.0-rc.1 --channel dev --dry-run 2>&1)
+  [[ $out == *"preflight"* && $out == *"Docker 前缀 pf286-rc1-"* && $out != *"--version 必须是"* ]]' _ "$KIT" "$T"
+no 'dev-release.sh：--version 0.3.0-beta.1 → 拒绝' env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" full --version 0.3.0-beta.1 --channel dev --dry-run
 eq 'latest_alias：mac 指针 → 302 到其文件' "$DL_ORIGIN/channels/dev/mac/latest $DL_ORIGIN/channels/dev/mac/Polyforge-0.3.0-dev.27-arm64.zip" \
   latest_alias dl/channels/dev/mac/manifest.json Polyforge-0.3.0-dev.27-arm64.zip
 eq 'latest_alias：base/amd64' "$DL_ORIGIN/channels/dev/base/amd64/latest $DL_ORIGIN/channels/dev/base/amd64/f.tar.zst" latest_alias dl/channels/dev/base/amd64/manifest.json f.tar.zst
@@ -466,7 +492,7 @@ ok 'smoke-local（dry-run）：对外访问 e2e 用测试频道与测试镜像�
      $1 == *"--work /w/tse2e --prefix pf286-dev26-tse2e"* && $1 == *"> /l/smoke-local-tailscale.log"* ]]' _ "$SL"
 ok 'smoke-local（dry-run）：e2e 的 Tailscale 镜像与 Headscale 取自 deps/tailscale-e2e' bash -c '
   [[ $1 == *"--mirror $2 --headscale $3"* ]]' _ "$SL" "$TS_E2E_MIRROR" "$TS_E2E_HEADSCALE"
-ok 'smoke-local（dry-run）：http-remote 像经 sudo 那样以 1001:1001 安装，覆盖非 root 主机用户' bash -c '
+ok 'smoke-local（dry-run）：http-remote 像经 sudo 那样从 1001:1001 安装，主机照样是 root' bash -c '
   [[ $1 == *"env TMPDIR=/w/tmp SMOKE_SUDO_USER=1001:1001 bash ./smoke-local.sh --http-remote "* ]]' _ "$SL"
 # INTEG2 (dev.27, SEEDLESS risk 1): a seedless image's first boot downloads the Bundle from its channel.json; the installer
 # modes and ssh-e2e must test THIS release's Bundle from a local test channel, never the live channel's.
@@ -717,6 +743,12 @@ ok 'aihub.sh：五项核对与入口、平台都交给 aihub_image_ok（inspect 
   grep -q "digest=\$(aihub_image_ok \"\$arch\" \"\$VERSION\" \"\$out/image-\$arch.tar\" \"\$out/inspect-\$arch.json\" \"\$want\" \"\$got\" \"\$version\" \"\${answered:-000}\") ||" "$1" &&
   ! grep -q "manifests | length" "$1"' _ "$LIB/steps/aihub.sh"
 IN=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/installer.sh" 2>&1)
+ok 'package-installer.sh：v0.3.0-rc.1 过版本检查（停在下一项：文件不存在）' bash -c '
+  out=$(bash "$1/workstation/package-installer.sh" v0.3.0-rc.1 "$2/pi-out" --base "$2/none" --caddy "$2/none" --caddy-source x --channel "$2/none" 2>&1)
+  [[ $out == *"is not a file"* && $out != *"VERSION must"* ]]' _ "$APPS" "$T"
+ok 'package-installer.sh：v0.3.0-beta.1 → 版本不合规' bash -c '
+  out=$(bash "$1/workstation/package-installer.sh" v0.3.0-beta.1 "$2/pi-out" --base "$2/none" --caddy "$2/none" --caddy-source x --channel "$2/none" 2>&1)
+  [[ $out == *"VERSION must"* ]]' _ "$APPS" "$T"
 ok 'installer（dry-run）：package-installer.sh --base --caddy --caddy-source --channel' bash -c '
   [[ $1 == *"package-installer.sh v0.3.0-dev.26 /w/installer --base /w/host/polyforge-base-0.3.0-dev.26-amd64.tar.zst --caddy /w/caddy/"*"--caddy-source $2 --channel /w/channel-config/channel.json"* ]]' _ "$IN" "$CADDY_SOURCE"
 
@@ -760,6 +792,9 @@ no '清理前缀不是 pf286-devN-：拒绝（pf286-dev-）' cleanup_prefix pf28
 no '清理前缀为空：拒绝' cleanup_prefix ''
 no '清理前缀 pf286-dev-bundle-http：拒绝' cleanup_prefix pf286-dev-bundle-http
 no '清理前缀不带横线：拒绝' cleanup_prefix pf286-dev23
+no '清理前缀不带横线：拒绝（rc）' cleanup_prefix pf286-rc1
+no '清理前缀 pf286-beta1-：拒绝' cleanup_prefix pf286-beta1-
+ok 'cleanup_prefix 的守卫认 pf286-rcN-（rc 版本的运行前缀）' bash -c '[[ pf286-rc1- =~ $1 ]] && [[ pf286-dev23- =~ $1 ]] && ! [[ pf286-beta1- =~ $1 ]]' _ "$(sed -n 's/^  \[\[ \$prefix =~ \(.*\) \]\] || die "拒绝清理前缀.*/\1/p' "$LIB/common.sh")"
 ok '被拒的清理前缀一次 docker 也没调' test ! -e "$T/docker-calls"
 eq '运行上下文缺失：need_context 失败' '' bash -c '. "$1"; need_context' _ "$LIB/common.sh"
 no '运行上下文缺失：need_context 退出码非 0' bash -c 'unset MODE; . "$1"; need_context' _ "$LIB/common.sh"
@@ -1097,6 +1132,9 @@ no 'android-pin.sh：源码目录没有 val minHost → 拒绝' "${PIN[@]}" "$MH
 ok 'android-pin.sh：minHost 读不出时什么都不写' test ! -e "$MH/art/android/0.3.0-dev.28"
 ok 'android-pin.sh：不带源码目录 → 没有 minHost（主页不显示主机要求）' bash -c '
   "${@:2}" > /dev/null && [[ $(jq -r "has(\"minHost\")" "$1/art/android/0.3.0-dev.29/android.json") == false ]]' _ "$MH" "${PIN[@]}" "$MH/app.apk" 0.3.0-dev.29 "$MHSHA"
+ok 'android-pin.sh：rc 版本（beta.1 的 0.3.0-rc.1）照常存档' bash -c '
+  "${@:2}" > /dev/null && [[ -f $1/art/android/0.3.0-rc.1/android.json ]]' _ "$MH" "${PIN[@]}" "$MH/app.apk" 0.3.0-rc.1 "$MHSHA"
+no 'android-pin.sh：beta 版本号 → 版本无效' "${PIN[@]}" "$MH/app.apk" 0.3.0-beta.1 "$MHSHA"
 ok 'V/android/app/build.gradle.kts 有且只有一行 val minHost（发布用的真实来源）' android_min_host "$APPS/android"
 eq 'android-smoke（dry-run）：本版本没有 APK → 不跑' "本版本没有 APK（$AA/android/0.3.0-dev.40/android.json 不存在）：不跑安卓冒烟" \
   env RELEASE_ARTIFACTS="$AA" DRY=0 MODE=full VERSION=0.3.0-dev.40 TAG=dev40 PFX=pf286-dev40- W="$T/w40" L="$T/l40" bash "$LIB/steps/android-smoke.sh"
@@ -1224,8 +1262,8 @@ ok 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名�
   _ "$VM_KIT/files/pf-channel" "$VM_KIT/files/pf-channel-ssh"
 
 # ---------------------------------------------------------------- KIRI (dev.31): the host container starts privileged
-# A host as dev.31's Mac app (kiri/start.mjs: --privileged --user 0:0, PF_STATION_USER=0:0, IS_SANDBOX=1) and Linux installer
-# (compose privileged, user 0:0, PF_STATION_USER=<uid:gid>) start one; an older image the smoke keeps on the way its own
+# A host as the Mac app (kiri/start.mjs: --privileged --user 0:0, PF_STATION_USER=0:0, IS_SANDBOX=1) and the Linux installer
+# (compose privileged, user 0:0, PF_STATION_USER=0:0: root only, polyforge#321) start one; an older image the smoke keeps on the way its own
 # app started it (its image user, unprivileged). smokelib.Station's docker run, with docker replaced by a recorder.
 st_args() {   # st_args LEGACY(0|1): the docker run arguments smokelib.Station.start uses
   python3 -I - "$LIB/smoke" "$1" <<'PY'
@@ -1249,10 +1287,10 @@ ok 'msmoke：dev.25 的卷与回退后的老镜像、M（有种子）镜像按�
   grep -q "self.station(f.{label}-old., self.a.old_image, state, ws, legacy=True)" "$1" && grep -q "self.station(.ro-back., self.a.old_image, state, ws, legacy=True)" "$1" &&
   grep -q "self.station(.cu., a.image, state, ws, cj, legacy=bool(a.seed_version))" "$1" && grep -q "Station(name, image, state, workspace, self.net, channel_json=channel, platform=self.a.platform," "$1" &&
   grep -q "legacy=legacy" "$1"' _ "$LIB/smoke/msmoke.py"
-ok 'tailscale-e2e：主机与 root 主机都按 Linux 安装器的方式起（--privileged --user 0:0，PF_STATION_USER 1000:1000 / 0:0）' bash -c '
+ok 'tailscale-e2e：主机按 Linux 安装器的方式起（--privileged --user 0:0，PF_STATION_USER=0:0，只用 root）' bash -c '
   grep -q "def run_host(self, name, volumes, user=PF_LINUX_HOST, origin=PRIMARY):" "$1" &&
-  grep -q "^PF_LINUX_HOST = (.--privileged., .--user., .0:0., .-e., .PF_STATION_USER=1000:1000.)" "$1" &&
-  grep -q "user=(.--privileged., .--user., .0:0., .-e., .PF_STATION_USER=0:0.)" "$1"' _ "$LIB/smoke/tailscale-e2e.py"
+  grep -q "^PF_LINUX_HOST = (.--privileged., .--user., .0:0., .-e., .PF_STATION_USER=0:0.)" "$1" &&
+  ! grep -q "PF_STATION_USER=1000" "$1"' _ "$LIB/smoke/tailscale-e2e.py"
 ok 'ssh-e2e real.ts：装好的主机容器是特权的（安装器的 compose）' grep -q "HostConfig.Privileged" "$LIB/smoke/ssh/real.ts"
 
 # ---------------------------------------------------------------- B7: the VM's daily self-check (dev.31)
@@ -1688,8 +1726,10 @@ VMS_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/packag
 VMS_RC=$?
 ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失败，两处一次列出' bash -c '[[ $1 != 0 && $2 == *"检查更新…"* && $2 == *autoUpdater* ]]' _ "$VMS_RC" "$VMS_OUT"
 # dev.31 PREVIEW: a host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
-# here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/.
-# verify-mac lets that one window be a BrowserWindow, locked so, and no other.
+# here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/;
+# PORTS (polyforge#308 B3): where else it may go is previewExit's — the host's own page to its window (showHost), a new
+# window for another site to the system browser at most once a second. verify-mac lets that one window be a
+# BrowserWindow, locked so, and no other; and no subframe of a host page navigates (its window holds the app's bridges).
 VMP=$T/vmp
 cp -a "$VMS" "$VMP"
 # VMS's build with the marker the case above took out back in and the one it added gone: it passes as it is.
@@ -1712,21 +1752,41 @@ const isolatedPreferences = {
   webSecurity: true,
   navigateOnDragDrop: false
 };
-function openPreview(origin, profile, url) {
+function isExternalWebPage(origin, address) {
+  const url = URL.parse(address);
+  if (!url || url.username || url.password || url.protocol !== "https:" && url.protocol !== "http:") return false;
+  return url.origin !== origin;
+}
+function previewExit(origin, address, how) {
+  if (isPreviewPage(origin, address)) return "preview";
+  if (allowsAppNavigation(origin, address)) return "host";
+  return how === "window" && isExternalWebPage(origin, address) ? "browser" : "refuse";
+}
+function openPreview(origin, profile, url, showHost) {
   const window = new electron.BrowserWindow({
     width: 1200,
     height: 800,
-    title: "预览",
+    title: "端口",
     autoHideMenuBar: true,
     webPreferences: { ...isolatedPreferences, session: profile }
   });
   const contents = window.webContents;
+  let handedOut = 0;
+  const leave = (next, how) => {
+    const where = previewExit(origin, next, how);
+    if (where === "host") showHost();
+    if (where === "browser" && Date.now() - handedOut >= 1e3) {
+      handedOut = Date.now();
+      void electron.shell.openExternal(next);
+    }
+    return where;
+  };
   contents.setWindowOpenHandler(({ url: next }) => {
-    if (isPreviewPage(origin, next)) openPreview(origin, profile, next);
+    if (leave(next, "window") === "preview") openPreview(origin, profile, next, showHost);
     return { action: "deny" };
   });
   contents.on("will-navigate", (event) => {
-    if (!isPreviewPage(origin, event.url)) event.preventDefault();
+    if (leave(event.url, "navigate") !== "preview") event.preventDefault();
   });
   contents.on("will-redirect", (event) => {
     if (event.isMainFrame && !isPreviewPage(origin, event.url)) event.preventDefault();
@@ -1734,7 +1794,7 @@ function openPreview(origin, profile, url) {
   contents.on("will-attach-webview", (event) => event.preventDefault());
   void window.loadURL(url);
 }
-    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url);
+    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);
 JS
 ok 'verify-mac.py --static：预览窗口（openPreview：主机页的会话、无 preload、只留在同源 /preview/）是唯一另一个 BrowserWindow → 0' \
   python3 -I "$LIB/smoke/verify-mac.py" --static "$VMP/out" "$VMS/package.json"
@@ -1743,10 +1803,14 @@ vmp_variant() {   # vmp_variant NAME SED: a copy of VMP's build with one edit; v
   python3 -I "$LIB/smoke/verify-mac.py" --static "$T/vmp-$1/out" "$VMS/package.json"
 }
 no 'verify-mac.py --static：预览窗口带 preload → 失败' vmp_variant preload 's|webPreferences: { ...isolatedPreferences, session: profile }|webPreferences: { ...isolatedPreferences, session: profile, preload: "/x.js" }|'
-no 'verify-mac.py --static：预览窗口的导航不再限于同源 /preview/ → 失败' vmp_variant navigate 's|    if (!isPreviewPage(origin, event.url)) event.preventDefault();|    void event;|'
+no 'verify-mac.py --static：预览窗口的导航不再限于同源 /preview/ → 失败' vmp_variant navigate 's|    if (leave(event.url, "navigate") !== "preview") event.preventDefault();|    leave(event.url, "navigate");|'
+no 'verify-mac.py --static：页面自己跳到别的网站也交给系统浏览器 → 失败' vmp_variant navigate-out 's|  return how === "window" \&\& isExternalWebPage(origin, address)|  return isExternalWebPage(origin, address)|'
+no 'verify-mac.py --static：交给系统浏览器不再限速 → 失败' vmp_variant unthrottled 's| \&\& Date.now() - handedOut >= 1e3||'
+no 'verify-mac.py --static：isExternalWebPage 放行带账号密码的地址 → 失败' vmp_variant credentials 's/url.username || url.password || url.protocol/url.protocol/'
+no 'verify-mac.py --static：主机页的子框架可以导航（开发页挨着应用桥）→ 失败' vmp_variant subframe 's#if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();#if (event.isMainFrame \&\& !allowsAppNavigation(origin, event.url)) event.preventDefault();#'
 no 'verify-mac.py --static：预览窗口放行任意新窗口 → 失败' vmp_variant open 's|    return { action: "deny" };|    return { action: "allow" };|'
 no 'verify-mac.py --static：isPreviewPage 不再要求同源 → 失败' vmp_variant origin 's/url.origin !== origin || //'
-no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url);|    openPreview(origin, contents.session, url);|'
+no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);|    openPreview(origin, contents.session, url, showHost);|'
 no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' vmp_variant other '$ a const extra = new electron.BrowserWindow({});'
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
 # verify-mac.py --kiri: the package's Resources/kiri alone (MACSPLIT: no host image in the app; start.mjs, the Kiri
@@ -1782,6 +1846,8 @@ sed -i '/Bundle 版本/d; /旧版镜像/d' "$PV/client/src/renderer/all.ts"
 UL_OUT=$(python3 -I "$LIB/smoke/ui-literals.py" --root "$PV/client/src" "$LIB/smoke/ui-check.mjs" "$T/ui-probe.mjs" 2>&1)
 UL_RC=$?
 ok 'ui-literals.py：改名后的按钮与常量（dev.27 的「主机版本」→「Bundle 版本」那类）一次全列出来 → 1' bash -c '[[ $1 == 1 && $2 == *"Bundle 版本"* && $2 == *"旧版镜像（"* ]]' _ "$UL_RC" "$UL_OUT"
+printf 'await page.getByText(`Bundle 版本 0.3.0-rc.1`).waitFor();\n' > "$T/ui-rc.mjs"
+eq 'ui-literals.py：rc 版本号与 dev 版本号一样是数据，不是界面文字' 'Bundle 版本' python3 -I "$LIB/smoke/ui-literals.py" --list "$T/ui-rc.mjs"
 ok 'ui-literals.py：真 V 的客户端源码里能找到全部字面量（冻结前的状态）' python3 -I "$LIB/smoke/ui-literals.py" --root "$APPS/client/src" "$LIB/smoke/ui-check.mjs"
 PC_OUT=$(env PF_RELEASE_CONFIG="$T/release.env" bash "$KIT/precheck.sh" --product-root "$PV" --work "$T/pc" 2>&1)
 PC_RC=$?

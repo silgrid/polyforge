@@ -141,7 +141,7 @@ export type ClientWorkstations = {
   installerSource(): Promise<InstallerSource | null>;
 };
 
-/** The installer bundle of an app's release: `version` is vX.Y.Z[-dev.N]; `sha256` and `size` are the bundle's. */
+/** The installer bundle of an app's release: `version` is vX.Y.Z[-dev.N|-rc.N]; `sha256` and `size` are the bundle's. */
 export type InstallerSource = { url: string; version: string; sha256: string; size: number };
 
 // ---- Installing a remote host over SSH (Mac app) ----
@@ -263,7 +263,7 @@ export type ExistingHost = {
   storage: 'directories' | 'volumes';
   state: 'running' | 'stopped' | 'restarting';
   health?: 'healthy' | 'unhealthy' | 'starting';
-  /** vX.Y.Z[-dev.N|-gmi.N] from the image tag; absent when no tag names it. */
+  /** vX.Y.Z[-dev.N|-rc.N|-gmi.N] from the image tag; absent when no tag names it. */
   version?: string;
   /** compareHostVersions(version, installerSource().version): 'older' means this host is older than the app's. */
   compare: HostVersionComparison;

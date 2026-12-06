@@ -39,7 +39,7 @@ SERIAL = f"127.0.0.1:{os.environ.get('ADB_PORT', '15555')}"
 ADB = ["adb", "-s", SERIAL]
 GW = f"{NET_BASE}.1"
 CDP_PORT = int(os.environ.get("PF_E2E_CDP_PORT", "9333"))
-VERSION = "0.3.0-beta.1"
+VERSION = "0.3.0-rc.1"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--work", required=True)
@@ -569,9 +569,8 @@ def steps(a, b):
     mark = log_mark()
     back()
     hint = wait_for(5, desc="exit-hint")
+    back()  # at once: the second press counts within EXIT_HINT_MS (2.5 s), which a screenshot and a log read here outlasted
     check("19a one host: first back offers 主机列表 (exit hint)", hint is not None and wait_log("back: exit hint", 2, mark) is not None)
-    shot("19a-exit-hint")
-    back()
     time.sleep(1.5)
     check("19 one host: second back goes to the background", wait_log("back: to background", 3, mark) is not None and PKG not in top_activity())
     shot("19-background")

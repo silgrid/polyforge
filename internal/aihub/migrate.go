@@ -13,9 +13,9 @@ package aihub
 // The store and the binary are compared as sets, never by a maximum:
 // a version the store records that the binary does not embed means the
 // store is newer than the binary (aihub-schema-newer); an embedded
-// version the store does not record is pending. A dev build
-// (vX.Y.Z-dev.N, below vX.Y.Z by SemVer) compares right because no
-// version number of the binary takes part.
+// version the store does not record is pending. A dev or rc build
+// (vX.Y.Z-dev.N, vX.Y.Z-rc.N, below vX.Y.Z by SemVer) compares right
+// because no version number of the binary takes part.
 //
 // The record is written ahead (AHREV L1): before a version's upgrade.sql
 // runs it joins the recorded set marked "applying", and the mark goes

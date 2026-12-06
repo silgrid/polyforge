@@ -18,6 +18,7 @@ $R/dev-release.sh site   --channel dev                                          
 
 参数说明：
 
+- `--version V`：`0.3.0-dev.N`，或 beta 用的 `0.3.0-rc.N`（beta.1 = `0.3.0-rc.1`）。按 SemVer 排序，dev.N < rc.N < 0.3.0，频道、pf-channel、主机和应用都这样比；写成 `beta.N` 会排到全部 dev 之前，所以 kit 不收。频道仍是 `dev`。运行目录、镜像标签、Docker 前缀取 `dev<N>` 或 `rc<N>`（`pf286-rc1-`）。
 - `--channel CH`：要发布的分发频道（现在只有 `dev`），**没有默认值**；记进 `W/release.env`，续跑不能换。
 - `--until STEP`：跑完 STEP 就停（例如 `rehearse`：什么都没发布，生成未完成的 handoff）；之后用 `--resume <下一步>` 接着跑。
 - `--commit SHA`：本次要发布的提交（可以是短 sha 或 ref，解析成完整 sha 记进 `W/release.env`）；HEAD 不是它就拒绝（dev-release.sh、preflight、freeze 各查一次）。不给：发布 HEAD。
@@ -78,7 +79,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 | 步骤 | 模式 | 内容 | 主要产物、日志 |
 |---|---|---|---|
 | preflight | 两种 | 发布 worktree：干净、HEAD detached、HEAD = `--commit`；提交里有根锁文件与 client/workstation/site 的入口文件。工具（有 pf 步骤时还要 go、make）；有 aihub 步或构建镜像的计划（bundle、image、full；`builds_with_qemu`）查 docker buildx 和 arm64 运行探针（记录的 arm64 起点镜像里 `uname -m` = aarch64，binfmt 的 qemu-aarch64 重启后会丢）；有 aihub 步的计划查快照 `.polyforge/deploy.sh` 有服务器模式（`--on-server`，`aihub_deploy_ready`：没有它，Mac 应用的「升级…」装不上这一版的 aihub 系列）；xtrace 关闭；私钥 0600（只看权限）；公钥的 key id = `dev-1a312310322d2bf5`（镜像 channel.json 的 keyId）。`/bundle/dev` 仍是 0.3.0-dev.13；`/bundle/dev2` 两个架构仍是 `DEV2_FROZEN`；本版本新于频道（镜像目录）的全部上线系列；app：镜像目录里频道上线的 base/arm64 验签通过（Mac 应用配对它，`live_mac_base`；不再要 `artifacts/image/<v>/arm64` 存档）；实跑时只读问 VM（helper sha = kit、无锁、ledger +a、VM = 镜像目录）、两个站点证书 ≥ 14 天。full：caddy 钉值一致（本机 `caddy:2.10.2-alpine` 的 ID 与来源 digest、`artifacts/caddy/caddy.json`、`compose.linux.yaml` 不写别的 digest）；B 存档完整或待构建；本版本镜像 tag 不存在。 | `W/channel-before/<arch>/` |
-| baseline | 两种 | 清掉同版本早先运行的残留（只清 `pf286-devN-` 前缀），记录容器、卷、网络、镜像、运行中容器的 StartedAt。 | `W/baseline-*.txt` |
+| baseline | 两种 | 清掉同版本早先运行的残留（只清 `pf286-devN-` 或 `pf286-rcN-` 前缀），记录容器、卷、网络、镜像、运行中容器的 StartedAt。 | `W/baseline-*.txt` |
 | freeze | 两种 | 再查发布 worktree（干净、detached、HEAD = `--commit`），把整个提交 `git archive` 成 `W/source.tar` 并解到 `W/source`，记 `W/source-commit.txt`，算指纹（略过 node_modules、out、.cache、test-results、.build、.swiftpm 与 `apps/client/release`；文件与符号链接数必须等于提交的条目数）；与上次发布的提交（`LAST_COMMIT`）`git diff --name-status -M`。 | `W/source-commit.txt`、`W/source.tar`、`W/source-files.sha256`、`W/source-changes-vs-last.txt` |
 | deps | 两种 | `W/source` 根目录 `npm ci --include=dev --ignore-scripts`（workspaces 的唯一锁文件），client 的 `node_modules/electron` 链到根的 electron（`test/desktop-smoke.mjs` 从 client 目录找它），再单独装 Electron 二进制（`snapshot_deps`）。 | `L/deps-*.log` |
 | verify | 两种 | 14 项（`lib/verify-items.sh`，precheck --gates 用同一份命令）：typecheck、unit、browser、e2e:workstation、desktop、local、service typecheck/test、kiri+bundle、**boot**（stage 0 含断电矩阵与向量）、**launcher**（stage 1，含两级集成）、**channel**（envelope.mjs、segfetch.sh）、migrate、**site**（build.mjs、install-mac.sh）；然后 build:web。本机 HTTP 的几项在只有 lo 的网络命名空间里跑。按项复用门禁记录（工具链相同、那次是 0、之后改的文件都不是该项的输入；见「复用集成门禁」），其余照跑，test-browser 与其余各项两路并行（负载高时串行）；`--resume verify --only` 只重跑列出的子项。 | `L/verify/<项>.log`、`exit-codes.tsv`、`reused-from.txt`、`W/web` |
@@ -117,7 +118,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
   - secret-scan（owner 已同意）：私钥正文只经管道（进程替换 `<(...)`）交给 `grep -F` 当匹配模式，不落盘、不打印内容。日志和脚本用 `grep -rlF`，只列命中的文件名；制品流（`unzip -p`、`tar -O`）用 `grep -cF` 读到底只取计数（`-l`/`-q` 会提前退出，让上游 SIGPIPE，在 pipefail 下反而漏报），脚本只打印命中的制品名。
 - **老服务器**：发布不写 `/bundle/dev`、`/bundle/dev2`；preflight 断言前者是 0.3.0-dev.13（文件、签名）、后者两个架构是 `DEV2_FROZEN`（文件），在线字节与文件相同。
 - **不同号覆盖**：preflight 要求新版本严格新于频道（镜像目录）的全部上线系列；镜像 tag 已存在就拒绝；分发频道由 pf-channel 保证（不可变文件 link(2) 放入、ledger 不可覆盖）。
-- **在用容器**：只清理 `pf286-devN-` 前缀的资源，`cleanup_prefix` 拒绝其他前缀；不再重启 pf286-dev-bundle-http。buildx 只用本次自己建、自己删的 `pf286-devN-builder`，不碰已有 builder。docker-restore 会用 StartedAt 证明在用容器都没被重启。
+- **在用容器**：只清理 `pf286-devN-`（rc 版本为 `pf286-rcN-`）前缀的资源，`cleanup_prefix` 拒绝其他前缀；不再重启 pf286-dev-bundle-http。buildx 只用本次自己建、自己删的 `pf286-devN-builder`，不碰已有 builder。docker-restore 会用 StartedAt 证明在用容器都没被重启。
 - **冒烟失败不发布**：所有冒烟、stage、rehearse 都排在发布步骤 publish-vm 之前，失败即停；handoff 会写明频道没动。
 - **测试频道不用正式密钥**：msmoke.py、对外访问 e2e 的测试频道用运行内生成的一次性 Ed25519 密钥（`W/testchan/secrets`，步骤结束即删）；dev 私钥不签任何测试包或坏包。
 - **Docker 基线**：每个冒烟步骤开始和退出时都会清理自己的前缀；docker-restore 在全部发布之后对比基线。
@@ -129,20 +130,18 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 
 - **拓扑**：一个 Docker 网络 `PFX tse2e-net`，所有容器都用本版本 amd64 镜像派生的测试镜像（`PFXtchan-testkey`），不拉别的镜像。
   - `-hs`：Headscale，TLS :443（测试 CA），内嵌 DERP，不用外部 DERP 表；用户 owner 和 other。
-  - `-host`：按 Linux 安装器的方式起主机（dev.31 KIRI：`--privileged --user 0:0`、`PF_STATION_USER=1000:1000`，入口先以 root 起容器引擎闸门再降为 node），主 origin 是 HTTPS（`PF_STATION_ORIGIN=https://PFX tse2e-front`，与 Linux 主机一样：dev.31 起发布在回环以外的主机只走 HTTPS），再加站点的测试开关 `PF_STATION_TAILSCALE_PKGS`（镜像副本，签名照常用钉住的根公钥校验）、`PF_STATION_TAILSCALE_LOGIN_SERVER`、`PF_STATION_TAILSCALE_SERVE=http`。
+  - `-host`：按 Linux 安装器的方式起主机（`--privileged --user 0:0`、`PF_STATION_USER=0:0`：beta.1 起主机只用 root，polyforge#321；入口以 root 起容器引擎闸门，HOME 的绑定不是这项 e2e 要测的），主 origin 是 HTTPS（`PF_STATION_ORIGIN=https://PFX tse2e-front`，与 Linux 主机一样：dev.31 起发布在回环以外的主机只走 HTTPS），再加站点的测试开关 `PF_STATION_TAILSCALE_PKGS`（镜像副本，签名照常用钉住的根公钥校验）、`PF_STATION_TAILSCALE_LOGIN_SERVER`、`PF_STATION_TAILSCALE_SERVE=http`。
   - `-front`：主机的 HTTPS 前端，扮演 `Caddyfile.linux` 里 Caddy 的角色：同一测试镜像里的 node 在 :443 终结 TLS（测试 CA 签的 `-front` 证书），原样转发 Host 和 Origin 到 `-host:30141`，主机服务不在时回 502；发布到本机回环，脚本信任测试 CA 经它访问主 origin。
   - `-stage`：`msmoke.py prepare` 的本地测试频道（新格式，`/good/channels/test`）：本版本 Bundle 作为 V.1，一次性密钥签名；主机用同一密钥重签种子的测试镜像，所以 Bundle 升级是 stage 0 真实的试运行。
   - `-phone-a`、`-phone-b`：用户态 tailscaled，分别以 owner、other 用 preauth key 入网，SOCKS5 发布到本机回环。
-  - `-host-root`：Linux 安装器的 root 主机（`--privileged --user 0:0`、`PF_STATION_USER=0:0`），主 origin 仍是回环上的普通 HTTP。
 - **断言**（每项一行 PASS/FAIL，第一个 FAIL 即停）：
-  1. enable：先放一个改坏的 tarball 签名，必须 verify-failed；换回真签名后安装、waiting-login、Headscale 批准登录链接、connected 且有地址；
+  1. enable：先放一个改坏的 tarball 签名，必须 verify-failed；换回真签名后安装、waiting-login、Headscale 批准登录链接、connected 且有地址；tailscaled 是 uid 0，`/var/lib/tailscale` 不存在；
   2. phone-a 经 tailnet 名：用主机密钥登录（Cookie 属性）、SSE 首帧与终端输出事件都 < 1 s、同源写 200、四种跨源写 403；phone-b（另一个 Tailscale 登录，含伪造 `Tailscale-User-Login`）403；
   3. allowTailnet 打开后 phone-b 能到登录页，关回去又 403；
   4. 主机页经 HTTPS（主 origin，过 `-front`）调 `/api/host/update` 升级主机：upgraded；tailscaled 随切换重启（M-design Q4，前后各一个进程）；切换期间 HTTPS 页和经 tailnet 轮询的 phone-a 都没有 401/403（前端的 502、tailnet 名带 Retry-After 的 503 允许），升级后两边都仍登录、新 SSE 首帧 < 1 s；tailnet origin 仍能过闸门到达该路由（不带版本的 POST 由路由自己回 400）。登录时主 origin 的 Cookie 带 `Secure`；
   5. kill -9 tailscaled：启动器拉起新进程，phone-a 重新连上；
   6. disable：tailnet 名被拒（手机连不上、站点对该 Host 403），登录与地址保留；再 enable 不需要登录；logout 后 GET 不再有地址和登录，再 enable 要完整登录；
-  7. 每次连上后读 serve 配置：代理到 ingress，没有 AllowFunnel；
-  8. root 主机：enable、登录、connected，tailscaled 是 uid 0，`/var/lib/tailscale` 不存在。
+  7. 每次连上后读 serve 配置：代理到 ingress，没有 AllowFunnel。
 - **秘密**：主机密码、preauth key、TLS 与签名私钥都是 `W/tse2e/secrets`（0700）下的 0600 文件，不进 argv、不打印（输出脱敏），结束即删。
 - **耗时与退出码**：本机实测约 50 s；全部通过 exit 0，否则 1，最后一行 `RESULT PASS|FAIL`。单独跑：`python3 -I lib/smoke/tailscale-e2e.py --image … --testchan W/testchan --mirror deps/tailscale-e2e/mirror --headscale deps/tailscale-e2e/headscale/headscale_0.29.8_linux_amd64 --work <W 下的空目录> --prefix pf286-devN-tse2e`；`--self-test` 只测纯函数（run-tests.sh 会跑）。
 - **只在 full 跑**：功能在新镜像的启动器里，bundle 发布沿用上次 full 的镜像，结论不变。
