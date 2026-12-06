@@ -54,7 +54,7 @@ test('a root host installs the names typed, after checking them, and shows the j
   const listed = { packages: [{ name: 'libssl-dev', installed: true, version: '3.0.13' }, { name: 'pkg-config', installed: true, version: '1.8.1' }] };
   views.splice(0, views.length, view({ job: job({}) }), view({ job: job({}) }), view({ ...listed, job: job({ state: 'done', elapsedMs: 9000 }) }));
   await install.click();
-  expect(posts).toEqual([{ action: 'install', names: ['libssl-dev', 'pkg-config'] }]);
+  await expect.poll(() => posts).toEqual([{ action: 'install', names: ['libssl-dev', 'pkg-config'] }]);
   const progress = section(page).getByRole('group', { name: '系统软件包进度', exact: true });
   await expect(progress).toContainText('正在安装 libssl-dev、pkg-config（安装）…');
   await expect(progress.getByRole('log', { name: '系统软件包日志' })).toContainText('Setting up pkg-config (1.8.1) ...');
@@ -104,7 +104,7 @@ test('清单外的包: what apt installed outside the list, and 加入清单 put
   const unlisted = section(page).getByRole('group', { name: '清单外的包', exact: true });
   await expect(unlisted).toContainText('终端里用 apt 装过、清单里没有：net-tools、sl。');
   await unlisted.getByRole('button', { name: '加入清单', exact: true }).click();
-  expect(posts).toEqual([{ action: 'adopt', names: ['net-tools', 'sl'] }]);
+  await expect.poll(() => posts).toEqual([{ action: 'adopt', names: ['net-tools', 'sl'] }]);
   await expect(unlisted).toHaveCount(0);
   await expect(section(page).getByRole('list', { name: '系统软件包清单' })).toContainText('已装 5.02');
 });
