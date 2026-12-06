@@ -17,8 +17,11 @@
   padding: 14px 20px 20px;
   background: var(--surface);
 }
-/* The page's title row (UI-COPY R2): 「工单｜任务」, then 建工单 at its end. */
-.work-navigation { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+/* The page's title row (UI-COPY R2): 「工单｜任务」, then 建工单 at its end. The row keeps 建工单's height with or without
+   it (34px, 44px within 700px), so the page does not jump down when the list's read brings it, nor up on 任务, which
+   has none (polyforge#318; work-items.spec.ts's filter row measured a 3px jump at 390px). */
+.work-navigation { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; min-height: 34px;
+  margin-bottom: 16px; }
 .work-head-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .work-head-actions:empty { display: none; }
 .work-content .work-link { color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
@@ -198,7 +201,8 @@
 }
 @media (max-width: 700px) {
   .work-content { padding: 8px 12px 20px; background: transparent; }
-  .work-navigation { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .work-navigation { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; min-height: 44px;
+    margin-bottom: 12px; }
   .work-content .work-link { min-height: 40px; }
   .work-page-head { margin-bottom: 8px; }
   .work-columns, .work-list-pane, .work-detail { row-gap: 6px; }
