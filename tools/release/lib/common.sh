@@ -153,33 +153,37 @@ utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 plan_for() {   # plan_for MODE: the steps in order
   case $1 in
     site) echo stage rehearse publish-vm ;;
-    bundle) echo preflight baseline freeze deps verify pf package bundle-check migrate-e2e smoke-bundle knob-audit stage \
+    bundle) echo preflight baseline freeze deps verify pf aihub package bundle-check migrate-e2e smoke-bundle knob-audit stage \
                  gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     app) echo preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm \
               docker-restore secret-scan handoff ;;
     image) echo preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer \
                 mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm \
                 docker-restore secret-scan handoff ;;
-    full) echo preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy \
+    full) echo preflight baseline freeze deps verify verify-installer pf aihub package bundle-check migrate-e2e base images caddy \
                installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage \
                gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     *) return 1 ;;
   esac
 }
-# stage_kinds MODE: the channel items a release type stages (stage.sh): bundle-envelope, image (base, deps, installer,
-# key), mac (mac-app), android (android-apk, when this version has a pinned APK).
+# stage_kinds MODE: the channel items a release type stages (stage.sh): bundle-envelope, aihub (the shared AIHub's
+# image archive and deploy package per arch, polyforge#302: with every Bundle, server before client), image (base,
+# deps, installer, key), mac (mac-app), android (android-apk, when this version has a pinned APK).
 stage_kinds() {
   case $1 in
-    bundle) echo bundle-envelope ;;
+    bundle) echo bundle-envelope aihub ;;
     app) echo mac android ;;
     image) echo image mac ;;
-    full) echo bundle-envelope image mac android ;;
+    full) echo bundle-envelope aihub image mac android ;;
     *) return 1 ;;
   esac
 }
 stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }   # stages_kind MODE KIND
 builds_images() { [[ $1 == image || $1 == full ]]; }              # B, host images, Caddy, installer: last-full.env
 in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }              # in_plan MODE STEP
+# builds_with_qemu MODE: the plan builds with buildx and runs arm64 containers under QEMU (images, or the aihub step):
+# preflight checks docker buildx and the arm64 run probe for it.
+builds_with_qemu() { builds_images "$1" || in_plan "$1" aihub; }
 # live_mac_base ROOT CHANNEL: the arm64 host image an app run's Mac app pairs with (MACSPLIT: the image is the channel's
 # base/arm64, which the app downloads): the live base/arm64 pointer of a pf-channel root (the mirror), verified with
 # PUBKEY (key id DEV_KEY_ID, channel, kind base, platform linux/arm64); prints {version, level, imageId, stage0}
@@ -233,6 +237,7 @@ step_title() {   # step_title STEP [MODE]
     verify) echo '核心全量 14 项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/migrate/site 测试；INTEG 门禁记录指纹一致且全 0 则复用）+ build:web' ;;
     verify-installer) echo '安装器测试 WORKSTATION_TEST_REAL_COMPOSE=1' ;;
     pf) echo 'pf 制品：TS pf（快照的 build.mjs，两架构同一份字节）与每架构的 AIHub（W/source.tar 的 make dev-build），workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
+    aihub) echo '共享 AIHub 的频道文件（两个架构，polyforge#302）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
     package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security；私钥只走 stdin）" ;;
     bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、禁用文案、导出脚本登记' ;;
     migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）；面板四步的浏览器 e2e（真 station）' ;;
@@ -274,13 +279,83 @@ step_limits() {
     base|images|smoke-local|migrate-e2e) echo 3600 900 ;;
     gates) echo 3600 300 ;;
     publish-vm) echo 3600 600 ;;
-    drill|mac) echo 2400 900 ;;
+    drill|mac|aihub) echo 2400 900 ;;
     deps|verify-installer|pf|ssh-e2e) echo 1800 600 ;;
     smoke-bundle|android-smoke|secret-scan) echo 1200 600 ;;
     preflight|freeze|package|bundle-check|caddy|installer|knob-audit|stage|rehearse|prune-vm|docker-restore) echo 900 300 ;;
     baseline|handoff) echo 300 120 ;;
     *) return 1 ;;
   esac
+}
+
+# aihub_kit SRC OUT EPOCH: the shared AIHub's deploy package (polyforge#302) from the source tree SRC (the frozen commit,
+# W/source) → OUT: deploy.sh (SRC/.polyforge/deploy.sh, mode 755), sql/<version>/ (SRC/deploy/sql's version
+# directories, which deploy.sh's on-server mode applies; embed.go stays out) and docker-compose.yml (the production
+# shape, for reference). A gzip'd tar of sorted names, owner 0, every mtime EPOCH and no gzip time: one snapshot, one
+# set of bytes.
+aihub_kit() {
+  local src=$1 out=$2 epoch=$3 tmp d rc
+  if [[ ! -f $src/.polyforge/deploy.sh || ! -d $src/deploy/sql || ! -f $src/deploy/docker-compose.yml ]]; then
+    echo "aihub_kit：$src 缺 .polyforge/deploy.sh、deploy/sql 或 deploy/docker-compose.yml" >&2
+    return 1
+  fi
+  aihub_deploy_ready "$src/.polyforge/deploy.sh" || return 1
+  tmp=$(mktemp -d) || return 1
+  mkdir "$tmp/kit" "$tmp/kit/sql" && cp "$src/.polyforge/deploy.sh" "$tmp/kit/deploy.sh" &&
+    cp "$src/deploy/docker-compose.yml" "$tmp/kit/docker-compose.yml" || { rm -rf "$tmp"; return 1; }
+  for d in "$src"/deploy/sql/v*/; do
+    [[ -d $d ]] || continue
+    cp -R "$d" "$tmp/kit/sql/" || { rm -rf "$tmp"; return 1; }
+  done
+  chmod -R u=rwX,go=rX "$tmp/kit" && chmod 755 "$tmp/kit/deploy.sh" &&
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" -C "$tmp/kit" -cf "$tmp/kit.tar" . &&
+    gzip -n -9 -c "$tmp/kit.tar" > "$out"
+  rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+# aihub_deploy_ready DEPLOY_SH: the deploy package's deploy.sh has the server mode (--on-server) the Mac app's
+# 「升级…」 runs it in on the AIHub's server; without it the release's aihub series could not be installed.
+aihub_deploy_ready() {
+  grep -q -e '--on-server' "$1" 2> /dev/null && return 0
+  echo "$1 没有服务器模式（--on-server）：Mac 应用的「升级…」在 AIHub 的服务器上用它装部署包，没有它这一版的 aihub 系列装不上（polyforge#302 的 deploy.sh 部分）" >&2
+  return 1
+}
+# aihub_image_ok ARCH VERSION TAR INSPECT WANT_SHA GOT_SHA GOT_VERSION HTTP_CODE: aihub.sh's checks of a built shared
+# AIHub image, without Docker. INSPECT is the loaded image's docker image inspect, TAR the archive BuildKit wrote in
+# the same build; the rest is what the step read from the image. Passes when the image is linux/ARCH, starts /aihub
+# (Entrypoint[0], no Cmd), the archive's index.json names one manifest and its manifest.json's Config is the image's
+# ID, /aihub's sha256 is pf's (WANT_SHA, 64 hex), `/aihub --version` is exactly vVERSION and the probe got an HTTP
+# status; prints that manifest's digest. A failed check says which, on stderr.
+aihub_image_ok() {
+  local arch=$1 v=$2 tar=$3 inspect=$4 want=$5 got=$6 version=$7 code=$8 id digest
+  id=$(jq -r '.[0].Id // ""' "$inspect" 2> /dev/null)
+  [[ $id =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "inspect 里没有镜像 ID（$inspect）" >&2; return 1; }
+  jq -e --arg a "$arch" '.[0].Os == "linux" and .[0].Architecture == $a' "$inspect" > /dev/null 2>&1 ||
+    { echo "镜像平台是 $(jq -r '"\(.[0].Os)/\(.[0].Architecture)"' "$inspect" 2> /dev/null)，应为 linux/$arch" >&2; return 1; }
+  jq -e '(.[0].Config.Entrypoint // [])[0] == "/aihub" and ((.[0].Config.Cmd // []) | length) == 0' "$inspect" > /dev/null 2>&1 ||
+    { echo "镜像入口是 $(jq -c '.[0].Config.Entrypoint' "$inspect")、Cmd $(jq -c '.[0].Config.Cmd' "$inspect")，应为 /aihub 启动、没有 Cmd" >&2; return 1; }
+  digest=$(tar -xOf "$tar" index.json 2> /dev/null | jq -r 'if (.manifests | length) == 1 then .manifests[0].digest else "" end' 2> /dev/null)
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "存档 $tar 的 index.json 不是一个镜像" >&2; return 1; }
+  tar -xOf "$tar" manifest.json 2> /dev/null | jq -e --arg c "blobs/sha256/${id#sha256:}" 'length == 1 and .[0].Config == $c' > /dev/null 2>&1 ||
+    { echo "存档 $tar 的 config 不是镜像 $id" >&2; return 1; }
+  [[ $want =~ ^[0-9a-f]{64}$ && $got == "$want" ]] || { echo "镜像里 /aihub 的 sha256 是「$got」，pf 的 $arch/aihub 是「$want」" >&2; return 1; }
+  [[ $version == "v$v" ]] || { echo "/aihub --version 是「$version」，应为 v$v" >&2; return 1; }
+  [[ $code =~ ^[1-5][0-9][0-9]$ ]] || { echo "无网络、空 /data 起容器，120 秒内 127.0.0.1:8080 没有 HTTP 应答（「$code」）" >&2; return 1; }
+  printf '%s\n' "$digest"
+}
+# aihub_items W VERSION: stage.sh's aihub items (vm/lib/stage.mjs's shape), one JSON line per arch from aihub.sh's
+# W/aihub/polyforge-aihub-<v>-<arch>.json: its archive beside it, the deploy package, imageId, manifestDigest and the
+# image's aihub sha256. Fails for a description that is not that arch's.
+aihub_items() {
+  local w=$1 v=$2 arch f
+  for arch in "${ARCHES[@]}"; do
+    f=$w/aihub/polyforge-aihub-$v-$arch
+    jq -ce --arg a "$arch" --arg f "$f.tar.zst" --arg d "$w/aihub/polyforge-aihub-deploy-$v.tar.gz" \
+      'if .platform == "linux/\($a)" then {kind: "aihub", arch: $a, file: $f, deploy: $d,
+         payload: {imageId: .imageId, manifestDigest: .manifestDigest, aihub: {sha256: .aihub.sha256}}} else error("platform") end' \
+      "$f.json" 2> /dev/null || { echo "aihub_items：$f.json 不是 linux/$arch 的 AIHub 描述" >&2; return 1; }
+  done
 }
 
 # ---------------------------------------------------------------- versions
@@ -647,14 +722,14 @@ site_only_guard() {
 }
 # vm_helpers_current STATUS_JSON: the VM's pf-channel, pf-channel-ssh and pf-vm-selfcheck (a `pf-channel status --json`) are the kit's
 # bytes (preflight's vm_ready, publish-vm). Otherwise names the ones that differ and the remedy: an older pf-channel
-# refuses what this kit stages (dev.31: the base/arm64 series), so the first release after a kit change reinstalls them.
+# refuses what this kit stages (dev.31: the base/arm64 series; beta.1: aihub/amd64 and aihub/arm64), so the first release after a kit change reinstalls them.
 vm_helpers_current() {
   local h vm kit bad=''
   for h in pf-channel pf-channel-ssh pf-vm-selfcheck; do
     vm=$(jq -r --arg h "$h" '.helpers[$h] // "无"' "$1" 2> /dev/null) kit=$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)
     [[ $vm == "$kit" ]] || bad+="${bad:+、}$h（VM ${vm:0:12}，kit ${kit:0:12}）"
   done
-  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
+  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列、beta.1 起发 aihub/amd64 与 aihub/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
 }
 # vm_room STATUS_JSON UPLOAD_DIR: the VM (a `pf-channel status --json`) has room for UPLOAD_DIR: disk_free_bytes >= 2 x
 # its bytes + 1 GiB (plan v1 §4.2: the upload lands in incoming/, promote links it into place; the margin keeps the

@@ -48,9 +48,15 @@ ROOT = os.environ.get('PF_CHANNEL_ROOT') or '/srv/polyforge'
 CHANNELS = ('dev', 'stable', 'test')
 # base/arm64: the Mac's host image (MACSPLIT, dev.31): the Mac app no longer carries it and downloads it from here; kept
 # like base/amd64 (newest 5, live, previous live), without a latest alias (the app reads the signed pointer).
+# aihub/amd64, aihub/arm64 (polyforge#302): a shared AIHub's image archive (`file`, the same aihub executable as the
+# Bundle's built-in AIHub) and its deploy package (`deploy.file`), both in the series directory; the Mac app's 「升级…」
+# reads the signed pointer. Kept by the base rule, no latest alias. A pf-channel from before them refuses their paths:
+# reinstall it with vm/provision.sh before the first release that publishes them, and never put an older one back
+# while the channel holds them (prune them first).
 SERIES = {'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base',
-          'installer': 'installer', 'mac': 'mac-app', 'android': 'android-apk'}
-SERIES_ORDER = ['base/amd64', 'base/arm64', 'bundle/arm64', 'bundle/amd64', 'installer', 'mac', 'android']   # §4.4 rename order
+          'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', 'installer': 'installer', 'mac': 'mac-app', 'android': 'android-apk'}
+SERIES_ORDER = ['base/amd64', 'base/arm64', 'aihub/amd64', 'aihub/arm64', 'bundle/arm64', 'bundle/amd64', 'installer',
+                'mac', 'android']   # §4.4 rename order
 # Stable "latest" aliases: (alias, series, field): latest/<ch>/<alias> = the file the live pointer of SERIES names (its
 # `file`, or FIELD's `file`). Bundles name blob components: no single file, no alias. mac.dmg: the DMG of the mac release
 # (owner 2026-12-03), absent when the live mac pointer has no `dmg`.
@@ -65,7 +71,7 @@ NAME = r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}'
 VERSION = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
 VERSION_RE = re.compile('^' + VERSION + '$')
 SHA_RE = re.compile(r'^[0-9a-f]{64}$')
-SERIES_PAT = r'(bundle/(?:arm64|amd64)|base/(?:amd64|arm64)|installer|mac|android)'
+SERIES_PAT = r'(bundle/(?:arm64|amd64)|base/(?:amd64|arm64)|aihub/(?:amd64|arm64)|installer|mac|android)'
 PATH_RES = [
     ('blob', re.compile(r'^dl/channels/(dev|stable|test)/blobs/sha256/([0-9a-f]{64})$')),
     ('deps', re.compile(r'^dl/channels/(dev|stable|test)/deps/amd64/(' + NAME + ')$')),
@@ -254,6 +260,12 @@ def refs_of(channel, series, payload, what):
         if not dmg.endswith('.dmg'):
             raise Refused(f'{what}: dmg file name invalid')
         add(f'{series_dir(channel, series)}/{dmg}', obj.get('sha256'), obj.get('size'), 'dmg')
+    if series.startswith('aihub/'):
+        # The deploy package beside the image archive (polyforge#302): every aihub manifest names one.
+        obj = payload.get('deploy')
+        if not isinstance(obj, dict):
+            raise Refused(f'{what}: aihub deploy package is not an object')
+        add(f'{series_dir(channel, series)}/{name(obj.get("file"), "deploy")}', obj.get('sha256'), obj.get('size'), 'deploy')
     if series == 'installer':
         for pin, d in (('base', 'base/amd64'), ('caddy', 'deps/amd64')):
             obj = payload.get(pin)

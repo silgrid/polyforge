@@ -416,15 +416,15 @@ sudo workstation/migrate-v02/e2e/run.sh --g-repo <polyforge 检出> [--only kit,
 
 内置、外部两种模式各走一遍验收 ①–④（导出 → Pi Web 下载核对 → 「数据迁移」取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导），再走一遍 v0.3 → v0.3。v0.3 主机跑在网络/挂载/pid 命名空间里，旧机器是命名空间里起的本机 sshd（root 登录，家目录换成一次性目录，不碰真实的 `~/.ssh`）；Bundle 的 `bin/pf` 的 shebang 指向镜像里的 `/opt/polyforge/node/bin/node`，本机没有时命名空间里的 `/opt` 换成临时 tmpfs（本机 `/opt` 的内容原样绑回，再放一个指向本机 node 的 `polyforge/node/bin/node`），不写本机的 `/opt`。需要 root、Docker（含 compose）、Node 24、Go、`unshare`、`sshd`（openssh-server），以及本机的 `pi` 与 `claude`；`--work` 要放在 Docker 守护进程看得到的同一路径下（v0.2.4 容器挂载它）。Docker 资源都以 `MIGE_PREFIX`（默认 `pf-migrate-e2e-`）开头，结束时删除（`--keep` 保留）。报告在 `<work>/report.txt`，`KNOWN` 行是迁移之外、按产品提示绕过的缺陷。
 
-传输本身（两台容器「机器」之间，对本树的 station；断点续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）：
+传输本身（两台容器「机器」之间，对本树的 station；断点续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回；导出工具装进机器本身的目录，用它在那台机器上导出的 v2 包在第 7 层被找到、传过来导入后仓库从 file:// 远端克隆到同一提交并套上 bundle，目标工作空间目录被删后回 409；同机的旧容器里第 7 层的包也能找到；同机的第三台主机上「重建环境」第一次装上声明的镜像、skill 和 setup，第二次全部「已有，跳过」，健康检查通过，从 0 克隆同一仓库的第二个工作空间清单逐项相同、全部跳过）：
 
 ```bash
 sudo workstation/migrate-v02/e2e/migx/run.sh [--only cross|machine] [--prefix <前缀>]
 ```
 
-镜像由 `migx/images/build.sh` 构建（没有才建，需要联网装 apt 包）；容器在 `--internal` 网络上，Docker-in-Docker 机器的 `/var/lib/docker` 挂命名卷。需要 root、Docker（能跑 `--privileged`）、Node 24 和本机的 `pi`。
+镜像由 `migx/images/build.sh` 构建（没有才建，需要联网装 apt 包；Containerfile 一改就升 tag，现在是 2）；容器在 `--internal` 网络上，Docker-in-Docker 机器的 `/var/lib/docker` 挂命名卷。需要 root、Docker（能跑 `--privileged`）、Node 24 和本机的 `pi`。
 
-页面本身（本树构建的页面在 Chromium 里对本树的 station 走完「数据迁移」四步：迁到、本主机所在的机器（一行命令装钥匙、机器本身的目录）、传输、导入并打开对话；网络/挂载/pid 命名空间里跑，不碰 Docker）：`sudo workstation/migrate-v02/e2e/migx/browser.sh [--output <证据目录>]`，需要 root、Node 24、`sshd`、`pi` 和 Playwright 的 Chromium。
+页面本身（本树构建的页面在 Chromium 里对本树的 station 走完「数据迁移」四步：迁到、本主机所在的机器（一行命令装钥匙、机器本身的目录）、传输、导入并打开对话；网络/挂载/pid 命名空间里跑，不碰 Docker；本机的 `/workspace`、`/root`、`/home` 在命名空间里换成空目录，只绑回本树、node、Pi 和浏览器，查找数据包时看不到本机自己的包）：`sudo workstation/migrate-v02/e2e/migx/browser.sh [--output <证据目录>]`，需要 root、Node 24、`sshd`、`pi` 和 Playwright 的 Chromium。
 
 ## 本地验证
 

@@ -80,14 +80,17 @@ trust() {
       macimg="$up/files/dl/channels/$DIST_CHANNEL/base/arm64/polyforge-base-$VERSION-arm64.tar.zst"; }
     stages_kind "$MODE" mac && { mac="$up/files/dl/channels/$DIST_CHANNEL/mac/Polyforge-$VERSION-arm64.zip"; install="$up/files/site/install-mac.sh"; }
   fi
-  local args=(--pubkey "$live_key" --key-id "$want_id" --channel "$DIST_CHANNEL" --version "$VERSION" --stage0 "$STAGE0")
+  # --upload: the shared AIHub's archive and deploy package against its envelope, and its aihub against the same upload's
+  # Bundle (polyforge#302); an upload without aihub manifests passes that part
+  local args=(--pubkey "$live_key" --key-id "$want_id" --channel "$DIST_CHANNEL" --version "$VERSION" --stage0 "$STAGE0"
+    --upload "$up/files")
   [[ -z $linux ]] || args+=(--linux-image "$linux")
   [[ -z $macimg ]] || args+=(--mac-image "$macimg")
   [[ -z $mac ]] || args+=(--mac-zip "$mac")
   { dry && stages_kind "$MODE" mac; } || [[ -f $install ]] && args+=(--install-mac "$install")
   in_dry python3 -I "$LIB/gates/trust-chain.py" "${args[@]}"
 }
-gate 2 '信任链（线上公钥、信封验签、镜像/应用/安装脚本内嵌公钥）' "$out/gate2.log" trust
+gate 2 '信任链（线上公钥、信封验签、镜像/应用/安装脚本内嵌公钥、共享 AIHub 与 Bundle 同源）' "$out/gate2.log" trust
 
 # 3. knob-audit (its own step)
 knobs() {

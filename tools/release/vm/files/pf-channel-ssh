@@ -37,7 +37,7 @@ set -- $cmd
 
 is_run() { printf '%s' "$1" | grep -Eqx '[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9-]{0,47}'; }
 is_channel() { case $1 in dev|stable|test) return 0 ;; esac; return 1; }
-is_series() { case $1 in bundle/arm64|bundle/amd64|base/amd64|base/arm64|installer|mac|android) return 0 ;; esac; return 1; }
+is_series() { case $1 in bundle/arm64|bundle/amd64|base/amd64|base/arm64|aihub/amd64|aihub/arm64|installer|mac|android) return 0 ;; esac; return 1; }
 is_version() { printf '%s' "$1" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'; }
 is_sha() { printf '%s' "$1" | grep -Eqx '[0-9a-f]{64}'; }
 
