@@ -175,7 +175,7 @@ and their steps are [concepts](concepts.md).
   through mise; the host's terminals, sessions and work-item steps use them.
 - **The Android app (dev channel).** The home page's dev-channel section
   offers the Android app (arm64, Android 8.0 and later). It reaches a host
-  over its built-in Tailscale: pair it from Settings › Host › Phones by
+  over its built-in Tailscale: pair it from Settings › Host › Remote access › Phones by
   scanning the QR code in the app.
 - **Updates.** The Mac app updates through **Check for Updates…** (or the
   install line again); a host's updates show on Settings › Host › This host. The per-version history is

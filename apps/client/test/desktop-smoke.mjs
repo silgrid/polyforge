@@ -732,7 +732,7 @@ try {
   assert.equal(office.pages.some(request => request.url === '/app/redirect'), true);
 
   // 设置 → GitHub's device-code page, the version popover's release notes, 设置 → 对外访问's Tailscale login page and
-  // 「下载安卓 App」 (设置 › 主机 › 手机, the pairing page), all target=_blank links, go to the system browser
+  // 「下载安卓 App」 (设置 › 主机 › 对外访问 › 手机, the pairing page), all target=_blank links, go to the system browser
   // (shell.openExternal, recorded here instead); any other address, a near miss included, opens nowhere.
   const external = ['https://github.com/login/device', 'https://github.com/silgrid/polyforge/releases', 'https://login.tailscale.com/a/1f2e3d4c5b6a',
     'https://polyforge.silgrid.ai/#android'];
