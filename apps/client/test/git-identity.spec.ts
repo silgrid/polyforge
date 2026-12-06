@@ -14,7 +14,7 @@ import { HttpError } from '../../workstation/service/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
 
-// 设置 › 主机 › Git 身份 against the real route (workstation/service/git-identity.ts) and a real git, its HOME a temporary
+// 设置 › 主机 › Git 与 GitHub › 提交身份 against the real route (workstation/service/git-identity.ts) and a real git, its HOME a temporary
 // directory: nothing reads or writes the machine's own ~/.gitconfig.
 const company = 'owner@gmicloud.example';
 const noreply = '1234+owner@users.noreply.github.com';
@@ -28,7 +28,9 @@ let home: string;
 let identity: ReturnType<typeof createGitIdentity>;
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const region = (page: Page) => settings(page).getByRole('region', { name: 'Git 身份 设置', exact: true });
+const region = (page: Page) => settings(page).getByRole('region', { name: 'Git 与 GitHub 设置', exact: true });
+/** 提交身份, the page's first section (this fixture serves no GitHub route: that section says it cannot read). */
+const identitySection = (page: Page) => region(page).getByRole('region', { name: '提交身份', exact: true });
 
 function json(response: ServerResponse, body: unknown, status = 200) {
   response.writeHead(status, { 'content-type': 'application/json' });
@@ -69,7 +71,7 @@ async function openGitIdentity(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, 'Git 身份');
+  await goToSettings(page, 'Git 与 GitHub');
   await expect(region(page)).toBeVisible();
 }
 
@@ -128,6 +130,9 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   writeFileSync(join(home, '.gitconfig-gmicloud'), `[user]\n\temail = ${company}\n`);
   await openGitIdentity(page);
   const view = region(page);
+  // One page of three sections (owner 12-06, polyforge#314): 提交身份 first, then the GitHub account and gh.
+  await expect(view.getByRole('heading', { level: 3 })).toHaveText([/^提交身份/, /^GitHub 账号/]);
+  await expect(view.getByRole('heading', { level: 4 })).toHaveText(['默认身份', '按远程地址', '手工配置']);
   const defaults = view.getByRole('group', { name: '默认身份', exact: true });
   await expect(defaults.getByLabel('名字')).toHaveValue('Owner Name');
   await expect(defaults.getByLabel('邮箱')).toHaveValue(noreply);
@@ -177,7 +182,7 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
 
 test('a host with no identity says commits fail until the default identity is saved', async ({ page }) => {
   await openGitIdentity(page);
-  const view = region(page);
+  const view = identitySection(page);
   await expect(view.getByRole('alert')).toHaveText('还没有默认身份：工单里的提交和封存推送会失败。');
   const defaults = view.getByRole('group', { name: '默认身份', exact: true });
   await defaults.getByLabel('名字').fill('Station');

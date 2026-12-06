@@ -236,6 +236,14 @@ class HostApi(
 
     companion object {
         const val COOKIE = "pi_web_session"
+        /**
+         * The names a login's cookie is kept under in the WebView for `origin` (B21, #307): pi_web_session, and at an origin
+         * with an explicit port also pi_web_session_<port>, which the host reads first (dev.31 station auth.ts).
+         */
+        fun cookieNames(origin: String): List<String> {
+            val port = try { java.net.URI(origin).port } catch (_: Exception) { -1 }
+            return if (port > 0) listOf(COOKIE, "${COOKIE}_$port") else listOf(COOKIE)
+        }
         const val RECONNECTING = "remote-reconnecting"
     }
 }

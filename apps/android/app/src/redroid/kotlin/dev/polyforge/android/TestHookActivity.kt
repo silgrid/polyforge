@@ -35,7 +35,7 @@ object TestHooks {
         if (i.hasExtra("pf.bgCloseSec")) { TsLifecycle.closeAfterSec = i.getIntExtra("pf.bgCloseSec", 0); TsLifecycle.rearm() }
         if (i.hasExtra("pf.keepAlive")) a.setKeepAlive(i.getBooleanExtra("pf.keepAlive", false))
         // open the shown host again with a fresh device login (the 503 remote-reconnecting retry on the native path)
-        if (i.getBooleanExtra("pf.relogin", false)) a.m.webHost?.let { a.cookieHost = null; a.open(app.hosts.get(it.id) ?: it) }
+        if (i.getBooleanExtra("pf.relogin", false)) a.m.webHost?.let { app.auth.forget(it.id); a.open(app.hosts.get(it.id) ?: it) }
         i.getStringExtra("pf.preview")?.let { a.previewing = true; Previews.apply(a.m, it); if (it == "licenses") a.licenses(); return }
         i.getStringExtra("pf.theme")?.let { a.m.themeSource = it }
         if (i.getBooleanExtra("pf.tsLogin", false)) a.tsLogin()
