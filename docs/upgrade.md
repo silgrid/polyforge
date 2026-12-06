@@ -4023,3 +4023,38 @@ previous release, so the launcher's fallback after a failed start and
 
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
+
+## v0.3.0, a Claude session's background sub-agents and commands are listed and opened like Pi's, and a finished task leaves the list (polyforge#320, beta.1)
+
+A Claude background sub-agent (the `Agent` tool in the background) was
+missing from the list above the composer, its card read 结果未知 once its
+turn ended, and a background command opened nothing but its card. A task
+Claude had finished could also stay listed as running.
+
+- A Claude background sub-agent is listed while it runs, also after its
+  turn, sub-agents first; its card says 运行中 and, when it ends, how it
+  ended. Its 「查看详情」 (on the card, or a click in the list) opens its
+  own session, read from the record Claude keeps beside the session's
+  transcript. When the main agent wakes a finished one with
+  `SendMessage`, the same card and the same list entry, with its first
+  description, run again; there is no 「SendMessage」 card.
+- A Claude background `Bash` or `Monitor` opens its output (the last
+  8 KiB Claude keeps) and 「停止」, as a Pi background task does.
+- A task that leaves Claude's list of live background tasks ends there as
+  stopped, also when Claude sends no end of its own for it.
+- The detail of background work, Pi's and Claude's, opens as a panel over
+  the foot of the transcript, right above the composer and as wide as
+  the message column, instead of a drawer at the session's right side.
+  Dragging its top edge sets its height, which the browser keeps.
+
+`GET /api/sessions/<id>/background/<id>/transcript`, `…/output` and
+`POST …/stop`, Pi-only until now, also serve a Claude session; they take
+the host login cookie, which a step agent does not hold. Nothing else in
+the API changes. A sub-agent's saved card gains the `agentId` field.
+
+Nothing to do on a host. Nothing is stored in a new place: the panel's
+height is a browser setting. Rolling back to dev.31 needs nothing: dev.31
+answers 404 for a Claude session on those routes, lists no Claude
+sub-agent and ignores a card's `agentId`; the card of a background
+sub-agent still running reads 结果未知 again after its turn there, and one
+saved with its end keeps it.

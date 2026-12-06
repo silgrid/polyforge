@@ -614,7 +614,7 @@ test('a detail opens as a panel over the foot of the transcript, right above the
   await page.evaluate(() => localStorage.removeItem('polyforge.session-detail-height'));
 });
 
-test('a Claude background sub-agent stays listed after its turn, its card says it runs and opens its session; its end reaches the card', async ({ page, request }) => {
+test('a Claude background sub-agent stays listed after its turn, its card says it runs and opens its session; its end reaches the card, a wake runs it again', async ({ page, request }) => {
   await openRunning(page, false, 'Claude 历史 Claude Code');
   const emitClaude = (event: object) => request.post('/__fixture/emit', { data: { id: 'seed-claude', event } });
   const identity = { toolCallId: 'toolu_late', toolName: 'Agent', toolKey: key(20) };
@@ -648,8 +648,29 @@ test('a Claude background sub-agent stays listed after its turn, its card says i
   await expect(meta(panel, 'Profile')).toHaveText('general-purpose');
   await expect(panel.getByRole('region', { name: '工具调用' }).getByRole('listitem')).toHaveText(['读取 build.log已完成']);
 
-  // Between turns the agent reports on and ends: its card and the open panel follow, the list lets it go.
-  expect((await emitClaude(agent('completed', { toolCount: 3, result: '复核完成：没有问题' }))).ok()).toBe(true);
+  // Between turns the agent reports on and ends: its card and the open panel follow, the list lets it go. The host saves
+  // the card with its end.
+  const ended = agent('completed', { toolCount: 3, result: '复核完成：没有问题' });
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: ended,
+    history: { type: 'tool', toolKey: key(20), toolName: 'Agent', args: { description: '夜间复核', prompt: 'Review the night build.' },
+      ended: true, isError: false, agent: ended.agent } } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task: { ...task, status: 'completed' } } })).ok()).toBe(true);
+  await expect(agentCard.locator('.session-tool-status')).toHaveText('已完成');
+  await expect(meta(panel, '状态')).toHaveText('已完成');
+  await expect(runningList(page)).toHaveCount(0);
+
+  // Read again from the history (a reload), in a later turn the main agent wakes it (SendMessage): the same card and the
+  // same listed task run again, then end and leave.
+  await openRunning(page, true, 'Claude 历史 Claude Code');
+  await expect(agentCard.locator('.session-tool-status')).toHaveText('已完成');
+  expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task: { ...task, startedAt: Date.now() } } })).ok()).toBe(true);
+  expect((await emitClaude(agent('running', { toolCount: 3 }))).ok()).toBe(true);
+  await expect(items).toHaveText([/夜间复核/]);
+  await expect(agentCard.locator('.session-tool-status')).toHaveText('运行中');
+  await items.first().getByRole('button').click();
+  await expect(panel.getByRole('heading', { level: 2 })).toHaveText('夜间复核');
+  await expect(meta(panel, '状态')).toHaveText('运行中');
+  expect((await emitClaude(agent('completed', { toolCount: 4, result: '又看了一遍' }))).ok()).toBe(true);
   expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task: { ...task, status: 'completed' } } })).ok()).toBe(true);
   await expect(agentCard.locator('.session-tool-status')).toHaveText('已完成');
   await expect(meta(panel, '状态')).toHaveText('已完成');

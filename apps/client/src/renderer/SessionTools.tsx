@@ -440,8 +440,10 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     if (!saved?.ended) cards.set(run.key, { ...run, args: run.args ?? saved?.args, agent: run.agent ?? saved?.agent });
     else if (run.result !== undefined || run.partial !== undefined || run.agent) {
       // A live sub-agent snapshot is newer than the saved one, unless the saved one says how it ended (a reread history
-      // after an end the live stream missed).
-      const agent = saved.agent && saved.agent.status !== 'running' && run.agent?.status === 'running' ? saved.agent : run.agent ?? saved.agent;
+      // after an end the live stream missed) and the runtime does not report it running again in the background (woken
+      // after its end: Claude's SendMessage).
+      const settled = saved.agent && saved.agent.status !== 'running' && run.agent?.status === 'running' && !background?.has(run.key);
+      const agent = settled ? saved.agent : run.agent ?? saved.agent;
       cards.set(run.key, { ...saved, result: run.result ?? saved.result, partial: run.partial, agent });
     }
   }
