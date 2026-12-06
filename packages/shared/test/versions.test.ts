@@ -15,7 +15,7 @@ test('versions compare as numbers, a release after its pre-releases', { timeout:
 // tools/release/test/run-tests.sh and the deploy and release scripts' Go tests): every pair compares by position.
 const RELEASE_ORDER = ['0.2.9', '0.3.0-dev.9', '0.3.0-dev.10', '0.3.0-dev.31', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.10', '0.3.0',
   '0.3.1-dev.1', '0.3.1-rc.1', '0.3.1', '0.10.0'];
-test('the release order: dev.N < rc.N < X.Y.Z (beta.1 ships as 0.3.0-rc.1, above every dev build)', { timeout: 10_000 }, () => {
+test('the release order: dev.N < rc.N < X.Y.Z (0.3.0-rc.1 sorts above every dev build)', { timeout: 10_000 }, () => {
   for (let i = 0; i < RELEASE_ORDER.length; i++) {
     for (let j = 0; j < RELEASE_ORDER.length; j++) {
       assert.equal(Math.sign(compareVersions(RELEASE_ORDER[i], RELEASE_ORDER[j])), Math.sign(i - j), `${RELEASE_ORDER[i]} ${RELEASE_ORDER[j]}`);

@@ -7,7 +7,7 @@
 #     (name, class bypass/trust/test/debug/build, reach, files). A new knob stops the release until it is audited.
 #  2. host images: Config.Env, Entrypoint and Cmd of both host images (W/image-<arch>/inspect.json) and of the shipped
 #     image tars (W/host: the Linux base/amd64 and, since MACSPLIT, the Mac's base/arm64; the app carries none) and
-#     the shared AIHub's image tars (W/aihub, aihub/<arch> since beta.1, polyforge#302) set no knob.
+#     the shared AIHub's image tars (W/aihub, aihub/<arch> since rc.1, polyforge#302) set no knob.
 #  3. launch files: the installer's compose.linux.yaml, Caddyfile.linux, install-workstation.sh, segfetch.sh, the Mac
 #     package's kiri/start.mjs (its docker run arguments) and the image's enter-station.sh/boot-station.sh neither set
 #     nor pass a knob (a file may read its own: install-workstation.sh's PF_INSTALL_TEST_*, segfetch.sh's SEGFETCH_*).

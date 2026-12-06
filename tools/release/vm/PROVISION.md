@@ -145,7 +145,7 @@ pointer has no `dmg`). Order: provision this pf-channel and Caddyfile before the
 `dmg` (an older pf-channel accepts the upload but references only the zip, so prune would delete the DMG, and an older
 Caddyfile has no `latest.dmg`, so the home page's DMG button would get 404).
 
-The shared AIHub (polyforge#302, beta.1): series `aihub/amd64` and `aihub/arm64`, kind `aihub`. A manifest names the
+The shared AIHub (polyforge#302, rc.1): series `aihub/amd64` and `aihub/arm64`, kind `aihub`. A manifest names the
 AIHub's image archive (`file`, `polyforge-aihub-<v>-<arch>.tar.zst`) and its deploy package (`deploy: {file, size,
 sha256}`, `polyforge-aihub-deploy-<v>.tar.gz`), both in the series directory; pf-channel references both (`refs_of`),
 keeps them by the base rule (the newest five, live and previous live) and deletes them with their manifest. No latest

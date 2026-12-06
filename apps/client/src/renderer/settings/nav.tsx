@@ -180,7 +180,7 @@ export function settingsPageOf(value: unknown): SettingsPage | undefined {
 
 /**
  * Where a page this release removed went: 能力档 ('tiers', polyforge#316) is the host default chain on Harness › 默认值.
- * A client state saved before keeps the old id; delete this when beta.1's rollback window to dev.31 closes.
+ * A client state saved before keeps the old id; delete this when rc.1's rollback window to dev.31 closes.
  */
 export function movedPage(value: unknown): { page: SettingsPage; target: SettingsTarget } | undefined {
   return value === 'tiers' ? { page: 'models', target: { section: 'default-chain' } } : undefined;

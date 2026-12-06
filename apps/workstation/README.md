@@ -4,7 +4,7 @@ Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）
 
 ## 持久化与 harness
 
-主机只以 root 运行，Linux 和 Mac 都是（beta.1 起，polyforge#321，见「[主机用户](#主机用户)」），`HOME` 是 `/root`。两者的主机容器都以特权方式启动（dev.31，见「[容器引擎](#容器引擎)」）。Linux 安装把两个宿主机目录绑定进容器，不再使用 `state`、`workspace` 两个命名卷；`station/` 里的 `home/` 另外绑定到 `/root`：
+主机只以 root 运行，Linux 和 Mac 都是（rc.1 起，polyforge#321，见「[主机用户](#主机用户)」），`HOME` 是 `/root`。两者的主机容器都以特权方式启动（dev.31，见「[容器引擎](#容器引擎)」）。Linux 安装把两个宿主机目录绑定进容器，不再使用 `state`、`workspace` 两个命名卷；`station/` 里的 `home/` 另外绑定到 `/root`：
 
 | 宿主机目录 | 容器路径 | 内容 |
 | --- | --- | --- |
@@ -119,7 +119,7 @@ docker update --cpus 4 --memory 8g --memory-swap 8g "$station"
 - 非正常停止后的检查：内置 AIHub 被 kill -9、崩溃或主机断电后，下次启动前启动器先跑 `pf aihub check`（SQLite 的 quick_check，最多 10 分钟）。查出损坏就保持停止（`aihub-integrity-failed`），设置页直接给「从快照恢复…」（没有快照时给「删除数据…」）；不自动恢复，也没有「仍然启动」。超过 10 分钟照常启动并给一行提示。正常停止的启动不检查。
 - 密钥被拒时自动重发：每次启动后和运行中每 10 分钟，启动器经主机的 pf 套接字以 `default` Cell 查一次身份；内置 AIHub 拒绝这把 key（401）时，停下它、用同一管理员重发同名 key 并重新绑定。一天最多 3 次、两次至少隔 10 分钟；仍被拒就显示「故障」（`aihub-key-rejected`），停止再启动会重新计数。key 只在 `cli.toml` 和临时的 `.issue/key`（0600），不进日志。
 - 换了 key 而主机上还有停着的 job（等答复、暂停）时（dev.31）：重发或删除数据之后，内置 AIHub 已经拒绝旧 key，主机在几秒内改用新 key，不再等这些 job 结束。重发时库没变，job 照常继续，等答复的照样可以答复。删除数据之后，这些 job 的工单在新库里不存在：主机把它们从 job 列表里去掉（本地 job 释放；胶囊改名为 `<胶囊>.quarantined.<时间>` 留在原处，内容不删；不向 AIHub 发任何请求，也不重试），主机日志写一行 `has no work item <工单>`，该工单的事件日志记一条 `work_item_gone`。
-- 不换 key、AIHub 却没有了某个 job 的工单时（beta.1，polyforge#305）：例如内置 AIHub 恢复到较早的备份（备份之后建的工单不在了），或这把 key 已经读不到那个项目。主机照上面的方式释放这个 job：从 job 列表去掉、胶囊改名隔离、日志写 `has no work item <工单>`、事件日志记 `work_item_gone`（`pf watch <wi_…> --once` 看得到），它占的并发名额随即空出。发现的时机：下次主机启动时；暂停中的 job，以及收尾被 AIHub 拒绝而停住的 job，30 秒内的会话校验就会发现。以前这种 job 会一直停在 end_pending，占着名额，`pf cancel` 回 409，每次重启都再停一次。
+- 不换 key、AIHub 却没有了某个 job 的工单时（rc.1，polyforge#305）：例如内置 AIHub 恢复到较早的备份（备份之后建的工单不在了），或这把 key 已经读不到那个项目。主机照上面的方式释放这个 job：从 job 列表去掉、胶囊改名隔离、日志写 `has no work item <工单>`、事件日志记 `work_item_gone`（`pf watch <wi_…> --once` 看得到），它占的并发名额随即空出。发现的时机：下次主机启动时；暂停中的 job，以及收尾被 AIHub 拒绝而停住的 job，30 秒内的会话校验就会发现。以前这种 job 会一直停在 end_pending，占着名额，`pf cancel` 回 409，每次重启都再停一次。
 
 备份（其余数据见下文「重装、停机与故障」）：
 
@@ -193,7 +193,7 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 - **数据**：镜像层在 `station/containers/lib/`（容器里的 `/var/lib/kiri` 是指向它的链接），镜像与卷在 `station/containers/home/`，都属 root、`0700`；Kiri 不能把数据放在容器自己的 overlay 根上。关闭只停引擎（它运行的容器随之停止），数据保留，再打开即可继续；重装和升级都沿用。引擎的输出在 `station/containers/engine.log`。
 - **特权的含义**：`privileged` 让主机容器拿到全部内核能力和设备，容器引擎因此能挂载、建网络和 cgroup。同时，主机容器里的 root，以及能用引擎套接字的主机用户和 agent，都等同于能控制宿主机（Mac 上是 Kiri 的虚拟机）。不开引擎时主机照常运行，特权只是让引擎可用。
 - **升级到特权**：已装好的 Linux 主机在下一次重装或 `--upgrade`（含设置页的「升级镜像」）时以新的 `compose.linux.yaml` 重建容器，之后才是特权的；只更新 Bundle 不重建容器，设置页一直显示「主机容器没有以特权方式启动…」。Mac 更新应用后，下一次启动本机就用新参数。安装器把 `station/` 交给 root 时，`station/containers/home` 与 `lib` 不随之改属（引擎的镜像层有自己的属主）。
-- **网络**：默认的 bridge 网络（含 `-p` 端口映射）要宿主机内核载入 nftables 的 `nft_masq` 和 `nft_nat`。主机容器里没有 `/lib/modules`，关掉了内核模块自动加载的服务器（`/proc/sys/kernel/modprobe` 为空）也不会按需载入，所以由 Linux 安装器在服务器上处理（见下面「内核模块」）。两个模块都没载入时只有 `--network host` 和 `--network none` 能用。beta.1 起「健康检查」在引擎运行时实测一次，用不了时报「容器网络」一行，并给出要在服务器上以 root 执行的修法（`modprobe nft_masq nft_nat`，同时写进 `/etc/modules-load.d/`）。buildx 的 `docker-container` 构建器同理可加 `--driver-opt network=host`。
+- **网络**：默认的 bridge 网络（含 `-p` 端口映射）要宿主机内核载入 nftables 的 `nft_masq` 和 `nft_nat`。主机容器里没有 `/lib/modules`，关掉了内核模块自动加载的服务器（`/proc/sys/kernel/modprobe` 为空）也不会按需载入，所以由 Linux 安装器在服务器上处理（见下面「内核模块」）。两个模块都没载入时只有 `--network host` 和 `--network none` 能用。rc.1 起「健康检查」在引擎运行时实测一次，用不了时报「容器网络」一行，并给出要在服务器上以 root 执行的修法（`modprobe nft_masq nft_nat`，同时写进 `/etc/modules-load.d/`）。buildx 的 `docker-container` 构建器同理可加 `--driver-opt network=host`。
 - **内核模块**（Linux 安装器，每次安装、重装和 `--upgrade`）：已载入或编进内核（`/proc/modules`、`modules.builtin`）的不动，不输出；内核带了（`/lib/modules/<uname -r>/modules.dep` 里有）但没载入的，用 `modprobe` 载入，并写 `/etc/modules-load.d/polyforge-kiri.conf`（`0644`，列出两个模块里已载入、不是编进内核的那些；用 systemd 的服务器重启后据此载入，别的 init 系统未必读它），输出 `已加载容器引擎需要的内核模块 <模块>，并写入 /etc/modules-load.d/polyforge-kiri.conf（用 systemd 的服务器重启后据此自动载入）。`；已经手工载入、但那个文件里没有的（owner 12-06 裁定），也补写这个文件，输出 `容器引擎需要的内核模块 <模块> 已载入，但没写进 /etc/modules-load.d：已补写 /etc/modules-load.d/polyforge-kiri.conf（…）。`；文件里已列出的不再改写。那个文件写不了时输出 `…，但写不了 …：服务器重启后要再加载一次（重跑安装器即可）。`。`modprobe` 失败时（安装器总以 root 运行；内核锁定、模块签名等），输出 `内核模块 <模块> 没能加载（以 root 运行 modprobe 也失败了，可能是内核锁定或模块签名不符，见 dmesg）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。`；内核没有这些模块时输出 `这台服务器的内核没有模块 <模块>：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。`。这几种情况安装都照常进行。Mac 本机的 Kiri 虚拟机不经这个安装器。
 - **不可用时**：没有 `engine-gate.mjs` 的旧镜像，设置页显示「主机镜像太旧…」；主机容器不是以特权方式启动的，显示「主机容器没有以特权方式启动…」。两种情况开关都打不开。
 - **`docker save`**：Kiri 的 `docker save` 只写 `manifest.json` 和 `blobs/sha256/*`，没有 `index.json`、`oci-layout` 和 OCI manifest（上游如此），只认 OCI 镜像布局的工具（buildx 的 `oci-layout://`、发布工具的存档核对）读不了。所以 `~/.local/bin/docker` 是一个包装脚本（`docker-pf`，station 每次链接时与 `oci-fixup.mjs` 一起写进 `station/containers/bin/<版本>/`，station 启动时也刷新）：`docker save` 和 `docker image save`（前面可带 `--context`、`-H` 等全局参数）先由 Kiri 的 docker CLI 导出，再补齐这三样，`-o 文件`（含 `-o=文件`、`--output=文件`）就地补齐；写到标准输出时先存临时文件、补齐后整份输出（临时文件在 `$TMPDIR`，没有就在 `/tmp`，约要存档两倍大小的空间）。原有成员逐字节不动、`manifest.json` 保留，镜像 ID 不变，`docker load` 照常可用；已经带 `index.json` 的存档原样通过。存档不是 Kiri 的布局（例如经 `-H` 连到别的引擎）时原样交还 docker 的输出，stderr 提示一行「未补齐 OCI 布局：<原因>」，退出码与 docker 相同。存档损坏（摘要与文件名不符等）时报错、非零退出，`-o` 的文件删掉，标准输出上不写任何内容。Ctrl-C 或被 kill 时立刻停下，不留临时文件（退出码 130 / 143）。其余命令、以及认不准的 save 命令行原样交给 Kiri 的 docker CLI（`exec`，退出码、输入输出与信号都是它自己的）。直接调用 `station/containers/bin/<版本>/docker`（Kiri 自带的 CLI）时没有补齐；要在构建时就拿到带 `index.json` 的存档，用 buildx 的 `--output type=docker,dest=<文件>`（或 `type=oci,dest=<文件>`）直接写出（发布的 images 步就是这样，polyforge#299）。
@@ -202,9 +202,9 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 
 设置 › 主机 › 开发环境 › 系统软件包（dev.31 HEALTH）用 apt-get 把 Ubuntu 软件包（gcc、libssl-dev 等）装进主机容器本身，不装到数据卷：容器重建后（升级镜像、重装等；只更新 Bundle 不重建容器）它们就没了。留在数据卷上的只有用户点名装过的包名清单 `station/system-packages.json` 和「主机启动后自动重装」开关（默认开）：开着时，station 启动后在后台把清单里缺的包装回去一次，不在启动路径上、不影响健康门，装不上不重试，只在开发环境和「健康检查」里提示；也可以随时点「全部重装」。下载源跟随开发环境的「下载源」（国内镜像用中科大的 Ubuntu 镜像，官方源用 archive.ubuntu.com，arm64 用 ports.ubuntu.com），由 apt 按镜像里的 Ubuntu 签名校验；容器里没有代理变量时只能直连。
 
-只有以 root 运行的主机能装；主机都以 root 运行（见「[主机用户](#主机用户)」）。station 不是 root 时（beta.1 之前以别的用户装的 Linux 主机），页面只说明怎样切换：在服务器上以 root（或经 `sudo`）用同一个 `--data-dir` 重跑 `install-workstation.sh --upgrade`，主机改以 root 运行，`station/` 改属一次，会话和数据都保留。不提供提权助手。基础镜像（level 4 起）自带 build-essential，清单里不需要它。接口与实现见 [service/README.md](service/README.md#系统软件包)。
+只有以 root 运行的主机能装；主机都以 root 运行（见「[主机用户](#主机用户)」）。station 不是 root 时（rc.1 之前以别的用户装的 Linux 主机），页面只说明怎样切换：在服务器上以 root（或经 `sudo`）用同一个 `--data-dir` 重跑 `install-workstation.sh --upgrade`，主机改以 root 运行，`station/` 改属一次，会话和数据都保留。不提供提权助手。基础镜像（level 4 起）自带 build-essential，清单里不需要它。接口与实现见 [service/README.md](service/README.md#系统软件包)。
 
-在终端里或由 agent 直接 `apt install` 的包不会自动进清单。beta.1 起，以 root 运行的主机会在这一节和「健康检查」里列出「清单外的包」：容器建好后用 apt 点名装过、现在还在、清单里没有的包（读容器里的 apt 历史 `/var/log/apt/history.log`；镜像构建时已清空 apt 日志，所以里面只有容器建好后装的；主机自己的安装不算）。点「加入清单」只把包名写进清单，不再跑 apt，下次容器重建后会一起自动装回。用 `dpkg -i` 装的 .deb、pip 和 npm 的包不在其中。
+在终端里或由 agent 直接 `apt install` 的包不会自动进清单。rc.1 起，以 root 运行的主机会在这一节和「健康检查」里列出「清单外的包」：容器建好后用 apt 点名装过、现在还在、清单里没有的包（读容器里的 apt 历史 `/var/log/apt/history.log`；镜像构建时已清空 apt 日志，所以里面只有容器建好后装的；主机自己的安装不算）。点「加入清单」只把包名写进清单，不再跑 apt，下次容器重建后会一起自动装回。用 `dpkg -i` 装的 .deb、pip 和 npm 的包不在其中。
 
 ### 重建环境
 
@@ -252,7 +252,7 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 
 ### 主机用户
 
-主机只以 root 运行（beta.1 起，polyforge#321；Linux 和 Mac 都是）。安装器只接受 root 运行：直接以 root 登录，或经 `sudo`（`sudo` 前是谁都一样，主机都是 root）；不是 root 时它在改动任何东西之前退出，输出 `主机只用 root 运行：请用 root 或 sudo 运行安装器。这次没有改动任何东西。`。经 SSH 安装时 SSH 登录用户就是 root。工作空间目录属谁不影响主机用户，安装器也不改它的属主：例如工作空间属 `ubuntu`（`1000`）时，主机照样以 root 运行，容器在工作空间里写的文件属 root；宿主机上的 git 只在仓库属同一用户时才不报 dubious ownership。安装输出 `The host runs as root, its HOME /root (<data-dir>/station/home); the workspace directory belongs to …`。
+主机只以 root 运行（rc.1 起，polyforge#321；Linux 和 Mac 都是）。安装器只接受 root 运行：直接以 root 登录，或经 `sudo`（`sudo` 前是谁都一样，主机都是 root）；不是 root 时它在改动任何东西之前退出，输出 `主机只用 root 运行：请用 root 或 sudo 运行安装器。这次没有改动任何东西。`。经 SSH 安装时 SSH 登录用户就是 root。工作空间目录属谁不影响主机用户，安装器也不改它的属主：例如工作空间属 `ubuntu`（`1000`）时，主机照样以 root 运行，容器在工作空间里写的文件属 root；宿主机上的 git 只在仓库属同一用户时才不报 dubious ownership。安装输出 `The host runs as root, its HOME /root (<data-dir>/station/home); the workspace directory belongs to …`。
 
 - 镜像的默认用户仍是 `node`（基础镜像不变），只有不带入口的一次性辅助容器用它。`compose.linux.yaml` 给 station 加 `privileged: true`，安装器写的 `install.override.yaml` 给 station 加 `user: "0:0"`、`PF_STATION_USER=0:0`、`IS_SANDBOX=1`、`HOME: /root` 和 `station/home` 到 `/root` 的绑定；Mac 的 `kiri/start.mjs` 以 `--privileged --user 0:0`、同样三个变量和状态卷 `home/` 到 `/root` 的绑定启动（[Kiri 本机](kiri/README.md)）。容器以 root 启动，入口 `enter-station.sh` 起容器引擎的门、把 root 的 passwd 家目录改为 `HOME`（已是就不改），再以同一进程运行 `boot-station.sh`；`init: true` 的 tini 仍是 PID 1，信号照常转发。没有 `PF_STATION_USER` 时入口原样运行命令（一次性辅助容器）；`PF_STATION_USER` 不是 `0:0` 时入口报错退出。
 - `IS_SANDBOX=1`：否则 Claude Code 拒绝在 root 下绕过权限确认（主机的 Claude 会话默认如此）。服务、Pi Web 和浏览器终端继承它；pf daemon 只带白名单变量，工单步骤的 Claude 用 `dontAsk`，不受这项检查影响。Pi 没有 root 限制。
@@ -393,9 +393,9 @@ v0.2.4 工作站（内置 AIHub 或团队 AIHub 两种模式都支持）、裸�
 6. **撤销**：对导入对话说「撤销 v0.2 导入」。删掉本次导入且没被改动过的会话、文件、本地记忆/规则/skill（含 `.v02` 副本）、仓库、scratch，取消还没开始的登记工单，redact 导入的记忆（不可恢复）；导入后续聊过的会话、已续跑的工单、改过的文件保留并逐条列出。撤销后可以再导入同一个包。
 7. **v0.3 → v0.3**：「⋯ → 导出」新建导出对话，导出当前工作空间（同一种包，在工作空间的 `scratch/raw/<时间>-v02-export-<8 位>/`），再到另一台主机打开「数据迁移」，来源选这台主机，照第 4 步迁移并导入。
 
-路径对照（beta.1 起，polyforge#321）：v0.3 主机的 `HOME` 是 `/root`，和 v0.2.4 工作站容器里的 `HOME` 是同一个路径。旧环境里写成 `/root/…` 的东西（导出工具的位置 `/root/.pi/agent/skills/`、`/root/.claude/skills/`，规则和 skill）在新主机上就落在 `~` 下的同一处；新主机上 `/var/lib/polyforge/station/home/…` 仍然有效，和 `/root/…` 是同一个目录，记着任一条路径的配置都不用改。第 4 步在 v0.3 源主机容器里查 `/root`，查的就是它的 `HOME`。
+路径对照（rc.1 起，polyforge#321）：v0.3 主机的 `HOME` 是 `/root`，和 v0.2.4 工作站容器里的 `HOME` 是同一个路径。旧环境里写成 `/root/…` 的东西（导出工具的位置 `/root/.pi/agent/skills/`、`/root/.claude/skills/`，规则和 skill）在新主机上就落在 `~` 下的同一处；新主机上 `/var/lib/polyforge/station/home/…` 仍然有效，和 `/root/…` 是同一个目录，记着任一条路径的配置都不用改。第 4 步在 v0.3 源主机容器里查 `/root`，查的就是它的 `HOME`。
 
-数据包只带必须迁移的（格式 `pf-v02-export/2`，beta.1 起；旧版导出工具写的 `pf-v02-export/1` 照样能导入，它的仓库带整份历史）：
+数据包只带必须迁移的（格式 `pf-v02-export/2`，rc.1 起；旧版导出工具写的 `pf-v02-export/1` 照样能导入，它的仓库带整份历史）：
 
 - **仓库**只记远端地址、分支和提交号，加上远端没有的提交和打在它们上面的 tag（bundle，连同它依赖的前置提交号；没有远端的仓库仍带整份历史）。stash 不带，AI 会按仓库报出条数。「远端有没有」按旧环境记下的远端分支判断，导出不联网，导出前先在各仓库 `git fetch` 一次。`capsules/`、`scratch/` 下的仓库只带未推送的提交，不带改动和未跟踪文件；同一个仓库挂多个 worktree 时只带一份。导入时缺的 `.repo/<名>` 从记下的远端克隆，其余远端也加上并取一次，再套上 bundle、恢复各分支和 HEAD，克隆用新主机的 git 凭据；远端在导出后前进、和旧主机分叉的分支，克隆保留远端的版本，旧主机的版本放在 `refs/heads/v02/<原路径>/<分支>`；远端前进了而旧主机没有新提交的分支，停在远端更新的提交上，导入结果写明两边的提交号。`capsules/`、`scratch/` 下仓库的提交取到它所属 `.repo/<名>` 的 `refs/heads/v02/<原路径>/*`，不重建 worktree。「原路径」里以 `.` 开头的段改成 `_`：`.repo/app` 的 `main` 是 `refs/heads/v02/_repo/app/main`。指向不在任何分支上的提交的 tag 无法离线判断是否已推送，一律随包带上，AI 会报出条数和大小。仓库没导入成功不算导入失败：导入结果和 `RESUME.md` 逐个列出原因和未推送提交的 bundle 在哪；网络、凭据、远端不可达的，修好后让 AI 再运行一次导入，只重试这些；缺依赖提交的重试没用，照 `RESUME.md` 手工从 bundle 取回。
 - **scratch** 每项可选全带、只带文档（md、html、svg、图片、pdf、txt、csv、json、yaml、toml、drawio）或不带，`raw/` 下的批次建议只带文档。能重建的一律不带，选「全部带」也一样：依赖（`node_modules`、`.venv`）、构建产物（`dist`、`build`、`target`、`.next`、`go-build`）、缓存（`.cache`、`__pycache__`、`.gradle`、`ms-playwright`）、镜像和归档、测试临时目录、日志（`*.log`，`logs/` 里除报告类文档 md、html、图片、pdf 之外的文件）、scratch 里的仓库目录、仓库 `.polyforge/capsule-gc.conf` 声明的 `rebuild_dir`；AI 会报出按原因排除了多少。

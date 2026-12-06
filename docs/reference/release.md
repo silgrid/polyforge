@@ -434,7 +434,7 @@ how a failed run resumes are in
 one-line installer's local development channel this section used to
 describe is removed together with the host-installed `pf`.
 
-The Bundle channel carries the shared AIHub too, from beta.1
+The Bundle channel carries the shared AIHub too, from rc.1
 (polyforge#302): the bundle and full runs build its image per
 architecture around the same `aihub` the Bundle's built-in AIHub ships
 (release gate 2 compares them) and publish `aihub/amd64`, `aihub/arm64` —

@@ -24,7 +24,7 @@ import type { BadgeTone } from './ui.tsx';
 import './settings-health.css';
 
 /*
- * 设置 › 主机 › 健康检查 (dev.31 HEALTH, owner 12-05; beta.1 #310 readable, owner 12-06): 「开始检查」 has the shown host
+ * 设置 › 主机 › 健康检查 (dev.31 HEALTH, owner 12-05; rc.1 #310 readable, owner 12-06): 「开始检查」 has the shown host
  * run the Bundle's `pf --json doctor`, ask its download origins, read its state volume's disk and try the container
  * network once (GET/POST /api/host/health, workstation/service/host-health.ts); beside it the page reads the states other
  * settings pages read from their own routes (系统软件包, 主机镜像, 内置 AIHub, 容器引擎, 对外访问). health-rows.ts makes

@@ -1287,9 +1287,9 @@ test('a shared AIHub\'s SSH login (polyforge#302): a session\'s target saved by 
   const server = await sshServer();
   const asked: string[] = [];
   const latest = {
-    version: '0.3.0-beta.1', arch: 'amd64' as const, imageId: `sha256:${'a'.repeat(64)}`, manifestDigest: `sha256:${'b'.repeat(64)}`,
-    archive: { url: 'https://dl.example.com/channels/dev/aihub/amd64/polyforge-aihub-0.3.0-beta.1-amd64.tar.zst', file: 'polyforge-aihub-0.3.0-beta.1-amd64.tar.zst', sha256: 'c'.repeat(64), size: 1 },
-    deploy: { url: 'https://dl.example.com/channels/dev/aihub/amd64/polyforge-aihub-deploy-0.3.0-beta.1.tar.gz', file: 'polyforge-aihub-deploy-0.3.0-beta.1.tar.gz', sha256: 'd'.repeat(64), size: 1 },
+    version: '0.3.0-rc.1', arch: 'amd64' as const, imageId: `sha256:${'a'.repeat(64)}`, manifestDigest: `sha256:${'b'.repeat(64)}`,
+    archive: { url: 'https://dl.example.com/channels/dev/aihub/amd64/polyforge-aihub-0.3.0-rc.1-amd64.tar.zst', file: 'polyforge-aihub-0.3.0-rc.1-amd64.tar.zst', sha256: 'c'.repeat(64), size: 1 },
+    deploy: { url: 'https://dl.example.com/channels/dev/aihub/amd64/polyforge-aihub-deploy-0.3.0-rc.1.tar.gz', file: 'polyforge-aihub-deploy-0.3.0-rc.1.tar.gz', sha256: 'd'.repeat(64), size: 1 },
   };
   const made = installer({ aihubSource: async arch => { asked.push(arch); return latest; } });
   try {
@@ -1306,12 +1306,12 @@ test('a shared AIHub\'s SSH login (polyforge#302): a session\'s target saved by 
     assert.deepEqual(await made.core.aihubTargets(), { 'https://hub.example.com': server.target });
     assert.deepEqual(await made.core.targets(), {}, 'a host\'s targets stay apart');
     const check = await made.core.checkAihubUpgrade('https://hub.example.com');
-    assert.ok(check.ok && check.arch === 'amd64' && check.latest?.version === '0.3.0-beta.1', JSON.stringify(check));
+    assert.ok(check.ok && check.arch === 'amd64' && check.latest?.version === '0.3.0-rc.1', JSON.stringify(check));
     assert.deepEqual(asked, ['amd64']);
     assert.ok(server.execs.at(-1)!.script.includes('Config.Entrypoint'), 'the check script ran on the server');
     assert.equal(made.core.aihubUpgradeJob(hub), null);
     await made.core.forgetAihubTarget('https://hub.example.com:443');
     assert.deepEqual(await made.core.aihubTargets(), {});
-    assert.equal(code(await made.core.startAihubUpgrade(hub, { kind: 'drill', version: '0.3.0-beta.1' })), 'not-found');
+    assert.equal(code(await made.core.startAihubUpgrade(hub, { kind: 'drill', version: '0.3.0-rc.1' })), 'not-found');
   } finally { await server.close(); }
 });

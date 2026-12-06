@@ -1,4 +1,4 @@
-// 设置 › 主机 › 健康检查's rows (polyforge#286 dev.31 HEALTH; beta.1 #310 readable): pf doctor's rows as they are judged
+// 设置 › 主机 › 健康检查's rows (polyforge#286 dev.31 HEALTH; rc.1 #310 readable): pf doctor's rows as they are judged
 // (workstation/service/host-health.ts runs `pf --json doctor`) with a Chinese title, one of 5 classes, one sentence and
 // the fix a row offers, and the states other settings pages already read from their own routes (system packages, the
 // host image, the built-in AIHub, the container engine, remote access, the download origins) plus what the check read

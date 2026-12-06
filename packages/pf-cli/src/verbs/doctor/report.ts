@@ -8,7 +8,7 @@
 // "cells"?: {<cell>: {"harnesses"?, "execution_disabled"?, "probe_error"?}}}
 // — field order and omitempty exactly Go's json.Marshal of doctorReport
 // (the descriptors below stand in for the Go struct tags; doctor has no
-// schema of its own). `items` (beta.1) is a row's parts, one entry each, for
+// schema of its own). `items` (rc.1) is a row's parts, one entry each, for
 // a reader that acts on them one by one (a settings page); the human output
 // and `detail` stay whole. The rows the dev.29 cut-list deletes (D7, Y1, Y3,
 // plan-arch's bare-metal rows, the owner's 12-04 ruling on `harness

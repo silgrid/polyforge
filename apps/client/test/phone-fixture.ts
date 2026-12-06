@@ -46,7 +46,7 @@ async function androidApp(page: Page) {
     };
     (window as unknown as Record<string, unknown>).polyforgeAndroid = port;
   });
-  await page.addInitScript(androidShim('0.3.0-beta.1'));
+  await page.addInitScript(androidShim('0.3.0-rc.1'));
 }
 
 /** The host's workflow routes, read only: two built-in lanes and one of the workspace's own. */

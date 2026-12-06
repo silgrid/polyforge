@@ -4024,7 +4024,7 @@ previous release, so the launcher's fallback after a failed start and
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
 
-## v0.3.0, a host polls a slim ready queue (polyforge#295, beta.1)
+## v0.3.0, a host polls a slim ready queue (polyforge#295, rc.1)
 
 A host with auto-pull on reads every project's ready queue every few
 seconds. The answer carried the running and paused tickets' full rows,
@@ -4049,7 +4049,7 @@ before. A host older than this release never sends the parameter.
 Nothing is stored differently. Rolling back the AIHub or a host to dev.31
 needs nothing.
 
-## v0.3.0, the terminal has colours and keeps its history; the top bar's theme button lists the four themes (polyforge#309, beta.1)
+## v0.3.0, the terminal has colours and keeps its history; the top bar's theme button lists the four themes (polyforge#309, rc.1)
 
 The browser terminal no longer starts Bash with `--norc`. The host service
 hands Bash an rcfile of its own (never written to disk): a coloured prompt
@@ -4074,9 +4074,9 @@ terminal ignores `~/.bash_history` and `~/.bashrc` again, and both files
 stay as they are. A `lightTheme` value already saved stays in the client
 state, so dev.31's switch still finds it.
 
-## v0.3.0, the Android app keeps each host's login at one address, opens previews in the app and looks at a reconnecting host again (polyforge#307, beta.1)
+## v0.3.0, the Android app keeps each host's login at one address, opens previews in the app and looks at a reconnecting host again (polyforge#307, rc.1)
 
-The Android app is version 0.3.0-beta.1 (versionCode 8); it still pairs with
+The Android app is version 0.3.0-rc.1 (versionCode 8); it still pairs with
 hosts from 0.3.0-dev.26 on.
 
 - Two hosts at one address on two ports no longer take each other's login.
@@ -4110,7 +4110,7 @@ Going back to the dev.31 app means uninstalling first (a lower versionCode),
 which removes the paired hosts; hosts, AIHub data and the station protocol
 are unchanged.
 
-## v0.3.0, the host page says each thing once: no label beside a select, no breadcrumb, no repeated words (polyforge#317, beta.1)
+## v0.3.0, the host page says each thing once: no label beside a select, no breadcrumb, no repeated words (polyforge#317, rc.1)
 
 The pages of a host say a thing in one place (owner 12-06). Nothing changes
 in what they read, write or allow; only what is written on them.
@@ -4153,7 +4153,7 @@ that look for the removed words on screen (the breadcrumb, the
 「只看我的：…」 banner) need the new ones. Rolling back to dev.31 brings
 the old words back; no stored data changes.
 
-## v0.3.0, the host's `docker save` writes an OCI image layout (polyforge#323, beta.1)
+## v0.3.0, the host's `docker save` writes an OCI image layout (polyforge#323, rc.1)
 
 Kiri's `docker save` writes only `manifest.json` and `blobs/sha256/*`: no
 `index.json`, no `oci-layout`, no OCI manifest, so tools that read only OCI
@@ -4180,7 +4180,7 @@ station start (only where `~/.local/bin/docker` is the station's link; a
 file of your own there stays). Going back to dev.31 leaves the link on the
 wrapper until the engine is switched on again there, which points it back at
 Kiri's CLI; the wrapper keeps working meanwhile.
-## v0.3.0, a migration package carries only what must move (polyforge#319, beta.1)
+## v0.3.0, a migration package carries only what must move (polyforge#319, rc.1)
 
 The export kit (`export-v02.mjs` 2.0.0) writes packages of format
 `pf-v02-export/2`:
@@ -4239,10 +4239,10 @@ accepts both formats.
 
 Rolling back to dev.31: dev.31's importer refuses a v2 package with
 `pkg-format` and its migration page lists it as not a package — export
-again with dev.31's kit. An import beta.1 made can still be undone by
+again with dev.31's kit. An import rc.1 made can still be undone by
 dev.31: undo reads only the journal, whose records keep their shape.
 
-## v0.3.0, Settings' second round: 子代理 joins Harness, saved hosts move to the host menu, two pages merged (polyforge#314, beta.1)
+## v0.3.0, Settings' second round: 子代理 joins Harness, saved hosts move to the host menu, two pages merged (polyforge#314, rc.1)
 
 Settings has fewer pages; nothing it can set is gone.
 
@@ -4273,12 +4273,12 @@ Settings has fewer pages; nothing it can set is gone.
   the first page of Settings; the old page names are not kept as aliases.
 
 Nothing to do on a host. Rolling back to dev.31 brings its pages back; the
-last Settings page remembered by beta.1 is one dev.31 knows, or dev.31
-opens its first page. A per-remote identity file written by beta.1 names
+last Settings page remembered by rc.1 is one dev.31 knows, or dev.31
+opens its first page. A per-remote identity file written by rc.1 names
 the new page in its header comment, which nothing reads; dev.31 writes its
 own header the next time it saves that rule.
 
-## v0.3.0, a readable health check (polyforge#310, beta.1)
+## v0.3.0, a readable health check (polyforge#310, rc.1)
 
 设置 › 主机 › 健康检查 groups its rows in five classes (版本与组件, 开发工具,
 AIHub 与工作空间, 磁盘与清理, 网络); a class with something to do opens,
@@ -4318,7 +4318,7 @@ sentence with its fix; doctor's own words are under 「原文」.
 Nothing to do on a host. Rolling back to dev.31: its page ignores the
 `items` and the new run fields, the packages 「加入清单」 added stay on
 the list as if typed, and the `installLogDismissed` key is kept unread.
-## v0.3.0, 数据迁移 puts the export tool in from where the data comes from, with no export step of its own (polyforge#319, beta.1)
+## v0.3.0, 数据迁移 puts the export tool in from where the data comes from, with no export step of its own (polyforge#319, rc.1)
 
 The 数据迁移 page lost its step ① 在旧环境导出 (download the export tool,
 follow the old environment's steps, 「我已导出，下一步」). Under 迁到 come
@@ -4363,7 +4363,7 @@ search back; a dev.31 host answers the page's install into the machine
 itself with 400 (the page says its version cannot, and offers the manual
 download).
 
-## v0.3.0, a Claude session's background sub-agents and commands are listed and opened like Pi's, and a finished task leaves the list (polyforge#320, beta.1)
+## v0.3.0, a Claude session's background sub-agents and commands are listed and opened like Pi's, and a finished task leaves the list (polyforge#320, rc.1)
 
 A Claude background sub-agent (the `Agent` tool in the background) was
 missing from the list above the composer, its card read 结果未知 once its
@@ -4403,7 +4403,7 @@ answers 404 for a Claude session on those routes, lists no Claude
 sub-agent and ignores a card's `agentId`; the card of a background
 sub-agent still running reads 结果未知 again after its turn there, and one
 saved with its end keeps it.
-## v0.3.0, the same-machine direct write finds the target host's container when the machine is itself a container or runs Kiri (polyforge#299, beta.1)
+## v0.3.0, the same-machine direct write finds the target host's container when the machine is itself a container or runs Kiri (polyforge#299, rc.1)
 
 数据迁移 (data migration) copies a v0.2 package straight into the target
 host's workspace when the source and the target host run on one machine
@@ -4429,7 +4429,7 @@ hold; otherwise the fallback reason is the real one.
 Nothing to do on a host. Rolling back to dev.31 brings the old reading
 back; a migration job keeps no state of this decision.
 
-## v0.3.0, the rail marks a newer version, 端口 moves beside 设置, roomier session rows (polyforge#313, beta.1)
+## v0.3.0, the rail marks a newer version, 端口 moves beside 设置, roomier session rows (polyforge#313, rc.1)
 
 The rail on the left changes in four ways:
 
@@ -4461,10 +4461,10 @@ A Bundle that needs a newer host image now points to
 
 Nothing to do on a host. Rolling back to dev.31 brings back its rail. The
 localStorage entry is the browser's alone, and dev.31 does not read it. A
-dev.31 Mac app has no `polyforgeClient.appUpdate`, so a beta.1 page there
-shows no app mark. A dev.31 page in a beta.1 app ignores the app's
+dev.31 Mac app has no `polyforgeClient.appUpdate`, so a rc.1 page there
+shows no app mark. A dev.31 page in a rc.1 app ignores the app's
 messages.
-## v0.3.0, the Linux installer passes the shell's proxy into the host, loads the container engine's kernel modules, and removes a new host that does not start (polyforge#306, beta.1)
+## v0.3.0, the Linux installer passes the shell's proxy into the host, loads the container engine's kernel modules, and removes a new host that does not start (polyforge#306, rc.1)
 
 Three installer leftovers from dev.31, for a Linux host installed or
 upgraded with `install-workstation.sh` (the Mac app's SSH install runs the
@@ -4521,7 +4521,7 @@ neither); once an install has succeeded, `host-image.json` makes such a
 marker stale and this installer treats the host as an existing one;
 dev.31's stage 0 never writes `download-proxy-refused`, and dev.31's installer and Mac app pass
 `install.reason` through as text.
-## v0.3.0, an AIHub without public workflows says why: an old program, or a database awaiting its upgrade (polyforge#301, beta.1)
+## v0.3.0, an AIHub without public workflows says why: an old program, or a database awaiting its upgrade (polyforge#301, rc.1)
 
 The workflows page, a project's 工作流 tab and the publish review used to
 call every AIHub without the workflow registry too old
@@ -4548,7 +4548,7 @@ as before. Nothing to do on a host or an AIHub. A script that matched the
 old English sentence should match `extra.reason` instead. Rolling back to
 dev.31 brings the single "too old" sentence back; nothing on disk or on the
 wire changed.
-## v0.3.0, two refusals name Settings' new places (polyforge#307, beta.1)
+## v0.3.0, two refusals name Settings' new places (polyforge#307, rc.1)
 
 Two sentences still named Settings' old places and now name the ones
 Settings' second round (polyforge#314) moved them to.
@@ -4564,7 +4564,7 @@ Settings' second round (polyforge#314) moved them to.
 Nothing to do. Rolling back to dev.31 brings its sentences back with its
 pages.
 
-## v0.3.0, 设置 says where a page writes once, beside its title (polyforge#317, beta.1)
+## v0.3.0, 设置 says where a page writes once, beside its title (polyforge#317, rc.1)
 
 设置 follows the same rule as the rest of the host page (owner 12-06).
 Nothing changes in what it reads, writes or allows.
@@ -4594,7 +4594,7 @@ names 「AIHub 列表」 and 「工作空间列表」, and a section whose title
 hides keeps it for a screen reader. Rolling back to dev.31 brings the old
 words back; no stored data changes.
 
-## v0.3.0, the Android app's manual pairing names where the host key shows (polyforge#317, beta.1)
+## v0.3.0, the Android app's manual pairing names where the host key shows (polyforge#317, rc.1)
 
 The 常规 group of 设置 went with polyforge#314. The Android app's manual
 pairing screen said the host key was under 「设置 → 常规」; it now says
@@ -4602,7 +4602,7 @@ pairing screen said the host key was under 「设置 → 常规」; it now says
 设置 › 主机 too. Nothing else changes; rolling back to the dev.31 app brings
 the old sentence back.
 
-## v0.3.0, a sent message shows at once with its state under it (polyforge#324, beta.1)
+## v0.3.0, a sent message shows at once with its state under it (polyforge#324, rc.1)
 
 In a session, 发送 now empties the composer at once and puts the message at
 the end of the conversation with 「正在发送…」 under it; the state goes once
@@ -4631,7 +4631,7 @@ round trips), and the message appeared only when the Harness echoed it.
 
 Only the page changed; the host, its routes and the send queue's stored
 shape are as before, so a page of dev.31 reads a queued message as it did.
-## v0.3.0, 调试 moves into the right side panel and shows the host's resources (polyforge#315, beta.1)
+## v0.3.0, 调试 moves into the right side panel and shows the host's resources (polyforge#315, rc.1)
 
 On a desktop, 调试 is the right side panel's fifth panel: its icon sits
 after 工单, 团队消息, 文件 and 终端 in the top bar, opens and closes it
@@ -4661,10 +4661,10 @@ A phone keeps 设置 › 主机 › 调试 as it was, without 主机资源; a de
 saved 调试 panel shows no panel at a phone's width.
 
 Going back to dev.31: its page drops the saved `debug` value and opens
-the side panel it defaults to; nothing else this writes is new. A beta.1
+the side panel it defaults to; nothing else this writes is new. A rc.1
 page on a dev.31 host gets 404 for the resources read and says
 此主机版本不提供资源数据; the rest of the panel works as before.
-## v0.3.0, each Harness sets its own environment variables in Settings (polyforge#326, beta.1)
+## v0.3.0, each Harness sets its own environment variables in Settings (polyforge#326, rc.1)
 
 设置 › Harness › Pi / Claude Code has a fifth tab, 环境变量: the variables every process of that harness the host starts carries, for the whole host.
 
@@ -4678,7 +4678,7 @@ page on a dev.31 host gets 404 for the resources read and says
 
 Rolling back to dev.31: the Claude Code entries stay in `settings.json` and keep working, since Claude Code reads them itself; dev.31's 项目内隔离 and 只读隔离 refuse to start again while there are entries besides the gateway's pair, with their usual message. dev.31 does not read `<state>/harness-env.json`, so Pi sessions, steps and tasks start without your Pi variables until you upgrade again; the file stays and is used again after the upgrade.
 
-## v0.3.0, a workspace rebuilds its development environment from what its repositories declare (polyforge#319, beta.1)
+## v0.3.0, a workspace rebuilds its development environment from what its repositories declare (polyforge#319, rc.1)
 
 A workspace's 「⋯ → 重建环境」 opens a page listing what the workspace's
 repositories declare, judged against this host. A repository declares its
@@ -4736,9 +4736,9 @@ own file, not the Bundle's, so under any Bundle a terminal or step in this
 repository's directory runs the versions it names, as it does for any
 repository with a `.mise.toml`. What a rebuild installed stays.
 `station/rebuild/` is left on the volume and not read.
-## v0.3.0, v0.2-only code removed: unsigned heartbeats refused, the version-line cutover gone (polyforge#300, beta.1)
+## v0.3.0, v0.2-only code removed: unsigned heartbeats refused, the version-line cutover gone (polyforge#300, rc.1)
 
-beta.1 deletes the code that only a v0.2.x machine, server or release
+rc.1 deletes the code that only a v0.2.x machine, server or release
 still needed.
 
 - **Every unsigned heartbeat is refused.** The AIHub no longer reads the
@@ -4769,14 +4769,14 @@ still needed.
   `pf`) left the documentation; a v0.2.x machine's data moves to v0.3
   through the app's 「数据迁移」 page.
 
-A rollback to dev.31 needs nothing: beta.1 changes no stored format, the
-dev.31 AIHub accepts every heartbeat beta.1 accepts, a work item
-repository beta.1 created works the same under dev.31, and dev.31's
-`deploy.sh` deploys its own image back over a beta.1 AIHub.
+A rollback to dev.31 needs nothing: rc.1 changes no stored format, the
+dev.31 AIHub accepts every heartbeat rc.1 accepts, a work item
+repository rc.1 created works the same under dev.31, and dev.31's
+`deploy.sh` deploys its own image back over a rc.1 AIHub.
 
-## v0.3.0, the beta ships as version 0.3.0-rc.N: the release kit, the host installer and the apps take rc versions (polyforge#322, beta.1)
+## v0.3.0, the beta ships as version 0.3.0-rc.N: the release kit, the host installer and the apps take rc versions (polyforge#322, rc.1)
 
-beta.1 is released as version `0.3.0-rc.1` (beta.2 as `0.3.0-rc.2`, and so
+rc.1 is released as version `0.3.0-rc.1` (rc.2 will be `0.3.0-rc.2`, and so
 on) on the `dev` channel. By SemVer precedence `0.3.0-dev.N` <
 `0.3.0-rc.N` < `0.3.0`; a `0.3.0-beta.N` would sort below every dev build
 (`beta` < `dev`), so a dev.31 host, app or channel would never take it as
@@ -4810,7 +4810,7 @@ app to 0.3.0-rc.1 first (its own update check offers it), then upgrade the
 host's image from the app. A Mac app rolled back to dev.31 while the
 channel serves rc.1 shows the same message on 升级镜像.
 
-## v0.3.0, the shared AIHub of the beta is released and deployed as vX.Y.Z-rc.N (polyforge#322, beta.1)
+## v0.3.0, the shared AIHub of the beta is released and deployed as vX.Y.Z-rc.N (polyforge#322, rc.1)
 
 `.polyforge/release.sh --channel dev --version v0.3.0-rc.1 --commit <sha>`
 releases the beta's shared AIHub the way it releases a dev version (tag,
@@ -4835,7 +4835,7 @@ This is how a dev target behaves already (polyforge#301 reworks the SQL
 plan). A running rc build without a tag in the deployer's clone is refused
 as a foreign version line (fetch the tags).
 
-## v0.3.0, a job whose work item the AIHub no longer has is released, not parked for good (polyforge#305, beta.1)
+## v0.3.0, a job whose work item the AIHub no longer has is released, not parked for good (polyforge#305, rc.1)
 
 dev.31 released a held job whose work item the AIHub answers `CORE-404`
 only right after a key rotation the AIHub forced. Anywhere else — the
@@ -4877,7 +4877,7 @@ once access is back, `pf ops end-session <id> --reason …`, then `pf submit
 <id>` (published progress is on the AIHub's chain; unpushed commits stay in
 the quarantined capsule).
 
-## v0.3.0, a session's reply streams evenly and names what it writes while it shows no text (polyforge#327, beta.1)
+## v0.3.0, a session's reply streams evenly and names what it writes while it shows no text (polyforge#327, rc.1)
 
 While a turn runs, its at-work line under the reply now says what the model
 is at when the reply shows no text: 「思考中 · 12 秒」 while it thinks, and
@@ -4900,7 +4900,7 @@ to stall and then arrive at once.
 Rolling back to dev.31 keeps every session as it was: the new frames are of
 a kind dev.31's page ignores, and nothing stored changed.
 
-## v0.3.0, 端口 opens a dev server's page in a 网页 tab and names who started each port (polyforge#308, beta.1)
+## v0.3.0, 端口 opens a dev server's page in a 网页 tab and names who started each port (polyforge#308, rc.1)
 
 The rail's 「端口」 (beside 「设置」 since polyforge#313) is no longer only a
 list of links. On a desktop it reads 「端口 N」 and opens a small popover
@@ -4944,7 +4944,7 @@ layout's 网页 tabs (`web:<port><path>`) are skipped as sessions that no
 longer exist, and the next save drops them; the port list's new `owner`
 field is ignored; nothing else on disk or on the wire changed.
 
-## v0.3.0, the host runs as root only and HOME is /root, the same directory as before (polyforge#321, beta.1)
+## v0.3.0, the host runs as root only and HOME is /root, the same directory as before (polyforge#321, rc.1)
 
 The host, on Linux and on a Mac, runs as root only, and its home is `/root`:
 
@@ -4997,12 +4997,12 @@ image without `HOME=/root` and the `/root` bind, still as root: a dev.31
 image's station would otherwise take its HOME for an outdated image's and
 lock its settings. Either way `HOME` is the old path again, the same
 directory, so every file is still there. Only absolute `/root/…` paths a tool wrote during
-beta.1 point at the image's empty `/root` under dev.31 and fail as not
+rc.1 point at the image's empty `/root` under dev.31 and fail as not
 found (the station's own paths go through the unchanged `PATH` and mise
 directories); write such paths as `~/…` or the old path to keep them
 working both ways.
 
-## v0.3.0, deploy.sh applies the schema its target carries: the beta brings the workflow registry to a shared AIHub (polyforge#301, beta.1)
+## v0.3.0, deploy.sh applies the schema its target carries: the beta brings the workflow registry to a shared AIHub (polyforge#301, rc.1)
 
 A shared AIHub running v0.3.0-dev.31 has the registry's program but not
 its database: dev.31's deploy only took `deploy/sql/v0.3.0`, and a plain
@@ -5048,7 +5048,7 @@ Rolling back to dev.31's `deploy.sh` brings back the old plan, which
 leaves v0.3.1 to its own tag, judges a downgrade by tags and has no
 frozen check; nothing on disk or on the wire changes.
 
-## v0.3.0, the capability tier is gone (polyforge#316, beta.1)
+## v0.3.0, the capability tier is gone (polyforge#316, rc.1)
 
 A step's models are its own lists again, over one machine-level fallback,
 the host default chain. The capability tier — a lane step's `model_tier`,
@@ -5103,7 +5103,7 @@ the `default` row). A 子代理模型 of `default`, or a type's
 `model: default`, is not valid in dev.31: the setting reads as its
 default and the type shows as invalid there.
 
-## v0.3.0, the Mac app's red button, ⌘W and ⌘Q all quit it, after 「正在保存本机现场…」 (polyforge#332, beta.1)
+## v0.3.0, the Mac app's red button, ⌘W and ⌘Q all quit it, after 「正在保存本机现场…」 (polyforge#332, rc.1)
 
 Closing the Mac app's window — the red button or ⌘W, on a host page or on
 the launcher — now quits the app, exactly as ⌘Q does. In dev.31 closing a
@@ -5141,7 +5141,7 @@ place for rc.2's background mode, where closing will only close the window
 Nothing to do on a host or an AIHub. Rolling back to dev.31 brings back its
 close behaviour; nothing on disk or on the wire changed.
 
-## v0.3.0, a session woken many times by background work shows only its current round (polyforge#328, beta.1)
+## v0.3.0, a session woken many times by background work shows only its current round (polyforge#328, rc.1)
 
 A turn the agent is woken in many times — background work that ends
 wakes it, a lane reporting back, say — no longer fills the page. Under
@@ -5178,7 +5178,7 @@ the mark where a round starts with nothing to note are history rows
 dev.31's page leaves out, and nothing else stored changed.
 
 
-## v0.3.0, the phone keeps the main things and shows content in the first screen (polyforge#318, beta.1)
+## v0.3.0, the phone keeps the main things and shows content in the first screen (polyforge#318, rc.1)
 
 A phone — the Android or iPhone app at any width, or a touch browser up to
 700 px wide — keeps the main things and leaves the rest to a computer or a
@@ -5228,7 +5228,7 @@ sub-pages and lens) find them on a computer only. Rolling back to dev.31
 brings them back; no stored data changes, and the pane layout and the
 AIHub choices a computer saved read as before.
 
-## v0.3.0, upgrade a shared AIHub from Settings (polyforge#302, beta.1)
+## v0.3.0, upgrade a shared AIHub from Settings (polyforge#302, rc.1)
 
 A shared AIHub's administrator can upgrade it from the Mac app: Settings
 › AIHub › the AIHub › 「版本与升级」 shows the running version and the

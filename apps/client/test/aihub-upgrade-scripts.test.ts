@@ -39,7 +39,7 @@ test('aihubAddress keys a saved target by origin and refuses anything but an htt
 });
 
 test('aihubInputIssue: a drill or upgrade of a channel version; backups to prune only with an upgrade, by their exact names', { timeout: 5000 }, () => {
-  assert.equal(aihubInputIssue({ kind: 'drill', version: '0.3.0-beta.1' }), undefined);
+  assert.equal(aihubInputIssue({ kind: 'drill', version: '0.3.0-rc.1' }), undefined);
   assert.equal(aihubInputIssue({ kind: 'upgrade', version: '0.3.0', container: 'aihub', confirmPrune: ['aihub-backup-v0.3.0-dev.31-20261206T101010Z'] }), undefined);
   for (const [bad, why] of [
     [{ kind: 'revert', version: '0.3.0' }, 'kind'], [{ kind: 'drill', version: 'v0.3.0' }, 'version'], [{ kind: 'drill', version: '0.3.0; rm -rf /' }, 'version'],
@@ -74,23 +74,23 @@ test('a drill downloads and checks both files, unpacks the package beside the ar
   const out = s.sh(aihubStartScript(source, { kind: 'drill', version: source.version }, '20261206T120000Z', s.work));
   assert.equal(out.code, 0, out.stderr);
   const log = started(out.stdout);
-  assert.equal(log, `${s.work}/runs/20261206T120000Z-drill-0.3.0-beta.1.log`, out.stdout.join('\n'));
+  assert.equal(log, `${s.work}/runs/20261206T120000Z-drill-0.3.0-rc.1.log`, out.stdout.join('\n'));
   const lines = await follow(s, log!);
-  const dir = `${s.work}/0.3.0-beta.1`;
-  assert.ok(lines.includes(`args: v0.3.0-beta.1 --on-server --package ${dir} --dry-run`), lines.join('\n'));
+  const dir = `${s.work}/0.3.0-rc.1`;
+  assert.ok(lines.includes(`args: v0.3.0-rc.1 --on-server --package ${dir} --dry-run`), lines.join('\n'));
   assert.ok(lines.includes('container: none'));
   assert.equal(lines.at(-1), '@exit 0');
   assert.deepEqual(lines.map(deployLine).filter(Boolean), [
     { phase: 'check' }, { plan: { key: 'running', value: 'v0.3.0-dev.31' } }, { plan: { key: 'sql', value: 'none' } }, { phase: 'verify' }, { exit: 0 },
   ]);
   assert.equal(deployPrevious(lines), 'v0.3.0-dev.31');
-  assert.equal(readFileSync(`${dir}/image.tar.zst`, 'utf8'), 'archive 0.3.0-beta.1');
+  assert.equal(readFileSync(`${dir}/image.tar.zst`, 'utf8'), 'archive 0.3.0-rc.1');
   assert.deepEqual(JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')), {
-    version: '0.3.0-beta.1', arch: 'amd64', imageId: source.imageId, manifestDigest: source.manifestDigest, archive: 'image.tar.zst',
+    version: '0.3.0-rc.1', arch: 'amd64', imageId: source.imageId, manifestDigest: source.manifestDigest, archive: 'image.tar.zst',
   });
   // The check script sees the run as ended with its exit code.
   const check = parseAihubCheck(s.sh(aihubCheckScript(s.work)).stdout, s.work);
-  assert.deepEqual(check.run, { kind: 'drill', version: '0.3.0-beta.1', log, state: 'ended', exit: 0 });
+  assert.deepEqual(check.run, { kind: 'drill', version: '0.3.0-rc.1', log, state: 'ended', exit: 0 });
   // A second drill reuses the downloads (sha256 still right): curl is not asked again.
   const curls = readFileSync(join(s.root, 'curl.log'), 'utf8').trim().split('\n').length;
   assert.equal(curls, 2);
@@ -102,7 +102,7 @@ test('a drill downloads and checks both files, unpacks the package beside the ar
 test('an upgrade passes --confirm, the backups to prune and the container; the run outlives the shell that started it', { timeout: 30_000 }, async t => {
   if (process.getuid?.() !== 0) return t.skip('the scripts refuse a non-root login');
   const s = server(t);
-  const source = publish(s, '0.3.0-beta.1', 2);
+  const source = publish(s, '0.3.0-rc.1', 2);
   // The starting shell is killed (kill -9) right after it printed the log: as an SSH session that drops.
   const child = spawn('sh', ['-c', aihubStartScript(source, {
     kind: 'upgrade', version: source.version, container: 'team-hub', confirmPrune: ['aihub-backup-v0.3.0-dev.30-20261201T000000Z'],
@@ -119,7 +119,7 @@ test('an upgrade passes --confirm, the backups to prune and the container; the r
   const first = parseAihubFollow(s.sh(aihubFollowScript(log, 0, s.work)).stdout);
   assert.equal(first.alive, true, 'the deploy runs on');
   const lines = await follow(s, log);
-  assert.ok(lines.includes(`args: v0.3.0-beta.1 --on-server --package ${s.work}/0.3.0-beta.1 --confirm v0.3.0-beta.1 --confirm-prune aihub-backup-v0.3.0-dev.30-20261201T000000Z`), lines.join('\n'));
+  assert.ok(lines.includes(`args: v0.3.0-rc.1 --on-server --package ${s.work}/0.3.0-rc.1 --confirm v0.3.0-rc.1 --confirm-prune aihub-backup-v0.3.0-dev.30-20261201T000000Z`), lines.join('\n'));
   assert.ok(lines.includes('container: team-hub'));
   assert.equal(lines.at(-1), '@exit 0');
   assert.equal(parseAihubFollow(s.sh(aihubFollowScript(log, lines.length, s.work)).stdout).alive, false);
@@ -128,7 +128,7 @@ test('an upgrade passes --confirm, the backups to prune and the container; the r
 test('a second run while one is going is refused; a wrong download is removed and nothing starts', { timeout: 30_000 }, async t => {
   if (process.getuid?.() !== 0) return t.skip('the scripts refuse a non-root login');
   const s = server(t);
-  const source = publish(s, '0.3.0-beta.1', 3);
+  const source = publish(s, '0.3.0-rc.1', 3);
   const first = started(s.sh(aihubStartScript(source, { kind: 'drill', version: source.version }, '20261206T120000Z', s.work)).stdout)!;
   const busy = s.sh(aihubStartScript(source, { kind: 'upgrade', version: source.version }, '20261206T120001Z', s.work));
   assert.ok(busy.stdout.includes('@pf\terror\tbusy'), busy.stdout.join('\n'));
@@ -147,10 +147,10 @@ test('a second run while one is going is refused; a wrong download is removed an
 test('a run whose process is gone without an exit line is lost; a missing log is gone', { timeout: 10_000 }, t => {
   const s = server(t);
   mkdirSync(join(s.work, 'runs'), { recursive: true });
-  const log = `${s.work}/runs/20261206T120000Z-upgrade-0.3.0-beta.1.log`;
+  const log = `${s.work}/runs/20261206T120000Z-upgrade-0.3.0-rc.1.log`;
   writeFileSync(log, '== step 6: load + swap ==\n');
-  writeFileSync(join(s.work, 'current'), `upgrade\t0.3.0-beta.1\t${log}\t999999\n`);
-  assert.deepEqual(parseAihubCheck(s.sh(aihubCheckScript(s.work)).stdout, s.work).run, { kind: 'upgrade', version: '0.3.0-beta.1', log, state: 'lost' });
+  writeFileSync(join(s.work, 'current'), `upgrade\t0.3.0-rc.1\t${log}\t999999\n`);
+  assert.deepEqual(parseAihubCheck(s.sh(aihubCheckScript(s.work)).stdout, s.work).run, { kind: 'upgrade', version: '0.3.0-rc.1', log, state: 'lost' });
   const followed = parseAihubFollow(s.sh(aihubFollowScript(log, 0, s.work)).stdout);
   assert.deepEqual(followed, { gone: false, lines: ['== step 6: load + swap =='], total: 1, alive: false });
   assert.equal(parseAihubFollow(s.sh(aihubFollowScript(`${s.work}/runs/none.log`, 0, s.work)).stdout).gone, true);
