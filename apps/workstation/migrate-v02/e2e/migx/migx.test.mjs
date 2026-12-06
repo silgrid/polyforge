@@ -8,14 +8,16 @@
 //                    opened, the package already in place, a 15 s network drop, cancel (the .part and the key line gone),
 //                    the one-line command and the key refused after the login (409 auth-failed → needs-auth), IPv6;
 //                    then polyforge#319: the export kit put into the machine itself (no container), the real exporter
-//                    run there from it writing a v2 package seven levels down (a workspace at /root/<a>/<b>/<name>) that
-//                    the search finds, that package carried to B and imported — the repository cloned from its file://
+//                    run there from it writing a v2 package seven levels down (a workspace at /workspace/<a>/<b>/<name>,
+//                    outside the login's home) that the search finds, that package carried to B and imported — the
+//                    repository cloned from its file://
 //                    remote to the same commits, the unpushed commit applied from the bundle — and B's workspace
 //                    directory deleted (迁到 says so, a new job and a start answer 409 workspace-dir-missing)
 //   one machine      a Docker-in-Docker machine (its /var/lib/docker a named volume) with the old container and B
 //                    (bind-mounted workspace, uid 1000): the direct write (docker cp → mv → sha256 → chown), 导入 and the
 //                    conversation, kill -9 of B mid-copy and the redo, cancel mid-copy; a B on a named volume falls back
-//                    to the stream; then 重建环境 (polyforge#319) on a third B with the machine's Docker: a repository
+//                    to the stream; a package seven levels down in the old container (a workspace at /root/<a>/<b>/<name>
+//                    there) found; then 重建环境 (polyforge#319) on a third B with the machine's Docker: a repository
 //                    declaring a system package the host has, an image built from its Dockerfile, a skill and a setup —
 //                    the first rebuild installs what is missing, the second finds everything there and skips it, the
 //                    health check after each passes, and a second workspace that clones the same repository from 0 lists
@@ -352,9 +354,10 @@ test('across machines: password, kill -9 of B and the resume, 导入, already in
       assert.doesNotMatch(keys(), tag(job.id));
     });
 
-    // polyforge#319 on the source as a bare-metal pf keeps it: a workspace three levels below /root, its repository's
-    // remote a file:// URL that B reaches at the same path (the stand-in for a git server both machines can clone from).
-    const oldWs = '/root/a/b/w1';
+    // polyforge#319 on the source as a bare-metal pf keeps it: a workspace three levels below /workspace (outside the SSH
+    // login's home), its repository's remote a file:// URL that B reaches at the same path (the stand-in for a git server
+    // both machines can clone from).
+    const oldWs = '/workspace/a/b/w1';
     const remoteUrl = 'file:///srv/remote/app.git';
     const kitScript = readFileSync(join(repo, 'apps', 'workstation', 'migrate-v02', 'export-v02.mjs'));
     let v2Job;
@@ -388,7 +391,7 @@ test('across machines: password, kill -9 of B and the resume, 导入, already in
         '--workspace', oldWs, '--home', '/root', '--pf', '/srv/old/no-pf', '--aihub-dir', '/root/no-aihub', '--system-root', '/srv/old/sys']));
       assert.equal(built.ok, true, JSON.stringify(built).slice(0, 600));
       assert.match(built.package, new RegExp(`^${oldWs}/scratch/raw/\\d{8}T\\d{6}Z-v02-export-[0-9a-f]{8}/pf-v02-export-[^/]+\\.tar\\.gz$`));
-      assert.equal(relative('/root', built.package).split('/').length, 7, 'seven levels below /root');
+      assert.equal(relative('/workspace', built.package).split('/').length, 7, 'seven levels below /workspace');
       v2.path = built.package;
       v2.sha256 = built.sha256;
       const found = (await b.ok('GET', `/api/migrations/${v2Job.id}/packages`)).packages;
@@ -439,7 +442,7 @@ test('across machines: password, kill -9 of B and the resume, 导入, already in
     });
   });
 
-test('one machine (Docker in Docker): the direct write owned by B, 导入, kill -9 of B mid-copy and the redo, cancel; a named volume falls back; 重建环境 installs, then skips, and a workspace from 0 skips it all',
+test('one machine (Docker in Docker): the direct write owned by B, 导入, kill -9 of B mid-copy and the redo, cancel; a named volume falls back; a package seven levels down in the old container; 重建环境 installs, then skips, and a workspace from 0 skips it all',
   { skip: skip || (ONLY && ONLY !== 'machine' ? `PF_MIGX_ONLY=${ONLY}` : false), timeout: 1_200_000 }, async t => {
     const work = mkdtempSync(join(tmpdir(), 'migx-e2e-machine-'));
     const M = `${P}machine`;
@@ -556,6 +559,21 @@ test('one machine (Docker in Docker): the direct write owned by B, 导入, kill 
       assert.deepEqual([started.transport, started.fallbackReason], ['stream', '目标工作空间是命名卷']);
       await v.until(job.id, row => row.status === 'importable' && row.keyRemoved === true, 600_000);
       assert.equal(mx('docker', 'exec', 'hostV', 'sha256sum', `/workspace/w1/v02-import/${digest.slice(0, 8)}/package/${name}`).split(' ')[0], digest);
+    });
+
+    await t.test('the old container\'s package seven levels down (a workspace at /root/<a>/<b>/<name> in it) is found', async () => {
+      const deep = makePackage(join(work, 'deep'), 1024 * 1024, 'pf-v02-export-20261206T010203Z-0a1b2c3d.tar.gz');
+      const dir = '/root/a/b/w1/scratch/raw/20261206T010203Z-v02-export-0a1b2c3d';
+      docker(['cp', join(work, 'deep'), `${M}:/srv/deep`]);
+      mx('docker', 'exec', 'v02', 'mkdir', '-p', dir);
+      mx('docker', 'cp', '/srv/deep/.', `v02:${dir}/`);
+      assert.equal(relative('/root', `${dir}/${deep.name}`).split('/').length, 7);
+      const job = await loggedIn(b);
+      const found = (await b.ok('GET', `/api/migrations/${job.id}/packages?container=${v02}`)).packages;
+      // (The 3 GiB file beside the old package is random bytes, no package: the search lists only real ones.)
+      assert.deepEqual(found.map(row => [row.path, row.size, row.sha256]), [[`${dir}/${deep.name}`, deep.size, deep.digest]]);
+      const canceled = (await b.ok('POST', `/api/migrations/${job.id}/cancel`)).job;
+      assert.deepEqual([canceled.status, canceled.keyRemoved], ['canceled', true]);
     });
 
     // 重建环境 (polyforge#319) on a third target host in the machine, hostR: uid 1000 as B, its workspaces r1 and r2 a bind
