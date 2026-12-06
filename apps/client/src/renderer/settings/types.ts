@@ -14,7 +14,7 @@ import type { UsersAccessRead } from './users-client.ts';
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
   | 'workstation' | 'health' | 'hosts' | 'github' | 'remote' | 'environment'
-  | 'models' | 'subagents' | 'tiers'
+  | 'models' | 'tiers'
   | 'cells' | 'projects' | 'users'
   | 'workspaces'
   | 'debug';
@@ -26,7 +26,7 @@ export type SettingsFocus = 'key' | 'pair' | 'name' | 'enabled';
 /**
  * Where on its page 设置 opens (openSettings' second argument). Each is a selection the page starts on: `host` a saved
  * host (这台 Mac 保存的主机; on 此主机 the shown one), `cell` an AIHub (连接, 项目), `project` one of its projects (项目, with `cell`), `workspace` a
- * workspace (工作空间), `harness` a Harness (Harness, 子代理). `focus` puts the caret in that field of the selection;
+ * workspace (工作空间), `harness` a Harness (Harness, its 子代理 tab too). `focus` puts the caret in that field of the selection;
  * `section` scrolls to the Section of that id (ui.tsx Section `id`; 'image' is 此主机's image row).
  */
 export type SettingsTarget = {

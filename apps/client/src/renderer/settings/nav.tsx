@@ -7,7 +7,6 @@ import { SettingsHealth } from './SettingsHealth.tsx';
 import { harnessSummary, SettingsModels } from './SettingsModels.tsx';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './SettingsPolyforge.tsx';
 import { SettingsRemoteAccess } from './SettingsRemote.tsx';
-import { SettingsSubagentsPage } from './SettingsSubagents.tsx';
 import { SettingsTiers } from './SettingsTiers.tsx';
 import { adminCells } from './SettingsUsers.tsx';
 import { SettingsSavedHosts, SettingsWorkstations } from './SettingsWorkstations.tsx';
@@ -20,9 +19,9 @@ import type { IconName, PageNotice } from './ui.tsx';
 /*
  * 设置's navigation (owner Q4, Q7): groups of pages, the one table the desktop dialog and the phone's two-level frame
  * both draw. A phone lists the groups: a group with a title is a titled list (界面, 主机, AIHub), one without a list of
- * pages that stand alone (Harness, 子代理, 能力档; 工作空间). A desktop draws dev.29's layout (owner 12-05, desktopRows):
+ * pages that stand alone (Harness, 能力档; 工作空间). A desktop draws dev.29's layout (owner 12-05, desktopRows):
  * a narrow first column of categories, one line each — 界面 and 主机 (each its pages a second list beside the page),
- * Harness, 子代理, 能力档, AIHub (连接, 项目 and 用户 as the tabs of one page) and 工作空间; the same names a phone's
+ * Harness (its 子代理 a tab, owner 12-06), 能力档, AIHub (连接, 项目 and 用户 as the tabs of one page) and 工作空间; the same names a phone's
  * list and every 「设置 › …」 path use. A page lane adds its page as a row of its group here and nowhere else. On a phone a row says its page's `summary` at its right, and a page that lists objects
  * shows one a level deeper (dev.31 PHONESET): `detail` says which places name an object.
  */
@@ -108,7 +107,8 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   ] },
   { id: 'agents', pages: [
     // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).
-    // Its sections open by openSettings('models', { harness, section }): 'install', 'auth', 'models', 'defaults'.
+    // Its sections open by openSettings('models', { harness, section }): 'install', 'auth', 'models', 'defaults', and its
+    // 子代理 tab's 'subagents' and 'types' (owner 12-06, polyforge#314: 子代理 is no page of its own).
     { id: 'models', label: 'Harness', icon: 'spark', keep: true, summary: harnessSummary,
       // A Harness named (M-DESIGN: Harness › Pi); a section alone opens the list, and the row picked shows it there.
       detail: target => Boolean(target.harness),
@@ -119,8 +119,6 @@ export const settingsNav: readonly SettingsNavGroup[] = [
         props={props} active={active} harness={target.harness} section={target.section} onOpenTiers={() => navigate('tiers')}
         claudePanel={(onAuthenticated, shown, revision) => <ClaudeLogin active={active && shown} hidden={!shown} revision={revision}
           enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />} /> },
-    { id: 'subagents', label: '子代理', icon: 'agents',
-      render: ({ props, active, navigate }) => <SettingsSubagentsPage props={props} active={active} onOpenTiers={() => navigate('tiers')} /> },
     { id: 'tiers', label: '能力档', icon: 'flow', read: props => props.polyforgeSettingsRead,
       render: ({ props, navigate }) => <SettingsTiers props={props} onOpenHarness={() => navigate('models', { section: 'auth' })} /> },
   ] },

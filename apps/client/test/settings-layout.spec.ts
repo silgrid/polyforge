@@ -51,7 +51,7 @@ test('the first column lists seven rows on one line each; 界面 and 主机 list
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
-  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理', '能力档', 'AIHub', '工作空间']);
+  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '能力档', 'AIHub', '工作空间']);
   // No group titles, no row on two lines, and nothing to scroll in it at 1280×800.
   await expect(nav(page).locator('.pf-settings-nav-title')).toHaveCount(0);
   for (const row of await nav(page).getByRole('button').all()) expect((await box(row)).height).toBeLessThanOrEqual(32);
@@ -151,7 +151,7 @@ test('dev.29\'s rows: the label and its help on the left, the control at the rig
   await expect(fact).toHaveCSS('border-top-width', '0px');
 });
 
-test('Harness lists Pi and Claude Code on the left and shows the one picked in three tabs', async ({ page }) => {
+test('Harness lists Pi and Claude Code on the left and shows the one picked in four tabs, 子代理 the last', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
@@ -163,7 +163,8 @@ test('Harness lists Pi and Claude Code on the left and shows the one picked in t
   const detail = settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
   expect((await box(detail)).x).toBeGreaterThan((await box(pi)).x + 200);
   const tabs = detail.getByRole('tablist', { name: 'Pi 设置', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值']);
+  // 子代理 is each Harness's fourth tab (owner 12-06, polyforge#314).
+  await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理']);
   await expect(tabs.getByRole('tab', { name: '安装与登录' })).toHaveAttribute('aria-selected', 'true');
   await expect(detail.getByRole('heading', { name: '安装状态', level: 3 })).toBeVisible();
   await expect(detail.getByRole('heading', { name: '默认值', level: 3 })).toBeHidden();

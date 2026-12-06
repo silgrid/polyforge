@@ -72,7 +72,7 @@ test.describe('in the page, a phone browser', () => {
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
     await level(page, '设置', undefined, '关闭设置');
-    // 界面, 主机 and AIHub under their titles, the others untitled (Harness, 子代理, 能力档; 工作空间).
+    // 界面, 主机 and AIHub under their titles, the others untitled (Harness, 能力档; 工作空间).
     await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'AIHub']);
     const phoneList = await listed(page);
     expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接'],
@@ -85,7 +85,7 @@ test.describe('in the page, a phone browser', () => {
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
     await expect(head(page).getByRole('button', { name: '关闭设置', exact: true })).toBeVisible();
-    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理', '能力档', 'AIHub', '工作空间']);
+    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '能力档', 'AIHub', '工作空间']);
     await page.setViewportSize({ width, height });
     await expect(settings(page)).toHaveAttribute('data-phone', 'true');
     await level(page, '设置', undefined, '关闭设置');
@@ -207,30 +207,37 @@ test.describe('in the page, a phone browser', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a page\'s edit dialog fills the screen: 子代理 › 新建类型', async ({ page }) => {
+  test('Harness › Pi on a phone: its 子代理 (启用、数量、模型) and the types it can use, read only; custom types are edited on a computer', async ({ page }) => {
     test.setTimeout(90_000);
-    // The host's subagent settings with no custom type yet (shapes of settings-subagent-types.spec.ts).
+    // The host's subagent settings with one custom type (shapes of settings-subagent-types.spec.ts).
     await page.route('**/api/settings/subagents', route => route.fulfill({ json: {
       harnesses: { pi: { enabled: true, limit: { value: 8, min: 1, max: 32, default: 8 },
         model: { value: 'parent', options: [{ value: 'parent', label: '跟随父会话' }], effective: { kind: 'parent' } } } },
-      types: { dir: '/home/station/.pi/agent/polyforge/agents', truncated: false, items: [],
+      types: { dir: '/home/station/.pi/agent/polyforge/agents', truncated: false, items: [{ file: '/home/station/.pi/agent/polyforge/agents/critic.md',
+        name: 'critic', valid: true, errors: [], fields: { name: 'critic', description: 'Critiques', piTools: ['read'], model: 'inherit' },
+        harnesses: { pi: { label: 'Pi', model: '跟随「子代理模型」设置' } } }],
         builtins: [{ name: 'general-purpose', description: 'General-purpose agent' }],
         tools: { pi: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'], claude: ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob'] },
         thinking: ['off', 'low', 'high'] } } }));
     await signIn(page);
     await open(page);
-    await go(page, '子代理');
-    await settings(page).getByRole('button', { name: '新建类型', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: '新建自定义类型' });
-    await expect(editor).toBeVisible();
-    const { width, height } = page.viewportSize()!;
-    expect(await box(editor)).toEqual({ x: 0, y: 0, width, height });
-    expect(await editor.evaluate(dialog => [...dialog.querySelectorAll('*')].filter(element => {
-      const rect = element.getBoundingClientRect();
-      return rect.width > 0 && rect.right > innerWidth + 1;
-    }).length)).toBe(0);
-    await editor.getByRole('button', { name: '取消', exact: true }).click();
-    await expect(editor).toHaveCount(0);
+    await go(page, 'Harness');
+    await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Pi', exact: true }).click();
+    await level(page, 'Pi', '设置 › Harness', '返回 Harness');
+    const subagents = settings(page).getByRole('region', { name: '子代理', exact: true });
+    await expect(subagents.getByRole('switch', { name: /启用子代理/ })).toBeChecked();
+    await expect(subagents.getByRole('textbox', { name: '子代理数量', exact: true })).toHaveValue('8');
+    await expect(subagents.getByRole('combobox', { name: '子代理模型', exact: true })).toHaveValue('parent');
+    const types = settings(page).getByRole('region', { name: '可用类型', exact: true });
+    await expect(types.locator('[data-type="critic"]')).toBeVisible();
+    await expect(types).toContainText('在电脑上编辑自定义类型。');
+    await expect(types.getByRole('button', { name: '新建类型' })).toHaveCount(0);
+    await expect(types.getByRole('button', { name: '编辑' })).toHaveCount(0);
+    // No page of its own (owner 12-06): 子代理 is in each Harness.
+    await head(page).getByRole('button', { name: '返回 Harness', exact: true }).click();
+    await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
+    await expect(nav(page).getByRole('button', { name: '子代理', exact: true })).toHaveCount(0);
+    await fitsWidth(page);
   });
 
   test('Git 与 GitHub on a phone: the default identity and the GitHub account; per-remote rules and hand-written includes are a desktop\'s', async ({ page }) => {
