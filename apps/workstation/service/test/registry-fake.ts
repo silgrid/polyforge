@@ -27,6 +27,11 @@ export interface FakeRegistry {
   /** the registry routes answer the router's plain-text 404 (an older AIHub); `absentOn`: only for these Cells */
   absent: boolean;
   readonly absentOn: Set<string>;
+  /**
+   * the AIHub's program is current: GET /api/v1/fleet/live (pf's absence probe) answers, so an absent registry is a
+   * store awaiting its database upgrade; false (the default): it answers the plain-text 404 too, a program before it
+   */
+  current: boolean;
   /** seeds a version as `publisher` published it: files path → text (a global workflow unless `project` names one) */
   seed(name: string, files: Record<string, string>, publisher?: string, extra?: { derived_from?: string | null; policy_summary?: unknown; project?: string }): Version;
 }
@@ -47,7 +52,7 @@ export function fakeRegistry(station: FakeStation, me: Me = { id: 'usr_owner', d
   const installs = new Map<string, Install>();
   const unclaimed = new Map<string, string[]>();
   const registry: FakeRegistry = {
-    workflows, installs, unclaimed, me, absent: false, absentOn: new Set(),
+    workflows, installs, unclaimed, me, absent: false, absentOn: new Set(), current: false,
     seed(name, files, publisher = 'usr_owner', extra = {}) {
       const entries = Object.entries(files).map(([path, text]) => ({ path, bytes: Buffer.from(text) }));
       return add(name, publisher, encodeWorkflowArchive(entries), extra.derived_from ?? null, extra.policy_summary ?? null, extra.project);
@@ -71,6 +76,8 @@ export function fakeRegistry(station: FakeStation, me: Me = { id: 'usr_owner', d
 
   const found = (name: string) => workflows.get(name);
   station.hub('GET', '/api/v1/me', () => ok(registry.me));
+  station.hub('GET', '/api/v1/fleet/live', () => registry.current
+    ? ok({ as_of: now(), stale_after_seconds: 60, drop_after_seconds: 300, admin_view: false, machines: [] }) : notThere());
   station.hub('GET', '/api/v1/workflows', req => {
     if (registry.absent || registry.absentOn.has(req.profile)) return notThere();
     const all = [...workflows.values()].filter(row => req.query.get('include_deleted') === '1' || row.status === 'active');

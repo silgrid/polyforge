@@ -105,7 +105,7 @@ export async function workflowsClone(cli: CliContext, input: WorkflowsCloneInput
   const hub = await hubFor(cli);
   let taken: api.Workflow | null = null;
   try {
-    taken = await onRegistry(hub.getWorkflow(as));
+    taken = await onRegistry(hub, hub.getWorkflow(as));
   } catch (e) {
     if (!notFound(e)) throw e;
   }

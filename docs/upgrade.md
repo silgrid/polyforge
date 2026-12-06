@@ -4073,3 +4073,31 @@ Nothing to do on a host. Rolling back to dev.31 brings `--norc` back: the
 terminal ignores `~/.bash_history` and `~/.bashrc` again, and both files
 stay as they are. A `lightTheme` value already saved stays in the client
 state, so dev.31's switch still finds it.
+
+## v0.3.0, an AIHub without public workflows says why: an old program, or a database awaiting its upgrade (polyforge#301, beta.1)
+
+The workflows page, a project's 工作流 tab and the publish review used to
+call every AIHub without the workflow registry too old
+("这个 AIHub 不支持公共工作流（版本过旧）"), even one already running the
+current program whose database simply has not taken the `deploy/sql/v0.3.1`
+upgrade yet. That read as "upgrade the AIHub" when only its database was
+behind. pf now tells the two apart: after a registry route's plain-text 404
+it asks the same AIHub once for `GET /api/v1/fleet/live`, which shipped in
+the same release as the registry and answers whatever the database.
+
+- It answers: the program is current, the database lacks the registry. The page says
+  "这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。"
+  and the CLI refuses with `extra.reason` `REGISTRY_NOT_MIGRATED`.
+- A 404 too: the program predates the registry. The page says
+  "这个 AIHub 的程序版本过旧，不支持公共工作流，请 AIHub 管理员升级；草稿仍可在本工作空间使用。"
+  and the CLI keeps `REGISTRY_ABSENT` (its wording changed, the reason did not).
+- Anything else: neither is claimed (`REGISTRY_UNCONFIRMED`, a sentence
+  naming both).
+
+`pf workflows --public|--project` carries the same sentence in
+`registry_reason`, and `pf resume --lane-version` names it too. Publishing
+and installing stay greyed out in every case; drafts and local lanes work
+as before. Nothing to do on a host or an AIHub. A script that matched the
+old English sentence should match `extra.reason` instead. Rolling back to
+dev.31 brings the single "too old" sentence back; nothing on disk or on the
+wire changed.
