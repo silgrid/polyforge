@@ -125,7 +125,7 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   const listed = await fetch(`${origin}/api/preview/ports`, { headers: { cookie } });
   assert.equal(listed.status, 200);
   const { ports } = await listed.json() as { ports: { port: number; process: string | null; cwd: string | null }[] };
-  assert.deepEqual(ports.find(row => row.port === wsPort), { port: wsPort, process: 'node preview-upstream.mjs', cwd: 'demo/ws' });
+  assert.deepEqual(ports.find(row => row.port === wsPort), { port: wsPort, process: 'node preview-upstream.mjs', cwd: 'demo/ws', owner: null });
   const viteRow = ports.find(row => row.port === vitePort);
   assert.equal(viteRow?.cwd, 'demo/app');
   assert.match(viteRow?.process ?? '', new RegExp(`^node vite\\.js --base /preview/${vitePort}/`));

@@ -23,6 +23,12 @@ import type { RouteHandler } from './workspace-index.ts';
 // Origin and Referer as `http://localhost:<port>`, no proxy headers and not the host's login cookie, so the host checks
 // of Vite, webpack-dev-server and Next.js pass as they do on the machine itself.
 //
+// 端口 (PORTS, polyforge#308): the list also names who started each listener — the session or the terminal, by the
+// marker the station puts in its children's environment (sessionMarker), or a step by its work item — and the page opens a
+// port in a 网页 tab, an iframe of the host page. For that iframe alone (a same-origin request whose Fetch Metadata says
+// iframe) the dev server's X-Frame-Options and CSP frame-ancestors are dropped: inside a page of the same logged-in
+// host origin its clickjacking protection does not apply; a new tab, a typed address and a native client keep it.
+//
 // Step agents: no. A step agent holds no host login (only the local token the station mints for its dispatch, which
 // reaches the station over its socket), so this route answers it 401; it needs none either, since a step runs inside
 // the same host and opens localhost:<port> directly. The same holds for GET /api/preview/ports.
@@ -98,7 +104,17 @@ const targets = (address: string) => address === '0.0.0.0' ? ['127.0.0.1'] : add
 const rank = (address: string) => address === '0.0.0.0' ? 0 : address.startsWith('127.') ? 1 : address === '::' ? 2 : address === '::1' ? 3 : 4;
 
 export type Verdict = { ok: true; addresses: string[] } | { ok: false; status: 403 | 404; reason: 'privileged' | 'host' | 'user' | 'closed' };
-export type PreviewPort = { port: number; process: string | null; cwd: string | null };
+/** Who started a listener: a session (its id), the host's terminal, a step (its work item), or unknown (null). */
+export type PortOwner = { kind: 'session'; id: string } | { kind: 'terminal' } | { kind: 'work-item'; id: string };
+export type PreviewPort = { port: number; process: string | null; cwd: string | null; owner: PortOwner | null };
+
+/**
+ * The environment variable naming the session (its id) or `terminal` in every process a native session or the terminal
+ * starts (adapters/pi.ts, adapters/claude.ts, workspace-shell.ts): inherited, it survives a dev server going to the
+ * background. Not a credential. pf's own PF_SESSION_ID is retired and stripped from steps, hence a name of the station's.
+ */
+export const sessionMarker = 'PF_STATION_SESSION';
+const markerId = /^[A-Za-z0-9_-]{1,128}$/;
 
 export type PreviewOptions = {
   /** The host's own service ports: hostPorts and the station's PF_STATION_PORT. */
@@ -163,10 +179,24 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
     }
     return Promise.all(admitted.map(async port => {
       const pid = listeners.get(port)!.map(listener => owners.get(listener.inode)).find(Boolean);
-      if (!pid) return { port, process: null, cwd: null };
-      const [command, cwd] = await Promise.all([readFile(`${proc}/${pid}/cmdline`, 'utf8').catch(() => ''), readlink(`${proc}/${pid}/cwd`).catch(() => '')]);
-      return { port, process: summary(command) || null, cwd: cwd ? place(cwd) : null };
+      if (!pid) return { port, process: null, cwd: null, owner: null };
+      const [command, cwd, environ] = await Promise.all([readFile(`${proc}/${pid}/cmdline`, 'utf8').catch(() => ''),
+        readlink(`${proc}/${pid}/cwd`).catch(() => ''), readFile(`${proc}/${pid}/environ`, 'utf8').catch(() => '')]);
+      return { port, process: summary(command) || null, cwd: cwd ? place(cwd) : null, owner: ownerOf(environ) };
     }));
+  }
+
+  /** The session marker, else a step's PF_WI_ID, from a NUL-separated environment; no other variable is kept. */
+  function ownerOf(environ: string): PortOwner | null {
+    let session: string | undefined;
+    let item: string | undefined;
+    for (const entry of environ.split('\0')) {
+      if (entry.startsWith(`${sessionMarker}=`)) session = entry.slice(sessionMarker.length + 1);
+      else if (entry.startsWith('PF_WI_ID=')) item = entry.slice(9);
+    }
+    if (session === 'terminal') return { kind: 'terminal' };
+    if (session !== undefined) return markerId.test(session) ? { kind: 'session', id: session } : null;
+    return item !== undefined && markerId.test(item) ? { kind: 'work-item', id: item } : null;
   }
 
   /** `node /a/b/vite --base /x/` → `node vite --base /x/`: the program and its script by name, at most 80 characters. */
@@ -194,7 +224,7 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
     const verdict = await check(named.port);
     if (!verdict.ok) return portPage(res, named.port, verdict);
     const peer = await connectFirst(verdict.addresses, named.port).catch(() => undefined);
-    if (!peer) return page(res, 502, `连不上端口 ${named.port} 上的服务`, ['服务可能刚退出或正在重启，稍后刷新本页。']);
+    if (!peer) return unreachable(res, url, named.port);
     if (res.destroyed) return void peer.destroy();
     const upstream = request({ createConnection: () => peer, method: req.method, path: url.pathname + url.search,
       headers: forwardHeaders(req, origin, named.port), setHost: false });
@@ -208,7 +238,7 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
       // The dev server's answer as it wrote it: not the station's own no-store and nosniff (station.ts).
       res.removeHeader('cache-control');
       res.removeHeader('x-content-type-options');
-      res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answerHeaders(answer, named.port));
+      res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answerHeaders(answer, named.port, false, framedByHost(req)));
       pipeline(answer, res, () => undefined);
     });
     upstream.on('error', () => {
@@ -216,7 +246,7 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
       // browser's connection before it reads the 502 page.
       req.unpipe(upstream);
       req.resume();
-      if (!res.headersSent) page(res, 502, `连不上端口 ${named.port} 上的服务`, ['服务可能刚退出或正在重启，稍后刷新本页。']);
+      if (!res.headersSent) unreachable(res, url, named.port);
       else res.destroy();
     });
     req.pipe(upstream);
@@ -264,7 +294,7 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
 
   /** The answer to a request the gate refused for its login or its origin: a page the browser shows. */
   function refusePage(res: ServerResponse, status: 400 | 401 | 403): void {
-    if (status === 401) return page(res, 401, '请先登录主机', ['预览只对已登录主机的浏览器开放。请先打开主机页面登录，再回到这个链接。'], [{ href: '/app/', text: '打开主机页面' }]);
+    if (status === 401) return page(res, 401, '请先登录主机', ['预览只对已登录主机的浏览器开放。请先打开主机页面登录，再回到这个链接。'], { actions: [{ href: '/app/', text: '打开主机页面' }] });
     if (status === 403) return page(res, 403, '请求来源不被允许', ['预览链接只能从主机页面打开，或直接输入到地址栏。']);
     return page(res, 400, '预览地址无效', ['预览地址的格式是 /preview/<端口>/，端口是主机里开发服务器监听的端口。']);
   }
@@ -274,9 +304,16 @@ export function createPreview({ denied, workspace, home = homedir(), proc = '/pr
     if (verdict.reason === 'host') return page(res, 403, `端口 ${port} 不能预览`, ['这是主机自身的服务端口。']);
     if (verdict.reason === 'user') return page(res, 403, `端口 ${port} 不能预览`, ['它由另一个用户的进程监听；预览只转发与主机服务同一用户的进程。']);
     const others = await ports().catch(() => []);
-    page(res, 404, `端口 ${port} 上没有服务在监听`, [`在主机里启动开发服务器时把 /preview/${port}/ 设为 base（例如 vite --base /preview/${port}/），再刷新本页。`,
-      others.length ? '主机里正在监听的端口：' : '主机里现在没有可预览的端口。'],
-    others.map(row => ({ href: `/preview/${row.port}/`, text: `${row.port}${row.process ? ` · ${row.process}` : ''}` })));
+    page(res, 404, `端口 ${port} 上没有服务在监听`, [`在主机里启动开发服务器时把 /preview/${port}/ 设为 base（例如 vite --base /preview/${port}/），再刷新本页。`],
+      { reasons: causes, list: { title: others.length ? '主机里正在监听的端口：' : '主机里现在没有可预览的端口。',
+        links: others.map(row => ({ href: `/preview/${row.port}/`, text: `${row.port}${row.process ? ` · ${row.process}` : ''}` })) },
+      actions: [{ href: `/preview/${port}/`, text: '重试' }, backHome] });
+  }
+
+  /** 502: the listener is there but does not answer (exited, restarting); the page retries itself every 5 s. */
+  function unreachable(res: ServerResponse, url: URL, port: number): void {
+    page(res, 502, `连不上端口 ${port} 上的服务`, ['服务可能刚退出或正在重启，本页每 5 秒自动重试。'],
+      { reasons: causes, refresh: 5, actions: [{ href: `${url.pathname}${url.search}`, text: '重试' }, backHome] });
   }
 
   /** GET /api/preview/ports: the page's 「预览」 list. */
@@ -359,8 +396,21 @@ function forwardHeaders(req: IncomingMessage, origin: URL, port: number, upgradi
   return out;
 }
 
+/**
+ * Whether the request is the page's 网页 tab loading the preview: an iframe (Fetch Metadata) of the same origin. The
+ * station's gate admitted only the same origin already; a request without Fetch Metadata (a native client) is not one.
+ */
+function framedByHost(req: IncomingMessage): boolean {
+  return req.headers['sec-fetch-dest'] === 'iframe' && req.headers['sec-fetch-site'] === 'same-origin';
+}
+
+/** A Content-Security-Policy without its frame-ancestors directive; empty when nothing else was in it. */
+function withoutFrameAncestors(policy: string): string {
+  return policy.split(';').map(part => part.trim()).filter(part => part && !/^frame-ancestors(\s|$)/i.test(part)).join('; ');
+}
+
 /** The dev server's answer headers as the browser gets them (raw pairs): see the module comment for what changes. */
-function answerHeaders(answer: IncomingMessage, port: number, upgraded = false): string[] {
+function answerHeaders(answer: IncomingMessage, port: number, upgraded = false, framed = false): string[] {
   const named = new Set(String(answer.headers.connection ?? '').toLowerCase().split(',').map(name => name.trim()).filter(Boolean));
   const out: string[] = [];
   const raw = answer.rawHeaders;
@@ -373,6 +423,12 @@ function answerHeaders(answer: IncomingMessage, port: number, upgraded = false):
     if (name === 'service-worker-allowed' || name === 'clear-site-data') continue;
     if (name === 'set-cookie' && sessionCookie.test(value.trimStart())) continue;
     if (name === 'location') value = localLocation(value, port);
+    // The 网页 tab (framedByHost): the dev server's refusal to be framed does not hold inside the host's own page.
+    if (framed && name === 'x-frame-options') continue;
+    if (framed && name === 'content-security-policy') {
+      value = withoutFrameAncestors(value);
+      if (!value) continue;
+    }
     out.push(raw[i], value);
   }
   return out;
@@ -405,12 +461,37 @@ const statusText: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthori
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escape = (text: string) => text.replace(/[&<>"']/g, char => entities[char]);
 
-/** A small page in the host's words: the title, its lines, and links (a port's preview, the host page). */
-function page(res: ServerResponse, status: number, title: string, lines: string[], links: { href: string; text: string }[] = []): void {
+type Link = { href: string; text: string };
+type PageParts = {
+  /** The usual causes, listed under 「常见原因」. */
+  reasons?: readonly string[];
+  /** A titled list of links (the ports that do listen). */
+  list?: { title: string; links: Link[] };
+  /** Buttons: 重试, 返回主机, 打开主机页面. */
+  actions?: Link[];
+  /** Seconds until the page reloads itself. */
+  refresh?: number;
+};
+
+const backHome: Link = { href: '/app/', text: '返回主机' };
+const causes = ['服务没有启动或已经退出', '端口不对', '开发服务器没有用 /preview/<端口>/ 作 base', '服务跑在别的网络里（例如另一个容器），主机看不到它'] as const;
+
+// Neutral colours that follow the system's light or dark; the page's 网页 tab draws its own state in the chosen theme
+// instead, seeing the pf-preview-error marker (renderer WebTab.tsx).
+const pageStyle = `:root{color-scheme:light dark;--bg:#f6f7f8;--fg:#1f2328;--muted:#5b636e;--line:#d6dadf;--button:#fff;font:15px/1.6 system-ui,sans-serif}
+@media (prefers-color-scheme: dark){:root{--bg:#16181b;--fg:#e6e8eb;--muted:#9aa3ad;--line:#353a40;--button:#22262a}}
+body{background:var(--bg);color:var(--fg);max-width:38rem;margin:12vh auto;padding:0 20px}h1{font-size:1.25rem;margin:0 0 .5rem}
+p,li{color:var(--muted)}h2{font-size:.95rem;margin:1.25rem 0 .25rem}a{color:inherit}ul{padding-left:1.25rem}
+.actions{display:flex;gap:.5rem;margin-top:1.5rem}.actions a{border:1px solid var(--line);background:var(--button);border-radius:6px;padding:.3rem .9rem;text-decoration:none}`;
+
+/** A small page in the host's words: the title, its lines, the usual causes, links and buttons; marked as the host's. */
+function page(res: ServerResponse, status: number, title: string, lines: string[], parts: PageParts = {}): void {
+  const { reasons = [], list, actions = [], refresh } = parts;
+  const links = (items: Link[]) => `<ul>${items.map(link => `<li><a href="${escape(link.href)}">${escape(link.text)}</a></li>`).join('')}</ul>`;
   const body = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escape(title)}</title><style>:root{color-scheme:light dark;font:15px/1.6 system-ui,sans-serif}body{max-width:38rem;margin:12vh auto;padding:0 20px}
-h1{font-size:1.25rem}p,li{opacity:.85}a{color:inherit}</style></head><body><h1>${escape(title)}</h1>
-${lines.map(line => `<p>${escape(line)}</p>`).join('\n')}${links.length ? `\n<ul>${links.map(link => `<li><a href="${escape(link.href)}">${escape(link.text)}</a></li>`).join('')}</ul>` : ''}
+<meta name="pf-preview-error" content="${status}">${refresh ? `<meta http-equiv="refresh" content="${refresh}">` : ''}
+<title>${escape(title)}</title><style>${pageStyle}</style></head><body><h1>${escape(title)}</h1>
+${lines.map(line => `<p>${escape(line)}</p>`).join('\n')}${reasons.length ? `\n<h2>常见原因</h2><ul>${reasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>` : ''}${list ? `\n<p>${escape(list.title)}</p>${list.links.length ? links(list.links) : ''}` : ''}${actions.length ? `\n<p class="actions">${actions.map(link => `<a href="${escape(link.href)}">${escape(link.text)}</a>`).join('')}</p>` : ''}
 </body></html>\n`;
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(body) });
   res.end(body);

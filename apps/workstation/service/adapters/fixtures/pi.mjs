@@ -20,6 +20,8 @@ if (args.includes('--version')) {
   console.log('1.4.0');
   process.exit(0);
 }
+// 端口 (PORTS): the session marker the station puts in a native Pi's environment (preview.ts sessionMarker).
+if (process.env.PF_STATION_PI_FIXTURE_MARKER) appendFileSync(process.env.PF_STATION_PI_FIXTURE_MARKER, `${process.env.PF_STATION_SESSION ?? '-'}\n`);
 if (process.env.PF_STATION_PI_FIXTURE_ARGS) {
   const configDirs = ['PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR'].filter(name => Object.hasOwn(process.env, name));
   appendFileSync(process.env.PF_STATION_PI_FIXTURE_ARGS, `${JSON.stringify({ args, configDirs })}\n`);

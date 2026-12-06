@@ -27,6 +27,7 @@ import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
+import { sessionMarker } from '../preview.ts';
 
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
@@ -182,8 +183,10 @@ class PiRuntime implements Runtime {
       ...(restricted?.args ?? (hosted ? hostedArgs(hosted) : native)),
     ]);
     const policyEnv = this.policy ? { [POLICY_ENV]: this.policy.text, [POLICY_NONCE_ENV]: this.policy.nonce } : {};
+    // The session's marker (preview.ts sessionMarker): 端口 names this session for a server its tools start. A
+    // restricted Pi has no shell and keeps its own environment.
     this.child = spawn(launch.command, launch.args, { cwd: restricted?.cwd ?? hosted?.cwd ?? input.cwd,
-      env: restricted?.env ?? { ...childEnv(), ...hosted?.env, ...policyEnv }, stdio: 'pipe', windowsHide: true });
+      env: restricted?.env ?? { ...childEnv(), ...hosted?.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
     this.child.once('exit', (code, signal) => { this.exitStatus = { code, signal }; });
     // The end of stderr is the exit's diagnostic; a restricted Pi's is not kept.
     this.frames = attachPi(this.child, record => this.read(record), {
