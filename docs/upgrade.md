@@ -4189,8 +4189,10 @@ The export kit (`export-v02.mjs` 2.0.0) writes packages of format
   bundle of the commits no remote has (and the tags on them), with their
   prerequisites; only a repository without a remote still travels whole.
   Whether a commit is on a remote is read from the old host's
-  remote-tracking refs (the export never fetches: fetch first). Stashes
-  do not travel; the probe counts them per repository. Repositories
+  remote-tracking refs (the export never fetches: fetch first). A tag on
+  a commit no branch holds cannot be told pushed offline, so it travels
+  and the probe and the build answer name such tags with their size.
+  Stashes do not travel; the probe counts them per repository. Repositories
   under `capsules/` and `scratch/` carry their unpushed commits only,
   one bundle per repository however many worktrees it has (a worktree
   records the branch it had checked out and, as `of`, the repository
@@ -4204,8 +4206,12 @@ The export kit (`export-v02.mjs` 2.0.0) writes packages of format
   left out, by reason (`rebuildable`, the same key in the probe, the
   dry run and the build answer).
 - The package holds an environment snapshot of the old host (read-only
-  `mise`, `dpkg-query`, `docker image`, version lines) and the
-  credentials to log in again by name and purpose.
+  `mise`, `dpkg-query`, `docker image`, version lines) in the shape the
+  host's rebuild page reads (`pf-environment-snapshot/1`: `tools`,
+  `systemPackages`, `images`, `harnesses`, plus `unavailable`, the
+  commands that did not answer), and the credentials to log in again by
+  name and purpose, named by the same rule as a repository's
+  `.polyforge/environment.json`.
 - `build --dry-run` answers the expected size before anything is
   written; `--scratch` refuses an unknown mode with `scratch-mode`.
 
@@ -4213,15 +4219,21 @@ The importer reads `pf-v02-export/1` and `/2`. For v2 it clones a
 missing `.repo/<name>` from the recorded remote, adds and fetches the
 other recorded remotes, and applies the bundle; a branch that diverged
 because the remote moved on after the export keeps the remote's commit
-and the old host's goes to `refs/heads/v02/<old path>/<branch>`.
-Capsule and scratch repositories' commits land in their `.repo/<name>`
-under `refs/heads/v02/<old path>/*`. A repository that fails is listed
+and the old host's goes to `refs/heads/v02/<old path>/<branch>`; a
+branch the remote moved past stays on the remote's newer commit, and the
+report names both commits. Capsule and scratch repositories' commits
+land in their `.repo/<name>` under `refs/heads/v02/<old path>/*`. In
+`<old path>` a segment starting with `.` starts with `_` instead:
+`.repo/app`'s `main` is `refs/heads/v02/_repo/app/main`. A repository that fails is listed
 with its reason, whether a retry helps, and its bundle copied out
 beside the import; running `apply` again after the import retries those
 a retry can fix (a remote out of reach). The snapshot lands as
 `v02-import/<pkg8>/environment-snapshot.json`; `RESUME.md` lists the
-failed repositories (to retry, or to recover by hand from the bundle)
-and the credentials. The dev.31 export kit's digest is
+failed repositories (to retry, or to recover by hand from the bundle),
+then the last step — the workspace's 「⋯ → 重建环境」, which rebuilds
+the environment from the repositories' declarations and shows the
+snapshot's versions beside each item — and the credentials. The dev.31
+export kit's digest is
 registered, so its packages keep importing. The host's package list
 accepts both formats.
 
@@ -4822,6 +4834,70 @@ has no `schema.json`, so no check in the binary stands in for the script's.
 This is how a dev target behaves already (polyforge#301 reworks the SQL
 plan). A running rc build without a tag in the deployer's clone is refused
 as a foreign version line (fetch the tags).
+
+## v0.3.0, a job whose work item the AIHub no longer has is released, not parked for good (polyforge#305, beta.1)
+
+dev.31 released a held job whose work item the AIHub answers `CORE-404`
+only right after a key rotation the AIHub forced. Anywhere else — the
+AIHub restored to an earlier snapshot, the project membership removed,
+the key's scope changed — the start parked the job `end_pending` for good:
+it held one of the Cell's concurrency slots, `pf cancel` answered
+`DAEMON-409`, and every later start parked it again. The 30 s session
+revalidation of a paused job ignored the `CORE-404`.
+
+- A `CORE-404` to a held job's session verify now always releases the
+  job the way dev.31 does after a forced rotation: its process tree is
+  stopped, its capsule is renamed `<capsule>.quarantined.<time>` (nothing
+  deleted), the record is dropped, a `work_item_gone` event and a log line
+  `has no work item <id>` name the cause, and nothing is sent to the
+  AIHub or retried. This happens at a start and at the resume door.
+- The periodic session revalidation also checks idle `end_pending` and
+  `sealing` jobs (where a close the AIHub refused parks), besides paused
+  ones; a `CORE-404` releases them within one tick. Any other answer
+  changes nothing; a job parked on another refusal (for example
+  `CORE-403` for a deactivated project) still waits for a human.
+- `pf watch <wi_…id> --once` of a released work item answers its events
+  (the last one `work_item_gone`) instead of `CORE-404 … unknown or
+  unreadable at aihub`; a `<project>#<seq>` no longer resolves once the
+  AIHub has no such work item.
+- The auto-pull re-reads the execution plane right before it queues a
+  ticket: a reload that removed the Cell's last workspace while the wave
+  waited for the AIHub no longer leaves an auto entry that is never taken.
+- The v0.2 import, when it asks the team AIHub for this user's paused and
+  blocked work items itself (an external-mode package whose export could
+  not), reads the whole list page by page (`pf queue … --limit 200
+  --after <next_cursor>`); before, it read the first page only (the
+  AIHub's default 500 rows), so a project with more missed the rest.
+
+Nothing is stored differently: the quarantined capsule, the dropped record
+and the `work_item_gone` event are dev.31's. Rolling a host back to dev.31
+needs nothing; a job dev.31 then meets in this state is parked as before.
+To recover a job released while its access was only removed for a while:
+once access is back, `pf ops end-session <id> --reason …`, then `pf submit
+<id>` (published progress is on the AIHub's chain; unpushed commits stay in
+the quarantined capsule).
+## v0.3.0, a session's reply streams evenly and names what it writes while it shows no text (polyforge#327, beta.1)
+
+While a turn runs, its at-work line under the reply now says what the model
+is at when the reply shows no text: 「思考中 · 12 秒」 while it thinks, and
+「正在写 Write 参数 · 8.4 KB」 while it writes a call's arguments (a long
+Write or Bash takes half a minute). Before, the line read only 「正在处理」
+(the host passed on neither of them for a Claude session), so a reply seemed
+to stall and then arrive at once.
+
+- The streaming reply renders once a frame however many chunks came in it,
+  and the end of a turn no longer renders every message above it again; a
+  long session stays smooth while a reply streams beside a busy call.
+- The host sends a running call's output and a sub-agent's progress at most
+  once each 150 ms per call (the latest), and a call's arguments only as
+  their size, at most once each 250 ms, for Pi and Claude alike; before,
+  each update went out on its own, and so did each piece of a Pi call's
+  arguments.
+- The host's ingress sends each event as soon as it is written (no Nagle
+  delay on its two connections).
+
+Rolling back to dev.31 keeps every session as it was: the new frames are of
+a kind dev.31's page ignores, and nothing stored changed.
 
 ## v0.3.0, the host runs as root only and HOME is /root, the same directory as before (polyforge#321, beta.1)
 

@@ -67,8 +67,9 @@ export function watchSnapshotRoute(deps: WatchDeps, snapsOf: (c: Cell) => Remote
     if (canonical === '') canonical = wi;
     let snap = await watchSnapshot(ctx, canonical, item, hubRead, after);
     // Decision order step 2: aihub could not resolve the work item and no local queue/job/capsule answers —
-    // CORE-404, never a fabricated empty snapshot.
-    if (!snap.known && !snap.queued && item === null && canonical === wi) {
+    // CORE-404, never a fabricated empty snapshot. Retained events answer (polyforge#305 B2): a work item this Cell
+    // released because the AIHub has no such work item (work_item_gone) shows why through them.
+    if (!snap.known && !snap.queued && (snap.last_seq ?? 0) === 0 && item === null && canonical === wi) {
       return answerError(ERROR_CODES.ErrCoreNotFound, `work item ${wi} is unknown or unreadable at aihub`);
     }
     // A step process may read its own local snapshot, but must never be the caller that routes a remote query:

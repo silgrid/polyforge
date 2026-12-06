@@ -577,9 +577,13 @@ export async function claimPlaceholder(
   j.git.capsuleDir = capDir;
   j.transcript = sessionPathFor(j.capsuleDir, fp);
   // the claim materializes the lane the pre-claim check judged; without one staged for this bundle and pin (a
-  // journal replay, or an answer naming another lane or pin than the probe did) the lane is staged and judged now
+  // journal replay, or an answer naming another lane or pin than the probe did) the lane is staged and judged now.
+  // A pre-claim verdict of unconfirmed looser keys is judged again too (polyforge#305 F4): this host may have
+  // confirmed them while the claim waited its turn or was on the wire, and the stale verdict would end the claim
+  // blocked on keys already confirmed; the pre-claim check stays the fast refusal before any claim.
   const pin = resp.work_item.lane_pin ?? null;
-  if (opts.lane && opts.lane.bundle === j.bundleName && (pin === null || samePin(opts.lane.pin, pin))) {
+  const stale = (opts.lane?.unconfirmed ?? []).length > 0;
+  if (opts.lane && !stale && opts.lane.bundle === j.bundleName && (pin === null || samePin(opts.lane.pin, pin))) {
     j.lane = opts.lane;
   } else {
     try {

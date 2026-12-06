@@ -111,6 +111,7 @@ checked.
 | `DAEMON-400` | Bad cursor; `--transcript` with `--spawn` beside `--step`/`--round`, or a value out of range | Fix the invocation. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | `<id> --once` or `<id> --transcript` in a shared directory (one directory several Cells map, each with its own projects) with a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Name the work item as `<project>#<seq>` (quoted); `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-403` (`--transcript`) | Run from a step process tree | A step never reads transcripts through the daemon; the human's session (or the workstation) runs it. |
+| `CORE-404` (`--once`) `work item <id> is unknown or unreadable at aihub` | Neither aihub nor this machine knows the work item: no job, no capsule, no recorded event | Check the id. A work item this machine released because aihub no longer has it still answers its events (the last is `work_item_gone`, naming why) — but only by its `wi_…` id, since a `<project>#<seq>` no longer resolves. |
 | `CORE-404` (`--transcript`) | No capsule of the work item on this machine | The conversation is on the machine that ran it; say so — never guess its content. |
 | `dial unix …` | The station is not answering | Nothing is executing here — tell the owner to start the station (the workstation launcher runs it) and stop (or check `--socket`). |
 
