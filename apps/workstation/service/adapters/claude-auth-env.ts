@@ -1,0 +1,8 @@
+// The Claude Code variables that sign in or pick a provider, and those that point it at other settings. A restricted
+// profile refuses both in its environment and in settings.json (claude-restricted.ts); 设置 › Harness › 环境变量 never
+// sets, reveals or deletes them (harness-env.ts). A module of its own, without import.meta: station.ts reaches it
+// through harness-env.ts, and the Playwright specs compile what the station reaches as CommonJS.
+export const claudeSignInEnv: readonly string[] = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY',
+  'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_HOST_CREDS_FILE', 'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
+export const claudeManagedSettingsEnv: readonly string[] = ['CLAUDE_CODE_MANAGED_SETTINGS_PATH', 'CLAUDE_CODE_REMOTE_SETTINGS_PATH'];

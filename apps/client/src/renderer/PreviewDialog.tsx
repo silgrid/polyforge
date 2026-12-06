@@ -1,6 +1,6 @@
-// 「预览」 (polyforge#286 dev.31 PREVIEW): the ports a dev server listens on inside the host, each opened in a new tab
-// through the host's /preview/<port>/ (workstation/service/preview.ts, GET /api/preview/ports). The left rail's 「预览」
-// opens it, on a phone from the drawer.
+// 「端口」 (polyforge#286 dev.31 PREVIEW, named 预览 until beta.1): the ports a dev server listens on inside the host, each
+// opened in a new tab through the host's /preview/<port>/ (workstation/service/preview.ts, GET /api/preview/ports). The
+// rail's 「端口」 at its foot, beside 「设置」 (polyforge#313), opens it, on a phone from the drawer.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hostJson } from './host-login.ts';
 import { previewPorts } from './preview-link.ts';
@@ -32,7 +32,7 @@ export function PreviewDialog({ onClose }: { onClose: () => void }) {
     return () => current.current?.abort();
   }, [load]);
   const { ports, error, loading } = read;
-  return <Dialog title="预览" onClose={onClose} className="preview-dialog"
+  return <Dialog title="端口" onClose={onClose} className="preview-dialog"
     footer={<Button onClick={load} disabled={loading}>{loading ? '正在读取…' : '刷新'}</Button>}>
     <p className="preview-hint muted">主机里正在监听的端口（1024 以上），点开在新标签页打开。开发服务器要以 <code>/preview/端口/</code> 为
       base 启动（例如 <code>vite --base /preview/5173/</code>），页面才能正常加载。</p>

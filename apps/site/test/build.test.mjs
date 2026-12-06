@@ -329,7 +329,7 @@ test('procedures are numbered steps, notes are one short line, facts are a key/v
   // iPhone (SITE6, owner 12-03): browser pairing of the PWA lane (dev.27 hosts), labels as in the host page UI
   // (SettingsRemote, SettingsDevices 「添加手机」, PairLanding 「登录此浏览器」, InstallGuide 「添加到主屏幕」), one fallback line.
   assert.deepEqual(steps.iphone, [[
-    '主机开启「设置 → 常规 → 对外访问」',
+    '主机开启「设置 → 主机 → 对外访问」',
     'iPhone 装 Tailscale，登录同一 tailnet',
     '在主机「对外访问 → 手机」点「添加手机」',
     '相机扫码，在 Safari 点「登录此浏览器」',

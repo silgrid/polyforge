@@ -4416,3 +4416,348 @@ hold; otherwise the fallback reason is the real one.
 
 Nothing to do on a host. Rolling back to dev.31 brings the old reading
 back; a migration job keeps no state of this decision.
+
+## v0.3.0, the rail marks a newer version, 端口 moves beside 设置, roomier session rows (polyforge#313, beta.1)
+
+The rail on the left changes in four ways:
+
+- In the Mac app at full screen, the brand is centred in its whole 74 px
+  block. In a window it stays centred on the traffic lights' row, and the
+  lights do not move.
+- The page checks the host's Bundle in the background: once on
+  connecting, then every 6 hours while the page shows. The check is the
+  same `GET /api/settings/components` the version popover makes. When a
+  newer Bundle is out, the brand's version line shows it in amber,
+  「A · B ↑」 (only 「A ↑」 on a narrow rail). A failed check shows
+  nothing and tries again after 30 minutes. The host's tabs share the
+  answer through the browser's localStorage
+  (`pf.updateWatch.bundle`); nothing is written on the host.
+- The Mac app checks for its own newer version every 6 hours, once for
+  the whole app. It marks the brand 「↑」 and adds 「Polyforge 应用 X
+  可以安装了」 with 「安装…」 to the version popover. 「安装…」 is the
+  menu's 「检查更新…」 (install-mac.sh in Terminal); the app still never
+  replaces itself.
+- 「预览」 is now 「端口」 and sits at the rail's foot beside 「设置」.
+- Session rows are 44 px on a desktop and 48 px on a phone. Workspace
+  rows are 36 px and 44 px, and the drawer's one-line rows are 44 px.
+  Workspace names are bold, and session titles use the regular weight.
+  This undoes 12-05's tighter phone drawer.
+
+A Bundle that needs a newer host image now points to
+设置 › 主机 › 此主机 ›「镜像版本」. Before, it pointed to the gone
+「常规」 page.
+
+Nothing to do on a host. Rolling back to dev.31 brings back its rail. The
+localStorage entry is the browser's alone, and dev.31 does not read it. A
+dev.31 Mac app has no `polyforgeClient.appUpdate`, so a beta.1 page there
+shows no app mark. A dev.31 page in a beta.1 app ignores the app's
+messages.
+## v0.3.0, the Linux installer passes the shell's proxy into the host, loads the container engine's kernel modules, and removes a new host that does not start (polyforge#306, beta.1)
+
+Three installer leftovers from dev.31, for a Linux host installed or
+upgraded with `install-workstation.sh` (the Mac app's SSH install runs the
+same):
+
+- **Proxy.** The non-empty proxy variables of the installer's shell
+  (`http_proxy`, `HTTP_PROXY`, `https_proxy`, `HTTPS_PROXY`, `no_proxy`,
+  `NO_PROXY`, each as it is set) go into the station's environment in
+  `.pf-station/install.override.yaml`, so stage 0's first download, stage 1's
+  checks and upgrades and the container engine go through the same proxy.
+  The output names them (`The host gets the proxy settings of this shell:
+  …`), never their values; a value with a control character is refused
+  before anything changes. Each run writes what its shell has: a change,
+  dropping them included, recreates the station container, and the ones
+  dropped are named (`Dropping the proxy settings this shell does not set:
+  …`).
+- **A proxy's 407.** segfetch (stage 0 and stage 1) and stage 0's manifest
+  fetch report a proxy that answers 407, or refuses a CONNECT tunnel with a
+  4xx other than 408 or 429, as `download-proxy-refused` at once; it used to
+  retry for about 61 s as `download-network`. Stage 0's `install.reason`
+  carries the new code; stage 1's outward codes (`archive-download-failed`,
+  `channel-unavailable`) are unchanged. The stage 0 half ships with the
+  next host image. The installer's health gate fails at once
+  (`first-start-needs-network`) when stage 0 reports
+  `download-proxy-refused` or `download-proxy-invalid`; for that reason the
+  Mac app says the first start could not download and to check the server's
+  network or proxy settings, instead of pointing at the container logs.
+- **Kernel modules.** When the server's kernel ships `nft_masq` or `nft_nat`
+  but has not loaded them, the installer loads them with `modprobe` and
+  writes `/etc/modules-load.d/polyforge-kiri.conf` so systemd loads them at
+  boot; run as root, it adds modules loaded by hand but missing from that
+  file (without root it neither tries nor says so).
+  The host's container engine needs them for its bridge networks and `-p`.
+  Without root, or on a kernel without them, a line says the engine's
+  networking is unavailable and the install goes on.
+- **A new host whose front does not start.** One with no container, no
+  `host-image.json` and no installer configuration before the run (or with
+  the `.pf-station/new-host` marker such a run leaves until it succeeds, and
+  still no `host-image.json`) is removed again when its Caddy front does not
+  start after the port check
+  (`front-start-failed`): `docker compose down` (its Caddy CA volumes and
+  images stay), then the configuration that run wrote and the marker; both
+  directories stay and the same command reruns as a fresh install. The last
+  line says `the new host was removed` (or `removing the new host failed
+  too`, with the command to run by hand), and the Mac app shows each in its
+  own words. Other failures of a new host leave its station retrying, as
+  before; an existing host is never removed.
+
+Nothing to do on a host. Going back to dev.31's installer: it reads the
+override as before (the proxy lines are ordinary environment entries it
+drops on its next run, recreating the station without them); the
+modules-load.d file and a leftover `new-host` marker stay (dev.31 reads
+neither); once an install has succeeded, `host-image.json` makes such a
+marker stale and this installer treats the host as an existing one;
+dev.31's stage 0 never writes `download-proxy-refused`, and dev.31's installer and Mac app pass
+`install.reason` through as text.
+## v0.3.0, an AIHub without public workflows says why: an old program, or a database awaiting its upgrade (polyforge#301, beta.1)
+
+The workflows page, a project's 工作流 tab and the publish review used to
+call every AIHub without the workflow registry too old
+("这个 AIHub 不支持公共工作流（版本过旧）"), even one already running the
+current program whose database simply has not taken the `deploy/sql/v0.3.1`
+upgrade yet. That read as "upgrade the AIHub" when only its database was
+behind. pf now tells the two apart: after a registry route's plain-text 404
+it asks the same AIHub once for `GET /api/v1/fleet/live`, which shipped in
+the same release as the registry and answers whatever the database.
+
+- It answers: the program is current, the database lacks the registry. The page says
+  "这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。"
+  and the CLI refuses with `extra.reason` `REGISTRY_NOT_MIGRATED`.
+- A 404 too: the program predates the registry. The page says
+  "这个 AIHub 的程序版本过旧，不支持公共工作流，请 AIHub 管理员升级；草稿仍可在本工作空间使用。"
+  and the CLI keeps `REGISTRY_ABSENT` (its wording changed, the reason did not).
+- Anything else: neither is claimed (`REGISTRY_UNCONFIRMED`, a sentence
+  naming both).
+
+`pf workflows --public|--project` carries the same sentence in
+`registry_reason`, and `pf resume --lane-version` names it too. Publishing
+and installing stay greyed out in every case; drafts and local lanes work
+as before. Nothing to do on a host or an AIHub. A script that matched the
+old English sentence should match `extra.reason` instead. Rolling back to
+dev.31 brings the single "too old" sentence back; nothing on disk or on the
+wire changed.
+## v0.3.0, two refusals name Settings' new places (polyforge#307, beta.1)
+
+Two sentences still named Settings' old places and now name the ones
+Settings' second round (polyforge#314) moved them to.
+
+- A device refused on the host's tailnet address (对外访问 lets in the
+  host's own Tailscale login only) is told to widen it in 设置 → 主机 →
+  对外访问; it said 设置 → 常规 → 对外访问. The Android app's hint after
+  that refusal says the same.
+- The Android app, refused by a host on a direct address that signs its
+  HTTPS itself, says to add the phone in 设置 › 主机 › 对外访问 › 手机;
+  it said 设置 › 主机 › 手机.
+
+Nothing to do. Rolling back to dev.31 brings its sentences back with its
+pages.
+
+## v0.3.0, 设置 says where a page writes once, beside its title (polyforge#317, beta.1)
+
+设置 follows the same rule as the rest of the host page (owner 12-06).
+Nothing changes in what it reads, writes or allows.
+
+- Where a page's changes are written (此主机, 本设备, an AIHub's
+  「· 团队共享」, 外部账号) is a small word beside the page's title, once.
+  A section says its own only where it writes somewhere else: 「本设备」
+  on the Mac app's record of a host, 「外部账号」 on GitHub's account,
+  an AIHub's 「· 团队共享」 on its projects, users and workflows. 此主机's
+  page says nothing more, its title being the place. 能力档's line no
+  longer starts with 「只对此主机：」.
+- AIHub: the list beside an AIHub has no 「AIHub 列表」 title (工作空间's
+  no 「工作空间列表」); an AIHub's 「AIHub 配置」 section is 「运行参数」 and
+  its 「AIHub 并发上限」 field 「并发上限」.
+- A desktop tab holding one section (such as a workspace's 基本信息 and
+  项目绑定, a Harness's 模型 and 默认值) shows no section title under it;
+  the tab names it.
+- 此主机's rows say 「名称」 and 「地址」; the add-host dialog and the
+  launcher still say 「主机名称」 and 「主机地址」.
+- The site's iPhone steps say 「设置 → 主机 → 对外访问」: the 常规 group
+  went with polyforge#314.
+
+Nothing to do on a host. Accessible names that changed: the region
+「AIHub 配置」 is 「运行参数」 and its field 「并发上限」; on 此主机 the fields
+「主机名称」 and 「主机地址」 are 「名称」 and 「地址」. The lists keep their
+names 「AIHub 列表」 and 「工作空间列表」, and a section whose title a tab
+hides keeps it for a screen reader. Rolling back to dev.31 brings the old
+words back; no stored data changes.
+
+## v0.3.0, the Android app's manual pairing names where the host key shows (polyforge#317, beta.1)
+
+The 常规 group of 设置 went with polyforge#314. The Android app's manual
+pairing screen said the host key was under 「设置 → 常规」; it now says
+「设置 › 主机 › 此主机」. The host's READMEs name 对外访问 and 开发环境 under
+设置 › 主机 too. Nothing else changes; rolling back to the dev.31 app brings
+the old sentence back.
+
+## v0.3.0, a sent message shows at once with its state under it (polyforge#324, beta.1)
+
+In a session, 发送 now empties the composer at once and puts the message at
+the end of the conversation with 「正在发送…」 under it; the state goes once
+the host takes the message, and the Harness's echo takes the message's place
+(it never shows twice). Before, the text stayed in the composer, the
+session's state read 「正在发送…」 until the host answered (on a phone, several
+round trips), and the message appeared only when the Harness echoed it.
+
+- The next message can be written, and files added, while one is on its
+  way; it goes once the first one shows.
+- A refused message stays where it is with 「未送达：<reason>」, 「重试」 and
+  「改后重发」 (back into the composer with its attachments, memory reference
+  and 「从此处编辑」). A message the host took whose turn ended without the
+  Harness taking it in (its runtime failed to start) is shown the same way;
+  before, its text was lost.
+- An answer the page could not read shows 「发送结果未知」 under the message
+  with 「刷新核对」: found in the history it goes, otherwise it can be sent
+  again. This replaces the composer's 「再次发送」.
+- A message waiting for the network (the page's send queue) stands at the
+  end of the conversation too, also after a reload; 「取消发送」 puts it back
+  into the composer, which stays writable meanwhile.
+- A sub-agent's 「插话」 does the same: it leaves the box at once and is
+  listed as 「正在发送…」, then 「已排队」 and 「已送达」; a refused one stays
+  listed with its reason, 「重试」 and 「改后重发」. Before, the box was locked
+  with the text in it until the host answered.
+
+Only the page changed; the host, its routes and the send queue's stored
+shape are as before, so a page of dev.31 reads a queued message as it did.
+## v0.3.0, 调试 moves into the right side panel and shows the host's resources (polyforge#315, beta.1)
+
+On a desktop, 调试 is the right side panel's fifth panel: its icon sits
+after 工单, 团队消息, 文件 and 终端 in the top bar, opens and closes it
+like theirs, and which panel is open is kept per center page as theirs
+is (client state `conversationPanel` and its siblings, value `debug`).
+The layer that opened over the page under the top bar is gone. The panel
+is one column: 主机资源 on top, then 本页面, 事件流, 主机. Its 连接状态
+row shows only when the connection is down or messages wait to be sent;
+a connection that is fine is the header's 正常.
+
+主机资源 reads the new `GET /api/workstation/resources` (host login only;
+a step agent, which has none, gets 401) every 5 s while the panel shows
+and the page is visible: what the host's container may use and uses — CPU
+against its limit (`cpu.max`), memory used and cached against
+`memory.max`, the network, each disk the container sees with its size,
+and the container's reads and writes as one total (its overlay root has
+no block device of its own, so not per disk). A disk whose size has not
+come back in 2 s (a hung network mount) shows 读不到 and is not asked
+again until that call ends. A container without a limit
+(a Mac's local host in Kiri) shows its kernel's: 虚拟机上限 on the Mac,
+未设上限，按整台服务器 on a remote host. The last 60 points (5 minutes)
+are drawn; closing the panel drops them. Under it: 不代表宿主机的资源，
+如要调整可去设置里调整, with 去设置 to 设置 › 此主机 › 资源与安装 in the Mac
+app, and in a browser a `docker update` command to run on the server.
+
+A phone keeps 设置 › 主机 › 调试 as it was, without 主机资源; a desktop's
+saved 调试 panel shows no panel at a phone's width.
+
+Going back to dev.31: its page drops the saved `debug` value and opens
+the side panel it defaults to; nothing else this writes is new. A beta.1
+page on a dev.31 host gets 404 for the resources read and says
+此主机版本不提供资源数据; the rest of the panel works as before.
+## v0.3.0, each Harness sets its own environment variables in Settings (polyforge#326, beta.1)
+
+设置 › Harness › Pi / Claude Code has a fifth tab, 环境变量: the variables every process of that harness the host starts carries, for the whole host.
+
+- **Claude Code**: the page edits the `env` block of Claude Code's own `~/.claude/settings.json`, one entry at a time. Every other key of the file and every other entry of `env` stays as it was, entries you wrote by hand included (they are listed and editable too). Claude Code applies the block itself, so a `claude` you run in a terminal gets the variables as well. A file that is not valid JSON, or whose `env` is not a map of strings, is reported and never rewritten.
+- **Pi**: Pi has no variables of its own in its configuration, so the host keeps them (`<state>/harness-env.json`) and adds them whenever it starts a Pi: a session, a step or a task. A `pi` you run in a terminal does not get them.
+- **When they apply**: to sessions and steps started after the change; a running session gets them when it is reopened.
+- **Who sees them**: every session and every step of that harness, a secret value included. The page shows values masked; 「显示」 reads one value at a time, and leaving the tab masks it again. A step agent cannot list or change them (the route needs the host login), and a paired phone (its app or its browser) never gets a value.
+- **Names you cannot set here**: `PATH`, `HOME`, `PWD`, `NODE_COMPILE_CACHE`, `CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`, `PF_*`, `POLYFORGE_*`; for Claude Code also the switches every Claude step carries and the sign-in variables (set those in 授权状态); for Pi also `PI_CODING_AGENT_SESSION_DIR`. A sign-in variable you wrote into `settings.json` yourself (an `ANTHROPIC_API_KEY`, say) is listed as 「认证变量：在「授权状态」或直接在 settings.json 里管理」 with no button: edit it in the file.
+- **项目内隔离 and 只读隔离 (Claude Code)**: they no longer refuse to start because `settings.json` holds entries other than the gateway's pair, as long as none of them signs in or points at other settings. Those sessions still carry only the gateway's pair, never your variables; the same holds for a restricted Pi.
+- The phone app and a phone browser only say to edit them on a computer.
+
+Rolling back to dev.31: the Claude Code entries stay in `settings.json` and keep working, since Claude Code reads them itself; dev.31's 项目内隔离 and 只读隔离 refuse to start again while there are entries besides the gateway's pair, with their usual message. dev.31 does not read `<state>/harness-env.json`, so Pi sessions, steps and tasks start without your Pi variables until you upgrade again; the file stays and is used again after the upgrade.
+
+## v0.3.0, a workspace rebuilds its development environment from what its repositories declare (polyforge#319, beta.1)
+
+A workspace's 「⋯ → 重建环境」 opens a page listing what the workspace's
+repositories declare, judged against this host. A repository declares its
+toolchains in its root `.mise.toml` (read by `mise ls --current --json`), and
+everything else in `.polyforge/environment.json`, format `pf-environment/1`
+(docs/reference/config.md). That covers system packages, images (pulled by
+digest, built from a Dockerfile in the repository, or `carry`: pinned by ID,
+only checked), harnesses, skills, Pi packages, setup commands, and the
+credentials it needs (name and purpose only). Claude plugins are listed for a
+manual install. A project bound to the workspace whose repository is not
+cloned yet comes first, cloned with the host's own git credentials. Listing
+runs no declared command: `.mise.toml` is read untrusted, so one that needs
+trust (a template, `[env]`, a hook) is refused with why, even if it was
+`mise trust`ed before. A setup entry's check and run commands are shown
+verbatim and run only when ticked. Every runnable entry starts ticked, and an
+unticked one is skipped. 执行 runs the ticked entries one at a time:
+
+1. clones
+2. system packages (one apt run, as 系统软件包)
+3. toolchains (`mise install` only, never made global)
+4. setup commands
+5. images
+6. harnesses
+7. skills
+8. Pi packages
+
+Then it runs the health check. The end lists the entries that failed and the
+health check's rows that need handling. What is already there is skipped, so a
+second run does nothing. 取消 stops the step that is running, also a
+system-package, toolchain or harness install the rebuild started; an install
+started from its own settings page goes on. An SSH clone of a server the host
+does not know yet fails with the command to confirm its host key once in a
+terminal (`ssh -T git@<host>`); the rebuild never accepts a host key itself.
+A clone URL's user and password show as `***`. When 添加工作空间 binds projects, the page opens on
+the new workspace behind the dialog's result. When a workspace has a v0.2
+import package with an `environment-snapshot.json`, the old host's versions
+show beside each entry, for comparison only.
+
+New route `GET/POST /api/host/rebuild`, a host login only; a step agent
+cannot reach it. A run keeps its command's pid in `station/rebuild/` on the
+state volume while it goes, so a host that restarts mid-run stops what it
+left behind. Nothing else is stored; the last run's outcome lives until the
+host restarts.
+
+This repository now declares its own environment: `.mise.toml` (node, go, also
+1.27 for the Android AAR, python, rust, java) and `.polyforge/environment.json`;
+every download there is checked against a pinned sha256, and the ones pinned
+for x86_64 stop with an explanation on another architecture.
+The release kit's sshd fixture is built from
+`tools/release/lib/smoke/ssh/sshd/Dockerfile`.
+
+Rolling back to a dev.31 Bundle: the page and the route go with the Bundle.
+dev.31 does not read `.polyforge/environment.json`. `.mise.toml` is mise's
+own file, not the Bundle's, so under any Bundle a terminal or step in this
+repository's directory runs the versions it names, as it does for any
+repository with a `.mise.toml`. What a rebuild installed stays.
+`station/rebuild/` is left on the volume and not read.
+## v0.3.0, v0.2-only code removed: unsigned heartbeats refused, the version-line cutover gone (polyforge#300, beta.1)
+
+beta.1 deletes the code that only a v0.2.x machine, server or release
+still needed.
+
+- **Every unsigned heartbeat is refused.** The AIHub no longer reads the
+  version an unsigned heartbeat claims: from its operator it answers
+  `AUTH-401`, from anyone else `AUTH-403`, and nothing is written. Every
+  pf from v0.3.0-dev.29 on signs its heartbeats, so a current host sees no
+  change; a daemon too old to sign (before v2.20.8) can no longer report
+  in. Work item repositories stop advertising git push options: no pf
+  sends any, and a push that does is refused by git.
+- **`release.sh` bumps plainly.** The next release is the highest plain
+  release tag on origin plus one patch, by plain SemVer; the one-time
+  v2.20.x / v0.1.x → v0.2.0 cutover is gone, and `--verify` judges a tag
+  against the release tags below it.
+- **`deploy.sh` deploys onto v0.3 only.** It orders versions by plain
+  SemVer and reads every version with `/aihub -version`. A running v0.2.x
+  AIHub (its image answers `/pf aihub -version`) is refused at step 0 with
+  nothing changed: upgrade it with a v0.3.0-dev.31 checkout's `deploy.sh`
+  first. The legacy rollback-image build from the saved old binary is
+  gone: when the running version has no GHCR image and the running
+  container's image does not verify as that version, step 0 refuses. The
+  `--running-image` flag is gone (an unknown flag, exit 2): a dev build
+  deployed by hand without a release record is handled by hand.
+- **`tools/clean-summarize-sessions` is gone.** It cleaned the summarize
+  sessions a v0.2.x daemon left behind; run it from a v0.3.0-dev.31
+  checkout if a v0.2.x machine still needs it.
+- **Two v0.2-era pages are gone.** The retired workstation image's page
+  and the macOS Quickstart (which only recorded the removed native macOS
+  `pf`) left the documentation; a v0.2.x machine's data moves to v0.3
+  through the app's 「数据迁移」 page.
+
+A rollback to dev.31 needs nothing: beta.1 changes no stored format, the
+dev.31 AIHub accepts every heartbeat beta.1 accepts, a work item
+repository beta.1 created works the same under dev.31, and dev.31's
+`deploy.sh` deploys its own image back over a beta.1 AIHub.

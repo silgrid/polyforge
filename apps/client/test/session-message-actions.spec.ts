@@ -177,7 +177,7 @@ test('从此处编辑 stages the message in the composer and continues the same 
   expect(prompts.map(row => row.editOf)).toEqual(['entry-0']);
 });
 
-test('a refused edit puts the history back and keeps the draft and the staged edit', async ({ page }) => {
+test('a refused edit puts the history back; 改后重发 brings back the draft and the staged edit', async ({ page }) => {
   await page.route(/\/api\/agent\/seed-pi$/, route => {
     const body = route.request().postDataJSON();
     if (body?.type !== 'prompt' || body.editOf === undefined) return route.fallback();
@@ -188,8 +188,13 @@ test('a refused edit puts the history back and keeps the draft and the staged ed
   await actions(page, '历史提问').getByRole('button', { name: '从此处编辑' }).click();
   await composer(page).fill('改过的提问');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('请用「新会话」');
+  // The refusal is the sent message's, under it at the end of the conversation (polyforge#324).
+  const sent = thread(page).locator('article[data-pending]').filter({ hasText: '改过的提问' });
+  await expect(sent.getByRole('alert')).toContainText('请用「新会话」');
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();
+  await expect(composer(page)).toHaveValue('');
+  await sent.getByRole('button', { name: '改后重发', exact: true }).click();
+  await expect(sent).toHaveCount(0);
   await expect(composer(page)).toHaveValue('改过的提问');
   await expect(prompt(page, '历史提问')).toHaveAttribute('data-editing', 'true');
 });

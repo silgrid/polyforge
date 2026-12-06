@@ -188,7 +188,7 @@ class PiRuntime implements Runtime {
   private readonly save?: SaveImage;
 
   constructor(input: RuntimeInput, stateDir: string, binary: string, restricted?: RestrictedPi, extensions?: PiExtensionLaunch,
-    policy?: PolicyLaunch) {
+    policy?: PolicyLaunch, variables: Readonly<Record<string, string>> = {}) {
     this.input = input;
     if (input.saveImage) this.save = image => input.saveImage!(image);
     this.restricted = restricted;
@@ -203,8 +203,10 @@ class PiRuntime implements Runtime {
       ...(restricted?.args ?? (hosted ? hostedArgs(hosted) : native)),
     ]);
     const policyEnv = this.policy ? { [POLICY_ENV]: this.policy.text, [POLICY_NONCE_ENV]: this.policy.nonce } : {};
+    // The owner's variables (设置 › Harness › 环境变量) go over the station's own; the launch's own protocol variables
+    // over them. A restricted Pi keeps its minimal environment.
     this.child = spawn(launch.command, launch.args, { cwd: restricted?.cwd ?? hosted?.cwd ?? input.cwd,
-      env: restricted?.env ?? { ...childEnv(), ...hosted?.env, ...policyEnv }, stdio: 'pipe', windowsHide: true });
+      env: restricted?.env ?? { ...childEnv(), ...variables, ...hosted?.env, ...policyEnv }, stdio: 'pipe', windowsHide: true });
     this.child.once('exit', (code, signal) => { this.exitStatus = { code, signal }; });
     // The end of stderr is the exit's diagnostic; a restricted Pi's is not kept.
     this.frames = attachPi(this.child, record => this.read(record), {
@@ -719,8 +721,12 @@ class PiRuntime implements Runtime {
   }
 }
 
+/**
+ * `variables`: the owner's Pi variables (harness-env.ts piVariables), read at each start, so a change saved in Settings
+ * reaches the next Pi; a running one keeps what it started with.
+ */
 export function createPiAdapter(select = executable as () => string | undefined, extensions: PiExtensions = bundledExtensions,
-  policyExtension = bundledPolicy): Adapter {
+  policyExtension = bundledPolicy, variables: () => Readonly<Record<string, string>> = () => ({})): Adapter {
   return {
     accessCapability(cwd, requested, stateDir) {
       const binary = select();
@@ -750,14 +756,14 @@ export function createPiAdapter(select = executable as () => string | undefined,
       const stateDir = resolve(input.stateDir);
       if (input.hosted) {
         // Its one extension is the launch's, not the Bundle's (no self-check); no permission profile applies.
-        const runtime = new PiRuntime(input, stateDir, binary);
+        const runtime = new PiRuntime(input, stateDir, binary, undefined, undefined, undefined, variables());
         await runtime.initialize(stateDir);
         return runtime;
       }
       // The point's dev.30 path: 全部放行 → the native Pi; a hard point → the restricted Pi (pi-restricted.ts).
       if (input.access === undefined || sameAccess(input.access, allowAll)) {
         const native = async (launch?: PiExtensionLaunch) => {
-          const runtime = new PiRuntime(input, stateDir, binary, undefined, launch);
+          const runtime = new PiRuntime(input, stateDir, binary, undefined, launch, undefined, variables());
           await runtime.initialize(stateDir);
           return runtime;
         };
@@ -785,7 +791,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
         const policy: PolicyLaunch = { extension: policyExtension, text: JSON.stringify(compiled.policy), nonce: randomUUID(),
           builtins, tools: [...builtins, ...(launch?.tools ?? [])] };
         try {
-          const runtime = new PiRuntime(input, stateDir, binary, undefined, launch, policy);
+          const runtime = new PiRuntime(input, stateDir, binary, undefined, launch, policy, variables());
           await runtime.initialize(stateDir);
           return runtime;
         } catch (error) {

@@ -17,8 +17,16 @@ import { HttpError, json } from './http.ts';
 
 export const resourcesPath = '/api/workstation/resources';
 
-/** Where the reads look: the container's cgroup and /proc (tests point them at fixtures). */
-export type ResourceRoots = { cgroup?: string; proc?: string };
+type StatFs = (path: string) => Promise<{ bsize: number; blocks: number; bfree: number; bavail: number }>;
+
+/**
+ * Where the reads look: the container's cgroup and /proc, and the statfs with its time limit (tests point them at
+ * fixtures and a statfs of their own).
+ */
+export type ResourceRoots = { cgroup?: string; proc?: string; statfs?: StatFs; statfsTimeoutMs?: number };
+
+/** A statfs that has not answered by then (a hard-mounted network disk whose server went away) is unreadable. */
+export const statfsTimeoutMs = 2_000;
 
 const read = (path: string) => readFile(path, 'utf8').catch(() => undefined);
 
@@ -161,7 +169,27 @@ const pseudo = new Set(['autofs', 'binfmt_misc', 'bpf', 'cgroup', 'cgroup2', 'co
   'sysfs', 'tmpfs', 'tracefs']);
 const systemDirs = ['/proc', '/sys', '/dev', '/etc'];
 
-async function disks(proc: string): Promise<HostDisk[]> {
+// The statfs still running, by mount point: one at a time each, so a disk that hangs holds one thread of the pool, never
+// one more per read. A read that finds one running says unreadable at once; the entry goes when that statfs settles.
+const statfsRunning = new Map<string, Promise<unknown>>();
+
+async function sizes(mount: string, statfsOf: StatFs, timeoutMs: number) {
+  if (statfsRunning.has(mount)) return undefined;
+  const running = statfsOf(mount);
+  statfsRunning.set(mount, running);
+  void running.then(() => undefined, () => undefined).finally(() => statfsRunning.delete(mount));
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>(resolve => { timer = setTimeout(resolve, timeoutMs, undefined); timer.unref(); });
+  try {
+    return await Promise.race([running, late]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function disks(proc: string, statfsOf: StatFs, timeoutMs: number): Promise<HostDisk[]> {
   const byDevice = new Map<string, { mount: string; also: string[]; fs: string }>();
   for (const { device, point, fs } of mountPoints(await read(join(proc, 'self', 'mountinfo')) ?? '')) {
     if (pseudo.has(fs) || systemDirs.some(dir => point === dir || point.startsWith(`${dir}/`))) continue;
@@ -170,20 +198,18 @@ async function disks(proc: string): Promise<HostDisk[]> {
     else if (byDevice.size < hostDisksMax) byDevice.set(device, { mount: point, also: [], fs });
   }
   return Promise.all([...byDevice.values()].map(async disk => {
-    try {
-      const { bsize, blocks, bfree, bavail } = await statfs(disk.mount);
-      return { ...disk, totalBytes: blocks * bsize, usedBytes: (blocks - bfree) * bsize, availableBytes: bavail * bsize };
-    } catch {
-      return { ...disk, unreadable: true as const };
-    }
+    const found = await sizes(disk.mount, statfsOf, timeoutMs);
+    if (!found) return { ...disk, unreadable: true as const };
+    const { bsize, blocks, bfree, bavail } = found;
+    return { ...disk, totalBytes: blocks * bsize, usedBytes: (blocks - bfree) * bsize, availableBytes: bavail * bsize };
   }));
 }
 
 /** One read of the host's resources; never throws. */
-export async function readHostResources({ cgroup = hostCgroup, proc = '/proc' }: ResourceRoots = {}, now = Date.now()):
-  Promise<HostResources> {
+export async function readHostResources({ cgroup = hostCgroup, proc = '/proc', statfs: statfsOf = statfs,
+  statfsTimeoutMs: timeoutMs = statfsTimeoutMs }: ResourceRoots = {}, now = Date.now()): Promise<HostResources> {
   const [cpuPart, memoryPart, net, io, diskList] = await Promise.all([cpu(cgroup, proc), memory(cgroup, proc),
-    read(join(proc, 'net', 'dev')), read(join(cgroup, 'io.stat')), disks(proc)]);
+    read(join(proc, 'net', 'dev')), read(join(cgroup, 'io.stat')), disks(proc, statfsOf, timeoutMs)]);
   return {
     version: hostResourcesVersion, now, cpu: cpuPart, memory: memoryPart,
     network: net === undefined ? null : networkTotals(net) ?? null,

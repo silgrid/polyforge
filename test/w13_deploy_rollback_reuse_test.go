@@ -3,18 +3,13 @@ package test
 // w13_deploy_rollback_reuse_test.go: deploy.sh's rollback image for a
 // running version without a GHCR image (polyforge#13).
 //
-// The old path always built the rollback image on the server, naming the
-// saved old binary `aihub` in the build context - while every v0.2.x release
-// (the consolidated pf) ships a deploy/Dockerfile whose COPY source is `pf`,
-// so the build failed with "file not found in build context: pf". The running
-// container's image is the rollback image that is actually wanted: it is
-// reused (docker tag <image ID> polyforge/aihub:<old>) when its probed
-// version equals the running version, and only when that check fails does
-// the legacy fallback build run. The step-0 preflight asks for the old
-// version's local tag only when the fallback build is needed. The
-// fallback build names the context file after the old release's Dockerfile
-// (its unique COPY source), never a hardcoded name, and an image whose
-// probed version differs from the running version is never tagged.
+// The running container's image is the rollback image that is wanted: it
+// is reused (docker tag <image ID> polyforge/aihub:<old>) when its probed
+// version equals the running version. An image whose probed version
+// differs from the running version is never tagged; with no GHCR image and
+// no verifying running image there is no rollback image, and the deploy
+// stops before it changes anything (the legacy fallback build from the
+// saved old binary left with the v0.2.x layouts in polyforge#300).
 //
 // carries: .polyforge/deploy.sh
 
@@ -25,26 +20,20 @@ import (
 	"testing"
 )
 
-// TestW13ReuseRunningImageWhenNoGHCR: the reported defect, end to end - a
-// server running v0.2.0-candidate.40c886f0 (the v0.2.x pf layout, no GHCR
-// image for that release) deploys v0.2.0 successfully, reusing the running
-// image.
-// Red on the unfixed tree: the legacy build names the saved binary `aihub`
-// while the old release's Dockerfile copies `pf` - "file not found in build
-// context: pf".
+// TestW13ReuseRunningImageWhenNoGHCR: a server running
+// v0.3.0-candidate.40c886f0 (no GHCR image for that release) deploys v0.3.0
+// successfully, reusing the running image.
 func TestW13ReuseRunningImageWhenNoGHCR(t *testing.T) {
-	const old = "v0.2.0-candidate.40c886f0"
+	const old = "v0.3.0-candidate.40c886f0"
 	d := newDeployWorld(t, old)
-	d.setRunningLayout("pf")      // the running image is a v0.2.x one (only /pf)
-	d.v02x[old] = true            // and so is its release
 	d.release(old, false, "", "") // the running version has no GHCR image
-	d.release("v0.2.0", true, digNew, digNew)
-	out, err := d.run("", "v0.2.0", "--confirm", "v0.2.0")
+	d.release("v0.3.0", true, digNew, digNew)
+	out, err := d.run("", "v0.3.0", "--confirm", "v0.3.0")
 	if err != nil {
-		t.Fatalf("deploy of v0.2.0 over a running %s without a GHCR image failed:\n%v\n%s", old, err, out)
+		t.Fatalf("deploy of v0.3.0 over a running %s without a GHCR image failed:\n%v\n%s", old, err, out)
 	}
 	for _, want := range []string{
-		"deployed=v0.2.0 previous=" + old,
+		"deployed=v0.3.0 previous=" + old,
 		"rollback image: " + old + " has no GHCR image",
 	} {
 		if !strings.Contains(out, want) {
@@ -75,14 +64,10 @@ func TestW13ReuseRunningImageWhenNoGHCR(t *testing.T) {
 }
 
 // TestW13ReuseNeedsNoLocalOldTag: when the running image verifies, the
-// deployer needs no local tag of the running version - the fallback build
-// (the only consumer of the old tag's deploy/Dockerfile) never runs. The
-// unfixed tree refuses this deploy at step 0.
+// deployer needs no local tag of the running version.
 func TestW13ReuseNeedsNoLocalOldTag(t *testing.T) {
 	const old = "v2.2.0"
 	d := newDeployWorld(t, old)
-	d.setRunningLayout("pf")
-	d.v02x[old] = true
 	d.release(old, false, "", "") // no GHCR image for the running version
 	d.release("v2.3.0", true, digNew, digNew)
 	d.git("tag", "-d", old) // the deployer clone never fetched the running version's tag
@@ -115,13 +100,11 @@ func TestW13ExistingRollbackImagePrintsBothIDs(t *testing.T) {
 	const old = "v2.2.1"
 	const exid = "sha256:alreadyexistingrollbackimageid000000000000000000000"
 	d := newDeployWorld(t, old)
-	d.setRunningLayout("pf")
-	d.v02x[old] = true
 	d.release(old, false, "", "") // no GHCR image for the running version
 	d.release("v2.3.0", true, digNew, digNew)
 	// the server already holds polyforge/aihub:<old>: a DIFFERENT image than
 	// the running container's
-	wf(t, filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_"+old), exid+"\n"+old+"\n\npf\n", 0o644)
+	wf(t, filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_"+old), exid+"\n"+old+"\n\naihub\n", 0o644)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
 		t.Fatalf("deploy failed:\n%s\n%s", err, out)
@@ -133,7 +116,7 @@ func TestW13ExistingRollbackImagePrintsBothIDs(t *testing.T) {
 	}
 	// the existing tag still wins and is verified per the existing rules
 	dl := d.logOf("log-docker")
-	if !strings.Contains(dl, "server docker run --rm --entrypoint /pf polyforge/aihub:"+old+" aihub -version") {
+	if !strings.Contains(dl, "server docker run --rm --entrypoint /aihub polyforge/aihub:"+old+" -version") {
 		t.Errorf("the existing rollback image's version must still be verified:\n%s", dl)
 	}
 	for _, bad := range []string{"server docker build", "server docker tag sha256:"} {
@@ -146,162 +129,30 @@ func TestW13ExistingRollbackImagePrintsBothIDs(t *testing.T) {
 	}
 }
 
-// tagWithDockerfile tags tag in the deployer repo on a commit whose
-// deploy/Dockerfile is body, then restores the current file on main (the
-// same dance as tagLegacy: a tag must be read from the tree it names).
-func (d *deployWorld) tagWithDockerfile(tag, body string) {
-	df := filepath.Join(d.repo, "deploy", "Dockerfile")
-	cur, err := os.ReadFile(df)
-	if err != nil {
-		d.t.Fatal(err)
+// TestW13MismatchedRunningImageIsNeverTagged: an image whose probed version
+// is not the running version is never tagged as the rollback image - with
+// no GHCR image either, there is no rollback image: step 0 refuses and
+// nothing on the server changes.
+func TestW13MismatchedRunningImageIsNeverTagged(t *testing.T) {
+	const old = "v0.3.0-candidate.40c886f0"
+	d := newDeployWorld(t, old)
+	d.release(old, false, "", "")
+	d.release("v0.3.0", true, digNew, digNew)
+	d.env = append(d.env, "FAKE_RUNIMG_VER=v9.9.9") // the image by ID answers v9.9.9
+	out, err := d.run("", "v0.3.0", "--confirm", "v0.3.0")
+	if exitCode(err) != 1 {
+		t.Fatalf("a running image that does not verify, with no GHCR image, must refuse (exit 1), got %v\n%s", err, out)
 	}
-	wf(d.t, df, body, 0o644)
-	d.git("commit", "-q", "-am", "dockerfile "+tag)
-	d.git("tag", tag)
-	wf(d.t, df, string(cur), 0o644)
-	d.git("commit", "-q", "-am", "restore")
-}
-
-// TestW13FallbackBuildUsesTheOldDockerfilesCopyName: when the running image
-// does not verify, the fallback build names the context file after the old
-// release's Dockerfile - its unique COPY source - so both layouts build.
-func TestW13FallbackBuildUsesTheOldDockerfilesCopyName(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		old    string
-		layout string // the layout the built image must carry
-		legacy bool
-		target string
-	}{
-		// v0.2.x old release: its Dockerfile copies `pf`
-		{"pf-dockerfile", "v0.2.0-candidate.40c886f0", "pf", false, "v0.2.0"},
-		// pre-consolidation old release: its Dockerfile copies `aihub`
-		{"aihub-dockerfile", "v2.2.0", "aihub", true, "v2.3.0"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			d := newDeployWorld(t, tc.old)
-			if tc.legacy {
-				d.setRunningLayout("aihub")
-				d.tagLegacy(tc.old)
-			} else {
-				d.setRunningLayout("pf")
-				d.v02x[tc.old] = true
-				d.tagWithDockerfile(tc.old, v02xDockerfile) // its deploy/Dockerfile copies pf
-			}
-			d.release(tc.old, false, "", "") // no GHCR image for the running version
-			d.release(tc.target, true, digNew, digNew)
-			// the running image does not verify - the fallback build runs
-			d.env = append(d.env, "FAKE_RUNIMG_VER=v9.9.9")
-			out, err := d.run("", tc.target, "--confirm", tc.target)
-			if err != nil {
-				t.Fatalf("the fallback build must name its context file after the Dockerfile's COPY source %q:\n%v\n%s", tc.layout, err, out)
-			}
-			dl := d.logOf("log-docker")
-			if !strings.Contains(dl, "server docker build -t polyforge/aihub:"+tc.old) {
-				t.Errorf("the fallback image must be built on the server:\n%s", dl)
-			}
-			if !strings.Contains(out, "image polyforge/aihub:"+tc.old+" built; -version ("+tc.layout+" layout) = "+tc.old) {
-				t.Errorf("the built image must verify through its %q layout:\n%s", tc.layout, out)
-			}
-			b, rerr := os.ReadFile(filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_"+tc.old))
-			if rerr != nil || !strings.HasSuffix(string(b), "\n"+tc.layout+"\n") {
-				t.Errorf("the built image is not the %q layout: %q %v", tc.layout, b, rerr)
-			}
-			if !strings.Contains(out, "deployed="+tc.target+" previous="+tc.old) {
-				t.Errorf("output lacks the deployed= summary\n%s", out)
-			}
-		})
-	}
-}
-
-// TestW13FallbackRefusesDockerfileWithoutUniqueCopy: an old Dockerfile with
-// no unique COPY source cannot name the build context file - the deploy
-// refuses (exit 1) instead of guessing, and nothing on the server changes.
-func TestW13FallbackRefusesDockerfileWithoutUniqueCopy(t *testing.T) {
-	for name, body := range map[string]string{
-		"no-copy":    "FROM debian:bookworm-slim\nENTRYPOINT [\"/pf\", \"aihub\"]\n",
-		"two-copies": "FROM debian:bookworm-slim\nCOPY pf /pf\nCOPY aihub /aihub\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			d := newDeployWorld(t, "v2.2.0")
-			d.setRunningLayout("aihub")
-			d.tagWithDockerfile("v2.2.0", body)
-			d.release("v2.2.0", false, "", "") // no GHCR image: the legacy rollback path
-			d.release("v2.3.0", true, digNew, digNew)
-			d.env = append(d.env, "FAKE_RUNIMG_VER=v9.9.9")
-			out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
-			if exitCode(err) != 1 {
-				t.Fatalf("want exit 1, got %v\n%s", err, out)
-			}
-			if !strings.Contains(out, "no unique COPY source") {
-				t.Errorf("the refusal must name the missing unique COPY source:\n%s", out)
-			}
-			// the refusal is at step 2, so the lock and the saved binary are
-			// legitimate; what must NOT have happened: any server docker
-			// mutation, any compose edit, a lock left behind
-			if m := d.serverDockerMutations(); len(m) != 0 {
-				t.Errorf("server docker was changed: %v", m)
-			}
-			if !strings.Contains(d.composeText(), "image: polyforge/aihub:v2.2.0") {
-				t.Errorf("compose file changed:\n%s", d.composeText())
-			}
-			if !d.lockFree() {
-				t.Error("the deploy lock is still held after the refusal")
-			}
-		})
-	}
-}
-
-// TestW13FallbackHasNoHardcodedContextName: the fallback build's context
-// file name comes from the old Dockerfile, not from the script - the
-// hardcoded `ctx/aihub` that broke the consolidated releases is gone, and
-// the fallback states when it is to be deleted (the repo's compat rule).
-func TestW13FallbackHasNoHardcodedContextName(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", ".polyforge", "deploy.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
-	if strings.Contains(src, "ctx/aihub") {
-		t.Errorf("deploy.sh still hardcodes the legacy build's context file name ctx/aihub")
-	}
-	for _, want := range []string{
-		"unique COPY source",
-		"Delete this function",
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("the legacy fallback build must state %q (its deletion condition)", want)
+	for _, want := range []string{"FAILED at step 0", "no rollback image for " + old, "does not verify as " + old} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q\n%s", want, out)
 		}
 	}
-}
-
-// TestW13MismatchedRunningImageIsNeverTagged: an image whose probed version
-// is not the running version is never tagged as the rollback image - the
-// deploy falls back to the build instead.
-func TestW13MismatchedRunningImageIsNeverTagged(t *testing.T) {
-	const old = "v0.2.0-candidate.40c886f0"
-	d := newDeployWorld(t, old)
-	d.setRunningLayout("pf")
-	d.v02x[old] = true
-	d.tagWithDockerfile(old, v02xDockerfile) // its deploy/Dockerfile copies pf - the fallback build can run
-	d.release(old, false, "", "")
-	d.release("v0.2.0", true, digNew, digNew)
-	d.env = append(d.env, "FAKE_RUNIMG_VER=v9.9.9") // the image by ID answers v9.9.9
-	out, err := d.run("", "v0.2.0", "--confirm", "v0.2.0")
-	if err != nil {
-		t.Fatalf("a mismatched running image must fall back to the build, not fail:\n%v\n%s", err, out)
-	}
 	dl := d.logOf("log-docker")
-	if strings.Contains(dl, "server docker tag sha256:") {
-		t.Errorf("the running image's ID must never be tagged when its version does not verify:\n%s", dl)
+	for _, bad := range []string{"server docker tag sha256:", "docker build"} {
+		if strings.Contains(dl, bad) {
+			t.Errorf("nothing may be tagged or built (%q):\n%s", bad, dl)
+		}
 	}
-	if !strings.Contains(dl, "server docker build -t polyforge/aihub:"+old) {
-		t.Errorf("the deploy must fall back to the legacy build:\n%s", dl)
-	}
-	if !strings.Contains(out, "does not verify as "+old) {
-		t.Errorf("the output must say why the running image was not reused:\n%s", out)
-	}
-	if !strings.Contains(out, "deployed=v0.2.0 previous="+old) {
-		t.Errorf("output lacks the deployed= summary\n%s", out)
-	}
+	d.assertNothingMutated(old)
 }
