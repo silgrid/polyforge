@@ -2,7 +2,7 @@
 // manifest start.mjs checks the archive against (kiri/README.md 「基础镜像与信任来源」). Since MACSPLIT (dev.31) the
 // release's images step publishes them as the channel's base/arm64 file, which the Mac app downloads (no app carries it).
 // The archive is the one BuildKit wrote while building the image (`buildx build --output type=docker,dest=…`, the
-// images step), not a `docker image save`: an engine's save need not carry index.json (Kiri's does not, polyforge#299),
+// images step), not a `docker image save`: an engine's save need not carry index.json (Kiri's own CLI does not; a host's docker wrapper completes it, polyforge#323),
 // and the release reads the manifest digest there. It must be this image: one manifest.json entry whose config is the
 // inspected ID, one manifest in index.json.
 import { execFile } from 'node:child_process';
@@ -67,6 +67,7 @@ async function inspect(image) {
 
 /** The saved archive's manifest.json and index.json name exactly this one image. */
 async function checkArchive(tar, imageId) {
+  if (!(await stat(tar).catch(() => null))?.isFile()) throw new Error(`Cannot read the saved archive ${tar}.`);
   const read = async name => {
     try { return JSON.parse((await exec('tar', ['-xOf', tar, name], { timeout: 10 * 60_000, maxBuffer: 1024 * 1024 })).stdout); }
     catch { return null; }

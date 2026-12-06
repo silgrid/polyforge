@@ -9,7 +9,8 @@
 # loaded into Docker as KIRI_REPO:286-<tag>-<arch> and, from the same build, written by BuildKit as the image's archive
 # W/image-<arch>/image.tar (`--output type=docker,dest=…`, layers uncompressed: manifest.json, index.json, oci-layout,
 # blobs/). The channel's files are made from that archive, never from `docker save`: an engine's save need not carry
-# index.json (Kiri's does not, polyforge#299), and the manifest digest is read there. Then, per arch:
+# index.json (Kiri's own CLI does not; a host's wrapper completes it, polyforge#323), and the manifest digest is
+# read there. Then, per arch:
 #  - workstation/kiri/base/test-in-image.sh IMAGE --host (no --key-id: the real dev key), every gate (8, the first boot
 #    from its own local test channel among them; TMPDIR under W: the Docker daemon must see the bind mounts) and test group;
 #  - the image's layers are B's plus two (COPY, RUN); labels base=1, level BASE_LEVEL, stage0 STAGE0; channel.json =

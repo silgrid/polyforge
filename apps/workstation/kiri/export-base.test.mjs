@@ -107,7 +107,7 @@ for (const [name, args, extra, message, archiveShape = {}, missing = false] of [
   ['a saved archive of another image', ['base:test', '0.3.0-dev.26'], {}, /not this image/, { config: `blobs/sha256/${'b'.repeat(64)}` }],
   ['a saved archive without index.json (an engine\'s save that leaves it out)', ['base:test', '0.3.0-dev.26'], {}, /index\.json/, { manifests: null }],
   ['a saved archive whose index.json names two images', ['base:test', '0.3.0-dev.26'], {}, /index\.json/, { manifests: 2 }],
-  ['no saved archive', ['base:test', '0.3.0-dev.26'], {}, /not this image/, {}, true],
+  ['no saved archive', ['base:test', '0.3.0-dev.26'], {}, /Cannot read the saved archive/, {}, true],
 ]) {
   test(`exits 1 on ${name} and leaves no output`, async t => {
     const f = await setup(t, archiveShape);
