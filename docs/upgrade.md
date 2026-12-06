@@ -4598,11 +4598,14 @@ tablet and a computer are unchanged.
 - The top bar holds 工单, 团队消息, 文件 and 终端; the theme menu is gone
   (设置 › 外观 picks the theme) and the host button shows its icon only.
 - The drawer manages no workspace: no workspace ⋯, no 添加工作空间, no
-  添加为工作空间. A data page without a workspace says 「请在电脑或平板上添加工作空间。」.
+  添加为工作空间, so no way to 数据迁移 either. A data page without a
+  workspace says 「请在电脑或平板上添加工作空间。」.
 - Files are read only: no 编辑, no edit toolbar.
 - 回答提问 puts the question right under the work item's title and has no
   「下次派发设置」. A work item's and a workflow's detail has one title row,
-  「←」 then the name, instead of the page's head.
+  「←」 then the name, instead of the page's head. The workflow list has no
+  drafts; a draft left open as a wider touch screen turns into a phone's
+  reads only, as before.
 - AIHub: 运行态势 and 我的工单 only, always 只看我的. The sub-page and the
   lens are the visit's own: a phone never writes `dashboardTab` or
   `dashboardLens`, and a computer's saved ones do not move it. One head
