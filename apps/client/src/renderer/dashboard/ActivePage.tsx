@@ -32,8 +32,14 @@ export type ActiveView = {
   paging: { of: string; page: number; cursors: (string | undefined)[] };
 };
 
-/** running's filter selects, in the toolbar's order. */
-const filterKeys = [['step', '步骤'], ['harness', 'harness'], ['model', '模型'], ['machine', '机器']] as const;
+/**
+ * running's filter selects, in the toolbar's order: each its field's name (its accessible name) and what it says with
+ * nothing chosen — no label beside it (UI-COPY R1).
+ */
+/** A grouping as its option says it, so the select needs no 「分组」 label: 「不分组」, 「按项目分组」, 「按 harness 分组」. */
+const groupingText = ({ id, label }: { id: Grouping; label: string }) =>
+  id === 'none' ? label : /^[a-z]/i.test(label) ? `按 ${label} 分组` : `按${label}分组`;
+const filterKeys = [['step', '步骤', '全部步骤'], ['harness', 'harness', '全部 harness'], ['model', '模型', '全部模型'], ['machine', '机器', '全部机器']] as const;
 
 type Props = {
   profile: string; lens: DashboardLens; project: string; overview: DashboardOverview; now: number;
@@ -133,17 +139,18 @@ export function ActivePage({ profile, lens, project, overview, now, view, onView
         <div className="dash-status-tabs" role="group" aria-label="状态">{activeStatuses.map(status =>
           <button key={status.id} type="button" aria-pressed={view.status === status.id}
             onClick={() => { onSelect(undefined); set({ status: status.id }); }}>{status.label} {count(status.id)}</button>)}</div>
-        <label>工作流<select aria-label="工作流" value={view.bundle} onChange={event => set({ bundle: event.target.value })}>
+        <select aria-label="工作流" value={view.bundle} onChange={event => set({ bundle: event.target.value })}>
           <option value="">全部工作流</option>{choices.map(name => <option key={name} value={name}>{name}</option>)}
-        </select></label>
-        {running && filterKeys.map(([key, label]) => <label key={key}>{label}<select aria-label={label} value={view.filter[key] ?? ''}
+        </select>
+        {running && filterKeys.map(([key, label, all]) => <select key={key} aria-label={label} value={view.filter[key] ?? ''}
           onChange={event => onView({ ...view, filter: { ...view.filter, [key]: event.target.value || undefined }, paging: { ...paging, page: 0 } })}>
-          <option value="">全部</option>{filterChoices(key).map(name => <option key={name} value={name}>{name}</option>)}
-        </select></label>)}
-        <label>分组<select aria-label="分组" value={grouping} onChange={event => onView({ ...view, grouping: event.target.value as Grouping,
+          <option value="">{all}</option>{filterChoices(key).map(name => <option key={name} value={name}>{name}</option>)}
+        </select>)}
+        <select aria-label="分组" value={grouping} onChange={event => onView({ ...view, grouping: event.target.value as Grouping,
           paging: { ...paging, page: running ? 0 : paging.page } })}>
-          {groupings.filter(group => running || !liveGroupings.includes(group.id)).map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
-        </select></label>
+          {groupings.filter(group => running || !liveGroupings.includes(group.id)).map(group => <option key={group.id} value={group.id}>
+            {groupingText(group)}</option>)}
+        </select>
         {view.tag && <span className="dash-chip">仅看：{tagText}{scope}
           <button type="button" aria-label={`清除「仅看：${tagText}」`} onClick={() => set({ tag: undefined })}>✕</button></span>}
       </div>
