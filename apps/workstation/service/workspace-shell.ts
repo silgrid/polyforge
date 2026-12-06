@@ -11,6 +11,7 @@ import type { Data } from './http.ts';
 import { nodeCompileCacheEnv } from './compile-cache.ts';
 import { miseEnv, shimmedPath } from './mise-shims.ts';
 import { pfConfigEnvironment } from './station-pf.ts';
+import { sessionMarker } from './preview.ts';
 
 /** Terminals the whole workstation runs at once, for every login and page (two windows of four). */
 export const maxWorkspaceShells = 8;
@@ -119,13 +120,14 @@ def run(home, path, rcfile):
             # PATH (built by the service): mise's shims, then the harness commands (pi, claude), user installs in
             # $HOME/.local/bin as on the image's PATH, then the system's. pf's configuration variables, mise's
             # directories and trusted workspace root, Node's compile cache for pf, and IS_SANDBOX (set on a host that runs as root, for Claude Code's bypass-permissions root
-            # check) pass through from this helper's environment.
+            # check) and PF_STATION_SESSION (the ports list's marker, terminal) pass through from this helper's environment.
             env = {
                 'PATH': path, 'LANG': 'C.UTF-8', 'TERM': 'xterm-256color', 'COLORTERM': 'truecolor',
                 'HOME': home, 'SHELL': '/bin/bash',
             }
             for key in ('XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET', 'IS_SANDBOX', 'MISE_CONFIG_DIR',
-                        'MISE_DATA_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS', 'NODE_COMPILE_CACHE'):
+                        'MISE_DATA_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS', 'NODE_COMPILE_CACHE',
+                        'PF_STATION_SESSION'):
                 if key in os.environ:
                     env[key] = os.environ[key]
             # The service's rcfile reaches Bash through a pipe on descriptor 3 (Bash reads it whole, then the rcfile
@@ -465,8 +467,10 @@ export class WorkspaceShell {
       const mise = miseEnv(process.env, home, this.workspace);
       const path = shimmedPath(`${home}/.local/bin:/usr/local/bin:/usr/bin:/bin`, join(mise.MISE_DATA_DIR, 'shims'));
       // `pf` in the terminal starts from Node's compile cache, the one the station's step agents use (compile-cache.ts).
+      // PF_STATION_SESSION=terminal (preview.ts sessionMarker): 端口 names the terminal for a server started there.
       child = spawn(python, ['-I', '-c', helper, String(dimensions.cols), String(dimensions.rows), home, path, terminalRc], {
-        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...passed, ...mise, ...nodeCompileCacheEnv() }, stdio: ['pipe', 'pipe', 'ignore', cwd],
+        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...passed, ...mise, ...nodeCompileCacheEnv(), [sessionMarker]: 'terminal' },
+        stdio: ['pipe', 'pipe', 'ignore', cwd],
       }) as Shell['child']; // The extra cwd descriptor falls outside Node's three-stream overloads.
     } finally {
       closeSync(cwd);

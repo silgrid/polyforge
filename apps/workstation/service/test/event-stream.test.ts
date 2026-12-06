@@ -36,6 +36,18 @@ const adapter: Adapter = {
           held.set(input.id, event => input.onEvent(event));
           return;
         }
+        // `progress <n>`: a call reports n partial results at once, another call one, then the first ends.
+        const progress = /^progress (\d+)$/.exec(text);
+        if (progress) {
+          const call = { toolCallId: 'call-a', toolName: 'Bash' };
+          const other = { toolCallId: 'call-b', toolName: 'Bash' };
+          input.onEvent({ type: 'tool_execution_start', ...call, args: { command: 'npm test' } });
+          input.onEvent({ type: 'tool_execution_start', ...other, args: { command: 'npm run lint' } });
+          for (let i = 0; i < Number(progress[1]); i++) input.onEvent({ type: 'tool_execution_update', ...call, partialResult: `line ${i}` });
+          input.onEvent({ type: 'tool_execution_update', ...other, partialResult: 'lint ok' });
+          input.onEvent({ type: 'tool_execution_end', ...call, isError: false, result: 'done' });
+          input.onEvent({ type: 'tool_execution_end', ...other, isError: false, result: 'done' });
+        }
         // `flood <n>`: n streamed updates before the turn settles.
         const flood = /^flood (\d+)$/.exec(text);
         for (let i = 0; i < Number(flood?.[1] ?? 0); i++) {
@@ -258,6 +270,26 @@ test('a login is required, logout ends its streams, and a closed stream leaves n
   assert.equal((await fetch(`${f.origin}/api/web-auth`, { method: 'DELETE', headers: { cookie, origin: f.origin } })).status, 200);
   assert.equal(await page.next(), undefined);
   assert.equal((await fetch(`${f.origin}/api/stream`, { headers: { cookie } })).status, 401);
+});
+
+test('a call\'s progress reaches the page as its latest frame per stretch, never after the call\'s end', async t => {
+  const f = await fixture(t);
+  const cookie = await f.login();
+  const id = await f.session(cookie);
+  const page = await f.page(cookie);
+  assert.equal((await page.request('watch', { channel: 'pane', session: id })).status, 200);
+  await page.read(frame => frame.event?.type === 'connected');
+  await f.prompt(cookie, id, 'progress 200');
+  const frames = await page.read(settled('pane'));
+  const events = frames.filter(frame => frame.channel === 'pane').map(frame => frame.event!);
+  const updates = (call: string) => events.filter(event => event.type === 'tool_execution_update' && event.toolCallId === call);
+  // 200 partial results at once: the first goes out, the rest wait and only the latest follows, before the call's end.
+  assert.deepEqual(updates('call-a').map(event => event.partialResult), ['line 0', 'line 199']);
+  assert.deepEqual(updates('call-b').map(event => event.partialResult), ['lint ok']);
+  const order = events.map(event => `${event.type}:${event.toolCallId ?? ''}`);
+  assert.ok(order.lastIndexOf('tool_execution_update:call-a') < order.indexOf('tool_execution_end:call-a'));
+  assert.ok(order.indexOf('tool_execution_update:call-b') < order.indexOf('tool_execution_end:call-a'));
+  page.abort();
 });
 
 test('the host sends a heartbeat every 10 s', () => {
