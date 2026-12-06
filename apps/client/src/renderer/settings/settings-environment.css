@@ -24,3 +24,8 @@
   white-space: pre-wrap; overflow-wrap: anywhere; }
 /* 系统软件包 (SettingsSystemPackages.tsx): the names field takes the row's room; the list rows as the installed versions'. */
 .pf-settings-env-install .pf-settings-env-packages { flex: 1 1 260px; }
+/* InstallJobPanel.tsx: 取消, 日志 ▸ and × beside the job's line. */
+.pf-settings-env-job-actions { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+/* SettingsSystemPackages.tsx 清单外的包: its sentence with 加入清单 at the right. */
+.pf-settings-env-unlisted { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.pf-settings-env-unlisted p { flex: 1 1 240px; margin: 0; overflow-wrap: anywhere; }

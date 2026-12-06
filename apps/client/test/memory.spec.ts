@@ -163,8 +163,9 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   // Two rows leave the list's end in view: the next page is read by itself, and the end says the list is complete.
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ })).toBeVisible();
   await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
-  await expect(memoryList(page).getByRole('button', { name: /首期平台评审/ })).toContainText('Polyforge · 设计 · 今天');
-  await expect(memoryList(page).getByRole('button', { name: /首期路线图/ })).toContainText('Polyforge · 事实 · 昨天');
+  // The picker names the one project read: a row says only its type and date (UI-COPY R2).
+  await expect(memoryList(page).getByRole('button', { name: /首期平台评审/ }).locator('small')).toHaveText('设计 · 今天');
+  await expect(memoryList(page).getByRole('button', { name: /首期路线图/ }).locator('small')).toHaveText('事实 · 昨天');
   await memoryList(page).getByRole('button', { name: /连接名称和标识分开/ }).click();
   await expect(memoryDetail(page).getByText(rows[1].text)).toBeVisible();
   await expect(memoryDetail(page).getByTitle('rule.ui', { exact: true })).toHaveText('规则');
@@ -211,6 +212,9 @@ test('a cut reference says so, and referencing another memory replaces it within
   await memoryNav(page).click();
   await pickScope(page, 'public.Sandbox');
   await expect(memoryDetail(page).getByRole('heading', { name: '干净环境验收清单' })).toBeVisible();
+  // One project chosen: a row's line does not name it again (UI-COPY R2), only its type and date.
+  await expect(memoryList(page).locator('.memory-row small').first()).toHaveText(/^工单总结 · /);
+  await expect(memoryList(page).locator('.memory-row small').filter({ hasText: 'Sandbox' })).toHaveCount(0);
   await insert(page).click();
   await expect(insert(page)).toHaveText('取消引用');
   await expect(memoryDetail(page).getByRole('status')).toHaveText('已引用到「Pi 历史」，正文已截断。');

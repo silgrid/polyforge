@@ -6,7 +6,7 @@ import { deletePublicWorkflow, hubName, readPublicWorkflow, readWorkflow, widenP
 import type { HubView, PublicDetail, WorkflowDetail as Detail, WorkflowRow } from './workflow-client.ts';
 import { WorkflowDag } from './workflow-dag.tsx';
 import { WorkflowHistory } from './workflow-history.tsx';
-import { Findings, LaneBadges, LaneDocs, StepTable } from './workflow-parts.tsx';
+import { Findings, LaneBadges, LaneDocs, sharedDefinition, StepTable } from './workflow-parts.tsx';
 import type { Lane } from './workflow-client.ts';
 
 type Read<T> = { key: string; value?: T; error?: string };
@@ -20,7 +20,8 @@ function LaneBody({ lane, texts, definitions, skills, onRecheck }: {
     <h3>步骤图</h3>
     {lane.steps.length ? <>
       <WorkflowDag steps={lane.steps} landingLock={lane.landing_lock} label={`${lane.name} 步骤图`} />
-      <h3>步骤</h3>
+      <div className="wf-steps-head"><h3>步骤</h3>
+        {sharedDefinition(lane.steps) && <small className="wf-steps-source">定义：{sharedDefinition(lane.steps)}</small>}</div>
       <StepTable steps={lane.steps} />
     </> : <p className="wf-muted" role="status">pf 无法加载这个工作流，无法画出步骤图；错误见下方校验结果。</p>}
     <h3>校验</h3>

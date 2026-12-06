@@ -4110,6 +4110,203 @@ Going back to the dev.31 app means uninstalling first (a lower versionCode),
 which removes the paired hosts; hosts, AIHub data and the station protocol
 are unchanged.
 
+## v0.3.0, the host page says each thing once: no label beside a select, no breadcrumb, no repeated words (polyforge#317, beta.1)
+
+The pages of a host say a thing in one place (owner 12-06). Nothing changes
+in what they read, write or allow; only what is written on them.
+
+- AIHub: the AIHub picker follows the title and shows only the AIHub's name
+  (「内置 AIHub」 for the built-in one); the page has no description line.
+  The selects carry no label beside them: unfiltered they say 「全部项目」,
+  「全部工作流」, 「全部步骤」, 「全部 harness」, 「全部模型」, 「全部机器」;
+  the grouping says 「不分组」 or 「按机器分组」 and the like. A screen reader
+  still reads each by its field's name. The project select is not shown on
+  项目, whose list picks the project. 「只看我的」's explanation is the
+  button's description instead of a banner. The numbers of a later
+  release are one small line under their block (「v0.4 M1 起提供：…」)
+  instead of a dashed card each. A work item's detail lists no field
+  without a value.
+- The top bar has no breadcrumb (「Polyforge / 工单」); every page is
+  top-level and its own title names it.
+- 工单: 「工单｜任务」 is the page's title row, 建工单 at its end; the
+  「工单队列」 title is gone and its description line moved into an empty
+  list's note (「暂无工单」, then 「这里显示工单的进度、交付与待答问题。」).
+  「刷新执行步骤」 shows 「刷新」, and the hint when a reply's target is
+  unknown points at it (「请点「执行步骤」旁的「刷新」」). The right panel's tabs are 「工单」 and 「任务」 (they said
+  「进行中的工单」, 「进行中的任务」). A step's heading says 「进度」, and its
+  record shows a status only where it differs from the one in the title.
+- 工作流: the page line is 「工单按工作流执行。」; a local workflow's row has
+  no 「仅本主机」 badge (its section says it); a definition source shared
+  by every step is said once beside 「步骤」; the step inspector and a
+  phone's step card list no empty key.
+- 记忆: with one project chosen, a row says only its type and date.
+- 团队消息: the refresh button says 「刷新」.
+
+Nothing to do on a host. Some accessible names changed: the right
+panel's tabs are 「工单」 and 「任务」 (were 「进行中的工单」, 「进行中的任务」),
+the 「工单队列」 heading is now a hidden 「工单」 (「任务」 on 任务), and the
+AIHub page's unfiltered and grouping options read 「全部…」 and 「按…分组」.
+The other controls keep their accessible names (a button that now shows
+「刷新」 is still named 「刷新执行步骤」 or 「刷新团队消息」, a select still its
+field's name), so scripts that find those by name keep working; scripts
+that look for the removed words on screen (the breadcrumb, the
+「只看我的：…」 banner) need the new ones. Rolling back to dev.31 brings
+the old words back; no stored data changes.
+
+## v0.3.0, the host's `docker save` writes an OCI image layout (polyforge#323, beta.1)
+
+Kiri's `docker save` writes only `manifest.json` and `blobs/sha256/*`: no
+`index.json`, no `oci-layout`, no OCI manifest, so tools that read only OCI
+image layouts (buildx `--build-context …=oci-layout://`, the release's
+archive checks) could not read what a host saved. With the container engine
+on, `~/.local/bin/docker` now points at a wrapper (`docker-pf`, written by
+the station beside Kiri's docker CLI in `station/containers/bin/<version>/`
+together with `oci-fixup.mjs`). `docker save` and `docker image save`, after
+any global options, run Kiri's CLI and then add the three: `-o FILE` is
+completed in place, standard output goes through temporary files under
+`$TMPDIR` (or `/tmp`) and gets the whole archive or nothing. The saved
+members stay byte for byte and `manifest.json` stays, so the image ID is
+unchanged and `docker load` works as before; an archive that already has
+`index.json` passes through. An archive of another layout (another engine
+reached with `-H`, say) is handed back as the CLI wrote it, with one line
+`未补齐 OCI 布局：<reason>` on stderr and the CLI's exit code; a damaged one
+exits non-zero and leaves no `-o` file. Ctrl-C or a kill stops the save at
+once and leaves no temporary file. Every other command, and any save
+command line the wrapper cannot read for sure, is Kiri's CLI unchanged
+(exec).
+
+A host whose engine is already installed gets the wrapper at the next
+station start (only where `~/.local/bin/docker` is the station's link; a
+file of your own there stays). Going back to dev.31 leaves the link on the
+wrapper until the engine is switched on again there, which points it back at
+Kiri's CLI; the wrapper keeps working meanwhile.
+## v0.3.0, a migration package carries only what must move (polyforge#319, beta.1)
+
+The export kit (`export-v02.mjs` 2.0.0) writes packages of format
+`pf-v02-export/2`:
+
+- A repository travels as its remotes, branches and commits plus a
+  bundle of the commits no remote has (and the tags on them), with their
+  prerequisites; only a repository without a remote still travels whole.
+  Whether a commit is on a remote is read from the old host's
+  remote-tracking refs (the export never fetches: fetch first). Stashes
+  do not travel; the probe counts them per repository. Repositories
+  under `capsules/` and `scratch/` carry their unpushed commits only,
+  one bundle per repository however many worktrees it has (a worktree
+  records the branch it had checked out and, as `of`, the repository
+  carrying it).
+- Each scratch entry is chosen whole (`<id>:full`) or as its documents
+  (`<id>:docs`); a bare id takes the suggestion, documents only for a
+  `raw/` batch. Dependencies, build output, caches, archives and images,
+  test temp directories, logs (under `logs/` only reports — md, html,
+  images, pdf — stay), repositories inside scratch and a repository's
+  declared `rebuild_dir` never travel; the package records how much was
+  left out, by reason (`rebuildable`, the same key in the probe, the
+  dry run and the build answer).
+- The package holds an environment snapshot of the old host (read-only
+  `mise`, `dpkg-query`, `docker image`, version lines) and the
+  credentials to log in again by name and purpose.
+- `build --dry-run` answers the expected size before anything is
+  written; `--scratch` refuses an unknown mode with `scratch-mode`.
+
+The importer reads `pf-v02-export/1` and `/2`. For v2 it clones a
+missing `.repo/<name>` from the recorded remote, adds and fetches the
+other recorded remotes, and applies the bundle; a branch that diverged
+because the remote moved on after the export keeps the remote's commit
+and the old host's goes to `refs/heads/v02/<old path>/<branch>`.
+Capsule and scratch repositories' commits land in their `.repo/<name>`
+under `refs/heads/v02/<old path>/*`. A repository that fails is listed
+with its reason, whether a retry helps, and its bundle copied out
+beside the import; running `apply` again after the import retries those
+a retry can fix (a remote out of reach). The snapshot lands as
+`v02-import/<pkg8>/environment-snapshot.json`; `RESUME.md` lists the
+failed repositories (to retry, or to recover by hand from the bundle)
+and the credentials. The dev.31 export kit's digest is
+registered, so its packages keep importing. The host's package list
+accepts both formats.
+
+Rolling back to dev.31: dev.31's importer refuses a v2 package with
+`pkg-format` and its migration page lists it as not a package — export
+again with dev.31's kit. An import beta.1 made can still be undone by
+dev.31: undo reads only the journal, whose records keep their shape.
+
+## v0.3.0, Settings' second round: 子代理 joins Harness, saved hosts move to the host menu, two pages merged (polyforge#314, beta.1)
+
+Settings has fewer pages; nothing it can set is gone.
+
+- 子代理 is no first-level page any more: each Harness has a fourth tab,
+  子代理, after 安装与登录 · 模型 · 默认值. It shows that Harness's own
+  switch, count and model, then 可用类型: the types that Harness can use
+  (the built-in ones on Pi only; a custom type where its file gives that
+  Harness tools; a broken file on both). Custom types are still one set of
+  files shared by both Harnesses. A phone lists the types read-only and
+  says to edit them on a computer.
+- 主机 › Git 身份 and 主机 › GitHub are one page, 主机 › Git 与 GitHub:
+  提交身份 first, then GitHub 账号 and gh 命令行. `pf doctor`'s
+  `git identity` line, the header comment of the per-remote identity
+  files the host writes and the health check's 去设置 point there. A phone shows the default identity only; the
+  per-remote rules and the hand-written entries are viewed and changed on
+  a computer.
+- 主机 › 手机 is a section of 主机 › 对外访问, after Tailscale. A phone
+  lists and removes the paired phones there; adding one is done on a
+  computer. The pairing page, the phone sign-in page and the host's
+  device messages say 设置 › 主机 › 对外访问 › 手机.
+- The Mac app's 这台 Mac 保存的主机 page is gone. Each row of the top
+  bar's host menu ends in a ⋯ button (管理…) that opens that host's page
+  where 此主机 is, with 返回此主机 at its top; the menu marks a host whose
+  address no longer matches as 地址不符. A refused key opens the same
+  page with the caret in the key box, and a failed HTTPS check names the
+  row's 管理… instead of the old page.
+- An opening of an old page — a link, a remembered last page — lands on
+  the first page of Settings; the old page names are not kept as aliases.
+
+Nothing to do on a host. Rolling back to dev.31 brings its pages back; the
+last Settings page remembered by beta.1 is one dev.31 knows, or dev.31
+opens its first page. A per-remote identity file written by beta.1 names
+the new page in its header comment, which nothing reads; dev.31 writes its
+own header the next time it saves that rule.
+
+## v0.3.0, a readable health check (polyforge#310, beta.1)
+
+设置 › 主机 › 健康检查 groups its rows in five classes (版本与组件, 开发工具,
+AIHub 与工作空间, 磁盘与清理, 网络); a class with something to do opens,
+its passing and unchecked rows fold to one line each. Each row says one
+sentence with its fix; doctor's own words are under 「原文」.
+
+- `pf doctor --json` gives the `host prerequisites` and
+  `daemon command path` rows an optional `items` list, one entry per
+  tool (`subject`, `name`, `status`, `detail`, `hint`). The text report
+  is unchanged. The page lists those tools one by one, each with its own
+  fix: a mise toolchain opens its row on 开发环境 (to install it, or to
+  set a default when mise has it without one), a command in the
+  repository's hint is offered to copy, a command Ubuntu's packages bring
+  points to 系统软件包, and any other shows the repository's hint.
+- The check runs `pf` with the host's mise directories, so a Go or Rust
+  toolchain set as the default on 开发环境 is found; dev.31 reported it
+  as missing ("No version is set for shim").
+- 清理 on the 临时目录, 胶囊保留 and 可重建产物 rows runs doctor's own
+  `--prune-scratch`, `--prune-capsules` or `--prune-rebuildables` after a
+  confirmation, as a new check; the pruned paths are in that row's 原文.
+  doctor prunes every connection's at once, so the confirmation says so
+  and lists each connection's row of that check.
+- New rows: 状态卷磁盘 (the state volume's disk: above 70% used a
+  reminder, from 95% needs care), 容器网络 (while the container engine
+  runs, one try of a bridge network with a published port on 127.0.0.1,
+  removed afterwards; a kernel without NAT support gets the command to
+  load it), and 清单外的包 (packages installed with apt in a terminal
+  that the 系统软件包 list lacks, read from the container's apt history;
+  「加入清单」 adds them to the list without running apt, root hosts only).
+- 开发环境's install logs (toolchains and system packages) fold to one
+  line once a job succeeds; × hides a finished job's log until the next
+  job, in every window opened or reloaded afterwards. The dismissal is kept
+  in the host's client state under `installLogDismissed`.
+- A phone lists only the rows that need care or are reminders, each with
+  the page to go to.
+
+Nothing to do on a host. Rolling back to dev.31: its page ignores the
+`items` and the new run fields, the packages 「加入清单」 added stay on
+the list as if typed, and the `installLogDismissed` key is kept unread.
+
 ## v0.3.0, a Claude session's background sub-agents and commands are listed and opened like Pi's, and a finished task leaves the list (polyforge#320, beta.1)
 
 A Claude background sub-agent (the `Agent` tool in the background) was

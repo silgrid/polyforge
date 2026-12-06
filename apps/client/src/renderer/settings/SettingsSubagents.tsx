@@ -8,11 +8,13 @@ import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './Settings
 import type { SubagentTypes } from './SettingsSubagentTypes.tsx';
 import { installationState } from './SettingsModels.tsx';
 import type { SettingsChoice, SettingsViewProps } from './types.ts';
-import { Empty, Help, LearnMore, PageHead, ReadState, Section } from './ui.tsx';
+import { usePhone } from '../mobile-shell.ts';
+import { Empty, Help, LearnMore, ReadState, Section } from './ui.tsx';
 import { object } from '../../shared/wire.ts';
 
 /*
- * 设置 › 子代理: the owner's subagent settings, one section per harness, read from and saved to the host's
+ * 设置 › Harness › Pi / Claude Code › 子代理 (owner 12-06, polyforge#314: a tab of each Harness, no page of its own): the
+ * owner's subagent settings of that harness and the types it can use, read from and saved to the host's
  * /api/settings/subagents (workstation/service/subagent-settings.ts; the shapes are its answers as the page reads them,
  * kept in step by client/test/settings-subagents.spec.ts and the service's subagent-settings.test.ts).
  *
@@ -20,7 +22,8 @@ import { object } from '../../shared/wire.ts';
  * snapshot plus `saved`. A host from before dev.26 answers 404: the page says it has none.
  *
  * Pi: 启用子代理 (enabled), 子代理数量 (limit), 子代理模型 (model: 'parent' or 'tier:<id>', with what it resolves to).
- * 自定义类型 (SA3, SettingsSubagentTypes.tsx): `types` in the same snapshot, shared by both harnesses, a section of its own.
+ * 可用类型 (SA3, SettingsSubagentTypes.tsx): `types` in the same snapshot; a custom type is one file both harnesses share,
+ * each tab lists those its harness can use, and only a desktop edits them.
  * Claude Code (claude-subagent-settings.ts, CSA handoff §4): 启用子代理, 子代理数量 (empty: Claude's own 20), 子代理模型 ('native',
  * 'parent' or 'tier:<id>'; the last two are strict: Claude ignores the call's and the definition's model). A Claude subagent
  * never starts subagents (the host always passes CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1).
@@ -142,11 +145,15 @@ export async function saveSubagentType(input: Record<string, unknown>): Promise<
 }
 
 /**
- * 设置 › 子代理 (owner Q7, its own page): one read of the host's settings, then a section per Harness and the custom types
- * both share (S8). A host from before dev.26 has none: the page says so. Not installed, a Harness's section says so.
- * `onOpenTiers`: 设置 › 能力档 (「去能力档 ›」 under a 子代理模型 that is a tier).
+ * A Harness's 子代理 tab (owner 12-06): one read of the host's subagent settings each time it shows, then this harness's
+ * 启用、数量、模型 (section 'subagents') and the types it can use (section 'types'; a phone lists them and says to edit
+ * them on a computer). A host from before dev.26 has none: the tab says so. Not installed, the harness's section says
+ * so. `onOpenTiers`: 设置 › 能力档 (「去能力档 ›」 under a 子代理模型 that is a tier).
  */
-export function SettingsSubagentsPage({ props, active, onOpenTiers }: { props: SettingsViewProps; active: boolean; onOpenTiers?: () => void }) {
+export function HarnessSubagents({ props, harness, active, onOpenTiers }: {
+  props: SettingsViewProps; harness: Harness; active: boolean; onOpenTiers?: () => void;
+}) {
+  const phone = usePhone();
   const disabled = !props.workstation?.connected;
   const [load, setLoad] = useState<{ snapshot?: SubagentSnapshot; error?: string; unsupported?: boolean }>();
   // Counts 「重试」 after a failed read.
@@ -162,43 +169,37 @@ export function SettingsSubagentsPage({ props, active, onOpenTiers }: { props: S
     return () => controller.abort();
   }, [active, revision]);
   const snapshot = load?.snapshot;
-  // Read only: disconnected, or the host says why (an outdated app or image), once atop the page.
+  // Read only: disconnected, or the host says why (an outdated app or image), once atop the tab.
   const readOnly = disabled || Boolean(snapshot?.issue);
-  const blockedOf = (harness: Harness) => {
-    const { state } = installationState(props.harnessSetup, harness);
-    return !state && props.harnessSetup?.loading ? '正在检查安装状态…'
-      : state && state !== 'ready' ? `安装 ${harnessLabel(harness)} 后可设置子代理` : undefined;
-  };
-  const save = (harness: Harness) => readOnly ? undefined : async (field: Field, value: string) => {
+  const { state } = installationState(props.harnessSetup, harness);
+  const label = harnessLabel(harness);
+  const blocked = !state && props.harnessSetup?.loading ? '正在检查安装状态…'
+    : state && state !== 'ready' ? `安装 ${label} 后可设置子代理` : undefined;
+  const save = readOnly ? undefined : async (field: Field, value: string) => {
     setLoad({ snapshot: await saveSubagentSetting(harness, field, value) });
   };
-  const saveType = readOnly ? undefined : async (input: Record<string, unknown>) => {
+  const saveType = readOnly || phone ? undefined : async (input: Record<string, unknown>) => {
     setLoad({ snapshot: await saveSubagentType(input) });
   };
   const pi = snapshot?.harnesses.pi;
   const claude = snapshot?.harnesses.claude;
-  const claudeTypes = snapshot?.types?.items.filter(item => item.harnesses?.claude).map(item => item.name) ?? [];
+  const values = harness === 'pi' ? pi : claude;
   return <>
-    <PageHead title="子代理" description="会话派出的子代理；自定义类型两个 Harness 共用。" />
-    {!load ? <ReadState loading what="子代理设置" />
-      : load.unsupported ? <Empty>此主机版本没有子代理设置，请先升级主机。</Empty> : <>
-        <ReadState error={load.error && '无法读取子代理设置。'} detail={load.error} onRetry={() => setRevision(value => value + 1)} />
-        {snapshot?.issue && <p className="pf-settings-muted" role="note">{snapshot.issue}</p>}
-        {pi && <Section title="Pi" scope="host" className="pf-settings-subagents">
-          {blockedOf('pi') ? <Empty>{blockedOf('pi')}</Empty>
-            : <PiSubagentsSection values={pi} save={save('pi')} onOpenTiers={onOpenTiers} />}
-        </Section>}
-        {claude && <Section title="Claude Code" scope="host" className="pf-settings-subagents">
-          {blockedOf('claude') ? <Empty>{blockedOf('claude')}</Empty> : <>
-            <ClaudeSubagentsSection values={claude} save={save('claude')} onOpenTiers={onOpenTiers} />
-            {snapshot?.types && <Help><span data-testid="claude-subagent-types">
-              Claude Code 可用类型：{claudeTypes.length ? claudeTypes.join('、') : '无'}。</span></Help>}
-          </>}
-        </Section>}
-        {snapshot?.types && <Section id="types" title="自定义类型" scope="host">
-          <SubagentTypesSection types={snapshot.types} tierOptions={pi?.model.options ?? []} save={saveType} />
-        </Section>}
-      </>}
+    <Section id="subagents" title="子代理" scope="host" className="pf-settings-subagents">
+      {!load ? <ReadState loading what="子代理设置" />
+        : load.unsupported ? <Empty>此主机版本没有子代理设置，请先升级主机。</Empty> : <>
+          <ReadState error={load.error && '无法读取子代理设置。'} detail={load.error} onRetry={() => setRevision(value => value + 1)} />
+          {snapshot?.issue && <p className="pf-settings-muted" role="note">{snapshot.issue}</p>}
+          {snapshot && (blocked ? <Empty>{blocked}</Empty>
+            : !values ? <Empty>此主机版本没有 {label} 的子代理设置，请先升级主机。</Empty>
+            : harness === 'pi' ? <PiSubagentsSection values={pi!} save={save} onOpenTiers={onOpenTiers} />
+            : <ClaudeSubagentsSection values={claude!} save={save} onOpenTiers={onOpenTiers} />)}
+        </>}
+    </Section>
+    {snapshot?.types && !blocked && <Section id="types" title="可用类型" scope="host">
+      <SubagentTypesSection types={snapshot.types} harness={harness} tierOptions={pi?.model.options ?? []} save={saveType} />
+      {phone && <Help>在电脑上编辑自定义类型。</Help>}
+    </Section>}
   </>;
 }
 
