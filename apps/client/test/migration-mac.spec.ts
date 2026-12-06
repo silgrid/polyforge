@@ -296,12 +296,15 @@ test('the export tool into this Mac\'s Docker or this Mac itself goes through th
   await expect.poll(async () => (await named(page, 'localPackages')).length).toBe(2);
   expect((await requests(page)).filter(row => row.method === 'POST')).toEqual([]);
   await shoot(page, 'mac-1440-05-kit-installed');
-  // This Mac itself (a bare-metal pf on it): into its user's HOME, then a session in the workspace's directory.
+  // This Mac itself (a bare-metal pf on it): into its user's HOME, then a session in the workspace's directory; its files
+  // are a typed path only (no search of this Mac's home), so the next step is that path, not 「重新查找」.
   await source.getByRole('radio', { name: copy.source.macDir }).check();
   await expect(kitRow).toContainText(copy.kit.hintMac);
   await kitRow.getByRole('button', { name: copy.kit.installMac, exact: true }).click();
   await expect(kitRow.getByRole('status').first())
-    .toHaveText(`${copy.kit.installed('这台 Mac', '/Users/me/.pi/agent/skills/export-v02、/Users/me/.claude/skills/export-v02')}${copy.kit.nextMachine}${copy.kit.keep}`);
+    .toHaveText(`${copy.kit.installed('这台 Mac', '/Users/me/.pi/agent/skills/export-v02、/Users/me/.claude/skills/export-v02')}${copy.kit.nextMac}${copy.kit.keep}`);
+  await expect(kitRow.getByRole('button', { name: copy.kit.research })).toHaveCount(0);
+  await expect(source.getByLabel(copy.source.path)).toBeVisible();
   expect((await named(page, 'installKit')).at(-1)).toEqual([{ engine: 'mac' }]);
   await plainWords(page);
 

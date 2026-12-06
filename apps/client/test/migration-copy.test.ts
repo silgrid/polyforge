@@ -28,6 +28,9 @@ test('no export step of its own (polyforge#319): 迁到, then three numbered ste
   assert.equal(copy.kit.missing, '目标主机没有导出工具，请先升级它。');
   assert.match(copy.kit.nextContainer, /要导出的那个工作空间新建一个会话/);
   assert.match(copy.kit.nextMachine, /进入要导出的工作空间目录开一个会话（pf 的 daemon 要在跑）/);
+  // This Mac's own files are a typed path only: its next step is that path, not 「重新查找」.
+  assert.match(copy.kit.nextMac, /进入要导出的工作空间目录开一个会话（pf 的 daemon 要在跑）.*「数据包路径」/);
+  assert.doesNotMatch(copy.kit.nextMac, /重新查找/);
   assert.match(copy.kit.v03('甲'), /不用装导出工具.*「⋯ → 导出」/);
   assert.match(copy.kit.keep, /数据包只保留 3 天/);
   assert.equal(copy.target.missingDir('work', '/srv/w'),

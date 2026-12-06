@@ -872,7 +872,8 @@ function ContainerChoice({ listing, value, onChange, machine }: {
 
 /**
  * The export tool under the chosen container or machine: the install button worded for it (a stopped container cannot
- * take it), then where the kit went, what to do there next and how long the package stays, with 「重新查找」; or why it
+ * take it), then where the kit went, what to do there next and how long the package stays, with 「重新查找」 (not for
+ * this Mac's own files: a typed path, the field below); or why it
  * did not (the button stays: pressing it again is the retry). The manual download shows where the install is not
  * offered, cannot go, or failed. Another v0.3 host's container: only where its export starts.
  */
@@ -894,8 +895,9 @@ function KitInstallRow({ place, state, offered, downloads, download, busy, insta
     </div>}
     {state?.installed && <div className="migration-row">
       <p className="migration-kit" role="status">{copy.kit.installed(name, state.installed.join('、'))}
-        {place.kind === 'container' ? copy.kit.nextContainer : copy.kit.nextMachine}{copy.kit.keep}</p>
-      <Button size="small" disabled={busy} onClick={onResearch}>{copy.kit.research}</Button>
+        {place.kind === 'container' ? copy.kit.nextContainer : place.kind === 'machine' ? copy.kit.nextMachine : copy.kit.nextMac}{copy.kit.keep}</p>
+      {/* This Mac's own files are a typed path only: nothing to search again there. */}
+      {place.kind !== 'mac' && <Button size="small" disabled={busy} onClick={onResearch}>{copy.kit.research}</Button>}
     </div>}
     {state?.error && <p className="migration-error" role="alert">{state.error}</p>}
     {manual && <div className="migration-row">

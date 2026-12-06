@@ -115,6 +115,8 @@ export const MIGRATION_COPY = {
     installed: (name: string, paths: string) => `已装进 ${name}：${paths}。`,
     nextContainer: '在旧环境里给要导出的那个工作空间新建一个会话，说「用 export-v02 skill 导出」；导出完成后点「重新查找」。',
     nextMachine: '在那台机器上进入要导出的工作空间目录开一个会话（pf 的 daemon 要在跑），说「用 export-v02 skill 导出」；导出完成后点「重新查找」。',
+    // This Mac's own files are a typed path only (no search of its home): the next step ends at that path.
+    nextMac: '在这台 Mac 上进入要导出的工作空间目录开一个会话（pf 的 daemon 要在跑），说「用 export-v02 skill 导出」；导出完成后把 AI 给出的数据包路径填进下面的「数据包路径」，点「检查」。',
     v03: (name: string) => `${name} 是 v0.3 ${TERM.host}，不用装导出工具：在它的页面上，从要导出的工作空间的「⋯ → 导出」开始。`,
     keep: '导出的数据包只保留 3 天，请在这之内传过来。',
     research: '重新查找',
