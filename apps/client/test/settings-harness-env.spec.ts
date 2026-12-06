@@ -1,0 +1,150 @@
+// carries: apps/client/src/renderer/settings/HarnessEnv.tsx apps/client/src/renderer/settings/SettingsModels.tsx apps/workstation/service/harness-env.ts
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+// 设置 › Harness › Pi / Claude Code › 环境变量 (HarnessEnv.tsx, polyforge#326: a tab of each Harness, read once each time
+// it shows) against a scripted /api/settings/harness-env in the shapes of the host's harness-env.ts (its own test runs
+// them against a temporary HOME and state).
+
+const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
+const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
+const section = (page: Page) => detail(page).getByRole('region', { name: '环境变量', exact: true });
+
+type Row = { name: string; managed?: 'gateway' | 'reserved' };
+type Side = { version: string; rows: Row[]; error?: string };
+
+/** A scripted host: its two lists, the values it keeps, and every request the page sent. */
+function host() {
+  const values: Record<string, Record<string, string>> = {
+    claude: { ANTHROPIC_BASE_URL: 'https://gw.example.test', ANTHROPIC_AUTH_TOKEN: 'synthetic-token', OWN_FLAG: 'synthetic-own-value' },
+    pi: {},
+  };
+  const state = { version: 1, gets: 0, refuse: undefined as string | undefined, broken: undefined as string | undefined };
+  const posts: Record<string, unknown>[] = [];
+  const side = (harness: string): Side => ({
+    version: `v${state.version}`,
+    rows: harness === 'claude' && state.broken ? [] : Object.keys(values[harness]!).map(name =>
+      harness === 'claude' && name.startsWith('ANTHROPIC_') ? { name, managed: 'gateway' as const } : { name }),
+    ...(harness === 'claude' && state.broken ? { error: state.broken } : {}),
+  });
+  const snapshot = () => ({ claude: side('claude'), pi: side('pi') });
+  return { values, state, posts, snapshot, async install(page: Page) {
+    await page.route('**/api/settings/harness-env', async route => {
+      if (route.request().method() === 'GET') {
+        state.gets++;
+        return route.fulfill({ json: snapshot() });
+      }
+      const body = route.request().postDataJSON() as Record<string, string>;
+      posts.push(body);
+      if (state.refuse) return route.fulfill({ status: 409, json: { error: state.refuse } });
+      const own = values[body.harness]!;
+      if (body.action === 'reveal') return route.fulfill({ json: { value: own[body.name] } });
+      if (body.version !== `v${state.version}`) return route.fulfill({ status: 409, json: { error: '环境变量已变更，请刷新后重试。' } });
+      if (body.action === 'set') own[body.name] = body.value!;
+      else delete own[body.name];
+      state.version++;
+      await route.fulfill({ json: snapshot() });
+    });
+  } };
+}
+
+/** Harness › `harness` › 环境变量. */
+async function openEnv(page: Page, harness: 'Pi' | 'Claude Code') {
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: harness, exact: true }).click();
+  await detail(page).getByRole('tab', { name: '环境变量', exact: true }).click();
+}
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+});
+
+test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, 添加变量, 删除 after a confirmation; the gateway\'s pair read only', async ({ page }) => {
+  const fixture = host();
+  await fixture.install(page);
+  await openEnv(page, 'Claude Code');
+  const env = section(page);
+  await expect(env).toContainText('~/.claude/settings.json');
+  await expect(env).toContainText('包括密钥');
+  await expect(env.locator('[data-env]')).toHaveCount(3);
+  // The gateway's pair: named, owned by 授权状态, neither shown nor deletable here.
+  const token = env.locator('[data-env="ANTHROPIC_AUTH_TOKEN"]');
+  await expect(token).toContainText('由「授权状态」的网关管理');
+  await expect(token.getByRole('button')).toHaveCount(0);
+  // The owner's own: masked until 显示, which reads it once; 隐藏 masks it again.
+  const own = env.locator('[data-env="OWN_FLAG"]');
+  await expect(page.getByText('synthetic-own-value')).toHaveCount(0);
+  await own.getByRole('button', { name: '显示 OWN_FLAG', exact: true }).click();
+  await expect(own.getByText('synthetic-own-value', { exact: true })).toBeVisible();
+  expect(fixture.posts.at(-1)).toEqual({ action: 'reveal', harness: 'claude', name: 'OWN_FLAG' });
+  await own.getByRole('button', { name: '隐藏 OWN_FLAG', exact: true }).click();
+  await expect(page.getByText('synthetic-own-value')).toHaveCount(0);
+  // A new value and Enter replace it, with the version the list was read at.
+  await own.getByLabel('OWN_FLAG', { exact: true }).fill('replaced');
+  await own.getByLabel('OWN_FLAG', { exact: true }).press('Enter');
+  await expect.poll(() => fixture.values.claude!.OWN_FLAG).toBe('replaced');
+  expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'claude', name: 'OWN_FLAG', value: 'replaced', version: 'v1' });
+  // 添加变量: a bad name is refused in place; a good one is added.
+  await env.getByRole('button', { name: '添加变量', exact: true }).click();
+  await env.getByLabel('变量名', { exact: true }).fill('1BAD');
+  await env.getByLabel('变量名', { exact: true }).press('Enter');
+  await expect(env).toContainText('变量名只能包含字母、数字和下划线，不能以数字开头。');
+  await env.getByLabel('变量名', { exact: true }).fill('CLAUDE_CODE_AUTO_MODE_SERVER');
+  await env.getByLabel('值', { exact: true }).fill('0');
+  await env.getByLabel('值', { exact: true }).press('Enter');
+  await expect(env.locator('[data-env="CLAUDE_CODE_AUTO_MODE_SERVER"]')).toBeVisible();
+  expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'claude', name: 'CLAUDE_CODE_AUTO_MODE_SERVER', value: '0', version: 'v2' });
+  // 删除 asks first; 取消 keeps it, 删除 removes it.
+  const added = env.locator('[data-env="CLAUDE_CODE_AUTO_MODE_SERVER"]');
+  await added.getByRole('button', { name: '删除 CLAUDE_CODE_AUTO_MODE_SERVER', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '删除 CLAUDE_CODE_AUTO_MODE_SERVER？' });
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(added).toBeVisible();
+  await added.getByRole('button', { name: '删除 CLAUDE_CODE_AUTO_MODE_SERVER', exact: true }).click();
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(added).toHaveCount(0);
+  expect(fixture.posts.at(-1)).toEqual({ action: 'delete', harness: 'claude', name: 'CLAUDE_CODE_AUTO_MODE_SERVER', version: 'v3' });
+  // A refused write says why and reads the list again, so the next write carries the current version.
+  fixture.state.refuse = '环境变量已变更，请刷新后重试。';
+  const gets = fixture.state.gets;
+  await own.getByLabel('OWN_FLAG', { exact: true }).fill('again');
+  await own.getByLabel('OWN_FLAG', { exact: true }).press('Enter');
+  await expect(own).toContainText('环境变量已变更，请刷新后重试。');
+  await expect.poll(() => fixture.state.gets).toBeGreaterThan(gets);
+});
+
+test('a settings.json the host cannot read is only reported, never edited; 重新读取 reads it again', async ({ page }) => {
+  const fixture = host();
+  fixture.state.broken = '无法读取原生配置，请检查文件格式和权限。';
+  await fixture.install(page);
+  await openEnv(page, 'Claude Code');
+  const env = section(page);
+  await expect(env.getByRole('alert')).toContainText('无法读取 ~/.claude/settings.json：无法读取原生配置，请检查文件格式和权限。');
+  await expect(env.getByRole('button', { name: '添加变量' })).toHaveCount(0);
+  fixture.state.broken = undefined;
+  await env.getByRole('button', { name: '重新读取', exact: true }).click();
+  await expect(env.locator('[data-env="OWN_FLAG"]')).toBeVisible();
+  await expect(env.getByRole('button', { name: '添加变量', exact: true })).toBeVisible();
+});
+
+test('Pi\'s 环境变量 live on the host and reach the Pi it starts, not a pi run in a terminal', async ({ page }) => {
+  const fixture = host();
+  await fixture.install(page);
+  await openEnv(page, 'Pi');
+  const env = section(page);
+  await expect(env).toContainText('在终端里直接运行 pi 不带这些变量');
+  await expect(env).toContainText('还没有环境变量。');
+  await env.getByRole('button', { name: '添加变量', exact: true }).click();
+  await env.getByLabel('变量名', { exact: true }).fill('HTTPS_PROXY');
+  await env.getByLabel('值', { exact: true }).fill('http://proxy.example.test:3128');
+  await env.getByLabel('值', { exact: true }).press('Enter');
+  await expect(env.locator('[data-env="HTTPS_PROXY"]')).toBeVisible();
+  expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'pi', name: 'HTTPS_PROXY', value: 'http://proxy.example.test:3128', version: 'v1' });
+  expect(fixture.values.claude!.HTTPS_PROXY).toBeUndefined();
+});

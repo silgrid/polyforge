@@ -164,7 +164,7 @@ test('Harness lists Pi and Claude Code on the left and shows the one picked in f
   expect((await box(detail)).x).toBeGreaterThan((await box(pi)).x + 200);
   const tabs = detail.getByRole('tablist', { name: 'Pi 设置', exact: true });
   // 子代理 is each Harness's fourth tab (owner 12-06, polyforge#314).
-  await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理']);
+  await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量']);
   await expect(tabs.getByRole('tab', { name: '安装与登录' })).toHaveAttribute('aria-selected', 'true');
   await expect(detail.getByRole('heading', { name: '安装状态', level: 3 })).toBeVisible();
   await expect(detail.getByRole('heading', { name: '默认值', level: 3 })).toBeHidden();
