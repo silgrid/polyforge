@@ -335,7 +335,8 @@ describe('local mode (built-in AIHub)', () => {
     });
 
     it('GNU tar reads the same member list (pax paths included)', () => {
-      const t = spawnSync('tar', ['-tzf', r.json.package], { encoding: 'utf8' });
+      // literal quoting: GNU tar prints the names' bytes as they are whatever the locale (in POSIX it escapes non-ASCII as \NNN)
+      const t = spawnSync('tar', ['--quoting-style=literal', '-tzf', r.json.package], { encoding: 'utf8' });
       assert.equal(t.status, 0, t.stderr);
       assert.deepEqual(t.stdout.split('\n').filter(Boolean), pkg.members.map(m => m.path));
     });

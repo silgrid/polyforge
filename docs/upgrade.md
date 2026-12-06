@@ -4876,3 +4876,69 @@ To recover a job released while its access was only removed for a while:
 once access is back, `pf ops end-session <id> --reason …`, then `pf submit
 <id>` (published progress is on the AIHub's chain; unpushed commits stay in
 the quarantined capsule).
+## v0.3.0, a session's reply streams evenly and names what it writes while it shows no text (polyforge#327, beta.1)
+
+While a turn runs, its at-work line under the reply now says what the model
+is at when the reply shows no text: 「思考中 · 12 秒」 while it thinks, and
+「正在写 Write 参数 · 8.4 KB」 while it writes a call's arguments (a long
+Write or Bash takes half a minute). Before, the line read only 「正在处理」
+(the host passed on neither of them for a Claude session), so a reply seemed
+to stall and then arrive at once.
+
+- The streaming reply renders once a frame however many chunks came in it,
+  and the end of a turn no longer renders every message above it again; a
+  long session stays smooth while a reply streams beside a busy call.
+- The host sends a running call's output and a sub-agent's progress at most
+  once each 150 ms per call (the latest), and a call's arguments only as
+  their size, at most once each 250 ms, for Pi and Claude alike; before,
+  each update went out on its own, and so did each piece of a Pi call's
+  arguments.
+- The host's ingress sends each event as soon as it is written (no Nagle
+  delay on its two connections).
+
+Rolling back to dev.31 keeps every session as it was: the new frames are of
+a kind dev.31's page ignores, and nothing stored changed.
+
+## v0.3.0, 端口 opens a dev server's page in a 网页 tab and names who started each port (polyforge#308, beta.1)
+
+The rail's 「端口」 (beside 「设置」 since polyforge#313) is no longer only a
+list of links. On a desktop it reads 「端口 N」 and opens a small popover
+above the button: each listening port with its command, its folder and who
+started it — the session's title, 「终端」, or 「工单 <id>」 for a step.
+In a desktop browser, clicking a row opens the port in a 网页 tab of the
+selected pane: a toolbar (back, forward, reload, address, open in a new
+window) over the dev server's page in an iframe of the host page. A reply's
+`/preview/<port>/` link does the same; Cmd, Ctrl or Shift keeps the new
+tab. An address that resolves out of its port (`..`, `%2e%2e`) is refused.
+The tab stays loaded behind other tabs and comes back after a reload. The
+Mac app opens no 网页 tab — its host page carries the app's bridges, which
+a same-origin dev page could reach — and keeps its own preview window, as
+in dev.31. A phone keeps the dialog and a new page per port.
+
+- A port nobody listens on, or a server the host cannot reach, shows the
+  tab's own state in the chosen theme, with the usual causes and 「重试」;
+  it checks again every 5 s and, once the server is up, loads the page the
+  user was on. A refused port or an expired login gives the host's reason,
+  without the causes and without retrying. The host's
+  own preview pages (seen in a plain new tab) now follow light or dark,
+  list the same causes, offer 「重试」 and 「返回主机」, and a 502 reloads
+  itself every 5 s.
+- Only for that iframe (a same-origin request whose Fetch Metadata says
+  `iframe`) the host drops the dev server's `X-Frame-Options` and the
+  `frame-ancestors` part of its `Content-Security-Policy`. A dev server's
+  clickjacking protection therefore does not hold inside the host's own
+  logged-in origin; a new tab, a typed address and every other site keep
+  it.
+- Sessions and the terminal now start their processes with
+  `PF_STATION_SESSION` (the session id, or `terminal`); the port list reads
+  it, or a step's `PF_WI_ID`, from the listener's environment and nothing
+  else. A script that relied on that name being unset should not.
+- The Mac app's preview window: a `target=_blank` link to another site
+  opens in the system browser (at most one a second); a page that moves
+  itself to another site stays where it is; the 401 page's 「打开主机页面」
+  brings that host's window to the front.
+
+Nothing to do on a host or an AIHub. Rolling back to dev.31: the saved pane
+layout's 网页 tabs (`web:<port><path>`) are skipped as sessions that no
+longer exist, and the next save drops them; the port list's new `owner`
+field is ignored; nothing else on disk or on the wire changed.

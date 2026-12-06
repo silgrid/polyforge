@@ -37,6 +37,29 @@ export function isPreviewPage(origin: string, address: string): boolean {
 }
 
 /**
+ * Whether `address` is a web page off the host at `origin`, which the Mac app hands to the system browser from a preview
+ * window (PORTS polyforge#308 B3, previewExit): http(s) of another origin, no credentials. Another scheme stays refused.
+ */
+export function isExternalWebPage(origin: string, address: string): boolean {
+  const url = URL.parse(address);
+  if (!url || url.username || url.password || (url.protocol !== 'https:' && url.protocol !== 'http:')) return false;
+  return url.origin !== origin;
+}
+
+/**
+ * Where a preview window's page may go (index.ts openPreview; PORTS polyforge#308 B3): another preview of the host
+ * (`preview`, in the window, or a new one for a new window), the host's own page (`host`: the 401 page's 「打开主机页面」
+ * brings that host's app window forward, where the login is renewed), and another site's page only for a new window the
+ * page asks for (`browser`: a target=_blank link, the system browser) — a page that navigates itself there (a script, an
+ * OAuth redirect) needs no click and stays. Anything else is refused.
+ */
+export function previewExit(origin: string, address: string, how: 'navigate' | 'window'): 'preview' | 'host' | 'browser' | 'refuse' {
+  if (isPreviewPage(origin, address)) return 'preview';
+  if (allowsAppNavigation(origin, address)) return 'host';
+  return how === 'window' && isExternalWebPage(origin, address) ? 'browser' : 'refuse';
+}
+
+/**
  * Whether `address` is a page of Tailscale's login site a host page may open in the browser: `https:` on exactly
  * tailscaleLoginHost at its default port, no credentials. A subdomain, a look-alike host or another scheme is not one.
  */
