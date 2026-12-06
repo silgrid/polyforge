@@ -234,3 +234,22 @@ test('in a phone\'s browser 「⋯ → 下载」 hands the file to the browser\'
   await expect(explorer(page).getByRole('status').filter({ hasText: '已开始下载 plan.md。' })).toHaveCount(1);
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
 });
+
+// A touch screen wider than a phone edits (a tablet in a browser); left unsaved as it turns into a phone's width, the
+// file says so on the phone and is saved or dropped from there — the edit is not left where nobody sees it.
+test('in a touch browser a file edited wider than a phone and left unsaved says so at a phone\'s width, saved from there', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone-390', 'one size');
+  const files = hostFiles();
+  const saves = await editableHost(page, files);
+  await page.setViewportSize({ width: 900, height: 700 });
+  await openFiles(page);
+  await row(page, 'main.ts').click();
+  await explorer(page).getByRole('textbox', { name: '编辑 main.ts', exact: true }).fill('export const answer = 43;\n');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const note = explorer(page).getByRole('status').filter({ hasText: '未保存的修改' });
+  await expect(note).toBeVisible();
+  await expect(explorer(page).getByRole('img', { name: '未保存' })).toBeVisible();
+  await note.getByRole('button', { name: '保存修改', exact: true }).tap();
+  await expect.poll(() => saves.map(save => [save.path, save.text, save.status])).toEqual([['main.ts', 'export const answer = 43;\n', 200]]);
+  await expect(note).toHaveCount(0);
+});

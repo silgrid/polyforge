@@ -69,6 +69,8 @@ test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under �
   await dash.locator('summary[aria-label="更多"]').click();
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem')).toHaveText(['刷新', '管理 AIHub 连接']);
+  // Finger-wide, as the files page's 「⋯」.
+  for (const item of await menu.getByRole('menuitem').all()) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(menu).toContainText('以 林 身份');
   await page.keyboard.press('Escape');
   await dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button', { name: '我的工单', exact: true }).click();

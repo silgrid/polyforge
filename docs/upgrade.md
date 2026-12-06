@@ -5183,7 +5183,8 @@ dev.31's page leaves out, and nothing else stored changed.
 A phone — the Android or iPhone app at any width, or a touch browser up to
 700 px wide — keeps the main things and leaves the rest to a computer or a
 tablet: what it does not do has no entry there at all (owner 12-06). A
-tablet and a computer are unchanged.
+tablet's browser and a computer are unchanged; the phone app on a tablet
+is a phone.
 
 - Sessions: no tab bar. The session shown is named in the top bar, its
   status mark before the name; tapping the name opens the drawer, where

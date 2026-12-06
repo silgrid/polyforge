@@ -406,10 +406,11 @@
     pointer-events: none;
   }
 
-  /* At rest a row with no time takes no line (polyforge#318 S-B1: a phone writes a time only ten minutes or more after
-     the message before), nor the message's gap above it; its buttons stay in the tab order, and a tap or the keyboard's
-     focus shows the row, and the time, again. A reply before its turn's answer floats its row already. */
-  .session-message:not([data-intermediate], [data-actions-shown], :focus-visible, :has(:focus-visible))
+  /* At rest, on a phone (a touch tablet keeps its rows, as a computer), a row with no time takes no line (polyforge#318
+     S-B1: a phone writes a time only ten minutes or more after the message before), nor the message's gap above it; its
+     buttons stay in the tab order, and a tap or the keyboard's focus shows the row, and the time, again. A reply before
+     its turn's answer floats its row already. */
+  .conversation-pane[data-phone] .session-message:not([data-intermediate], [data-actions-shown], :focus-visible, :has(:focus-visible))
     > .session-message-actions:not(:has(> time, [data-active], [data-copied])) {
     height: 0;
     margin-block-start: -4px;

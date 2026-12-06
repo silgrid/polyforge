@@ -217,6 +217,8 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
   const [reloads, setReloads] = useState(0);
   const edit = useFileEdit(sessionId, path);
   const dirty = isDirty(edit);
+  /** A phone's 放弃修改 pressed once: the next press drops the edit. */
+  const [dropping, setDropping] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     void readFile(sessionId, path, kind === 'image', controller.signal).then(
@@ -257,7 +259,8 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
   const phoneBar = phone && <header className="file-phone-head">
       <button type="button" className="shell-button shell-icon-button" aria-label="返回文件列表" title="返回文件列表"
         onClick={phone.back}><BackIcon /></button>
-      <div className="file-phone-title"><h2>{name}</h2><span title={path}>{path}</span></div>
+      <div className="file-phone-title"><h2>{dirty && <span className="file-view-dirty" role="img" aria-label="未保存" title="有未保存的改动">● </span>}{name}</h2>
+        <span title={path}>{path}</span></div>
       <RailMenu label="更多操作" icon={MoreIcon} items={[
           ...switchable ? [{ label: `显示${labels[otherMode === 'preview' ? 0 : 1]}`, run: () => setMode(otherMode) }] : [],
           { label: '下载', run: onDownload, disabled: downloading },
@@ -285,6 +288,21 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
       <button type="button" className="file-view-download" disabled={downloading} aria-busy={downloading || undefined}
         onClick={onDownload}>下载</button>
       <button type="button" className="file-view-insert" onClick={insert}>插入草稿</button>
+    </div>}
+    {/* A phone only reads, but an edit made wider (a touch screen turned) and left unsaved says so here, to be saved or
+        dropped: never left where nobody sees it (polyforge#318). 放弃 asks once more in place. */}
+    {phone && dirty && <div className="file-view-note file-phone-unsaved" role="status">
+      <span>有在更宽的屏幕上未保存的修改。</span>
+      <span className="file-view-conflict-actions">
+        <button type="button" disabled={edit?.saving} onClick={() => save()}>{edit?.saving ? '正在保存…' : '保存修改'}</button>
+        <button type="button" onClick={() => {
+          if (!dropping) { setDropping(true); return; }
+          setDropping(false);
+          fileEdits.discard(sessionId, path);
+          setLoaded(undefined);
+          setReloads(count => count + 1);
+        }}>{dropping ? '确认放弃' : '放弃修改'}</button>
+      </span>
     </div>}
     {edit?.outcome?.kind === 'changed' && <div className="file-view-conflict" role="alert">
       <span>文件已在别处改动：重新载入会丢掉这里的改动，仍然覆盖会替换别处的改动。</span>

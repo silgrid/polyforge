@@ -459,9 +459,10 @@ test('a host switch that throws says 切换主机失败 with its reason, and the
   await expect.poll(toasts).toEqual(['切换主机失败：桥断开', '切换主机失败：桥断开']);
 });
 
-// Before the menu first opens the button has only the page's own address: a tailnet name shows its first label, as the
-// session's place line does (session-place.ts), the full address in its title; opened, the app's name for the host.
-test('at a tailnet address the top bar\'s host button shows the first label until the app\'s list names the host',
+// Before the menu first opens the button has only the page's own address: a tailnet name is its first label, as the
+// session's place line does (session-place.ts), the full address in its title; opened, the app's name for the host. A
+// phone's button shows its icon and state's dot only (polyforge#318): the name is the button's, for a screen reader.
+test('at a tailnet address the top bar\'s host button is named by the first label until the app\'s list names the host',
   async ({ page }) => {
     await page.addInitScript(() => {
       const hosts = [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' }];
@@ -479,9 +480,10 @@ test('at a tailnet address the top bar\'s host button shows the first label unti
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
     const summary = page.getByRole('banner').locator('.shell-station-menu summary');
-    await expect(summary).toHaveText(tailnet.short);
-    await expect(summary).toHaveAttribute('title', tailnet.origin);
     await expect(summary).toHaveAccessibleName(`切换主机，当前为 ${tailnet.short}`);
+    await expect(summary.getByText(tailnet.short, { exact: true })).toBeHidden();
+    await expect(summary.locator('.shell-station-dot')).toBeVisible();
+    await expect(summary).toHaveAttribute('title', tailnet.origin);
     // Nothing runs past the width: the button, and the top bar's four tools whole.
     await expect(summary).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(4);
@@ -490,7 +492,7 @@ test('at a tailnet address the top bar\'s host button shows the first label unti
     }
     await fitsWidth(page);
     await summary.click();
-    await expect(summary).toHaveText('开发机');
+    await expect(summary).toHaveAccessibleName('切换主机，当前为 开发机');
     await expect(summary).toHaveAttribute('title', tailnet.origin);
   });
 
