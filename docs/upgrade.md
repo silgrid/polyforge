@@ -4306,3 +4306,47 @@ sentence with its fix; doctor's own words are under 「原文」.
 Nothing to do on a host. Rolling back to dev.31: its page ignores the
 `items` and the new run fields, the packages 「加入清单」 added stay on
 the list as if typed, and the `installLogDismissed` key is kept unread.
+## v0.3.0, 数据迁移 puts the export tool in from where the data comes from, with no export step of its own (polyforge#319, beta.1)
+
+The 数据迁移 page lost its step ① 在旧环境导出 (download the export tool,
+follow the old environment's steps, 「我已导出，下一步」). Under 迁到 come
+three steps: ① 数据从哪里来, ② 传输, ③ 导入. The export tool goes in from
+①, after the login, worded for what is chosen there:
+
+- An old container: 「把导出工具装进这个容器」, as before; the next thing
+  to do is a new session in the workspace to export.
+- 机器本身的目录 (a bare-metal pf): 「把导出工具装进这台机器」 puts it into
+  the SSH login user's `~/.pi/agent/skills/export-v02` and
+  `~/.claude/skills/export-v02`; `POST /api/migrations/<id>/kit` now takes
+  `{}` (no container) for that. On the Mac, 「这台 Mac 本身的目录」 has
+  「把导出工具装进这台 Mac」, by the Mac app into the user's own. The next
+  thing to do: a session in the workspace's directory, the daemon running.
+- Another v0.3 host's container (compose service `station`, now listed
+  with `host: true` and not as a candidate): nothing to install, its own
+  「⋯ → 导出」.
+
+Each says the package is kept 3 days. A failed install says why (the
+container is stopped; its default user, or the login user, cannot write
+its own home; the host or the Mac app is of a version without that
+route) and offers 「下载导出工具，手动装」: the kit with its sha256, whose
+`使用说明.txt` (`migrate-v02/export-guide.json`) now is the manual way only
+and has no 「已装，可跳过」 marks.
+
+The package search goes ten levels down from the container's
+`/workspace`, `/root` and `/home` (the machine itself: the login's home
+and the same three; the Mac app's search of a local container: the same
+three) and skips `node_modules`, `.git` and `.cache`; before it went six
+levels in a container (`/workspace` and `/root` only) and eight in the
+machine's home only, so a bare-metal pf's package seven levels down in a
+container, or outside the login's home on the machine, was not found.
+
+A workspace whose directory is gone is marked `missing: true` in
+`GET /api/migrations`, without `free`; the page says so at 迁到 with the
+fix (`mkdir -p` the path again, or remove the workspace and add it back)
+and connects nothing. `POST /api/migrations` and `…/start` into it answer
+409 `workspace-dir-missing` with that sentence instead of a 500.
+
+Nothing to do on a host. Rolling back to dev.31 brings the old page and
+search back; a dev.31 host answers the page's install into the machine
+itself with 400 (the page says its version cannot, and offers the manual
+download).

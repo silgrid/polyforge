@@ -1,6 +1,6 @@
 // The 「数据迁移」 panel's copy (shared/migration-copy.ts): the page never says 工作站, 客户端, 宿主机 or Cell (the release's
 // bundle check refuses a page that does), and the sentences the design fixed (lanes/D29/MIGX-DESIGN/design.md §8) are
-// the ones shown.
+// the ones shown. The export kit's 使用说明 (migrate-v02/export-guide.json) is the service's (test/import-v02-upload.test.ts).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MIGRATION_COPY } from '../src/shared/migration-copy.ts';
@@ -13,17 +13,32 @@ function texts(value: unknown): string[] {
   return [];
 }
 
-test('the migration copy never says 工作站, 客户端, 宿主机 or Cell, step ①\'s guide (the export kit\'s 使用说明) included', { timeout: 10_000 }, () => {
-  const guide = texts(MIGRATION_COPY.guide);
-  assert.ok(guide.some(text => text.includes('用 export-v02 skill 导出')), 'the guide is read');
+test('the migration copy never says 工作站, 客户端, 宿主机 or Cell', { timeout: 10_000 }, () => {
   const all = texts(MIGRATION_COPY);
   assert.ok(all.length > 100, `only ${all.length} texts`);
   for (const text of all) assert.doesNotMatch(text, /工作站|客户端|宿主机|Cell/, text);
 });
 
+test('no export step of its own (polyforge#319): 迁到, then three numbered steps; the export tool goes in from ①, the download a fallback', { timeout: 10_000 }, () => {
+  const copy = MIGRATION_COPY;
+  assert.deepEqual(copy.steps, { target: '迁到', source: '① 数据从哪里来', transfer: '② 传输', import: '③ 导入' });
+  assert.equal('export' in copy, false);
+  assert.equal('guide' in copy, false);
+  assert.equal(copy.kit.manual, '下载导出工具，手动装');
+  assert.equal(copy.kit.missing, '目标主机没有导出工具，请先升级它。');
+  assert.match(copy.kit.nextContainer, /要导出的那个工作空间新建一个会话/);
+  assert.match(copy.kit.nextMachine, /进入要导出的工作空间目录开一个会话（pf 的 daemon 要在跑）/);
+  // This Mac's own files are a typed path only: its next step is that path, not 「重新查找」.
+  assert.match(copy.kit.nextMac, /进入要导出的工作空间目录开一个会话（pf 的 daemon 要在跑）.*「数据包路径」/);
+  assert.doesNotMatch(copy.kit.nextMac, /重新查找/);
+  assert.match(copy.kit.v03('甲'), /不用装导出工具.*「⋯ → 导出」/);
+  assert.match(copy.kit.keep, /数据包只保留 3 天/);
+  assert.equal(copy.target.missingDir('work', '/srv/w'),
+    "工作空间 work 的目录 /srv/w 不在了。请在这台主机的终端执行 mkdir -p '/srv/w' 重新建好它，或在「设置 → 工作空间」移除这个工作空间后重新添加。");
+});
+
 test('the design\'s fixed sentences (§8) are the panel\'s', () => {
   const copy = MIGRATION_COPY;
-  assert.equal(copy.export.missing, '目标主机没有导出工具，请先升级它。');
   assert.equal(copy.target.noSpace('2.4 GB', '1.1 GB'), '磁盘空间不足：传输并导入这个包约需 2.4 GB，这个工作空间只剩 1.1 GB。');
   assert.equal(copy.source.firstConnect('10.0.0.5', 'SHA256:abc'), '第一次连接 10.0.0.5，它的指纹是 SHA256:abc。确认是这台机器再继续。');
   assert.equal(copy.source.passwordWrong, '密码不对，或这台机器不允许密码登录。可以改用「执行一行命令」。');
@@ -45,12 +60,4 @@ test('the design\'s fixed sentences (§8) are the panel\'s', () => {
   assert.equal(copy.transfer.keyLeft, '那台机器上的临时钥匙还没删掉（连不上），24 小时后会自动失效。');
   assert.equal(copy.transfer.waitingPump, '等待 Mac 应用继续搬运（重新打开应用后会自动继续）。');
   assert.equal(copy.import.noHarness, '主机上没有可用的 Harness（Pi 或 Claude Code），未能新建对话。');
-  // v0.2.4: Pi Web's file browser uploads only into a session's working directory (dev.29 pi-web lib/file-access.ts), so the
-  // kit goes into the workspace being exported, and is deleted there once unpacked (else it would be exported with it).
-  const [v024, bare] = copy.guide.environments;
-  assert.equal(v024.steps[0].text, '在旧环境的 Pi Web 文件浏览器里，把导出工具上传到要导出的那个工作空间。');
-  assert.equal(v024.steps[1].code, '工作空间里有 {file}，sha256 应为 {sha256}。请核对，一致就解压到 /root/.pi/agent/skills/'
-    + '（应得到 export-v02/SKILL.md 和 export-v02.mjs），解压后把工作空间里的这个压缩包删掉，不一致就停下告诉我。');
-  assert.doesNotMatch(JSON.stringify(v024), /上传到 \/root|家目录下有/);
-  assert.equal(bare.steps[0].code, 'scp {file} 用户@机器:~/');
 });
