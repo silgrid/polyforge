@@ -18,6 +18,11 @@ class HostApiTest {
         assertEquals("主机的 HTTPS 证书无法验证，已拒绝连接。", HostApi.Failure.Tls("https://pf.tail1.ts.net").message)
     }
 
+    @Test fun theManualScreenSaysWhereTheHostKeyShows() {
+        // The host's settings since polyforge#314: no 常规 group, the key is on 主机 › 此主机 (UI-COPY).
+        assertEquals("主机密钥在电脑上主机页「设置 › 主机 › 此主机」里。也可以改用扫码，更省事。", HOST_KEY_WHERE)
+    }
+
     @Test fun claimThenLoginAsTheContractSays() = FakeHost().use { h ->
         val api = HostApi(h.origin)
         assertFalse(ok(api.probe()).authenticated)

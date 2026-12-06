@@ -26,7 +26,7 @@ const maxFileTabSessions = 16;
 const maxFileTabBytes = 32 * 1024;
 const maxFileTabPath = 4_096;
 
-export type SidePanelChoice = 'jobs' | 'messages' | 'files' | 'shell' | 'closed';
+export type SidePanelChoice = 'jobs' | 'messages' | 'files' | 'shell' | 'debug' | 'closed';
 export type FileTabs = { paths: readonly string[]; active: string };
 
 export type ClientState = ShellPreferences & {
@@ -78,7 +78,7 @@ export const defaultClientState: ClientState = {
   sessionHideRules: [], showFilteredSessions: false, sessionRecentDays: defaultRecentDays,
 };
 
-const panelChoices = new Set<unknown>(['jobs', 'messages', 'files', 'shell', 'closed']);
+const panelChoices = new Set<unknown>(['jobs', 'messages', 'files', 'shell', 'debug', 'closed']);
 const strings = (value: unknown): string[] | undefined =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
 

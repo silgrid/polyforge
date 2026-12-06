@@ -222,6 +222,7 @@ class Station implements EngineHost {
         return profile === DefaultProfile ? host : loadCellFile(host, this.#registry.cellPath(profile));
       },
       env: this.#opts.env,
+      piEnv: () => this.#opts.piEnv?.() ?? {},
       pfDir: this.#pfDir,
       dataDir: this.dataDir,
       laneCache: this.#laneCache,

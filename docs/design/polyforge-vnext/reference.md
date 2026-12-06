@@ -390,30 +390,14 @@ table; `POST /machines/{id}/rekey` (admin) overwrites the binding.
   `operator_id` or `public_key`. The registration gate is evaluated before
   the transaction and enforced by value inside it, only on the two
   registration acts.
-- An UNSIGNED heartbeat is the bounded transition for an already-registered
-  pre-signing daemon: accepted only from the row's operator, only on a row
-  that already has a bound key, only while BOTH the request's and the row's
-  stored `runtime_version` parse as `vX.Y.Z` and predate `v2.20.8`
-  (the gate: `dev`, empty or unparseable on either side fails
-  closed and writes nothing), and it touches only `last_heartbeat_at`,
-  `live_wi_ids`, `mode` and `runtime_version` (identity, role, launcher,
-  capability and key fields are ignored). A signed `v2.20.8+` beat ratchets
-  the row closed — an unsigned beat can never raise the stored version back
-  over the gate. The owner-accepted limit: the gate does not stop a leaked
-  operator API key from keeping a retired pre-`v2.20.8` machine online —
-  an unsigned beat never ratchets the row closed, so a row no signed beat
-  ever refreshed stays open to the key's holder; revoking the operator
-  key retires the machine, and only deleting the branch closes the
-  residual. **Deletion condition:** once the
-  owner confirms `GET /machines` shows no live unsigned machine — a live row
-  (`stale=false`) whose `runtime_version` predates this release, because this
-  release's daemon signs — the next release deletes this branch.
+- An UNSIGNED heartbeat is refused: from the row's operator it is
+  `AUTH-401` (whatever `runtime_version` it claims or the row stores) and
+  writes nothing; from anyone else it is the `AUTH-403` collision. The
+  pre-signing transition that let an operator's key alone refresh a
+  pre-`v2.20.8` row's liveness was deleted in polyforge#300.
 - Reachability: a daemon holding its operator's API key plus the machine key
-  reaches the route (during the transition, the operator's key alone
-  refreshes an already-registered row's liveness, and only while that
-  row's stored `runtime_version` still predates `v2.20.8` — the version
-  gate, which a signed `v2.20.8+` beat ratchets closed). A step agent
-  holds no aihub key and reaches neither.
+  reaches the route; the operator's key alone does not. A step agent
+  holds no aihub key, so it cannot reach the route.
 
 The live summary (polyforge#286 dev.31, `api.MachineLive`, `server/fleet.go`):
 a heartbeat may carry `live` `{as_of, slots {max, busy, pending, tasks_max,

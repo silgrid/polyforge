@@ -142,6 +142,11 @@ export interface Config {
    * hands its engine (its PATH carries mise's shims); unset, this process's own.
    */
   baseEnv?: (() => Readonly<Record<string, string | undefined>>) | null;
+  /**
+   * The owner's Pi variables (设置 › Harness › 环境变量, polyforge#326), read at each pi step's spawn and added under the
+   * names the station sets (proc/stepenv.ts ownerEnv); unset, none. A claude step reads its own ~/.claude/settings.json.
+   */
+  piEnv?: (() => Readonly<Record<string, string>>) | null;
   harnessRoot?: string;
   operatorAgentDir?: string;
   operatorAgentDirExplicit?: boolean;

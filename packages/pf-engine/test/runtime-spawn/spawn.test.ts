@@ -106,6 +106,21 @@ test('TestSpawnEnvSanitized: PF_*/POLYFORGE_*, renamed secrets and unlisted name
   assert.ok(!Object.values(env).includes('machine-key'));
 });
 
+test('设置 › Harness › 环境变量: a pi step carries the owner\'s Pi variables under every name polyforge sets (polyforge#326)', T, async (t) => {
+  const data = await tempDir(t);
+  const owner = { OWN_FLAG: 'on', HTTPS_PROXY: 'http://owner-proxy.example.test:3128', PI_CODING_AGENT_DIR: '/spoofed-agent',
+    PF_WI_ID: 'spoofed', POLYFORGE_X: 'x', 'BAD-NAME': 'x', '': 'x' };
+  const cmd = await pi({ dataDir: data, harnessRoot: data, piEnv: () => owner }).buildCmd({ workItemID: 'wi_own', capsuleDir: '/caps' }, 'pfst_x');
+  assert.equal(cmd.env.OWN_FLAG, 'on');
+  assert.equal(cmd.env.HTTPS_PROXY, 'http://owner-proxy.example.test:3128');
+  assert.equal(cmd.env.PI_CODING_AGENT_DIR, stepAgentDir({ harnessRoot: data }));
+  assert.equal(cmd.env.PF_WI_ID, 'wi_own');
+  assert.equal(cmd.env.PF_STEP_TOKEN, 'pfst_x');
+  for (const gone of ['POLYFORGE_X', 'BAD-NAME', '']) assert.equal(gone in cmd.env, false, gone);
+  // Without a source, none.
+  assert.equal('OWN_FLAG' in (await pi({}).buildCmd({ capsuleDir: '/caps' }, 'pfst_x')).env, false);
+});
+
 test('TestSpawnEnvRetiredVarsNeverInjected: no deleted identity/role vars; no socket without one configured', T, async () => {
   const cmd = await pi({}).buildCmd({ workItemID: 'wi_env', capsuleDir: '/caps' }, 'pfst_x');
   for (const gone of ['PF_INSTANCE_ID', 'PF_SESSION_ID', 'PF_GENERATION', 'PF_DAEMON_SOCKET', 'PF_AGENT_ROLE']) {

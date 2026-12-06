@@ -1,0 +1,26 @@
+/* The 「重建环境」 page (RebuildPanel.tsx). The client's tokens, so light and dark follow data-theme. */
+.rebuild-page { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 880px; margin: 0 auto; padding: 20px 24px 48px;
+  box-sizing: border-box; min-width: 0; }
+.rebuild-page p { margin: 0; }
+.rebuild-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.rebuild-head h1 { margin: 0; font-size: calc(18px * var(--pf-ui-scale, 1)); font-weight: 650; }
+.rebuild-head-tools { display: flex; gap: 6px; }
+.rebuild-card { display: grid; gap: 8px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.rebuild-card h2 { margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 650; }
+.rebuild-muted { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.rebuild-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.rebuild-items { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rebuild-item { display: grid; gap: 3px; min-width: 0; }
+.rebuild-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.rebuild-item-label { min-width: 0; overflow-wrap: anywhere; word-break: break-all; }
+.rebuild-state, .rebuild-result { padding: 1px 7px; border-radius: 9px; background: var(--sub); color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1)); white-space: nowrap; }
+.rebuild-state:is([data-state='missing'], [data-state='different']) { color: var(--amber); background: var(--amber-bg); }
+.rebuild-state[data-state='present'], .rebuild-result[data-state='done'] { color: var(--green); background: var(--green-bg); }
+.rebuild-result[data-state='failed'] { color: var(--red); background: var(--red-bg); }
+.rebuild-command, .rebuild-log pre { margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--sub); font-size: calc(12px * var(--pf-ui-scale, 1));
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
+.rebuild-log pre { max-height: 320px; overflow: auto; }
+.rebuild-log summary { cursor: pointer; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.rebuild-health { display: grid; gap: 4px; margin: 0; padding-left: 18px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+@media (max-width: 640px) { .rebuild-page { padding: 14px 12px 40px; } }

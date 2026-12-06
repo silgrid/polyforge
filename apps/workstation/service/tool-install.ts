@@ -261,16 +261,18 @@ export type LongOptions = {
   pidFile: string;
   pidFileError: string;
   onOutput: (stdout: string, output: string) => void;
+  /** The directory it runs in (`/` when not given). */
+  cwd?: string;
 };
 
 /**
- * Runs `file` in its own process group (cwd `/`, no stdin), its pid recorded in `pidFile`, until it exits; stopped on
+ * Runs `file` in its own process group (cwd `/` unless given, no stdin), its pid recorded in `pidFile`, until it exits; stopped on
  * `signal`, after `timeoutMs` and when its output exceeds `maxOutput`.
  */
-export async function runLong(file: string, args: string[], { env, signal, timeoutMs, maxOutput, pidFile, pidFileError, onOutput }:
-  LongOptions): Promise<Long> {
+export async function runLong(file: string, args: string[], { env, signal, timeoutMs, maxOutput, pidFile, pidFileError, onOutput,
+  cwd = '/' }: LongOptions): Promise<Long> {
   signal.throwIfAborted();
-  const child = spawn(file, args, { env, cwd: '/', stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  const child = spawn(file, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   const exited = new Promise<{ code: number | null; signal?: string | null; error?: string }>(resolve => {
     child.once('error', error => resolve({ code: null, error: messageOf(error) }));
     child.once('close', (code, end) => resolve({ code, signal: end }));

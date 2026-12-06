@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { presets } from '@polyforge/harness/access';
 import { claude } from './fixtures/claude-adapter.ts';
-import { confirmsRestrictedClaude } from './claude-restricted.ts';
+import { confirmsRestrictedClaude, restrictedGatewayCredentials } from './claude-restricted.ts';
 import { workspaceRequest, workspaceToolNames } from './claude-workspace-mcp.mjs';
 
 const native = process.env.PF_TEST_NATIVE_CLAUDE === '1';
@@ -49,6 +49,26 @@ test('Claude capability maps filesystem and unexpected failures to fixed message
   assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内隔离和只读隔离需要工作区外的运行目录和可执行文件。'));
   const requested = { get model(): never { throw new Error(`unlisted diagnostic ${privatePath}`); } };
   assert.deepEqual(await refusals(cwd, requested, stateDir), refused('无法核验 Claude 运行环境。'));
+});
+
+test('a restricted profile accepts the owner\'s own env entries beside the gateway and never carries them', { timeout: 10_000 }, () => {
+  const address = 'https://gateway.example.test';
+  const gateway = { ANTHROPIC_BASE_URL: address, ANTHROPIC_AUTH_TOKEN: token };
+  const settings = (env: Record<string, unknown>, extra: object = {}) =>
+    ({ polyforgeConnection: { name: 'Synthetic gateway', address }, env: { ...gateway, ...env }, ...extra });
+  assert.deepEqual(restrictedGatewayCredentials(settings({})), gateway);
+  // 设置 › Harness › 环境变量 (polyforge#326): other entries may sit beside the pair; the profile's own environment
+  // carries the pair alone.
+  assert.deepEqual(restrictedGatewayCredentials(settings({ HTTPS_PROXY: 'http://proxy.example.test:3128', CLAUDE_CODE_AUTO_MODE_SERVER: '0' })),
+    gateway);
+  // Still refused: a sign-in variable beside the pair, a value that is not a string, another top-level key, no pair.
+  for (const name of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_USE_BEDROCK',
+    'CLAUDE_CODE_HOST_CREDS_FILE', 'CLAUDE_CODE_MANAGED_SETTINGS_PATH', 'CLAUDE_CODE_REMOTE_SETTINGS_PATH']) {
+    assert.equal(restrictedGatewayCredentials(settings({ [name]: '1' })), undefined, name);
+  }
+  assert.equal(restrictedGatewayCredentials(settings({ OWN: 1 })), undefined);
+  assert.equal(restrictedGatewayCredentials(settings({}, { hooks: {} })), undefined);
+  assert.equal(restrictedGatewayCredentials({ polyforgeConnection: { name: 'x', address }, env: { HTTPS_PROXY: 'x' } }), undefined);
 });
 
 test('Claude restricted verifies the exact tools, connected server and default permission mode', () => {
@@ -303,7 +323,7 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
     else process.env.CLAUDE_CODE_OAUTH_TOKEN = oldOAuth;
   }
   await writeFile(settingsPath, JSON.stringify({ ...settings, hooks: {} }));
-  assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内隔离和只读隔离要求 Claude 的 settings.json 只含网关地址和 Token。'));
+  assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内隔离和只读隔离要求 Claude 的 settings.json 只含网关和不涉及认证的环境变量。'));
   await assert.rejects(claude.start({ id, cwd, stateDir, access: presets.workspace, onEvent() {}, onExit() {} }), /settings\.json/);
 });
 
