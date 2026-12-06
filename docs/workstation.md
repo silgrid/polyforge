@@ -591,8 +591,9 @@ next run never touches it.
   the engine choice; its supervision row passes on the container
   marker either way, and a missing tmux inside the container is not
   even a warn there (`pf supervise` is the supervision).
-- `docker save` in a host's terminal, where the host's container engine
-  is Kiri (设置 › 主机 › 开发环境 › 容器引擎), writes an archive without
+- `docker save` in a host's terminal, when the container engine the
+  host runs is Kiri (the engine a host turns on in its own settings and
+  the Mac app bundles), writes an archive without
   `index.json` (only `manifest.json` and `blobs/`). `docker load` reads it
   back without trouble, but a tool that only takes an OCI layout refuses
   it. Write the archive while building instead: `docker buildx build
