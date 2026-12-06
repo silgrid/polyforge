@@ -7,6 +7,7 @@
 //   release  ends every open stream; hangup: the connection is dropped before any answer
 //   redirect 302 to http://localhost:<port>/preview/<port>/target?x=1; away: 302 to https://example.com/elsewhere
 //   headers  201 Made Here with four Set-Cookie (pi_web_session and pi_web_session_8443 among them), Service-Worker-Allowed, Clear-Site-Data, x-kept
+//   framed   X-Frame-Options DENY and a CSP with frame-ancestors 'none' (?only: that directive alone), x-kept
 //   anything else: a small HTML page naming the request
 // Upgrades: …/refuse answers 400; any other is a WebSocket that first sends {host, origin} it saw, then echoes each
 // text frame back as `echo:<text>`.
@@ -52,6 +53,11 @@ const server = createServer(async (req, res) => {
   if (name === 'redirect') {
     res.writeHead(302, { location: `http://localhost:${port}/preview/${port}/target?x=1` });
     return res.end();
+  }
+  if (name === 'framed') {
+    const policy = url.searchParams.has('only') ? "frame-ancestors 'none'" : "default-src 'self'; frame-ancestors 'none'; img-src *";
+    res.writeHead(200, { 'content-type': 'text/html', 'x-frame-options': 'DENY', 'content-security-policy': policy, 'x-kept': 'yes' });
+    return res.end('<p>framed</p>');
   }
   if (name === 'away') {
     res.writeHead(302, { location: 'https://example.com/elsewhere' });

@@ -16,6 +16,11 @@
 //        image the installer pins, arm64 the Mac's, which the Mac app downloads (MACSPLIT, dev.31)
 //        a mac-app item may add "dmg":"/abs/<name>.dmg" (owner 2026-12-03): uploaded to mac/ beside the zip and named
 //        in the payload as dmg {file, size, sha256} (pf-channel references it like the zip: promote, prune, latest.dmg)
+//   {"kind":"aihub","arch":"amd64"|"arm64","file":"/abs/polyforge-aihub-<v>-<arch>.tar.zst","deploy":"/abs/polyforge-aihub-deploy-<v>.tar.gz",
+//    "payload":{"imageId":"sha256:…","manifestDigest":"sha256:…","aihub":{"sha256":…}}}
+//        a shared AIHub (polyforge#302): its image archive (aihub/<arch>, payload platform linux/<arch>) and its deploy
+//        package beside it, named in the payload as deploy {file, size, sha256}; aihub.sha256 is the image's aihub
+//        executable, the same bytes as the Bundle's built-in AIHub (the trust-chain gate compares them)
 //   {"kind":"bundle","arch":"arm64"|"amd64","components":[{"name","file","expanded"}],"payload"?:{"requires":{"base":1}}}
 //   {"kind":"bundle-envelope","arch","envelope":"/abs/manifest-<v>.json","components":"/abs/dir"}
 //        a Bundle envelope signed by package.mjs (M on: its payload carries requires.base and every component's tree),
@@ -50,9 +55,11 @@ import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const KEEP_VERSIONS = 5;
-export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base', installer: 'installer', mac: 'mac-app', android: 'android-apk' };
-const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', base: 'base/', installer: 'installer' };
-const RESERVED = new Set(['schema', 'kind', 'channel', 'version', 'published', 'file', 'size', 'sha256', 'components', 'platform', 'dmg']);
+export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base', 'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', installer: 'installer', mac: 'mac-app', android: 'android-apk' };
+const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', base: 'base/', aihub: 'aihub/', installer: 'installer' };
+const ARCH_KINDS = new Set(['base', 'aihub']);   // one series per arch: <kind>/<arch>, payload platform linux/<arch>
+const RESERVED = new Set(['schema', 'kind', 'channel', 'version', 'published', 'file', 'size', 'sha256', 'components', 'platform', 'dmg', 'deploy']);
+const imageDigest = /^sha256:[0-9a-f]{64}$/;
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
 const sitePattern = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}(\/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}){0,7}$/;
 const versionPattern = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
@@ -153,6 +160,7 @@ export function refsOf(channel, series, payload) {
   if (series.startsWith('bundle/')) for (const comp of payload.components) refs[`${c}/blobs/sha256/${comp.sha256}`] = [comp.sha256, comp.size];
   else refs[`${c}/${series}/${payload.file}`] = [payload.sha256, payload.size];
   if (series === 'mac' && payload.dmg) refs[`${c}/mac/${payload.dmg.file}`] = [payload.dmg.sha256, payload.dmg.size];
+  if (series.startsWith('aihub/')) refs[`${c}/${series}/${payload.deploy.file}`] = [payload.deploy.sha256, payload.deploy.size];
   if (series === 'installer') {
     if (payload.base) refs[`${c}/base/amd64/${payload.base.file}`] = [payload.base.sha256, payload.base.size];
     if (payload.caddy) refs[`${c}/deps/amd64/${payload.caddy.file}`] = [payload.caddy.sha256, payload.caddy.size];
@@ -294,12 +302,27 @@ async function build(args) {
       payloads[series] = payload;
       signed[series] = { bytes, raw };
     } else if (SERIES_OF_KIND[item.kind]) {
-      if (item.kind === 'base' ? !['amd64', 'arm64'].includes(item.arch) : item.arch !== undefined) fail(`${item.kind}: arch ${item.arch}`);
-      const series = item.kind === 'base' ? `base/${item.arch}` : SERIES_OF_KIND[item.kind];
+      const perArch = ARCH_KINDS.has(item.kind);
+      if (perArch ? !['amd64', 'arm64'].includes(item.arch) : item.arch !== undefined) fail(`${item.kind}: arch ${item.arch}`);
+      const series = perArch ? `${item.kind}/${item.arch}` : SERIES_OF_KIND[item.kind];
       if (payloads[series]) fail(`two ${series} items`);
       if (!namePattern.test(name ?? '') || name.startsWith('manifest')) fail(`invalid file name ${name}`);
+      if (item.kind === 'aihub' && name !== `polyforge-aihub-${version}-${item.arch}.tar.zst`) fail(`aihub: file name ${name} (want polyforge-aihub-${version}-${item.arch}.tar.zst)`);
+      if (item.kind !== 'aihub' && item.deploy !== undefined) fail(`${item.kind}: only an aihub item carries a deploy package`);
       const entry = addFile(`${c}/${series}/${name}`, item.file);
-      const platform = item.kind === 'base' ? { platform: `linux/${item.arch}` } : {};
+      const platform = perArch ? { platform: `linux/${item.arch}` } : {};
+      let deploy = {};
+      if (item.kind === 'aihub') {
+        const extra = item.payload ?? {};
+        if (!imageDigest.test(extra.imageId ?? '') || !imageDigest.test(extra.manifestDigest ?? '') || !/^[0-9a-f]{64}$/.test(extra.aihub?.sha256 ?? '')) {
+          fail(`${series}: payload needs imageId and manifestDigest (sha256:<64 hex>) and aihub.sha256 (64 hex)`);
+        }
+        if (typeof item.deploy !== 'string') fail(`${series}: no deploy package`);
+        const kitName = basename(item.deploy);
+        if (kitName !== `polyforge-aihub-deploy-${version}.tar.gz`) fail(`${series}: deploy package ${kitName} (want polyforge-aihub-deploy-${version}.tar.gz)`);
+        const kit = addFile(`${c}/${series}/${kitName}`, item.deploy);
+        deploy = { deploy: { file: kitName, size: kit.size, sha256: kit.sha256 } };
+      }
       let dmg = {};
       if (item.dmg !== undefined) {
         if (item.kind !== 'mac-app') fail(`${item.kind}: only a mac-app item carries a dmg`);
@@ -308,7 +331,7 @@ async function build(args) {
         const dmgEntry = addFile(`${c}/mac/${dmgName}`, item.dmg);
         dmg = { dmg: { file: dmgName, size: dmgEntry.size, sha256: dmgEntry.sha256 } };
       }
-      payloads[series] = { schema: 2, kind: item.kind, channel, version, published, ...platform, ...extras(item.payload), file: name, size: entry.size, sha256: entry.sha256, ...dmg };
+      payloads[series] = { schema: 2, kind: item.kind, channel, version, published, ...platform, ...extras(item.payload), file: name, size: entry.size, sha256: entry.sha256, ...dmg, ...deploy };
     } else if (item.kind === 'deps') {
       if (!namePattern.test(name ?? '')) fail(`invalid deps file name ${name}`);
       addFile(`${c}/deps/amd64/${name}`, item.file);

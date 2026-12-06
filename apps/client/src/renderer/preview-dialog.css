@@ -1,11 +1,78 @@
-/* 「预览」 (PreviewDialog.tsx): one row per port — the port, its command and folder, 打开 — in the theme's colors. */
-.preview-dialog .preview-hint { margin: 0 0 10px; overflow-wrap: anywhere; }
-.preview-dialog .preview-error { margin: 0; color: var(--red, inherit); }
+/* 「端口」 (PreviewDialog.tsx): one row per port — the port, its command, folder and who started it, then 新窗口 and
+   复制 — in the theme's colors; the desktop popover above the rail's button, the phone's dialog. */
+.preview-dialog .preview-error, .ports-popover .preview-error { margin: 0; color: var(--red, inherit); }
+.preview-empty { margin: 0; overflow-wrap: anywhere; }
 .preview-ports { display: grid; gap: 2px; max-height: 53dvh; margin: 0; padding: 0; overflow: auto; list-style: none; }
-.preview-ports a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
-.preview-ports a:hover, .preview-ports a:focus-visible { background: var(--nav-active); }
+.preview-ports li { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
+.preview-ports li:hover, .preview-ports li:focus-within { background: var(--nav-active); }
+.preview-port-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: default;
+}
 .preview-ports strong { flex: none; min-width: 3.4em; font-variant-numeric: tabular-nums; }
 .preview-port-detail { display: grid; flex: 1; min-width: 0; }
 .preview-port-detail > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-port-detail small { color: var(--muted); }
-.preview-open { flex: none; color: var(--blue); }
+.preview-port-action {
+  flex: none;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--blue);
+  background: none;
+  font: inherit;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  text-decoration: none;
+  cursor: default;
+}
+.preview-port-action:hover, .preview-port-action:focus-visible { background: var(--hover); }
+.preview-help { position: relative; }
+.preview-help summary { display: inline-grid; place-items: center; width: 22px; height: 22px; color: var(--muted); list-style: none; cursor: default; }
+.preview-help summary::-webkit-details-marker { display: none; }
+.preview-help p { margin: 4px 0 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.preview-dialog .preview-help { margin-bottom: 4px; }
+
+.ports-popover {
+  position: fixed;
+  inset: auto;
+  --ports-width: min(340px, calc(100vw - 16px));
+  left: clamp(8px, var(--ports-left, 8px), calc(100vw - 8px - var(--ports-width)));
+  width: var(--ports-width);
+  margin: 0;
+  padding: 0 4px 4px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius, 8px);
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--desktop-menu-shadow);
+}
+.ports-popover-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 6px 4px 4px 8px; }
+.ports-popover-head h2 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
+.ports-popover-head .preview-help[open] { flex-basis: 100%; order: 1; }
+.ports-popover .preview-ports { max-height: none; }
+.ports-popover .preview-empty, .ports-popover [role='status'] { padding: 4px 8px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.shell-preview-count {
+  min-width: 18px;
+  margin-inline-start: auto;
+  padding: 0 5px;
+  border-radius: 9px;
+  color: var(--muted);
+  background: var(--hover);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}

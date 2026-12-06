@@ -52,6 +52,50 @@ test('sessions that are gone are skipped and the selection falls back', () => {
   assert.equal(restored.selected, 0);
 });
 
+// 网页 tabs (端口, PORTS polyforge#308): literal tabs here, so this file runs against a pane-layout.ts without them too.
+const web = (port: number, path = '/', title = `端口 ${port}`) => ({ kind: 'web' as const, id: `web:${port}`, port, path, title });
+
+test('a 网页 tab is saved as web:<port><path>, comes back where it was, and is one per port', () => {
+  let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  layout = reducePanes(layout, { type: 'open', row: web(5173, '/about?x=1') });
+  layout = reducePanes(layout, { type: 'open', row: row('a') });
+  layout = reducePanes(layout, { type: 'open', row: web(5173) });
+  const [pane] = listPanes(layout.tree);
+  assert.deepEqual(pane.tabs.map(tab => tab.id), ['a', 'web:5173']);
+  assert.equal(pane.active, 'web:5173');
+  const saved = JSON.parse(JSON.stringify(savePaneLayout(layout)));
+  assert.deepEqual(saved.tree.tabs, ['a', 'web:5173/about?x=1']);
+  // A dev.31 page looks each saved tab up as a session id: this one names none (session ids are [A-Za-z0-9_-]), so it
+  // skips it (pane-layout.ts restorePaneLayout there) and keeps the rest.
+  assert.equal(/^[A-Za-z0-9_-]+$/.test(saved.tree.tabs[1]), false);
+  const restored = restorePaneLayout(saved, rows('a'))!;
+  assert.deepEqual(listPanes(restored.tree)[0].tabs, [row('a'), web(5173, '/about?x=1')]);
+  assert.equal(listPanes(restored.tree)[0].active, 'web:5173');
+  // A list read refreshes sessions only.
+  const refreshed = reducePanes(restored, { type: 'refresh', rows: new Map([['a', { ...row('a'), title: 'renamed' }]]) });
+  assert.deepEqual(listPanes(refreshed.tree)[0].tabs.map(tab => tab.title), ['renamed', '端口 5173']);
+});
+
+test('a 网页 tab follows its page: path and title change in place; another host\'s path is ignored', () => {
+  let layout = reducePanes(initialPaneLayout, { type: 'open', row: web(8080) });
+  layout = reducePanes(layout, { type: 'open', row: row('a') });
+  const moved = reducePanes(layout, { type: 'web-page', id: 'web:8080', path: '/docs/', title: 'Docs' } as never);
+  assert.deepEqual(listPanes(moved.tree)[0].tabs[0], web(8080, '/docs/', 'Docs'));
+  assert.equal(listPanes(moved.tree)[0].active, 'a', 'the active tab stays');
+  for (const path of ['//evil.test/', 'docs', '/a b', '/../5174/', '/%2e%2e/api/sessions']) {
+    assert.equal(reducePanes(moved, { type: 'web-page', id: 'web:8080', path, title: 'x' } as never), moved, path);
+  }
+});
+
+test('malformed 网页 entries are skipped like a gone session', () => {
+  const saved = { tree: { kind: 'pane', id: 0, tabs: ['web:0/', 'web:70000/', 'web:5173', 'web:5173//evil.test/', 'web:5173/a b', 'web:5173/../5174/',
+    'web:5173/%2e%2e/api/', 'web:3000/', 'web:3000/x'],
+    active: 'web:0' }, selected: 0, nextId: 1 };
+  const [pane] = listPanes(restorePaneLayout(saved, rows())!.tree);
+  assert.deepEqual(pane.tabs, [web(3000)]);
+  assert.equal(pane.active, 'web:3000');
+});
+
 test('malformed or oversized layouts are ignored', () => {
   const pane = (id: number) => ({ kind: 'pane', id, tabs: [] });
   const split = (id: number, first: object, second: object) => ({ kind: 'split', id, axis: 'rows', ratio: 50, even: true, first, second });

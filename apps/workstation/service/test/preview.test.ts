@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -152,6 +152,17 @@ test('the rules: a port nobody listens on, a privileged one, the host\'s own, an
   await symlink('socket:[920]', join(proc, '456', 'fd', '3'));
   await writeFile(join(proc, '456', 'cmdline'), ['python3', '-m', 'http.server', '5176', ''].join('\0'));
   await symlink('/srv/elsewhere/a/very/long/path/that/goes/on/and/on/to/reach/the/limit/of/sixty/characters', join(proc, '456', 'cwd'));
+  // Who started each (PORTS, polyforge#308): the session or terminal marker the station puts in its children's environment,
+  // or a step's work item; nothing else of the environment is kept.
+  await writeFile(join(proc, '123', 'environ'), ['HOME=/home/u', 'PF_STATION_SESSION=sess_1', 'SECRET=never', ''].join('\0'));
+  await writeFile(join(proc, '456', 'environ'), ['PF_STATION_SESSION=terminal', ''].join('\0'));
+  await writeFile(join(proc, 'net', 'tcp'), `${await readFile(join(proc, 'net', 'tcp'), 'utf8')}\n${line('00000000', 5179, 1000, 930)}\n${line('00000000', 5180, 1000, 931)}`);
+  await mkdir(join(proc, '789', 'fd'), { recursive: true });
+  await symlink('socket:[930]', join(proc, '789', 'fd', '3'));
+  await writeFile(join(proc, '789', 'environ'), ['PF_STEP_TOKEN=pfst_secret', 'PF_WI_ID=wi_abc', ''].join('\0'));
+  await mkdir(join(proc, '790', 'fd'), { recursive: true });
+  await symlink('socket:[931]', join(proc, '790', 'fd', '3'));
+  await writeFile(join(proc, '790', 'environ'), ['PF_STATION_SESSION=../not an id', ''].join('\0'));
 
   const preview = createPreview({ denied: [30141, 30142, 8420], workspace, home: join(root, 'home'), proc, uid: 1000 });
   assert.deepEqual(await preview.check(5173), { ok: true, addresses: ['127.0.0.1'] });
@@ -165,9 +176,11 @@ test('the rules: a port nobody listens on, a privileged one, the host\'s own, an
   assert.deepEqual(await preview.check(6000), { ok: false, status: 404, reason: 'closed' });
   assert.deepEqual(await preview.check(7000), { ok: false, status: 404, reason: 'closed' });
   assert.deepEqual(await preview.ports(), [
-    { port: 5173, process: 'node vite --base /preview/5173/', cwd: 'demo/app' },
-    { port: 5176, process: 'python3 -m http.server 5176', cwd: '…/of/sixty/characters' },
-    { port: 5177, process: null, cwd: null },
+    { port: 5173, process: 'node vite --base /preview/5173/', cwd: 'demo/app', owner: { kind: 'session', id: 'sess_1' } },
+    { port: 5176, process: 'python3 -m http.server 5176', cwd: '…/of/sixty/characters', owner: { kind: 'terminal' } },
+    { port: 5177, process: null, cwd: null, owner: null },
+    { port: 5179, process: null, cwd: null, owner: { kind: 'work-item', id: 'wi_abc' } },
+    { port: 5180, process: null, cwd: null, owner: null },
   ]);
 });
 
@@ -211,6 +224,9 @@ test('addresses: a malformed port is 400, /preview/<port> moves to its slash, a 
   assert.match(closed.text, new RegExp(`端口 ${idle} 上没有服务在监听`));
   assert.match(closed.text, new RegExp(`href="/preview/${dev}/"`));
   assert.match(closed.text, /--base \/preview\//);
+  assert.match(closed.text, /<meta name="pf-preview-error" content="404">/);
+  assert.match(closed.text, /服务跑在别的网络里/);
+  assert.doesNotMatch(closed.text, /http-equiv="refresh"/);
 });
 
 test('the deny table: privileged ports, the ingress, the station, the built-in AIHub, the container engine and the station process\'s own listeners', T, async t => {
@@ -294,6 +310,30 @@ test('answers pass through: status text, every Set-Cookie but the host\'s, a loc
   assert.equal((await get(`/preview/${dev}/away`)).headers.location, 'https://example.com/elsewhere');
 });
 
+test('framing (PORTS): only a same-origin iframe of the host page loses the dev server\'s X-Frame-Options and CSP frame-ancestors', T, async t => {
+  const { get, workspace } = await station(t);
+  const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
+  const framed = { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-origin' };
+  const inTab = await get(`/preview/${dev}/framed`, framed);
+  assert.equal(inTab.status, 200);
+  assert.equal(inTab.headers['x-frame-options'], undefined);
+  assert.equal(inTab.headers['content-security-policy'], "default-src 'self'; img-src *");
+  assert.equal(inTab.headers['x-kept'], 'yes');
+  // A policy with nothing but frame-ancestors goes whole.
+  assert.equal((await get(`/preview/${dev}/framed?only=1`, framed)).headers['content-security-policy'], undefined);
+  // A new tab, an address typed in (none), a native client (no Fetch Metadata) and an iframe the page did not open on the
+  // same origin keep the dev server's own protection.
+  for (const headers of [{ 'sec-fetch-dest': 'document', 'sec-fetch-site': 'same-origin' }, { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'none' },
+    {}] as Record<string, string>[]) {
+    const kept = await get(`/preview/${dev}/framed`, headers);
+    assert.equal(kept.status, 200, JSON.stringify(headers));
+    assert.equal(kept.headers['x-frame-options'], 'DENY', JSON.stringify(headers));
+    assert.equal(kept.headers['content-security-policy'], "default-src 'self'; frame-ancestors 'none'; img-src *", JSON.stringify(headers));
+  }
+  // Another site's frame never gets this far: the gate refuses it.
+  assert.equal((await get(`/preview/${dev}/framed`, { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'cross-site' })).status, 403);
+});
+
 test('a streamed answer arrives as it is written; a dev server that hangs up is a 502 page', T, async t => {
   const { port, cookie, get, workspace } = await station(t);
   const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
@@ -319,6 +359,13 @@ test('a streamed answer arrives as it is written; a dev server that hangs up is 
   const gone = await get(`/preview/${dev}/hangup`);
   assert.equal(gone.status, 502);
   assert.match(gone.text, new RegExp(`连不上端口 ${dev} 上的服务`));
+  // The host's page (PORTS): marked for the page's 网页 tab, retried every 5 s, a retry and a way back, the usual causes.
+  assert.match(gone.text, /<meta name="pf-preview-error" content="502">/);
+  assert.match(gone.text, /<meta http-equiv="refresh" content="5">/);
+  assert.match(gone.text, new RegExp(`<a[^>]* href="/preview/${dev}/hangup">重试</a>`));
+  assert.match(gone.text, /<a[^>]* href="\/app\/">返回主机<\/a>/);
+  assert.match(gone.text, /服务没有启动或已经退出/);
+  assert.match(gone.text, /prefers-color-scheme: dark/);
   // With a body on its way too (a 32 MB one: the next test but one).
   const posted = await send(port, 'POST', `/preview/${dev}/hangup`, { host, cookie, origin: primary, 'content-type': 'application/octet-stream' },
     Buffer.alloc(64 * 1024, 1));
@@ -443,7 +490,7 @@ test('GET /api/preview/ports lists the open ports with their process and folder,
   const listed = await get('/api/preview/ports');
   assert.equal(listed.status, 200, listed.text);
   const { ports } = JSON.parse(listed.text) as { ports: { port: number; process: string | null; cwd: string | null }[] };
-  assert.deepEqual(ports.find(row => row.port === dev), { port: dev, process: `node preview-upstream.mjs 127.0.0.1`, cwd: 'demo/app' });
+  assert.deepEqual(ports.find(row => row.port === dev), { port: dev, process: `node preview-upstream.mjs 127.0.0.1`, cwd: 'demo/app', owner: null });
   assert.equal(ports.some(row => row.port === port), false, 'the station\'s own port is not listed');
   assert.equal((await send(port, 'GET', '/api/preview/ports', { host })).status, 401);
   assert.equal((await get('/api/preview/ports?x=1')).status, 400);

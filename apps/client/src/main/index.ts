@@ -28,6 +28,7 @@ import { createStage } from './host-stage.ts';
 import { hostCa, HostPartitions } from './host-trust.ts';
 import type { HostNetwork, ProxyMode } from './host-trust.ts';
 import type { Stage } from './host-stage.ts';
+import { aihubSource } from './aihub-source.ts';
 import { installerSource, latestInstallerSource } from './installer-source.ts';
 import type { InstallerSource } from './installer-source.ts';
 import { finishUpdate, LOCAL_UPDATE_PENDING, LOCAL_UPDATE_PHASE, LOCAL_UPDATE_RESULT } from './local-update.ts';
@@ -46,7 +47,7 @@ import {
   windowOptions,
 } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
-import { allowsAppNavigation, allowsPermission, isPageBlob, isPreviewPage, isTailscaleLoginPage, workstationOrigin } from './workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, isPageBlob, isPreviewPage, isTailscaleLoginPage, previewExit, workstationOrigin } from './workstation-url.ts';
 
 if (process.platform === 'darwin') {
   // Chromium keeps the key that encrypts its on-disk stores (cookies and the like) in the macOS keychain, as
@@ -88,19 +89,34 @@ function lockImageWindow(window: Electron.BrowserWindow, url: string) {
 }
 
 /**
- * A host's preview (dev.31 PREVIEW: renderer preview-link.ts, PreviewDialog.tsx) in a window of its own: the host page's
- * session, so its login reaches /preview/<port>/, and no preload, so the dev server's page gets no bridge. It stays on
- * that host's /preview/ pages; a new window it asks for opens the same way, anything else is refused.
+ * A host's preview (dev.31 PREVIEW: renderer preview-link.ts, PreviewDialog.tsx; the Mac app's only way to show one, as
+ * its host page opens no 网页 tab, PORTS polyforge#308) in a window of its own: the host page's session, so its login
+ * reaches /preview/<port>/, and no preload, so the dev server's page gets no bridge. It stays on that host's /preview/
+ * pages; a new window it asks for opens the same way. Where else it may go is previewExit's (B3): the host's own page
+ * brings that host's app window to the front (`showHost`), a new window for another site opens in the system browser —
+ * at most one a second, so a script that opens them in a loop opens one — and anything else is refused.
  */
-function openPreview(origin: string, profile: Electron.Session, url: string) {
-  const window = new BrowserWindow({ width: 1200, height: 800, title: '预览', autoHideMenuBar: true,
+function openPreview(origin: string, profile: Electron.Session, url: string, showHost: () => void) {
+  const window = new BrowserWindow({ width: 1200, height: 800, title: '端口', autoHideMenuBar: true,
     webPreferences: { ...isolatedPreferences, session: profile } });
   const contents = window.webContents;
+  let handedOut = 0;
+  const leave = (next: string, how: 'navigate' | 'window') => {
+    const where = previewExit(origin, next, how);
+    if (where === 'host') showHost();
+    if (where === 'browser' && Date.now() - handedOut >= 1_000) {
+      handedOut = Date.now();
+      void shell.openExternal(next);
+    }
+    return where;
+  };
   contents.setWindowOpenHandler(({ url: next }) => {
-    if (isPreviewPage(origin, next)) openPreview(origin, profile, next);
+    if (leave(next, 'window') === 'preview') openPreview(origin, profile, next, showHost);
     return { action: 'deny' };
   });
-  contents.on('will-navigate', event => { if (!isPreviewPage(origin, event.url)) event.preventDefault(); });
+  contents.on('will-navigate', event => {
+    if (leave(event.url, 'navigate') !== 'preview') event.preventDefault();
+  });
   contents.on('will-redirect', event => { if (event.isMainFrame && !isPreviewPage(origin, event.url)) event.preventDefault(); });
   contents.on('will-attach-webview', event => event.preventDefault());
   void window.loadURL(url);
@@ -587,6 +603,13 @@ function createHostView(id: WorkstationId, origin: string): HostView {
     if (host.loading) host.loading(message);
     else hostFailed(host, message);
   };
+  /** This host's page at the front of the app window (a preview window's 「打开主机页面」): shown, else switched to. */
+  const showHost = () => {
+    if (currentId !== id) return void openHost(id, 'page');
+    const stage = mainStage();
+    stage.window.show();
+    stage.window.focus();
+  };
 
   contents.setWindowOpenHandler(({ url }) => {
     // An image of the page in a window of its own (imageWindow); the version popover links to the public release notes,
@@ -594,11 +617,14 @@ function createHostView(id: WorkstationId, origin: string): HostView {
     // 手机, the pairing page) to the Android app's download page, each address exactly; nothing else leaves the app.
     if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
     // A dev server's preview on this host (/preview/<port>/): the browser has no login there, so it opens in the app.
-    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url);
+    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);
     if (url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   contents.on('did-create-window', (window, { url }) => lockImageWindow(window, url));
+  // No subframe of a host page navigates: its window carries the app's bridges (preload), which a page in a same-origin
+  // frame could reach through `parent`. Hence no 网页 tab in the app (renderer web-tab-context.ts webTabsHere, PORTS
+  // polyforge#308): a preview opens in openPreview's window, without them.
   contents.on('will-frame-navigate', event => {
     if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();
   });
@@ -1245,7 +1271,7 @@ async function removeShown(host: HostView, id: unknown): Promise<WorkstationResu
 
 // The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost, and moves a saved HTTP host
 // to the HTTPS address the installer gave it (updateHost with its new origin and CA).
-const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa });
+const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch), aihubSource: arch => aihubSource(channelFetch, arch), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa });
 // The data migration panel (migration.ts): B's /api/migrations through each host's own partition and login, the saved hosts' keys, the kit and the local pump.
 registerMigration({ ipc: ipcMain, app, ready: remotesLoaded, quitting: () => quitting, sender: event => { const host = senderHost(event); return host && { id: host.id, shown: currentHost() === host }; }, net, partition: workstationSession, remote: id => remotes.get(id), readKey: id => remotes.readKey(id), signInRemote: (origin, name, key, reuse) => signInRemote(origin, name, key, reuse), tlsMessage: tlsFailureMessage, local: bundledLocal ? { running: () => local.running, signIn: profile => signInLocal(local, profile, () => !quitting) } : undefined, userData, home: app.getPath('home'), dialog, window: () => stage?.window });
 handlePage(CLIENT_WORKSTATIONS.list, false, host => {

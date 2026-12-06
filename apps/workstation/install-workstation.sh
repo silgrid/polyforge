@@ -8,8 +8,8 @@
 # each is checked against its sha256, loaded with `docker load` and run by image ID (a loaded image has no repo
 # digest). The host keeps everything in two host directories: --data-dir (the installer's configuration in
 # .pf-station/, the host's data in station/, the container's /var/lib/polyforge/station) and --workspace-dir (the
-# container's /workspace). The host runs as the user who runs the installer (UID:GID; under sudo, the user behind
-# it), whoever owns the workspace directory. A host that does not report healthy on a new image (stage 0 `status`,
+# container's /workspace). The host runs as root, and so does the installer (sudo is root as well), whoever owns the
+# workspace directory; its HOME is /root, station/home bound there. A host that does not report healthy on a new image (stage 0 `status`,
 # boot/CONTRACT.md I1.18.1) goes back to its previous image: an offline `bundle.mjs revert` in the new image when
 # its Bundle was switched, then the previous image again (exit 10). The package pins only the image (+ Caddy): the
 # image carries no Bundle (seedless stage 0, boot/CONTRACT.md 附录 B), so a new host's first start downloads the
@@ -41,9 +41,10 @@ usage() {
     '  --data-dir; an earlier HTTP install on a non-loopback address moves to HTTPS on the same host and port. A host' \
     '  that does not become healthy on a new image goes back to its previous one (exit 10).' \
     'Without --cpus or --memory the host keeps its container'"'"'s current limit, else gets 70 % of the server.' \
-    'The host runs as the user who runs the installer (under sudo, SUDO_UID:SUDO_GID); a missing --workspace-dir is made for that user.' \
+    'The host runs as root, so the installer runs as root (or under sudo); its HOME is /root, the data directory'"'"'s' \
+    '  station/home (README: 主机用户).' \
     '--aihub starts the built-in AIHub after the install; without it the AIHub stays started or stopped as it is.' \
-    '--aihub-owner names its administrator when it first starts (default: the host user'"'"'s user name;' \
+    '--aihub-owner names its administrator when it first starts (default: root;' \
     '  a rerun without it keeps the name an earlier run was given).'
 }
 
@@ -87,6 +88,9 @@ while (($#)); do
   esac
   shift 2
 done
+# The host runs as root only (README: 主机用户), and so does the installer: it writes root's station/ and
+# /etc/modules-load.d. Under sudo it is root all the same.
+((EUID == 0)) || die '主机只用 root 运行：请用 root 或 sudo 运行安装器。这次没有改动任何东西。'
 
 valid_path() {
   [[ $1 == /* && $1 != / && $1 != *[[:cntrl:]:]* && $1 != *//* && $1/ != */./* && $1/ != */../* ]]
@@ -448,37 +452,23 @@ flock -n 9 2>/dev/null || die 'another install holds the data directory lock'
 if [[ -e $station_dir || -L $station_dir ]]; then
   [[ -d $station_dir && ! -L $station_dir ]] || die "$station_dir must be a directory, not a symbolic link"
 fi
-# The host runs as the user who runs this installer (README: 主机用户): the
-# SSH install's root login, a user in the docker group, or under sudo the user
-# behind it (SUDO_UID:SUDO_GID). Who owns the workspace directory does not
-# matter; what the host writes there is the host user's. A missing workspace
-# directory is created now for the host user; an existing one keeps its owner.
-target=$(id -u):$(id -g)
-if [[ ${target%:*} == 0 && ${SUDO_UID:-} =~ ^(0|[1-9][0-9]{0,9})$ && ${SUDO_GID:-} =~ ^(0|[1-9][0-9]{0,9})$ ]]; then
-  target=$SUDO_UID:$SUDO_GID
-fi
+# The host runs as root (README: 主机用户). Who owns the workspace directory
+# does not matter; what the host writes there is root's. A missing workspace
+# directory is created now; an existing one keeps its owner.
+target=0:0
 if [[ ! -e $workspace_dir ]]; then
   mkdir -p -- "$workspace_dir" 2>/dev/null || die 'cannot create the workspace directory'
   chmod 0750 -- "$workspace_dir"
-  if [[ $target != "$(id -u):$(id -g)" ]]; then
-    chown -- "$target" "$workspace_dir" 2>/dev/null || die 'cannot give the new workspace directory to the host user'
-  fi
 fi
 # label UID:GID: root, or `uid U gid G`.
 label() { if [[ ${1%:*} == 0 ]]; then printf root; else printf 'uid %s gid %s' "${1%:*}" "${1#*:}"; fi; }
-user_label=$(label "$target")
 ws_owner=$(stat -c %u:%g -- "$workspace_dir") || die 'cannot read the owner of the workspace directory'
 # The built-in AIHub's administrator when it first starts (README: 内置 AIHub):
-# the host user's name on this server (uid<N> when it has none), and the
-# display name --aihub-owner gives instead. A rerun without --aihub-owner keeps
-# the name an earlier run was given (one other than that run's login): the
-# administrator keeps its own once made, and a changed override would make
-# Compose recreate the station and cut its sessions.
-owner_login=''
-if command -v getent >/dev/null && passwd_entry=$(getent passwd "${target%:*}" 2>/dev/null); then
-  owner_login=${passwd_entry%%:*}
-fi
-[[ $owner_login =~ [^[:space:]] && $owner_login != *[[:cntrl:]]* ]] || owner_login=uid${target%:*}
+# root, and the display name --aihub-owner gives instead. A rerun without
+# --aihub-owner keeps the name an earlier run was given (one other than that
+# run's login): the administrator keeps its own once made, and a changed
+# override would make Compose recreate the station and cut its sessions.
+owner_login=root
 owner_name=${aihub_owner:-$owner_login}
 previous_override=$data_dir/.pf-station/install.override.yaml
 if [[ ! ${seen[--aihub-owner]+yes} && ! -L $data_dir/.pf-station && -f $previous_override && ! -L $previous_override ]] &&
@@ -638,11 +628,12 @@ else
 fi
 [[ $REPLY =~ ^(sha256:[a-f0-9]{64})\ linux/amd64$ ]] || die 'workstation image must be Linux amd64'
 image_id=${BASH_REMATCH[1]}
-# Its entrypoint becomes PF_STATION_USER; an image without it would run the host as root (user 0:0 below). (Docker
-# 29 fails this template for an image without an entrypoint, which then reads as none.)
+# Its entrypoint gives root the passwd home HOME (/root) and starts the container engine's gate; an image without it
+# would run boot-station.sh straight away. (Docker 29 fails this template for an image without an entrypoint, which
+# then reads as none.)
 entrypoint=$("${docker_cli[@]}" image inspect --format '{{json .Config.Entrypoint}}' "$image_id" 2>/dev/null) || entrypoint=null
 [[ $entrypoint == '["/opt/polyforge/bootstrap/enter-station.sh"]' ]] ||
-  die 'the workstation image predates running as the installing user; use the image of this installer version'
+  die 'the workstation image has no enter-station.sh entrypoint; use the image of this installer version'
 caddy_id=''
 if [[ $scheme == https ]]; then
   obtain 'HTTPS front image (Caddy)' "$caddy_file" "$caddy_size" "$caddy_sha" deps/amd64 268435456 "$caddy_pinid" \
@@ -666,13 +657,17 @@ yaml_path() {
 # The bind address as Compose's short port syntax takes it: an IPv6 one in brackets.
 published_ip=$bind_ip
 [[ $bind_ip != *:* ]] || published_ip="[$bind_ip]"
-# write_override CADDY_IMAGE_ID: the override into the staging directory. The Caddy service runs the pinned image by
-# ID (compose.linux.yaml names no image Docker would have to pull).
+# write_override CADDY_IMAGE_ID [previous]: the override into the staging directory. The Caddy service runs the pinned
+# image by ID (compose.linux.yaml names no image Docker would have to pull). `previous` (roll_back) leaves HOME=/root
+# and the station/home:/root bind out: the previous image may be dev.31's, whose station takes a HOME outside the state
+# directory for an outdated image (station-preflight.ts) and locks its settings; with the image's own HOME (that same
+# directory, /var/lib/polyforge/station/home) it runs as dev.31's root host did. PF_STATION_USER=0:0 and IS_SANDBOX stay.
 write_override() {
+local home_binds=1
+[[ ${2-} != previous ]] || home_binds=0
 {
   printf '%s\n' 'services:' '  station:' '    platform: linux/amd64'
-  # The image runs as node (as on the Mac); started as root here, its entrypoint
-  # becomes PF_STATION_USER (below) before anything else runs.
+  # Started as root, as on the Mac; the image's entrypoint stays root (PF_STATION_USER below).
   printf '%s\n' '    user: "0:0"'
   # Swap is capped with memory: no swap beyond the limit, so a host past it
   # loses a process (README: 资源上限) instead of slowing down.
@@ -686,14 +681,21 @@ write_override() {
   printf '      PF_STATION_OWNER_LOGIN: %s\n' "$(yaml_path "$owner_login")"
   printf '      PF_STATION_OWNER_NAME: %s\n' "$(yaml_path "$owner_name")"
   if [[ -n $machine_name ]]; then printf '      PF_STATION_MACHINE_NAME: %s\n' "$(yaml_path "$machine_name")"; fi
-  # The image's entrypoint becomes this user. Claude Code refuses to bypass
+  # The host user, root (README: 主机用户). Claude Code refuses to bypass
   # permissions as root unless IS_SANDBOX is set; the host's Claude sessions do.
   printf '      PF_STATION_USER: "%s"\n' "$target"
-  if [[ $user_label == root ]]; then printf '      IS_SANDBOX: "1"\n'; fi
+  printf '      IS_SANDBOX: "1"\n'
+  # HOME is root's own /root, bound below to station/home: the same directory the image's HOME names
+  # (/var/lib/polyforge/station/home), so paths written either way keep working. Only home is bound there, not all of
+  # station/ (the AIHub's data, the container engine's, the host's components stay out of ~).
+  if ((home_binds)); then printf '      HOME: /root\n'; fi
   for name in "${proxy_names[@]}"; do printf '      %s: %s\n' "$name" "$(yaml_path "${!name}")"; done
   if [[ $scheme == http ]]; then printf '    ports:\n      - "%s:%s:30141"\n' "$published_ip" "$port"; fi
   printf '%s\n' '    volumes:'
-  for bind in "$station_dir:/var/lib/polyforge/station" "$workspace_dir:/workspace"; do
+  local -a override_binds=("$station_dir:/var/lib/polyforge/station")
+  if ((home_binds)); then override_binds+=("$station_dir/home:/root"); fi
+  override_binds+=("$workspace_dir:/workspace")
+  for bind in "${override_binds[@]}"; do
     printf '      - type: bind\n        source: %s\n        target: %s\n        bind:\n          create_host_path: false\n' \
       "$(yaml_path "${bind%:*}")" "${bind##*:}"
   done
@@ -744,10 +746,9 @@ as_root() {
   "${docker_cli[@]}" run --rm --pull=never --network none --user 0:0 --init -e TINI_KILL_PROCESS_GROUP=1 \
     "${options[@]}" "$image_id" "$@"
 }
-# hand_station: station/ to the host user with mode 0700. One that belongs to
-# someone else (an install by another user, or the copy of old volumes) is
-# handed over with its content, once: later runs
-# find it the host user's and leave its content alone. The container engine's
+# hand_station: station/ to root with mode 0700. One that belongs to someone
+# else (the copy of old volumes) is handed over with its content, once: later
+# runs find it root's and leave its content alone. The container engine's
 # data (containers/home and containers/lib: root's, image layers with their own
 # owners, kiri/engine-gate.mjs) is left as it is.
 hand_station() {
@@ -760,9 +761,9 @@ hand_station() {
   as_root --entrypoint sh -v "$station_dir:/target" -- \
     -c 'find "$2" \( -path "$2/containers/home" -o -path "$2/containers/lib" \) -prune -o -exec chown -h "$1" {} + && chmod 0700 "$2"' \
     hand "$target" /target \
-    >/dev/null 2>&1 || die "cannot hand $station_dir to $user_label"
+    >/dev/null 2>&1 || die "cannot hand $station_dir to root"
   if [[ $was != "$target" ]] && ((!empty)); then
-    printf 'Handed %s and its content to %s (it belonged to uid %s gid %s).\n' "$station_dir" "$user_label" "${was%:*}" "${was#*:}"
+    printf 'Handed %s and its content to root (it belonged to uid %s gid %s).\n' "$station_dir" "${was%:*}" "${was#*:}"
   fi
 }
 
@@ -955,6 +956,10 @@ if [[ ! -e $station_dir ]]; then
   mkdir -m 0700 -- "$station_dir" 2>/dev/null || die "cannot create $station_dir"
 fi
 hand_station
+# HOME (README: 主机用户): station/home, which the override binds to /root. Compose does not create a bind source.
+if [[ -L $station_dir/home ]] || ! { [[ -d $station_dir/home ]] || mkdir -m 0700 -- "$station_dir/home" 2>/dev/null; }; then
+  die "$station_dir/home must be a directory"
+fi
 
 # Retire installs made by the installer before v0.3.0: the project named after
 # this data directory, and any other pf-ws-* project whose container binds this
@@ -1166,7 +1171,7 @@ fi
 # kernel with kernel.modprobe empty does not load them on demand, so the installer, on the server, does. One loaded
 # or built into the kernel is not loaded again; one this kernel ships (modules.dep) but has not loaded is loaded with
 # modprobe; modules-load.d names the loaded ones that are not built in, so the next boot loads them (on systemd; other init systems may not read
-# it); one it lacks, or one modprobe cannot load (without root, or a kernel that refuses it), gets a line and the
+# it); one it lacks, or one modprobe cannot load (a kernel that refuses it), gets a line and the
 # install goes on without the engine's networking. Chinese, like the resource
 # messages: the SSH install shows these lines as they are.
 kiri_modules() {
@@ -1184,12 +1189,9 @@ kiri_modules() {
     if command -v modprobe >/dev/null && modprobe -- "$module" >/dev/null 2>&1; then done_now+=("$module"); else failed+=("$module"); fi
   done
   # modules-load.d names every loaded module of the two that is not built in. It is written when one was loaded now,
-  # or, as root, when one loaded before (by hand) is not named in it yet (owner ruling 12-06). Without root that file
-  # cannot be written: nothing is tried and nothing said (a server whose modules load on their own needs none).
+  # or when one loaded before (by hand) is not named in it yet (owner ruling 12-06).
   local -a unlisted=()
-  if (($(id -u) == 0)); then
-    for module in "${loaded[@]}"; do grep -qsx -- "$module" "$kmod_root$conf" || unlisted+=("$module"); done
-  fi
+  for module in "${loaded[@]}"; do grep -qsx -- "$module" "$kmod_root$conf" || unlisted+=("$module"); done
   if ((${#done_now[@]} + ${#unlisted[@]})); then
     if { [[ -d $kmod_root/etc/modules-load.d ]] || mkdir -m 0755 -- "$kmod_root/etc/modules-load.d" 2>/dev/null; } &&
        printf "# The Polyforge host's container engine (Kiri): its bridge networks and published ports.\n%s\n" \
@@ -1209,13 +1211,10 @@ kiri_modules() {
       fi
     fi
   fi
-  # Without root modprobe cannot load anything; as root it failed for another reason (kernel lockdown, a signature).
-  if ((${#failed[@]})) && (($(id -u) == 0)); then
+  # The installer is root: modprobe failed for another reason (kernel lockdown, a signature).
+  if ((${#failed[@]})); then
     printf '内核模块 %s 没能加载（以 root 运行 modprobe 也失败了，可能是内核锁定或模块签名不符，见 dmesg）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。\n' \
       "${failed[*]}"
-  elif ((${#failed[@]})); then
-    printf '内核模块 %s 没能加载（modprobe 要 root）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。用 root 运行 modprobe %s，并把这%s名字写进 %s。安装照常继续。\n' \
-      "${failed[*]}" "${failed[*]}" "$( ((${#failed[@]} == 1)) && printf 个 || printf 两个)" "$conf"
   fi
   if ((${#missing[@]})); then
     printf '这台服务器的内核没有模块 %s：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。\n' "${missing[*]}"
@@ -1228,7 +1227,7 @@ fi
 if ((${#proxy_dropped[@]})); then
   printf 'Dropping the proxy settings this shell does not set: %s (Compose recreates the station without them).\n' "${proxy_dropped[*]}"
 fi
-printf 'The host runs as %s, the user who runs this installer; the workspace directory belongs to %s.\n' "$user_label" "$(label "$ws_owner")"
+printf 'The host runs as root, its HOME /root (%s/home); the workspace directory belongs to %s.\n' "$station_dir" "$(label "$ws_owner")"
 # The health gate (boot/CONTRACT.md I1.18.1): healthy = stage 0 `status` says live, state running and the running
 # release ready. It waits up to 300 s, and up to 2000 s from the start while state is trial (a new Bundle on trial,
 # AIHub migration included) or installing (a new volume's first download, 附录 B2); hold (a crash loop) or a stopped
@@ -1313,7 +1312,7 @@ roll_back() {
     if [[ $revert_out =~ \"reason\":\"([a-z0-9-]{1,64})\" ]]; then revert_reason=${BASH_REMATCH[1]}; fi
     printf 'Bundle revert: %s%s\n' "$revert_status" "${revert_reason:+ $revert_reason}"
   fi
-  write_override "$rollback_caddy"
+  write_override "$rollback_caddy" previous
   mv -fT -- "$stage/install.override.yaml" "$config/install.override.yaml" || die 'cannot publish the installer configuration'
   WORKSTATION_IMAGE=$rollback_image
   if ! PF_STATION_PASSWORD="$key" compose "$config" up -d --no-build --pull never --wait --wait-timeout 180 \
