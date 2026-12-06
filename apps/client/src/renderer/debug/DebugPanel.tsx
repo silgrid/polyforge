@@ -1,10 +1,12 @@
-// The host page's 调试 panel (polyforge#286 dev.31; client README「调试面板」): a read-only view of this page's
-// connections to its host and of what the host holds — desktop as a layer under the top bar's 「调试」 icon, a phone as
-// 设置 › 主机 › 调试. Opening it only reads: once a second this page's own bookkeeping (shared/page-debug.ts, no
-// request), and while it is shown and the page visible one GET /api/workstation/debug every 2 s. It starts, keeps or
-// reconnects nothing, writes no client state, and shows states, counts and times only (titles from the page's own list).
-import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+// The host page's 调试 panel (polyforge#286 dev.31, #315; client README「调试面板」): a read-only view of this page's
+// connections to its host and of what the host holds — on a desktop the right side panel's fifth panel, one column,
+// 主机资源 on top (HostResources.tsx); on a phone 设置 › 主机 › 调试, without 主机资源. Opening it only reads: once a second
+// this page's own bookkeeping (shared/page-debug.ts, no request), and while it is shown and the page visible one
+// GET /api/workstation/debug every 2 s (and on a desktop GET /api/workstation/resources every 5 s). It starts, keeps or
+// reconnects nothing, writes no client state of its own, and shows states, counts and times only (titles from the page's
+// own list).
+import { Component, useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { DebugSessionRow } from '@polyforge/shared';
 import { connectionSnapshot } from '../../shared/connection-status.ts';
 import { readPageDebug, startVisibilityTracking } from '../../shared/page-debug.ts';
@@ -15,6 +17,8 @@ import { formatBytes, formatDuration } from '../format.ts';
 import { phoneShell } from '../mobile-shell.ts';
 import { usePoll } from '../poll.ts';
 import { Button } from '../ui/index.ts';
+import { HostResources } from './HostResources.tsx';
+import type { HostResourcesProps } from './HostResources.tsx';
 import {
   copyJson, debugIssues, debugPollMs, debugPollTimeoutMs, debugTickMs, debugVerdict, emptyServerReading, hostNow, loopbackHost,
   parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed, pollStarted, poolCount, roundTrips, routeLabel, sourceLabels, streamChannels,
@@ -24,8 +28,8 @@ import type { ConnectionView, DebugInput, PageEnv, ServerReading } from './debug
 import './debug-panel.css';
 
 export type DebugPanelProps = {
-  /** `overlay`: the desktop's layer (✕ and Escape close it); `page`: 设置 › 主机 › 调试 on a phone. */
-  variant: 'overlay' | 'page';
+  /** `side`: the desktop's right side panel; `page`: 设置 › 主机 › 调试 on a phone. */
+  variant: 'side' | 'page';
   /** Whether it shows (a settings page not shown reads nothing). */
   active: boolean;
   /** A session's sidebar title, from the page's own list; on the screen only, never in the copy. */
@@ -33,6 +37,8 @@ export type DebugPanelProps = {
   /** The versions the page has already read; nothing is requested for them. */
   versions: { client?: string; host?: string };
   onClose?: () => void;
+  /** The side panel's 主机资源 card (a desktop's only). */
+  resources?: Omit<HostResourcesProps, 'active'>;
 };
 
 const failedText = '调试面板无法显示，请关闭后重新打开。';
@@ -66,21 +72,18 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
 }
 
 export function DebugPanel(props: DebugPanelProps) {
-  const { variant, onClose } = props;
-  const root = useRef<HTMLElement>(null);
-  useEffect(() => { if (variant === 'overlay') root.current?.focus({ preventScroll: true }); }, [variant]);
-  // Escape closes it only from inside, and is then the panel's alone (App's own Escape sees it taken).
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || !onClose || event.defaultPrevented || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    onClose();
-  };
-  return <section ref={root} id="debug-panel" className="debug-panel" data-variant={variant} aria-label="调试" tabIndex={-1} onKeyDown={onKeyDown}>
+  // The side panel closes like the other four: ✕, its top bar icon, or Escape inside the side panel (App.tsx).
+  if (props.variant === 'side') {
+    return <aside id="debug-panel" className="shell-sidepanel debug-panel" data-variant="side" aria-label="调试">
+      <Boundary><Panel {...props} /></Boundary>
+    </aside>;
+  }
+  return <section id="debug-panel" className="debug-panel" data-variant="page" aria-label="调试">
     <Boundary><Panel {...props} /></Boundary>
   </section>;
 }
 
-function Panel({ variant, active, titleOf, versions, onClose }: DebugPanelProps) {
+function Panel({ variant, active, titleOf, versions, onClose, resources }: DebugPanelProps) {
   const env = useMemo(readEnv, []);
   const [visible, setVisible] = useState(shown);
   const [reading, setReading] = useState<{ page: PageDebug; connection: ConnectionView } | null>(null);
@@ -151,23 +154,26 @@ function Panel({ variant, active, titleOf, versions, onClose }: DebugPanelProps)
 
   return <>
     <header className="debug-head">
-      {variant === 'overlay' && <h2>调试</h2>}
+      {variant === 'side' && <h2>调试</h2>}
       <span className="debug-verdict" data-tone={verdict.tone} role="status">{verdict.text}</span>
       <span className="debug-head-tools">
         <Button size="small" disabled={!input} onClick={copy}>{copied ? '已复制' : '复制 JSON'}</Button>
-        {onClose && <Button kind="icon" size="small" aria-label="关闭调试" onClick={onClose}
-          icon={<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"
-            aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9" /></svg>} />}
+        {onClose && <button type="button" className="shell-button shell-icon-button" aria-label="关闭调试栏" title="关闭调试栏" onClick={onClose}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"
+            aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9" /></svg></button>}
       </span>
     </header>
-    {issues.length > 0 && <ul className="debug-issues" aria-label="问题">
-      {issues.map(issue => <li key={issue.id} data-tone={issue.tone} data-issue={issue.id}>{issue.text}</li>)}
-    </ul>}
-    {input && <div className="debug-sections">
-      <PageSection input={input} />
-      <StreamSection input={input} />
-      <HostSection input={input} name={name} />
-    </div>}
+    <div className="debug-body">
+      {resources && <HostResources active={active} {...resources} />}
+      {issues.length > 0 && <ul className="debug-issues" aria-label="问题">
+        {issues.map(issue => <li key={issue.id} data-tone={issue.tone} data-issue={issue.id}>{issue.text}</li>)}
+      </ul>}
+      {input && <div className="debug-sections">
+        <PageSection input={input} />
+        <StreamSection input={input} />
+        <HostSection input={input} name={name} />
+      </div>}
+    </div>
   </>;
 }
 
@@ -201,10 +207,11 @@ function PageSection({ input }: { input: DebugInput }) {
     <Row label="可见性" sub={page.visibility.trackingSince !== null ? joinParts([`隐藏过 ${page.visibility.hiddenCount} 次`,
       page.visibility.lastHiddenAt !== null && `上次隐藏于 ${ago(now - page.visibility.lastHiddenAt)}`]) : undefined}>
       {page.visibility.hidden ? '隐藏' : '可见'}</Row>
-    <Row label="连接状态" tone={connection.down ? 'warning' : undefined}
+    {/* Only when it has something to say: a connection that is fine is the header's 正常 (UI audit D-A1). */}
+    {(connection.down || connection.pending > 0) && <Row label="连接状态" tone={connection.down ? 'warning' : undefined}
       sub={connection.pending ? `${connection.pending} 条消息待发送` : undefined}>
-      {connection.down ? `断开 ${formatDuration(now - connection.since)}（${connection.sources.map(source => sourceLabels[source]).join('、')}）` : '正常'}
-    </Row>
+      {connection.down ? `断开 ${formatDuration(now - connection.since)}（${connection.sources.map(source => sourceLabels[source]).join('、')}）` : '已连接'}
+    </Row>}
     <Row label="进行中的请求" sub={inFlight.length ? <span className="debug-lines">{inFlight.slice(0, 6).map((request, index) =>
       <span key={index}>{`${request.method} ${routeLabel(request.route)} · 已等待 ${formatDuration(now - request.startedAt)}`}</span>)}</span> : undefined}>
       {inFlight.length ? `${inFlight.length} 个，最久 ${formatDuration(now - inFlight[0].startedAt)}` : '无'}

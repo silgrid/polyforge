@@ -292,6 +292,53 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 16%, transparent);
 }
 
+/* A sent message the host has not shown yet (polyforge#324, pending-send.ts): at the end of the conversation at once,
+   its state under it — 正在发送… in the actions' muted type, a refusal in red with 重试 / 改后重发 beside it. */
+.session-message:is([data-pending='sending'], [data-pending='waiting']) .session-message-body {
+  opacity: 0.72;
+}
+
+.session-pending-images {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 85%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-pending-images img {
+  display: block;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.session-message-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 8px;
+  max-width: 85%;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+  text-align: end;
+}
+
+.session-message-status[role='alert'] {
+  color: var(--red);
+}
+
+.session-message-status .session-link {
+  font-size: inherit;
+}
+
 /* pi-web's message actions (MessageView.tsx): 复制 · 从此处编辑 · 新会话 under a prompt, 复制 under a turn's answer, shown on
    hover or focus (owner 2026-12-03); a phone has no hover: a tap on the message shows them, a second tap or a tap
    elsewhere hides them (owner 2026-12-04, SessionMessage.tsx). The time always shows, at the row's end. */

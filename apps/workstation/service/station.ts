@@ -43,6 +43,7 @@ import { createMemoryRoute } from './memory.ts';
 import { createMigrations } from './migrations.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
+import { createHarnessEnv, maxHarnessEnvRequestBytes } from './harness-env.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
 import type { Access } from '@polyforge/harness/access';
 import { harnessUpdateBlock, needsAttestation, postedAccess } from './permissions.ts';
@@ -155,7 +156,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   routes.push(hostEnv.handle);
   // GET/POST /api/host/containers (开发环境 › 容器引擎, host-containers.ts): Kiri installed on demand, run by the Bundle
   // launcher through the image's engine gate. Host login cookie only (no step agent); a POST is admitted as a write.
-  const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue });
+  const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue, fixup: config.ociFixup });
   routes.push(containers.handle);
   // GET/POST /api/host/system-packages (开发环境 › 系统软件包, system-packages.ts): Ubuntu packages with apt-get into this
   // container, by a station that runs as root; their names on the state volume. Host login cookie only (no step agent);
@@ -179,6 +180,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const modelConnections = createModelConnections({ state, cwd: workspace, ready: harnesses.ready,
     modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const clientState = createClientState(state);
+  const harnessEnv = createHarnessEnv({ state });
   // Each managed Pi connection's name by its provider key; empty when the connections cannot be read.
   const piConnectionNames = (): ReadonlyMap<string, string> => {
     try {
@@ -659,6 +661,21 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const body = await readJson(req, maxModelProbeRequestBytes);
       verify();
       return json(res, 200, await modelConnections.probe(body, verify));
+    }
+    // 设置 › Harness › 环境变量 (harness-env.ts): names only, one value per explicit reveal. Like every settings route it
+    // needs the host login cookie, which step agents never hold, so a step agent can neither read nor change them.
+    if (path === '/api/settings/harness-env') {
+      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+      const verify = () => authorizeRequest(token);
+      if (method === 'GET') return json(res, 200, harnessEnv.read(verify));
+      if (method === 'POST') {
+        const body = await readJson(req, maxHarnessEnvRequestBytes);
+        verify();
+        // A paired phone (its app or its browser) never gets a value: its page only says to edit them on a computer.
+        if (body.action === 'reveal' && devices.sessionDevice(token)) throw new HttpError(403, '环境变量的值请在电脑上查看。');
+        return json(res, 200, harnessEnv.write(body, verify));
+      }
+      throw new HttpError(405, 'Method not allowed.');
     }
     if (path === '/api/settings/subagents') {
       if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
