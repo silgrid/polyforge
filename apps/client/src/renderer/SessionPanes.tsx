@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, ReactNode, RefObject } from 'react';
 import type { Session } from '../shared/contract.ts';
 import { menuClosing } from './details-menu.ts';
@@ -149,6 +149,14 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ic
 
 function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: number; origin: number; dispatch: Dispatch<PaneAction> }) {
   const drag = useRef<{ pointer: number; offset: number }>(undefined);
+  // The workspace a drag marks (session-panes.css): unmarked when the drag ends, or when the divider goes mid-drag (the
+  // window narrowed to one pane), whose lost capture this element no longer hears.
+  const marked = useRef<HTMLElement | null>(null);
+  const unmark = () => {
+    marked.current?.removeAttribute('data-resizing');
+    marked.current = null;
+  };
+  useEffect(() => unmark, []);
   const columns = node.axis === 'columns';
   const resize = (ratio: number) => dispatch({ type: 'resize', split: node.id, ratio });
   return <div className="pane-divider" data-axis={node.axis} role="separator" aria-label="调整窗格大小"
@@ -163,7 +171,8 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
       event.currentTarget.setPointerCapture(event.pointerId);
       // The whole workspace takes the drag's cursor (session-panes.css): marked here, not found by :has(), whose check would
       // re-style every element of the panes at each change of a streaming reply.
-      event.currentTarget.closest<HTMLElement>('.pane-workspace')?.setAttribute('data-resizing', node.axis);
+      marked.current = event.currentTarget.closest<HTMLElement>('.pane-workspace');
+      marked.current?.setAttribute('data-resizing', node.axis);
       event.preventDefault();
     }} onPointerMove={event => {
       const active = drag.current;
@@ -171,9 +180,9 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
       const frame = event.currentTarget.closest('.pane-canvas')!.getBoundingClientRect();
       const point = columns ? event.clientX - frame.left : event.clientY - frame.top;
       resize(100 * (point - origin - active.offset) / length);
-    }} onLostPointerCapture={event => {
+    }} onLostPointerCapture={() => {
       drag.current = undefined;
-      event.currentTarget.closest('.pane-workspace')?.removeAttribute('data-resizing');
+      unmark();
     }}
     onKeyDown={event => {
       const [less, more] = columns ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
