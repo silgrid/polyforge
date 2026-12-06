@@ -817,8 +817,11 @@ export function createFixture({ tls, assets } = {}) {
   // that the HTTP/1.1 hint reads); none by default, as a host before it.
   let loginStreams;
   let previewPorts; // 端口's list (GET /api/preview/ports, workstation/service/preview.ts): `previewPorts`, none by default
-  // Ports whose dev server does not answer: the host's 502 page with its pf-preview-error marker (`previewDown`, PORTS).
+  // Ports whose dev server does not answer: the host's 502 page with its pf-preview-error marker (`previewDown`, PORTS);
+  // ports the host refuses (`previewDenied`: another user's, the host's own): its 403 page. A port in neither and not in
+  // previewPorts is the host's 404 page, as nothing listens there.
   let previewDown;
+  let previewDenied;
   // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
   let historyImages;
@@ -910,6 +913,7 @@ export function createFixture({ tls, assets } = {}) {
     resourcesUsage = 0;
     previewPorts = options.previewPorts ?? [];
     previewDown = new Set(options.previewDown ?? []);
+    previewDenied = new Set(options.previewDenied ?? []);
   }
   reset();
 
@@ -1237,10 +1241,14 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname === '/api/preview/ports' && method === 'GET') return json(response, { ports: previewPorts });
       const preview = /^\/preview\/([1-9][0-9]*)\//.exec(pathname);
       if (preview && method === 'GET') {
-        if (previewDown.has(Number(preview[1]))) {
-          response.writeHead(502, { 'content-type': 'text/html; charset=utf-8' });
-          return response.end(`<!doctype html><meta name="pf-preview-error" content="502"><title>x</title><h1>连不上端口 ${preview[1]} 上的服务</h1>`);
-        }
+        const port = Number(preview[1]);
+        const hostPage = (status, title, line) => {
+          response.writeHead(status, { 'content-type': 'text/html; charset=utf-8' });
+          return response.end(`<!doctype html><meta name="pf-preview-error" content="${status}"><title>x</title><h1>${title}</h1><p>${line}</p>`);
+        };
+        if (previewDenied.has(port)) return hostPage(403, `端口 ${port} 不能预览`, '它由另一个用户的进程监听；预览只转发与主机服务同一用户的进程。');
+        if (!previewPorts.some(row => row.port === port)) return hostPage(404, `端口 ${port} 上没有服务在监听`, '把 base 设好再刷新本页。');
+        if (previewDown.has(port)) return hostPage(502, `连不上端口 ${port} 上的服务`, '服务可能刚退出或正在重启。');
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return response.end(`<!doctype html><title>dev server ${preview[1]}</title><h1>fixture preview ${pathname}</h1>`);
       }

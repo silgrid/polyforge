@@ -1535,9 +1535,9 @@ VMS_RC=$?
 ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失败，两处一次列出' bash -c '[[ $1 != 0 && $2 == *"检查更新…"* && $2 == *autoUpdater* ]]' _ "$VMS_RC" "$VMS_OUT"
 # dev.31 PREVIEW: a host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
 # here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/;
-# PORTS (polyforge#308 B3): a link out of the host to the system browser, the host's own page to its window (showHost),
-# and a host page's subframe (its 网页 tab) kept to its preview pages. verify-mac lets that one window be a BrowserWindow,
-# locked so, and no other.
+# PORTS (polyforge#308 B3): where else it may go is previewExit's — the host's own page to its window (showHost), a new
+# window for another site to the system browser at most once a second. verify-mac lets that one window be a
+# BrowserWindow, locked so, and no other; and no subframe of a host page navigates (its window holds the app's bridges).
 VMP=$T/vmp
 cp -a "$VMS" "$VMP"
 # VMS's build with the marker the case above took out back in and the one it added gone: it passes as it is.
@@ -1565,6 +1565,11 @@ function isExternalWebPage(origin, address) {
   if (!url || url.username || url.password || url.protocol !== "https:" && url.protocol !== "http:") return false;
   return url.origin !== origin;
 }
+function previewExit(origin, address, how) {
+  if (isPreviewPage(origin, address)) return "preview";
+  if (allowsAppNavigation(origin, address)) return "host";
+  return how === "window" && isExternalWebPage(origin, address) ? "browser" : "refuse";
+}
 function openPreview(origin, profile, url, showHost) {
   const window = new electron.BrowserWindow({
     width: 1200,
@@ -1574,19 +1579,22 @@ function openPreview(origin, profile, url, showHost) {
     webPreferences: { ...isolatedPreferences, session: profile }
   });
   const contents = window.webContents;
-  const leave = (next) => {
-    if (isExternalWebPage(origin, next)) void electron.shell.openExternal(next);
-    else if (allowsAppNavigation(origin, next)) showHost();
+  let handedOut = 0;
+  const leave = (next, how) => {
+    const where = previewExit(origin, next, how);
+    if (where === "host") showHost();
+    if (where === "browser" && Date.now() - handedOut >= 1e3) {
+      handedOut = Date.now();
+      void electron.shell.openExternal(next);
+    }
+    return where;
   };
   contents.setWindowOpenHandler(({ url: next }) => {
-    if (isPreviewPage(origin, next)) openPreview(origin, profile, next, showHost);
-    else leave(next);
+    if (leave(next, "window") === "preview") openPreview(origin, profile, next, showHost);
     return { action: "deny" };
   });
   contents.on("will-navigate", (event) => {
-    if (isPreviewPage(origin, event.url)) return;
-    event.preventDefault();
-    leave(event.url);
+    if (leave(event.url, "navigate") !== "preview") event.preventDefault();
   });
   contents.on("will-redirect", (event) => {
     if (event.isMainFrame && !isPreviewPage(origin, event.url)) event.preventDefault();
@@ -1595,15 +1603,6 @@ function openPreview(origin, profile, url, showHost) {
   void window.loadURL(url);
 }
     if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);
-  contents.on("will-frame-navigate", (event) => {
-    if (event.isMainFrame) {
-      if (!allowsAppNavigation(origin, event.url)) event.preventDefault();
-      return;
-    }
-    if (isPreviewPage(origin, event.url)) return;
-    event.preventDefault();
-    if (event.frame?.parent === contents.mainFrame && isExternalWebPage(origin, event.url)) void electron.shell.openExternal(event.url);
-  });
 JS
 ok 'verify-mac.py --static：预览窗口（openPreview：主机页的会话、无 preload、只留在同源 /preview/）是唯一另一个 BrowserWindow → 0' \
   python3 -I "$LIB/smoke/verify-mac.py" --static "$VMP/out" "$VMS/package.json"
@@ -1612,10 +1611,11 @@ vmp_variant() {   # vmp_variant NAME SED: a copy of VMP's build with one edit; v
   python3 -I "$LIB/smoke/verify-mac.py" --static "$T/vmp-$1/out" "$VMS/package.json"
 }
 no 'verify-mac.py --static：预览窗口带 preload → 失败' vmp_variant preload 's|webPreferences: { ...isolatedPreferences, session: profile }|webPreferences: { ...isolatedPreferences, session: profile, preload: "/x.js" }|'
-no 'verify-mac.py --static：预览窗口的导航不再限于同源 /preview/ → 失败' vmp_variant navigate '/"will-navigate"/,/});/ s|    event.preventDefault();|    void event;|'
-no 'verify-mac.py --static：预览窗口把任何外链交给系统浏览器 → 失败' vmp_variant leave 's|    if (isExternalWebPage(origin, next)) void electron.shell.openExternal(next);|    void electron.shell.openExternal(next);|'
+no 'verify-mac.py --static：预览窗口的导航不再限于同源 /preview/ → 失败' vmp_variant navigate 's|    if (leave(event.url, "navigate") !== "preview") event.preventDefault();|    leave(event.url, "navigate");|'
+no 'verify-mac.py --static：页面自己跳到别的网站也交给系统浏览器 → 失败' vmp_variant navigate-out 's|  return how === "window" \&\& isExternalWebPage(origin, address)|  return isExternalWebPage(origin, address)|'
+no 'verify-mac.py --static：交给系统浏览器不再限速 → 失败' vmp_variant unthrottled 's| \&\& Date.now() - handedOut >= 1e3||'
 no 'verify-mac.py --static：isExternalWebPage 放行带账号密码的地址 → 失败' vmp_variant credentials 's/url.username || url.password || url.protocol/url.protocol/'
-no 'verify-mac.py --static：主机页的子框架可以跳到任意地址 → 失败' vmp_variant subframe '/"will-frame-navigate"/,/});/ s|    if (isPreviewPage(origin, event.url)) return;|    return;|'
+no 'verify-mac.py --static：主机页的子框架可以导航（开发页挨着应用桥）→ 失败' vmp_variant subframe 's#if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();#if (event.isMainFrame \&\& !allowsAppNavigation(origin, event.url)) event.preventDefault();#'
 no 'verify-mac.py --static：预览窗口放行任意新窗口 → 失败' vmp_variant open 's|    return { action: "deny" };|    return { action: "allow" };|'
 no 'verify-mac.py --static：isPreviewPage 不再要求同源 → 失败' vmp_variant origin 's/url.origin !== origin || //'
 no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);|    openPreview(origin, contents.session, url, showHost);|'

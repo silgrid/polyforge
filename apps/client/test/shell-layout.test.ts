@@ -82,13 +82,14 @@ test('a 网页 tab follows its page: path and title change in place; another hos
   const moved = reducePanes(layout, { type: 'web-page', id: 'web:8080', path: '/docs/', title: 'Docs' } as never);
   assert.deepEqual(listPanes(moved.tree)[0].tabs[0], web(8080, '/docs/', 'Docs'));
   assert.equal(listPanes(moved.tree)[0].active, 'a', 'the active tab stays');
-  for (const path of ['//evil.test/', 'docs', '/a b']) {
+  for (const path of ['//evil.test/', 'docs', '/a b', '/../5174/', '/%2e%2e/api/sessions']) {
     assert.equal(reducePanes(moved, { type: 'web-page', id: 'web:8080', path, title: 'x' } as never), moved, path);
   }
 });
 
 test('malformed 网页 entries are skipped like a gone session', () => {
-  const saved = { tree: { kind: 'pane', id: 0, tabs: ['web:0/', 'web:70000/', 'web:5173', 'web:5173//evil.test/', 'web:5173/a b', 'web:3000/', 'web:3000/x'],
+  const saved = { tree: { kind: 'pane', id: 0, tabs: ['web:0/', 'web:70000/', 'web:5173', 'web:5173//evil.test/', 'web:5173/a b', 'web:5173/../5174/',
+    'web:5173/%2e%2e/api/', 'web:3000/', 'web:3000/x'],
     active: 'web:0' }, selected: 0, nextId: 1 };
   const [pane] = listPanes(restorePaneLayout(saved, rows())!.tree);
   assert.deepEqual(pane.tabs, [web(3000)]);

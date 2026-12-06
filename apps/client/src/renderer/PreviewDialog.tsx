@@ -99,9 +99,12 @@ export function PreviewDialog({ onClose, sessionTitle }: { onClose: () => void; 
   </Dialog>;
 }
 
-/** The desktop rail's 「端口 N」 and its popover above it. */
+/**
+ * The desktop rail's 「端口 N」 and its popover above it. `onOpen` opens a row in a 网页 tab; without it (the Mac app,
+ * whose bridges a dev page must not reach) a row opens a page of its own, the app's preview window.
+ */
 export function PortsPopover({ disabled, sessionTitle, onOpen, icon }: {
-  disabled: boolean; sessionTitle: (id: string) => string | undefined; onOpen: (port: number) => void; icon: ReactNode;
+  disabled: boolean; sessionTitle: (id: string) => string | undefined; onOpen?: (port: number) => void; icon: ReactNode;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -142,10 +145,10 @@ export function PortsPopover({ disabled, sessionTitle, onOpen, icon }: {
     };
   }, [open]);
 
-  const choose = (port: number) => {
+  const choose = onOpen && ((port: number) => {
     popup.current?.hidePopover();
     onOpen(port);
-  };
+  });
 
   return <>
     <button ref={trigger} type="button" className="shell-button shell-preview-nav" disabled={disabled} popoverTarget={id}

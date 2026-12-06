@@ -46,7 +46,7 @@ import {
   windowOptions,
 } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
-import { allowsAppNavigation, allowsPermission, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, workstationOrigin } from './workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, isPageBlob, isPreviewPage, isTailscaleLoginPage, previewExit, workstationOrigin } from './workstation-url.ts';
 
 if (process.platform === 'darwin') {
   // Chromium keeps the key that encrypts its on-disk stores (cookies and the like) in the macOS keychain, as
@@ -88,29 +88,33 @@ function lockImageWindow(window: Electron.BrowserWindow, url: string) {
 }
 
 /**
- * A host's preview (dev.31 PREVIEW: renderer preview-link.ts, PreviewDialog.tsx, WebTab.tsx's 在新窗口打开) in a window
- * of its own: the host page's session, so its login reaches /preview/<port>/, and no preload, so the dev server's page
- * gets no bridge. It stays on that host's /preview/ pages; a new window it asks for opens the same way. A link out of
- * the host goes to the system browser, the host's own page (the 401 page's 「打开主机页面」) brings that host's app
- * window to the front (`showHost`, where its login is renewed) (PORTS polyforge#308 B3); anything else is refused.
+ * A host's preview (dev.31 PREVIEW: renderer preview-link.ts, PreviewDialog.tsx; the Mac app's only way to show one, as
+ * its host page opens no 网页 tab, PORTS polyforge#308) in a window of its own: the host page's session, so its login
+ * reaches /preview/<port>/, and no preload, so the dev server's page gets no bridge. It stays on that host's /preview/
+ * pages; a new window it asks for opens the same way. Where else it may go is previewExit's (B3): the host's own page
+ * brings that host's app window to the front (`showHost`), a new window for another site opens in the system browser —
+ * at most one a second, so a script that opens them in a loop opens one — and anything else is refused.
  */
 function openPreview(origin: string, profile: Electron.Session, url: string, showHost: () => void) {
   const window = new BrowserWindow({ width: 1200, height: 800, title: '端口', autoHideMenuBar: true,
     webPreferences: { ...isolatedPreferences, session: profile } });
   const contents = window.webContents;
-  const leave = (next: string) => {
-    if (isExternalWebPage(origin, next)) void shell.openExternal(next);
-    else if (allowsAppNavigation(origin, next)) showHost();
+  let handedOut = 0;
+  const leave = (next: string, how: 'navigate' | 'window') => {
+    const where = previewExit(origin, next, how);
+    if (where === 'host') showHost();
+    if (where === 'browser' && Date.now() - handedOut >= 1_000) {
+      handedOut = Date.now();
+      void shell.openExternal(next);
+    }
+    return where;
   };
   contents.setWindowOpenHandler(({ url: next }) => {
-    if (isPreviewPage(origin, next)) openPreview(origin, profile, next, showHost);
-    else leave(next);
+    if (leave(next, 'window') === 'preview') openPreview(origin, profile, next, showHost);
     return { action: 'deny' };
   });
   contents.on('will-navigate', event => {
-    if (isPreviewPage(origin, event.url)) return;
-    event.preventDefault();
-    leave(event.url);
+    if (leave(event.url, 'navigate') !== 'preview') event.preventDefault();
   });
   contents.on('will-redirect', event => { if (event.isMainFrame && !isPreviewPage(origin, event.url)) event.preventDefault(); });
   contents.on('will-attach-webview', event => event.preventDefault());
@@ -617,20 +621,14 @@ function createHostView(id: WorkstationId, origin: string): HostView {
     return { action: 'deny' };
   });
   contents.on('did-create-window', (window, { url }) => lockImageWindow(window, url));
+  // No subframe of a host page navigates: its window carries the app's bridges (preload), which a page in a same-origin
+  // frame could reach through `parent`. Hence no 网页 tab in the app (renderer web-tab-context.ts webTabsHere, PORTS
+  // polyforge#308): a preview opens in openPreview's window, without them.
   contents.on('will-frame-navigate', event => {
-    if (event.isMainFrame) {
-      if (!allowsAppNavigation(origin, event.url)) event.preventDefault();
-      return;
-    }
-    // A 网页 tab (renderer WebTab.tsx, PORTS polyforge#308): its iframe moves among this host's /preview/<port>/ pages.
-    // No other subframe navigates; a link out of the tab's own frame (a child of the page) opens in the system browser.
-    if (isPreviewPage(origin, event.url)) return;
-    event.preventDefault();
-    if (event.frame?.parent === contents.mainFrame && isExternalWebPage(origin, event.url)) void shell.openExternal(event.url);
+    if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();
   });
   contents.on('will-redirect', event => {
     if (event.isMainFrame && allowsAppNavigation(origin, event.url)) return;
-    if (!event.isMainFrame && isPreviewPage(origin, event.url)) return;
     event.preventDefault();
     if (event.isMainFrame && host.loading) fail('主机将页面重定向到了不允许的地址。');
   });

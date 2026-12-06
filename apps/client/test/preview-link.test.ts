@@ -85,7 +85,13 @@ test('a preview address as a 网页 tab opens it: its port and the path under /p
   assert.deepEqual(previewTarget('/preview/5173/'), { port: 5173, path: '/' });
   assert.deepEqual(previewTarget('/preview/8080/about?x=1#top'), { port: 8080, path: '/about?x=1#top' });
   assert.deepEqual(previewTarget('http://localhost:5173/preview/5173/a'), { port: 5173, path: '/a' });
-  for (const none of ['/preview/0/', '/preview/5173', '/files/a', 'https://example.com/preview/5173/', '/preview/70000/']) {
+  // Dot segments resolve first: a path that stays under the port keeps it, one that leaves it (to another port, the API)
+  // names none (review of PORTS: the tab followed /preview/5173/../5174/ to port 5174).
+  assert.deepEqual(previewTarget('/preview/5173/a/../b?x=1'), { port: 5173, path: '/b?x=1' });
+  assert.deepEqual(previewTarget('/preview/5173/a/%2e%2e/c'), { port: 5173, path: '/c' });
+  for (const none of ['/preview/0/', '/preview/5173', '/files/a', 'https://example.com/preview/5173/', '/preview/70000/',
+    '/preview/5173/../5174/', '/preview/5173/%2e%2e/5174/', '/preview/5173/%2E%2E/5174/', '/preview/5173/../../api/sessions',
+    'http://localhost:5173/preview/5173/../5174/']) {
     assert.equal(previewTarget(none), undefined, none);
   }
 });

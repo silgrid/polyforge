@@ -16,10 +16,18 @@ export const isWebTab = (tab: Tab | undefined): tab is WebTab => (tab as WebTab 
 export const webTabId = (port: number) => `web:${port}`;
 const maxWebPath = 2_048;
 const validPort = (port: number) => Number.isInteger(port) && port >= 1 && port <= 65_535;
-/** A path under /preview/<port>: from its slash, no whitespace, not another host's `//`. */
-export const validWebPath = (path: string) => path.startsWith('/') && !path.startsWith('//') && path.length <= maxWebPath && !/\s/.test(path);
+/**
+ * A path under /preview/<port> as a URL keeps it: from its slash, no whitespace, not another host's `//`, and already in
+ * its resolved form, so no `..` (`%2e%2e` included) leaves the port for another one or the host's API (previewTarget
+ * resolves a typed or linked one first).
+ */
+export function validWebPath(port: number, path: string): boolean {
+  if (!path.startsWith('/') || path.startsWith('//') || path.length > maxWebPath || /\s/.test(path)) return false;
+  const url = URL.parse(`/preview/${port}${path}`, 'http://host');
+  return !!url && `${url.pathname}${url.search}${url.hash}` === `/preview/${port}${path}` && !/%(?:2f|5c)/i.test(url.pathname);
+}
 export function webTab(port: number, path = '/', title = `端口 ${port}`): WebTab {
-  return { kind: 'web', id: webTabId(port), port, path: validWebPath(path) ? path : '/', title };
+  return { kind: 'web', id: webTabId(port), port, path: validWebPath(port, path) ? path : '/', title };
 }
 export type Pane = { kind: 'pane'; id: number; tabs: Tab[]; active?: string };
 export type Split = { kind: 'split'; id: number; axis: Axis; ratio: number; even: boolean; first: PaneNode; second: PaneNode };
@@ -100,7 +108,7 @@ function updateWebTab(node: PaneNode, id: string, path: string, title: string | 
   }
   const index = node.tabs.findIndex(row => row.id === id);
   const tab = node.tabs[index];
-  if (!isWebTab(tab) || (tab.path === path && (title ?? tab.title) === tab.title) || !validWebPath(path)) return node;
+  if (!isWebTab(tab) || (tab.path === path && (title ?? tab.title) === tab.title) || !validWebPath(tab.port, path)) return node;
   return { ...node, tabs: node.tabs.with(index, { ...tab, path, title: title ?? tab.title }) };
 }
 
@@ -234,7 +242,7 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
       const tabs: Tab[] = [];
       for (const id of node.tabs) {
         const saved = typeof id === 'string' ? /^web:([1-9][0-9]{0,4})(\/.*)$/s.exec(id) : null;
-        const web = saved && validPort(Number(saved[1])) && validWebPath(saved[2]) ? webTab(Number(saved[1]), saved[2]) : undefined;
+        const web = saved && validPort(Number(saved[1])) && validWebPath(Number(saved[1]), saved[2]) ? webTab(Number(saved[1]), saved[2]) : undefined;
         const row = web && !placed.has(web.id) ? web : typeof id === 'string' && !web && !placed.has(id) ? rows.get(id) : undefined;
         if (!row) continue;
         placed.add(row.id);

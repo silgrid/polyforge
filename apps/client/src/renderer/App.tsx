@@ -47,7 +47,7 @@ import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
 import { topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
 import { PortsPopover, PreviewDialog } from './PreviewDialog.tsx';
-import { OpenWebTabContext } from './web-tab-context.ts';
+import { OpenWebTabContext, webTabsHere } from './web-tab-context.ts';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
@@ -971,11 +971,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setDialog('preview');
   }
 
+  /** 网页 tabs only in a desktop browser: never beside the Mac app's bridges, never on a phone (web-tab-context.ts). */
+  const webTabs = !phone && webTabsHere();
+
   /**
    * 端口 (PORTS, polyforge#308; desktop only): a dev server's page in a 网页 tab (WebTab.tsx) — the port's open tab, else
    * a new one in the selected pane. A path (a reply's link) moves that tab's page there; none keeps where it is.
    */
   function openWebTab(port: number, path?: string) {
+    if (!webTabs) return;
     dispatchPanes({ type: 'open', row: webTab(port, path) });
     if (path !== undefined) dispatchPanes({ type: 'web-page', id: webTabId(port), path });
     setCenterPage('conversation');
@@ -1552,7 +1556,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {phone ? <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
           onClick={showPreview}><Icon name="preview" />端口</button>
           : <PortsPopover key={connection?.key ?? 'disconnected'} disabled={!connection} sessionTitle={sessionTitle}
-            onOpen={port => openWebTab(port)} icon={<Icon name="preview" />} />}
+            onOpen={webTabs ? port => openWebTab(port) : undefined} icon={<Icon name="preview" />} />}
       </div>
     </aside>
     <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />
@@ -1584,8 +1588,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
-          {/* A reply's /preview/<port>/ link opens a 网页 tab on a desktop (PORTS); a phone keeps a page of its own. */}
-          <OpenWebTabContext.Provider value={phone ? undefined : openWebTab}>
+          {/* A reply's /preview/<port>/ link opens a 网页 tab in a desktop browser (PORTS); the Mac app and a phone keep a
+              page of its own (webTabsHere). */}
+          <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}>
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}

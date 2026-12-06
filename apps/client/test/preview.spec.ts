@@ -34,8 +34,8 @@ async function shoot(page: Page, name: string) {
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史', exact: true });
 
-async function reset(request: APIRequestContext, previewPorts: unknown[], previewDown: number[] = []) {
-  expect((await request.post('/__fixture/reset', { data: { previewPorts, previewDown } })).ok()).toBe(true);
+async function reset(request: APIRequestContext, previewPorts: unknown[], previewDown: number[] = [], previewDenied: number[] = []) {
+  expect((await request.post('/__fixture/reset', { data: { previewPorts, previewDown, previewDenied } })).ok()).toBe(true);
 }
 
 async function signIn(page: Page) {
@@ -111,9 +111,12 @@ test('「端口 N」 lists the ports with command, folder and who started them; 
   await address.press('Enter');
   await expect(frame.getByRole('heading')).toHaveText('fixture preview /preview/5173/docs/');
   await expect(address).toHaveValue('/preview/5173/docs/');
-  await address.fill('/preview/9999/');
-  await address.press('Enter');
-  await expect(address).toHaveAttribute('aria-invalid', 'true');
+  for (const other of ['/preview/9999/', '/preview/5173/../5174/', '/preview/5173/%2e%2e/5174/', '/preview/5173/../../api/sessions']) {
+    await address.fill(other);
+    await address.press('Enter');
+    await expect(address, other).toHaveAttribute('aria-invalid', 'true');
+  }
+  await expect(frame.getByRole('heading')).toHaveText('fixture preview /preview/5173/docs/');
 
   // A session tab beside it hides the page without unloading it; the 网页 tab comes back after a reload, where it was.
   await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
@@ -161,6 +164,94 @@ test('a 网页 tab whose port nobody listens on, or whose server the host cannot
   await thread(page).locator('a.session-preview-link').nth(2).click();
   await expect(webTab(page, 8080).getByRole('heading', { name: '连不上端口 8080 上的服务' })).toBeVisible();
   await expect(webTab(page, 8080).getByRole('button', { name: '重试' })).toBeVisible();
+});
+
+test('a 网页 tab that comes back after its server restarts shows the page the user was on, not the first one', async ({ page, request }) => {
+  await reset(request, ports);
+  await signIn(page);
+  await (await openPorts(page, 2)).getByRole('button', { name: '在网页标签打开端口 5173' }).click();
+  const frame = page.frameLocator('.web-tab[data-port="5173"] iframe');
+  await expect(frame.getByRole('heading')).toHaveText('fixture preview /preview/5173/');
+  // The user moves inside the page (its own link, not the address bar).
+  await frame.locator('body').evaluate(() => location.assign('/preview/5173/about/'));
+  await expect(frame.getByRole('heading')).toHaveText('fixture preview /preview/5173/about/');
+  await expect(webTab(page, 5173).getByLabel('网页地址')).toHaveValue('/preview/5173/about/');
+  // The server goes away: a reload shows the tab's state; it comes back: the tab checks again and returns to /about/.
+  await reset(request, ports, [5173]);
+  await webTab(page, 5173).getByRole('button', { name: '刷新' }).click();
+  await expect(webTab(page, 5173).getByRole('heading', { name: '连不上端口 5173 上的服务' })).toBeVisible();
+  await reset(request, ports);
+  await expect(frame.getByRole('heading')).toHaveText('fixture preview /preview/5173/about/', { timeout: 15_000 });
+});
+
+test('a port the host refuses, or a login that expired, says so without the usual causes and without retrying', async ({ page, request }) => {
+  await reset(request, ports, [], [3000]);
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+    messages: [{ role: 'user', content: '原型在哪看？' }, { role: 'assistant', content: reply }], entryIds: ['u', 'a'], hasMore: false,
+  } } }));
+  await signIn(page);
+  await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
+  await thread(page).locator('a.session-preview-link').nth(1).click();
+  const refused = webTab(page, 3000);
+  await expect(refused.getByRole('heading', { name: '端口 3000 不能预览' })).toBeVisible();
+  await expect(refused).toContainText('它由另一个用户的进程监听');
+  await expect(refused).not.toContainText('常见原因');
+  await expect(refused).not.toContainText('每 5 秒');
+  await expect(refused.locator('iframe')).toHaveCount(0);
+});
+
+test.describe('in the Mac app (a page with the app\'s bridges)', () => {
+  // The Mac app's preload puts polyforgeClient and polyforgeLocalWorkstation on the host page's window. A dev server's
+  // page must never reach them: no 网页 tab there, the preview opens in the app's own window (dev.31 openPreview).
+  const bridges = () => {
+    const win = window as unknown as Record<string, unknown>;
+    win.polyforgeClient = { setThemeSource() {} };
+    win.polyforgeLocalWorkstation = { hostKey: async () => 'host-secret' };
+  };
+
+  test('端口 and a reply\'s link open a page of its own, where a dev page\'s script finds no bridge on parent or opener', async ({ page, request }) => {
+    await reset(request, ports);
+    await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+      messages: [{ role: 'user', content: '原型在哪看？' }, { role: 'assistant', content: reply }], entryIds: ['u', 'a'], hasMore: false,
+    } } }));
+    await page.addInitScript(bridges);
+    await signIn(page);
+    const popover = await openPorts(page, 2);
+    const vite = popover.getByRole('link', { name: '打开端口 5173 的预览' });
+    await expect(vite).toHaveAttribute('target', '_blank');
+    await expect(popover.getByRole('button', { name: '在网页标签打开端口 5173' })).toHaveCount(0);
+    const [opened] = await Promise.all([page.context().waitForEvent('page'), vite.click()]);
+    await expect(opened.getByRole('heading')).toHaveText('fixture preview /preview/5173/');
+    expect(await opened.evaluate(() => {
+      const reach = (win: Window | null) => { try { return typeof (win as unknown as Record<string, unknown> | null)?.polyforgeLocalWorkstation; } catch { return 'blocked'; } };
+      return { parent: reach(window.parent), top: reach(window.top), opener: reach(window.opener), framed: window.parent !== window };
+    })).toEqual({ parent: 'undefined', top: 'undefined', opener: 'undefined', framed: false });
+    await opened.close();
+    await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
+    const [fromReply] = await Promise.all([page.context().waitForEvent('page'), thread(page).locator('a.session-preview-link').nth(2).click()]);
+    await expect(fromReply.getByRole('heading')).toHaveText('fixture preview /preview/8080/about');
+    await fromReply.close();
+    await expect(page.locator('.web-tab')).toHaveCount(0);
+    await expect(page.locator('iframe')).toHaveCount(0);
+  });
+
+  test('a 网页 tab the host kept from a browser loads no dev page in the app', async ({ page, request }) => {
+    await reset(request, ports);
+    await signIn(page);
+    await (await openPorts(page, 2)).getByRole('button', { name: '在网页标签打开端口 5173' }).click();
+    await expect(page.frameLocator('.web-tab[data-port="5173"] iframe').getByRole('heading')).toHaveText('fixture preview /preview/5173/');
+    await page.waitForTimeout(600); // the layout saves 300 ms after a change
+    // The same page reloaded as the app's: the bridges are there from its first script on.
+    await page.addInitScript(bridges);
+    await page.reload();
+    const app = page;
+    // The layout keeps the tab's path, not its page's title: with no page loaded it keeps the port's name.
+    const tab = app.locator('.conversation-pane[data-selected="true"]').getByRole('tab', { name: '端口 5173' });
+    await expect(tab).toBeVisible();
+    await tab.click();
+    await expect(app.locator('.web-tab[data-port="5173"]').getByRole('link', { name: '打开网页' })).toHaveAttribute('target', '_blank');
+    await expect(app.locator('iframe')).toHaveCount(0);
+  });
 });
 
 test('a reply\'s preview paths are links through the host; a click opens a 网页 tab, ⌘/Ctrl-click a new tab', async ({ page, request }) => {

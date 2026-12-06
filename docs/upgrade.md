@@ -4768,16 +4768,21 @@ The rail's 「端口」 (beside 「设置」 since polyforge#313) is no longer o
 list of links. On a desktop it reads 「端口 N」 and opens a small popover
 above the button: each listening port with its command, its folder and who
 started it — the session's title, 「终端」, or 「工单 <id>」 for a step.
-Clicking a row opens the port in a 网页 tab of the selected pane: a toolbar
-(back, forward, reload, address, open in a new window) over the dev
-server's page in an iframe of the host page. A reply's `/preview/<port>/`
-link does the same on a desktop; Cmd, Ctrl or Shift keeps the new tab. The
-tab stays loaded behind other tabs and comes back after a reload. A phone
-keeps the dialog and a new page per port.
+In a desktop browser, clicking a row opens the port in a 网页 tab of the
+selected pane: a toolbar (back, forward, reload, address, open in a new
+window) over the dev server's page in an iframe of the host page. A reply's
+`/preview/<port>/` link does the same; Cmd, Ctrl or Shift keeps the new
+tab. An address that resolves out of its port (`..`, `%2e%2e`) is refused.
+The tab stays loaded behind other tabs and comes back after a reload. The
+Mac app opens no 网页 tab — its host page carries the app's bridges, which
+a same-origin dev page could reach — and keeps its own preview window, as
+in dev.31. A phone keeps the dialog and a new page per port.
 
 - A port nobody listens on, or a server the host cannot reach, shows the
   tab's own state in the chosen theme, with the usual causes and 「重试」;
-  it checks again every 5 s and loads once the server is up. The host's
+  it checks again every 5 s and, once the server is up, loads the page the
+  user was on. A refused port or an expired login gives the host's reason,
+  without the causes and without retrying. The host's
   own preview pages (seen in a plain new tab) now follow light or dark,
   list the same causes, offer 「重试」 and 「返回主机」, and a 502 reloads
   itself every 5 s.
@@ -4791,10 +4796,10 @@ keeps the dialog and a new page per port.
   `PF_STATION_SESSION` (the session id, or `terminal`); the port list reads
   it, or a step's `PF_WI_ID`, from the listener's environment and nothing
   else. A script that relied on that name being unset should not.
-- The Mac app: links out of a preview window or a 网页 tab to another site
-  open in the system browser; the 401 page's 「打开主机页面」 brings that
-  host's window to the front. Third-party frames inside a dev page do not
-  load in the Mac app's 网页 tab; use 「在新窗口打开」 for those.
+- The Mac app's preview window: a `target=_blank` link to another site
+  opens in the system browser (at most one a second); a page that moves
+  itself to another site stays where it is; the 401 page's 「打开主机页面」
+  brings that host's window to the front.
 
 Nothing to do on a host or an AIHub. Rolling back to dev.31: the saved pane
 layout's 网页 tabs (`web:<port><path>`) are skipped as sessions that no

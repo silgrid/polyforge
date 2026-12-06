@@ -1,7 +1,7 @@
 // carries: apps/client/src/main/workstation-url.ts, apps/client/src/shared/client-app-bridge.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, workstationOrigin } from '../src/main/workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, previewExit, workstationOrigin } from '../src/main/workstation-url.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
 const { err } = WORKSTATION_COPY;
@@ -144,4 +144,21 @@ test('a link out of a preview the Mac app hands to the system browser: http(s) o
     'mailto:a@example.com', `blob:${origin}/x`, 'not a url', '']) {
     assert.equal(isExternalWebPage(origin, address), false, address);
   }
+});
+
+test('where a preview window\'s page may go: another preview, the host\'s window, the system browser only for a new window it asks for (PORTS B3)', { timeout: 10_000 }, () => {
+  const origin = 'https://office.example.com:8443';
+  const cases: [string, 'navigate' | 'window', ReturnType<typeof previewExit>][] = [
+    [`${origin}/preview/5174/`, 'navigate', 'preview'],
+    [`${origin}/preview/5174/`, 'window', 'preview'],
+    [`${origin}/app/`, 'navigate', 'host'],
+    [`${origin}/app/`, 'window', 'host'],
+    // A page's own script can navigate it with no click (an OAuth redirect, a tracker): that never leaves the app.
+    ['https://vitejs.dev/guide/', 'navigate', 'refuse'],
+    // A link with target=_blank (a new window) goes to the system browser.
+    ['https://vitejs.dev/guide/', 'window', 'browser'],
+    ['javascript:alert(1)', 'window', 'refuse'],
+    [`${origin}/api/sessions`, 'window', 'refuse'],
+  ];
+  for (const [address, how, where] of cases) assert.equal(previewExit(origin, address, how), where, `${how} ${address}`);
 });
