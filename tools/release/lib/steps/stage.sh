@@ -2,6 +2,9 @@
 # stage: the release's channel upload, in one step: sign the envelopes → build the home page from them → the upload.
 #  1. W/channel-input/items.json from this run's artifacts (vm/lib/stage.mjs header has the format):
 #       bundle-envelope ×2  W/bundle/<arch>/manifest-<v>.json as package.mjs signed it (uploaded as is) + its components
+#       aihub ×2   bundle/full (polyforge#302): W/aihub/polyforge-aihub-<v>-<arch>.tar.zst (aihub.sh) with the deploy
+#                  package W/aihub/polyforge-aihub-deploy-<v>.tar.gz, payload imageId, manifestDigest, aihub.sha256
+#                  (lib/common.sh aihub_items)
 #     by release type (common.sh stage_kinds: bundle → envelopes; app → mac + android; image → base, deps, installer,
 #     key, mac; full → all), every image/app envelope with stage0 and security (SECURITY), as IMGUPD reads them:
 #       base ×2    arch amd64: W/host/polyforge-base-<v>-amd64.tar.zst (the Linux seedless host image) and arch arm64:
@@ -153,7 +156,7 @@ site=()
 if (( release_run )); then
   check "主页构建 $SITE_BUILDER 存在" test -f "$SITE_BUILDER"
   site=(--site-builder "$SITE_BUILDER")
-  note "W/channel-input/items.json（$MODE：$(stage_kinds "$MODE")）← $(stages_kind "$MODE" bundle-envelope && printf 'bundle-envelope ×2 ')$(stages_kind "$MODE" image && printf 'base ×2（amd64、arm64）、deps（caddy）、installer、key ')$(stages_kind "$MODE" mac && printf 'mac-app ')；每个信封带 stage0 $STAGE0、security $SECURITY"
+  note "W/channel-input/items.json（$MODE：$(stage_kinds "$MODE")）← $(stages_kind "$MODE" bundle-envelope && printf 'bundle-envelope ×2 ')$(stages_kind "$MODE" aihub && printf 'aihub ×2（存档＋部署包） ')$(stages_kind "$MODE" image && printf 'base ×2（amd64、arm64）、deps（caddy）、installer、key ')$(stages_kind "$MODE" mac && printf 'mac-app ')；每个信封带 stage0 $STAGE0、security $SECURITY"
   if stages_kind "$MODE" android; then note "android-apk ← $ARTIFACTS/android/$VERSION/android.json（存在时；sha256 与大小先核对）"
   else note "android-apk：$MODE 不发客户端（APK 只随 app/full，且都过 android-smoke）"; fi
 fi
@@ -166,6 +169,10 @@ if (( release_run )) && ! dry; then
       items+=("$(jq -cn --arg a "$arch" --arg e "$W/bundle/$arch/manifest-$VERSION.json" --arg c "$W/bundle/$arch/components" \
         '{kind: "bundle-envelope", arch: $a, envelope: $e, components: $c}')")
     done
+  fi
+  if stages_kind "$MODE" aihub; then
+    aihub=$(aihub_items "$W" "$VERSION") || die "共享 AIHub 的描述不对（$W/aihub/）"
+    while IFS= read -r item; do items+=("$item"); done <<< "$aihub"
   fi
   security=$SECURITY
   [[ $security == true || $security == false ]] || die "SECURITY 只能是 true/false（$security）"

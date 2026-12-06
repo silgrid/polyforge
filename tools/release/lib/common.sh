@@ -153,27 +153,28 @@ utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 plan_for() {   # plan_for MODE: the steps in order
   case $1 in
     site) echo stage rehearse publish-vm ;;
-    bundle) echo preflight baseline freeze deps verify pf package bundle-check migrate-e2e smoke-bundle knob-audit stage \
+    bundle) echo preflight baseline freeze deps verify pf aihub package bundle-check migrate-e2e smoke-bundle knob-audit stage \
                  gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     app) echo preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm \
               docker-restore secret-scan handoff ;;
     image) echo preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer \
                 mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm \
                 docker-restore secret-scan handoff ;;
-    full) echo preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy \
+    full) echo preflight baseline freeze deps verify verify-installer pf aihub package bundle-check migrate-e2e base images caddy \
                installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage \
                gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     *) return 1 ;;
   esac
 }
-# stage_kinds MODE: the channel items a release type stages (stage.sh): bundle-envelope, image (base, deps, installer,
-# key), mac (mac-app), android (android-apk, when this version has a pinned APK).
+# stage_kinds MODE: the channel items a release type stages (stage.sh): bundle-envelope, aihub (the shared AIHub's
+# image archive and deploy package per arch, polyforge#302: with every Bundle, server before client), image (base,
+# deps, installer, key), mac (mac-app), android (android-apk, when this version has a pinned APK).
 stage_kinds() {
   case $1 in
-    bundle) echo bundle-envelope ;;
+    bundle) echo bundle-envelope aihub ;;
     app) echo mac android ;;
     image) echo image mac ;;
-    full) echo bundle-envelope image mac android ;;
+    full) echo bundle-envelope aihub image mac android ;;
     *) return 1 ;;
   esac
 }
@@ -233,6 +234,7 @@ step_title() {   # step_title STEP [MODE]
     verify) echo '核心全量 14 项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/migrate/site 测试；INTEG 门禁记录指纹一致且全 0 则复用）+ build:web' ;;
     verify-installer) echo '安装器测试 WORKSTATION_TEST_REAL_COMPOSE=1' ;;
     pf) echo 'pf 制品：TS pf（快照的 build.mjs，两架构同一份字节）与每架构的 AIHub（W/source.tar 的 make dev-build），workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
+    aihub) echo '共享 AIHub 的频道文件（两个架构，polyforge#302）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
     package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security；私钥只走 stdin）" ;;
     bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、禁用文案、导出脚本登记' ;;
     migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）；面板四步的浏览器 e2e（真 station）' ;;
@@ -274,13 +276,52 @@ step_limits() {
     base|images|smoke-local|migrate-e2e) echo 3600 900 ;;
     gates) echo 3600 300 ;;
     publish-vm) echo 3600 600 ;;
-    drill|mac) echo 2400 900 ;;
+    drill|mac|aihub) echo 2400 900 ;;
     deps|verify-installer|pf|ssh-e2e) echo 1800 600 ;;
     smoke-bundle|android-smoke|secret-scan) echo 1200 600 ;;
     preflight|freeze|package|bundle-check|caddy|installer|knob-audit|stage|rehearse|prune-vm|docker-restore) echo 900 300 ;;
     baseline|handoff) echo 300 120 ;;
     *) return 1 ;;
   esac
+}
+
+# aihub_kit SRC OUT EPOCH: the shared AIHub's deploy package (polyforge#302) from the source tree SRC (the frozen commit,
+# W/source) → OUT: deploy.sh (SRC/.polyforge/deploy.sh, mode 755), sql/<version>/ (SRC/deploy/sql's version
+# directories, which deploy.sh's on-server mode applies; embed.go stays out) and docker-compose.yml (the production
+# shape, for reference). A gzip'd tar of sorted names, owner 0, every mtime EPOCH and no gzip time: one snapshot, one
+# set of bytes.
+aihub_kit() {
+  local src=$1 out=$2 epoch=$3 tmp d rc
+  if [[ ! -f $src/.polyforge/deploy.sh || ! -d $src/deploy/sql || ! -f $src/deploy/docker-compose.yml ]]; then
+    echo "aihub_kit：$src 缺 .polyforge/deploy.sh、deploy/sql 或 deploy/docker-compose.yml" >&2
+    return 1
+  fi
+  tmp=$(mktemp -d) || return 1
+  mkdir "$tmp/kit" "$tmp/kit/sql" && cp "$src/.polyforge/deploy.sh" "$tmp/kit/deploy.sh" &&
+    cp "$src/deploy/docker-compose.yml" "$tmp/kit/docker-compose.yml" || { rm -rf "$tmp"; return 1; }
+  for d in "$src"/deploy/sql/v*/; do
+    [[ -d $d ]] || continue
+    cp -R "$d" "$tmp/kit/sql/" || { rm -rf "$tmp"; return 1; }
+  done
+  chmod -R u=rwX,go=rX "$tmp/kit" && chmod 755 "$tmp/kit/deploy.sh" &&
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" -C "$tmp/kit" -cf "$tmp/kit.tar" . &&
+    gzip -n -9 -c "$tmp/kit.tar" > "$out"
+  rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+# aihub_items W VERSION: stage.sh's aihub items (vm/lib/stage.mjs's shape), one JSON line per arch from aihub.sh's
+# W/aihub/polyforge-aihub-<v>-<arch>.json: its archive beside it, the deploy package, imageId, manifestDigest and the
+# image's aihub sha256. Fails for a description that is not that arch's.
+aihub_items() {
+  local w=$1 v=$2 arch f
+  for arch in "${ARCHES[@]}"; do
+    f=$w/aihub/polyforge-aihub-$v-$arch
+    jq -ce --arg a "$arch" --arg f "$f.tar.zst" --arg d "$w/aihub/polyforge-aihub-deploy-$v.tar.gz" \
+      'if .platform == "linux/\($a)" then {kind: "aihub", arch: $a, file: $f, deploy: $d,
+         payload: {imageId: .imageId, manifestDigest: .manifestDigest, aihub: {sha256: .aihub.sha256}}} else error("platform") end' \
+      "$f.json" 2> /dev/null || { echo "aihub_items：$f.json 不是 linux/$arch 的 AIHub 描述" >&2; return 1; }
+  done
 }
 
 # ---------------------------------------------------------------- versions
