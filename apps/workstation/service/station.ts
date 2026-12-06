@@ -44,6 +44,7 @@ import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.t
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
 import type { Access } from '@polyforge/harness/access';
 import { harnessUpdateBlock, needsAttestation, postedAccess } from './permissions.ts';
+import { claudeBackgroundTranscript } from './claude-background.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from './pi-background.ts';
 import { steerMessage, steerPiSubagent } from './pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './pi-worktree.ts';
@@ -821,12 +822,31 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const access = postedAccess(await readJson(req, 4096), ['access']);
       return json(res, 200, await host.configurePermissions(access, verifyPermissionWrite(token, session.harness, access)));
     }
-    // A Pi session's background work (pi-background.ts): a command's log, a sub-agent's own session, a stop, and a
-    // steer for a running sub-agent (pi-steer.ts), and an isolated sub-agent's worktree (pi-worktree.ts).
+    // A session's background work. Pi (pi-background.ts): a command's log, a sub-agent's own session, a stop, and a
+    // steer for a running sub-agent (pi-steer.ts), and an isolated sub-agent's worktree (pi-worktree.ts). Claude: a
+    // sub-agent's own session from its sidecar (claude-background.ts), a command's output tail and its stop through the
+    // live runtime's task requests (host.ts). Every part needs the host login (authorizeRequest), which a step agent
+    // does not hold: a step agent cannot reach these routes.
     const backgroundRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/background\/([^/]{1,128})\/(output|transcript|stop|steer|worktree)$/.exec(path);
     if (backgroundRoute) {
       const [, id, taskId, part] = backgroundRoute;
       const session = store.sessions.get(id);
+      if (session?.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop')) {
+        if (part === 'stop') {
+          if (url.search) throw new HttpError(400, 'Stopping a background task does not accept query parameters.');
+          if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+          authorizeRequest(token);
+          await hostFor(session).stopBackground(taskId);
+          return json(res, 200, { ok: true });
+        }
+        if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+        const tail = url.searchParams.get('tail');
+        if (tail !== null && (!/^\d{1,4}$/.test(tail) || Number(tail) > piTranscriptRows)) throw new HttpError(400, 'Invalid tail.');
+        authorizeRequest(token);
+        // Claude serves only the tail of a command's output: `before` and `maxBytes` are taken and answered with it.
+        return json(res, 200, part === 'output' ? await hostFor(session).backgroundOutput(taskId)
+          : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined));
+      }
       if (!session || session.harness !== 'pi') throw new HttpError(404, 'Session not found.');
       if (part === 'worktree') {
         if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');

@@ -584,6 +584,7 @@ test('projects call arguments, applied edits, sub-agents and context usage from 
   assert.deepEqual(updates('toolu_bg').map(agent => agent.status), ['running', 'running', 'running', 'failed']);
   assert.deepEqual(updates('toolu_bg').at(-1), {
     status: 'failed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'error' }], result: 'Tests failed.', background: true,
+    agentId: 'bg-task',
   });
   assert.ok(updates('toolu_bg').every(agent => agent.background === true));
   assert.ok(updates('toolu_agent').every(agent => agent.background === undefined));
@@ -620,6 +621,54 @@ test('a background Bash or Monitor is reported as background work while it runs;
   await s.event('agent_settled', from);
   assert.deepEqual(tasks().at(-1), { taskId: 'shell-monitor', kind: 'monitor', label: '盯构建日志', status: 'stopped', toolCallId: 'toolu_monitor', started: true });
   assert.equal(agentEvent(s.events.findLast(event => event.type === 'background_task'), 'session')?.type, 'background');
+  await s.close();
+});
+
+test('a background Agent outlives its turn: background work with a transcript while it runs, its card told how it ended', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background agent late');
+  await s.event('agent_settled');
+  const from = s.events.length;
+  // Claude's own follow-up turn comes after the agent ended.
+  await s.event('agent_settled', from);
+  const agentTasks = s.events.filter(event => event.type === 'background_task' && event.kind === 'agent')
+    .map(({ taskId, label, status, toolCallId, detail, startedAt }) => ({ taskId, label, status, toolCallId, detail, started: typeof startedAt === 'number' }));
+  assert.deepEqual(agentTasks, [
+    { taskId: 'a0f1e2d3c4b5a6978', label: '夜间复核', status: 'running', toolCallId: 'toolu_late', detail: 'transcript', started: true },
+    { taskId: 'a0f1e2d3c4b5a6978', label: '夜间复核', status: 'completed', toolCallId: 'toolu_late', detail: 'transcript', started: true },
+  ]);
+  // The agent's frames and its end after its turn still reach its card: the last report is how it ended.
+  const updates = s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_late').map(event => event.agent);
+  assert.deepEqual(updates.at(-1), {
+    status: 'completed', toolCount: 3, tools: [{ name: 'Read', args: { file_path: 'build.log' }, status: 'success' }],
+    result: '复核完成：没有问题', background: true, agentId: 'a0f1e2d3c4b5a6978',
+  });
+  assert.ok(s.events.indexOf(s.events.findLast(event => event.type === 'subagent_update')!) > from);
+  assert.equal(agentEvent(s.events.find(event => event.type === 'background_task' && event.kind === 'agent'), 'session')?.type, 'background');
+  await s.close();
+});
+
+test('background work Claude drops from its level of live tasks ends there, with no end of its own', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background shell level');
+  await s.event('agent_settled');
+  const deadline = Date.now() + 3000;
+  const ends = () => s.events.filter(event => event.type === 'background_task' && event.taskId === 'shell-level' && event.status !== 'running');
+  while (!ends().length && Date.now() < deadline) await pause(10);
+  assert.deepEqual(ends().map(({ status, kind, label }) => ({ status, kind, label })), [{ status: 'stopped', kind: 'bash', label: 'make watch' }]);
+  await s.close();
+});
+
+test('a Claude background command reads its output and stops through its control requests', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background shell output');
+  await s.event('agent_settled');
+  assert.deepEqual(await s.runtime.taskOutput!('shell-out'), { output: 'listening on :8080\nGET / 200\n', totalBytes: 9000, truncated: true });
+  await assert.rejects(s.runtime.taskOutput!('shell-none'), /No task shell-none/);
+  await s.runtime.stopTask!('shell-out');
+  const end = await s.event('background_task', s.events.findLastIndex(event => event.type === 'background_task' && event.status === 'running') + 1);
+  assert.deepEqual({ taskId: end.taskId, status: end.status }, { taskId: 'shell-out', status: 'stopped' });
+  await assert.rejects(s.runtime.stopTask!('shell-out'), /No running task shell-out/);
   await s.close();
 });
 

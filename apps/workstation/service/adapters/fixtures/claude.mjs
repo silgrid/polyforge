@@ -272,6 +272,59 @@ function backgroundWake(holdMs = 0) {
   }, 50);
 }
 
+// A background Agent outlives the turn that launched it (claude 2.1.337 stream-json): its launch receipt ends the call,
+// the turn ends, then — between turns — its own frames (parent_tool_use_id), a task_progress, its task_notification and
+// the level of live background tasks (background_tasks_changed, REPLACE semantics) come, and Claude follows it up with a
+// turn of its own. The task id is the agent id: Claude's sidecar `subagents/agent-<id>.jsonl` beside the transcript.
+function backgroundAgentLate() {
+  const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
+  const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
+  const agentId = 'a0f1e2d3c4b5a6978';
+  const agent = { type: 'tool_use', id: 'toolu_late', name: 'Agent', input: { description: '夜间复核', prompt: 'Review the night build.', subagent_type: 'general-purpose' } };
+  const level = tasks => emit({ type: 'system', subtype: 'background_tasks_changed', tasks });
+  assistant([agent]);
+  emit({ type: 'system', subtype: 'task_started', task_id: agentId, tool_use_id: agent.id, task_type: 'local_agent', description: '夜间复核',
+    subagent_type: 'general-purpose', is_backgrounded: true, spawn_depth: 1 });
+  level([{ task_id: agentId, task_type: 'local_agent', subagent_type: 'general-purpose', description: '夜间复核' }]);
+  user([{ type: 'tool_result', tool_use_id: agent.id, content: `Async agent launched successfully.\nagentId: ${agentId}` }]);
+  finish('已派出后台复核');
+  setTimeout(() => {
+    const child = { parent_tool_use_id: agent.id };
+    assistant([{ type: 'tool_use', id: 'toolu_late_read', name: 'Read', input: { file_path: 'build.log' } }], child);
+    user([{ type: 'tool_result', tool_use_id: 'toolu_late_read', content: 'ok' }], child);
+    emit({ type: 'system', subtype: 'task_progress', task_id: agentId, tool_use_id: agent.id, description: 'Reading build.log',
+      usage: { total_tokens: 10, tool_uses: 1, duration_ms: 5 } });
+    emit({ type: 'system', subtype: 'task_notification', task_id: agentId, tool_use_id: agent.id, status: 'completed', output_file: '',
+      summary: '复核完成：没有问题', usage: { total_tokens: 20, tool_uses: 3, duration_ms: 9 } });
+    level([]);
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    assistant([textFrame('后台复核做完了')]);
+    emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+  }, 50);
+}
+
+// A background Bash whose end never comes as task_updated or task_notification: Claude drops it from the level of live
+// background tasks (its process ended, or the bookend was lost: claude's SDK says to replace the set with each level).
+function backgroundShellLevel() {
+  const bash = { type: 'tool_use', id: 'toolu_level_bash', name: 'Bash', input: { command: 'make watch', run_in_background: true } };
+  emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [bash] } });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'shell-level', tool_use_id: bash.id, task_type: 'local_bash', is_backgrounded: true });
+  emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'shell-level', task_type: 'local_bash', description: 'make watch' }] });
+  emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: bash.id, content: 'Command running in background with ID: shell-level' }] }, parent_tool_use_id: null });
+  finish('watch started');
+  setTimeout(() => emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }), 50);
+}
+
+// A background Bash that runs until the host stops it (stop_task); get_task_output reads its tail (8 KiB at most).
+function backgroundShellOutput() {
+  const bash = { type: 'tool_use', id: 'toolu_out_bash', name: 'Bash', input: { command: 'npm run serve', run_in_background: true } };
+  emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [bash] } });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'shell-out', tool_use_id: bash.id, task_type: 'local_bash', is_backgrounded: true });
+  emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: bash.id, content: 'Command running in background with ID: shell-out' }] }, parent_tool_use_id: null });
+  finish('serving');
+}
+const liveShells = new Set(['shell-out']);
+
 /** Resolves once the file `name` is in the working directory: a test releases a held fixture by writing it. */
 async function released(name) {
   while (!existsSync(join(process.cwd(), name))) {
@@ -472,6 +525,18 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       backgroundWake(prompt === 'background wake held' ? 400 : 0);
       continue;
     }
+    if (prompt === 'background agent late') {
+      backgroundAgentLate();
+      continue;
+    }
+    if (prompt === 'background shell level') {
+      backgroundShellLevel();
+      continue;
+    }
+    if (prompt === 'background shell output') {
+      backgroundShellOutput();
+      continue;
+    }
     if (prompt === 'background shell done') {
       emit({ type: 'system', subtype: 'task_notification', task_id: 'shell-monitor', tool_use_id: 'toolu_monitor', status: 'killed' });
       finish('monitor stopped');
@@ -590,6 +655,28 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (frame.request.subtype === 'get_context_usage') {
       assert.deepEqual(frame.request, { subtype: 'get_context_usage', detail: 'summary' });
       contextUsageReply(frame.request_id);
+      continue;
+    }
+    // get_task_output / stop_task as claude 2.1.337 answers them: the tail of a shell task's output; a stop that Claude
+    // settles with the task's own task_updated and task_notification.
+    if (frame.request.subtype === 'get_task_output') {
+      assert.deepEqual(Object.keys(frame.request).sort(), ['subtype', 'task_id']);
+      const known = frame.request.task_id === 'shell-out';
+      emit({ type: 'control_response', response: known
+        ? { subtype: 'success', request_id: frame.request_id, response: { output: 'listening on :8080\nGET / 200\n', total_bytes: 9000, truncated: true } }
+        : { subtype: 'error', request_id: frame.request_id, error: `No task ${frame.request.task_id}` } });
+      continue;
+    }
+    if (frame.request.subtype === 'stop_task') {
+      assert.deepEqual(Object.keys(frame.request).sort(), ['subtype', 'task_id']);
+      const taskId = frame.request.task_id;
+      if (!liveShells.delete(taskId)) {
+        emit({ type: 'control_response', response: { subtype: 'error', request_id: frame.request_id, error: `No running task ${taskId}` } });
+        continue;
+      }
+      emit({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id } });
+      emit({ type: 'system', subtype: 'task_updated', task_id: taskId, patch: { status: 'killed', end_time: Date.now() } });
+      emit({ type: 'system', subtype: 'task_notification', task_id: taskId, tool_use_id: 'toolu_out_bash', status: 'stopped', output_file: '', summary: '' });
       continue;
     }
     if (frame.request.subtype === 'apply_flag_settings') {
