@@ -1288,6 +1288,11 @@ func (s *Server) hDelDep(w http.ResponseWriter, r *http.Request, idn *identity) 
 // ---------------------------------------------------------------------------
 // Ready queue
 
+// hReadyQueue answers a project's ready queue: the three segments, or with
+// ?view=items (polyforge#295) the executable segment alone, slimmed. Either
+// view is the same route behind the same read gate; a step agent cannot
+// reach it (it holds no AIHub key, and the station's /aihub proxy refuses
+// step and task tokens).
 func (s *Server) hReadyQueue(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	project := r.PathValue("project")
 	projectID, err := s.projectIDOf(project)
@@ -1296,6 +1301,20 @@ func (s *Server) hReadyQueue(w http.ResponseWriter, r *http.Request, idn *identi
 	}
 	if err := s.mustRead(idn, projectID, "project %q", project); err != nil {
 		return err
+	}
+	switch view := r.URL.Query().Get("view"); view {
+	case "":
+	case core.ReadyQueueViewItems:
+		// polyforge#295: the auto-pull's poll — the executable segment, its
+		// rows without content/attrs but with content_facts, the view echoed.
+		q, err := s.WIs.ReadyQueueItems(project)
+		if err != nil {
+			return err
+		}
+		s.decorateLeaseProjections(q.Items)
+		return reply(w, http.StatusOK, core.SlimReadyItems(q))
+	default:
+		return core.Fail(api.ErrCoreBadInput, "", "view must be %s or absent (got %q)", core.ReadyQueueViewItems, view)
 	}
 	q, err := s.WIs.ReadyQueue(project)
 	if err != nil {

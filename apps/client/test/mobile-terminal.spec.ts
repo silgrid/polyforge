@@ -284,6 +284,32 @@ test('「选择文字」 shows the whole buffer as a snapshot of plain text the 
   }
 });
 
+test('「选择文字」 shows the last 5000 rows of a longer buffer and says so; 复制全部 still copies the whole buffer', async ({ page, context }) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  test.setTimeout(90_000);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const f = await station(page);
+  try {
+    await connect(page, f);
+    // 6000 rows, within the default scrollback (10 000): a view of them all would lay out every one (B19).
+    await f.command("seq -f 'ROW_%04g' 1 6000");
+    await expect(f.screen).toContainText('ROW_6000');
+    await longPress(page, f.area, { x: 60, y: 60 });
+    await item(f, '选择文字').tap();
+    await expect(snapshot(f)).toBeVisible();
+    await expect(snapshot(f).getByRole('note')).toHaveText(/^只显示最后 5000 行（共 \d+ 行），「复制全部」复制全部内容。$/);
+    const shown = (await snapshotText(f).textContent())!.split('\n');
+    expect(shown).toHaveLength(5000);
+    await expect(snapshotText(f)).toContainText('ROW_6000');
+    await expect(snapshotText(f)).not.toContainText('ROW_0001');
+    await snapshot(f).getByRole('button', { name: '复制全部', exact: true }).tap();
+    await expect.poll(() => clipboard(page)).toContain('ROW_0001\nROW_0002');
+    expect(await clipboard(page)).toContain('ROW_6000');
+  } finally {
+    await f.close();
+  }
+});
+
 test('a double-tapped word no longer eats the next composed word (defect A)', async ({ page }) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);

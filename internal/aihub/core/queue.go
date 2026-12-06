@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/common/workflow"
 )
 
 // ReadyQueue is the response shape of GET /api/v1/projects/{p}/ready-queue.
@@ -18,6 +19,47 @@ type ReadyQueue struct {
 	Items   []WIView `json:"items"` // executable: queued, unblocked, not a registration ticket
 	Running []WIView `json:"running"`
 	Paused  []WIView `json:"paused"`
+}
+
+// ReadyQueueViewItems is the ?view= value of the ready queue's items-only
+// answer (polyforge#295): the one a host's auto-pull asks for every few
+// seconds, which reads nothing but the executable segment.
+const ReadyQueueViewItems = "items"
+
+// ReadyItems is the response shape of GET /api/v1/projects/{p}/ready-queue?view=items:
+// the executable segment alone, each row a ReadyRow, the view echoed (an
+// AIHub that does not know the parameter answers the three-segment
+// ReadyQueue with no echo, and the client reads its full rows instead).
+type ReadyItems struct {
+	Project string     `json:"project"`
+	View    string     `json:"view"`
+	Items   []ReadyRow `json:"items"`
+}
+
+// ReadyRow is an executable segment row of the items view: the WIView
+// with its content and attrs dropped (null on the wire; the ticket body
+// was nearly all of the answer's bytes) and content_facts — the same
+// facts a summary row carries (workflow.ContentFactsOf), which is all the
+// auto-pull's acceptance and analysis checks read from the content.
+type ReadyRow struct {
+	WIView
+	ContentFacts api.ContentFacts `json:"content_facts"`
+}
+
+// SlimReadyItems cuts q's executable segment to the items view's rows.
+func SlimReadyItems(q *ReadyQueue) *ReadyItems {
+	out := &ReadyItems{Project: q.Project, View: ReadyQueueViewItems, Items: make([]ReadyRow, 0, len(q.Items))}
+	for _, v := range q.Items {
+		content := ""
+		if v.Content != nil {
+			content = *v.Content
+		}
+		row := ReadyRow{WIView: v, ContentFacts: workflow.ContentFactsOf(content)}
+		row.Content = nil
+		row.Attrs = nil
+		out.Items = append(out.Items, row)
+	}
+	return out
 }
 
 var priorityRank = map[string]int{
@@ -40,6 +82,17 @@ func queueLess(a, b *WIView) bool {
 // one of the project's repos (reference.md §2.1; else its claim would be refused
 // INVENTORY_REPO_GONE on every drain wave).
 func (m *WIManager) ReadyQueue(project string) (*ReadyQueue, error) {
+	return m.readyQueue(project, false)
+}
+
+// ReadyQueueItems is ReadyQueue with only its executable segment filled:
+// the running and paused rows (and their ticket bodies) are never read
+// (the items view, polyforge#295).
+func (m *WIManager) ReadyQueueItems(project string) (*ReadyQueue, error) {
+	return m.readyQueue(project, true)
+}
+
+func (m *WIManager) readyQueue(project string, itemsOnly bool) (*ReadyQueue, error) {
 	var projectID, projectName, status string
 	err := m.db.QueryRow(`SELECT id, name, status FROM projects WHERE name=?1 OR id=?1`, project).
 		Scan(&projectID, &projectName, &status)
@@ -78,10 +131,14 @@ func (m *WIManager) ReadyQueue(project string) (*ReadyQueue, error) {
 	// One read of every candidate: the WorkItem, its public session block
 	// (m4), the unfinished blockers flag (#161, #77: unfinishedBlockers'
 	// relation and predicate) and the frozen inventory (reference.md §2.1).
+	statuses := `('queued','running','paused')`
+	if itemsOnly {
+		statuses = `('queued')`
+	}
 	rows, err := m.db.Query(m.db.wiSelect()+`, EXISTS(SELECT 1 FROM (`+waitEdgesSQL+`) e
 		JOIN work_items b ON b.id=e.blocker_id
 		WHERE e.blocked_id=w.id AND b.status <> 'wrapped')`+wiFrom+`
-		WHERE w.project_id=? AND w.status IN ('queued','running','paused') ORDER BY w.rowid`, projectID)
+		WHERE w.project_id=? AND w.status IN `+statuses+` ORDER BY w.rowid`, projectID)
 	if err != nil {
 		return nil, err
 	}
