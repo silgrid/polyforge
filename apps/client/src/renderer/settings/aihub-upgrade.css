@@ -1,0 +1,6 @@
+/* 「版本与升级」 and its dialogs (AihubUpgrade.tsx); the SSH form, phases and log reuse the add dialog's classes. */
+.pf-aihub-upgrade-plan > div { display: contents; }
+.pf-aihub-upgrade-plan code { overflow-wrap: anywhere; }
+.pf-aihub-upgrade-dialog .workstation-dialog-log { max-height: calc(220px * var(--pf-ui-scale, 1)); }
+.pf-aihub-upgrade-dialog .desktop-field { display: grid; gap: 6px; margin-top: 12px; }
+.pf-settings-aihub-upgrade .pf-settings-help .desktop-button { margin-left: 8px; }
