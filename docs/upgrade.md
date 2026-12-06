@@ -4023,3 +4023,28 @@ previous release, so the launcher's fallback after a failed start and
 
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
+
+## v0.3.0, the terminal has colours and keeps its history; the top bar's theme button lists the four themes (polyforge#309, beta.1)
+
+The browser terminal no longer starts Bash with `--norc`. The host service
+hands Bash an rcfile of its own (never written to disk): a coloured prompt
+with the git branch, `ls` and `grep` in colour, `COLORTERM=truecolor`, then
+your `~/.bashrc` in the host's `HOME`, then `PATH` and the mise variables
+set back to the service's values. A hook your `~/.bashrc` installs, such as
+`mise activate`, may change `PATH` again later. History is now appended to
+`~/.bash_history` in the host's `HOME` (0600, shared by all terminals; a
+command typed with a leading space is not kept). Before, `HISTFILE` was
+`/dev/null` and nothing was kept.
+
+The top bar's theme button is a menu of the four choices Settings ›
+界面 › 外观 lists (跟随系统, 浅色, 雾青, 深色); picking one saves it at once.
+The button no longer flips between light and dark, and the client state's
+`lightTheme` value it kept is no longer read or written.
+
+On a phone, 选择文字 shows the last 5000 rows of a longer buffer; 复制全部
+still copies the whole buffer.
+
+Nothing to do on a host. Rolling back to dev.31 brings `--norc` back: the
+terminal ignores `~/.bash_history` and `~/.bashrc` again, and both files
+stay as they are. A `lightTheme` value already saved stays in the client
+state, so dev.31's switch still finds it.
