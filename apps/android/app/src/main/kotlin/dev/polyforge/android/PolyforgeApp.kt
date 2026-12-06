@@ -122,13 +122,14 @@ object WebCookieJar : CookieJar {
     }
 
     override suspend fun clear(origin: String) {
-        val done = CompletableDeferred<Boolean>()
+        val names = HostApi.cookieNames(origin)
+        val done = names.map { CompletableDeferred<Boolean>() }
         withContext(Dispatchers.Main) {
             val secure = if (origin.startsWith("https://")) "; Secure" else ""
-            CookieManager.getInstance().setCookie(origin, "${HostApi.COOKIE}=; Max-Age=0; Path=/$secure") { done.complete(it) }
+            names.forEachIndexed { i, name -> CookieManager.getInstance().setCookie(origin, "$name=; Max-Age=0; Path=/$secure") { done[i].complete(it) } }
             WebStorage.getInstance().deleteOrigin(origin)
         }
-        done.await()
+        done.forEach { it.await() }
         withContext(Dispatchers.Main) { CookieManager.getInstance().flush() }
         Log.i(TAG, "cookie and site data cleared for $origin")
     }

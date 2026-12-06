@@ -48,6 +48,15 @@ class HostSwitchTest {
         assertTrue(HostSwitch.ok().getBoolean("ok"))
     }
 
+    /** B21 (#307): a host whose own login is still in the WebView (DeviceAuth.holds) is shown without another login. */
+    @Test fun aHostThatStillHoldsItsLoginIsShownWithoutOne() {
+        val hosts = listOf(a, c, d)
+        assertEquals(HostSwitch.Plan.Show(c), HostSwitch.plan(c.id, hosts, current = a.id) { it == c })
+        assertEquals(HostSwitch.Plan.Login(c), HostSwitch.plan(c.id, hosts, current = a.id) { it == a })
+        assertEquals(HostSwitch.Plan.Current, HostSwitch.plan(a.id, hosts, current = a.id) { true })
+        assertTrue("revoked stays refused", HostSwitch.plan(d.id, hosts, current = a.id) { true } is HostSwitch.Plan.Refuse)
+    }
+
     @Test fun aFailedLoginSaysWhy() {
         assertEquals("unreachable", HostSwitch.code(HostApi.Failure.Unreachable("连接被拒绝")))
         assertEquals("unreachable", HostSwitch.code(HostApi.Failure.Reconnecting(5, "")))

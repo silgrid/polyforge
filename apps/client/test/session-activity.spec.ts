@@ -110,3 +110,27 @@ test('a running, waiting and finished session shows the same mark in its sidebar
   await expect(selected(page).getByRole('region', { name: '会话历史' })).toContainText('第二轮的回复');
   await marks(page, '活动甲', undefined);
 });
+
+test('a run this page starts or ends shows in the sidebar at once, not at the next 5 s read of the list', async ({ page }) => {
+  test.setTimeout(60_000);
+  const { id } = await control(page, 'session', { name: '活动丙' }) as { id: string };
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await row(page, '活动丙').click();
+  await expect(tab(page, '活动丙')).toHaveAttribute('aria-selected', 'true');
+  const inRow = rail(page).locator('.shell-session-item')
+    .filter({ has: page.getByRole('button', { name: '活动丙 Pi', exact: true }) }).locator('[data-activity]');
+  await expect(inRow).toHaveCount(0);
+  // Right after a timed read of the list, so the next one is about 5 s away: the marks below come sooner than that.
+  const listRead = () => page.waitForResponse(response => new URL(response.url()).pathname === '/api/sessions'
+    && response.request().method() === 'GET', { timeout: 12_000 });
+  await listRead();
+  await send(page, 'hold 立即');
+  await expect(inRow).toHaveAttribute('data-activity', 'running', { timeout: 2_500 });
+  await listRead();
+  await control(page, 'emit', { id, text: '很短的回复' });
+  await control(page, 'settle', { id });
+  await expect(inRow).toHaveCount(0, { timeout: 2_500 });
+});

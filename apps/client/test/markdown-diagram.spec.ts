@@ -1,7 +1,8 @@
-// carries: apps/client/src/renderer/MarkdownDiagram.tsx, apps/client/src/renderer/svg-sanitize.ts, apps/client/src/renderer/mermaid-render.ts, apps/client/src/renderer/elk-unsupported.ts, apps/client/src/renderer/markdown-diagram.css, apps/client/src/renderer/SafeSessionMarkdown.tsx
+// carries: apps/client/src/renderer/MarkdownDiagram.tsx, apps/client/src/renderer/svg-sanitize.ts, apps/client/src/renderer/mermaid-render.ts, apps/client/src/renderer/elk-unsupported.ts, apps/client/src/renderer/markdown-diagram.css, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/ThemeMenu.tsx
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { chooseTheme } from './theme-mist-fixture.ts';
 
 // A settled reply's ```svg and ```mermaid fences are pictures: sanitised, inline, in the theme's colours, in a card like
 // the code card (pi-web's PreviewFrame): a head with the language, then 「SVG」 (the picture as a file) and 源代码 / 预览.
@@ -173,7 +174,7 @@ test('an SVG without colours of its own draws in the theme\'s text colour, light
   const light = await textColour(page);
   expect(await colours()).toEqual([light, light, 'rgb(22, 100, 75)']);
 
-  await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+  await chooseTheme(page, '深色');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   const dark = await textColour(page);
   expect(dark).not.toBe(light);
@@ -260,7 +261,7 @@ test('a mermaid fence becomes a picture in the theme\'s colours; a broken one st
   await checkCard(diagrams.first(), 'mermaid', flow);
 
   // mermaid draws its own colours: a theme change redraws it in the dark theme's.
-  await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+  await chooseTheme(page, '深色');
   await expect.poll(() => picture.locator('.node rect, .node path, .node polygon').first()
     .evaluate(element => getComputedStyle(element).fill)).not.toBe(lightFill);
 });
@@ -409,7 +410,7 @@ test('a reply\'s pictures as they show in the session, light and dark', async ({
   await expect(markdown.getByRole('img').last().locator('text').filter({ hasText: '同步' })).toHaveCount(1);
   const thread = page.getByRole('region', { name: '会话历史' });
   await thread.screenshot({ path: testInfo.outputPath('session-light.png') });
-  await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+  await chooseTheme(page, '深色');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect.poll(() => markdown.getByRole('img').first().locator('text').first()
     .evaluate(element => getComputedStyle(element).fill)).toBe(await textColour(page));
