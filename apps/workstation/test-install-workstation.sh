@@ -287,6 +287,10 @@ real_scenario() {
   station=$(service station)
   [[ -n $station && $(image_of "$station") == "$g2" && $(current) == "$(< "$dir/release2")" ]] || real_fail 'S4 back on v2, release 2'
   [[ $(docker container inspect --format '{{.State.Health.Status}}' "$station") == healthy ]] || real_fail 'S4 v2 healthy'
+  # The previous image runs without HOME=/root and the /root bind (it may be dev.31's), still as root.
+  ! grep -Eq '^      HOME: |^        target: /root$' "$data/.pf-station/install.override.yaml" || real_fail 'S4 kept HOME=/root for v2'
+  [[ $(docker container inspect --format '{{range .Mounts}}{{if eq .Destination "/root"}}bound{{end}}{{end}}' "$station") != bound ]] ||
+    real_fail 'S4 v2 has the /root bind'
   [[ $(< "$data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$g2\",\"previous\":\"$g3\"},\"caddy\":{\"current\":\"$k1\",\"previous\":null}}" ]] ||
     real_fail "S4 host-image.json: $(< "$data/.pf-station/host-image.json")"
   ! docker image inspect "$g1" > /dev/null 2>&1 || real_fail 'S4 v1 kept'
@@ -1829,6 +1833,22 @@ cmp -s "$work/up-override" "$up_data/.pf-station/install.override.yaml" || { dif
   fail "host-image.json after B: $(< "$up_data/.pf-station/host-image.json")"
 [[ -f $MOCK_WORLD/images/used && ! -f $MOCK_WORLD/images/stray && -f $MOCK_WORLD/images/loaded-aaaaaaaaaaaa ]] || fail 'image clean-up after B'
 [[ $(tail -n1 "$work/output") == 'Resources: cpus=3 memory=4096m' ]] || fail '--upgrade keeps the limits'
+# strip_home OVERRIDE: the override without HOME=/root and the station/home:/root bind, as roll_back writes it for the
+# previous image (which may be dev.31's: it runs with the image's HOME, the same directory).
+strip_home() {
+  awk '
+    $0 == "      HOME: /root" { next }
+    $0 == "      - type: bind" { buf = $0; n = 1; next }
+    n { buf = buf "\n" $0; if (++n == 5) { if (buf !~ /\n        target: \/root\n/) print buf; n = 0 }; next }
+    { print }' "$1"
+}
+# assert_previous_override BEFORE AFTER: AFTER (going back) is BEFORE without HOME=/root and the /root bind, still root.
+assert_previous_override() {
+  { grep -Fxq '      HOME: /root' "$1" && grep -Fxq '        target: /root' "$1"; } || fail "$1 has no HOME=/root to drop"
+  ! grep -Eq '^      HOME: |^        target: /root$' "$2" || fail 'going back kept HOME=/root or the /root bind for the previous image'
+  { grep -Fxq '      PF_STATION_USER: "0:0"' "$2" && grep -Fxq '      IS_SANDBOX: "1"' "$2"; } || fail 'going back dropped the root host'
+  cmp -s <(strip_home "$1") "$2" || { diff <(strip_home "$1") "$2" >&2; fail 'going back changed other settings'; }
+}
 # Upgrade to C, whose Bundle ends in hold: stop C, revert the Bundle to C1 with C's stage 0 as the host user,
 # start B again, keep B and C, drop A (exit 10).
 installer=$work/pkg-c/install-workstation.sh
@@ -1852,7 +1872,7 @@ if [[ -f $MOCK_WORLD/images/loaded-aaaaaaaaaaaa ]] || ! grep -q "^id=$C_ID" "$MO
   fail "keep exactly B and C: $(head -n1 "$MOCK_WORLD/images"/*)"
 fi
 assert_line "image rm --force $A_ID" "$MOCK_TRACE"
-cmp -s "$work/up-override" "$up_data/.pf-station/install.override.yaml" || fail 'going back changed the settings'
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 # A rerun of C finds it in Docker; the revert refused (still back on B), an unchanged Bundle (no revert), a health
 # timeout, a stopped container, Compose failing to start C: each goes back to B with exit 10.
 write_c1() { printf '{"current":{"version":"0.3.0-dev.27","id":"%s"},"previous":null,"pending":null}\n' "$C1" > "$up_data/station/components/selection.json"; }
@@ -1861,17 +1881,22 @@ MOCK_STATUS=hold MOCK_EXPECT_IMAGE=$C_ID MOCK_UP_SELECTION="$C_ID $C2 $up_data/s
   run_rc 10 --upgrade --data-dir "$up_data"
 [[ ! -e $MOCK_STATE.segfetch ]] || fail 'C was downloaded again'
 assert_line 'Bundle revert: refused revert-expect-mismatch' "$work/output"
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 write_c1
 rm -f "$MOCK_STATE.reverted"
 MOCK_STATUS=hold MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
 [[ ! -e $MOCK_STATE.reverted ]] || fail 'reverted a Bundle that did not change'
 refute_line 'Bundle revert' "$work/output"
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 PF_INSTALL_TEST_GATE='2 4 1' MOCK_STATUS=starting MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
 assert_line 'new image (health-timeout)' "$work/output"
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 MOCK_STATUS=down MOCK_CONTAINER_STATE='restarting 3' MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
 assert_line 'new image (container-stopped)' "$work/output"
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 MOCK_FAIL_UP_IMAGE=$C_ID MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
 assert_line 'new image (compose-up-failed)' "$work/output"
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 # The previous image does not start either: a plain failure.
 MOCK_STATUS=hold MOCK_FAIL_UP_IMAGE=$B_ID MOCK_EXPECT_IMAGE=$C_ID run_rc 1 --upgrade --data-dir "$up_data"
 assert_line "install-workstation: the new host image did not start (bundle-hold), nor did the previous image ${B_ID:7:12} in project $up_project; both directories were retained" "$work/output"
@@ -1880,6 +1905,7 @@ installer=$work/pkg-b/install-workstation.sh
 MOCK_EXPECT_IMAGE=$B_ID run_rc 0 --upgrade --data-dir "$up_data"
 [[ $(< "$up_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$B_ID\",\"previous\":\"$C_ID\"},\"caddy\":{\"current\":null,\"previous\":null}}" ]] ||
   fail "host-image.json after B again: $(< "$up_data/.pf-station/host-image.json")"
+cmp -s "$work/up-override" "$up_data/.pf-station/install.override.yaml" || fail 'a successful upgrade did not write HOME=/root back'
 # Another host on this server (its own data directory and Compose project): the images its host-image.json records
 # stay, though no container uses its previous one; an image nobody records goes. A record that cannot be read keeps
 # every image this time.
@@ -1918,7 +1944,7 @@ installer=$work/pkg-c/install-workstation.sh
 MOCK_FAIL_FRONT_IMAGE=$C_ID MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$hs_data"
 assert_line 'new image (front-start-failed)' "$work/output"
 [[ $(field_of image "$MOCK_WORLD/containers/station-pf-station-$(hash_of "$hs_data")") == "$MOCK_ID" ]] || fail 'HTTPS went back to A'
-cmp -s "$work/hs-override" "$hs_data/.pf-station/install.override.yaml" || fail 'HTTPS going back changed the override'
+assert_previous_override "$work/hs-override" "$hs_data/.pf-station/install.override.yaml"
 [[ $(< "$hs_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$MOCK_ID\",\"previous\":\"$C_ID\"},\"caddy\":{\"current\":\"$MOCK_CADDY_ID\",\"previous\":null}}" ]] ||
   fail "HTTPS host-image.json after going back: $(< "$hs_data/.pf-station/host-image.json")"
 # An HTTP install published on a non-loopback address (made before dev.31, when HTTP took any address): --upgrade

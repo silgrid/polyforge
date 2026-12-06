@@ -461,15 +461,20 @@ async function makeHome(docker, image) {
   if (code !== 0) throw new Error('Could not make the host\'s HOME in the state volume; start again.');
 }
 
-/** The `docker run` arguments of the host container, with its configuration label, and the label's value. */
+/**
+ * The `docker run` arguments of the host container, with its configuration label, and the label's value. Without
+ * `home` (the previous image a failed upgrade goes back to, which may be dev.31's: its station takes a HOME outside the
+ * state directory for an outdated image and locks its settings) neither HOME=/root nor the /root bind: the image's own
+ * HOME is that same directory. PF_STATION_USER=0:0 and IS_SANDBOX stay.
+ */
 function runArgs({ imageId, origin, port, home }, station) {
   const args = ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', stationUser,
     '--name', containerName, '--label', hostLabel, '--platform', platform, '--pull', 'never',
     '--publish', `${host}:${port}:${containerPort}/tcp`,
     ...Object.entries(volumeTargets).flatMap(([key, target]) => ['--mount', `type=volume,src=${volumes[key]},dst=${target}`]),
-    '--mount', `type=bind,src=${home},dst=/root`,
+    ...(home ? ['--mount', `type=bind,src=${home},dst=/root`] : []),
     '--env', `PF_STATION_ORIGIN=${origin}`, '--env', `PF_STATION_USER=${stationUser}`, '--env', 'IS_SANDBOX=1',
-    '--env', 'HOME=/root',
+    ...(home ? ['--env', 'HOME=/root'] : []),
     ...Object.keys(station).flatMap(key => ['--env', key]), imageId];
   const config = createHash('sha256').update(JSON.stringify([args, station])).digest('hex');
   args.splice(args.indexOf(hostLabel) + 1, 0, '--label', `${configLabel}=${config}`);
@@ -491,10 +496,12 @@ async function findLocal(docker) {
  * The host container for `options.imageId`: the kept one when its configuration matches (started when it is stopped;
  * one that cannot start is replaced), otherwise a new one, run after the old one is stopped and removed and the
  * volumes are handed to root and the state volume's home is made (handVolumes, makeHome: only before a new container).
+ * `options.previous` (going back after a failed upgrade, reverted or held): no HOME=/root and no /root bind (runArgs).
  */
 async function hostContainer(docker, options) {
   const station = stationEnv(options.password, options.owner, options.aihubDefault);
-  const { args, config } = runArgs({ ...options, home: await stateHome(docker) }, station);
+  const home = options.previous ? undefined : await stateHome(docker);
+  const { args, config } = runArgs({ ...options, home }, station);
   const found = await findLocal(docker);
   if (found?.config === config) {
     if (found.running) return found.id;
@@ -505,7 +512,7 @@ async function hostContainer(docker, options) {
   }
   if (found) await removeLocal(docker, found.id);
   await handVolumes(docker, options.imageId);
-  await makeHome(docker, options.imageId);
+  if (home) await makeHome(docker, options.imageId);
   const container = await docker(args, station);
   if (!containerID.test(container)) throw new Error('Kiri did not return a container ID.');
   return container;
@@ -652,7 +659,7 @@ export async function startLocal({ base: basePath, archive, hostImage, password,
     return finish(container, 'current', { ...state, trial: null, rejected: null });
   }
   if (state.rejected === target && state.current && !state.trial && await hasImage(docker, state.current)) {
-    const container = await launch(docker, options, state.current, gate);
+    const container = await launch(docker, { ...options, previous: true }, state.current, gate);
     return finish(container, 'held', state);
   }
 
@@ -688,7 +695,7 @@ export async function startLocal({ base: basePath, archive, hostImage, password,
   const back = { ...state, trial: null, rejected: target };
   await save(back);
   let container;
-  try { container = await launch(docker, options, previous, gate); }
+  try { container = await launch(docker, { ...options, previous: true }, previous, gate); }
   catch { throw new Error('Neither the new nor the previous image became healthy (recovery-required).'); }
   return finish(container, 'reverted', back);
 }

@@ -153,6 +153,10 @@ const commands = log => log.filter(c => !isHome(c) && !isVolume(c)).map(c => c.a
 const runs = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--detach').map(c => c.args.at(-1));
 const offline = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--rm' && !isHand(c) && !isHome(c)).map(c => c.args);
 const homes = log => log.filter(isHome).length;
+// Whether a host container's run carries HOME=/root and the state volume's home bound there. The previous image a
+// failed upgrade goes back to (reverted, held) runs without both: it may be dev.31's, which flags such a HOME.
+const homeBound = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--detach')
+  .map(c => c.args.includes('HOME=/root') || c.args.some(arg => /,dst=\/root$/.test(arg)));
 const hands = log => log.filter(isHand).map(c => c.args.at(-1));
 const removed = log => log.filter(c => c.args[0] === 'image' && c.args[1] === 'rm').map(c => c.args[2]);
 
@@ -563,6 +567,10 @@ test('a failed new image: stops it, reverts the committed seed offline, runs the
   assert.equal(result.stderr, '');
   const log = await f.log();
   assert.deepEqual(runs(log), [NEW, OLD]);
+  assert.deepEqual(homeBound(log), [true, false]);
+  assert.equal(homes(log), 1);
+  const back = log.filter(c => c.args[0] === 'run' && c.args[1] === '--detach')[1].args;
+  assert.ok(back.includes('PF_STATION_USER=0:0') && back.includes('IS_SANDBOX=1'), back.join(' '));
   assert.deepEqual(log.find(c => c.args[1] === 'stop').args, ['container', 'stop', '--time', '90', container]);
   assert.deepEqual(offline(log), [offlineArgs(NEW, ['status']), offlineArgs(NEW, ['status']),
     offlineArgs(NEW, ['revert', '--expect-current', C1.id, '--to', C0.id])]);
@@ -579,6 +587,7 @@ test('a failed new image whose seed was not committed runs the previous image wi
     offline: { [NEW]: offlineStatus(C0) } });
   assert.equal(JSON.parse((await f.start()).stdout).image, 'reverted');
   assert.deepEqual(offline(await f.log()), [offlineArgs(NEW, ['status']), offlineArgs(NEW, ['status'])]);
+  assert.deepEqual(homeBound(await f.log()), [true, false]);
 });
 
 for (const [code, stdout, word] of [
@@ -605,6 +614,9 @@ test('the next start after a rejected image runs the previous one without loadin
   assert.equal(JSON.parse((await f.start()).stdout).image, 'held');
   const log = await f.log();
   assert.deepEqual(runs(log), [OLD]);
+  assert.deepEqual(homeBound(log), [false]);
+  assert.equal(homes(log), 0);
+  assert.ok(!log.some(isVolume), 'held reads no state volume directory');
   assert.ok(!log.some(c => c.args[0] === 'load'));
   assert.deepEqual(offline(log), []);
   assert.equal(await readFile(f.hostImagePath, 'utf8'), before);

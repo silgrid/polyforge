@@ -657,9 +657,14 @@ yaml_path() {
 # The bind address as Compose's short port syntax takes it: an IPv6 one in brackets.
 published_ip=$bind_ip
 [[ $bind_ip != *:* ]] || published_ip="[$bind_ip]"
-# write_override CADDY_IMAGE_ID: the override into the staging directory. The Caddy service runs the pinned image by
-# ID (compose.linux.yaml names no image Docker would have to pull).
+# write_override CADDY_IMAGE_ID [previous]: the override into the staging directory. The Caddy service runs the pinned
+# image by ID (compose.linux.yaml names no image Docker would have to pull). `previous` (roll_back) leaves HOME=/root
+# and the station/home:/root bind out: the previous image may be dev.31's, whose station takes a HOME outside the state
+# directory for an outdated image (station-preflight.ts) and locks its settings; with the image's own HOME (that same
+# directory, /var/lib/polyforge/station/home) it runs as dev.31's root host did. PF_STATION_USER=0:0 and IS_SANDBOX stay.
 write_override() {
+local home_binds=1
+[[ ${2-} != previous ]] || home_binds=0
 {
   printf '%s\n' 'services:' '  station:' '    platform: linux/amd64'
   # Started as root, as on the Mac; the image's entrypoint stays root (PF_STATION_USER below).
@@ -683,11 +688,14 @@ write_override() {
   # HOME is root's own /root, bound below to station/home: the same directory the image's HOME names
   # (/var/lib/polyforge/station/home), so paths written either way keep working. Only home is bound there, not all of
   # station/ (the AIHub's data, the container engine's, the host's components stay out of ~).
-  printf '      HOME: /root\n'
+  if ((home_binds)); then printf '      HOME: /root\n'; fi
   for name in "${proxy_names[@]}"; do printf '      %s: %s\n' "$name" "$(yaml_path "${!name}")"; done
   if [[ $scheme == http ]]; then printf '    ports:\n      - "%s:%s:30141"\n' "$published_ip" "$port"; fi
   printf '%s\n' '    volumes:'
-  for bind in "$station_dir:/var/lib/polyforge/station" "$station_dir/home:/root" "$workspace_dir:/workspace"; do
+  local -a override_binds=("$station_dir:/var/lib/polyforge/station")
+  if ((home_binds)); then override_binds+=("$station_dir/home:/root"); fi
+  override_binds+=("$workspace_dir:/workspace")
+  for bind in "${override_binds[@]}"; do
     printf '      - type: bind\n        source: %s\n        target: %s\n        bind:\n          create_host_path: false\n' \
       "$(yaml_path "${bind%:*}")" "${bind##*:}"
   done
@@ -1304,7 +1312,7 @@ roll_back() {
     if [[ $revert_out =~ \"reason\":\"([a-z0-9-]{1,64})\" ]]; then revert_reason=${BASH_REMATCH[1]}; fi
     printf 'Bundle revert: %s%s\n' "$revert_status" "${revert_reason:+ $revert_reason}"
   fi
-  write_override "$rollback_caddy"
+  write_override "$rollback_caddy" previous
   mv -fT -- "$stage/install.override.yaml" "$config/install.override.yaml" || die 'cannot publish the installer configuration'
   WORKSTATION_IMAGE=$rollback_image
   if ! PF_STATION_PASSWORD="$key" compose "$config" up -d --no-build --pull never --wait --wait-timeout 180 \
