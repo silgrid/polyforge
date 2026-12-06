@@ -5228,6 +5228,58 @@ sub-pages and lens) find them on a computer only. Rolling back to dev.31
 brings them back; no stored data changes, and the pane layout and the
 AIHub choices a computer saved read as before.
 
+## v0.3.0, upgrade a shared AIHub from Settings (polyforge#302, beta.1)
+
+A shared AIHub's administrator can upgrade it from the Mac app: Settings
+› AIHub › the AIHub › 「版本与升级」 shows the running version and the
+channel's newest. 「设置 SSH 登录…」 saves a root SSH login to the AIHub's
+server once (per AIHub address, prefilled from a host saved on the same
+server); 「检查」 reads the server; 「升级…」 runs a drill first (read
+only: from → to, the upgrade SQL, where the backup goes, the old backups
+that would be deleted), then the upgrade once the new version is typed
+again. There is no rollback button: a failed upgrade rolls itself back
+(the page says so), and a manual one follows the commands deploy.sh
+prints. The run lives on the server, so closing the app or losing the
+connection does not stop it; 「检查」 finds it again.
+
+What makes it work:
+
+- **The Bundle channel carries the shared AIHub** (`aihub/amd64`,
+  `aihub/arm64`): the image archive and a deploy package (deploy.sh,
+  `sql/<version>/`, the compose example) under one signed envelope,
+  built in every bundle and full release from the Bundle's own `aihub`.
+  The channel's server needs its pf-channel reinstalled once
+  (`tools/release/vm/PROVISION.md`); after aihub series are published it
+  cannot go back to an older pf-channel without pruning them first.
+- **`deploy.sh --on-server --package <dir>`** runs on the server from
+  that package, configured by the running aihub container; the backup
+  stays on the server, and it only upgrades.
+- **One lock for both ways of deploying**: `<compose dir>/.deploy.lock`.
+
+For the AIHub's operator:
+
+- Before the first upgrade from Settings, check the deploy configuration
+  of the command line deploy: `DEPLOY_LOCK_FILE` must be the
+  `.deploy.lock` beside `COMPOSE_FILE` (deploy.sh refuses any other file
+  now, exit 2), and `COMPOSE_FILE` must be the compose file the aihub
+  container was started from (refused otherwise), so the two ways lock
+  one file and never run at once.
+- The server needs root SSH, Docker with the compose plugin, python3,
+  zstd, rsync, flock and curl; the aihub container must be the compose
+  service with `/data` bind-mounted (a named volume is refused) and port
+  8080 published on the host. To keep more (or every) old backup, write
+  `all` or a number into `.deploy.keep` beside the compose file; the drill
+  names any backup the upgrade would delete.
+- A release now refuses to cut the deploy package when a
+  `deploy/sql/<version>` dir some shipped version carried has changed;
+  the package seals its SQL files, and the server checks them.
+- A backup made from Settings stays on the server
+  (`aihub-backup-<version>-<time>` beside the data directory); keep an
+  off-host copy with the command line deploy, which still makes one.
+- Going back to v0.3.0-dev.31 is unaffected: nothing here changes the
+  AIHub's data, and dev.31's deploy.sh deploys and rolls back as before
+  as long as it locks the same file.
+
 ## v0.3.0, the release kit no longer needs the old /bundle channel server (polyforge#337, rc.1)
 
 The development releases go to the distribution channel only

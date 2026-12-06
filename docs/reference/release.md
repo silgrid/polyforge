@@ -140,7 +140,17 @@ only dispatches):
   only if all pass.
 - `.polyforge/deploy.sh <version> --confirm <version>` deploys exactly
   that version; production ends on it or rolled back, rollback exits
-  non-zero.
+  non-zero. Before a deploy — the first one on a machine, and the first
+  upgrade of a shared AIHub from the Mac app — check the deploy
+  configuration (`deploy.env`, or each Cell's `deploy-<profile>.env`)
+  against the server: `DEPLOY_LOCK_FILE` is the `.deploy.lock` beside
+  `COMPOSE_FILE`, `COMPOSE_FILE` is the compose file the aihub container
+  was started from (its `com.docker.compose.project.config_files` label),
+  `/data` is a bind mount, and the server has root SSH, Docker with the
+  compose plugin, python3 (SQLite 3.35 or newer), zstd, rsync, flock and
+  curl. `deploy.sh --preflight` and step 0 refuse the first two
+  otherwise; changing the file is a deployment change for the owner,
+  made while no deploy runs.
 
 This repository's own procedures are the authority for everything they
 do — the version scheme, the PR-only check, the test gate, the
@@ -209,6 +219,35 @@ reachable by the release workflow's deploy step and a human operator (both
 need the confirmation). (The `pi-web` component left with `pi-web/` in
 polyforge#286 dev.30, and with it the `--component` flag that chose
 between the two: it is an unknown flag now, exit 2.)
+
+The same script has a second mode for the AIHub's own server
+(polyforge#302): `./deploy.sh <version> --on-server --package <dir>`
+(`--dry-run`, or `--confirm <version>` with any `--confirm-prune`), run
+from the deploy package the Bundle channel publishes beside the AIHub's
+image archive. The Mac app's Settings › AIHub 「升级…」 downloads both onto
+the server, checks them against the signed channel envelope and runs it
+there, detached; an operator can run the same command. It needs no deploy
+configuration, ssh or GitHub: the running aihub container states the
+compose file, project, service, `/data` and published port; the archive
+is checked against the package's `imageId` before anything changes, then
+loaded and tagged by that ID; the upgrade SQL is the package's
+`sql/<version>/` tree; the rollback image is the running one, reused when
+it verifies. The package's `sql/` must match the `sql/SHA256SUMS` the
+release kit sealed it with (a missing `sql/` refuses, never reads as "no
+SQL"), and the release kit cuts no package whose `deploy/sql/<version>`
+dirs differ from any shipped revision's — every `v*` tag and every
+Bundle channel release it recorded (`sql_frozen`): server mode has no git
+to compare them again. A running pre-release must be one of the
+package's `released-versions`. `/data` must be a bind mount, and
+`BACKUP_KEEP` comes from `<compose dir>/.deploy.keep` (`all` or a number;
+default 3). The backup stays on the server (no off-host copy; the plan
+says so), and the mode only upgrades (`--force`, `--preflight`
+refused). Both modes take one lock, `<compose dir>/.deploy.lock` — a
+deploy configuration whose `DEPLOY_LOCK_FILE` names another file is
+refused, as is a `COMPOSE_FILE` that is not the container's own compose
+file — so a command line deploy and the Mac app's upgrade never run at
+once, and both print the plan once more as `@plan<TAB><key><TAB><value>`
+lines (`from`, `to`, `sql`, `backup`, `prune`).
 
 The deploy configuration follows the work item's Cell: the daemon gives
 every step process its Cell's facts — `PF_CELL` (the Cell's name),
@@ -398,8 +437,13 @@ describe is removed together with the host-installed `pf`. The old
 checks nor needs its server (`pf286-dev-bundle-http`), and the release
 config no longer requires `PF_RELEASE_LEGACY_ORIGIN`.
 
-The shared AIHub of a development version does not come from
-`dev-release.sh`: `.polyforge/release.sh --channel dev --version
+The Bundle channel carries the shared AIHub too, from beta.1
+(polyforge#302): the bundle and full runs build its image per
+architecture around the same `aihub` the Bundle's built-in AIHub ships
+(release gate 2 compares them) and publish `aihub/amd64`, `aihub/arm64` —
+the image archive and the deploy package under one signed envelope — for
+the Mac app's 「升级…」 above. The GHCR release of the shared AIHub stays
+the command line's source: `.polyforge/release.sh --channel dev --version
 vX.Y.Z-dev.N --commit <sha>` releases it (a beta, `vX.Y.Z-rc.N`, the same
 way: SemVer ranks rc.N above every dev.N of its X.Y.Z), and `.polyforge/deploy.sh`
 deploys it like any release — still the only two entry points. The dev

@@ -174,6 +174,8 @@ verdict '上次 full 发布的状态（冒烟起点镜像）' state_full
 verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL（level-1 主机照常收到）" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
 [[ $MODE != app ]] || verdict "频道 ${DIST_CHANNEL:-?} 有验过签的 base/arm64（Mac 应用配对的主机镜像，镜像目录 $MIRROR_ROOT）" mac_base_live
 ! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 app/full 发布）' apk_source_ok
+# shellcheck disable=SC2046 # one shipped revision per word
+! in_plan "$MODE" aihub || verdict "已发出的 deploy/sql 目录与本次提交逐字节相同（目录冻结；v* tag 与 releases.tsv 记的发布）" sql_frozen "$REPO" HEAD $(shipped_revs)
 ! in_plan "$MODE" aihub || verdict "快照的 deploy.sh 有服务器模式（--on-server：aihub 系列的部署包，Mac 应用的「升级…」用它）" aihub_deploy_ready "$REPO/.polyforge/deploy.sh"
 if builds_images "$MODE"; then
   verdict "caddy 钉值一致（记录 $ARTIFACTS/caddy/caddy.json、compose.linux.yaml 无别的 digest）" caddy_static

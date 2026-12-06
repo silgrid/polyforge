@@ -419,6 +419,7 @@ dev.31 起，安装器把发布在非回环地址上的主机只装成 HTTPS（C
 - 演习和升级是 Mac 主进程的任务，每个 AIHub 地址一个（桥成员 `aihubTargets` / `saveAihubTarget` / `forgetAihubTarget` / `checkAihubUpgrade` / `startAihubUpgrade` / `aihubUpgradeJob` / `dismissAihubUpgrade` / `onAihubUpgrade`）。任务每 2 秒读一次日志的新行；连接断了就重新登录接着读（5 分钟内连不上才停下，并写明运行仍在服务器上继续）。运行本身不依赖这个进程：关闭对话框、关闭设置或退出应用都不会中断它，所以退出时不询问；之后「检查」会显示「服务器上有一次升级（X）正在进行」，「查看进度」接着跟。结果保留到关闭结果为止，只存在内存里。
 - 这些入口只在 Mac 应用进程里（preload 桥 → 主进程 IPC），step agent 运行在主机容器里，访问不到；主机与 AIHub 都没有新增路由。
 - 测试：`test/aihub-upgrade.test.ts`（主进程任务，真 sh 跑服务器脚本，假 docker/curl/deploy.sh）、`test/aihub-upgrade-scripts.test.ts`、`test/aihub-source.test.ts`、`test/remote-install.test.ts`（保存登录与经真 SSH 的检查）、`test/aihub-upgrade.spec.ts`（页面，假桥）。
+- 验收（手动，只对测试 AIHub）：`test/aihub-upgrade-kiri.mjs drill|upgrade` 用这个主进程任务本身（真 ssh2 登录、真服务器脚本、服务器上真跑 `deploy.sh --on-server`），频道指针由一次性密钥签名，存档与部署包由服务器经 HTTPS 下载；环境变量见文件头。它不在任何测试套件里（要 Docker 和准备好的服务器）。服务器侧的行为由 `test/deploy_package_test.go` 覆盖。
 
 ## 调试面板
 

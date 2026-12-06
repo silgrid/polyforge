@@ -281,13 +281,15 @@ step_limits() {
   esac
 }
 
-# aihub_kit SRC OUT EPOCH: the shared AIHub's deploy package (polyforge#302) from the source tree SRC (the frozen commit,
+# aihub_kit SRC OUT EPOCH VERSIONS: the shared AIHub's deploy package (polyforge#302) from the source tree SRC (the frozen commit,
 # W/source) → OUT: deploy.sh (SRC/.polyforge/deploy.sh, mode 755), sql/<version>/ (SRC/deploy/sql's version
-# directories, which deploy.sh's on-server mode applies; embed.go stays out) and docker-compose.yml (the production
-# shape, for reference). A gzip'd tar of sorted names, owner 0, every mtime EPOCH and no gzip time: one snapshot, one
-# set of bytes.
+# directories, which deploy.sh's on-server mode applies; embed.go stays out; sealed by sql/SHA256SUMS, one line per
+# file, which deploy.sh checks), docker-compose.yml (the production shape, for reference) and released-versions (the
+# file VERSIONS: the versions a server may run, released_versions). A gzip'd tar of sorted names, owner 0, every mtime
+# EPOCH and no gzip time: one snapshot and one VERSIONS, one set of bytes.
 aihub_kit() {
-  local src=$1 out=$2 epoch=$3 tmp d rc
+  local src=$1 out=$2 epoch=$3 versions=$4 tmp d rc
+  [[ -f $versions ]] || { echo "aihub_kit：没有版本清单 $versions" >&2; return 1; }
   if [[ ! -f $src/.polyforge/deploy.sh || ! -d $src/deploy/sql || ! -f $src/deploy/docker-compose.yml ]]; then
     echo "aihub_kit：$src 缺 .polyforge/deploy.sh、deploy/sql 或 deploy/docker-compose.yml" >&2
     return 1
@@ -300,12 +302,51 @@ aihub_kit() {
     [[ -d $d ]] || continue
     cp -R "$d" "$tmp/kit/sql/" || { rm -rf "$tmp"; return 1; }
   done
+  # sql/SHA256SUMS seals the SQL tree (deploy.sh --on-server checks every file and refuses one it does not name);
+  # released-versions: the versions a server may run (a running pre-release that is not one is refused there)
+  (cd "$tmp/kit/sql" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs -r sha256sum) > "$tmp/SHA256SUMS" &&
+    mv "$tmp/SHA256SUMS" "$tmp/kit/sql/SHA256SUMS" && cp "$versions" "$tmp/kit/released-versions" || { rm -rf "$tmp"; return 1; }
   chmod -R u=rwX,go=rX "$tmp/kit" && chmod 755 "$tmp/kit/deploy.sh" &&
     tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" -C "$tmp/kit" -cf "$tmp/kit.tar" . &&
     gzip -n -9 -c "$tmp/kit.tar" > "$out"
   rc=$?
   rm -rf "$tmp"
   return "$rc"
+}
+# shipped_revs: the revisions whose deploy/sql a shared AIHub may run: every v* tag of REPO (the GHCR releases and
+# the tagged ones), and the commit of every release this kit recorded (STATE_DIR/releases.tsv, column 6: a Bundle
+# channel release has no tag). released_versions: their versions (v-prefixed), sorted, each once.
+shipped_revs() {
+  git -C "$REPO" tag -l 'v[0-9]*'
+  [[ ! -f ${STATE_DIR:-}/releases.tsv ]] || awk -F '\t' 'NF >= 6 && $6 ~ /^[0-9a-f]{40}$/ { print $6 }' "$STATE_DIR/releases.tsv"
+}
+released_versions() {
+  {
+    git -C "$REPO" tag -l 'v[0-9]*'
+    [[ ! -f ${STATE_DIR:-}/releases.tsv ]] || awk -F '\t' '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+/ { print "v" $1 }' "$STATE_DIR/releases.tsv"
+  } | LC_ALL=C sort -u
+}
+# sql_frozen REPO COMMIT REV...: the frozen rule (AGENTS.md "Release and deploy"; polyforge#301, #302) at release
+# time: every deploy/sql/<v> of COMMIT's tree that a shipped revision REV also carries must be REV's, byte for byte
+# (the same git tree) - the retired internal v2.x line (v2.4.0 ... v2.20.x) excepted, as deploy.sh excepts it. A
+# server that took the old upgrade.sql reads an edited one as applied (its probe is structural) and never runs the
+# change; deploy.sh --on-server has no git to compare, so this check, when the package is cut, is the one there.
+# Prints each dir that differs (and the revision), fails when any does or a revision cannot be read.
+sql_frozen() {
+  local repo=$1 c=$2 v want rev got bad=0 dirs
+  shift 2
+  git -C "$repo" rev-parse -q --verify "$c^{commit}" > /dev/null || { echo "读不到提交 $c"; return 1; }
+  dirs=$(git -C "$repo" ls-tree --name-only "$c:deploy/sql" 2> /dev/null) || dirs=""
+  for rev in "$@"; do
+    git -C "$repo" rev-parse -q --verify "$rev^{commit}" > /dev/null || { echo "读不到已发版本 $rev（不能比对它发出的 deploy/sql）"; bad=1; continue; }
+    for v in $dirs; do
+      [[ $v =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && ! $v =~ ^v2\.([4-9]|1[0-9]|20)\.(0|[1-9][0-9]*)$ ]] || continue
+      got=$(git -C "$repo" rev-parse -q --verify "$rev:deploy/sql/$v" 2> /dev/null) || continue
+      want=$(git -C "$repo" rev-parse "$c:deploy/sql/$v") || return 1
+      [[ $got == "$want" ]] || { echo "deploy/sql/$v 已由 $rev 发出，本次提交里的不同（已发出的目录冻结：改动写成新的版本目录）"; bad=1; }
+    done
+  done
+  return "$bad"
 }
 # aihub_deploy_ready DEPLOY_SH: the deploy package's deploy.sh has the server mode (--on-server) the Mac app's
 # 「升级…」 runs it in on the AIHub's server; without it the release's aihub series could not be installed.
