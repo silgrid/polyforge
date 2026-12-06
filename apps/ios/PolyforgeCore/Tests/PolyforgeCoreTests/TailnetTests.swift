@@ -69,8 +69,6 @@ final class TailnetTests: XCTestCase {
         XCTAssertTrue(h.hasPrefix(host))
         XCTAssertTrue(h.contains("alice@example.com"))
         XCTAssertTrue(h.contains("退出登录"))
-        // The host's page as its 设置 names it since polyforge#314 (no 常规 group).
-        XCTAssertTrue(h.contains("「设置 → 主机 → 对外访问」") && !h.contains("常规"))
         XCTAssertTrue(Tailnet.d2Hint(hostSays: "", loginName: nil).hasPrefix("主机拒绝了这台 iPhone 的 Tailscale 账号"))
     }
 

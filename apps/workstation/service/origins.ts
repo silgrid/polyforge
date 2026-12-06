@@ -24,7 +24,7 @@ export type Origins = ReturnType<typeof createOrigins>;
 const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
 const fqdn = new RegExp(`^(?=.{1,253}$)(?:${label}\\.)+${label}$`);
 
-export const remoteRefused = '对外访问只放行此主机登录的 Tailscale 账号。请用该账号的设备打开，或在主机的「设置 › 主机 › 对外访问」中放宽为 tailnet 所有成员。';
+export const remoteRefused = '对外访问只放行此主机登录的 Tailscale 账号。请用该账号的设备打开，或在主机的「设置 → 常规 → 对外访问」中放宽为 tailnet 所有成员。';
 
 /**
  * `primary` is PF_STATION_ORIGIN (the same URL object, read live). `remoteHttp` is the Headscale e2e's

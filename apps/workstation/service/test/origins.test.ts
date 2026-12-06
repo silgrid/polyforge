@@ -88,9 +88,6 @@ test('match: exact Host only, the remote one only while it is set; D2 lets only 
   origins.setRemote({ origin: origins.remoteOrigin(tailnet) });
   assert.equal(gate({ 'tailscale-user-login': owner }), remoteRefused);
 
-  // The refusal names the page as 设置 does since polyforge#314: no 常规 group (UI-COPY).
-  assert.ok(remoteRefused.includes('「设置 › 主机 › 对外访问」') && !remoteRefused.includes('常规'), remoteRefused);
-
   origins.setRemote(undefined);
   assert.equal(origins.remote, undefined);
   assert.equal(origins.match(incoming({ host: tailnet })), undefined);

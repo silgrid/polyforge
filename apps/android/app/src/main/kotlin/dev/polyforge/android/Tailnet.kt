@@ -103,7 +103,7 @@ object Tailnet {
     fun d2Hint(hostSays: String, loginName: String?): String {
         val who = if (loginName.isNullOrBlank()) "" else "App 内置 Tailscale 当前登录的账号是 $loginName。"
         val base = hostSays.ifBlank { "主机拒绝了这台手机的 Tailscale 账号。" }
-        return "$base\n\n${who}请在「设置 → Tailscale」退出登录，再用与主机相同的 Tailscale 账号登录；或在主机「设置 → 主机 → 对外访问」放宽为 tailnet 所有成员。"
+        return "$base\n\n${who}请在「设置 → Tailscale」退出登录，再用与主机相同的 Tailscale 账号登录；或在主机「设置 → 常规 → 对外访问」放宽为 tailnet 所有成员。"
     }
 
     /** plan §2.7.3 节点名: lowercase letters, digits, hyphens, ≤ 63, default `polyforge-<model>`. */

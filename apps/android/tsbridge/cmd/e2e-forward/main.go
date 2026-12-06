@@ -28,7 +28,7 @@ import (
 )
 
 // remoteRefused is V/workstation/service/origins.ts remoteRefused, verbatim.
-const remoteRefused = "对外访问只放行此主机登录的 Tailscale 账号。请用该账号的设备打开，或在主机的「设置 › 主机 › 对外访问」中放宽为 tailnet 所有成员。"
+const remoteRefused = "对外访问只放行此主机登录的 Tailscale 账号。请用该账号的设备打开，或在主机的「设置 → 常规 → 对外访问」中放宽为 tailnet 所有成员。"
 
 // remoteReconnecting is V/workstation/service/station.ts remoteReconnecting, verbatim.
 const remoteReconnecting = "主机正在重新连接 Tailscale，请稍后重试。"
