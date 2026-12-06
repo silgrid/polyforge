@@ -3,7 +3,7 @@
 // native side with two saved hosts, a long Pi thread, the host's workflow routes read only and the AIHub dashboard's
 // fixture; signed in. Also where a page's first content starts and how many rows of controls stand above it.
 import { expect } from '@playwright/test';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
 import { androidShim } from './android-shim.ts';
 import { longThread } from './turn-rail.ts';
@@ -87,8 +87,9 @@ async function routeWorkflows(page: Page) {
   });
 }
 
-/** The Android app at the fixture host (reset to `reset`), signed in, its routes in place; the session list shows. */
-export async function openPhoneApp(page: Page, reset: Record<string, unknown> = phoneReset) {
+/** The Android app at the fixture host (reset to `reset`), signed in, its routes in place; `ready` shows (the session list). */
+export async function openPhoneApp(page: Page, reset: Record<string, unknown> = phoneReset,
+  ready: (page: Page) => Locator = page => page.getByRole('heading', { name: '选择会话' })) {
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
   await androidApp(page);
   const history = longThread(12);
@@ -98,7 +99,7 @@ export async function openPhoneApp(page: Page, reset: Record<string, unknown> = 
   await routeDashboard(page, dashState());
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible({ timeout: 30_000 });
+  await expect(ready(page)).toBeVisible({ timeout: 30_000 });
 }
 
 export const drawer = (page: Page) => page.getByRole('complementary', { name: '会话导航' });

@@ -10,7 +10,7 @@ import { drawer, fromDrawer, openPhoneApp, phoneReset, tool } from './phone-fixt
 test.describe.configure({ timeout: 90_000 });
 
 test.beforeEach(async ({ page }, info) => {
-  if (!info.title.startsWith('no workspace')) await openPhoneApp(page);
+  if (!/^(no workspace|wide)/.test(info.title)) await openPhoneApp(page);
 });
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
@@ -96,4 +96,31 @@ test('no workspace: 记忆 and 工作流 say to add one on a computer or a table
     await expect(page.getByText('请在电脑或平板上添加工作空间。', { exact: true }), name).toBeVisible();
     await expect(page.getByRole('button', { name: '添加工作空间', exact: true }), name).toHaveCount(0);
   }
+});
+
+// The phone app wider than a phone (turned sideways, a tablet): still a phone — no tab bar, the session's name on top —
+// while the rail stays beside the page above 760 px and a saved split shows only its selected pane.
+test('wide, sideways: the session\'s name moves the focus to the rail beside it; the session stays usable', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone-390', 'one size');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openPhoneApp(page);
+  await drawer(page).getByTitle('Pi 历史', { exact: true }).click();
+  const title = page.getByRole('banner').getByRole('button', { name: '切换会话：Pi 历史', exact: true });
+  await title.click();
+  await expect(page.locator('.shell-center')).not.toHaveAttribute('inert');
+  await expect(drawer(page).locator('.shell-session-row[aria-current]')).toBeFocused();
+  const box = page.getByRole('textbox', { name: '消息', exact: true }).first();
+  await box.click({ timeout: 5_000 });
+  await expect(box).toBeFocused();
+});
+
+test('wide, a tablet: a split the host saved shows its selected pane alone', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone-390', 'one size');
+  await page.setViewportSize({ width: 1024, height: 700 });
+  const split = { tree: { kind: 'split', id: 2, axis: 'columns', ratio: 50, even: true,
+    first: { kind: 'pane', id: 0, tabs: ['seed-pi'], active: 'seed-pi' }, second: { kind: 'pane', id: 1, tabs: ['seed-claude'], active: 'seed-claude' } },
+  selected: 1, nextId: 3 };
+  await openPhoneApp(page, { ...phoneReset, clientState: { paneLayout: split } }, page => page.locator('.conversation-pane').first());
+  await expect(page.locator('.conversation-pane:visible')).toHaveCount(1);
+  await expect(page.getByRole('banner').getByRole('button', { name: /^切换会话：/ })).toHaveAccessibleName('切换会话：Claude 历史');
 });

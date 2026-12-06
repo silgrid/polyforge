@@ -593,7 +593,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // A session shown in a pane on the conversation page is in view: its messages are seen as they arrive (pi-web's
   // selected session is never marked unread). The sidebar's rows and the panes' tabs read one mark per session id.
   const narrow = viewport <= 700;
-  const inView = sessionsInView(panes, { page: onConversationPage, narrow, selected: layout.selected });
+  const inView = sessionsInView(panes, { page: onConversationPage, narrow: narrow || phone, selected: layout.selected });
   const activity = sessionActivity(all, connection?.list, inView);
   // The open session as a phone's top bar names it (it has no tab bar), with its row's mark.
   const sessionName = session ? all.find(row => row.id === session.id)?.title ?? session.title : '';
@@ -1586,11 +1586,20 @@ export function App({ transport }: { transport: BrowserTransport }) {
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => openSettings('workstation', { host: row.id })} />}
-      {/* A phone has no session tab bar (polyforge#318): the session's name is here, and opens the drawer to switch. */}
+      {/* A phone has no session tab bar (polyforge#318): the session's name is here, and opens the drawer to switch — or,
+          the phone app wider than 760 px (sideways, a tablet), where the rail stays beside the page, moves the focus to
+          the session's row in it. */}
       {phone && onConversationPage && session && <button type="button" className="shell-button shell-top-title"
         aria-label={`切换会话：${sessionName}`} aria-description={sessionMark && activityText[sessionMark]}
-        aria-controls="session-navigation" aria-expanded={mobileNav}
-        onClick={() => { navFromBack.current = false; setMobileNav(true); }}>
+        aria-controls="session-navigation" aria-expanded={viewport <= 760 ? mobileNav : undefined}
+        onClick={() => {
+          if (viewport > 760) {
+            document.querySelector<HTMLElement>('#session-navigation .shell-session-row[aria-current]')?.focus();
+            return;
+          }
+          navFromBack.current = false;
+          setMobileNav(true);
+        }}>
         {sessionMark && <ActivityMark activity={sessionMark} />}<span>{sessionName}</span></button>}
       {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
@@ -1616,7 +1625,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           {/* A reply's /preview/<port>/ link opens a 网页 tab in a desktop browser (PORTS); the Mac app and a phone keep a
               page of its own (webTabsHere). */}
           <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}>
-          <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow} phone={phone}
+          <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
             renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} transport={transport}

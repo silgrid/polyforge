@@ -5187,8 +5187,10 @@ tablet and a computer are unchanged.
 
 - Sessions: no tab bar. The session shown is named in the top bar, its
   status mark before the name; tapping the name opens the drawer, where
-  sessions are switched. The host still saves the pane layout the phone
-  opens sessions in. A prompt or an answer less than ten minutes after the
+  sessions are switched (the phone app wider than 760 px keeps the
+  rail beside the page, and the name moves the focus there). The host
+  still saves the pane layout the phone opens sessions in; a split saved
+  on a computer shows its selected pane alone. A prompt or an answer less than ten minutes after the
   last time shown has no time under it; tapping the message shows it with
   its actions.
 - The top bar holds 工单, 团队消息, 文件 and 终端; the theme menu is gone
