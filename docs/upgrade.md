@@ -4073,3 +4073,40 @@ Nothing to do on a host. Rolling back to dev.31 brings `--norc` back: the
 terminal ignores `~/.bash_history` and `~/.bashrc` again, and both files
 stay as they are. A `lightTheme` value already saved stays in the client
 state, so dev.31's switch still finds it.
+
+## v0.3.0, a migration package carries only what must move (polyforge#319, beta.1)
+
+The export kit (`export-v02.mjs` 2.0.0) writes packages of format
+`pf-v02-export/2`:
+
+- A repository travels as its remotes, branches and commits plus a
+  bundle of the commits no remote has, with their prerequisites; only a
+  repository without a remote still travels whole. Repositories under
+  `capsules/` and `scratch/` carry their unpushed commits only.
+- Each scratch entry is chosen whole (`<id>:full`) or as its documents
+  (`<id>:docs`); a bare id takes the suggestion, documents only for a
+  `raw/` batch. Dependencies, build output, caches, archives and images,
+  test temp directories, logs, repositories inside scratch and a
+  repository's declared `rebuild_dir` never travel; the package records
+  how much was left out, by reason.
+- The package holds an environment snapshot of the old host (read-only
+  `mise`, `dpkg-query`, `docker image`, version lines) and the
+  credentials to log in again by name and purpose.
+- `build --dry-run` answers the expected size before anything is
+  written; `--scratch` refuses an unknown mode with `scratch-mode`.
+
+The importer reads `pf-v02-export/1` and `/2`. For v2 it clones a
+missing `.repo/<name>` from the recorded remote to the same commits and
+applies the bundle; capsule and scratch repositories' commits land in
+their `.repo/<name>` under `refs/heads/v02/<old path>/*`. A clone that
+fails is listed with its reason; running `apply` again after the import
+retries exactly those. The snapshot lands as
+`v02-import/<pkg8>/environment-snapshot.json`; `RESUME.md` lists the
+failed clones and the credentials. The dev.31 export kit's digest is
+registered, so its packages keep importing. The host's package list
+accepts both formats.
+
+Rolling back to dev.31: dev.31's importer refuses a v2 package with
+`pkg-format` and its migration page lists it as not a package — export
+again with dev.31's kit. An import beta.1 made can still be undone by
+dev.31: undo reads only the journal, whose records keep their shape.
