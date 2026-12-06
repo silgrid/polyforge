@@ -3,7 +3,7 @@
 // an import leaves (environment-snapshot.json, pf-environment-snapshot/1): what each reader accepts, and that anything
 // it does not know is refused (fail closed) rather than skipped.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -103,4 +103,16 @@ test('a snapshot reads its known fields, drops malformed entries, and refuses an
   assert.equal(readSnapshot(join(dir, 'none.json')), undefined);
   await writeFile(join(dir, 's.json'), JSON.stringify(snapshot));
   assert.equal(readSnapshot(join(dir, 's.json'))?.tools.node?.[0], '24.22.2');
+});
+
+test('this repository\'s own declaration reads, its builds name files it keeps, and it names no host of its own', { timeout: 10_000 }, async () => {
+  const root = join(import.meta.dirname, '..', '..', '..', '..');
+  const read = readDeclaration(root);
+  assert.ok(read && 'declaration' in read, read && 'error' in read ? read.error : 'the repository declares no environment');
+  for (const image of read.declaration.images) {
+    if ('build' in image) await access(join(root, image.build.file));
+  }
+  // Credentials by name and purpose only; no address, absolute host path or user name of the machine it was written on.
+  const text = await readFile(join(root, environmentFile), 'utf8');
+  assert.doesNotMatch(text, /\b\d{1,3}(?:\.\d{1,3}){3}\b|"\/(?:data|root|home|workspace|var\/lib)\//);
 });
