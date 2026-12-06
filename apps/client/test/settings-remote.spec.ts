@@ -455,7 +455,7 @@ test('the address QR says in one sentence it opens in the phone\'s browser; its 
 
   // A host too old for phones has no 添加手机: the pointer leads to the block itself, which says why.
   devices = 'old';
-  await goToSettings(page, 'GitHub');
+  await goToSettings(page, 'Git 与 GitHub');
   await goToSettings(page, '对外访问');
   await main(page).getByRole('note', { name: '配对安卓 App' }).getByRole('button', { name: '去「手机」添加', exact: true }).click();
   await expect(phones.getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();

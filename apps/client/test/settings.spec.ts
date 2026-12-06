@@ -2307,7 +2307,7 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   const dialog = settings(page);
   // The page's top read state, in its one notice place (a section's own read state shares its look).
   const readState = dialog.locator('.pf-settings-notices .pf-settings-read-state');
-  for (const name of ['此主机', 'GitHub', '对外访问', '开发环境']) {
+  for (const name of ['此主机', 'Git 与 GitHub', '对外访问', '开发环境']) {
     await goToSettings(page, name);
     await expectSettingsPage(page, name);
     await expect(readState, name).toHaveCount(0);
@@ -2329,8 +2329,8 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
   await goToSettings(page, '能力档');
   await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
-  await goToSettings(page, 'GitHub');
-  await expectSettingsPage(page, 'GitHub');
+  await goToSettings(page, 'Git 与 GitHub');
+  await expectSettingsPage(page, 'Git 与 GitHub');
   await expect(readState).toHaveCount(0);
 });
 

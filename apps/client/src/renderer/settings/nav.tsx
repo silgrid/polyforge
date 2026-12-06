@@ -3,8 +3,7 @@ import { ClaudeLogin } from './ClaudeLogin.tsx';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from './SettingsInterface.tsx';
 import { SettingsDevices } from './SettingsDevices.tsx';
 import { SettingsEnvironment } from './SettingsEnvironment.tsx';
-import { SettingsGitHub } from './SettingsGitHub.tsx';
-import { SettingsGitIdentity } from './SettingsGitIdentity.tsx';
+import { SettingsGitPage } from './SettingsGitHub.tsx';
 import { SettingsHealth } from './SettingsHealth.tsx';
 import { harnessSummary, SettingsModels } from './SettingsModels.tsx';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './SettingsPolyforge.tsx';
@@ -101,8 +100,8 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     // The Mac app's saved hosts (owner Q3): a list kept on this Mac, so only where its host bridge is.
     { id: 'hosts', label: '这台 Mac 保存的主机', icon: 'grid', shown: () => Boolean(workstationsBridge()),
       render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },
-    { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub connected={connected(props)} /> },
-    { id: 'git-identity', label: 'Git 身份', icon: 'person', render: ({ props }) => <SettingsGitIdentity connected={connected(props)} /> },
+    // Git 与 GitHub (owner 12-06, polyforge#314): sections 'identity' 提交身份, 'account' GitHub 账号, 'gh' gh 命令行.
+    { id: 'github', label: 'Git 与 GitHub', icon: 'link', render: ({ props }) => <SettingsGitPage connected={connected(props)} /> },
     { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote connected={connected(props)}
       onOpenPairing={() => navigate('devices', { focus: 'pair' })} /> },
     { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices connected={connected(props)} /> },

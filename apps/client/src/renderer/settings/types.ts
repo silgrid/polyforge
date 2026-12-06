@@ -13,7 +13,7 @@ import type { UsersAccessRead } from './users-client.ts';
  */
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
-  | 'workstation' | 'health' | 'hosts' | 'github' | 'git-identity' | 'remote' | 'devices' | 'environment'
+  | 'workstation' | 'health' | 'hosts' | 'github' | 'remote' | 'devices' | 'environment'
   | 'models' | 'subagents' | 'tiers'
   | 'cells' | 'projects' | 'users'
   | 'workspaces'

@@ -96,12 +96,12 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
   await rail.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect(settings).toBeVisible();
-  for (const name of ['外观', '使用偏好', '终端', '此主机', '健康检查', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境', 'Harness', '子代理',
+  for (const name of ['外观', '使用偏好', '终端', '此主机', '健康检查', 'Git 与 GitHub', '对外访问', '手机', '开发环境', 'Harness', '子代理',
     '能力档', '连接', '工作空间']) {
     await goToSettings(page, name);
     await check(`设置 ${name}`);
   }
-  expect(views).toHaveLength(26);
+  expect(views).toHaveLength(25);
   expect(problems).toEqual([]);
 });
 

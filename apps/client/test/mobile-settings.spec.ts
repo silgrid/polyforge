@@ -233,6 +233,28 @@ test.describe('in the page, a phone browser', () => {
     await expect(editor).toHaveCount(0);
   });
 
+  test('Git 与 GitHub on a phone: the default identity and the GitHub account; per-remote rules and hand-written includes are a desktop\'s', async ({ page }) => {
+    test.setTimeout(90_000);
+    // A host with a rule and a hand-written include (shapes of git-identity.spec.ts, the real route's).
+    await page.route('**/api/settings/git-identity', route => route.fulfill({ json: {
+      git: { state: 'ready', version: '2.43.0', hasconfig: true }, file: '~/.gitconfig', managedDir: '~/.config/polyforge/git-identity',
+      default: { name: 'Owner Name', email: 'owner@example.com' },
+      rules: [{ id: 'r1', remote: 'github.com/acme', email: 'owner@acme.example', patterns: ['https://github.com/acme/**'] }],
+      manual: [{ path: '~/.gitconfig-work', conditions: ['gitdir:~/work/'], email: 'owner@work.example' }] } }));
+    await signIn(page);
+    await open(page);
+    await go(page, 'Git 与 GitHub');
+    await level(page, 'Git 与 GitHub', '设置 › 主机', '返回设置列表');
+    const identity = settings(page).locator('[data-settings-section="identity"]');
+    await expect(identity.getByRole('group', { name: '默认身份', exact: true }).getByLabel('邮箱')).toHaveValue('owner@example.com');
+    await expect(identity).toContainText('按远程地址的身份和手工配置请在电脑上查看、修改。');
+    await expect(identity.getByRole('list', { name: '按远程地址的规则' })).toHaveCount(0);
+    await expect(identity.getByRole('list', { name: '手工配置' })).toHaveCount(0);
+    await expect(identity.getByRole('button', { name: '添加规则', exact: true })).toHaveCount(0);
+    await expect(settings(page).locator('[data-settings-section="account"]')).toBeVisible();
+    await fitsWidth(page);
+  });
+
   test('关闭对外访问 and 退出 Tailscale first say 「这台手机会断开」 in a sheet at the screen\'s foot; a browser keeps 「退出此浏览器」', async ({ page, baseURL }) => {
     test.setTimeout(90_000);
     // The fixture's own origin stands in for the ts.net address the phone opened the page on (settings-remote.spec.ts D7).

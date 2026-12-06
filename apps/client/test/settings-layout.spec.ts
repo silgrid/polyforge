@@ -61,7 +61,7 @@ test('the first column lists seven rows on one line each; 界面 and 主机 list
   await expect(nav(page).getByRole('button', { name: '主机', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(settings(page).getByRole('heading', { name: '主机', level: 2, exact: true })).toBeVisible();
   const list = settingsList(page, '主机');
-  await expect(list.getByRole('button')).toHaveText(['此主机', '健康检查', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境']);
+  await expect(list.getByRole('button')).toHaveText(['此主机', '健康检查', 'Git 与 GitHub', '对外访问', '手机', '开发环境']);
   await expect(list.getByRole('button', { name: '此主机', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(Math.round((await box(list)).width)).toBeLessThanOrEqual(240);
   // The page beside the list, its title an object's (16px) under the row's (19px).
