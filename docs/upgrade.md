@@ -4536,6 +4536,122 @@ as before. Nothing to do on a host or an AIHub. A script that matched the
 old English sentence should match `extra.reason` instead. Rolling back to
 dev.31 brings the single "too old" sentence back; nothing on disk or on the
 wire changed.
+## v0.3.0, two refusals name Settings' new places (polyforge#307, beta.1)
+
+Two sentences still named Settings' old places and now name the ones
+Settings' second round (polyforge#314) moved them to.
+
+- A device refused on the host's tailnet address (对外访问 lets in the
+  host's own Tailscale login only) is told to widen it in 设置 → 主机 →
+  对外访问; it said 设置 → 常规 → 对外访问. The Android app's hint after
+  that refusal says the same.
+- The Android app, refused by a host on a direct address that signs its
+  HTTPS itself, says to add the phone in 设置 › 主机 › 对外访问 › 手机;
+  it said 设置 › 主机 › 手机.
+
+Nothing to do. Rolling back to dev.31 brings its sentences back with its
+pages.
+
+## v0.3.0, 设置 says where a page writes once, beside its title (polyforge#317, beta.1)
+
+设置 follows the same rule as the rest of the host page (owner 12-06).
+Nothing changes in what it reads, writes or allows.
+
+- Where a page's changes are written (此主机, 本设备, an AIHub's
+  「· 团队共享」, 外部账号) is a small word beside the page's title, once.
+  A section says its own only where it writes somewhere else: 「本设备」
+  on the Mac app's record of a host, 「外部账号」 on GitHub's account,
+  an AIHub's 「· 团队共享」 on its projects, users and workflows. 此主机's
+  page says nothing more, its title being the place. 能力档's line no
+  longer starts with 「只对此主机：」.
+- AIHub: the list beside an AIHub has no 「AIHub 列表」 title (工作空间's
+  no 「工作空间列表」); an AIHub's 「AIHub 配置」 section is 「运行参数」 and
+  its 「AIHub 并发上限」 field 「并发上限」.
+- A desktop tab holding one section (such as a workspace's 基本信息 and
+  项目绑定, a Harness's 模型 and 默认值) shows no section title under it;
+  the tab names it.
+- 此主机's rows say 「名称」 and 「地址」; the add-host dialog and the
+  launcher still say 「主机名称」 and 「主机地址」.
+- The site's iPhone steps say 「设置 → 主机 → 对外访问」: the 常规 group
+  went with polyforge#314.
+
+Nothing to do on a host. Accessible names that changed: the region
+「AIHub 配置」 is 「运行参数」 and its field 「并发上限」; on 此主机 the fields
+「主机名称」 and 「主机地址」 are 「名称」 and 「地址」. The lists keep their
+names 「AIHub 列表」 and 「工作空间列表」, and a section whose title a tab
+hides keeps it for a screen reader. Rolling back to dev.31 brings the old
+words back; no stored data changes.
+
+## v0.3.0, the Android app's manual pairing names where the host key shows (polyforge#317, beta.1)
+
+The 常规 group of 设置 went with polyforge#314. The Android app's manual
+pairing screen said the host key was under 「设置 → 常规」; it now says
+「设置 › 主机 › 此主机」. The host's READMEs name 对外访问 and 开发环境 under
+设置 › 主机 too. Nothing else changes; rolling back to the dev.31 app brings
+the old sentence back.
+
+## v0.3.0, a sent message shows at once with its state under it (polyforge#324, beta.1)
+
+In a session, 发送 now empties the composer at once and puts the message at
+the end of the conversation with 「正在发送…」 under it; the state goes once
+the host takes the message, and the Harness's echo takes the message's place
+(it never shows twice). Before, the text stayed in the composer, the
+session's state read 「正在发送…」 until the host answered (on a phone, several
+round trips), and the message appeared only when the Harness echoed it.
+
+- The next message can be written, and files added, while one is on its
+  way; it goes once the first one shows.
+- A refused message stays where it is with 「未送达：<reason>」, 「重试」 and
+  「改后重发」 (back into the composer with its attachments, memory reference
+  and 「从此处编辑」). A message the host took whose turn ended without the
+  Harness taking it in (its runtime failed to start) is shown the same way;
+  before, its text was lost.
+- An answer the page could not read shows 「发送结果未知」 under the message
+  with 「刷新核对」: found in the history it goes, otherwise it can be sent
+  again. This replaces the composer's 「再次发送」.
+- A message waiting for the network (the page's send queue) stands at the
+  end of the conversation too, also after a reload; 「取消发送」 puts it back
+  into the composer, which stays writable meanwhile.
+- A sub-agent's 「插话」 does the same: it leaves the box at once and is
+  listed as 「正在发送…」, then 「已排队」 and 「已送达」; a refused one stays
+  listed with its reason, 「重试」 and 「改后重发」. Before, the box was locked
+  with the text in it until the host answered.
+
+Only the page changed; the host, its routes and the send queue's stored
+shape are as before, so a page of dev.31 reads a queued message as it did.
+## v0.3.0, 调试 moves into the right side panel and shows the host's resources (polyforge#315, beta.1)
+
+On a desktop, 调试 is the right side panel's fifth panel: its icon sits
+after 工单, 团队消息, 文件 and 终端 in the top bar, opens and closes it
+like theirs, and which panel is open is kept per center page as theirs
+is (client state `conversationPanel` and its siblings, value `debug`).
+The layer that opened over the page under the top bar is gone. The panel
+is one column: 主机资源 on top, then 本页面, 事件流, 主机. Its 连接状态
+row shows only when the connection is down or messages wait to be sent;
+a connection that is fine is the header's 正常.
+
+主机资源 reads the new `GET /api/workstation/resources` (host login only;
+a step agent, which has none, gets 401) every 5 s while the panel shows
+and the page is visible: what the host's container may use and uses — CPU
+against its limit (`cpu.max`), memory used and cached against
+`memory.max`, the network, each disk the container sees with its size,
+and the container's reads and writes as one total (its overlay root has
+no block device of its own, so not per disk). A disk whose size has not
+come back in 2 s (a hung network mount) shows 读不到 and is not asked
+again until that call ends. A container without a limit
+(a Mac's local host in Kiri) shows its kernel's: 虚拟机上限 on the Mac,
+未设上限，按整台服务器 on a remote host. The last 60 points (5 minutes)
+are drawn; closing the panel drops them. Under it: 不代表宿主机的资源，
+如要调整可去设置里调整, with 去设置 to 设置 › 此主机 › 资源与安装 in the Mac
+app, and in a browser a `docker update` command to run on the server.
+
+A phone keeps 设置 › 主机 › 调试 as it was, without 主机资源; a desktop's
+saved 调试 panel shows no panel at a phone's width.
+
+Going back to dev.31: its page drops the saved `debug` value and opens
+the side panel it defaults to; nothing else this writes is new. A beta.1
+page on a dev.31 host gets 404 for the resources read and says
+此主机版本不提供资源数据; the rest of the panel works as before.
 
 ## v0.3.0, 端口 opens a dev server's page in a 网页 tab and names who started each port (polyforge#308, beta.1)
 
