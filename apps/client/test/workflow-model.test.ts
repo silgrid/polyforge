@@ -104,7 +104,7 @@ test('a patch card is for a wf_* patch the host answered: accepted moves rev N t
 
 const laneStep = (id: string, extra: Partial<LaneStep> = {}): LaneStep => ({
   id, index: 0, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, protected_stop: false, human_mergeable: false,
-  model_tier: '', model_candidates: [], tier_candidates: [], budget: { wall_minutes: 0, tool_minutes: 0 }, resources: { admission: '', locks: [] },
+  model_candidates: [], budget: { wall_minutes: 0, tool_minutes: 0 }, resources: { admission: '', locks: [] },
   hub: { verbs: [], attrs: [], allowed: [] }, wrap_attrs: [], definition: { file: `/d/rev/1/steps/${id}.md`, from: 'lane' }, skill: null,
   host_effective: { models: [], from: '' }, ...extra,
 });

@@ -76,11 +76,11 @@ export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
 
 /**
  * The 自定义类型 section's body: the built-in and custom types, a card each, 「＋ 新建类型」 at the list's end (a type has
- * many fields and a long prompt: it is edited in a dialog, not in place). `tierOptions`: the capability tiers (the
- * 子代理模型 options); `save`: undefined while the page is read-only (disconnected, or a host that may not write).
+ * many fields and a long prompt: it is edited in a dialog, not in place). `save`: undefined while the page is read-only
+ * (disconnected, or a host that may not write).
  */
-export function SubagentTypesSection({ types, tierOptions, save }: {
-  types: SubagentTypes; tierOptions: SettingsChoice[];
+export function SubagentTypesSection({ types, save }: {
+  types: SubagentTypes;
   save?: (input: Record<string, unknown>) => Promise<void>;
 }) {
   const [editing, setEditing] = useState<{ previous?: string; fields: TypeFields }>();
@@ -139,7 +139,7 @@ export function SubagentTypesSection({ types, tierOptions, save }: {
     {types.truncated && <p className="pf-settings-muted" role="note">目录里的文件超过 100 个，只列出前 100 个。</p>}
     {save && <div className="pf-inline-add"><button type="button" className="pf-inline-add-button"
       onClick={() => setEditing({ fields: { piTools: ['read', 'grep', 'find', 'ls'], model: 'inherit' } })}><Icon name="plus" />新建类型</button></div>}
-    {editing && save && <TypeEditor initial={editing.fields} previous={editing.previous} types={types} tierOptions={tierOptions}
+    {editing && save && <TypeEditor initial={editing.fields} previous={editing.previous} types={types}
       onClose={() => setEditing(undefined)} save={save} />}
     {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"
       message={<>删除 {deleting.name}.md，两个 Harness 都不能再用它。{deleting.error &&
@@ -152,8 +152,8 @@ export function SubagentTypesSection({ types, tierOptions, save }: {
  * 新建 / 编辑 a type. ×, Esc and 取消 close it at any time (owner 12-03): a save under way goes on, and a toast says how
  * it ended; a save that ends with the editor open closes it.
  */
-function TypeEditor({ initial, previous, types, tierOptions, onClose, save }: {
-  initial: TypeFields; previous?: string; types: SubagentTypes; tierOptions: SettingsChoice[];
+function TypeEditor({ initial, previous, types, onClose, save }: {
+  initial: TypeFields; previous?: string; types: SubagentTypes;
   onClose(): void; save(input: Record<string, unknown>): Promise<void>;
 }) {
   const closed = useClosed();
@@ -170,8 +170,7 @@ function TypeEditor({ initial, previous, types, tierOptions, onClose, save }: {
   const forPi = fields.piTools !== null && fields.piTools !== undefined;
   const forClaude = fields.claudeTools !== null && fields.claudeTools !== undefined;
   const modelOptions: SettingsChoice[] = [
-    { value: 'inherit', label: '跟随「子代理模型」设置' }, { value: 'parent', label: '父会话的模型' },
-    ...tierOptions.filter(option => option.value.startsWith('tier:')),
+    { value: 'inherit', label: '跟随「子代理模型」设置' }, { value: 'parent', label: '父会话的模型' }, { value: 'default', label: '主机默认回退链' },
   ];
   if (fields.model && !modelOptions.some(option => option.value === fields.model)) modelOptions.push({ value: fields.model, label: fields.model });
   const submit = async (event: FormEvent) => {
@@ -220,7 +219,7 @@ function TypeEditor({ initial, previous, types, tierOptions, onClose, save }: {
     <Field label="系统提示词" hint="子代理的角色与工作方式（追加在 Harness 自己的系统提示词之后）。" error={errors.prompt}>
       <textarea value={fields.prompt ?? ''} onChange={event => set({ prompt: event.target.value })} rows={6} />
     </Field>
-    <Field label="模型" hint="能力档取各 Harness 首个可用模型，没有则用父会话的。" error={errors.model}>
+    <Field label="模型" hint="主机默认回退链取各 Harness 首个可用模型，没有则用父会话的。" error={errors.model}>
       <select value={fields.model ?? 'inherit'} onChange={event => set({ model: event.target.value })}>
         {modelOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>

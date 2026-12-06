@@ -7,7 +7,7 @@ package workflow
 // workflows/_schema/workflow-<ContractVersion>.schema.json (tools/laneschema
 // writes it; a test regenerates it and fails on any difference). It is an
 // editor's aid: the loader alone judges a lane, and the rules across keys
-// (max_rewinds with on_fail, model_tier against defaults.tiers, a var in
+// (max_rewinds with on_fail, a var in
 // both vars and vars_files, the definitions, skills and placeholders) are
 // the loader's only.
 

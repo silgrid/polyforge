@@ -87,7 +87,7 @@ export const FrameTitle = ({ value, children }: { value?: string; children: Reac
   <frameTitle.Provider value={value}>{children}</frameTitle.Provider>;
 
 /**
- * A page that lists objects beside the one it shows (Harness, AIHub › 连接 and 项目, 工作空间, 能力档) on a phone (SettingsView,
+ * A page that lists objects beside the one it shows (Harness, AIHub › 连接 and 项目, 工作空间) on a phone (SettingsView,
  * dev.31 PHONESET): its list, or one object on the whole screen a level deeper, the object's name in the head over its
  * path (设置 › Harness). A desktop shows the two side by side: both flags are false there and `open` does nothing.
  */

@@ -5,10 +5,10 @@ import type { Chain, FileDiff, Finding, Lane, LaneStep } from './workflow-client
 import type { FileText, SimRun, Timeline } from './workflow-model.ts';
 import { accessSummary, accessText, timeline } from './workflow-model.ts';
 
-/** Where a step's model comes from on this host (`host_effective.from`): the host's tier, the lane's placeholder, or none. */
+/** Where a step's model comes from on this host (`host_effective.from`): the host default chain, the lane's own, or none. */
 export function chainSource(chain: Chain) {
   if (!chain.models.length) return 'Harness 缺省模型';
-  if (chain.from.startsWith('step_tiers.')) return `主机能力档 ${chain.from.slice('step_tiers.'.length)}`;
+  if (chain.from === 'step_tiers.default') return '主机默认回退链';
   return `工作流自带（${chain.from || '占位'}）`;
 }
 
@@ -25,15 +25,14 @@ export function StepTable({ steps }: { steps: readonly LaneStep[] }) {
   return <div className="wf-table-wrap" role="region" aria-label="步骤表" tabIndex={0}>
     <table className="wf-steps">
       <thead><tr>
-        <th scope="col">步骤</th><th scope="col">Skill</th><th scope="col">门禁 · 失败回退至</th><th scope="col">能力档 → 本机模型</th>
+        <th scope="col">步骤</th><th scope="col">Skill</th><th scope="col">门禁 · 失败回退至</th><th scope="col">本机模型</th>
         <th scope="col">预算</th><th scope="col">标记</th><th scope="col">资源 · AIHub 授权</th>
       </tr></thead>
       <tbody>{steps.map(step => <tr key={step.id} data-step={step.id}>
         <th scope="row"><code>{step.id}</code><small>定义：{source(step.definition.from)}</small></th>
         <td data-label="Skill">{step.skill ? <><code>{step.skill.name}</code><small>{source(step.skill.from)}</small></> : <span className="wf-muted">—</span>}</td>
         <td data-label="门禁">{step.gate ? <>门禁{step.on_fail ? <> · <code>{step.on_fail}</code></> : ' · 失败即结束'}</> : <span className="wf-muted">—</span>}</td>
-        <td data-label="能力档">{step.model_tier ? <code>{step.model_tier}</code> : <span className="wf-muted">无能力档</span>}
-          <small>{step.host_effective.models.length ? `${step.host_effective.models.join(' → ')}（${chainSource(step.host_effective)}）` : chainSource(step.host_effective)}</small></td>
+        <td data-label="本机模型">{step.host_effective.models.length ? `${step.host_effective.models.join(' → ')}（${chainSource(step.host_effective)}）` : chainSource(step.host_effective)}</td>
         <td data-label="预算">{step.budget.wall_minutes ? `${step.budget.wall_minutes} 分钟` : <span className="wf-muted">未设</span>}</td>
         <td data-label="标记">{flags(step).length ? flags(step).join('、') : <span className="wf-muted">—</span>}</td>
         <td data-label="资源">{[step.resources.admission && `准入 ${step.resources.admission}`, step.resources.locks.length && `锁 ${step.resources.locks.join(', ')}`,
@@ -50,7 +49,6 @@ export function StepInspector({ step, onClose }: { step: LaneStep; onClose: () =
   const rows: [string, string, ReactNode][] = [
     ['门禁', 'gate', step.gate ? '是' : '否'],
     ['失败回退至', 'on_fail', step.on_fail || '—'],
-    ['能力档', 'model_tier', step.model_tier || '—'],
     ['本机模型', 'host_effective', step.host_effective.models.length ? `${step.host_effective.models.join(' → ')}（${chainSource(step.host_effective)}）` : chainSource(step.host_effective)],
     ['预算', 'budget', step.budget.wall_minutes ? `${step.budget.wall_minutes} 分钟` : '未设'],
     ['标记', 'flags', flags(step).join('、') || '—'],

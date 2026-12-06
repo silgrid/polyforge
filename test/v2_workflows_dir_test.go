@@ -124,10 +124,9 @@ func reviewStepListWorkflowsDir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the list replaces the review's tier (a step declares one of
-	// model_candidates and model_tier, WFC-112)
+	// the review step gains its own list (the shipped lanes name no models, polyforge#316)
 	const at = "  - id: review\n    gate: true\n    on_fail: { target: fix }\n"
-	out := strings.Replace(string(raw), at+"    model_tier: mid\n", at+"    model_candidates: "+reviewStepCandidates+"\n", 1)
+	out := strings.Replace(string(raw), at, at+"    model_candidates: "+reviewStepCandidates+"\n", 1)
 	if out == string(raw) {
 		t.Fatal("micro review block not found for the step-list copy")
 	}

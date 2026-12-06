@@ -20,7 +20,7 @@ function snapshot(items: Item[], issue?: string) {
     ...(issue ? { issue } : {}),
     harnesses: { pi: {
       enabled: true, limit: { value: 8, min: 1, max: 32, default: 8 },
-      model: { value: 'parent', options: [{ value: 'parent', label: '跟随父会话' }, { value: 'tier:strong', label: '能力档 strong' }], effective: { kind: 'parent' } },
+      model: { value: 'parent', options: [{ value: 'parent', label: '跟随父会话' }, { value: 'default', label: '主机默认回退链' }], effective: { kind: 'parent' } },
     } },
     types: {
       dir, truncated: false, items,
@@ -33,7 +33,7 @@ function snapshot(items: Item[], issue?: string) {
 
 function itemOf(type: Record<string, any>): Item {
   const harnesses: Record<string, unknown> = {};
-  const model = type.model === 'tier:strong' ? '能力档 strong → fixture/swift' : type.model === 'parent' ? '父会话的模型' : '跟随「子代理模型」设置';
+  const model = type.model === 'default' ? '主机默认回退链 → fixture/swift' : type.model === 'parent' ? '父会话的模型' : '跟随「子代理模型」设置';
   if (type.piTools) harnesses.pi = { label: 'Pi', model: type.piModel ?? model };
   if (type.claudeTools) harnesses.claude = { label: 'Claude Code', model: type.claudeModel ?? model };
   return { file: `${dir}/${type.name}.md`, name: type.name, valid: true, errors: [], fields: type, harnesses };
@@ -112,7 +112,7 @@ test('custom types: list with where the files live, invalid files with their err
   await editor(page).getByLabel('系统提示词').fill('You review code.');
   // A field's error goes once the field changes.
   await expect(editor(page).getByText('系统提示词（frontmatter 之后的正文）不能为空。')).toHaveCount(0);
-  await editor(page).getByRole('combobox', { name: /^模型/ }).selectOption('tier:strong');
+  await editor(page).getByRole('combobox', { name: /^模型/ }).selectOption('default');
   await editor(page).getByRole('group', { name: 'Pi 工具' }).getByLabel('find').uncheck();
   await editor(page).getByLabel('给 Claude Code 用').check();
   await editor(page).getByLabel('Claude Code 工具').fill('Read, Grep');
@@ -120,12 +120,12 @@ test('custom types: list with where the files live, invalid files with their err
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor(page)).toHaveCount(0);
   expect(posts.at(-1)).toEqual({ action: 'save', type: {
-    name: 'reviewer', description: 'Reviews changes', prompt: 'You review code.', model: 'tier:strong',
+    name: 'reviewer', description: 'Reviews changes', prompt: 'You review code.', model: 'default',
     piTools: ['read', 'grep', 'ls'], claudeTools: ['Read', 'Grep'],
   } });
   const reviewer = types(page).locator('[data-type="reviewer"]');
-  await expect(reviewer).toContainText('Pi · 能力档 strong → fixture/swift');
-  await expect(reviewer).toContainText('Claude Code · 能力档 strong → fixture/swift');
+  await expect(reviewer).toContainText('Pi · 主机默认回退链 → fixture/swift');
+  await expect(reviewer).toContainText('Claude Code · 主机默认回退链 → fixture/swift');
 
   // Edit: the fields come back; turning Claude off and renaming sends `previous`.
   await reviewer.getByRole('button', { name: '编辑', exact: true }).click();
@@ -137,7 +137,7 @@ test('custom types: list with where the files live, invalid files with their err
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor(page)).toHaveCount(0);
   expect(posts.at(-1)).toMatchObject({ action: 'save', previous: 'reviewer', type: { name: 'critic', claudeTools: null, piThinking: 'high' } });
-  await expect(types(page).locator('[data-type="critic"]')).toContainText('Pi · 能力档 strong');
+  await expect(types(page).locator('[data-type="critic"]')).toContainText('Pi · 主机默认回退链');
   await expect(types(page).locator('[data-type="reviewer"]')).toHaveCount(0);
 
   // Delete asks first.

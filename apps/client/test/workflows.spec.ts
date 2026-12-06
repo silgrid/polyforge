@@ -13,7 +13,7 @@ type StepIn = { id: string } & Json;
 function step(input: StepIn, index: number) {
   return {
     index, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, protected_stop: false, human_mergeable: false,
-    model_tier: '', model_candidates: [], tier_candidates: [], budget: { wall_minutes: 0, tool_minutes: 0 }, resources: { admission: '', locks: [] },
+    model_candidates: [], budget: { wall_minutes: 0, tool_minutes: 0 }, resources: { admission: '', locks: [] },
     hub: { verbs: [], attrs: [], allowed: [] }, wrap_attrs: [], fast_check_proof: null, facts_proof: null, params: {}, vars: {},
     definition: { file: `/release/workflows/_shared/steps/${input.id}.md`, from: 'shared' }, skill: null,
     host_effective: { models: [], from: '' }, effective: {}, skip: {}, by: {}, param_values: {}, ...input,
@@ -25,14 +25,14 @@ function show(name: string, source: 'builtin' | 'workspace', steps: StepIn[], ex
     contract: 1, workflows_dir: '/release/workflows', workspace: home, projects: ['polyforge'], reason: '', name, dir: `/x/${name}`, source,
     shared: '/release/workflows/_shared', ok: true, errors: [], description: '', acceptance: 'required', exclusive: false, max_rewinds: 0,
     uncounted_rewinds: null, landing_lock: null, epic: false, children_branch: '', resume_reset: '',
-    defaults: { model_candidates: [], tiers: {}, effective: {} }, steps: steps.map(step), files: [], ...extra,
+    defaults: { model_candidates: [], effective: {} }, steps: steps.map(step), files: [], ...extra,
   };
 }
 
 const developSteps: StepIn[] = [
-  { id: 'build', model_tier: 'standard', budget: { wall_minutes: 60, tool_minutes: 0 }, host_effective: { models: ['pi:gw/sol'], from: 'step_tiers.standard' },
+  { id: 'build', budget: { wall_minutes: 60, tool_minutes: 0 }, host_effective: { models: ['pi:gw/sol'], from: 'step_tiers.default' },
     skill: { name: 'build', description: '构建', file: '/release/workflows/_shared/skills/build.md', from: 'shared', commands: [] } },
-  { id: 'review', gate: true, on_fail: 'build', model_tier: 'strong', host_effective: { models: ['pi:example-gateway/model-a'], from: 'bundle' } },
+  { id: 'review', gate: true, on_fail: 'build', host_effective: { models: ['pi:example-gateway/model-a'], from: 'bundle' } },
   { id: 'sync' },
   { id: 'verification', gate: true, on_fail: 'sync' },
   { id: 'publish', protected_stop: true },
@@ -576,7 +576,7 @@ test('a built-in workflow is read-only: its DAG, step table, documents and check
   // The step table: a skill from the built-in tree, the gate and its target, this host's model chain and where it comes from.
   const table = detail(page).getByRole('region', { name: '步骤表' });
   await expect(table.locator('tr[data-step="build"]')).toContainText('build内置 _shared');
-  await expect(table.locator('tr[data-step="build"]')).toContainText('pi:gw/sol（主机能力档 standard）');
+  await expect(table.locator('tr[data-step="build"]')).toContainText('pi:gw/sol（主机默认回退链）');
   await expect(table.locator('tr[data-step="review"]')).toContainText('门禁 · build');
   await expect(table.locator('tr[data-step="review"]')).toContainText('pi:example-gateway/model-a（工作流自带（bundle））');
   await expect(table.locator('tr[data-step="merge"]')).toContainText('锁 merge');

@@ -487,7 +487,6 @@ export interface WorldOptions {
   componentsTimeoutMs?: number;
   /** the project's task candidates (default pi:w72/m) */
   candidates?: string[];
-  catalog?: Record<string, string[]>;
   /**
    * the task manager: E8's Manager over the real Store with the admission probe ('real'), the production assembly
    * newTaskManager builds ('production'), or the stand-in (a race seam, 'fake')
@@ -519,7 +518,6 @@ export class World {
   execDisabled!: string;
   drain: Error | null = null;
   readonly jobs = new Set<string>();
-  catalog!: Record<string, string[]> | null;
   candidates!: string[];
   /** the manager's admission probe (W72) */
   onAdmitted: ((wi: string) => void) | null = null;
@@ -546,7 +544,6 @@ export class World {
     this.hub = opts.hub ?? new Hub();
     this.runner = opts.runner ?? new GateRunner();
     this.execDisabled = opts.execDisabled ?? '';
-    this.catalog = opts.catalog ?? null;
     this.candidates = opts.candidates ?? ['pi:w72/m'];
     const self = this;
     const kind = opts.manager ?? DEFAULT_MANAGER;
@@ -576,7 +573,6 @@ export class World {
         if (t?.repoInventory !== undefined && t.repoInventory.length > 0) return [...t.repoInventory];
         return self.hub.projectRepos.get(project) ?? [];
       },
-      stepTiersCatalog: () => self.catalog,
       jobHeld: (wi) => self.jobs.has(wi),
       log: (line) => self.logs.push(line),
       componentsTimeoutMs: opts.componentsTimeoutMs ?? null,

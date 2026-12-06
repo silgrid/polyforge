@@ -6,8 +6,8 @@
 // field layout (verbs_workflow.go laneReport/validateReport,
 // verbs_workflow_show.go showDoc) and must equal the recorded stdout byte
 // for byte. One field is not the loader's and is copied from the golden:
-// show's steps[].host_effective (workspace.ResolveSteps over the Host
-// [step_tiers] catalog — lanes B2/C).
+// show's steps[].host_effective (the host default chain, [step_tiers]
+// default — lanes B2/C, polyforge#316).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,7 +45,7 @@ const AccessT = go.struct('cli.showAccess', () => [go.field('files', S, 'omitemp
 const ShowStepT = go.struct('cli.showStep', () => [
   go.field('id', S), go.field('index', go.int), go.field('gate', go.bool), go.field('on_fail', S), go.field('waivable', go.bool),
   go.field('skippable', go.bool), go.field('rewind_only', go.bool), go.field('protected_stop', go.bool), go.field('human_mergeable', go.bool),
-  go.field('model_tier', S), go.field('model_candidates', strs), go.field('tier_candidates', strs),
+  go.field('model_candidates', strs),
   go.field('budget', go.struct('cli.showBudget', () => [go.field('wall_minutes', go.int), go.field('tool_minutes', go.int)])),
   go.field('resources', go.struct('cli.showResources', () => [go.field('admission', S), go.field('locks', strs)])),
   go.field('hub', go.struct('cli.showHub', () => [go.field('verbs', strs), go.field('attrs', strs), go.field('allowed', strs)])),
@@ -66,9 +66,9 @@ const ShowT = go.struct('cli.showDoc', () => [
   go.field('max_rewinds', go.int),
   go.field('uncounted_rewinds', go.ptr(go.struct('cli.showUncounted', () => [go.field('reason_contains', S), go.field('max', go.int)]))),
   go.field('landing_lock', go.ptr(go.struct('cli.showInterval', () => [go.field('enter', S), go.field('exit', S)]))),
-  go.field('epic', go.bool), go.field('children_branch', S), go.field('resume_reset', S),
+  go.field('epic', go.bool), go.field('children_branch', S), go.field('resume_reset', S), go.field('retired_keys', strs, 'omitempty'),
   go.field('defaults', go.struct('cli.showDefaults', () => [
-    go.field('model_candidates', strs), go.field('tiers', go.map(strs)), go.field('effective', go.map(ChainT)), go.field('access', go.ptr(AccessT), 'omitempty'),
+    go.field('model_candidates', strs), go.field('effective', go.map(ChainT)), go.field('access', go.ptr(AccessT), 'omitempty'),
   ])),
   go.field('steps', go.slice(ShowStepT)),
   go.field('files', go.slice(go.struct('cli.showFile', () => [
@@ -126,7 +126,8 @@ function showDoc(abs: string, lane: Lane, errors: ContractError[], hostEffective
     uncounted_rewinds: lane.uncountedRewinds && { reason_contains: lane.uncountedRewinds.reasonContains, max: lane.uncountedRewinds.max },
     landing_lock: lane.leaseInterval && { enter: lane.leaseInterval.enter, exit: lane.leaseInterval.exit },
     epic: lane.epic, children_branch: lane.childrenBranch, resume_reset: lane.resumeReset,
-    defaults: { model_candidates: nn(lane.defaults?.modelCandidates ?? null), tiers: new Map([...nm(lane.defaults?.tiers ?? null)].map(([k, v]) => [k, nn(v)])), effective: new Map(), access: lane.defaults?.access },
+    retired_keys: lane.retiredKeys().length > 0 ? lane.retiredKeys() : null,
+    defaults: { model_candidates: nn(lane.defaults?.modelCandidates ?? null), effective: new Map(), access: lane.defaults?.access },
     steps: lane.steps.map((s, i) => {
       let skill: Rec | null = null;
       if (s.skill !== '') {
@@ -143,8 +144,8 @@ function showDoc(abs: string, lane: Lane, errors: ContractError[], hostEffective
       const def = lane.definitionFile(s.id);
       return {
         id: s.id, index: i, gate: s.gate, on_fail: s.onFailTarget, waivable: s.waivable, skippable: s.skippable,
-        rewind_only: s.rewindOnly, protected_stop: s.protectedStop, human_mergeable: s.humanMergeable, model_tier: s.modelTier,
-        model_candidates: nn(s.modelCandidates), tier_candidates: nn(lane.tierCandidates(s)),
+        rewind_only: s.rewindOnly, protected_stop: s.protectedStop, human_mergeable: s.humanMergeable,
+        model_candidates: nn(s.modelCandidates),
         budget: { wall_minutes: s.wallMinutes, tool_minutes: s.toolMinutes },
         resources: s.resources ? { admission: s.resources.admission, locks: nn(s.resources.locks) } : { admission: '', locks: [] },
         hub: { verbs: nn(s.hub), attrs: nn(s.hubAttrs), allowed: nn(s.hubAllowed()) }, wrap_attrs: nn(s.wrapAttrs),

@@ -7,7 +7,10 @@
 // step of the set, a param value no lane declares, a project key no Cell
 // maps in that directory and a step that would run on a placeholder model
 // are warns; without the station's workflows dir the per-step keys are
-// unjudged (a warn, never a pass). A key the built-in and user lanes leave
+// unjudged (a warn, never a pass). The capability tier's retired keys
+// (polyforge#316) are warns too: a yaml's `tiers:` section, a lane's
+// model_tier / defaults.tiers and a [step_tiers] row other than `default`
+// are accepted and never read. A key the built-in and user lanes leave
 // stale is judged again over the public workflows its project installs
 // (dev.31 REG-HOST review R4: the lane set's third source; read only then).
 //
@@ -17,8 +20,8 @@
 
 import { statSync } from 'node:fs';
 import {
-  bundles, FileName, isPlaceholder, loadWorkspaceYAML, pathFor, PlaceholderPrefix, projectKeys, resolvePath, resolveSteps, staleKeys,
-  StaleKeyHint, stepResolutionHarnesses, type Catalog, type Plan, type WorkspaceConfig,
+  bundles, DefaultTierName, FileName, isPlaceholder, loadWorkspaceYAML, pathFor, PlaceholderPrefix, projectKeys, resolvePath, resolveSteps,
+  staleKeys, StaleKeyHint, stepResolutionHarnesses, type Catalog, type Plan, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
 import { LaneSet, UserLanesError, type InstalledLane } from '@polyforge/pf-core/workflow';
 import { hostLaneCache, installsReader, type InstallsHub } from '../../shared/lanes.ts';
@@ -60,6 +63,10 @@ export function workspaceYamlCheck(
   const unjudged: string[] = [];
   const placeholders: string[] = [];
   const unmappedKeys: string[] = [];
+  // polyforge#316: the retired capability-tier keys, each once (a lane every workspace's set shares is named once)
+  const retired = new Set<string>();
+  const unreadRows = [...(catalog?.keys() ?? [])].filter((t) => t !== DefaultTierName).sort(compareGo);
+  if (unreadRows.length > 0) retired.add(`cli.toml [step_tiers] ${unreadRows.join(', ')}`);
   for (const ws of m.workspaces()) {
     try {
       statSync(pathFor(ws));
@@ -79,6 +86,7 @@ export function workspaceYamlCheck(
       for (const p of unmappedProjectKeys(cfg, mapped)) unmappedKeys.push(`${pathFor(ws)}: ${p}`);
     }
     if (cfg !== null && (cfg.models?.size ?? 0) > 0) withSteps++;
+    if (cfg?.tiers) retired.add(`${pathFor(ws)}: tiers`);
     if (workflowsDir === '') continue;
     const set = LaneSet.forWorkspace(workflowsDir, ws, installedOf?.get(ws) ?? []);
     let keys: string[] = [];
@@ -104,6 +112,10 @@ export function workspaceYamlCheck(
     }
     const { lanes } = bundlesOf(set);
     const names = [...lanes.keys()].sort(compareGo);
+    for (const name of names) {
+      const keys = lanes.get(name)!.retiredKeys();
+      if (keys.length > 0) retired.add(`bundle ${name} (${lanes.get(name)!.dir}): ${keys.join(', ')}`);
+    }
     for (const project of m.projectsOf(ws) ?? []) {
       for (const name of names) {
         for (const r of resolveSteps(name, lanes.get(name)!, cfg, project, null, catalog) ?? []) {
@@ -136,9 +148,14 @@ export function workspaceYamlCheck(
     add(`${unmappedKeys.length} project key(s) name a project no Cell of this machine maps in that directory and govern nothing: ${unmappedKeys.join(', ')} — map the project there in a Cell's [workspace] section or delete its keys`);
   }
   if (unjudged.length > 0) add(unjudged.join('; '));
+  if (retired.size > 0) {
+    add(
+      `${retired.size} place(s) still carry the retired capability tier, accepted and never read: ${capRows([...retired].sort(compareGo)).join('; ')} — delete each (a step runs on its own model_candidates, else the workspace yaml's lists, else the host default chain step_tiers.default)`,
+    );
+  }
   if (placeholders.length > 0) {
     add(
-      `${placeholders.length} step(s) would run on a placeholder model no gateway serves (the first resolved candidate is \`${PlaceholderPrefix}…\`): ${capRows(placeholders).join(', ')} — set the Host catalog's step_tiers.default (or the step's tier) with \`pf config set step_tiers.<tier> '["…"]' --host\`, or steps.<project>.default.models (or the step's key) in the workspace yaml`,
+      `${placeholders.length} step(s) would run on a placeholder model no gateway serves (the first resolved candidate is \`${PlaceholderPrefix}…\`): ${capRows(placeholders).join(', ')} — set the host default chain with \`pf config set step_tiers.default '["…"]' --host\`, or steps.<project>.default.models (or the step's key) in the workspace yaml`,
     );
   }
   if (parts.length > 0) {

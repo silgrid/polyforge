@@ -27,14 +27,9 @@ type OverrideStepView struct {
 	ModelsBy string   `json:"models_by,omitempty"`
 	ModelsAt string   `json:"models_at,omitempty"`
 	// Skip is tri-state (nil = no skip aspect set).
-	// Tier is the step's overlay capability-tier name (polyforge#81).
-	Tier         string `json:"tier,omitempty"`
-	TierBy       string `json:"tier_by,omitempty"`
-	TierAt       string `json:"tier_at,omitempty"`
-	TierFallback string `json:"tier_fallback,omitempty"`
-	Skip         *bool  `json:"skip,omitempty"`
-	SkipBy       string `json:"skip_by,omitempty"`
-	SkipAt       string `json:"skip_at,omitempty"`
+	Skip   *bool  `json:"skip,omitempty"`
+	SkipBy string `json:"skip_by,omitempty"`
+	SkipAt string `json:"skip_at,omitempty"`
 	// Params is the step's per-ticket param overrides (the overlay layer
 	// only, never the final value), sorted by name; a cleared param is
 	// no override and is not listed.
@@ -51,7 +46,7 @@ type OverrideStepView struct {
 	// level (e.g. steps.<project>.<step>.models), or "" (no list: the
 	// harness adapter's default model).
 	Source string `json:"source,omitempty"`
-	// CanOverrideModels says whether a models/tier set or clear on this
+	// CanOverrideModels says whether a models set or clear on this
 	// step is accepted now (polyforge#270): the step's next dispatch is
 	// still reachable — a later runnable step or the step itself, a gate
 	// that can rewind to it included — so the overlay governs that next
@@ -60,7 +55,7 @@ type OverrideStepView struct {
 	// ModelOverrideReason explains CanOverrideModels=false: the step will
 	// not be dispatched again from the work item's current position.
 	ModelOverrideReason string `json:"model_override_reason,omitempty"`
-	// ModelEffectScope names when a written models/tier overlay takes
+	// ModelEffectScope names when a written models overlay takes
 	// effect: "next_dispatch" — always the next dispatch of the step, never
 	// the finished round or a live dispatch (polyforge#270). It is set only
 	// with CanOverrideModels: a step with no next dispatch leaves it empty,
@@ -101,10 +96,6 @@ type OverrideWriteRequest struct {
 	// ClearParam names one to clear.
 	Param      *OverrideParam `json:"param,omitempty"`
 	ClearParam string         `json:"clear_param,omitempty"`
-	// Tier sets the step's capability-tier name (polyforge#81); ClearTier
-	// clears it.
-	Tier      string `json:"tier,omitempty"`
-	ClearTier bool   `json:"clear_tier,omitempty"`
 }
 
 // OverrideParam is a param write: the declared name and its value (one

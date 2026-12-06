@@ -1,6 +1,7 @@
 // @polyforge/pf-station/analysis — the station's pre-submit analysis face and the one-shot task routes
 // (polyforge#286 dev.29 E7). Go: internal/polyforge/daemon/{analysis_queue,analysis_redo,analysis_write,
-// analysis_components,analysis_prompt,analysis_step_tiers,tasks}.go.
+// analysis_components,analysis_prompt,tasks}.go; analysis_step_tiers.go's section went with the capability tier,
+// polyforge#316).
 //
 // Reach (project rule: every new entry states whether a step agent reaches it):
 //   - POST /analysis/enqueue, POST /analysis/redo, POST /task/cancel/{id}: the user face only — the guard (E0)
@@ -36,7 +37,6 @@ export {
 export { analysisRedoRefusal, redoEntryNeeds, newAnalysisRedoRequestID } from './analysis_redo.ts';
 export { writeAnalysisSection, analysisWriteAttempts } from './analysis_write.ts';
 export { analysisComponentsSection, analysisComponentsTimeoutMs, runAnalysisTool } from './analysis_components.ts';
-export { analysisStepTiersSection } from './analysis_step_tiers.ts';
 export { AnalysisPrompt } from './analysis_prompt.ts';
 
 type Handler = (face: AnalysisFace, req: RouteRequest) => Promise<EngineResponse>;

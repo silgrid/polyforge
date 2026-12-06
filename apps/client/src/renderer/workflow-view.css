@@ -74,7 +74,6 @@
 .wf-dag-node code { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); overflow-wrap: anywhere; }
 .wf-dag-tags { display: flex; flex-wrap: wrap; gap: 3px; }
 .wf-dag-tags:empty { display: none; }
-.wf-dag-tier { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .wf-dag-advance { position: absolute; top: 24px; left: -20px; z-index: 2; display: flex; color: var(--blue); }
 .wf-dag-advance svg { width: 18px; height: 18px; }
 .wf-dag-rewind { position: relative; height: 12px;

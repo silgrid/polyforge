@@ -739,7 +739,7 @@ func TestW371TextContract(t *testing.T) {
 		},
 		"docs/reference/config.md": {
 			"| `max_concurrent_bars` | — | `2` |", "| `bar_load_threshold` | — | cores − 4 (at least `1`) |",
-			"### A step's agents — under the step's own id", "Develop's verification runs `verify.py` on the lane's `cheap` tier",
+			"### A step's agents — under the step's own id", "Develop's verification runs `verify.py` on its own key, else the project default, else the host default chain",
 		},
 		// the /status job row; the watch snapshot's projection left with workflow contract v2 change 20
 		"docs/reference/uds-routes.md": {"`verify_queue: {position, reason, since}`"},

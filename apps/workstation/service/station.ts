@@ -699,7 +699,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         }
         verify();
         const written = await settings.write(input, verify, requestAborted(res));
-        // A subagent model chosen by tier follows the tier's new candidates.
+        // A subagent model on the host default chain (`[step_tiers]` `default`) follows its new candidates.
         if (input.kind === 'tier') void subagentSettings.refresh();
         return json(res, 200, written);
       }

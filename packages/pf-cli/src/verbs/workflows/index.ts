@@ -79,7 +79,7 @@ const usage =
   'show: one lane as the loader read it (every key, where each definition and skill\n' +
   'resolved, every file with its sha256, the effective chains), as JSON.\n' +
   'check: the authoring lint of a custom lane (WFL-* codes, outside the contract):\n' +
-  'rewind bounds, reachability, acceptance carriers of its test scenarios, tiers\n' +
+  'rewind bounds, reachability, acceptance carriers of its test scenarios, models\n' +
   'resolvable on this machine, merge-class stops, the forbidden epic keys, the file\n' +
   'layout, and the review list (every script with its sha256, every high-risk key);\n' +
   'an error-level finding exits 1.\n' +

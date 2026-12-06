@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsSubagents.tsx apps/client/src/renderer/settings/SettingsTiers.tsx apps/client/src/renderer/settings/nav.tsx apps/workstation/service/subagent-settings.ts apps/workstation/service/claude-subagent-settings.ts
+// carries: apps/client/src/renderer/settings/SettingsSubagents.tsx apps/client/src/renderer/settings/SettingsDefaultChain.tsx apps/client/src/renderer/settings/nav.tsx apps/workstation/service/subagent-settings.ts apps/workstation/service/claude-subagent-settings.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -12,33 +12,29 @@ const detail = (page: Page) => settings(page).getByRole('region', { name: '子�
 const section = (page: Page, harness: 'Pi' | 'Claude Code' = 'Pi') => detail(page).getByRole('region', { name: harness, exact: true });
 
 type Pi = { enabled: boolean; limit: number; model: string };
-const tiers: Record<string, { model: string; label: string; thinking?: string } | undefined> = {
-  strong: { model: 'fixture/swift', label: 'Fast Model · fixture', thinking: 'high' }, default: undefined,
-};
+// The host default chain's first usable model per Harness; chain.set false is the chain unconfigured.
+const chain = { set: true };
+const chainOption = () => ({ value: 'default', label: chain.set ? '主机默认回退链' : '主机默认回退链（未配置）' });
+const unconfigured = { kind: 'fallback', reason: '主机默认回退链未配置，子代理沿用父会话的模型。' } as const;
 
 type Claude = { enabled: boolean; limit: number | null; model: string };
 const nativeClaude: Claude = { enabled: true, limit: null, model: 'native' };
 
 function claudeSnapshot(claude: Claude) {
-  const tier = claude.model.startsWith('tier:') ? claude.model.slice(5) : undefined;
   return {
     enabled: claude.enabled, limit: { value: claude.limit, min: 1, max: 32, native: 20 },
-    model: { value: claude.model, options: [{ value: 'native', label: '沿用 Claude 默认' }, { value: 'parent', label: '跟随父会话' },
-      { value: 'tier:default', label: '能力档 default（未配置）' }, { value: 'tier:strong', label: '能力档 strong' }],
-    effective: !tier ? { kind: claude.model } : tier === 'strong' ? { kind: 'tier', tier, model: 'opus', label: 'Opus', effort: 'high' }
-      : { kind: 'fallback', tier, reason: `能力档 ${tier} 未配置，子代理沿用父会话的模型。` } },
+    model: { value: claude.model, options: [{ value: 'native', label: '沿用 Claude 默认' }, { value: 'parent', label: '跟随父会话' }, chainOption()],
+      effective: claude.model !== 'default' ? { kind: claude.model }
+        : chain.set ? { kind: 'chain', model: 'opus', label: 'Opus', effort: 'high' } : unconfigured },
   };
 }
 
 function snapshot(pi: Pi, claude: Claude = nativeClaude) {
-  const tier = pi.model.startsWith('tier:') ? pi.model.slice(5) : undefined;
-  const resolved = tier ? tiers[tier] : undefined;
   return { harnesses: { claude: claudeSnapshot(claude), pi: {
     enabled: pi.enabled, limit: { value: pi.limit, min: 1, max: 32, default: 20 },
-    model: { value: pi.model, options: [{ value: 'parent', label: '跟随父会话' }, { value: 'tier:default', label: '能力档 default（未配置）' },
-      { value: 'tier:strong', label: '能力档 strong' }],
-    effective: !tier ? { kind: 'parent' } : resolved ? { kind: 'tier', tier, ...resolved }
-      : { kind: 'fallback', tier, reason: `能力档 ${tier} 未配置，子代理沿用父会话的模型。` } },
+    model: { value: pi.model, options: [{ value: 'parent', label: '跟随父会话' }, chainOption()],
+      effective: pi.model !== 'default' ? { kind: 'parent' }
+        : chain.set ? { kind: 'chain', model: 'fixture/swift', label: 'Fast Model · fixture', thinking: 'high' } : unconfigured },
   } } };
 }
 
@@ -53,10 +49,11 @@ async function openHarness(page: Page) {
 }
 
 test.beforeEach(async ({ request }) => {
+  chain.set = true;
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
 });
 
-test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bounds, 子代理模型 by tier with what it resolves to', async ({ page }) => {
+test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bounds, 子代理模型 on the host default chain with what it resolves to', async ({ page }) => {
   const pi: Pi = { enabled: true, limit: 20, model: 'parent' };
   let refuse: string | undefined;
   let gets = 0;
@@ -109,28 +106,33 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'pi', field: 'enabled', value: 'false' });
   await expect(enabled).not.toBeChecked();
 
-  // 子代理模型: a configured tier names the model it resolves to; an unconfigured one says it falls back.
-  await model.selectOption('tier:strong');
-  await expect.poll(() => posts.at(-1)).toEqual({ harness: 'pi', field: 'model', value: 'tier:strong' });
-  await expect(section(page)).toContainText('实际：Fast Model · fixture，思考 高（能力档 strong 首个 Pi 模型）。');
-  await model.selectOption('tier:default');
-  await expect(section(page)).toContainText('能力档 default 未配置，子代理沿用父会话的模型。');
+  // 子代理模型 (polyforge#316): the host default chain names the model it resolves to; unconfigured, it says it falls back.
+  await expect(model.locator('option')).toHaveText(['跟随父会话', '主机默认回退链']);
+  await model.selectOption('default');
+  await expect.poll(() => posts.at(-1)).toEqual({ harness: 'pi', field: 'model', value: 'default' });
+  await expect(section(page)).toContainText('实际：Fast Model · fixture，思考 高（主机默认回退链首个可用 Pi 模型）。');
+  await model.selectOption('parent');
+  await expect.poll(() => posts.at(-1)).toEqual({ harness: 'pi', field: 'model', value: 'parent' });
+  chain.set = false;
+  await model.selectOption('default');
+  await expect(section(page)).toContainText('主机默认回退链未配置，子代理沿用父会话的模型。');
   await expect(section(page).locator('[data-effective="fallback"]')).toBeVisible();
-  // A tier names where its models are set: 「去能力档 ›」 goes there.
-  await expect(section(page).getByRole('button', { name: '去能力档 ›', exact: true })).toBeVisible();
+  // The chain names where its models are set: 「去主机默认回退链 ›」 goes there.
+  await expect(section(page).getByRole('button', { name: '去主机默认回退链 ›', exact: true })).toBeVisible();
 
   // A host refusal says why and keeps the saved value.
   refuse = '无法保存主机的子代理设置。';
   await model.selectOption('parent');
   await expect(section(page).getByText(refuse)).toBeVisible();
-  await expect(model).toHaveValue('tier:default');
-  expect(pi.model).toBe('tier:default');
+  await expect(model).toHaveValue('default');
+  expect(pi.model).toBe('default');
 
-  await section(page).getByRole('button', { name: '去能力档 ›', exact: true }).click();
-  await expect(settings(page).getByRole('heading', { name: '能力档', exact: true, level: 2 })).toBeVisible();
+  await section(page).getByRole('button', { name: '去主机默认回退链 ›', exact: true }).click();
+  await expect(settings(page).getByRole('heading', { name: 'Harness', exact: true, level: 2 })).toBeVisible();
+  await expect(settings(page).getByRole('region', { name: '主机默认回退链', exact: true })).toBeInViewport();
 });
 
-test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty for Claude\'s own 20, strict 跟随父会话 / tier, no nesting', async ({ page }) => {
+test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty for Claude\'s own 20, strict 跟随父会话 / the host default chain, no nesting', async ({ page }) => {
   const claude: Claude = { ...nativeClaude };
   const posts: unknown[] = [];
   await page.route('**/api/settings/subagents', async route => {
@@ -177,10 +179,12 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
   await model.selectOption('parent');
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'claude', field: 'model', value: 'parent' });
   await expect(claudeSection).toContainText('所有子代理用父会话的模型，忽略调用和类型里的指定。');
-  await model.selectOption('tier:strong');
+  await model.selectOption('default');
   await expect(claudeSection).toContainText('实际：Opus，思考档位 高；忽略调用和类型里的指定。');
-  await model.selectOption('tier:default');
-  await expect(claudeSection.locator('[data-effective="fallback"]')).toHaveText('能力档 default 未配置，子代理沿用父会话的模型。');
+  await model.selectOption('parent');
+  chain.set = false;
+  await model.selectOption('default');
+  await expect(claudeSection.locator('[data-effective="fallback"]')).toHaveText('主机默认回退链未配置，子代理沿用父会话的模型。');
 
   await enabled.click();
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'claude', field: 'enabled', value: 'false' });

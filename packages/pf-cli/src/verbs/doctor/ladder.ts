@@ -45,11 +45,10 @@ import { repoClonesCheck } from './repos.ts';
 import {
   docChAuditTools, docChAuth, docChBuild, docChCapsuleRetention, docChCommandPath, docChConfig, docChDevNull, docChDirs, docChDisk, docChGitIdentity, docChHostRequires,
   docChLanes, docChLayout, docChLightFallbacks, docChMapping, docChMemPolicy, docChProjects, docChPython, docChRebuildables, docChReload,
-  docChRepoClones, docChScratch, docChServer, docChSocket, docChStepTiers, docChYaml, passOrFail, row, startStation,
+  docChRepoClones, docChScratch, docChServer, docChSocket, docChYaml, passOrFail, row, startStation,
   type DoctorCellHarnesses, type DoctorCheck, type DoctorSection, type Row,
 } from './report.ts';
 import { seams } from './seams.ts';
-import { stepTiersCatalogCheck } from './steptiers.ts';
 import { memoryPolicyCheck, scratchCheck, workspaceLayoutCheck } from './workspace.ts';
 import { staleInstalls, workspaceYamlCheck } from './yaml.ts';
 
@@ -218,7 +217,6 @@ export const doctorChecks: readonly CheckSpec[] = [
     run: async (r) => workspaceYamlCheck(r.cfg.mapping, yamlKeyDirs(r), r.cfg.stepTiers, r.status.workflows_dir, r.sockOK,
       await staleInstalls(r.cfg.mapping, r.status.workflows_dir, r.sockOK && r.reachOK, async () => proxyClient(r), r.env)),
   },
-  { name: docChStepTiers, scope: 'cell', need: needMapping, run: stepTiersCatalogCheck },
   { name: docChLanes, scope: 'cell', need: needMapping, run: workflowLanesCheck },
   { name: docChProjects, scope: 'cell', need: needAihub, run: projectsCheck },
   { name: docChAuth, scope: 'cell', need: needAihub, run: (r) => row(r.auth) },

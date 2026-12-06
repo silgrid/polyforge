@@ -18,5 +18,6 @@ export * from './memorypolicy.ts';
 export * from './candidate.ts';
 export * from './wsyaml.ts';
 export * from './compose.ts';
+export * from './pimodels.ts';
 export * from './yamledit.ts';
 export * from './writelock.ts';

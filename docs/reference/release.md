@@ -107,11 +107,9 @@ copied out of a `handoff.md` body) — each skill's read-and-verify-first
 section says what to check, and a check that does not hold is the gate's
 FAIL. `deploy` hands off `done` (an earlier `defer`, for a project with
 no deploy procedure, is `done` with the reason in its body). `release`
-and `deploy` name `model_tier: mid`; the lane's tiers are placeholders, so
-their models come from the workspace yaml (`steps.<project>.<step-id>.models`,
-then `tiers.<project>.mid.models`) or the project default ([config](config.md),
-"Tiers"). `verify` names no tier: it runs on its step key or the project
-default, the strong model.
+and `deploy`, like `verify`, run on their step key in the workspace yaml
+(`steps.<project>.<step-id>.models`), else the project default, else the
+host default chain ([config](config.md), `steps:`).
 No gate of the lane is waivable (`waivable: false`) and none declares
 `on_fail`: a FAIL ends the work item, and a `waive` hand-off is refused. A step process killed mid-procedure (kill -9, say) takes
 the procedure with it; the step's next dispatch reads what was published

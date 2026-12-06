@@ -80,7 +80,6 @@ export const doctorTable: Record<string, Entry> = {
   'workspace yaml': { title: '工作空间配置', group: 'workspace', fix: { warn: '工作空间配置（.polyforge.yaml）有需要注意的地方，见详情。',
     fail: '工作空间配置（.polyforge.yaml）有错，领取工单会被拒绝，见详情。' } },
   'workflow lanes': { title: '工作流', group: 'workspace', fix: { warn: '有工作流定义需要注意，见详情。', fail: '有内置工作流定义有错，见详情。' } },
-  'step tiers catalog': { title: '能力档目录', group: 'workspace', fix: { warn: '有写到的模型不在能力档目录里。' }, action: open('打开能力档', 'tiers') },
   'workspace layout': { title: '工作空间布局', group: 'workspace', fix: { warn: '工作空间根目录里有不该放的东西，去处见详情。' } },
   'workspace memory policy': { title: '记忆策略', group: 'workspace',
     fix: { warn: '有工作空间还没有记忆策略：在终端运行 pf init <工作空间> 写入默认策略。' } },

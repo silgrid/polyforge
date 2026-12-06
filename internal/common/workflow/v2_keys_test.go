@@ -2,8 +2,10 @@ package workflow_test
 
 // v2_keys_test.go: the agent-step keys contract 2 introduced that
 // contract 4 keeps — skill, resources (admission, the merge lock),
-// budget.tool_minutes, model_tier with defaults.tiers and waivable — each
-// accepted in its declared shape and refused with its WFC code otherwise.
+// budget.tool_minutes and waivable — each accepted in its declared shape
+// and refused with its WFC code otherwise — and the retired capability
+// tier's model_tier and defaults.tiers: accepted in their shape (a string,
+// a mapping), never read, each reported by RetiredKeys.
 // The keys contract 4 removed are v4_keys_test.go's.
 
 import (
@@ -46,14 +48,14 @@ steps:
 		t.Fatal(workflow.AsLoadError(dir, errs))
 	}
 	draft, check, last := lane.Step("draft"), lane.Step("check"), lane.Step("last")
-	if draft.Skill != "tidy" || draft.ToolMinutes != 20 || draft.ModelTier != "cheap" || !draft.Resources.Heavy() || !draft.Resources.Holds(workflow.LockMerge) {
+	if draft.Skill != "tidy" || draft.ToolMinutes != 20 || !draft.ModelTierDeclared || !draft.Resources.Heavy() || !draft.Resources.Holds(workflow.LockMerge) {
 		t.Errorf("draft = %+v", draft)
 	}
 	if !check.Waivable || check.OnFailTarget != "draft" {
 		t.Errorf("check = %+v", check)
 	}
-	if strings.Join(lane.TierCandidates(last), ",") != "pi:prov-c/small,claude:prov-b/model-b1" {
-		t.Errorf("last = %+v tier %v", last, lane.TierCandidates(last))
+	if got := strings.Join(lane.RetiredKeys(), ","); got != "defaults.tiers,steps[0](draft).model_tier,steps[2](last).model_tier" || last.ModelCandidates != nil || check.ModelTierDeclared {
+		t.Errorf("retired keys %q, last = %+v", got, last)
 	}
 	sk, err := workflow.ReadSkill(dir, "tidy")
 	if err != nil || sk.Name != "tidy" || strings.Join(sk.Commands, ",") != "pf-run" || !strings.Contains(sk.Body, "pf-run --json") {
@@ -70,10 +72,8 @@ func TestV2KeysRefused(t *testing.T) {
 		{"tool_minutes over the bound", "steps:\n  - id: work\n    budget: { tool_minutes: 181 }\n", workflow.CodeInvalidValue, "steps[0](work).budget.tool_minutes"},
 		{"tool_minutes over wall_minutes", "steps:\n  - id: work\n    budget: { wall_minutes: 10, tool_minutes: 20 }\n", workflow.CodeInvalidValue, "steps[0](work).budget.tool_minutes"},
 		{"waivable on a non-gate", "steps:\n  - id: work\n    waivable: true\n", workflow.CodeInvalidValue, "steps[0](work).waivable"},
-		{"model_tier beside model_candidates", "defaults: { tiers: { cheap: [pi:p/m] } }\nsteps:\n  - id: work\n    model_tier: cheap\n    model_candidates: [pi:p/m]\n", workflow.CodeInvalidValue, "steps[0](work).model_tier"},
-		{"model_tier naming no tier", "defaults: { tiers: { cheap: [pi:p/m] } }\nsteps:\n  - id: work\n    model_tier: strong\n", workflow.CodeModelCandidate, "steps[0](work).model_tier"},
-		{"model_tier without a table", "steps:\n  - id: work\n    model_tier: cheap\n", workflow.CodeModelCandidate, "steps[0](work).model_tier"},
-		{"a tier candidate malformed", "defaults: { tiers: { cheap: [nope] } }\nsteps:\n  - id: work\n", workflow.CodeModelCandidate, "defaults.tiers.cheap[0]"},
+		{"retired model_tier not a string", "steps:\n  - id: work\n    model_tier: [cheap]\n", workflow.CodeInvalidValue, "steps[0](work).model_tier"},
+		{"retired defaults.tiers not a mapping", "defaults: { tiers: [cheap] }\nsteps:\n  - id: work\n", workflow.CodeInvalidValue, "defaults.tiers"},
 		{"resources.admission unknown", "steps:\n  - id: work\n    resources: { admission: light }\n", workflow.CodeInvalidValue, "steps[0](work).resources.admission"},
 		{"resources.locks unknown", "steps:\n  - id: work\n    resources: { locks: [door] }\n", workflow.CodeInvalidValue, "steps[0](work).resources.locks[0]"},
 		{"resources.locks twice", "steps:\n  - id: work\n    resources: { locks: [merge, merge] }\n", workflow.CodeInvalidValue, "steps[0](work).resources.locks[1]"},
@@ -154,5 +154,27 @@ steps:
 	workflowtest.FillMissing(t, dir)
 	if _, errs := workflow.Load(dir); len(errs) != 1 || errs[0].Path != "steps[1](check).waivable" {
 		t.Fatalf("a non-bool waivable is refused at the key: %v", errs)
+	}
+}
+
+// TestRetiredTierKeysNeverRefuse (polyforge#316): a lane of the last
+// release that names a tier its defaults.tiers lacks, names one beside
+// model_candidates, or names one with no table at all loads — the keys are
+// retired and never judged beyond their shape, so a user lane and a
+// capsule's lane snapshot written before the capability tier went keep
+// loading.
+func TestRetiredTierKeysNeverRefuse(t *testing.T) {
+	for name, front := range map[string]string{
+		"no table":         "steps:\n  - id: work\n    model_tier: cheap\n",
+		"no such tier":     "defaults: { tiers: { cheap: [pi:p/m] } }\nsteps:\n  - id: work\n    model_tier: strong\n",
+		"beside the chain": "defaults: { tiers: { cheap: [nope] } }\nsteps:\n  - id: work\n    model_tier: cheap\n    model_candidates: [pi:p/m]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := workflowtest.WriteLaneUnchecked(t, t.TempDir(), "demo", front)
+			workflowtest.FillMissing(t, dir)
+			if _, errs := workflow.Load(dir); len(errs) > 0 {
+				t.Fatal(workflow.AsLoadError(dir, errs))
+			}
+		})
 	}
 }

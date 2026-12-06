@@ -1,5 +1,5 @@
 // overrides.test.ts — the Go tests of runtime/stepoverrides.go,
-// claimedparams.go, w78/w79 and the overlay tier, ported by name
+// claimedparams.go and w78/w79, ported by name
 // (polyforge#286 dev.29 D1a). A Go test that drives a whole claim (Start →
 // claimScene → Stop) is ported at the writer it exercises: the "fresh
 // capsule" is a scene dir whose overlay is what the capsule chain carries,
@@ -211,34 +211,28 @@ test('TestW78MergePendingParams', T, async () => {
   assert.equal(e?.params?.['image']?.by, 'usr_1');
 });
 
-test('TestOverrideTierAspect', T, async () => {
-  const dir = tmp();
-  const entries: Record<string, StepOverride | null> = {};
-  let res = applyAspect(entries, { step: 'build', operator: 'usr_1', tier: 'main' }, false);
-  assert.ok(res.changed && res.entry.tier === 'main' && res.entry.tier_by === 'usr_1' && res.entry.tier_at && !res.entry.tier_cleared);
-  assert.ok(!applyAspect(entries, { step: 'build', operator: 'usr_2', tier: 'main' }, false).changed);
-  entries['build']!.models = ['pi:prov/m'];
-  await writeStepOverrides(dir, { steps: entries });
-  const raw = readFileSync(join(dir, 'runtime-state', 'step-overrides.json'), 'utf8');
-  assert.ok(raw.includes('"tier": "main"') && raw.includes('"models"'));
-  const back = steps(await readStepOverrides(dir))['build'];
-  assert.ok(back?.tier === 'main' && back.tier_by === 'usr_1' && back.models?.length === 1);
-  res = applyAspectAt(entries, { step: 'build', operator: 'usr_3', clearTier: true }, true, false);
-  assert.ok(res.changed && !res.entry.tier && res.entry.tier_by === 'usr_3' && res.entry.tier_at && res.entry.tier_cleared);
-  assert.ok(!applyAspectAt(entries, { step: 'build', operator: 'usr_4', clearTier: true }, true, false).changed);
-});
-
-test('TestOverrideTierPendingMerge', T, () => {
-  let { ov, applied } = mergedStepOverrides({ steps: { build: { tier: 'old', tier_by: 'usr_cap', tier_at: '2026-11-23T00:00:00Z' } } }, { build: { tier: 'new', tier_by: 'usr_pend', tier_at: '2026-11-23T01:00:00Z' } });
-  assert.ok(steps(ov)['build']?.tier === 'new' && steps(ov)['build']?.tier_by === 'usr_pend' && applied.get('build')?.tier);
-  ({ ov, applied } = mergedStepOverrides({ steps: { build: { tier: 'old', tier_by: 'usr_cap', tier_at: '2026-11-23T02:00:00Z' } } }, { build: { tier: 'new', tier_by: 'usr_pend', tier_at: '2026-11-23T01:00:00Z' } }));
-  assert.ok(steps(ov)['build']?.tier === 'old' && !applied.get('build')?.tier);
-  ({ ov, applied } = mergedStepOverrides({ steps: { build: { tier: 'old', tier_by: 'usr_cap', tier_at: '2026-11-23T00:00:00Z' } } }, { build: { tier_by: 'usr_clear', tier_at: '2026-11-23T03:00:00Z', tier_cleared: true } }));
-  assert.ok(!steps(ov)['build']?.tier && steps(ov)['build']?.tier_by === 'usr_clear' && steps(ov)['build']?.tier_at === '2026-11-23T03:00:00Z' && applied.get('build')?.tier);
-  ({ ov } = mergedStepOverrides({ steps: { build: { tier_by: 'usr_clear', tier_at: '2026-11-23T03:00:00Z' } } }, { build: { tier: 'old', tier_by: 'usr_pend', tier_at: '2026-11-23T02:00:00Z' } }));
-  assert.ok(!steps(ov)['build']?.tier && steps(ov)['build']?.tier_at === '2026-11-23T03:00:00Z');
-  ({ applied } = mergedStepOverrides({ steps: { build: { tier: 'old', tier_by: 'usr_cap', tier_at: '2026-11-23T00:00:00Z' } } }, { build: { skip: true, skip_at: '2026-11-23T05:00:00Z' } }));
-  assert.ok(!applied.get('build')?.tier);
+test('TestW316OldTierFieldsDropOnRead', T, async () => {
+  // a dev.31 record (pending or overlay) still carrying the retired tier aspect reads without it and keeps the rest
+  const r = core();
+  const wi = 'wi_w316';
+  mkdirSync(r.cfg.dataDir!, { recursive: true });
+  writeFileSync(
+    join(r.cfg.dataDir!, 'pending-step-overrides.json'),
+    JSON.stringify({ [wi]: { build: { models: ['pi:prov/m'], models_by: 'usr_1', models_at: '2026-11-23T01:00:00Z', tier: 'main', tier_by: 'usr_1', tier_at: '2026-11-23T01:00:00Z' }, gone: { tier_cleared: true, tier_by: 'usr_2', tier_at: '2026-11-23T01:00:00Z' } } }),
+  );
+  const pend = (await readPendingOverrides(r)).get(wi)!;
+  assert.deepEqual(pend['build']?.models, ['pi:prov/m']);
+  assert.ok(!JSON.stringify(pend).includes('tier'));
+  const j = sceneJob(wi, StateRunning);
+  await writePendingStepOverrides(r, j, null, pushOK);
+  const raw = readFileSync(join(j.capsuleDir, 'runtime-state', 'step-overrides.json'), 'utf8');
+  assert.ok(raw.includes('"pi:prov/m"') && !raw.includes('tier'), raw);
+  const cap = tmp();
+  mkdirSync(join(cap, 'runtime-state'), { recursive: true });
+  writeFileSync(join(cap, 'runtime-state', 'step-overrides.json'), JSON.stringify({ steps: { build: { tier: 'old', tier_by: 'usr_cap', tier_at: '2026-11-23T00:00:00Z', skip: true } } }));
+  const back = steps(await readStepOverrides(cap))['build'];
+  assert.equal(back?.skip, true);
+  assert.ok(!JSON.stringify(back).includes('tier'));
 });
 
 test('TestPendingOverrideConcurrentWritersKeepEveryEntry', T, async () => {
@@ -438,7 +432,7 @@ test('TestOverrideLiveStepNextDispatch', T, async () => {
   assert.deepEqual(JSON.parse(readFileSync(join(j.capsuleDir, 'runtime-state', 'execution.json'), 'utf8')), ex);
   await assert.rejects(applyStepOverrideTurn(r, wi, { step: 'fix', operator: 'usr_270', skip: true }, null, pushOK), (err: unknown) => {
     assert.equal(asPfError(err)?.code, 'DAEMON-409');
-    assert.equal(asPfError(err)?.detail, 'step fix has a live dispatch (its status is in_progress): only a model chain or a tier is recorded for its next dispatch — the skip switch and a param need a step that has not started, or a parked work item');
+    assert.equal(asPfError(err)?.detail, 'step fix has a live dispatch (its status is in_progress): only a model chain is recorded for its next dispatch — the skip switch and a param need a step that has not started, or a parked work item');
     return true;
   });
 });
@@ -571,37 +565,4 @@ test('TestW79ClaimResidueByWriteTime', T, async () => {
   await writeClaimedStepParams(r, j3, null, pushOK);
   p = steps(await readStepOverrides(j3.capsuleDir))['build']?.params?.['image'];
   assert.deepEqual([p?.value, p?.by], ['reg/queued:9', 'step_params']);
-});
-
-test('TestClaimTierRevalidatesLane', T, async () => {
-  const events: Array<{ wi: string; kind: string; body: Record<string, unknown> }> = [];
-  const r = newRuntimeCore({ dataDir: join(tmp(), 'data'), eventTap: (wi, kind, body) => events.push({ wi, kind, body }) }, fakeHub());
-  const wi = 'wi_tierclaim';
-  const seed = {
-    build: { tier: 'main', tier_by: 'usr_q', tier_at: '2026-11-23T01:00:00Z' },
-    review: { tier: 'main', tier_by: 'usr_q', tier_at: '2026-11-23T01:00:00Z' },
-    gone: { tier: 'judgment', tier_by: 'usr_q', tier_at: '2026-11-23T01:00:00Z' },
-  };
-  await savePendingOverrides(r, wi, structuredClone(seed));
-  // a claim whose publish fails keeps the record — already without the dropped tier
-  const j0 = sceneJob(wi, StateRunning, w79ParamsLane);
-  await writePendingStepOverrides(r, j0, null, pushFails);
-  const kept = (await readPendingOverrides(r)).get(wi)!;
-  assert.ok(!kept['gone']?.tier && kept['build']?.tier === 'main');
-  await savePendingOverrides(r, wi, structuredClone(seed));
-  events.length = 0;
-  const j = sceneJob(wi, StateRunning, w79ParamsLane);
-  await writePendingStepOverrides(r, j, null, pushOK);
-  const ov = steps(await readStepOverrides(j.capsuleDir));
-  assert.equal(ov['build']?.tier, 'main');
-  assert.equal(ov['review']?.tier, 'main');
-  assert.ok(!ov['gone']?.tier);
-  const dropped = events.filter((e) => e.kind === 'step_tier_dropped');
-  assert.equal(dropped.length, 1);
-  assert.equal(dropped[0]!.wi, wi);
-  assert.equal(dropped[0]!.body['work_item'], wi);
-  assert.equal(dropped[0]!.body['lane'], 'demo-bundle');
-  assert.equal(dropped[0]!.body['reason'], 'step_missing');
-  assert.equal(dropped[0]!.body['lane_errors'], '[]');
-  assert.deepEqual(dropped[0]!.body['steps'], [{ step: 'gone', tier: 'judgment' }]);
 });

@@ -14,7 +14,7 @@ import type { UsersAccessRead } from './users-client.ts';
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
   | 'workstation' | 'health' | 'hosts' | 'github' | 'git-identity' | 'remote' | 'devices' | 'environment'
-  | 'models' | 'subagents' | 'tiers'
+  | 'models' | 'subagents'
   | 'cells' | 'projects' | 'users'
   | 'workspaces'
   | 'debug';
@@ -168,8 +168,8 @@ export type SettingsRotateResult = { status: SettingsRotateStatus; detail?: stri
 /** The sidebar session filter kept in the client state (../session-filter.ts). */
 export type SettingsSessionFilter = { hideRules: readonly string[]; showFiltered: boolean; recentDays: number };
 /**
- * One [step_tiers] tier. `builtin`: `default` or a tier the Bundle's lanes name, listed even when the catalog holds no row
- * for it — then its candidates are empty (未配置): pf stores no empty tier, so that placeholder is never written.
+ * The host default chain, the one `[step_tiers]` row the host lists (`default`, polyforge#316); `builtin` always. Without
+ * a row its candidates are empty (未配置): pf stores no empty row, so that placeholder is never written.
  */
 export type SettingsTier = { id: string; name: string; candidates?: readonly string[]; builtin?: boolean };
 /**
@@ -296,6 +296,6 @@ export type SettingsViewProps = {
   onWorkspaceDeletePlan?: (path: string, signal: AbortSignal) => Promise<WorkspaceDeletePlan>;
   /** Deletes a workspace for good (its name typed to confirm); its sessions stay as read-only history. */
   onDeleteWorkspace?: (input: { path: string; confirmName: string; expect: Record<string, string> }) => Promise<WorkspaceDeleted>;
-  /** Writes a tier's whole list against the one read (`expected`, null for no row); an empty list removes the row. */
+  /** Writes the host default chain (`id` 'default') against the list read (`expected`, null for no row); an empty list removes the row. */
   onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
 };

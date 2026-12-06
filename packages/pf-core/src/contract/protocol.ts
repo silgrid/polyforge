@@ -172,10 +172,6 @@ export interface OverrideStepView {
   models?: string[] | null; // Models []string
   models_by?: string; // ModelsBy string
   models_at?: string; // ModelsAt string
-  tier?: string; // Tier string
-  tier_by?: string; // TierBy string
-  tier_at?: string; // TierAt string
-  tier_fallback?: string; // TierFallback string
   skip?: boolean | null; // Skip *bool
   skip_by?: string; // SkipBy string
   skip_at?: string; // SkipAt string
@@ -194,10 +190,6 @@ export const OverrideStepView: GoType<OverrideStepView> = go.struct("protocol.Ov
   go.field("models", go.slice(go.string), 'omitempty'),
   go.field("models_by", go.string, 'omitempty'),
   go.field("models_at", go.string, 'omitempty'),
-  go.field("tier", go.string, 'omitempty'),
-  go.field("tier_by", go.string, 'omitempty'),
-  go.field("tier_at", go.string, 'omitempty'),
-  go.field("tier_fallback", go.string, 'omitempty'),
   go.field("skip", go.ptr(go.bool), 'omitempty'),
   go.field("skip_by", go.string, 'omitempty'),
   go.field("skip_at", go.string, 'omitempty'),
@@ -231,8 +223,6 @@ export interface OverrideWriteRequest {
   skip?: boolean | null; // Skip *bool
   param?: OverrideParam | null; // Param *protocol.OverrideParam
   clear_param?: string; // ClearParam string
-  tier?: string; // Tier string
-  clear_tier?: boolean; // ClearTier bool
 }
 export const OverrideWriteRequest: GoType<OverrideWriteRequest> = go.struct("protocol.OverrideWriteRequest", () => [
   go.field("step", go.string),
@@ -242,8 +232,6 @@ export const OverrideWriteRequest: GoType<OverrideWriteRequest> = go.struct("pro
   go.field("skip", go.ptr(go.bool), 'omitempty'),
   go.field("param", go.ptr(OverrideParam), 'omitempty'),
   go.field("clear_param", go.string, 'omitempty'),
-  go.field("tier", go.string, 'omitempty'),
-  go.field("clear_tier", go.bool, 'omitempty'),
 ]);
 
 /** protocol.OverrideWriteResult */
