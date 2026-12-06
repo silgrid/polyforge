@@ -4860,11 +4860,22 @@ An existing host gains the mount by itself: on Linux the next install,
 `--upgrade` or 「升级镜像」 rewrites the override and Compose recreates the
 station; on a Mac the first start after the app update replaces the
 container, its start arguments having changed. Nothing else to do on a host.
+The station recognises `/root` as the state's home by device and inode, so
+its settings stay unlocked. `/root/…` and
+`/var/lib/polyforge/station/home/…` are one directory on two mounts: a
+rename between the two prefixes fails with `EXDEV`, so use one prefix per
+operation. Run under sudo, the installer loses the shell's proxy variables
+(sudo resets the environment) and drops them from the override; use
+`sudo -E` or `sudo --preserve-env=https_proxy,no_proxy` to keep them.
 
 Going back to dev.31: dev.31's installer rewrites the override with its two
 binds and no `HOME`, and dev.31's Mac app replaces the container with its
-own arguments. `HOME` is the old path again, the same directory, so every
-file is still there. Only absolute `/root/…` paths a tool wrote during
+own arguments. A failed upgrade that goes back to the previous image by
+itself (the installer's exit 10, the Mac's reverted or held start) runs that
+image without `HOME=/root` and the `/root` bind, still as root: a dev.31
+image's station would otherwise take its HOME for an outdated image's and
+lock its settings. Either way `HOME` is the old path again, the same
+directory, so every file is still there. Only absolute `/root/…` paths a tool wrote during
 beta.1 point at the image's empty `/root` under dev.31 and fail as not
 found (the station's own paths go through the unchanged `PATH` and mise
 directories); write such paths as `~/…` or the old path to keep them
