@@ -1960,47 +1960,82 @@ ok 'test-station.sh：六段的命令（含是否经 netns）与 verify-items.sh
 ok 'test-station.sh：未知的段名 → 退出码 2，一段都不跑' bash -c '
   out=$(timeout 20 bash "$1" kiri-bundle nope 2>&1); rc=$?; [[ $rc == 2 && $out == *"nope"* && $out != *"== test:station"* ]]' _ "$REPO/tools/test-station.sh"
 # test-station.sh's two lanes on a fake tree (TS): the script, a netns-run.sh that only runs its command, the scripts the
-# suites run, and a node on PATH that logs "start/end <suite>" to TS_LOG and sleeps (launcher 2 s, the others 0.3 s);
-# TS_FAIL names suites whose node fails
+# suites run, a getconf that says TS_CPUS CPUs (16 unless set), and a node on PATH that logs "start/end <suite>" and
+# "pid <suite> <its pid>" to TS_LOG and sleeps (launcher TS_LAUNCHER_SECS, 2 unless set; the others 0.3 s; the sleep's
+# argument ends in .0<its pid>, to find it later); TS_FAIL names suites whose node fails
 TS=$T/station
 mkdir -p "$TS/tools" "$TS/apps/workstation/channel/test" "$TS/apps/site/test" "$TS/bin"
 cp "$REPO/tools/test-station.sh" "$TS/tools/"
 printf '#!/usr/bin/env bash\nexec "$@"\n' > "$TS/tools/netns-run.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TS/apps/workstation/channel/test/run-tests.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TS/apps/site/test/install-mac.test.sh"
+printf '#!/usr/bin/env bash\necho "${TS_CPUS:-16}"\n' > "$TS/bin/getconf"
 cat > "$TS/bin/node" <<'EOF_NODE'
 #!/usr/bin/env bash
 case "$*" in
-  *launcher*) s=launcher d=2 ;; *kiri*) s=kiri-bundle d=0.3 ;; *boot*) s=boot d=0.3 ;; *envelope*) s=channel d=0.3 ;;
-  *migrate*) s=migrate d=0.3 ;; *) s=site d=0.3 ;;
+  *launcher*) s=launcher d=${TS_LAUNCHER_SECS:-2} ;; *kiri*) s=kiri-bundle d=0.3 ;; *boot*) s=boot d=0.3 ;;
+  *envelope*) s=channel d=0.3 ;; *migrate*) s=migrate d=0.3 ;; *) s=site d=0.3 ;;
 esac
-echo "start $s" >> "$TS_LOG"; echo "output of $s"; sleep "$d"; echo "output of $s, end"; echo "end $s" >> "$TS_LOG"
+printf 'start %s\npid %s %s\n' "$s" "$s" "$$" >> "$TS_LOG"; echo "output of $s"
+case $d in *.*) arg=${d}0$$ ;; *) arg=$d.0$$ ;; esac
+sleep "$arg"
+echo "output of $s, end"; echo "end $s" >> "$TS_LOG"
 [[ " ${TS_FAIL:-} " != *" $s "* ]]
 EOF_NODE
 chmod +x "$TS/tools/test-station.sh" "$TS/tools/netns-run.sh" "$TS/apps/workstation/channel/test/run-tests.sh" \
-  "$TS/apps/site/test/install-mac.test.sh" "$TS/bin/node"
-# $TS/run.sh ARGS...: the fake tree's test-station.sh (stdout and stderr); its start/end order in $TS/station.log
+  "$TS/apps/site/test/install-mac.test.sh" "$TS/bin/node" "$TS/bin/getconf"
+# $TS/run.sh ARGS...: the fake tree's test-station.sh (stdout and stderr), TMPDIR $TS/tmp; its log in $TS/station.log.
+# Its timeout runs in the foreground (no process group of its own), so a timeout around run.sh reaches every process.
+mkdir -p "$TS/tmp"
 printf '%s\n' '#!/usr/bin/env bash' 'here=$(dirname "$0"); : > "$here/station.log"' \
-  'PATH="$here/bin:$PATH" TS_LOG=$here/station.log exec timeout 60 bash "$here/tools/test-station.sh" "$@" 2>&1' > "$TS/run.sh"
+  'PATH="$here/bin:$PATH" TS_LOG=$here/station.log TMPDIR=$here/tmp exec timeout --foreground 60 bash "$here/tools/test-station.sh" "$@" 2>&1' > "$TS/run.sh"
 chmod +x "$TS/run.sh"
+# ts_alive LOG: the fake node processes (and their sleeps) of LOG's pid lines still running, one per line
+ts_alive() {
+  local pid
+  for pid in $(sed -n 's/^pid [a-z-]* //p' "$1"); do
+    kill -0 "$pid" 2> /dev/null && echo "node $pid"
+    pgrep -f "^sleep [0-9]*\.[0-9]*0$pid\$" > /dev/null && echo "sleep of $pid"
+  done
+  return 0
+}
+export -f ts_alive
 ok 'test-station.sh：两路——launcher 与其余五段同时跑，launcher 开跑时 kiri-bundle 还没跑完' bash -c '
-  out=$("$1") || exit 1; (( $(grep -n "^start launcher$" "$2" | cut -d: -f1) <= 2 )) && [[ $(tail -n 1 "$2") == "end launcher" ]]' _ "$TS/run.sh" "$TS/station.log"
+  "$1" > /dev/null || exit 1; (( $(grep "^start " "$2" | grep -n "^start launcher$" | cut -d: -f1) <= 2 ))' _ "$TS/run.sh" "$TS/station.log"
 eq 'test-station.sh：两路时汇总仍按固定顺序列六段' 'kiri-bundle boot launcher channel migrate site' bash -c '
   tsr_out=$("$1"); sed -n "/^== test:station exit codes$/,\$p" <<< "$tsr_out" | tail -n +2 | cut -d" " -f1 | tr "\n" " " | sed "s/ $//"' _ "$TS/run.sh" "$TS/station.log"
-ok 'test-station.sh：两路时每段跑完才整段打印，段头写退出码和秒数，两路的输出不交错' bash -c '
+ok 'test-station.sh：两路时先说日志目录，每段跑完才整段打印，段头写退出码和秒数，两路的输出不交错' bash -c '
   out=$("$1") || exit 1
+  [[ $(head -n 1 <<< "$out") == "== test:station: each suite'"'"'s output also goes to "*"/<suite>.log as it runs" ]] || exit 1
   for s in kiri-bundle boot launcher channel migrate site; do
     grep -A2 "^== test:station $s (exit 0, [0-9]*s)$" <<< "$out" | tail -n 2 | tr "\n" "|" | grep -qx "output of $s|output of $s, end|" || exit 1
   done' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：两路时某段失败（boot）→ 退出码 1，汇总里它是 1，其余各段照跑' bash -c '
   out=$(TS_FAIL=boot "$1"); rc=$?
   [[ $rc == 1 && $out == *$'"'"'\nboot         1   '"'"'* && $(grep -c "^end " "$2") == 6 ]]' _ "$TS/run.sh" "$TS/station.log"
-ok 'test-station.sh：TEST_STATION_JOBS=1 → 依次跑，顺序同六段' bash -c '
-  TEST_STATION_JOBS=1 "$1" > /dev/null || exit 1
+ok 'test-station.sh：TEST_STATION_SERIAL=1 → 依次跑，顺序同六段' bash -c '
+  TEST_STATION_SERIAL=1 "$1" > /dev/null || exit 1
   [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "kiri-bundle boot launcher channel migrate site " ]] &&
-    [[ $(sed -n "2p;4p" "$2" | tr "\n" " ") == "end kiri-bundle end boot " ]]' _ "$TS/run.sh" "$TS/station.log"
+    [[ $(grep "^end " "$2" | sed -n "1,2p" | tr "\n" " ") == "end kiri-bundle end boot " ]]' _ "$TS/run.sh" "$TS/station.log"
+ok 'test-station.sh：不到 8 个 CPU → 依次跑' bash -c '
+  TS_CPUS=4 "$1" > /dev/null || exit 1
+  [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "kiri-bundle boot launcher channel migrate site " ]]' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：只要 launcher → 不分两路，输出照常实时打印' bash -c '
   out=$("$1" launcher) || exit 1; [[ $(head -n 2 <<< "$out" | tr "\n" "|") == "== test:station launcher|output of launcher|" ]]' _ "$TS/run.sh" "$TS/station.log"
+for sig in TERM INT; do
+  ok "test-station.sh：两路时被超时（$sig）结束 → 没跑完的 launcher 的输出照样打出（interrupted），没有遗留进程和临时目录" bash -c '
+    out=$(TS_LAUNCHER_SECS=30 timeout -s "$3" 3 "$1"); rc=$?; sleep 1.5
+    left=$(ts_alive "$2")
+    [[ $rc == 124 && -z $left && $out == *"== test:station launcher (interrupted)"$'"'"'\n'"'"'"output of launcher"* &&
+      $out != *"output of launcher, end"* && -z $(ls "$4") ]] || { echo "rc=$rc left=$left"; echo "$out"; ls "$4"; exit 1; }' \
+    _ "$TS/run.sh" "$TS/station.log" "$sig" "$TS/tmp"
+done
+ok 'test-station.sh：两路时整组被 SIGKILL → 两路的进程都不剩，日志留在开头说的目录里' bash -c '
+  out=$(TS_LAUNCHER_SECS=30 timeout -s KILL 3 "$1"); rc=$?; sleep 1.5
+  left=$(ts_alive "$2") dir=$(sed -n "1s|^== test:station: each suite.s output also goes to \(.*\)/<suite>.log as it runs\$|\1|p" <<< "$out")
+  [[ $rc == 137 && -z $left && -n $dir ]] && grep -qx "output of launcher" "$dir/launcher.log" ||
+    { echo "rc=$rc left=$left dir=$dir"; echo "$out"; exit 1; }
+  rm -rf "$dir"' _ "$TS/run.sh" "$TS/station.log"
 ok 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' node "$HERE/inputs-reach.mjs" "$REPO" "$T/inputs.tsv"
 no 'inputs-reach.mjs：少一条输入（客户端不再读 export-guide.json 的来源）就报出来' bash -c '
   grep -v "export-guide.json" "$2" > "$3" && node "$1" "$4" "$3"' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-short.tsv" "$REPO"
