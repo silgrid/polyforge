@@ -22,11 +22,9 @@ LIB=$KIT/lib
 . "$LIB/config.sh"
 release_config_load || exit 1
 SCRATCH=$PF_RELEASE_SCRATCH                      # sessions/ (run dirs W) and raw/ (logs L) under it
-CH=$PF_RELEASE_DATA_DIR                          # local release data: public/, Caddyfile, artifacts/, deps/
+CH=$PF_RELEASE_DATA_DIR                          # local release data: artifacts/, deps/, gate-records/
 KEY=$PF_RELEASE_SIGNING_KEY                      # signing key: only ever stdin (sign_bundle, sign_channel, scan_with_key)
 PUBKEY=$PF_RELEASE_PUBLIC_KEY
-PUBLIC=$CH/public                                # served by pf286-dev-bundle-http as /srv
-CADDYFILE=$CH/Caddyfile                          # bind-mounted (single file) into pf286-dev-bundle-http
 # A release ships one commit: the HEAD of the checkout this kit lives in (its tools/release/; plan-repo §3 10, §4).
 # The source, pf (and the AIHub inside it) and the page all come from that commit; dev-release.sh runs in a dedicated,
 # clean, detached release worktree (README: 发布 worktree). The freeze archives the commit into W/source.
@@ -37,13 +35,8 @@ STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, last
 SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both elsewhere)
 RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
 LINE=0.3.0                                       # the 286 namespace (image tags 286-devN, 286-rcN) covers this version line only
-ORIGIN=$PF_RELEASE_LEGACY_ORIGIN                 # the old server of /bundle/dev and /bundle/dev2
-CHANNEL=dev2                                     # the old channel: dev.22-25 images update from /bundle/dev2 (legacy format)
-DEV_FROZEN=0.3.0-dev.13                          # /bundle/dev must stay this
-# /bundle/dev2 received the old-format double of every release up to dev.28, the last one a dev.22–25 runtime can run
-# (from dev.29 the Bundle is the TS pf's, CONTRACT 附录 D6; plan-v2 S4, M-design §5). The kit no longer builds, smokes
-# or publishes the old format; preflight asserts both arches of /bundle/dev2 still serve DEV2_FROZEN.
-DEV2_FROZEN=0.3.0-dev.28
+# The old /bundle/dev and /bundle/dev2 channel is retired (polyforge#337): no step reads, checks or writes it; a release
+# goes to the distribution channel only (DL_ORIGIN, the VM, the mirror).
 # The last dev.22–25 image, as the dev.25 run recorded it: the start of smoke-local's and drill's legacy-adopt (a
 # dev.22–25 volume taken over by this release's image through the local test channel).
 LEGACY_VERSION=0.3.0-dev.25
@@ -55,7 +48,7 @@ LEGACY_IMAGE_arm64=polyforge-workstation-kiri:286-dev25-arm64
 M_VERSION=0.3.0-dev.26
 M_IMAGE_amd64=polyforge-workstation-kiri:286-dev26-amd64
 M_IMAGE_ID_amd64=sha256:3a13413d188b3905645572ac3ec35ece1307ece3bf35027e8efa37ed284aaabe
-BUNDLE_HTTP=pf286-dev-bundle-http                # the old channel's server: never restarted, never changed by a run
+BUNDLE_HTTP=pf286-dev-bundle-http                # the retired old channel's server: cleanup_prefix never removes it, should it still run
 # Caddy for the Linux HTTPS front: pinned by image ID and source digest (plan-v2 §4.2 installer.caddy), shipped as a
 # zstd docker save under deps/amd64/ and kept for good in ARTIFACTS/caddy (one file, its name never takes other bytes).
 CADDY_IMAGE=caddy:2.10.2-alpine
@@ -230,7 +223,7 @@ step_script() {   # step_script STEP [MODE]: the script (and its argument) under
 step_title() {   # step_title STEP [MODE]
   [[ ${2:-} != site || $1 != stage ]] || { echo '只发主页：用镜像目录里线上签好的 mac/android 信封 build 主页，与线上逐个比较，只上传变了的 site/ 文件（不签名、不读私钥）'; return 0; }
   case $1 in
-    preflight) echo "前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、/bundle/dev 冻结在 $DEV_FROZEN、dev2 冻结在 $DEV2_FROZEN、频道镜像目录与 VM、caddy 钉值、上次发布状态" ;;
+    preflight) echo "前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、频道镜像目录与 VM、caddy 钉值、上次发布状态" ;;
     baseline) echo '记录 Docker 基线（容器、卷、网络、镜像、在用容器启动时间）' ;;
     freeze) echo '冻结发布提交：git archive HEAD（整仓）→ W/source，记 W/source-commit.txt，算指纹，git diff --name-status 对比上次发布的提交' ;;
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
@@ -400,24 +393,6 @@ manifest_version() {   # manifest_version DIR: the version in DIR/manifest.json
 manifest_verified() {   # manifest_verified PUBKEY DIR: DIR/manifest.sig is PUBKEY's Ed25519 signature of DIR/manifest.json
   openssl pkeyutl -verify -pubin -inkey "$1" -rawin -in "$2/manifest.json" -sigfile "$2/manifest.sig" > /dev/null 2>&1
 }
-# assert_dev_frozen ROOT PUBKEY [WANT]: ROOT/bundle/dev/<arch> is WANT (default DEV_FROZEN), signed, for both arches.
-assert_dev_frozen() {
-  local root=$1 pubkey=$2 want=${3:-$DEV_FROZEN} arch got
-  for arch in "${ARCHES[@]}"; do
-    got=$(manifest_version "$root/bundle/dev/$arch") || return 1
-    [[ $got == "$want" ]] || { echo "/bundle/dev/$arch 是 $got，应为 $want" >&2; return 1; }
-    manifest_verified "$pubkey" "$root/bundle/dev/$arch" || { echo "/bundle/dev/$arch 的签名不对" >&2; return 1; }
-  done
-}
-# assert_dev2_frozen ROOT [WANT]: ROOT/bundle/CHANNEL/<arch> is WANT (default DEV2_FROZEN) for both arches (preflight:
-# it must still serve the last version published there).
-assert_dev2_frozen() {
-  local root=$1 want=${2:-$DEV2_FROZEN} arch got
-  for arch in "${ARCHES[@]}"; do
-    got=$(manifest_version "$root/bundle/$CHANNEL/$arch") || return 1
-    [[ $got == "$want" ]] || { echo "/bundle/$CHANNEL/$arch 是 $got，冻结值是 $want" >&2; return 1; }
-  done
-}
 
 # ---------------------------------------------------------------- the Mac package's UPGRADE.md
 # upgrade_template DIR VERSION: DIR/UPGRADE-<VERSION>.md when this release has its own notes, else DIR/UPGRADE.md.
@@ -425,8 +400,8 @@ upgrade_template() {
   if [[ -f $1/UPGRADE-$2.md ]]; then printf '%s\n' "$1/UPGRADE-$2.md"; else printf '%s\n' "$1/UPGRADE.md"; fi
 }
 # render_upgrade TEMPLATE PREV VIA NEXT ZIP: TEMPLATE with {{PREV}} (the last full release, the owner's package),
-# {{VIA}} (what the owner's host ran before this package: the dev2 version before this release, PREV when none came in
-# between), {{NEXT}} and {{ZIP}} replaced; fails when a placeholder is left.
+# {{VIA}} (what the owner's host ran before this package; only dev.24's and dev.26's own notes use it), {{NEXT}} and
+# {{ZIP}} replaced; fails when a placeholder is left.
 render_upgrade() {
   local out
   out=$(sed -e "s/{{PREV}}/$2/g" -e "s/{{VIA}}/$3/g" -e "s/{{NEXT}}/$4/g" -e "s/{{ZIP}}/$5/g" "$1") || return 1
@@ -1011,7 +986,8 @@ gate_record_rc() {
 }
 
 # cleanup_prefix PREFIX: remove the containers, volumes and networks whose names start with PREFIX (this run's,
-# pf286-devN- or pf286-rcN-...). Nothing else: other names, and the channel server pf286-dev-bundle-http, are never touched.
+# pf286-devN- or pf286-rcN-...). Nothing else: other names, and the retired channel server pf286-dev-bundle-http (should a
+# machine still run it), are never touched.
 cleanup_prefix() {
   local prefix=$1 item
   [[ $prefix =~ ^pf286-(dev|rc)[0-9]+- ]] || die "拒绝清理前缀 $prefix"

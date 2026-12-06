@@ -3,7 +3,8 @@
 # dev-release.sh run has its starting point. Later releases are recorded by the handoff step itself.
 # Usage: seed-state.sh [--full] --version V --run DIR [--commit SHA]
 #   --full           V was a full release: DIR has image-<arch>/image-id.txt
-#   --run DIR        that release's run directory: source-files.sha256, release/dev2/<arch>/ (signed, version V)
+#   --run DIR        that release's run directory: source-files.sha256, release/dev2/<arch>/ (signed, version V; the
+#                    hand-made releases' layout, read from DIR only: the old channel itself is retired, polyforge#337)
 #   --commit SHA     the commit that release shipped (LAST_COMMIT: the next freeze diffs against it); none before dev.29
 # Reads files only (no Docker, no network). Writes STATE_DIR/last-release.env (and last-full.env with --full).
 # The state variables are written by name (env_write).
@@ -18,17 +19,15 @@ while (( $# )); do
     --version) version=$2; shift 2 ;;
     --run) run=$2; shift 2 ;;
     --commit) commit=$2; shift 2 ;;
-    *) sed -n '4,7p' "$0" >&2; exit 2 ;;
+    *) sed -n '4,8p' "$0" >&2; exit 2 ;;
   esac
 done
 version_in_line "$version" || die "--version 必须是 $LINE-dev.N 或 $LINE-rc.N"
 [[ -f $run/source-files.sha256 ]] || die "$run 没有 source-files.sha256"
 [[ -z $commit ]] || commit=$(git -C "$REPO" rev-parse --verify --quiet "$commit^{commit}") || die "本 checkout 里没有提交 $commit"
 for arch in "${ARCHES[@]}"; do
-  [[ $(manifest_version "$run/release/$CHANNEL/$arch") == "$version" ]] || die "$run/release/$CHANNEL/$arch 不是 $version"
-  manifest_verified "$PUBKEY" "$run/release/$CHANNEL/$arch" || die "$run/release/$CHANNEL/$arch 验签失败"
-  cur=$(manifest_version "$PUBLIC/bundle/$CHANNEL/$arch")
-  [[ $cur == "$version" ]] || say "注意：/bundle/$CHANNEL/$arch 当前是 $cur，不是 $version"
+  [[ $(manifest_version "$run/release/dev2/$arch") == "$version" ]] || die "$run/release/dev2/$arch 不是 $version"
+  manifest_verified "$PUBKEY" "$run/release/dev2/$arch" || die "$run/release/dev2/$arch 验签失败"
 done
 LAST_VERSION=$version LAST_MODE=$( (( full )) && echo full || echo bundle ) LAST_RUN=$(cd "$run" && pwd -P) LAST_COMMIT=$commit
 mkdir -p "$STATE_DIR"

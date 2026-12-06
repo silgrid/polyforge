@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # dev-release.sh: one Polyforge dev release, always the same steps in the same order (README.md): the distribution
-# channel (DL_ORIGIN of the release config, --channel). The old /bundle/dev and /bundle/dev2 stay frozen (preflight).
+# channel (DL_ORIGIN of the release config, --channel). The old /bundle/dev and /bundle/dev2 channel is retired: no
+# step reads or checks it (polyforge#337).
 # A release ships one commit: the HEAD of the checkout this kit lives in, run in a clean, detached release worktree
 # (README: 发布 worktree); source, pf and page all come from it. Each step is lib/steps/<step>.sh, run with this run's
 # context in its environment, its output in L/steps/<NN>-<step>.log and its exit code in W/steps.tsv; a failed run

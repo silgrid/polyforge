@@ -1,6 +1,6 @@
 # 开发版发布脚本 dev-release.sh
 
-把 Polyforge 开发版发布到自建分发频道（`https://dl.polyforge.silgrid.ai/channels/<频道>/`，主页 `https://polyforge.silgrid.ai`）。老服务器的 `/bundle/dev`（0.3.0-dev.13）与 `/bundle/dev2`（dev.22–25 的镜像从那里更新，冻结在 0.3.0-dev.28，`DEV2_FROZEN`）不再变：dev.30 起不再构建、冒烟或发布老格式，preflight 只断言两者没动。迁移版 M（0.3.0-dev.26）起的流程，见 `lanes/D26-dist/M-design.md` §6 R 行。顺序固定，每次都直接执行它，不再临场拼脚本。
+把 Polyforge 开发版发布到自建分发频道（`https://dl.polyforge.silgrid.ai/channels/<频道>/`，主页 `https://polyforge.silgrid.ai`）。旧频道（老服务器 pf286-dev-bundle-http 上的 `/bundle/dev`、`/bundle/dev2`）rc.1 起退役（polyforge#337）：发布不写、不读、不在线核对它，也不要求它在运行；发布配置里的 `PF_RELEASE_LEGACY_ORIGIN` 不再需要。迁移版 M（0.3.0-dev.26）起的流程，见 `lanes/D26-dist/M-design.md` §6 R 行。顺序固定，每次都直接执行它，不再临场拼脚本。
 
 ```bash
 R=<发布 worktree>/tools/release                                                                         # 见「发布 worktree」：发布的就是它的 HEAD
@@ -66,7 +66,7 @@ app：`preflight baseline freeze deps verify mac android-smoke knob-audit stage 
 
 image：`preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff`。
 
-dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒烟 `smoke-amd64`、`smoke-arm64`；dev.29 冻结 dev2（`DEV2_FROZEN=0.3.0-dev.28`：dev.29 起的 Bundle 是 TS pf 的，dev.22–25 的运行时跑不了），dev.30 删掉了这些步骤、`package.mjs` 的 `legacy/` 产物与各处冻结分支。
+dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒烟 `smoke-amd64`、`smoke-arm64`；dev.29 冻结 dev2（`DEV2_FROZEN=0.3.0-dev.28`：dev.29 起的 Bundle 是 TS pf 的，dev.22–25 的运行时跑不了），dev.30 删掉了这些步骤、`package.mjs` 的 `legacy/` 产物与各处冻结分支；rc.1 起旧频道整个退役，preflight 不再断言 `/bundle/dev`、`/bundle/dev2`。
 
 所有验证（含全部冒烟、stage、安全门 gates 与 rehearse）都排在发布步骤 `publish-vm` 之前；任何一项失败，运行就停下，频道、VM 和镜像目录都不会变。
 
@@ -78,7 +78,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 
 | 步骤 | 模式 | 内容 | 主要产物、日志 |
 |---|---|---|---|
-| preflight | 两种 | 发布 worktree：干净、HEAD detached、HEAD = `--commit`；提交里有根锁文件与 client/workstation/site 的入口文件。工具（有 pf 步骤时还要 go、make）；有 aihub 步或构建镜像的计划（bundle、image、full；`builds_with_qemu`）查 docker buildx 和 arm64 运行探针（记录的 arm64 起点镜像里 `uname -m` = aarch64，binfmt 的 qemu-aarch64 重启后会丢）；有 aihub 步的计划查快照 `.polyforge/deploy.sh` 有服务器模式（`--on-server`，`aihub_deploy_ready`：没有它，Mac 应用的「升级…」装不上这一版的 aihub 系列）；xtrace 关闭；私钥 0600（只看权限）；公钥的 key id = `dev-1a312310322d2bf5`（镜像 channel.json 的 keyId）。`/bundle/dev` 仍是 0.3.0-dev.13；`/bundle/dev2` 两个架构仍是 `DEV2_FROZEN`；本版本新于频道（镜像目录）的全部上线系列；app：镜像目录里频道上线的 base/arm64 验签通过（Mac 应用配对它，`live_mac_base`；不再要 `artifacts/image/<v>/arm64` 存档）；实跑时只读问 VM（helper sha = kit、无锁、ledger +a、VM = 镜像目录）、两个站点证书 ≥ 14 天。full：caddy 钉值一致（本机 `caddy:2.10.2-alpine` 的 ID 与来源 digest、`artifacts/caddy/caddy.json`、`compose.linux.yaml` 不写别的 digest）；B 存档完整或待构建；本版本镜像 tag 不存在。 | `W/channel-before/<arch>/` |
+| preflight | 两种 | 发布 worktree：干净、HEAD detached、HEAD = `--commit`；提交里有根锁文件与 client/workstation/site 的入口文件。工具（有 pf 步骤时还要 go、make）；有 aihub 步或构建镜像的计划（bundle、image、full；`builds_with_qemu`）查 docker buildx 和 arm64 运行探针（记录的 arm64 起点镜像里 `uname -m` = aarch64，binfmt 的 qemu-aarch64 重启后会丢）；有 aihub 步的计划查快照 `.polyforge/deploy.sh` 有服务器模式（`--on-server`，`aihub_deploy_ready`：没有它，Mac 应用的「升级…」装不上这一版的 aihub 系列）；xtrace 关闭；私钥 0600（只看权限）；公钥的 key id = `dev-1a312310322d2bf5`（镜像 channel.json 的 keyId）。本版本新于频道（镜像目录）的全部上线系列；app：镜像目录里频道上线的 base/arm64 验签通过（Mac 应用配对它，`live_mac_base`；不再要 `artifacts/image/<v>/arm64` 存档）；实跑时只读问 VM（helper sha = kit、无锁、ledger +a、VM = 镜像目录）、两个站点证书 ≥ 14 天。full：caddy 钉值一致（本机 `caddy:2.10.2-alpine` 的 ID 与来源 digest、`artifacts/caddy/caddy.json`、`compose.linux.yaml` 不写别的 digest）；B 存档完整或待构建；本版本镜像 tag 不存在。 | — |
 | baseline | 两种 | 清掉同版本早先运行的残留（只清 `pf286-devN-` 或 `pf286-rcN-` 前缀），记录容器、卷、网络、镜像、运行中容器的 StartedAt。 | `W/baseline-*.txt` |
 | freeze | 两种 | 再查发布 worktree（干净、detached、HEAD = `--commit`），把整个提交 `git archive` 成 `W/source.tar` 并解到 `W/source`，记 `W/source-commit.txt`，算指纹（略过 node_modules、out、.cache、test-results、.build、.swiftpm 与 `apps/client/release`；文件与符号链接数必须等于提交的条目数）；与上次发布的提交（`LAST_COMMIT`）`git diff --name-status -M`。 | `W/source-commit.txt`、`W/source.tar`、`W/source-files.sha256`、`W/source-changes-vs-last.txt` |
 | deps | 两种 | `W/source` 根目录 `npm ci --include=dev --ignore-scripts`（workspaces 的唯一锁文件），client 的 `node_modules/electron` 链到根的 electron（`test/desktop-smoke.mjs` 从 client 目录找它），再单独装 Electron 二进制（`snapshot_deps`）。 | `L/deps-*.log` |
@@ -104,21 +104,21 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 | rehearse | 两种 | 镜像目录的硬链接副本上完整 promote、验签、修剪 dry-run、回退演练。 | `W/channel/rehearse/` |
 | publish-vm | 两种 | VM 快照（容量前置：剩余 ≥ 2×上传量＋1 GiB）→ rsync → promote → 公网后检查（失败 revert，exit 10）→ 镜像目录同步。 | `W/channel/vm-*.json`、`mirror/snapshots/<run>.json` |
 | prune-vm | 两种 | VM 与镜像目录删除清单一致、与独立算出的保留集合不相交，再按清单 sha256 修剪。保留规则每个系列一样（最新 5 个、上线、上一个上线，加被保留清单引用的文件）；base/arm64（dev.31 起）与 base/amd64 同规则，没有 latest 固定地址。 | `W/channel/*prune*.json` |
-| docker-restore | 两种 | 清理本次前缀的容器、卷、网络、仓库名以前缀开头的测试镜像、本次 builder；与基线对比，在用容器（含 pf286-dev-bundle-http）不得被重启。 | `W/final-*.txt` |
+| docker-restore | 两种 | 清理本次前缀的容器、卷、网络、仓库名以前缀开头的测试镜像、本次 builder；与基线对比，在用容器不得被重启。 | `W/final-*.txt` |
 | gates | 四种 | 六道安全门（RELFLOW A），对 stage 上传的字节（`W/channel/upload`）：① `lib/gates/secret-scan.py` 自测后扫签名私钥（只走 stdin，`scan_with_key`）与通用密钥，嵌套压缩包 8 层，白名单 `lib/gates/secret-allow.tsv`（按命中字节的 sha256），缓存 `STATE_DIR/scan-cache`（键 = 内容 sha256 + 扫描器自身 sha256 + 公钥 SPKI sha256，按压缩包与叶子），全零窗口与全零 64 KiB 块跳过；② 线上公钥 = DIST_PUBKEY、全部信封验签（`lib/gates/envelopes.mjs`）、两个主机镜像（base/amd64、base/arm64）/app.asar/install-mac.sh 内嵌公钥、Mac 应用不带镜像、上传里每个 aihub 信封的存档与部署包字节、imageId、manifestDigest，镜像里的 /aihub 与同次上传同架构 Bundle 的 station/aihub/aihub 是同一份字节（`--upload`，polyforge#302）（`lib/gates/trust-chain.py`）；③ knob-audit 步骤为 0 且报告无 FAIL；④ 上传了 APK 时 `android/e2e/check_apk_hooks.py`；⑤ `vm/vm-check.sh`（只读）；⑥ 上传了镜像时无种子（stage0、无 seed、标签）。任何 FAIL 停下。dev.27 的上传：冷缓存约 70 秒，缓存命中约 1 秒。 | `W/gates/report.txt`、`W/gates/secret-hits.tsv` |
 | secret-scan | 两种 | 日志、脚本、制品（组件 ZIP、Mac ZIP、安装包、zstd 主机镜像）里找私钥、token、密码，只列文件名。 | `L/steps/*-secret-scan.log` |
 | handoff | 两种 | BUILD-INFO 与 handoff.md；全部为 0 时更新发布状态。 | `W/handoff.md`、`state/` |
 
 ## 硬约束写在哪里
 
-- **凭据与本机环境不在 kit 里**（owner 12-03，kit 随 dev.29 进 monorepo）：私钥与公钥路径、VM 地址与发布账号及其密钥、root 密钥、镜像目录、发布数据目录、状态目录、scratch、三个 origin 都在仓库外的发布配置里（见「发布配置」），发布的就是 kit 所在 checkout 的 HEAD（`lib/common.sh` 的 `REPO`，见「发布 worktree」）；`test/run-tests.sh` 有一条检查 kit 代码里不再出现这些具体值。
+- **凭据与本机环境不在 kit 里**（owner 12-03，kit 随 dev.29 进 monorepo）：私钥与公钥路径、VM 地址与发布账号及其密钥、root 密钥、镜像目录、发布数据目录、状态目录、scratch、两个 origin（DL、SITE）都在仓库外的发布配置里（见「发布配置」），发布的就是 kit 所在 checkout 的 HEAD（`lib/common.sh` 的 `REPO`，见「发布 worktree」）；`test/run-tests.sh` 有一条检查 kit 代码里不再出现这些具体值。
 - **私钥**：只有这些读者，都只经 stdin 或管道。
   - 签名：`sign_bundle`（lib/common.sh）把它作为 stdin 交给 package.mjs，不进 argv、环境、副本或日志；xtrace 打开时拒绝签名。
   - 安全门 gates 的门 1：`scan_with_key` 把 `DIST_KEY`（dev 即签名私钥）作为 stdin 交给 `lib/gates/secret-scan.py`，公钥由 openssl 从管道导出，`--expect-key-id` 核对是这一把；命中只输出类别、路径和匹配字节的 sha256 前 16 位。
   - secret-scan（owner 已同意）：私钥正文只经管道（进程替换 `<(...)`）交给 `grep -F` 当匹配模式，不落盘、不打印内容。日志和脚本用 `grep -rlF`，只列命中的文件名；制品流（`unzip -p`、`tar -O`）用 `grep -cF` 读到底只取计数（`-l`/`-q` 会提前退出，让上游 SIGPIPE，在 pipefail 下反而漏报），脚本只打印命中的制品名。
-- **老服务器**：发布不写 `/bundle/dev`、`/bundle/dev2`；preflight 断言前者是 0.3.0-dev.13（文件、签名）、后者两个架构是 `DEV2_FROZEN`（文件），在线字节与文件相同。
+- **旧频道退役**（polyforge#337）：发布不写、不读 `/bundle/dev`、`/bundle/dev2`，preflight 不在线核对，baseline 不要求 pf286-dev-bundle-http 在运行；发布数据目录的 `public/`、`Caddyfile` 不再有读者。
 - **不同号覆盖**：preflight 要求新版本严格新于频道（镜像目录）的全部上线系列；镜像 tag 已存在就拒绝；分发频道由 pf-channel 保证（不可变文件 link(2) 放入、ledger 不可覆盖）。
-- **在用容器**：只清理 `pf286-devN-`（rc 版本为 `pf286-rcN-`）前缀的资源，`cleanup_prefix` 拒绝其他前缀；不再重启 pf286-dev-bundle-http。buildx 只用本次自己建、自己删的 `pf286-devN-builder`，不碰已有 builder。docker-restore 会用 StartedAt 证明在用容器都没被重启。
+- **在用容器**：只清理 `pf286-devN-`（rc 版本为 `pf286-rcN-`）前缀的资源，`cleanup_prefix` 拒绝其他前缀，也从不删 pf286-dev-bundle-http（旧频道的服务器，若某台机器还在跑）。buildx 只用本次自己建、自己删的 `pf286-devN-builder`，不碰已有 builder。docker-restore 会用 StartedAt 证明在用容器都没被重启。
 - **冒烟失败不发布**：所有冒烟、stage、rehearse 都排在发布步骤 publish-vm 之前，失败即停；handoff 会写明频道没动。
 - **测试频道不用正式密钥**：msmoke.py、对外访问 e2e 的测试频道用运行内生成的一次性 Ed25519 密钥（`W/testchan/secrets`，步骤结束即删）；dev 私钥不签任何测试包或坏包。
 - **Docker 基线**：每个冒烟步骤开始和退出时都会清理自己的前缀；docker-restore 在全部发布之后对比基线。
@@ -191,9 +191,9 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 - 位置：`$PF_RELEASE_CONFIG`，默认 `${XDG_CONFIG_HOME:-~/.config}/polyforge-release/release.env`。理由：按用户、在家目录，不在 workspace 和任何 checkout 里（kit 进 monorepo 后也不会被提交），是 XDG 给工具配置的位置；要多套配置时用 `PF_RELEASE_CONFIG` 指过去。
 - 模板：`config/release.env.example`（只有 `<…>` 占位符，照抄会报占位符错误）。`install -D -m 600 config/release.env.example ~/.config/polyforge-release/release.env`，再逐行填。
 - 格式：`KEY=value`，`#` 注释；值按字面（不展开 `$`、反引号；去一层引号；开头的 `~/` 换成 `$HOME/`）。未知键、重复键、缺必需键、占位符、路径不是绝对路径、origin 带路径、文件组或他人可写，都一次列出全部问题并停下。
-- 必需：`PF_RELEASE_SIGNING_KEY`、`PF_RELEASE_PUBLIC_KEY`、`PF_RELEASE_DATA_DIR`（public/、Caddyfile、artifacts/、deps/）、`PF_RELEASE_MIRROR`、`PF_RELEASE_STATE_DIR`、`PF_RELEASE_SCRATCH`（sessions/、raw/）、`PF_RELEASE_LEGACY_ORIGIN`、`PF_RELEASE_DL_ORIGIN`、`PF_RELEASE_SITE_ORIGIN`、`PF_RELEASE_VM_HOST`、`PF_RELEASE_VM_PUB_USER`、`PF_RELEASE_VM_PUB_KEY`。可选：`PF_RELEASE_VM_ROOT_KEY`、`PF_RELEASE_VM_HOSTKEY`、`PF_RELEASE_VM_SSH_ALLOW_FROM`（只有 `vm/provision.sh` 用）、`PF_RELEASE_ANDROID_ENV`（android-smoke）。
+- 必需：`PF_RELEASE_SIGNING_KEY`、`PF_RELEASE_PUBLIC_KEY`、`PF_RELEASE_DATA_DIR`（artifacts/、deps/、gate-records/）、`PF_RELEASE_MIRROR`、`PF_RELEASE_STATE_DIR`、`PF_RELEASE_SCRATCH`（sessions/、raw/）、`PF_RELEASE_DL_ORIGIN`、`PF_RELEASE_SITE_ORIGIN`、`PF_RELEASE_VM_HOST`、`PF_RELEASE_VM_PUB_USER`、`PF_RELEASE_VM_PUB_KEY`。可选：`PF_RELEASE_VM_ROOT_KEY`、`PF_RELEASE_VM_HOSTKEY`、`PF_RELEASE_VM_SSH_ALLOW_FROM`（只有 `vm/provision.sh` 用）、`PF_RELEASE_ANDROID_ENV`（android-smoke）。`PF_RELEASE_LEGACY_ORIGIN`（退役的旧频道）照收不报错、不读进变量：同一份配置还给 dev.31 的发布工具用（它要求这一键）；dev.31 回退窗口关闭后删掉 `lib/config.sh` 的 `RELEASE_CONFIG_IGNORED`。
 - 原有的环境变量覆盖照旧优先：`RELEASE_STATE_DIR`、`RELEASE_SESSIONS`、`RELEASE_RAW`、`RELEASE_ARTIFACTS`、`RELEASE_RUN_LOCK`、`RELEASE_HEAVY_LOCK`、`RELEASE_GATE_RECORDS`、`MIRROR`、`PUB_SSH_KEY`、`DIST_*`。
-- 单元测试自己写一份配置（`$T/release.env`）：只从本机配置取只读的公钥、发布数据目录和三个 origin，私钥、VM、发布账号、镜像目录、状态目录都是假的；门禁记录与重任务锁也用临时目录。另外只把 VM 地址、发布账号、发布私钥的文件名、允许连接的地址读出来当 grep 的模式（plan-repo §9 P2 的防泄漏检查，kit 里包括文档都不得出现），不连接、不打印。
+- 单元测试自己写一份配置（`$T/release.env`）：只从本机配置取只读的公钥、发布数据目录和两个 origin，私钥、VM、发布账号、镜像目录、状态目录都是假的；门禁记录与重任务锁也用临时目录。另外只把 VM 地址、发布账号、发布私钥的文件名、允许连接的地址读出来当 grep 的模式（plan-repo §9 P2 的防泄漏检查，kit 里包括文档都不得出现），不连接、不打印。
 
 ## 冻结前检查（precheck.sh，INTEG 用，RELFLOW C、RELFLOW2）
 

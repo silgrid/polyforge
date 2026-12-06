@@ -72,7 +72,7 @@ for arch in "${ARCHES[@]}"; do
     > /dev/null || die "$arch 信封验签失败"
   cmp -s <(jq -j .payload "$out/manifest-$VERSION.json" | base64 -d) "$payload" || die "$arch 信封的 payload 不是 payload-$VERSION.json"
   [[ ! -e $out/release.json ]] || die "$arch 有 release.json：镜像不再带种子，package.mjs 不该写它"
-  [[ ! -e $out/legacy ]] || die "$arch 有 legacy/：/bundle/dev2 冻结在 $DEV2_FROZEN，package.mjs 不再写老格式"
+  [[ ! -e $out/legacy ]] || die "$arch 有 legacy/：老格式止于 dev.28，package.mjs 不再写它"
   [[ $(jq -r '[.schema, .kind, .channel, .version, .platform, .published, .requires.base, .stage0, .security] | map(tostring) | join(" ")' "$payload") == \
      "2 bundle $DIST_CHANNEL $VERSION linux/$arch $PUBLISHED $BUNDLE_REQUIRES_BASE $STAGE0 $SECURITY" ]] || die "$arch payload 字段不对：$(head -c 300 "$payload")"
   [[ $(jq -r '[.components[].name] | join(" ")' "$payload") == 'pf station web workflows' ]] || die "$arch 组件不是 pf station web workflows"
