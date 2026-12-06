@@ -617,3 +617,17 @@ process.stdout.write(readFileSync(state + '/check.json'));
     await assert.rejects(check(), { status: 502, message: '无法读取主机版本或频道。' }, JSON.stringify(odd));
   }
 });
+
+test('the image layer\'s own description names the settings path the blocked sentence sends the page to', async () => {
+  // Since Settings' second round (polyforge#314) there is no 常规 group: the image row is 设置 › 主机 › 此主机 ›「镜像版本」.
+  const path = '主机 › 此主机 ›「镜像版本」';
+  for (const file of ['../host-image.ts', '../README.md']) {
+    const text = await readFile(new URL(file, import.meta.url), 'utf8');
+    const named = text.split('\n').filter(line => line.includes('「镜像版本」') && /host-image|image as the page/.test(line));
+    assert.ok(named.length > 0, file);
+    for (const line of named) {
+      assert.ok(line.includes(path), `${file}: ${line.slice(0, 160)}`);
+      assert.ok(!line.includes('常规'), `${file}: ${line.slice(0, 160)}`);
+    }
+  }
+});
