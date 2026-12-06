@@ -204,12 +204,13 @@ test('first start: verifies and loads the base archive, runs it, and records it 
     '--mount', 'type=volume,src=polyforge-kiri-workspace,dst=/workspace',
     '--entrypoint', '/bin/sh', NEW, '-c', handScript, 'hand', '/var/lib/polyforge/station', '/workspace', 'check']);
   assert.deepEqual(handArgs(NEW, 'hand').slice(0, -1), handArgs(NEW, 'check').slice(0, -1));
-  // HOME: the state volume (created when missing) and its directory in Kiri, before the container is looked up; its
-  // home made by a one-shot root container with the state volume after the handover check, before the container.
+  // HOME: the state volume (created when missing) and its directory in Kiri, read only once a new container is needed
+  // (after the lookup); its home made by a one-shot root container with the state volume after the handover check,
+  // before the container.
   const at = predicate => log.findIndex(predicate);
   assert.deepEqual(log.filter(isVolume).map(c => c.args), [['volume', 'create', 'polyforge-kiri-state'],
     ['volume', 'inspect', '--format', '{{.Mountpoint}}', 'polyforge-kiri-state']]);
-  assert.ok(at(isVolume) < at(isFind) && at(isHand) < at(isHome) && at(isHome) < at(c => c.args[1] === '--detach'));
+  assert.ok(at(isFind) < at(isVolume) && at(isVolume) < at(isHand) && at(isHand) < at(isHome) && at(isHome) < at(c => c.args[1] === '--detach'));
   assert.deepEqual(log.find(isHome).args, homeArgs(NEW));
   assert.deepEqual(homeArgs(NEW), ['run', '--rm', '--network', 'none', '--init', '--user', '0:0',
     '--platform', platform, '--pull', 'never', '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
@@ -350,6 +351,8 @@ test('a quit app leaves its container stopped; a start of the same configuration
   assert.deepEqual(log.filter(c => c.args[1] === 'start').map(c => c.args), [['container', 'start', container]]);
   assert.deepEqual([runs(log), hands(log)], [[], []]);
   assert.ok(!log.some(c => c.args[1] === 'rm' || c.args[1] === 'stop'));
+  // Keeping the container reads no state volume directory: only a new container needs its home's path.
+  assert.deepEqual([log.filter(isVolume).length, homes(log)], [0, 0]);
 });
 
 test('a running container of the same configuration is taken over through the same health gate', async t => {
@@ -360,6 +363,7 @@ test('a running container of the same configuration is taken over through the sa
   const log = (await f.log()).slice(before);
   assert.deepEqual([runs(log), hands(log)], [[], []]);
   assert.ok(!log.some(c => ['start', 'stop', 'rm'].includes(c.args[1])));
+  assert.equal(log.filter(isVolume).length, 0);
   assert.ok(f.requests.length > 1);
 });
 

@@ -468,15 +468,18 @@ async function makeHome(docker, image) {
  * HOME is that same directory. PF_STATION_USER=0:0 and IS_SANDBOX stay.
  */
 function runArgs({ imageId, origin, port, home }, station) {
-  const args = ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', stationUser,
+  // The label hashes a fixed word for the bind's source: its path (Kiri's directory of the state volume) is read only
+  // when a new container is made, so keeping a container needs no `volume inspect`.
+  const build = source => ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', stationUser,
     '--name', containerName, '--label', hostLabel, '--platform', platform, '--pull', 'never',
     '--publish', `${host}:${port}:${containerPort}/tcp`,
     ...Object.entries(volumeTargets).flatMap(([key, target]) => ['--mount', `type=volume,src=${volumes[key]},dst=${target}`]),
-    ...(home ? ['--mount', `type=bind,src=${home},dst=/root`] : []),
+    ...(source ? ['--mount', `type=bind,src=${source},dst=/root`] : []),
     '--env', `PF_STATION_ORIGIN=${origin}`, '--env', `PF_STATION_USER=${stationUser}`, '--env', 'IS_SANDBOX=1',
-    ...(home ? ['--env', 'HOME=/root'] : []),
+    ...(source ? ['--env', 'HOME=/root'] : []),
     ...Object.keys(station).flatMap(key => ['--env', key]), imageId];
-  const config = createHash('sha256').update(JSON.stringify([args, station])).digest('hex');
+  const config = createHash('sha256').update(JSON.stringify([build(home && 'state-volume-home'), station])).digest('hex');
+  const args = build(home);
   args.splice(args.indexOf(hostLabel) + 1, 0, '--label', `${configLabel}=${config}`);
   return { args, config };
 }
@@ -500,8 +503,7 @@ async function findLocal(docker) {
  */
 async function hostContainer(docker, options) {
   const station = stationEnv(options.password, options.owner, options.aihubDefault);
-  const home = options.previous ? undefined : await stateHome(docker);
-  const { args, config } = runArgs({ ...options, home }, station);
+  const { config } = runArgs({ ...options, home: options.previous ? undefined : 'pending' }, station);
   const found = await findLocal(docker);
   if (found?.config === config) {
     if (found.running) return found.id;
@@ -510,6 +512,10 @@ async function hostContainer(docker, options) {
       return found.id;
     } catch { /* Replaced below. */ }
   }
+  // A new container: the state volume's home is read and made now (before anything is removed: a Kiri that gives
+  // no usable directory stops the start with the old container in place).
+  const home = options.previous ? undefined : await stateHome(docker);
+  const { args } = runArgs({ ...options, home }, station);
   if (found) await removeLocal(docker, found.id);
   await handVolumes(docker, options.imageId);
   if (home) await makeHome(docker, options.imageId);
