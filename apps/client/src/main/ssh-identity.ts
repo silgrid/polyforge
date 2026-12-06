@@ -1,10 +1,12 @@
 // The app's SSH files in userData/ssh/ (0700): one ed25519 key for every server (id_ed25519, OpenSSH format without a
 // passphrase, and id_ed25519.pub; both 0600), the servers' keys the user confirmed (known_hosts, OpenSSH's own format,
-// never ~/.ssh/known_hosts) and the SSH targets of the hosts installed or connected over SSH (targets.json). The same
-// trust boundary as the remote host keys: no keychain, no safeStorage. Writes go through one promise queue.
+// never ~/.ssh/known_hosts), the SSH targets of the hosts installed or connected over SSH (targets.json) and those of the
+// shared AIHubs this Mac upgrades (aihub-targets.json, by AIHub address; polyforge#302). The same trust boundary as the
+// remote host keys: no keychain, no safeStorage. Writes go through one promise queue.
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
+import { aihubAddress } from '../shared/aihub-upgrade.ts';
 import type { SshTarget, WorkstationId } from '../shared/client-app-bridge.ts';
 import { parseSshTarget } from '../shared/workstation-install.ts';
 import { PrivateFileError, privateDirectory, readPrivateFile, serialQueue, writePrivateAtomic } from './private-file.ts';
@@ -16,6 +18,7 @@ export const SSH_DIR = 'ssh';
 export const KEY_FILE = 'id_ed25519';
 export const KNOWN_HOSTS_FILE = 'known_hosts';
 export const TARGETS_FILE = 'targets.json';
+export const AIHUB_TARGETS_FILE = 'aihub-targets.json';
 const maxKeyBytes = 4096;
 const maxListBytes = 1024 * 1024;
 
@@ -176,19 +179,8 @@ export class SshStore {
     });
   }
 
-  private async readTargets(): Promise<Record<WorkstationId, SshTarget>> {
-    await this.directory();
-    const bytes = await readPrivateFile(this.fs, join(this.dir, TARGETS_FILE), maxListBytes).catch(() => undefined);
-    const targets: Record<WorkstationId, SshTarget> = {};
-    if (!bytes) return targets;
-    let doc: { schema?: unknown; targets?: unknown };
-    try { doc = JSON.parse(bytes.toString('utf8')); } catch { return targets; }
-    if (doc?.schema !== 1 || !doc.targets || typeof doc.targets !== 'object') return targets;
-    for (const [id, value] of Object.entries(doc.targets as Record<string, Record<string, unknown>>)) {
-      const target = value && typeof value === 'object' ? parseSshTarget({ host: value.host, port: value.port, user: value.user }) : undefined;
-      if (isRemoteId(id) && target?.ok) targets[id] = { host: target.host, port: target.port, user: target.user };
-    }
-    return targets;
+  private readTargets(): Promise<Record<WorkstationId, SshTarget>> {
+    return this.readTargetFile(TARGETS_FILE, isRemoteId);
   }
 
   private writeTargets(targets: Record<WorkstationId, SshTarget>) {
@@ -205,6 +197,49 @@ export class SshStore {
     return this.serial(async () => {
       const targets = await this.readTargets();
       await this.writeTargets({ ...targets, [id]: { host: target.host, port: target.port, user: target.user } });
+    });
+  }
+
+  /** A target file's `{schema: 1, targets}` entries whose key passes `key` and whose value is a valid target. */
+  private async readTargetFile(file: string, key: (id: string) => boolean): Promise<Record<string, SshTarget>> {
+    await this.directory();
+    const bytes = await readPrivateFile(this.fs, join(this.dir, file), maxListBytes).catch(() => undefined);
+    const targets: Record<string, SshTarget> = {};
+    if (!bytes) return targets;
+    let doc: { schema?: unknown; targets?: unknown };
+    try { doc = JSON.parse(bytes.toString('utf8')); } catch { return targets; }
+    if (doc?.schema !== 1 || !doc.targets || typeof doc.targets !== 'object') return targets;
+    for (const [id, value] of Object.entries(doc.targets as Record<string, Record<string, unknown>>)) {
+      const target = value && typeof value === 'object' ? parseSshTarget({ host: value.host, port: value.port, user: value.user }) : undefined;
+      if (key(id) && target?.ok) targets[id] = { host: target.host, port: target.port, user: target.user };
+    }
+    return targets;
+  }
+
+  /** The shared AIHubs' SSH targets, by AIHub address (aihubAddress); a damaged file reads as none. */
+  aihubTargets(): Promise<Record<string, SshTarget>> {
+    return this.serial(() => this.readTargetFile(AIHUB_TARGETS_FILE, id => aihubAddress(id) === id));
+  }
+
+  /** Saves `target` for the AIHub at `address` (any spelling of one origin is one entry); throws for a bad address. */
+  saveAihubTarget(address: string, target: SshTarget): Promise<void> {
+    const key = aihubAddress(address);
+    if (!key) return Promise.reject(new Error('Invalid AIHub address.'));
+    return this.serial(async () => {
+      const targets = await this.readTargetFile(AIHUB_TARGETS_FILE, id => aihubAddress(id) === id);
+      targets[key] = { host: target.host, port: target.port, user: target.user };
+      await writePrivateAtomic(this.fs, join(this.dir, AIHUB_TARGETS_FILE), Buffer.from(`${JSON.stringify({ schema: 1, targets }, null, 2)}\n`, 'utf8'));
+    });
+  }
+
+  /** Drops the AIHub's target; nothing happens when it has none. */
+  forgetAihubTarget(address: string): Promise<void> {
+    const key = aihubAddress(address);
+    return this.serial(async () => {
+      const targets = await this.readTargetFile(AIHUB_TARGETS_FILE, id => aihubAddress(id) === id);
+      if (!key || !Object.hasOwn(targets, key)) return;
+      delete targets[key];
+      await writePrivateAtomic(this.fs, join(this.dir, AIHUB_TARGETS_FILE), Buffer.from(`${JSON.stringify({ schema: 1, targets }, null, 2)}\n`, 'utf8'));
     });
   }
 

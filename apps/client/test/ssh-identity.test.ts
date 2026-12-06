@@ -1,4 +1,5 @@
-// The app's SSH files (main/ssh-identity.ts): the ed25519 key, known_hosts and targets.json under userData/ssh/, all
+// The app's SSH files (main/ssh-identity.ts): the ed25519 key, known_hosts, targets.json and aihub-targets.json under
+// userData/ssh/, all
 // private. Where OpenSSH's ssh-keygen is installed, the key and known_hosts are checked against it too.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -6,7 +7,7 @@ import { chmod, chown, link, mkdtemp, readdir, readFile, rm, stat, symlink, writ
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { KEY_FILE, KNOWN_HOSTS_FILE, knownHostLine, knownHostName, newEd25519Key, SSH_DIR, SshStore, TARGETS_FILE } from '../src/main/ssh-identity.ts';
+import { AIHUB_TARGETS_FILE, KEY_FILE, KNOWN_HOSTS_FILE, knownHostLine, knownHostName, newEd25519Key, SSH_DIR, SshStore, TARGETS_FILE } from '../src/main/ssh-identity.ts';
 import { fingerprint, keyType, ssh2 } from '../src/main/ssh-session.ts';
 import type { Ssh2Key } from '../src/main/ssh-session.ts';
 
@@ -128,4 +129,31 @@ test('targets.json keeps the SSH target of each host id; a damaged file reads as
   assert.deepEqual(await store.targets(), {});
   await store.saveTarget('r-0123456789abcdef', { host: 'office.example.com', port: 22, user: 'root' });
   assert.equal(Object.keys(await store.targets()).length, 1);
+});
+
+test('aihub-targets.json keeps a shared AIHub\'s SSH target by its address, apart from the hosts\' targets.json (polyforge#302)', { timeout: 10_000 }, async () => {
+  const dir = await profile();
+  const store = new SshStore(dir);
+  assert.deepEqual(await store.aihubTargets(), {});
+  await store.saveTarget('r-0123456789abcdef', { host: 'office.example.com', port: 22, user: 'root' });
+  await store.saveAihubTarget('https://hub.example.com', { host: 'hub.example.com', port: 22, user: 'root' });
+  await store.saveAihubTarget('http://10.0.0.5:8080', { host: '10.0.0.5', port: 2222, user: 'admin' });
+  assert.deepEqual(await store.aihubTargets(), {
+    'https://hub.example.com': { host: 'hub.example.com', port: 22, user: 'root' },
+    'http://10.0.0.5:8080': { host: '10.0.0.5', port: 2222, user: 'admin' },
+  });
+  assert.deepEqual(Object.keys(await store.targets()), ['r-0123456789abcdef'], 'the hosts\' file is untouched');
+  // Saved again under the same address (written any way that normalizes to it): replaced.
+  await store.saveAihubTarget('https://HUB.example.com/', { host: 'hub-ssh.example.com', port: 22, user: 'root' });
+  assert.deepEqual((await store.aihubTargets())['https://hub.example.com'], { host: 'hub-ssh.example.com', port: 22, user: 'root' });
+  await store.forgetAihubTarget('http://10.0.0.5:8080');
+  await store.forgetAihubTarget('https://none.example.com');
+  assert.deepEqual(Object.keys(await store.aihubTargets()), ['https://hub.example.com']);
+  await assert.rejects(store.saveAihubTarget('https://hub.example.com/path', { host: 'x', port: 22, user: 'root' }));
+  const path = join(dir, SSH_DIR, AIHUB_TARGETS_FILE);
+  assert.equal(await mode(path), 0o600);
+  await writeFile(path, JSON.stringify({ schema: 1, targets: { 'https://a.example.com': { host: 'bad host', port: 22, user: 'root' }, 'not a url': { host: 'x', port: 22, user: 'root' } } }), { mode: 0o600 });
+  assert.deepEqual(await store.aihubTargets(), {});
+  await writeFile(path, '{', { mode: 0o600 });
+  assert.deepEqual(await store.aihubTargets(), {});
 });
