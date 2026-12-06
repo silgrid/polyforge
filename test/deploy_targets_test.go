@@ -63,6 +63,8 @@ c.commit()`
 	}
 	compose := filepath.Join(w2, "srv", "compose", "docker-compose.yml")
 	wf(t, compose, "services:\n  aihub:\n    image: polyforge/aihub2:"+old+"\n    ports:\n      - \"8080:8080\"\n  other:\n    image: busybox\n", 0o644)
+	// the running container's own record of its compose file (deploy.sh locks the .deploy.lock beside it)
+	wf(t, filepath.Join(sdk, "inspect.json"), `[{"Config":{"Labels":{"com.docker.compose.project.config_files":"`+compose+`"}}}]`, 0o644)
 	env := filepath.Join(d.w, "cfg", "deploy-public.env")
 	wf(t, env, "AIHUB_HOST=root@fakehost2\n"+
 		"AIHUB_DATA="+data+"\n"+
