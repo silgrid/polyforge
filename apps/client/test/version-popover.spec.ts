@@ -321,6 +321,28 @@ test('the background check comes again after 6 hours, a second tab takes the fir
   expect(checks).toHaveLength(4);
 });
 
+test('an answer for another installed version (the host was just updated) waits 30 minutes, it never checks in a loop', async ({ page, context }) => {
+  await context.clock.install();
+  const checks: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/components') checks.push(request.method()); });
+  await page.addInitScript(key => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem(key, JSON.stringify({ checkedAt: Date.now(),
+      report: { kind: 'bundle', current: '0.3.0-dev.18', latest: '0.3.0-dev.20', upgradable: true } }));
+  }, watchKey);
+  await signIn(page);
+  await context.clock.fastForward('00:00:05');
+  await page.waitForTimeout(300);
+  await context.clock.fastForward('00:00:05');
+  await page.waitForTimeout(300);
+  expect(checks).toEqual([]);
+  await expect(mark(page)).toHaveCount(0);
+  await context.clock.fastForward('00:30:01');
+  await expect(mark(page)).toBeVisible();
+  expect(checks).toEqual(['GET']);
+});
+
 /** The Mac app's bridge: its own newer version (`appUpdate`), and what the page asked of it. */
 async function macApp(page: Page, version: string | null) {
   await page.addInitScript(initial => {

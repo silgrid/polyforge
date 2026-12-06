@@ -78,11 +78,12 @@ export function useBundleWatch(check: ((signal: AbortSignal) => Promise<Settings
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running: AbortController | undefined;
     let stopped = false;
-    // How long until the next check is due (0: now), from what this origin stored.
+    // How long until the next check is due (0: now), from what this origin stored. An answer for another installed version
+    // (the host was updated, or the page's settings are behind) counts as none: again after UPDATE_RETRY_MS, never sooner,
+    // so a page whose settings lag cannot check in a loop.
     const wait = (stored: Stored | undefined) => {
       if (!stored) return 0;
-      if (stored.report && stored.report.current !== installed) return 0;
-      const period = stored.report ? UPDATE_CHECK_PERIOD_MS : UPDATE_RETRY_MS;
+      const period = stored.report?.current === installed ? UPDATE_CHECK_PERIOD_MS : UPDATE_RETRY_MS;
       return Math.max(0, stored.checkedAt + period - Date.now());
     };
     const schedule = (ms: number) => {
