@@ -56,9 +56,10 @@
 #                 upgrade-SQL plan: server python3 SQLite >= 3.35 gate, then the
 #                 structural probe per version in (old, tag] with a deploy/sql dir
 #                 (read-only; the probes decide what the window will apply) -
-#                 a dev target vX.Y.Z-dev.N adds deploy/sql/vX.Y.Z from its own
-#                 tree when the running version is below vX.Y.Z (its probe
-#                 decides like every other's)
+#                 a dev or rc target (vX.Y.Z-dev.N, vX.Y.Z-rc.N) adds
+#                 deploy/sql/vX.Y.Z from its own tree when the running
+#                 version is below vX.Y.Z (its probe decides like every
+#                 other's)
 #   1 baseline    read-only: integrity_check, table row counts, file counts, sizes
 #   2 save old binary   docker cp <container>:/aihub -> <root>/aihub-bin-<old>-<TS>;
 #                       rollback image polyforge/aihub:<old>: if the old release has
@@ -1579,19 +1580,20 @@ fi
 git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
   || die "tag $TAG not in the local repo - git fetch --tags"
 
-# A dev target (vX.Y.Z-dev.N) sorts below its core release vX.Y.Z, so the
-# range (OLDVER, TAG] never reaches deploy/sql/vX.Y.Z - yet a dev build
-# carries the schema that release is building. When the target's tree has
+# A dev or rc target (vX.Y.Z-dev.N, vX.Y.Z-rc.N: the beta) sorts below its
+# core release vX.Y.Z, so the range (OLDVER, TAG] never reaches
+# deploy/sql/vX.Y.Z - yet a dev or rc build carries the schema that
+# release is building. When the target's tree has
 # that dir and the running version is below vX.Y.Z, it is one more
 # candidate (SQL_CORE), read from the target's tree and judged by its probe
 # like every other: applied -> skipped, not applied -> run in the window
 # (and rolled back with the rest on failure).
 SQL_CORE=""
-if printf '%s\n' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+'; then
+if printf '%s\n' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-(dev|rc)\.[0-9]+'; then
   sql_core="${TAG%%-*}"
   if [ "$(vcmp "$sql_core" "$OLDVER")" = 1 ] && git -C "$SCRIPT_DIR" cat-file -e "$TAG:deploy/sql/$sql_core/upgrade.sql" 2>/dev/null; then
     SQL_CORE="$sql_core"
-    note "dev target: deploy/sql/$sql_core of $TAG's tree is a candidate too (its probe decides)"
+    note "pre-release target: deploy/sql/$sql_core of $TAG's tree is a candidate too (its probe decides)"
   fi
 fi
 
