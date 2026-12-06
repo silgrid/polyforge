@@ -7,8 +7,8 @@
 #  http, https, http-remote  the snapshot's workstation/smoke-local.sh run from the built installer package (W/smoke-pkg
 #      = the package unpacked, the script copied next to its install-workstation.sh: the HTTPS front needs the package's
 #      image.json, MLNX), --offline --image <the local-channel image>: http as root over the installer's new directory,
-#      https as root over a directory of 1000:1000 (SMOKE_WORKSPACE_OWNER), http-remote as 1001:1001 through sudo
-#      (SMOKE_SUDO_USER). The image is the amd64 image with a channel.json naming a local Caddy that serves V
+#      https as root over a directory of 1000:1000 (SMOKE_WORKSPACE_OWNER), http-remote as from 1001:1001 through sudo
+#      (SMOKE_SUDO_USER: the host is root all the same, polyforge#321). The image is the amd64 image with a channel.json naming a local Caddy that serves V
 #      (`msmoke.py local-channel`, PFXlchan, LOCAL_CHANNEL_SUBNET; stopped after these modes): a seedless image's first
 #      boot downloads its Bundle, and these modes must run THIS release's, never the live channel's (INTEG2). Each mode's
 #      Bundle status line must say running.version = V;

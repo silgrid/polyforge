@@ -138,7 +138,7 @@ export function createEventStreams({ active, session, host, shells }: {
       shells.write(channel.terminal, token, body);
       return json(res, 200, { ok: true });
     }
-    // Without a session the terminal starts in HOME; with one, in that session's directory. `attach` takes a running
+    // Without a session the terminal starts in the workspace root; with one, in that session's directory. `attach` takes a running
     // terminal of this login (its host id, from its `ready`) onto this channel, with its output from byte `since`.
     const attach = body.type === 'attach';
     if (attach ? Object.keys(body).some(key => !['channel', 'type', 'terminal', 'since'].includes(key)) || !validId(body.terminal)

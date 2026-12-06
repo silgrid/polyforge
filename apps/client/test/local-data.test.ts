@@ -17,6 +17,8 @@ const file = 'polyforge-backup-20261201T074512Z.tar.gz';
 const volumeMounts = (suffix = '') => [
   { Type: 'volume', Name: `polyforge-kiri-state${suffix}`, Destination: '/var/lib/polyforge/station', RW: true },
   { Type: 'volume', Name: `polyforge-kiri-workspace${suffix}`, Destination: '/workspace', RW: true },
+  // kiri/start.mjs also binds the state volume's home to /root (HOME): not a data volume.
+  { Type: 'bind', Source: '/var/lib/kiri/volumes/polyforge-kiri-state/_data/home', Destination: '/root', RW: true },
 ];
 
 /** Polls `ready` every 5 ms; fails naming `what` after `ms`, so a missed step is a failure, not a hang. */

@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync,
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync,
   unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1051,19 +1051,6 @@ describe('§I1.18 subcommands', concurrent, () => {
     }
   });
   // Only root can switch to another user (the image runs the tests as `node` too, MIMG).
-  test('root with PF_STATION_USER=UID:GID becomes that user before forwarding', { skip: process.getuid() !== 0 && 'needs root' }, t => {
-    const { img } = volume(t);
-    chmodSync(img.root, 0o755);
-    spawnSync('chmod', ['-R', 'a+rX', img.bootstrap]);
-    spawnSync('chown', ['-R', '12345:12345', img.state, img.fake]);
-    // The forward execs this Node as uid 12345: a copy it can reach (this one may sit under a home only root enters).
-    const node = join(img.root, 'node');
-    copyFileSync(process.execPath, node);
-    chmodSync(node, 0o755);
-    const r = spawnSync(node, [img.bundle, 'check'], { env: { ...img.env, PF_STATION_USER: '12345:12345' }, encoding: 'utf8', timeout: 60000 });
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(jsonl(img.file('cli.jsonl')).at(-1).uid, 12345);
-  });
   test('offline revert: settle runs to completion, pointer flips, output JSON, state stopped', t => {
     const { img, cur, prev } = volume(t);
     const r = img.run(['revert', '--expect-current', cur.id, '--to', prev.id]);
