@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { decodeClientState } from '../src/renderer/client-state.ts';
-import { appThemeSource, isThemeChoice, themeCanvas, themeChoiceUpdate, themeScheme, themeSwitch } from '../src/renderer/ui/theme.ts';
+import { appThemeSource, isThemeChoice, themeCanvas, themeChoices, themeScheme } from '../src/renderer/ui/theme.ts';
 
 test('雾青 (pi-web\'s mist) is a theme choice the page saves and reads back', { timeout: 10_000 }, () => {
   assert.deepEqual(decodeClientState({ theme: 'mist' }), { theme: 'mist' });
@@ -39,21 +39,9 @@ test('the canvas each palette hands the client apps is its --canvas in style.css
   for (const value of Object.values(themeCanvas)) assert.match(value, /^#[0-9a-f]{6}$/);
 });
 
-test('the top bar\'s switch goes back to the light palette last shown or chosen: 雾青 stays 雾青', { timeout: 10_000 }, () => {
-  // A light palette shown goes to dark, and is remembered.
-  assert.deepEqual(themeSwitch('mist', undefined), { theme: 'dark', lightTheme: 'mist' });
-  assert.deepEqual(themeSwitch('light', 'mist'), { theme: 'dark', lightTheme: 'light' });
-  // Dark goes back to the remembered one, 浅色 when none is.
-  assert.deepEqual(themeSwitch('dark', 'mist'), { theme: 'mist' });
-  assert.deepEqual(themeSwitch('dark', 'light'), { theme: 'light' });
-  assert.deepEqual(themeSwitch('dark', undefined), { theme: 'light' });
-  // A choice in 设置 that is a light palette is remembered too; 跟随系统 and 深色 leave the memory as it is.
-  assert.deepEqual(themeChoiceUpdate('mist'), { theme: 'mist', lightTheme: 'mist' });
-  assert.deepEqual(themeChoiceUpdate('light'), { theme: 'light', lightTheme: 'light' });
-  assert.deepEqual(themeChoiceUpdate('dark'), { theme: 'dark' });
-  assert.deepEqual(themeChoiceUpdate('system'), { theme: 'system' });
-  // The memory is saved with the client state and read back; anything else is dropped.
-  assert.deepEqual(decodeClientState({ lightTheme: 'mist' }), { lightTheme: 'mist' });
-  assert.deepEqual(decodeClientState({ lightTheme: 'light' }), { lightTheme: 'light' });
-  for (const value of ['dark', 'system', 'pine', 1, null]) assert.deepEqual(decodeClientState({ lightTheme: value }), {}, String(value));
+test('设置 and the top bar\'s menu list the same four choices; the old switch\'s memory is no longer read', { timeout: 10_000 }, () => {
+  assert.deepEqual(themeChoices.map(([choice]) => choice), ['system', 'light', 'mist', 'dark']);
+  assert.deepEqual(themeChoices.map(([, label]) => label), ['跟随系统', '浅色', '雾青', '深色']);
+  // dev.31's switch kept the light palette to go back to (lightTheme); the menu names every choice, so nothing reads it.
+  assert.deepEqual(decodeClientState({ lightTheme: 'mist' }), {});
 });
