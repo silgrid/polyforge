@@ -44,6 +44,8 @@ type ToolRuns = {
  */
 export type ToolCardRender = (run: ToolRun) => ReactNode | undefined;
 export const ToolCardContext = createContext<ToolCardRender | undefined>(undefined);
+/** Opens a sub-agent card's detail panel (SessionView): one whose runtime named it (`agent.agentId`) offers 「查看详情」. */
+export const AgentDetailContext = createContext<((run: ToolRun) => void) | undefined>(undefined);
 
 export const emptyToolRuns: ToolRuns = { turn: 0, finished: false, live: false, previous: [], current: new Map() };
 
@@ -245,6 +247,7 @@ function PlanCard({ run, items, open }: { run: ToolRun; items: PlanItem[]; open:
 
 function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
   const agent = run.agent!;
+  const openDetail = useContext(AgentDetailContext);
   const description = argText(run.args, 'description');
   const kind = argText(run.args, 'subagent_type');
   const prompt = argText(run.args, 'prompt');
@@ -258,6 +261,8 @@ function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
       <SessionIcon name="down" />
     </summary>
     <div className="session-tool-body">
+      {agent.agentId && openDetail && <p><button type="button" className="session-tool-detail" onClick={() => openDetail(run)}>
+        <SessionIcon name="spark" />查看详情</button></p>}
       {(kind || prompt) && <p>{kind && <code>{kind}</code>}{kind && prompt && ' · '}{prompt && oneLine(prompt, 240)}</p>}
       {agent.tools.length > 0 && <>
         <p>工具调用 {agent.toolCount} 次{agent.toolCount > agent.tools.length ? `，显示最近 ${agent.tools.length} 次` : ''}</p>
@@ -396,7 +401,7 @@ function NoticeRow({ notice }: { notice: HistoryNotice }) {
 }
 
 export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false,
-  running = false, interrupted = false, foldKey = '', reveal }: {
+  running = false, interrupted = false, foldKey = '', reveal, background }: {
   runs: ToolRuns;
   history: History;
   live: Message[];
@@ -419,6 +424,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   foldKey?: string;
   /** The key of a tool card to show: the fold that holds it opens. */
   reveal?: string;
+  /** The cards of background sub-agents still running as the runtime reports them: they report on after their turn. */
+  background?: ReadonlySet<string>;
 }) {
   const cards = new Map<string, ToolRun>();
   const positions = new Map(history.entryIds.map((id, index) => [id, index]));
@@ -432,14 +439,18 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     const saved = cards.get(run.key);
     if (!saved?.ended) cards.set(run.key, { ...run, args: run.args ?? saved?.args, agent: run.agent ?? saved?.agent });
     else if (run.result !== undefined || run.partial !== undefined || run.agent) {
-      // A live sub-agent snapshot is newer than the saved one.
-      cards.set(run.key, { ...saved, result: run.result ?? saved.result, partial: run.partial, agent: run.agent ?? saved.agent });
+      // A live sub-agent snapshot is newer than the saved one, unless the saved one says how it ended (a reread history
+      // after an end the live stream missed) and the runtime does not report it running again in the background (woken
+      // after its end: Claude's SendMessage).
+      const settled = saved.agent && saved.agent.status !== 'running' && run.agent?.status === 'running' && !background?.has(run.key);
+      const agent = settled ? saved.agent : run.agent ?? saved.agent;
+      cards.set(run.key, { ...saved, result: run.result ?? saved.result, partial: run.partial, agent });
     }
   }
 
-  // The workstation reports sub-agents only for calls of the turn in progress. A sub-agent saved as running
-  // that the live turn has not reported on, such as a background one from an earlier turn, cannot report its end.
-  const reporting = new Set(runs.live ? Array.from(runs.current.values(), run => run.key) : []);
+  // The workstation reports sub-agents for calls of the turn in progress, and background ones while their runtime reports
+  // them running. Any other sub-agent saved as running cannot report its end.
+  const reporting = new Set([...runs.live ? Array.from(runs.current.values(), run => run.key) : [], ...background ?? []]);
   const toolRow = (run: ToolRun): Row => ({ run, tool: true, active: run.agent?.status === 'running' && reporting.has(run.key) });
   const messageRow = (message: Message, index: number): Row => ({
     message: { value: message, index }, role: message.role, timestamp: message.timestamp, key: message.entryId ?? `index-${index}`,

@@ -4230,6 +4230,285 @@ Rolling back to dev.31: dev.31's importer refuses a v2 package with
 again with dev.31's kit. An import beta.1 made can still be undone by
 dev.31: undo reads only the journal, whose records keep their shape.
 
+## v0.3.0, Settings' second round: 子代理 joins Harness, saved hosts move to the host menu, two pages merged (polyforge#314, beta.1)
+
+Settings has fewer pages; nothing it can set is gone.
+
+- 子代理 is no first-level page any more: each Harness has a fourth tab,
+  子代理, after 安装与登录 · 模型 · 默认值. It shows that Harness's own
+  switch, count and model, then 可用类型: the types that Harness can use
+  (the built-in ones on Pi only; a custom type where its file gives that
+  Harness tools; a broken file on both). Custom types are still one set of
+  files shared by both Harnesses. A phone lists the types read-only and
+  says to edit them on a computer.
+- 主机 › Git 身份 and 主机 › GitHub are one page, 主机 › Git 与 GitHub:
+  提交身份 first, then GitHub 账号 and gh 命令行. `pf doctor`'s
+  `git identity` line, the header comment of the per-remote identity
+  files the host writes and the health check's 去设置 point there. A phone shows the default identity only; the
+  per-remote rules and the hand-written entries are viewed and changed on
+  a computer.
+- 主机 › 手机 is a section of 主机 › 对外访问, after Tailscale. A phone
+  lists and removes the paired phones there; adding one is done on a
+  computer. The pairing page, the phone sign-in page and the host's
+  device messages say 设置 › 主机 › 对外访问 › 手机.
+- The Mac app's 这台 Mac 保存的主机 page is gone. Each row of the top
+  bar's host menu ends in a ⋯ button (管理…) that opens that host's page
+  where 此主机 is, with 返回此主机 at its top; the menu marks a host whose
+  address no longer matches as 地址不符. A refused key opens the same
+  page with the caret in the key box, and a failed HTTPS check names the
+  row's 管理… instead of the old page.
+- An opening of an old page — a link, a remembered last page — lands on
+  the first page of Settings; the old page names are not kept as aliases.
+
+Nothing to do on a host. Rolling back to dev.31 brings its pages back; the
+last Settings page remembered by beta.1 is one dev.31 knows, or dev.31
+opens its first page. A per-remote identity file written by beta.1 names
+the new page in its header comment, which nothing reads; dev.31 writes its
+own header the next time it saves that rule.
+
+## v0.3.0, a readable health check (polyforge#310, beta.1)
+
+设置 › 主机 › 健康检查 groups its rows in five classes (版本与组件, 开发工具,
+AIHub 与工作空间, 磁盘与清理, 网络); a class with something to do opens,
+its passing and unchecked rows fold to one line each. Each row says one
+sentence with its fix; doctor's own words are under 「原文」.
+
+- `pf doctor --json` gives the `host prerequisites` and
+  `daemon command path` rows an optional `items` list, one entry per
+  tool (`subject`, `name`, `status`, `detail`, `hint`). The text report
+  is unchanged. The page lists those tools one by one, each with its own
+  fix: a mise toolchain opens its row on 开发环境 (to install it, or to
+  set a default when mise has it without one), a command in the
+  repository's hint is offered to copy, a command Ubuntu's packages bring
+  points to 系统软件包, and any other shows the repository's hint.
+- The check runs `pf` with the host's mise directories, so a Go or Rust
+  toolchain set as the default on 开发环境 is found; dev.31 reported it
+  as missing ("No version is set for shim").
+- 清理 on the 临时目录, 胶囊保留 and 可重建产物 rows runs doctor's own
+  `--prune-scratch`, `--prune-capsules` or `--prune-rebuildables` after a
+  confirmation, as a new check; the pruned paths are in that row's 原文.
+  doctor prunes every connection's at once, so the confirmation says so
+  and lists each connection's row of that check.
+- New rows: 状态卷磁盘 (the state volume's disk: above 70% used a
+  reminder, from 95% needs care), 容器网络 (while the container engine
+  runs, one try of a bridge network with a published port on 127.0.0.1,
+  removed afterwards; a kernel without NAT support gets the command to
+  load it), and 清单外的包 (packages installed with apt in a terminal
+  that the 系统软件包 list lacks, read from the container's apt history;
+  「加入清单」 adds them to the list without running apt, root hosts only).
+- 开发环境's install logs (toolchains and system packages) fold to one
+  line once a job succeeds; × hides a finished job's log until the next
+  job, in every window opened or reloaded afterwards. The dismissal is kept
+  in the host's client state under `installLogDismissed`.
+- A phone lists only the rows that need care or are reminders, each with
+  the page to go to.
+
+Nothing to do on a host. Rolling back to dev.31: its page ignores the
+`items` and the new run fields, the packages 「加入清单」 added stay on
+the list as if typed, and the `installLogDismissed` key is kept unread.
+## v0.3.0, 数据迁移 puts the export tool in from where the data comes from, with no export step of its own (polyforge#319, beta.1)
+
+The 数据迁移 page lost its step ① 在旧环境导出 (download the export tool,
+follow the old environment's steps, 「我已导出，下一步」). Under 迁到 come
+three steps: ① 数据从哪里来, ② 传输, ③ 导入. The export tool goes in from
+①, after the login, worded for what is chosen there:
+
+- An old container: 「把导出工具装进这个容器」, as before; the next thing
+  to do is a new session in the workspace to export.
+- 机器本身的目录 (a bare-metal pf): 「把导出工具装进这台机器」 puts it into
+  the SSH login user's `~/.pi/agent/skills/export-v02` and
+  `~/.claude/skills/export-v02`; `POST /api/migrations/<id>/kit` now takes
+  `{}` (no container) for that. On the Mac, 「这台 Mac 本身的目录」 has
+  「把导出工具装进这台 Mac」, by the Mac app into the user's own. The next
+  thing to do: a session in the workspace's directory, the daemon running.
+- Another v0.3 host's container (compose service `station`, now listed
+  with `host: true` and not as a candidate): nothing to install, its own
+  「⋯ → 导出」.
+
+Each says the package is kept 3 days. A failed install says why (the
+container is stopped; its default user, or the login user, cannot write
+its own home; the host or the Mac app is of a version without that
+route) and offers 「下载导出工具，手动装」: the kit with its sha256, whose
+`使用说明.txt` (`migrate-v02/export-guide.json`) now is the manual way only
+and has no 「已装，可跳过」 marks.
+
+The package search goes ten levels down from the container's
+`/workspace`, `/root` and `/home` (the machine itself: the login's home
+and the same three; the Mac app's search of a local container: the same
+three) and skips `node_modules`, `.git` and `.cache`; before it went six
+levels in a container (`/workspace` and `/root` only) and eight in the
+machine's home only, so a bare-metal pf's package seven levels down in a
+container, or outside the login's home on the machine, was not found.
+
+A workspace whose directory is gone is marked `missing: true` in
+`GET /api/migrations`, without `free`; the page says so at 迁到 with the
+fix (`mkdir -p` the path again, or remove the workspace and add it back)
+and connects nothing. `POST /api/migrations` and `…/start` into it answer
+409 `workspace-dir-missing` with that sentence instead of a 500.
+
+Nothing to do on a host. Rolling back to dev.31 brings the old page and
+search back; a dev.31 host answers the page's install into the machine
+itself with 400 (the page says its version cannot, and offers the manual
+download).
+
+## v0.3.0, a Claude session's background sub-agents and commands are listed and opened like Pi's, and a finished task leaves the list (polyforge#320, beta.1)
+
+A Claude background sub-agent (the `Agent` tool in the background) was
+missing from the list above the composer, its card read 结果未知 once its
+turn ended, and a background command opened nothing but its card. A task
+Claude had finished could also stay listed as running.
+
+- A Claude background sub-agent is listed while it runs, also after its
+  turn, sub-agents first; its card says 运行中 and, when it ends, how it
+  ended. Its 「查看详情」 (on the card, or a click in the list) opens its
+  own session, read from the record Claude keeps beside the session's
+  transcript. When the main agent wakes a finished one with
+  `SendMessage`, the same card and the same list entry, with its first
+  description, run again; there is no 「SendMessage」 card. This holds
+  also after the session's runtime was replaced (a permission change, a
+  rewind or fork, an exit, a service restart): the card is found again by
+  the agent's id. A card saved before this release has no such id; an
+  agent of such a card, woken now, shows in the list and its detail only.
+  A `SendMessage` to an agent still running, or to none, is no
+  「SendMessage 运行中」 card or item above the composer either.
+- A Claude background `Bash` or `Monitor` opens its output (the last
+  8 KiB Claude keeps) and 「停止」, as a Pi background task does.
+- A task that leaves Claude's list of live background tasks ends there as
+  stopped, also when Claude sends no end of its own for it.
+- The detail of background work, Pi's and Claude's, opens as a panel over
+  the foot of the transcript, right above the composer and as wide as
+  the message column, instead of a drawer at the session's right side.
+  Dragging its top edge sets its height, which the browser keeps.
+
+`GET /api/sessions/<id>/background/<id>/transcript`, `…/output` and
+`POST …/stop`, Pi-only until now, also serve a Claude session; they take
+the host login cookie, which a step agent does not hold. Nothing else in
+the API changes. A sub-agent's saved card gains the `agentId` field.
+
+Nothing to do on a host. Nothing is stored in a new place: the panel's
+height is a browser setting. Rolling back to dev.31 needs nothing: dev.31
+answers 404 for a Claude session on those routes, lists no Claude
+sub-agent and ignores a card's `agentId`; the card of a background
+sub-agent still running reads 结果未知 again after its turn there, and one
+saved with its end keeps it.
+## v0.3.0, the same-machine direct write finds the target host's container when the machine is itself a container or runs Kiri (polyforge#299, beta.1)
+
+数据迁移 (data migration) copies a v0.2 package straight into the target
+host's workspace when the source and the target host run on one machine
+and the host's workspace is a plain bind mount there (the same-machine
+direct write). To decide, the host reads its own container id. It used to
+take the first `/containers/<id>/` anywhere in its mount table, which could
+name the wrong container:
+
+- a machine that is itself a container, with the host nested in it: the
+  machine's own container (its overlay's upperdir) came first;
+- a machine that runs containers of its own (for example a polyforge host
+  container whose Kiri runs builds): one of those containers.
+
+The host then fell back to the network transfer with 「机器上的 Docker 里找不到
+目标主机的容器」 or similar, or listed itself among the source containers. Now
+the id comes only from where the engine mounts the host's /etc/hostname,
+/etc/hosts and /etc/resolv.conf: Docker's `containers/<id>/` or Kiri's
+`kiri/<id>/`. A host run by Kiri counts as in a container like one run by
+Docker, and the machine's `docker` (Kiri) is asked about it the same way.
+In all three cases the direct write is used when its other conditions
+hold; otherwise the fallback reason is the real one.
+
+Nothing to do on a host. Rolling back to dev.31 brings the old reading
+back; a migration job keeps no state of this decision.
+
+## v0.3.0, the rail marks a newer version, 端口 moves beside 设置, roomier session rows (polyforge#313, beta.1)
+
+The rail on the left changes in four ways:
+
+- In the Mac app at full screen, the brand is centred in its whole 74 px
+  block. In a window it stays centred on the traffic lights' row, and the
+  lights do not move.
+- The page checks the host's Bundle in the background: once on
+  connecting, then every 6 hours while the page shows. The check is the
+  same `GET /api/settings/components` the version popover makes. When a
+  newer Bundle is out, the brand's version line shows it in amber,
+  「A · B ↑」 (only 「A ↑」 on a narrow rail). A failed check shows
+  nothing and tries again after 30 minutes. The host's tabs share the
+  answer through the browser's localStorage
+  (`pf.updateWatch.bundle`); nothing is written on the host.
+- The Mac app checks for its own newer version every 6 hours, once for
+  the whole app. It marks the brand 「↑」 and adds 「Polyforge 应用 X
+  可以安装了」 with 「安装…」 to the version popover. 「安装…」 is the
+  menu's 「检查更新…」 (install-mac.sh in Terminal); the app still never
+  replaces itself.
+- 「预览」 is now 「端口」 and sits at the rail's foot beside 「设置」.
+- Session rows are 44 px on a desktop and 48 px on a phone. Workspace
+  rows are 36 px and 44 px, and the drawer's one-line rows are 44 px.
+  Workspace names are bold, and session titles use the regular weight.
+  This undoes 12-05's tighter phone drawer.
+
+A Bundle that needs a newer host image now points to
+设置 › 主机 › 此主机 ›「镜像版本」. Before, it pointed to the gone
+「常规」 page.
+
+Nothing to do on a host. Rolling back to dev.31 brings back its rail. The
+localStorage entry is the browser's alone, and dev.31 does not read it. A
+dev.31 Mac app has no `polyforgeClient.appUpdate`, so a beta.1 page there
+shows no app mark. A dev.31 page in a beta.1 app ignores the app's
+messages.
+## v0.3.0, the Linux installer passes the shell's proxy into the host, loads the container engine's kernel modules, and removes a new host that does not start (polyforge#306, beta.1)
+
+Three installer leftovers from dev.31, for a Linux host installed or
+upgraded with `install-workstation.sh` (the Mac app's SSH install runs the
+same):
+
+- **Proxy.** The non-empty proxy variables of the installer's shell
+  (`http_proxy`, `HTTP_PROXY`, `https_proxy`, `HTTPS_PROXY`, `no_proxy`,
+  `NO_PROXY`, each as it is set) go into the station's environment in
+  `.pf-station/install.override.yaml`, so stage 0's first download, stage 1's
+  checks and upgrades and the container engine go through the same proxy.
+  The output names them (`The host gets the proxy settings of this shell:
+  …`), never their values; a value with a control character is refused
+  before anything changes. Each run writes what its shell has: a change,
+  dropping them included, recreates the station container, and the ones
+  dropped are named (`Dropping the proxy settings this shell does not set:
+  …`).
+- **A proxy's 407.** segfetch (stage 0 and stage 1) and stage 0's manifest
+  fetch report a proxy that answers 407, or refuses a CONNECT tunnel with a
+  4xx other than 408 or 429, as `download-proxy-refused` at once; it used to
+  retry for about 61 s as `download-network`. Stage 0's `install.reason`
+  carries the new code; stage 1's outward codes (`archive-download-failed`,
+  `channel-unavailable`) are unchanged. The stage 0 half ships with the
+  next host image. The installer's health gate fails at once
+  (`first-start-needs-network`) when stage 0 reports
+  `download-proxy-refused` or `download-proxy-invalid`; for that reason the
+  Mac app says the first start could not download and to check the server's
+  network or proxy settings, instead of pointing at the container logs.
+- **Kernel modules.** When the server's kernel ships `nft_masq` or `nft_nat`
+  but has not loaded them, the installer loads them with `modprobe` and
+  writes `/etc/modules-load.d/polyforge-kiri.conf` so systemd loads them at
+  boot; run as root, it adds modules loaded by hand but missing from that
+  file (without root it neither tries nor says so).
+  The host's container engine needs them for its bridge networks and `-p`.
+  Without root, or on a kernel without them, a line says the engine's
+  networking is unavailable and the install goes on.
+- **A new host whose front does not start.** One with no container, no
+  `host-image.json` and no installer configuration before the run (or with
+  the `.pf-station/new-host` marker such a run leaves until it succeeds, and
+  still no `host-image.json`) is removed again when its Caddy front does not
+  start after the port check
+  (`front-start-failed`): `docker compose down` (its Caddy CA volumes and
+  images stay), then the configuration that run wrote and the marker; both
+  directories stay and the same command reruns as a fresh install. The last
+  line says `the new host was removed` (or `removing the new host failed
+  too`, with the command to run by hand), and the Mac app shows each in its
+  own words. Other failures of a new host leave its station retrying, as
+  before; an existing host is never removed.
+
+Nothing to do on a host. Going back to dev.31's installer: it reads the
+override as before (the proxy lines are ordinary environment entries it
+drops on its next run, recreating the station without them); the
+modules-load.d file and a leftover `new-host` marker stay (dev.31 reads
+neither); once an install has succeeded, `host-image.json` makes such a
+marker stale and this installer treats the host as an existing one;
+dev.31's stage 0 never writes `download-proxy-refused`, and dev.31's installer and Mac app pass
+`install.reason` through as text.
 ## v0.3.0, an AIHub without public workflows says why: an old program, or a database awaiting its upgrade (polyforge#301, beta.1)
 
 The workflows page, a project's 工作流 tab and the publish review used to
@@ -4257,3 +4536,119 @@ as before. Nothing to do on a host or an AIHub. A script that matched the
 old English sentence should match `extra.reason` instead. Rolling back to
 dev.31 brings the single "too old" sentence back; nothing on disk or on the
 wire changed.
+## v0.3.0, two refusals name Settings' new places (polyforge#307, beta.1)
+
+Two sentences still named Settings' old places and now name the ones
+Settings' second round (polyforge#314) moved them to.
+
+- A device refused on the host's tailnet address (对外访问 lets in the
+  host's own Tailscale login only) is told to widen it in 设置 → 主机 →
+  对外访问; it said 设置 → 常规 → 对外访问. The Android app's hint after
+  that refusal says the same.
+- The Android app, refused by a host on a direct address that signs its
+  HTTPS itself, says to add the phone in 设置 › 主机 › 对外访问 › 手机;
+  it said 设置 › 主机 › 手机.
+
+Nothing to do. Rolling back to dev.31 brings its sentences back with its
+pages.
+
+## v0.3.0, 设置 says where a page writes once, beside its title (polyforge#317, beta.1)
+
+设置 follows the same rule as the rest of the host page (owner 12-06).
+Nothing changes in what it reads, writes or allows.
+
+- Where a page's changes are written (此主机, 本设备, an AIHub's
+  「· 团队共享」, 外部账号) is a small word beside the page's title, once.
+  A section says its own only where it writes somewhere else: 「本设备」
+  on the Mac app's record of a host, 「外部账号」 on GitHub's account,
+  an AIHub's 「· 团队共享」 on its projects, users and workflows. 此主机's
+  page says nothing more, its title being the place. 能力档's line no
+  longer starts with 「只对此主机：」.
+- AIHub: the list beside an AIHub has no 「AIHub 列表」 title (工作空间's
+  no 「工作空间列表」); an AIHub's 「AIHub 配置」 section is 「运行参数」 and
+  its 「AIHub 并发上限」 field 「并发上限」.
+- A desktop tab holding one section (such as a workspace's 基本信息 and
+  项目绑定, a Harness's 模型 and 默认值) shows no section title under it;
+  the tab names it.
+- 此主机's rows say 「名称」 and 「地址」; the add-host dialog and the
+  launcher still say 「主机名称」 and 「主机地址」.
+- The site's iPhone steps say 「设置 → 主机 → 对外访问」: the 常规 group
+  went with polyforge#314.
+
+Nothing to do on a host. Accessible names that changed: the region
+「AIHub 配置」 is 「运行参数」 and its field 「并发上限」; on 此主机 the fields
+「主机名称」 and 「主机地址」 are 「名称」 and 「地址」. The lists keep their
+names 「AIHub 列表」 and 「工作空间列表」, and a section whose title a tab
+hides keeps it for a screen reader. Rolling back to dev.31 brings the old
+words back; no stored data changes.
+
+## v0.3.0, the Android app's manual pairing names where the host key shows (polyforge#317, beta.1)
+
+The 常规 group of 设置 went with polyforge#314. The Android app's manual
+pairing screen said the host key was under 「设置 → 常规」; it now says
+「设置 › 主机 › 此主机」. The host's READMEs name 对外访问 and 开发环境 under
+设置 › 主机 too. Nothing else changes; rolling back to the dev.31 app brings
+the old sentence back.
+
+## v0.3.0, a sent message shows at once with its state under it (polyforge#324, beta.1)
+
+In a session, 发送 now empties the composer at once and puts the message at
+the end of the conversation with 「正在发送…」 under it; the state goes once
+the host takes the message, and the Harness's echo takes the message's place
+(it never shows twice). Before, the text stayed in the composer, the
+session's state read 「正在发送…」 until the host answered (on a phone, several
+round trips), and the message appeared only when the Harness echoed it.
+
+- The next message can be written, and files added, while one is on its
+  way; it goes once the first one shows.
+- A refused message stays where it is with 「未送达：<reason>」, 「重试」 and
+  「改后重发」 (back into the composer with its attachments, memory reference
+  and 「从此处编辑」). A message the host took whose turn ended without the
+  Harness taking it in (its runtime failed to start) is shown the same way;
+  before, its text was lost.
+- An answer the page could not read shows 「发送结果未知」 under the message
+  with 「刷新核对」: found in the history it goes, otherwise it can be sent
+  again. This replaces the composer's 「再次发送」.
+- A message waiting for the network (the page's send queue) stands at the
+  end of the conversation too, also after a reload; 「取消发送」 puts it back
+  into the composer, which stays writable meanwhile.
+- A sub-agent's 「插话」 does the same: it leaves the box at once and is
+  listed as 「正在发送…」, then 「已排队」 and 「已送达」; a refused one stays
+  listed with its reason, 「重试」 and 「改后重发」. Before, the box was locked
+  with the text in it until the host answered.
+
+Only the page changed; the host, its routes and the send queue's stored
+shape are as before, so a page of dev.31 reads a queued message as it did.
+## v0.3.0, 调试 moves into the right side panel and shows the host's resources (polyforge#315, beta.1)
+
+On a desktop, 调试 is the right side panel's fifth panel: its icon sits
+after 工单, 团队消息, 文件 and 终端 in the top bar, opens and closes it
+like theirs, and which panel is open is kept per center page as theirs
+is (client state `conversationPanel` and its siblings, value `debug`).
+The layer that opened over the page under the top bar is gone. The panel
+is one column: 主机资源 on top, then 本页面, 事件流, 主机. Its 连接状态
+row shows only when the connection is down or messages wait to be sent;
+a connection that is fine is the header's 正常.
+
+主机资源 reads the new `GET /api/workstation/resources` (host login only;
+a step agent, which has none, gets 401) every 5 s while the panel shows
+and the page is visible: what the host's container may use and uses — CPU
+against its limit (`cpu.max`), memory used and cached against
+`memory.max`, the network, each disk the container sees with its size,
+and the container's reads and writes as one total (its overlay root has
+no block device of its own, so not per disk). A disk whose size has not
+come back in 2 s (a hung network mount) shows 读不到 and is not asked
+again until that call ends. A container without a limit
+(a Mac's local host in Kiri) shows its kernel's: 虚拟机上限 on the Mac,
+未设上限，按整台服务器 on a remote host. The last 60 points (5 minutes)
+are drawn; closing the panel drops them. Under it: 不代表宿主机的资源，
+如要调整可去设置里调整, with 去设置 to 设置 › 此主机 › 资源与安装 in the Mac
+app, and in a browser a `docker update` command to run on the server.
+
+A phone keeps 设置 › 主机 › 调试 as it was, without 主机资源; a desktop's
+saved 调试 panel shows no panel at a phone's width.
+
+Going back to dev.31: its page drops the saved `debug` value and opens
+the side panel it defaults to; nothing else this writes is new. A beta.1
+page on a dev.31 host gets 404 for the resources read and says
+此主机版本不提供资源数据; the rest of the panel works as before.

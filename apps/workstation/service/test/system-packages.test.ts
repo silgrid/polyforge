@@ -2,13 +2,15 @@
 // 开发环境 › 系统软件包 against fake apt-get, dpkg and dpkg-query (shell scripts that keep what they did in their
 // directory): a root host installs and records, a rebuilt container lists what is missing and the start reinstalls it
 // once in the background, an offline update fails with the page's sentence, names are checked, a host not running as
-// root or not inside the host container installs nothing.
+// root or not inside the host container installs nothing; what a terminal or an agent installed with apt (the
+// container's apt history, the host's own jobs left out) and the list lacks is offered, and 加入清单 records it.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
+import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -62,13 +64,15 @@ for name in "$@"; do
 done
 exit $missing
 `);
-  for (const name of ['apt-get', 'dpkg', 'dpkg-query']) chmodSync(at(name), 0o755);
+  // apt-mark showmanual: the names a fixture's `manual` file lists (what apt marked as asked for, not as a dependency).
+  writeFileSync(at('apt-mark'), `#!/bin/sh\n[ "$1" = showmanual ] || exit 2\ncat '${dir}/manual' 2>/dev/null\nexit 0\n`);
+  for (const name of ['apt-get', 'dpkg', 'dpkg-query', 'apt-mark']) chmodSync(at(name), 0o755);
   return {
-    bin: { aptGet: at('apt-get'), dpkg: at('dpkg'), dpkgQuery: at('dpkg-query') },
+    bin: { aptGet: at('apt-get'), dpkg: at('dpkg'), dpkgQuery: at('dpkg-query'), aptMark: at('apt-mark') },
     calls: () => readFileSync(at('calls'), 'utf8').split('\n').filter(Boolean),
     installed: () => readFileSync(at('installed'), 'utf8').split('\n').filter(Boolean),
     sources: () => readFileSync(at('sources.list'), 'utf8'),
-    set: (name: 'offline' | 'stall' | 'unknown' | 'image', content = '') => writeFileSync(at(name), content),
+    set: (name: 'offline' | 'stall' | 'unknown' | 'image' | 'manual', content = '') => writeFileSync(at(name), content),
     clear: (name: 'offline' | 'stall') => rm(at(name), { force: true }),
     wipe: () => writeFileSync(at('installed'), ''),
   };
@@ -97,11 +101,13 @@ async function fixture(t: TestContext, { uid = 0, supervised = true, list, arch 
   if (list) await writeFile(join(state, listFile), `${JSON.stringify(list)}\n`);
   if (mirror) await writeFile(join(state, 'host-env.json'), `${JSON.stringify({ mirror })}\n`);
   const fake = fakeTools(tools);
-  const packages = createSystemPackages({ state, bootstrap, uid, platform: 'linux', arch, osRelease, keyring, bin: fake.bin,
+  const aptLog = join(root, 'apt-log');
+  mkdirSync(aptLog);
+  const packages = createSystemPackages({ state, bootstrap, uid, platform: 'linux', arch, osRelease, keyring, bin: fake.bin, aptLog,
     env: { PATH: '/usr/bin:/bin', HOME: '/root', HTTPS_PROXY: 'http://proxy.test:3128', PF_STATION_PASSWORD: 'secret',
       ANTHROPIC_API_KEY: 'sk-test' }, tmp: root });
   t.after(() => packages.close());
-  return { root, state, fake, packages };
+  return { root, state, fake, packages, aptLog };
 }
 
 async function until(read: () => Promise<SystemPackagesView>, done: (view: SystemPackagesView) => boolean, ms = 15_000) {
@@ -325,4 +331,50 @@ test('an unreadable list counts as empty with the switch on, and is replaced by 
   assert.deepEqual((await packages.view()).packages.map(row => row.name), ['ok-name']);
   await packages.act({ action: 'auto', on: false }, verify);
   assert.deepEqual(savedList(state), { schema: 1, auto: false, packages: ['ok-name'] });
+});
+
+/** One entry of apt's history.log. */
+const entry = (commandline: string, lines: string) =>
+  `\nStart-Date: 2026-12-06  10:00:00\nCommandline: ${commandline}\nRequested-By: someone (1000)\n${lines}\nEnd-Date: 2026-12-06  10:00:05\n`;
+
+test('what a terminal or an agent installed with apt and the list lacks is offered; 加入清单 records it without apt', linux, async t => {
+  const { fake, packages, aptLog, state } = await fixture(t, { list: { schema: 1, auto: true, packages: ['jq'] } });
+  // The image's own installs left no history (its build removes /var/log/apt); everything here came after.
+  writeFileSync(join(aptLog, 'history.log.1.gz'), gzipSync(entry('apt install net-tools redis-server',
+    'Install: net-tools:amd64 (2.10-0.1ubuntu4.4), redis-server:amd64 (5:7.0.15-1), liblzf1:amd64 (3.6-4, automatic)') +
+    entry('apt-get install -y gone', 'Install: gone:amd64 (1.0)')));
+  writeFileSync(join(aptLog, 'history.log'),
+    entry('apt-get -o Dir::Etc::SourceList=/tmp/pf-apt-RZARM0/sources.list -o Dir::Etc::SourceParts=/tmp/pf-apt-RZARM0/none install -y --no-install-recommends -- jq zstd',
+      'Install: jq:amd64 (1.7.1), zstd:amd64 (1.5.5)') +
+    entry('apt-get remove -y gone', 'Remove: gone:amd64 (1.0)') +
+    entry('apt purge -y redis-server', 'Purge: redis-server:amd64 (5:7.0.15-1)') +
+    entry('apt-get install -y --no-install-recommends shellcheck jq', 'Install: shellcheck:amd64 (0.9.0-1)\nUpgrade: jq:amd64 (1.7, 1.7.1)') +
+    entry('apt install manual-gone', 'Install: manual-gone:amd64 (1.0)'));
+  // still asked for: net-tools, shellcheck, jq (the list's), zstd (forgotten from the list, the host's own install).
+  fake.set('manual', 'net-tools\nshellcheck\njq\nzstd\ncoreutils\n');
+  const view = await packages.view();
+  assert.deepEqual(view.unlisted, ['net-tools', 'shellcheck']);
+  const adopted = await packages.act({ action: 'adopt', names: ['shellcheck'] }, verify);
+  assert.deepEqual(adopted.packages.map(row => row.name), ['jq', 'shellcheck']);
+  assert.deepEqual(adopted.unlisted, ['net-tools']);
+  assert.deepEqual(JSON.parse(readFileSync(join(state, listFile), 'utf8')), { schema: 1, auto: true, packages: ['jq', 'shellcheck'] });
+  assert.equal(fake.calls().filter(call => call.startsWith('apt-get')).length, 0);
+  // Only what is offered: a name the history does not show, or one already listed, is refused; no name is a 400.
+  assert.deepEqual((await refused(packages.act({ action: 'adopt', names: ['coreutils'] }, verify))).extra.code, 'not-unlisted');
+  assert.deepEqual((await refused(packages.act({ action: 'adopt', names: ['jq'] }, verify))).extra.code, 'not-unlisted');
+  assert.equal((await refused(packages.act({ action: 'adopt', names: [] }, verify))).status, 400);
+  assert.equal((await refused(packages.act({ action: 'adopt', names: ['-x'] }, verify))).status, 400);
+  const last = await packages.act({ action: 'adopt', names: ['net-tools'] }, verify);
+  assert.equal(last.unlisted, undefined);
+});
+
+test('a host that does not run as root is offered nothing (it could not reinstall), and no history is no offer', linux, async t => {
+  const plain = await fixture(t, { uid: 1000 });
+  writeFileSync(join(plain.aptLog, 'history.log'), entry('apt install net-tools', 'Install: net-tools:amd64 (2.10)'));
+  plain.fake.set('manual', 'net-tools\n');
+  assert.equal((await plain.packages.view()).unlisted, undefined);
+  assert.deepEqual((await refused(plain.packages.act({ action: 'adopt', names: ['net-tools'] }, verify))).extra.code, 'not-root');
+  const empty = await fixture(t);
+  empty.fake.set('manual', 'net-tools\n');
+  assert.equal((await empty.packages.view()).unlisted, undefined);
 });

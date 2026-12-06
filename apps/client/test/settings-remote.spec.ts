@@ -99,7 +99,9 @@ test('first use: the hostname, then install, start, the login link and its QR co
   await open(page, { view: { state: 'off', enabled: false, hostname: 'polyforge-gcp', latest: '1.104.7' } });
   await expect(main(page)).toContainText('仅你自己的设备可访问，手机需登录同一 Tailscale 账号。');
   await expect(main(page)).toContainText('Tailscale 免费版仅限非商业用途。');
-  await expect(main(page)).toContainText('此主机');
+  // Where it writes is the page's, beside its title (UI-COPY A22): the section does not say it again.
+  await expect(main(page).locator('.pf-settings-scope-tag')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '设置', exact: true }).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
   await expect(main(page).getByText('已关闭', { exact: true })).toBeVisible();
   await expect(power(page)).not.toBeChecked();
   const hostname = main(page).getByRole('textbox', { name: '主机名', exact: true });
@@ -440,9 +442,9 @@ test('the address QR says in one sentence it opens in the phone\'s browser; its 
   await page.setViewportSize({ width: 1280, height: 560 });
   const phones = settings(page).getByRole('region', { name: '手机', exact: true });
   const add = phones.getByRole('button', { name: '添加手机', exact: true });
-  // 手机 is a page of its own (dev.30): the pointer opens it with the focus on its 添加手机.
+  // 手机 is a section of this page (owner 12-06, polyforge#314): the pointer scrolls to its 添加手机 with the focus.
   await pointer.getByRole('button', { name: '去「手机」添加', exact: true }).click();
-  await expectSettingsPage(page, '手机');
+  await expectSettingsPage(page, '对外访问');
   await expect(add).toBeInViewport();
   await expect(add).toBeFocused();
   // Only leads there: no pairing code is asked for until 添加手机 itself is pressed.
@@ -455,7 +457,7 @@ test('the address QR says in one sentence it opens in the phone\'s browser; its 
 
   // A host too old for phones has no 添加手机: the pointer leads to the block itself, which says why.
   devices = 'old';
-  await goToSettings(page, 'GitHub');
+  await goToSettings(page, 'Git 与 GitHub');
   await goToSettings(page, '对外访问');
   await main(page).getByRole('note', { name: '配对安卓 App' }).getByRole('button', { name: '去「手机」添加', exact: true }).click();
   await expect(phones.getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();

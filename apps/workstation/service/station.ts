@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { matchWorkspace, nameProviders } from '@polyforge/shared';
+import { backgroundId, matchWorkspace, nameProviders } from '@polyforge/shared';
 import { claudeTranscript } from './adapters/claude-fork.ts';
 import type { Adapter } from './adapters/types.ts';
 import { Auth, sameOrigin } from './auth.ts';
@@ -26,7 +26,9 @@ import { createGitIdentity } from './git-identity.ts';
 import { createHarnesses } from './harnesses.ts';
 import { SessionHost } from './host.ts';
 import { createHostAihub } from './host-aihub.ts';
-import { createHostContainers } from './host-containers.ts';
+import { createHostContainers, dockerSocket } from './host-containers.ts';
+import { dockerApi, probeContainerNetwork } from './container-network.ts';
+import { hostKind } from './supervisor.ts';
 import { createHostEnv } from './host-env.ts';
 import { createHostHealth } from './host-health.ts';
 import { createHostRemote } from './host-remote.ts';
@@ -44,6 +46,7 @@ import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.t
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
 import type { Access } from '@polyforge/harness/access';
 import { harnessUpdateBlock, needsAttestation, postedAccess } from './permissions.ts';
+import { claudeBackgroundTranscript } from './claude-background.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from './pi-background.ts';
 import { steerMessage, steerPiSubagent } from './pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './pi-worktree.ts';
@@ -126,10 +129,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     events.revokeInactive();
   } });
   routes.push(devices.handle);
-  // 设置 → 常规 → GitHub (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
+  // 设置 → 主机 → Git 与 GitHub, GitHub 账号 and gh (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
   const github = createGitHub({ state, workspace, stationIssue: config.stationIssue });
   routes.push(github.handle);
-  // 设置 → 主机 → Git 身份 (git-identity.ts): the default identity and per-remote rules in this host's ~/.gitconfig.
+  // 设置 → 主机 → Git 与 GitHub, 提交身份 (git-identity.ts): the default identity and per-remote rules in this host's ~/.gitconfig.
   routes.push(createGitIdentity({ stationIssue: config.stationIssue }).handle);
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token));
   // The page's update of its own host (host-update.ts): the Bundle bootstrap's upgrade, run detached; it closes the
@@ -152,7 +155,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   routes.push(hostEnv.handle);
   // GET/POST /api/host/containers (开发环境 › 容器引擎, host-containers.ts): Kiri installed on demand, run by the Bundle
   // launcher through the image's engine gate. Host login cookie only (no step agent); a POST is admitted as a write.
-  const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue });
+  const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue, fixup: config.ociFixup });
   routes.push(containers.handle);
   // GET/POST /api/host/system-packages (开发环境 › 系统软件包, system-packages.ts): Ubuntu packages with apt-get into this
   // container, by a station that runs as root; their names on the state volume. Host login cookie only (no step agent);
@@ -160,8 +163,14 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const systemPackages = createSystemPackages({ state, bootstrap: config.bootstrap });
   routes.push(systemPackages.handle);
   // GET/POST /api/host/health (健康检查, host-health.ts): the Bundle's pf --json doctor in a child process, with the
-  // station pf's environment, and the download origins asked once. Host login cookie only (no step agent).
-  const health = createHostHealth({ state, pf: config.pf, env: pfEnv() });
+  // station pf's environment and mise's directories, the download origins asked once, the state volume's disk and,
+  // while the container engine runs, one try of its network (container-network.ts); 清理 is the check with one of
+  // doctor's prunes. Host login cookie only (no step agent).
+  const hostPlatform = hostKind({ stateHost: config.stateHost, workspaceHost: config.workspaceHost }).platform;
+  const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), containerNetwork: async signal => {
+    if ((await containers.view()).state !== 'running') return;
+    return probeContainerNetwork({ call: dockerApi(dockerSocket), platform: hostPlatform, signal });
+  } });
   routes.push(health.handle);
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list. Step agents hold no host login: neither answers them.
@@ -821,12 +830,34 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const access = postedAccess(await readJson(req, 4096), ['access']);
       return json(res, 200, await host.configurePermissions(access, verifyPermissionWrite(token, session.harness, access)));
     }
-    // A Pi session's background work (pi-background.ts): a command's log, a sub-agent's own session, a stop, and a
-    // steer for a running sub-agent (pi-steer.ts), and an isolated sub-agent's worktree (pi-worktree.ts).
+    // A session's background work. Pi (pi-background.ts): a command's log, a sub-agent's own session, a stop, and a
+    // steer for a running sub-agent (pi-steer.ts), and an isolated sub-agent's worktree (pi-worktree.ts). Claude: a
+    // sub-agent's own session from its sidecar (claude-background.ts), a command's output tail and its stop through the
+    // live runtime's task requests (host.ts). Every part needs the host login (authorizeRequest), which a step agent
+    // does not hold: a step agent cannot reach these routes.
     const backgroundRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/background\/([^/]{1,128})\/(output|transcript|stop|steer|worktree)$/.exec(path);
     if (backgroundRoute) {
       const [, id, taskId, part] = backgroundRoute;
       const session = store.sessions.get(id);
+      if (session?.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop')) {
+        if (part === 'stop') {
+          if (url.search) throw new HttpError(400, 'Stopping a background task does not accept query parameters.');
+          if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+          authorizeRequest(token);
+          if (!backgroundId(taskId)) throw new HttpError(404, '找不到这个后台任务。');
+          await hostFor(session).stopBackground(taskId);
+          return json(res, 200, { ok: true });
+        }
+        if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+        const tail = url.searchParams.get('tail');
+        if (tail !== null && (!/^\d{1,4}$/.test(tail) || Number(tail) > piTranscriptRows)) throw new HttpError(400, 'Invalid tail.');
+        authorizeRequest(token);
+        // A task id goes to Claude only as one of its own ids are written.
+        if (part === 'output' && !backgroundId(taskId)) throw new HttpError(404, '找不到这个后台任务。');
+        // Claude serves only the tail of a command's output: `before` and `maxBytes` are taken and answered with it.
+        return json(res, 200, part === 'output' ? await hostFor(session).backgroundOutput(taskId)
+          : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined));
+      }
       if (!session || session.harness !== 'pi') throw new HttpError(404, 'Session not found.');
       if (part === 'worktree') {
         if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');

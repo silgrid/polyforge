@@ -1,30 +1,27 @@
 import type { ReactNode } from 'react';
 import { ClaudeLogin } from './ClaudeLogin.tsx';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from './SettingsInterface.tsx';
-import { SettingsDevices } from './SettingsDevices.tsx';
 import { SettingsEnvironment } from './SettingsEnvironment.tsx';
-import { SettingsGitHub } from './SettingsGitHub.tsx';
-import { SettingsGitIdentity } from './SettingsGitIdentity.tsx';
+import { SettingsGitPage } from './SettingsGitHub.tsx';
 import { SettingsHealth } from './SettingsHealth.tsx';
 import { harnessSummary, SettingsModels } from './SettingsModels.tsx';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './SettingsPolyforge.tsx';
-import { SettingsRemote } from './SettingsRemote.tsx';
-import { SettingsSubagentsPage } from './SettingsSubagents.tsx';
+import { SettingsRemoteAccess } from './SettingsRemote.tsx';
 import { SettingsTiers } from './SettingsTiers.tsx';
 import { adminCells } from './SettingsUsers.tsx';
-import { SettingsSavedHosts, SettingsWorkstations } from './SettingsWorkstations.tsx';
+import { SettingsWorkstations } from './SettingsWorkstations.tsx';
 import { workspacesSummary } from './SettingsWorkspaces.tsx';
-import { workstationsBridge } from '../client-workstations.ts';
 import { onPhone } from '../mobile-shell.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
+import type { SettingsScope } from './terms.ts';
 import type { IconName, PageNotice } from './ui.tsx';
 
 /*
  * 设置's navigation (owner Q4, Q7): groups of pages, the one table the desktop dialog and the phone's two-level frame
  * both draw. A phone lists the groups: a group with a title is a titled list (界面, 主机, AIHub), one without a list of
- * pages that stand alone (Harness, 子代理, 能力档; 工作空间). A desktop draws dev.29's layout (owner 12-05, desktopRows):
+ * pages that stand alone (Harness, 能力档; 工作空间). A desktop draws dev.29's layout (owner 12-05, desktopRows):
  * a narrow first column of categories, one line each — 界面 and 主机 (each its pages a second list beside the page),
- * Harness, 子代理, 能力档, AIHub (连接, 项目 and 用户 as the tabs of one page) and 工作空间; the same names a phone's
+ * Harness (its 子代理 a tab, owner 12-06), 能力档, AIHub (连接, 项目 and 用户 as the tabs of one page) and 工作空间; the same names a phone's
  * list and every 「设置 › …」 path use. A page lane adds its page as a row of its group here and nowhere else. On a phone a row says its page's `summary` at its right, and a page that lists objects
  * shows one a level deeper (dev.31 PHONESET): `detail` says which places name an object.
  */
@@ -69,6 +66,11 @@ export type SettingsNavPage = {
   detail?: (target: SettingsTarget) => boolean;
   /** false: never the page 设置 opens on next time (调试: going there writes nothing). */
   remember?: false;
+  /**
+   * Where the page writes (owner 12-06, UI-COPY A22): said once beside its title; a section says its own only where it
+   * differs. None on a page that writes nothing, or whose sections each write to an AIHub of their own (项目, 用户).
+   */
+  scope?: SettingsScope;
 };
 
 /**
@@ -88,31 +90,30 @@ const engine = (props: SettingsViewProps) => [props.issues?.engine ? { id: 'engi
 
 export const settingsNav: readonly SettingsNavGroup[] = [
   { id: 'interface', title: '界面', category: { id: 'interface', label: '界面', icon: 'moon', kind: 'list' }, pages: [
-    { id: 'appearance', label: '外观', icon: 'moon', summary: appearanceSummary, render: ({ props }) => <AppearancePage props={props} /> },
-    { id: 'preferences', label: '使用偏好', icon: 'settings', render: ({ props, navigate }) => <PreferencesPage props={props} navigate={navigate} /> },
-    { id: 'terminal', label: '终端', icon: 'terminal', summary: terminalSummary, render: ({ props }) => <TerminalPage props={props} /> },
+    { id: 'appearance', label: '外观', icon: 'moon', scope: 'host', summary: appearanceSummary, render: ({ props }) => <AppearancePage props={props} /> },
+    { id: 'preferences', label: '使用偏好', icon: 'settings', scope: 'host', render: ({ props, navigate }) => <PreferencesPage props={props} navigate={navigate} /> },
+    { id: 'terminal', label: '终端', icon: 'terminal', scope: 'host', summary: terminalSummary, render: ({ props }) => <TerminalPage props={props} /> },
   ] },
   { id: 'host', title: '主机', category: { id: 'host', label: '主机', icon: 'computer', kind: 'list' }, pages: [
-    { id: 'workstation', label: '此主机', icon: 'computer', read: props => props.polyforgeSettingsRead, summary: props => props.workstation?.name,
+    // 此主机; `target.host` naming another of the Mac app's hosts shows that host's page here (the host menu's 「管理…」,
+    // owner 12-06, polyforge#314: no page 这台 Mac 保存的主机 any more).
+    { id: 'workstation', label: '此主机', icon: 'computer', scope: 'host', read: props => props.polyforgeSettingsRead, summary: props => props.workstation?.name,
       render: ({ props, target, navigate }) => <SettingsWorkstations props={props} target={target} navigate={navigate} /> },
     // 健康检查 (dev.31 HEALTH): the shown host's pf doctor and its components in one list, each with its fix.
     { id: 'health', label: '健康检查', icon: 'check',
       render: ({ props, navigate }) => <SettingsHealth connected={connected(props)} cells={props.cells} navigate={navigate} /> },
-    // The Mac app's saved hosts (owner Q3): a list kept on this Mac, so only where its host bridge is.
-    { id: 'hosts', label: '这台 Mac 保存的主机', icon: 'grid', shown: () => Boolean(workstationsBridge()),
-      render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },
-    { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub connected={connected(props)} /> },
-    { id: 'git-identity', label: 'Git 身份', icon: 'person', render: ({ props }) => <SettingsGitIdentity connected={connected(props)} /> },
-    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote connected={connected(props)}
-      onOpenPairing={() => navigate('devices', { focus: 'pair' })} /> },
-    { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices connected={connected(props)} /> },
-    { id: 'environment', label: '开发环境', icon: 'code', render: ({ props }) => <SettingsEnvironment connected={connected(props)} /> },
+    // Git 与 GitHub (owner 12-06, polyforge#314): sections 'identity' 提交身份, 'account' GitHub 账号, 'gh' gh 命令行.
+    { id: 'github', label: 'Git 与 GitHub', icon: 'link', scope: 'host', render: ({ props }) => <SettingsGitPage connected={connected(props)} /> },
+    // 对外访问 (owner 12-06, polyforge#314): sections 'tailscale' and 'devices' (手机; focus 'pair' its 添加手机).
+    { id: 'remote', label: '对外访问', icon: 'globe', scope: 'host', render: ({ props }) => <SettingsRemoteAccess connected={connected(props)} /> },
+    { id: 'environment', label: '开发环境', icon: 'code', scope: 'host', render: ({ props }) => <SettingsEnvironment connected={connected(props)} /> },
     { id: 'debug', label: '调试', icon: 'bug', shown: () => onPhone(), remember: false, render: ({ props, active }) => props.debugPanel?.(active) },
   ] },
   { id: 'agents', pages: [
     // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).
-    // Its sections open by openSettings('models', { harness, section }): 'install', 'auth', 'models', 'defaults'.
-    { id: 'models', label: 'Harness', icon: 'spark', keep: true, summary: harnessSummary,
+    // Its sections open by openSettings('models', { harness, section }): 'install', 'auth', 'models', 'defaults', and its
+    // 子代理 tab's 'subagents' and 'types' (owner 12-06, polyforge#314: 子代理 is no page of its own).
+    { id: 'models', label: 'Harness', icon: 'spark', scope: 'host', keep: true, summary: harnessSummary,
       // A Harness named (M-DESIGN: Harness › Pi); a section alone opens the list, and the row picked shows it there.
       detail: target => Boolean(target.harness),
       read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
@@ -122,13 +123,11 @@ export const settingsNav: readonly SettingsNavGroup[] = [
         props={props} active={active} harness={target.harness} section={target.section} onOpenTiers={() => navigate('tiers')}
         claudePanel={(onAuthenticated, shown, revision) => <ClaudeLogin active={active && shown} hidden={!shown} revision={revision}
           enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />} /> },
-    { id: 'subagents', label: '子代理', icon: 'agents',
-      render: ({ props, active, navigate }) => <SettingsSubagentsPage props={props} active={active} onOpenTiers={() => navigate('tiers')} /> },
-    { id: 'tiers', label: '能力档', icon: 'flow', read: props => props.polyforgeSettingsRead,
+    { id: 'tiers', label: '能力档', icon: 'flow', scope: 'host', read: props => props.polyforgeSettingsRead,
       render: ({ props, navigate }) => <SettingsTiers props={props} onOpenHarness={() => navigate('models', { section: 'auth' })} /> },
   ] },
   { id: 'aihub', title: 'AIHub', category: { id: 'aihub', label: 'AIHub', icon: 'grid', kind: 'tabs' }, pages: [
-    { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', read: cellsRead, notices: cellsNotices, summary: cellsSummary,
+    { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', scope: 'host', read: cellsRead, notices: cellsNotices, summary: cellsSummary,
       detail: target => Boolean(target.cell),
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="cells" target={target} navigate={navigate} /> },
     { id: 'projects', label: '项目', icon: 'person', mount: 'aihub', notices: engine, detail: target => Boolean(target.project),
@@ -138,7 +137,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="users" target={target} navigate={navigate} /> },
   ] },
   { id: 'workspaces', pages: [
-    { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', notices: engine, summary: workspacesSummary,
+    { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', scope: 'host', notices: engine, summary: workspacesSummary,
       detail: target => Boolean(target.workspace),
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="workspaces" target={target} navigate={navigate} /> },
   ] },
