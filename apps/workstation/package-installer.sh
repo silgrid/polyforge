@@ -10,8 +10,9 @@
 # deps/amd64/): file, size, sha256, rawSize (the tar's bytes), imageId (config digest: the ID in Docker's classic
 # image store), manifestDigest (the ID in the containerd image store), the host image's version (from its file
 # name polyforge-base-VERSION-amd64.tar.zst) and base level (its label ai.silgrid.polyforge.base.level), the Caddy
-# image's source reference. Both come from the zstd-compressed `docker save` files themselves (Docker 25 or later
-# writes the index.json this needs); the host image must be linux/amd64 with the entrypoint
+# image's source reference. Both come from the zstd-compressed image archives themselves, each with the index.json
+# this needs: the host image's written by BuildKit while the release builds it (tools/release images step), the Caddy
+# image's a `docker save` of Docker 25 or later; the host image must be linux/amd64 with the entrypoint
 # /opt/polyforge/bootstrap/enter-station.sh. channel.json is the host image's channel.json (boot/CONTRACT.md I6.2,
 # https origins only: segfetch.sh speaks https), written again as one canonical line.
 # The bytes depend only on the inputs: sorted entries, fixed owner, modes and mtime (SOURCE_DATE_EPOCH, default 0),
@@ -122,7 +123,7 @@ describe() {
   local kind=$1 file=$2 dir=$stage/$1 config raw
   mkdir "$dir"
   zstd -dcq -- "$file" | tar -xf - -C "$dir" manifest.json index.json 2>/dev/null ||
-    die "${file##*/}: not a zstd-compressed docker save with manifest.json and index.json (Docker 25 or later)"
+    die "${file##*/}: not a zstd-compressed image archive with manifest.json and index.json (BuildKit, or docker save of Docker 25 or later)"
   config=$(node -e 'const m = JSON.parse(require("fs").readFileSync(process.argv[1]));
     if (!Array.isArray(m) || m.length !== 1 || !/^blobs\/sha256\/[0-9a-f]{64}$/.test(m[0].Config)) process.exit(1);
     console.log(m[0].Config);' "$dir/manifest.json") || die "${file##*/}: manifest.json must hold exactly one image"

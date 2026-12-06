@@ -2,14 +2,15 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// 设置 → 子代理 (SettingsSubagents.tsx, a page of its own since dev.30: a section per Harness and one for the custom
-// types both share, read once for the page) against a scripted
+// 设置 › Harness › Pi / Claude Code › 子代理 (SettingsSubagents.tsx; a tab of each Harness since owner 12-06,
+// polyforge#314: that harness's settings and the types it can use, read once each time the tab shows) against a scripted
 // /api/settings/subagents in the shapes of the host's subagent-settings.ts (its own test runs them against pf's settings
 // fixture).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const detail = (page: Page) => settings(page).getByRole('region', { name: '子代理设置', exact: true });
-const section = (page: Page, harness: 'Pi' | 'Claude Code' = 'Pi') => detail(page).getByRole('region', { name: harness, exact: true });
+const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
+/** The 子代理 section of the Harness shown (openHarness picks it). */
+const section = (page: Page) => detail(page).getByRole('region', { name: '子代理', exact: true });
 
 type Pi = { enabled: boolean; limit: number; model: string };
 const tiers: Record<string, { model: string; label: string; thinking?: string } | undefined> = {
@@ -42,14 +43,17 @@ function snapshot(pi: Pi, claude: Claude = nativeClaude) {
   } } };
 }
 
-async function openHarness(page: Page) {
+/** Harness › `harness` › 子代理: the Harness row, the harness in its list, then its 子代理 tab. */
+async function openHarness(page: Page, harness: 'Pi' | 'Claude Code' = 'Pi') {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '子代理', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: harness, exact: true }).click();
+  await detail(page).getByRole('tab', { name: '子代理', exact: true }).click();
 }
 
 test.beforeEach(async ({ request }) => {
@@ -75,8 +79,9 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
     await route.fulfill({ json: { ...snapshot(pi), saved } });
   });
   await openHarness(page);
-  // A section per Harness, Pi first, read once for the page; each says where it writes.
-  await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['Pi', 'Claude Code']);
+  // The tab is Pi's own: one section for its settings (no types in this snapshot), read once; it says where it writes.
+  await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理']);
   await expect(section(page)).toContainText('此主机');
   expect(gets).toBe(1);
   const enabled = section(page).getByRole('switch', { name: /启用子代理/ });
@@ -89,7 +94,7 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await expect(section(page)).toContainText('每个会话同时运行的上限，1–32，默认 20；每个约 110 MB。');
   await expect(section(page)).toContainText('子代理用父会话当前的模型和思考档位。');
   await expect(section(page)).toContainText('关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。');
-  for (const help of await detail(page).locator('.pf-settings-help').allTextContents()) expect(help.length).toBeLessThanOrEqual(40);
+  for (const help of await section(page).locator('.pf-settings-help').allTextContents()) expect(help.length).toBeLessThanOrEqual(40);
 
   // 子代理数量: outside 1–32 or not a whole number says why and sends nothing; a valid one is saved.
   for (const value of ['0', '33', '2.5', 'abc']) {
@@ -142,8 +147,8 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
     if (saved.field === 'model') claude.model = saved.value;
     await route.fulfill({ json: { ...snapshot({ enabled: true, limit: 20, model: 'parent' }, claude), saved } });
   });
-  await openHarness(page);
-  const claudeSection = section(page, 'Claude Code');
+  await openHarness(page, 'Claude Code');
+  const claudeSection = section(page);
   const enabled = claudeSection.getByRole('switch', { name: /启用子代理/ });
   const limit = claudeSection.getByRole('textbox', { name: '子代理数量', exact: true });
   const model = claudeSection.getByRole('combobox', { name: '子代理模型', exact: true });
@@ -188,13 +193,15 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
   await claudeSection.screenshot({ path: test.info().outputPath('claude.png') });
 });
 
-test('a host from before dev.26 does not know the route: the page says it has no 子代理 settings', async ({ page }) => {
+test('a host from before dev.26 does not know the route: the tab says it has no 子代理 settings', async ({ page }) => {
   await page.route('**/api/settings/subagents', route => route.fulfill({ status: 404, json: { error: 'Not found.' } }));
   await openHarness(page);
-  await expect(detail(page).getByRole('heading', { name: '子代理', exact: true, level: 2 })).toBeVisible();
-  await expect(detail(page).getByText('此主机版本没有子代理设置，请先升级主机。', { exact: true })).toBeVisible();
-  await expect(section(page)).toHaveCount(0);
-  await expect(section(page, 'Claude Code')).toHaveCount(0);
+  await expect(section(page).getByText('此主机版本没有子代理设置，请先升级主机。', { exact: true })).toBeVisible();
+  await expect(section(page).getByRole('switch')).toHaveCount(0);
+  await detail(page).getByRole('tab', { name: '安装与登录', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+  await detail(page).getByRole('tab', { name: '子代理', exact: true }).click();
+  await expect(section(page).getByText('此主机版本没有子代理设置，请先升级主机。', { exact: true })).toBeVisible();
 });
 
 test('the page says it is reading, and a failed read says why under 「详情」 with 「重试」 beside it', async ({ page }) => {
@@ -206,24 +213,41 @@ test('the page says it is reading, and a failed read says why under 「详情」
     return route.fulfill({ json: snapshot({ enabled: true, limit: 20, model: 'parent' }) });
   });
   await openHarness(page);
-  await expect(detail(page).getByRole('status')).toHaveText('正在读取子代理设置…');
+  await expect(section(page).getByRole('status')).toHaveText('正在读取子代理设置…');
   held.resolve();
-  await expect(detail(page).getByRole('alert')).toContainText('无法读取子代理设置。');
-  await detail(page).getByText('详情', { exact: true }).click();
-  await expect(detail(page).getByRole('alert')).toContainText('主机暂时无法读取子代理设置。');
+  await expect(section(page).getByRole('alert')).toContainText('无法读取子代理设置。');
+  await section(page).getByText('详情', { exact: true }).click();
+  await expect(section(page).getByRole('alert')).toContainText('主机暂时无法读取子代理设置。');
   fail = false;
-  await detail(page).getByRole('button', { name: '重试', exact: true }).click();
+  await section(page).getByRole('button', { name: '重试', exact: true }).click();
   await expect(section(page).getByRole('switch', { name: /启用子代理/ })).toBeChecked();
-  await expect(detail(page).getByRole('alert')).toHaveCount(0);
+  await expect(section(page).getByRole('alert')).toHaveCount(0);
 });
 
 test('an outdated app or image: the host\'s reason shows and the settings are read only', async ({ page }) => {
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: {
     issue: '当前主机版本不支持修改子代理设置，请先升级主机。', ...snapshot({ enabled: true, limit: 20, model: 'parent' }) } }));
   await openHarness(page);
-  // The reason shows once, atop the page.
-  await expect(detail(page).getByRole('note')).toHaveText('当前主机版本不支持修改子代理设置，请先升级主机。');
+  // The reason shows once, atop the tab.
+  await expect(section(page).getByRole('note')).toHaveText('当前主机版本不支持修改子代理设置，请先升级主机。');
   await expect(section(page).getByRole('switch', { name: /启用子代理/ })).toBeDisabled();
   await expect(section(page).getByRole('combobox', { name: '子代理模型', exact: true })).toBeDisabled();
   await section(page).screenshot({ path: test.info().outputPath('pi-readonly.png') });
+});
+
+test('openSettings(\'models\', { harness, section: \'subagents\' }) shows that Harness\'s 子代理 tab; switching Harness keeps the tab and reads nothing again', async ({ page }) => {
+  let gets = 0;
+  await page.route('**/api/settings/subagents', route => {
+    gets++;
+    return route.fulfill({ json: snapshot({ enabled: true, limit: 12, model: 'parent' }, { enabled: false, limit: 4, model: 'parent' }) });
+  });
+  await openHarness(page);
+  await expect(section(page).getByRole('textbox', { name: '子代理数量', exact: true })).toHaveValue('12');
+  await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+  await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(section(page).getByRole('textbox', { name: '子代理数量', exact: true })).toHaveValue('4');
+  await expect(section(page).getByRole('switch', { name: /启用子代理/ })).not.toBeChecked();
+  expect(gets).toBe(1);
+  // No first-level row of its own (owner 12-06).
+  await expect(settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '子代理', exact: true })).toHaveCount(0);
 });

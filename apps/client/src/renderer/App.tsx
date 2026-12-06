@@ -1508,7 +1508,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
       {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
       {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
-        onKeyRejected={row => openSettings('hosts', { host: row.id, focus: 'key' })} />}
+        onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
+        onManage={row => openSettings('workstation', { host: row.id })} />}
       {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(['jobs', 'messages', 'files', 'shell'] as const).map(which =>

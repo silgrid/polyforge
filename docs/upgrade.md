@@ -4152,3 +4152,267 @@ field's name), so scripts that find those by name keep working; scripts
 that look for the removed words on screen (the breadcrumb, the
 「只看我的：…」 banner) need the new ones. Rolling back to dev.31 brings
 the old words back; no stored data changes.
+
+## v0.3.0, the host's `docker save` writes an OCI image layout (polyforge#323, beta.1)
+
+Kiri's `docker save` writes only `manifest.json` and `blobs/sha256/*`: no
+`index.json`, no `oci-layout`, no OCI manifest, so tools that read only OCI
+image layouts (buildx `--build-context …=oci-layout://`, the release's
+archive checks) could not read what a host saved. With the container engine
+on, `~/.local/bin/docker` now points at a wrapper (`docker-pf`, written by
+the station beside Kiri's docker CLI in `station/containers/bin/<version>/`
+together with `oci-fixup.mjs`). `docker save` and `docker image save`, after
+any global options, run Kiri's CLI and then add the three: `-o FILE` is
+completed in place, standard output goes through temporary files under
+`$TMPDIR` (or `/tmp`) and gets the whole archive or nothing. The saved
+members stay byte for byte and `manifest.json` stays, so the image ID is
+unchanged and `docker load` works as before; an archive that already has
+`index.json` passes through. An archive of another layout (another engine
+reached with `-H`, say) is handed back as the CLI wrote it, with one line
+`未补齐 OCI 布局：<reason>` on stderr and the CLI's exit code; a damaged one
+exits non-zero and leaves no `-o` file. Ctrl-C or a kill stops the save at
+once and leaves no temporary file. Every other command, and any save
+command line the wrapper cannot read for sure, is Kiri's CLI unchanged
+(exec).
+
+A host whose engine is already installed gets the wrapper at the next
+station start (only where `~/.local/bin/docker` is the station's link; a
+file of your own there stays). Going back to dev.31 leaves the link on the
+wrapper until the engine is switched on again there, which points it back at
+Kiri's CLI; the wrapper keeps working meanwhile.
+## v0.3.0, a migration package carries only what must move (polyforge#319, beta.1)
+
+The export kit (`export-v02.mjs` 2.0.0) writes packages of format
+`pf-v02-export/2`:
+
+- A repository travels as its remotes, branches and commits plus a
+  bundle of the commits no remote has (and the tags on them), with their
+  prerequisites; only a repository without a remote still travels whole.
+  Whether a commit is on a remote is read from the old host's
+  remote-tracking refs (the export never fetches: fetch first). Stashes
+  do not travel; the probe counts them per repository. Repositories
+  under `capsules/` and `scratch/` carry their unpushed commits only,
+  one bundle per repository however many worktrees it has (a worktree
+  records the branch it had checked out and, as `of`, the repository
+  carrying it).
+- Each scratch entry is chosen whole (`<id>:full`) or as its documents
+  (`<id>:docs`); a bare id takes the suggestion, documents only for a
+  `raw/` batch. Dependencies, build output, caches, archives and images,
+  test temp directories, logs (under `logs/` only reports — md, html,
+  images, pdf — stay), repositories inside scratch and a repository's
+  declared `rebuild_dir` never travel; the package records how much was
+  left out, by reason (`rebuildable`, the same key in the probe, the
+  dry run and the build answer).
+- The package holds an environment snapshot of the old host (read-only
+  `mise`, `dpkg-query`, `docker image`, version lines) and the
+  credentials to log in again by name and purpose.
+- `build --dry-run` answers the expected size before anything is
+  written; `--scratch` refuses an unknown mode with `scratch-mode`.
+
+The importer reads `pf-v02-export/1` and `/2`. For v2 it clones a
+missing `.repo/<name>` from the recorded remote, adds and fetches the
+other recorded remotes, and applies the bundle; a branch that diverged
+because the remote moved on after the export keeps the remote's commit
+and the old host's goes to `refs/heads/v02/<old path>/<branch>`.
+Capsule and scratch repositories' commits land in their `.repo/<name>`
+under `refs/heads/v02/<old path>/*`. A repository that fails is listed
+with its reason, whether a retry helps, and its bundle copied out
+beside the import; running `apply` again after the import retries those
+a retry can fix (a remote out of reach). The snapshot lands as
+`v02-import/<pkg8>/environment-snapshot.json`; `RESUME.md` lists the
+failed repositories (to retry, or to recover by hand from the bundle)
+and the credentials. The dev.31 export kit's digest is
+registered, so its packages keep importing. The host's package list
+accepts both formats.
+
+Rolling back to dev.31: dev.31's importer refuses a v2 package with
+`pkg-format` and its migration page lists it as not a package — export
+again with dev.31's kit. An import beta.1 made can still be undone by
+dev.31: undo reads only the journal, whose records keep their shape.
+
+## v0.3.0, Settings' second round: 子代理 joins Harness, saved hosts move to the host menu, two pages merged (polyforge#314, beta.1)
+
+Settings has fewer pages; nothing it can set is gone.
+
+- 子代理 is no first-level page any more: each Harness has a fourth tab,
+  子代理, after 安装与登录 · 模型 · 默认值. It shows that Harness's own
+  switch, count and model, then 可用类型: the types that Harness can use
+  (the built-in ones on Pi only; a custom type where its file gives that
+  Harness tools; a broken file on both). Custom types are still one set of
+  files shared by both Harnesses. A phone lists the types read-only and
+  says to edit them on a computer.
+- 主机 › Git 身份 and 主机 › GitHub are one page, 主机 › Git 与 GitHub:
+  提交身份 first, then GitHub 账号 and gh 命令行. `pf doctor`'s
+  `git identity` line, the header comment of the per-remote identity
+  files the host writes and the health check's 去设置 point there. A phone shows the default identity only; the
+  per-remote rules and the hand-written entries are viewed and changed on
+  a computer.
+- 主机 › 手机 is a section of 主机 › 对外访问, after Tailscale. A phone
+  lists and removes the paired phones there; adding one is done on a
+  computer. The pairing page, the phone sign-in page and the host's
+  device messages say 设置 › 主机 › 对外访问 › 手机.
+- The Mac app's 这台 Mac 保存的主机 page is gone. Each row of the top
+  bar's host menu ends in a ⋯ button (管理…) that opens that host's page
+  where 此主机 is, with 返回此主机 at its top; the menu marks a host whose
+  address no longer matches as 地址不符. A refused key opens the same
+  page with the caret in the key box, and a failed HTTPS check names the
+  row's 管理… instead of the old page.
+- An opening of an old page — a link, a remembered last page — lands on
+  the first page of Settings; the old page names are not kept as aliases.
+
+Nothing to do on a host. Rolling back to dev.31 brings its pages back; the
+last Settings page remembered by beta.1 is one dev.31 knows, or dev.31
+opens its first page. A per-remote identity file written by beta.1 names
+the new page in its header comment, which nothing reads; dev.31 writes its
+own header the next time it saves that rule.
+
+## v0.3.0, a readable health check (polyforge#310, beta.1)
+
+设置 › 主机 › 健康检查 groups its rows in five classes (版本与组件, 开发工具,
+AIHub 与工作空间, 磁盘与清理, 网络); a class with something to do opens,
+its passing and unchecked rows fold to one line each. Each row says one
+sentence with its fix; doctor's own words are under 「原文」.
+
+- `pf doctor --json` gives the `host prerequisites` and
+  `daemon command path` rows an optional `items` list, one entry per
+  tool (`subject`, `name`, `status`, `detail`, `hint`). The text report
+  is unchanged. The page lists those tools one by one, each with its own
+  fix: a mise toolchain opens its row on 开发环境 (to install it, or to
+  set a default when mise has it without one), a command in the
+  repository's hint is offered to copy, a command Ubuntu's packages bring
+  points to 系统软件包, and any other shows the repository's hint.
+- The check runs `pf` with the host's mise directories, so a Go or Rust
+  toolchain set as the default on 开发环境 is found; dev.31 reported it
+  as missing ("No version is set for shim").
+- 清理 on the 临时目录, 胶囊保留 and 可重建产物 rows runs doctor's own
+  `--prune-scratch`, `--prune-capsules` or `--prune-rebuildables` after a
+  confirmation, as a new check; the pruned paths are in that row's 原文.
+  doctor prunes every connection's at once, so the confirmation says so
+  and lists each connection's row of that check.
+- New rows: 状态卷磁盘 (the state volume's disk: above 70% used a
+  reminder, from 95% needs care), 容器网络 (while the container engine
+  runs, one try of a bridge network with a published port on 127.0.0.1,
+  removed afterwards; a kernel without NAT support gets the command to
+  load it), and 清单外的包 (packages installed with apt in a terminal
+  that the 系统软件包 list lacks, read from the container's apt history;
+  「加入清单」 adds them to the list without running apt, root hosts only).
+- 开发环境's install logs (toolchains and system packages) fold to one
+  line once a job succeeds; × hides a finished job's log until the next
+  job, in every window opened or reloaded afterwards. The dismissal is kept
+  in the host's client state under `installLogDismissed`.
+- A phone lists only the rows that need care or are reminders, each with
+  the page to go to.
+
+Nothing to do on a host. Rolling back to dev.31: its page ignores the
+`items` and the new run fields, the packages 「加入清单」 added stay on
+the list as if typed, and the `installLogDismissed` key is kept unread.
+## v0.3.0, 数据迁移 puts the export tool in from where the data comes from, with no export step of its own (polyforge#319, beta.1)
+
+The 数据迁移 page lost its step ① 在旧环境导出 (download the export tool,
+follow the old environment's steps, 「我已导出，下一步」). Under 迁到 come
+three steps: ① 数据从哪里来, ② 传输, ③ 导入. The export tool goes in from
+①, after the login, worded for what is chosen there:
+
+- An old container: 「把导出工具装进这个容器」, as before; the next thing
+  to do is a new session in the workspace to export.
+- 机器本身的目录 (a bare-metal pf): 「把导出工具装进这台机器」 puts it into
+  the SSH login user's `~/.pi/agent/skills/export-v02` and
+  `~/.claude/skills/export-v02`; `POST /api/migrations/<id>/kit` now takes
+  `{}` (no container) for that. On the Mac, 「这台 Mac 本身的目录」 has
+  「把导出工具装进这台 Mac」, by the Mac app into the user's own. The next
+  thing to do: a session in the workspace's directory, the daemon running.
+- Another v0.3 host's container (compose service `station`, now listed
+  with `host: true` and not as a candidate): nothing to install, its own
+  「⋯ → 导出」.
+
+Each says the package is kept 3 days. A failed install says why (the
+container is stopped; its default user, or the login user, cannot write
+its own home; the host or the Mac app is of a version without that
+route) and offers 「下载导出工具，手动装」: the kit with its sha256, whose
+`使用说明.txt` (`migrate-v02/export-guide.json`) now is the manual way only
+and has no 「已装，可跳过」 marks.
+
+The package search goes ten levels down from the container's
+`/workspace`, `/root` and `/home` (the machine itself: the login's home
+and the same three; the Mac app's search of a local container: the same
+three) and skips `node_modules`, `.git` and `.cache`; before it went six
+levels in a container (`/workspace` and `/root` only) and eight in the
+machine's home only, so a bare-metal pf's package seven levels down in a
+container, or outside the login's home on the machine, was not found.
+
+A workspace whose directory is gone is marked `missing: true` in
+`GET /api/migrations`, without `free`; the page says so at 迁到 with the
+fix (`mkdir -p` the path again, or remove the workspace and add it back)
+and connects nothing. `POST /api/migrations` and `…/start` into it answer
+409 `workspace-dir-missing` with that sentence instead of a 500.
+
+Nothing to do on a host. Rolling back to dev.31 brings the old page and
+search back; a dev.31 host answers the page's install into the machine
+itself with 400 (the page says its version cannot, and offers the manual
+download).
+
+## v0.3.0, a Claude session's background sub-agents and commands are listed and opened like Pi's, and a finished task leaves the list (polyforge#320, beta.1)
+
+A Claude background sub-agent (the `Agent` tool in the background) was
+missing from the list above the composer, its card read 结果未知 once its
+turn ended, and a background command opened nothing but its card. A task
+Claude had finished could also stay listed as running.
+
+- A Claude background sub-agent is listed while it runs, also after its
+  turn, sub-agents first; its card says 运行中 and, when it ends, how it
+  ended. Its 「查看详情」 (on the card, or a click in the list) opens its
+  own session, read from the record Claude keeps beside the session's
+  transcript. When the main agent wakes a finished one with
+  `SendMessage`, the same card and the same list entry, with its first
+  description, run again; there is no 「SendMessage」 card. This holds
+  also after the session's runtime was replaced (a permission change, a
+  rewind or fork, an exit, a service restart): the card is found again by
+  the agent's id. A card saved before this release has no such id; an
+  agent of such a card, woken now, shows in the list and its detail only.
+  A `SendMessage` to an agent still running, or to none, is no
+  「SendMessage 运行中」 card or item above the composer either.
+- A Claude background `Bash` or `Monitor` opens its output (the last
+  8 KiB Claude keeps) and 「停止」, as a Pi background task does.
+- A task that leaves Claude's list of live background tasks ends there as
+  stopped, also when Claude sends no end of its own for it.
+- The detail of background work, Pi's and Claude's, opens as a panel over
+  the foot of the transcript, right above the composer and as wide as
+  the message column, instead of a drawer at the session's right side.
+  Dragging its top edge sets its height, which the browser keeps.
+
+`GET /api/sessions/<id>/background/<id>/transcript`, `…/output` and
+`POST …/stop`, Pi-only until now, also serve a Claude session; they take
+the host login cookie, which a step agent does not hold. Nothing else in
+the API changes. A sub-agent's saved card gains the `agentId` field.
+
+Nothing to do on a host. Nothing is stored in a new place: the panel's
+height is a browser setting. Rolling back to dev.31 needs nothing: dev.31
+answers 404 for a Claude session on those routes, lists no Claude
+sub-agent and ignores a card's `agentId`; the card of a background
+sub-agent still running reads 结果未知 again after its turn there, and one
+saved with its end keeps it.
+## v0.3.0, the same-machine direct write finds the target host's container when the machine is itself a container or runs Kiri (polyforge#299, beta.1)
+
+数据迁移 (data migration) copies a v0.2 package straight into the target
+host's workspace when the source and the target host run on one machine
+and the host's workspace is a plain bind mount there (the same-machine
+direct write). To decide, the host reads its own container id. It used to
+take the first `/containers/<id>/` anywhere in its mount table, which could
+name the wrong container:
+
+- a machine that is itself a container, with the host nested in it: the
+  machine's own container (its overlay's upperdir) came first;
+- a machine that runs containers of its own (for example a polyforge host
+  container whose Kiri runs builds): one of those containers.
+
+The host then fell back to the network transfer with 「机器上的 Docker 里找不到
+目标主机的容器」 or similar, or listed itself among the source containers. Now
+the id comes only from where the engine mounts the host's /etc/hostname,
+/etc/hosts and /etc/resolv.conf: Docker's `containers/<id>/` or Kiri's
+`kiri/<id>/`. A host run by Kiri counts as in a container like one run by
+Docker, and the machine's `docker` (Kiri) is asked about it the same way.
+In all three cases the direct write is used when its other conditions
+hold; otherwise the fallback reason is the real one.
+
+Nothing to do on a host. Rolling back to dev.31 brings the old reading
+back; a migration job keeps no state of this decision.

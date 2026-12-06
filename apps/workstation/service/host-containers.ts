@@ -146,6 +146,11 @@ export function createHostContainers({ state, bootstrap = bundleBootstrap, stati
   const shown = (path: string) => home.length > 1 && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 
   reapInstallLeftovers(state);
+  // An installed engine's links get this Bundle's docker wrapper and fixup (linkCli): only links already ours.
+  // enable waits for it: the two never write the same files at once.
+  const linked = stationIssue ? undefined : installedEngine(state);
+  const refreshed = linked ? linkCli(state, home, linked, { create: false }).then(() => undefined,
+    error => console.warn(`[containers] 没能更新 docker 命令的包装：${cleanOutput(messageOf(error), home)}`)) : Promise.resolve();
 
   /** One request to the launcher: its status, or a StepFailure with its fixed code. */
   async function ask(action: 'status' | 'start' | 'stop' | 'restart', timeoutMs: number): Promise<LauncherStatus> {
@@ -230,6 +235,7 @@ export function createHostContainers({ state, bootstrap = bundleBootstrap, stati
       writeCurrent(state, version);
       replaced = true;
     }
+    await refreshed;
     await linkCli(state, home, version);
     current.step = 'start';
     const launcher = await ask('status', timeouts.launcherStatusMs);
