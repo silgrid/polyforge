@@ -136,7 +136,7 @@ type Options = {
 };
 type Held = 'create' | 'publishPreview' | 'publish' | 'discard' | 'install';
 
-const absentText = '这个 AIHub 不支持公共工作流（版本过旧）。';
+const absentText = '这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。';
 const teamV1 = { 'workflow.yaml': 'name: team-review\nsteps:\n  - id: review\n', 'README.md': '# team-review\n\n团队评审。\n', 'steps/review.md': '# review\n' };
 const teamV2 = { ...teamV1, 'workflow.yaml': 'name: team-review\nsteps:\n  - id: review\n  - id: check\n', 'steps/check.md': '# check\n' };
 
@@ -1278,14 +1278,14 @@ test('安装到项目 reviews the version on this host; an upgrade shows vN → 
   expect(installs.get('team-review')).toBe(2);
 });
 
-test('an AIHub too old for public workflows: the page says so and publishing and installing are greyed out', async ({ page }, info) => {
+test('an AIHub without public workflows (its database awaits the upgrade): the page says which and publishing and installing are greyed out', async ({ page }, info) => {
   await fakeHost(page, { oldHub: true, existingDraft: true });
   await page.goto(url);
-  await expect(group(page, '公共目录 AIHub public')).toContainText('这个 AIHub 不支持公共工作流（版本过旧）。');
+  await expect(group(page, '公共目录 AIHub public')).toContainText(absentText);
   await expect(names(page, '本项目已安装')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('wfreg-old-hub-1440.png') });
   await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
-  await expect(editor(page).getByRole('note')).toHaveText('这个 AIHub 不支持公共工作流（版本过旧）。');
+  await expect(editor(page).getByRole('note')).toHaveText(absentText);
   await expect(editor(page).getByRole('button', { name: '发布到 AIHub…' })).toBeDisabled();
 });
 
