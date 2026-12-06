@@ -671,6 +671,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       if (method === 'POST') {
         const body = await readJson(req, maxHarnessEnvRequestBytes);
         verify();
+        // A paired phone (its app or its browser) never gets a value: its page only says to edit them on a computer.
+        if (body.action === 'reveal' && devices.sessionDevice(token)) throw new HttpError(403, '环境变量的值请在电脑上查看。');
         return json(res, 200, harnessEnv.write(body, verify));
       }
       throw new HttpError(405, 'Method not allowed.');

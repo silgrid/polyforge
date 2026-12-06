@@ -669,6 +669,12 @@ describe('v0.3 host (station sessions, built-in AIHub)', () => {
     assert.deepEqual(probe.json.scratch.map(x => x.id), ['raw/20261201T000000Z-batch-a1', 'tasks/t9']);
   });
 
+  it('names the host\'s Pi variables among the credentials to set again (polyforge#326), never their values', () => {
+    assert.ok(probe.json.credentials.some(c => c.name === 'pi-env' && c.purpose === 'Pi 的环境变量（可能含 key）' && c.source === 'found'),
+      JSON.stringify(probe.json.credentials));
+    assertNoSecrets(probe.stdout + probe.stderr, 'the v0.3 probe');
+  });
+
   it('packs this workspace\'s plain sessions from the station store, with their station metadata', () => {
     assert.deepEqual(schemaErrors(SCHEMA, manifest), []);
     assert.equal(manifest.source.environment, 'v0.3-host');

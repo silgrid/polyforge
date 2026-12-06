@@ -124,6 +124,24 @@ test('Claude: a broken or foreign settings.json is never overwritten; a missing 
   assert.deepEqual((await readdir(fx.claudeDir)).sort(), ['settings.json']);
 });
 
+test('Claude: a sign-in the owner wrote by hand (no gateway marker) is listed as sign-in, never revealed, set or deleted here', { timeout: 30_000 }, async t => {
+  const fx = await isolated(t);
+  const service = createHarnessEnv({ state: fx.state });
+  await mkdir(fx.claudeDir, { recursive: true });
+  const original = json({ env: { ANTHROPIC_API_KEY: secretValue, ANTHROPIC_BASE_URL: 'https://own.example.invalid', PATH: '/tmp/own', OWN_FLAG: ownValue } });
+  await writeFile(fx.settings, original);
+  const listed = service.read().claude;
+  blind(listed);
+  // 授权状态 leaves such a file to the owner too, so the page offers no button for it: it names where it is managed.
+  assert.deepEqual(listed.rows, [{ name: 'ANTHROPIC_API_KEY', managed: 'signin' }, { name: 'ANTHROPIC_BASE_URL', managed: 'signin' },
+    { name: 'PATH', managed: 'reserved' }, { name: 'OWN_FLAG' }]);
+  for (const action of ['reveal', 'delete']) {
+    assert.throws(() => service.write({ action, harness: 'claude', name: 'ANTHROPIC_API_KEY', ...(action === 'delete' && { version: listed.version }) }),
+      status(400), action);
+  }
+  assert.equal(await readFile(fx.settings, 'utf8'), original);
+});
+
 test('names polyforge or the sign-in sets, bad names and bad values are refused', { timeout: 30_000 }, async t => {
   const fx = await isolated(t);
   const service = createHarnessEnv({ state: fx.state });

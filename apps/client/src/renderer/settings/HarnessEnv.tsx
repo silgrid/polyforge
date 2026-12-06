@@ -17,11 +17,14 @@ import './settings-harness-env.css';
  *
  * GET → { claude: side, pi: side }, side { version, rows: [{ name, managed? }], error? } — names only. POST one entry:
  * { action: 'set' | 'delete', harness, name, value?, version } → the read after it; { action: 'reveal', harness, name } →
- * { value }, the only answer carrying a value. A value shows masked; 「显示」 reads it once. A row the gateway (授权状态)
- * or polyforge owns is read only. A phone only says where to edit them (owner 12-06).
+ * { value }, the only answer carrying a value. A value shows masked; 「显示」 reads it once, and leaving the tab masks it
+ * again. A row the gateway (授权状态) owns, or a Claude sign-in the owner wrote by hand (授权状态 leaves that file to the
+ * owner), has no button; a name polyforge sets that a hand edit put there may only be deleted. A phone only says where
+ * to edit them (owner 12-06).
  */
 
-type Managed = 'gateway' | 'reserved';
+type Managed = 'gateway' | 'signin' | 'reserved';
+const managedKinds: readonly unknown[] = ['gateway', 'signin', 'reserved'];
 type EnvRow = { name: string; managed?: Managed };
 type EnvSide = { version: string; rows: EnvRow[]; error?: string };
 export type HarnessEnvSnapshot = Record<Harness, EnvSide>;
@@ -36,7 +39,7 @@ function readSide(value: unknown): EnvSide | undefined {
   const side = object(value);
   if (!side || typeof side.version !== 'string' || !Array.isArray(side.rows)) return;
   const rows = side.rows.map(object);
-  if (!rows.every(row => typeof row?.name === 'string' && (row.managed === undefined || row.managed === 'gateway' || row.managed === 'reserved'))) return;
+  if (!rows.every(row => typeof row?.name === 'string' && (row.managed === undefined || managedKinds.includes(row.managed)))) return;
   return { version: side.version, rows: rows.map(row => ({ name: row!.name as string, ...(row!.managed ? { managed: row!.managed as Managed } : {}) })),
     ...(typeof side.error === 'string' ? { error: side.error } : {}) };
 }
@@ -54,7 +57,8 @@ const nameProblem = (value: string) => !value.trim() ? '请输入变量名。'
 const valueProblem = (value: string) => value.includes('\0') || new TextEncoder().encode(value).length > maxValueBytes
   ? '变量值不能包含空字符，最长 8 KiB。' : undefined;
 
-const managedLabel: Record<Managed, string> = { gateway: '由「授权状态」的网关管理', reserved: '由 polyforge 设置，不能在这里修改' };
+const managedLabel: Record<Managed, string> = { gateway: '由「授权状态」的网关管理',
+  signin: '认证变量：在「授权状态」或直接在 settings.json 里管理', reserved: '由 polyforge 设置，不能在这里修改' };
 
 /**
  * A Harness's 环境变量 tab: one read each time it shows (a desktop's; a phone reads nothing), then the list with its
@@ -81,8 +85,8 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
     });
     return () => controller.abort();
   }, [active, phone, revision]);
-  // Another Harness's list shows: what this one revealed hides again.
-  useEffect(() => { setShown({}); setRevealError(''); }, [harness]);
+  // Another Harness's list shows, or the tab is left: what was revealed hides again and leaves the page.
+  useEffect(() => { setShown({}); setRevealError(''); }, [harness, active]);
   const label = harnessLabel(harness);
   if (phone) return <Section id="env" title="环境变量" scope="host"><Help>环境变量请在电脑上编辑。</Help></Section>;
 
@@ -167,7 +171,7 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
             <GroupField name="name" label="变量名" layout="row" mono maxLength={128} validate={nameProblem} placeholder="例如 HTTPS_PROXY" />
             <GroupSecret name="value" configured={false} label="值" layout="row" trim={false} validate={valueProblem} placeholder="值" />
           </InlineAdd>)}
-        <LearnMore>值默认遮住；输入新值后回车即替换。polyforge 自己设置的变量（PATH、HOME、PF_* 等）不能在这里设置；Claude Code 的认证变量在「授权状态」里配置。</LearnMore>
+        <LearnMore>值默认遮住；输入新值后回车即替换。polyforge 自己设置的变量（PATH、HOME、PF_* 等）不能在这里设置；Claude Code 的认证变量在「授权状态」或直接在 settings.json 里管理。</LearnMore>
       </>}
     {removing && <ConfirmDialog title={`删除 ${removing}？`} danger busy={busy} confirmLabel="删除"
       message={<>删除后，新开的 {label} 会话和步骤不再带这个变量。{removeError && <span className="pf-settings-error" role="alert">{removeError}</span>}</>}

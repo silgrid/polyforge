@@ -23,8 +23,12 @@ import type { NativeFile } from './model-connections.ts';
 // themselves reach every session and step of the harness, as the page says.
 
 export type EnvHarness = 'pi' | 'claude';
-/** `gateway`: 授权状态's gateway pair; `reserved`: a name polyforge or the sign-in sets, read-only here. */
-export type HarnessEnvRow = { name: string; managed?: 'gateway' | 'reserved' };
+/**
+ * `gateway`: 授权状态's gateway pair; `signin`: a Claude sign-in variable the owner wrote by hand (授权状态 leaves that
+ * file to the owner too), never revealed, set or deleted here; `reserved`: a name polyforge sets, which a hand edit may
+ * have put there — it may be deleted, never set.
+ */
+export type HarnessEnvRow = { name: string; managed?: 'gateway' | 'signin' | 'reserved' };
 export type HarnessEnvSide = { version: string; rows: HarnessEnvRow[]; error?: string };
 export type HarnessEnvRead = { claude: HarnessEnvSide; pi: HarnessEnvSide };
 
@@ -50,7 +54,7 @@ const isHarness = (value: unknown): value is EnvHarness => value === 'pi' || val
 
 /** Why `name` cannot be set for `harness` here; undefined when it can. */
 export function refusedName(harness: EnvHarness, name: string): string | undefined {
-  if (harness === 'claude' && claudeSignIn.has(name)) return `${name} 是认证变量，请在「授权状态」里配置。`;
+  if (harness === 'claude' && claudeSignIn.has(name)) return `${name} 是认证变量，请在「授权状态」或直接在 ~/.claude/settings.json 里管理。`;
   if (hostNames.has(name) || hostPrefixes.some(prefix => name.startsWith(prefix)) ||
       (harness === 'claude' ? claudeSwitches.has(name) : piNames.has(name))) {
     return `${name} 由 polyforge 设置，不能在这里修改。`;
@@ -80,6 +84,7 @@ function rowsOf(harness: EnvHarness, side: Side): HarnessEnvRow[] {
   const gateway = harness === 'claude' && record(side.file.value[markerKey]) !== undefined;
   return Object.keys(side.vars).map(name => {
     if (gateway && (name === 'ANTHROPIC_BASE_URL' || name === 'ANTHROPIC_AUTH_TOKEN')) return { name, managed: 'gateway' as const };
+    if (harness === 'claude' && claudeSignIn.has(name)) return { name, managed: 'signin' as const };
     return refusedName(harness, name) ? { name, managed: 'reserved' as const } : { name };
   });
 }
@@ -124,13 +129,14 @@ export function createHarnessEnv({ state }: { state: string }) {
     const current = load(harness, state);
     const managed = rowsOf(harness, current).find(row => row.name === name)?.managed;
     if (action === 'reveal') {
-      if (managed === 'gateway' || (harness === 'claude' && claudeSignIn.has(name))) throw invalid('此变量由「授权状态」管理，不在这里显示。');
+      if (managed === 'gateway' || managed === 'signin' || (harness === 'claude' && claudeSignIn.has(name))) throw invalid('此变量由「授权状态」管理，不在这里显示。');
       if (!Object.hasOwn(current.vars, name)) throw new HttpError(404, '没有这个环境变量。');
       return { value: current.vars[name]! };
     }
     const refusal = refusedName(harness, name);
-    // A reserved name a hand edit put there may still be taken out; it is never set.
-    if (refusal && (action === 'set' || managed === 'gateway' || claudeSignIn.has(name))) throw invalid(refusal);
+    // A reserved name a hand edit put there may still be taken out; it is never set. A sign-in stays the owner's to
+    // edit in the file (the page offers no button for it).
+    if (refusal && (action === 'set' || managed === 'gateway' || managed === 'signin' || claudeSignIn.has(name))) throw invalid(refusal);
     if (action === 'set' && (typeof value !== 'string' || value.includes('\0') || Buffer.byteLength(value) > maxValueBytes)) {
       throw invalid('变量值不能包含空字符，最长 8 KiB。');
     }

@@ -260,3 +260,26 @@ test('the host serves the page\'s service worker at /app/sw.js: script type, no-
   assert.equal(manifest.status, 200);
   assert.equal(manifest.headers['cache-control'], 'public, max-age=31536000, immutable');
 });
+
+test('a paired phone never gets a 环境变量 value: its page only says to edit them on a computer (polyforge#326)', async t => {
+  const root = await stateDir(t);
+  // The list also reads Claude's ~/.claude/settings.json: a HOME of the test's own.
+  const home = process.env.HOME;
+  process.env.HOME = join(root, 'home');
+  t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
+  const origin = 'http://127.0.0.1:30280';
+  const { send } = await station(t, root);
+  const host = await hostLogin(send, origin);
+  const claimed = await browserClaim(send, await ticket(send, host, origin), origin);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+  const phone = cookieOf(claimed);
+  const value = 'synthetic-phone-hidden-326';
+  const saved = await send('POST', '/api/settings/harness-env', page(origin, host),
+    { action: 'set', harness: 'pi', name: 'OWN_KEY', value, version: 'missing' });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const reveal = { action: 'reveal', harness: 'pi', name: 'OWN_KEY' };
+  const refused = await send('POST', '/api/settings/harness-env', page(origin, phone), reveal);
+  assert.equal(refused.status, 403);
+  assert.doesNotMatch(refused.text, /synthetic-phone-hidden/);
+  assert.deepEqual((await send('POST', '/api/settings/harness-env', page(origin, host), reveal)).body, { value });
+});

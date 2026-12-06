@@ -10,7 +10,7 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exac
 const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
 const section = (page: Page) => detail(page).getByRole('region', { name: '环境变量', exact: true });
 
-type Row = { name: string; managed?: 'gateway' | 'reserved' };
+type Row = { name: string; managed?: 'gateway' | 'signin' | 'reserved' };
 type Side = { version: string; rows: Row[]; error?: string };
 
 /** A scripted host: its two lists, the values it keeps, and every request the page sent. */
@@ -19,12 +19,13 @@ function host() {
     claude: { ANTHROPIC_BASE_URL: 'https://gw.example.test', ANTHROPIC_AUTH_TOKEN: 'synthetic-token', OWN_FLAG: 'synthetic-own-value' },
     pi: {},
   };
-  const state = { version: 1, gets: 0, refuse: undefined as string | undefined, broken: undefined as string | undefined };
+  const state = { version: 1, gets: 0, refuse: undefined as string | undefined, broken: undefined as string | undefined,
+    managed: {} as Record<string, Row['managed']> };
   const posts: Record<string, unknown>[] = [];
   const side = (harness: string): Side => ({
     version: `v${state.version}`,
-    rows: harness === 'claude' && state.broken ? [] : Object.keys(values[harness]!).map(name =>
-      harness === 'claude' && name.startsWith('ANTHROPIC_') ? { name, managed: 'gateway' as const } : { name }),
+    rows: harness === 'claude' && state.broken ? [] : Object.keys(values[harness]!).map(name => state.managed[name] ? { name, managed: state.managed[name] }
+      : harness === 'claude' && name.startsWith('ANTHROPIC_') ? { name, managed: 'gateway' as const } : { name }),
     ...(harness === 'claude' && state.broken ? { error: state.broken } : {}),
   });
   const snapshot = () => ({ claude: side('claude'), pi: side('pi') });
@@ -147,4 +148,30 @@ test('Pi\'s 环境变量 live on the host and reach the Pi it starts, not a pi r
   await expect(env.locator('[data-env="HTTPS_PROXY"]')).toBeVisible();
   expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'pi', name: 'HTTPS_PROXY', value: 'http://proxy.example.test:3128', version: 'v1' });
   expect(fixture.values.claude!.HTTPS_PROXY).toBeUndefined();
+});
+
+test('a sign-in written by hand offers no button; a reserved name may be deleted; a revealed value goes when the tab is left', async ({ page }) => {
+  const fixture = host();
+  // No gateway marker: the owner's own API key, which 授权状态 also leaves to the owner (harness-env.ts rowsOf).
+  fixture.values.claude = { ANTHROPIC_API_KEY: 'synthetic-api-key', PATH: '/tmp/own', OWN_FLAG: 'synthetic-own-value' };
+  fixture.state.managed = { ANTHROPIC_API_KEY: 'signin', PATH: 'reserved' };
+  await fixture.install(page);
+  await openEnv(page, 'Claude Code');
+  const env = section(page);
+  const key = env.locator('[data-env="ANTHROPIC_API_KEY"]');
+  await expect(key).toContainText('认证变量：在「授权状态」或直接在 settings.json 里管理');
+  await expect(key.getByRole('button')).toHaveCount(0);
+  const reserved = env.locator('[data-env="PATH"]');
+  await expect(reserved).toContainText('由 polyforge 设置，不能在这里修改');
+  await expect(reserved.getByRole('button', { name: '删除 PATH', exact: true })).toBeVisible();
+  // A value shown, then another tab and back: masked again, and not left in the page.
+  const own = env.locator('[data-env="OWN_FLAG"]');
+  await own.getByRole('button', { name: '显示 OWN_FLAG', exact: true }).click();
+  await expect(own.getByText('synthetic-own-value', { exact: true })).toBeVisible();
+  await detail(page).getByRole('tab', { name: '模型', exact: true }).click();
+  await expect(page.getByText('synthetic-own-value')).toHaveCount(0);
+  await detail(page).getByRole('tab', { name: '环境变量', exact: true }).click();
+  await expect(own.getByRole('button', { name: '显示 OWN_FLAG', exact: true })).toBeVisible();
+  await expect(page.getByText('synthetic-own-value')).toHaveCount(0);
+  expect(fixture.posts.filter(post => post.name === 'ANTHROPIC_API_KEY')).toEqual([]);
 });
