@@ -112,6 +112,14 @@ test('this repository\'s own declaration reads, its builds name files it keeps, 
   for (const image of read.declaration.images) {
     if ('build' in image) await access(join(root, image.build.file));
   }
+  // Every download is checked against a pinned sha256 before it is used, and a pinned x86_64 binary says so elsewhere
+  // (Gradle's zip is the same on every machine).
+  const downloads = read.declaration.setup.filter(step => /\bcurl\b/.test(step.run));
+  assert.ok(downloads.length >= 4, JSON.stringify(downloads.map(step => step.id)));
+  for (const step of downloads) {
+    assert.match(step.run, /echo '[0-9a-f]{64}  '"[^"]+" \| sha256sum -c --quiet && /, step.id);
+    if (step.id !== 'android-gradle') assert.match(step.run, /^if \[ "\$\(uname -m\)" != x86_64 \]; then .* exit 1; fi; /, step.id);
+  }
   // Credentials by name and purpose only; no address, absolute host path or user name of the machine it was written on.
   const text = await readFile(join(root, environmentFile), 'utf8');
   assert.doesNotMatch(text, /\b\d{1,3}(?:\.\d{1,3}){3}\b|"\/(?:data|root|home|workspace|var\/lib)\//);

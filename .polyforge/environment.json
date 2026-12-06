@@ -55,13 +55,13 @@
       "id": "docker-compose",
       "label": "Docker Compose 插件 v5.6.1",
       "check": "docker compose version 2>/dev/null | grep -q 'v5.6.1'",
-      "run": "mkdir -p \"$HOME/.docker/cli-plugins\" && curl -fL https://github.com/docker/compose/releases/download/v5.6.1/docker-compose-linux-x86_64 -o \"$HOME/.docker/cli-plugins/docker-compose.part\" && chmod +x \"$HOME/.docker/cli-plugins/docker-compose.part\" && mv \"$HOME/.docker/cli-plugins/docker-compose.part\" \"$HOME/.docker/cli-plugins/docker-compose\""
+      "run": "if [ \"$(uname -m)\" != x86_64 ]; then echo 'docker-compose：声明里钉的是 x86_64 的版本，这台主机是 '\"$(uname -m)\"'，请按它的架构自己安装。' >&2; exit 1; fi; d=\"$HOME/.docker/cli-plugins\" && mkdir -p \"$d\" && curl -fL https://github.com/docker/compose/releases/download/v5.6.1/docker-compose-linux-x86_64 -o \"$d/docker-compose.part\" && echo '47737f4236e6d3ccea7291995203f8f018058783b4c3a9469119811a0b5db8c0  '\"$d/docker-compose.part\" | sha256sum -c --quiet && chmod +x \"$d/docker-compose.part\" && mv \"$d/docker-compose.part\" \"$d/docker-compose\""
     },
     {
       "id": "docker-buildx",
       "label": "Docker buildx 插件 v0.39.1",
       "check": "docker buildx version 2>/dev/null | grep -q 'v0.39.1'",
-      "run": "mkdir -p \"$HOME/.docker/cli-plugins\" && curl -fL https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-amd64 -o \"$HOME/.docker/cli-plugins/docker-buildx.part\" && chmod +x \"$HOME/.docker/cli-plugins/docker-buildx.part\" && mv \"$HOME/.docker/cli-plugins/docker-buildx.part\" \"$HOME/.docker/cli-plugins/docker-buildx\""
+      "run": "if [ \"$(uname -m)\" != x86_64 ]; then echo 'docker-buildx：声明里钉的是 x86_64 的版本，这台主机是 '\"$(uname -m)\"'，请按它的架构自己安装。' >&2; exit 1; fi; d=\"$HOME/.docker/cli-plugins\" && mkdir -p \"$d\" && curl -fL https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-amd64 -o \"$d/docker-buildx.part\" && echo '903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4  '\"$d/docker-buildx.part\" | sha256sum -c --quiet && chmod +x \"$d/docker-buildx.part\" && mv \"$d/docker-buildx.part\" \"$d/docker-buildx\""
     },
     {
       "id": "buildx-builder",
@@ -91,7 +91,7 @@
       "id": "headscale",
       "label": "Headscale 0.29.8 二进制（安卓 e2e 的 HEADSCALE）",
       "check": "echo '4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b  '\"$HOME/.local/share/headscale/headscale_0.29.8_linux_amd64\" | sha256sum -c --quiet",
-      "run": "d=\"$HOME/.local/share/headscale\" && mkdir -p \"$d\" && curl -fL https://github.com/juanfont/headscale/releases/download/v0.29.8/headscale_0.29.8_linux_amd64 -o \"$d/headscale.part\" && echo '4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b  '\"$d/headscale.part\" | sha256sum -c --quiet && chmod +x \"$d/headscale.part\" && mv \"$d/headscale.part\" \"$d/headscale_0.29.8_linux_amd64\" && echo \"安卓 e2e 用：HEADSCALE=$d/headscale_0.29.8_linux_amd64 apps/android/s0/redroid.sh up\""
+      "run": "if [ \"$(uname -m)\" != x86_64 ]; then echo 'headscale：声明里钉的是 x86_64 的版本，这台主机是 '\"$(uname -m)\"'，请按它的架构自己安装。' >&2; exit 1; fi; d=\"$HOME/.local/share/headscale\" && mkdir -p \"$d\" && curl -fL https://github.com/juanfont/headscale/releases/download/v0.29.8/headscale_0.29.8_linux_amd64 -o \"$d/headscale.part\" && echo '4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b  '\"$d/headscale.part\" | sha256sum -c --quiet && chmod +x \"$d/headscale.part\" && mv \"$d/headscale.part\" \"$d/headscale_0.29.8_linux_amd64\" && echo \"安卓 e2e 用：HEADSCALE=$d/headscale_0.29.8_linux_amd64 apps/android/s0/redroid.sh up\""
     },
     {
       "id": "android-env",
@@ -115,7 +115,7 @@
       "id": "android-gradle",
       "label": "Gradle 9.6.0",
       "check": "test -x \"$HOME/.local/gradle/gradle-9.6.0/bin/gradle\"",
-      "run": "t=$(mktemp -d) && curl -fL https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o \"$t/gradle.zip\" && mkdir -p \"$HOME/.local/gradle\" && unzip -q \"$t/gradle.zip\" -d \"$HOME/.local/gradle\"; rc=$?; rm -rf \"$t\"; exit $rc"
+      "run": "t=$(mktemp -d) && curl -fL https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o \"$t/gradle.zip\" && echo 'bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  '\"$t/gradle.zip\" | sha256sum -c --quiet && mkdir -p \"$HOME/.local/gradle\" && unzip -q \"$t/gradle.zip\" -d \"$HOME/.local/gradle\"; rc=$?; rm -rf \"$t\"; exit $rc"
     },
     {
       "id": "android-sdk",
