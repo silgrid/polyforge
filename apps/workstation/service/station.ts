@@ -23,6 +23,7 @@ import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createGitHub } from './github.ts';
 import { createGitIdentity } from './git-identity.ts';
+import { createEnvRebuild } from './env-rebuild.ts';
 import { createHarnesses } from './harnesses.ts';
 import { SessionHost } from './host.ts';
 import { createHostAihub } from './host-aihub.ts';
@@ -47,7 +48,7 @@ import { harnessUpdateBlock, needsAttestation, postedAccess } from './permission
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from './pi-background.ts';
 import { steerMessage, steerPiSubagent } from './pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './pi-worktree.ts';
-import { createProjectsRoute } from './projects.ts';
+import { createProjectsRoute, projectRepos } from './projects.ts';
 import { createUsersRoute } from './users.ts';
 import { createRequestIds } from './request-ids.ts';
 import { createSettingsService } from './settings-service.ts';
@@ -163,6 +164,24 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // station pf's environment, and the download origins asked once. Host login cookie only (no step agent).
   const health = createHostHealth({ state, pf: config.pf, env: pfEnv() });
   routes.push(health.handle);
+  // GET/POST /api/host/rebuild (重建环境, env-rebuild.ts): a workspace's environment rebuilt from its repositories'
+  // declarations, each step through the module above that owns it. Host login cookie only (a step agent never holds one,
+  // so it cannot reach this route); a POST is admitted as a write.
+  const rebuild = createEnvRebuild({ state, systemPackages, hostEnv, harnesses, health,
+    workspaces: () => workspaces.registered()?.filter(entry => !workspaces.disabledAt(entry.path)).map(entry => entry.path),
+    projectRepos: async path => {
+      const pairs = await workspaces.scope.pairs(path).catch(() => undefined);
+      if (!pairs) return { repos: [], error: '读不到这个工作空间绑定的 AIHub 项目，缺的项目仓库没有列出。' };
+      const repos: { name: string; url: string }[] = [];
+      const failed: string[] = [];
+      for (const pair of pairs) {
+        const read = await projectRepos(pf, workspace, pair.profile, pair.project);
+        if (!Array.isArray(read)) failed.push(pair.project);
+        else for (const repo of read) if (!repos.some(item => item.name === repo.name)) repos.push({ name: repo.name, url: repo.url });
+      }
+      return { repos, ...(failed.length ? { error: `读不到项目 ${failed.join('、')} 的仓库列表，它们缺的仓库没有列出。` } : {}) };
+    } });
+  routes.push(rebuild.handle);
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list. Step agents hold no host login: neither answers them.
   const preview = createPreview({ denied: [...hostPorts, config.port], workspace });
@@ -302,7 +321,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         const { running, awaitingInput } = host.status();
         return running || awaitingInput;
       });
-      if (writes || harnesses.busy || workspaceShell.busy || claudeAccount.busy || github.busy || remote.busy || hostEnv.busy || containers.busy || systemPackages.busy || active()) throw new HttpError(409, 'Workstation is busy.');
+      if (writes || harnesses.busy || workspaceShell.busy || claudeAccount.busy || github.busy || remote.busy || hostEnv.busy || containers.busy || systemPackages.busy || rebuild.busy || active()) throw new HttpError(409, 'Workstation is busy.');
       // Reserve write admission before observing hosts. Their lock snapshots also
       // cover native activity and retiring or dispatching runtimes outside a turn.
       checkingMaintenance = true;
@@ -1059,6 +1078,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     // An apt job and a check stop with the station (the next one's dpkg --configure -a finishes an interrupted install).
     const packagesClosed = systemPackages.close();
     const healthClosed = health.close();
+    // A rebuild's own command stops (its pid file stays only if the station is killed, for the next one to stop).
+    const rebuildClosed = rebuild.close();
     // Terminals tell their pages why (an exit frame) before the streams end.
     const shellClosed = workspaceShell.close();
     hostMemory.stop();
@@ -1070,7 +1091,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       server.close(() => resolve());
       server.closeAllConnections();
     });
-    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, envClosed, containersClosed, packagesClosed, healthClosed, shellClosed, ...forks]);
+    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, envClosed, containersClosed, packagesClosed, healthClosed, rebuildClosed, shellClosed, ...forks]);
   }
 
   // 主机启动后自动重装 (system-packages.ts): never awaited, never on the start's path.
