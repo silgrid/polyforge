@@ -15,7 +15,7 @@ import {
 import type { Long, Origin, Ran } from './tool-install.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
-// Settings → 常规 → GitHub: the host's gh and its github.com login. gh is installed on demand as the one file
+// Settings → 主机 → Git 与 GitHub (sections account and gh): the host's gh and its github.com login. gh is installed on demand as the one file
 // ~/.local/bin/gh (on the image's PATH, so the browser terminal, the pf daemon and the work-item steps find the same
 // gh) from the official cli/cli release tarball, checked against that release's checksums file. The login is GitHub's
 // device flow, `gh auth login --web`: gh prints a one-time code and https://github.com/login/device, the page shows

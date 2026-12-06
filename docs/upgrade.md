@@ -4229,3 +4229,39 @@ Rolling back to dev.31: dev.31's importer refuses a v2 package with
 `pkg-format` and its migration page lists it as not a package — export
 again with dev.31's kit. An import beta.1 made can still be undone by
 dev.31: undo reads only the journal, whose records keep their shape.
+
+## v0.3.0, Settings' second round: 子代理 joins Harness, saved hosts move to the host menu, two pages merged (polyforge#314, beta.1)
+
+Settings has fewer pages; nothing it can set is gone.
+
+- 子代理 is no first-level page any more: each Harness has a fourth tab,
+  子代理, after 安装与登录 · 模型 · 默认值. It shows that Harness's own
+  switch, count and model, then 可用类型: the types that Harness can use
+  (the built-in ones on Pi only; a custom type where its file gives that
+  Harness tools; a broken file on both). Custom types are still one set of
+  files shared by both Harnesses. A phone lists the types read-only and
+  says to edit them on a computer.
+- 主机 › Git 身份 and 主机 › GitHub are one page, 主机 › Git 与 GitHub:
+  提交身份 first, then GitHub 账号 and gh 命令行. `pf doctor`'s
+  `git identity` line, the header comment of the per-remote identity
+  files the host writes and the health check's 去设置 point there. A phone shows the default identity only; the
+  per-remote rules and the hand-written entries are viewed and changed on
+  a computer.
+- 主机 › 手机 is a section of 主机 › 对外访问, after Tailscale. A phone
+  lists and removes the paired phones there; adding one is done on a
+  computer. The pairing page, the phone sign-in page and the host's
+  device messages say 设置 › 主机 › 对外访问 › 手机.
+- The Mac app's 这台 Mac 保存的主机 page is gone. Each row of the top
+  bar's host menu ends in a ⋯ button (管理…) that opens that host's page
+  where 此主机 is, with 返回此主机 at its top; the menu marks a host whose
+  address no longer matches as 地址不符. A refused key opens the same
+  page with the caret in the key box, and a failed HTTPS check names the
+  row's 管理… instead of the old page.
+- An opening of an old page — a link, a remembered last page — lands on
+  the first page of Settings; the old page names are not kept as aliases.
+
+Nothing to do on a host. Rolling back to dev.31 brings its pages back; the
+last Settings page remembered by beta.1 is one dev.31 knows, or dev.31
+opens its first page. A per-remote identity file written by beta.1 names
+the new page in its header comment, which nothing reads; dev.31 writes its
+own header the next time it saves that rule.
