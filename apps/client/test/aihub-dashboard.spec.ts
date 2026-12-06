@@ -61,9 +61,9 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const requests = await openDashboard(page);
-  // The rail: 工作流, then AIHub (then 预览, dev.31 PREVIEW); the old bottom-left 「aihub」 link is gone.
+  // The rail: 工作流, then AIHub (端口 sits at the rail's foot since beta.1, polyforge#313); the old bottom-left 「aihub」 link is gone.
   const links = rail(page).locator('.shell-rail-links .shell-button');
-  await expect(links).toHaveText(['工单', '记忆', '工作流', 'AIHub', '预览']);
+  await expect(links).toHaveText(['工单', '记忆', '工作流', 'AIHub']);
   await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);
   // No breadcrumb (R4); the title alone names the page, with no description under it (R2).
   await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);

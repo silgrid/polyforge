@@ -50,6 +50,20 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
   return {
     get available() { return release !== undefined; },
     get busy() { return busy; },
+    /**
+     * The check without a dialog, a notice or the menu's relabelling (the background watch, watchAppUpdate): the newer
+     * release, null when the channel's is not newer, undefined when it cannot tell (offline, a bad manifest, no release).
+     */
+    async peek(): Promise<string | null | undefined> {
+      if (release === undefined) return undefined;
+      try {
+        const payload = await fetchEnvelope(host.fetch, 'mac/manifest.json', { kind: 'mac-app' }, channel);
+        if (!payload || payload.arch !== 'arm64') return undefined;
+        return compareVersions(payload.version, release) > 0 ? payload.version : null;
+      } catch {
+        return undefined;
+      }
+    },
     async check(): Promise<AppUpdateCheck> {
       if (release === undefined) return { status: 'unavailable' };
       if (busy) return { status: 'busy' };
@@ -85,6 +99,48 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
         host.changed();
       }
       return { status: 'offered', current: release, version: offer.version };
+    },
+  };
+}
+
+/** How often the background watch looks for a newer app (owner 12-06, polyforge#313), and again after a failed look. */
+export const APP_UPDATE_PERIOD_MS = 6 * 60 * 60 * 1000;
+export const APP_UPDATE_RETRY_MS = 30 * 60 * 1000;
+const APP_UPDATE_FIRST_MS = 60_000;
+
+type Timers = { setTimeout(run: () => void, ms: number): unknown; clearTimeout(timer: unknown): void };
+
+/**
+ * The newer-version mark's app half (polyforge#313): one watch in the main process for all host pages, so the channel is
+ * read once per period whatever the number of windows. A minute after start, then every 6 hours (30 minutes after a look
+ * that could not tell), `peek` looks; each change of the answer — a newer release, or null for none or unknown — goes to
+ * `publish` (index.ts sends it to every host page). `set` takes the menu's own check's answer. It only finds: installing
+ * stays the menu's 「检查更新…」 (install-mac.sh in Terminal); the app never replaces itself.
+ */
+export function watchAppUpdate(peek: () => Promise<string | null | undefined>, publish: (version: string | null) => void,
+  timers: Timers = { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: timer => clearTimeout(timer as NodeJS.Timeout) }) {
+  let known: string | null = null;
+  let stopped = false;
+  let timer: unknown;
+  const set = (version: string | null) => {
+    if (stopped || version === known) return;
+    known = version;
+    publish(version);
+  };
+  const schedule = (ms: number) => { timer = timers.setTimeout(() => void look(), ms); };
+  async function look() {
+    const found = await peek();
+    if (stopped) return;
+    set(found ?? null);
+    schedule(found === undefined ? APP_UPDATE_RETRY_MS : APP_UPDATE_PERIOD_MS);
+  }
+  schedule(APP_UPDATE_FIRST_MS);
+  return {
+    get version() { return known; },
+    set,
+    stop() {
+      stopped = true;
+      timers.clearTimeout(timer);
     },
   };
 }

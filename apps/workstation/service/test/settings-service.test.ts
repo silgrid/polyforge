@@ -597,11 +597,11 @@ process.stdout.write(readFileSync(state + '/check.json'));
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true, blocked: null, requiredBase: 1, baseLevel: 1 });
   assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.27', upgradable: true });
   // The newest release needs a newer base image (I4): not upgradable here; the sentence sends the page to the image
-  // layer (Settings → 常规 → 主机 →「镜像版本」, host-image.ts), on the Mac and on Linux alike.
+  // layer (设置 › 主机 › 此主机 ›「镜像版本」, host-image.ts), on the Mac and on Linux alike.
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
     baseLevel: 1 });
   assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
-    blockedMessage: '0.3.0-dev.40 需要 base level 2 的主机镜像，请先在 设置 → 常规 → 主机 →「镜像版本」更新镜像。' });
+    blockedMessage: '0.3.0-dev.40 需要 base level 2 的主机镜像，请先在 设置 › 主机 › 此主机 ›「镜像版本」更新镜像。' });
   // A later stage 1's other refusal: its code, in a general sentence.
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'disk-full' });
   assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.40', upgradable: false, blocked: 'disk-full',
@@ -615,5 +615,20 @@ process.stdout.write(readFileSync(state + '/check.json'));
   ]) {
     await answer(odd);
     await assert.rejects(check(), { status: 502, message: '无法读取主机版本或频道。' }, JSON.stringify(odd));
+  }
+});
+
+test('the image layer\'s own description names the settings path the blocked sentence sends the page to', async () => {
+  // Since Settings' second round (polyforge#314) there is no 常规 group: the image row is 设置 › 主机 › 此主机 ›「镜像版本」.
+  // Only the source is read: a document read here would have to be one of service-test's inputs (verify-items.sh).
+  const path = '主机 › 此主机 ›「镜像版本」';
+  for (const file of ['../host-image.ts']) {
+    const text = await readFile(new URL(file, import.meta.url), 'utf8');
+    const named = text.split('\n').filter(line => line.includes('「镜像版本」') && /host-image|image as the page/.test(line));
+    assert.ok(named.length > 0, file);
+    for (const line of named) {
+      assert.ok(line.includes(path), `${file}: ${line.slice(0, 160)}`);
+      assert.ok(!line.includes('常规'), `${file}: ${line.slice(0, 160)}`);
+    }
   }
 });

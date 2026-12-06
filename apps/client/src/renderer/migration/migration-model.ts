@@ -102,7 +102,7 @@ export function failureText(error: unknown, at: FailureContext): string {
     case 'docker-absent': return copy.source.dockerAbsent;
     case 'container-stopped': return copy.source.containerStopped;
     case 'not-package': return copy.source.notPackage;
-    case 'kit-missing': return copy.export.missing;
+    case 'kit-missing': return copy.kit.missing;
     case 'busy': return copy.transfer.busy;
     case 'no-space': {
       const { needed, free } = error.body;
@@ -113,15 +113,17 @@ export function failureText(error: unknown, at: FailureContext): string {
 }
 
 /**
- * 「把导出工具装进这个容器」's refusal: a host without the route (dev.29's station answers an unknown path with a bare 404;
- * every refusal of the route itself names its code), a stopped container, the install script's own failure (it points
- * to ①'s download); anything else as failureText.
+ * The export tool's install refused: a host without the route (dev.29's station answers an unknown path with a bare 404;
+ * every refusal of the route itself names its code) or, for the machine itself (`machine`), one of dev.30–dev.31 whose
+ * route wants a container (400 for the missing field); a stopped container; the install script's own reason, as the
+ * host or the Mac app words it. The page offers the manual download beside any of them. Anything else as failureText.
  */
-export function kitFailureText(error: unknown, at: FailureContext): string {
+export function kitFailureText(error: unknown, at: FailureContext, machine = false): string {
   if (error instanceof MigrationError) {
     if (error.status === 404 && !error.code) return copy.kit.unsupported(at.name);
+    if (machine && error.status === 400 && error.code === 'invalid') return copy.kit.unsupported(at.name);
     if (error.code === 'container-stopped') return copy.kit.stopped;
-    if (error.code === 'install-failed') return copy.kit.failed(error.message);
+    if (error.code === 'install-failed') return error.message;
   }
   return failureText(error, at);
 }

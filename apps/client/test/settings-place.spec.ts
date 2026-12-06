@@ -10,7 +10,7 @@ import { aihubTab, aihubTabs } from './settings-nav.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
-// openSettings(page, { cell, project, focus, section }) lands where it says (dev.30 SETFRAME): 设置 rendered at a place,
+// openSettings(page, { cell, project, host, harness, focus, section }) lands where it says (dev.30 SETFRAME): 设置 rendered at a place,
 // against the browser fixture's settings read with two AIHubs and its project routes with two projects on each. On a
 // desktop (dev.31 SETLAYOUT) 连接, 项目 and 用户 are the tabs of the AIHub page, and a section in a tab opens that tab.
 
@@ -119,6 +119,82 @@ test('{ page: models, section } opens the Harness tab holding that section', asy
   await expect(tabs.getByRole('tab', { name: '默认值' })).toHaveAttribute('aria-selected', 'true');
   await expect(settings(page).getByRole('heading', { name: '默认值', level: 3, exact: true })).toBeVisible();
   await expect(settings(page).getByRole('heading', { name: '安装状态', level: 3, exact: true })).toBeHidden();
+});
+
+// The old pages' places (owner 12-06, polyforge#314): each opening that went to 子代理, 手机, Git 身份 or 这台 Mac 保存的主机
+// goes to where that now is; a page id the navigation no longer has (no aliases) opens the first page.
+test('{ page: models, harness, section: subagents | types } opens that Harness\'s 子代理 tab', async ({ page }) => {
+  test.setTimeout(90_000);
+  for (const [harness, section, name] of [['claude', 'subagents', 'Claude Code'], ['pi', 'types', 'Pi']] as const) {
+    await openAt(page, { page: 'models', harness, section });
+    await expect(current(page)).toHaveText('Harness');
+    const tabs = settings(page).getByRole('tablist', { name: `${name} 设置`, exact: true });
+    await expect(tabs.getByRole('tab', { name: '子代理' })).toHaveAttribute('aria-selected', 'true');
+    await expect(settings(page).getByRole('heading', { name: '子代理', level: 3, exact: true })).toBeVisible();
+    await expect(settings(page).getByRole('heading', { name: '安装状态', level: 3, exact: true })).toBeHidden();
+  }
+});
+
+test('{ page: remote, section: devices, focus: pair } opens 对外访问 at 手机 with the caret on 添加手机', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { devices: [], max: 32, canPair: true } }));
+  await openAt(page, { page: 'remote', section: 'devices', focus: 'pair' });
+  await expect(current(page)).toHaveText('主机');
+  await expect(settings(page).getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: '对外访问', exact: true }))
+    .toHaveAttribute('aria-pressed', 'true');
+  const add = settings(page).getByRole('region', { name: '手机', exact: true }).getByRole('button', { name: '添加手机', exact: true });
+  await expect(add).toBeFocused();
+  await expect(add).toBeInViewport();
+});
+
+test('{ page: github, section: identity } opens Git 与 GitHub at 提交身份', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openAt(page, { page: 'github', section: 'identity' });
+  await expect(current(page)).toHaveText('主机');
+  await expect(settings(page).getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: 'Git 与 GitHub', exact: true }))
+    .toHaveAttribute('aria-pressed', 'true');
+  await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();
+});
+
+test('the pages that went (hosts, devices, git-identity, subagents) are no places: opened at one, 设置 shows its first page', async ({ page }) => {
+  test.setTimeout(90_000);
+  for (const old of ['hosts', 'devices', 'git-identity', 'subagents']) {
+    await openAt(page, { page: old });
+    await expect(current(page), old).toHaveText('界面');
+    await expect(settings(page).getByRole('navigation', { name: '界面分类', exact: true }).getByRole('button', { name: '外观', exact: true }), old)
+      .toHaveAttribute('aria-pressed', 'true');
+  }
+});
+
+test.describe('in the Mac app with another host saved', () => {
+  // workstation-switch.spec.ts's fake bridge: this Mac's own host shown, a remote one saved.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const rows = [{ id: 'local', local: true, name: '本机', origin: location.origin, current: true, status: 'online' },
+        { id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: 'https://office.example.com:8443', current: false, status: 'offline' }];
+      const done = async () => ({ ok: true });
+      (window as unknown as { polyforgeClient: unknown }).polyforgeClient = { setThemeSource() {}, workstations: {
+        list: async () => rows, refresh: async () => rows, onChange: () => () => {}, generateKey: async () => 'key', test: done, add: done,
+        open: done, update: done, remove: done, signInAgain: done, installerSource: async () => null, removeCurrent: done,
+      } };
+    });
+  });
+
+  test('{ page: workstation, host, focus: key } (a refused key, the host menu\'s 管理…) shows that host on 此主机, the caret in its key; 返回此主机 goes back', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openAt(page, { page: 'workstation', host: 'r-0123456789abcdef', focus: 'key' });
+    await expect(current(page)).toHaveText('主机');
+    await expect(settings(page).getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: '此主机', exact: true }))
+      .toHaveAttribute('aria-pressed', 'true');
+    const detail = settings(page).getByRole('region', { name: '办公室 Linux', exact: true });
+    await expect(detail.getByRole('heading', { name: /^办公室 Linux/ })).toHaveText('办公室 Linux离线');
+    await expect(detail.getByLabel('密钥', { exact: true })).toBeFocused();
+    // An offline host is mended or removed here: 从这台 Mac 移除 on its 连接.
+    await expect(detail.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toBeVisible();
+    await detail.getByRole('button', { name: '返回此主机', exact: true }).click();
+    await expect(detail).toHaveCount(0);
+    await expect(settings(page).getByRole('heading', { name: /^此主机/, level: 2 })).toBeVisible();
+  });
 });
 
 test.describe('in the Mac app', () => {
