@@ -1,6 +1,6 @@
 // The 「数据迁移」 page against a real host (../browser.sh runs it inside a network/mount/pid namespace): host.mjs starts
 // the station from this tree's source serving the built page, a Pi on the model stand-in and this machine's sshd as
-// the machine the host runs on; panel.spec.ts walks the five steps in Chromium.
+// the machine the host runs on; panel.spec.ts walks the four steps in Chromium.
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({

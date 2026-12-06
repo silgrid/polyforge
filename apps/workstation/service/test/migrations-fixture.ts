@@ -158,6 +158,10 @@ export async function setup(t: TestContext, overrides: Partial<MigrationsOptions
   write('throttle', throttle(ctl));
   write('docker', fakeDocker(ctl));
   write('id', fakeId(ctl));
+  // find with /workspace, /root and /home as directories of the bench, so a package search never reads this machine's
+  // own (the container's and the machine's search roots, as given); every call is logged to $CTL/find.log.
+  const realFind = execFileSync('sh', ['-c', 'command -v find'], { encoding: 'utf8' }).trim();
+  write('find', `#!/bin/sh\nprintf '%s\\n' "$*" >> "$CTL/find.log"\nfor a; do shift; case "$a" in /workspace|/root|/home) set -- "$@" "$CTL/fs$a";; *) set -- "$@" "$a";; esac; done\nexec ${realFind} "$@"\n`);
   const hostKey = join(ctl, 'hostkey_ed25519');
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', '', '-f', hostKey]);
   const hostPub = readFileSync(`${hostKey}.pub`, 'utf8').trim().split(' ').slice(0, 2).join(' ');
