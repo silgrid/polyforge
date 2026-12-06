@@ -183,3 +183,138 @@ func TestDeployDowngradeComparesTheTwoTrees(t *testing.T) {
 		d.assertNothingMutated("v0.3.0-rc.2")
 	})
 }
+
+// ---- review of phase 2 (12-06): a shipped dir is frozen; no dir is skipped silently; fail closed ----
+
+// colIn answers whether table has col in the fixture db.
+func colIn(t *testing.T, dbPath, table, col string) bool {
+	t.Helper()
+	py := "import sqlite3, sys\nprint(sys.argv[3] in [r[1] for r in sqlite3.connect(sys.argv[1]).execute('pragma table_info(%s)' % sys.argv[2])])"
+	out, err := exec.Command("python3", "-I", "-c", py, dbPath, table, col).CombinedOutput()
+	if err != nil {
+		t.Fatalf("column probe: %v\n%s", err, out)
+	}
+	return strings.TrimSpace(string(out)) == "True"
+}
+
+// frozenWorld: rc.1 runs on a store that took the real v0.3.1; afterwards
+// deploy/sql/v0.3.1/upgrade.sql is edited (a column more) and rc.2 is
+// released on that tree.
+func frozenWorld(t *testing.T) *deployWorld {
+	t.Helper()
+	d := newDeployWorld(t, "v0.3.0-rc.1")
+	real := filepath.Join("..", "deploy", "sql", "v0.3.1")
+	up := ""
+	for _, f := range []string{"upgrade.sql", "rollback.sql", "probe.sql"} {
+		b, err := os.ReadFile(filepath.Join(real, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f == "upgrade.sql" {
+			up = string(b)
+		}
+		wf(t, filepath.Join(d.repo, "deploy", "sql", "v0.3.1", f), string(b), 0o644)
+	}
+	d.git("add", "-A")
+	d.git("commit", "-q", "-m", "the real v0.3.1")
+	d.release("v0.3.0-rc.1", true, digOld, digOld)
+	py := "import sqlite3, sys\nc = sqlite3.connect(sys.argv[1])\nc.executescript(open(sys.argv[2]).read())\nc.commit()"
+	if out, err := exec.Command("python3", "-I", "-c", py, d.dbPath(), filepath.Join(real, "upgrade.sql")).CombinedOutput(); err != nil {
+		t.Fatalf("v0.3.1 applied fixture: %v\n%s", err, out)
+	}
+	wf(t, filepath.Join(d.repo, "deploy", "sql", "v0.3.1", "upgrade.sql"), up+"ALTER TABLE workflows ADD COLUMN beta_fix TEXT;\n", 0o644)
+	d.git("add", "-A")
+	d.git("commit", "-q", "-m", "v0.3.1 edited after rc.1 shipped it")
+	d.release("v0.3.0-rc.2", true, digNew, digNew)
+	return d
+}
+
+func TestDeployRefusesAShippedSQLDirThatChanged(t *testing.T) {
+	for name, extra := range map[string][]string{"plain": nil, "--force": {"--force"}} {
+		t.Run(name, func(t *testing.T) {
+			d := frozenWorld(t)
+			out, err := d.run("", append([]string{"v0.3.0-rc.2", "--confirm", "v0.3.0-rc.2"}, extra...)...)
+			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: deploy/sql/v0.3.1 changed after v0.3.0-rc.1 shipped it") {
+				t.Fatalf("want exit 1 + the frozen-dir refusal, got %v\n%s", err, out)
+			}
+			d.assertNothingMutated("v0.3.0-rc.1")
+			if colIn(t, d.dbPath(), "workflows", "beta_fix") {
+				t.Fatal("the edited upgrade ran")
+			}
+		})
+	}
+}
+
+func TestDeployCandidatesReview(t *testing.T) {
+	t.Run("a dir between running and target without a local tag still runs", func(t *testing.T) {
+		// dev.30 runs; v0.4.0 is the target; no v0.3.0 or v0.3.1 tag was ever fetched here
+		d := realTreeWorld(t, "v0.3.0-dev.30", "v0.4.0")
+		out, err := d.run("", "v0.4.0", "--dry-run")
+		if err != nil {
+			t.Fatalf("dry-run: %v\n%s", err, out)
+		}
+		if got := aheadCandidates(t, out); got != "v0.3.0 v0.3.1" {
+			t.Fatalf("SQL candidates = %q, want \"v0.3.0 v0.3.1\" (every dir of the target's tree after the running version)\n%s", got, out)
+		}
+	})
+	t.Run("rc.1 to rc.2: the same two dirs, probed", func(t *testing.T) {
+		d := realTreeWorld(t, "v0.3.0-rc.1", "v0.3.0-rc.2")
+		out, _ := d.run("", "v0.3.0-rc.2", "--dry-run")
+		if got := aheadCandidates(t, out); got != "v0.3.0 v0.3.1" {
+			t.Fatalf("SQL candidates = %q, want \"v0.3.0 v0.3.1\"\n%s", got, out)
+		}
+	})
+	t.Run("v0.3.0 to v0.3.1: v0.3.1 once", func(t *testing.T) {
+		d := realTreeWorld(t, "v0.3.0", "v0.3.1")
+		out, _ := d.run("", "v0.3.1", "--dry-run")
+		if got := aheadCandidates(t, out); got != "v0.3.1" {
+			t.Fatalf("SQL candidates = %q, want \"v0.3.1\" exactly once\n%s", got, out)
+		}
+	})
+	t.Run("a downgrade plans no SQL: nothing sorts after the running version", func(t *testing.T) {
+		d := realTreeWorld(t, "v0.3.1", "v0.3.0-rc.1")
+		out, err := d.run("", "v0.3.0-rc.1", "--dry-run", "--force")
+		if err != nil || !strings.Contains(out, "upgrade SQL: none") || strings.Contains(out, "upgrade SQL candidates") {
+			t.Fatalf("want an allowed downgrade with no SQL candidate: %v\n%s", err, out)
+		}
+	})
+	t.Run("a dir after the target on another major line, not the retired one: refused", func(t *testing.T) {
+		d := newDeployWorld(t, "v0.3.0-dev.31")
+		copyRealSQLTree(t, d)
+		dir := filepath.Join(d.repo, "deploy", "sql", "v1.0.0")
+		wf(t, filepath.Join(dir, "upgrade.sql"), "SELECT 1;\n", 0o644)
+		wf(t, filepath.Join(dir, "rollback.sql"), "SELECT 1;\n", 0o644)
+		wf(t, filepath.Join(dir, "probe.sql"), "SELECT 1;\n", 0o644)
+		d.git("add", "-A")
+		d.git("commit", "-q", "-m", "real deploy/sql and a v1.0.0 dir")
+		d.release("v0.3.0-dev.31", true, digOld, digOld)
+		d.release("v0.3.0-rc.1", true, digNew, digNew)
+		out, err := d.run("", "v0.3.0-rc.1", "--dry-run")
+		if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: deploy/sql/v1.0.0") {
+			t.Fatalf("want exit 1 + a refusal naming deploy/sql/v1.0.0, got %v\n%s", err, out)
+		}
+	})
+	t.Run("the running tree cannot be read: a downgrade is refused, never allowed", func(t *testing.T) {
+		// rc.2 runs with a v0.3.2 dir rc.1 lacks; the object of rc.2's deploy/sql tree is missing (a partial clone)
+		d := newDeployWorld(t, "v0.3.0-rc.2")
+		copyRealSQLTree(t, d)
+		d.git("add", "-A")
+		d.git("commit", "-q", "-m", "real deploy/sql")
+		d.release("v0.3.0-rc.1", true, digOld, digOld)
+		dir := filepath.Join(d.repo, "deploy", "sql", "v0.3.2")
+		wf(t, filepath.Join(dir, "upgrade.sql"), "CREATE TABLE regscope_x (a TEXT);\n", 0o644)
+		wf(t, filepath.Join(dir, "rollback.sql"), "DROP TABLE regscope_x;\n", 0o644)
+		wf(t, filepath.Join(dir, "probe.sql"), "SELECT 1 - COUNT(*) FROM sqlite_master WHERE name = 'regscope_x';\n", 0o644)
+		d.git("add", "-A")
+		d.git("commit", "-q", "-m", "sql v0.3.2")
+		d.release("v0.3.0-rc.2", true, digNew, digNew)
+		h := d.git("rev-parse", "v0.3.0-rc.2:deploy/sql")
+		if err := os.Remove(filepath.Join(d.repo, ".git", "objects", h[:2], h[2:])); err != nil {
+			t.Fatalf("drop the tree object: %v", err)
+		}
+		out, err := d.run("", "v0.3.0-rc.1", "--dry-run", "--force")
+		if exitCode(err) != 1 || !strings.Contains(out, "cannot list deploy/sql of v0.3.0-rc.2") {
+			t.Fatalf("want exit 1 + the unreadable-tree refusal, got %v\n%s", err, out)
+		}
+	})
+}

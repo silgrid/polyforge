@@ -47,7 +47,11 @@ below as a blocking finding.
   restore), which keeps server-before-client by migrating and starting
   the hub before the same release's station. A `deploy/sql/<version>`
   directory is written once and must pass both executors, deploy.sh's
-  and `pf aihub migrate`. A data change an older AIHub cannot read ships
+  and `pf aihub migrate`; it is frozen from the first tag whose tree
+  carries it — a dev or rc tag included, since deploy.sh applies every
+  dir of the target's tree after the running version — and a later
+  change ships as a new version directory (deploy.sh refuses an edited
+  shipped one). A data change an older AIHub cannot read ships
   as a `deploy/sql/<version>` directory even when no column or table
   changes — a new value in an existing column, a new memory type, a
   stored shape an older reader rejects: a rollback to an older Bundle
