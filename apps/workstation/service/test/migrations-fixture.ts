@@ -43,9 +43,9 @@ function header(name: string, size: number): Buffer {
 }
 
 /** An export package: manifest.json first, then `size` random bytes, gzipped; its .sha256 beside it unless `sidecar: false`. */
-export function writePackage(dir: string, { size = 512 * 1024, name = 'pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz', sidecar = true as boolean | string } = {}) {
+export function writePackage(dir: string, { size = 512 * 1024, name = 'pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz', sidecar = true as boolean | string, format = 'pf-v02-export/1' } = {}) {
   mkdirSync(dir, { recursive: true });
-  const manifest = Buffer.from(JSON.stringify({ format: 'pf-v02-export/1', exportId: 'e1', createdAt: '2026-12-04T01:02:03Z',
+  const manifest = Buffer.from(JSON.stringify({ format, exportId: 'e1', createdAt: '2026-12-04T01:02:03Z',
     source: { environment: 'v0.2-workstation', workspace: '/workspace/demo' }, totals: { entries: 1, bytes: size }, entries: [{ path: 'files/a', size }] }));
   const payload = randomBytes(size);
   const pad = (n: number) => Buffer.alloc((512 - n % 512) % 512);
