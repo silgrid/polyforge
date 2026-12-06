@@ -304,6 +304,13 @@
 .shell-top-tools .shell-icon { width: 16px; height: 16px; }
 .shell-top-tools .shell-button { border-radius: 6px; }
 .shell-top-tools .shell-side-tool { width: 34px; height: 34px; border: 1px solid transparent; }
+/* The theme menu (ThemeMenu.tsx): below its button, right-aligned; each choice its icon, its name and the current one's ✓. */
+.shell-theme-menu { position: relative; display: flex; }
+.shell-theme-popover { inset-block-start: calc(100% + 5px); min-width: 136px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.shell-theme-popover .shell-button { justify-content: flex-start; gap: 7px; min-height: 30px; }
+.shell-theme-popover .shell-button > span { flex: 1; text-align: start; }
+.shell-theme-popover [aria-checked='true'] { color: var(--blue); }
+.shell-theme-popover .shell-icon:last-child:not(:first-child) { width: 13px; height: 13px; }
 .shell-side-tool[aria-expanded='true'] { color: var(--blue); border-color: var(--line); background: var(--nav-active); }
 .shell-side-tool:has(.shell-tool-count) { position: relative; }
 .shell-tool-count { position: absolute; inset: -4px -4px auto auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 7px;
@@ -366,6 +373,7 @@
   .shell-crumbs { display: none; }
   .shell-top-tools { gap: 0; }
   .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 40px; height: 40px; border: 0; border-radius: 6px; }
+  .shell-theme-popover .shell-button { min-height: 40px; }
   .shell-side-tool[aria-expanded='true'], .shell-side-tool[aria-expanded='true']:hover:not(:disabled) { background: var(--blue-bg); }
   .shell-station-menu summary { min-height: 40px; gap: 4px; padding-inline: 4px; }
   .shell-station-menu summary .shell-icon { width: 13px; height: 13px; }

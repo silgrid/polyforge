@@ -60,7 +60,8 @@ import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { onPhone, phoneShell, useBackLayer, usePhone } from './mobile-shell.ts';
-import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeChoiceUpdate, themeScheme, themeSwitch, toast, useConfirmAction, useDocumentTheme } from './ui/index.ts';
+import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, setAppThemeSource, toast, useConfirmAction, useDocumentTheme } from './ui/index.ts';
+import { ThemeMenu } from './ThemeMenu.tsx';
 import { BackIcon } from './ui/icons.tsx';
 import './pull-refresh.css';
 import './app-shell.css';
@@ -114,6 +115,10 @@ const icons = {
   terminal: 'M1.5 3h13v10h-13zM4 5.5 6.5 8 4 10.5M8.5 10.5h3',
   grid: 'M3 3h3.5v3.5H3zM9.5 3H13v3.5H9.5zM3 9.5h3.5V13H3zM9.5 9.5H13V13H9.5z',
   moon: 'M13.6 9.4A5.8 5.8 0 0 1 6.6 2.4a5.8 5.8 0 1 0 7 7Z',
+  // 跟随系统 in the theme menu: a circle, its right half hatched (「自动」).
+  auto: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Zm0 0v11m2-10.6v10.2m2-8.4v6.6',
+  // 雾青: a drop.
+  mist: 'M8 2.2c2.4 2.9 4 5 4 7a4 4 0 0 1-8 0c0-2 1.6-4.1 4-7Z',
   sun: 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM8 1v2m0 10v2M1 8h2m10 0h2M3 3l1.5 1.5m7 7L13 13M3 13l1.5-1.5m7-7L13 3',
   arrow: 'M2.5 8h10.8M9.5 4.5 13 8l-3.5 3.5',
   check: 'm3 8 3.5 3.5L13 5',
@@ -267,7 +272,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
   const highDpi = useHighDpi();
   const shownTheme = useDocumentTheme(theme);
-  const shownLight = themeScheme(shownTheme) === 'light';
   const preferences = {
     chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, ...terminalPreferences(clientState),
   };
@@ -895,7 +899,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   function setTheme(value: ClientState['theme']) {
-    clientStore.update(themeChoiceUpdate(value));
+    clientStore.update({ theme: value });
   }
 
   function togglePanel(which: SidePanel) {
@@ -1076,23 +1080,26 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   // Like pi-web's running poll (2.5 s), the sidebar reads the session list every 5 s while the page is visible, and at
-  // once when it shows again: a run another window started, its end and new messages show without a refresh. A read
-  // that changed nothing changes nothing; a refresh started meanwhile wins.
+  // once when it shows again: a run another window started, its end and new messages show without a refresh. A session
+  // shown on this page reads it at once when it starts or stops running or waiting for an answer (SessionView
+  // onActivity), so a short reply's spinner shows too. A read that changed nothing changes nothing; a refresh started
+  // meanwhile wins.
   const latestList = useRef<SessionList>(undefined);
   latestList.current = connection?.list;
   const takeListRef = useRef(takeList);
   takeListRef.current = takeList;
-  usePoll(async signal => {
-    const key = connection?.key;
-    if (!key) return;
+  async function readList(key: string, signal?: AbortSignal) {
     const revision = request.current;
     try {
       const result = await call(transport, 'list', { key });
-      if (signal.aborted || request.current !== revision) return;
+      if (signal?.aborted || request.current !== revision || currentConnectionKey.current !== key) return;
       // The list reads again: a refresh's failure (the network, a host restarting) no longer stands.
       setListError('');
       if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
     } catch { /* the next read or a refresh tries again */ }
+  }
+  usePoll(async signal => {
+    if (connection?.key) await readList(connection.key, signal);
   }, connection?.key ? listPollMs : undefined, [connection?.key, transport], false);
 
   /** Changes one listed session in place (its name, its archive mark, how far it was seen); its open tabs follow. */
@@ -1521,18 +1528,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
             {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={runningJobsLabel} aria-hidden="true">
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
           </button>)}
-        {/* Flips the scheme shown now: a light palette (雾青 too) goes to 深色 and is remembered, 深色 goes back to it
-            (ui/theme.ts themeSwitch); the choice it saves replaces 「跟随系统」 until Settings picks it again. */}
         {/* 调试 (debug/DebugPanel.tsx): a desktop's one entry; a phone's is 设置 › 主机 › 调试. */}
         {!phone && <button ref={debugButton} className="shell-button shell-icon-button shell-debug" aria-label="调试" title="调试"
           aria-expanded={debugOpen} aria-controls={debugOpen ? 'debug-panel' : undefined} onClick={() => setDebugOpen(open => !open)}>
           <Icon name="bug" />
         </button>}
-        <button className="shell-button shell-icon-button shell-theme" aria-label={shownLight ? '切换深色主题' : '切换浅色主题'}
-          title={shownLight ? '切换深色主题' : '切换浅色主题'}
-          onClick={() => clientStore.update(themeSwitch(shownTheme, clientState.lightTheme))}>
-          <Icon name={shownLight ? 'moon' : 'sun'} />
-        </button>
+        {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
+        <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
       </div>
     </header>
     {debugOpen && !phone && <DebugPanel variant="overlay" active titleOf={sessionTitle} versions={debugVersions}
@@ -1549,6 +1551,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
               connection={connection} sendKey={preferences.chatSendKey} onSettled={() => void refresh(connection.key)}
+              onActivity={() => void readList(connection.key)}
               onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
               onForgetFork={() => recordFork(row.id)}
               composer={composers?.sessions.get(row.id) ?? emptyComposer}

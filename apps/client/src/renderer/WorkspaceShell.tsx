@@ -114,7 +114,7 @@ function copySelection(terminal: Terminal, notify: (text: string) => void, clear
 }
 
 /** The buffer's rows `from` to `to` (excluded), a wrapped row joined to the one before, trailing blank rows dropped. */
-function bufferRows(terminal: Terminal, from: number, to: number): string {
+function bufferLines(terminal: Terminal, from: number, to: number): string[] {
   const buffer = terminal.buffer.active;
   const rows: string[] = [];
   for (let y = from; y < to; y++) {
@@ -126,13 +126,17 @@ function bufferRows(terminal: Terminal, from: number, to: number): string {
     else rows.push(text);
   }
   while (rows.length && !rows.at(-1)!.trim()) rows.pop();
-  return rows.join('\n');
+  return rows;
 }
 
 /** The rows the terminal shows (「复制全部可见内容」). */
-const visibleText = (terminal: Terminal) => bufferRows(terminal, terminal.buffer.active.viewportY, terminal.buffer.active.viewportY + terminal.rows);
-/** Its whole buffer, the scrollback and the screen (「选择文字」). */
-const bufferText = (terminal: Terminal) => bufferRows(terminal, 0, terminal.buffer.active.length);
+const visibleText = (terminal: Terminal) =>
+  bufferLines(terminal, terminal.buffer.active.viewportY, terminal.buffer.active.viewportY + terminal.rows).join('\n');
+/**
+ * The rows 「选择文字」 shows at most: the last ones of a longer buffer (a scrollback of up to 100 000 rows laid out as
+ * selectable text held a phone for a second or two, B19); 复制全部 still copies the whole buffer.
+ */
+const snapshotRows = 5_000;
 
 /** The page's selection within `element` as text; a selection reaching outside it is cut at its edges. */
 function selectedIn(element: HTMLElement): string {
@@ -628,8 +632,10 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
   // the keyboard back only to a terminal that had it, as the menu leaves the focus where it was.
   function openSnapshot(terminal: Terminal) {
     const { background, foreground, selectionBackground } = terminal.options.theme ?? {};
+    // Its whole buffer, the scrollback and the screen.
+    const rows = bufferLines(terminal, 0, terminal.buffer.active.length);
     setSnapshot({
-      text: bufferText(terminal), typing: document.activeElement === terminal.textarea,
+      all: rows.join('\n'), text: rows.slice(-snapshotRows).join('\n'), rows: rows.length, typing: document.activeElement === terminal.textarea,
       look: { background, color: foreground, lineHeight: terminal.options.lineHeight, '--snapshot-selection': selectionBackground } as CSSProperties,
     });
     terminal.blur();
@@ -714,11 +720,14 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
   </div>;
 }
 
-/** 「选择文字」's snapshot: the text, whether the terminal had the keyboard, and the terminal's colours and line height. */
-type Snapshot = { text: string; typing: boolean; look: CSSProperties };
+/**
+ * 「选择文字」's snapshot: the whole buffer's text (`all`, 复制全部), the last snapshotRows of it shown (`text`) and how many
+ * rows it has, whether the terminal had the keyboard, and the terminal's colours and line height.
+ */
+type Snapshot = { all: string; text: string; rows: number; typing: boolean; look: CSSProperties };
 
 /**
- * 「选择文字」 on a phone: the terminal's whole buffer (the scrollback and the screen, a wrapped line whole) as plain text
+ * 「选择文字」 on a phone: the terminal's buffer (the scrollback and the screen, a wrapped line whole; its last snapshotRows) as plain text
  * over the run, which a finger selects the system's way, with its handles and its own 复制. A snapshot in the terminal's
  * colours (taken when it opened; output after it stays out) and font (A−/A+ apply), opened at its end. 复制所选
  * copies what is selected in it, 复制全部 all of it; 关闭 or the back gesture (useBackLayer) close it. Its buttons take
@@ -749,9 +758,11 @@ function TextSnapshot({ snapshot, font, status, onCopy, onEmpty, onClose }: {
         keepFocus(event);
         touched.current = selected();
       }} onClick={copySelected}>复制所选</button>
-      <button type="button" className="workspace-shell-key" {...keep} onClick={() => onCopy(snapshot.text)}>复制全部</button>
+      <button type="button" className="workspace-shell-key" {...keep} onClick={() => onCopy(snapshot.all)}>复制全部</button>
       <button type="button" className="workspace-shell-key" {...keep} onClick={onClose}>关闭</button>
     </div>
+    {snapshot.rows > snapshotRows && <p className="workspace-shell-snapshot-note" role="note">
+      只显示最后 {snapshotRows} 行（共 {snapshot.rows} 行），「复制全部」复制全部内容。</p>}
     <pre ref={text} style={{ ...snapshot.look, ...font }}>{snapshot.text}</pre>
     <div className="workspace-shell-hint" aria-live="polite">{status}</div>
   </section>;
