@@ -17,7 +17,7 @@ const digest = /^sha256:[0-9a-f]{64}$/;
 const sized = (value: unknown, max: number) => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= max;
 
 /**
- * The channel's newest shared AIHub for `arch`; null when the channel has no aihub series (a channel before beta.1).
+ * The channel's newest shared AIHub for `arch`; null when the channel has no aihub series (a channel before rc.1).
  * Throws for a pointer that does not verify or does not describe that arch's AIHub, or when the channel cannot be read.
  */
 export async function aihubSource(fetch: ChannelFetch, arch: AihubArch, channel: Channel = CHANNEL): Promise<AihubSource | null> {

@@ -73,7 +73,7 @@ eq() {   # eq NAME WANT CMD...: CMD's stdout is WANT
 ok '0.3.0-dev.23 合法' version_valid 0.3.0-dev.23
 no '缺 dev 号' version_valid 0.3.0
 no '前导零' version_valid 0.3.0-dev.023
-ok '0.3.0-rc.1 合法（beta.1 起的预发布）' version_valid 0.3.0-rc.1
+ok '0.3.0-rc.1 合法（rc 里程碑的预发布）' version_valid 0.3.0-rc.1
 no 'beta 不是本线的预发布词（SemVer 下 beta 排在 dev 之前）' version_valid 0.3.0-beta.1
 no 'rc 前导零' version_valid 0.3.0-rc.01
 no '缺 rc 号' version_valid 0.3.0-rc
@@ -254,7 +254,7 @@ ok 'builds_images：image、full' bash -c '. "$1"; builds_images image && builds
 ok 'dev-release.sh 接受 app、image、--security（dry-run 列出计划）' bash -c '
   out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" app --version 0.3.0-dev.40 --channel dev --security --dry-run 2>&1)
   [[ $out == *"[1/"*"preflight"* || $out == *"== [1/"* ]] && [[ $out == *"android-smoke"* && $out != *"publish-legacy —"* ]]' _ "$KIT" "$T"
-ok 'dev-release.sh full --version 0.3.0-rc.1（beta.1）：dry-run 列出计划，运行前缀 pf286-rc1-' bash -c '
+ok 'dev-release.sh full --version 0.3.0-rc.1（rc.1）：dry-run 列出计划，运行前缀 pf286-rc1-' bash -c '
   out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" full --version 0.3.0-rc.1 --channel dev --dry-run 2>&1)
   [[ $out == *"preflight"* && $out == *"Docker 前缀 pf286-rc1-"* && $out != *"--version 必须是"* ]]' _ "$KIT" "$T"
 no 'dev-release.sh：--version 0.3.0-beta.1 → 拒绝' env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" full --version 0.3.0-beta.1 --channel dev --dry-run
@@ -1174,7 +1174,7 @@ no 'android-pin.sh：源码目录没有 val minHost → 拒绝' "${PIN[@]}" "$MH
 ok 'android-pin.sh：minHost 读不出时什么都不写' test ! -e "$MH/art/android/0.3.0-dev.28"
 ok 'android-pin.sh：不带源码目录 → 没有 minHost（主页不显示主机要求）' bash -c '
   "${@:2}" > /dev/null && [[ $(jq -r "has(\"minHost\")" "$1/art/android/0.3.0-dev.29/android.json") == false ]]' _ "$MH" "${PIN[@]}" "$MH/app.apk" 0.3.0-dev.29 "$MHSHA"
-ok 'android-pin.sh：rc 版本（beta.1 的 0.3.0-rc.1）照常存档' bash -c '
+ok 'android-pin.sh：rc 版本（0.3.0-rc.1）照常存档' bash -c '
   "${@:2}" > /dev/null && [[ -f $1/art/android/0.3.0-rc.1/android.json ]]' _ "$MH" "${PIN[@]}" "$MH/app.apk" 0.3.0-rc.1 "$MHSHA"
 no 'android-pin.sh：beta 版本号 → 版本无效' "${PIN[@]}" "$MH/app.apk" 0.3.0-beta.1 "$MHSHA"
 ok 'V/android/app/build.gradle.kts 有且只有一行 val minHost（发布用的真实来源）' android_min_host "$APPS/android"

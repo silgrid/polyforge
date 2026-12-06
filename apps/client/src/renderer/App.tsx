@@ -1568,7 +1568,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
       <div className="shell-rail-footer">
         <button className="shell-button" onClick={() => openSettings()}><Icon name="settings" />设置</button>
-        {/* 端口 (PreviewDialog.tsx; 预览 among the page links before beta.1, polyforge#313): the dev servers listening
+        {/* 端口 (PreviewDialog.tsx; 预览 among the page links before rc.1, polyforge#313): the dev servers listening
             inside the host, opened through its /preview/<port>/ — on a desktop a popover above, a row in a 网页 tab
             (PORTS polyforge#308); on a phone a dialog, a row in a page of its own. */}
         {phone ? <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}

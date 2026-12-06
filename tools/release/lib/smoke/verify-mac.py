@@ -30,7 +30,7 @@ def client_build_checks(out_dir, package_json):
     # The menu update's terminal confirmation with the host's refusal in words (dev.24: one table for 本机 and 主机,
     # shared/bundle-update-reasons.ts). M (MCL): 检查更新… reads the channel's signed mac envelope (dev key built in), the
     # installer source is the channel's installer envelope, the local host records host-image.json, quitting stops it with a
-    # 90 s grace (CLOSE-QUIT, beta.1: the red button, ⌘W and ⌘Q are one quit whose box 「正在保存本机现场…」 offers
+    # 90 s grace (CLOSE-QUIT, rc.1: the red button, ⌘W and ⌘Q are one quit whose box 「正在保存本机现场…」 offers
     # 「强制退出」 over the launcher's launcher:force-quit); the Squirrel feed is gone. MACSPLIT (dev.31): no image in the app; the local host runs
     # the channel's base/arm64 the app downloaded into userData/host-base, its release is kiri/release.json, and Settings
     # →「升级镜像」 reaches the main process (local-workstation:upgrade-image).
@@ -52,7 +52,7 @@ def client_build_checks(out_dir, package_json):
     # lockImageWindow on did-create-window; and dev.31 PREVIEW's preview window (main/index.ts openPreview), a host's
     # /preview/<port>/ pages in a BrowserWindow of the host page's session with the isolated preferences and no preload,
     # opened only for a page isPreviewPage accepts (same origin, /preview/<port>/), whose navigations, redirects and new
-    # windows stay on such pages and which attaches no webview; where else it may go is previewExit's (PORTS B3, beta.1):
+    # windows stay on such pages and which attaches no webview; where else it may go is previewExit's (PORTS B3, rc.1):
     # the host's own page brings that host's window forward (showHost), a new window for another site opens in the system
     # browser at most once a second, a page navigating itself off the host stays. The word may appear there and nowhere
     # else.
@@ -64,7 +64,7 @@ def client_build_checks(out_dir, package_json):
          main.count('overrideBrowserWindowOptions') <= 1 and len(in_preview) <= 1 and len(created) == len(in_preview),
          "main names BrowserWindow only in the image window's overrideBrowserWindowOptions and the preview window (openPreview)")
     # The host page's window carries the app's bridges (preload): no subframe of it navigates, so a dev server's page can
-    # never sit in a frame of it and reach them through `parent` (PORTS beta.1 review: the app opens no 网页 tab).
+    # never sit in a frame of it and reach them through `parent` (PORTS rc.1 review: the app opens no 网页 tab).
     need('contents.on("will-frame-navigate", (event) => {\n    if (!event.isMainFrame || !allowsAppNavigation(origin, event.url)) event.preventDefault();\n  });' in main
          and '!event.isMainFrame && isPreviewPage' not in main, 'host page: no subframe navigates (no dev page beside the bridges)')
     if 'overrideBrowserWindowOptions' in main:

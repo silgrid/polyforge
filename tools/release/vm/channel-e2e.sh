@@ -113,7 +113,7 @@ pfc_at "$MIRROR_ROOT" status --json --verify > "$E/mirror-after-revert.json"
 step 'revert：VM 与镜像目录一致' 0 test "$(channel_view "$E/vm-after-revert.json" test)" = "$(channel_view "$E/mirror-after-revert.json" test)"
 abort_if_bad
 
-# An rc after the dev builds (beta.1 ships as X.Y.Z-rc.1): stage, the VM's pf-channel and the hosts take it as newer
+# An rc after the dev builds (the rc milestones ship as X.Y.Z-rc.N): stage, the VM's pf-channel and the hosts take it as newer
 # than every X.Y.Z-dev.N by SemVer precedence, so it goes live over v5 (and over v6, whose files are still there).
 step 'rc.1：stage → rehearse → publish-vm（rc 排在全部 dev 之后）' 0 release_as "$base-rc.1" wrc1 stage rehearse publish-vm
 step 'rc.1：https 上 mac 是 rc.1' 0 test "$(https_version mac)" = "$base-rc.1"

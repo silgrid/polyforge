@@ -16,7 +16,7 @@ const admin = { profile: 'team', state: 'serving', server: `${hub}/`, me: 'usr_r
 const writer = { profile: 'default', state: 'serving', server: 'https://other.example.test', me: 'usr_me', projects: [] };
 const office = { id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: 'https://office.example.com:8443', current: true, status: 'online' };
 const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:aihubServerKey0123456789abcdefghijklmnopqr' };
-const checked = { ok: true, arch: 'amd64', containers: [{ name: 'aihub', version: 'v0.3.0-dev.31' }], latest: { version: '0.3.0-beta.1' } };
+const checked = { ok: true, arch: 'amd64', containers: [{ name: 'aihub', version: 'v0.3.0-dev.31' }], latest: { version: '0.3.0-rc.1' } };
 
 const settingsCells = (cells: { profile: string; server: string }[]) => ({ cells: cells.map(({ profile, server }) => ({ id: profile,
   name: profile, state: 'serving', server, limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null, workspaces: [] })) });
@@ -30,7 +30,7 @@ const setResults = (page: Page, results: Record<string, unknown>) =>
 const aihubJob = (page: Page, change: Record<string, unknown> | null) =>
   page.evaluate(value => (window as unknown as { __aihubJob: (change: unknown) => void }).__aihubJob(value), change);
 
-/** The Mac app's bridges: its host list and SSH install with the AIHub members (`aihub: false`: an app before beta.1). */
+/** The Mac app's bridges: its host list and SSH install with the AIHub members (`aihub: false`: an app before rc.1). */
 async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {}, aihub = true }: {
   hostTargets?: Record<string, unknown>; aihubTargets?: Record<string, unknown>; aihub?: boolean;
 } = {}) {
@@ -129,7 +129,7 @@ test('shown only in the Mac app with the AIHub members, and only on an AIHub who
   await expect(section(page).getByRole('button', { name: '升级…', exact: true })).toHaveCount(0);
 });
 
-test('an app before beta.1 (no AIHub members) and a browser show no 「版本与升级」', async ({ page, browser }) => {
+test('an app before rc.1 (no AIHub members) and a browser show no 「版本与升级」', async ({ page, browser }) => {
   await fakeApp(page, { aihub: false });
   await openAihubs(page, [admin]);
   await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '项目', '用户']);
@@ -173,7 +173,7 @@ test('「设置 SSH 登录…」: a host\'s login on the same server fills it in
   await expect(section(page)).toContainText('root@hub.example.test:2222');
   // Saved: the check runs at once.
   await expect(section(page)).toContainText('当前版本 v0.3.0-dev.31');
-  await expect(section(page)).toContainText('最新版本 0.3.0-beta.1');
+  await expect(section(page)).toContainText('最新版本 0.3.0-rc.1');
   expect(await named(page, 'checkAihubUpgrade')).toEqual([[hub]]);
   await section(page).getByRole('button', { name: '忘记 SSH 登录', exact: true }).click();
   await expect(section(page).getByRole('button', { name: '设置 SSH 登录…', exact: true })).toBeVisible();
@@ -183,54 +183,54 @@ test('「设置 SSH 登录…」: a host\'s login on the same server fills it in
 test('「升级…」: the drill runs by itself, its plan shows, the typed version confirms, the upgrade\'s outcome; no rollback button', async ({ page }, testInfo) => {
   await fakeApp(page, { aihubTargets: { [hub]: { host: 'hub.example.test', port: 22, user: 'root' } } });
   await openAihubs(page, [admin]);
-  await setResults(page, { checkAihubUpgrade: [checked, { ...checked, containers: [{ name: 'aihub', version: 'v0.3.0-beta.1' }] }] });
+  await setResults(page, { checkAihubUpgrade: [checked, { ...checked, containers: [{ name: 'aihub', version: 'v0.3.0-rc.1' }] }] });
   await expect(section(page)).toContainText('root@hub.example.test');
   await section(page).getByRole('button', { name: '检查', exact: true }).click();
-  await expect(section(page)).toContainText('最新版本 0.3.0-beta.1');
+  await expect(section(page)).toContainText('最新版本 0.3.0-rc.1');
   await section(page).getByRole('button', { name: '升级…', exact: true }).click();
-  const upgrade = dialog(page, '升级 AIHub 到 0.3.0-beta.1');
+  const upgrade = dialog(page, '升级 AIHub 到 0.3.0-rc.1');
   await expect(upgrade).toBeVisible();
   // The drill starts by itself.
-  await expect.poll(() => named(page, 'startAihubUpgrade')).toEqual([[hub, { kind: 'drill', version: '0.3.0-beta.1' }]]);
+  await expect.poll(() => named(page, 'startAihubUpgrade')).toEqual([[hub, { kind: 'drill', version: '0.3.0-rc.1' }]]);
   await expect(upgrade).toContainText('正在演习：只读检查，服务器上什么都不改。');
   await aihubJob(page, { phase: 'check', lines: ['== step 0: preflight =='] });
   await expect(upgrade.getByRole('status', { name: '正在检查' })).toBeVisible();
   await expect(upgrade.getByRole('log')).toHaveText('== step 0: preflight ==');
   await aihubJob(page, {
     phase: 'verify', finished: Date.now(),
-    plan: [{ key: 'from', value: 'v0.3.0-dev.31' }, { key: 'to', value: 'v0.3.0-beta.1' }, { key: 'prune', value: backup }],
-    result: { ok: true, kind: 'drill', version: '0.3.0-beta.1', previous: 'v0.3.0-dev.31',
-      plan: [{ key: 'from', value: 'v0.3.0-dev.31' }, { key: 'to', value: 'v0.3.0-beta.1' }, { key: 'prune', value: backup }] },
+    plan: [{ key: 'from', value: 'v0.3.0-dev.31' }, { key: 'to', value: 'v0.3.0-rc.1' }, { key: 'prune', value: backup }],
+    result: { ok: true, kind: 'drill', version: '0.3.0-rc.1', previous: 'v0.3.0-dev.31',
+      plan: [{ key: 'from', value: 'v0.3.0-dev.31' }, { key: 'to', value: 'v0.3.0-rc.1' }, { key: 'prune', value: backup }] },
   });
   await expect(upgrade).toContainText('演习通过。升级将会：');
   await expect(upgrade).toContainText(`会删掉的旧备份${backup}`);
   await expect(upgrade).toContainText('备份只留在服务器上；需要异地副本请改用命令行部署。');
   const start = upgrade.getByRole('button', { name: '升级', exact: true });
   await expect(start).toBeDisabled();
-  const confirm = upgrade.getByLabel('输入 0.3.0-beta.1 确认升级');
+  const confirm = upgrade.getByLabel('输入 0.3.0-rc.1 确认升级');
   await confirm.fill('0.3.0-beta');
   await expect(start).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath('aihub-upgrade-plan.png') });
-  await confirm.fill('0.3.0-beta.1');
+  await confirm.fill('0.3.0-rc.1');
   await start.click();
-  await expect.poll(() => named(page, 'startAihubUpgrade')).toEqual([[hub, { kind: 'drill', version: '0.3.0-beta.1' }],
-    [hub, { kind: 'upgrade', version: '0.3.0-beta.1', confirmPrune: [backup] }]]);
+  await expect.poll(() => named(page, 'startAihubUpgrade')).toEqual([[hub, { kind: 'drill', version: '0.3.0-rc.1' }],
+    [hub, { kind: 'upgrade', version: '0.3.0-rc.1', confirmPrune: [backup] }]]);
   await expect(upgrade).toContainText('升级进行中。关掉这个窗口或退出应用都不会中断它，之后点「检查」可以接着看。');
   await aihubJob(page, { phase: 'switch', lines: ['== step 6: switch =='] });
   await expect(upgrade.getByRole('status', { name: '正在切换到新版本' })).toBeVisible();
   await expect(upgrade.getByRole('button', { name: /回退|回滚/ })).toHaveCount(0);
   // Closing while it runs leaves it going: the row says so and reopens it.
   await upgrade.getByRole('button', { name: '关闭', exact: true }).first().click();
-  await expect(section(page)).toContainText('升级进行中（0.3.0-beta.1）。');
+  await expect(section(page)).toContainText('升级进行中（0.3.0-rc.1）。');
   await section(page).getByRole('button', { name: '查看进度', exact: true }).click();
-  await aihubJob(page, { phase: 'verify', finished: Date.now(), result: { ok: true, kind: 'upgrade', version: '0.3.0-beta.1', previous: 'v0.3.0-dev.31', plan: [] } });
-  const reopened = dialog(page, '升级 AIHub 到 0.3.0-beta.1');
-  await expect(reopened).toContainText('已从 v0.3.0-dev.31 升级到 0.3.0-beta.1。');
+  await aihubJob(page, { phase: 'verify', finished: Date.now(), result: { ok: true, kind: 'upgrade', version: '0.3.0-rc.1', previous: 'v0.3.0-dev.31', plan: [] } });
+  const reopened = dialog(page, '升级 AIHub 到 0.3.0-rc.1');
+  await expect(reopened).toContainText('已从 v0.3.0-dev.31 升级到 0.3.0-rc.1。');
   await page.screenshot({ path: testInfo.outputPath('aihub-upgrade-done.png') });
   await reopened.getByRole('button', { name: '关闭', exact: true }).first().click();
   expect(await named(page, 'dismissAihubUpgrade')).toEqual([[hub]]);
   // Upgraded: checked again.
-  await expect(section(page)).toContainText('当前版本 v0.3.0-beta.1');
+  await expect(section(page)).toContainText('当前版本 v0.3.0-rc.1');
   await expect(section(page)).toContainText('已是最新版本。');
   await expect(section(page).getByRole('button', { name: '升级…', exact: true })).toHaveCount(0);
 });
@@ -238,10 +238,10 @@ test('「升级…」: the drill runs by itself, its plan shows, the typed versi
 test('a failed drill says why and offers it again; a rolled-back upgrade says so with the log; a run found on the server is followed', async ({ page }) => {
   await fakeApp(page, { aihubTargets: { [hub]: { host: 'hub.example.test', port: 22, user: 'root' } } });
   await openAihubs(page, [admin]);
-  await setResults(page, { checkAihubUpgrade: [checked, { ...checked, run: { kind: 'upgrade', version: '0.3.0-beta.1', log: '/var/lib/x.log', state: 'running' } }] });
+  await setResults(page, { checkAihubUpgrade: [checked, { ...checked, run: { kind: 'upgrade', version: '0.3.0-rc.1', log: '/var/lib/x.log', state: 'running' } }] });
   await section(page).getByRole('button', { name: '检查', exact: true }).click();
   await section(page).getByRole('button', { name: '升级…', exact: true }).click();
-  const upgrade = dialog(page, '升级 AIHub 到 0.3.0-beta.1');
+  const upgrade = dialog(page, '升级 AIHub 到 0.3.0-rc.1');
   await expect.poll(async () => (await named(page, 'startAihubUpgrade')).length).toBe(1);
   await aihubJob(page, { finished: Date.now(), result: { ok: false, code: 'install-failed', message: '没有执行：the data volume is not mounted',
     detail: 'deploy: FAILED at step 0: the data volume is not mounted' } });
@@ -256,9 +256,9 @@ test('a failed drill says why and offers it again; a rolled-back upgrade says so
 
   // Another app (or this one before a restart) started an upgrade: 「检查」 finds it, 「查看进度」 follows it.
   await section(page).getByRole('button', { name: '检查', exact: true }).click();
-  await expect(section(page)).toContainText('服务器上有一次升级（0.3.0-beta.1）正在进行。');
+  await expect(section(page)).toContainText('服务器上有一次升级（0.3.0-rc.1）正在进行。');
   await expect(section(page).getByRole('button', { name: '升级…', exact: true })).toHaveCount(0);
   await section(page).getByRole('button', { name: '查看进度', exact: true }).click();
-  await expect.poll(async () => (await named(page, 'startAihubUpgrade')).at(-1)).toEqual([hub, { kind: 'upgrade', version: '0.3.0-beta.1', follow: true }]);
-  await expect(dialog(page, '升级 AIHub 到 0.3.0-beta.1')).toContainText('升级进行中。');
+  await expect.poll(async () => (await named(page, 'startAihubUpgrade')).at(-1)).toEqual([hub, { kind: 'upgrade', version: '0.3.0-rc.1', follow: true }]);
+  await expect(dialog(page, '升级 AIHub 到 0.3.0-rc.1')).toContainText('升级进行中。');
 });

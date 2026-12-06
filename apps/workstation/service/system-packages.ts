@@ -27,7 +27,7 @@ import { messageOf, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, run
 // Ubuntu keyring, which apt checks — then `apt-get install -y --no-install-recommends -- <names>`. Names are Debian
 // package names only (no option, version, release or path); apt-get gets a fixed environment and the proxy, never a
 // service secret. One job at a time, in its own process group (its pid recorded, a leftover killed by the next station).
-// 清单外的包 (beta.1 #310 B16): on a root host the view also offers what a terminal or an agent installed with apt and
+// 清单外的包 (rc.1 #310 B16): on a root host the view also offers what a terminal or an agent installed with apt and
 // the list lacks, so a rebuilt container gets it back too. The container's apt history (/var/log/apt/history.log and
 // its rotated .gz) holds only what came after the container was made — the image's build removes /var/log/apt — so its
 // installs asked for by name (not `automatic`), less what a later Remove/Purge took, less this station's own jobs

@@ -489,7 +489,7 @@ try {
   assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.aihubUpgradeJob('https://hub.example.test')), null);
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.checkAihubUpgrade('https://hub.example.test'))).code, 'not-found');
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.startAihubUpgrade('https://hub.example.test',
-    { kind: 'drill', version: '0.3.0-beta.1' }))).code, 'not-found');
+    { kind: 'drill', version: '0.3.0-rc.1' }))).code, 'not-found');
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.saveAihubTarget('0123456789abcdef', 'https://hub.example.test'))).code, 'not-found');
   // The image upgrade jobs answer through the main process: none for a host, a start for a host not saved is refused.
   assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.imageUpgradeJob('r-00000000000000ff')), null);

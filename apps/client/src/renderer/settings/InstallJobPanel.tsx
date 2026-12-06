@@ -1,4 +1,4 @@
-// 开发环境's install logs (beta.1 #310, owner 12-06): one panel for 工具链 (SettingsEnvironment.tsx) and 系统软件包
+// 开发环境's install logs (rc.1 #310, owner 12-06): one panel for 工具链 (SettingsEnvironment.tsx) and 系统软件包
 // (SettingsSystemPackages.tsx). A running job shows its log open and follows its end (unless scrolled up); a job that
 // went through folds to its one line with 「日志 ▸」; a failed or cancelled one stays open. × hides the job's panel
 // for good: its id is kept in the host's saved UI state (/api/client-state, workstation/service/client-state.ts: opaque

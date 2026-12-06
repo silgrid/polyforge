@@ -402,7 +402,7 @@ export type RemoteInstall = {
   fetchHostCa?(host: WorkstationId): Promise<SshResult<{ fingerprint: string }>>;
   /** Calls `listener` with each change of any host's job (null: dismissed); returns the unsubscribe function. */
   onImageUpgrade?(listener: (host: WorkstationId, job: ImageUpgradeJob | null) => void): () => void;
-  /** The shared AIHubs' SSH targets saved in this Mac app, by AIHub address (aihubAddress). Absent before beta.1. */
+  /** The shared AIHubs' SSH targets saved in this Mac app, by AIHub address (aihubAddress). Absent before rc.1. */
   aihubTargets?(): Promise<Record<string, SshTarget>>;
   /** 「设置 SSH 登录…」: saves the target of `session` (connect, root on the AIHub's server) for the AIHub at `aihub`. */
   saveAihubTarget?(session: string, aihub: string): Promise<SshResult<{ target: SshTarget }>>;
@@ -465,7 +465,7 @@ export type ClientAppBridge = {
   /**
    * The Mac app's own newer release (polyforge#313): the main process checks the channel's signed mac manifest every 6
    * hours, once for all its pages (main/app-update.ts watchAppUpdate), and every host page reads the answer here — a
-   * remote host's page too, as it is this Mac's app. Absent in a Mac app before beta.1, a phone app and a browser.
+   * remote host's page too, as it is this Mac's app. Absent in a Mac app before rc.1, a phone app and a browser.
    */
   appUpdate?: ClientAppUpdate;
   // ---- Phone apps: Android (plan-android §2.3) and iPhone (plan-ios §3, V/ios/PolyforgeCore/Sources/PolyforgeCore/

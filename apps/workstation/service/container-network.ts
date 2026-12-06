@@ -4,7 +4,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import type { ContainerNetworkView } from './host-health.ts';
 
-// 健康检查 › 容器网络 (beta.1 #310, owner 12-06): while the container engine (Kiri, host-containers.ts) runs, one check
+// 健康检查 › 容器网络 (rc.1 #310, owner 12-06): while the container engine (Kiri, host-containers.ts) runs, one check
 // tries what a terminal's `docker run -p` needs — a bridge network and a published port — once, through the engine's
 // own API on its socket: a temporary bridge network, an image imported from an empty tar (nothing downloaded), and a
 // container on that network publishing 127.0.0.1::9 is started. The engine wires the network and the port before it

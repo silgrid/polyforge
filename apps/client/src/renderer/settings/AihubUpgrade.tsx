@@ -31,7 +31,7 @@ type AihubBridge = RemoteInstall & Required<Pick<RemoteInstall, AihubMembers>>;
 const members: readonly AihubMembers[] = ['aihubTargets', 'saveAihubTarget', 'forgetAihubTarget', 'checkAihubUpgrade', 'startAihubUpgrade',
   'aihubUpgradeJob', 'dismissAihubUpgrade', 'onAihubUpgrade'];
 
-/** The Mac app's SSH bridge with the shared AIHub members (beta.1 and later); undefined elsewhere (a browser, a phone). */
+/** The Mac app's SSH bridge with the shared AIHub members (rc.1 and later); undefined elsewhere (a browser, a phone). */
 export function aihubUpgradeBridge(): AihubBridge | undefined {
   const remote = remoteInstallBridge();
   return remote && members.every(name => typeof remote[name] === 'function') ? remote as AihubBridge : undefined;

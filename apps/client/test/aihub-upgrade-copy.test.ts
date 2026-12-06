@@ -7,7 +7,7 @@ import { AIHUB_UPGRADE_COPY } from '../src/shared/aihub-upgrade-copy.ts';
 function texts(value: unknown): string[] {
   if (typeof value === 'string') return [value];
   // Each template is called with sample values of its parameters' kinds.
-  if (typeof value === 'function') return [String(value('drill', '0.3.0-beta.1')), String(value('甲'))];
+  if (typeof value === 'function') return [String(value('drill', '0.3.0-rc.1')), String(value('甲'))];
   if (value && typeof value === 'object') return Object.values(value).flatMap(texts);
   return [];
 }
@@ -21,7 +21,7 @@ test('the AIHub upgrade copy never says 工作站, 客户端, 宿主机 or Cell'
 test('the dialog says each phase, the outcome with the version before, and asks for the version typed', { timeout: 10_000 }, () => {
   const { dialog } = AIHUB_UPGRADE_COPY;
   assert.deepEqual(Object.keys(dialog.phase), ['connect', 'download', 'check', 'backup', 'switch', 'verify']);
-  assert.equal(dialog.upgraded('0.3.0-beta.1', 'v0.3.0-dev.31'), '已从 v0.3.0-dev.31 升级到 0.3.0-beta.1。');
-  assert.equal(dialog.confirm('0.3.0-beta.1'), '输入 0.3.0-beta.1 确认升级');
-  assert.equal(AIHUB_UPGRADE_COPY.row.found('upgrade', '0.3.0-beta.1'), '服务器上有一次升级（0.3.0-beta.1）正在进行。');
+  assert.equal(dialog.upgraded('0.3.0-rc.1', 'v0.3.0-dev.31'), '已从 v0.3.0-dev.31 升级到 0.3.0-rc.1。');
+  assert.equal(dialog.confirm('0.3.0-rc.1'), '输入 0.3.0-rc.1 确认升级');
+  assert.equal(AIHUB_UPGRADE_COPY.row.found('upgrade', '0.3.0-rc.1'), '服务器上有一次升级（0.3.0-rc.1）正在进行。');
 });

@@ -17,7 +17,7 @@ import { messageOf, networkReason, reapRecorded, redactedTail, runLong, seconds,
 // pfEnv: PATH, HOME, its config, data dir and daemon socket) plus mise's four directories and the trusted workspace
 // root (mise-shims.ts miseEnv, as terminals, agents and steps get them): without them a shim follows pf's
 // XDG_CONFIG_HOME, misses the default 开发环境 set and a host prerequisite's probe says "No version is set for shim"
-// while steps run fine (beta.1 #310). A row's items (doctor's per-tool parts) come along. Beside it the download origins
+// while steps run fine (rc.1 #310). A row's items (doctor's per-tool parts) come along. Beside it the download origins
 // the host's installs use (Ubuntu's archive or USTC's mirror per 下载源, the chosen npm registry, GitHub, the Bundle
 // channel) are asked once, a HEAD each: any HTTP answer counts as reachable; the state volume's disk is read (the disk of
 // host-resources.ts readHostResources that holds the state directory: doctor's disk row sees only the workspaces, and a

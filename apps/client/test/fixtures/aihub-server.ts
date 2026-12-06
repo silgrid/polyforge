@@ -35,7 +35,7 @@ export function server(t: { after(fn: () => void): void }) {
  * A deploy package and an image archive to serve. Its deploy.sh prints its args, the container, two steps, a plan and
  * the deployed line, sleeping `sleep` seconds between; `deploy` replaces that script.
  */
-export function publish(s: ReturnType<typeof server>, version = '0.3.0-beta.1', sleep = 0, deploy?: string): AihubSource {
+export function publish(s: ReturnType<typeof server>, version = '0.3.0-rc.1', sleep = 0, deploy?: string): AihubSource {
   const kit = join(s.root, 'kit');
   rmSync(kit, { recursive: true, force: true });
   mkdirSync(join(kit, 'sql'), { recursive: true });
