@@ -46,6 +46,7 @@ import {
   type RequestURL,
 } from '../gostd/url.ts';
 import { formatDuration } from '../gostd/duration.ts';
+import { contentFactsOf } from '../workflow/analysis.ts';
 import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type MemorySearch, type WorkItemFilter } from './types.ts';
 
 /** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */
@@ -375,6 +376,27 @@ function fleetLivePath(f: FleetLiveQuery): string {
 }
 
 const WorkItems = go.struct<{ items?: api.WorkItem[] | null }>('aihubclient.items', () => [go.field('items', go.slice(api.WorkItem))]);
+/**
+ * The ready queue's items view (polyforge#295): each row is the work item
+ * less its content and attrs, plus the content facts AIHub read off the
+ * content; `view` echoes the view applied (absent from an AIHub that does
+ * not know the parameter — it answers the three-segment queue, full rows).
+ */
+const ReadyRow = go.struct<api.WorkItem & { content_facts?: api.ContentFacts }>('aihubclient.readyRow', () => [
+  ...api.WorkItem.fields!(),
+  go.field('content_facts', api.ContentFacts),
+]);
+const ReadyRows = go.struct<{ view?: string; items?: (api.WorkItem & { content_facts?: api.ContentFacts })[] | null }>('aihubclient.readyRows', () => [
+  go.field('view', go.string),
+  go.field('items', go.slice(ReadyRow)),
+]);
+
+/** One executable ready-queue row and the facts of its content (the auto-pull's acceptance and analysis checks). */
+export interface ReadyItem {
+  item: api.WorkItem;
+  facts: api.ContentFacts;
+}
+
 const Events = go.struct<{ attrs?: { events?: WorkItemEvent[] | null } }>('aihubclient.events', () => [
   go.field('attrs', go.struct('aihubclient.eventsAttrs', () => [go.field('events', go.slice(WorkItemEvent))])),
 ]);
@@ -623,9 +645,25 @@ export class AihubClient {
     return v.attrs?.events ?? null;
   }
 
-  /** The ready queue's executable items (auto-pull). */
+  /** The ready queue's executable items, full rows (`pf doctor`'s project read; the auto-pull reads readyItems). */
   async queue(project: string): Promise<api.WorkItem[] | null> {
     return (await this.#typed(WorkItems, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue')).items ?? null;
+  }
+
+  /**
+   * The auto-pull's read of the ready queue (polyforge#295): ?view=items — the
+   * executable segment alone, its rows without content but with AIHub's
+   * content_facts. An AIHub that does not know the view answers the full
+   * queue with no echo; its rows' facts are then read off their content
+   * (the protocol's server-before-client negotiation, not a fallback).
+   */
+  async readyItems(project: string): Promise<ReadyItem[]> {
+    const a = await this.#typed(ReadyRows, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue?view=items');
+    const slim = a.view === 'items';
+    return (a.items ?? []).map(({ content_facts, ...item }) => ({
+      item,
+      facts: slim ? (content_facts ?? { acceptance: false, analysis: false, analysis_unconfirmed: false }) : contentFactsOf(item.content ?? ''),
+    }));
   }
 
   createWorkItem(req: CreateWorkItemRequest): Promise<Buffer | null> {
