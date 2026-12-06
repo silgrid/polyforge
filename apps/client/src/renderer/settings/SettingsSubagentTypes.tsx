@@ -82,11 +82,11 @@ const newTypeTools = { pi: ['read', 'grep', 'find', 'ls'], claude: ['Read', 'Gre
  * The 可用类型 section's body on `harness`'s tab: the types it can use, a card each — the built-in ones (Pi's), the custom
  * ones naming its tools, and every file that does not validate (it may be meant for either) — with 「＋ 新建类型」 at the
  * list's end (a type has many fields and a long prompt: it is edited in a dialog, not in place). One file serves both
- * harnesses: editing it here edits it for the other too. `tierOptions`: the capability tiers (the 子代理模型 options);
- * `save`: undefined while the list is read-only (disconnected, a host that may not write, or a phone).
+ * harnesses: editing it here edits it for the other too. `save`: undefined while the list is read-only (disconnected, a
+ * host that may not write, or a phone).
  */
-export function SubagentTypesSection({ types, harness, tierOptions, save }: {
-  types: SubagentTypes; harness: 'pi' | 'claude'; tierOptions: SettingsChoice[];
+export function SubagentTypesSection({ types, harness, save }: {
+  types: SubagentTypes; harness: 'pi' | 'claude';
   save?: (input: Record<string, unknown>) => Promise<void>;
 }) {
   const builtins = harness === 'pi' ? types.builtins : [];
@@ -150,7 +150,7 @@ export function SubagentTypesSection({ types, harness, tierOptions, save }: {
     {save && <div className="pf-inline-add"><button type="button" className="pf-inline-add-button"
       onClick={() => setEditing({ fields: { ...harness === 'pi' ? { piTools: tools } : { claudeTools: tools }, model: 'inherit' } })}>
       <Icon name="plus" />新建类型</button></div>}
-    {editing && save && <TypeEditor initial={editing.fields} previous={editing.previous} types={types} tierOptions={tierOptions}
+    {editing && save && <TypeEditor initial={editing.fields} previous={editing.previous} types={types}
       onClose={() => setEditing(undefined)} save={save} />}
     {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"
       message={<>删除 {deleting.name}.md，两个 Harness 都不能再用它。{deleting.error &&
@@ -163,8 +163,8 @@ export function SubagentTypesSection({ types, harness, tierOptions, save }: {
  * 新建 / 编辑 a type. ×, Esc and 取消 close it at any time (owner 12-03): a save under way goes on, and a toast says how
  * it ended; a save that ends with the editor open closes it.
  */
-function TypeEditor({ initial, previous, types, tierOptions, onClose, save }: {
-  initial: TypeFields; previous?: string; types: SubagentTypes; tierOptions: SettingsChoice[];
+function TypeEditor({ initial, previous, types, onClose, save }: {
+  initial: TypeFields; previous?: string; types: SubagentTypes;
   onClose(): void; save(input: Record<string, unknown>): Promise<void>;
 }) {
   const closed = useClosed();
@@ -181,8 +181,7 @@ function TypeEditor({ initial, previous, types, tierOptions, onClose, save }: {
   const forPi = fields.piTools !== null && fields.piTools !== undefined;
   const forClaude = fields.claudeTools !== null && fields.claudeTools !== undefined;
   const modelOptions: SettingsChoice[] = [
-    { value: 'inherit', label: '跟随「子代理模型」设置' }, { value: 'parent', label: '父会话的模型' },
-    ...tierOptions.filter(option => option.value.startsWith('tier:')),
+    { value: 'inherit', label: '跟随「子代理模型」设置' }, { value: 'parent', label: '父会话的模型' }, { value: 'default', label: '主机默认回退链' },
   ];
   if (fields.model && !modelOptions.some(option => option.value === fields.model)) modelOptions.push({ value: fields.model, label: fields.model });
   const submit = async (event: FormEvent) => {
@@ -231,7 +230,7 @@ function TypeEditor({ initial, previous, types, tierOptions, onClose, save }: {
     <Field label="系统提示词" hint="子代理的角色与工作方式（追加在 Harness 自己的系统提示词之后）。" error={errors.prompt}>
       <textarea value={fields.prompt ?? ''} onChange={event => set({ prompt: event.target.value })} rows={6} />
     </Field>
-    <Field label="模型" hint="能力档取各 Harness 首个可用模型，没有则用父会话的。" error={errors.model}>
+    <Field label="模型" hint="主机默认回退链取各 Harness 首个可用模型，没有则用父会话的。" error={errors.model}>
       <select value={fields.model ?? 'inherit'} onChange={event => set({ model: event.target.value })}>
         {modelOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>

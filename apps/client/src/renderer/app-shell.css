@@ -145,7 +145,11 @@
 .shell-filter input { width: 100%; min-width: 0; padding: 4px 2px; border: 0; background: transparent; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .shell-filter input::placeholder { color: var(--muted); }
 .shell-filter input:focus-visible { outline: 0; }
-.shell-session-list { flex: 1; overflow: auto; padding-block-start: 2px; overscroll-behavior: contain; }
+.shell-session-list { flex: 1; display: flex; flex-direction: column; overflow: auto; padding-block-start: 2px; overscroll-behavior: contain; }
+/* The rows in one block as before; 已删除的工作空间 and the filter note after them sit on the list's last line while the
+   list is shorter than the rail, and simply follow the rows once it scrolls (owner 12-06, polyforge#330). */
+.shell-list-main { flex: none; min-width: 0; }
+.shell-list-foot { flex: none; min-width: 0; margin-top: auto; }
 .shell-directory { min-width: 0; margin-block: 1px; }
 /* A group header: its chevron (a workspace adds a folder), a name in the design's 550 (a workspace's own name bold and in
    the text colour, below), and its count and 「+」 on the right; the 「+」 is the rightmost control of every group. */

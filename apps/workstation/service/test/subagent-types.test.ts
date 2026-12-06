@@ -1,6 +1,6 @@
 // carries: apps/workstation/service/subagent-types.ts, apps/workstation/service/subagent-settings.ts, apps/workstation/service/station.ts, apps/workstation/service/adapters/claude-subagents.ts, apps/workstation/service/pi-extensions/subagents/agent-files.ts
 // SA3 on the host: custom subagent types in <data root>/agents/*.md (shared by Pi and Claude Code) — list, create,
-// edit (unknown keys kept), rename, delete, validation errors per field; the tiers they name published for Pi; the
+// edit (unknown keys kept), rename, delete, validation errors per field; the host default chain they name published for Pi; the
 // Claude part compiled into claude-agents.json and passed as `--agents`; the route behind the session login.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -37,17 +37,17 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   const dataRoot = join(root, 'home', '.pi', 'agent', 'polyforge');
   await Promise.all([mkdir(state), mkdir(cwd)]);
   const station = settingsStation(cwd, join(root, 'config'));
-  // strong: a Pi and a Claude candidate; cheap: only a Pi model the catalog does not list.
-  station.state({ limit: 2, tiers: { strong: ['pi:fixture/swift:high', 'claude:opus:high'], cheap: ['pi:fixture/gone'] } });
+  // The host default chain: a Pi and a Claude candidate.
+  station.state({ limit: 2, tiers: { default: ['pi:fixture/swift:high', 'claude:opus:high'] } });
   const service = createSubagentSettings({ state, cwd, pf: station.pf, dataRoot, catalog: async () => catalog, claudeCatalog: async () => claudeCatalog });
   const file = (name: string) => readFile(join(dataRoot, 'agents', `${name}.md`), 'utf8');
   const published = async () => JSON.parse(await readFile(join(dataRoot, 'settings.json'), 'utf8'));
   const compiled = async () => JSON.parse(await readFile(claudeAgentsFile(dataRoot), 'utf8'));
-  return { root, state, dataRoot, service, file, published, compiled };
+  return { root, state, dataRoot, service, file, published, compiled, station };
 }
 
 const reviewer = {
-  name: 'reviewer', description: 'Reviews a change', prompt: 'You review code.', model: 'tier:strong',
+  name: 'reviewer', description: 'Reviews a change', prompt: 'You review code.', model: 'default',
   piTools: ['read', 'grep'], claudeTools: ['Read', 'Grep', 'Glob'],
 };
 
@@ -62,7 +62,7 @@ async function refusal(promise: Promise<unknown>): Promise<HttpError> {
 }
 
 test('create, list, edit (unknown keys kept), rename and delete a type; each change republishes both harnesses', async t => {
-  const { service, dataRoot, file, published, compiled } = await fixture(t);
+  const { service, dataRoot, file, published, compiled, station } = await fixture(t);
   const empty = await service.read(noop);
   assert.deepEqual(empty.types.items, []);
   assert.equal(empty.types.dir, join(dataRoot, 'agents'));
@@ -71,24 +71,26 @@ test('create, list, edit (unknown keys kept), rename and delete a type; each cha
 
   const created = await service.writeType({ action: 'save', type: reviewer }, noop);
   assert.equal(created.saved, 'reviewer');
-  assert.equal(await file('reviewer'), '---\nname: reviewer\ndescription: Reviews a change\nmodel: tier:strong\npi-tools: read, grep\nclaude-tools: Read, Grep, Glob\n---\n\nYou review code.\n');
+  assert.equal(await file('reviewer'), '---\nname: reviewer\ndescription: Reviews a change\nmodel: default\npi-tools: read, grep\nclaude-tools: Read, Grep, Glob\n---\n\nYou review code.\n');
   const [item] = created.types.items;
   assert.equal(item.valid, true);
   assert.deepEqual(item.harnesses, {
-    pi: { label: 'Pi', model: '能力档 strong → fixture/swift' },
-    claude: { label: 'Claude Code', model: '能力档 strong → Opus' },
+    pi: { label: 'Pi', model: '主机默认回退链 → fixture/swift' },
+    claude: { label: 'Claude Code', model: '主机默认回退链 → Opus' },
   });
-  // Pi resolves the tier through settings.json; Claude gets the compiled definition.
-  assert.deepEqual((await published()).subagents.tiers, { strong: { model: 'fixture/swift', thinking: 'high', tier: 'strong' } });
+  // Pi resolves the chain through settings.json; Claude gets the compiled definition.
+  assert.deepEqual((await published()).subagents.default, { model: 'fixture/swift', thinking: 'high' });
   assert.deepEqual(await compiled(), { reviewer: { description: 'Reviews a change', prompt: 'You review code.', tools: ['Read', 'Grep', 'Glob'], model: 'opus' } });
 
   // Edit by hand (a key of another tool), then from the page: the key stays.
   await writeFile(join(dataRoot, 'agents', 'reviewer.md'), (await file('reviewer')).replace('---\n\n', 'color: blue\n---\n\n'));
-  await service.writeType({ action: 'save', previous: 'reviewer', type: { ...reviewer, model: 'tier:cheap', claudeTools: null, isolation: 'worktree' } }, noop);
+  // The chain now holds only a Pi model the catalog does not list.
+  station.state({ limit: 2, tiers: { default: ['pi:fixture/gone'] } });
+  await service.writeType({ action: 'save', previous: 'reviewer', type: { ...reviewer, claudeTools: null, isolation: 'worktree' } }, noop);
   assert.match(await file('reviewer'), /isolation: worktree\ncolor: blue\n---/);
   let snapshot = await service.read(noop);
-  assert.deepEqual(snapshot.types.items[0].harnesses, { pi: { label: 'Pi', model: '能力档 cheap：没有可用的 Pi 模型，沿用父会话的模型' } });
-  assert.deepEqual((await published()).subagents.tiers, { cheap: null });
+  assert.deepEqual(snapshot.types.items[0].harnesses, { pi: { label: 'Pi', model: '主机默认回退链：没有可用的 Pi 模型，沿用父会话的模型' } });
+  assert.deepEqual((await published()).subagents.default, null);
   // No Claude type left: the --agents file goes.
   await assert.rejects(readFile(claudeAgentsFile(dataRoot)), { code: 'ENOENT' });
 

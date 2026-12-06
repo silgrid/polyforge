@@ -6,12 +6,12 @@ import { polyforgeDataRoot } from '../pi-extensions/common.ts';
 /**
  * The owner's subagent settings for Claude Code (设置 → Harness → 子代理 → Claude Code), as a native Claude start reads
  * them. The host keeps the choices in `<state>/subagent-settings.json` (`claude` key, claude-subagent-settings.ts) and
- * publishes the effective values, the tier already resolved to a model, to `<data root>/claude-subagents.json`:
+ * publishes the effective values, the host default chain already resolved to a model, to `<data root>/claude-subagents.json`:
  *
  * ```json
  * {"enabled": true, "limit": null, "model": null}
  * {"enabled": true, "limit": 4, "model": "inherit"}
- * {"enabled": true, "limit": null, "model": {"model": "opus", "effort": "high", "tier": "strong"}}
+ * {"enabled": true, "limit": null, "model": {"model": "opus", "effort": "high"}}
  * {"enabled": false, "limit": null, "model": null}
  * ```
  *
@@ -38,7 +38,7 @@ import { polyforgeDataRoot } from '../pi-extensions/common.ts';
  */
 export const CLAUDE_SUBAGENT_LIMIT = { min: 1, max: 32, native: 20 } as const;
 
-export type ClaudeSubagentModel = { model: string; effort?: string; tier?: string };
+export type ClaudeSubagentModel = { model: string; effort?: string };
 export interface ClaudeSubagentSettings {
   enabled: boolean;
   limit: number | null;
@@ -72,7 +72,6 @@ export function isClaudeSubagentLimit(value: unknown): value is number {
 
 // A Claude model alias or ID as `--model` takes it; nothing that could read as an option or carry whitespace.
 const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,199}$/;
-const tierPattern = /^[a-z][a-z0-9-]{0,39}$/;
 
 export function isClaudeModelId(value: unknown): value is string {
   return typeof value === 'string' && modelPattern.test(value);
@@ -81,12 +80,11 @@ export function isClaudeModelId(value: unknown): value is string {
 export function readClaudeSubagentModel(value: unknown): ClaudeSubagentSettings['model'] {
   if (value === 'inherit') return 'inherit';
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const { model, effort, tier } = value as Record<string, unknown>;
+  const { model, effort } = value as Record<string, unknown>;
   if (!isClaudeModelId(model)) return null;
   return {
     model,
     ...(typeof effort === 'string' && claudeEfforts.includes(effort) ? { effort } : {}),
-    ...(typeof tier === 'string' && tierPattern.test(tier) ? { tier } : {}),
   };
 }
 

@@ -62,7 +62,7 @@ var landingLockKeys = map[string]keySpec{
 var defaultsKeys = map[string]keySpec{
 	"access":           {Type: "map {files, network, deny} (default none): every step's access key the step does not declare itself", Schema: object(accessKeys)},
 	"model_candidates": {Type: "[]<harness>:<model>[:<effort>]", Schema: candidates()},
-	"tiers":            {Type: "map <tier> -> []<harness>:<model>[:<effort>]; the table a step's model_tier names", Schema: jsonSchema{"type": "object", "propertyNames": pattern(idPattern.String()), "additionalProperties": candidates()}},
+	"tiers":            {Type: "retired: accepted (a mapping) and never read — the capability tier is gone and every step runs on its own model_candidates, else the workspace yaml and the host default chain; delete the key", Schema: jsonSchema{"type": "object"}},
 }
 
 // stepKeys is the closed key set of one `steps` entry. Every step is an
@@ -80,8 +80,8 @@ var stepKeys = map[string]keySpec{
 	"human_mergeable":  {Type: "bool (default false): a project may declare the step's work done by a person with `steps.<project>.<step>.by: human` in its workspace yaml, fixed when the work item is first claimed; the step then asks the owner to do its work instead of running it itself, and a claim of a lane that does not declare the step human_mergeable is refused naming it", Schema: jsonSchema{"type": "boolean"}},
 	"protected_stop":   {Type: "bool (default false): the step's `pf step ask` question is a human stop the daemon's automatic reply never answers (polyforge#239) — for an owner-only stop a gate flag cannot express (a hold only the owner's word clears, an owner-ruled revert). A gate is protected without the key; a step of a lane this build cannot verify is protected too", Schema: jsonSchema{"type": "boolean"}},
 	"budget":           {Type: "map {wall_minutes, tool_minutes}", Schema: object(budgetKeys)},
-	"model_candidates": {Type: "[]<harness>:<model>[:<effort>]; exclusive with model_tier", Schema: candidates()},
-	"model_tier":       {Type: "a tier of defaults.tiers; exclusive with model_candidates", Schema: pattern(`\S`)},
+	"model_candidates": {Type: "[]<harness>:<model>[:<effort>]: the step's own model chain", Schema: candidates()},
+	"model_tier":       {Type: "retired: accepted (a string) and never read — the capability tier is gone and the step runs on its own model_candidates, else the workspace yaml and the host default chain; delete the key", Schema: jsonSchema{"type": "string"}},
 	"params":           {Type: "map <name> -> a single-line string (the lane default): the step's declared parameters. <name> is ^[a-z][a-z0-9_]{0,63}$, collides with no var or fragment (WFC-195), and a parameter the definition's placeholders never use is allowed (a script reads it); a value is one line of at most 256 bytes (WFC-112). The final value is composed at EVERY dispatch — lane default < the project's steps.<project>.<step-id>.params.<name> in its workspace yaml < the work item's pf override — fills the definition's {{<name>}} and reaches the step's scripts as PF_PARAM_<NAME>", Schema: jsonSchema{"type": "object", "propertyNames": pattern(wrapAttrName.String()), "additionalProperties": jsonSchema{"type": "string"}}},
 	"vars":             {Type: "map[string]string", Schema: jsonSchema{"type": "object", "additionalProperties": jsonSchema{"type": "string"}}},
 	"vars_files":       {Type: "map <var> -> a file of the lane (fragments/<name>.md), relative to the lane directory and inside it: the var's value is the file's text, exactly as if written in vars; a var is declared in vars or in vars_files, not both", Schema: jsonSchema{"type": "object", "additionalProperties": jsonSchema{"type": "string", "minLength": 1}}},

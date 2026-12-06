@@ -1,6 +1,6 @@
-// carries: apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/ui.tsx, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/settings/connections.css, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/settings/SettingsTiers.tsx, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/test/settings-place-fixture.tsx
+// carries: apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/ui.tsx, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/settings/connections.css, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/settings/SettingsDefaultChain.tsx, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/test/settings-place-fixture.tsx
 // 设置 on a phone, one level deeper (dev.31 PHONESET, the M-DESIGN phone screens): a page that lists objects — Harness,
-// AIHub › 连接 (项目, 工作空间 and 能力档 are a computer's, polyforge#318) — shows its list; a row goes in to its object on the whole screen, its name in the
+// AIHub › 连接 (项目 and 工作空间 are a computer's, polyforge#318) — shows its list; a row goes in to its object on the whole screen, its name in the
 // head over its path (设置 › Harness), and ←, Esc and the phone app's back go up one level at a time. Opened at an object
 // (openSettings' target), it shows that object. The first level's rows say their page's value at their right (浅色,
 // 2 个), from what 设置 has read already; a desktop's navigation says none.
@@ -62,11 +62,10 @@ function misfits(page: Page, name: string) {
 
 const settingsCell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
   stepTimeout: null, stallWindow: null, workspaces: [] });
-// Pi and Claude Code installed, two AIHubs, two tiers, two workspaces; the fixture's projects (polyforge, workbench).
+// Pi and Claude Code installed, two AIHubs, two workspaces; the fixture's projects (polyforge, workbench).
 const data = {
   harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
-  settings: { cells: [settingsCell('team'), settingsCell('qa')], canAddCells: true, canWriteCells: true,
-    tiers: [{ id: 'strong', name: 'strong', candidates: [], builtin: true }, { id: 'fast', name: 'fast', candidates: [], builtin: true }] },
+  settings: { cells: [settingsCell('team'), settingsCell('qa')], canAddCells: true, canWriteCells: true },
   workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/docs', name: 'docs', bindings: [] }],
     cells: [{ profile: 'team', state: 'serving', configHash: 'sha-1' }] },
 };
@@ -278,7 +277,7 @@ test.describe('opened at an object, the phone app', () => {
     await openAt(page, { page: 'models' });
     await level(page, 'Harness', '设置', '返回设置列表');
     expect(await back(page)).toBe(true);
-    // Opened at Harness's 授权状态 and no Harness (a computer's 使用偏好 and 能力档 link there): the list (M-DESIGN: only
+    // Opened at Harness's 授权状态 and no Harness (a computer's 使用偏好 links there): the list (M-DESIGN: only
     // a Harness named goes a level deeper), then the one picked at that section.
     await openAt(page, { page: 'models', section: 'auth' });
     await level(page, 'Harness', '设置', '返回设置列表');

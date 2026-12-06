@@ -111,7 +111,7 @@ when none) over the commands the step runs and the routes on each exit.
 | `acceptance` | `required` (default) or `none`: whether a work item must list acceptance criteria before it runs |
 | `exclusive` | one unfinished work item per project on the lane |
 | `landing_lock` | `{enter, exit}`: the step range run under the landing lease of the work item's repositories |
-| `defaults` | `{model_candidates, tiers, access}`: the fallback models, the tier table a step's `model_tier` names, and the `access` every step takes for a key it does not declare |
+| `defaults` | `{model_candidates, access}`: the fallback models (below the workspace yaml and the host default chain) and the `access` every step takes for a key it does not declare |
 | `epic` | an epic lane (children branches); not allowed in a custom lane |
 | `children_branch` | an epic lane's children branch template; not allowed in a custom lane |
 | `resume_reset` | an epic lane's reset step; not allowed in a custom lane |
@@ -129,8 +129,8 @@ when none) over the commands the step runs and the routes on each exit.
 | `human_mergeable` | a project may declare the step's work done by a person (`by: human`) |
 | `protected_stop` | the step's question stops for the owner alone: no automatic reply answers it |
 | `budget` | `{wall_minutes, tool_minutes}`: the step's time budget |
-| `model_tier` | a tier of `defaults.tiers`; exclusive with `model_candidates` |
-| `model_candidates` | the step's own `<harness>:<model>[:<effort>]` list; exclusive with `model_tier` |
+| `model_candidates` | the step's own `<harness>:<model>[:<effort>]` chain; without it the step runs on the workspace yaml's lists, else the host default chain |
+| `model_tier` | retired: accepted and never read (a check warns); delete it and name the step's own chain with `model_candidates` |
 | `params` | declared parameters with their default (one line each): a project or a work item may set them |
 | `vars` | values for the definition's `{{<var>}}` placeholders |
 | `vars_files` | vars read from lane files (`fragments/<name>.md`) |
@@ -226,6 +226,7 @@ enter step.
 | `WFL-164` | warning | S6 | the lane requires acceptance and has no scenario |
 | `WFL-170` | warning | S7 | a step resolves to placeholder models or to no model on this machine |
 | `WFL-171` | info | S7 | the machine's or the workspace's configuration does not load: models not judged |
+| `WFL-172` | warning | S7 | a retired key (model_tier, defaults.tiers): accepted and never read |
 | `WFL-180` | info | S8 | `exclusive`: one unfinished work item per project |
 | `WFL-181` | info | S8 | a step that lands work has no protected stop before it |
 | `WFL-190` | error | S10 | an epic key in a custom lane |

@@ -165,11 +165,14 @@ export const tailnet = {
   args: [`--host-resolver-rules=MAP ${tsHost} 127.0.0.1`, `--unsafely-treat-insecure-origin-as-secure=http://${tsHost}:${port}`],
 };
 
-/** The composer one size smaller (owner 2026-12-03, COMPOSER): 引导, 后续消息 and 停止/发送 shrink, the box keeps its height.
- * `before` is what the box and the buttons measured before (lanes/D26-dist/COMPOSER/measure/before.txt). */
+/** The composer's buttons (owner 12-06, polyforge#330 UI-TWEAKS): 引导, 后续消息 and 停止/发送 as tall as the textarea's one
+ * row, 30 px on a desktop and 44 on a phone in 12px text, up from 12-03's one size smaller (COMPOSER: 26 and 37, 11px);
+ * the box keeps the height it had (`box`, lanes/D26-dist/COMPOSER/measure/before.txt) and the buttons sit at its right,
+ * as far from its right edge as from its top and bottom. */
 export const composerSize = {
-  before: { touch: { box: 56, button: 44 }, desktop: { box: 46.3, button: 30 }, font: '12px' },
-  after: { touch: { button: 37 }, desktop: { button: 26 }, font: '11px' },
+  box: { touch: 56, desktop: 46.3 },
+  button: { touch: 44, desktop: 30 }, font: '12px',
+  compact: { touch: 37, desktop: 26, font: '11px' },
 };
 type Kind = 'touch' | 'desktop';
 
@@ -209,23 +212,37 @@ export async function placeholderFit(page: Page, text?: string) {
   }, text);
 }
 
-/** The box at its former height and the named buttons in it one size smaller (an icon button square), in 11px text. */
+/** The box at its height and the named buttons in it larger than 12-03's (an icon button square), in 12px text, each centred
+ * on the textarea's one row; the last one at the box's right, its gap there the same as above and below it. */
 export async function checkCompactBox(page: Page, kind: Kind, names: string[]) {
-  const before = composerSize.before[kind].box;
-  const size = composerSize.after[kind].button;
-  expect(size).toBeLessThan(composerSize.before[kind].button);
-  const box = await page.locator('.session-composer-box').boundingBox();
-  expect(Math.abs(box!.height - before), `box height ${box!.height}, ${before} before`).toBeLessThanOrEqual(0.5);
+  const before = composerSize.box[kind];
+  const size = composerSize.button[kind];
+  expect(size).toBeGreaterThan(composerSize.compact[kind]);
+  const box = (await page.locator('.session-composer-box').boundingBox())!;
+  expect(Math.abs(box.height - before), `box height ${box.height}, ${before} before`).toBeLessThanOrEqual(0.5);
+  const area = (await page.locator('.session-composer textarea').boundingBox())!;
+  const inner = await page.locator('.session-composer-box').evaluate(node => {
+    const style = getComputedStyle(node);
+    return { top: parseFloat(style.borderTopWidth), right: parseFloat(style.borderRightWidth), bottom: parseFloat(style.borderBottomWidth) };
+  });
   for (const name of names) {
     const button = page.locator('.session-composer-box').getByRole('button', { name, exact: true });
     const value = (await button.boundingBox())!;
     expect(value.height, `${name} height`).toBe(size);
     if (name === '发送' || name === '停止') expect(value.width, `${name} width`).toBe(size);
-    await expect(button).toHaveCSS('font-size', composerSize.after.font);
+    await expect(button).toHaveCSS('font-size', composerSize.font);
     // On the textarea's one row, centred on it: no second row of buttons under the text.
-    const area = (await page.locator('.session-composer textarea').boundingBox())!;
     expect(Math.abs(value.y + value.height / 2 - (area.y + area.height / 2)), `${name} centred on the text row`).toBeLessThanOrEqual(1);
+    // Centred in the box as well: as far from its top as from its bottom.
+    const top = value.y - box.y - inner.top;
+    const bottom = box.y + box.height - inner.bottom - value.y - value.height;
+    expect(Math.abs(top - bottom), `${name} ${top} from the top, ${bottom} from the bottom`).toBeLessThanOrEqual(1);
   }
+  // Flush right: the last button as far from the box's right edge as from its bottom.
+  const last = (await page.locator('.session-composer-box').getByRole('button', { name: names.at(-1)!, exact: true }).boundingBox())!;
+  const right = box.x + box.width - inner.right - last.x - last.width;
+  const bottom = box.y + box.height - inner.bottom - last.y - last.height;
+  expect(Math.abs(right - bottom), `${names.at(-1)} ${right} from the right, ${bottom} from the bottom`).toBeLessThanOrEqual(1);
 }
 
 /** Idle and running, the composer is the compact one: short host, no rule, one-line placeholders, smaller buttons. */

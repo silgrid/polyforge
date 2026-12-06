@@ -148,7 +148,7 @@ export interface AgentParams {
   run_in_background?: boolean;
   /** The id of an ended agent of this session to continue (./resume.ts). */
   resume?: string;
-  /** Set by execute, never by the model: the child's model from the owner's setting (a tier); absent: the parent's. */
+  /** Set by execute, never by the model: the child's model from the owner's setting (the host default chain); absent: the parent's. */
   childModel?: SubagentModel;
   /** Set by execute (SA3): the resolved profile (built-in or custom type), the thinking level for the parent's model, and why the chosen model is not used. */
   profile?: SubagentProfile;
@@ -520,7 +520,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       published: Promise.resolve(),
       done: Promise.resolve(),
     };
-    /** Starts the child Pi: on `childModel` (SA2: the owner's tier; SA3: a type's model), else the parent's current one. */
+    /** Starts the child Pi: on `childModel` (SA2: the owner's default chain; SA3: a type's model), else the parent's current one. */
     const launch = (childModel: SubagentModel | undefined): GuardedChild => {
       const model = childModel?.model ?? parentModel;
       const thinking = childModel ? childModel.thinking : params.childThinking ?? parentThinking();
@@ -569,7 +569,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       const missing = params.childModel && !run.stopRequested && exit.code !== 0 && !exit.signal && exit.reason === null &&
         run.toolCount === 0 && !run.sessionFile && MISSING_MODEL.exec(run.stderr);
       if (missing) {
-        run.modelNote = `The subagent model ${params.childModel!.model}${params.childModel!.tier ? ` (tier ${params.childModel!.tier})` : ''} is not available in Pi (${missing[0]}); this agent runs on the parent session's model${parentModel ? ` (${parentModel})` : ''} instead.`;
+        run.modelNote = `The subagent model ${params.childModel!.model} is not available in Pi (${missing[0]}); this agent runs on the parent session's model${parentModel ? ` (${parentModel})` : ''} instead.`;
         run.rpc?.exited();
         run.stderr = '';
         run.errorMessage = undefined;

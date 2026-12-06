@@ -43,22 +43,17 @@ precedence chain are the config reference's one authority
 the routing skill's fragments, `pf submit --models` and
 [upgrade.md](upgrade.md) point there.
 
-### Step tier catalog
+### Host default chain
 
-The Host-only `[step_tiers]` table of `cli.toml` (`step_tiers.<tier>`, a
-tier's ordered `<harness>:<model>[:<effort>]` candidates; written
-with `pf config set step_tiers.<tier> … --host`, read with `pf config
-list`) — a level of every step's model chain (polyforge#286: a step's
-`model_tier` row below the workspace yaml's tier list, the `default` row
-below its project default, read live at every dispatch), the
-machine-level step tier list `pf doctor`'s `step tiers catalog` row
-checks a workspace's user-written candidates against, the source Pi
-Web's step-tier page edits, and the tier a work item's `pf override
---step <s> --tier <name>` names, expanded at every dispatch
-(polyforge#81); the pre-submit analysis reads
-the catalog and the lane step table to recommend one tier per step (it
-never sets one): the config reference's
-[`[step_tiers]` section](reference/config.md#step_tiers--the-step-tier-catalog).
+The Host-only `[step_tiers]` `default` row of `cli.toml`
+(`step_tiers.default`, its ordered `<harness>:<model>[:<effort>]`
+candidates; written with `pf config set step_tiers.default … --host` or
+the host page's Settings › Harness › 默认值, read with `pf config list`)
+— a level of every step's model chain, below the step's own lists and
+the workspace yaml's, read live at every dispatch. There is no capability
+tier (polyforge#316): an older release's other `[step_tiers]` rows are
+never read, and `pf doctor` names them. The config reference's
+[`[step_tiers]` section](reference/config.md#step_tiers--the-host-default-chain).
 
 ### Memory policy
 

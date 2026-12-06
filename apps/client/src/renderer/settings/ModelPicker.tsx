@@ -15,7 +15,7 @@ export type ProbeState = { status: 'idle' } | { status: 'loading' } | { status: 
 
 /**
  * A row of the list. It reads as its name (else its ID), then `detail` (else the ID, when the name differs): a gateway's
- * own model ID is worth showing, a tier candidate's `pi:polyforge-<uuid>/…` is not, so a tier passes the connection's
+ * own model ID is worth showing, a chain candidate's `pi:polyforge-<uuid>/…` is not, so the default chain passes the connection's
  * name as `detail` and its ID shows nowhere (the search still matches it).
  */
 export type PickerModel = GatewayModel & { detail?: string };
@@ -35,7 +35,7 @@ function contextText(tokens: number) {
  * Models picked from a gateway's list (Pi connections): searchable, any number checked. A model already picked shows
  * checked; unchecking it drops it. Without a list (not read, or the gateway refused) a model ID is typed by hand.
  * Enter in the search or the ID field stays here: it does not save the surrounding group. `typed` false: no ID is typed
- * by hand, the list is the only choice (a capability tier picks from the host's configured models).
+ * by hand, the list is the only choice (the host default chain picks from the host's configured models).
  */
 export function ModelPicker({ label, state, selected, onToggle, onProbe, probeDisabled, disabled, phase = 'idle', error, typed = true }: {
   label: string;

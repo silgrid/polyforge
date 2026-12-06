@@ -312,7 +312,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
     await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['界面', '主机', 'Harness',
-      '能力档', 'AIHub', '工作空间']);
+      'AIHub', '工作空间']);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     const expectApplied = async () => {
@@ -1020,7 +1020,7 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await signIn(page);
   const note = rail(page).locator('.shell-filter-note');
   await expect(rail(page).getByRole('button', { name: '未知会话', exact: false })).toHaveCount(0);
-  await expect(note).toHaveText('另有 1 个会话早于 15 天，未列出');
+  await expect(note).toHaveText('1 个会话早于 15 天未列出');
 
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
@@ -1067,6 +1067,74 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await expect(rail(page).getByRole('button', { name: /Execute the pinned/ })).toHaveCount(0);
   await expect(note).toHaveText('显示已过滤的 1 个会话');
   await expect.poll(() => savedState(page)).toMatchObject({ sessionHideRules: ['EXECUTE'], showFilteredSessions: false, sessionRecentDays: 0 });
+});
+
+test('已删除的工作空间 sits at the foot of the session list and folds as 工作空间 does, the fold kept over a reload; the aged note is one short line', async ({ page, request }) => {
+  const day = 24 * 60 * 60 * 1000;
+  expect((await request.post('/__fixture/reset', { data: {
+    sessions: [{ id: 'gone-1', name: '旧空间里的会话', cwd: '/fixture/gone', modified: Date.now() - day }],
+    modified: { 'seed-unknown': Date.now() - 40 * day },
+    workspaces: { deleted: [{ path: '/fixture/gone', name: 'gone' }] },
+  } })).ok()).toBe(true);
+  await signIn(page);
+  const list = rail(page).locator('.shell-session-list');
+  const gone = rail(page).getByRole('region', { name: '已删除的工作空间', exact: true });
+  const fold = gone.getByRole('button', { name: '已删除的工作空间', exact: true });
+  const group = gone.getByRole('button', { name: /^gone/ });
+  const note = rail(page).locator('.shell-filter-note');
+  // Owner 12-06 (polyforge#330): 「N 个会话早于 M 天未列出」, no 「另有」 and no comma.
+  await expect(note).toHaveText('1 个会话早于 15 天未列出');
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(group).toBeVisible();
+
+  // At the foot: the section and the note under it end where the list ends, well below 普通对话 on a short list.
+  const bottomOf = async (locator: Locator) => { const value = (await locator.boundingBox())!; return value.y + value.height; };
+  const atFoot = async () => {
+    const listBox = (await list.boundingBox())!;
+    const general = await bottomOf(rail(page).locator('.shell-general-group'));
+    const section = (await gone.boundingBox())!;
+    expect(section.y, 'a gap above the section').toBeGreaterThan(general + 40);
+    expect(section.y + section.height).toBeLessThanOrEqual((await note.boundingBox())!.y + 1);
+    expect(Math.abs(await bottomOf(note) - (listBox.y + listBox.height)), 'the note on the list\'s last line').toBeLessThanOrEqual(1);
+  };
+  await atFoot();
+
+  // Its title is a fold of the same kind as 工作空间's: the same chevron, type and colour.
+  const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
+  const look = (locator: Locator) => locator.evaluate(node => {
+    const style = getComputedStyle(node);
+    return { className: node.className, size: style.fontSize, weight: style.fontWeight, color: style.color,
+      icon: node.querySelector('svg')?.innerHTML };
+  });
+  expect(await look(fold)).toEqual(await look(spaces));
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(group).toHaveCount(0);
+  await atFoot();
+  await spaces.click();
+  await expect(spaces).toHaveAttribute('aria-expanded', 'false');
+  expect(await look(fold)).toEqual(await look(spaces));
+  await spaces.click();
+
+  // The fold is the host's page state, as the sidebar filter is: a reload keeps it folded.
+  await expect.poll(async () => (await savedState(page)).deletedWorkspacesFolded).toBe(true);
+  await page.reload();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(group).toHaveCount(0);
+  // Folded, a search still lists what it matches.
+  await rail(page).getByRole('button', { name: '筛选会话', exact: true }).click();
+  await rail(page).getByRole('textbox', { name: '筛选会话', exact: true }).fill('旧空间');
+  await expect(gone.getByRole('button', { name: /^旧空间里的会话/ })).toBeVisible();
+  await rail(page).getByRole('button', { name: '筛选会话', exact: true }).click();
+  await expect(group).toHaveCount(0);
+
+  await fold.click();
+  await expect(group).toBeVisible();
+  await expect.poll(async () => (await savedState(page)).deletedWorkspacesFolded).toBe(false);
+  await page.reload();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(group).toBeVisible();
+  await atFoot();
 });
 
 test('the brand names the connected host\'s version and opens its version popover under it (as Settings → 主机 does)', async ({ page }, info) => {

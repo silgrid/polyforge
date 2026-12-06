@@ -222,16 +222,14 @@ and YAML path, before a claim ever meets it. The keys:
   written and the claim keeps the default branch.
 - `defaults:` — `model_candidates`, the workflow-level fallback chain
   (the format and the whole precedence chain: the
-  [config reference](reference/config.md)), and `tiers`. Both are the
-  chain's lowest levels: the Host `cli.toml`'s `[step_tiers]` catalog
-  outranks them — its row of a step's tier above `tiers`, its `default`
-  row above `model_candidates` — and the workspace yaml outranks the
-  catalog (polyforge#286), so a lane ships placeholders and the machine
-  or the workspace names the real models. The chain's
-  per-ticket overlay may carry a Host `[step_tiers]` capability tier
-  (`pf override <id> --step <s> --tier <name>`, polyforge#81): the
-  dispatch expands it to that tier's candidates above `--models` and
-  every level here; `default` means "unset". A models/tier overlay is
+  [config reference](reference/config.md)), the chain's lowest level:
+  the host default chain (the Host `cli.toml`'s `[step_tiers]` `default`
+  row) outranks it and the workspace yaml outranks that, so a lane ships
+  placeholders and the machine or the workspace names the real models.
+  There is no capability tier (polyforge#316): an older lane's
+  `defaults.tiers` and a step's `model_tier` are accepted and never read
+  (`pf workflows check` warns `WFL-172`). The chain's per-ticket overlay
+  is `pf override <id> --step <s> --models …`; a models overlay is
   accepted on a step that already ran or is running too and governs its
   next dispatch (the finished round or live dispatch is unchanged); a step
   the lane will not dispatch again refuses it (polyforge#270).
@@ -311,9 +309,9 @@ and YAML path, before a claim ever meets it. The keys:
     accident, it does not enclose it; write generic action classes and
     command globs, never a project's names
     ([reference](reference/workflow-contract.md#access-keys)).
-  - `resources:`, `budget.tool_minutes`, `model_tier` — the heavy-run
-    admission and merge lock a dispatch takes, the step's own tool window
-    and its tier: the [reference](reference/workflow-contract.md#step-keys).
+  - `resources:`, `budget.tool_minutes` — the heavy-run admission and
+    merge lock a dispatch takes and the step's own tool window: the
+    [reference](reference/workflow-contract.md#step-keys).
   - `model_candidates` — the step-level override of the chain.
   - `vars:` — the map the step definition's `{{placeholders}}` render
     with: one lane-specific fact per var, so one shared step text

@@ -270,10 +270,10 @@ for (const bin of bins) {
     // The child still has its profile's tools only.
     assert.deepEqual((childRequest.tools as Wire[]).map(tool => tool.function.name).sort(), ['bash', 'edit', 'find', 'grep', 'ls', 'read', 'write']);
 
-    // 4. A subagent model chosen by tier (resolved and published by the host) replaces the parent's: the parent is back
+    // 4. A subagent model on the host default chain (resolved and published by the host) replaces the parent's: the parent is back
     //    on station-fixture, the resumed child runs on station-fixture-2.
     assert.equal((await rpc.request({ type: 'set_model', provider: 'fixture', modelId: 'station-fixture' })).success, true);
-    await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { limit: 2, model: { model: 'fixture/station-fixture-2', tier: 'cheap' } } }));
+    await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { limit: 2, model: { model: 'fixture/station-fixture-2' } } }));
     const before = requests.length;
     from = await rpc.prompt('sa2 resume');
     assert.equal(rpc.toolEnds('Agent', from)[0].isError, false);

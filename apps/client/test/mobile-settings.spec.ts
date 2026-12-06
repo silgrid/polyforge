@@ -84,7 +84,7 @@ test.describe('in the page, a phone browser', () => {
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
     await expect(head(page).getByRole('button', { name: '关闭设置', exact: true })).toBeVisible();
-    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '能力档', 'AIHub', '工作空间']);
+    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间']);
     await page.setViewportSize({ width, height });
     await expect(settings(page)).toHaveAttribute('data-phone', 'true');
     await level(page, '设置', undefined, '关闭设置');

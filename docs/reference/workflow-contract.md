@@ -93,15 +93,15 @@ at once, each with its code, file, line and YAML path.
 | `epic` | bool, default `false` ([Properties](#properties)): the lane's own work items are epics — each works on the children branch of its own seq (`children_branch`, which the lane must declare with the key, `WFC-112` otherwise) and merges into the origin's default branch; a built-in lane and a user lane alike; any other value is `WFC-112` |
 | `resume_reset` | a step id, one string (`WFC-112` any other shape): the step an owner-resumed epic's changed-children marker resets the lane to ([Properties](#properties)) — required when the lane declares `epic`, refused without it, and it must name a step of this lane; a built-in lane and a user lane alike |
 | `landing_lock` | a map holding `enter` and `exit` ([landing_lock keys](#landing_lock-keys)): the closed step interval in which the daemon holds the server landing lease of the ticket's repositories at its target branch; optional — absent means no interval and today's behaviour |
-| `defaults` | a map holding `model_candidates`, `tiers` and `access` ([defaults keys](#defaults-keys)) |
+| `defaults` | a map holding `model_candidates`, `access` and the retired `tiers` ([defaults keys](#defaults-keys)) |
 | `steps` | a non-empty list of step entries, in execution order (`WFC-113` missing or empty) |
 
 ### defaults keys
 
 | Key | Rule |
 |---|---|
-| `model_candidates` | a list of `<harness>:<model>[:<effort>]` candidates (`WFC-198`): the chain's last level — the workspace yaml's `steps.<project>.default.models` and then the Host `[step_tiers]` catalog's `default` row outrank it (polyforge#286; [config.md](config.md), "`steps:`") |
-| `tiers` | `{<tier>: [<candidates>]}`: the lane's tier→model table a step's `model_tier` names (`WFC-198`). The Host `[step_tiers]` catalog's row of the same tier outranks it (polyforge#286), the workspace yaml's `tiers.<project>.<tier>.models` outranks both and a step's own yaml key outranks all three ([config.md](config.md), "Tiers") |
+| `model_candidates` | a list of `<harness>:<model>[:<effort>]` candidates (`WFC-198`): the chain's last level — the workspace yaml's `steps.<project>.default.models` and then the host default chain (`[step_tiers]` `default`) outrank it (polyforge#286; [config.md](config.md), "`steps:`") |
+| `tiers` | retired (polyforge#316): a mapping is accepted and never read (`WFC-112` when it is not a mapping); `pf workflows check` warns `WFL-172`. The capability tier is gone — delete the key; a step that needs its own models names them in its `model_candidates` |
 | `access` | a map holding `files`, `network` and `deny` ([access keys](#access-keys)); default none: the lane's layer under every step's own `access` — a step takes each key it does not declare itself from here |
 
 ### Step keys
@@ -121,8 +121,8 @@ process runs.
 | `human_mergeable` | bool, default false (`WFC-112` otherwise): a project may declare the step's work done by a person with `steps.<project>.<step>.by: human` in its workspace yaml ([config.md](config.md)); the declaration is fixed when the work item is first claimed, and a claim of a lane that does not declare the step `human_mergeable` is refused naming it — the mode never reaches a lane that does not ask for it |
 | `protected_stop` | bool, default false: the step's `pf step ask` question is a human stop the daemon's automatic reply never answers (polyforge#239) — for an owner-only stop that is not a gate (a hold only the owner's word clears, an owner-ruled revert). A gate is protected without the key; a step of a lane this build cannot verify is protected too |
 | `budget` | `{wall_minutes, tool_minutes}` |
-| `model_candidates` | the step's candidates (`WFC-198`); exclusive with `model_tier` (`WFC-112`) |
-| `model_tier` | a tier of the lane's `defaults.tiers` (`WFC-198` when the table lacks it; `WFC-112` beside `model_candidates`) |
+| `model_candidates` | the step's own candidates (`WFC-198`) |
+| `model_tier` | retired (polyforge#316): a string is accepted and never read (`WFC-112` when it is not a string); `pf workflows check` warns `WFL-172`. Delete the key; the step runs on its own `model_candidates`, else the workspace yaml's lists, else the host default chain |
 | `vars` | a map of strings filling the definition's `{{placeholders}}` (`WFC-195`) |
 | `params` | a map of parameter name (`^[a-z][a-z0-9_]{0,63}$`) to its lane-default value, a single-line string of at most 256 bytes (`WFC-112`); a name held by a var (`vars` or `vars_files`) or shadowing a fragment is `WFC-195`; a parameter no placeholder uses is allowed (a script reads it). Unlike `vars` — fixed text of the lane — a parameter's final value is composed at every dispatch: the lane default, overridden by the project's `steps.<project>.<step>.params.<name>` in its workspace yaml ([config.md](config.md); it applies only on a lane that declares the parameter for the step), overridden by the work item's `pf override <wi> --step <id> --param <name>=<value>`. The final value fills the definition's `{{<name>}}` and reaches the step's scripts as `PF_PARAM_<NAME>` ([Scripts](#scripts)) |
 | `vars_files` | a map of var name to a file of the lane (`fragments/<name>.md`): a relative path that stays inside the lane directory and names a regular file reached through no symbolic link (`WFC-112` otherwise). The file's text is the var's value, exactly as if written in `vars`; a var is declared in `vars` or in `vars_files`, not both (`WFC-112`) |
@@ -1002,23 +1002,15 @@ fingerprint; the landed record names each landed commit with its merge
 flag), and a landing that does not match the verified change is a
 question to the owner, never a FAIL.
 
-**A capability tier on one step (polyforge#81).** The per-step overlay may
-carry a catalog tier name (`pf override <id> --step <s> --tier <name>`),
-not the expanded chain: the daemon composes it at every dispatch through
-the Host `[step_tiers]` catalog to that tier's whole ordered candidate
-list — below an explicit overlay `--models` chain and above `pf submit
---models` and every yaml/catalog/bundle level. Without an overlay the
-same catalog is a level of every step's chain (polyforge#286): a step's
-`model_tier` row below the workspace yaml's tier list, the `default` row
-below the yaml project default ([config.md](config.md), "`steps:`"),
-read from the daemon's live snapshot at every dispatch. A tier the catalog does not
-declare (or declares empty) falls to the next layer and records one
-composition-scoped `step_tier_fallback` event (the affected steps, the
-tier, `missing`/`empty` and the layer that now governs — never a claim
-that the step already dispatched): a view read records nothing. `--tier
-default` means "unset" and expands nothing. The pre-submit analysis only
-recommends tier names as text; nothing sets an override automatically —
-the session sets it after the owner confirms.
+**No capability tier (polyforge#316).** A step's models come from its own
+chain: the overlay `--models`, `pf submit --models`, the workspace yaml's
+step key, the lane step's `model_candidates`, the yaml project default,
+the host default chain (`[step_tiers]` `default`, read from the daemon's
+live snapshot at every dispatch) and last the lane's
+`defaults.model_candidates` ([config.md](config.md), "`steps:`"). A lane
+that still declares `model_tier` or `defaults.tiers` loads; the keys are
+never read, and a capsule an earlier release claimed keeps running with
+them in its snapshot.
 
 **A step the operator skips mid-run (polyforge#25).** The per-step overlay
 (`pf override <id> --step <s> --skip`, written only through the daemon)
@@ -1037,7 +1029,7 @@ project switched off (the claim's file above — the per-ticket overlay
 cannot restore it), and a `--skip` that would move the lane's last step
 onto a step that has already started (its last-step obligations were
 settled at its dispatch). The model-chain
-half of the same overlay (`--models`/`--tier`) outranks every candidate source
+half of the same overlay (`--models`) outranks every candidate source
 of that step's dispatches for the whole ticket, and — unlike the skip
 switch — it is accepted on a step that already ran or is running now: the
 change governs that step's next dispatch, leaves the finished round or the
@@ -1141,7 +1133,7 @@ with its source and staying on the child's own work item.
 | `WFC-190` | a step's definition file is missing |
 | `WFC-191` | a definition file's frontmatter is missing, unparsable, carries an unknown key, or its `name`/`description` is wrong |
 | `WFC-195` | a placeholder no var, param or fragment resolves; a var nothing uses; a name held by both a var and a param, or a var or param shadowing a fragment |
-| `WFC-198` | a model candidate is not `<harness>:<model>[:<effort>]`, or `model_tier` names no tier of `defaults.tiers` |
+| `WFC-198` | a model candidate is not `<harness>:<model>[:<effort>]` |
 | `WFC-200` | `skill` resolves to no file (<lane>/skills/<name>.md, else _shared/skills/<name>.md), or its frontmatter is not {name == the file name, description, commands: []string} over a non-empty body |
 
 Every code but `WFC-123` comes from the loader, and each has a lane that

@@ -157,8 +157,8 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await shot(page, info, '05-answer');
   await choice.click();
   await expect(page.getByText('选择发布渠道')).toHaveCount(0);
-  // The composer's own buttons one size smaller, the box at its former height (owner 2026-12-03, COMPOSER): 停止 37 px
-  // (composer-layout.ts; mobile-composer-compact.spec.ts checks the whole composer area).
+  // The composer's own buttons as tall as the textarea's row, the box at its height (owner 12-06, polyforge#330): 停止
+  // 44 px (composer-layout.ts; mobile-composer-compact.spec.ts checks the whole composer area).
   await checkCompactBox(page, 'touch', ['停止']);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 

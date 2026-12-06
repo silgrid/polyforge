@@ -49,7 +49,8 @@ export const lintCodes: ReadonlyMap<string, { severity: string; rule: string; me
   ['WFL-163', { severity: sevError, rule: 'S6', meaning: 'a test scenario is invalid' }],
   ['WFL-164', { severity: sevWarning, rule: 'S6', meaning: 'the lane requires acceptance and has no test scenario' }],
   ['WFL-170', { severity: sevWarning, rule: 'S7', meaning: 'a step resolves to placeholder models or to no model on this machine' }],
-  ['WFL-171', { severity: sevInfo, rule: 'S7', meaning: "the machine's or the workspace's configuration does not load: tiers not judged" }],
+  ['WFL-171', { severity: sevInfo, rule: 'S7', meaning: "the machine's or the workspace's configuration does not load: models not judged" }],
+  ['WFL-172', { severity: sevWarning, rule: 'S7', meaning: 'a retired key (model_tier, defaults.tiers): accepted and never read' }],
   ['WFL-180', { severity: sevInfo, rule: 'S8', meaning: 'exclusive: one unfinished work item per project on the lane' }],
   ['WFL-181', { severity: sevInfo, rule: 'S8', meaning: 'a merge-class step has no protected stop before it' }],
   ['WFL-190', { severity: sevError, rule: 'S10', meaning: 'a custom lane declares an epic key' }],
@@ -257,8 +258,16 @@ class Linter {
     }
   }
 
-  /** S7: each step resolves to a model on this machine, not to the lane's placeholders or to nothing. */
-  tiers(hostConfigPath: string, ws: string, projects: string[]): void {
+  /**
+   * S7: each step resolves to a model on this machine, not to the lane's placeholders or to nothing; a retired key
+   * (the capability tier's model_tier and defaults.tiers, polyforge#316) is named with its rewrite.
+   */
+  models(hostConfigPath: string, ws: string, projects: string[]): void {
+    for (const path of this.lane.retiredKeys()) {
+      const s = path === 'defaults.tiers' ? null : this.lane.steps.find((x) => path === x.yamlPath() + '.model_tier') ?? null;
+      const line = s === null ? this.lane.keyLine('defaults') : s.keyLine('model_tier');
+      this.add('WFL-172', this.file, line, path, `${path} is retired: the capability tier is gone and the key is never read — the step runs on its own model_candidates, else the workspace yaml's lists, else the host default chain; delete the key (name a step's own chain with model_candidates)`);
+    }
     let catalog: Catalog;
     try {
       catalog = loadFileConfig(hostConfigPath).stepTiers;
@@ -291,13 +300,11 @@ class Linter {
       const ph = placeholder.get(i) ?? [];
       const no = none.get(i) ?? [];
       if (ph.length > 0) {
-        this.add('WFL-170', this.file, s.keyLine('id'), s.yamlPath(), `step ${s.id} resolves to placeholder models only for ${who(ph)} (the lane's example models, which no gateway serves): set its tier${tierNote(s)} in the Host [step_tiers] catalog (cli.toml) or a list in the workspace yaml`);
-      } else if (no.length > 0 && s.modelTier !== '') {
-        this.add('WFL-170', this.file, s.keyLine('model_tier'), s.yamlPath() + '.model_tier', `step ${s.id}'s model_tier ${s.modelTier} resolves to no model for ${who(no)}: the lane's own list is placeholders only and neither the Host [step_tiers] catalog nor the workspace yaml names the tier — the harness default model runs; add a [step_tiers] ${s.modelTier} row to cli.toml`);
+        this.add('WFL-170', this.file, s.keyLine('id'), s.yamlPath(), `step ${s.id} resolves to placeholder models only for ${who(ph)} (the lane's example models, which no gateway serves): set the host default chain (step_tiers.default in cli.toml) or a list in the workspace yaml`);
       } else if (no.length > 0 && s.modelCandidates !== null) {
         this.add('WFL-170', this.file, s.keyLine('model_candidates'), s.yamlPath() + '.model_candidates', `step ${s.id}'s model_candidates resolve to no model for ${who(no)}: they are placeholders only and no Host or workspace level names a list — the harness default model runs`);
       } else if (no.length > 0) {
-        this.add('WFL-170', this.file, s.keyLine('id'), s.yamlPath(), `step ${s.id} resolves to no model for ${who(no)}: it names no tier and no list, the lane has no default list, and neither the Host catalog's [step_tiers] default row nor the workspace yaml names one — the harness default model runs; add a [step_tiers] default row to cli.toml`);
+        this.add('WFL-170', this.file, s.keyLine('id'), s.yamlPath(), `step ${s.id} resolves to no model for ${who(no)}: it names no list, the lane has no default list, and neither the host default chain nor the workspace yaml names one — the harness default model runs; set the host default chain (step_tiers.default in cli.toml)`);
       }
     });
   }
@@ -402,11 +409,6 @@ class Linter {
   }
 }
 
-/** tierNote: a step's tier for a WFL-170 message. */
-function tierNote(s: Step): string {
-  return s.modelTier === '' ? ' (or the `default` row)' : ' ' + s.modelTier;
-}
-
 /** placeholdersOnly: a non-empty candidate list naming placeholder models only. */
 function placeholdersOnly(list: readonly string[] | null): boolean {
   return list !== null && list.length > 0 && list.every((c) => isPlaceholder(c));
@@ -452,7 +454,7 @@ export function workflowsCheck(input: WorkflowsCheckInput): CheckReport {
     l.rewinds();
     l.reachability();
     l.acceptance(scenarios);
-    l.tiers(input.hostConfigPath, input.workspace, input.projects);
+    l.models(input.hostConfigPath, input.workspace, input.projects);
     l.laneNotes();
     try {
       l.safety(sl.dir);

@@ -1,22 +1,23 @@
 // compose.ts — the model-candidate precedence chain (Go:
 // internal/polyforge/workspace/compose.go, polyforge#286 dev.29 B2) as PURE
 // functions over the lane's workflow.yaml, the parsed workspace yaml
-// (wsyaml.ts), the claimed project and the Host [step_tiers] catalog the
-// caller passes — no I/O (bundles() aside, which reads the lane set), no
+// (wsyaml.ts), the claimed project and the Host's [step_tiers] table the
+// caller passes (only its `default` row is read: the host default chain,
+// polyforge#316) — no I/O (bundles() aside, which reads the lane set), no
 // state. The runtime computes it at EVERY dispatch, so an edit governs the
 // next dispatch; nothing is snapshotted at claim.
 //
-// The chain, outermost first (ten levels):
+// The chain, outermost first (seven levels):
 //
 //	step overlay models/chain (runtime-state/step-overrides.json) >
-//	step overlay capability tier, expanded through the Host catalog >
 //	manual `pf submit --models` > yaml steps.<project>.<step-id>.models >
-//	yaml tiers.<project>.<tier>.models (a step naming model_tier <tier>) >
-//	the Host catalog's row of that tier ([step_tiers].<tier>) >
-//	bundle step-level model_candidates, or the bundle's defaults.tiers list
-//	of the step's model_tier > yaml steps.<project>.default.models >
-//	the Host catalog's `default` row ([step_tiers].default) >
+//	bundle step-level model_candidates > yaml steps.<project>.default.models >
+//	the host default chain ([step_tiers].default) >
 //	bundle defaults.model_candidates
+//
+// The capability tier is gone (polyforge#316): a lane's retired model_tier
+// and defaults.tiers, the yaml's tiers: section and the table's other rows
+// are accepted and never read here.
 //
 // Resolution is non-merge: the first PRESENT level wholly replaces the
 // others; a declared-but-empty list is present and governs. A list the
@@ -32,9 +33,9 @@ import { asLoadError, type Lane, type LaneSet, type Step } from '../workflow/ind
 import { WrappedError } from '../errors/index.ts';
 import { Pi, normalizeCandidate, parseCandidate } from './candidate.ts';
 import { goQuote, trimSpace } from '../gostd/text.ts';
-import { DefaultKey, TaskKey, TiersKey, type WorkspaceConfig } from './wsyaml.ts';
+import { DefaultKey, TaskKey, type WorkspaceConfig } from './wsyaml.ts';
 
-/** The Host [step_tiers] catalog: tier → candidate list (null = none). */
+/** The Host [step_tiers] table: row → candidate list (null = none); only its `default` row is read. */
 export type Catalog = ReadonlyMap<string, readonly string[]> | null;
 
 type Lists = ReadonlyMap<string, string[]> | null;
@@ -82,43 +83,14 @@ function projectDefault(pm: Lists, catalog: Catalog, project: string): Sourced {
   return { list: null, from: '' };
 }
 
-/**
- * DefaultTierName: the catalog's mainline tier (the row a step without a
- * tier and the task lane fall to); in the overlay it means "unset".
- */
+/** DefaultTierName: the [step_tiers] row that holds the host default chain (the one row read). */
 export const DefaultTierName = 'default';
-
-/**
- * TierFallback: one step whose overlay tier did not expand ("missing" from
- * the catalog or "empty" there); the step composes from nextSource.
- */
-export interface TierFallback {
-  step: string;
-  tier: string;
-  reason: string;
-  nextSource: string;
-  scope: string;
-}
 
 /** Go's ov.Steps[id]: an own entry only (an Object.prototype name is no step). */
 function overlayEntry(ov: StepOverrides, id: string): StepOverride | null {
   const steps = ov.steps;
   if (steps === undefined || steps === null || !Object.hasOwn(steps, id)) return null;
   return steps[id] ?? null;
-}
-
-/**
- * overlayTier: one step's overlay tier — the catalog-expanded list when it
- * governs, else the reason it did not ("missing"/"empty"), else nothing (no
- * tier, a cleared tier, or `default`).
- */
-function overlayTier(e: StepOverride | null, catalog: Catalog): { list: string[] | null; governs: boolean; fallback: string } {
-  const tier = e?.tier ?? '';
-  if (e === null || e.tier_cleared === true || tier === '' || tier === DefaultTierName) return { list: null, governs: false, fallback: '' };
-  const row = catalog?.get(tier);
-  if (row !== undefined && row.length > 0) return { list: [...row], governs: true, fallback: '' };
-  if (row !== undefined) return { list: null, governs: false, fallback: 'empty' };
-  return { list: null, governs: false, fallback: 'missing' };
 }
 
 /** The overlay's explicit chain when it has one (len > 0). */
@@ -128,88 +100,62 @@ function overlayModels(e: StepOverride | null): string[] | null {
 }
 
 /**
- * ComposeCandidatesWithTier: the dispatch-time composition with the Host
- * catalog — an overlay chain, else an overlay tier the catalog declares and
- * fills, else the manual list and every yaml/catalog/bundle level. A tier the
- * catalog lacks (or declares empty) falls through and is answered as a
- * TierFallback (null when none).
+ * ComposeCandidates: the dispatch-time composition — an overlay chain, else
+ * the manual list and every yaml/lane/host level (null for no lane or no
+ * steps, or when no step has a list).
  */
-export function composeCandidatesWithTier(
+export function composeCandidates(
   fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: readonly string[] | null, ov: StepOverrides, catalog: Catalog,
-): { lists: Map<string, string[]> | null; fallbacks: TierFallback[] | null } {
-  if (fm === null || fm.steps.length === 0) return { lists: null, fallbacks: null };
-  const { pm, pt } = projectLists(cfg, project);
+): Map<string, string[]> | null {
+  if (fm === null || fm.steps.length === 0) return null;
+  const pm = projectLists(cfg, project);
   const out = new Map<string, string[]>();
-  let fallbacks: TierFallback[] | null = null;
   for (const s of fm.steps) {
-    const e = overlayEntry(ov, s.id);
-    const chain = overlayModels(e);
+    const chain = overlayModels(overlayEntry(ov, s.id));
     if (chain !== null) {
       out.set(s.id, [...chain]);
       continue;
     }
-    const t = overlayTier(e, catalog);
-    if (t.governs) {
-      out.set(s.id, t.list!);
-      continue;
-    }
-    const below = composeBelow(fm, pm, pt, catalog, s, project, manual);
+    const below = composeBelow(fm, pm, catalog, s, project, manual);
     if (below.list !== null) out.set(s.id, below.list);
-    if (t.fallback !== '') {
-      fallbacks ??= [];
-      fallbacks.push({ step: s.id, tier: e!.tier!, reason: t.fallback, nextSource: below.from, scope: 'composition' });
-    }
   }
-  return { lists: out.size === 0 ? null : out, fallbacks };
+  return out.size === 0 ? null : out;
 }
 
-/**
- * TieredModelSource: one step's effective chain with the layer it came from
- * (the override view): fromOverlay when an overlay aspect governed,
- * tierGoverns when it was the expanded tier, tierFallback why a set tier did
- * not expand.
- */
-export interface TieredModelSource {
+/** ModelSource: one step's effective chain with the layer it came from (the override view); fromOverlay when the overlay chain governed. */
+export interface ModelSource {
   models: string[] | null;
   source: string;
   fromOverlay: boolean;
-  tierGoverns: boolean;
-  tierFallback: string;
 }
 
 /**
- * StepModelSourcesWithTier: the override view's source labelling, overlay
- * aspects first, then the manual/yaml/catalog/bundle layers; an entry for
- * every step (null for no lane or no steps).
+ * StepModelSources: the override view's source labelling, the overlay chain
+ * first, then the manual/yaml/lane/host layers; an entry for every step (null
+ * for no lane or no steps).
  */
-export function stepModelSourcesWithTier(
+export function stepModelSources(
   fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: readonly string[] | null, ov: StepOverrides, catalog: Catalog,
-): Map<string, TieredModelSource> | null {
+): Map<string, ModelSource> | null {
   if (fm === null || fm.steps.length === 0) return null;
-  const { pm, pt } = projectLists(cfg, project);
-  const out = new Map<string, TieredModelSource>();
+  const pm = projectLists(cfg, project);
+  const out = new Map<string, ModelSource>();
   for (const s of fm.steps) {
-    const e = overlayEntry(ov, s.id);
-    const chain = overlayModels(e);
+    const chain = overlayModels(overlayEntry(ov, s.id));
     if (chain !== null) {
-      out.set(s.id, { models: [...chain], source: 'step override', fromOverlay: true, tierGoverns: false, tierFallback: '' });
+      out.set(s.id, { models: [...chain], source: 'step override', fromOverlay: true });
       continue;
     }
-    const t = overlayTier(e, catalog);
-    if (t.governs) {
-      out.set(s.id, { models: t.list, source: 'step override tier ' + e!.tier!, fromOverlay: true, tierGoverns: true, tierFallback: '' });
-      continue;
-    }
-    const below = composeBelow(fm, pm, pt, catalog, s, project, manual);
-    out.set(s.id, { models: below.list, source: below.from, fromOverlay: false, tierGoverns: false, tierFallback: t.fallback });
+    const below = composeBelow(fm, pm, catalog, s, project, manual);
+    out.set(s.id, { models: below.list, source: below.from, fromOverlay: false });
   }
   return out;
 }
 
 /** composeBelow: one step below the overlay — the manual list, else composeStepFrom. */
-function composeBelow(fm: Lane, pm: Lists, pt: Lists, catalog: Catalog, s: Step, project: string, manual: readonly string[] | null): Sourced {
+function composeBelow(fm: Lane, pm: Lists, catalog: Catalog, s: Step, project: string, manual: readonly string[] | null): Sourced {
   if (manual !== null && manual.length > 0) return { list: [...manual], from: 'pf submit --models' };
-  return composeStepFrom(fm, pm, pt, catalog, s, project, '');
+  return composeStepFrom(fm, pm, catalog, s, project, '');
 }
 
 /**
@@ -282,31 +228,21 @@ export function stepParamSources(bundle: string, lane: Lane | null, cfg: Workspa
   return out;
 }
 
-/** projectLists: the claimed project's yaml step lists and tier lists (null when none). */
-function projectLists(cfg: WorkspaceConfig | null, project: string): { pm: Lists; pt: Lists } {
-  if (cfg === null) return { pm: null, pt: null };
-  return { pm: cfg.models?.get(project) ?? null, pt: cfg.tiers?.get(project) ?? null };
+/** projectLists: the claimed project's yaml step lists (null when none). */
+function projectLists(cfg: WorkspaceConfig | null, project: string): Lists {
+  return cfg?.models?.get(project) ?? null;
 }
 
 /**
  * composeStepFrom: the one resolver of a step below the overlay and the
  * manual list, naming the level ("" when none applies): the yaml step key >
- * (a tiered step) the yaml tier list > the catalog's tier row > the lane tier
- * list > the step's model_candidates > the project default (yaml, then the
- * catalog's `default` row) > the lane's defaults.model_candidates. A lane
- * list of placeholders only is undeclared.
+ * the step's model_candidates > the project default (yaml, then the host
+ * default chain) > the lane's defaults.model_candidates. A lane list of
+ * placeholders only is undeclared.
  */
-function composeStepFrom(fm: Lane, pm: Lists, pt: Lists, catalog: Catalog, s: Step, project: string, bundle: string): Sourced {
+function composeStepFrom(fm: Lane, pm: Lists, catalog: Catalog, s: Step, project: string, bundle: string): Sourced {
   const own = pm?.get(s.id);
   if (own !== undefined) return { list: own, from: `steps.${project}.${s.id}.models` };
-  if (s.modelTier !== '') {
-    const yt = pt?.get(s.modelTier);
-    if (yt !== undefined) return { list: yt, from: `${TiersKey}.${project}.${s.modelTier}.models` };
-    const row = catalog?.get(s.modelTier);
-    if (row !== undefined && row.length > 0) return { list: [...row], from: catalogSource(s.modelTier) };
-  }
-  const lt = fm.tierCandidates(s);
-  if (lt !== null && !placeholdersOnly(lt)) return { list: lt, from: `bundle ${bundle} step ${s.id} model_tier ${s.modelTier} (defaults.tiers)` };
   if (s.modelCandidates !== null && !placeholdersOnly(s.modelCandidates)) return { list: s.modelCandidates, from: `bundle ${bundle} step ${s.id} model_candidates` };
   const d = projectDefault(pm, catalog, project);
   if (d.from !== '') return d;
@@ -314,7 +250,7 @@ function composeStepFrom(fm: Lane, pm: Lists, pt: Lists, catalog: Catalog, s: St
   return { list: null, from: '' };
 }
 
-/** catalogSource: the label of a catalog row, its config key `step_tiers.<tier>`. */
+/** catalogSource: the label of the host default chain, its config key `step_tiers.default`. */
 function catalogSource(tier: string): string {
   return 'step_tiers.' + tier;
 }
@@ -378,9 +314,9 @@ export function stepResolutionHarnesses(r: StepResolution): string[] {
  */
 export function resolveSteps(bundle: string, fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: readonly string[] | null, catalog: Catalog): StepResolution[] | null {
   if (fm === null) return null;
-  const { pm, pt } = projectLists(cfg, project);
+  const pm = projectLists(cfg, project);
   return fm.steps.map((s) => {
-    const r = manual !== null && manual.length > 0 ? { list: [...manual], from: 'pf submit --models' } : composeStepFrom(fm, pm, pt, catalog, s, project, bundle);
+    const r = manual !== null && manual.length > 0 ? { list: [...manual], from: 'pf submit --models' } : composeStepFrom(fm, pm, catalog, s, project, bundle);
     return { project, bundle, step: s.id, models: r.list, modelsFrom: r.from };
   });
 }

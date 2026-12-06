@@ -107,11 +107,9 @@ copied out of a `handoff.md` body) — each skill's read-and-verify-first
 section says what to check, and a check that does not hold is the gate's
 FAIL. `deploy` hands off `done` (an earlier `defer`, for a project with
 no deploy procedure, is `done` with the reason in its body). `release`
-and `deploy` name `model_tier: mid`; the lane's tiers are placeholders, so
-their models come from the workspace yaml (`steps.<project>.<step-id>.models`,
-then `tiers.<project>.mid.models`) or the project default ([config](config.md),
-"Tiers"). `verify` names no tier: it runs on its step key or the project
-default, the strong model.
+and `deploy`, like `verify`, run on their step key in the workspace yaml
+(`steps.<project>.<step-id>.models`), else the project default, else the
+host default chain ([config](config.md), `steps:`).
 No gate of the lane is waivable (`waivable: false`) and none declares
 `on_fail`: a FAIL ends the work item, and a `waive` hand-off is refused. A step process killed mid-procedure (kill -9, say) takes
 the procedure with it; the step's next dispatch reads what was published
@@ -285,15 +283,42 @@ each publish action and refuses, with nothing more pushed, if either
 changed since its first read.
 
 The upgrade-SQL plan of a deploy is the `deploy/sql/<tag>` dirs in
-(running, target] by plain SemVer precedence. A downgrade (`v0.3.1` →
-`v0.3.0`) needs `--force` and is refused across a schema change. A
-`deploy/sql/<version>` dir runs only when the target tag is that version
-or later: a pre-release target sorts below its core release, so
-`v0.3.0-<name>.N` skips `deploy/sql/v0.3.0`. A development target
-`vX.Y.Z-dev.N` or a beta target `vX.Y.Z-rc.N` is the exception: such a build
-carries the schema its core release is building, so when the running version is below `vX.Y.Z` and the
-target's tree has `deploy/sql/vX.Y.Z`, that dir (read from the target's
-tree) is one more candidate, and its probe decides like every other's.
+(running, target] by plain SemVer precedence, together with the schema the
+target carries: every `deploy/sql/<version>` dir of the target's own tree
+that sorts after the running version (polyforge#301), each version once,
+ascending. A pre-release target sorts below its core release, a build may
+embed a later dir — `v0.3.0-rc.1` carries `deploy/sql/v0.3.0` and
+`deploy/sql/v0.3.1` — and a dir's own tag may never have been fetched (or
+released), so no range of tags reaches them; yet the binary carries their
+schema, exactly as `pf aihub migrate` compares the embedded set with a
+host's store. Each such dir is read from the target's tree, and its probe
+decides like every other's: applied, it is skipped; not applied, it runs
+in the window and is rolled back with the rest on failure. The retired
+internal `v2.4.0` … `v2.20.x` dirs never take part; any other dir that
+sorts after the target on another major line is refused (the tool does
+not guess whether that binary carries it).
+
+**A `deploy/sql/<version>` dir is frozen from the first tag whose tree
+carries it — a dev or rc tag included.** Its probe is structural, so a
+store that took the shipped `upgrade.sql` would read an edited one as
+applied and the new binary would run without the change. `deploy.sh`
+compares every dir the running version's tree and the target's tree share
+(and each candidate with its own tag, when that tag is here) and refuses a
+difference, even with `--force`; a fix ships as a new version dir. This
+needs the running version's tag in the local repo (`git fetch --tags`)
+whenever the target's tree has a `deploy/sql` dir to compare.
+If `git` cannot list a tree's `deploy/sql` (a missing object of a partial
+or shallow clone), the deploy is refused.
+
+A downgrade (`v0.3.1` → `v0.3.0`) needs `--force`, and is refused when the
+running version's tree carries a `deploy/sql/<version>` dir the target's
+tree does not — that older binary would start on a schema it does not
+know, and `deploy.sh` runs no rollback SQL for a downgrade. By hand, with
+the service stopped: for each crossed version, newest first, whose
+`probe.sql` answers 0 (applied), run its `rollback.sql`; a version whose
+probe answers nonzero was never applied and needs nothing. A target whose
+tree carries every dir of the running one is allowed: `v0.3.0-rc.1` →
+`v0.3.0-dev.31` (both carry `v0.3.1`).
 
 A suffixed release version `vX.Y.Z-<name>.N` is ordered by SemVer 2.0
 precedence wherever `deploy.sh` compares versions — its

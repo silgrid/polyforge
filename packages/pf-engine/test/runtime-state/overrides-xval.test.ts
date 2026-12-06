@@ -45,7 +45,7 @@ function sealedScene(): string {
 function wire(wi: string, ch: OverrideChange): Record<string, unknown> {
   return {
     wi, step: ch.step, operator: ch.operator, models: ch.models ?? null, clear_models: !!ch.clearModels, skip: ch.skip ?? null,
-    param: ch.param ?? null, clear_param: ch.clearParam ?? '', tier: ch.tier ?? '', clear_tier: !!ch.clearTier, sealed_dir: ch.sealedDir ?? '',
+    param: ch.param ?? null, clear_param: ch.clearParam ?? '', sealed_dir: ch.sealedDir ?? '',
   };
 }
 
@@ -54,13 +54,11 @@ function changes(sealed: string): Array<[string, OverrideChange]> {
   return [
     ['wi_a', { step: 'build', operator: 'ann', models: ['pi:m1', 'claude:<m2>&'] }],
     ['wi_a', { step: 'build', operator: 'ann', models: ['pi:m1', 'claude:<m2>&'] }],
-    ['wi_a', { step: 'build', operator: 'bob', tier: 'strong' }],
     ['wi_a', { step: 'check', operator: 'bob', skip: true }],
     ['wi_a', { step: 'check', operator: 'bob', skip: false }],
     ['wi_a', { step: 'build', operator: 'cy', param: { name: 'depth', value: '' } }],
     ['wi_a', { step: 'build', operator: 'cy', clearParam: 'depth' }],
     ['wi_a', { step: 'build', operator: 'cy', clearParam: 'never-set' }],
-    ['wi_a', { step: 'build', operator: 'dee', clearTier: true }],
     ['wi_a', { step: 'build', operator: 'dee', clearModels: true }],
     ['wi_b', { step: 'check', operator: 'eve', clearModels: true, sealedDir: sealed }],
     ['wi_b', { step: 'check', operator: 'eve', clearParam: 'depth', sealedDir: sealed }],
@@ -123,12 +121,12 @@ test('pending overlay: a torn record refuses the write on both sides and stays a
   for (const text of ['{"wi_a":', 'null', '[]']) {
     const goDir = tmp();
     writeFileSync(join(goDir, 'pending-step-overrides.json'), text);
-    const ans = goRun({ op: 'override', data_dir: goDir, changes: [wire('wi_a', { step: 'build', operator: 'o', tier: 't' })] });
+    const ans = goRun({ op: 'override', data_dir: goDir, changes: [wire('wi_a', { step: 'build', operator: 'o', models: ['pi:t'] })] });
     const tsDir = tmp();
     writeFileSync(join(tsDir, 'pending-step-overrides.json'), text);
     const prefix = 'the pending step-override record does not parse (not overwriting it; fix or remove the file, then retry): ';
     assert.ok(String(ans['outcomes'][0]['err']).startsWith(prefix), ans['outcomes'][0]['err']);
-    await assert.rejects(applyStepOverrideTurn(core(tsDir), 'wi_a', { step: 'build', operator: 'o', tier: 't' }, null, noPush), (e: Error) => e.message.startsWith(prefix));
+    await assert.rejects(applyStepOverrideTurn(core(tsDir), 'wi_a', { step: 'build', operator: 'o', models: ['pi:t'] }, null, noPush), (e: Error) => e.message.startsWith(prefix));
     if (text === 'null') {
       assert.equal(ans['outcomes'][0]['err'], prefix + 'the record is not a JSON object');
     }
@@ -149,7 +147,6 @@ const mergeCases: Array<{ overlay: Record<string, unknown>; pending: Record<stri
   { overlay: { steps: { build: { models: ['pi:c'], models_by: 'c', models_at: 'not-a-time' } } }, pending: { build: { models: ['pi:p'], models_by: 'p', models_at: '' } } },
   { overlay: { steps: { build: { models: ['pi:c'], models_by: 'c', models_at: T0 } } }, pending: { build: { models: ['pi:p'], models_by: 'p' } } },
   { overlay: { steps: { build: { models: ['pi:c'], models_at: T0 } } }, pending: { build: { models: [], models_at: T0 } } },
-  { overlay: { steps: { build: { tier: 'cap', tier_by: 'c', tier_at: T0 } } }, pending: { build: { tier_cleared: true, tier_by: 'p', tier_at: T1 }, check: { tier: 'x', tier_at: T0 } } },
   { overlay: { steps: { build: { skip: false, skip_by: 'c', skip_at: T1 } } }, pending: { build: { skip: true, skip_by: 'p', skip_at: T0 }, deploy: { skip: true, skip_at: T0 } } },
   {
     overlay: { steps: { build: { params: { a: { value: 'c', by: 'c', at: T1 }, b: { value: 'c', by: 'c', at: T0 } } } } },

@@ -73,7 +73,7 @@ test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under �
 
 test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no desktop row', async ({ page }) => {
   await fromDrawer(page, '设置');
-  for (const name of ['使用偏好', '开发环境', '能力档', '项目', '用户', '工作空间']) {
+  for (const name of ['使用偏好', '开发环境', '项目', '用户', '工作空间']) {
     await expect(settingsNav(page).getByRole('button', { name, exact: true }), name).toHaveCount(0);
   }
   await settingsNav(page).getByRole('button', { name: '外观', exact: true }).click();

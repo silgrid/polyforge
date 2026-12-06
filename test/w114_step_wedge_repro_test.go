@@ -102,7 +102,7 @@ func TestW114StepWedgeDetectedWithoutOperator(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "w114: step process parks silently mid-run (the #113 wedge)",
 		w114Plan(), nil)
-	d := newV1Daemon(t, inst, optSupervision(supBounds{silence: 2 * time.Second}))
+	d := newV1Daemon(t, inst, optSupervision(supBounds{silence: 2 * time.Second}), optHostChain())
 	d.start()
 	t.Cleanup(func() { killOrphans(wi) })
 	d.pf(t, "submit", wi)

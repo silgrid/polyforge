@@ -1,5 +1,6 @@
 // prompt.test.ts — the analysis prompt and the face's route rows (polyforge#286 dev.29 E7). Go:
-// internal/polyforge/daemon/pf89_analysis_components_test.go, analysis_tier_test.go, pf101_concise_rule_test.go;
+// internal/polyforge/daemon/pf89_analysis_components_test.go, pf101_concise_rule_test.go (analysis_tier_test.go's
+// section went with the capability tier, polyforge#316);
 // the template module's twin of src/analysis/analysis_prompt.md (Go embedded it); the face's eight rows.
 
 import assert from 'node:assert/strict';
@@ -172,21 +173,14 @@ steps:
   - id: merge
 `;
 
-test('AnalysisTierPrompt: the catalog and the lane step table ride the prompt; empty and unreadable fall back', T, async () => {
-  const w = await new World({ catalog: { main: ['pi:prov/main', 'claude:main'], judgment: ['pi:prov/judge'] } }).start();
+test('W316AnalysisPromptNamesNoTier: a lane still declaring the retired tier keys adds no tier section to the prompt', T, async () => {
+  const w = await new World().start();
   try {
     writeLane(w.wf, 'develop', tierLane);
     const item = { ...(await w.hub.client.getWorkItem(w.hub.ticket('wi_tieran', '## 背景\n\nthe ticket body\n').id)) };
-    let p = await analysisPrompt(w.face, item);
-    for (const want of ['步骤能力档目录与车道 step 表', '- judgment: pi:prov/judge', '- main: pi:prov/main, claude:main', '| build |  | pi:prov/build-a |', '| review | judgment |  |', '| merge |  |  |', '按每个 step 的判断/机械程度']) {
-      assert.ok(p.includes(want), want);
-    }
-    assert.ok(p.indexOf('- judgment:') < p.indexOf('- main:'), 'tiers in name order');
-    w.catalog = null;
-    p = await analysisPrompt(w.face, item);
-    assert.ok(p.includes('Host 未配置 [step_tiers]（目录为空）') && !p.includes('- main:'));
-    p = await analysisPrompt(w.face, { ...item, bundle_name: 'nosuch-lane' });
-    assert.ok(p.includes('本机不可读') && !p.includes('| build |'));
+    const p = await analysisPrompt(w.face, item);
+    assert.ok(p.includes('the ticket body') && p.includes('升级 epic 建议'));
+    for (const absent of ['能力档', 'step_tiers', '--tier', 'model_tier']) assert.ok(!p.includes(absent), absent);
   } finally {
     await w.dispose();
   }

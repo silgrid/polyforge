@@ -1,4 +1,4 @@
-/* 设置 › Harness (SettingsModels.tsx, ConnectionForm.tsx, ModelPicker.tsx, ClaudeLogin.tsx) and 能力档's picker; the client's
+/* 设置 › Harness (SettingsModels.tsx, ConnectionForm.tsx, ModelPicker.tsx, ClaudeLogin.tsx) and 主机默认回退链's picker; the client's
    tokens follow the root's data-theme. */
 /* Pi or Claude Code: on a desktop a list left of the details (below); on a narrow window a segmented choice above them. */
 .pf-settings-harness-list { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-bottom: 14px; overflow: hidden;
@@ -44,13 +44,13 @@
 .pf-settings-connection-add { margin-top: 10px; }
 .pf-settings-connection-fields { display: grid; gap: 8px; }
 .pf-settings-connection-add .pf-inline-group[data-adding] { border-style: solid; }
-/* A confirmation's points (at most three) and where a refusal points to (S10: 「去默认值 ›」「去能力档 ›」). */
+/* A confirmation's points (at most three) and where a refusal points to (S10: 「去默认值 ›」「去主机默认回退链 ›」). */
 .pf-settings-confirm-points { display: grid; gap: 2px; margin: 0 0 6px; padding-inline-start: 1.2em; }
 .pf-settings-jumps { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 6px; }
-.pf-settings .pf-settings-jump, .desktop-dialog .pf-settings-jump, .pf-settings-tier-hint .pf-settings-jump {
+.pf-settings .pf-settings-jump, .desktop-dialog .pf-settings-jump, .pf-settings-chain-hint .pf-settings-jump {
   padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer;
 }
-.pf-settings-tier-hint .pf-settings-jump { margin-inline-start: 8px; }
+.pf-settings-chain-hint .pf-settings-jump { margin-inline-start: 8px; }
 
 /* The gateway's model list: searchable, hundreds of rows scroll in a fixed height; off-screen rows skip layout. */
 .pf-model-picker { display: grid; gap: 6px; min-width: 0; padding: 8px 0; }

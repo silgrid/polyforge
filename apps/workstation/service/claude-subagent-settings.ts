@@ -15,22 +15,22 @@ import { writeFileAtomic } from './state-file.ts';
  * - `limit` (1–32, or null: Claude's own 20): subagents one Claude session runs at once.
  * - `model`: `native` (default: Claude's own choice — the Agent call's model, the agent definition's, else the parent's),
  *   `parent` (every subagent on the parent session's current model, whatever the call or the definition says) or
- *   `tier:<id>`, a capability tier of the host's `[step_tiers]`: its first `claude:` candidate that Claude's model catalog
- *   lists (any first one when there is no catalog). A tier with none falls back to `parent`, and the snapshot says why.
+ *   `default`, the host default chain (`[step_tiers]` `default`, 设置 → Harness → 默认值): its first `claude:` candidate
+ *   that Claude's model catalog lists (any first one when there is no catalog). A chain with none falls back to `parent`,
+ *   and the snapshot says why. An older release's `tier:<id>` reads as the default, `native` (polyforge#316).
  * The values apply from the next start of a Claude session: a running Claude process keeps the ones it started with.
  */
 
-const tierId = /^[a-z][a-z0-9-]{0,39}$/;
-export type ClaudeModelChoice = 'native' | 'parent' | `tier:${string}`;
+export type ClaudeModelChoice = 'native' | 'parent' | 'default';
 export type ClaudeSubagentValues = { enabled: boolean; limit: number | null; model: ClaudeModelChoice };
 export type ClaudeEffective =
   | { kind: 'native' }
   | { kind: 'parent' }
-  | { kind: 'tier'; tier: string; model: string; label: string; effort?: string }
-  | { kind: 'fallback'; tier: string; reason: string };
+  | { kind: 'chain'; model: string; label: string; effort?: string }
+  | { kind: 'fallback'; reason: string };
 
 function isModelChoice(value: unknown): value is ClaudeModelChoice {
-  return value === 'native' || value === 'parent' || (typeof value === 'string' && value.startsWith('tier:') && tierId.test(value.slice(5)));
+  return value === 'native' || value === 'parent' || value === 'default';
 }
 
 /** The `claude` fields of subagent-settings.ts: how a stored value is read and how a written string becomes one. */
@@ -45,7 +45,7 @@ export const claudeFields: Record<string, { read(value: unknown): boolean; parse
 export const claudeRefusals: Record<string, string> = {
   'claude.enabled': '启用子代理须为开或关。',
   'claude.limit': `子代理数量须为 ${CLAUDE_SUBAGENT_LIMIT.min}–${CLAUDE_SUBAGENT_LIMIT.max} 之间的整数，或留空沿用 Claude 默认值。`,
-  'claude.model': '子代理模型须为「沿用 Claude 默认」「跟随父会话」或一个能力档。',
+  'claude.model': '子代理模型须为「沿用 Claude 默认」「跟随父会话」或「主机默认回退链」。',
 };
 
 export function claudeValues(row: Data | undefined): ClaudeSubagentValues {
@@ -55,7 +55,7 @@ export function claudeValues(row: Data | undefined): ClaudeSubagentValues {
 
 /** Whether resolving the row needs Claude's model catalog (a catalog read starts a Claude probe). */
 export function needsClaudeCatalog(row: Data | undefined): boolean {
-  return claudeValues(row).model.startsWith('tier:');
+  return claudeValues(row).model === 'default';
 }
 
 /** `claude:<model>[:<effort>]` as pf's harness.ParseCandidate splits it; undefined for another harness. */
@@ -69,47 +69,51 @@ export function claudeCandidate(candidate: string): { model: string; effort?: st
   return { model, ...(effort && claudeEfforts.includes(effort) ? { effort } : {}) };
 }
 
-/** What `choice` means now: Claude's own choice, the parent's model, a tier's first usable Claude model, or the fallback. */
-export function resolveClaudeModel(choice: ClaudeModelChoice, tiers: ReadonlyMap<string, readonly string[]> | undefined,
-  catalog: Catalog | null): ClaudeEffective {
+/**
+ * What `choice` means now: Claude's own choice, the parent's model, the host default chain's first usable Claude model
+ * (`chain`: that row's candidates, undefined when pf cannot be read), or the fallback with why.
+ */
+export function resolveClaudeModel(choice: ClaudeModelChoice, chain: readonly string[] | undefined, catalog: Catalog | null): ClaudeEffective {
   if (choice === 'native' || choice === 'parent') return { kind: choice };
-  const tier = choice.slice(5);
-  if (!tiers) return { kind: 'fallback', tier, reason: '无法读取能力档，子代理沿用父会话的模型。' };
-  const candidates = tiers.get(tier);
-  if (!candidates?.length) return { kind: 'fallback', tier, reason: `能力档 ${tier} 未配置，子代理沿用父会话的模型。` };
-  const claude = candidates.map(claudeCandidate).filter(candidate => candidate !== undefined);
-  if (!claude.length) return { kind: 'fallback', tier, reason: `能力档 ${tier} 没有 Claude Code 模型，子代理沿用父会话的模型。` };
+  if (!chain) return { kind: 'fallback', reason: '无法读取主机默认回退链，子代理沿用父会话的模型。' };
+  if (!chain.length) return { kind: 'fallback', reason: '主机默认回退链未配置，子代理沿用父会话的模型。' };
+  const claude = chain.map(claudeCandidate).filter(candidate => candidate !== undefined);
+  if (!claude.length) return { kind: 'fallback', reason: '主机默认回退链里没有 Claude Code 模型，子代理沿用父会话的模型。' };
   for (const candidate of claude) {
     const row = catalog?.models.find(entry => entry.id === candidate.model || entry.resolvedModel === candidate.model);
     // Without a catalog nothing can be checked: the first Claude candidate goes, as pf's own chain would try it first.
     if (row || !catalog) {
-      return { kind: 'tier', tier, model: candidate.model, label: row?.name || candidate.model, ...(candidate.effort ? { effort: candidate.effort } : {}) };
+      return { kind: 'chain', model: candidate.model, label: row?.name || candidate.model, ...(candidate.effort ? { effort: candidate.effort } : {}) };
     }
   }
-  return { kind: 'fallback', tier, reason: `能力档 ${tier} 没有可用的 Claude Code 模型，子代理沿用父会话的模型。` };
+  return { kind: 'fallback', reason: '主机默认回退链里没有可用的 Claude Code 模型，子代理沿用父会话的模型。' };
 }
 
 /** The `claude` section of the route's snapshot. */
-export function claudeSnapshot(row: Data | undefined, tiers: ReadonlyMap<string, readonly string[]> | undefined, effective: ClaudeEffective) {
+export function claudeSnapshot(row: Data | undefined, chain: readonly string[] | undefined, effective: ClaudeEffective) {
   const values = claudeValues(row);
-  const ids = new Set(['default', ...(tiers?.keys() ?? [])]);
-  if (values.model.startsWith('tier:')) ids.add(values.model.slice(5));
-  const tierOptions = [...ids].map(id => ({ value: `tier:${id}`, label: `能力档 ${id}${tiers && !tiers.get(id)?.length ? '（未配置）' : ''}` }));
   return {
     enabled: values.enabled,
     limit: { value: values.limit, ...CLAUDE_SUBAGENT_LIMIT },
     model: {
       value: values.model,
-      options: [{ value: 'native', label: '沿用 Claude 默认' }, { value: 'parent', label: '跟随父会话' }, ...tierOptions],
+      options: [{ value: 'native', label: '沿用 Claude 默认' }, { value: 'parent', label: '跟随父会话' }, defaultChainOption(chain)],
       effective,
-      ...(tiers ? {} : { tiersIssue: '无法读取能力档。' }),
+      ...(chain ? {} : { chainIssue }),
     },
   };
 }
 
+/** The 子代理模型 option that names the host default chain, 未配置 when it holds no row. */
+export function defaultChainOption(chain: readonly string[] | undefined) {
+  return { value: 'default', label: `主机默认回退链${chain && !chain.length ? '（未配置）' : ''}` };
+}
+
+export const chainIssue = '无法读取主机默认回退链。';
+
 export function publishedClaude(values: ClaudeSubagentValues, effective: ClaudeEffective): ClaudeSubagentSettings {
   const model = effective.kind === 'native' ? null
-    : effective.kind === 'tier' ? { model: effective.model, ...(effective.effort ? { effort: effective.effort } : {}), tier: effective.tier }
+    : effective.kind === 'chain' ? { model: effective.model, ...(effective.effort ? { effort: effective.effort } : {}) }
     : 'inherit';
   return { enabled: values.enabled, limit: values.limit, model };
 }

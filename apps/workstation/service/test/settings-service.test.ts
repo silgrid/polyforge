@@ -35,7 +35,7 @@ async function setup(context: TestContext) {
   const service = createSettingsService({ pf: station.pf, bin, cwd, selectPi: () => bin });
   /** The station requests so far: `<profile>|<METHOD> <path>[?query][ body]`. */
   const trace = () => station.seen;
-  /** The default Cell's file (and the Host's tiers in it). */
+  /** The default Cell's file (and the host default chain in it). */
   const hostFile = () => readFile(join(configDir, 'cli.toml'), 'utf8');
   return { cwd, configDir, service, trace, station, hostFile, bin };
 }
@@ -53,7 +53,7 @@ test('projects the native catalog and pf settings without secrets and checks aut
   assert.equal(data.canAddCells, true);
   assert.equal(data.issues.cellAdd, undefined);
   assert.equal(data.cells?.[0]?.limit, 2);
-  assert.equal(data.tiers?.find(tier => tier.id === 'strong')?.candidates[0], 'pi:fixture/swift:high');
+  assert.equal(data.tiers?.find(tier => tier.id === 'default')?.candidates[0], 'pi:fixture/swift:high');
   // The lanes are the 工作流 page's (workflows.ts), not part of the settings snapshot.
   assert.equal('workflows' in data, false);
   assert.equal('workflows' in data.issues, false);
@@ -158,19 +158,21 @@ test('reads and writes a named Cell\'s model credential source with pf CAS; the 
   assert.match(await file(), /\[model\]\nsource = "shared-default"/);
 });
 
-test('finds the capability tiers and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {
+test('finds the host default chain and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {
   const { cwd, service, trace, station } = await setup(context);
-  // The tier strong and the integrate lane's full-gate chain for project docs (the workspace's .polyforge.yaml) both run
-  // pi:fixture/swift:high.
-  station.state({ limit: 2, tiers: { strong: ['pi:fixture/swift:high'] }, workspaces: { [cwd]: ['docs'] } });
+  // The host default chain and the integrate lane's full-gate chain for project docs (the workspace's .polyforge.yaml)
+  // both run pi:fixture/swift:high.
+  station.state({ limit: 2, tiers: { default: ['pi:fixture/swift:high'] }, workspaces: { [cwd]: ['docs'] } });
   await writeFile(join(cwd, '.polyforge.yaml'), 'steps:\n  docs:\n    full-gate:\n      models: ["pi:fixture/swift:high"]\n');
   assert.deepEqual(await service.modelReferences('fixture', ['swift', 'swift:high', 'other']), new Map([
-    ['swift', ['能力档 strong', 'Workflow integrate · 步骤 full-gate']], ['swift:high', []], ['other', []]]));
+    ['swift', ['主机默认回退链', 'Workflow integrate · 步骤 full-gate']], ['swift:high', []], ['other', []]]));
   // One read answers for every model asked: one registry read for the listing's directory, one station facts read.
   assert.deepEqual([...trace()].sort(), ['|GET /profiles', '|GET /status']);
   assert.deepEqual(await service.modelReferences('gateway-fixture', ['swift']), new Map([['swift', []]]));
-  station.state({ limit: 2, tiers: { quick: ['claude:swift', 'pi:swift:low'], spare: ['pi:fixture/other'] } });
-  assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([['swift', ['能力档 quick']]]));
+  station.state({ limit: 2, tiers: { default: ['claude:swift', 'pi:swift:low'], spare: ['pi:fixture/other'] } });
+  assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([['swift', ['主机默认回退链']]]));
+  // An older release's other [step_tiers] row is never read (polyforge#316), so it references nothing.
+  assert.deepEqual(await service.modelReferences('fixture', ['other']), new Map([['other', []]]));
   const unconfigured = createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined });
   assert.equal(await unconfigured.modelReferences('fixture', ['swift']), undefined);
 });
@@ -208,7 +210,7 @@ test('a read pf could not answer names pf\'s cause and what 「复制详情」 c
   // Without a running engine every pf read says so.
   const unconfigured = await createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined }).read(verify);
   assert.deepEqual(Object.fromEntries(Object.entries(unconfigured.failures ?? {}).map(([key, value]) => [key, value.reason])), {
-    cells: 'AIHub 列表：pf 返回 DAEMON-410：the station engine is not running。', tiers: '能力档：pf 返回 DAEMON-410：the station engine is not running。',
+    cells: 'AIHub 列表：pf 返回 DAEMON-410：the station engine is not running。', tiers: '主机默认回退链：pf 返回 DAEMON-410：the station engine is not running。',
     version: 'Polyforge 版本：pf 返回 DAEMON-410：the station engine is not running。',
   });
 });
@@ -223,7 +225,7 @@ test('saves with pf CAS and projects the applied receipt, then rejects stale edi
   const unlimited = await service.write({ ...change, limit: 0, expected: 3 }, verify);
   assert.ok(unlimited.kind === 'cell-limit');
   assert.equal(unlimited.cell.limit, 0);
-  const tier = { kind: 'tier', id: 'strong', expected: ['pi:fixture/swift:high'], candidates: ['claude:sonnet:medium'] };
+  const tier = { kind: 'tier', id: 'default', expected: ['pi:fixture/swift:high'], candidates: ['claude:sonnet:medium'] };
   const tiered = await service.write(tier, verify);
   assert.ok(tiered.kind === 'tier');
   assert.deepEqual(tiered.tier.candidates, ['claude:sonnet:medium']);
@@ -234,7 +236,7 @@ test('saves with pf CAS and projects the applied receipt, then rejects stale edi
 test('a write waits for a daemon reload slower than a read\'s time limit and confirms it', async context => {
   const { cwd, service } = await setup(context);
   await writeFile(join(cwd, 'slow-reload'), '1');
-  const tier = await service.write({ kind: 'tier', id: 'strong', expected: ['pi:fixture/swift:high'], candidates: ['claude:sonnet:low'] }, verify);
+  const tier = await service.write({ kind: 'tier', id: 'default', expected: ['pi:fixture/swift:high'], candidates: ['claude:sonnet:low'] }, verify);
   assert.ok(tier.kind === 'tier');
   const limit = await service.write({ kind: 'cell-limit', id: 'default', limit: 3, expected: 2 }, verify);
   assert.ok(limit.kind === 'cell-limit' && limit.cell.limit === 3);
@@ -244,73 +246,68 @@ test('a write waits for a daemon reload slower than a read\'s time limit and con
 
 test('distinguishes pending reload, unknown outcome, and expired auth', async context => {
   const { cwd, service, trace } = await setup(context);
-  const tier = { kind: 'tier', id: 'strong', expected: ['pi:fixture/swift:high'], candidates: ['claude:sonnet:low'] };
+  const tier = { kind: 'tier', id: 'default', expected: ['pi:fixture/swift:high'], candidates: ['claude:sonnet:low'] };
   await assert.rejects(service.write(tier, () => { throw new Error('revoked'); }), /revoked/);
   assert.deepEqual(reloads(trace()), []);
   // the reload after the write fails: the file was written, the write's outcome is unknown
   await writeFile(join(cwd, 'write-failed'), '1');
-  await assert.rejects(service.write(tier, verify), /无法确认能力档写入结果/);
+  await assert.rejects(service.write(tier, verify), /无法确认主机默认回退链的写入结果/);
   await rm(join(cwd, 'write-failed'));
   const next = { ...tier, expected: tier.candidates, candidates: ['claude:sonnet:high'] };
   await writeFile(join(cwd, 'pending'), '1');
-  await assert.rejects(service.write(next, verify), /能力档已写入，但无法确认已生效/);
-  assert.deepEqual((await service.read(verify)).tiers?.find(row => row.id === 'strong')?.candidates, next.candidates);
+  await assert.rejects(service.write(next, verify), /主机默认回退链已写入，但无法确认已生效/);
+  assert.deepEqual((await service.read(verify)).tiers?.find(row => row.id === 'default')?.candidates, next.candidates);
 });
 
-test('lists default and the Bundle lanes\' tier names, each a placeholder until the catalog holds a row, then the other tiers', async context => {
+test('lists only the host default chain, a placeholder until the file holds its row; other rows are not listed', async context => {
   const { service, station } = await setup(context);
-  // The built-in lanes name cheap (develop) and mid (integrate).
-  assert.deepEqual((await service.read(verify)).tiers, [
-    { id: 'default', name: 'default', candidates: [], builtin: true },
-    { id: 'cheap', name: 'cheap', candidates: [], builtin: true },
-    { id: 'mid', name: 'mid', candidates: [], builtin: true },
-    { id: 'strong', name: 'strong', candidates: ['pi:fixture/swift:high'] },
-  ]);
-  // A stored row of a built-in name takes the placeholder's place, in the built-in order.
+  assert.deepEqual((await service.read(verify)).tiers, [{ id: 'default', name: 'default', candidates: ['pi:fixture/swift:high'], builtin: true }]);
+  // An older release's other rows (polyforge#316: never read) are not listed; without a default row the placeholder is.
   station.state({ limit: 2, tiers: { strong: ['claude:sonnet'], mid: ['pi:fixture/swift'] } });
   const read = await service.read(verify);
-  assert.deepEqual(read.tiers?.map(tier => [tier.id, tier.candidates, 'builtin' in tier]), [
-    ['default', [], true], ['cheap', [], true], ['mid', ['pi:fixture/swift'], true], ['strong', ['claude:sonnet'], false]]);
+  assert.deepEqual(read.tiers, [{ id: 'default', name: 'default', candidates: [], builtin: true }]);
   assert.equal(read.canWriteTiers, true);
 });
 
-test('creates a placeholder tier\'s row, unsets a tier\'s last model with pf CAS, and refuses an empty tier before pf runs', async context => {
-  const { service, trace, hostFile } = await setup(context);
+test('creates the default chain\'s row, unsets its last model with pf CAS, and refuses an empty chain or another row before pf runs', async context => {
+  const { service, trace, hostFile, station } = await setup(context);
+  station.state({ limit: 2, tiers: { strong: ['pi:fixture/swift:high'] } });
   const state = async () => Object.fromEntries([...(await hostFile()).matchAll(/^(\w+) = (\[.*\])$/gm)].map(([, name, list]) => [name, JSON.parse(list!)]));
-  const created = await service.write({ kind: 'tier', id: 'cheap', expected: null, candidates: ['pi:fixture/swift', 'claude:haiku'] }, verify);
-  assert.deepEqual(created, { kind: 'tier', tier: { id: 'cheap', name: 'cheap', candidates: ['pi:fixture/swift', 'claude:haiku'] } });
-  // The last model of a built-in name: pf unsets the row and the page shows the placeholder again.
-  const cleared = await service.write({ kind: 'tier', id: 'cheap', expected: ['pi:fixture/swift', 'claude:haiku'], candidates: [] }, verify);
-  assert.deepEqual(cleared, { kind: 'tier', tier: { id: 'cheap', name: 'cheap', candidates: [] } });
+  const created = await service.write({ kind: 'tier', id: 'default', expected: null, candidates: ['pi:fixture/swift', 'claude:haiku'] }, verify);
+  assert.deepEqual(created, { kind: 'tier', tier: { id: 'default', name: 'default', candidates: ['pi:fixture/swift', 'claude:haiku'] } });
+  // The last model: pf unsets the row and the page shows the placeholder again.
+  const cleared = await service.write({ kind: 'tier', id: 'default', expected: ['pi:fixture/swift', 'claude:haiku'], candidates: [] }, verify);
+  assert.deepEqual(cleared, { kind: 'tier', tier: { id: 'default', name: 'default', candidates: [] } });
   assert.deepEqual(await state(), { strong: ['pi:fixture/swift:high'] });
-  assert.deepEqual((await service.read(verify)).tiers?.find(tier => tier.id === 'cheap'), { id: 'cheap', name: 'cheap', candidates: [], builtin: true });
-  // A custom tier's last model: the tier is gone.
-  await service.write({ kind: 'tier', id: 'strong', expected: ['pi:fixture/swift:high'], candidates: [] }, verify);
-  assert.deepEqual(await state(), {});
-  assert.deepEqual((await service.read(verify)).tiers?.map(tier => tier.id), ['default', 'cheap', 'mid']);
-  assert.equal(reloads(trace()).length, 3);
-  // An empty list with no row to remove is refused, and so is an expected empty row (pf stores none); pf is not asked.
+  assert.deepEqual((await service.read(verify)).tiers, [{ id: 'default', name: 'default', candidates: [], builtin: true }]);
+  assert.equal(reloads(trace()).length, 2);
+  // An empty list with no row to remove is refused, and so is an expected empty row (pf stores none) and any row but
+  // default (polyforge#316: the capability tier is gone); pf is not asked.
   const before = trace().length;
-  await assert.rejects(service.write({ kind: 'tier', id: 'fresh', expected: null, candidates: [] }, verify),
-    (error: { status?: number; message?: string }) => error.status === 400 && error.message === '能力档至少需要一个模型。');
-  await assert.rejects(service.write({ kind: 'tier', id: 'fresh', expected: [], candidates: ['claude:haiku'] }, verify),
+  await assert.rejects(service.write({ kind: 'tier', id: 'default', expected: null, candidates: [] }, verify),
+    (error: { status?: number; message?: string }) => error.status === 400 && error.message === '主机默认回退链至少需要一个模型。');
+  await assert.rejects(service.write({ kind: 'tier', id: 'default', expected: [], candidates: ['claude:haiku'] }, verify),
+    (error: { status?: number }) => error.status === 400);
+  await assert.rejects(service.write({ kind: 'tier', id: 'strong', expected: ['pi:fixture/swift:high'], candidates: [] }, verify),
+    (error: { status?: number; message?: string }) => error.status === 400 && error.message === '主机默认回退链的候选列表无效。');
+  await assert.rejects(service.write({ kind: 'tier', id: 'cheap', expected: null, candidates: ['claude:haiku'] }, verify),
     (error: { status?: number }) => error.status === 400);
   assert.equal(trace().length, before);
   // A stale unset is refused before pf writes.
-  await service.write({ kind: 'tier', id: 'mid', expected: null, candidates: ['claude:haiku'] }, verify);
-  await assert.rejects(service.write({ kind: 'tier', id: 'mid', expected: ['claude:sonnet'], candidates: [] }, verify), /已变化/);
-  assert.deepEqual(await state(), { mid: ['claude:haiku'] });
+  await service.write({ kind: 'tier', id: 'default', expected: null, candidates: ['claude:haiku'] }, verify);
+  await assert.rejects(service.write({ kind: 'tier', id: 'default', expected: ['claude:sonnet'], candidates: [] }, verify), /已变化/);
+  assert.deepEqual(await state(), { strong: ['pi:fixture/swift:high'], default: ['claude:haiku'] });
 });
 
 // pf's ParseCandidate (internal/common/harness) takes the last `:` segment as the effort only when it is an effort word, so a
-// model ID may hold colons itself (Q8 #8): the tier write takes every candidate pf takes.
-test('writes a tier whose model IDs hold colons, as pf reads them, and still refuses one with whitespace', async context => {
+// model ID may hold colons itself (Q8 #8): the default chain's write takes every candidate pf takes.
+test('writes a default chain whose model IDs hold colons, as pf reads them, and still refuses one with whitespace', async context => {
   const { service } = await setup(context);
   const candidates = ['pi:ollama/qwen3:32b', 'pi:ollama/qwen3:32b:q4_K_M', 'pi:ollama/qwen3:32b:high'];
-  assert.deepEqual(await service.write({ kind: 'tier', id: 'cheap', expected: null, candidates }, verify),
-    { kind: 'tier', tier: { id: 'cheap', name: 'cheap', candidates } });
-  assert.deepEqual((await service.read(verify)).tiers?.find(tier => tier.id === 'cheap')?.candidates, candidates);
-  await assert.rejects(service.write({ kind: 'tier', id: 'mid', expected: null, candidates: ['pi:qwen3 32b'] }, verify),
+  assert.deepEqual(await service.write({ kind: 'tier', id: 'default', expected: ['pi:fixture/swift:high'], candidates }, verify),
+    { kind: 'tier', tier: { id: 'default', name: 'default', candidates } });
+  assert.deepEqual((await service.read(verify)).tiers?.find(tier => tier.id === 'default')?.candidates, candidates);
+  await assert.rejects(service.write({ kind: 'tier', id: 'default', expected: candidates, candidates: ['pi:qwen3 32b'] }, verify),
     (error: { status?: number }) => error.status === 400);
 });
 
