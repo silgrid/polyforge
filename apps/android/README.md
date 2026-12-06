@@ -60,12 +60,15 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   in as before). `DeviceAuth.holds` keeps, in memory, which host's login each place in the WebView holds (the host name's
   plain cookie, an origin's port cookie) and until when (its Max-Age): opening or switching to a host whose own login is
   still there, with more than 5 min left, needs no device login (`HostSwitch.Plan.Show`); a login the host ended meanwhile
-  is a 401 the page's reauth answers. After a restart the first open logs in, as before. A preview of the active host
+  is a 401 the page's reauth answers, and a host reconnecting (503) is the page's to wait for: no device login runs, so
+  the login's 「主机正在重新连接，稍后自动重试…」 is not shown then. Revoking or removing a host clears what its cookies
+  held, the host name's plain cookie included. After a restart the first open logs in, as before. A preview of the active host
   (`/preview/<port>/`, dev.31 PREVIEW; `Origins.isPreviewPage`, the Mac app's rule) opens in `PreviewActivity`: a WebView
   of its own, not exported, no bridge, no file access, no permission, no new window, with the host page's login (the
   global CookieManager) and the embedded node's proxy (process-wide); it stays on that host's `/preview/` pages, other
   http(s) links go to a Custom Tab, a host with its own CA is verified as the host page is, back goes back and then closes
-  it. Before, a preview went to a Custom Tab, which had no login (and, through the embedded node, no way to the host).
+  it; the render process the app's WebViews share going away closes it (the host page recovers as before). Before, a
+  preview went to a Custom Tab, which had no login (and, through the embedded node, no way to the host).
 - **设置**: 「Tailscale 连接方式」, account / tailnet / node name / key expiry, 退出登录, node name before the first login,
   高级 → custom control server (Headscale tests), 开源许可 (generated, `Licenses.kt`), 复制诊断 (no secrets).
 - **主机自己签发的证书 (dev.31 HTTPS-PHONE, `PinnedCa.kt`)**: a host on an IP address serves HTTPS under Caddy's internal
@@ -151,7 +154,9 @@ python3 -I e2e/run_e2e_ts.py --work <dir> --s0-work <redroid.sh WORK>
 # dev.31 HTTPS-PHONE: a host on an IP address behind the real Caddy front (Caddyfile.linux) and the real V station, a
 # Redroid of its own: QR pairing with the CA's pin, the page through the pinned CA, 设置 → 主机证书 removal, a new scan,
 # a replaced CA refused. The redroid APK built WITHOUT -Ppf.testCa; containers/network/volumes named <prefix>-*, removed after
-python3 -I e2e/run_e2e_pinned_ca.py --work <dir> --prefix <name prefix> [--subnet 172.31.231] [--adb-port 15631]
+# The station listens on the gateway at 30141 unless --station-port / PF_E2E_STATION_PORT names another, free port (when
+# this machine's own station holds 30141).
+python3 -I e2e/run_e2e_pinned_ca.py --work <dir> --prefix <name prefix> [--subnet 172.31.231] [--adb-port 15631] [--station-port <port>]
 ```
 
 ```sh

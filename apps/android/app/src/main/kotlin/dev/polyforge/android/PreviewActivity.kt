@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.GeolocationPermissions
 import android.webkit.HttpAuthHandler
 import android.webkit.PermissionRequest
@@ -100,6 +101,20 @@ class PreviewActivity : ComponentActivity() {
             WebShell.verifyPinned(origin, leaf, pinned, main) { verdict ->
                 if (verdict == PinnedCa.Verdict.TRUSTED) handler.proceed() else handler.cancel()
             }
+        }
+
+        /**
+         * The app's WebViews share one render process: when it goes (the preview ran out of memory, the system reclaimed
+         * it) a client answering false takes the whole app down, WebShell's recovery of the host page included. The
+         * preview is not restored: this screen lets go of its WebView and closes.
+         */
+        override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+            Log.i(TAG, "preview: render process gone (crash=${detail.didCrash()}), closed")
+            (v.parent as? ViewGroup)?.removeView(v)
+            v.destroy()
+            if (view === v) view = null
+            finish()
+            return true
         }
 
         /** The embedded node's local proxy (realm "polyforge" on 127.0.0.1), as WebShell answers it; nothing else. */

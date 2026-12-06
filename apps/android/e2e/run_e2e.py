@@ -649,6 +649,25 @@ def preview_step(a):
         st = page_state()
         check("13c back closes the preview: A's page as it was", PKG + "/.MainActivity" in top_activity() and st.get("authenticated")
               and st.get("marker") == "before-preview", json.dumps({"top": top_activity(), "marker": st.get("marker")}))
+        # the app's WebViews share one render process: when it goes with a preview open, the preview closes and the app
+        # (with the host page's own recovery) stays
+        mark = log_mark()
+        cdp(f"(() => {{ const l = document.createElement('a'); l.href = '{path}'; l.target = '_blank'; l.rel = 'noopener noreferrer';"
+            " document.body.append(l); l.click(); l.remove(); return 1; })()", gesture=True)
+        reopened = wait_log("preview opened", 15, mark) is not None and wait_for(20, contains="pf preview ok") is not None
+        pid = adb("shell", "pidof", PKG).strip()
+        renderers = [ln.split()[0] for ln in adb("shell", "ps", "-A", "-o", "PID,NAME").splitlines() if "sandboxed_process" in ln]
+        for r in renderers:
+            adb("shell", "su", "0", "kill", "-9", r)
+        closed = wait_log(r"preview: render process gone", 15, mark)
+        recovered = wait_log(r"(?<!preview: )render process gone \(crash", 15, mark)  # WebShell's
+        st = wait_page(a.origin)
+        check("13d the render process gone with a preview open: the preview closes, the app stays, A's page reloads",
+              reopened and renderers and closed is not None and recovered is not None and adb("shell", "pidof", PKG).strip() == pid
+              and PKG + "/.MainActivity" in top_activity() and st and st.get("authenticated"),
+              json.dumps({"reopened": reopened, "renderers": len(renderers), "previewClosed": closed is not None,
+                          "pageRecovered": recovered is not None, "samePid": adb("shell", "pidof", PKG).strip() == pid,
+                          "top": top_activity(), "authenticated": (st or {}).get("authenticated")}))
     finally:
         dev.close()
 
