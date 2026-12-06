@@ -193,7 +193,7 @@ func TestReleaseDevRefusals(t *testing.T) {
 		{"--confirm differs", func(w *relWorld, c string) []string { return dev(c, "--confirm", "v0.3.0-dev.31") }, "does not equal --version", nil},
 		{"--dry-run and --confirm", func(w *relWorld, c string) []string { return dev(c, "--dry-run", "--confirm", devVer) }, "exclude each other", nil},
 		{"not a dev version", func(w *relWorld, c string) []string {
-			return []string{"--channel", "dev", "--version", "v0.3.0-rc.1", "--commit", c, "--dry-run"}
+			return []string{"--channel", "dev", "--version", "v0.3.0-beta.1", "--commit", c, "--dry-run"}
 		}, "is not vX.Y.Z-dev.N", nil},
 		{"a plain version", func(w *relWorld, c string) []string {
 			return []string{"--channel", "dev", "--version", "v0.3.0", "--commit", c, "--dry-run"}

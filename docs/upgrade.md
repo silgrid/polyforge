@@ -4137,3 +4137,22 @@ to dev.31 goes through the usual revert (the selection's previous
 release; a revert does not compare versions). A dev.31 Mac app shows an
 rc host's version as unknown in the remote install list (its pattern only
 knows dev and gmi) and changes nothing on it.
+
+## v0.3.0, the shared AIHub of the beta is released and deployed as vX.Y.Z-rc.N (polyforge#322, beta.1)
+
+`.polyforge/release.sh --channel dev --version v0.3.0-rc.1 --commit <sha>`
+releases the beta's shared AIHub the way it releases a dev version (tag,
+image, GitHub pre-release). The version must be above every dev and rc tag
+and every plain tag on origin by SemVer: dev.N < rc.N < vX.Y.Z. A dev
+version below an existing rc tag is now refused (before, rc tags were not
+looked at). `vX.Y.Z-beta.N` is refused: it would sort below every dev tag.
+
+`.polyforge/deploy.sh v0.3.0-rc.1` over a running v0.3.0-dev.N is an
+upgrade, and the target tree's `deploy/sql/v0.3.0` is a candidate its
+probe judges, as for a dev target.
+
+Nothing to do on a shared AIHub. Rolling back to dev.31 with dev.31's
+deploy.sh is a downgrade (rc.1 is above dev.31 by SemVer there too): it
+needs `--force` and is refused across a schema change, as before. A
+running rc build without a tag in the deployer's clone is refused as a
+foreign version line (fetch the tags).
