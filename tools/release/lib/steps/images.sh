@@ -5,8 +5,11 @@
 # + enter-station.sh + channel.json (the new format, the dev key) + base.json (level, version = this release, stage0),
 # label ai.silgrid.polyforge.stage0, one COPY and an offline self-check RUN. No Bundle: a new volume's first boot
 # downloads the channel's. PF_CHANNEL_KEY_ID is not passed: the Containerfile's default (DEV_KEY_ID) is asserted.
-# Built by this run's own docker-container builder (the only kind that reads an OCI layout; removed at the end) and
-# loaded into Docker as KIRI_REPO:286-<tag>-<arch>. Then, per arch:
+# Built by this run's own docker-container builder (the only kind that reads an OCI layout; removed at the end),
+# loaded into Docker as KIRI_REPO:286-<tag>-<arch> and, from the same build, written by BuildKit as the image's archive
+# W/image-<arch>/image.tar (`--output type=docker,dest=…`, layers uncompressed: manifest.json, index.json, oci-layout,
+# blobs/). The channel's files are made from that archive, never from `docker save`: an engine's save need not carry
+# index.json (Kiri's does not, polyforge#299), and the manifest digest is read there. Then, per arch:
 #  - workstation/kiri/base/test-in-image.sh IMAGE --host (no --key-id: the real dev key), every gate (8, the first boot
 #    from its own local test channel among them; TMPDIR under W: the Docker daemon must see the bind mounts) and test group;
 #  - the image's layers are B's plus two (COPY, RUN); labels base=1, level BASE_LEVEL, stage0 STAGE0; channel.json =
@@ -14,10 +17,10 @@
 #  - Env = B's Env with NODE_ENV, XDG_CONFIG_HOME, POLYFORGE_DATA_DIR set (C risk 4: never against the last full image);
 #  - User node, entrypoint enter-station.sh, cmd boot-station.sh;
 #  - W/image-<arch>/image-id.txt "<id> linux/<arch>".
-# amd64 is exported for Linux: `docker save <id> | zstd -19` → W/host/polyforge-base-<v>-amd64.tar.zst (the channel's
+# amd64 is exported for Linux: its archive `| zstd -19` → W/host/polyforge-base-<v>-amd64.tar.zst (the channel's
 # base/amd64/ file the installer pins; name as package-installer.sh requires). arm64 is exported for the Mac (MACSPLIT,
-# dev.31: the app carries no image and downloads this one): kiri/export-base.mjs (docker image save by ID, zstd -19, the
-# expansion checked with Node's zstd as start.mjs reads it) → W/host/polyforge-base-<v>-arm64.tar.zst (the channel's
+# dev.31: the app carries no image and downloads this one): kiri/export-base.mjs (its archive checked against the image
+# ID, zstd -19, the expansion checked with Node's zstd as start.mjs reads it) → W/host/polyforge-base-<v>-arm64.tar.zst (the channel's
 # base/arm64/ file) and W/host/polyforge-base-<v>-arm64.json (its base.json + manifestDigest from the archive's
 # index.json: what stage.sh's base/arm64 envelope and mac.sh's W/mac-base.json read).
 set -euo pipefail
@@ -53,7 +56,8 @@ for arch in "${ARCHES[@]}"; do
   check "B $arch 存档的 digest 与 OCI 布局一致" test "$digest" = "$(dryval '<B 的 manifest digest>' oci_digest "$bdir/oci")"
   run mkdir -p "$image"
   run_in "$P" "$L/image-$arch.log" flock "$HEAVY_LOCK" docker buildx build --builder "$builder" \
-    --platform "linux/$arch" --provenance=false --load --progress plain \
+    --platform "linux/$arch" --provenance=false --progress plain \
+    --output type=docker --output "type=docker,dest=$image/image.tar,compression=uncompressed,force-compression=true" \
     --build-context "base=oci-layout://$bdir/oci@$digest" \
     --build-context "bundle-channel=$W/channel-config" --build-arg "PF_IMAGE_VERSION=$VERSION" \
     --build-arg "PF_BASE_LEVEL=$BASE_LEVEL" --build-arg "PF_REVISION=$TAG" \
@@ -97,9 +101,9 @@ for arch in "${ARCHES[@]}"; do
 done
 # Linux: the amd64 host image as the channel's base/amd64 file (installer image.json pins it).
 id=$(dryval '<amd64 镜像 ID>' cut -d ' ' -f1 "$W/image-amd64/image-id.txt")
-note "docker save $id | zstd -19 -T0 → W/host/$host_file；解压核对 index.json 一个镜像、config = $id"
+note "W/image-amd64/image.tar（BuildKit 导出）| zstd -19 -T0 → W/host/$host_file；解压核对 index.json 一个镜像、config = $id"
 if ! dry; then
-  docker save "$id" | zstd -q -19 -T0 -o "$W/host/$host_file" || die "导出 amd64 主机镜像失败"
+  zstd -q -19 -T0 -o "$W/host/$host_file" "$W/image-amd64/image.tar" || die "导出 amd64 主机镜像失败"
   zstd -dcq "$W/host/$host_file" | tar -xOf - index.json > "$W/host/index.json"
   [[ $(jq '.manifests | length' "$W/host/index.json") == 1 ]] || die "$host_file 的 index.json 不是一个镜像"
   zstd -dcq "$W/host/$host_file" | tar -xOf - manifest.json | jq -e --arg c "blobs/sha256/${id#sha256:}" '.[0].Config == $c' > /dev/null ||
@@ -112,7 +116,7 @@ fi
 arm_file=polyforge-base-$VERSION-arm64.tar.zst
 arm_id=$(dryval '<arm64 镜像 ID>' cut -d ' ' -f1 "$W/image-arm64/image-id.txt")
 run rm -rf "$W/host-arm64"
-run_in "$P" "$L/images-export-arm64.log" flock "$HEAVY_LOCK" node workstation/kiri/export-base.mjs "$arm_id" "$VERSION" "$W/host-arm64"
+run_in "$P" "$L/images-export-arm64.log" flock "$HEAVY_LOCK" node workstation/kiri/export-base.mjs "$arm_id" "$VERSION" "$W/image-arm64/image.tar" "$W/host-arm64"
 note "W/host/$arm_file ← W/host-arm64/base.tar.zst（硬链接）；W/host/${arm_file%.tar.zst}.json ← base.json + manifestDigest（index.json 一个镜像）"
 if ! dry; then
   ln "$W/host-arm64/base.tar.zst" "$W/host/$arm_file"
@@ -124,5 +128,7 @@ if ! dry; then
   (cd "$W/host" && sha256sum "$arm_file" > "$arm_file.sha256")
   say "Mac 主机镜像 $arm_file $(stat -c %s "$W/host/$arm_file") B sha256 $(cut -d ' ' -f1 "$W/host/$arm_file.sha256")"
 fi
+# the channel files hold the archives now (zstd): the uncompressed ones go
+run rm -f "$W/image-amd64/image.tar" "$W/image-arm64/image.tar"
 run docker buildx rm "$builder"
 created=0
