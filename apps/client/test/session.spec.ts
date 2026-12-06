@@ -241,7 +241,7 @@ test('without an AIHub · 项目 linked, the 工单 panel shows a neutral empty 
     return { own: getComputedStyle(node.querySelector('p')!).color, muted };
   });
   expect(colours.own).toBe(colours.muted);
-  await jobs.getByRole('tab', { name: /进行中的任务/ }).click();
+  await jobs.getByRole('tab', { name: /^任务/ }).click();
   await expect(note).toContainText('这里会列出进行中的任务。');
   await expect(jobs.getByRole('alert')).toHaveCount(0);
   // The button opens Settings on its AIHub page.
@@ -415,7 +415,7 @@ test('idle history without SSE recovers after an API outage and retains its unse
   expect((await trace()).filter(entry => entry.type === 'prompt' || entry.pathname.startsWith('/api/stream'))).toHaveLength(0);
 });
 
-test('unknown capabilities remain read-only and failed send retains the draft', async ({ page, request }) => {
+test('unknown capabilities remain read-only and a failed send keeps its text under the reason', async ({ page, request }) => {
   await request.post('/__fixture/reset', { data: { claude: 'unknown', reject: true } });
   await connect(page);
   await page.getByRole('button', { name: 'Claude 历史' }).click();
@@ -426,7 +426,11 @@ test('unknown capabilities remain read-only and failed send retains the draft', 
   await page.getByRole('button', { name: 'Pi 历史' }).click();
   await page.getByLabel('消息', { exact: true }).fill('请保留草稿');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Fixture rejected prompt');
+  // The refused message stays at the end of the conversation with the reason; 改后重发 puts it back (polyforge#324).
+  const sent = page.getByRole('region', { name: '会话历史' }).getByRole('article').filter({ hasText: '请保留草稿' });
+  await expect(sent.getByRole('alert')).toContainText('Fixture rejected prompt');
+  await expect(page.getByLabel('消息', { exact: true })).toHaveValue('');
+  await sent.getByRole('button', { name: '改后重发', exact: true }).click();
   await expect(page.getByLabel('消息', { exact: true })).toHaveValue('请保留草稿');
 });
 
@@ -467,7 +471,8 @@ test('Pi answers a native confirmation, pauses on stop, and resumes the same his
   ]);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('恢复后手动发送', { exact: true })).toBeVisible();
-  expect((await trace()).filter(entry => entry.type === 'prompt')).toHaveLength(2);
+  // The message shows before the host has it (polyforge#324): the host's count is polled.
+  await expect.poll(async () => (await trace()).filter(entry => entry.type === 'prompt').length).toBe(2);
 });
 
 test('Claude replays a pending input and the desktop never repeats an answer with a lost response', async ({ page, request }) => {
@@ -498,7 +503,8 @@ test('Claude replays a pending input and the desktop never repeats an answer wit
   ]);
 });
 
-test('lost prompt response retains the draft for manual history reconciliation', async ({ page, request }) => {
+test('a prompt whose answer was lost after the host echoed it shows once, is not sent again and leaves the composer free', async ({ page, request }) => {
+  // The fixture host runs the prompt and echoes it, then its answer breaks off: the page saw that it went (polyforge#324).
   await request.post('/__fixture/reset', { data: { losePrompt: true } });
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
@@ -506,15 +512,15 @@ test('lost prompt response retains the draft for manual history reconciliation',
   const draft = page.getByLabel('消息', { exact: true });
   await draft.fill(text);
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.getByText(/发送结果未知/)).toBeVisible();
+  const thread = page.getByRole('region', { name: '会话历史' });
+  await expect(thread.getByText(text, { exact: true })).toHaveCount(1);
+  await expect(draft).toHaveValue('');
   await page.getByRole('button', { name: 'Claude 历史' }).click();
   await page.getByRole('tab', { name: 'Pi 历史' }).click();
-  await expect(page.getByText(/发送结果未知/)).toBeVisible();
-  await expect(draft).toHaveValue(text);
-  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+  await expect(thread.getByText(text, { exact: true })).toHaveCount(1);
+  await expect(page.getByText(/发送结果未知/)).toHaveCount(0);
   await pullHistory(page);
-  await expect(page.getByRole('region', { name: '会话历史' }).getByText(text, { exact: true })).toHaveCount(1);
-  await expect(page.getByRole('button', { name: '再次发送' })).toBeVisible();
+  await expect(thread.getByText(text, { exact: true })).toHaveCount(1);
   const trace = await commandTrace(request);
   expect(trace.filter(entry => entry.type === 'prompt')).toHaveLength(1);
 });

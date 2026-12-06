@@ -1,4 +1,4 @@
-/* 设置 › 主机 › 手机 (SettingsDevices.tsx): shared sections and rows (settings/ui.tsx); the pairing code in a panel, each
+/* 设置 › 主机 › 对外访问 › 手机 (SettingsDevices.tsx): shared sections and rows (settings/ui.tsx); the pairing code in a panel, each
    phone a card. The QR code alone stays black on white in either theme, as cameras read it best. */
 .pf-settings-devices { min-width: 0; }
 .pf-settings-devices-pair p { margin: 0; }

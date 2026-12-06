@@ -136,7 +136,7 @@ type Options = {
 };
 type Held = 'create' | 'publishPreview' | 'publish' | 'discard' | 'install';
 
-const absentText = '这个 AIHub 不支持公共工作流（版本过旧）。';
+const absentText = '这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。';
 const teamV1 = { 'workflow.yaml': 'name: team-review\nsteps:\n  - id: review\n', 'README.md': '# team-review\n\n团队评审。\n', 'steps/review.md': '# review\n' };
 const teamV2 = { ...teamV1, 'workflow.yaml': 'name: team-review\nsteps:\n  - id: review\n  - id: check\n', 'steps/check.md': '# check\n' };
 
@@ -515,10 +515,14 @@ test('lists the built-in, installed, public, local and draft workflows of the pi
   await expect(names(page, '本地工作流')).toHaveText(['broken', 'notes', 'release']);
   await expect(group(page, '草稿')).toContainText('没有草稿');
   expect(requests).toContain(`GET /api/workflows?${new URLSearchParams({ workspace: home })}`);
-  // Each local row: runnable on this host only, its step count and what is wrong with it — a built-in of the same name
-  // hides it (WFC-122), or pf refuses it.
+  // Each local row: its step count and what is wrong with it — a built-in of the same name hides it (WFC-122), or pf
+  // refuses it. The section's title says they run on this host only; its rows do not repeat it (UI-COPY R2).
   await expect(group(page, '本地工作流').getByRole('button', { name: /^release/ })).toContainText('被内置遮蔽');
-  await expect(group(page, '本地工作流').getByRole('button', { name: /^broken/ })).toContainText('仅本主机校验失败 2');
+  await expect(group(page, '本地工作流').getByRole('button', { name: /^broken/ })).toContainText('校验失败 2');
+  await expect(group(page, '本地工作流').getByRole('heading')).toHaveText('本地 · 仅本主机');
+  await expect(group(page, '本地工作流').getByRole('list')).not.toContainText('仅本主机');
+  // The page's line under its title: one sentence (UI-COPY R2).
+  await expect(page.locator('.work-page-head p')).toHaveText('工单按工作流执行。');
   await expect(group(page, '内置工作流').getByRole('button', { name: /^develop/ })).toContainText('6 步');
   await expect(page.getByRole('button', { name: '新建工作流' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('wfc-list-1440.png') });
@@ -575,6 +579,9 @@ test('a built-in workflow is read-only: its DAG, step table, documents and check
   await expect(graph.locator('[data-step="merge"]')).toContainText('可人工合并');
   // The step table: a skill from the built-in tree, the gate and its target, this host's model chain and where it comes from.
   const table = detail(page).getByRole('region', { name: '步骤表' });
+  // Every step's definition comes from the same place: said once beside 「步骤」, not on each row (UI-COPY R2).
+  await expect(detail(page).locator('.wf-steps-source')).toHaveText('定义：内置 _shared');
+  await expect(table.locator('tbody th small')).toHaveCount(0);
   await expect(table.locator('tr[data-step="build"]')).toContainText('build内置 _shared');
   await expect(table.locator('tr[data-step="build"]')).toContainText('pi:gw/sol（主机能力档 standard）');
   await expect(table.locator('tr[data-step="review"]')).toContainText('门禁 · build');
@@ -662,6 +669,8 @@ test('the editor: AI patches move the draft rev by rev, the DAG, diff and checks
   const inspector = editor(page).getByRole('region', { name: '步骤 docs-check 检查器' });
   await expect(inspector).toContainText('AIHub 授权 hub.verbsremember');
   await expect(inspector).toContainText('Skill skilllint（本工作流）');
+  // A key without a value is not listed (UI-COPY R3).
+  await expect(inspector.locator('dd').filter({ hasText: /^—$/ })).toHaveCount(0);
 
   // 改动: against the published lane (blank for a new one), or the rev before.
   await editor(page).getByRole('button', { name: '改动', exact: true }).click();
@@ -978,6 +987,9 @@ test.describe('on a phone, a step\'s access', () => {
     await page.goto(url);
     await group(page, '本地工作流').getByRole('button', { name: /^notes/ }).click();
     await expect(detail(page).getByRole('region', { name: '步骤表' }).locator('tr[data-step="check"]')).toContainText('工具权限 文件 不改仓库，禁止 push');
+    // A step's card lists no empty field (UI-COPY R3): draft has no skill, gate, flag or resource.
+    const draft = detail(page).getByRole('region', { name: '步骤表' }).locator('tr[data-step="draft"]');
+    for (const label of ['Skill', '门禁', '标记']) await expect(draft.locator(`td[data-label="${label}"]`), label).toBeHidden();
     await detail(page).getByRole('button', { name: '返回列表' }).click();
     await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
     await editor(page).getByRole('region', { name: 'docs-flow 草稿步骤图' }).getByRole('button', { name: '步骤 build' }).click();
@@ -1266,14 +1278,14 @@ test('安装到项目 reviews the version on this host; an upgrade shows vN → 
   expect(installs.get('team-review')).toBe(2);
 });
 
-test('an AIHub too old for public workflows: the page says so and publishing and installing are greyed out', async ({ page }, info) => {
+test('an AIHub without public workflows (its database awaits the upgrade): the page says which and publishing and installing are greyed out', async ({ page }, info) => {
   await fakeHost(page, { oldHub: true, existingDraft: true });
   await page.goto(url);
-  await expect(group(page, '公共目录 AIHub public')).toContainText('这个 AIHub 不支持公共工作流（版本过旧）。');
+  await expect(group(page, '公共目录 AIHub public')).toContainText(absentText);
   await expect(names(page, '本项目已安装')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('wfreg-old-hub-1440.png') });
   await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
-  await expect(editor(page).getByRole('note')).toHaveText('这个 AIHub 不支持公共工作流（版本过旧）。');
+  await expect(editor(page).getByRole('note')).toHaveText(absentText);
   await expect(editor(page).getByRole('button', { name: '发布到 AIHub…' })).toBeDisabled();
 });
 
@@ -1339,11 +1351,11 @@ test.describe('in the whole page', () => {
     await page.getByLabel('主机密码').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-    await expect(rail(page).locator('.shell-rail-links').getByRole('button')).toHaveText(['工单', '记忆', '工作流', 'AIHub', '预览']);
+    await expect(rail(page).locator('.shell-rail-links').getByRole('button')).toHaveText(['工单', '记忆', '工作流', 'AIHub']);
     const nav = rail(page).getByRole('button', { name: '工作流', exact: true });
     await nav.click();
     await expect(nav).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('navigation', { name: '面包屑' }).getByText('工作流', { exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: '工作流', exact: true })).toBeVisible();
     await expect(names(page, '内置工作流')).toHaveCount(5);
     await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();

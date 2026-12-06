@@ -671,16 +671,17 @@ const run = (file, args, options) => new Promise(resolve => execFile(file, args,
 /**
  * One GET of URL within 10 s, never following a redirect, through the proxy the ZIP downloads use (附录 E: segfetch.mjs's
  * requestAgent reads HTTPS_PROXY / HTTP_PROXY / NO_PROXY as Node's proxyEnv does). Resolves with the response; a proxy
- * variable Node cannot parse rejects with download-proxy-invalid (never its text).
+ * variable Node cannot parse rejects with download-proxy-invalid (never its text), a proxy that refuses the CONNECT
+ * tunnel with a final 4xx (407: its credentials) with download-proxy-refused.
  */
 async function getOnce(url) {
-  const { requestAgent } = await import('./segfetch.mjs');
+  const { requestAgent, proxyRefused } = await import('./segfetch.mjs');
   const target = new URL(url);
   const agent = requestAgent(target.protocol);
   return new Promise((resolve, reject) => {
     const req = (target.protocol === 'https:' ? httpsRequest : httpRequest)(target, { agent,
       headers: { 'user-agent': 'polyforge-bootloader/2' }, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]) }, resolve);
-    req.once('error', reject);
+    req.once('error', error => reject(proxyRefused(error) ? { code: 'download-proxy-refused' } : error));
     req.end();
   });
 }
@@ -691,12 +692,15 @@ async function fetchManifest() {
     let res;
     try { res = await getOnce(`${origin}${img.root}/bundle/${img.arch}/manifest.json`); }
     catch (error) {
-      code = abort.signal.aborted ? 'download-aborted' : error?.code === 'download-proxy-invalid' ? error.code : 'download-network';
+      code = abort.signal.aborted ? 'download-aborted'
+        : ['download-proxy-invalid', 'download-proxy-refused'].includes(error?.code) ? error.code : 'download-network';
       continue;
     }
     if (res.statusCode !== 200) {
-      // A redirect is refused like a lost connection (the code fetch's redirect: 'error' gave before 附录 E).
-      code = res.statusCode >= 300 && res.statusCode < 400 ? 'download-network' : 'download-http-status';
+      // A redirect is refused like a lost connection (the code fetch's redirect: 'error' gave before 附录 E); 407 is the
+      // proxy's (Proxy Authentication Required).
+      code = res.statusCode >= 300 && res.statusCode < 400 ? 'download-network'
+        : res.statusCode === 407 ? 'download-proxy-refused' : 'download-http-status';
       res.resume();
       continue;
     }

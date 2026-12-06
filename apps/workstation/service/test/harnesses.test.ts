@@ -76,8 +76,9 @@ function restoreEnv(keys: string[]) {
   };
 }
 
+// 30 s: 6–8 s as a rule, but it starts real processes and servers throughout, and on a host at load 30 it ran into 15 s
 test('HTTP installs and updates both harnesses under ~/.local, keeps working versions, and resumes sessions after restart', {
-  skip: process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch), timeout: 15_000,
+  skip: process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch), timeout: 30_000,
 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'station-harness-install-'));
   const cwd = join(root, 'workspace');
@@ -704,4 +705,81 @@ test('a failure\'s detail keeps the last 40 lines with credentials and private p
     '//registry.npmjs.org/:_authToken=***', 'token: ***', 'password=***', 'GET https://***@example.test/x',
     'Authorization: Bearer ***', 'npm_*** in text', 'at ~/.local/lib and <临时目录>/cache',
   ].join('\n'));
+});
+
+test('重建环境 installs a missing harness as 初始化 does and gets its row back once the install has ended', { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-rebuild-'));
+  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_PI;
+  delete process.env.PF_STATION_CLAUDE;
+  t.mock.method(console, 'error', () => {});
+  const workspace = join(root, 'workspace');
+  const home = join(root, 'home');
+  await mkdir(workspace, { recursive: true });
+  let npm: 'down' | 'up' = 'down';
+  const request = fakeRegistry(() => npm === 'down' ? 503 : { latest: '1.7.0', versions: ['1.7.0'] });
+  const specs: string[] = [];
+  const harnesses = createHarnesses({ workspace }, async ({ spec }, prefix) => {
+    specs.push(spec);
+    const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
+    await mkdir(dirname(bin), { recursive: true });
+    await writeFile(bin, '#!/bin/sh\nprintf "1.7.0\\n"\n', { mode: 0o700 });
+  }, request, home);
+  t.after(() => harnesses.close());
+  assert.deepEqual(await harnesses.ensure('pi'), { id: 'pi', state: 'failed', error: checkFailed('Pi', '1.4.0') });
+  npm = 'up';
+  assert.deepEqual(await harnesses.ensure('pi'), { id: 'pi', state: 'ready', version: '1.7.0' });
+  // Ready already: nothing is installed again.
+  assert.deepEqual(await harnesses.ensure('pi'), { id: 'pi', state: 'ready', version: '1.7.0' });
+  assert.deepEqual(specs, [`${piPackage}@1.7.0`]);
+});
+
+test('重建环境\'s cancel stops the install its ensure started, leaving no failure; an install already running goes on', { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-rebuild-cancel-'));
+  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_PI;
+  delete process.env.PF_STATION_CLAUDE;
+  t.mock.method(console, 'error', () => {});
+  const workspace = join(root, 'workspace');
+  const home = join(root, 'home');
+  await mkdir(workspace, { recursive: true });
+  const request = fakeRegistry(() => ({ latest: '1.7.0', versions: ['1.7.0'] }));
+  // npm, held until `release` (then the package lands) or until its signal stops it.
+  let release = () => {};
+  const signals: AbortSignal[] = [];
+  const harnesses = createHarnesses({ workspace }, async (_spec, prefix, _scratch, signal) => {
+    signals.push(signal);
+    await new Promise<void>((resolve, reject) => {
+      release = resolve;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+    const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
+    await mkdir(dirname(bin), { recursive: true });
+    await writeFile(bin, '#!/bin/sh\nprintf "1.7.0\n"\n', { mode: 0o700 });
+  }, request, home);
+  t.after(() => harnesses.close());
+  const waitForNpm = async (count: number) => { for (let i = 0; i < 400 && signals.length < count; i++) await delay(10); };
+
+  // Its own install: the rebuild's cancel stops it, and Settings shows no failure for it.
+  const cancel = new AbortController();
+  const own = harnesses.ensure('pi', cancel.signal);
+  await waitForNpm(1);
+  cancel.abort();
+  assert.equal((await own).state, 'missing');
+  assert.equal(signals[0]!.aborted, true);
+  assert.equal(harnesses.busy, false);
+
+  // One already running (the page's 初始化): the rebuild stops waiting for it, never stops it.
+  const page = harnesses.ensure('pi');
+  await waitForNpm(2);
+  const other = new AbortController();
+  const waiting = harnesses.ensure('pi', other.signal);
+  other.abort();
+  await waiting;
+  assert.equal(signals[1]!.aborted, false);
+  assert.equal(signals.length, 2);
+  release();
+  assert.deepEqual(await page, { id: 'pi', state: 'ready', version: '1.7.0' });
 });

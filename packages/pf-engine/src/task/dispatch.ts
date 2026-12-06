@@ -22,7 +22,7 @@ import { candidateString, effortArgs, of as harnessOf, type Candidate } from '@p
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { attachOnce, type Stdio } from '@polyforge/harness/frame';
 import { contextFoldHarness, newClaude, newContextTracker, newPi, newStreamParser, supportsUsage } from '@polyforge/harness/parse';
-import { stepEnv } from '../runtime/proc/index.ts';
+import { ownerEnv, stepEnv } from '../runtime/proc/index.ts';
 import {
   EnvNodeCompileCache, claudeIsolationArgs, claudeIsolationEnv, claudeToolArgs, readClaudeSettingsEnv, startHarness,
   withEnv, type Derivation, type HarnessCmd,
@@ -163,6 +163,8 @@ export interface ExecRunnerOptions {
   nodeCompileCacheDir?: string;
   /** the station's environment stepEnv filters (default process.env) */
   baseEnv?: (() => Readonly<Record<string, string | undefined>>) | null;
+  /** the owner's Pi variables a pi task carries under the names below (runtime Config.piEnv); unset, none */
+  piEnv?: (() => Readonly<Record<string, string>>) | null;
   /**
    * classifies a failed run's exit facts into the step's failure cause (G9FIX: the station binds the driver's one
    * classifier, the driver loop's classifyExitFacts, over the Host's live added patterns); null = unclassified ("")
@@ -232,13 +234,15 @@ export class ExecRunner implements Runner {
 
   /**
    * Go command: one run's harness process, built but not started — argv, working directory and the environment
-   * (stepEnv over the station's: PF_TASK_ID, PF_DAEMON_ID, PF_DAEMON_SOCKET, PI_CODING_AGENT_DIR, the scratch pair,
+   * (stepEnv over the station's: a pi task's owner variables under PF_TASK_ID, PF_DAEMON_ID, PF_DAEMON_SOCKET, PI_CODING_AGENT_DIR, the scratch pair,
    * PF_TASK_TOKEN = dispatchSecret, NODE_COMPILE_CACHE; claude adds D1c's isolation env). The prompt is the stdin.
    */
   async command(spec: RunSpec, dispatchSecret: string): Promise<HarnessCmd> {
     const [bin, ...args] = await this.innerArgv(spec.candidate);
     const o = this.options;
-    const additions: Record<string, string> = { PF_TASK_ID: spec.taskID, PF_DAEMON_ID: o.daemonID };
+    const claude = harnessOf(spec.candidate.harness) === harnessClaude;
+    // a pi task carries the owner's Pi variables under every name below; a claude task reads its own settings.json
+    const additions: Record<string, string> = { ...(claude ? {} : ownerEnv(o.piEnv?.())), PF_TASK_ID: spec.taskID, PF_DAEMON_ID: o.daemonID };
     if (o.socketPath !== '') additions.PF_DAEMON_SOCKET = o.socketPath;
     if (o.piAgentDir !== '') additions.PI_CODING_AGENT_DIR = o.piAgentDir;
     // the station-determined scratch directories (polyforge#121): an inherited copy never passes stepEnv
@@ -247,7 +251,7 @@ export class ExecRunner implements Runner {
     additions[EnvTaskToken] = dispatchSecret;
     if (o.nodeCompileCacheDir) additions[EnvNodeCompileCache] = o.nodeCompileCacheDir;
     let env = stepEnv({ base: this.#base(), additions, secrets: o.envSecrets?.() ?? [] });
-    if (harnessOf(spec.candidate.harness) === harnessClaude) env = withEnv(env, claudeIsolationEnv());
+    if (claude) env = withEnv(env, claudeIsolationEnv());
     return { bin: bin!, args, cwd: spec.workDir, env };
   }
 

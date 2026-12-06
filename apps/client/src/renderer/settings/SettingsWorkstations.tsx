@@ -24,7 +24,6 @@ import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, DangerZone, Empty, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, StatusBadge, usePageTab, useSettingsAction } from './ui.tsx';
 import type { PageTab } from './ui.tsx';
-import { WorkstationDialog } from './WorkstationDialog.tsx';
 
 const { settings: copy, dialog: dialogCopy, menu, export: exportCopy, resources: resourcesCopy, hostKey: keyCopy, err } = WORKSTATION_COPY;
 const statusTones = { online: 'green', offline: 'red', 'host-mismatch': 'amber', unchecked: undefined } as const satisfies
@@ -35,9 +34,12 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * 设置 › 主机 › 此主机 (owner Q3): the host this window shows, top to bottom — this Mac's record of it (a remote host in
  * the Mac app: its name, address and key in place), its two layers' versions with a pointer to Harness (S4), its
  * limits, its network on this Mac, a new Docker host's install directories, this Mac's own host's data export and key,
- * a browser's 「退出此浏览器」, and 「从这台 Mac 移除」 last. This Mac's other hosts are 这台 Mac 保存的主机
- * (SettingsSavedHosts). `target` `{ host, focus: 'key' }` (the shown host refused its saved key) puts the caret in its
- * key field; `{ section: 'image' }` (the rail's 「需要先更新镜像」) lands on the image row.
+ * a browser's 「退出此浏览器」, and 「从这台 Mac 移除」 last. `target` `{ host, focus: 'key' }` (the shown host refused its
+ * saved key) puts the caret in its key field; `{ section: 'image' }` (the rail's 「需要先更新镜像」) lands on the image row,
+ * `{ section: 'resources' }` (主机资源's 「去设置」) on the 资源与安装 tab.
+ * `target.host` naming another of this Mac's hosts (the host menu's 「管理…」, a refused key on opening it; owner 12-06,
+ * polyforge#314, in place of dev.30's page 这台 Mac 保存的主机) shows that host's own page here (HostDetail), with
+ * 「返回此主机」: what a host that does not open needs (its key, its certificate, its limits, its removal).
  */
 /**
  * A host's page in tabs on a desktop's Mac app (owner 12-05): how it is reached (its record, network, sign-in and
@@ -46,7 +48,7 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * every section in one run.
  */
 const hostTabs = [
-  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image'] }, { id: 'data', label: '数据' },
+  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image', 'resources'] }, { id: 'data', label: '数据' },
 ] as const satisfies readonly PageTab<string>[];
 type HostTab = typeof hostTabs[number]['id'];
 
@@ -67,6 +69,18 @@ function useHostTabs(filled: Record<HostTab, boolean>, mac: boolean, section?: s
 
 export function SettingsWorkstations({ props, target = {}, navigate }: { props: SettingsViewProps; target?: SettingsTarget; navigate?: Navigate }) {
   const hosts = useClientWorkstations();
+  // Another saved host this page shows in place of 此主机 (`target.host`), until 「返回此主机」 or its removal.
+  const [other, setOther] = useState(target.host);
+  const detail = hosts?.rows?.find(row => row.id === other && !row.current);
+  if (hosts && detail) return <HostDetail key={detail.id} row={detail} hosts={hosts} askKey={target.focus === 'key' && target.host === detail.id}
+    onBack={() => setOther(undefined)} />;
+  return <ShownHost props={props} target={target} navigate={navigate} hosts={hosts} />;
+}
+
+/** 此主机 itself: the host this window shows. */
+function ShownHost({ props, target, navigate, hosts }: {
+  props: SettingsViewProps; target: SettingsTarget; navigate?: Navigate; hosts: ClientHosts | undefined;
+}) {
   const currentEdit = useRef<HTMLDivElement>(null);
   const { workstation } = props;
   const connected = Boolean(workstation?.connected);
@@ -97,7 +111,7 @@ export function SettingsWorkstations({ props, target = {}, navigate }: { props: 
     {editable && hosts ? <Section title={copy.record} scope="device">
       <HostConnection ref={currentEdit} row={editable} hosts={hosts} />
     </Section> : workstation && <Section title={copy.record}>
-      <Row label={dialogCopy.name}>{shown?.name ?? workstation.name}</Row>
+      <Row label={copy.name}>{shown?.name ?? workstation.name}</Row>
       <Row label={copy.address}><code>{workstation.address}</code></Row>
     </Section>}
     {editable && hosts && <HostNetwork row={editable} hosts={hosts} />}
@@ -144,43 +158,6 @@ export function SettingsWorkstations({ props, target = {}, navigate }: { props: 
   </>;
 }
 
-/**
- * 设置 › 主机 › 这台 Mac 保存的主机 (owner Q3): the Mac app's host list, kept on this Mac, with 「＋ 添加远程主机」 at its
- * head (K8). Entering checks every remote host once. A row opens that host's page here (HostDetail); the shown host's row
- * goes to 此主机. `target` `{ host, focus: 'key' }` (a host that refused its saved key on opening) opens that host with
- * the caret in its key field.
- */
-export function SettingsSavedHosts({ target = {}, navigate }: { target?: SettingsTarget; navigate: Navigate }) {
-  const hosts = useClientWorkstations();
-  const [selected, setSelected] = useState(target.host);
-  const [askKey, setAskKey] = useState(target.focus === 'key' ? target.host : undefined);
-  const [adding, setAdding] = useState(false);
-  const refresh = hosts?.refresh;
-  useEffect(() => { refresh?.(); }, [Boolean(refresh)]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!hosts) return null;
-  const detail = hosts.rows?.find(row => row.id === selected && !row.current);
-  if (detail) return <HostDetail key={detail.id} row={detail} hosts={hosts} askKey={askKey === detail.id}
-    onBack={() => { setSelected(undefined); setAskKey(undefined); }} />;
-
-  return <>
-    <PageHead title={copy.all} />
-    <Section title={copy.list} scope="device" actions={<Button size="small" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>{menu.add}</Button>}>
-      {hosts.rows ? <div className="pf-settings-host-list">{hosts.rows.map(row => <button key={row.id} type="button"
-        className="pf-settings-list-row" aria-current={row.current || undefined}
-        onClick={() => row.current ? navigate('workstation') : setSelected(row.id)}>
-        <Icon name="computer" /><span className="pf-settings-grow">{row.name}
-          <small>{row.current ? copy.currentHint : row.local ? menu.localHint : row.origin}</small></span>
-        <HostBadge row={row} /><Icon name="chevron" />
-      </button>)}</div> : <ReadState loading what="主机列表" />}
-    </Section>
-    {adding && <WorkstationDialog hosts={hosts} onClose={() => setAdding(false)} />}
-  </>;
-}
-
-function HostBadge({ row }: { row: ClientWorkstation }) {
-  return row.current ? <StatusBadge label={copy.currentBadge} tone="blue" /> : <StatusBadge label={copy.status[row.status]} tone={statusTones[row.status]} />;
-}
-
 /** Puts the caret in a host's key field (HostConnection inside `box`), after the host refused its saved key. */
 function focusKey(box: HTMLElement | null) {
   box?.querySelector<HTMLInputElement>('input[data-inline-name="key"]')?.focus();
@@ -216,7 +193,7 @@ function HostConnection({ ref, row, hosts, onSaved }: {
   }
 
   return <div ref={ref} className="pf-settings-host-edit">
-    <InlineField label={dialogCopy.name} value={row.name} placeholder={dialogCopy.namePlaceholder} maxLength={120}
+    <InlineField label={copy.name} value={row.name} placeholder={dialogCopy.namePlaceholder} maxLength={120}
       validate={value => nameIssue(value, others.map(other => other.name))?.message} onSave={name => save({ name }, false)} />
     <InlineGroup<Link> label={copy.link} values={{ origin: row.origin, key: '' }} onSave={draft => {
       const parsed = parseOrigin(draft.origin);
@@ -237,8 +214,9 @@ function HttpWarning() {
 }
 
 /**
- * Another saved host, on 这台 Mac 保存的主机: its name, address and key in place, its limits and network, 「打开主机」 at
- * its title, and 「从这台 Mac 移除」 in the page's 危险操作 (K3), asked first (design workstation.js:62-64).
+ * Another saved host, on 此主机 in its place (the host menu's 「管理…」): its name, address and key in place, its limits
+ * and network, 「打开主机」 at its title, and 「从这台 Mac 移除」 in the page's 危险操作 (K3), asked first (design
+ * workstation.js:62-64); 「返回此主机」 above, and after its removal, shows 此主机 again.
  */
 function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; hosts: ClientHosts; askKey: boolean; onBack: () => void }) {
   const [error, setError] = useState('');
@@ -270,7 +248,7 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
 
   return <section aria-label={row.name}>
     <Button kind="plain" size="small" icon={<Icon name="back" />} className="pf-settings-host-back" onClick={onBack}>{copy.back}</Button>
-    <div ref={heading}><PageHead title={row.name} badge={{ label: copy.status[row.status], tone: statusTones[row.status] }}
+    <div ref={heading}><PageHead object title={row.name} badge={{ label: copy.status[row.status], tone: statusTones[row.status] }}
       description={row.local ? menu.localHint : undefined}
       actions={<Button kind="primary" icon={<Icon name="arrow" />} disabled={Boolean(hosts.opening) || removing.busy} onClick={() => void open()}>
         {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>} /></div>

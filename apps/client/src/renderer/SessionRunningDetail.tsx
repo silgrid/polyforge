@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import type { BackgroundTask, ToolArgs } from '@polyforge/shared';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, Transport } from '../shared/contract.ts';
@@ -153,76 +153,171 @@ function AgentTranscript({ read, running, onProfile, onTranscript }: {
 const promptsWith = (transcript: BackgroundTranscript | undefined, text: string) =>
   transcript?.rows.filter(row => row.kind === 'message' && row.message.role === 'user' && row.message.text.includes(text)).length ?? 0;
 
-type SentSteer = { id: number; text: string; state: 'queued' | 'delivered'; seen: number };
-const steerStateLabel = { queued: '已排队', delivered: '已送达' } as const;
+/**
+ * A steer in the box's list: `sending` until the host answers, then `queued`, `delivered` once it shows among the
+ * agent's prompts; `failed` (refused, `error` says why) or `unknown` (the answer was lost) keep its text there.
+ */
+type SentSteer = { id: number; text: string; state: 'sending' | 'queued' | 'delivered' | 'failed' | 'unknown'; seen: number; error?: string };
+const steerStateLabel = { sending: '正在发送…', queued: '已排队', delivered: '已送达', failed: '未送达', unknown: '结果未知' } as const;
 const steerLimit = 8 * 1024;
 
 /**
  * 「插话」 for a running Pi sub-agent (`task.steerable`): the text goes to the agent's queue and reaches it after its
- * current step — including a command it is running — before its next model call; nothing is interrupted. A steer is
- * 「已排队」 once the host confirms it and 「已送达」 once it shows up among the agent's prompts in its session. A failed
- * one keeps the draft. Enter sends, Shift+Enter breaks the line.
+ * current step — including a command it is running — before its next model call; nothing is interrupted. A steer leaves
+ * the box at once and is listed as 「正在发送…」 (polyforge#324), 「已排队」 once the host confirms it and 「已送达」 once it
+ * shows up among the agent's prompts in its session; the next one goes once it is queued. A refused one stays listed
+ * with the reason, 「重试」 and 「改后重发」 (back into the box); one whose outcome is unknown offers 「改后重发」 only, and
+ * reads as 「已送达」 if it shows up in the session after all. Enter sends, Shift+Enter breaks the line.
  */
 function SteerBox({ send, transcript }: { send: (message: string) => Promise<void>; transcript?: BackgroundTranscript }) {
   const [draft, setDraft] = useState('');
   const phone = usePhone();
-  const [sending, setSending] = useState(false);
-  const [failure, setFailure] = useState<{ text: string; unknown: boolean }>();
   const [sent, setSent] = useState<SentSteer[]>([]);
   const nextId = useRef(0);
   const latest = useRef(transcript);
   useLayoutEffect(() => { latest.current = transcript; });
 
   useEffect(() => {
-    setSent(items => items.some(item => item.state === 'queued' && promptsWith(transcript, item.text) > item.seen)
-      ? items.map(item => item.state === 'queued' && promptsWith(transcript, item.text) > item.seen ? { ...item, state: 'delivered' } : item)
-      : items);
+    const arrived = (item: SentSteer) => (item.state === 'queued' || item.state === 'unknown') && promptsWith(transcript, item.text) > item.seen;
+    setSent(items => items.some(arrived) ? items.map(item => arrived(item) ? { ...item, state: 'delivered', error: undefined } : item) : items);
   }, [transcript]);
 
   const text = draft.trim();
   const tooLong = new TextEncoder().encode(text).length > steerLimit;
+  const sending = sent.some(item => item.state === 'sending');
 
-  async function submit() {
-    if (!text || tooLong || sending) return;
-    setSending(true);
-    setFailure(undefined);
-    const seen = promptsWith(latest.current, text);
+  async function go(id: number, message: string) {
+    const change = (next: Partial<SentSteer>) => setSent(items => items.map(item => item.id === id ? { ...item, ...next } : item));
     try {
-      await send(text);
-      setSent(items => [...items, { id: nextId.current++, text, state: 'queued' as const, seen }].slice(-3));
-      setDraft(current => current.trim() === text ? '' : current);
+      await send(message);
+      change({ state: 'queued', error: undefined });
     } catch (error) {
-      setFailure({ text: errorText(error), unknown: error instanceof CommandOutcomeUnknown });
-    } finally { setSending(false); }
+      change({ state: error instanceof CommandOutcomeUnknown ? 'unknown' : 'failed', error: errorText(error) });
+    }
   }
 
-  return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={2} value={draft} disabled={sending} placeholder="给子 Agent 补充说明…"
+  function submit() {
+    if (!text || tooLong || sending) return;
+    const id = nextId.current++;
+    // Kept: the three latest, and every one that still needs the reader.
+    setSent(items => [...items, { id, text, state: 'sending' as const, seen: promptsWith(latest.current, text) }]
+      .filter((item, index, all) => index >= all.length - 3 || item.state === 'failed' || item.state === 'unknown'));
+    setDraft(current => current.trim() === text ? '' : current);
+    void go(id, text);
+  }
+
+  function retry(item: SentSteer) {
+    if (sending) return;
+    setSent(items => items.map(other => other.id === item.id ? { ...other, state: 'sending', error: undefined } : other));
+    void go(item.id, item.text);
+  }
+
+  function restore(item: SentSteer) {
+    setSent(items => items.filter(other => other.id !== item.id));
+    setDraft(current => current.trim() ? `${item.text}\n\n${current}` : item.text);
+  }
+
+  return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); submit(); }}>
+    <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={2} value={draft} placeholder="给子 Agent 补充说明…"
       onChange={event => setDraft(event.target.value)} onKeyDown={event => {
         // On a phone Enter only breaks the line; 插话 sends (owner 2026-12-05).
         if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
         event.preventDefault();
-        void submit();
+        submit();
       }} />
     <div className="session-running-steer-row">
       <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : '当前这一步（含正在运行的命令）结束后送达，不会打断它。'}</p>
-      <button type="submit" disabled={!text || tooLong || sending}>{sending ? '正在发送…' : '插话'}</button>
+      <button type="submit" disabled={!text || tooLong || sending} title={sending ? '上一条插话排队后可发送' : undefined}>插话</button>
     </div>
-    {failure && <p className="session-running-detail-error" role="alert">{failure.unknown ? `插话结果未知：${failure.text}` : `插话未送达：${failure.text}`}</p>}
     {sent.length > 0 && <ol className="session-running-steer-sent" aria-label="已发送的插话">
       {sent.map(item => <li key={item.id} data-state={item.state}>
         <span className="session-running-steer-text" title={item.text}>{item.text}</span>
         <span className="session-tool-pill" role="status">{steerStateLabel[item.state]}</span>
+        {(item.state === 'failed' || item.state === 'unknown') && <>
+          <p className="session-running-detail-error" role="alert">
+            {item.state === 'unknown' ? `插话结果未知：${item.error}` : `插话未送达：${item.error}`}</p>
+          <span className="session-running-steer-actions">
+            {item.state === 'failed' && <button type="button" className="session-link" disabled={sending} onClick={() => retry(item)}>重试</button>}
+            <button type="button" className="session-link" onClick={() => restore(item)}>改后重发</button>
+          </span>
+        </>}
       </li>)}
     </ol>}
   </form>;
 }
 
+// The panel's height once the reader dragged its top edge, kept on this device (pi-web's subagent panel keeps its own
+// so); the shortest it gets, and a key press's step.
+const heightKey = 'polyforge.session-detail-height';
+const minHeight = 160;
+const heightStep = 32;
+
+function storedHeight(): number | undefined {
+  try {
+    const value = Number(globalThis.localStorage?.getItem(heightKey));
+    return Number.isFinite(value) && value >= minHeight ? value : undefined;
+  } catch { return undefined; }
+}
+
+function storeHeight(height: number): void {
+  try { globalThis.localStorage?.setItem(heightKey, String(Math.round(height))); } catch { /* storage denied: this panel only */ }
+}
+
 /**
- * The detail drawer of Pi background work, opened from the running list (pi-web PiBackgroundTaskPanel /
- * PiSubagentPanel): a task's command, status, time, log and 「停止」 (asked twice); a sub-agent's description, profile,
- * status, tool calls and session, and 「插话」 while it runs (when the host can steer it). It follows the task's reports, so a task that ends while open shows how it ended.
- * Non-modal: Esc or 「关闭」 closes it, and focus returns to where it was.
+ * The panel's height: unset (its CSS default) until the reader drags its top edge or moves it with the arrow keys; it
+ * stays between minHeight and the room above the composer (the transcript the panel floats over).
+ */
+function usePanelHeight(root: { current: HTMLElement | null }) {
+  const [height, setHeight] = useState(storedHeight);
+  const drag = useRef<{ pointer: number; y: number; from: number }>(undefined);
+  const clamp = (value: number) => {
+    const room = root.current?.parentElement?.clientHeight;
+    return Math.round(Math.max(minHeight, room ? Math.min(value, room - 8) : value));
+  };
+  const resize = (value: number) => {
+    const next = clamp(value);
+    setHeight(next);
+    return next;
+  };
+  return {
+    height,
+    style: height === undefined ? undefined : { '--session-detail-height': `${height}px` } as CSSProperties,
+    handle: {
+      onPointerDown(event: PointerEvent<HTMLElement>) {
+        if (event.button !== 0 || !root.current) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { pointer: event.pointerId, y: event.clientY, from: root.current.getBoundingClientRect().height };
+      },
+      onPointerMove(event: PointerEvent<HTMLElement>) {
+        const from = drag.current;
+        if (from?.pointer === event.pointerId) resize(from.from + from.y - event.clientY);
+      },
+      onPointerUp(event: PointerEvent<HTMLElement>) {
+        const from = drag.current;
+        if (from?.pointer !== event.pointerId) return;
+        drag.current = undefined;
+        storeHeight(resize(from.from + from.y - event.clientY));
+      },
+      onPointerCancel() { drag.current = undefined; },
+      onKeyDown(event: KeyboardEvent<HTMLElement>) {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        const from = root.current?.getBoundingClientRect().height ?? minHeight;
+        storeHeight(resize(from + (event.key === 'ArrowUp' ? heightStep : -heightStep)));
+      },
+    },
+  };
+}
+
+/**
+ * The detail panel of a session's background work and sub-agents, opened from the running list or a sub-agent's card
+ * (pi-web's subagent and task panels): it floats over the foot of the transcript, right above the running list and the
+ * composer, one at a time. A task's command, status, time, log and 「停止」 (asked twice); a sub-agent's description,
+ * profile, status, tool calls and session, and 「插话」 while it runs (when the host can steer it). It re-reads while the
+ * work runs and follows its reports, so work that ends while it is open stays shown with how it ended. Its top edge
+ * drags its height (the arrow keys move it too; kept on this device). Non-modal: Esc or 「关闭」 closes it, and focus
+ * returns to where it was.
  */
 export function SessionRunningDetail({ transport, connectionKey, sessionId, task, args, onClose, onOpenCard }: {
   transport: Transport;
@@ -246,6 +341,8 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, task
   const [stop, setStop] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [stopError, setStopError] = useState('');
   const root = useRef<HTMLElement>(null);
+  const panel = usePanelHeight(root);
+  const phone = usePhone();
 
   useEffect(() => {
     if (!running) {
@@ -283,12 +380,15 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, task
     ...agent ? [['Profile', kindProfile ? <code>{kindProfile}</code> : '—'] as [string, ReactNode]] : [],
   ];
   return <section ref={root} className="session-running-detail" role="dialog" aria-label={agent ? '子 Agent 详情' : '后台任务详情'}
-    data-kind={task.kind} data-status={task.status} tabIndex={-1} onKeyDown={(event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+    data-kind={task.kind} data-status={task.status} tabIndex={-1} style={panel.style} onKeyDown={(event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.preventDefault();
       if (confirming) setConfirming(false);
       else onClose();
     }}>
+    {/* The top edge: a drag (or ↑/↓) sets the panel's height. On a phone the panel keeps its default. */}
+    {!phone && <div className="session-running-detail-resize" role="separator" aria-orientation="horizontal" aria-label="调整详情高度"
+      aria-valuemin={minHeight} {...panel.height === undefined ? {} : { 'aria-valuenow': panel.height }} tabIndex={0} {...panel.handle} />}
     <header className="session-running-detail-head">
       <span className="session-running-detail-kind"><SessionIcon name={agent ? 'spark' : 'terminal'} />{agent ? '子 Agent' : '任务'}</span>
       <h2 className={agent ? undefined : 'session-running-detail-command'} title={task.label}>{task.label || task.taskId}</h2>

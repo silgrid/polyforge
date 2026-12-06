@@ -51,7 +51,7 @@ test('the first column lists seven rows on one line each; 界面 and 主机 list
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
-  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理', '能力档', 'AIHub', '工作空间']);
+  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '能力档', 'AIHub', '工作空间']);
   // No group titles, no row on two lines, and nothing to scroll in it at 1280×800.
   await expect(nav(page).locator('.pf-settings-nav-title')).toHaveCount(0);
   for (const row of await nav(page).getByRole('button').all()) expect((await box(row)).height).toBeLessThanOrEqual(32);
@@ -61,7 +61,7 @@ test('the first column lists seven rows on one line each; 界面 and 主机 list
   await expect(nav(page).getByRole('button', { name: '主机', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(settings(page).getByRole('heading', { name: '主机', level: 2, exact: true })).toBeVisible();
   const list = settingsList(page, '主机');
-  await expect(list.getByRole('button')).toHaveText(['此主机', '健康检查', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境']);
+  await expect(list.getByRole('button')).toHaveText(['此主机', '健康检查', 'Git 与 GitHub', '对外访问', '开发环境']);
   await expect(list.getByRole('button', { name: '此主机', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(Math.round((await box(list)).width)).toBeLessThanOrEqual(240);
   // The page beside the list, its title an object's (16px) under the row's (19px).
@@ -138,20 +138,22 @@ test('dev.29\'s rows: the label and its help on the left, the control at the rig
   expect(Math.abs(control.x + control.width - (whole.x + whole.width))).toBeLessThanOrEqual(1);
   expect(control.y).toBeLessThan(help.y + help.height);
   await expect(row).toHaveCSS('border-top-width', '1px');
-  // A section's title is the body's size at the UI's medium weight (dev.29), with the place it writes beside it.
+  // A section's title is the body's size at the UI's medium weight (dev.29); the place it writes is the page's, said
+  // beside the page's title (UI-COPY A22).
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
   await expect(sectionTitle).toHaveCSS('font-size', '13px');
   await expect(sectionTitle).toHaveCSS('font-weight', '500');
-  await expect(sectionTitle.locator('xpath=..')).toContainText('此主机');
+  await expect(sectionTitle.locator('xpath=..')).not.toContainText('此主机');
+  await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
   // A fact (a row with no control): a 12px grey label, its value beside it, 28px a line.
   await goToSettings(page, '此主机');
-  const fact = settings(page).locator('.pf-settings-row', { hasText: '主机名称' });
+  const fact = settings(page).locator('.pf-settings-row', { has: page.locator('.pf-settings-row-label', { hasText: /^名称$/ }) });
   await expect(fact.locator('.pf-settings-row-label')).toHaveCSS('font-size', '12px');
   expect(Math.round((await box(fact)).height)).toBeLessThanOrEqual(28);
   await expect(fact).toHaveCSS('border-top-width', '0px');
 });
 
-test('Harness lists Pi and Claude Code on the left and shows the one picked in three tabs', async ({ page }) => {
+test('Harness lists Pi and Claude Code on the left and shows the one picked in four tabs, 子代理 the last', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
@@ -163,7 +165,8 @@ test('Harness lists Pi and Claude Code on the left and shows the one picked in t
   const detail = settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
   expect((await box(detail)).x).toBeGreaterThan((await box(pi)).x + 200);
   const tabs = detail.getByRole('tablist', { name: 'Pi 设置', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值']);
+  // 子代理 is each Harness's fourth tab (owner 12-06, polyforge#314).
+  await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量']);
   await expect(tabs.getByRole('tab', { name: '安装与登录' })).toHaveAttribute('aria-selected', 'true');
   await expect(detail.getByRole('heading', { name: '安装状态', level: 3 })).toBeVisible();
   await expect(detail.getByRole('heading', { name: '默认值', level: 3 })).toBeHidden();
@@ -236,8 +239,15 @@ test('a workspace shows in three tabs: 基本信息, 项目绑定 and 维护', a
   const detail = settings(page).getByRole('region', { name: '工作空间详情', exact: true });
   const tabs = detail.getByRole('tablist', { name: 'work 设置', exact: true });
   await expect(tabs.getByRole('tab')).toHaveText(['基本信息', '项目绑定', '维护']);
-  await expect(detail.getByRole('heading', { name: '基本信息', level: 3 })).toBeVisible();
+  // A tab holding one section names it: the section's title is left to a screen reader (UI-COPY A24).
+  const basics = detail.getByRole('region', { name: '基本信息', exact: true });
+  await expect(basics.getByRole('textbox', { name: '名称', exact: true })).toBeVisible();
+  expect((await detail.getByRole('heading', { name: '基本信息', level: 3 }).boundingBox())!.width).toBeLessThanOrEqual(1);
+  expect((await basics.locator('.pf-settings-section-head').boundingBox())!.height).toBeLessThanOrEqual(1);
   await expect(detail.getByRole('heading', { name: '项目绑定', level: 3 })).toBeHidden();
+  // The list beside it has no title of its own: its name is the screen reader's (UI-COPY A23).
+  await expect(settings(page).getByRole('navigation', { name: '工作空间列表', exact: true })).toBeVisible();
+  await expect(settings(page).getByRole('heading', { name: '工作空间列表' })).toHaveCount(0);
   await tabs.getByRole('tab', { name: '维护' }).click();
   await expect(detail.getByRole('button', { name: '重新初始化', exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '删除工作空间', exact: true })).toBeVisible();

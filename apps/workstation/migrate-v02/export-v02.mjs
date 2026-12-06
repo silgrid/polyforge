@@ -463,7 +463,11 @@ export function presentCredentials(ctx) {
   for (const name of cellKeys) file(join(ctx.dataDir, name));
   cells(join(ctx.dataDir, 'cells'), cellKeys);
   file(join(ctx.aihubDir, 'bootstrap-admin.key'));
-  if (ctx.state) file(join(dirname(ctx.aihubDir), '.issue', 'key'));
+  if (ctx.state) {
+    file(join(dirname(ctx.aihubDir), '.issue', 'key'));
+    // 设置 › Harness › Pi › 环境变量 (polyforge#326): the host keeps Pi's variables, a key among them perhaps.
+    file(join(ctx.state, 'harness-env.json'));
+  }
   return found;
 }
 
@@ -480,6 +484,7 @@ function credentialKind(ctx, path) {
   if (base === '.npmrc') return ['npm', 'npm 源的 token'];
   if (base === 'config.json' && basename(dirname(path)) === '.docker') return ['docker-registry', '镜像仓库的登录'];
   if (base === 'bootstrap-admin.key' || base === 'key') return ['aihub-admin', '内置 AIHub 的管理员 key'];
+  if (base === 'harness-env.json' && ctx.state && isInside(ctx.state, path)) return ['pi-env', 'Pi 的环境变量（可能含 key）'];
   return ['pf-cell', 'pf 的机器密钥和步骤代理的模型登录'];
 }
 

@@ -367,6 +367,7 @@ export function makeV03Host(root) {
   credentials(f);
   put(join(state, 'imports', 'deadbeef', 'token'), `{"token":"${SENTINEL}-token"}`);
   put(join(state, 'aihub', '.issue', 'key'), `${SENTINEL}-hubkey\n`);
+  put(join(state, 'harness-env.json'), JSON.stringify({ pi: { OWN_KEY: `${SENTINEL}-pi-env` } }));
   const meta = (id, extra) => put(join(state, 'sessions', id, 'meta.json'), JSON.stringify({ id, createdAt: 1764700000000, inFlight: false, ...extra }));
   const piHeader = (cwd) => JSON.stringify({ type: 'session', version: 3, id: V03.native, timestamp: '2026-12-01T00:00:00.000Z', cwd });
   meta(V03.pi, { harness: 'pi', cwd: f.ws, firstMessage: 'hello v03', title: 'Pi 会话' });

@@ -1,8 +1,9 @@
 // carries: apps/client/src/renderer/PreviewDialog.tsx, apps/client/src/renderer/preview-dialog.css, apps/client/src/renderer/preview-link.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/App.tsx
-// 预览 (polyforge#286 dev.31 PREVIEW): the left rail's 「预览」 lists the ports a dev server listens on inside the host and
-// opens one in a new tab through the host's /preview/<port>/; a reply's /preview/<port>/ — in its text, its inline code,
-// a link, and the dev server's own local address under it — is such a link. On a desktop and on a 390 px phone, where
-// 「预览」 is in the drawer. The fixture stands in for the host: GET /api/preview/ports and a page under /preview/<port>/.
+// 预览 (polyforge#286 dev.31 PREVIEW): the rail's 「端口」 (beta.1 polyforge#313: was 「预览」 among the page links, now
+// at the rail's foot beside 「设置」) lists the ports a dev server listens on inside the host and opens one in a new tab
+// through the host's /preview/<port>/; a reply's /preview/<port>/ — in its text, its inline code, a link, and the dev
+// server's own local address under it — is such a link. On a desktop and on a 390 px phone, where 「端口」 is at the
+// drawer's foot. The fixture stands in for the host: GET /api/preview/ports and a page under /preview/<port>/.
 // Screenshots go to PF_PREVIEW_SHOTS when it is set.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,11 +44,14 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-/** 「预览」 from the rail (the drawer on a phone): the dialog it opens. */
+/** 「端口」 from the rail's foot, beside 「设置」 (the drawer on a phone): the dialog it opens. */
 async function openPreview(page: Page, phone = false) {
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
-  await rail(page).getByRole('button', { name: '预览', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '预览' });
+  const foot = rail(page).locator('.shell-rail-footer');
+  await expect(foot.getByRole('button')).toHaveText(['设置', '端口']);
+  await expect(rail(page).locator('.shell-rail-links').getByRole('button', { name: /预览|端口/ })).toHaveCount(0);
+  await foot.getByRole('button', { name: '端口', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '端口' });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -59,7 +63,7 @@ async function opensPreview(page: Page, click: () => Promise<void>, path: string
   await popup.close();
 }
 
-test('「预览」 lists the ports with their command and folder, and opens one in a new tab', async ({ page, request }) => {
+test('「端口」 lists the ports with their command and folder, and opens one in a new tab', async ({ page, request }) => {
   await reset(request, ports);
   await signIn(page);
   const dialog = await openPreview(page);
@@ -78,7 +82,7 @@ test('「预览」 lists the ports with their command and folder, and opens one 
   await expect(dialog).toBeHidden();
 });
 
-test('「预览」 says when nothing listens, and reads again on 刷新', async ({ page, request }) => {
+test('「端口」 says when nothing listens, and reads again on 刷新', async ({ page, request }) => {
   await reset(request, []);
   await signIn(page);
   const dialog = await openPreview(page);
@@ -114,7 +118,7 @@ test('a reply\'s preview paths are links through the host: text, inline code, a 
 test.describe('on a 390 px phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test('「预览」 is in the drawer, its rows fit the screen, and a tap opens the preview', async ({ page, request }) => {
+  test('「端口」 is at the drawer\'s foot, its rows fit the screen, and a tap opens the preview', async ({ page, request }) => {
     await reset(request, ports);
     await signIn(page);
     const dialog = await openPreview(page, true);

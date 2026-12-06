@@ -6,7 +6,7 @@ import type { Data } from './http.ts';
 import { hostKind, imageChannelFile, readImageChannel } from './supervisor.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
-// The host image as the page's two-layer update shows it (owner 2026-12-03): Settings → 常规 → 主机 →「镜像版本」 is the
+// The host image as the page's two-layer update shows it (owner 2026-12-03): Settings › 主机 › 此主机 ›「镜像版本」 is the
 // image (base system + stage 0, boot/CONTRACT.md §I1.1), the rail's version is the Bundle (host-update.ts). From M every
 // full release rebuilds the image only to refresh its seed Bundle, so a newer image version alone is no update: the
 // Bundle update brings the same release. An image update is offered only when

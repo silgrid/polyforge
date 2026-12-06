@@ -21,6 +21,7 @@
 // - redirects are refused (never followed, never retried).
 // - the proxy variables are read as Node's own http(s).Agent `proxyEnv` reads them (see requestAgent below): an https:
 //   origin goes through a CONNECT tunnel, an http: one as an absolute-form request; NO_PROXY matches go directly.
+//   A proxy that refuses with 407, or refuses a tunnel with another final 4xx, fails at once as download-proxy-refused.
 // - the parts are joined in order into <dest>.d/<sha256>/out while hashing; size and sha256 are checked, the file
 //   is fsynced and renamed onto dest. dest is never written before that. A mismatch deletes everything and runs one
 //   plain stream once more; a second mismatch fails.
@@ -55,6 +56,7 @@ export const reasons = Object.freeze([
   'download-io', // local file system error
   'download-aborted', // the caller's AbortSignal fired
   'download-proxy-invalid', // a proxy variable Node cannot parse (its value, with any user:pass, is never shown)
+  'download-proxy-refused', // the proxy answered 407, or refused the CONNECT tunnel with a final 4xx; not retried
 ]);
 
 export class SegfetchError extends Error {
@@ -86,7 +88,14 @@ export function requestAgent(protocol, { env = process.env, maxSockets = Infinit
 }
 // 4xx except 408 (request timeout) and 429 (too many requests) will not change on a retry.
 const finalStatus = code => code >= 400 && code < 500 && code !== 408 && code !== 429;
-const statusFailure = code => new SegfetchError('download-http-status', finalStatus(code));
+// 407 can only come from a proxy (Proxy Authentication Required): its credentials are missing or wrong.
+const statusFailure = code => code === 407 ? new SegfetchError('download-proxy-refused', true)
+  : new SegfetchError('download-http-status', finalStatus(code));
+/**
+ * True for Node's error when the proxy refused the CONNECT tunnel of an https: origin with a final 4xx (407 above all):
+ * ERR_PROXY_TUNNEL with the proxy's statusCode. A retry gets the same answer. (A 5xx stays a network failure.)
+ */
+export const proxyRefused = error => error?.code === 'ERR_PROXY_TUNNEL' && finalStatus(error.statusCode);
 // Internal: the server stopped honouring Range; fall back to one stream.
 class RangeLost extends Error {}
 
@@ -98,6 +107,7 @@ function retryable(error) {
 function classify(error, signal) {
   if (signal.aborted) return fail('download-aborted');
   if (error instanceof SegfetchError || error instanceof RangeLost) return error;
+  if (proxyRefused(error)) return new SegfetchError('download-proxy-refused', true);
   return fail('download-network');
 }
 

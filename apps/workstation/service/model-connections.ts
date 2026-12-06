@@ -39,7 +39,7 @@ export type ModelConnection = ModelConnectionRef & {
 };
 
 type Marker = { name: string; address: string; modelId?: string };
-type NativeFile = { path: string; target: string; version: string; value: Data };
+export type NativeFile = { path: string; target: string; version: string; value: Data };
 /** `key`: the saved literal key, for the host's own requests to the gateway; never returned. */
 type SavedConnection = { harness: ModelConnectionHarness; protocol: ModelConnectionProtocol; id: string; marker: Marker; ready: boolean;
   hasApiKey: boolean; key?: string; models: ModelConnection['models']; disabled: Data[]; file: NativeFile };
@@ -57,7 +57,7 @@ const completions = 'openai-completions';
 const anthropic = 'anthropic-messages';
 const protocols: readonly ModelConnectionProtocol[] = [completions, 'openai-responses', anthropic];
 const claudeId = 'claude-gateway';
-const markerKey = 'polyforgeConnection';
+export const markerKey = 'polyforgeConnection';
 const providerId = /^polyforge-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const tokenName = 'ANTHROPIC_AUTH_TOKEN';
 const baseUrlName = 'ANTHROPIC_BASE_URL';
@@ -128,7 +128,7 @@ function parseNative(text: string, jsonc: boolean): Data {
   return value;
 }
 
-function readNative(path: string, jsonc = false): NativeFile {
+export function readNative(path: string, jsonc = false): NativeFile {
   const unreadable = () => conflict('无法读取原生配置，请检查文件格式和权限。');
   let target = path;
   try {
@@ -155,11 +155,11 @@ function readNative(path: string, jsonc = false): NativeFile {
 }
 
 /** Replaces `path` with `value` as JSON (0600, renamed into place); `verify` runs just before the rename. */
-function writePrivate(path: string, value: Data, verify: () => void): void {
+export function writePrivate(path: string, value: Data, verify: () => void): void {
   writeFileAtomic(path, `${JSON.stringify(value, null, 2)}\n`, { beforeRename: verify });
 }
 
-function configObject(value: Data, key: string): Data {
+export function configObject(value: Data, key: string): Data {
   if (!Object.hasOwn(value, key)) return {};
   const result = record(value[key]);
   if (!result) throw conflict('原生配置结构不受支持。');

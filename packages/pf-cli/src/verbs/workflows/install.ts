@@ -73,7 +73,7 @@ export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInst
   const hub = await hubFor(cli, input.project);
   const ref: VersionRef = { name: input.name, version: input.version ?? null };
   const pv = await readPublicVersion(hub, ref);
-  const installs = await onRegistry(hub.projectWorkflows(input.project));
+  const installs = await onRegistry(hub, hub.projectWorkflows(input.project));
   const from = (installs.installs ?? []).find((i) => i.name === input.name) ?? null;
   const version = pv.version.version;
   const at = refText(input.name, version);
@@ -119,7 +119,7 @@ async function sendInstall(cli: CliContext, plan: InstallPlan): Promise<api.Work
   const hub = await hubFor(cli, plan.project);
   let result: api.WorkflowInstallResult;
   try {
-    result = await onRegistry(hub.installWorkflow(plan.project, plan.name, { version: plan.version, repin_unclaimed: plan.repin_unclaimed }));
+    result = await onRegistry(hub, hub.installWorkflow(plan.project, plan.name, { version: plan.version, repin_unclaimed: plan.repin_unclaimed }));
   } catch (e) {
     if (reasonOf(e) === ReasonWorkflowProjectScoped) throw withHint(e, `a project workflow installs in its own project only; its publisher may widen it to global (pf workflows widen ${plan.name})`);
     throw e;
