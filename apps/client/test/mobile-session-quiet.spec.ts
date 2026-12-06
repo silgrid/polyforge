@@ -1,0 +1,30 @@
+// carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-view.css
+import { expect, test } from '@playwright/test';
+import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder } from './session-quiet.ts';
+
+// #328 on a phone, once per phone width (playwright.config.ts phone-*): the turn woken 27 times reads as on a desktop —
+// running, only the round since the last wake open under one fold line; ended, folded as one with each round's last
+// reply shown — live and read back, and no wider than the screen (session-quiet.spec.ts).
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+});
+
+test('a turn woken 27 times, running and ended, live and read back, folds the same on a phone', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const rows = await joinLastRound(page, request);
+  await expect.poll(() => order(page)).toEqual(runningOrder);
+  await expect(fold(page)).toHaveAccessibleName(runningLabel);
+  await endTurn(page, request, rows);
+  for (const pass of ['live', 'reload']) {
+    if (pass === 'reload') {
+      await page.reload();
+      await page.getByRole('button', { name: '会话导航', exact: true }).click();
+      await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
+    }
+    await expect.poll(() => order(page), { message: pass }).toEqual(endedOrder);
+    await expect(fold(page)).toHaveAccessibleName(endedLabel);
+    const width = page.viewportSize()!.width;
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), pass).toBe(width);
+  }
+});

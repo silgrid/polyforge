@@ -337,7 +337,10 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(liveAgent.getByLabel('子 Agent 结果')).toHaveText('Tests passed.');
   await expect(liveAgent.locator('li')).toHaveText(['运行 npm test结果未知']);
 
-  // Once the turn ends, a sub-agent still saved as running can no longer report how it ended.
+  // Once the turn ends, a sub-agent still saved as running can no longer report how it ended. The host has saved the
+  // live sub-agent's call, as it saves every call of the turn.
+  rows.push(['agent-live', ended(7, 'Agent', { output: 'Async agent launched', args: { description: '后台复核', run_in_background: true },
+    agent: snapshot('completed', 'Tests passed.') })]);
   running = false;
   await emit({ type: 'agent_settled' });
   await expect(page.getByText('空闲', { exact: true })).toBeVisible();

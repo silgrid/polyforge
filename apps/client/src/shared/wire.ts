@@ -228,10 +228,10 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
     ...(typeof subagentType === 'string' && /^[A-Za-z0-9][\w.-]{0,63}$/.test(subagentType) ? { subagentType } : {}) };
 }
 
-/** A notice row of the history (`role: 'notice'`): background work that ended and woke the agent. */
+/** A notice row of the history (`role: 'notice'`): background work that ended and woke the agent, or a compaction. */
 export function historyNotice(value: unknown, entryId: string): HistoryNotice | undefined {
   const row = record(value);
-  if (row.role !== 'notice' || (row.source !== 'background_task' && row.source !== 'subagent')) return;
+  if (row.role !== 'notice' || (row.source !== 'background_task' && row.source !== 'subagent' && row.source !== 'compaction')) return;
   const text = Object.values(textBlocks(row.content)).join('\n').trim();
   if (!text) return;
   return { entryId, source: row.source, text: text.slice(0, 4_000), ...(epochMs(row.timestamp) ? { timestamp: row.timestamp } : {}) };

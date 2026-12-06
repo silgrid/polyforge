@@ -543,6 +543,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         // The rows it shows already keep their objects, so they do not render again (history-reuse.ts).
         historyView = reuseHistory(historyView, loaded);
         setHistory(historyView);
+        // The live calls of earlier turns the read no longer holds go, as a refreshed page would not show them.
+        dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)) });
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
         setLive(messages => recovering ? [] : remainingMessages(value.messages, messages));
         const unset = Boolean(pendingNow.current && !pendingNow.current.before);

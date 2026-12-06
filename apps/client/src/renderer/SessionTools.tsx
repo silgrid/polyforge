@@ -52,7 +52,8 @@ export const AgentDetailContext = createContext<((run: ToolRun) => void) | undef
 export const emptyToolRuns: ToolRuns = { turn: 0, finished: false, live: false, previous: [], current: new Map() };
 
 /** `seenAt`: when the page received the event, for a call's start; `seq`: its place in the page's arrival order. */
-type ToolAction = (ToolEvent & { seenAt?: number; seq?: number }) | { type: 'turn-start' | 'turn-end' | 'stream-gap' | 'stream-running' };
+type ToolAction = (ToolEvent & { seenAt?: number; seq?: number }) | { type: 'turn-start' | 'turn-end' | 'stream-gap' | 'stream-running' }
+  | { type: 'history'; keys: ReadonlySet<string> };
 
 function markUnknown(run: ToolRun): ToolRun {
   return run.status === 'running' ? { ...run, status: 'unknown' } : run;
@@ -69,6 +70,12 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
     };
   }
   if (action.type === 'stream-running') return state.live ? state : { ...state, live: true };
+  if (action.type === 'history') {
+    // The history was read again: a call of an earlier turn it does not hold lies before what the page shows (the read
+    // is its tail), and a refreshed page would not show it either. Only a call still running stays, to report its end.
+    const previous = state.previous.filter(run => action.keys.has(run.key) || run.status === 'running' || run.agent?.status === 'running');
+    return previous.length === state.previous.length ? state : { ...state, previous };
+  }
   if (action.type === 'turn-end' || action.type === 'stream-gap') {
     const finished = state.finished || action.type === 'turn-end';
     const active = [...state.current].filter(([, run]) => run.status === 'running');
@@ -347,7 +354,8 @@ const richCard = (run: ToolRun) => Boolean(run.agent || run.diff || planItems(ru
 
 // Opened or closed by hand, a fold keeps that across the remount a tab switch causes (as SessionView's reading
 // positions do): keyed by connection, session, the turn's anchor and whether the turn was answered — with how many
-// replies its process holds, which a wake-up's new answer raises and the history's copy of a live reply keeps.
+// replies its process holds and how many wakes it had, which a wake-up's new answer raises and the history's copy of a
+// live reply keeps.
 const foldStates = new Map<string, boolean>();
 
 /** A finished turn's process under one line (pi-web ProcessDetailsGroup); folded, its rows are not mounted. */
@@ -383,7 +391,7 @@ function ProcessFold({ id, label, defaultOpen, reveal, children, after }: {
 /** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
 type Row = {
   node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; role?: Message['role'] | 'notice'; key?: string;
-  active?: boolean; timestamp?: number; tool?: boolean; model?: ModelRef;
+  active?: boolean; timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean;
 };
 
 /**
@@ -392,12 +400,15 @@ type Row = {
  */
 export type MessageLook = { switched: boolean; final: boolean };
 
-const noticeSource = { background_task: '后台任务', subagent: '子 Agent' };
+const noticeSource = { background_task: '后台任务', subagent: '子 Agent', compaction: '上下文' };
 
-/** Background work that ended and woke the agent: a line in the turn it continues, where the wake-up came. */
+/**
+ * Background work that ended and woke the agent: a line in the turn it continues, where the wake-up came. A compaction
+ * of the context reads the same way, and starts a round as a wake does (session-turns.ts).
+ */
 function NoticeRow({ notice }: { notice: HistoryNotice }) {
   return <p className="session-notice-row" data-source={notice.source}>
-    <SessionIcon name={notice.source === 'subagent' ? 'spark' : 'terminal'} />
+    <SessionIcon name={notice.source === 'subagent' ? 'spark' : notice.source === 'compaction' ? 'flow' : 'terminal'} />
     <span><span className="session-sr-only">{noticeSource[notice.source]}：</span>{notice.text}</span>
   </p>;
 }
@@ -483,6 +494,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
       const at = positions.get(notice.entryId);
       return at === undefined ? [] : [{ at, row: {
         node: <NoticeRow key={`notice:${notice.entryId}`} notice={notice} />, role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
+        ...(notice.source === 'compaction' ? { compaction: true } : {}),
       } }];
     }),
   ].sort((a, b) => a.at - b.at);
@@ -541,19 +553,23 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     if (turn.kind === 'flat') {
       return [...renderRows(anchor ? [anchor] : []), head, ...renderRows(anchor ? turn.rows.slice(1) : turn.rows, turn)];
     }
-    const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? `answered:${turn.messages}` : 'open'}`;
-    const { final } = turn;
+    // A wake re-keys it too (#328: the reply shown of the round before is not counted in `messages`).
+    const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? `answered:${turn.messages}${turn.woken ? `:${turn.woken}` : ''}` : 'open'}`;
+    const { final, shown, current } = turn;
     return [
       ...(turn.anchor ? renderRows([turn.anchor]) : []),
       // Re-keyed when the answer arrives, as pi-web does: a turn first shown unanswered folds once it is answered, and
       // a turn a wake-up continued folds again under its new answer.
-      <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={!turn.answered}
+      <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={turn.open}
         reveal={reveal !== undefined && turn.process.some(row => row.run?.key === reveal)}
         // The head comes after the fold line and the open process, right over the answer, as pi-web's model label sits
         // over its reply (owner 2026-12-03).
+        // Folded, the last reply of each earlier round shows after the head (#328), then the round in progress or the
+        // answer; each shows its model when that is not the one shown before it.
         after={open => [...renderRows(turn.outside), head,
-          // Folded, the answer follows the head: it shows its model when that is not the head's.
-          ...(final ? renderRows([final], { final, switched: open ? turn.switched : turn.finalSwitchedFolded ? new Set([final]) : undefined }) : [])]}>
+          ...(open ? [] : renderRows(shown, { switched: turn.switchedFolded })),
+          ...renderRows(current, { switched: open ? turn.switched : turn.switchedFolded }),
+          ...(final ? renderRows([final], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
         {renderRows(turn.process, turn)}
       </ProcessFold>,
     ];
