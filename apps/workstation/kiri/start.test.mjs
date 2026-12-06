@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { zstdCompressSync } from 'node:zlib';
-import { handArgs, handScript, legacyImages, offlineArgs } from './start.mjs';
+import { handArgs, handScript, homeArgs, homeScript, legacyImages, offlineArgs } from './start.mjs';
 import { hostFreeEnv } from '../test-host.mjs';
 
 const exec = promisify(execFile);
@@ -140,14 +140,19 @@ async function fixture(t, { baseChanges, archive: archiveOverride, hostImage, he
 
 // The handover's one-shot runs (start.mjs handScript): `hand check`, `hand hand`.
 const isHand = c => c.args[0] === 'run' && c.args.includes('/bin/sh') && c.args.at(-4) === 'hand';
+// HOME's one-shot run (homeScript) and the state volume's `volume create`, `volume inspect` (stateHome): asserted on
+// their own, left out of `commands`.
+const isHome = c => c.args[0] === 'run' && c.args.includes('/bin/sh') && c.args.at(-2) === 'home';
+const isVolume = c => c.args[0] === 'volume';
 // `container find`: start.mjs looking up the host container by name (its ID, whether it runs, its configuration label).
 const isFind = c => c.args[0] === 'container' && c.args[1] === 'inspect' && c.args.at(-1) === 'polyforge-kiri-workstation';
-const commands = log => log.map(c => c.args[0] === 'context' ? 'context' : isHand(c) ? `hand ${c.args.at(-1)}` :
+const commands = log => log.filter(c => !isHome(c) && !isVolume(c)).map(c => c.args[0] === 'context' ? 'context' : isHand(c) ? `hand ${c.args.at(-1)}` :
   isFind(c) ? 'container find' :
   c.args[1] === 'inspect' || c.args[1] === 'ls' || c.args[1] === 'rm' ||
   c.args[1] === 'stop' || c.args[1] === 'start' ? c.args.slice(0, 2).join(' ') : c.args[0]).filter((c, i, all) => c !== 'exec' || all[i - 1] !== 'exec');
 const runs = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--detach').map(c => c.args.at(-1));
-const offline = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--rm' && !isHand(c)).map(c => c.args);
+const offline = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--rm' && !isHand(c) && !isHome(c)).map(c => c.args);
+const homes = log => log.filter(isHome).length;
 const hands = log => log.filter(isHand).map(c => c.args.at(-1));
 const removed = log => log.filter(c => c.args[0] === 'image' && c.args[1] === 'rm').map(c => c.args[2]);
 
@@ -195,9 +200,20 @@ test('first start: verifies and loads the base archive, runs it, and records it 
     '--mount', 'type=volume,src=polyforge-kiri-workspace,dst=/workspace',
     '--entrypoint', '/bin/sh', NEW, '-c', handScript, 'hand', '/var/lib/polyforge/station', '/workspace', 'check']);
   assert.deepEqual(handArgs(NEW, 'hand').slice(0, -1), handArgs(NEW, 'check').slice(0, -1));
+  // HOME: the state volume (created when missing) and its directory in Kiri, before the container is looked up; its
+  // home made by a one-shot root container with the state volume after the handover check, before the container.
+  const at = predicate => log.findIndex(predicate);
+  assert.deepEqual(log.filter(isVolume).map(c => c.args), [['volume', 'create', 'polyforge-kiri-state'],
+    ['volume', 'inspect', '--format', '{{.Mountpoint}}', 'polyforge-kiri-state']]);
+  assert.ok(at(isVolume) < at(isFind) && at(isHand) < at(isHome) && at(isHome) < at(c => c.args[1] === '--detach'));
+  assert.deepEqual(log.find(isHome).args, homeArgs(NEW));
+  assert.deepEqual(homeArgs(NEW), ['run', '--rm', '--network', 'none', '--init', '--user', '0:0',
+    '--platform', platform, '--pull', 'never', '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
+    '--entrypoint', '/bin/sh', NEW, '-c', homeScript, 'home', '/var/lib/polyforge/station']);
   // Privileged and entered as root: enter-station.sh starts the engine gate and stays root, the host user (0:0, as an
-  // SSH-installed Linux host), with IS_SANDBOX=1 for Claude Code's root check. Kept when it stops (no --rm), restarted
-  // by Kiri unless stopped, as Compose runs a Linux host; its configuration label is a SHA-256.
+  // SSH-installed Linux host), with IS_SANDBOX=1 for Claude Code's root check, HOME /root: the state volume's home
+  // bound there. Kept when it stops (no --rm), restarted by Kiri unless stopped, as Compose runs a Linux host; its
+  // configuration label is a SHA-256.
   const detach = log.find(c => c.args[1] === '--detach').args;
   const config = detach[detach.indexOf('ai.silgrid.polyforge.host=1') + 2];
   assert.match(config, /^ai\.silgrid\.polyforge\.config=[0-9a-f]{64}$/);
@@ -207,7 +223,8 @@ test('first start: verifies and loads the base archive, runs it, and records it 
     '--platform', platform, '--pull', 'never', '--publish', `127.0.0.1:${f.port}:30141/tcp`,
     '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
     '--mount', 'type=volume,src=polyforge-kiri-workspace,dst=/workspace',
-    '--env', `PF_STATION_ORIGIN=${f.origin}`, '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1',
+    '--mount', 'type=bind,src=/var/lib/kiri/volumes/polyforge-kiri-state/_data/home,dst=/root',
+    '--env', `PF_STATION_ORIGIN=${f.origin}`, '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1', '--env', 'HOME=/root',
     '--env', 'PF_STATION_PASSWORD', NEW]);
   assert.deepEqual(log.find(c => c.args[0] === 'exec').args,
     ['exec', container, '/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs', 'status']);
@@ -262,6 +279,58 @@ test('a handover that fails stops the start before any container runs on the vol
   await f.config(value => ({ ...value, handFail: false }));
   assert.equal(JSON.parse((await f.run()).stdout).image, 'current');
   assert.deepEqual(hands(await f.log()), ['check', 'hand', 'check', 'hand']);
+});
+
+test('HOME: a host container of an older configuration (no /root) is replaced by one with the state volume\'s home at /root', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  // dev.31's container: the same name, its own configuration label (its arguments had no /root bind and no HOME).
+  const state = { images: { [NEW]: platform }, runs: 1, live: {},
+    containers: { [second]: { image: NEW, name: 'polyforge-kiri-workstation', config: 'f'.repeat(64), running: false } } };
+  await writeFile(`${f.calls}.state`, JSON.stringify(state));
+  assert.equal(JSON.parse((await f.run()).stdout).image, 'current');
+  const log = await f.log();
+  assert.ok(log.some(c => c.args[0] === 'container' && c.args[1] === 'rm' && c.args.at(-1) === second));
+  const run = log.find(c => c.args[1] === '--detach').args;
+  assert.ok(run.includes('type=bind,src=/var/lib/kiri/volumes/polyforge-kiri-state/_data/home,dst=/root') && run.includes('HOME=/root'));
+  assert.equal(homes(log), 1);
+  // Its next start keeps it: same configuration, no new home run.
+  await f.stopAll();
+  const before = (await f.log()).length;
+  await f.run();
+  const again = (await f.log()).slice(before);
+  assert.deepEqual([runs(again), homes(again)], [[], 0]);
+});
+
+test('HOME: a home that cannot be made, or a state volume Kiri gives no usable directory for, stops the start before any container', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }], homeFail: true });
+  await expectFailure(() => f.run(), /^Could not make the host's HOME in the state volume; start again\.\n$/);
+  assert.deepEqual(runs(await f.log()), []);
+  for (const stateMountpoint of ['relative/_data', '/var/lib/kiri/volumes/a,b/_data', '/var/lib/kiri/../x/_data', '/']) {
+    await f.config(value => ({ ...value, homeFail: false, stateMountpoint }));
+    await expectFailure(() => f.run(), /^Kiri did not report the state volume's directory\.\n$/);
+  }
+  assert.deepEqual(runs(await f.log()), []);
+});
+
+test('homeScript makes the state volume\'s home 0700 once, keeps one that is there, and refuses a symbolic link', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'polyforge-kiri-home-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const home = (state) => new Promise(resolve => execFile('/bin/sh', ['-c', homeScript, 'home', state],
+    { env: { PATH: '/usr/bin:/bin' } }, error => resolve(error ? error.code : 0)));
+  const { lstat, mkdir, symlink } = await import('node:fs/promises');
+  const state = join(dir, 'state');
+  await mkdir(state);
+  assert.equal(await home(state), 0);
+  assert.equal((await lstat(join(state, 'home'))).mode & 0o7777, 0o700);
+  await writeFile(join(state, 'home', 'kept'), 'x');
+  await chmod(join(state, 'home'), 0o750);
+  assert.equal(await home(state), 0);
+  assert.equal((await lstat(join(state, 'home'))).mode & 0o7777, 0o750);
+  assert.equal(await readFile(join(state, 'home', 'kept'), 'utf8'), 'x');
+  const linked = join(dir, 'linked');
+  await mkdir(linked);
+  await symlink(dir, join(linked, 'home'));
+  assert.equal(await home(linked), 3);
 });
 
 // ---- the container is kept: started again while its configuration holds, replaced when it changes ----
@@ -623,7 +692,7 @@ test('passes the host owner and the built-in AIHub default to the container thro
   const log = await f.log();
   const run = log.find(c => c.args[1] === '--detach');
   assert.deepEqual(run.args.slice(run.args.indexOf('--env')), ['--env', `PF_STATION_ORIGIN=${f.origin}`,
-    '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1',
+    '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1', '--env', 'HOME=/root',
     '--env', 'PF_STATION_PASSWORD', '--env', 'PF_STATION_OWNER_LOGIN', '--env', 'PF_STATION_OWNER_NAME',
     '--env', 'PF_STATION_AIHUB_DEFAULT', NEW]);
   assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: name, PF_STATION_AIHUB_DEFAULT: 'on' });
@@ -645,7 +714,7 @@ test('leaves out an owner value with a control character and a default other tha
     env: { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'bad\nname', PF_STATION_AIHUB_DEFAULT: 'yes' } });
   await f.run();
   const run = (await f.log()).find(c => c.args[1] === '--detach');
-  assert.deepEqual(run.args.filter((arg, i) => run.args[i - 1] === '--env').slice(3), ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN']);
+  assert.deepEqual(run.args.filter((arg, i) => run.args[i - 1] === '--env').slice(4), ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN']);
   assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice' });
 });
 

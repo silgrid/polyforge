@@ -26,8 +26,9 @@ const stage0 = ['/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle
 const entrypoint = '/opt/polyforge/bootstrap/enter-station.sh';
 // The Mac's host user is root (dev.31), as an SSH-installed Linux host's (README 主机用户): the container runs
 // privileged and is entered as root with PF_STATION_USER=0:0, so enter-station.sh starts the container engine's gate
-// (engine-gate.mjs, Kiri inside the host) and stays root, with root's passwd home moved to HOME; IS_SANDBOX=1 lets
-// Claude Code bypass permissions as root. The volumes are Kiri's named volumes inside its VM, so nothing on macOS
+// (engine-gate.mjs, Kiri inside the host) and stays root; IS_SANDBOX=1 lets Claude Code bypass permissions as root.
+// HOME is root's own /root, the state volume's home bound there (stateHome): the same directory the image's HOME
+// names (/var/lib/polyforge/station/home). The volumes are Kiri's named volumes inside its VM, so nothing on macOS
 // becomes root's. The one-shot stage 0 runs (offlineArgs) are root too, not privileged.
 const stationUser = '0:0';
 // Every host image carries the base image's label (workstation/kiri/base/Containerfile); only those are collected.
@@ -422,13 +423,53 @@ async function handVolumes(docker, image) {
  */
 const configLabel = 'ai.silgrid.polyforge.config';
 
+// ---- HOME (/root) ----
+
+/**
+ * The state volume's `home` in Kiri, which the host container binds to /root (HOME=/root): `volume create` (a no-op
+ * when the volume is there), then its `Mountpoint`. Only home goes to /root, never the whole volume (the AIHub's
+ * data, the container engine's, the host's components stay out of ~). Not `--mount type=volume,volume-subpath=home`:
+ * Kiri accepts that option and ignores it, mounting the whole volume. The bind source must exist (makeHome) or the
+ * run fails, never a container with an empty /root.
+ */
+async function stateHome(docker) {
+  await docker(['volume', 'create', volumes.state]);
+  const mountpoint = await docker(['volume', 'inspect', '--format', '{{.Mountpoint}}', volumes.state]);
+  if (!/^\/[^\0-\x1f,]+$/.test(mountpoint) || `${mountpoint}/`.includes('/../') || mountpoint.endsWith('/')) {
+    throw new Error('Kiri did not report the state volume\'s directory.');
+  }
+  return `${mountpoint}/home`;
+}
+
+/** `sh -c homeScript home STATE`: STATE/home made 0700 unless it is there; a symbolic link there exits 3. */
+export const homeScript = `set -eu
+home=$1/home
+if [ -L "$home" ]; then exit 3; fi
+[ -d "$home" ] || mkdir -m 0700 "$home"
+`;
+
+/** `docker run --rm --network none` of `image` as root with the state volume, running homeScript. */
+export function homeArgs(image) {
+  return ['run', '--rm', '--network', 'none', '--init', '--user', '0:0', '--platform', platform, '--pull', 'never',
+    '--mount', `type=volume,src=${volumes.state},dst=${volumeTargets.state}`,
+    '--entrypoint', '/bin/sh', image, '-c', homeScript, 'home', volumeTargets.state];
+}
+
+/** Makes the state volume's home before a new host container binds it to /root. */
+async function makeHome(docker, image) {
+  const { code } = await docker.result(homeArgs(image), 120_000);
+  if (code !== 0) throw new Error('Could not make the host\'s HOME in the state volume; start again.');
+}
+
 /** The `docker run` arguments of the host container, with its configuration label, and the label's value. */
-function runArgs({ imageId, origin, port }, station) {
+function runArgs({ imageId, origin, port, home }, station) {
   const args = ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', stationUser,
     '--name', containerName, '--label', hostLabel, '--platform', platform, '--pull', 'never',
     '--publish', `${host}:${port}:${containerPort}/tcp`,
     ...Object.entries(volumeTargets).flatMap(([key, target]) => ['--mount', `type=volume,src=${volumes[key]},dst=${target}`]),
+    '--mount', `type=bind,src=${home},dst=/root`,
     '--env', `PF_STATION_ORIGIN=${origin}`, '--env', `PF_STATION_USER=${stationUser}`, '--env', 'IS_SANDBOX=1',
+    '--env', 'HOME=/root',
     ...Object.keys(station).flatMap(key => ['--env', key]), imageId];
   const config = createHash('sha256').update(JSON.stringify([args, station])).digest('hex');
   args.splice(args.indexOf(hostLabel) + 1, 0, '--label', `${configLabel}=${config}`);
@@ -449,11 +490,11 @@ async function findLocal(docker) {
 /**
  * The host container for `options.imageId`: the kept one when its configuration matches (started when it is stopped;
  * one that cannot start is replaced), otherwise a new one, run after the old one is stopped and removed and the
- * volumes are handed to root (handVolumes: only before a new container).
+ * volumes are handed to root and the state volume's home is made (handVolumes, makeHome: only before a new container).
  */
 async function hostContainer(docker, options) {
   const station = stationEnv(options.password, options.owner, options.aihubDefault);
-  const { args, config } = runArgs(options, station);
+  const { args, config } = runArgs({ ...options, home: await stateHome(docker) }, station);
   const found = await findLocal(docker);
   if (found?.config === config) {
     if (found.running) return found.id;
@@ -464,6 +505,7 @@ async function hostContainer(docker, options) {
   }
   if (found) await removeLocal(docker, found.id);
   await handVolumes(docker, options.imageId);
+  await makeHome(docker, options.imageId);
   const container = await docker(args, station);
   if (!containerID.test(container)) throw new Error('Kiri did not return a container ID.');
   return container;
