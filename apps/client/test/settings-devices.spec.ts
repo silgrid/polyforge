@@ -4,7 +4,7 @@ import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
 import { qrPath } from '../src/renderer/settings/qr.ts';
 
-// 设置 → 对外访问 → 手机 (plan-android §3, S2) against a stand-in for the station's device routes (workstation/service/
+// 设置 › 主机 › 对外访问 › 手机 (plan-android §3, S2; a section of 对外访问 since polyforge#314) against a stand-in for the station's device routes (workstation/service/
 // devices.ts, whose own tests cover the rules): the pairing QR code drawn with uqr, its countdown and expiry, 重新生成
 // and 取消, the cleartext and loopback warnings, the list with the phone that just scanned, removal with confirmation, a
 // device's own page (no pairing, A4), an older host; and /app/pair, where a camera app lands without the Polyforge app.
@@ -78,7 +78,7 @@ async function open(page: Page, state: Partial<Devices> = {}): Promise<Devices> 
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '手机');
+  await goToSettings(page, '对外访问');
   await expect(block(page)).toBeVisible();
   await expect(block(page).getByText('正在读取手机列表…')).toHaveCount(0);
   return devices;
@@ -120,6 +120,9 @@ test.use({ viewport: { width: 1280, height: 900 } });
 
 test('添加手机 shows the one-time QR code with its countdown and the cleartext warning; 重新生成 replaces it; the phone that scans it shows up @host30', async ({ page }, testInfo) => {
   const devices = await open(page);
+  // 对外访问 is one page of two sections (owner 12-06, polyforge#314): Tailscale, then 手机.
+  await expect(settings(page).getByRole('region', { name: '对外访问设置', exact: true }).getByRole('heading', { level: 3 }))
+    .toHaveText(['Tailscale', '手机']);
   await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toHaveAttribute('href', 'https://polyforge.silgrid.ai/#android');
   await expect(block(page).getByRole('group', { name: '安卓 App' })).toContainText('签名证书 SHA-256尚未发布（首个签名版发布后在此显示，安装前请核对）');
   await expect(block(page).getByText('还没有添加手机', { exact: true })).toBeVisible();

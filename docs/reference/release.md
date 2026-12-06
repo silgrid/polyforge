@@ -657,7 +657,9 @@ npm run test:e2e      # client workstation-e2e, in the same namespace
 
 The root `package.json` scripts run the workspaces' own scripts and the
 station-side suites (`tools/test-station.sh`, the same commands as the
-release kit's verify step). `tools/netns-run.sh` needs root; `PF_NETNS=0`
+release kit's verify step; `tools/test-station.sh launcher channel` runs
+only the suites named, and its summary gives each suite's exit code and
+seconds). `tools/netns-run.sh` needs root; `PF_NETNS=0`
 runs without the namespace, where the channel and site suites refuse to
 run beside a default route. `npm run build:pf` bundles the TypeScript
 `pf` CLI (`packages/pf-cli`) into one JavaScript file,

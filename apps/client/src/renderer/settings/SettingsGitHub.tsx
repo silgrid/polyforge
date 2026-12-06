@@ -12,7 +12,8 @@ import { changeGitHub, readGitHub } from './github-client.ts';
 import type { GitHubAction, GitHubJob, GitHubStatus } from './github-client.ts';
 import { InlineStatus } from './inline.tsx';
 import type { InlinePhase } from './inline.tsx';
-import { Button, DownloadBar, Empty, Icon, installStepText, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
+import { GitIdentitySection } from './SettingsGitIdentity.tsx';
+import { Button, DownloadBar, Empty, Help, Icon, installStepText, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import './settings-github.css';
 
@@ -25,7 +26,20 @@ type Failure = { message: string; detail?: string; localOnly: boolean };
 type Confirming = { localOnly: boolean; failure?: Failure };
 
 /**
- * 设置 › 主机 › GitHub: the shown host's github.com login (an outside account) and its gh (workstation/service/github.ts).
+ * 设置 › 主机 › Git 与 GitHub (owner 12-06, polyforge#314): one page of three sections — 提交身份 (identity, the host's
+ * git identity), GitHub 账号 (account) and gh 命令行 (gh), the ids openSettings('github', { section }) opens at.
+ */
+export function SettingsGitPage({ connected }: { connected: boolean }) {
+  return <>
+    <PageHead title="Git 与 GitHub" description="提交用的身份、GitHub 登录和 gh，此主机上的工单、终端共用。" />
+    <GitIdentitySection connected={connected} />
+    <SettingsGitHub connected={connected} />
+  </>;
+}
+
+/**
+ * 设置 › 主机 › Git 与 GitHub › GitHub 账号 and gh 命令行: the shown host's github.com login (an outside account) and its
+ * gh (workstation/service/github.ts).
  * Every button acts at once and says so in place; 「退出 GitHub」 asks first, and a failure stays in its dialog, which
  * then offers 「仅在此主机退出」 when GitHub could not revoke the token (CU8). A login runs on the host: closing the page
  * leaves it running, and the page that opens next shows its code again.
@@ -174,15 +188,17 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
     onClick={() => { setFailure(undefined); void load(true); }}>刷新</Button>;
 
   return <section className="pf-settings-github" aria-label="GitHub 授权">
-    <PageHead title="GitHub" description="在此主机登录 GitHub 后，git 推送、gh 和工单步骤共用这份授权。" />
-    {!connected && <Empty>未连接主机</Empty>}
-    {connected && !status && <ReadState loading={reading || !readError} error={readError} what="GitHub 状态"
-      onRetry={() => void load(true)} />}
+    {!status && <Section id="account" title="GitHub 账号" scope="account">
+      <Help>在此主机登录 GitHub 后，git 推送、gh 和工单步骤共用这份授权。</Help>
+      {connected ? <ReadState loading={reading || !readError} error={readError} what="GitHub 状态" onRetry={() => void load(true)} />
+        : <Empty>未连接主机</Empty>}
+    </Section>}
     {status && readError && <ErrorDetail className="pf-settings-error">{readError}</ErrorDetail>}
     {status?.issue && <p className="pf-settings-error" role="note">{status.issue}</p>}
 
     {status && <>
-      <Section title="GitHub 账号" scope="account" actions={refresh}>
+      <Section id="account" title="GitHub 账号" scope="account" actions={refresh}>
+        <Help>在此主机登录 GitHub 后，git 推送、gh 和工单步骤共用这份授权。</Help>
         <div role="group" aria-label="GitHub 账号">
         <Row label="账号" error={account?.state === 'error' ? account.error : undefined}>
           <span role="status"><StatusBadge label={accountBadge[0]} tone={accountBadge[1]} /></span>
@@ -231,7 +247,7 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
           已登录 GitHub{account.git ? '，git 推送已配置' : ''}。</p>}
       </Section>
 
-      <Section title="gh 命令行" scope="host">
+      <Section id="gh" title="gh 命令行" scope="host">
         <div role="group" aria-label="gh 命令行"><Row label="gh" help={gh?.state === 'ready' ? `gh ${gh.version} · ${status.location}` : gh?.state === 'outdated' ? `gh ${gh.version} 低于所需的 ${gh.minimum}，请更新。`
           : gh?.state === 'broken' ? gh.error : `用到时从 GitHub 官方下载到 ${status.location}，并核对校验和。`}>
           <span role="status"><StatusBadge label={ghBadge[0]} tone={ghBadge[1]} /></span>

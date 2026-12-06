@@ -15,6 +15,7 @@ import { createReadStream } from 'node:fs';
 import { open, readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { constants as zlibConstants, gunzipSync } from 'node:zlib';
+import { PACKAGE_FIND } from '@polyforge/shared';
 import type {
   LocalContainer, LocalEngine, LocalEngineId, LocalPackage, LocalSourceKind, MigrationFailure, MigrationFailureCode,
   MigrationRelayResult, MigrationResult,
@@ -71,6 +72,8 @@ export type LocalMigrationDeps = {
   /** Whether this Mac's host runs; a pump stops when it does not (it resumes when the host is up again). */
   localRunning(): boolean;
   delays?: number[];
+  /** This Mac's user's home: the export tool into this Mac itself goes into its skills directories. */
+  home?: string;
 };
 
 type Source = { engine: LocalSourceKind; container?: string; path: string };
@@ -150,12 +153,13 @@ export function parsePackages(stdout: string): LocalPackage[] {
   return packages;
 }
 
-// Lists the packages under the given directories (the container's /workspace and /root), each with its size, mtime and
-// the sha256 in its .sha256 file; `timeout 20` where the container has it.
+// Lists the packages under the given directories (the container's /workspace, /root and /home), as deep as the target
+// host's own search (@polyforge/shared PACKAGE_FIND: a bare-metal pf's workspace seven levels down, past dependency
+// trees), each with its size, mtime and the sha256 in its .sha256 file; `timeout 20` where the container has it.
 const FIND_SCRIPT = `set -- $(for d in "$@"; do [ -d "$d" ] && printf '%s\\n' "$d"; done)
 [ $# -gt 0 ] || exit 0
 if command -v timeout >/dev/null 2>&1; then t='timeout 20'; else t=''; fi
-$t find "$@" -maxdepth 6 -type f -name 'pf-v02-export-*.tar.gz' 2>/dev/null | head -n ${FIND_LIMIT} | while IFS= read -r f; do
+$t find "$@" ${PACKAGE_FIND} 2>/dev/null | head -n ${FIND_LIMIT} | while IFS= read -r f; do
   s=$(stat -c '%s %Y' -- "$f" 2>/dev/null) || continue
   h=$(head -c 64 -- "$f.sha256" 2>/dev/null)
   printf '%s\\t%s\\t%s\\t%s\\n' "\${s% *}" "\${s#* }" "$h" "$f"
@@ -276,10 +280,13 @@ export class LocalMigration {
     this.delays = deps.delays ?? PUMP_DELAYS;
   }
 
-  /** `docker ARGS` with the bundled CLI, `input` on its stdin: exit code (null for a signal or a missing CLI), stdout bytes, stderr. */
-  private run(args: string[], timeout = 15_000, input?: Buffer): Promise<Ran> {
+  /**
+   * `docker ARGS` with the bundled CLI (or `file` in `env`), `input` on its stdin: exit code (null for a signal or a
+   * missing program), stdout bytes, stderr.
+   */
+  private run(args: string[], timeout = 15_000, input?: Buffer, file = this.deps.docker, env = this.env): Promise<Ran> {
     return new Promise(resolve => {
-      const child = execFile(this.deps.docker, args, { env: this.env, timeout, maxBuffer: 4 * 1024 * 1024, encoding: 'buffer' }, (error, stdout, stderr) => {
+      const child = execFile(file, args, { env, timeout, maxBuffer: 4 * 1024 * 1024, encoding: 'buffer' }, (error, stdout, stderr) => {
         const code = error ? (typeof (error as NodeJS.ErrnoException & { code?: unknown }).code === 'number' ? (error as { code: number }).code : null) : 0;
         resolve({ code, stdout: Buffer.from(stdout ?? ''), stderr: Buffer.from(stderr ?? '').toString('utf8') });
       });
@@ -355,7 +362,7 @@ export class LocalMigration {
     if (!source.path) {
       if (!access.running) return failure('container-stopped');
       const socket = this.deps.sockets[source.engine as LocalEngineId];
-      const answer = await this.run([...this.host(socket), 'exec', source.container!, 'sh', '-c', FIND_SCRIPT, '_', '/workspace', '/root'], 30_000);
+      const answer = await this.run([...this.host(socket), 'exec', source.container!, 'sh', '-c', FIND_SCRIPT, '_', '/workspace', '/root', '/home'], 30_000);
       if (answer.code !== 0) return failure('docker-failed', this.detail(answer.stderr));
       return { ok: true, packages: parsePackages(answer.stdout.toString('utf8')) };
     }
@@ -366,15 +373,22 @@ export class LocalMigration {
   }
 
   /**
-   * 「把导出工具装进这个容器」: `script` (@polyforge/shared INSTALL_KIT_SCRIPT) in the running `container` of `engine` as its
-   * default user, the kit's plain tar on its stdin; `installed`: the directories it printed (paths in the container).
+   * The export tool in: `script` (@polyforge/shared INSTALL_KIT_SCRIPT) in the running `container` of `engine` as its
+   * default user, or with engine 'mac' (no container) by this Mac's own sh as its user, into the home it was given
+   * (polyforge#319: a bare-metal pf on this Mac); the kit's plain tar on its stdin. `installed`: the directories it printed.
    */
-  async installKit(engine: LocalEngineId, container: string, tar: Buffer, script: string): Promise<MigrationResult<{ installed: string[] }>> {
-    const access = await this.access({ engine, container });
-    if ('ok' in access) return access;
-    if (!access.running) return failure('container-stopped');
-    const socket = this.deps.sockets[engine];
-    const answer = await this.run([...this.host(socket), 'exec', '-i', container, 'sh', '-c', script], 60_000, tar);
+  async installKit(engine: LocalSourceKind, container: string | undefined, tar: Buffer, script: string): Promise<MigrationResult<{ installed: string[] }>> {
+    let answer: Ran;
+    if (engine === 'mac') {
+      if (!this.deps.home) return failure('state');
+      answer = await this.run(['-c', script], 60_000, tar, '/bin/sh', { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: this.deps.home, LANG: 'C.UTF-8' });
+    } else {
+      const access = await this.access({ engine, container });
+      if ('ok' in access) return access;
+      if (!access.running) return failure('container-stopped');
+      const socket = this.deps.sockets[engine];
+      answer = await this.run([...this.host(socket), 'exec', '-i', container!, 'sh', '-c', script], 60_000, tar);
+    }
     if (answer.code !== 0) return failure('install-failed', this.detail(answer.stderr));
     return { ok: true, installed: answer.stdout.toString('utf8').split('\n').filter(line => line.startsWith('/') && !/[\0-\x1f]/.test(line)) };
   }

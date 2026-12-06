@@ -84,6 +84,10 @@ export interface Runtime {
   deliver?(text: string, mode: 'steer' | 'followUp', images?: readonly ImageAttachment[]): Promise<void>;
   abort(): Promise<void>;
   answer?(id: string, value: Record<string, unknown>): Promise<void>;
+  /** Claude: the tail of background shell task `taskId`'s output (at most its last 8 KiB), read with no turn. */
+  taskOutput?(taskId: string): Promise<{ output: string; totalBytes: number; truncated: boolean }>;
+  /** Claude: stops background task `taskId`; its end comes as its own `background_task` report. */
+  stopTask?(taskId: string): Promise<void>;
   close(): void;
 }
 

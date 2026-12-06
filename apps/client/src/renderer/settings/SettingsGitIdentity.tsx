@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { ConfirmDialog } from '../ui/index.ts';
 import { changeGitIdentity, conditionText, readGitIdentity } from './git-identity-client.ts';
 import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from './git-identity-client.ts';
 import { GroupField, InlineAdd, InlineGroup } from './inline.tsx';
-import { Button, Empty, Help, Icon, LearnMore, PageHead, PageNotices, ReadState, Row, Section } from './ui.tsx';
+import { usePhone } from '../mobile-shell.ts';
+import { Button, Empty, Help, Icon, LearnMore, PageNotices, ReadState, Row, Section } from './ui.tsx';
 import './settings-git-identity.css';
 
 type Draft = { name: string; email: string };
@@ -20,11 +22,14 @@ const remoteProblem = (value: string) => remotePattern.test(value.trim()) ? unde
 const who = (user: { name?: string; email?: string }) => user.email ? `${user.name ? `${user.name} ` : ''}<${user.email}>` : user.name ?? '';
 
 /**
- * 设置 › 主机 › Git 身份: who the commits on the shown host are by (workstation/service/git-identity.ts) — the default
- * identity, the per-remote rules this page manages, and the includes written by hand in ~/.gitconfig, shown read-only.
- * Each group saves in place (its ✓); removing a rule asks first.
+ * 设置 › 主机 › Git 与 GitHub › 提交身份 (owner 12-06, polyforge#314: a section of its own on Git 与 GitHub, before the
+ * GitHub account and gh): who the commits on the shown host are by (workstation/service/git-identity.ts) — the default
+ * identity, the per-remote rules this section manages, and the includes written by hand in ~/.gitconfig, shown
+ * read-only. Each group saves in place (its ✓); removing a rule asks first. A phone shows the default identity only:
+ * the rules and the hand-written includes are a desktop's.
  */
-export function SettingsGitIdentity({ connected }: { connected: boolean }) {
+export function GitIdentitySection({ connected }: { connected: boolean }) {
+  const phone = usePhone();
   const [status, setStatus] = useState<GitIdentityStatus>();
   const [readError, setReadError] = useState('');
   const [reading, setReading] = useState(false);
@@ -70,16 +75,18 @@ export function SettingsGitIdentity({ connected }: { connected: boolean }) {
     finally { if (alive.current) setBusy(false); }
   }
 
-  const head = <PageHead title="Git 身份" description="这台主机上的提交署谁的名字：工单里的提交、封存推送和终端里的 git 都用它。"
-    actions={connected && <Button size="small" icon={<Icon name="refresh" />} disabled={reading} onClick={() => void read()}>刷新</Button>} />;
-  if (!connected) return <div className="pf-settings-git-identity">{head}<Empty>连接主机后可设置 Git 身份。</Empty></div>;
-  if (!status) return <div className="pf-settings-git-identity">{head}
-    <ReadState loading={reading && !readError} error={readError} what="Git 身份" onRetry={() => void read()} /></div>;
+  const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} disabled={reading} onClick={() => void read()}>刷新</Button>;
+  const section = (children: ReactNode) => <Section id="identity" title="提交身份" scope="host" actions={refresh}
+    className="pf-settings-git-identity">
+    <Help>这台主机上的提交署谁的名字：工单里的提交、封存推送和终端里的 git 都用它。</Help>
+    {children}
+  </Section>;
+  if (!connected) return section(<Empty>连接主机后可设置 Git 身份。</Empty>);
+  if (!status) return section(<ReadState loading={reading && !readError} error={readError} what="Git 身份" onRetry={() => void read()} />);
 
   const editable = !status.issue && status.git.state === 'ready';
   const usesRemotes = status.rules.length > 0 || status.manual.some(entry => entry.conditions.some(condition => condition.startsWith('hasconfig:remote.')));
-  return <div className="pf-settings-git-identity">
-    {head}
+  return <>{section(<>
     {readError && <ReadState error={readError} onRetry={() => void read()} />}
     <PageNotices notices={[
       Boolean(status.issue) && { id: 'issue', content: status.issue },
@@ -89,16 +96,16 @@ export function SettingsGitIdentity({ connected }: { connected: boolean }) {
       (!status.default.name || !status.default.email) && { id: 'no-default', tone: 'error', content: '还没有默认身份：工单里的提交和封存推送会失败。' },
     ]} />
 
-    <Section title="默认身份" scope="host">
+    <h4 className="pf-settings-subhead">默认身份</h4>
       <InlineGroup<Draft> label="默认身份" values={{ name: status.default.name ?? '', email: status.default.email ?? '' }}
         onSave={editable ? ({ name, email }) => change({ action: 'default', name, email }) : undefined}>
         <GroupField name="name" label="名字" layout="row" maxLength={100} validate={nameProblem(true)} placeholder="例如 Zhang San" />
         <GroupField name="email" label="邮箱" layout="row" maxLength={254} validate={emailProblem} placeholder="例如 you@example.com" />
       </InlineGroup>
-      <Help>不匹配下面任何规则的仓库，用这个身份提交。</Help>
-    </Section>
+      <Help>{phone ? '不匹配按远程地址规则的仓库，用这个身份提交。' : '不匹配下面任何规则的仓库，用这个身份提交。'}</Help>
+    {phone ? <Help>按远程地址的身份和手工配置请在电脑上查看、修改。</Help> : <>
 
-    <Section title="按远程地址" scope="host">
+    <h4 className="pf-settings-subhead">按远程地址</h4>
       <Help>一条规则管一个主机或组织下的全部仓库；名字留空就用默认名字。</Help>
       <LearnMore>
         <p>规则写在 {status.file} 的 <code>includeIf "hasconfig:remote.*.url:…"</code> 里，身份写在 <code>{status.managedDir}</code> 下的文件中；
@@ -123,9 +130,9 @@ export function SettingsGitIdentity({ connected }: { connected: boolean }) {
         <GroupField name="name" label="名字" layout="row" maxLength={100} validate={nameProblem(false)} placeholder="留空用默认名字" />
         <GroupField name="email" label="邮箱" layout="row" maxLength={254} validate={emailProblem} placeholder="例如 you@company.com" />
       </InlineAdd>}
-    </Section>
 
-    {status.manual.length > 0 && <Section title="手工配置" scope="host">
+    {status.manual.length > 0 && <>
+      <h4 className="pf-settings-subhead">手工配置</h4>
       <Help>在 {status.file} 里手写的条目，此页只显示、不修改。</Help>
       <ul className="pf-git-identity-manual" aria-label="手工配置">
         {status.manual.map(entry => <li key={entry.path}>
@@ -135,10 +142,11 @@ export function SettingsGitIdentity({ connected }: { connected: boolean }) {
           </Row>
         </li>)}
       </ul>
-    </Section>}
-
+    </>}
+    </>}
+  </>)}
     {removing && <ConfirmDialog title={`删除规则 ${removing.remote}？`} danger busy={busy} confirmLabel="删除规则"
       message={<>删除后，{removing.remote} 下的仓库改用默认身份提交。{removeError && <span className="pf-settings-error" role="alert">{removeError}</span>}</>}
       onConfirm={() => void remove(removing)} onCancel={() => setRemoving(undefined)} />}
-  </div>;
+  </>;
 }

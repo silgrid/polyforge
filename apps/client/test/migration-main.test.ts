@@ -392,7 +392,7 @@ test('every channel is registered and refuses a sender that is no host page, or 
 test('a saved host\'s certificate failure on the relay is worded by the app\'s tlsMessage for its address', async () => {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
   const asked: [string, string][] = [];
-  const saved = '无法验证 办公室 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › 办公室 › 网络，点「重新取回证书」。';
+  const saved = '无法验证 办公室 的 HTTPS 证书：点顶栏主机菜单「办公室」一行的「管理…」，在「网络」点「重新取回证书」。';
   const reg = {
     ipc: { handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, handler); } },
     app: { on: () => {}, getPath: () => root },
@@ -568,7 +568,7 @@ function pumpWorld(options: { running?: () => boolean } = {}) {
   };
   const deps: LocalMigrationDeps = {
     docker, env: { PATH: process.env.PATH, FAKE: fake }, sockets, kiri: ['--context', 'kiri'], kiriSocket: join(sock, 'kiri.sock'),
-    kiriContainer: 'kiri-host', jobs: pumpJobs, localRunning: options.running ?? (() => true), delays: [20],
+    kiriContainer: 'kiri-host', jobs: pumpJobs, localRunning: options.running ?? (() => true), delays: [20], home: join(fake, 'mac-home'),
   };
   local = new LocalMigration(deps);
   const calls = () => existsSync(join(fake, 'calls.log'))
@@ -848,6 +848,38 @@ test('installKit: this Mac\'s host\'s kit into a running container of this Mac\'
   assert.equal(!failed.ok && failed.code, 'install-failed');
   assert.match(!failed.ok && failed.detail || '', /mkdir/);
   assert.equal(readFileSync(join(home, '.pi/agent/skills/export-v02/SKILL.md'), 'utf8'), 'kept');
+});
+
+test('installKit into this Mac itself (engine mac, no container, polyforge#319 a): its user\'s two skills directories by a local sh, no docker; a HOME it cannot write fails with the reason', { timeout: 60_000 }, async () => {
+  const world = pumpWorld();
+  const home = join(world.fake, 'mac-home');
+  mkdirSync(home);
+  const body = (name: string, text: string) => [ustar(name, Buffer.byteLength(text)), Buffer.from(text), pad(Buffer.byteLength(text))];
+  const kit = gzipSync(Buffer.concat([...body('export-v02/SKILL.md', '---\nname: export-v02\n---\n'), ...body('export-v02/export-v02.mjs', 'console.log(1);\n'), Buffer.alloc(1024)]));
+  const good = () => ({ status: 200, body: kit, headers: { 'x-kit-sha256': sha(kit) } });
+  let answers = [good()];
+  const local: MigrationHost = {
+    name: '本机主机', request: () => { throw new Error('no request'); },
+    download: async () => answers.shift()!, signIn: async () => ({ ok: true }),
+  };
+  const migrations = new Migrations({ host: hostId => hostId === 'local' ? local : undefined, hasLocal: true });
+  migrations.local = world.local;
+  assert.deepEqual(await migrations.installKit(shown, { engine: 'mac' }),
+    { ok: true, installed: [join(home, '.pi/agent/skills/export-v02'), join(home, '.claude/skills/export-v02')] });
+  for (const dir of ['.pi/agent/skills', '.claude/skills']) assert.equal(readFileSync(join(home, dir, 'export-v02', 'export-v02.mjs'), 'utf8'), 'console.log(1);\n');
+  assert.equal(world.calls().length, 0, 'no docker');
+  // Claude Code's directory cannot be made: the script's own reason, Pi's copy as it was.
+  writeFileSync(join(home, '.pi/agent/skills/export-v02/SKILL.md'), 'kept');
+  rmSync(join(home, '.claude'), { recursive: true });
+  writeFileSync(join(home, '.claude'), 'a file');
+  answers = [good()];
+  const failed = await migrations.installKit(shown, { engine: 'mac' });
+  assert.equal(!failed.ok && failed.code, 'install-failed');
+  assert.match(!failed.ok && failed.detail || '', /mkdir/);
+  assert.equal(readFileSync(join(home, '.pi/agent/skills/export-v02/SKILL.md'), 'utf8'), 'kept');
+  // This Mac takes no container, a container engine takes no missing one.
+  await assert.rejects(migrations.installKit(shown, { engine: 'mac', container: CID }), { message: REFUSED });
+  await assert.rejects(migrations.installKit(shown, { engine: 'docker-desktop' }), { message: REFUSED });
 });
 
 // ---- Against this machine's Docker (opt in) ----

@@ -1,10 +1,10 @@
 // carries: client/src/renderer/migration/*, client/src/shared/migration-copy.ts, workstation/service/migrations.ts
 // The 「数据迁移」 page in a browser against a real host (host.mjs: the station from source, Pi on the model stand-in,
 // this machine's sshd as the machine the host runs on, without docker), opened from the workspace's 「⋯ → 导入」: 迁到
-// (this host and that workspace, shown, not chosen) and the four steps on the main path — ① a host without the kit
-// says so, ② 「本主机所在的机器」 with its host key confirmed and the one-line command typed on the machine, its own
-// directory and the package found there, ③ the transfer over SSH checked against the .sha256, ④ 导入 and 「打开对话」 on
-// the import conversation the stand-in answered.
+// (this host and that workspace, shown, not chosen) and the three steps on the main path (no export step since
+// polyforge#319) — ① 「本主机所在的机器」 with its host key confirmed and the one-line command typed on the machine, a host
+// without the kit saying so, its own directory and the package found there, ② the transfer over SSH checked against the
+// .sha256, ③ 导入 and 「打开对话」 on the import conversation the stand-in answered.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
@@ -21,7 +21,7 @@ const keys = () => {
   return existsSync(file) ? readFileSync(file, 'utf8') : '';
 };
 
-test('a browser on a real host walks the five steps: this machine over SSH with the one-line command, the transfer, 导入 and its conversation', async ({ page }) => {
+test('a browser on a real host walks the four steps: this machine over SSH with the one-line command, the transfer, 导入 and its conversation', async ({ page }) => {
   const pkg = JSON.parse(process.env.PF_MIGX_PACKAGE ?? '{}') as { name: string; digest: string; path: string };
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -41,10 +41,11 @@ test('a browser on a real host walks the five steps: this machine over SSH with 
   await expect(target).toContainText(/可用空间 \d/);
   await expect(target.getByRole('combobox')).toHaveCount(0);
 
-  // ① A host run from source carries no export kit, and says so.
-  await expect(step(page, copy.steps.export).getByRole('alert')).toHaveText(copy.export.missing);
+  // No export step of its own; a host run from source carries no export kit, and ① says so.
+  await expect(panel(page).getByRole('heading', { level: 2 })).toHaveText([copy.steps.target, copy.steps.source, copy.steps.transfer, copy.steps.import]);
+  await expect(step(page, copy.steps.source).getByRole('alert')).toHaveText(copy.kit.missing);
 
-  // ② The machine this host runs on: its host key confirmed, the one-line command typed there, then 「已执行，继续」.
+  // ① The machine this host runs on: its host key confirmed, the one-line command typed there, then 「已执行，继续」.
   const source = step(page, copy.steps.source);
   await source.getByLabel(copy.source.label).selectOption({ label: copy.source.thisMachine });
   await expect(source.getByLabel(copy.source.address)).toHaveValue('127.0.0.1');
@@ -66,14 +67,14 @@ test('a browser on a real host walks the five steps: this machine over SSH with 
   await expect(source.getByRole('radio', { name: new RegExp(pkg.name.replaceAll('.', '\\.')) })).toBeChecked({ timeout: 30_000 });
   await source.getByRole('button', { name: copy.source.start, exact: true }).click();
 
-  // ③ Same machine, but this host is no container: the network transfer, then the sha256 check.
+  // ② Same machine, but this host is no container: the network transfer, then the sha256 check.
   const transfer = step(page, copy.steps.transfer);
   await expect(transfer).toContainText(copy.transfer.fallback('目标主机不在 Docker 容器里'));
   await expect(transfer).toContainText(copy.transfer.done, { timeout: 60_000 });
   await expect(transfer).toContainText('100%');
   await expect.poll(keys, { message: 'the temporary key is gone from the machine' }).not.toMatch(/pf-migx:/);
 
-  // ④ 导入: the host opens the import conversation; 「打开对话」 shows it, answered by the harness.
+  // ③ 导入: the host opens the import conversation; 「打开对话」 shows it, answered by the harness.
   const imported = step(page, copy.steps.import);
   await imported.getByRole('button', { name: copy.import.run, exact: true }).click();
   const title = `导入 v0.2 数据 · ${pkg.digest.slice(0, 8)}`;
