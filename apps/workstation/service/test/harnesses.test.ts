@@ -76,8 +76,9 @@ function restoreEnv(keys: string[]) {
   };
 }
 
+// 30 s: 6–8 s as a rule, but it starts real processes and servers throughout, and on a host at load 30 it ran into 15 s
 test('HTTP installs and updates both harnesses under ~/.local, keeps working versions, and resumes sessions after restart', {
-  skip: process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch), timeout: 15_000,
+  skip: process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch), timeout: 30_000,
 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'station-harness-install-'));
   const cwd = join(root, 'workspace');

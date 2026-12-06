@@ -114,6 +114,14 @@ async function openHostSettings(page: Page, name = '此主机') {
   await goToSettings(page, name);
 }
 
+/** 「管理…」 (⋯) at the end of a host's row in the top bar's menu (owner 12-06, polyforge#314): 设置 shows that host. */
+async function manageHost(page: Page, name: string) {
+  if (await settings(page).count()) await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+  await summary(page).click();
+  await options(page).getByRole('button', { name: `管理 ${name}…`, exact: true }).click();
+  await expect(settings(page)).toBeVisible();
+}
+
 /**
  * The page as a browser shows it over plain HTTP on another address than loopback (no secure context): no
  * crypto.randomUUID, no navigator.clipboard, isSecureContext false. What document.execCommand('copy') copies is kept
@@ -166,8 +174,11 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await openSignedIn(page, { rows: [localRow(), office, lab], installer });
   await expect(summary(page)).toHaveAccessibleName('切换主机，当前为 本机');
   await summary(page).click();
-  await expect(options(page).getByRole('button')).toHaveText([/^本机这台设备/, /^办公室 Linuxhttps:\/\/office\.example\.com:8443$/,
-    /^实验室http:\/\/lab\.example\.com:30141离线$/, '添加远程主机']);
+  // Each row ends in 「管理…」 (⋯, owner 12-06): that host's page in 设置.
+  await expect(options(page).getByRole('button')).toHaveText([/^本机这台设备/, '', /^办公室 Linuxhttps:\/\/office\.example\.com:8443$/, '',
+    /^实验室http:\/\/lab\.example\.com:30141离线$/, '', '添加远程主机']);
+  await expect(options(page).getByRole('button', { name: /^管理 / })).toHaveText(['', '', '']);
+  await expect(options(page).getByRole('button', { name: '管理 实验室…', exact: true })).toHaveAttribute('title', '管理…');
   await expect(options(page).getByRole('button', { name: /^本机/ })).toHaveAttribute('aria-current', 'true');
   await expect.poll(() => named(page, 'refresh')).toHaveLength(1);
   await page.screenshot({ path: info.outputPath('host-menu-light.png') });
@@ -179,6 +190,8 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expect(options(page)).toBeHidden();
   await expect(summary(page)).toBeFocused();
   await page.keyboard.press('Enter');
+  // 本机's row, its 「管理…」, then 办公室 Linux's row.
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(options(page).getByRole('button', { name: /^办公室 Linux/ })).toBeFocused();
@@ -194,14 +207,15 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expect(summary(page)).toBeFocused();
   await expect(settings(page)).toHaveCount(0);
 
-  // A refused key opens 设置 › 主机 › 这台 Mac 保存的主机 on that host's page with the caret in its key field, which keeps
-  // the saved key until replaced.
+  // A refused key opens that host's page in 设置 › 主机 › 此主机 (owner 12-06: no page of saved hosts) with the caret in
+  // its key field, which keeps the saved key until replaced; 「返回此主机」 above it.
   await setResults(page, { open: { [office.id]: { ok: false, code: 'key-rejected', field: 'key', message: '办公室 Linux 拒绝了密钥，请更新密钥。' } } });
   await summary(page).click();
   await options(page).getByRole('button', { name: /^办公室 Linux/ }).click();
   await expect(toastBox(page)).toHaveText('办公室 Linux 拒绝了密钥，请更新密钥。');
-  await expectSettingsPage(page, '这台 Mac 保存的主机');
+  await expectSettingsPage(page, '此主机');
   const detail = settings(page).getByRole('region', { name: '办公室 Linux' });
+  await expect(detail.getByRole('button', { name: '返回此主机', exact: true })).toBeVisible();
   const key = detail.getByLabel('密钥', { exact: true });
   await expect(key).toBeFocused();
   await expect(key).toHaveValue('');
@@ -375,7 +389,17 @@ test('without an installer source the dialog only connects to an existing host',
   await expect(summary(page)).toBeFocused();
 });
 
-test('此主机 edits the shown host in place; 这台 Mac 保存的主机 lists every host, edits another, opens it or removes it after a confirmation @host30', async ({ page, context }, info) => {
+test('a saved host answering as another host says 地址不符 in the host menu, as its own page does @host30', async ({ page }) => {
+  await openSignedIn(page, { rows: [localRow(), { ...office, status: 'host-mismatch' }], installer });
+  await summary(page).click();
+  await expect(options(page).getByRole('button', { name: /^办公室 Linux/ })).toHaveText(/^办公室 Linuxhttps:\/\/office\.example\.com:8443地址不符$/);
+  await page.keyboard.press('Escape');
+  await manageHost(page, '办公室 Linux');
+  await expect(settings(page).getByRole('region', { name: '办公室 Linux' }).getByRole('heading', { name: /^办公室 Linux/ }))
+    .toHaveText('办公室 Linux地址不符');
+});
+
+test('此主机 edits the shown host in place; the host menu\'s 「管理…」 shows another host there, which it edits, opens or removes after a confirmation @host30', async ({ page, context }, info) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const shown = { ...office, current: true, install: { scheme: 'https', host: 'office.example.com', port: 8443,
     dataDir: '/srv/polyforge/data', workspaceDir: '/srv/polyforge/workspace' } };
@@ -395,7 +419,7 @@ test('此主机 edits the shown host in place; 这台 Mac 保存的主机 lists 
   await hostTab(page, '资源与安装').click();
   await expect(dialog.getByRole('region', { name: '版本', exact: true }).locator('.pf-settings-row-label')).toHaveText(['镜像版本', 'Bundle 版本', 'Harness']);
   await expect(dialog.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
-  // The host list is a page of its own (Q3): 此主机 lists no other host.
+  // 此主机 lists no other host: each is reached from its row of the host menu (「管理…」).
   await expect(dialog.getByText('实验室')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('settings-host-current-light.png') });
   // A host from 「新建 Docker 主机」 keeps its install directories (on the server, Q13) and its install command, which asks for the key.
@@ -409,21 +433,18 @@ test('此主机 edits the shown host in place; 这台 Mac 保存的主机 lists 
   expect(copied).toContain("--scheme https --host 'office.example.com' --port 8443 --data-dir '/srv/polyforge/data'");
   // Not this Mac's own host: no export.
   await expect(dialog.getByRole('button', { name: '导出数据' })).toHaveCount(0);
-  await goToSettings(page, '这台 Mac 保存的主机');
-  const all = dialog.getByRole('region', { name: '主机', exact: true });
-  await expect(all).toContainText('本设备');
-  await expect(all.getByRole('button', { name: '添加远程主机' })).toBeVisible();
-  await expect(all.locator('.pf-settings-list-row')).toHaveText([/^本机这台设备在线$/, /^办公室 Linux在「此主机」里设置当前$/,
-    /^实验室http:\/\/lab\.example\.com:30141离线$/]);
-  await expect.poll(() => named(page, 'refresh')).toHaveLength(1);
-  await all.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath('settings-hosts-light.png') });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.screenshot({ path: info.outputPath('settings-hosts-dark.png') });
-  await page.emulateMedia({ colorScheme: 'light' });
-
-  await all.getByRole('button', { name: /^实验室/ }).click();
+  // 「管理…」 on the shown host's row is 此主机 itself.
+  await manageHost(page, '办公室 Linux');
+  await expectSettingsPage(page, '此主机');
+  await expect(dialog.getByRole('region', { name: '连接', exact: true }).getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(dialog.getByRole('button', { name: '返回此主机' })).toHaveCount(0);
+  await manageHost(page, '实验室');
+  await expectSettingsPage(page, '此主机');
   const detail = dialog.getByRole('region', { name: '实验室' });
+  await page.screenshot({ path: info.outputPath('settings-host-other-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: info.outputPath('settings-host-other-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
   await expect(detail.getByRole('heading', { name: /^实验室/ })).toBeFocused();
   await expect(detail.getByRole('heading', { name: /^实验室/ })).toHaveText('实验室离线');
   await expect(detail.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
@@ -512,9 +533,8 @@ test('此主机 edits the shown host in place; 这台 Mac 保存的主机 lists 
   await confirm.getByRole('button', { name: '移除', exact: true }).click();
   await expect(toastBox(page)).toHaveText('已移除 实验室。');
   expect(await named(page, 'remove')).toEqual([[lab.id]]);
-  await expect(all.locator('.pf-settings-list-row')).toHaveText([/^本机/, /^办公室 Linux/]);
-  // The shown host's row goes to 此主机.
-  await all.getByRole('button', { name: /^办公室 Linux/ }).click();
+  // Removed, the page is 此主机 again.
+  await expect(dialog.getByRole('region', { name: '实验室' })).toHaveCount(0);
   await expectSettingsPage(page, '此主机');
   // A new key for the shown host at the same address signs it in again; a refusal shows at the group.
   const currentKey = current.getByLabel('密钥', { exact: true });
@@ -691,7 +711,7 @@ test('the shown remote host is removed from 此主机\'s 危险操作: a confirm
   await confirm.getByRole('button', { name: '移除', exact: true }).click();
   await expect.poll(() => named(page, 'removeCurrent')).toEqual([[office.id], [office.id]]);
   await expect(confirm).toHaveCount(0);
-  // The other hosts are removed from 这台 Mac 保存的主机 (remove), never through removeCurrent.
+  // The other hosts are removed from their own page (remove, the host menu's 「管理…」), never through removeCurrent.
   expect(await named(page, 'remove')).toEqual([]);
 });
 
@@ -714,7 +734,7 @@ test('「从这台 Mac 移除」 is only on a shown remote host\'s 此主机: ne
   await expect(noLocalCard.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(settings(noLocal).getByRole('button', { name: /移除/ })).toHaveCount(0);
 
-  // A Mac app before removeCurrent: still its 这台 Mac 保存的主机 removal of the other hosts, nothing on the shown one.
+  // A Mac app before removeCurrent: still the other hosts' removal on their own pages, nothing on the shown one.
   const older = await context.newPage();
   await openSignedIn(older, { rows: [localRow(false), { ...office, current: true }, lab], installer, noRemoveCurrent: true });
   await openHostSettings(older);

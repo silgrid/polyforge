@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { lstat, mkdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, relative } from 'node:path';
@@ -115,14 +115,30 @@ export function conversationOptions(defaults: SessionInitialOptions | undefined)
   return { ...defaults, access: presets.ask };
 }
 
-/** The registered workspace at `path`, refused when the registry is unreadable, it is not registered, or disabled. */
+/** Whether `path` is a directory now (followed through links, as the workspace's own path is). */
+export function directoryAt(path: string): boolean {
+  try { return statSync(path).isDirectory(); } catch { return false; }
+}
+
+/** A workspace whose directory is gone, and how to bring it back (polyforge#319 e: not a bare 500 at the transfer). */
+export function workspaceDirMissing(workspace: PackageWorkspace): string {
+  return `工作空间 ${workspace.name} 的目录 ${workspace.path} 不在了。请在这台主机的终端执行 mkdir -p '${workspace.path}' 重新建好它，`
+    + '或在「设置 → 工作空间」移除这个工作空间后重新添加。';
+}
+
+/**
+ * The registered workspace at `path`, refused when the registry is unreadable, it is not registered, disabled, or its
+ * directory is gone.
+ */
 export function enabledWorkspace(workspaces: ImportV02Deps['workspaces'], path: unknown): PackageWorkspace {
   const list = workspaces.registered();
   if (!list) throw new HttpError(503, '工作空间登记文件已损坏，请先在「设置 → 工作空间」处理。');
   const entry = typeof path === 'string' ? list.find(row => row.path === path) : undefined;
   if (!entry) throw refuse(404, '工作空间未登记。', 'workspace-missing');
   if (workspaces.disabledAt(entry.path)) throw refuse(409, '工作空间已停用，请先启用。', 'workspace-disabled');
-  return { path: entry.path, name: entry.name };
+  const workspace = { path: entry.path, name: entry.name };
+  if (!directoryAt(entry.path)) throw refuse(409, workspaceDirMissing(workspace), 'workspace-dir-missing');
+  return workspace;
 }
 
 /** <ws>/v02-import, made when `create`; anything there but a real directory (a link, a file) is refused. */

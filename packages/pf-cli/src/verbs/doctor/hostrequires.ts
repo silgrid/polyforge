@@ -8,7 +8,8 @@
 // (its first output line shown); a non-zero exit or a timeout fails the row
 // with the install hint. The doctor installs nothing and names no
 // prerequisite of its own. Skipped while the station does not answer or
-// reports no workflows dir or step PATH.
+// reports no workflows dir or step PATH. Each probed declaration is also one
+// of the row's items: its repo, the tool, its verdict and the install hint.
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,7 +19,7 @@ import { formatDuration } from '@polyforge/pf-core/gostd';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { runBounded } from './proc.ts';
-import { docChHostRequires, row, type DoctorCheck, type Row } from './report.ts';
+import { docChHostRequires, row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 import { errorText } from '@polyforge/pf-core/errors';
 
 /** one probe's and one engine call's bound (a test seam) */
@@ -48,6 +49,7 @@ export async function hostRequiresRow(workspaces: readonly string[], engine: str
   const met: string[] = [];
   const unmet: string[] = [];
   const notes: string[] = [];
+  const items: DoctorCheckItem[] = [];
   let declared = 0;
   for (const ws of workspaces) {
     let entries;
@@ -73,10 +75,13 @@ export async function hostRequiresRow(workspaces: readonly string[], engine: str
       for (const q of reqs) {
         declared++;
         const [line, verdict] = await probeHostRequire(clone, stepPath, q.probe, timeoutMs, env);
+        const hint = q.hint !== '' ? { hint: q.hint } : {};
         if (verdict === '') {
           met.push(`${who}: ${q.name} — ${line}`);
+          items.push({ subject: `${e.name} (${ws})`, name: q.name, status: 'pass', detail: line, ...hint });
           continue;
         }
+        items.push({ subject: `${e.name} (${ws})`, name: q.name, status: 'fail', detail: `probe \`${q.probe}\` ${verdict}`, ...hint });
         unmet.push(`${who}: ${q.name} — probe \`${q.probe}\` ${verdict} — install: ${q.hint}`);
       }
     }
@@ -100,6 +105,7 @@ export async function hostRequiresRow(workspaces: readonly string[], engine: str
     c.status = 'pass';
     c.detail = "probed under the step PATH from each clone's root: " + met.join('; ');
   }
+  if (items.length > 0) c.items = items;
   return c;
 }
 
