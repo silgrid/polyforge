@@ -127,6 +127,24 @@ test('a message the runtime never took in (it failed to start) stays with the re
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 });
 
+test('a turn that ends cleanly without echoing the message (Pi runs /compact so) takes it as gone, not failed', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { startFails: true } })).ok()).toBe(true);
+  await openPi(page);
+  await composer(page).fill('/compact 只留结论');
+  await sendButton(page).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  const sent = thread(page).locator('article[data-pending]');
+  await expect(sent).toHaveCount(1);
+  // The turn ends with no run error and no echo of the prompt.
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(sent).toHaveCount(0);
+  await expect(thread(page).getByRole('alert')).toHaveCount(0);
+  await expect(sendButton(page)).toBeDisabled();
+  await composer(page).fill('下一条');
+  await expect(sendButton(page)).toBeEnabled();
+});
+
 test('an outcome the host never answered says so under the message; 刷新核对 finds it in the history or offers 重试', async ({ page, request }) => {
   await openPi(page);
   // The host's answer is unreadable: whether the prompt ran is unknown. It never reached the fixture host here.

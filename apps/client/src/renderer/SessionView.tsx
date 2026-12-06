@@ -418,6 +418,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     // The sent message whose turn ended (or a status read found idle) before its echo was seen: the next history read
     // says whether the runtime took it in; `lastNotice`, the run error the turn reported, says why not.
     let settledFor: string | undefined;
+    let settledAborted = false;
     let lastNotice = '';
     const outbox = sendQueue();
     const address = { key, id };
@@ -449,7 +450,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       }
       if (settledFor !== requestId || sent.phase !== 'sent') return;
       settledFor = undefined;
-      const reason = lastNotice || '运行时没有收下这条消息。';
+      // A turn that ended cleanly ran it without an echo of its own (Pi's /compact, adapters/pi.ts); one that reported a
+      // run error (a runtime that did not start) or was stopped first never took it in.
+      const reason = lastNotice || (settledAborted ? '回合已停止，这条消息没有送达。' : '');
+      if (!reason) return shown(requestId);
       // The run error says it under the message: the notice above the composer goes.
       setError(current => current === lastNotice ? '' : current);
       composerUpdate.current(current => current.pending?.requestId === requestId && current.pending.phase === 'sent'
@@ -643,6 +647,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         if (value.contextUsage) setUsage(value.contextUsage);
         // The host took the message and runs no turn: the turn ended unseen, or a resend got the first one's answer.
         if (!value.running && !value.awaiting && pendingNow.current?.phase === 'sent' && settledFor === undefined && settledBeforeEcho()) {
+          settledAborted = false;
           void readHistory();
         }
         if (finished && !recovering) {
@@ -761,7 +766,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         case 'usage': setUsage(event.usage); break;
         case 'settled':
-          settledBeforeEcho();
+          if (settledBeforeEcho()) settledAborted = Boolean(event.aborted);
           setQueue(emptyQueue);
           dispatchTools({ type: 'turn-end' });
           setStopPending(false);
