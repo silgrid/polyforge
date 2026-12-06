@@ -499,6 +499,25 @@ test('moves the old harness configuration to its defaults once and never replace
   assert.deepEqual(await readdir(join(fresh, 'home')), []);
 });
 
+// The host's HOME is /root with <state>/home bound there (polyforge#321): a rename from <state> into HOME would cross
+// mount points (EXDEV), so the moves go through <state>/home, the same directory on the state's own mount.
+test('HOME bound to the state\'s home elsewhere: the moves go through <state>/home and do not cross mount points', { timeout: 30_000 }, async t => {
+  needRoot('this case');
+  const root = await directory(t);
+  const state = join(root, 'state');
+  await mkdir(join(state, 'home'), { recursive: true, mode: 0o700 });
+  await mkdir(join(root, 'alias'));
+  await oldVolume(state);
+  const probe = join(root, 'probe.mjs');
+  await writeFile(probe, `import { adoptLegacyHome } from ${JSON.stringify(new URL('../legacy-home.mjs', import.meta.url).href)};
+await adoptLegacyHome(process.argv[2], process.argv[3]);
+`);
+  const run = spawnSync('unshare', ['--mount', '--propagation', 'private', 'sh', '-ec', 'mount --bind "$1/home" "$2"; shift 2; exec "$@"', 'sh',
+    state, join(root, 'alias'), process.execPath, probe, state, join(root, 'alias')], { encoding: 'utf8', timeout: 20_000 });
+  assert.equal(run.status, 0, run.stderr);
+  await assertMigrated(state, join(state, 'home'));
+});
+
 test('moves .claude.json out of ~/.claude where an earlier start moved the directory without it', async t => {
   const state = await directory(t);
   const home = join(state, 'home');
