@@ -4023,3 +4023,29 @@ previous release, so the launcher's fallback after a failed start and
 
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
+
+## v0.3.0, the same-machine direct write finds the target host's container when the machine is itself a container or runs Kiri (polyforge#299, beta.1)
+
+数据迁移 (data migration) copies a v0.2 package straight into the target
+host's workspace when the source and the target host run on one machine
+and the host's workspace is a plain bind mount there (the same-machine
+direct write). To decide, the host reads its own container id. It used to
+take the first `/containers/<id>/` anywhere in its mount table, which could
+name the wrong container:
+
+- a machine that is itself a container, with the host nested in it: the
+  machine's own container (its overlay's upperdir) came first;
+- a machine that runs containers of its own (for example a polyforge host
+  container whose Kiri runs builds): one of those containers.
+
+The host then fell back to the network transfer with 「机器上的 Docker 里找不到
+目标主机的容器」 or similar, or listed itself among the source containers. Now
+the id comes only from where the engine mounts the host's /etc/hostname,
+/etc/hosts and /etc/resolv.conf: Docker's `containers/<id>/` or Kiri's
+`kiri/<id>/`. A host run by Kiri counts as in a container like one run by
+Docker, and the machine's `docker` (Kiri) is asked about it the same way.
+In all three cases the direct write is used when its other conditions
+hold; otherwise the fallback reason is the real one.
+
+Nothing to do on a host. Rolling back to dev.31 brings the old reading
+back; a migration job keeps no state of this decision.

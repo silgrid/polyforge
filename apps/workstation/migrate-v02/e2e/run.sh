@@ -133,14 +133,14 @@ check 'Bundle: station/pi-extensions/workflow-author/index.ts is in the release'
 check 'Bundle: workflows/_authoring/SKILL.md is in the release' test -f "$release/workflows/_authoring/SKILL.md"
 
 printf '127.0.0.1 localhost models.mige.test hub.mige.test\n::1 localhost\n' > "$work/hosts"
-# Inside a phase's namespace: Docker's own mounts of a container this script may run in go (the v0.3 host then runs as a
+# Inside a phase's namespace: the engine's own /etc mounts of a container this script may run in go (Docker's or Kiri's) (the v0.3 host then runs as a
 # process on the machine, never naming that container), /etc/hosts and /etc/passwd are this run's, loopback is up.
 # The Bundle's bin/pf is a node script for the workstation image: its shebang names the image's private Node
 # (bundle/package.mjs PF_SHEBANG, #!/opt/polyforge/node/bin/node). Where this machine has none, /opt in the namespace
 # becomes a tmpfs ($3, an empty directory) holding the machine's own /opt entries, bound back, and polyforge/node/bin/node,
 # a link to the node this runs on; the machine's /opt is never written.
 # shellcheck disable=SC2016
-ns_setup='for m in $(awk '"'"'$4 ~ /\/containers\/[0-9a-f]{64}\// {print $5}'"'"' /proc/self/mountinfo); do umount "$m" || exit 1; done
+ns_setup='for m in $(awk '"'"'$5 ~ /^\/etc\/(hostname|hosts|resolv\.conf)$/ && $4 ~ /\/(containers|kiri)\/[0-9a-f]{64}\// {print $5}'"'"' /proc/self/mountinfo); do umount "$m" || exit 1; done
 mount --bind "$1" /etc/hosts && mount --bind "$2" /etc/passwd && ip link set lo up || exit 1
 if [ ! -e /opt/polyforge/node/bin/node ]; then
   [ ! -e /opt/polyforge ] || { echo "mige: /opt/polyforge on this machine has no node/bin/node" >&2; exit 1; }
