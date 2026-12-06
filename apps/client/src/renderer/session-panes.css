@@ -100,8 +100,9 @@
 .pane-divider[data-axis='rows']::after { inset: 5px 0 4px; }
 .pane-divider:is(:hover, :focus-visible, :active)::after { background: var(--blue); }
 .pane-divider:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
-.pane-workspace:has(.pane-divider[data-axis='columns']:active) * { cursor: col-resize; user-select: none; }
-.pane-workspace:has(.pane-divider[data-axis='rows']:active) * { cursor: row-resize; user-select: none; }
+/* While a divider is dragged (SessionPanes.tsx PaneDivider). */
+.pane-workspace[data-resizing='columns'] * { cursor: col-resize; user-select: none; }
+.pane-workspace[data-resizing='rows'] * { cursor: row-resize; user-select: none; }
 
 .pane-overflow-nav {
   display: flex;

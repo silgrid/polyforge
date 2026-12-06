@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { ImageAttachment, Message, ReplyStamp } from '../shared/contract.ts';
@@ -85,14 +85,34 @@ function AttachmentRecord({ attachment, sessionId }: { attachment: SentAttachmen
   </details>;
 }
 
-/** The streaming reply's row: it renders for each chunk on its own, and keeps the thread's tail in view (`onGrow`). */
+/**
+ * Calls `listener` once in the next animation frame however many times the reply changed before it: the chunks that
+ * arrive within one frame render once (a frame's worth of Markdown parsed once, not once per chunk). Returns the
+ * unsubscribe.
+ */
+function onReplyFrame(reply: StreamedReply, listener: () => void) {
+  let frame = 0;
+  const unsubscribe = reply.subscribe(() => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      listener();
+    });
+  });
+  return () => {
+    unsubscribe();
+    cancelAnimationFrame(frame);
+  };
+}
+
+/** The streaming reply's row: it renders once a frame on its own, and keeps the thread's tail in view (`onGrow`). */
 export function StreamingMessage({ reply, sessionId, onError, onGrow }: {
   reply: StreamedReply; sessionId: string; onError: (message: string) => void; onGrow: () => void;
 }) {
   const [text, setText] = useState(reply.text);
   useLayoutEffect(() => {
     setText(reply.text);
-    return reply.subscribe(setText);
+    return onReplyFrame(reply, () => setText(reply.text));
   }, [reply]);
   useLayoutEffect(() => { onGrow(); }, [text, onGrow]);
   const value = useMemo<Message>(() => ({ role: 'assistant', text }), [text]);
@@ -155,6 +175,26 @@ export function StreamRate({ reply }: { reply: StreamedReply }) {
 /** A user message's 「从此处编辑」 and 「新会话」, the same functions for every row and render. */
 export type MessageActions = { edit: (message: Message) => void; cancelEdit: () => void; fork: (entryId: string) => void };
 
+/**
+ * Whether 「从此处编辑」 and 「新会话」 cannot start now (a turn running, a send or a fork under way): one value for every row,
+ * read by the buttons themselves, so a turn's start or end renders the buttons, not each message row (MessageRow).
+ */
+export const MessageLocks = createContext({ edit: false, fork: false });
+
+function EditButton({ value, actions }: { value: Message; actions: MessageActions }) {
+  const locked = useContext(MessageLocks).edit;
+  return <button className="session-plain" type="button" title="从此处编辑，此会话内创建分支" disabled={locked}
+    onClick={() => actions.edit(value)}><BackIcon className="session-icon" strokeWidth={16 / 15} />从此处编辑</button>;
+}
+
+function ForkButton({ entryId, actions, busy }: { entryId: string; actions: MessageActions; busy: boolean }) {
+  const locked = useContext(MessageLocks).fork;
+  return <button className="session-plain" type="button"
+    title={busy ? '正在创建新会话…' : '新会话，从此处创建独立副本'} disabled={busy || locked} data-active={busy || undefined}
+    onClick={() => actions.fork(entryId)}>
+    <SessionIcon name="flow" />{busy ? '创建中…' : '新会话'}</button>;
+}
+
 /** Memoized: a finished row renders again only when its own props change, not for each streamed chunk or call update. */
 export const MessageRow = memo(function MessageRow({ value, switchedName, switchedTitle, targetId, selected, onError, streaming = false,
   messageKey, sessionId, final = false, quietTime = false, actions, edit, fork, pending }: {
@@ -174,10 +214,10 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   /** A phone's message close to the one before it (session-time.ts quietTimes): its time shows only while tapped. */
   quietTime?: boolean;
   actions?: MessageActions;
-  /** 「从此处编辑」 for a user message in the history: `editing` while the composer holds its edit, `locked` when it cannot start. */
-  edit?: 'ready' | 'locked' | 'editing';
-  /** 「新会话」 for a user message in the history: `busy` while it creates the session, `locked` when it cannot start. */
-  fork?: 'ready' | 'locked' | 'busy';
+  /** 「从此处编辑」 for a user message in the history: `editing` while the composer holds its edit (locked: MessageLocks). */
+  edit?: 'ready' | 'editing';
+  /** 「新会话」 for a user message in the history: `busy` while it creates the session (locked: MessageLocks). */
+  fork?: 'ready' | 'busy';
   /**
    * A message the page sent that the host has not shown yet (pending-send.ts): its pictures as the composer held them,
    * and its state under it.
@@ -234,12 +274,8 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
       {canCopy && <CopyButton className="session-plain" title="复制消息" text={value.text} onFailed={() => onError('复制失败，请手动复制。')} />}
       {edit && actions && (edit === 'editing'
         ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={actions.cancelEdit}><SessionIcon name="close" />取消</button>
-        : <button className="session-plain" type="button" title="从此处编辑，此会话内创建分支" disabled={edit === 'locked'}
-          onClick={() => actions.edit(value)}><BackIcon className="session-icon" strokeWidth={16 / 15} />从此处编辑</button>)}
-      {fork && actions && value.entryId !== undefined && <button className="session-plain" type="button"
-        title={fork === 'busy' ? '正在创建新会话…' : '新会话，从此处创建独立副本'} disabled={fork !== 'ready'} data-active={fork === 'busy' || undefined}
-        onClick={() => actions.fork(value.entryId!)}>
-        <SessionIcon name="flow" />{fork === 'busy' ? '创建中…' : '新会话'}</button>}
+        : <EditButton value={value} actions={actions} />)}
+      {fork && actions && value.entryId !== undefined && <ForkButton entryId={value.entryId} actions={actions} busy={fork === 'busy'} />}
       {time}
     </div>}
     {pending?.status}

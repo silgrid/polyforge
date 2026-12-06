@@ -611,6 +611,11 @@
   font-size: calc(13px * var(--pf-ui-scale, 1));
 }
 
+/* What the at-work line counts: a thinking block's seconds, the size of a call's arguments so far. */
+.session-working-detail {
+  font-variant-numeric: tabular-nums;
+}
+
 .session-working-dots {
   display: inline-flex;
   gap: 3px;
