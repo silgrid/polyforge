@@ -537,4 +537,3 @@ test.describe('desktop 1280', () => {
     await expect(importStep(page).getByRole('alert')).toHaveText(copy.import.noHarness);
   });
 });
-
