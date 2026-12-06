@@ -24,7 +24,7 @@ const executablePath = '/usr/local/bin/claude';
 const probeEnv = { PATH: '/usr/bin:/bin', LC_ALL: 'C.UTF-8' };
 const probe = { env: probeEnv, timeout: 5000, cwd: '/', maxBuffer: 4096, encoding: 'utf8' as const, killSignal: 'SIGKILL' as const };
 const run = promisify(execFile);
-const unsupportedEnv = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_CUSTOM_HEADERS',
+export const unsupportedEnv = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_CUSTOM_HEADERS',
   'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_HOST_CREDS_FILE', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
 
 const refusalReasons = {

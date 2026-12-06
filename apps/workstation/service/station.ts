@@ -41,6 +41,7 @@ import { createMemoryRoute } from './memory.ts';
 import { createMigrations } from './migrations.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
+import { createHarnessEnv, maxHarnessEnvRequestBytes } from './harness-env.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
 import type { Access } from '@polyforge/harness/access';
 import { harnessUpdateBlock, needsAttestation, postedAccess } from './permissions.ts';
@@ -170,6 +171,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const modelConnections = createModelConnections({ state, cwd: workspace, ready: harnesses.ready,
     modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const clientState = createClientState(state);
+  const harnessEnv = createHarnessEnv({ state });
   // Each managed Pi connection's name by its provider key; empty when the connections cannot be read.
   const piConnectionNames = (): ReadonlyMap<string, string> => {
     try {
@@ -650,6 +652,19 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const body = await readJson(req, maxModelProbeRequestBytes);
       verify();
       return json(res, 200, await modelConnections.probe(body, verify));
+    }
+    // 设置 › Harness › 环境变量 (harness-env.ts): names only, one value per explicit reveal. Like every settings route it
+    // needs the host login cookie, which step agents never hold, so a step agent can neither read nor change them.
+    if (path === '/api/settings/harness-env') {
+      if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+      const verify = () => authorizeRequest(token);
+      if (method === 'GET') return json(res, 200, harnessEnv.read(verify));
+      if (method === 'POST') {
+        const body = await readJson(req, maxHarnessEnvRequestBytes);
+        verify();
+        return json(res, 200, harnessEnv.write(body, verify));
+      }
+      throw new HttpError(405, 'Method not allowed.');
     }
     if (path === '/api/settings/subagents') {
       if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
