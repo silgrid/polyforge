@@ -9,10 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import { claudeBackgroundTranscript } from '../claude-background.ts';
-import { SessionHost } from '../host.ts';
+import { coalesceMs, SessionHost } from '../host.ts';
 import { createStation } from '../station.ts';
 import { SessionStore } from '../store.ts';
 
@@ -104,8 +104,10 @@ test('a background sub-agent reporting after its turn: its card is saved with ho
   // Between turns: its progress and its end still reach its card.
   emit(agent('running', { toolCount: 1, tools: [{ name: 'Read', status: 'success' }] }));
   emit(agent('completed', { toolCount: 3, tools: [{ name: 'Read', status: 'success' }], result: '复核完成' }));
+  // Snapshots within coalesceMs of the last one sent go out as the latest of them (host.ts publish).
+  await delay(coalesceMs + 50);
   const published = events.filter(event => event.type === 'subagent_update').map(event => event.agent.status);
-  assert.deepEqual(published, ['running', 'running', 'completed']);
+  assert.deepEqual(published, ['running', 'completed']);
   const toolKey = events.find(event => event.type === 'subagent_update')!.toolKey;
   assert.ok(events.filter(event => event.type === 'subagent_update').every(event => event.toolKey === toolKey));
   // The card's rows (its start, its end, its final report) all read as its last saved state.
