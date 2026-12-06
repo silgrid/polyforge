@@ -9,7 +9,7 @@ import type { RangePreference, TerminalFont } from '../shell-preferences.ts';
 import { useHighDpi } from '../screen-density.ts';
 import { ansiKeys, terminalTheme, terminalThemeChoices } from '../terminal-themes.ts';
 import type { TerminalThemeChoice } from '../terminal-themes.ts';
-import { useResolvedTheme } from '../ui/theme.ts';
+import { themeChoices, useResolvedTheme } from '../ui/theme.ts';
 import type { Theme } from '../ui/theme.ts';
 import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
 import { Button, choices, Icon, PageHead, Row, Section, StatusBadge } from './ui.tsx';
@@ -36,8 +36,6 @@ function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter
 }
 const widths = choices([['narrow', '窄'], ['moderate', '适度'], ['tiled', '平铺']]);
 const shortcuts = choices([['enter', 'Enter'], ['modifier', 'Ctrl / ⌘ + Enter']]);
-// 雾青 (pi-web's mist) after 浅色, as pi-web lists a light palette after its light theme.
-const themeChoices = [['system', '跟随系统'], ['light', '浅色'], ['mist', '雾青'], ['dark', '深色']] as const;
 type ThemeChoice = NonNullable<SettingsPreferences['theme']>;
 
 /** 外观's value in 设置's list on a phone (nav.tsx summary): the theme chosen. */

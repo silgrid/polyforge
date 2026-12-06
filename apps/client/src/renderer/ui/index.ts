@@ -13,6 +13,6 @@ export { Field } from './Field.tsx';
 export type { FieldProps } from './Field.tsx';
 export { toast, ToastHost } from './toast.tsx';
 export type { ToastOptions, ToastTone } from './toast.tsx';
-export { themeChoiceUpdate, themeScheme, themeSwitch, useDocumentTheme, useResolvedTheme } from './theme.ts';
-export type { LightTheme, Scheme, Theme, ThemeChoice } from './theme.ts';
+export { themeChoices, themeScheme, useDocumentTheme, useResolvedTheme } from './theme.ts';
+export type { Scheme, Theme, ThemeChoice } from './theme.ts';
 export { applyWindowChrome, setAppThemeSource } from './window-chrome.ts';

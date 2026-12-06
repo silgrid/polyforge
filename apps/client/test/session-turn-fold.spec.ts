@@ -1,6 +1,7 @@
-// carries: apps/client/src/renderer/model-label.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-tools.css
+// carries: apps/client/src/renderer/model-label.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-tools.css, apps/client/src/renderer/ThemeMenu.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { chooseTheme } from './theme-mist-fixture.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
 
 // A finished turn folds its process — the replies and tool calls before its final answer — under one line, as pi-web
@@ -191,7 +192,7 @@ test('tool cards take pi-web\'s tone with a one-line header, and blocks sit 16px
   expect(await gap(heads.last(), message(page, '收到。'))).toBe(4);
 
   // The tone is the same in dark, as pi-web's.
-  await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+  await chooseTheme(page, '深色');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await look()).toEqual(light);
 });
