@@ -766,6 +766,9 @@ printf '{{PREV}} {{UNKNOWN}}\n' > "$UT/bad.md"
 no '剩下未知占位符：失败' render_upgrade "$UT/bad.md" a b c d
 ok 'dev.24 的模板只用已知占位符' render_upgrade "$LIB/templates/UPGRADE-0.3.0-dev.24.md" 0.3.0-dev.22 0.3.0-dev.23 0.3.0-dev.24 x.zip
 ok '通用模板只用已知占位符' render_upgrade "$LIB/templates/UPGRADE.md" 0.3.0-dev.22 0.3.0-dev.23 0.3.0-dev.24 x.zip
+# The manual step quits the installed {{PREV}} app: only the ⌘Q every version has, not a newer app's close or its box.
+ok '通用模板的手动升级只写旧版也有的 ⌘Q：不写关闭窗口、不写新版退出框的标题' bash -c '
+  grep -q "⌘Q" "$1" && ! grep -qE "关闭窗口|正在保存本机现场" "$1"' _ "$LIB/templates/UPGRADE.md"
 
 # ---------------------------------------------------------------- run directories and env files
 SD=$T/sessions

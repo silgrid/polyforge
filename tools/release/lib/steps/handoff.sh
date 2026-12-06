@@ -171,7 +171,7 @@ done
     echo "2. **第二次启动不再 load**（日志计时 < 5 s）；\`docker --context kiri exec polyforge-kiri-workstation /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status\` 为 running/ready。"
     echo "3. **菜单「检查更新…」**：已是最新版本 $VERSION；断网时给出无法检查的提示。"
     echo "4. **新建 Docker 主机**：安装命令指向 \`$DL_ORIGIN/channels/$DIST_CHANNEL/installer/$installer\`，带 sha256sum -c、没有 --version。"
-    echo "5. **Landlock / 受限模式、arm64 断电矩阵**：QEMU 下验不了，真 Mac 上用一次文件工具；退出应用时「正在停止主机…」，90 s 内退出。"
+    echo "5. **Landlock / 受限模式、arm64 断电矩阵**：QEMU 下验不了，真 Mac 上用一次文件工具；退出应用（红色按钮、⌘W、⌘Q）时「正在保存本机现场…」，90 s 内完全退出。"
     echo "6. **回退**：降级回 ${FULL_VERSION:-上一版} 应用前先离线 revert（UPGRADE.md 的命令）；本机已演练 dev.25 卷被接管 → 离线 revert → dev.25 镜像启动（L/drill-*.log、L/smoke-local-revert.log）。"
     if [[ -f $W/notes/mac-only.md ]]; then
       echo

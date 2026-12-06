@@ -265,6 +265,20 @@ export const WORKSTATION_COPY = {
     invalidList: (file: string) => `已保存的${TERM.host}列表无法读取，已另存为 ${file}。`,
   },
   /**
+   * Quitting the Mac app (main/app-quit.ts, the launcher's quit view): this Mac's host stops, kept and not removed; a
+   * remote host's page only disconnects, and nothing here may read as if that host stopped too.
+   */
+  quit: {
+    title: `正在保存${TERM.local}现场…`,
+    waited: (seconds: number) => `已等待 ${seconds} 秒`,
+    kept: `${TERM.local}只停止、不删除，数据都保留。`,
+    remote: `${TERM.remote}只断开连接，不会停止。`,
+    slow: `停止${TERM.local}比平常慢。可以继续等待，也可以强制退出。`,
+    failedTitle: `没能停止${TERM.local}`,
+    after: `强制退出后${TERM.local}可能仍在运行，下次打开 Polyforge 时会接管它。`,
+    force: '强制退出',
+  },
+  /**
    * This Mac's host runs its previous host image (workstation/kiri/start.mjs `image`): the app's new image did not
    * become healthy and was rolled back ('reverted'), or it failed on an earlier start and is held back ('held').
    */
