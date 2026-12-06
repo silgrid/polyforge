@@ -31,7 +31,10 @@ class DeviceAuthTest {
             val host = paired(e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
             assertEquals(h.origin, host.origin)
             assertEquals(host.deviceId, e.creds.load(host.id)!!.deviceId)
-            assertEquals("the claim's cookie is the page's first", listOf("put ${h.origin}"), e.jar.events.map { it.substringBeforeLast(' ') })
+            val port = h.origin.substringAfterLast(':')
+            assertEquals("the claim's cookie is the page's first, under both names at an origin with a port",
+                listOf("put ${h.origin} pi_web_session", "put ${h.origin} pi_web_session_$port"), e.jar.events.map { it.substringBefore('=') })
+            assertEquals("one login, one value", 1, e.jar.events.map { it.substringAfter('=') }.distinct().size)
             assertTrue(e.auth.login(host.id) is DeviceAuth.Outcome.Ok)
             // A second scan of the same host replaces the device, keeps the entry.
             val again = paired(e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
@@ -174,5 +177,89 @@ class DeviceAuthTest {
         h.close()
         assertFalse(e.auth.remove(host.id))
         assertTrue(e.hosts.all().isEmpty())
+    }
+
+    /**
+     * B21 (#307): two hosts at one address on two ports (MULTIHOST). Each login keeps its cookie under
+     * pi_web_session_<port> too, the name the host reads first (dev.31 auth.ts presented), so another host's login at the
+     * same address no longer takes it: switching back finds the host's own login (holds) and needs none.
+     */
+    @Test fun twoHostsAtOneAddressEachHoldTheirOwnLogin() = runBlocking {
+        FakeHost().use { ha -> FakeHost().use { hb ->
+            var now = 1_000_000L
+            val dir = tmp.newFolder()
+            val jar = RecordingJar()
+            val auth = DeviceAuth(HostStore(File(dir, "hosts.json")), CredentialStore(dir, SoftwareBox(), "p"), jar, "Pixel 7",
+                io = Dispatchers.IO, now = { now })
+            val a = paired(auth.pair(Origins.pairingLink(ha.pairingUrl(ha.ticket()))!!))
+            val b = paired(auth.pair(Origins.pairingLink(hb.pairingUrl(hb.ticket()))!!))
+            assertTrue("b's login overwrote pi_web_session only: a's own cookie is still there", auth.holds(a))
+            assertTrue(auth.holds(b))
+            jar.events.clear()
+            assertTrue(auth.login(a.id) is DeviceAuth.Outcome.Ok)
+            assertEquals(listOf("put ${ha.origin} pi_web_session", "put ${ha.origin} pi_web_session_${ha.origin.substringAfterLast(':')}"),
+                jar.events.map { it.substringBefore('=') })
+            now += 43_200_000L - 5 * 60_000L // the login's Max-Age=43200 is nearly over
+            assertFalse("a login about to end is not relied on", auth.holds(a))
+            assertTrue(auth.holds(b) == false)
+            assertTrue(auth.login(a.id) is DeviceAuth.Outcome.Ok)
+            assertTrue(auth.holds(a))
+            auth.forget(a.id)
+            assertFalse("forget: the next open logs in again", auth.holds(a))
+            assertTrue(auth.login(b.id) is DeviceAuth.Outcome.Ok)
+            hb.revokeAll()
+            assertTrue(auth.login(b.id) is DeviceAuth.Outcome.Revoked)
+            assertFalse("a revoked host holds nothing", auth.holds(b))
+            assertTrue(auth.login(a.id) is DeviceAuth.Outcome.Ok)
+            assertTrue(auth.remove(a.id))
+            assertFalse(auth.holds(a))
+        } }
+    }
+
+    /**
+     * Revoking or removing a host clears the cookies at its address, the host name's pi_web_session too: a host without
+     * a port at that name (whose place that is) no longer holds its login there, its next open logs in.
+     */
+    @Test fun clearingAHostsCookiesEndsWhatTheyHeldForAnotherHostAtTheName() = runBlocking {
+        FakeHost().use { h ->
+            val dir = tmp.newFolder()
+            val auth = DeviceAuth(HostStore(File(dir, "hosts.json")), CredentialStore(dir, SoftwareBox(), "p"), RecordingJar(), "Pixel 7",
+                io = Dispatchers.IO, now = { 0 })
+            val b = paired(auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
+            val name = java.net.URI(b.origin).host
+            val a = Host("aaaaaaaaaaaaaaaa", "plain", "http://$name", "d", "p", addedAt = 1)
+            auth.loggedIn(a, "pi_web_session=x; HttpOnly; Path=/; Max-Age=43200")
+            assertTrue(auth.holds(a) && auth.holds(b))
+            assertTrue(auth.remove(b.id))
+            assertFalse("removing b cleared pi_web_session at the name: a's login there is gone", auth.holds(a))
+            val c = paired(auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
+            auth.loggedIn(a, "pi_web_session=y; HttpOnly; Path=/; Max-Age=43200")
+            h.revokeAll()
+            assertTrue(auth.login(c.id) is DeviceAuth.Outcome.Revoked)
+            assertFalse("revoking c cleared it too", auth.holds(a))
+        }
+    }
+
+    /**
+     * Without a port, the cookie's place in the WebView is the host name (cookies ignore ports and schemes): the login of
+     * any other host there takes it. With a port, its own name pi_web_session_<port> is the host's alone.
+     */
+    @Test fun theCookiesPlaceIsTheHostNameOrTheOriginWithAPort() {
+        assertEquals(listOf("pi_web_session"), HostApi.cookieNames("https://pf.tail1.ts.net"))
+        assertEquals(listOf("pi_web_session", "pi_web_session_30190"), HostApi.cookieNames("http://10.0.0.7:30190"))
+        val ts = Host("aaaaaaaaaaaaaaaa", "ts", "https://pf.tail1.ts.net", "d", "p", addedAt = 1)
+        val other = Host("bbbbbbbbbbbbbbbb", "lan", "http://pf.tail1.ts.net:8080", "d", "p", addedAt = 1)
+        val dir = tmp.newFolder()
+        var now = 0L
+        val auth = DeviceAuth(HostStore(File(dir, "hosts.json")), CredentialStore(dir, SoftwareBox(), "p"), RecordingJar(), "Pixel 7",
+            io = Dispatchers.IO, now = { now })
+        auth.loggedIn(ts, "pi_web_session=x; HttpOnly; Path=/; Max-Age=43200")
+        assertTrue(auth.holds(ts))
+        auth.loggedIn(other, "pi_web_session=y; HttpOnly; Path=/; Max-Age=43200")
+        assertFalse("another host at the same name took the plain cookie", auth.holds(ts))
+        assertTrue(auth.holds(other))
+        auth.loggedIn(ts, "pi_web_session=z; HttpOnly; Path=/")
+        assertFalse("no Max-Age: not relied on", auth.holds(ts))
+        assertTrue("the port cookie is other's alone", auth.holds(other))
     }
 }

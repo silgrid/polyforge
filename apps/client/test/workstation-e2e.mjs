@@ -1196,7 +1196,8 @@ async function run() {
     console.log('PASS browser Claude steer is attributed, acknowledged and displayed');
 
     // The page keeps its UI state on the workstation, not in the browser profile.
-    await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+    await page.getByRole('button', { name: /^主题：/ }).click();
+    await page.getByRole('menu', { name: '主题', exact: true }).getByRole('menuitemradio', { name: '深色', exact: true }).click();
     const clientStatePath = join(root, 'state', 'client-state.json');
     await check.poll(async () => JSON.parse(await readFile(clientStatePath, 'utf8').catch(() => '{}')).theme).toBe('dark');
     assert.ok(JSON.parse(await readFile(clientStatePath, 'utf8')).paneLayout, 'the pane layout is saved with the theme');
