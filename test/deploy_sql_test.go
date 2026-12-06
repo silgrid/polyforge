@@ -501,6 +501,10 @@ func TestDeployRefusesDowngradeAcrossSQLVersion(t *testing.T) {
 	d := newSQLWorldVers(t, "v2.10.0", []string{"v2.9.0"}, []sqlVer{
 		{"v2.10.0", "ALTER TABLE projects DROP COLUMN col_b;\n", "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", colProbe("col_b")},
 	}, nil)
+	// v2.9.0 was released before v2.10.0's dir was written (a dir is written
+	// once, with its release): its tree lacks deploy/sql/v2.10.0, which is
+	// what the downgrade check compares (polyforge#301)
+	d.git("tag", "-f", "v2.9.0", "HEAD~1")
 	out, err := d.run("", "v2.9.0", "--confirm", "v2.9.0", "--force")
 	if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: the downgrade v2.10.0 -> v2.9.0 crosses the schema change of v2.10.0") {
 		t.Fatalf("want exit 1 + the downgrade refusal, got %v\n%s", err, out)
@@ -948,31 +952,6 @@ func TestDeployV031RegistrySQL(t *testing.T) {
 			t.Fatalf("after the rollback: %d registry tables, lane_pin %v; want none", n, col)
 		}
 	})
-}
-
-// TestDeployDev31LeavesV031ForItsTag: a v0.3.0-dev.30 -> v0.3.0-dev.31
-// deploy names only the dev target's core dir v0.3.0 as a candidate, never
-// v0.3.1 — the shared AIHub's registry waits for the v0.3.1 tag.
-func TestDeployDev31LeavesV031ForItsTag(t *testing.T) {
-	d := newDeployWorld(t, "v0.3.0-dev.30")
-	copyRealSQLTree(t, d)
-	d.git("add", "-A")
-	d.git("commit", "-q", "-m", "real deploy/sql")
-	d.release("v0.3.0-dev.30", true, digOld, digOld)
-	d.release("v0.3.0-dev.31", true, digNew, digNew)
-	out, err := d.run("", "v0.3.0-dev.31", "--dry-run")
-	if err != nil {
-		t.Fatalf("dry-run failed: %v\n%s", err, out)
-	}
-	const line = "upgrade SQL candidates (dry-run - the probes run at deploy time): "
-	i := strings.Index(out, line)
-	if i < 0 {
-		t.Fatalf("dry-run names no SQL candidate:\n%s", out)
-	}
-	got := strings.TrimSpace(strings.SplitN(out[i+len(line):], "\n", 2)[0])
-	if got != "v0.3.0" {
-		t.Fatalf("a dev.31 deploy's SQL candidates = %q, want only the core dir v0.3.0 (v0.3.1 waits for its tag)\n%s", got, out)
-	}
 }
 
 // TestDeployVersionOrderIsPlainSemVer (polyforge#300, #11 AC2): deploy.sh

@@ -15,15 +15,15 @@
 // page in Chinese, and tells the two cases apart (owner 12-06: a current AIHub awaiting its database upgrade must not
 // read "too old") by probing GET /api/v1/fleet/live, which shipped in the same release as the registry and is
 // registered whatever the store: answered — the program is current, its database lacks the schema
-// (REGISTRY_NOT_MIGRATED); the router's 404 too — the program predates the registry (REGISTRY_ABSENT); any other
-// failure — neither is claimed (REGISTRY_UNCONFIRMED).
+// (REGISTRY_NOT_MIGRATED); the router's plain-text 404 too — the program predates the registry (REGISTRY_ABSENT); any
+// other failure, a typed CORE-404 or a refused key included — neither is claimed (REGISTRY_UNCONFIRMED).
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { summarizeLane, type LaneAccessSummary, type LooserKey } from '@polyforge/harness/access';
 import {
-  AihubClient, AihubError, checkWorkflowFiles, decodeWorkflowArchive, registryAbsent, WORKFLOW_NAME_RE, workflowArchiveHash,
+  AihubClient, checkWorkflowFiles, decodeWorkflowArchive, registryAbsent, WORKFLOW_NAME_RE, workflowArchiveHash,
   type WorkflowArchiveFile,
 } from '@polyforge/pf-core/aihub';
 import { dataDir, loadConfig, userHomeDir } from '@polyforge/pf-core/config';
@@ -67,7 +67,9 @@ export function registryAbsence(hub: AihubClient): Promise<string> {
   if (!p) {
     p = hub.fleetLive({}).then(
       () => REGISTRY_NOT_MIGRATED,
-      (e: unknown) => (e instanceof AihubError && (e.code === 'HTTP-404' || e.code === 'CORE-404') ? REGISTRY_ABSENT : REGISTRY_UNCONFIRMED),
+      // only the router's plain-text 404 says the route is missing (registryAbsent); a typed answer — a CORE-404 the AIHub
+      // wrote, a refused key — comes from a program that has it
+      (e: unknown) => (registryAbsent(e) ? REGISTRY_ABSENT : REGISTRY_UNCONFIRMED),
     );
     absenceProbes.set(hub, p);
   }

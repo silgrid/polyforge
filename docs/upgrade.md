@@ -5000,3 +5000,49 @@ beta.1 point at the image's empty `/root` under dev.31 and fail as not
 found (the station's own paths go through the unchanged `PATH` and mise
 directories); write such paths as `~/…` or the old path to keep them
 working both ways.
+
+## v0.3.0, deploy.sh applies the schema its target carries: the beta brings the workflow registry to a shared AIHub (polyforge#301, beta.1)
+
+A shared AIHub running v0.3.0-dev.31 has the registry's program but not
+its database: dev.31's deploy only took `deploy/sql/v0.3.0`, and a plain
+range of tags never reaches `deploy/sql/v0.3.1` before a v0.3.1 tag, so
+the registry routes stayed off (the page said 这个 AIHub 还没开通公共工作流).
+`deploy.sh` now adds to its upgrade-SQL plan every `deploy/sql/<version>`
+dir of the target's own tree that sorts after the running version — the
+set the target's binary embeds, as `pf aihub migrate` already applies it
+to a host's built-in AIHub; a dir whose own tag was never fetched no
+longer slips through. Deploying v0.3.0-rc.1 over dev.31 therefore names
+`v0.3.0` (its probe finds it applied: skipped) and `v0.3.1` (applied in
+the window; a failed window runs its `rollback.sql`, and the dev.31
+binary then recreates its three empty tables). The later formal v0.3.0
+finds v0.3.1 applied and skips it. The retired internal `v2.x` dirs
+never take part; a dir after the target on another major line is
+refused.
+
+**A `deploy/sql/<version>` dir is frozen from the first tag that carries
+it, a dev or rc tag included.** Once rc.1 has shipped `deploy/sql/v0.3.1`,
+an edit to it would be read as applied by its structural probe and never
+run; `deploy.sh` refuses such a deploy, even with `--force` — a fix ships
+as a new version dir.
+
+For the AIHub's operator:
+
+- Run the beta's dry-run first: its candidate line reads
+  `v0.3.0 v0.3.1`. After the real deploy the registry answers (`pf
+  workflows --public` carries no `registry_reason`).
+- The deploying clone needs the running version's tag too (`git fetch
+  --tags`): it is what the frozen check compares against. A clone that
+  cannot list a tree's `deploy/sql` (a missing object) is refused.
+- A downgrade is now judged by the two trees instead of the tags between
+  them: it is refused (even with `--force`) when the running version's
+  tree carries a `deploy/sql` dir the target's tree does not. Going back
+  from v0.3.0-rc.1 to v0.3.0-dev.31 is allowed with `--force` — dev.31
+  carries v0.3.1 and runs the registry on that store. A downgrade from
+  v0.3.1 to a build that carries v0.3.1 is no longer refused. Going back
+  from today's dev.31 (deployed without v0.3.1) to dev.30 is refused,
+  although v0.3.1 was never applied there: check with its `probe.sql`
+  (nonzero: not applied) and deploy dev.30 by hand, or stay on dev.31.
+
+Rolling back to dev.31's `deploy.sh` brings back the old plan, which
+leaves v0.3.1 to its own tag, judges a downgrade by tags and has no
+frozen check; nothing on disk or on the wire changes.

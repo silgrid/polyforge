@@ -2508,13 +2508,15 @@ whose store lacks the v0.3.1 schema) answers each registry route the
 router's plain-text 404, and pf then probes `GET /api/v1/fleet/live`
 (registered whatever the store, shipped with the registry) once per
 invocation to say which: every subcommand is refused `HTTP-404` with the
-probe's `extra.reason` — `REGISTRY_ABSENT` (the probe is a 404 too: `this
+probe's `extra.reason` — `REGISTRY_ABSENT` (the probe is the router's
+plain-text 404 too: `this
 AIHub's program predates public workflows (its administrator upgrades
 it); local lanes and drafts still work in this workspace`),
 `REGISTRY_NOT_MIGRATED` (the probe answers: `this AIHub has not enabled
 public workflows yet (its database awaits the registry upgrade); local
 lanes and drafts still work in this workspace`) or `REGISTRY_UNCONFIRMED`
-(the probe fails otherwise: `this AIHub has no public workflows (its
+(any other failure of the probe — a typed `CORE-404`, a refused key
+`AUTH-401`/`AUTH-403`, an unreachable AIHub: `this AIHub has no public workflows (its
 program predates them, or its database awaits the registry upgrade);
 local lanes and drafts still work in this workspace`). The probe goes with
 the store's v0.3.1 check, in the release after both shared AIHubs carry

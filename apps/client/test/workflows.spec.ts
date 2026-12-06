@@ -113,8 +113,10 @@ type Options = {
   /** A draft of develop exists already (id d000000000000001), in this workspace (default the fixture's polyforge). */
   existingDraft?: boolean;
   draftWorkspace?: string;
-  /** The workspace's AIHub is too old for public workflows (its registry routes answer the router's 404). */
+  /** The workspace's AIHub has no public workflows (its registry routes answer the router's 404). */
   oldHub?: boolean;
+  /** With oldHub: the host's sentence for it (the service picks it by pf's reason); default the unmigrated one. */
+  hubIssue?: string;
   /** The page's key is an admin's on the AIHub (it may delete anyone's public workflow). */
   admin?: boolean;
   /** The local lane `notes` was published by the old editor: the one-time migration offers it. */
@@ -137,6 +139,7 @@ type Options = {
 type Held = 'create' | 'publishPreview' | 'publish' | 'discard' | 'install';
 
 const absentText = '这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。';
+const oldProgramText = '这个 AIHub 的程序版本过旧，不支持公共工作流，请 AIHub 管理员升级；草稿仍可在本工作空间使用。';
 const teamV1 = { 'workflow.yaml': 'name: team-review\nsteps:\n  - id: review\n', 'README.md': '# team-review\n\n团队评审。\n', 'steps/review.md': '# review\n' };
 const teamV2 = { ...teamV1, 'workflow.yaml': 'name: team-review\nsteps:\n  - id: review\n  - id: check\n', 'steps/check.md': '# check\n' };
 
@@ -174,7 +177,7 @@ async function fakeHost(page: Page, options: Options = {}) {
   const installRow = (name: string, version: number) => ({ name, version, latest: latestOf(publics.get(name)!).version,
     status: publics.get(name)!.status, contentHash: `h-${name}-${version}`, installedBy: 'usr_owner', installedAt: '2026-12-03T09:00:00Z' });
   const hubOf = (workspace: string) => workspace !== home ? [] : [{ profile: 'public', builtin: false,
-    registry: options.oldHub ? 'absent' : 'ok', ...(options.oldHub ? { issue: absentText } : {}), me: options.oldHub ? null : me,
+    registry: options.oldHub ? 'absent' : 'ok', ...(options.oldHub ? { issue: options.hubIssue ?? absentText } : {}), me: options.oldHub ? null : me,
     catalog: options.oldHub ? [] : [...publics.values()].filter(item => item.status === 'active').map(publicRow).sort((a, b) => a.name.localeCompare(b.name)),
     deleted: options.oldHub ? [] : [...publics.values()].filter(item => item.status === 'deleted').map(publicRow),
     projects: [{ project: 'polyforge', installs: options.oldHub ? [] : [...installs].map(([name, version]) => installRow(name, version)) }] }];
@@ -314,7 +317,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     const publicMatch = pathname.match(/^\/api\/public-workflows\/([a-z0-9-]+)(?:\/versions\/(\d+)|\/widen)?$/);
     if (publicMatch) {
       const item = publics.get(publicMatch[1]);
-      if (options.oldHub) return send({ error: absentText, code: 'registry-absent' }, 501);
+      if (options.oldHub) return send({ error: options.hubIssue ?? absentText, code: 'registry-absent' }, 501);
       if (!item) return send({ error: '无法读取公共工作流：CORE-404: workflow not found', code: 'CORE-404' }, 404);
       if (publicMatch[2]) {
         const at = item.versions.find(entry => entry.version === Number(publicMatch[2]))!;
@@ -427,7 +430,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     }
     if (draft && draftMatch![2] === 'publish' && method === 'GET') {
       if (await held('publishPreview')) return;
-      if (options.oldHub) return send({ error: absentText, code: 'registry-absent' }, 501);
+      if (options.oldHub) return send({ error: options.hubIssue ?? absentText, code: 'registry-absent' }, 501);
       return send(preview(draft, undefined, { scope: searchParams.get('scope'), project: searchParams.get('project') }));
     }
     if (draft && draftMatch![2] === 'publish' && method === 'POST') {
@@ -1278,16 +1281,23 @@ test('安装到项目 reviews the version on this host; an upgrade shows vN → 
   expect(installs.get('team-review')).toBe(2);
 });
 
-test('an AIHub without public workflows (its database awaits the upgrade): the page says which and publishing and installing are greyed out', async ({ page }, info) => {
-  await fakeHost(page, { oldHub: true, existingDraft: true });
-  await page.goto(url);
-  await expect(group(page, '公共目录 AIHub public')).toContainText(absentText);
-  await expect(names(page, '本项目已安装')).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath('wfreg-old-hub-1440.png') });
-  await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
-  await expect(editor(page).getByRole('note')).toHaveText(absentText);
-  await expect(editor(page).getByRole('button', { name: '发布到 AIHub…' })).toBeDisabled();
-});
+// owner 12-06: the two cases read differently — a current AIHub whose database awaits the upgrade is "not enabled yet",
+// an AIHub whose program predates the registry is "too old"; publishing and installing are greyed out in both.
+for (const [what, issue, shot] of [
+  ['its database awaits the upgrade', absentText, 'wfreg-unmigrated-hub-1440.png'],
+  ['its program predates the registry', oldProgramText, 'wfreg-old-hub-1440.png'],
+] as const) {
+  test(`an AIHub without public workflows (${what}): the page says which and publishing and installing are greyed out`, async ({ page }, info) => {
+    await fakeHost(page, { oldHub: true, hubIssue: issue, existingDraft: true });
+    await page.goto(url);
+    await expect(group(page, '公共目录 AIHub public')).toContainText(issue);
+    await expect(names(page, '本项目已安装')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(shot) });
+    await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
+    await expect(editor(page).getByRole('note')).toHaveText(issue);
+    await expect(editor(page).getByRole('button', { name: '发布到 AIHub…' })).toBeDisabled();
+  });
+}
 
 test('the one-time migration offers a local lane the old editor published: reviewed, published to AIHub and installed, then no longer offered', async ({ page }, info) => {
   const { bodies } = await fakeHost(page, { migration: true });
