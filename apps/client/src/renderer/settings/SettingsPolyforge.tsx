@@ -49,7 +49,7 @@ export function SettingsPolyforge({ props, tab, target, navigate }: {
   return <>
     {/* The built-in AIHub's first use (§7.5), on 连接 only (K16). */}
     {tab === 'cells' && <AihubIntro hub={aihub.data} index={props.workspaces} connected={Boolean(props.workstation?.connected)}
-      local={Boolean(props.workstation?.local)} onLoadProjects={props.onLoadProjects} onNext={() => navigate('workspaces', { section: 'bindings' })} />}
+      local={Boolean(props.workstation?.local)} onLoadProjects={props.onLoadProjects} onNext={phone ? undefined : () => navigate('workspaces', { section: 'bindings' })} />}
     {tab === 'projects' && !merged ? <SettingsProjects props={props} aihub={aihub} target={target} navigate={navigate} />
       : tab === 'users' && !merged ? <SettingsUsers props={props} target={target} />
       : tab === 'workspaces' ? <WorkspacesTab props={props} selected={workspace} onSelect={selectWorkspace} aihub={aihub.data} navigate={navigate}
@@ -361,6 +361,8 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
   /** Present for a connected workstation's Cell other than default that is not removed yet; run is missing while settings reload. */
   remove?: { run: SettingsViewProps['onRemoveCell']; onRemoved: () => void };
 }) {
+  // A phone offers no way to 工作空间, a page it does not list (polyforge#318).
+  const phone = usePhone();
   const mappings = cellMappings(index, cell.id);
   // pf's directories for this Cell and the ones the workspace index maps to it, once each.
   const paths = cell.workspaces || mappings ? [...new Set([...cell.workspaces ?? [], ...mappings?.keys() ?? []])] : undefined;
@@ -373,7 +375,7 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
       <Row label="机器 ID"><code>{cell.machineId ?? '未知'}</code></Row>
       <Row label="最近心跳">{cell.heartbeat === 'ok' ? '正常' : cell.heartbeat === 'error' ? '异常' : '未知'}</Row>
       <Row label="工单执行" help={executionHelp(cell)}>{executionText(cell)}
-        {cell.executionDisabled && cell.executionDisabledReason === 'no-workspace' &&
+        {!phone && cell.executionDisabled && cell.executionDisabledReason === 'no-workspace' &&
           <Button size="small" onClick={() => navigate('workspaces', { section: 'bindings' })}>去工作空间映射 ›</Button>}</Row>
       {/* A host that does not report the source (an older one) gets the command instead of the row. */}
       {modelSourceDisabled(cell) && cell.modelSource === undefined && <LearnMore>在主机终端执行
@@ -391,7 +393,7 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
         const registered = index?.workspaces.find(workspace => workspace.path === path);
         return <Row key={path} label={registered?.name ?? (index ? hostLocation(index, path) : path)}>
           <span className="pf-settings-grow">{projects?.length ? projects.join('、') : projects ? '未配置项目' : '未知'}</span>
-          {registered && <Button size="small" onClick={() => navigate('workspaces', { workspace: path, section: 'bindings' })}>编辑 ›</Button>}
+          {registered && !phone && <Button size="small" onClick={() => navigate('workspaces', { workspace: path, section: 'bindings' })}>编辑 ›</Button>}
         </Row>;
       }) : <Empty>{paths ? '暂无工作空间' : '工作空间未知'}</Empty>}
     </Section>

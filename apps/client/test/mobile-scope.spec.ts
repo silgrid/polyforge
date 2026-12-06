@@ -92,6 +92,10 @@ test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no de
   await settings(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
   await settingsNav(page).getByRole('button', { name: '连接', exact: true }).click();
   await expect(settings(page).getByRole('button', { name: '添加 AIHub', exact: true })).toHaveCount(0);
+  // An AIHub's 工作空间映射 lists the workspace, with no way to 工作空间, a page a phone does not list.
+  await settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true }).getByRole('button', { name: /^default/ }).click();
+  await expect(settings(page).getByRole('region', { name: '工作空间映射' })).toContainText('polyforge');
+  await expect(settings(page).getByRole('button', { name: /^(编辑|去工作空间映射) ›$/ })).toHaveCount(0);
   await settings(page).getByRole('button', { name: /^返回/ }).first().click();
   if (await settingsNav(page).isHidden()) await settings(page).getByRole('button', { name: /^返回/ }).first().click();
   await settingsNav(page).getByRole('button', { name: 'Git 与 GitHub', exact: true }).click();

@@ -402,8 +402,8 @@ test.describe('opened at a place, the phone app', () => {
   /** One press of the app's back button; true when the page handled it. */
   const back = (page: Page) => page.evaluate(() => window.__pfBack!());
 
-  async function openAt(page: Page, place: Record<string, unknown>) {
-    expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
+  async function openAt(page: Page, place: Record<string, unknown>, reset: Record<string, unknown> = {}) {
+    expect((await page.request.post(`${origin}/__fixture/reset`, { data: reset })).ok()).toBe(true);
     expect((await page.request.post(`${origin}/api/web-auth`, { data: { password: 'fixture-secret' } })).ok()).toBe(true);
     await page.goto(`${origin}/?place=${encodeURIComponent(JSON.stringify(place))}`);
     // The first page load transforms the settings modules on demand.
@@ -482,6 +482,14 @@ test.describe('opened at a place, the phone app', () => {
     await level(page, '使用偏好', '设置 › 界面', '返回设置列表');
     await expect(settings(page).getByText('请在电脑或平板上操作。', { exact: true })).toBeVisible();
     await expect(settings(page).getByRole('button', { name: '管理连接', exact: true })).toHaveCount(0);
+    // The line alone: no notice of the page a phone lists in its place (连接's, as the engine's sentence).
+    await openAt(page, { page: 'projects' }, { settings: { cells: [], canAddCells: true, canWriteCells: true,
+      issues: { engine: '主机的 pf 引擎没有运行。' } } });
+    await level(page, '项目', '设置 › AIHub', '返回设置列表');
+    await expect(settings(page).getByText('请在电脑或平板上操作。', { exact: true })).toBeVisible();
+    await expect(settings(page).getByText('主机的 pf 引擎没有运行。')).toHaveCount(0);
+    await openAt(page, { page: 'preferences' });
+    await level(page, '使用偏好', '设置 › 界面', '返回设置列表');
     expect(await back(page)).toBe(true);
     await level(page, '设置', undefined, '关闭设置');
     await expect(nav(page).getByRole('button', { name: '使用偏好', exact: true })).toHaveCount(0);

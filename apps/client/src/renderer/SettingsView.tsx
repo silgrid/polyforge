@@ -256,7 +256,8 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   const rows = groups.flatMap(group => group.pages);
   const kept = rows.filter(item => item.keep && (listing || mountOf(item) !== mountOf(row)));
   const mounted = listing ? kept : [row, ...kept];
-  const read = row.read?.(props);
+  // A desktop's page a phone was sent to says its one line alone: not the notices of the page listed in its place.
+  const read = desktopOnly ? undefined : row.read?.(props);
   const group = desktopOnly ? nav.settingsNav.find(item => item.pages.includes(desktopOnly)) : groups.find(item => item.pages.includes(row));
   // A desktop's first level (nav.tsx desktopRows): the row of the page shown; a row picked again opens its page shown last.
   const desktop = phone ? undefined : nav.desktopRows(groups);
@@ -322,7 +323,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       <div className="pf-settings-content" ref={scroll} hidden={listing}>
         <PageNotices notices={[
           props.issues?.station ? { id: 'station', tone: 'error', role: 'note', content: props.issues.station } : undefined,
-          ...row.notices?.(props) ?? [],
+          ...(desktopOnly ? [] : row.notices?.(props) ?? []),
           // ReadState announces itself (an alert, or a status while it reads): the notice around it is no second alert.
           read && (read.loading || read.error) ? { id: 'read', tone: read.error ? 'error' : 'note', role: 'note',
             content: <ReadState loading={read.loading} error={read.error} what="主机设置"

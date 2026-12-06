@@ -1236,3 +1236,18 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     expect(await rail(page).evaluate(node => getComputedStyle(node).lineHeight)).toBe(px(screen, 21.7));
   });
 });
+
+// A desktop window as narrow as a phone is not a phone (polyforge#318: a phone is the phone app, or a touch browser up to
+// 700 px, mobile-shell.ts onPhone): the session tab bar, the theme menu and the drawer's workspace ⋯ stay.
+test('a desktop window at a phone\'s width keeps the desktop: the tab bar, the theme menu and the workspace ⋯', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await signIn(page);
+  await expect(page.locator('.app-shell')).not.toHaveAttribute('data-phone');
+  await expect(page.getByRole('button', { name: /^主题：/ })).toBeVisible();
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await expect(rail(page).locator('summary[aria-label="work 工作空间菜单"]')).toHaveCount(1);
+  await rail(page).getByTitle('Pi 历史', { exact: true }).click();
+  await expect(selected(page).getByRole('tablist', { name: '会话标签' })).toBeVisible();
+  await expect(page.locator('.shell-station-dot')).toBeHidden();
+});
