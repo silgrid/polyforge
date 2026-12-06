@@ -1,15 +1,15 @@
-// carries: apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/FileEditor.tsx, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-view.css, apps/client/src/renderer/file-edit.css, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/file-download.ts, apps/client/src/renderer/save-file.ts
-// The files panel as a phone's whole-screen page (dev.30 M-FILES; design client-phone-files, -file-view, -file-edit):
-// the tree, a file, its editor — three levels the phone app's back steps out of one at a time, an unsaved edit asking
-// first; the editor's one-row toolbar (保存, 撤销, 重做, 缩进, 减少缩进) keeps the keyboard up; 「⋯ → 下载」 saves
-// through the page's one save (save-file.ts): the app's saveFile where the app offers one (the app says where the file
-// went), else the browser's downloads. Once per phone width (playwright.config.ts phone-*).
+// carries: apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-view.css, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/file-download.ts, apps/client/src/renderer/save-file.ts
+// The files panel as a phone's whole-screen page (dev.30 M-FILES; design client-phone-files, -file-view): the tree and
+// a file — two levels the phone app's back steps out of one at a time; a phone only reads a file, one the host may
+// replace too (polyforge#318: editing is a computer's or a tablet's); 「⋯ → 下载」 saves through the page's one save
+// (save-file.ts): the app's saveFile where the app offers one (the app says where the file went), else the browser's
+// downloads. Once per phone width (playwright.config.ts phone-*).
 // Screenshots go to PF_MFILES_SHOTS when it is set.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { editableHost, version } from './file-edit-fixture.ts';
+import { editableHost } from './file-edit-fixture.ts';
 import type { HostFile } from './file-edit-fixture.ts';
 
 declare global {
@@ -26,9 +26,6 @@ const row = (page: Page, name: string) => tree(page).getByRole('button', { name,
 const button = (page: Page, name: string) => explorer(page).getByRole('button', { name, exact: true });
 /** The file's ⋯ (a <summary>, which has no button role). */
 const more = (page: Page) => explorer(page).locator('summary[aria-label="更多操作"]');
-const toolbar = (page: Page) => explorer(page).getByRole('toolbar', { name: '编辑工具' });
-const editor = (page: Page, name: string) => explorer(page).getByRole('textbox', { name: `编辑 ${name}`, exact: true });
-const confirmDiscard = (page: Page) => page.getByRole('dialog', { name: '放弃未保存的修改？' });
 const back = (page: Page) => page.evaluate(() => window.__pfBack!());
 
 const plan = '# 计划\n\n- 第一步\n';
@@ -107,10 +104,9 @@ test.beforeEach(async ({ page, request }) => {
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 844 });
 });
 
-test('in the phone app the files page goes tree → file → editor, and back steps out one level at a time', async ({ page }) => {
+test('in the phone app the files page goes tree → file, reads the file only, and back steps out one level at a time', async ({ page }) => {
   await phoneApp(page, false);
-  const files = hostFiles();
-  const saves = await editableHost(page, files);
+  const saves = await editableHost(page, hostFiles());
   await openFiles(page);
   const width = page.viewportSize()!.width;
 
@@ -124,68 +120,23 @@ test('in the phone app the files page goes tree → file → editor, and back st
   expect((await box(row(page, 'plan.md'))).height).toBeGreaterThanOrEqual(44);
   await shot(page, 'mfiles-01-tree');
 
-  // The file, read-only: back, its name and path, 编辑, ⋯; the rendered Markdown.
+  // The file, read only though the host may replace it: back, its name and path, ⋯; the rendered Markdown, no 编辑.
   await row(page, 'plan.md').tap();
   await expect(explorer(page).getByRole('heading', { name: 'plan.md', level: 2 })).toBeVisible();
   await expect(tree(page)).toBeHidden();
   await expect(explorer(page).getByRole('heading', { name: '计划', level: 1 })).toBeVisible();
+  await expect(button(page, '编辑')).toHaveCount(0);
   await expect(explorer(page).getByRole('textbox')).toHaveCount(0);
-  for (const control of await Promise.all([box(button(page, '返回文件列表')), box(button(page, '编辑')), box(more(page))])) {
+  for (const control of await Promise.all([box(button(page, '返回文件列表')), box(more(page))])) {
     expect(control.x + control.width).toBeLessThanOrEqual(width);
   }
   await shot(page, 'mfiles-02-view');
-  expect(await back(page)).toBe(true);
-  await expect(tree(page)).toBeVisible();
-  await expect(row(page, 'plan.md')).toHaveAttribute('aria-current', 'true');
-
-  // The editor: one row of tools under the header, all of them in sight and finger-sized; 保存 waits for a change.
-  await row(page, 'plan.md').tap();
-  await button(page, '编辑').tap();
-  const input = editor(page, 'plan.md');
-  await expect(input).toBeFocused();
-  await expect(input).toHaveValue(plan);
-  const tools = ['保存', '撤销', '重做', '缩进', '减少缩进'];
-  await expect(toolbar(page).getByRole('button')).toHaveText(tools);
-  const boxes = await Promise.all(tools.map(name => box(toolbar(page).getByRole('button', { name, exact: true }))));
-  for (const [index, tool] of boxes.entries()) {
-    expect(tool.y, tools[index]).toBe(boxes[0].y);
-    expect(tool.height, tools[index]).toBeGreaterThanOrEqual(44);
-    expect(tool.x + tool.width, tools[index]).toBeLessThanOrEqual(width);
-  }
-  await expect(toolbar(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
-  await expect(explorer(page).getByText('编辑中', { exact: true })).toBeVisible();
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type('- 第二步');
-  await expect(explorer(page).getByText('有未保存的修改', { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  await shot(page, 'mfiles-03-edit');
-
-  // Back with an unsaved edit asks first; back again keeps editing.
-  expect(await back(page)).toBe(true);
-  await expect(confirmDiscard(page)).toBeVisible();
-  await shot(page, 'mfiles-04-discard');
-  expect(await back(page)).toBe(true);
-  await expect(confirmDiscard(page)).toBeHidden();
-  await expect(input).toHaveValue(`${plan}- 第二步`);
-  // 完成 asks too; 放弃修改 drops the edit and shows the file as it is.
-  await button(page, '完成').tap();
-  await confirmDiscard(page).getByRole('button', { name: '放弃修改', exact: true }).tap();
-  await expect(button(page, '编辑')).toBeVisible();
+  // Its source, from ⋯, is read only too.
+  await more(page).tap();
+  await explorer(page).getByRole('menuitem', { name: '显示源码', exact: true }).tap();
+  await expect(explorer(page).getByText('第一步')).toBeVisible();
   await expect(explorer(page).getByRole('textbox')).toHaveCount(0);
-  await expect(explorer(page).getByText('第二步')).toHaveCount(0);
   expect(saves).toEqual([]);
-
-  // Saved, 完成 goes back to the file without asking.
-  await button(page, '编辑').tap();
-  await expect(input).toHaveValue(plan);
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type('- 第二步');
-  await toolbar(page).getByRole('button', { name: '保存', exact: true }).tap();
-  await expect(explorer(page).getByText('已保存', { exact: true })).toBeVisible();
-  expect(saves).toEqual([{ path: 'plan.md', text: `${plan}- 第二步`, match: `"${version(plan)}"`, status: 200 }]);
-  await button(page, '完成').tap();
-  await expect(confirmDiscard(page)).toHaveCount(0);
-  await expect(explorer(page).getByText('第二步')).toBeVisible();
 
   // The panel closed meanwhile reopens on the same file.
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).tap();
@@ -193,64 +144,28 @@ test('in the phone app the files page goes tree → file → editor, and back st
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).tap();
   await expect(explorer(page).getByRole('heading', { name: 'plan.md', level: 2 })).toBeVisible();
 
-  // Back: the editor → the file (above), the file → the tree, the tree → the panel closes.
-  await button(page, '编辑').tap();
-  expect(await back(page)).toBe(true);
-  await expect(button(page, '编辑')).toBeVisible();
+  // Back: the file → the tree (its row marked), the tree → the panel closes.
   expect(await back(page)).toBe(true);
   await expect(tree(page)).toBeVisible();
+  await expect(row(page, 'plan.md')).toHaveAttribute('aria-current', 'true');
   expect(await back(page)).toBe(true);
   await expect(explorer(page)).toBeHidden();
 });
 
-// A phone app turned sideways is wider than the phone layout (700 px) and still a phone: the editor keeps the 16 px text
-// a focused field needs there (WebKit zooms the page into a smaller one).
-test('in the phone app turned sideways the editor still has 16 px text and its one row of tools', async ({ page }, info) => {
+// A phone app turned sideways is wider than the phone layout (700 px) and still a phone: it reads a file only.
+test('in the phone app turned sideways a file is still read only', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone-390', 'one landscape size');
   await page.setViewportSize({ width: 844, height: 390 });
   await phoneApp(page, false);
   await editableHost(page, hostFiles());
   await openFiles(page);
   await expect(explorer(page)).toHaveAttribute('data-phone', 'true');
-  await row(page, 'plan.md').tap();
-  await button(page, '编辑').tap();
-  const input = editor(page, 'plan.md');
-  await expect(input).toBeFocused();
-  for (const layer of [input, explorer(page).locator('.file-editor-layer')]) {
-    expect(await layer.evaluate(element => getComputedStyle(element).fontSize)).toBe('16px');
-    expect(await layer.evaluate(element => getComputedStyle(element).lineHeight)).toBe('22px');
-  }
-  await expect(toolbar(page).getByRole('button')).toHaveCount(5);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(844);
-});
-
-test('the editor\'s tools keep the keyboard up: 撤销, 重做, 缩进 and 减少缩进 act on the text without taking the focus', async ({ page }) => {
-  await phoneApp(page, false);
-  await editableHost(page, hostFiles());
-  await openFiles(page);
   await row(page, 'main.ts').tap();
-  await button(page, '编辑').tap();
-  const input = editor(page, 'main.ts');
-  await expect(input).toBeFocused();
-  const tool = (name: string) => toolbar(page).getByRole('button', { name, exact: true });
-
-  // One typed character is one step of the browser's undo (how it groups longer typing is its own).
-  await page.keyboard.press('End');
-  await page.keyboard.type('!');
-  await expect(input).toHaveValue('export const answer = 42;!\n');
-  await tool('撤销').tap();
-  await expect(input).toHaveValue('export const answer = 42;\n');
-  await expect(input).toBeFocused();
-  await tool('重做').tap();
-  await expect(input).toHaveValue('export const answer = 42;!\n');
-  await expect(input).toBeFocused();
-  await tool('缩进').tap();
-  await expect(input).toHaveValue(/^[ \t]+export const answer = 42;!\n$/);
-  await expect(input).toBeFocused();
-  await tool('减少缩进').tap();
-  await expect(input).toHaveValue('export const answer = 42;!\n');
-  await expect(input).toBeFocused();
-  await shot(page, 'mfiles-05-tools');
+  await expect(explorer(page).getByRole('heading', { name: 'main.ts', level: 2 })).toBeVisible();
+  await expect(explorer(page).getByText('export const answer')).toBeVisible();
+  await expect(button(page, '编辑')).toHaveCount(0);
+  await expect(explorer(page).getByRole('textbox')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(844);
 });
 
 test('in the phone app 「⋯ → 下载」 hands the app the host route, which says where the file went; its failure reads on the page', async ({ page }) => {
