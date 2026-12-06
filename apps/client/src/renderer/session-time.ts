@@ -19,16 +19,27 @@ export function relativeTime(at: number, now: number): string {
 export const quietTimeGap = 10 * minute;
 
 /**
- * The messages a phone writes no time under: those within quietTimeGap of the message before them that has a time. A
- * tap on one still shows it with its actions (SessionMessage).
+ * The messages a phone writes no time under (polyforge#318): of those that write one — a prompt, a turn's answer (its last
+ * reply before the next prompt) — each less than quietTimeGap after the last time written. A tap on one still shows it
+ * with its actions (SessionMessage).
  */
-export function quietTimes<T extends { timestamp?: number }>(messages: readonly T[]): Set<T> {
+export function quietTimes<T extends { role: string; timestamp?: number }>(messages: readonly T[]): Set<T> {
+  const answers = new Set<T>();
+  let answered = false;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.role === 'user') answered = false;
+    else if (message.role === 'assistant' && !answered) {
+      answers.add(message);
+      answered = true;
+    }
+  }
   const quiet = new Set<T>();
-  let last: number | undefined;
+  let shown: number | undefined;
   for (const message of messages) {
-    if (message.timestamp === undefined) continue;
-    if (last !== undefined && message.timestamp - last < quietTimeGap) quiet.add(message);
-    last = message.timestamp;
+    if (message.timestamp === undefined || (message.role !== 'user' && !answers.has(message))) continue;
+    if (shown !== undefined && message.timestamp - shown < quietTimeGap) quiet.add(message);
+    else shown = message.timestamp;
   }
   return quiet;
 }

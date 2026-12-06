@@ -19,7 +19,6 @@ import { writeProject } from './projects-client.ts';
 import { suggestedProject } from './aihub-first-use.ts';
 import { builtinBadge } from './SettingsAihub.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
-import { usePhone } from '../mobile-shell.ts';
 import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, SectionHead, StatusBadge, useDetailLevel,
   usePageTab, useSettingsAction } from './ui.tsx';
 import type { PageTab } from './ui.tsx';
@@ -54,12 +53,6 @@ class CreateBindError extends Error {
 /** A workspace's display name: 1–64 characters, no control character (workspaces.ts validName). */
 const nameProblem = (value: string) => !value ? '请填写名称。' : value.length > 64 ? '名称最多 64 个字符。'
   : /\p{Cc}/u.test(value) ? '名称不能包含控制字符。' : undefined;
-
-/** 工作空间's value in 设置's list on a phone (nav.tsx summary): the workspaces registered. */
-export function workspacesSummary(props: SettingsViewProps) {
-  const listed = props.workspaces && !props.workspaces.unavailable ? props.workspaces.workspaces.length : 0;
-  return listed ? `${listed} 个` : undefined;
-}
 
 /**
  * 工作空间: the list (240 px) and the selected workspace. `selected` is a workspace path or 'unregistered'; the first
@@ -144,7 +137,6 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, secti
   const workspace = index?.workspaces.find(item => item.path === path);
   const [deleting, setDeleting] = useState(false);
   const [tab, setTab] = usePageTab<typeof workspaceTabs[number]['id']>(workspaceTabs, section);
-  const phone = usePhone();
   if (!index || !workspace) return <Empty>此工作空间已不在登记中</Empty>;
   const cells = bindable(index.cells);
   const folder = topFolder(index.root, workspace.path);
@@ -153,8 +145,8 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, secti
   return <>
     <PageHead title={workspace.name} badge={workspace.disabled ? { label: '已停用', tone: 'amber' } : undefined}
       description={`主机位置：${hostLocation(index, workspace.path)}`} actions={folder && <RevealInFinder name={folder} />} />
-    {!phone && <PageTabs label={`${workspace.name} 设置`} tabs={workspaceTabs} value={tab} onChange={setTab} />}
-    <div role="tabpanel" hidden={!phone && tab !== 'basics'}>
+    <PageTabs label={`${workspace.name} 设置`} tabs={workspaceTabs} value={tab} onChange={setTab} />
+    <div role="tabpanel" hidden={tab !== 'basics'}>
     <Section title="基本信息" scope="host" className="pf-settings-workspace-basics">
       <div data-settings-target="name">
         <InlineField label="名称" value={workspace.name} maxLength={64} validate={nameProblem} description="只改显示的名称，目录不变。"
@@ -166,10 +158,10 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, secti
           onChange={onSetWorkspaceDisabled && (on => onSetWorkspaceDisabled(workspace.path, !on))} />
       </div>
       {workspace.disabled && <p className="pf-settings-note" role="note">
-        {`停用不会停止自动认领${mapped.length ? `（${mapped.join('、')}）` : ''}；要停止，请解除${phone ? '下方的' : '「项目绑定」里的'}项目绑定。`}</p>}
+        {`停用不会停止自动认领${mapped.length ? `（${mapped.join('、')}）` : ''}；要停止，请解除「项目绑定」里的项目绑定。`}</p>}
     </Section>
     </div>
-    <div role="tabpanel" hidden={!phone && tab !== 'bindings'}>
+    <div role="tabpanel" hidden={tab !== 'bindings'}>
     <Section id="bindings" title="项目绑定" scope="host">
       {index.unavailable && <ErrorDetail className="pf-settings-error" detail={index.unavailable}>无法读取 AIHub 配置，项目暂不可编辑。</ErrorDetail>}
       {cells.length ? <>
@@ -182,7 +174,7 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, secti
       </>}
     </Section>
     </div>
-    <div role="tabpanel" hidden={!phone && tab !== 'upkeep'}>
+    <div role="tabpanel" hidden={tab !== 'upkeep'}>
     <Maintenance props={props} workspace={workspace} />
     <DangerZone>
       <Row label="删除工作空间" help="解除全部映射并删除目录，无法恢复；会话留作只读历史。">

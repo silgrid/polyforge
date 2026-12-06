@@ -88,7 +88,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
     dispatch({ type: 'merge', pane: pane.id });
   }
 
-  return <section className="conversation-pane" id={`session-pane-${pane.id}`} aria-label="会话窗格"
+  return <section className="conversation-pane" id={`session-pane-${pane.id}`} aria-label="会话窗格" data-phone={phone || undefined}
     data-selected={selected} data-session={active?.id ?? ''}
     onFocusCapture={select} onPointerDownCapture={event => { if (event.button === 0) select(); }}>
     {!phone && <div className="pane-tabbar">

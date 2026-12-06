@@ -187,13 +187,15 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   // (session-view.css), and a second tap or a tap elsewhere hides them; a tap on its own buttons or links does neither.
   const [shown, setShown] = useState(false);
   const row = useRef<HTMLElement>(null);
+  // Hidden on the tap's click, before its target's own handler (capture), not on its pointerdown: a row that folds away
+  // (a phone's quiet time, polyforge#318) would move what the finger is on before the click lands.
   useEffect(() => {
     if (!shown) return;
-    const away = (event: PointerEvent) => {
+    const away = (event: Event) => {
       if (!(event.target instanceof Node && row.current?.contains(event.target))) setShown(false);
     };
-    document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
+    document.addEventListener('click', away, true);
+    return () => document.removeEventListener('click', away, true);
   }, [shown]);
   // A quiet time (a phone's, close to the message before) shows with the actions a tap shows.
   const time = timed && (!quietTime || shown)

@@ -60,6 +60,8 @@ export const usePhone = () => useSyncExternalStore(watchPhone, () => onPhone(), 
  * desktopOnly) and rows. A link that still lands on one says this instead.
  */
 export const desktopOnlyText = '请在电脑或平板上操作。';
+/** Where a phone, which adds no workspace (polyforge#318), sends a page that needs one. */
+export const addWorkspaceElsewhere = '请在电脑或平板上添加工作空间。';
 
 // ---- The back gesture's overlay stack ----
 

@@ -117,6 +117,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
                     {!row.local?.awaiting && row.live?.question !== undefined && <Tag tone="amber">他机待答</Tag>}
                     {row.live?.throttled && <Tag tone="red">限流中</Tag>}
                     {staleRow(row) && <Tag tone="red">失联</Tag>}
+                    {!queued && stepOverdue(row, now) && <span title={overdueText}><Tag tone="amber">超 {stepOverdueMinutes} 分钟</Tag></span>}
                   </span></span>
                 <small data-tone={!queued && stepOverdue(row, now) ? 'amber' : undefined}>
                   {[row.project, row.bundle, step, since].filter(Boolean).join(' · ')}</small>

@@ -1,6 +1,6 @@
 // carries: apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/ui.tsx, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/settings/connections.css, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/settings/SettingsTiers.tsx, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/test/settings-place-fixture.tsx
 // 设置 on a phone, one level deeper (dev.31 PHONESET, the M-DESIGN phone screens): a page that lists objects — Harness,
-// AIHub › 连接 and 项目, 工作空间, 能力档 — shows its list; a row goes in to its object on the whole screen, its name in the
+// AIHub › 连接 (项目, 工作空间 and 能力档 are a computer's, polyforge#318) — shows its list; a row goes in to its object on the whole screen, its name in the
 // head over its path (设置 › Harness), and ←, Esc and the phone app's back go up one level at a time. Opened at an object
 // (openSettings' target), it shows that object. The first level's rows say their page's value at their right (浅色,
 // 2 个), from what 设置 has read already; a desktop's navigation says none.
@@ -96,7 +96,7 @@ test.describe('in the page, a phone browser', () => {
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
     await level(page, '设置', undefined, '关闭设置');
     const values: [string, string][] = [['外观', '跟随系统'], ['终端', '字号 13'], ['此主机', new URL(baseURL!).host], ['Harness', '已安装 2 个'],
-      ['连接', '2 个'], ['工作空间', '2 个']];
+      ['连接', '2 个']];
     for (const [name, value] of values) {
       const row = nav(page).getByRole('button', { name, exact: true });
       await expect(row, name).toHaveAccessibleDescription(value);
@@ -107,7 +107,7 @@ test.describe('in the page, a phone browser', () => {
       expect(rowBox.height, name).toBeLessThan(60);
     }
     // A page with no value of its own says none.
-    await expect(nav(page).getByRole('button', { name: '使用偏好', exact: true })).toHaveAccessibleDescription('');
+    await expect(nav(page).getByRole('button', { name: 'Git 与 GitHub', exact: true })).toHaveAccessibleDescription('');
     // 外观's value follows the theme chosen.
     await go(page, '外观');
     await settings(page).getByText('深色', { exact: true }).click();
@@ -169,9 +169,6 @@ test.describe('in the page, a phone browser', () => {
   // Each page that lists objects: its list, its row going in to the object under its name, back to the list at that row.
   for (const [name, path, listName, row, title, detailName] of [
     ['连接', '设置 › AIHub › 连接', 'AIHub 列表', /^qa/, 'AIHub qa', 'AIHub 详情'],
-    ['项目', '设置 › AIHub › 项目', '项目列表', /^workbench/, 'workbench', '项目详情'],
-    ['工作空间', '设置 › 工作空间', '工作空间列表', /^docs/, 'docs', '工作空间详情'],
-    ['能力档', '设置 › 能力档', '能力档列表', /^fast/, 'fast', '能力档详情'],
   ] as const) {
     test(`${name}: a row goes in to its object on the whole screen, and back comes to that row`, async ({ page }) => {
       test.setTimeout(90_000);
@@ -260,8 +257,6 @@ test.describe('opened at an object, the phone app', () => {
   for (const [place, title, path, pageTitle, pagePath, shown] of [
     [{ page: 'models', harness: 'claude', section: 'auth' }, 'Claude Code', '设置 › Harness', 'Harness', '设置', '[data-settings-section="auth"]'],
     [{ page: 'cells', cell: 'qa', focus: 'key' }, 'AIHub qa', '设置 › AIHub › 连接', '连接', '设置 › AIHub', '[data-settings-target="key"]'],
-    // (A workspace's place is walked in the app itself, mobile-settings.spec.ts: the workspace index is App's.)
-    [{ page: 'projects', cell: 'default', project: 'workbench' }, 'workbench', '设置 › AIHub › 项目', '项目', '设置 › AIHub', undefined],
   ] as const) {
     test(`opened at ${title} it shows that object; back goes to ${pageTitle}'s list at its row, then the list of pages, then closes`, async ({ page }) => {
       test.setTimeout(90_000);
@@ -283,10 +278,9 @@ test.describe('opened at an object, the phone app', () => {
     await openAt(page, { page: 'models' });
     await level(page, 'Harness', '设置', '返回设置列表');
     expect(await back(page)).toBe(true);
-    // 使用偏好's 「管理连接」 (as 能力档's link) names Harness's 授权状态 and no Harness: the list (M-DESIGN: only a Harness
-    // named goes a level deeper), then the one picked at that section.
-    await go(page, '使用偏好');
-    await settings(page).getByRole('button', { name: '管理连接', exact: true }).click();
+    // Opened at Harness's 授权状态 and no Harness (a computer's 使用偏好 and 能力档 link there): the list (M-DESIGN: only
+    // a Harness named goes a level deeper), then the one picked at that section.
+    await openAt(page, { page: 'models', section: 'auth' });
     await level(page, 'Harness', '设置', '返回设置列表');
     await settings(page).getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
     await level(page, 'Claude Code', '设置 › Harness', '返回 Harness');

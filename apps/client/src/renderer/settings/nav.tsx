@@ -10,7 +10,6 @@ import { SettingsRemoteAccess } from './SettingsRemote.tsx';
 import { SettingsTiers } from './SettingsTiers.tsx';
 import { adminCells } from './SettingsUsers.tsx';
 import { SettingsWorkstations } from './SettingsWorkstations.tsx';
-import { workspacesSummary } from './SettingsWorkspaces.tsx';
 import { onPhone } from '../mobile-shell.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import type { IconName, PageNotice } from './ui.tsx';
@@ -129,15 +128,14 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', read: cellsRead, notices: cellsNotices, summary: cellsSummary,
       detail: target => Boolean(target.cell),
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="cells" target={target} navigate={navigate} /> },
-    { id: 'projects', label: '项目', icon: 'person', mount: 'aihub', desktopOnly: true, notices: engine, detail: target => Boolean(target.project),
+    { id: 'projects', label: '项目', icon: 'person', mount: 'aihub', desktopOnly: true, notices: engine,
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="projects" target={target} navigate={navigate} /> },
     // An AIHub admin's page only (owner W:859): listed once the host's key reads admin on some AIHub.
     { id: 'users', label: '用户', icon: 'key', mount: 'aihub', desktopOnly: true, notices: engine, shown: props => adminCells(props).length > 0,
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="users" target={target} navigate={navigate} /> },
   ] },
   { id: 'workspaces', pages: [
-    { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', desktopOnly: true, notices: engine, summary: workspacesSummary,
-      detail: target => Boolean(target.workspace),
+    { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', desktopOnly: true, notices: engine,
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="workspaces" target={target} navigate={navigate} /> },
   ] },
 ];

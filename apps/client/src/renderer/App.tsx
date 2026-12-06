@@ -50,7 +50,7 @@ import { ActivityMark, RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
 import type { StartedSession } from './migration/migration-api.ts';
 import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
-import { sessionActivity, sessionsInView, unread } from './session-activity.ts';
+import { activityText, sessionActivity, sessionsInView, unread } from './session-activity.ts';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
 import { WorkspaceShell } from './WorkspaceShell.tsx';
@@ -1517,7 +1517,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onManage={row => openSettings('workstation', { host: row.id })} />}
       {/* A phone has no session tab bar (polyforge#318): the session's name is here, and opens the drawer to switch. */}
       {phone && onConversationPage && session && <button type="button" className="shell-button shell-top-title"
-        aria-label={`切换会话：${sessionName}`} aria-controls="session-navigation" aria-expanded={mobileNav}
+        aria-label={`切换会话：${sessionName}`} aria-description={sessionMark && activityText[sessionMark]}
+        aria-controls="session-navigation" aria-expanded={mobileNav}
         onClick={() => { navFromBack.current = false; setMobileNav(true); }}>
         {sessionMark && <ActivityMark activity={sessionMark} />}<span>{sessionName}</span></button>}
       {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}

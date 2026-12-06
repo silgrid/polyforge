@@ -72,11 +72,10 @@ test.describe('in the page, a phone browser', () => {
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
     await level(page, '设置', undefined, '关闭设置');
-    // 界面, 主机 and AIHub under their titles, the others untitled (Harness, 能力档; 工作空间).
+    // 界面, 主机 and AIHub under their titles, Harness untitled; no desktop page (polyforge#318: 工作空间 is a computer's).
     await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'AIHub']);
     const phoneList = await listed(page);
-    expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接'],
-      ['', '工作空间']]);
+    expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接']]);
     // The desktop's table: wider than a phone the same window shows the desktop's navigation, its first level made of
     // the same groups (dev.31 SETLAYOUT, dev.29's layout): 界面 and 主机 a row each, the pages standing alone, AIHub one row
     // (连接, 项目 and 用户 its tabs); 主机 › 调试 is a phone's entry to the 调试 panel (a desktop's is the top bar's icon).
@@ -175,12 +174,13 @@ test.describe('in the page, a phone browser', () => {
 
   test('every page fits the phone\'s width, and every button, field, drop-down and fold on it is 44px', async ({ page }) => {
     test.setTimeout(120_000);
-    // Pi and Claude Code installed, an AIHub whose admin this host is (用户 listed), the fixture's projects otherwise.
+    // Pi and Claude Code installed, an AIHub whose admin this host is (a computer lists 用户, a phone not), the fixture's
+    // projects otherwise.
     await signIn(page, { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
       projects: { cells: [{ profile: 'team', state: 'serving', server: 'https://hub.example.test', me: 'usr_root', projects: [] }] } });
     await open(page);
     const names = await nav(page).getByRole('button').evaluateAll(rows => rows.map(row => row.ariaLabel ?? row.textContent ?? ''));
-    expect(names).toContain('用户');
+    expect(names).not.toContain('用户');
     const problems: string[] = [];
     for (const name of names) {
       await go(page, name);
@@ -454,16 +454,19 @@ test.describe('opened at a place, the phone app', () => {
     });
   }
 
-  test('opened at no page it shows the list; a page\'s link to another page shows that one, and back returns to the list', async ({ page }) => {
+  test('opened at a desktop page it says where to do that, and back returns to the list; opened at no page it shows the list', async ({ page }) => {
     test.setTimeout(90_000);
-    await openAt(page, {});
-    await level(page, '设置', undefined, '关闭设置');
-    await go(page, '使用偏好');
+    // A page a phone does not list (polyforge#318), opened from elsewhere: its name, one line, ← to the list.
+    await openAt(page, { page: 'preferences' });
     await level(page, '使用偏好', '设置 › 界面', '返回设置列表');
-    // 入门's second step goes to Harness.
-    await settings(page).getByRole('button', { name: '管理连接', exact: true }).click();
-    await level(page, 'Harness', '设置', '返回设置列表');
+    await expect(settings(page).getByText('请在电脑或平板上操作。', { exact: true })).toBeVisible();
+    await expect(settings(page).getByRole('button', { name: '管理连接', exact: true })).toHaveCount(0);
     expect(await back(page)).toBe(true);
+    await level(page, '设置', undefined, '关闭设置');
+    await expect(nav(page).getByRole('button', { name: '使用偏好', exact: true })).toHaveCount(0);
+    expect(await back(page)).toBe(true);
+    await expect(settings(page)).toHaveCount(0);
+    await openAt(page, {});
     await level(page, '设置', undefined, '关闭设置');
     // The phone app is a phone at any width, turned sideways too: still two levels.
     await page.setViewportSize({ width: 820, height: 380 });
@@ -473,53 +476,4 @@ test.describe('opened at a place, the phone app', () => {
     await level(page, '外观', '设置 › 界面', '返回设置列表');
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width: 820, height: 380 });
   });
-});
-
-// A workspace's 「⋯」 in the phone app's drawer (App.tsx, M-NAV batch 3) opens 工作空间 at that workspace, at the field or
-// the section its item names; the workspace list is App's, so this walks the app itself (a fake Android bridge).
-test.describe('a workspace\'s 「⋯」 in the phone app', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-        platform: 'android', version: '0.1.0-test',
-        onBack(listener: () => boolean) {
-          window.__pfBack = listener;
-          return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
-        },
-      }) });
-    });
-  });
-
-  for (const [item, shown] of [['重命名', '[data-settings-target="name"]'], ['重新初始化', '[data-settings-section="maintenance"]'],
-    ['停用', '[data-settings-target="enabled"]']] as const) {
-    test(`「⋯ → ${item}」 opens 工作空间 with its place in view; it fits, and back goes to the list`, async ({ page }) => {
-      test.setTimeout(90_000);
-      expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
-        list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['polyforge'] }] }],
-        cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
-      await page.goto('/');
-      await page.getByRole('button', { name: '设置主机', exact: true }).click();
-      await page.getByLabel('主机密码').fill('fixture-secret');
-      await page.getByRole('button', { name: '连接', exact: true }).click();
-      await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-      await page.getByRole('button', { name: '会话导航', exact: true }).click();
-      await rail(page).locator('summary[aria-label="work 工作空间菜单"]').click();
-      await rail(page).getByRole('menuitem', { name: item, exact: true }).click();
-      // That workspace a level deeper (dev.31 PHONESET): back goes to the workspace list first.
-      await level(page, 'work', '设置 › 工作空间', '返回工作空间');
-      const content = settings(page).locator('.pf-settings-content');
-      await expect(content.locator(shown).first()).toBeInViewport();
-      expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
-      await fitsWidth(page);
-      for (const target of await content.locator('button, select, input:not([type="checkbox"], [type="radio"], [type="range"])').all()) {
-        if (await target.isVisible()) expect((await box(target)).height, String(target)).toBeGreaterThanOrEqual(44);
-      }
-      expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
-      await level(page, '工作空间', '设置', '返回设置列表');
-      expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
-      await level(page, '设置', undefined, '关闭设置');
-      expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
-      await expect(settings(page)).toHaveCount(0);
-    });
-  }
 });

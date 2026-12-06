@@ -87,9 +87,9 @@ async function routeWorkflows(page: Page) {
   });
 }
 
-/** The Android app at the fixture host, signed in, its routes in place; the session list shows. */
-export async function openPhoneApp(page: Page) {
-  expect((await page.request.post('/__fixture/reset', { data: phoneReset })).ok()).toBe(true);
+/** The Android app at the fixture host (reset to `reset`), signed in, its routes in place; the session list shows. */
+export async function openPhoneApp(page: Page, reset: Record<string, unknown> = phoneReset) {
+  expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
   await androidApp(page);
   const history = longThread(12);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {

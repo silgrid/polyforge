@@ -18,6 +18,8 @@
   min-width: 0;
   background: var(--surface);
 }
+/* A phone has no tab bar (polyforge#318): the content is the whole pane. */
+.conversation-pane[data-phone] { grid-template-rows: minmax(0, 1fr); }
 .pane-content { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden; }
 .pane-content .session-view { grid-template-rows: minmax(36px, 1fr) minmax(0, auto); }
 .pane-content .session-dock { min-height: 0; overflow-y: auto; }
@@ -28,7 +30,7 @@
 .pane-workspace[data-split='true'] .conversation-pane[data-selected='true'][data-session=''] .pane-tabbar { border-bottom-color: var(--blue); }
 .pane-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 /* At most 180 px at interface scale 1, growing with the scale as the tab's 12 px type does; a shorter title keeps its
-   own width (owner 2026-12-05: 22vw made a tab up to 374 px in a 1700 px window). A phone's is narrower, below. */
+   own width (owner 2026-12-05: 22vw made a tab up to 374 px in a 1700 px window). */
 .pane-tab {
   display: flex;
   flex: 0 0 auto;

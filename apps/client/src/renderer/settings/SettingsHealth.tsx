@@ -5,6 +5,8 @@ import { copyText } from '../clipboard.ts';
 import { formatDuration } from '../format.ts';
 import { HostError, hostJson } from '../host-login.ts';
 import { usePoll } from '../poll.ts';
+import { usePhone } from '../mobile-shell.ts';
+import { navPage } from './nav.tsx';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { hostAihubOf } from './aihub-client.ts';
 import { healthCall, systemPackagesCall } from './health-client.ts';
@@ -73,14 +75,17 @@ function RowAction({ action, busy, onAct }: { action: HealthAction; busy: boolea
   </span>;
 }
 
+/** A row and its action; a phone offers no way to a page it does not show (polyforge#318, nav.tsx desktopOnly). */
 function HealthItem({ row, busy, onAct }: { row: HealthRow; busy: boolean; onAct: (action: HealthAction) => Promise<boolean | void> }) {
+  const phone = usePhone();
   return <li className="pf-settings-card pf-settings-health-row" role="group" aria-label={row.title} data-status={row.status}>
     <div className="pf-settings-health-head">
       <StatusBadge label={healthStatusText[row.status]} tone={tones[row.status]} />
       <strong>{row.title}</strong>
       {row.connection && <span className="pf-settings-muted">{row.connection}</span>}
       <span className="pf-settings-muted">{healthGroups[row.group]}</span>
-      {row.action && <RowAction action={row.action} busy={busy} onAct={onAct} />}
+      {row.action && !(phone && row.action.kind === 'open' && navPage(row.action.page)?.desktopOnly)
+        && <RowAction action={row.action} busy={busy} onAct={onAct} />}
     </div>
     <p>{row.summary}</p>
     {row.detail && row.detail !== row.summary && <RowDetail text={row.detail} />}

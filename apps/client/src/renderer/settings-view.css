@@ -390,8 +390,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* The page's actions (「刷新」) at the head's right, icons only (polyforge#318 ST-B1); their names stay theirs. */
 .pf-settings[data-phone] .pf-settings-head-actions { display: flex; flex: none; margin-inline-start: auto; }
 .pf-settings[data-phone] .pf-settings-head-actions .pf-settings-actions { gap: 0; }
-.pf-settings[data-phone] .pf-settings-head-actions .desktop-button { gap: 0; padding: 0; font-size: 0; justify-content: center; }
-.pf-settings[data-phone] .pf-settings-head-actions .desktop-button .shell-icon { width: 20px; height: 20px; }
+.pf-settings[data-phone] .pf-settings-head-actions .desktop-button { padding-inline: 10px; white-space: nowrap; }
 .pf-settings[data-phone] .pf-settings-desktop-only { padding-top: 24px; }
 .pf-settings[data-phone] .pf-settings-layout { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .pf-settings[data-phone] .pf-settings-categories:not([hidden]) { display: block; padding: 12px 16px 24px; border: 0; background: var(--sub); }

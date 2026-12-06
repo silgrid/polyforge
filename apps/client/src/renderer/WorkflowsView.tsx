@@ -3,7 +3,7 @@ import { errorText } from '../shared/contract.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
 import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { useClientState } from './client-state.ts';
-import { usePhone } from './mobile-shell.ts';
+import { addWorkspaceElsewhere, usePhone } from './mobile-shell.ts';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { HostError, writeRefused } from './host-login.ts';
 import { createDraft, hubName, listWorkflows, migrateLane, migrationPreviewOf, readMigration, stalePreview } from './workflow-client.ts';
@@ -175,7 +175,8 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
       <span className="shell-visually-hidden" id={label}>工作流</span>
       {blocked ? <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>{blocked}</EmptyState>
         : workspaces && !workspaces.length ? <EmptyState actions={onAddWorkspace && <Button onClick={onAddWorkspace}>添加工作空间</Button>}>
-          尚未添加工作空间：工作流按工作空间查看，它映射的 AIHub 与项目决定可选的公共工作流。</EmptyState>
+          尚未添加工作空间：工作流按工作空间查看，它映射的 AIHub 与项目决定可选的公共工作流。
+          {phone && <><br /><span>{addWorkspaceElsewhere}</span></>}</EmptyState>
           : !workspace ? <p className="wf-muted" role="status">正在读取工作空间…</p>
             : editing ? <WorkflowEditor key={selection.id} draftId={selection.id} readOnly={phone} renderChat={renderChat}
               publishBlocked={list ? publishBlockedBy(list.hubs) : undefined}

@@ -6,6 +6,7 @@ import { cellLabel, projectLabel } from './aihub-label.ts';
 import { useClientState } from './client-state.ts';
 import { ChoiceSelect } from './CheckboxSelect.tsx';
 import type { ChoiceGroup } from './CheckboxSelect.tsx';
+import { addWorkspaceElsewhere, usePhone } from './mobile-shell.ts';
 import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
 import { WorkspaceIcon } from './ui/icons.tsx';
 import { hostJson } from './host-login.ts';
@@ -238,6 +239,7 @@ export type ScopeActions = { configure?: { label: string; run: () => void }; add
  */
 export function ScopeState({ scope, configure, addWorkspace }: { scope: Scope } & ScopeActions) {
   const { status } = scope;
+  const phone = usePhone();
   if (status.kind === 'ready') return null;
   if (status.kind === 'loading') return <EmptyState>正在读取工作空间…</EmptyState>;
   if (status.kind === 'error') {
@@ -249,7 +251,8 @@ export function ScopeState({ scope, configure, addWorkspace }: { scope: Scope } 
   const workspace = status.need === 'workspace';
   const action = workspace ? addWorkspace && <Button kind="primary" onClick={addWorkspace}>添加工作空间</Button>
     : configure && <Button onClick={configure.run}>{configure.label}</Button>;
+  // A phone adds no workspace: it says where to (polyforge#318).
   return <EmptyState icon={workspace ? <WorkspaceIcon /> : undefined} actions={action || undefined}>
-    {status.message}
+    {status.message}{workspace && phone && <><br /><span>{addWorkspaceElsewhere}</span></>}
   </EmptyState>;
 }

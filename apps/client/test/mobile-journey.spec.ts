@@ -3,16 +3,16 @@
 // phone-*): the page's features one after another in one page load, each left through the app's back, where the
 // mobile-*.spec.ts beside this one check a feature each. The bridge is the app's own document-start shim (Android's
 // from ShellPolicy.kt, iPhone's from Bridge.swift) over a fake native side that keeps the app's saved hosts and its
-// clipboard: the host menu → 设置 and its pages → files (tree, file, editor, save) → the terminal's key bar and 粘贴
-// through the app → the composer's 「/」 and 「@」, the tabs' width, a turn marker's jump → 工作流, read-only → the AIHub
-// page's 「去设置 ›」.
+// clipboard: the host menu → 设置 and its pages → files (tree, a file read only) → the terminal's key bar and 粘贴
+// through the app → the composer's 「/」 and 「@」, the session's name in the top bar, a turn marker's jump → 工作流,
+// read-only → the AIHub page's 「⋯ → 管理 AIHub 连接」 (polyforge#318: a phone keeps the main things).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
 import { androidShim } from './android-shim.ts';
-import { editableHost, version } from './file-edit-fixture.ts';
+import { editableHost } from './file-edit-fixture.ts';
 import { iosShim } from './ios-shim.ts';
-import { checkTabs, longTitles, tabSessions } from './session-tabs.ts';
+import { longTitles, tabSessions } from './session-tabs.ts';
 import { longThread, rail as turnRail } from './turn-rail.ts';
 
 type Shell = 'android' | 'ios';
@@ -233,7 +233,7 @@ async function journey(page: Page, shell: Shell) {
   await drawer(page).getByRole('button', { name: '设置', exact: true }).tap();
   await settingsLevel(page, '设置');
   for (const [name, path] of [['外观', '设置 › 界面'], ['终端', '设置 › 界面'], ['此主机', '设置 › 主机'], ['Harness', '设置'],
-    ['连接', '设置 › AIHub'], ['工作空间', '设置']]) {
+    ['连接', '设置 › AIHub']]) {
     await settingsNav(page).getByRole('button', { name, exact: true }).tap();
     await settingsLevel(page, name, path);
     // The app signs in itself: no page offers to sign this phone out.
@@ -249,19 +249,7 @@ async function journey(page: Page, shell: Shell) {
   expect(await back(page)).toBe(true);
   await expect(settings(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  // A workspace's 「⋯ → 重命名」 opens 设置 at that workspace, a level deeper; back goes up to its page's list first.
-  if (!(await drawer(page).isVisible())) await navButton(page).tap();
-  await drawer(page).locator('summary[aria-label="work 工作空间菜单"]').tap();
-  await drawer(page).getByRole('menuitem', { name: '重命名', exact: true }).tap();
-  await settingsLevel(page, 'work', '设置 › 工作空间');
-  expect(await back(page)).toBe(true);
-  await settingsLevel(page, '工作空间', '设置');
-  expect(await back(page)).toBe(true);
-  await settingsLevel(page, '设置');
-  expect(await back(page)).toBe(true);
-  await expect(settings(page)).toHaveCount(0);
-
-  // ── Two sessions open as tabs: a long title is cut at 140 px, the short one keeps its width.
+  // ── Two sessions opened one after the other: no tab bar, the top bar names the one shown.
   if (await drawer(page).isVisible()) expect(await back(page)).toBe(true);
   for (const title of [longTitles[0], 'Pi 历史']) {
     await navButton(page).tap();
@@ -269,30 +257,21 @@ async function journey(page: Page, shell: Shell) {
     await expect(drawer(page)).toBeHidden();
   }
   const pane = page.locator('.conversation-pane');
-  await expect(pane.getByRole('tab')).toHaveCount(2);
-  await checkTabs(pane, [longTitles[0], 'Pi 历史'], 140, `${shell} tabs`);
+  await expect(pane.getByRole('tab')).toHaveCount(0);
+  await expect(page.getByRole('banner').getByRole('button', { name: '切换会话：Pi 历史', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('第 30 答')).toBeVisible();
   await fitsWidth(page, 'the session');
 
-  // ── Files: the tree, a file, its editor, a save, and back one level at a time to the session.
+  // ── Files: the tree, a file read only, and back one level at a time to the session.
   await tool(page, '文件').tap();
   await expect(tree(page)).toBeVisible();
   expect((await explorer(page).boundingBox())!.width).toBe(width);
   await tree(page).getByRole('button', { name: 'plan.md', exact: true }).tap();
   await expect(explorer(page).getByRole('heading', { name: '计划', level: 1 })).toBeVisible();
-  await explorer(page).getByRole('button', { name: '编辑', exact: true }).tap();
-  const editor = explorer(page).getByRole('textbox', { name: '编辑 plan.md', exact: true });
-  await expect(editor).toHaveValue(plan);
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type('- 第二步');
-  await fitsWidth(page, 'the editor');
-  await explorer(page).getByRole('toolbar', { name: '编辑工具' }).getByRole('button', { name: '保存', exact: true }).tap();
-  await expect(explorer(page).getByText('已保存', { exact: true })).toBeVisible();
-  expect(saves).toEqual([{ path: 'plan.md', text: `${plan}- 第二步`, match: `"${version(plan)}"`, status: 200 }]);
-  expect(await back(page)).toBe(true);
-  await expect(explorer(page).getByRole('dialog')).toHaveCount(0);
-  await expect(explorer(page).getByText('第二步')).toBeVisible();
+  await expect(explorer(page).getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
   await expect(explorer(page).getByRole('textbox')).toHaveCount(0);
+  await fitsWidth(page, 'a file');
+  expect(saves).toEqual([]);
   expect(await back(page)).toBe(true);
   await expect(tree(page)).toBeVisible();
   expect(await back(page)).toBe(true);
@@ -373,13 +352,14 @@ async function journey(page: Page, shell: Shell) {
   await expect(lanes).toBeVisible();
   expect(workflowWrites).toEqual([]);
 
-  // ── The AIHub page: 「管理 AIHub 连接 ›」 opens 设置 at that AIHub; back goes up to 连接's list, 设置's list, then out to
-  // the AIHub page.
+  // ── The AIHub page, only mine: 「⋯ → 管理 AIHub 连接」 opens 设置 at that AIHub; back goes up to 连接's list, 设置's
+  // list, then out to the AIHub page.
   await navButton(page).tap();
   await drawer(page).getByRole('button', { name: 'AIHub', exact: true }).tap();
-  await expect(dash(page).getByRole('region', { name: '运行中', exact: true })).toBeVisible();
+  await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
   await fitsWidth(page, 'AIHub');
-  await dash(page).getByRole('button', { name: '管理 AIHub 连接 ›', exact: true }).tap();
+  await dash(page).locator('summary[aria-label="更多"]').tap();
+  await dash(page).getByRole('menuitem', { name: '管理 AIHub 连接', exact: true }).tap();
   await settingsLevel(page, 'AIHub default', '设置 › AIHub › 连接');
   expect(await back(page)).toBe(true);
   await settingsLevel(page, '连接', '设置 › AIHub');
@@ -387,18 +367,13 @@ async function journey(page: Page, shell: Shell) {
   await settingsLevel(page, '设置');
   expect(await back(page)).toBe(true);
   await expect(settings(page)).toHaveCount(0);
-  await expect(dash(page).getByRole('region', { name: '运行中', exact: true })).toBeVisible();
-  await dash(page).getByRole('region', { name: '项目分布' }).getByRole('row', { name: /^项目 web / }).getByRole('button', { name: '去设置 › 工作空间', exact: true }).tap();
-  await settingsLevel(page, '工作空间', '设置');
-  expect(await back(page)).toBe(true);
-  expect(await back(page)).toBe(true);
-  await expect(dash(page)).toBeVisible();
+  await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
 
   // ── And back to the session left open, by the drawer.
   await navButton(page).tap();
   await drawer(page).getByTitle('Pi 历史', { exact: true }).tap();
   await expect(composer(page)).toBeVisible();
-  await expect(pane.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('banner').getByRole('button', { name: '切换会话：Pi 历史', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 }
 

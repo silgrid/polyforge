@@ -1,15 +1,17 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/dashboard/*, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/SettingsGitHub.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/test/phone-fixture.ts
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/dashboard/*, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/SettingsGitHub.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/settings/SettingsHealth.tsx, apps/client/test/phone-fixture.ts
 // The phone keeps the main things (polyforge#318, the UI audit's scope table, owner 12-06): a desktop-only entry is not
 // on a phone at all — the drawer's workspace management, the top bar's theme menu and the session tab bar, 「下次派发设置」,
 // AIHub's ops view and its management, and 设置's desktop pages and rows. The session's name sits in the top bar, and
-// a message's time shows only ten minutes or more after the last time shown.
+// a message's time shows only ten minutes or more after the last time shown (session-time.ts quietTimes).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { drawer, fromDrawer, openPhoneApp, tool } from './phone-fixture.ts';
+import { drawer, fromDrawer, openPhoneApp, phoneReset, tool } from './phone-fixture.ts';
 
 test.describe.configure({ timeout: 90_000 });
 
-test.beforeEach(async ({ page }) => openPhoneApp(page));
+test.beforeEach(async ({ page }, info) => {
+  if (!info.title.startsWith('no workspace')) await openPhoneApp(page);
+});
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const settingsNav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
@@ -21,10 +23,16 @@ test('the top bar: four tools and the session\'s name, no theme menu; no tab bar
 
   await fromDrawer(page, 'Pi 历史', true);
   await expect(page.getByRole('tablist', { name: '会话标签' })).toHaveCount(0);
+  // The pane is the session alone: its message box at the screen's foot.
+  const box = (await page.getByRole('textbox', { name: '消息', exact: true }).first().boundingBox())!;
+  expect(box.y + box.height).toBeGreaterThan(page.viewportSize()!.height * 0.8);
   const title = page.getByRole('banner').getByRole('button', { name: '切换会话：Pi 历史', exact: true });
   await expect(title).toBeVisible();
-  // Of the thread's turns a minute apart, only the first says its time.
-  await expect(page.locator('.conversation-pane[data-selected="true"] .session-message time:visible')).toHaveCount(1);
+  // Of the thread's turns a minute or so apart (minutes 1 to 17), the first says its time, then 第 6 问 ten minutes on.
+  const times = page.locator('.conversation-pane[data-selected="true"] .session-message').filter({ has: page.locator('time:visible') });
+  await expect(times).toHaveCount(2);
+  await expect(times.first()).toContainText('第一问');
+  await expect(times.last()).toContainText('第 6 问');
   // The session's name opens the drawer, where sessions are switched.
   await title.click();
   await expect(page.locator('#session-navigation')).toHaveClass(/is-open/);
@@ -79,4 +87,13 @@ test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no de
   await settingsNav(page).getByRole('button', { name: 'Git 与 GitHub', exact: true }).click();
   await expect(settings(page).getByRole('region', { name: /GitHub 账号|提交身份/ }).first()).toBeVisible();
   await expect(settings(page).getByRole('region', { name: /^gh/ })).toHaveCount(0);
+});
+
+test('no workspace: 记忆 and 工作流 say to add one on a computer or a tablet, with nothing to add it here', async ({ page }) => {
+  await openPhoneApp(page, { ...phoneReset, workspaces: { list: [], cells: phoneReset.workspaces.cells } });
+  for (const name of ['记忆', '工作流']) {
+    await fromDrawer(page, name);
+    await expect(page.getByText('请在电脑或平板上添加工作空间。', { exact: true }), name).toBeVisible();
+    await expect(page.getByRole('button', { name: '添加工作空间', exact: true }), name).toHaveCount(0);
+  }
 });
