@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-view.css, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/index.html, apps/client/src/renderer/main.tsx, apps/client/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/app-hosts.ts, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/session-place.ts
+// carries: apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-view.css, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/index.html, apps/client/src/renderer/main.tsx, apps/client/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/app-hosts.ts, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/session-place.ts, apps/client/src/renderer/ThemeMenu.tsx
 // The host page in the Android app (plan-android §2.4, §8 S3), once per phone width (playwright.config.ts phone-*):
 // a fake window.polyforgeClient stands in for the app's bridge, and `back` presses its back button.
 import { expect, test } from '@playwright/test';
@@ -333,7 +333,7 @@ test('the Android shell\'s top bar holds five finger-wide tools; files and the t
     const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
     await expect(tools).toHaveCount(5);
     expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-      .toEqual(['工单', '团队消息', '文件', '终端', expect.stringMatching(/^切换(深色|浅色)主题$/)]);
+      .toEqual(['工单', '团队消息', '文件', '终端', '主题：跟随系统']);
     const width = page.viewportSize()!.width;
     for (const button of await tools.all()) {
       await expect(button).toBeVisible();
