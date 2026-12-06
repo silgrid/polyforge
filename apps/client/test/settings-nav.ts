@@ -12,7 +12,7 @@ export const settingsNav = (page: Page) => settingsDialog(page).getByRole('navig
 /** The desktop's first-level rows that list pages, and their pages (nav.tsx groups with a `list` category). */
 export const settingsLists: Readonly<Record<'界面' | '主机', readonly string[]>> = {
   界面: ['外观', '使用偏好', '终端'],
-  主机: ['此主机', '健康检查', '这台 Mac 保存的主机', 'Git 与 GitHub', '对外访问', '开发环境'],
+  主机: ['此主机', '健康检查', 'Git 与 GitHub', '对外访问', '开发环境'],
 };
 /** AIHub's pages as the tabs of its page (nav.tsx's `tabs` category): page name → tab name. */
 export const aihubTabNames: Readonly<Record<'连接' | '项目' | '用户', string>> = { 连接: '详情', 项目: '项目', 用户: '用户' };

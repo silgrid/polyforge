@@ -1502,7 +1502,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
       {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
       {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
-        onKeyRejected={row => openSettings('hosts', { host: row.id, focus: 'key' })} />}
+        onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
+        onManage={row => openSettings('workstation', { host: row.id })} />}
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
         <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : aihubOpen ? 'AIHub'

@@ -156,3 +156,9 @@
 .pf-settings-host-image-ask { display: grid; gap: 8px; }
 .pf-settings-host-image-ask p { margin: 0; }
 .pf-settings-host-image-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* A Mac app's row: the host, and 「管理…」 (⋯) at its end (owner 12-06, polyforge#314), as tall as the row. */
+.shell-station-row { display: flex; align-items: stretch; gap: 2px; min-width: 0; }
+.shell-station-popover .shell-station-row > .shell-station-option { flex: 1; width: auto; min-width: 0; }
+.shell-station-popover .shell-station-row > .shell-station-manage { flex: none; width: auto; justify-content: center; padding-inline: 8px;
+  color: var(--muted); }
+.shell-station-manage:hover:not(:disabled) { color: var(--text); }

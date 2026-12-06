@@ -9,9 +9,8 @@ import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './Sett
 import { SettingsRemoteAccess } from './SettingsRemote.tsx';
 import { SettingsTiers } from './SettingsTiers.tsx';
 import { adminCells } from './SettingsUsers.tsx';
-import { SettingsSavedHosts, SettingsWorkstations } from './SettingsWorkstations.tsx';
+import { SettingsWorkstations } from './SettingsWorkstations.tsx';
 import { workspacesSummary } from './SettingsWorkspaces.tsx';
-import { workstationsBridge } from '../client-workstations.ts';
 import { onPhone } from '../mobile-shell.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import type { IconName, PageNotice } from './ui.tsx';
@@ -90,14 +89,13 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     { id: 'terminal', label: '终端', icon: 'terminal', summary: terminalSummary, render: ({ props }) => <TerminalPage props={props} /> },
   ] },
   { id: 'host', title: '主机', category: { id: 'host', label: '主机', icon: 'computer', kind: 'list' }, pages: [
+    // 此主机; `target.host` naming another of the Mac app's hosts shows that host's page here (the host menu's 「管理…」,
+    // owner 12-06, polyforge#314: no page 这台 Mac 保存的主机 any more).
     { id: 'workstation', label: '此主机', icon: 'computer', read: props => props.polyforgeSettingsRead, summary: props => props.workstation?.name,
       render: ({ props, target, navigate }) => <SettingsWorkstations props={props} target={target} navigate={navigate} /> },
     // 健康检查 (dev.31 HEALTH): the shown host's pf doctor and its components in one list, each with its fix.
     { id: 'health', label: '健康检查', icon: 'check',
       render: ({ props, navigate }) => <SettingsHealth connected={connected(props)} cells={props.cells} navigate={navigate} /> },
-    // The Mac app's saved hosts (owner Q3): a list kept on this Mac, so only where its host bridge is.
-    { id: 'hosts', label: '这台 Mac 保存的主机', icon: 'grid', shown: () => Boolean(workstationsBridge()),
-      render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },
     // Git 与 GitHub (owner 12-06, polyforge#314): sections 'identity' 提交身份, 'account' GitHub 账号, 'gh' gh 命令行.
     { id: 'github', label: 'Git 与 GitHub', icon: 'link', render: ({ props }) => <SettingsGitPage connected={connected(props)} /> },
     // 对外访问 (owner 12-06, polyforge#314): sections 'tailscale' and 'devices' (手机; focus 'pair' its 添加手机).

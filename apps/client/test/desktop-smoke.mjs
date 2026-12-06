@@ -972,7 +972,7 @@ try {
     assert.deepEqual((await client(vaultPage, 'list()')).find(row => row.id === joined.id).ca, { fingerprint: otherFingerprint });
     // Its refusal names the way back: the host has a saved SSH target, so 「重新取回证书」 on its card.
     const refused = await vaultTest();
-    assert.deepEqual([refused.code, refused.message], ['tls', '无法验证 保险库 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › 保险库 › 网络，点「重新取回证书」。']);
+    assert.deepEqual([refused.code, refused.message], ['tls', '无法验证 保险库 的 HTTPS 证书：点顶栏主机菜单「保险库」一行的「管理…」，在「网络」点「重新取回证书」。']);
     await delay(500);
     assert.deepEqual(await visible(app), [vaultApp]);
     assert.equal(await pageFetch(vaultPage), 200);

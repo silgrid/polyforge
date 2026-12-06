@@ -66,12 +66,12 @@ const cellProfile = (page: Page) => settings(page).getByRole('region', { name: '
 const blueBg = 'rgb(237, 242, 252)';
 const blue = 'rgb(36, 91, 206)';
 
-/** A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (安装状态, 授权状态), 模型 (模型列表管理), 默认值. */
-const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值') => harnessDetail(page).getByRole('tab', { name, exact: true });
+/** A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (安装状态, 授权状态), 模型 (模型列表管理), 默认值, 子代理 (polyforge#314). */
+const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值' | '子代理') => harnessDetail(page).getByRole('tab', { name, exact: true });
 
 async function expectHarnessSections(page: Page) {
-  await expect(harnessDetail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值']);
-  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值']);
+  await expect(harnessDetail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理']);
+  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '子代理']);
 }
 
 function json(response: ServerResponse, body: unknown, status = 200) {
@@ -947,9 +947,7 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   await expect(row('版本', 'Bundle 版本').locator('code')).toHaveText(currentBundle.version);
   await expect(row('版本', 'Bundle 版本').getByRole('button')).toHaveText('检查 Bundle 更新');
   // Without the Mac app there is no host list, no 「添加远程主机」 and no line about updating the app.
-  // A browser lists no saved hosts in 主机's list (the Mac app's alone).
   await expect(settingsList(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
-  await expect(settingsList(page, '主机').getByRole('button', { name: '这台 Mac 保存的主机', exact: true })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
   await expect(settings(page).getByText(/更新 Polyforge Mac 应用/)).toHaveCount(0);
   // The Harness install states are the Harness page's alone (S4): here one line and the way there.
