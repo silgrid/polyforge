@@ -13,7 +13,10 @@ that stores the work, the memories and the git revision chain, and a
 work machine — a **host** — whose **daemon** executes the work. The
 aihub is a Go program: the team's shared server is its image, and a
 host's built-in AIHub is the same binary inside the host Bundle, which
-`pf aihub …` forwards to. On a host, `pf` is the command line, and the
+`pf aihub …` forwards to. The shared server is upgraded by
+`.polyforge/deploy.sh` — from the command line, or by its administrator
+from the Mac app's Settings › AIHub (「升级…」: a drill first, then the
+upgrade, run on the server from the Bundle channel's signed AIHub image). On a host, `pf` is the command line, and the
 **station** — the host's one resident process, kept alive by the
 launcher — runs the execution engine; that engine is what this manual
 calls the daemon (the frozen names `daemon.sock`, `PF_DAEMON_*`,

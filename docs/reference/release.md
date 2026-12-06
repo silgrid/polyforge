@@ -212,6 +212,26 @@ need the confirmation). (The `pi-web` component left with `pi-web/` in
 polyforge#286 dev.30, and with it the `--component` flag that chose
 between the two: it is an unknown flag now, exit 2.)
 
+The same script has a second mode for the AIHub's own server
+(polyforge#302): `./deploy.sh <version> --on-server --package <dir>`
+(`--dry-run`, or `--confirm <version>` with any `--confirm-prune`), run
+from the deploy package the Bundle channel publishes beside the AIHub's
+image archive. The Mac app's Settings › AIHub 「升级…」 downloads both onto
+the server, checks them against the signed channel envelope and runs it
+there, detached; an operator can run the same command. It needs no deploy
+configuration, ssh or GitHub: the running aihub container states the
+compose file, project, service, `/data` and published port; the archive
+is checked against the package's `imageId` before anything changes, then
+loaded and tagged by that ID; the upgrade SQL is the package's
+`sql/<version>/` tree; the rollback image is the running one, reused when
+it verifies. The backup stays on the server (no off-host copy; the plan
+says so), and the mode only upgrades (`--force`, `--preflight`
+refused). Both modes take one lock, `<compose dir>/.deploy.lock` — a
+deploy configuration whose `DEPLOY_LOCK_FILE` names another file is
+refused — so a command line deploy and the Mac app's upgrade never run at
+once, and both print the plan once more as `@plan<TAB><key><TAB><value>`
+lines (`from`, `to`, `sql`, `backup`, `prune`).
+
 The deploy configuration follows the work item's Cell: the daemon gives
 every step process its Cell's facts — `PF_CELL` (the Cell's name),
 `PF_CELL_SERVER` (that Cell's server) and `PF_DEPLOY_ENV` (the deploy
@@ -397,8 +417,13 @@ how a failed run resumes are in
 one-line installer's local development channel this section used to
 describe is removed together with the host-installed `pf`.
 
-The shared AIHub of a development version does not come from
-`dev-release.sh`: `.polyforge/release.sh --channel dev --version
+The Bundle channel carries the shared AIHub too, from beta.1
+(polyforge#302): the bundle and full runs build its image per
+architecture around the same `aihub` the Bundle's built-in AIHub ships
+(release gate 2 compares them) and publish `aihub/amd64`, `aihub/arm64` —
+the image archive and the deploy package under one signed envelope — for
+the Mac app's 「升级…」 above. The GHCR release of the shared AIHub stays
+the command line's source: `.polyforge/release.sh --channel dev --version
 vX.Y.Z-dev.N --commit <sha>` releases it (a beta, `vX.Y.Z-rc.N`, the same
 way: SemVer ranks rc.N above every dev.N of its X.Y.Z), and `.polyforge/deploy.sh`
 deploys it like any release — still the only two entry points. The dev
