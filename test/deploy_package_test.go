@@ -38,20 +38,33 @@ type pkgWorld struct {
 }
 
 // pkgArchive writes the package's image.tar.zst: a docker-format tar whose
-// index.json names `manifests` manifest digests, whose manifest.json names the
-// config blob configHex and the release run's tag, and whose fake.txt tells the
-// fake docker the image's /aihub version and layout.
+// index.json names `manifests` manifest digests (each with its manifest blob,
+// whose config is configHex), whose manifest.json names the config blob
+// configHex and the release run's tag, and whose fake.txt tells the fake docker
+// the image's /aihub version and layout.
 func pkgArchive(t *testing.T, path, configHex, version string, manifests ...string) {
 	t.Helper()
+	pkgArchiveChained(t, path, configHex, configHex, version, manifests...)
+}
+
+// pkgArchiveChained: pkgArchive whose manifest blobs name blobConfigHex as their
+// config (another image than manifest.json's when it differs).
+func pkgArchiveChained(t *testing.T, path, configHex, blobConfigHex, version string, manifests ...string) {
+	t.Helper()
 	var idx []map[string]string
+	files := []struct{ name, body string }{}
 	for _, m := range manifests {
 		idx = append(idx, map[string]string{"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:" + m})
+		blob, _ := json.Marshal(map[string]any{"schemaVersion": 2, "config": map[string]string{"digest": "sha256:" + blobConfigHex}})
+		files = append(files, struct{ name, body string }{"blobs/sha256/" + m, string(blob)})
 	}
 	index, _ := json.Marshal(map[string]any{"schemaVersion": 2, "manifests": idx})
 	manifest, _ := json.Marshal([]map[string]any{{"Config": "blobs/sha256/" + configHex, "RepoTags": []string{"pf286-rc1-aihub:amd64"}, "Layers": []string{}}})
 	var b bytes.Buffer
 	tw := tar.NewWriter(&b)
-	for _, f := range []struct{ name, body string }{{"index.json", string(index)}, {"manifest.json", string(manifest)}, {"fake.txt", version + "\naihub\n"}} {
+	files = append(files, struct{ name, body string }{"index.json", string(index)}, struct{ name, body string }{"manifest.json", string(manifest)},
+		struct{ name, body string }{"fake.txt", version + "\naihub\n"})
+	for _, f := range files {
 		if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: 0o644, Size: int64(len(f.body))}); err != nil {
 			t.Fatal(err)
 		}
@@ -112,11 +125,44 @@ func newPkgWorld(t *testing.T, oldVer, newVer string, sqls ...sqlVer) *pkgWorld 
 	}
 	pkgArchive(t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, newVer, pkgManifestHex)
 	d.packageJSON(strings.TrimPrefix(newVer, "v"), "amd64", "sha256:"+pkgImageHex)
+	// the versions a server may run (the release kit writes them): the running and the new version among them
+	wf(t, filepath.Join(d.pkg, "released-versions"), oldVer+"\n"+newVer+"\n", 0o644)
+	d.seal()
 	// the server's own environment: no deploy configuration, no ssh target -
 	// only what the Mac app's start script passes (AIHUB_CONTAINER)
 	d.env = append(withoutEnv(d.env, "AIHUB_HOST", "AIHUB_DATA", "COMPOSE_FILE", "COMPOSE_PROJECT", "DEPLOY_LOCK_FILE", "BACKUP_ROOT", "DEPLOY_REMOTE_IS"),
 		"FAKE_SIDE=server", "AIHUB_CONTAINER=aihub")
 	return d
+}
+
+// seal writes sql/SHA256SUMS over the package's sql/ (what the release kit's
+// aihub_kit writes): one "<sha256>  <version>/<file>" line per file, by name.
+func (d *pkgWorld) seal() {
+	d.t.Helper()
+	cmd := exec.Command("sh", "-c", "find . -type f ! -path ./SHA256SUMS | sed 's|^\\./||' | LC_ALL=C sort | xargs -r sha256sum")
+	cmd.Dir = filepath.Join(d.pkg, "sql")
+	out, err := cmd.Output()
+	if err != nil {
+		d.t.Fatalf("seal: %v", err)
+	}
+	wf(d.t, filepath.Join(d.pkg, "sql", "SHA256SUMS"), string(out), 0o644)
+}
+
+// setInspect rewrites the server container's inspect JSON with change applied.
+func (d *pkgWorld) setInspect(change func(c map[string]any)) {
+	d.t.Helper()
+	f := filepath.Join(d.w, "dk-server", "inspect.json")
+	b, err := os.ReadFile(f)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	var cs []map[string]any
+	if err := json.Unmarshal(b, &cs); err != nil {
+		d.t.Fatal(err)
+	}
+	change(cs[0])
+	out, _ := json.Marshal(cs)
+	wf(d.t, f, string(out), 0o644)
 }
 
 func (d *pkgWorld) packageJSON(version, arch, imageID string, manifestDigest ...string) {
@@ -479,4 +525,208 @@ func TestDeployDryRunPrintsPlanLines(t *testing.T) {
 	if p["from"] != "v2.2.1" || p["to"] != "v2.3.0" || p["prune"] != "none" || !strings.Contains(p["backup"], filepath.Join(d.w, "backups")) {
 		t.Errorf("plan lines %v\n%s", p, out)
 	}
+}
+
+// TestDeployPackageRefusesUnsealedSQL (review 1 and 2): the package's sql/ must
+// be there and exactly what its SHA256SUMS (written by the release kit) names -
+// a missing sql/, a missing SHA256SUMS, an edited file or an extra one is
+// refused in step 0 with nothing changed; never read as "no upgrade SQL".
+func TestDeployPackageRefusesUnsealedSQL(t *testing.T) {
+	v030 := sqlVer{"v0.3.0", "ALTER TABLE projects DROP COLUMN col_a;\n", "ALTER TABLE projects ADD COLUMN col_a TEXT;\n", colProbe("col_a")}
+	for _, c := range []struct {
+		name, want string
+		bend       func(d *pkgWorld)
+	}{
+		{"no sql dir", "has no sql/", func(d *pkgWorld) { _ = os.RemoveAll(filepath.Join(d.pkg, "sql")) }},
+		{"no SHA256SUMS", "sql/SHA256SUMS", func(d *pkgWorld) { _ = os.Remove(filepath.Join(d.pkg, "sql", "SHA256SUMS")) }},
+		{"edited file", "does not match its SHA256SUMS", func(d *pkgWorld) {
+			wf(d.t, filepath.Join(d.pkg, "sql", "v0.3.0", "upgrade.sql"), "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", 0o644)
+		}},
+		{"extra file", "not in its SHA256SUMS: v0.3.0/extra.sql", func(d *pkgWorld) {
+			wf(d.t, filepath.Join(d.pkg, "sql", "v0.3.0", "extra.sql"), "SELECT 1;\n", 0o644)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1", v030)
+			c.bend(d)
+			for _, args := range [][]string{{"v0.3.0-rc.1", "--on-server", "--package", d.pkg, "--dry-run"}, d.upgradeArgs("v0.3.0-rc.1")} {
+				out, err := d.runPkg(args...)
+				if exitCode(err) != 1 || !strings.Contains(out, "FAILED at step 0") || !strings.Contains(out, c.want) {
+					t.Fatalf("%v: want exit 1, a step-0 refusal naming %q; got %v\n%s", args, c.want, err, out)
+				}
+			}
+			d.assertNothingMutated("v0.3.0-dev.31")
+			if len(d.backups()) != 0 {
+				t.Errorf("a refused run made a backup: %v", d.backups())
+			}
+		})
+	}
+}
+
+// TestDeployPackageRefusesUnreleasedRunningVersion (review suggestion 4): a
+// running pre-release the release did not tag (another fork's line, a build
+// never released) is refused, as the command line refuses one without its tag.
+func TestDeployPackageRefusesUnreleasedRunningVersion(t *testing.T) {
+	d := newPkgWorld(t, "v0.3.0-dev.32", "v0.3.0-rc.1")
+	wf(t, filepath.Join(d.pkg, "released-versions"), "v0.3.0-dev.31\nv0.3.0-rc.1\n", 0o644)
+	out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
+	if exitCode(err) != 1 || !strings.Contains(out, "runs v0.3.0-dev.32, a pre-release the release never tagged") {
+		t.Fatalf("want exit 1 naming the unreleased running version, got %v\n%s", err, out)
+	}
+	d.assertNothingMutated("v0.3.0-dev.32")
+}
+
+// TestDeployPackageServerBackupMustMatch (review 3): the server backup is the
+// only copy in server mode; when its rows differ from the snapshot's baseline
+// the run stops before any change to the service, and the backup is not marked
+// verified (retention never counts it).
+func TestDeployPackageServerBackupMustMatch(t *testing.T) {
+	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
+	realRsync, err := exec.LookPath("rsync")
+	if err != nil {
+		t.Skip("rsync not available")
+	}
+	// rsync that, on its second pass into a backup (the catch-up after the
+	// snapshot), adds a row to the backup's aihub.db: the backup drifts
+	wf(t, filepath.Join(d.w, "bin", "rsync"), "#!/bin/sh\n"+realRsync+" \"$@\" || exit $?\n"+
+		"for last; do :; done\ncase \"$last\" in */aihub-backup-*/) ;; *) exit 0 ;; esac\n"+
+		"n=$(cat \"$FAKE_W/rsync-passes\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$FAKE_W/rsync-passes\"\n"+
+		"[ $n = 2 ] && python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute(\"insert into projects(id) values (99)\"); c.commit()' \"${last}aihub.db\"\nexit 0\n", 0o755)
+	out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
+	if exitCode(err) != 1 || !strings.Contains(out, "row counts of the server backup differ from the baseline") || !strings.Contains(out, "never interrupted") {
+		t.Fatalf("want exit 1 at step 5, the service untouched; got %v\n%s", err, out)
+	}
+	if !strings.Contains(d.composeText(), "image: polyforge/aihub:v0.3.0-dev.31") {
+		t.Errorf("compose changed:\n%s", d.composeText())
+	}
+	b := d.backups()
+	if len(b) != 1 {
+		t.Fatalf("want the one (unverified) backup, got %v", b)
+	}
+	if _, err := os.Stat(filepath.Join(b[0], ".verified")); err == nil {
+		t.Errorf("a backup that does not match was marked verified")
+	}
+}
+
+// TestDeployPackageOnlyUpgrades (review 3): the running version again, or an
+// older one, is refused in step 0 - server mode has no --force.
+func TestDeployPackageOnlyUpgrades(t *testing.T) {
+	for _, c := range []struct{ name, old, want string }{
+		{"same version", "v0.3.0-rc.1", "v0.3.0-rc.1 is already running (use --force to redeploy it, from the command line: --on-server only upgrades)"},
+		{"downgrade", "v0.3.0-rc.2", "v0.3.0-rc.1 is OLDER than the running v0.3.0-rc.2 - a downgrade needs --force on the command line (--on-server only upgrades)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newPkgWorld(t, c.old, "v0.3.0-rc.1")
+			out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
+			if exitCode(err) != 1 || !strings.Contains(out, "FAILED at step 0") || !strings.Contains(out, c.want) {
+				t.Fatalf("want exit 1: %q; got %v\n%s", c.want, err, out)
+			}
+			d.assertNothingMutated(c.old)
+			if len(d.backups()) != 0 {
+				t.Errorf("a refused run made a backup: %v", d.backups())
+			}
+		})
+	}
+}
+
+// TestDeployPackageSQLRolledBackWhenNewVersionFails: the package's upgrade SQL
+// ran in the window, then the new version never came up - its rollback.sql runs
+// before the old image comes back (exit 10).
+func TestDeployPackageSQLRolledBackWhenNewVersionFails(t *testing.T) {
+	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1", sqlVer{"v0.3.0",
+		"ALTER TABLE projects DROP COLUMN col_a;\n", "ALTER TABLE projects ADD COLUMN col_a TEXT;\n", colProbe("col_a")})
+	py := "import sqlite3, sys\nc = sqlite3.connect(sys.argv[1])\nc.execute('ALTER TABLE projects ADD COLUMN col_a TEXT')\nc.commit()"
+	if o, err := exec.Command("python3", "-I", "-c", py, d.dbPath()).CombinedOutput(); err != nil {
+		t.Fatalf("old-shape fixture: %v\n%s", err, o)
+	}
+	d.env = append(d.env, "FAKE_BAD_IMG=polyforge/aihub:v0.3.0-rc.1")
+	out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
+	if exitCode(err) != 10 || !strings.Contains(out, "upgrade SQL of v0.3.0 applied") || !strings.Contains(out, "schema: rolled back by the rollback.sql of v0.3.0") {
+		t.Fatalf("want the SQL applied, then exit 10 with its rollback.sql run; got %v\n%s", err, out)
+	}
+	if !dbHasCol(t, d.dbPath(), "col_a") {
+		t.Errorf("rollback.sql did not restore col_a")
+	}
+}
+
+// TestDeployPackageRefusesWhatItCannotDeploySafely (review suggestions 3 and
+// 6): /data on a named volume (backups would land in Docker's volume
+// directory, removed with the volume) or compose labels that are not plain
+// paths are refused before any work.
+func TestDeployPackageRefusesWhatItCannotDeploySafely(t *testing.T) {
+	for _, c := range []struct {
+		name, want string
+		bend       func(m map[string]any)
+	}{
+		{"named volume", "mounts /data from a volume, not a bind mount", func(m map[string]any) {
+			m["Mounts"] = []map[string]string{{"Type": "volume", "Source": "/var/lib/docker/volumes/aihub/_data", "Destination": "/data"}}
+		}},
+		{"compose file with a blank", "not a plain path", func(m map[string]any) {
+			m["Config"].(map[string]any)["Labels"].(map[string]any)["com.docker.compose.project.config_files"] = "/srv/aihub app/docker-compose.yml"
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
+			d.setInspect(c.bend)
+			out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
+			if exitCode(err) != 1 || !strings.Contains(out, c.want) {
+				t.Fatalf("want exit 1 naming %q, got %v\n%s", c.want, err, out)
+			}
+			d.assertNothingMutated("v0.3.0-dev.31")
+		})
+	}
+}
+
+// TestDeployPackageBackupKeepFile (review suggestion 5): server mode keeps
+// BACKUP_KEEP in <compose dir>/.deploy.keep (all, or a number); without it the
+// default 3 applies and the drill names what an upgrade would delete.
+func TestDeployPackageBackupKeepFile(t *testing.T) {
+	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
+	for _, stamp := range []string{"20261201T000000Z", "20261202T000000Z", "20261203T000000Z"} {
+		wf(t, filepath.Join(d.w, "srv", "data", "aihub-backup-v0.3.0-dev.30-"+stamp, ".verified"), "", 0o644)
+	}
+	out, err := d.runPkg("v0.3.0-rc.1", "--on-server", "--package", d.pkg, "--dry-run")
+	if err != nil || deployPlan(out)["prune"] != "aihub-backup-v0.3.0-dev.30-20261201T000000Z" {
+		t.Fatalf("default keep 3: want the oldest named for deletion, got %v %q\n%s", err, deployPlan(out)["prune"], out)
+	}
+	wf(t, filepath.Join(d.w, "srv", "compose", ".deploy.keep"), "all\n", 0o644)
+	out, err = d.runPkg("v0.3.0-rc.1", "--on-server", "--package", d.pkg, "--dry-run")
+	if err != nil || deployPlan(out)["prune"] != "none" || !strings.Contains(out, "BACKUP_KEEP=all") {
+		t.Fatalf(".deploy.keep all: want nothing deleted, got %v %q\n%s", err, deployPlan(out)["prune"], out)
+	}
+	wf(t, filepath.Join(d.w, "srv", "compose", ".deploy.keep"), "lots\n", 0o644)
+	out, err = d.runPkg("v0.3.0-rc.1", "--on-server", "--package", d.pkg, "--dry-run")
+	if exitCode(err) != 2 || !strings.Contains(out, ".deploy.keep") {
+		t.Fatalf("a bad .deploy.keep: want exit 2 naming it, got %v\n%s", err, out)
+	}
+}
+
+// TestDeployPackageIdentitiesChained (review suggestion 1): the manifest
+// index.json names must have package.json's imageId as its config, so both
+// identities name the same image.
+func TestDeployPackageIdentitiesChained(t *testing.T) {
+	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
+	pkgArchiveChained(t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, pkgManifestHex, "v0.3.0-rc.1", pkgManifestHex)
+	out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
+	if exitCode(err) != 1 || !strings.Contains(out, "manifest sha256:"+pkgManifestHex+" has config sha256:"+pkgManifestHex+", not sha256:"+pkgImageHex) {
+		t.Fatalf("want exit 1: the manifest's config is not imageId; got %v\n%s", err, out)
+	}
+	d.assertNothingMutated("v0.3.0-dev.31")
+}
+
+// TestDeployLockFileIsTheContainersComposeDir (review suggestion 2): the
+// command line's COMPOSE_FILE must be the compose file the running container
+// was started from (its compose label), so both modes lock the same file.
+func TestDeployLockFileIsTheContainersComposeDir(t *testing.T) {
+	d := newDeployWorld(t, "v2.2.1")
+	d.release("v2.2.1", true, digOld, digOld)
+	d.release("v2.3.0", true, digNew, digNew)
+	other := filepath.Join(d.w, "elsewhere", "docker-compose.yml")
+	wf(t, filepath.Join(d.w, "dk-server", "inspect.json"),
+		`[{"Config":{"Labels":{"com.docker.compose.project.config_files":"`+other+`"}}}]`, 0o644)
+	out, err := d.run("", "v2.3.0", "--dry-run")
+	if exitCode(err) != 1 || !strings.Contains(out, "the container aihub was started from "+other) {
+		t.Fatalf("want exit 1 naming the container's compose file, got %v\n%s", err, out)
+	}
+	d.assertNothingMutated("v2.2.1")
 }

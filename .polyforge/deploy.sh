@@ -211,11 +211,17 @@
 #     config file, service), its /data mount (AIHUB_DATA) and its published
 #     8080 (AIHUB_PORT); the lock file is <compose dir>/.deploy.lock;
 #   * step 0: package.json must name this version and this server's arch, and
-#     the archive's index.json one image whose config is package.json's imageId
-#     (read from the archive, nothing loaded); no GitHub, no GHCR, no git: the
-#     upgrade SQL is the package's sql/ (the target's frozen tree; the
-#     comparison with the running version's tree is not made here), the
+#     the archive's index.json one manifest - package.json's manifestDigest,
+#     whose config is package.json's imageId, as manifest.json's is (read from
+#     the archive, nothing loaded); no GitHub, no GHCR, no git: the upgrade SQL
+#     is the package's sql/, which must match the sql/SHA256SUMS the release
+#     kit sealed it with (a missing sql/ refuses) - the release kit refused to
+#     cut it if a shipped deploy/sql dir had changed (the frozen rule); a
+#     running pre-release must be one of the package's released-versions; the
 #     rollback image is the running container's, reused when it verifies;
+#   * configuration also needs /data to be a bind mount and plain paths;
+#     BACKUP_KEEP comes from <compose dir>/.deploy.keep (all, or a number;
+#     default 3);
 #   * step 5: no off-host copy - the server backup is checked (integrity,
 #     counts == the frozen baseline), marked .verified, and retention runs on
 #     the server only; the plan says the backup stays on this server;
@@ -572,9 +578,12 @@ if len(files) != 1:
 f = files[0]
 if not os.path.isabs(f):
     f = os.path.join(l.get("com.docker.compose.project.working_dir", ""), f)
-data = [m.get("Source", "") for m in c.get("Mounts") or [] if m.get("Destination") == "/data"]
-if len(data) != 1 or not data[0]:
+mounts = [m for m in c.get("Mounts") or [] if m.get("Destination") == "/data"]
+if len(mounts) != 1 or not mounts[0].get("Source"):
     stop("it mounts no /data")
+if mounts[0].get("Type") != "bind":
+    stop("it mounts /data from a %s, not a bind mount: the backups go beside the data directory, and the directory of a volume goes with the volume" % mounts[0].get("Type"))
+data = [mounts[0]["Source"]]
 ports = ((c.get("NetworkSettings") or {}).get("Ports") or {}).get("8080/tcp") or []
 hp = [p.get("HostPort") for p in ports if p.get("HostPort") and p.get("HostIp", "") in ("", "0.0.0.0", "127.0.0.1", "::")]
 if not hp:
@@ -589,8 +598,22 @@ print("\n".join([proj, f, svc, data[0], hp[0]]))'
   AIHUB_SERVICE="$(printf '%s\n' "$_pout" | sed -n 3p)"
   AIHUB_DATA="$(printf '%s\n' "$_pout" | sed -n 4p)"
   AIHUB_PORT="$(printf '%s\n' "$_pout" | sed -n 5p)"
+  _val=""
+  for _v in COMPOSE_FILE COMPOSE_PROJECT AIHUB_SERVICE AIHUB_DATA; do
+    eval "_val=\$$_v"
+    case "$_val" in
+      ''|*[!A-Za-z0-9._/+@:,%=-]*)
+        printf '\ndeploy: FAILED at step 0: container %s on this server: its %s (%s) is not a plain path or name (letters, digits, . _ / + - @ : , %% =) - nothing was touched\n' "$AIHUB_CONTAINER" "$_v" "$_val" >&2
+        exit 1 ;;
+    esac
+  done
   DEPLOY_LOCK_FILE="$(dirname "$COMPOSE_FILE")/.deploy.lock"
   AIHUB_HOST="$(hostname 2>/dev/null || echo localhost)"
+  # BACKUP_KEEP (see "Backup retention"): server mode has no deploy.env -
+  # <compose dir>/.deploy.keep holds it (all, or a number); else the default 3
+  KEEP_FILE="$(dirname "$COMPOSE_FILE")/.deploy.keep"
+  BACKUP_KEEP=""
+  [ ! -f "$KEEP_FILE" ] || BACKUP_KEEP="$(head -n 1 "$KEEP_FILE" | tr -d ' \r')"
 elif [ -n "${PF_DEPLOY_ENV:-}" ]; then
   if [ ! -f "$PF_DEPLOY_ENV" ]; then
     echo "deploy: REFUSED - PF_DEPLOY_ENV names $PF_DEPLOY_ENV, which does not exist - this Cell's deploy configuration is missing; nothing was touched." >&2
@@ -729,7 +752,7 @@ fi
 # BACKUP_KEEP (see "Backup retention"): all, or how many verified backups stay
 case "${BACKUP_KEEP:-3}" in
   all) ;;
-  ''|*[!0-9]*|0*) echo "deploy: BACKUP_KEEP must be all or a whole number of 1 or more (got \"${BACKUP_KEEP:-}\"). Nothing was touched." >&2; exit 2 ;;
+  ''|*[!0-9]*|0*) echo "deploy: BACKUP_KEEP must be all or a whole number of 1 or more (got \"${BACKUP_KEEP:-}\"${KEEP_FILE:+ from $KEEP_FILE, the server mode .deploy.keep}). Nothing was touched." >&2; exit 2 ;;
 esac
 # the Cell's target gate (polyforge#75): after the variables are known,
 # before any network work below (step 0 included) - the same check the
@@ -1069,8 +1092,11 @@ tree_dirs() {
   TREE_DIRS=""
   if [ -n "$PKG" ]; then
     # server mode: the package is the target's tree (its sql/ is the
-    # frozen commit's deploy/sql) - and the only tree there is
-    TREE_DIRS=$(cd "$PKG/sql" 2>/dev/null && for _d in v*; do [ ! -f "$_d/upgrade.sql" ] || printf '%s\n' "$_d"; done \
+    # frozen commit's deploy/sql, sealed by its SHA256SUMS) - the only tree
+    # there is; one that cannot be listed refuses, never reads as "none"
+    [ -d "$PKG/sql" ] || die "the package $PKG has no sql/ - refusing (nothing was changed)"
+    _lst=$(cd "$PKG/sql" && ls) || die "cannot list the package's sql/ - refusing (nothing was changed)"
+    TREE_DIRS=$(for _d in $_lst; do [ ! -f "$PKG/sql/$_d/upgrade.sql" ] || printf '%s\n' "$_d"; done \
       | sed -n '/^v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$/p')
     return 0
   fi
@@ -1621,6 +1647,13 @@ if idx["manifests"][0].get("digest") != digest:
     print("index.json names manifest %s, not %s (package.json manifestDigest)" % (idx["manifests"][0].get("digest"), digest)); sys.exit(1)
 if len(man) != 1 or man[0].get("Config") != "blobs/sha256/" + want.split(":", 1)[1]:
     print("the archive is not image %s (its manifest.json config: %s)" % (want, ",".join(str(m.get("Config")) for m in man))); sys.exit(1)
+try:
+    blob = json.load(open(sys.argv[5]))
+except OSError:
+    print("the archive has no manifest blob %s" % digest); sys.exit(1)
+cfg = (blob.get("config") or {}).get("digest")
+if cfg != want:
+    print("manifest %s has config %s, not %s (package.json imageId): the two identities name different images" % (digest, cfg, want)); sys.exit(1)
 print(" ".join(man[0].get("RepoTags") or []))'
 pkg_check() {
   [ -s "$PKG/package.json" ] || die "the package $PKG has no package.json - refusing (nothing was changed)"
@@ -1639,11 +1672,38 @@ print("\n".join(str(p.get(k, "")) for k in ("version", "arch", "imageId", "archi
   PKG_ARCHIVE="$PKG/$parc"
   [ -s "$PKG_ARCHIVE" ] || die "the package has no image archive $parc - refusing (nothing was changed)"
   mkdir -p "$WORK/pkg"
-  zstd -dc "$PKG_ARCHIVE" 2>"$WORK/pkg-zstd.err" | tar -xf - -C "$WORK/pkg" index.json manifest.json 2>"$WORK/pkg-tar.err" \
+  # tar's status is not the judge (a member the archive lacks is not an
+  # error to stop on here): the files it left are, checked in order below
+  zstd -dc "$PKG_ARCHIVE" 2>"$WORK/pkg-zstd.err" | tar -xf - -C "$WORK/pkg" index.json manifest.json "blobs/sha256/${PKG_DIGEST#sha256:}" 2>"$WORK/pkg-tar.err" || true
+  [ -s "$WORK/pkg/index.json" ] && [ -s "$WORK/pkg/manifest.json" ] \
     || die "cannot read index.json and manifest.json from the archive $parc: $(tail -1 "$WORK/pkg-zstd.err" "$WORK/pkg-tar.err" | tr '\n' ' ') - refusing (nothing was changed)"
-  PKG_TAGS="$(python3 -I -c "$PYPKG" "$WORK/pkg/index.json" "$WORK/pkg/manifest.json" "$PKG_ID" "$PKG_DIGEST" 2>&1)" \
+  PKG_TAGS="$(python3 -I -c "$PYPKG" "$WORK/pkg/index.json" "$WORK/pkg/manifest.json" "$PKG_ID" "$PKG_DIGEST" "$WORK/pkg/blobs/sha256/${PKG_DIGEST#sha256:}" 2>&1)" \
     || die "the archive $parc: $PKG_TAGS - refusing (nothing was changed)"
+  pkg_sql_check
+  [ -s "$PKG/released-versions" ] || die "the package has no released-versions (the versions a server may run, written by the release kit) - refusing (nothing was changed)"
   note "package: $TAG $parch, image $PKG_ID, manifest $PKG_DIGEST (the archive $parc names that one manifest and its config is that ID; it is loaded, and its /aihub -version checked, in step 6)"
+}
+
+# pkg_sql_check (server mode, step 0): the package's sql/ is exactly the tree
+# the release kit sealed - its sql/SHA256SUMS (one "<sha256>  <version>/<file>"
+# line per file) checks, and no file is there that it does not name. The
+# release kit refuses to cut a package whose deploy/sql dirs differ from any
+# tag that shipped them (the frozen rule, its preflight and aihub step), so a
+# package that checks carries the shipped dirs unchanged. A package without
+# sql/ is refused: an empty list would read as "no schema".
+pkg_sql_check() {
+  [ -d "$PKG/sql" ] || die "the package $PKG has no sql/ (the target's deploy/sql) - refusing (nothing was changed)"
+  [ -f "$PKG/sql/SHA256SUMS" ] || die "the package has no sql/SHA256SUMS (the release kit's seal of its SQL files) - refusing (nothing was changed)"
+  if [ -s "$PKG/sql/SHA256SUMS" ]; then
+    (cd "$PKG/sql" && sha256sum -c --strict --quiet SHA256SUMS) >"$WORK/sqlsums.log" 2>&1 \
+      || die "the package's sql/ does not match its SHA256SUMS: $(head -3 "$WORK/sqlsums.log" | tr '\n' ' ')- refusing (nothing was changed)"
+  fi
+  (cd "$PKG/sql" && find . -type f ! -path ./SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort) >"$WORK/sql.files" \
+    || die "cannot list the package's sql/ - refusing (nothing was changed)"
+  awk '{ print $2 }' "$PKG/sql/SHA256SUMS" | LC_ALL=C sort >"$WORK/sql.sealed"
+  extra="$(LC_ALL=C comm -23 "$WORK/sql.files" "$WORK/sql.sealed" | tr '\n' ' ')"
+  [ -z "$extra" ] || die "the package's sql/ has files not in its SHA256SUMS: ${extra}- refusing (nothing was changed)"
+  note "package sql/: $(wc -l <"$WORK/sql.files" | tr -d ' ') files, all as its SHA256SUMS seals them"
 }
 
 # pkg_load <polyforge-image> (server mode, step 6): load the package's archive
@@ -1796,12 +1856,30 @@ probe_ctr
 OLDVER="$GOT"
 [ -n "$OLDVER" ] || die "could not read the running version: docker exec $AIHUB_CONTAINER /aihub -version printed no release tag (a v0.2.x AIHub answers /pf aihub -version: upgrade it with a v0.3.0-dev.31 checkout's deploy.sh first); probe output: $PROBE_RAW"
 note "container: running, version $OLDVER (/aihub -version) -> $TAG"
+if [ -z "$PKG" ]; then
+  # Both modes lock the .deploy.lock beside the compose file the container
+  # was started from (server mode reads it from this label): COMPOSE_FILE
+  # must be that file, or the two would lock different files.
+  cf_label="$(dk inspect "$AIHUB_CONTAINER" 2>/dev/null | python3 -I -c 'import json, sys
+c = json.load(sys.stdin)[0]
+print(((c.get("Config") or {}).get("Labels") or {}).get("com.docker.compose.project.config_files", ""))' 2>/dev/null || true)"
+  [ "$cf_label" = "$COMPOSE_FILE" ] || die "COMPOSE_FILE is $COMPOSE_FILE, but the container $AIHUB_CONTAINER was started from ${cf_label:-<no compose label>} (its com.docker.compose.project.config_files): both deploy modes lock the .deploy.lock beside the container's compose file - point COMPOSE_FILE and DEPLOY_LOCK_FILE there (nothing was changed)"
+fi
 # (polyforge#76, AC4) a running version with a pre-release suffix this
 # repo has no tag for is a foreign version line (another fork's build):
 # its schema and its rollback path are unknown here - never deployed over
 # automatically, single target or one of several. A dev release from
 # release.sh --channel dev carries its tag, so it passes once the tags are
 # fetched.
+if [ -n "$PKG" ]; then
+  # the same rule from the package: the release kit listed the versions a server may run
+  # (released-versions); a running pre-release that is not one is refused
+  case "$OLDVER" in
+    v[0-9]*.[0-9]*.[0-9]*-*)
+      grep -qxF -- "$OLDVER" "$PKG/released-versions" \
+        || die "REFUSED: this server runs $OLDVER, a pre-release the release never tagged (not in the package's released-versions: another fork's line, or a build never released) - its schema and rollback are unknown here; handle it by hand (nothing was changed)" ;;
+  esac
+fi
 [ -n "$PKG" ] || case "$OLDVER" in
   v[0-9]*.[0-9]*.[0-9]*-*)
     if ! git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null; then
@@ -1887,13 +1965,13 @@ done
 # A target tree without deploy/sql has nothing to compare: then (only) a
 # verified running image is enough and the running version's tag may be
 # absent here (TestW13ReuseNeedsNoLocalOldTag).
-# Server mode has no git: the package is the target's tree and nothing
-# else is here to compare it with - the release that cut the package ran
-# this check (the frozen rule holds for the repo, deploy.sh from a
-# checkout refuses an edited dir).
+# Server mode has no git: the release kit made this check when it cut the
+# package - its preflight and aihub step refuse a tree whose deploy/sql dirs
+# differ from any tag that shipped them (common.sh sql_frozen) - and step 0
+# checked the package's sql/ against the seal it wrote (pkg_sql_check).
 if [ -n "$PKG" ]; then
   TREE_DIRS=""
-  note "server mode: the package's sql/ is $TAG's tree; the dirs the running $OLDVER shipped are not compared here (no git on the server)"
+  note "server mode: the package's sql/ is $TAG's tree as the release sealed it (the release refused shipped dirs that changed); no git here to compare it again"
 elif [ -n "$TAG_DIRS" ]; then
   git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null \
     || die "tag $OLDVER (the running version) not in the local repo - git fetch --tags (needed to check that the deploy/sql dirs it shipped are unchanged)"

@@ -5210,10 +5210,18 @@ For the AIHub's operator:
 - Before the first upgrade from Settings, check the deploy configuration
   of the command line deploy: `DEPLOY_LOCK_FILE` must be the
   `.deploy.lock` beside `COMPOSE_FILE` (deploy.sh refuses any other file
-  now, exit 2), so the two ways never run at once.
+  now, exit 2), and `COMPOSE_FILE` must be the compose file the aihub
+  container was started from (refused otherwise), so the two ways lock
+  one file and never run at once.
 - The server needs root SSH, Docker with the compose plugin, python3,
   zstd, rsync, flock and curl; the aihub container must be the compose
-  service with `/data` mounted and port 8080 published on the host.
+  service with `/data` bind-mounted (a named volume is refused) and port
+  8080 published on the host. To keep more (or every) old backup, write
+  `all` or a number into `.deploy.keep` beside the compose file; the drill
+  names any backup the upgrade would delete.
+- A release now refuses to cut the deploy package when a
+  `deploy/sql/<version>` dir some shipped version carried has changed;
+  the package seals its SQL files, and the server checks them.
 - A backup made from Settings stays on the server
   (`aihub-backup-<version>-<time>` beside the data directory); keep an
   off-host copy with the command line deploy, which still makes one.

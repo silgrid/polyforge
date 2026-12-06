@@ -369,6 +369,9 @@ c.commit()`
 	}
 	compose := filepath.Join(w, "srv", "compose", "docker-compose.yml")
 	wf(t, compose, "services:\n  aihub:\n    image: polyforge/aihub:"+oldVer+"\n    ports:\n      - \"8080:8080\"\n  other:\n    image: busybox\n", 0o644)
+	// the running container's own record of its compose file (both deploy
+	// modes lock the .deploy.lock beside it)
+	wf(t, filepath.Join(sdk, "inspect.json"), `[{"Config":{"Labels":{"com.docker.compose.project.config_files":"`+compose+`"}}}]`, 0o644)
 	d.path = bin + ":" + os.Getenv("PATH")
 	// the deployer machine: a throwaway git repo holding the real deploy.sh
 	// and deploy/Dockerfile, so the local-tag lookups are hermetic
