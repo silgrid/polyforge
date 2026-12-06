@@ -90,12 +90,16 @@ case "$1" in
   load) cat > "$S/load.in"
         # an image archive (the --package path: a docker-format tar whose
         # manifest.json names the config blob = the image ID, its tags, and a
-        # fake.txt "version\nlayout"): registered under each tag and its ID
+        # fake.txt "version\nlayout"): registered under each tag and its ID -
+        # the config digest, or with FAKE_CONTAINERD_STORE=1 (Docker's
+        # containerd image store) the manifest digest index.json names
         if tar -tf "$S/load.in" manifest.json >/dev/null 2>&1; then
-          python3 -I -c 'import json, sys, tarfile
+          python3 -I -c 'import json, os, sys, tarfile
 t = tarfile.open(sys.argv[1]); m = json.load(t.extractfile("manifest.json"))[0]
 v, lay = t.extractfile("fake.txt").read().decode().split("\n")[:2]
 cid = "sha256:" + m["Config"].split("/")[-1]
+if os.environ.get("FAKE_CONTAINERD_STORE"):
+    cid = json.load(t.extractfile("index.json"))["manifests"][0]["digest"]
 tags = m.get("RepoTags") or [cid]
 for tag in tags:
     open(sys.argv[2] + "/" + tag.replace("/", "_").replace(":", "_").replace("@", "_"), "w").write("%s\n%s\n\n%s\n" % (cid, v, lay))

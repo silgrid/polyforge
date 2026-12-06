@@ -220,8 +220,10 @@
 #     counts == the frozen baseline), marked .verified, and retention runs on
 #     the server only; the plan says the backup stays on this server;
 #   * step 6: the archive is loaded (zstd -dc | docker load), the image taken
-#     by package.json's imageId (never by the name inside the archive, the
-#     release run's, which is removed) and tagged polyforge/aihub:<version>;
+#     by package.json's imageId, or its manifestDigest on a containerd image
+#     store (step 0 bound both to the archive; never by the name inside the
+#     archive, the release run's, which is removed) and tagged
+#     polyforge/aihub:<version>;
 #     its /aihub -version is checked before the window, as on the GHCR path;
 #   * only upgrades: --force and --preflight are refused.
 # Both modes print the plan once more as `@plan<TAB><key><TAB><value>` lines
@@ -1601,16 +1603,22 @@ ship_image() {
 
 # pkg_check (server mode, step 0, read-only): the package is the image of
 # this version for this server's arch - package.json (written by the Mac app
-# from the signed channel envelope) names version, arch, imageId and the
-# archive; the archive's own index.json must name one image and its
-# manifest.json's config must be that imageId, read from the archive before
-# anything is loaded. Sets PKG_ID, PKG_ARCHIVE and PKG_TAGS (the names the
-# archive carries: the release run's, dropped after the load).
+# from the signed channel envelope) names version, arch, imageId,
+# manifestDigest and the archive; the archive's own index.json must name
+# exactly that one manifest and its manifest.json's config must be that
+# imageId, read from the archive before anything is loaded. Both identities
+# are bound here because Docker names a loaded image by either: the config
+# digest (the classic image store), or the manifest digest (the containerd
+# image store, Docker 29's default for a new install). Sets PKG_ID,
+# PKG_DIGEST, PKG_ARCHIVE and PKG_TAGS (the names the archive carries: the
+# release run's, dropped after the load).
 # shellcheck disable=SC2016
 PYPKG='import json, sys
-idx = json.load(open(sys.argv[1])); man = json.load(open(sys.argv[2])); want = sys.argv[3]
+idx = json.load(open(sys.argv[1])); man = json.load(open(sys.argv[2])); want = sys.argv[3]; digest = sys.argv[4]
 if len(idx.get("manifests") or []) != 1:
     print("index.json does not name one image"); sys.exit(1)
+if idx["manifests"][0].get("digest") != digest:
+    print("index.json names manifest %s, not %s (package.json manifestDigest)" % (idx["manifests"][0].get("digest"), digest)); sys.exit(1)
 if len(man) != 1 or man[0].get("Config") != "blobs/sha256/" + want.split(":", 1)[1]:
     print("the archive is not image %s (its manifest.json config: %s)" % (want, ",".join(str(m.get("Config")) for m in man))); sys.exit(1)
 print(" ".join(man[0].get("RepoTags") or []))'
@@ -1618,40 +1626,46 @@ pkg_check() {
   [ -s "$PKG/package.json" ] || die "the package $PKG has no package.json - refusing (nothing was changed)"
   pj="$(python3 -I -c 'import json, sys
 p = json.load(open(sys.argv[1]))
-print("\n".join(str(p.get(k, "")) for k in ("version", "arch", "imageId", "archive")))' "$PKG/package.json" 2>&1)" \
+print("\n".join(str(p.get(k, "")) for k in ("version", "arch", "imageId", "archive", "manifestDigest")))' "$PKG/package.json" 2>&1)" \
     || die "package.json of $PKG is not JSON: $pj"
   pver="$(printf '%s\n' "$pj" | sed -n 1p)"; parch="$(printf '%s\n' "$pj" | sed -n 2p)"
-  PKG_ID="$(printf '%s\n' "$pj" | sed -n 3p)"; parc="$(printf '%s\n' "$pj" | sed -n 4p)"
+  PKG_ID="$(printf '%s\n' "$pj" | sed -n 3p)"; parc="$(printf '%s\n' "$pj" | sed -n 4p)"; PKG_DIGEST="$(printf '%s\n' "$pj" | sed -n 5p)"
   [ "v$pver" = "$TAG" ] || die "package.json says version $pver, but this deploy is of $TAG - refusing (nothing was changed)"
   case "$(uname -m)" in x86_64|amd64) sarch=amd64 ;; aarch64|arm64) sarch=arm64 ;; *) sarch="$(uname -m)" ;; esac
   [ "$parch" = "$sarch" ] || die "package.json says arch $parch, this server is $sarch - refusing (nothing was changed)"
   printf '%s\n' "$PKG_ID" | grep -Eq '^sha256:[0-9a-f]{64}$' || die "package.json's imageId \"$PKG_ID\" is not sha256:<64 hex> - refusing (nothing was changed)"
+  printf '%s\n' "$PKG_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$' || die "package.json's manifestDigest \"$PKG_DIGEST\" is not sha256:<64 hex> - refusing (nothing was changed)"
   case "$parc" in ''|*/*|.*) die "package.json's archive \"$parc\" is not a file name in the package - refusing (nothing was changed)" ;; esac
   PKG_ARCHIVE="$PKG/$parc"
   [ -s "$PKG_ARCHIVE" ] || die "the package has no image archive $parc - refusing (nothing was changed)"
   mkdir -p "$WORK/pkg"
   zstd -dc "$PKG_ARCHIVE" 2>"$WORK/pkg-zstd.err" | tar -xf - -C "$WORK/pkg" index.json manifest.json 2>"$WORK/pkg-tar.err" \
     || die "cannot read index.json and manifest.json from the archive $parc: $(tail -1 "$WORK/pkg-zstd.err" "$WORK/pkg-tar.err" | tr '\n' ' ') - refusing (nothing was changed)"
-  PKG_TAGS="$(python3 -I -c "$PYPKG" "$WORK/pkg/index.json" "$WORK/pkg/manifest.json" "$PKG_ID" 2>&1)" \
+  PKG_TAGS="$(python3 -I -c "$PYPKG" "$WORK/pkg/index.json" "$WORK/pkg/manifest.json" "$PKG_ID" "$PKG_DIGEST" 2>&1)" \
     || die "the archive $parc: $PKG_TAGS - refusing (nothing was changed)"
-  note "package: $TAG $parch, image $PKG_ID (the archive $parc names one image, its config is that ID; it is loaded, and its /aihub -version checked, in step 6)"
+  note "package: $TAG $parch, image $PKG_ID, manifest $PKG_DIGEST (the archive $parc names that one manifest and its config is that ID; it is loaded, and its /aihub -version checked, in step 6)"
 }
 
 # pkg_load <polyforge-image> (server mode, step 6): load the package's archive
-# (the service keeps running), take the image by package.json's imageId -
-# never by a name the archive carries (the release run's) - tag it, drop the
-# archive's own names, verify git and curl in it.
+# (the service keeps running), take the image by package.json's imageId, or -
+# a containerd image store - its manifestDigest (pkg_check bound both to the
+# archive); never by a name the archive carries (the release run's). Tag it,
+# drop the archive's own names, verify git and curl in it.
 pkg_load() {
   zstd -dc "$PKG_ARCHIVE" | docker load >"$WORK/load.log" 2>&1 || die "docker load of the package's archive failed: $(tail -3 "$WORK/load.log")"
-  dk image inspect "$PKG_ID" >/dev/null 2>&1 || die "after the load, image $PKG_ID (package.json) is not on this server - the archive held another image (service untouched)"
-  dk tag "$PKG_ID" "$1" || die "docker tag $PKG_ID $1 failed"
+  pref=""
+  for r in "$PKG_ID" "$PKG_DIGEST"; do
+    if [ "$(dk image inspect -f '{{.Id}}' "$r" 2>/dev/null || true)" = "$r" ]; then pref="$r"; break; fi
+  done
+  [ -n "$pref" ] || die "after the load, neither image $PKG_ID nor manifest $PKG_DIGEST (package.json) is on this server - the archive held another image (service untouched)"
+  dk tag "$pref" "$1" || die "docker tag $pref $1 failed"
   for n in $PKG_TAGS; do
     [ "$n" != "$1" ] || continue
-    if [ "$(dk image inspect -f '{{.Id}}' "$n" 2>/dev/null || true)" = "$PKG_ID" ]; then dk rmi "$n" >/dev/null 2>&1 || true; fi
+    if [ "$(dk image inspect -f '{{.Id}}' "$n" 2>/dev/null || true)" = "$pref" ]; then dk rmi "$n" >/dev/null 2>&1 || true; fi
   done
   dk run --rm --entrypoint git "$1" --version >/dev/null 2>&1 || die "image $1: git --version does not work"
   dk run --rm --entrypoint curl "$1" --version >/dev/null 2>&1 || die "image $1: curl --version does not work"
-  note "image $1 loaded from the package; its image ID == $PKG_ID (package.json); git and curl work"
+  note "image $1 loaded from the package as $pref (package.json's $( [ "$pref" = "$PKG_ID" ] && echo imageId || echo manifestDigest)); git and curl work"
 }
 
 # The compose edit (python3 stdlib, line-based, scoped to the aihub service block):
@@ -2104,8 +2118,8 @@ cat <<EOF
    retention         then mark this backup .verified and $RETAIN_TEXT on this server; would prune: $(words "$PLAN_SRV_PRUNE")
                      unverified, kept (remove by hand): $(words "$PLAN_SRV_UNVER")
 6. load + swap       (already checked in step 0: the archive names one image, its config is $PKG_ID)
-                     zstd -dc $PKG_ARCHIVE | docker load  (service keeps running); image $PKG_ID present
-                     docker tag $PKG_ID -> $NEWIMG (the archive's own names are dropped) ; verify /aihub -version == $TAG, git, curl in it
+                     zstd -dc $PKG_ARCHIVE | docker load  (service keeps running); image $PKG_ID (or manifest $PKG_DIGEST: a containerd image store) present
+                     docker tag it -> $NEWIMG (the archive's own names are dropped) ; verify /aihub -version == $TAG, git, curl in it
 EOF
 else
 cat <<EOF

@@ -119,9 +119,13 @@ func newPkgWorld(t *testing.T, oldVer, newVer string, sqls ...sqlVer) *pkgWorld 
 	return d
 }
 
-func (d *pkgWorld) packageJSON(version, arch, imageID string) {
+func (d *pkgWorld) packageJSON(version, arch, imageID string, manifestDigest ...string) {
+	md := "sha256:" + pkgManifestHex
+	if len(manifestDigest) > 0 {
+		md = manifestDigest[0]
+	}
 	b, _ := json.Marshal(map[string]string{"version": version, "arch": arch, "imageId": imageID,
-		"manifestDigest": "sha256:" + pkgManifestHex, "archive": "image.tar.zst"})
+		"manifestDigest": md, "archive": "image.tar.zst"})
 	wf(d.t, filepath.Join(d.pkg, "package.json"), string(b)+"\n", 0o644)
 }
 
@@ -213,6 +217,22 @@ func TestDeployPackageUpgrade(t *testing.T) {
 	d.assertNoSSH()
 }
 
+// TestDeployPackageContainerdImageStore: a server whose Docker uses the
+// containerd image store (Docker 29's default for a new install) names a loaded
+// image by its manifest digest, not its config digest: the image is found by
+// package.json's manifestDigest (step 0 bound it to the archive) and tagged.
+func TestDeployPackageContainerdImageStore(t *testing.T) {
+	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
+	d.env = append(d.env, "FAKE_CONTAINERD_STORE=1")
+	out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
+	if err != nil || !strings.Contains(out, "deployed=v0.3.0-rc.1 previous=v0.3.0-dev.31") {
+		t.Fatalf("upgrade on a containerd image store failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(d.logOf("log-docker"), "server docker tag sha256:"+pkgManifestHex+" polyforge/aihub:v0.3.0-rc.1") {
+		t.Errorf("want the image tagged by its manifest digest:\n%s", d.logOf("log-docker"))
+	}
+}
+
 // TestDeployPackageDryRunIsReadOnly: the drill changes nothing on the server
 // and prints the plan the page shows (@plan from, to, sql, backup, prune).
 func TestDeployPackageDryRunIsReadOnly(t *testing.T) {
@@ -258,6 +278,9 @@ func TestDeployPackageRefusesBadPackage(t *testing.T) {
 		}},
 		{"other arch", "package.json says arch arm64", func(d *pkgWorld) {
 			d.packageJSON("0.3.0-rc.1", "arm64", "sha256:"+pkgImageHex)
+		}},
+		{"other manifest digest", "names manifest sha256:" + pkgManifestHex + ", not sha256:" + pkgImageHex, func(d *pkgWorld) {
+			d.packageJSON("0.3.0-rc.1", "amd64", "sha256:"+pkgImageHex, "sha256:"+pkgImageHex)
 		}},
 		{"two images", "index.json does not name one image", func(d *pkgWorld) {
 			pkgArchive(d.t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, "v0.3.0-rc.1", pkgManifestHex, pkgImageHex)
