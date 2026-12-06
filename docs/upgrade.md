@@ -4536,3 +4536,42 @@ as before. Nothing to do on a host or an AIHub. A script that matched the
 old English sentence should match `extra.reason` instead. Rolling back to
 dev.31 brings the single "too old" sentence back; nothing on disk or on the
 wire changed.
+
+## v0.3.0, 端口 opens a dev server's page in a 网页 tab and names who started each port (polyforge#308, beta.1)
+
+The rail's 「端口」 (beside 「设置」 since polyforge#313) is no longer only a
+list of links. On a desktop it reads 「端口 N」 and opens a small popover
+above the button: each listening port with its command, its folder and who
+started it — the session's title, 「终端」, or 「工单 <id>」 for a step.
+Clicking a row opens the port in a 网页 tab of the selected pane: a toolbar
+(back, forward, reload, address, open in a new window) over the dev
+server's page in an iframe of the host page. A reply's `/preview/<port>/`
+link does the same on a desktop; Cmd, Ctrl or Shift keeps the new tab. The
+tab stays loaded behind other tabs and comes back after a reload. A phone
+keeps the dialog and a new page per port.
+
+- A port nobody listens on, or a server the host cannot reach, shows the
+  tab's own state in the chosen theme, with the usual causes and 「重试」;
+  it checks again every 5 s and loads once the server is up. The host's
+  own preview pages (seen in a plain new tab) now follow light or dark,
+  list the same causes, offer 「重试」 and 「返回主机」, and a 502 reloads
+  itself every 5 s.
+- Only for that iframe (a same-origin request whose Fetch Metadata says
+  `iframe`) the host drops the dev server's `X-Frame-Options` and the
+  `frame-ancestors` part of its `Content-Security-Policy`. A dev server's
+  clickjacking protection therefore does not hold inside the host's own
+  logged-in origin; a new tab, a typed address and every other site keep
+  it.
+- Sessions and the terminal now start their processes with
+  `PF_STATION_SESSION` (the session id, or `terminal`); the port list reads
+  it, or a step's `PF_WI_ID`, from the listener's environment and nothing
+  else. A script that relied on that name being unset should not.
+- The Mac app: links out of a preview window or a 网页 tab to another site
+  open in the system browser; the 401 page's 「打开主机页面」 brings that
+  host's window to the front. Third-party frames inside a dev page do not
+  load in the Mac app's 网页 tab; use 「在新窗口打开」 for those.
+
+Nothing to do on a host or an AIHub. Rolling back to dev.31: the saved pane
+layout's 网页 tabs (`web:<port><path>`) are skipped as sessions that no
+longer exist, and the next save drops them; the port list's new `owner`
+field is ignored; nothing else on disk or on the wire changed.
