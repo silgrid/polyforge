@@ -1,6 +1,6 @@
 // The container engine end to end in a privileged host container (not part of `npm test`: it downloads Kiri's package
-// from GitHub and images from Docker Hub). Run by test/containers-image.sh, bundled into one file, as the station
-// user, in a container started as root with PF_STATION_USER so enter-station.sh started the real engine gate: the real
+// from GitHub and images from Docker Hub). Run by test/containers-image.sh, bundled into one file, as the host user
+// root, in a container started with PF_STATION_USER=0:0 so enter-station.sh started the real engine gate: the real
 // route (host-containers.ts) asks over a control socket the real launcher component (launcher/container-engine.mjs,
 // dispatched as supervise.mjs does), which has the gate run the real Kiri. Prints one JSON report on stdout and a
 // progress line per step on stderr.

@@ -4,7 +4,7 @@
 # the containers.
 #   workstation/kiri/base/test-in-image.sh IMAGE [--base] [--host [--key-id ID]] [--full]
 # --base: the image is B; run selfcheck.sh in it (as node and as root) with the versions from its labels, then the
-#   enter-station.sh identity switch and mise's directories.
+#   enter-station.sh as root (HOME /root or the image's; another PF_STATION_USER refused) and mise's directories.
 # --host: the image is a seedless host image (stage 0 version 2, boot/CONTRACT.md §I1.1 and 附录 B):
 #   - labels: B's ai.silgrid.polyforge.base=1, …base.level/node/mise and the upper image's ai.silgrid.polyforge.stage0=2
 #     (kiri/export-base.mjs, kiri/start.mjs's image collection and the Linux installer read them);
@@ -14,8 +14,7 @@
 #   - no seed: no regular file named pf anywhere, no bootstrap/seed; the image's `pf` is the link to boot-station.sh;
 #   - `bundle.mjs self-check` as node: exit 0, status ok, abi 1, stage0 2, seed null, image version = base.json's;
 #   - `bundle.mjs status` offline (`docker run --rm --network none --init`, a fresh state volume), as the image's own
-#     user (node), as the Mac starts it (root + PF_STATION_USER=0:0, kiri/start.mjs offlineArgs) and as the Linux
-#     installer does for another host user (root + PF_STATION_USER=1000:1000): exit 0,
+#     user (node) and as both hosts start it (root + PF_STATION_USER=0:0, kiri/start.mjs offlineArgs): exit 0,
 #     live false, state stopped, no selection, stage0 2, image.seed null;
 #   - offline first boot (no network, no channel): stage 0 stays in backoff with install.reason download-network and
 #     selects nothing (the first start needs the network, owner D2);
@@ -75,17 +74,22 @@ if ((base)); then
     run --user "$user" -v "$here/selfcheck.sh:/run/selfcheck.sh:ro" --entrypoint bash "$image" \
       /run/selfcheck.sh "$node_version" "$mise_version" "$govulncheck_version" "${platform#linux/}"
   done
-  # The Linux installer starts the image as root with PF_STATION_USER (kiri/enter-station.sh): B's passwd/group
-  # layout must let it hand node's UID/GID over and drop to that user, as on node:24-bookworm-slim.
-  step 'enter-station.sh as root with PF_STATION_USER=1001:1001, and =0:0'
+  # Both hosts start the image as root with PF_STATION_USER=0:0 (kiri/enter-station.sh), the long-running starts with
+  # HOME=/root (station/home bound there): root's passwd home stays /root. A start that keeps the image's HOME (a
+  # one-shot stage 0 run) moves root's passwd home there. Any other PF_STATION_USER is refused.
+  step 'enter-station.sh as root with PF_STATION_USER=0:0 (HOME /root, the image'"'"'s HOME), and =1001:1001 refused'
   entry=(-v "$v/workstation/kiri/enter-station.sh:/opt/polyforge/bootstrap/enter-station.sh:ro"
     --entrypoint /opt/polyforge/bootstrap/enter-station.sh --user 0)
-  got=$(run "${entry[@]}" -e PF_STATION_USER=1001:1001 "$image" sh -c 'id; getent passwd node')
-  printf '%s\n' "$got"
-  [[ $got == $'uid=1001(node) gid=1001(node) groups=1001(node)\nnode:x:1001:1001::/var/lib/polyforge/station/home:/bin/bash' ]] ||
-    { echo 'enter-station: unexpected identity' >&2; exit 1; }
+  # shellcheck disable=SC2016 # $HOME expands in the container.
+  got=$(run "${entry[@]}" -e PF_STATION_USER=0:0 -e HOME=/root "$image" sh -c 'id -u; getent passwd root | cut -d: -f6; echo "$HOME"')
+  [[ $got == $'0\n/root\n/root' ]] || { echo "enter-station root, HOME /root: $got" >&2; exit 1; }
   got=$(run "${entry[@]}" -e PF_STATION_USER=0:0 "$image" sh -c 'id -u; getent passwd root | cut -d: -f6')
   [[ $got == $'0\n/var/lib/polyforge/station/home' ]] || { echo "enter-station root: $got" >&2; exit 1; }
+  if got=$(run "${entry[@]}" -e PF_STATION_USER=1001:1001 "$image" sh -c 'echo ran' 2>&1); then
+    echo "enter-station ran for 1001:1001: $got" >&2; exit 1
+  fi
+  [[ $got == "enter-station: the host runs as root only: PF_STATION_USER must be 0:0, not '1001:1001'" ]] ||
+    { echo "enter-station 1001:1001: $got" >&2; exit 1; }
   # mise keeps everything under HOME even with the upper layers' XDG_CONFIG_HOME (pf's directory).
   step 'mise directories with XDG_CONFIG_HOME set'
   got=$(run -e XDG_CONFIG_HOME=/var/lib/polyforge/station/polyforge-config -e MISE_OFFLINE=1 "$image" \
@@ -169,11 +173,10 @@ if ((host)); then
   g_status_offline() {
     local got version
     version=$(cat_file "$b/base.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0)).version')
-    for who in node mac linux; do
+    for who in node root; do
       case $who in
         node) got=$(offline_status "$tag-v1") || return 1 ;;
-        mac) got=$(offline_status "$tag-v5" --user 0 -e PF_STATION_USER=0:0) || return 1 ;;
-        *) got=$(offline_status "$tag-v2" --user 0 -e PF_STATION_USER=1000:1000) || return 1 ;;
+        *) got=$(offline_status "$tag-v5" --user 0 -e PF_STATION_USER=0:0) || return 1 ;;
       esac
       printf '%s: %s\n' "$who" "$got"
       json 'j.abi === 1 && j.stage0 === 2 && j.live === false && j.state === "stopped" && j.running === null && j.selection === null
@@ -233,7 +236,7 @@ if ((host)); then
   gate "channel.json keyId=$key_id, no PF_BOOT_*" g_channel
   gate 'no seed (no pf file, no bootstrap/seed)' g_no_seed
   gate 'bundle.mjs self-check' g_self_check
-  gate 'status offline (node; Mac root 0:0; root + PF_STATION_USER)' g_status_offline
+  gate 'status offline (node; root + PF_STATION_USER=0:0)' g_status_offline
   gate 'offline first boot: backoff download-network, nothing selected' g_offline_first_boot
   gate 'first boot from a local test channel: downloaded, READY, stop exits 0' g_first_boot
 fi

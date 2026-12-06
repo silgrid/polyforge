@@ -446,7 +446,7 @@ ok 'smoke-local（dry-run）：对外访问 e2e 用测试频道与测试镜像�
      $1 == *"--work /w/tse2e --prefix pf286-dev26-tse2e"* && $1 == *"> /l/smoke-local-tailscale.log"* ]]' _ "$SL"
 ok 'smoke-local（dry-run）：e2e 的 Tailscale 镜像与 Headscale 取自 deps/tailscale-e2e' bash -c '
   [[ $1 == *"--mirror $2 --headscale $3"* ]]' _ "$SL" "$TS_E2E_MIRROR" "$TS_E2E_HEADSCALE"
-ok 'smoke-local（dry-run）：http-remote 像经 sudo 那样以 1001:1001 安装，覆盖非 root 主机用户' bash -c '
+ok 'smoke-local（dry-run）：http-remote 像经 sudo 那样从 1001:1001 安装，主机照样是 root' bash -c '
   [[ $1 == *"env TMPDIR=/w/tmp SMOKE_SUDO_USER=1001:1001 bash ./smoke-local.sh --http-remote "* ]]' _ "$SL"
 # INTEG2 (dev.27, SEEDLESS risk 1): a seedless image's first boot downloads the Bundle from its channel.json; the installer
 # modes and ssh-e2e must test THIS release's Bundle from a local test channel, never the live channel's.
@@ -1072,8 +1072,8 @@ ok 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名�
   _ "$VM_KIT/files/pf-channel" "$VM_KIT/files/pf-channel-ssh"
 
 # ---------------------------------------------------------------- KIRI (dev.31): the host container starts privileged
-# A host as dev.31's Mac app (kiri/start.mjs: --privileged --user 0:0, PF_STATION_USER=0:0, IS_SANDBOX=1) and Linux installer
-# (compose privileged, user 0:0, PF_STATION_USER=<uid:gid>) start one; an older image the smoke keeps on the way its own
+# A host as the Mac app (kiri/start.mjs: --privileged --user 0:0, PF_STATION_USER=0:0, IS_SANDBOX=1) and the Linux installer
+# (compose privileged, user 0:0, PF_STATION_USER=0:0: root only, polyforge#321) start one; an older image the smoke keeps on the way its own
 # app started it (its image user, unprivileged). smokelib.Station's docker run, with docker replaced by a recorder.
 st_args() {   # st_args LEGACY(0|1): the docker run arguments smokelib.Station.start uses
   python3 -I - "$LIB/smoke" "$1" <<'PY'
@@ -1097,10 +1097,10 @@ ok 'msmoke：dev.25 的卷与回退后的老镜像、M（有种子）镜像按�
   grep -q "self.station(f.{label}-old., self.a.old_image, state, ws, legacy=True)" "$1" && grep -q "self.station(.ro-back., self.a.old_image, state, ws, legacy=True)" "$1" &&
   grep -q "self.station(.cu., a.image, state, ws, cj, legacy=bool(a.seed_version))" "$1" && grep -q "Station(name, image, state, workspace, self.net, channel_json=channel, platform=self.a.platform," "$1" &&
   grep -q "legacy=legacy" "$1"' _ "$LIB/smoke/msmoke.py"
-ok 'tailscale-e2e：主机与 root 主机都按 Linux 安装器的方式起（--privileged --user 0:0，PF_STATION_USER 1000:1000 / 0:0）' bash -c '
+ok 'tailscale-e2e：主机按 Linux 安装器的方式起（--privileged --user 0:0，PF_STATION_USER=0:0，只用 root）' bash -c '
   grep -q "def run_host(self, name, volumes, user=PF_LINUX_HOST, origin=PRIMARY):" "$1" &&
-  grep -q "^PF_LINUX_HOST = (.--privileged., .--user., .0:0., .-e., .PF_STATION_USER=1000:1000.)" "$1" &&
-  grep -q "user=(.--privileged., .--user., .0:0., .-e., .PF_STATION_USER=0:0.)" "$1"' _ "$LIB/smoke/tailscale-e2e.py"
+  grep -q "^PF_LINUX_HOST = (.--privileged., .--user., .0:0., .-e., .PF_STATION_USER=0:0.)" "$1" &&
+  ! grep -q "PF_STATION_USER=1000" "$1"' _ "$LIB/smoke/tailscale-e2e.py"
 ok 'ssh-e2e real.ts：装好的主机容器是特权的（安装器的 compose）' grep -q "HostConfig.Privileged" "$LIB/smoke/ssh/real.ts"
 
 # ---------------------------------------------------------------- B7: the VM's daily self-check (dev.31)

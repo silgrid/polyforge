@@ -9,12 +9,11 @@ import { needRoot } from '../test-host.mjs';
 const script = fileURLToPath(new URL('./enter-station.sh', import.meta.url));
 const read = name => readFile(new URL(name, import.meta.url), 'utf8');
 
-// The image's own user is node. Its two long-running starts enter it as root with PF_STATION_USER (dev.31: the
-// engine gate needs that root moment): the Linux installer's override (`user: "0:0"`) and the Mac's start.mjs
-// (`--user 0:0`, PF_STATION_USER=0:0: the Mac's host user is root, dev.31). A `docker exec` into either is root's
-// unless it says --user: the Mac app's `docker exec ID node bundle.mjs check|upgrade` (client/src/main/local-workstation.ts)
-// becomes PF_STATION_USER first (boot/bootloader.mjs; 0:0 stays root), its migration pump passes --user 0:0.
-// start.mjs's one-shot stage 0 runs (`docker run --user 0:0`, PF_STATION_USER=0:0) are root as well.
+// The image's own user is node. Its two long-running starts enter it as root with PF_STATION_USER=0:0, the host user
+// (the host runs as root only): the Linux installer's override (`user: "0:0"`) and the Mac's start.mjs (`--user 0:0`).
+// A `docker exec` into either is root's: the Mac app's `docker exec ID node bundle.mjs check|upgrade`
+// (client/src/main/local-workstation.ts), its migration pump (--user 0:0). start.mjs's one-shot stage 0 runs
+// (`docker run --user 0:0`, PF_STATION_USER=0:0) are root as well.
 test('the image runs as node; the Linux installer and the Mac start enter it as root with PF_STATION_USER', async () => {
   const lines = (await read('./Containerfile')).split('\n').filter(line => /^(USER|ENTRYPOINT|CMD) /.test(line));
   assert.deepEqual(lines.slice(-3), ['USER node', 'ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]',
@@ -24,10 +23,24 @@ test('the image runs as node; the Linux installer and the Mac start enter it as 
   const start = await read('./start.mjs');
   assert.match(start, /'--privileged', '--user', stationUser,/);
   assert.match(start, /const stationUser = '0:0';/);
+  assert.match(await read('../install-workstation.sh'), /^target=0:0$/m);
 });
 
-// The entrypoint replaces itself with the command (tini's child stays the bootstrap). As root with PF_STATION_USER it
-// would rewrite this machine's /etc/passwd, so that branch is left to the image smokes.
+// The host runs as root only: as root, any PF_STATION_USER but 0:0 stops the entrypoint before it changes anything
+// (here before /etc/passwd, so it runs on this machine as root) and before the command runs.
+test('as root, a PF_STATION_USER other than 0:0 is refused before anything changes', () => {
+  needRoot('this case');
+  for (const user of ['1000:1000', '0:1', '1001:0', 'node', ' 0:0']) {
+    const result = spawnSync('bash', [script, 'sh', '-c', 'echo ran'],
+      { env: { PATH: process.env.PATH, HOME: '/nonexistent', PF_STATION_USER: user }, encoding: 'utf8' });
+    assert.equal(result.status, 1, user);
+    assert.equal(result.stdout, '', user);
+    assert.equal(result.stderr, `enter-station: the host runs as root only: PF_STATION_USER must be 0:0, not '${user}'\n`);
+  }
+});
+
+// The entrypoint replaces itself with the command (tini's child stays the bootstrap). As root with PF_STATION_USER=0:0
+// and another HOME than root's it would rewrite this machine's /etc/passwd, so that branch is left to the image smokes.
 test('without PF_STATION_USER, or started by another user than root, the command runs unchanged in its place', () => {
   const run = env => spawnSync('bash', [script, 'sh', '-c', 'printf "%s %s %s" "$$" "$(id -u)" "$*"', 'sh', 'a b', 'c'],
     { env: { PATH: process.env.PATH, HOME: '/nonexistent', ...env }, encoding: 'utf8' });
@@ -43,9 +56,8 @@ test('without PF_STATION_USER, or started by another user than root, the command
 // The engine gate (engine-gate.mjs) starts from the root branch only, in a privileged container: here inside
 // `unshare --mount` as root (holding every capability, as a privileged container's root does), with a tmpfs on /opt
 // carrying the image's Node (this Node, bound to a file outside /opt first: on a polyforge host it lives under
-// /opt/polyforge itself) and a stand-in gate that records how it was started. The 0:0
-// branch (a Linux install run as root) needs no passwd rewrite when HOME is already root's home, so it runs here; the
-// other UIDs rewrite /etc/passwd and are left to the image smokes.
+// /opt/polyforge itself) and a stand-in gate that records how it was started. HOME is root's home here, as both
+// long-running starts set it (/root), so there is no passwd rewrite and it runs on this machine.
 test('as root with PF_STATION_USER=0:0 in a privileged container the gate starts in its own session before the command; not privileged, or without PF_STATION_USER, it does not',
   { timeout: 20_000 }, async t => {
     needRoot('this case');
