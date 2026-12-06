@@ -236,7 +236,8 @@ export function readManifest(head: Buffer, whole: boolean): { summary: ManifestS
   let manifest: any;
   try { manifest = JSON.parse(out.subarray(512, 512 + size).toString('utf8')); }
   catch { return 'not-package'; }
-  if (manifest?.format !== 'pf-v02-export/1') return 'not-package';
+  // both package formats import (import-v02.mjs FORMATS: v1 from the released export kits, v2 since beta.1)
+  if (manifest?.format !== 'pf-v02-export/1' && manifest?.format !== 'pf-v02-export/2') return 'not-package';
   const text = (value: unknown) => typeof value === 'string' ? value.slice(0, 4096) : undefined;
   const number = (value: unknown) => Number.isSafeInteger(value) ? value as number : undefined;
   return { summary: { exportId: text(manifest.exportId), createdAt: text(manifest.createdAt), environment: text(manifest.source?.environment),

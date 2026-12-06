@@ -67,7 +67,7 @@ export const doctorTable: Record<string, Entry> = {
     fix: { fail: '有项目要求的工具在此主机上没装好，各项目给的安装提示见详情。', warn: '有项目的主机要求读不出来，见详情。' } },
   'daemon command path': { title: '步骤的 PATH', group: 'host', fix: { warn: '步骤的 PATH 上找不到某些工具，修法（pf config 命令）见详情。' },
     action: environment },
-  'git identity': { title: 'Git 身份', group: 'host', fix: { warn: '提交用的 Git 身份没有配好。' }, action: open('去设置', 'git-identity') },
+  'git identity': { title: 'Git 身份', group: 'host', fix: { warn: '提交用的 Git 身份没有配好。' }, action: open('去设置', 'github', { section: 'identity' }) },
   'daemon socket': { title: '执行引擎', group: 'host', fix: { fail: '执行引擎没有回答。主机的引导程序会自动重启它，稍后再检查。' } },
   'config reload': { title: '配置热加载', group: 'host', fix: { warn: '配置文件的改动没有生效，见详情。' } },
   config: { title: '主机配置文件', group: 'aihub', fix: { fail: '配置文件读不出来，依赖它的检查都跳过了，见详情。' } },

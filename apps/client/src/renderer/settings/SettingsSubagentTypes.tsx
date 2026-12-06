@@ -8,7 +8,8 @@ import './subagent-types.css';
 import { object } from '../../shared/wire.ts';
 
 /*
- * 设置 › 子代理 › 自定义类型 (SA3): the custom subagent types Pi and Claude Code share, one Markdown file each in
+ * 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a tab of each Harness since polyforge#314): the custom
+ * subagent types Pi and Claude Code share, one Markdown file each in
  * the host's `<data root>/agents/` (workstation/service/subagent-types.ts; format: pi-extensions/PROTOCOL.md §10).
  * The list comes with GET /api/settings/subagents (`types`); POST /api/settings/subagents/types saves
  * (`{action:'save', type, previous?}`) or deletes (`{action:'delete', name}`), answering the whole snapshot, or 400 with
@@ -74,15 +75,23 @@ export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
   return { dir: row.dir, truncated: row.truncated === true, items, builtins, tools: { pi: tools!.pi as string[], claude: tools!.claude as string[] }, thinking: row.thinking };
 }
 
+/** What a new type starts with on a harness's tab: that harness's read-only tools (those the host offers). */
+const newTypeTools = { pi: ['read', 'grep', 'find', 'ls'], claude: ['Read', 'Grep', 'Glob'] } as const;
+
 /**
- * The 自定义类型 section's body: the built-in and custom types, a card each, 「＋ 新建类型」 at the list's end (a type has
- * many fields and a long prompt: it is edited in a dialog, not in place). `tierOptions`: the capability tiers (the
- * 子代理模型 options); `save`: undefined while the page is read-only (disconnected, or a host that may not write).
+ * The 可用类型 section's body on `harness`'s tab: the types it can use, a card each — the built-in ones (Pi's), the custom
+ * ones naming its tools, and every file that does not validate (it may be meant for either) — with 「＋ 新建类型」 at the
+ * list's end (a type has many fields and a long prompt: it is edited in a dialog, not in place). One file serves both
+ * harnesses: editing it here edits it for the other too. `tierOptions`: the capability tiers (the 子代理模型 options);
+ * `save`: undefined while the list is read-only (disconnected, a host that may not write, or a phone).
  */
-export function SubagentTypesSection({ types, tierOptions, save }: {
-  types: SubagentTypes; tierOptions: SettingsChoice[];
+export function SubagentTypesSection({ types, harness, tierOptions, save }: {
+  types: SubagentTypes; harness: 'pi' | 'claude'; tierOptions: SettingsChoice[];
   save?: (input: Record<string, unknown>) => Promise<void>;
 }) {
+  const builtins = harness === 'pi' ? types.builtins : [];
+  const items = types.items.filter(item => !item.valid || item.harnesses?.[harness]);
+  const tools = newTypeTools[harness].filter(tool => types.tools[harness].includes(tool));
   const [editing, setEditing] = useState<{ previous?: string; fields: TypeFields }>();
   const [deleting, setDeleting] = useState<{ name: string; busy?: boolean; error?: string }>();
   // Whether the delete confirmation is still on screen: closing it never waits for the delete (owner 12-03).
@@ -105,17 +114,17 @@ export function SubagentTypesSection({ types, tierOptions, save }: {
     }
   };
   return <div className="pf-subagent-types" data-testid="subagent-types">
-    <Help>两个 Harness 共用；对之后启动的子代理生效。</Help>
+    <Help>自定义类型两个 Harness 共用同一份文件；对之后启动的子代理生效。</Help>
     <LearnMore>模型调用 Agent 时用 subagent_type 选类型。每个类型是一个 .md 文件，也可以直接编辑；文件位置：
       <code data-testid="subagent-types-dir">{types.dir}</code></LearnMore>
     <ul className="pf-subagent-types-list">
-      {types.builtins.map(item => <li key={`builtin-${item.name}`} className="pf-settings-card pf-subagent-type" data-builtin="">
+      {builtins.map(item => <li key={`builtin-${item.name}`} className="pf-settings-card pf-subagent-type" data-builtin="">
         <div className="pf-subagent-type-main">
           <span className="pf-subagent-type-name">{item.name}</span><span className="pf-subagent-type-badge">内置</span>
           <p className="pf-subagent-type-description">{item.description}</p>
         </div>
       </li>)}
-      {types.items.map(item => <li key={item.file} className="pf-settings-card pf-subagent-type" data-type={item.name} data-valid={item.valid ? 'true' : 'false'}>
+      {items.map(item => <li key={item.file} className="pf-settings-card pf-subagent-type" data-type={item.name} data-valid={item.valid ? 'true' : 'false'}>
         <div className="pf-subagent-type-main">
           <span className="pf-subagent-type-name">{item.name}</span>
           {item.valid ? Object.entries(item.harnesses ?? {}).map(([harness, entry]) =>
@@ -135,10 +144,12 @@ export function SubagentTypesSection({ types, tierOptions, save }: {
         </div>}
       </li>)}
     </ul>
-    {!types.items.length && <p className="pf-settings-muted">还没有自定义类型。</p>}
+    {!items.length && <p className="pf-settings-muted">{types.items.length
+      ? `还没有 ${harness === 'pi' ? 'Pi' : 'Claude Code'} 能用的自定义类型。` : '还没有自定义类型。'}</p>}
     {types.truncated && <p className="pf-settings-muted" role="note">目录里的文件超过 100 个，只列出前 100 个。</p>}
     {save && <div className="pf-inline-add"><button type="button" className="pf-inline-add-button"
-      onClick={() => setEditing({ fields: { piTools: ['read', 'grep', 'find', 'ls'], model: 'inherit' } })}><Icon name="plus" />新建类型</button></div>}
+      onClick={() => setEditing({ fields: { ...harness === 'pi' ? { piTools: tools } : { claudeTools: tools }, model: 'inherit' } })}>
+      <Icon name="plus" />新建类型</button></div>}
     {editing && save && <TypeEditor initial={editing.fields} previous={editing.previous} types={types} tierOptions={tierOptions}
       onClose={() => setEditing(undefined)} save={save} />}
     {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"

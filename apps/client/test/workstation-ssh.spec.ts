@@ -994,6 +994,15 @@ const localResources = {
 };
 
 /** Settings → 主机 › `name`; on the Mac app's 此主机, its tab `tab` (dev.31 SETLAYOUT: 连接, 资源与安装, 数据). */
+/** 「管理…」 (⋯) at the end of a host's row in the top bar's menu (owner 12-06, polyforge#314): 设置 shows that host. */
+async function manageHost(page: Page, name: string) {
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true });
+  if (await dialog.count()) await dialog.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await page.locator('.shell-station-menu summary').click();
+  await page.getByRole('group', { name: '主机', exact: true }).getByRole('button', { name: `管理 ${name}…`, exact: true }).click();
+  await expect(dialog).toBeVisible();
+}
+
 async function openHostSettings(page: Page, name = '此主机', tab?: '连接' | '资源与安装' | '数据') {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, name);
@@ -1215,15 +1224,13 @@ test('Settings → 主机 on a remote host: applying says what restarts, shows p
   expect(await named(page, 'updateResources')).toHaveLength(3);
 });
 
-test('这台 Mac 保存的主机: another remote host\'s limits are edited the same way; one added by hand shows none @host30', async ({ page }) => {
+test('another remote host\'s page (the host menu\'s 「管理…」): its limits are edited the same way; one added by hand shows none @host30', async ({ page }) => {
   await openSignedIn(page, { rows: [localRow(), office, lab] });
   await setResults(page, {
     targets: officeTarget,
     hosts: [{ ok: true, facts, hosts: [remoteHost({})] }, { ok: true, facts, hosts: [remoteHost({ cpus: 3, memoryMiB: 8192 })] }],
   });
-  await openHostSettings(page, '这台 Mac 保存的主机');
-  const all = settings(page).getByRole('region', { name: '主机', exact: true });
-  await all.getByRole('button', { name: /^办公室 Linux/ }).click();
+  await manageHost(page, '办公室 Linux');
   // A saved remote host's limits are under its 资源与安装.
   await hostTab(page, '资源与安装').click();
   const row = settings(page).getByRole('region', { name: '办公室 Linux' }).getByRole('region', { name: '资源上限' });
@@ -1242,8 +1249,8 @@ test('这台 Mac 保存的主机: another remote host\'s limits are edited the s
   expect(await named(page, 'updateResources')).toEqual([['s-1', { container: 'c-1', cpus: 3, memoryMiB: 8192 }]]);
 
   // A host added by hand has no saved SSH target, so no row; nothing logs in for it.
-  await settings(page).getByRole('button', { name: '返回', exact: true }).click();
-  await all.getByRole('button', { name: /^实验室/ }).click();
+  await settings(page).getByRole('button', { name: '返回此主机', exact: true }).click();
+  await manageHost(page, '实验室');
   await expect(settings(page).getByRole('region', { name: '实验室' })).toBeVisible();
   await expect.poll(async () => (await named(page, 'targets')).length).toBe(2);
   await hostTab(page, '资源与安装').click();
@@ -1281,9 +1288,7 @@ test('Settings → 主机: a remote host\'s 网络, 直连 applied at once; an H
   await network.getByRole('button', { name: settingsCopy.caRefetch }).click();
   await expect(network.getByText(installerCopy.noCa)).toBeVisible();
   // Another host, over HTTP and direct: the switch on, no certificate and nothing to read again.
-  await goToSettings(page, '这台 Mac 保存的主机');
-  const all = settings(page).getByRole('region', { name: '主机', exact: true });
-  await all.getByRole('button', { name: /^实验室/ }).click();
+  await manageHost(page, '实验室');
   const labNetwork = settings(page).getByRole('region', { name: '实验室' }).getByRole('region', { name: settingsCopy.network, exact: true });
   await expect(labNetwork.getByRole('switch', { name: settingsCopy.proxy })).toBeChecked();
   await expect(labNetwork.getByText(settingsCopy.certificate)).toHaveCount(0);
