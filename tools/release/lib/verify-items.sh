@@ -155,7 +155,7 @@ verify_item() {
     launcher-test) inputs 'apps/workstation/launcher/*' 'apps/workstation/boot/*' 'apps/workstation/channel/*' \
         "${WS_LAUNCHER_READS[@]}" "${GATE_STATION[@]}" \
         --not "${WS_BOOT_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
-      sub launcher-test "$apps" bash -c 'node --test --test-concurrency=1 workstation/launcher/test/*.test.mjs' ;;
+      sub launcher-test "$apps" bash -c 'node --test --test-concurrency=3 workstation/launcher/test/*.test.mjs' ;;
     channel-test) inputs 'apps/workstation/channel/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" &&
       sub channel-test "$apps" "${netns[@]}" bash -c 'node --test workstation/channel/envelope.test.mjs && workstation/channel/test/run-tests.sh' ;;
     # migrate's harness test imports the host's session import (service TS): the workspace packages run from source.
