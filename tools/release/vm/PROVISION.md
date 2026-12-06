@@ -145,6 +145,15 @@ pointer has no `dmg`). Order: provision this pf-channel and Caddyfile before the
 `dmg` (an older pf-channel accepts the upload but references only the zip, so prune would delete the DMG, and an older
 Caddyfile has no `latest.dmg`, so the home page's DMG button would get 404).
 
+The shared AIHub (polyforge#302, beta.1): series `aihub/amd64` and `aihub/arm64`, kind `aihub`. A manifest names the
+AIHub's image archive (`file`, `polyforge-aihub-<v>-<arch>.tar.zst`) and its deploy package (`deploy: {file, size,
+sha256}`, `polyforge-aihub-deploy-<v>.tar.gz`), both in the series directory; pf-channel references both (`refs_of`),
+keeps them by the base rule (the newest five, live and previous live) and deletes them with their manifest. No latest
+alias: the Mac app's 「升级…」 reads the signed pointer. Order: provision this pf-channel and pf-channel-ssh before the
+first release that publishes them (an older pf-channel refuses their paths, so promote stops before anything changes).
+Once the channel holds them, never put an older pf-channel back: its `status --verify` and promote refuse the unknown
+paths. Going back means pruning the aihub series first.
+
 - pf-channel derives `latest/<ch>/<series>` (bare file name, 0444) after every promote, revert and purge-test, and on
   `refresh-aliases`. It writes a name only when the live pointer is byte-identical to its `manifest-<v>.json`, fits the
   directory (channel, kind) and names a file the ledger records as published **with the pointer's sha256**, present

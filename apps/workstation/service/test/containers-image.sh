@@ -3,11 +3,10 @@
 #   test/containers-image.sh HOST_IMAGE [smoke|full|unprivileged]
 # HOST_IMAGE is a host image (kiri/Containerfile); this tree's enter-station.sh and engine-gate.mjs are laid over it
 # (a throwaway image), so the run checks the gate as this tree ships it. The container starts as root with
-# PF_STATION_USER=1000:1000 (the image's node: enter-station.sh rewrites nothing) and --privileged, so the entrypoint
-# starts the gate before it drops root; the driver, bundled into one file with esbuild, runs as the CMD. Names come
-# from PF_CONTAINERS_E2E_PREFIX (default pf-containers-e2e-$$): <prefix>host image, <prefix>state volume, <prefix>run
-# container; all removed afterwards. PF_CONTAINERS_E2E_USER (default 1000:1000) is PF_STATION_USER; mode unprivileged
-# drops --privileged. Prints the JSON report on stdout, progress on stderr.
+# PF_STATION_USER=0:0 (the host runs as root only) and --privileged, so the entrypoint starts the gate and stays root;
+# the driver, bundled into one file with esbuild, runs as the CMD. Names come from PF_CONTAINERS_E2E_PREFIX (default
+# pf-containers-e2e-$$): <prefix>host image, <prefix>state volume, <prefix>run container; all removed afterwards. Mode
+# unprivileged drops --privileged. Prints the JSON report on stdout, progress on stderr.
 set -euo pipefail
 image=$1
 mode=${2:-full}
@@ -37,7 +36,7 @@ docker build -q -t "${prefix}host:e2e" -f "$work/Containerfile" "$work" > /dev/n
 docker volume create "${prefix}state" > /dev/null
 privileged=(--privileged)
 [[ $mode == unprivileged ]] && privileged=()
-docker create --name "${prefix}run" "${privileged[@]}" --init --user 0:0 -e "PF_STATION_USER=${PF_CONTAINERS_E2E_USER:-1000:1000}" \
+docker create --name "${prefix}run" "${privileged[@]}" --init --user 0:0 -e PF_STATION_USER=0:0 \
   --mount "type=volume,src=${prefix}state,dst=/var/lib/polyforge/station" \
   "${prefix}host:e2e" /opt/polyforge/node/bin/node /tmp/containers-e2e.mjs "$mode" > /dev/null
 docker cp "$work/containers-e2e.mjs" "${prefix}run:/tmp/containers-e2e.mjs"

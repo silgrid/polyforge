@@ -13,6 +13,12 @@ trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 ok() { local name=$1; shift; if ("$@") > "$T/out" 2>&1; then pass=$((pass + 1)); printf 'ok   %s\n' "$name"; else fail=$((fail + 1)); printf 'FAIL %s\n' "$name"; sed 's/^/     /' "$T/out" | tail -n 8; fi; }
 no() { local name=$1; shift; if ("$@") > "$T/out" 2>&1; then fail=$((fail + 1)); printf 'FAIL %s（应失败）\n' "$name"; else pass=$((pass + 1)); printf 'ok   %s\n' "$name"; fi; }
+refuses() {   # refuses NAME TEXT CMD...: CMD fails and says TEXT (the refusal is the one meant, not any failure)
+  local name=$1 text=$2; shift 2
+  if ("$@") > "$T/out" 2>&1; then fail=$((fail + 1)); printf 'FAIL %s（应失败）\n' "$name"
+  elif grep -qF -- "$text" "$T/out"; then pass=$((pass + 1)); printf 'ok   %s\n' "$name"
+  else fail=$((fail + 1)); printf 'FAIL %s（失败了，但没说「%s」）\n' "$name" "$text"; sed 's/^/     /' "$T/out" | tail -n 4; fi
+}
 ENV=$APPS/workstation/channel/envelope.mjs
 openssl genpkey -algorithm ed25519 -out "$T/key.pem" 2> /dev/null
 openssl pkey -in "$T/key.pem" -pubout -out "$T/pub.pem"
@@ -100,6 +106,55 @@ jq '(.items[] | select(.kind == "base" and .arch == "arm64")) |= (.arch = "amd64
 no '同一 arch 两个 base：拒绝' build "$T/o11" "$T/items-base-twice.json"
 jq '(.items[] | select(.kind == "mac-app")) += {arch: "arm64"}' "$T/items.json" > "$T/items-mac-arch.json"
 no 'base 以外的条目写 arch：拒绝（mac 的 arch 在 payload 里）' build "$T/o12" "$T/items-mac-arch.json"
+
+# aihub/amd64, aihub/arm64 (polyforge#302): a shared AIHub's image archive and its deploy package, one envelope per arch
+# naming both; imageId, manifestDigest and the aihub executable's sha256 come from the run, the deploy entry from stage.
+head -c 4000 /dev/urandom > "$T/aihub-amd64.tar.zst"
+head -c 4100 /dev/urandom > "$T/aihub-arm64.tar.zst"
+mkdir -p "$T/kit"; head -c 500 /dev/urandom > "$T/kit/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz"
+aihub_items() {   # aihub_items OUT JQ-FILTER: items.json plus both aihub items, then FILTER
+  jq --arg a "$T/aihub-amd64.tar.zst" --arg r "$T/aihub-arm64.tar.zst" --arg d "$T/kit/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz" \
+    --arg i "sha256:$(printf 'a%.0s' {1..64})" --arg m "sha256:$(printf 'b%.0s' {1..64})" --arg x "$(printf 'c%.0s' {1..64})" '
+    .items += [
+      {kind: "aihub", arch: "amd64", file: $a, name: "polyforge-aihub-0.3.0-dev.26-amd64.tar.zst", deploy: $d,
+       payload: {imageId: $i, manifestDigest: $m, aihub: {sha256: $x}}},
+      {kind: "aihub", arch: "arm64", file: $r, name: "polyforge-aihub-0.3.0-dev.26-arm64.tar.zst", deploy: $d,
+       payload: {imageId: $i, manifestDigest: $m, aihub: {sha256: $x}}}] | '"$2" "$T/items.json" > "$1"
+}
+aihub_items "$T/items-aihub.json" .
+ok 'aihub 两个架构：stage 成功' build "$T/o20" "$T/items-aihub.json"
+ok 'aihub：信封 kind aihub、platform 按架构、带 imageId/manifestDigest/aihub.sha256 与 stage 写的 deploy；两个文件都进 aihub/<arch>/' bash -c '
+  for arch in amd64 arm64; do
+    p=$1/payloads/aihub-$arch-manifest-0.3.0-dev.26.json
+    jq -e --arg arch "$arch" --arg d "$(sha256sum < "$3" | cut -c1-64)" ".kind == \"aihub\" and .platform == \"linux/\(\$arch)\" and
+      .file == \"polyforge-aihub-0.3.0-dev.26-\(\$arch).tar.zst\" and (.imageId | startswith(\"sha256:\")) and (.manifestDigest | startswith(\"sha256:\")) and
+      (.aihub.sha256 | length) == 64 and .deploy == {file: \"polyforge-aihub-deploy-0.3.0-dev.26.tar.gz\", size: 500, sha256: \$d}" "$p" || exit 1
+    cmp "$2/aihub-$arch.tar.zst" "$1/upload/files/dl/channels/test/aihub/$arch/polyforge-aihub-0.3.0-dev.26-$arch.tar.zst" || exit 1
+    cmp "$3" "$1/upload/files/dl/channels/test/aihub/$arch/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz" || exit 1
+    test -f "$1/upload/files/dl/channels/test/aihub/$arch/manifest.json" || exit 1
+  done
+  jq -e ".live[\"aihub/amd64\"] == \"0.3.0-dev.26\" and .retained[\"aihub/arm64\"] == [\"0.3.0-dev.26\"]" "$1/plan.json"' _ "$T/o20" "$T" "$T/kit/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz"
+ok 'aihub：pf-channel 收下这次上传，retain 与 pf-channel prune 对 aihub 的保留一致、留着部署包' bash -c '
+  mkdir -p "$2/incoming" && cp -a "$1/upload" "$2/incoming/20261202T000000Z-test-0-3-0-dev-26" &&
+  PF_CHANNEL_ROOT=$2 python3 -I "$4" promote 20261202T000000Z-test-0-3-0-dev-26 --confirm 0.3.0-dev.26 > /dev/null &&
+  node "$3" retain --root "$2" --channel test > "$2/retain.json" && PF_CHANNEL_ROOT=$2 python3 -I "$4" prune test --dry-run > "$2/prune.json" &&
+  jq -e "(.keep | index(\"dl/channels/test/aihub/arm64/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz\"))" "$2/retain.json" &&
+  [[ $(jq -S .retained "$2/retain.json") == "$(jq -S .retained "$2/prune.json")" ]]' _ "$T/o20" "$T/aihub-root" "$STAGE_MJS" "$PF_CHANNEL"
+aihub_items "$T/items-aihub-nodeploy.json" '(.items[] | select(.kind == "aihub" and .arch == "arm64")) |= del(.deploy)'
+refuses 'aihub 不带部署包：拒绝' 'aihub/arm64: no deploy package' build "$T/o21" "$T/items-aihub-nodeploy.json"
+aihub_items "$T/items-aihub-noarch.json" '(.items[] | select(.kind == "aihub" and .arch == "arm64")) |= del(.arch)'
+refuses 'aihub 不写 arch：拒绝' 'aihub: arch undefined' build "$T/o22" "$T/items-aihub-noarch.json"
+for field in imageId manifestDigest aihub; do
+  aihub_items "$T/items-aihub-no-$field.json" "(.items[] | select(.kind == \"aihub\" and .arch == \"amd64\")) |= del(.payload.$field)"
+  refuses "aihub 的 payload 缺 $field：拒绝" 'aihub/amd64: payload needs imageId' build "$T/o23-$field" "$T/items-aihub-no-$field.json"
+done
+aihub_items "$T/items-aihub-deploy-set.json" '(.items[] | select(.kind == "aihub" and .arch == "amd64")).payload.deploy = {file: "x"}'
+refuses 'aihub 的 payload 自己写 deploy：拒绝（由 stage 写）' 'payload field deploy is set by stage' build "$T/o24" "$T/items-aihub-deploy-set.json"
+aihub_items "$T/items-aihub-name.json" '(.items[] | select(.kind == "aihub" and .arch == "amd64")).name = "polyforge-aihub-0.3.0-dev.26-arm64.tar.zst"'
+refuses 'aihub 存档名与版本、架构不符：拒绝' 'aihub: file name polyforge-aihub-0.3.0-dev.26-arm64.tar.zst' build "$T/o25" "$T/items-aihub-name.json"
+cp "$T/kit/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz" "$T/other-deploy.tar.gz"
+aihub_items "$T/items-aihub-kitname.json" '(.items[] | select(.kind == "aihub" and .arch == "amd64")).deploy = "'"$T/other-deploy.tar.gz"'"'
+refuses 'aihub 部署包名不是 polyforge-aihub-deploy-<版本>.tar.gz：拒绝' 'deploy package other-deploy.tar.gz' build "$T/o26" "$T/items-aihub-kitname.json"
 
 # stage.mjs site (home page only, SITEONLY): a live channel = o1's upload promoted by pf-channel into a mirror; the page
 # is rebuilt from its live envelopes by a copy of V/site (SV) that the cases edit. No key on stdin, nothing signed.

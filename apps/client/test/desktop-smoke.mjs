@@ -479,9 +479,18 @@ try {
   assert.equal((await remote.evaluate(() => window.polyforgeClient.migration.relay('r-00000000000000ff', { method: 'GET', path: '/api/migrations' }))).code, 'not-found');
   assert.match(await remote.evaluate(() => window.polyforgeClient.migration.relay('r-00000000000000ff', { method: 'GET', path: '/api/web-auth' })
     .then(() => 'sent', error => error.message)), /此页面无权管理主机/);
-  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['cancel', 'close', 'connect',
-    'connectExisting', 'dismissImageUpgrade', 'fetchHostCa', 'hosts', 'identity', 'imageUpgradeJob', 'install', 'installDocker', 'onEvent',
-    'onImageUpgrade', 'precheck', 'startExisting', 'startImageUpgrade', 'targets', 'updateResources']);
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['aihubTargets', 'aihubUpgradeJob',
+    'cancel', 'checkAihubUpgrade', 'close', 'connect', 'connectExisting', 'dismissAihubUpgrade', 'dismissImageUpgrade', 'fetchHostCa',
+    'forgetAihubTarget', 'hosts', 'identity', 'imageUpgradeJob', 'install', 'installDocker', 'onAihubUpgrade', 'onEvent', 'onImageUpgrade',
+    'precheck', 'saveAihubTarget', 'startAihubUpgrade', 'startExisting', 'startImageUpgrade', 'targets', 'updateResources']);
+  // A shared AIHub's SSH target and upgrade (polyforge#302) answer through the main process: none saved, so no job, and a
+  // check or start is refused before any login; a session that is not this page's saves nothing.
+  assert.deepEqual(await remote.evaluate(() => window.polyforgeClient.remoteInstall.aihubTargets()), {});
+  assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.aihubUpgradeJob('https://hub.example.test')), null);
+  assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.checkAihubUpgrade('https://hub.example.test'))).code, 'not-found');
+  assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.startAihubUpgrade('https://hub.example.test',
+    { kind: 'drill', version: '0.3.0-beta.1' }))).code, 'not-found');
+  assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.saveAihubTarget('0123456789abcdef', 'https://hub.example.test'))).code, 'not-found');
   // The image upgrade jobs answer through the main process: none for a host, a start for a host not saved is refused.
   assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.imageUpgradeJob('r-00000000000000ff')), null);
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.startImageUpgrade('r-00000000000000ff'))).code, 'not-found');

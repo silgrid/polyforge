@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Opt-in smoke for the local Docker engine: install a cached linux/amd64 host
-# image with install-workstation.sh, then check login, HOME, the host user (the
-# user who runs the installer: id, passwd entry, tini as PID 1,
-# IS_SANDBOX for root only, git, ssh, npm's global prefix in HOME), the two host
+# image with install-workstation.sh as root, then check login, HOME (/root, the
+# data directory's station/home), the host user (root only: id, passwd entry,
+# tini as PID 1, IS_SANDBOX, git, ssh, npm's global prefix in HOME), the two host
 # directories (owners, content in both directions, PF_STATION_WORKSPACE_HOST),
 # the Unix sockets on the bound data directory, the Bundle status (stage 0: running
 # and ready; works before anything is published to the channel), a repeat install,
@@ -14,17 +14,17 @@
 #                  127.0.0.1 with --bind); needs a station that accepts HTTP
 #                  on any address
 # SMOKE_PORT sets the host port (default: a free one; 80 checks an HTTP origin without a port).
+# Runs as root, as the installer does (the host runs as root only).
 # SMOKE_SUDO_USER=UID:GID runs the installer as through sudo from that user
-# (SUDO_UID, SUDO_GID; needs root), who is then the host user; by default the
-# host user is this user. SMOKE_WORKSPACE_OWNER=UID:GID makes the workspace
-# directory first, owned by that user (needs root, and a root host user when it
-# is another user): its owner does not change the host user. By default the
-# installer makes it, for the host user.
+# (SUDO_UID, SUDO_GID): the host is root all the same.
+# SMOKE_WORKSPACE_OWNER=UID:GID makes the workspace directory first, owned by
+# that user: its owner does not change the host user. By default the installer
+# makes it, for root.
 # SMOKE_AIHUB=1 passes --aihub to the first install and checks its `AIHub:`
 # line (running, or failed with a code) right before the last line.
 # SMOKE_UPGRADE=VERSION also upgrades the Bundle through a root `docker exec`
 # (the Compose file starts the container as root) and checks that station/
-# holds nothing but the host user's files afterwards.
+# holds nothing but root's files afterwards.
 set -euo pipefail
 umask 077
 scheme=http mode=loopback
@@ -38,6 +38,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 unset DOCKER_CONTEXT
 engine=(docker --host unix:///var/run/docker.sock)
 fail() { printf 'Smoke: %s\n' "$1" >&2; exit 1; }
+((EUID == 0)) || fail 'run as root: the installer and the host run as root only'
 identity=$("${engine[@]}" image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image_ref") ||
   fail "cannot inspect $image_ref locally (offline smoke)"
 read -r expected_image platform <<< "$identity"
@@ -50,14 +51,14 @@ data="$work/install data"
 ws="$work/work 'space' \$HOME"
 hash=$(printf '%s' "$data" | sha256sum)
 project=pf-station-${hash:0:24}
-owner=${SMOKE_SUDO_USER:-$(id -u):$(id -g)}
-[[ $owner =~ ^[0-9]+:[0-9]+$ ]] || fail 'SMOKE_SUDO_USER must be UID:GID'
+owner=0:0
 ws_owner=${SMOKE_WORKSPACE_OWNER:-$owner}
 [[ $ws_owner =~ ^[0-9]+:[0-9]+$ ]] || fail 'SMOKE_WORKSPACE_OWNER must be UID:GID'
-# The host user writes in /workspace: a workspace of another user needs a root host user.
-[[ $ws_owner == "$owner" || ${owner%:*} == 0 ]] || fail 'SMOKE_WORKSPACE_OWNER of another user needs a root host user'
 sudo_env=()
-if [[ -n ${SMOKE_SUDO_USER:-} ]]; then sudo_env=(SUDO_UID="${owner%:*}" SUDO_GID="${owner#*:}"); fi
+if [[ -n ${SMOKE_SUDO_USER:-} ]]; then
+  [[ $SMOKE_SUDO_USER =~ ^[0-9]+:[0-9]+$ ]] || fail 'SMOKE_SUDO_USER must be UID:GID'
+  sudo_env=(SUDO_UID="${SMOKE_SUDO_USER%:*}" SUDO_GID="${SMOKE_SUDO_USER#*:}")
+fi
 cleanup() {
   local failed=0 item
   while IFS= read -r item; do
@@ -69,7 +70,7 @@ cleanup() {
   while IFS= read -r item; do
     [[ -z $item ]] || "${engine[@]}" volume rm "$item" >/dev/null || failed=1
   done < <("${engine[@]}" volume ls -q --filter "label=com.docker.compose.project=$project")
-  # station/ and the workspace belong to the host user: anyone else removes them as root in the image.
+  # station/ is root's; a workspace of another user may hold what that user cannot remove: root removes both.
   if ! rm -rf -- "$work" 2>/dev/null; then
     "${engine[@]}" run --rm --pull=never --network none --user 0:0 --entrypoint rm -v "$work:/smoke" "$expected_image" \
       -rf /smoke/install\ data "/smoke/work 'space' \$HOME" >/dev/null || failed=1
@@ -176,13 +177,15 @@ verify_web() {
   grep -q '"authenticated":true' "$work/body" || fail "$phase: session cookie body"
   printf 'PASS: %s %s /app/, login, cross-origin refusal and session at %s\n' "$phase" "$scheme" "$origin"
 }
-# verify_container PHASE ID: HOME, both binds and the sockets on the data directory.
+# verify_container PHASE ID: HOME (/root, the same directory as station/home), the three binds and the sockets on
+# the data directory.
 verify_container() {
   # shellcheck disable=SC2016 # Expanded by the container shell.
   "${engine[@]}" exec "$2" bash -ec '
-    test "$HOME" = /var/lib/polyforge/station/home
-    test "$(getent passwd node | cut -d: -f6)" = "$HOME"
-    test "$(stat -c %a "$HOME")" = 700
+    test "$HOME" = /root
+    test "$(getent passwd 0 | cut -d: -f6)" = /root
+    test "$(stat -c %a /root)" = 700
+    test "$(stat -c %d:%i /root)" = "$(stat -c %d:%i /var/lib/polyforge/station/home)"
     test "$PF_STATION_WORKSPACE_HOST" = "$1"
     s=/var/lib/polyforge/station
     for i in $(seq 50); do test -S "$s/components/control.sock" && break; sleep 0.2; done
@@ -190,17 +193,16 @@ verify_container() {
     test -S "$s/polyforge-data/daemon.sock"
     grep -q " /var/lib/polyforge/station " /proc/self/mountinfo
     grep -q " /workspace " /proc/self/mountinfo
+    grep -q " /root " /proc/self/mountinfo
   ' smoke "$ws" || fail "$1: HOME, binds, PF_STATION_WORKSPACE_HOST or sockets in the container"
 }
-# verify_owned PHASE: every entry in station/ is the host user's, also after a
-# `docker exec` as root (bundle.mjs and pf become the host user first).
+# verify_owned PHASE: every entry in station/ is root's, also after a `docker exec` of bundle.mjs and pf.
 verify_owned() {
   local stray
   stray=$(find "$data/station" \( ! -user "${owner%:*}" -o ! -group "${owner#*:}" \) -print -quit)
-  [[ -z $stray ]] || fail "$1: $stray is not the host user's"
+  [[ -z $stray ]] || fail "$1: $stray is not root's"
 }
-# verify_user PHASE ID: the bootstrap runs as the host user (the user who ran
-# the installer) under tini, with IS_SANDBOX for root only; as that user id,
+# verify_user PHASE ID: the bootstrap runs as root under tini, with IS_SANDBOX; as root id,
 # whoami, getent, git (a repository made on the host), ssh and npm -g (into
 # ~/.local) work and what it writes in /workspace is that user's on the host.
 verify_user() {
@@ -217,7 +219,7 @@ verify_user() {
     test "$(awk "/^PPid:/ { print \$2 }" "$p/status")" = 1
     test "$(awk "/^Uid:/ { print \$2 } /^Gid:/ { print \$2 }" "$p/status" | paste -sd:)" = "$1"
     tr "\0" "\n" < "$p/environ" > "$HOME/.smoke-environ"
-    if [[ ${1%:*} == 0 ]]; then grep -qx IS_SANDBOX=1 "$HOME/.smoke-environ"; else ! grep -q ^IS_SANDBOX= "$HOME/.smoke-environ"; fi
+    grep -qx IS_SANDBOX=1 "$HOME/.smoke-environ"
     grep -qx PF_STATION_USER="$1" "$HOME/.smoke-environ"
     rm "$HOME/.smoke-environ"
   ' smoke "$owner" || fail "$1: the bootstrap's user, init or IS_SANDBOX"
@@ -251,8 +253,8 @@ verify_user() {
 }
 
 if [[ ${SMOKE_AIHUB:-} == 1 ]]; then install --aihub > "$work/install.out"; else install > "$work/install.out"; fi
-grep -Fxq "The host runs as $(if [[ ${owner%:*} == 0 ]]; then printf root; else printf 'uid %s gid %s' "${owner%:*}" "${owner#*:}"; fi), the user who runs this installer; the workspace directory belongs to $(if [[ ${ws_owner%:*} == 0 ]]; then printf root; else printf 'uid %s gid %s' "${ws_owner%:*}" "${ws_owner#*:}"; fi)." "$work/install.out" ||
-  fail "install did not name the host user $owner and the workspace owner $ws_owner"
+grep -Fxq "The host runs as root, its HOME /root ($data/station/home); the workspace directory belongs to $(if [[ ${ws_owner%:*} == 0 ]]; then printf root; else printf 'uid %s gid %s' "${ws_owner%:*}" "${ws_owner#*:}"; fi)." "$work/install.out" ||
+  fail "install did not name root's HOME and the workspace owner $ws_owner"
 if [[ ${SMOKE_AIHUB:-} == 1 ]]; then
   aihub_line=$(tail -n2 "$work/install.out" | head -n1)
   [[ $aihub_line =~ ^AIHub:\ (running|failed\ [a-z0-9-]{1,64})$ ]] || fail "--aihub: the line before the last is '$aihub_line'"
@@ -270,17 +272,13 @@ verify_container initial "$id"
   fail 'owners or modes of the two host directories'
 # A repository made on the host by the host user: git in the container accepts it as the same user.
 git init -q "$ws/smoke-repo"
-if ((EUID == 0)); then chown -R "$owner" "$ws/smoke-repo"; fi
 verify_user initial "$id"
 # shellcheck disable=SC2016 # Expanded by the container shell.
 "${engine[@]}" exec --user "$owner" "$id" bash -ec 'touch "$HOME/smoke-home" /workspace/smoke-workspace && mkdir /workspace/smoke-ws' ||
   fail 'writes to HOME and /workspace'
-if ((EUID == 0)); then
-  [[ -f $data/station/home/smoke-home && -f $ws/smoke-workspace && -d $ws/smoke-ws ]] || fail 'container writes did not reach the host'
-  printf 'from the host\n' > "$ws/smoke-ws/host-file"
-  chown "$owner" "$ws/smoke-ws/host-file"
-  "${engine[@]}" exec "$id" grep -qx 'from the host' /workspace/smoke-ws/host-file || fail 'a host write did not reach the container'
-fi
+[[ -f $data/station/home/smoke-home && -f $ws/smoke-workspace && -d $ws/smoke-ws ]] || fail 'container writes did not reach the host'
+printf 'from the host\n' > "$ws/smoke-ws/host-file"
+"${engine[@]}" exec "$id" grep -qx 'from the host' /workspace/smoke-ws/host-file || fail 'a host write did not reach the container'
 # `bundle.mjs status` (boot/CONTRACT.md §I1.18.1) reads only the state volume; `check` asks the channel (I4), which has
 # nothing for a release that is not published yet.
 bundle=$("${engine[@]}" exec "$id" node /opt/polyforge/bootstrap/bundle.mjs status) || fail 'Bundle status failed'
@@ -296,7 +294,7 @@ if [[ -n ${SMOKE_UPGRADE:-} ]]; then
   python3 -c 'import json, sys; info = json.loads(sys.argv[1]); assert info["status"] == "upgraded", info' "$upgrade" ||
     fail "unexpected Bundle upgrade result: $upgrade"
   verify_owned "root docker exec of bundle.mjs upgrade $SMOKE_UPGRADE"
-  printf 'PASS: Bundle upgrade through a root docker exec %s; station/ is the host user'"'"'s\n' "$upgrade"
+  printf 'PASS: Bundle upgrade through a root docker exec %s; station/ is root'"'"'s\n' "$upgrade"
 fi
 install > "$work/install.out"
 [[ $(container station) == "$id" ]] || fail 'repeat install replaced the station container'
