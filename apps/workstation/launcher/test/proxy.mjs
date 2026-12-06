@@ -1,7 +1,8 @@
 // A minimal forward proxy for the proxy-variable tests (b5), run inside the tests' private network namespace: CONNECT
 // tunnels (https: origins) and absolute-form requests (http: origins). `hosts` maps names only the proxy resolves
 // (such as channel.invalid) to addresses, so a client that ignores the proxy variables cannot reach those origins.
-// Every request is logged as {method, target, auth}; `deny` answers every CONNECT with 407. Without a test context `t`
+// Every request is logged as {method, target, auth}; `deny` answers every CONNECT and every absolute-form request with
+// 407 (Proxy Authentication Required). Without a test context `t`
 // (driver.mjs) the caller closes it.
 import { connect } from 'node:net';
 import { createServer, request } from 'node:http';
@@ -15,6 +16,7 @@ export async function startProxy(t, { hosts = {}, deny = false } = {}) {
   const sockets = new Set();
   const server = createServer((req, res) => {
     log.push({ method: req.method, target: req.url, auth: req.headers['proxy-authorization'] });
+    if (deny) return res.writeHead(407, { 'proxy-authenticate': 'Basic realm="test"' }).end();
     let url;
     try { url = new URL(req.url); } catch { return res.writeHead(400).end(); }
     const headers = { ...req.headers };

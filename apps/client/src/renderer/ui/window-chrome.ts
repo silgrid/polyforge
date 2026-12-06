@@ -8,14 +8,18 @@ const bridge = () => (window as Window & { polyforgeClient?: Bridge }).polyforge
 /**
  * The Mac app's inset title bar (window.polyforgeClient.windowChrome): marks <html data-titlebar="inset"> and gives
  * the traffic lights' width as --titlebar-inset (0 while the window is full screen, where macOS hides them), so the
- * toolbar row can move the window and leave room for them (app-shell.css). Without it — an older app, a browser — the
- * page is unchanged.
+ * toolbar row can move the window and leave room for them (app-shell.css). Full screen also marks <html data-fullscreen>:
+ * with no lights the brand centres in its whole block (owner 12-06, polyforge#313). Without it — an older app, a
+ * browser — the page is unchanged.
  */
 export function applyWindowChrome(root = document.documentElement) {
   const chrome = bridge()?.windowChrome;
   const width = chrome?.trafficLights?.width;
   if (chrome?.titleBar !== 'inset' || typeof width !== 'number' || !Number.isFinite(width) || width < 0 || width > 240) return;
-  const inset = (fullScreen: boolean) => root.style.setProperty('--titlebar-inset', fullScreen ? '0px' : `${Math.round(width)}px`);
+  const inset = (fullScreen: boolean) => {
+    root.style.setProperty('--titlebar-inset', fullScreen ? '0px' : `${Math.round(width)}px`);
+    root.toggleAttribute('data-fullscreen', fullScreen);
+  };
   root.dataset.titlebar = 'inset';
   inset(chrome.fullScreen === true);
   if (typeof chrome.onFullScreenChange === 'function') chrome.onFullScreenChange(fullScreen => inset(fullScreen === true));
