@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsEnvironment.tsx, apps/client/src/renderer/settings/settings-environment.css, apps/client/src/renderer/SettingsView.tsx, apps/workstation/service/host-env.ts
+// carries: apps/client/src/renderer/settings/SettingsEnvironment.tsx, apps/client/src/renderer/settings/settings-environment.css, apps/client/src/renderer/SettingsView.tsx, apps/workstation/service/host-env.ts, apps/client/src/renderer/settings/InstallJobPanel.tsx
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -174,6 +174,9 @@ test('lists the languages with recommended versions and installs one with a live
   control('release');
   await expect(badge(page, 'Node.js')).toHaveText('默认 26.14.0');
   await expect(progress(page).getByRole('status')).toHaveText(/^已安装 Node\.js 26。 · 国内镜像 · 用时 \d+ 秒$/);
+  // A job that went through folds to its one line; 「日志 ▸」 opens its log again (owner 12-06).
+  await expect(log).toHaveCount(0);
+  await progress(page).getByRole('button', { name: '日志 ▸', exact: true }).click();
   await expect(log).toContainText('完成。');
   await expect(tool(page, 'Node.js').getByRole('list', { name: 'Node.js 已安装的版本' })).toContainText('26.14.0默认');
   await expect(progress(page).getByRole('button', { name: '取消' })).toHaveCount(0);
@@ -199,6 +202,10 @@ test('cancels an install, says why one failed with a copyable detail @host30', a
   await expect(progress(page).getByRole('status')).toHaveText(/^安装 Go 1\.27 失败。/);
   const reason = '安装 Go 1.27 失败（mise 退出码 1）：HTTP status client error (404 Not Found) for url (https://mirrors.example/go1.27.4.linux-amd64.tar.gz.sha256)。';
   await expect(progress(page).getByRole('alert').locator('p')).toHaveText(reason);
+  // A failure stays open with its log, and can be closed.
+  await expect(progress(page).getByRole('log', { name: '操作日志' })).toBeVisible();
+  await expect(progress(page).getByRole('button', { name: '日志 ▸' })).toHaveCount(0);
+  await expect(progress(page).getByRole('button', { name: '关闭', exact: true })).toBeVisible();
   await shoot(page, '04-failed', progress(page));
   await expectFits(page, 'a failure');
   // mise's output under 「详情」, with 「复制」 (C5).
@@ -325,10 +332,36 @@ test('the log streams in on the page\'s event stream (host-env frames) without r
   await expect(log).toContainText(/downloading\s+5 MB/);
   control('release');
   await expect(progress(page).getByRole('status')).toHaveText(/^已安装 Go 1\.27。 · 国内镜像/);
+  await progress(page).getByRole('button', { name: '日志 ▸', exact: true }).click();
   await expect(log).toContainText('mise ✓ go@1.27.4  installed');
   await expect(log).toContainText('完成。');
   const shown = (await log.textContent())!.split('\n');
   expect(shown).toEqual((await hostEnv.status()).job!.log);
+});
+
+test('× closes a finished job\'s panel in every window until the next job; a running one has no ×', async ({ page }) => {
+  start();
+  await openEnvironment(page);
+  control('hold');
+  await tool(page, 'Node.js').getByRole('button', { name: '安装 Node.js' }).click();
+  await expect(progress(page).getByRole('log', { name: '操作日志' })).toContainText(/downloading\s+3 MB/);
+  await expect(progress(page).getByRole('button', { name: '关闭' })).toHaveCount(0);
+  control('release');
+  await expect(progress(page).getByRole('status')).toHaveText(/^已安装 Node\.js 26。/);
+  const id = (await hostEnv.status()).job!.id;
+  await progress(page).getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(progress(page)).toHaveCount(0);
+  // Kept on the host (its saved UI state), so another window, or this one opened again, keeps it closed.
+  await expect.poll(async () => (await (await page.request.get(`${origin}/api/client-state`)).json()).state.installLogDismissed)
+    .toEqual({ toolchain: id });
+  await page.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '开发环境');
+  await expect(badge(page, 'Node.js')).toHaveText('默认 26.14.0');
+  await expect(progress(page)).toHaveCount(0);
+  // The next job shows again.
+  await tool(page, 'Go').getByRole('button', { name: '安装 Go' }).click();
+  await expect(progress(page).getByRole('status')).toHaveText(/^已安装 Go 1\.27。/);
 });
 
 test('a host that cannot be reached reads in Chinese', async ({ page }) => {
