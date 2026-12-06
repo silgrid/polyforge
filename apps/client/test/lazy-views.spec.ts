@@ -36,6 +36,12 @@ const entries: Entry[] = [
     await rail(page).locator(`summary[aria-label="${menu}"]`).click();
     await rail(page).getByRole('menu', { name: menu }).getByRole('menuitem', { name: '导入', exact: true }).click();
   }, shown: page => page.getByRole('main', { name: '数据迁移', exact: true }) },
+  { name: '重建环境', what: '重建环境', open: async page => {
+    const menu = 'work 工作空间菜单';
+    await rail(page).locator('.shell-directory-head').filter({ has: page.locator(`summary[aria-label="${menu}"]`) }).hover();
+    await rail(page).locator(`summary[aria-label="${menu}"]`).click();
+    await rail(page).getByRole('menu', { name: menu }).getByRole('menuitem', { name: '重建环境', exact: true }).click();
+  }, shown: page => page.getByRole('main', { name: '重建环境', exact: true }) },
   { name: '文件', what: '文件', open: page => tool(page, '文件').click(),
     shown: page => page.getByRole('complementary', { name: '文件', exact: true }).getByRole('tablist', { name: '文件标签' }) },
   { name: '终端', what: '终端', open: page => tool(page, '终端').click(),
