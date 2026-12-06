@@ -4023,3 +4023,41 @@ previous release, so the launcher's fallback after a failed start and
 
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
+
+## v0.3.0, a readable health check (polyforge#310, beta.1)
+
+设置 › 主机 › 健康检查 groups its rows in five classes (版本与组件, 开发工具,
+AIHub 与工作空间, 磁盘与清理, 网络); a class with something to do opens,
+its passing and unchecked rows fold to one line each. Each row says one
+sentence with its fix; doctor's own words are under 「原文」.
+
+- `pf doctor --json` gives the `host prerequisites` and
+  `daemon command path` rows an optional `items` list, one entry per
+  tool (`subject`, `name`, `status`, `detail`, `hint`). The text report
+  is unchanged. The page lists those tools one by one, each with its own
+  fix: a mise toolchain opens its row on 开发环境, a command in the
+  repository's hint is offered to copy, anything else points to
+  系统软件包.
+- The check runs `pf` with the host's mise directories, so a Go or Rust
+  toolchain set as the default on 开发环境 is found; dev.31 reported it
+  as missing ("No version is set for shim").
+- 清理 on the 临时目录, 胶囊保留 and 可重建产物 rows runs doctor's own
+  `--prune-scratch`, `--prune-capsules` or `--prune-rebuildables` after a
+  confirmation, as a new check; the pruned paths are in that row's 原文.
+- New rows: 状态卷磁盘 (the state volume's disk: above 70% used a
+  reminder, from 95% needs care), 容器网络 (while the container engine
+  runs, one try of a bridge network with a published port on 127.0.0.1,
+  removed afterwards; a kernel without NAT support gets the command to
+  load it), and 清单外的包 (packages installed with apt in a terminal
+  that the 系统软件包 list lacks, read from the container's apt history;
+  「加入清单」 adds them to the list without running apt, root hosts only).
+- 开发环境's install logs (toolchains and system packages) fold to one
+  line once a job succeeds; × hides a finished job's log in every window
+  until the next job. The dismissal is kept in the host's client state
+  under `installLogDismissed`.
+- A phone lists only the rows that need care or are reminders, each with
+  the page to go to.
+
+Nothing to do on a host. Rolling back to dev.31: its page ignores the
+`items` and the new run fields, the packages 「加入清单」 added stay on
+the list as if typed, and the `installLogDismissed` key is kept unread.

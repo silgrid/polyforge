@@ -1,12 +1,19 @@
-/* 设置 › 主机 › 健康检查 (SettingsHealth.tsx): one card per row — its state, title, connection and group on one line with
-   its fix at the right, its sentence under it, doctor's own words folded under 「详情」. Colors are the client's tokens. */
+/* 设置 › 主机 › 健康检查 (SettingsHealth.tsx): the 5 classes as folding groups (title and counts on the summary line), one
+   card per row — its state, title and connection on one line with its fix at the right, its sentence under it, its
+   tools' parts listed under that, doctor's own words folded under 「原文」. Colors are the client's tokens. */
 .pf-settings-health { min-width: 0; }
 .pf-settings-health-counts { margin: 0; }
+.pf-settings-health-group { display: grid; gap: 8px; min-width: 0; margin-top: 16px; }
+.pf-settings-health-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; cursor: pointer; }
+.pf-settings-health-group > ul:empty { display: none; }
+.pf-settings-health-fold > summary { cursor: pointer; }
+.pf-settings-health-fold > ul { margin-top: 8px; }
 .pf-settings-health-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .pf-settings-health-row { display: grid; gap: 4px; min-width: 0; }
-.pf-settings-health-row > p { margin: 0; overflow-wrap: anywhere; }
+.pf-settings-health-row p { margin: 0; overflow-wrap: anywhere; }
 .pf-settings-health-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .pf-settings-health-action { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }
-.pf-settings-health-skipped { margin-top: 16px; }
-.pf-settings-health-skipped > summary { cursor: pointer; }
-.pf-settings-health-skipped > ul { margin-top: 8px; }
+.pf-settings-health-parts { display: grid; gap: 6px; margin: 4px 0 0; padding: 0 0 0 12px; list-style: none;
+  border-inline-start: 2px solid var(--line); }
+.pf-settings-health-part { display: grid; gap: 2px; min-width: 0; }
+.pf-settings-health-confirm-detail { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); }

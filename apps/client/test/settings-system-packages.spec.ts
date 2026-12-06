@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsSystemPackages.tsx, apps/client/src/renderer/settings/SettingsEnvironment.tsx, apps/client/src/renderer/settings/health-client.ts
+// carries: apps/client/src/renderer/settings/SettingsSystemPackages.tsx, apps/client/src/renderer/settings/SettingsEnvironment.tsx, apps/client/src/renderer/settings/health-client.ts, apps/client/src/renderer/settings/InstallJobPanel.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
@@ -63,6 +63,19 @@ test('a root host installs the names typed, after checking them, and shows the j
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await expect(list).toContainText('已装 3.0.13');
   await expect(names).toHaveValue('');
+  // A job that went through folds to its line: 「日志 ▸」 opens the log, × closes the panel for every window (owner 12-06).
+  await expect(progress.getByRole('log')).toHaveCount(0);
+  await progress.getByRole('button', { name: '日志 ▸', exact: true }).click();
+  await expect(progress.getByRole('log', { name: '系统软件包日志' })).toContainText('Setting up pkg-config (1.8.1) ...');
+  await progress.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(progress).toHaveCount(0);
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.installLogDismissed)
+    .toEqual({ systemPackages: 'j1' });
+  await page.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '开发环境');
+  await expect(list).toContainText('已装 3.0.13');
+  await expect(progress).toHaveCount(0);
 });
 
 test('a failed install says why with its detail; 全部重装, the switch and 移出清单 post their actions', async ({ page }) => {
@@ -74,11 +87,26 @@ test('a failed install says why with its detail; 全部重装, the switch and �
   await expect(section(page).getByRole('alert')).toContainText('主机解析不了 mirrors.ustc.edu.cn 的地址（DNS）');
   await expect(section(page).getByRole('group', { name: '系统软件包进度' })).toContainText('启动后自动重装 build-essential 失败。');
   await expect(section(page).getByRole('list', { name: '系统软件包清单' })).toContainText('缺失');
+  // A failure stays open with its log.
+  await expect(section(page).getByRole('log', { name: '系统软件包日志' })).toBeVisible();
   await section(page).getByRole('button', { name: '全部重装', exact: true }).click();
   // The script answers the same view each time, so the switch shows the host's position again after its POST.
   await section(page).getByRole('switch', { name: '主机启动后自动重装' }).click();
   await section(page).getByRole('button', { name: '把 jq 移出清单', exact: true }).click();
   await expect.poll(() => posts).toEqual([{ action: 'reinstall' }, { action: 'auto', on: false }, { action: 'forget', name: 'jq' }]);
+});
+
+test('清单外的包: what apt installed outside the list, and 加入清单 puts it on the list without running apt', async ({ page }) => {
+  const listed = { packages: [{ name: 'net-tools', installed: true, version: '2.10' }, { name: 'sl', installed: true, version: '5.02' }] };
+  const views = [view({ unlisted: ['net-tools', 'sl'] }), view(listed)];
+  const posts = await script(page, { views });
+  await open(page);
+  const unlisted = section(page).getByRole('group', { name: '清单外的包', exact: true });
+  await expect(unlisted).toContainText('终端里用 apt 装过、清单里没有：net-tools、sl。');
+  await unlisted.getByRole('button', { name: '加入清单', exact: true }).click();
+  expect(posts).toEqual([{ action: 'adopt', names: ['net-tools', 'sl'] }]);
+  await expect(unlisted).toHaveCount(0);
+  await expect(section(page).getByRole('list', { name: '系统软件包清单' })).toContainText('已装 5.02');
 });
 
 test('a host that does not run as root says how to switch and has no form; a host without the route shows no section', async ({ page }) => {
