@@ -553,9 +553,9 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       return { ...answer, blocked, blockedMessage: `${result.latest} 暂时不能在应用内更新（${blocked}）。` };
     }
     if (typeof requiredBase !== 'number' || !Number.isSafeInteger(requiredBase) || requiredBase < 1) return;
-    // The image layer (host-image.ts, Settings → 常规 → 主机 →「镜像版本」) brings a newer base; the page links there.
+    // The image layer (host-image.ts, 设置 › 主机 › 此主机 ›「镜像版本」) brings a newer base; the page links there.
     return { ...answer, blocked, requiredBase,
-      blockedMessage: `${result.latest} 需要 base level ${requiredBase} 的主机镜像，请先在 设置 → 常规 → 主机 →「镜像版本」更新镜像。` };
+      blockedMessage: `${result.latest} 需要 base level ${requiredBase} 的主机镜像，请先在 设置 › 主机 › 此主机 ›「镜像版本」更新镜像。` };
   }
   /**
    * Writes the host default chain's whole candidate list (`[step_tiers]` `default`, the only row pf reads since

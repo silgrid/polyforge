@@ -66,12 +66,12 @@ const cellProfile = (page: Page) => settings(page).getByRole('region', { name: '
 const blueBg = 'rgb(237, 242, 252)';
 const blue = 'rgb(36, 91, 206)';
 
-/** A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (安装状态, 授权状态), 模型 (模型列表管理), 默认值. */
-const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值') => harnessDetail(page).getByRole('tab', { name, exact: true });
+/** A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (安装状态, 授权状态), 模型 (模型列表管理), 默认值, 子代理 (polyforge#314). */
+const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值' | '子代理') => harnessDetail(page).getByRole('tab', { name, exact: true });
 
 async function expectHarnessSections(page: Page) {
-  await expect(harnessDetail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值']);
-  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '主机默认回退链']);
+  await expect(harnessDetail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理']);
+  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '主机默认回退链', '子代理']);
 }
 
 function json(response: ServerResponse, body: unknown, status = 200) {
@@ -381,10 +381,11 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await expect(environment.locator('.pf-settings-row', { hasText: 'Bundle 版本' }).getByRole('button')).toHaveText('检查 Bundle 更新');
     await expect(environment.locator('.pf-settings-row', { hasText: '镜像版本' }).getByRole('button')).toHaveText('检查镜像更新');
     const button = (await trigger.boundingBox())!;
-    expect(checks).toEqual([]);
+    // The page's background check on connecting (the brand's newer-version mark, polyforge#313), then the popover's own.
+    await expect.poll(() => checks).toEqual([currentBundle.version]);
     await trigger.click();
     await expect(panel.getByRole('status')).toHaveText('已是最新版本');
-    expect(checks).toEqual([currentBundle.version]);
+    expect(checks).toEqual([currentBundle.version, currentBundle.version]);
     // Under the button, right edges aligned, about 245px wide (10% under the former 272, owner 2026-12-03), in the menu's
     // radius and shadow.
     const box = (await panel.boundingBox())!;
@@ -430,7 +431,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     latest = '0.3.0-dev.7';
     await trigger.click();
     await expect(panel.getByRole('status')).toHaveText('可更新到 0.3.0-dev.7');
-    expect(checks).toEqual([currentBundle.version, '0.3.0-dev.7']);
+    expect(checks).toEqual([currentBundle.version, currentBundle.version, '0.3.0-dev.7']);
     await expect(versionNumber(page)).toHaveText(currentBundle.version);
     await expect(badge).toHaveCount(0);
     await panel.getByRole('button', { name: '更新到 0.3.0-dev.7', exact: true }).click();
@@ -467,11 +468,13 @@ test('the version popover shows the installed previous version on every opening,
   // popover, under its button, moves with the page. A click aimed before the line goes lands beside the popover and
   // closes it (a click outside), so each click waits for the read to settle.
   const settled = () => expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
+  // The page's background check on connecting failed too (polyforge#313): no mark, no message, no settings read.
+  await expect.poll(() => checks).toBe(1);
   for (let opening = 1; opening <= 2; opening++) {
     await trigger.click();
     await expect(panel.getByRole('alert')).toBeVisible();
     await settled();
-    expect(checks).toBe(opening);
+    expect(checks).toBe(opening + 1);
     await expect(versionNumber(page)).toHaveText('0.3.0-dev.6');
     const shown = panel.getByText('上一版本 0.3.0-dev.5。', { exact: true });
     await expect(shown).toBeHidden();
@@ -514,19 +517,20 @@ test('checks the workstation channel and refreshes installed versions @host30', 
 
   await signIn(page);
   // One settings read on connecting: the rail's brand and the settings dialog share that snapshot, so opening the dialog
-  // reads nothing more; a version check renews it for both.
-  await expect(page.locator('.shell-brand small')).toHaveText('0.3.0-dev.2');
-  expect(requests).toEqual(['settings']);
+  // reads nothing more; a version check renews it for both. The page's background check (polyforge#313) reads no
+  // settings: it marks the brand's newer version.
+  await expect(page.locator('.shell-brand small')).toHaveText('0.3.0-dev.2 · dev.4 ↑');
+  expect(requests).toEqual(['settings', 'components']);
   await openWorkstationPage(page);
   await expect(versions(page).getByText('0.3.0-dev.2', { exact: true })).toBeVisible();
-  expect(requests).toEqual(['settings']);
+  expect(requests).toEqual(['settings', 'components']);
   await versionTrigger(page).click();
   const panel = versionPanel(page);
   const check = panel.getByRole('button', { name: '检查更新', exact: true });
   await expect(panel.getByRole('status')).toHaveText('可更新到 0.3.0-dev.4');
   await expect(versionNumber(page)).toHaveText('0.3.0-dev.2');
   await expect(panel.getByRole('button', { name: '更新到 0.3.0-dev.4', exact: true })).toBeVisible();
-  expect(requests).toEqual(['settings', 'components', 'settings']);
+  expect(requests).toEqual(['settings', 'components', 'components', 'settings']);
 
   installed = { version: 'v0.2.5', bundleVersion: '0.3.0-dev.3' };
   await check.click();
@@ -536,8 +540,8 @@ test('checks the workstation channel and refreshes installed versions @host30', 
   await expect(previous('0.3.0-dev.2')).toBeHidden();
   await panel.getByText('版本回退', { exact: true }).click();
   await expect(previous('0.3.0-dev.2')).toBeVisible();
-  expect(requests).toEqual(['settings', 'components', 'settings', 'components', 'settings']);
-  await expect(page.locator('.shell-brand small')).toHaveText('0.3.0-dev.3');
+  expect(requests).toEqual(['settings', 'components', 'components', 'settings', 'components', 'settings']);
+  await expect(page.locator('.shell-brand small')).toHaveText('0.3.0-dev.3 · dev.4 ↑');
 
   installed = { bundleVersion: '0.3.0-dev.4', bundlePreviousVersion: null };
   channel = { latest: '0.3.0-dev.3', previous: '0.3.0-dev.3', upgradable: false };
@@ -668,10 +672,10 @@ test('the settings dialog is 88% of the window\'s width, 96.8% of its height, an
   writeFileSync(info.outputPath('station', 'components', 'selection.json'), JSON.stringify({ current: currentBundle, previous: null, pending: null }));
   await signIn(page);
   const pages: [string, () => Promise<void>][] = [
-    ...['外观', '使用偏好', '终端', '此主机', '对外访问', '手机'].map(name => [name, () => goToSettings(page, name)] as [string, () => Promise<void>]),
+    ...['外观', '使用偏好', '终端', '此主机', '对外访问'].map(name => [name, () => goToSettings(page, name)] as [string, () => Promise<void>]),
     ['Harness · Pi', () => goToSettings(page, 'Harness')],
     ['Harness · Claude Code', () => harnessList(page).getByRole('button', { name: 'Claude Code', exact: true }).click()],
-    ...['子代理', '连接', '项目', '工作空间'].map(name => [name, () => goToSettings(page, name)] as [string, () => Promise<void>]),
+    ...['连接', '项目', '工作空间'].map(name => [name, () => goToSettings(page, name)] as [string, () => Promise<void>]),
   ];
   for (const [width, height] of [[1280, 800], [1440, 900]]) {
     await page.setViewportSize({ width, height });
@@ -947,9 +951,7 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   await expect(row('版本', 'Bundle 版本').locator('code')).toHaveText(currentBundle.version);
   await expect(row('版本', 'Bundle 版本').getByRole('button')).toHaveText('检查 Bundle 更新');
   // Without the Mac app there is no host list, no 「添加远程主机」 and no line about updating the app.
-  // A browser lists no saved hosts in 主机's list (the Mac app's alone).
   await expect(settingsList(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
-  await expect(settingsList(page, '主机').getByRole('button', { name: '这台 Mac 保存的主机', exact: true })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
   await expect(settings(page).getByText(/更新 Polyforge Mac 应用/)).toHaveCount(0);
   // The Harness install states are the Harness page's alone (S4): here one line and the way there.
@@ -2251,7 +2253,7 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   const dialog = settings(page);
   // The page's top read state, in its one notice place (a section's own read state shares its look).
   const readState = dialog.locator('.pf-settings-notices .pf-settings-read-state');
-  for (const name of ['此主机', 'GitHub', '对外访问', '开发环境']) {
+  for (const name of ['此主机', 'Git 与 GitHub', '对外访问', '开发环境']) {
     await goToSettings(page, name);
     await expectSettingsPage(page, name);
     await expect(readState, name).toHaveCount(0);
@@ -2269,8 +2271,8 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
   await goToSettings(page, '此主机');
   await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
-  await goToSettings(page, 'GitHub');
-  await expectSettingsPage(page, 'GitHub');
+  await goToSettings(page, 'Git 与 GitHub');
+  await expectSettingsPage(page, 'Git 与 GitHub');
   await expect(readState).toHaveCount(0);
 });
 

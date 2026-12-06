@@ -1,18 +1,18 @@
 // Going to a 设置 page by its name, as a person does on a desktop (owner 12-05: dev.29's layout, settings/nav.tsx
 // desktopRows): 界面's and 主机's pages through their first-level row, then the page's row in that row's list; AIHub's
-// 连接, 项目 and 用户 through 「AIHub」, then its tab (详情, 项目, 用户); Harness, 子代理 and 工作空间 by their own
+// 连接, 项目 and 用户 through 「AIHub」, then its tab (详情, 项目, 用户); Harness and 工作空间 by their own
 // row. A phone lists every page at its first level (mobile-settings.spec.ts).
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-/** The first column: 界面, 主机, Harness, 子代理, AIHub, 工作空间. */
+/** The first column: 界面, 主机, Harness, AIHub, 工作空间. */
 export const settingsNav = (page: Page) => settingsDialog(page).getByRole('navigation', { name: '设置分类', exact: true });
 
 /** The desktop's first-level rows that list pages, and their pages (nav.tsx groups with a `list` category). */
 export const settingsLists: Readonly<Record<'界面' | '主机', readonly string[]>> = {
   界面: ['外观', '使用偏好', '终端'],
-  主机: ['此主机', '健康检查', '这台 Mac 保存的主机', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境'],
+  主机: ['此主机', '健康检查', 'Git 与 GitHub', '对外访问', '开发环境'],
 };
 /** AIHub's pages as the tabs of its page (nav.tsx's `tabs` category): page name → tab name. */
 export const aihubTabNames: Readonly<Record<'连接' | '项目' | '用户', string>> = { 连接: '详情', 项目: '项目', 用户: '用户' };

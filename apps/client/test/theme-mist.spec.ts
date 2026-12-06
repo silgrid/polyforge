@@ -1,8 +1,8 @@
-// carries: apps/client/src/renderer/style.css, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/ui/window-chrome.ts, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/pwa.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/session-markdown.css, apps/client/src/renderer/MarkdownDiagram.tsx, apps/client/src/renderer/client-state.ts
+// carries: apps/client/src/renderer/style.css, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/ui/window-chrome.ts, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/pwa.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/session-markdown.css, apps/client/src/renderer/MarkdownDiagram.tsx, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/ThemeMenu.tsx
 // 设置 → 主题 → 雾青: pi-web's mist (pi-web app/globals.css [data-theme="mist"]) in this page's tokens. It is a light
 // palette, so whatever branches on light or dark (color-scheme, diagrams, code colours, the client apps) takes it as light.
 import { expect, test } from '@playwright/test';
-import { appBridge, colour, mist, mistTokens, pickTheme, rail, savedTheme, settingsDialog, signIn, themeColours, themeSources, tokens } from './theme-mist-fixture.ts';
+import { appBridge, checkThemeMenu, chooseTheme, colour, mist, mistTokens, pickTheme, rail, savedTheme, settingsDialog, signIn, themeButton, themeColours, themeSources, tokens } from './theme-mist-fixture.ts';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -42,8 +42,8 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   expect(await colour(page.locator('.shell-main'))).toBe(mist('--surface'));
   expect(await colour(page.locator('.app-shell'), 'color')).toBe(mist('--text'));
   expect(await colour(page.locator('.shell-topbar'), 'border-bottom-color')).toBe(mist('--line'));
-  // A light theme: the toolbar's switch offers dark; the browser's bars take mist's surface.
-  await expect(page.getByRole('button', { name: '切换深色主题', exact: true })).toBeVisible();
+  // The toolbar's theme button names the choice; the browser's bars take mist's surface.
+  await expect(themeButton(page)).toHaveAccessibleName('主题：雾青');
   expect(await themeColours(page)).toEqual(['#f4f8f7', '#f4f8f7']);
   // Saved on the workstation; the app hears light, the one it knows of 雾青's scheme, with 雾青's canvas for its window,
   // and nothing threw.
@@ -103,40 +103,13 @@ test('under 雾青 on a dark system, code, SVG and mermaid in a reply draw as li
   await expect(diagram.locator('svg')).toBeVisible({ timeout: 15_000 });
   const node = () => diagram.locator('.node rect, .node path, .node polygon').first().evaluate(element => getComputedStyle(element).fill);
   expect(await node()).toBe('rgb(236, 236, 255)');
-  // The toolbar's switch goes to dark from 雾青, and mermaid redraws in its dark colours.
-  await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+  // The toolbar's menu goes to dark from 雾青, and mermaid redraws in its dark colours.
+  await chooseTheme(page, '深色');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect.poll(node).not.toBe('rgb(236, 236, 255)');
 });
 
-test('the top bar\'s switch from 雾青 to 深色 and back returns to 雾青, after a reload too; 浅色 returns to 浅色', async ({ page }) => {
-  const html = page.locator('html');
-  const settings = settingsDialog(page);
-  const toDark = page.getByRole('button', { name: '切换深色主题', exact: true });
-  const toLight = page.getByRole('button', { name: '切换浅色主题', exact: true });
-  await signIn(page);
-  await pickTheme(page, '雾青');
-  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
-  await toDark.click();
-  await expect(html).toHaveAttribute('data-theme', 'dark');
-  await expect.poll(() => savedTheme(page)).toBe('dark');
-  await toLight.click();
-  await expect(html).toHaveAttribute('data-theme', 'mist');
-  await expect.poll(() => savedTheme(page)).toBe('mist');
-  // The memory is the host's client state: a reload keeps it.
-  await toDark.click();
-  await expect.poll(() => savedTheme(page)).toBe('dark');
-  await page.reload();
-  await expect(html).toHaveAttribute('data-theme', 'dark');
-  await toLight.click();
-  await expect(html).toHaveAttribute('data-theme', 'mist');
-  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
-  await expect(settings.getByRole('radio', { name: '雾青' })).toBeChecked();
-  // 浅色 chosen in 设置 is the one the switch returns to from then on.
-  await settings.getByText('浅色', { exact: true }).click();
-  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
-  await toDark.click();
-  await expect(html).toHaveAttribute('data-theme', 'dark');
-  await toLight.click();
-  await expect(html).toHaveAttribute('data-theme', 'light');
+test('the top bar\'s theme menu lists 设置\'s four choices; 雾青 is saved and kept after a reload; 跟随系统 follows the system', async ({ page }) => {
+  test.setTimeout(60_000);
+  await checkThemeMenu(page);
 });

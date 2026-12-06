@@ -25,7 +25,9 @@ import type { WorkItemFocus } from './WorkItemsView.tsx';
 import { emptyComposer, forkUnknownText, SessionPanel, SessionView, toggleReference } from './SessionView.tsx';
 import type { ComposerState, ForkAttempt } from './SessionView.tsx';
 import { SettingsView, useWorkstationSettings } from './SettingsView.tsx';
-import { useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
+import { checkComponents, useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
+import { useBundleWatch, useUpdateNews } from './update-watch.ts';
+import { BrandVersion, newsDescription } from './BrandVersion.tsx';
 import { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
 import { useUsersAccess } from './settings/users-client.ts';
 import { useWorkstationConnections } from './settings/workstation-connections-client.ts';
@@ -50,7 +52,6 @@ import { RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
 import type { StartedSession } from './migration/migration-api.ts';
 import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
-import { MIGRATION_COPY } from '../shared/migration-copy.ts';
 import { sessionActivity, sessionsInView, unread } from './session-activity.ts';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
@@ -60,7 +61,8 @@ import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { onPhone, phoneShell, useBackLayer, usePhone } from './mobile-shell.ts';
-import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeChoiceUpdate, themeScheme, themeSwitch, toast, useConfirmAction, useDocumentTheme } from './ui/index.ts';
+import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, setAppThemeSource, toast, useConfirmAction, useDocumentTheme } from './ui/index.ts';
+import { ThemeMenu } from './ThemeMenu.tsx';
 import { BackIcon } from './ui/icons.tsx';
 import './pull-refresh.css';
 import './app-shell.css';
@@ -114,6 +116,10 @@ const icons = {
   terminal: 'M1.5 3h13v10h-13zM4 5.5 6.5 8 4 10.5M8.5 10.5h3',
   grid: 'M3 3h3.5v3.5H3zM9.5 3H13v3.5H9.5zM3 9.5h3.5V13H3zM9.5 9.5H13V13H9.5z',
   moon: 'M13.6 9.4A5.8 5.8 0 0 1 6.6 2.4a5.8 5.8 0 1 0 7 7Z',
+  // 跟随系统 in the theme menu: a circle, its right half hatched (「自动」).
+  auto: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Zm0 0v11m2-10.6v10.2m2-8.4v6.6',
+  // 雾青: a drop.
+  mist: 'M8 2.2c2.4 2.9 4 5 4 7a4 4 0 0 1-8 0c0-2 1.6-4.1 4-7Z',
   sun: 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM8 1v2m0 10v2M1 8h2m10 0h2M3 3l1.5 1.5m7 7L13 13M3 13l1.5-1.5m7-7L13 3',
   arrow: 'M2.5 8h10.8M9.5 4.5 13 8l-3.5 3.5',
   check: 'm3 8 3.5 3.5L13 5',
@@ -125,7 +131,7 @@ const icons = {
   // Two steps and the one after them: a lane's DAG.
   flow: 'M2 3h3.5v3H2zM10.5 3H14v3h-3.5zM6.2 10h3.6v3H6.2zM5.5 4.5h5M3.8 6v1.8c0 .7.5 1.2 1.2 1.2H8v1M12.2 6v1.8c0 .7-.5 1.2-1.2 1.2H8',
   // Two boxes and the arrow between them: 数据迁移.
-  // A window and the arrow out of it: 预览, a dev server's page in a new tab.
+  // A window and the arrow out of it: 端口, a dev server's page in a new tab.
   preview: 'M9 2.5h4.5V7m0-4.5-6 6M12 9.5v4H2.5V4h4',
 };
 
@@ -267,7 +273,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
   const highDpi = useHighDpi();
   const shownTheme = useDocumentTheme(theme);
-  const shownLight = themeScheme(shownTheme) === 'light';
   const preferences = {
     chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, ...terminalPreferences(clientState),
   };
@@ -637,6 +642,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // One settings snapshot per connection, read on connecting: the brand's host version and the settings dialog share it
   // (the dialog no longer reads again when it opens); writes, a version check and the dialog's refresh buttons renew it.
   const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
+  // The brand's newer-version mark (update-watch.ts, polyforge#313): the Bundle checked in the background while connected,
+  // and in the Mac app the app's own newer release.
+  useBundleWatch(connection && workstationSettings.bundleVersion ? checkComponents : undefined, workstationSettings.bundleVersion);
+  const updateNews = useUpdateNews(workstationSettings.bundleVersion);
   // The 调试 panel's: a session's sidebar title (on the screen only), and the versions the page already read — the host's
   // Bundle (this settings read) and a phone app's own (its bridge); none is requested for it.
   const sessionTitle = (id: string) => all.find(row => row.id === id)?.title;
@@ -895,7 +904,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   function setTheme(value: ClientState['theme']) {
-    clientStore.update(themeChoiceUpdate(value));
+    clientStore.update({ theme: value });
   }
 
   function togglePanel(which: SidePanel) {
@@ -1076,23 +1085,26 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   // Like pi-web's running poll (2.5 s), the sidebar reads the session list every 5 s while the page is visible, and at
-  // once when it shows again: a run another window started, its end and new messages show without a refresh. A read
-  // that changed nothing changes nothing; a refresh started meanwhile wins.
+  // once when it shows again: a run another window started, its end and new messages show without a refresh. A session
+  // shown on this page reads it at once when it starts or stops running or waiting for an answer (SessionView
+  // onActivity), so a short reply's spinner shows too. A read that changed nothing changes nothing; a refresh started
+  // meanwhile wins.
   const latestList = useRef<SessionList>(undefined);
   latestList.current = connection?.list;
   const takeListRef = useRef(takeList);
   takeListRef.current = takeList;
-  usePoll(async signal => {
-    const key = connection?.key;
-    if (!key) return;
+  async function readList(key: string, signal?: AbortSignal) {
     const revision = request.current;
     try {
       const result = await call(transport, 'list', { key });
-      if (signal.aborted || request.current !== revision) return;
+      if (signal?.aborted || request.current !== revision || currentConnectionKey.current !== key) return;
       // The list reads again: a refresh's failure (the network, a host restarting) no longer stands.
       setListError('');
       if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
     } catch { /* the next read or a refresh tries again */ }
+  }
+  usePoll(async signal => {
+    if (connection?.key) await readList(connection.key, signal);
   }, connection?.key ? listPollMs : undefined, [connection?.key, transport], false);
 
   /** Changes one listed session in place (its name, its archive mark, how far it was seen); its open tabs follow. */
@@ -1338,15 +1350,18 @@ export function App({ transport }: { transport: BrowserTransport }) {
   return <div className="app-shell" data-compact={compact || undefined}
     data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
-      {/* The brand names the host's Bundle version (the Bundle layer of the two-layer update, owner 2026-12-03); a click
-          checks and applies the online Bundle update. A Bundle that needs a newer image sends the user to 常规 → 主机. */}
+      {/* The brand names the host's Bundle version (the Bundle layer of the two-layer update, owner 2026-12-03), marked
+          「· B ↑」 when a newer one is known (BrandVersion.tsx); a click checks and applies the online Bundle update. A
+          Bundle that needs a newer image sends the user to 设置 › 主机 › 此主机. */}
       <div className="shell-brand">{connection
         ? <SettingsVersionPopover bundleVersion={workstationSettings.bundleVersion} bundlePreviousVersion={workstationSettings.bundlePreviousVersion}
           loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu
           onOpenImage={() => openSettings('workstation', { section: 'image' })} trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',
+            description: newsDescription(updateNews),
             children: <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} />
-              <div>Polyforge{workstationSettings.bundleVersion && <small>{workstationSettings.bundleVersion}</small>}</div></> }} />
+              <div className="shell-brand-text">Polyforge{workstationSettings.bundleVersion &&
+                <BrandVersion installed={workstationSettings.bundleVersion} news={updateNews} />}</div></> }} />
         : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}</div>
       <div className="shell-rail-links">
         <button className="shell-button" aria-label="工单入口" aria-current={workItemsOpen ? 'page' : undefined}
@@ -1357,9 +1372,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClick={showWorkflows}><Icon name="flow" />工作流</button>
         <button className="shell-button shell-aihub-nav" aria-current={aihubOpen ? 'page' : undefined}
           onClick={showDashboard}><Icon name="grid" />AIHub</button>
-        {/* 预览 (PreviewDialog.tsx): the dev servers listening inside the host, opened through its /preview/<port>/. */}
-        <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
-          onClick={showPreview}><Icon name="preview" />预览</button>
       </div>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
@@ -1404,7 +1416,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               <div className="shell-directory-head">
                 <button type="button" className="shell-button shell-directory-toggle" aria-expanded={expanded}
                   data-current={onConversationPage && sessionPlace?.workspace === path} title={path} onClick={() => toggleGroup(key)}>
-                  <Icon name={expanded ? 'chevron' : 'arrow'} /><Icon name="folder" /><span className="shell-workspace-label"><span>{name}</span>
+                  <Icon name={expanded ? 'chevron' : 'arrow'} /><Icon name="folder" /><span className="shell-workspace-label"><span className="shell-workspace-name">{name}</span>
                     <small className="shell-workspace-tags">{workspaceTags(workspace, workspaceIndex)}</small></span>
                   <small className="shell-group-count">{rows.length}</small>
                 </button>
@@ -1493,6 +1505,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
       <div className="shell-rail-footer">
         <button className="shell-button" onClick={() => openSettings()}><Icon name="settings" />设置</button>
+        {/* 端口 (PreviewDialog.tsx; 预览 among the page links before beta.1, polyforge#313): the dev servers listening
+            inside the host, opened through its /preview/<port>/. */}
+        <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
+          onClick={showPreview}><Icon name="preview" />端口</button>
       </div>
     </aside>
     <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />
@@ -1502,12 +1518,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
       {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
       {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
-        onKeyRejected={row => openSettings('hosts', { host: row.id, focus: 'key' })} />}
-      <nav aria-label="面包屑" className="shell-crumbs">
-        <span>Polyforge</span><span aria-hidden="true">/</span>
-        <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : aihubOpen ? 'AIHub'
-          : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
-      </nav>
+        onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
+        onManage={row => openSettings('workstation', { host: row.id })} />}
+      {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(['jobs', 'messages', 'files', 'shell'] as const).map(which =>
           <button key={which} ref={node => { toolButtons.current[which] = node ?? undefined; }} data-tool={which}
@@ -1520,18 +1533,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
             {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={runningJobsLabel} aria-hidden="true">
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
           </button>)}
-        {/* Flips the scheme shown now: a light palette (雾青 too) goes to 深色 and is remembered, 深色 goes back to it
-            (ui/theme.ts themeSwitch); the choice it saves replaces 「跟随系统」 until Settings picks it again. */}
         {/* 调试 (debug/DebugPanel.tsx): a desktop's one entry; a phone's is 设置 › 主机 › 调试. */}
         {!phone && <button ref={debugButton} className="shell-button shell-icon-button shell-debug" aria-label="调试" title="调试"
           aria-expanded={debugOpen} aria-controls={debugOpen ? 'debug-panel' : undefined} onClick={() => setDebugOpen(open => !open)}>
           <Icon name="bug" />
         </button>}
-        <button className="shell-button shell-icon-button shell-theme" aria-label={shownLight ? '切换深色主题' : '切换浅色主题'}
-          title={shownLight ? '切换深色主题' : '切换浅色主题'}
-          onClick={() => clientStore.update(themeSwitch(shownTheme, clientState.lightTheme))}>
-          <Icon name={shownLight ? 'moon' : 'sun'} />
-        </button>
+        {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
+        <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
       </div>
     </header>
     {debugOpen && !phone && <DebugPanel variant="overlay" active titleOf={sessionTitle} versions={debugVersions}
@@ -1548,6 +1556,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
               connection={connection} sendKey={preferences.chatSendKey} onSettled={() => void refresh(connection.key)}
+              onActivity={() => void readList(connection.key)}
               onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
               onForgetFork={() => recordFork(row.id)}
               composer={composers?.sessions.get(row.id) ?? emptyComposer}

@@ -9,6 +9,8 @@
 // never fails and is skipped while the station does not answer. A missing
 // tool mise has installed is named as mise's, with the fix that keeps
 // working across mise's versions: its shims directory first on the PATH.
+// Each tool is also one of the row's items: where it resolves, or why not
+// and the fix the row names for it.
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -17,7 +19,7 @@ import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf
 import { goQuote } from '@polyforge/pf-core/gostd';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
-import { capRows, docChCommandPath, row, type DoctorCheck, type Row } from './report.ts';
+import { capRows, docChCommandPath, row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 
 /** the file a repo's verification container is built from */
 export const dockerfileVerify = '.polyforge/Dockerfile.verify';
@@ -93,21 +95,27 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
   }
   const found: string[] = [];
   const missing: string[] = [];
+  const items: (DoctorCheckItem & { fix?: 'mise' | 'others' })[] = [];
   let others = false;
   let mised = false;
   for (const tool of tools) {
     const p = lookPathSync(tool, path);
     if (p !== null) {
       found.push(`\`${tool}\` → ${p}`);
+      items.push({ name: tool, status: 'pass', detail: p });
       continue;
     }
     const kept = mise?.has(tool) ?? '';
+    const unresolved = `does not resolve (needed by ${why[tool]})`;
     if (kept === '') {
       others = true;
-      missing.push(`\`${tool}\` does not resolve (needed by ${why[tool]})`);
+      missing.push(`\`${tool}\` ${unresolved}`);
+      items.push({ name: tool, status: 'warn', detail: unresolved, fix: 'others' });
     } else {
       mised = true;
-      missing.push(`\`${tool}\` does not resolve (needed by ${why[tool]}): mise has \`${tool}\` installed (${kept}) but its shims directory ${mise!.shims} is not on that PATH`);
+      const more = `: mise has \`${tool}\` installed (${kept}) but its shims directory ${mise!.shims} is not on that PATH`;
+      missing.push(`\`${tool}\` ${unresolved}${more}`);
+      items.push({ name: tool, status: 'warn', detail: unresolved + more, fix: 'mise' });
     }
   }
   let head = `the PATH a step runs under (its scripts, the verification's scope engine and its \`pf step …\`; the harness binary's directory goes in front) is ${goQuote(path)}`;
@@ -117,23 +125,28 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
   if (missing.length > 0) {
     c.status = 'warn';
     const fixes: string[] = [];
+    const fixOf: Record<'mise' | 'others', string> = { mise: '', others: '' };
     if (mised) {
       // the shims directory survives mise's next version; a tool's own version directory does not
       let fix = `put mise's shims directory first in \`[daemon] command_path\`: \`pf config set command_path '${mise!.shims}:${commandPath !== '' ? commandPath : path}'\``;
       fix += commandPath !== ''
         ? ', or remove the key (`pf config unset command_path`): unset, a step runs under the PATH the station hands its engine, mise\'s shims first'
         : ' (unset, a step runs under the PATH the station hands its engine, which has mise\'s shims first when the workstation starts the station; this one\'s has not)';
-      fixes.push(fix + ' — never a tool\'s own version directory, which mise\'s next version leaves behind (docs/reference/config.md)');
+      fixOf.mise = fix + ' — never a tool\'s own version directory, which mise\'s next version leaves behind (docs/reference/config.md)';
+      fixes.push(fixOf.mise);
     }
     if (others) {
-      fixes.push('set `[daemon] command_path` (`pf config set command_path <dir:dir:...>`) to a PATH that holds them — the daemon puts its own pf\'s directory in front of it — or start the daemon with them on its PATH (docs/reference/config.md)');
+      fixOf.others = 'set `[daemon] command_path` (`pf config set command_path <dir:dir:...>`) to a PATH that holds them — the daemon puts its own pf\'s directory in front of it — or start the daemon with them on its PATH (docs/reference/config.md)';
+      fixes.push(fixOf.others);
     }
     c.detail = `${head}: ${missing.join('; ')} — a step's commands exit 127 (a missing tool of the engine's makes it fall back to the full tier); ${fixes.join('; ')}`;
     if (found.length > 0) c.detail += '; resolves: ' + found.join(', ');
+    c.items = items.map(({ fix, ...item }) => (fix ? { ...item, hint: fixOf[fix] } : item));
     return c;
   }
   c.status = 'pass';
   c.detail = head + '; resolves: ' + found.join(', ');
+  c.items = items.map(({ fix: _fix, ...item }) => item);
   return c;
 }
 

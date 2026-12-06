@@ -58,3 +58,7 @@
 /* Before an update closes running terminals: the count, then 取消 and 关闭终端并更新. */
 .pf-version-confirm { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
 .pf-version-confirm > p { flex-basis: 100%; color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* The Mac app's own newer release (polyforge#313, update-watch.ts): one amber line and 「安装…」, the menu's 「检查更新…」. */
+.pf-version-app { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 12px 10px; padding: 6px 8px;
+  border-radius: 6px; background: var(--amber-bg); }
+.pf-version-app > p { min-width: 0; color: var(--amber); font-size: calc(12px * var(--pf-ui-scale, 1)); }

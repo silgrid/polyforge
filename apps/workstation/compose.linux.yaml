@@ -5,7 +5,8 @@
 # built-in AIHub's administrator (PF_STATION_OWNER_LOGIN, PF_STATION_OWNER_NAME),
 # PF_STATION_MACHINE_NAME (对外访问's default tailnet name polyforge-<name>),
 # PF_STATION_USER: the user who runs the installer, whom the image's
-# entrypoint becomes, with IS_SANDBOX for root, and for HTTPS the Caddy image's ID)
+# entrypoint becomes, with IS_SANDBOX for root, the proxy variables of the installer's shell, and for HTTPS the
+# Caddy image's ID)
 # and supplies the project name, WORKSTATION_IMAGE (the host image's ID),
 # PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST and the password. A host published on
 # a non-loopback address is HTTPS only (profile https, Caddy in front); plain

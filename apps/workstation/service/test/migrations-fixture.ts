@@ -43,9 +43,9 @@ function header(name: string, size: number): Buffer {
 }
 
 /** An export package: manifest.json first, then `size` random bytes, gzipped; its .sha256 beside it unless `sidecar: false`. */
-export function writePackage(dir: string, { size = 512 * 1024, name = 'pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz', sidecar = true as boolean | string } = {}) {
+export function writePackage(dir: string, { size = 512 * 1024, name = 'pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz', sidecar = true as boolean | string, format = 'pf-v02-export/1' } = {}) {
   mkdirSync(dir, { recursive: true });
-  const manifest = Buffer.from(JSON.stringify({ format: 'pf-v02-export/1', exportId: 'e1', createdAt: '2026-12-04T01:02:03Z',
+  const manifest = Buffer.from(JSON.stringify({ format, exportId: 'e1', createdAt: '2026-12-04T01:02:03Z',
     source: { environment: 'v0.2-workstation', workspace: '/workspace/demo' }, totals: { entries: 1, bytes: size }, entries: [{ path: 'files/a', size }] }));
   const payload = randomBytes(size);
   const pad = (n: number) => Buffer.alloc((512 - n % 512) % 512);
@@ -158,6 +158,10 @@ export async function setup(t: TestContext, overrides: Partial<MigrationsOptions
   write('throttle', throttle(ctl));
   write('docker', fakeDocker(ctl));
   write('id', fakeId(ctl));
+  // find with /workspace, /root and /home as directories of the bench, so a package search never reads this machine's
+  // own (the container's and the machine's search roots, as given); every call is logged to $CTL/find.log.
+  const realFind = execFileSync('sh', ['-c', 'command -v find'], { encoding: 'utf8' }).trim();
+  write('find', `#!/bin/sh\nprintf '%s\\n' "$*" >> "$CTL/find.log"\nfor a; do shift; case "$a" in /workspace|/root|/home) set -- "$@" "$CTL/fs$a";; *) set -- "$@" "$a";; esac; done\nexec ${realFind} "$@"\n`);
   const hostKey = join(ctl, 'hostkey_ed25519');
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', '', '-f', hostKey]);
   const hostPub = readFileSync(`${hostKey}.pub`, 'utf8').trim().split(' ').slice(0, 2).join(' ');

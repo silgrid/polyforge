@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, expect } from '@playwright/test';
 import { expectBooted } from './boot-marker.mjs';
 import { smokeEvidence } from './smoke-evidence.mjs';
+import { withoutHostImage } from '../../workstation/test-host.mjs';
 
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
 const serviceDir = fileURLToPath(new URL('../../workstation/service/', import.meta.url));
@@ -599,11 +600,15 @@ async function run() {
     // The station as the launcher starts it (launcher/components.mjs startStation): the engine's launch flags, the
     // engine in process; ready once the pages listen and the engine's socket answers GET /status.
     async function startService() {
-      const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
+      // On a polyforge host the station must not see the machine's own image (/opt/polyforge/bootstrap/base.json) or
+      // engine gate (/run/polyforge): withoutHostImage runs it where those are empty (polyforge#299).
+      const [command, ...argv] = withoutHostImage([process.execPath, '--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
         '--config', join(configDir, 'cli.toml'), '--data-dir', data, '--workflows-dir', laneDir, '--git-remote-base', gitRemotes,
-        '--pi-bin', stepHarness], {
+        '--pi-bin', stepHarness], root);
+      const child = spawn(command, argv, {
         cwd: serviceDir, stdio: ['ignore', 'pipe', 'pipe'], env: {
-          PATH: `${dirname(process.execPath)}:${join(root, 'bin')}`,
+          // Node's directory, the fixtures', then the system's (python3, flock, sh beside a Node that is not /usr/bin's)
+          PATH: `${dirname(process.execPath)}:${join(root, 'bin')}:/usr/bin:/bin`,
           GIT_AUTHOR_NAME: 'E2E', GIT_AUTHOR_EMAIL: 'e2e@example.invalid', GIT_COMMITTER_NAME: 'E2E', GIT_COMMITTER_EMAIL: 'e2e@example.invalid',
           HOME: home,
           XDG_CONFIG_HOME: join(home, '.config'),
@@ -969,7 +974,7 @@ async function run() {
     console.log('PASS browser searches authorized project memory and attaches it to the active session as a removable reference');
 
     await page.getByRole('button', { name: '工单入口', exact: true }).click();
-    await check(page.getByRole('heading', { name: '工单队列', exact: true })).toBeVisible();
+    await check(page.getByRole('heading', { level: 1, name: '工单', exact: true })).toBeAttached();
     await check(page.getByRole('complementary', { name: '工单', exact: true })).toHaveCount(0);
     const workList = page.getByRole('region', { name: '工单列表', exact: true });
     await workList.getByRole('button', { name: /验证工单与运行侧栏/ }).click();
@@ -1191,7 +1196,8 @@ async function run() {
     console.log('PASS browser Claude steer is attributed, acknowledged and displayed');
 
     // The page keeps its UI state on the workstation, not in the browser profile.
-    await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+    await page.getByRole('button', { name: /^主题：/ }).click();
+    await page.getByRole('menu', { name: '主题', exact: true }).getByRole('menuitemradio', { name: '深色', exact: true }).click();
     const clientStatePath = join(root, 'state', 'client-state.json');
     await check.poll(async () => JSON.parse(await readFile(clientStatePath, 'utf8').catch(() => '{}')).theme).toBe('dark');
     assert.ok(JSON.parse(await readFile(clientStatePath, 'utf8')).paneLayout, 'the pane layout is saved with the theme');
@@ -1439,7 +1445,7 @@ async function run() {
     // item and two of the other machine's running, #312 waiting in the queue.
     await dashTab('运行态势').click();
     await lens.getByRole('button', { name: '只看我的', exact: true }).click();
-    await check(dash.getByText('只看我的：我提的、指派给我的、在我的机器上跑的。', { exact: true })).toBeVisible();
+    await check(lens.getByRole('button', { name: '只看我的', exact: true })).toHaveAccessibleDescription('我提的、指派给我的、在我的机器上跑的。');
     await check(metric('我的运行中')).toHaveText('3');
     await check(metric('我的排队')).toHaveText('1');
     await check(metric('待我答复')).toHaveText('1');

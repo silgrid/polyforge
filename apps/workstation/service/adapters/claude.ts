@@ -65,8 +65,11 @@ type Subagent = {
   tools: Map<string, { name: string; args?: Frame; status: 'running' | 'success' | 'error' }>;
   summary?: string;
   lastText?: string;
+  /** Claude's task id for the run, which names its sidecar transcript (`subagents/agent-<id>.jsonl`). */
+  agentId?: string;
 };
 const subagentToolMemory = 32;
+const agentRunMemory = 256;
 const subagentToolsShown = 12;
 const subagentTextLimit = 2048;
 
@@ -307,8 +310,22 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const checking = new Set<string>();
   const nativeTasks = new Set<string>();
   const shellTasks = new Map<string, ShellTask>();
-  // Claude's `local_agent` tasks by task id: what the agent was asked to do, and whether it runs in the background.
-  const agentTasks = new Map<string, { label: string; background: boolean }>();
+  // Claude's `local_agent` tasks by task id: what the agent was asked to do, the call that started it, when, and whether
+  // it runs in the background (then it is reported as background work, as a background shell task is).
+  const agentTasks = new Map<string, { label: string; background: boolean; toolCallId?: string; startedAt: number; reported: boolean }>();
+  // Each `local_agent` task's first run by task id: the call that started it, what it was asked to do and its card, kept
+  // after it ends — the main agent's SendMessage can wake it (claude's resume: the same task id, the SendMessage call
+  // named by its task events and some of its frames), and the woken run is that agent again, not a run of SendMessage.
+  // The latest agentRunMemory. An agent woken that is not among them (it ran under an earlier runtime of the session, or
+  // long ago) gets a card of its own keyed by the waking call, named by its agent id, by which the host finds its saved
+  // card (host.ts subagentEvent).
+  const agentRuns = new Map<string, { toolCallId: string; label: string; card?: Subagent }>();
+  // A call that woke an agent → the call that started it, while the woken run lasts (at most agentRunMemory).
+  const wokenBy = new Map<string, string>();
+  // The tasks Claude's level of live background tasks (`background_tasks_changed`) has listed: one it lists no more ended.
+  const leveled = new Set<string>();
+  // The host's task requests (get_task_output, stop_task) Claude has not answered yet, by request id.
+  const taskRequests = new Map<string, { finish: (error?: Error, value?: Frame) => void }>();
   // Background work that ended since Claude's last turn began: Claude follows its end up with a turn of its own, which
   // opens with these notice rows (wake below). A prompt's turn takes them in instead.
   let wakes: Frame[] = [];
@@ -350,6 +367,26 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     return promise;
   }
 
+  /**
+   * One of Claude's task requests (get_task_output, stop_task): they take no turn and may go any time the process runs,
+   * beside a turn or an option request; Claude answers each by its request id.
+   */
+  function taskRequest(request: Frame): Promise<Frame> {
+    if (closing || exited) return Promise.reject(new Error('Claude process is closed'));
+    const id = randomUUID();
+    const { promise, resolve, reject } = Promise.withResolvers<Frame>();
+    const finish = (error?: Error, value: Frame = {}) => {
+      if (!taskRequests.delete(id)) return;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const timer = setTimeout(() => finish(new Error('Claude did not answer the task request')), receiptTimeout).unref();
+    taskRequests.set(id, { finish });
+    void write({ type: 'control_request', request_id: id, request }).catch(error => finish(error instanceof Error ? error : new Error(String(error))));
+    return promise;
+  }
+
   // It runs from close()'s timers: a refused group signal (EPERM) falls back to the child itself, never throws.
   function signal(signal: NodeJS.Signals): void {
     if (child.pid === undefined || exited) return;
@@ -381,6 +418,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     usageRequest = undefined;
     clearBoundaryTimer();
     optionRequest?.finish(new Error('Claude process closed'));
+    for (const request of [...taskRequests.values()]) request.finish(new Error('Claude process closed'));
     rejectReceipts(failure ?? new Error('Claude closed before acknowledging the steer'));
     for (const approval of approvals.values()) drop(approval);
     frames.closeInput();
@@ -469,7 +507,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     const result = agent.summary ?? agent.lastText;
     emit({ type: 'subagent_update', toolCallId: parentId, toolName: agent.toolName, agent: {
       status: agent.status, toolCount: agent.toolCount, tools: [...agent.tools.values()].slice(-subagentToolsShown),
-      ...(result ? { result } : {}), ...(agent.background ? { background: true } : {}),
+      ...(result ? { result } : {}), ...(agent.background ? { background: true } : {}), ...(agent.agentId ? { agentId: agent.agentId } : {}),
     } });
   }
 
@@ -506,6 +544,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     }
     if ((raw.subtype !== 'task_notification' && raw.subtype !== 'task_updated') || !status || status === 'running') return;
     shellTasks.delete(taskId);
+    leveled.delete(taskId);
     if (!task.background) return;
     reportShellTask(taskId, task, status);
     // A stopped task is marked notified when it is killed: Claude follows only an end of its own up (pi-web shellTask).
@@ -515,24 +554,93 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     }
   }
 
-  /** A background `local_agent` task: its end, unless stopped, is followed up as a background shell task's is. */
+  /**
+   * A `local_agent` task. A background one is reported as a `background_task` while it runs and once when it ends, its
+   * detail the sidecar transcript Claude writes (claude-background.ts); its end, unless stopped, is followed up as a
+   * background shell task's is.
+   */
   function agentTask(raw: Frame): void {
     const taskId = raw.task_id as string;
     if (raw.subtype === 'task_started' && raw.task_type === 'local_agent') {
-      const call = typeof raw.tool_use_id === 'string' ? tools.get(raw.tool_use_id) : undefined;
-      const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
-      agentTasks.set(taskId, { label: text(raw.description) || text(record(call?.input).description) || taskId,
-        background: raw.is_backgrounded === true });
+      if (agentTasks.has(taskId)) return;
+      const run = agentRuns.get(taskId);
+      const agent = { label: run?.label ?? agentLabel(raw), background: raw.is_backgrounded === true,
+        ...(run ? { toolCallId: run.toolCallId } : {}), startedAt: Date.now(), reported: false };
+      agentTasks.set(taskId, agent);
+      if (agent.background) reportAgentTask(taskId, 'running');
       return;
     }
     const agent = agentTasks.get(taskId);
     if (!agent) return;
-    if (raw.subtype === 'task_updated' && record(raw.patch).is_backgrounded === true) agent.background = true;
+    const patch = record(raw.patch);
+    if (raw.subtype === 'task_updated' && patch.is_backgrounded === true && !agent.background) {
+      agent.background = true;
+      reportAgentTask(taskId, 'running');
+    }
     if (raw.subtype !== 'task_notification') return;
-    agentTasks.delete(taskId);
     const status = shellTaskStatus(raw.status ?? 'completed');
+    endAgentTask(taskId, status && status !== 'running' ? status : 'stopped');
     if (agent.background && (status === 'completed' || status === 'failed')) {
       wakeNotice('subagent', `Background agent \`${taskId}\` ${status}: ${agent.label}`);
+    }
+  }
+
+  /** What a `local_agent` task was asked to do: its description, else its call's. */
+  function agentLabel(raw: Frame): string {
+    const call = typeof raw.tool_use_id === 'string' ? tools.get(raw.tool_use_id) : undefined;
+    const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+    return text(raw.description) || text(record(call?.input).description) || (raw.task_id as string);
+  }
+
+  function reportAgentTask(taskId: string, status: 'running' | 'completed' | 'failed' | 'stopped'): void {
+    const agent = agentTasks.get(taskId);
+    if (!agent?.background) return;
+    agent.reported = true;
+    emit({ type: 'background_task', taskId, kind: 'agent', label: agent.label, status, startedAt: agent.startedAt, detail: 'transcript',
+      ...(agent.toolCallId ? { toolCallId: agent.toolCallId } : {}) });
+  }
+
+  function endAgentTask(taskId: string, status: 'completed' | 'failed' | 'stopped'): void {
+    const started = agentRuns.get(taskId)?.toolCallId;
+    for (const [by, run] of wokenBy) if (run === started) wokenBy.delete(by);
+    const agent = agentTasks.get(taskId);
+    if (!agent) return;
+    if (agent.reported) reportAgentTask(taskId, status);
+    agentTasks.delete(taskId);
+  }
+
+  /**
+   * Claude's level of live background tasks (`background_tasks_changed`, REPLACE semantics). Claude's SDK says a task can
+   * leave it with no task_updated or task_notification of its own — its process ended — and that a missed end must not
+   * keep a task shown running: a task it listed before and lists no more has ended (stopped, as nothing says how). Order
+   * against task_started is unspecified, so a task never listed is left to its own end.
+   */
+  function taskLevel(raw: Frame): void {
+    if (!Array.isArray(raw.tasks)) return;
+    const live = new Set(raw.tasks.flatMap(item => {
+      const id = record(item).task_id;
+      return typeof id === 'string' && id ? [id] : [];
+    }));
+    for (const id of live) leveled.add(id);
+    for (const id of [...leveled]) {
+      if (live.has(id)) continue;
+      leveled.delete(id);
+      nativeTasks.delete(id);
+      const shell = shellTasks.get(id);
+      if (shell) {
+        shellTasks.delete(id);
+        if (shell.background) reportShellTask(id, shell, 'stopped');
+      }
+      const agent = agentTasks.get(id);
+      if (agent) {
+        const card = agent.toolCallId ? agents.get(agent.toolCallId) : undefined;
+        if (card?.status === 'running') {
+          card.status = 'stopped';
+          emitAgent(agent.toolCallId!);
+          if (card.background) agents.delete(agent.toolCallId!);
+        }
+        endAgentTask(id, 'stopped');
+      }
     }
   }
 
@@ -557,14 +665,42 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
 
   function reportShellTask(taskId: string, task: ShellTask, status: 'running' | 'completed' | 'failed' | 'stopped'): void {
-    emit({ type: 'background_task', taskId, kind: task.kind, label: task.label, status, startedAt: task.startedAt,
+    // Its output and its stop go through Claude's own task requests (taskOutput, stopTask below).
+    emit({ type: 'background_task', taskId, kind: task.kind, label: task.label, status, startedAt: task.startedAt, detail: 'output',
       ...(task.toolCallId ? { toolCallId: task.toolCallId } : {}) });
+  }
+
+  /**
+   * A known agent started again — the main agent's SendMessage woke it after it ended (pi-web claude-adapter resume()):
+   * its card is back to running and followed, its frames naming the waking call are its own.
+   */
+  function wakeAgent(run: { toolCallId: string; card?: Subagent }, by: string | undefined, raw: Frame): void {
+    if (by && by !== run.toolCallId) {
+      wokenBy.set(by, run.toolCallId);
+      if (wokenBy.size > agentRunMemory) wokenBy.delete(wokenBy.keys().next().value!);
+    }
+    const card = run.card;
+    if (!card || (card.status === 'running' && agents.get(run.toolCallId) === card)) return;
+    // Its tools so far stay (Claude counts them on across runs); what it said last belongs to the run that ended.
+    Object.assign(card, { status: 'running', background: raw.is_backgrounded === true });
+    delete card.summary;
+    delete card.lastText;
+    agents.set(run.toolCallId, card);
+  }
+
+  /** The run of the agent call `id` messaged: one it woke, or the one its SendMessage names (`to`, the agent's id). */
+  function messagedBy(id: string): string | undefined {
+    const call = tools.get(id);
+    const to = call?.toolName === 'SendMessage' ? record(call.input).to : undefined;
+    return wokenBy.get(id) ?? (typeof to === 'string' ? agentRuns.get(to)?.toolCallId : undefined);
   }
 
   function subagent(parentId: string): Subagent | undefined {
     let agent = agents.get(parentId);
     const call = tools.get(parentId);
-    if (!agent && call) {
+    // A SendMessage call is never a sub-agent's own: one that woke an agent this runtime never saw start has its card
+    // made for it (the frame dispatch); any other is an ordinary tool call.
+    if (!agent && call && call.toolName !== 'SendMessage') {
       agent = { toolName: call.toolName, background: false, status: 'running', toolCount: 0, tools: new Map() };
       agents.set(parentId, agent);
     }
@@ -574,7 +710,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   function subagentFrame(parentId: string, raw: Frame): void {
     const user = raw.type === 'user' && raw.isReplay !== true;
     const content = record(raw.message).content;
-    if ((raw.type !== 'assistant' && !user) || !Array.isArray(content) || (!agents.has(parentId) && !tools.has(parentId))) return;
+    if ((raw.type !== 'assistant' && !user) || !Array.isArray(content)
+      || (!agents.has(parentId) && (!tools.has(parentId) || tools.get(parentId)!.toolName === 'SendMessage'))) return;
     let changed = false;
     for (const item of content) {
       const block = record(item);
@@ -601,7 +738,16 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       const agent = subagent(parentId);
       if (!agent) return;
       agent.background = raw.is_backgrounded === true;
+      if (typeof raw.task_id === 'string' && raw.task_id) agent.agentId = raw.task_id;
+      const run = agentRuns.get(raw.task_id as string);
+      if (run?.toolCallId === parentId) run.card = agent;
       emitAgent(parentId);
+    } else if (raw.subtype === 'task_updated' && record(raw.patch).is_backgrounded === true) {
+      const agent = agents.get(parentId);
+      if (agent && !agent.background) {
+        agent.background = true;
+        emitAgent(parentId);
+      }
     } else if (raw.subtype === 'task_notification') {
       const agent = agents.get(parentId);
       if (!agent) return;
@@ -612,6 +758,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       const uses = record(raw.usage).tool_uses;
       if (count(uses)) agent.toolCount = Math.max(agent.toolCount, uses);
       emitAgent(parentId);
+      // A background agent's run outlives its turn's sub-agents (settle); once ended, it is no longer followed.
+      if (agent.background) agents.delete(parentId);
     }
   }
 
@@ -776,7 +924,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     const aborted = !!interrupt;
     const error = turn.error;
     turn = undefined;
-    agents.clear();
+    // A background sub-agent still running reports on after its turn: its frames, its end (subagentTask).
+    for (const [id, agent] of agents) if (!agent.background || agent.status !== 'running') agents.delete(id);
     interrupt = undefined;
     clearTimeout(interruptTimer);
     if (error && !aborted) emit({ type: 'prompt_error', errorMessage: error });
@@ -880,6 +1029,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     }
     if (raw.type === 'control_response') {
       const response = record(raw.response);
+      const request = typeof response.request_id === 'string' ? taskRequests.get(response.request_id) : undefined;
+      if (request) {
+        if (response.subtype === 'success') request.finish(undefined, record(response.response));
+        else request.finish(new Error(typeof response.error === 'string' && response.error ? response.error.slice(0, 500) : 'Claude refused the task request'));
+        return;
+      }
       if (usageRequest && usageRequest.id === response.request_id) {
         if (response.subtype !== 'success') return usageRequest.failed();
         clearTimeout(usageRequest.timer);
@@ -905,14 +1060,42 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       }
       return;
     }
+    // A sub-agent's frames: one of the turn's, or a background one that outlived its turn.
+    const followed = (id: unknown): id is string => typeof id === 'string' && (Boolean(turn) || agents.get(id)?.background === true);
     if (raw.parent_tool_use_id) {
-      if (typeof raw.parent_tool_use_id === 'string' && turn) subagentFrame(raw.parent_tool_use_id, raw);
+      // A known agent's frame is its run's, whichever call it names (a woken one's name the call that woke it, or the
+      // Agent call of an earlier runtime); without its id, a call that woke it stands for it.
+      const own = typeof raw.agent_id === 'string' ? agentRuns.get(raw.agent_id)?.toolCallId : undefined;
+      const parent = typeof raw.parent_tool_use_id === 'string' ? own ?? messagedBy(raw.parent_tool_use_id) ?? raw.parent_tool_use_id : undefined;
+      if (followed(parent)) subagentFrame(parent, raw);
       return;
     }
+    if (raw.type === 'system' && raw.subtype === 'background_tasks_changed') taskLevel(raw);
     if (raw.type === 'system' && typeof raw.task_id === 'string' && raw.task_id) {
       if (raw.subtype === 'task_started') nativeTasks.add(raw.task_id);
-      if (raw.subtype === 'task_notification') nativeTasks.delete(raw.task_id);
-      if (turn && typeof raw.tool_use_id === 'string') subagentTask(raw.tool_use_id, raw);
+      if (raw.subtype === 'task_notification') {
+        nativeTasks.delete(raw.task_id);
+        leveled.delete(raw.task_id);
+      }
+      // The run a task event belongs to: its agent's first run (a woken agent's events name the call that woke it), else
+      // the call it names, or for a later event (task_updated names none) its task's.
+      const named = typeof raw.tool_use_id === 'string' ? raw.tool_use_id : agentTasks.get(raw.task_id)?.toolCallId;
+      let run = agentRuns.get(raw.task_id);
+      if (raw.subtype === 'task_started' && raw.task_type === 'local_agent') {
+        if (run) wakeAgent(run, named, raw);
+        else if (named) {
+          agentRuns.set(raw.task_id, run = { toolCallId: named, label: agentLabel(raw) });
+          if (agentRuns.size > agentRunMemory) agentRuns.delete(agentRuns.keys().next().value!);
+          // SendMessage woke an agent this runtime never saw start: its card is the agent's, never one of SendMessage.
+          if (tools.get(named)?.toolName === 'SendMessage') {
+            run.card = { toolName: 'Agent', background: raw.is_backgrounded === true, status: 'running', toolCount: 0, tools: new Map(),
+              agentId: raw.task_id };
+            agents.set(named, run.card);
+          }
+        }
+      }
+      const parent = run?.toolCallId ?? named;
+      if (followed(parent)) subagentTask(parent, raw);
       shellTask(raw);
       agentTask(raw);
     }
@@ -1086,6 +1269,15 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
         throw error;
       });
       await Promise.all([sent, promise]);
+    },
+    async taskOutput(taskId) {
+      const reply = await taskRequest({ subtype: 'get_task_output', task_id: taskId });
+      return { output: typeof reply.output === 'string' ? reply.output : '', totalBytes: count(reply.total_bytes) ? reply.total_bytes : 0,
+        truncated: reply.truncated === true };
+    },
+    async stopTask(taskId) {
+      // Claude settles the task itself: its task_updated and task_notification report the end (shellTask).
+      await taskRequest({ subtype: 'stop_task', task_id: taskId });
     },
     async abort() {
       if (!turn || interrupt || closing || exited) return;

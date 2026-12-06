@@ -18,7 +18,7 @@
 // workflowsClone, workflowsInstallPlan / workflowsInstall,
 // workflowsUninstall, workflowsDelete, workflowsWiden, workflowsCatalog,
 // workflowsInstalls and workflowsShowPublic — each typed in and out, a refusal a PfError (an
-// AIHub without the registry: extra.reason REGISTRY_ABSENT) or a plain Error
+// AIHub without the registry: extra.reason REGISTRY_ABSENT, REGISTRY_NOT_MIGRATED or REGISTRY_UNCONFIRMED) or a plain Error
 // naming the local check.
 
 import { GoTyped } from '@polyforge/pf-core/contract';
@@ -43,7 +43,8 @@ export { workflowsCloneSource, workflowsClone, renamed, type CloneSource, type C
 export { workflowsInstallPlan, workflowsInstall, type InstallPlan, type WorkflowsInstallInput } from './install.ts';
 export {
   workflowsCatalog, workflowsInstalls, workflowsUninstall, workflowsDelete, workflowsWiden, scopeText, inProject, readPublicVersion, judgeLane, laneSummary, confirmHere, parseRef, parseVersion,
-  refText, derivedFromProblem, looserRefusal, registryRefusal, reasonOf, REGISTRY_ABSENT, registryAbsentText, type VersionRef, type PublicVersion, type HostLanes,
+  refText, derivedFromProblem, looserRefusal, registryRefusal, registryAbsence, isRegistryAbsence, reasonOf, REGISTRY_ABSENT, REGISTRY_NOT_MIGRATED,
+  REGISTRY_UNCONFIRMED, registryAbsentTexts, type VersionRef, type PublicVersion, type HostLanes,
 } from './registry.ts';
 export { diffFiles, unifiedPatch, type FileDiff } from './diff.ts';
 

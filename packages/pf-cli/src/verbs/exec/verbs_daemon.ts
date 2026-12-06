@@ -560,7 +560,7 @@ export function parseLaneVersion(v: string): number {
  * is (a rerun: idempotent). Reach: a step agent never gets here — the repin goes through the station's /aihub
  * proxy, which refuses a step or task token (DAEMON-403).
  */
-async function repinLane(cli: CliContext, hub: AihubClient, id: string, name: string, wi: api.WorkItem, v: number): Promise<void> {
+export async function repinLane(cli: CliContext, hub: AihubClient, id: string, name: string, wi: api.WorkItem, v: number): Promise<void> {
   // a rerun after a resume that failed past the repin: the pin already names vN — nothing to move (review S3)
   if (wi.lane_pin?.source === 'public' && Number(wi.lane_pin.version ?? 0) === v) {
     cli.stderr.write(`${name} is already pinned to ${pinText(wi.lane_pin)}: nothing re-pinned\n`);
@@ -570,7 +570,11 @@ async function repinLane(cli: CliContext, hub: AihubClient, id: string, name: st
   try {
     after = await hub.repinWorkItem(id, { version: v });
   } catch (e) {
-    if (registryAbsent(e)) throw new Error(`resume: this AIHub does not support public workflows (too old for --lane-version); ${name} is unchanged`);
+    if (registryAbsent(e)) {
+      // loaded only here: the registry module stays off resume's start-up path
+      const { registryAbsence, registryAbsentTexts } = await import('../workflows/registry.ts');
+      throw new Error(`resume: --lane-version needs public workflows, and ${registryAbsentTexts[await registryAbsence(hub)]}; ${name} is unchanged`);
+    }
     throw e;
   }
   cli.stderr.write(`re-pinned ${name}: ${pinText(wi.lane_pin)} → ${pinText(after.lane_pin)}\n`);

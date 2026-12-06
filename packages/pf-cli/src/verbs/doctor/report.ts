@@ -4,28 +4,52 @@
 // constants of every doctor_*.go, doctor_workspace.go capRows and
 // doctor_gitdirs.go fmtSize).
 //
-// --json emits {"ok", "checks": [{"name", "status", "detail", "cell"?}],
+// --json emits {"ok", "checks": [{"name", "status", "detail", "cell"?, "items"?}],
 // "cells"?: {<cell>: {"harnesses"?, "execution_disabled"?, "probe_error"?}}}
 // — field order and omitempty exactly Go's json.Marshal of doctorReport
 // (the descriptors below stand in for the Go struct tags; doctor has no
-// schema of its own). The rows the dev.29 cut-list deletes (D7, Y1, Y3,
+// schema of its own). `items` (beta.1) is a row's parts, one entry each, for
+// a reader that acts on them one by one (a settings page); the human output
+// and `detail` stay whole. The rows the dev.29 cut-list deletes (D7, Y1, Y3,
 // plan-arch's bare-metal rows, the owner's 12-04 ruling on `harness
 // claude`) have no name here.
 
 import { cli, go, type GoType } from '@polyforge/pf-core/contract';
 
-/** One check row: status is pass | fail | skip | warn; cell names the Cell a Cell-level row examined ("" / absent = a Host-level row). */
+/**
+ * One part of a row a reader may act on alone: a tool the row probed or resolved. subject names where it was judged
+ * (a repo and its workspace; absent = the row's own scope), status is pass | fail | warn, detail the part's own
+ * words (what it answered, or why not), hint the fix the row names for it.
+ */
+export interface DoctorCheckItem {
+  subject?: string;
+  name: string;
+  status: string;
+  detail?: string;
+  hint?: string;
+}
+export const DoctorCheckItem: GoType<DoctorCheckItem> = go.struct('cli.doctorCheckItem', () => [
+  go.field('subject', go.string, 'omitempty'),
+  go.field('name', go.string),
+  go.field('status', go.string),
+  go.field('detail', go.string, 'omitempty'),
+  go.field('hint', go.string, 'omitempty'),
+]);
+
+/** One check row: status is pass | fail | skip | warn; cell names the Cell a Cell-level row examined ("" / absent = a Host-level row); items its parts (absent = none). */
 export interface DoctorCheck {
   name: string;
   status: string;
   detail: string;
   cell?: string;
+  items?: DoctorCheckItem[];
 }
 export const DoctorCheck: GoType<DoctorCheck> = go.struct('cli.doctorCheck', () => [
   go.field('name', go.string),
   go.field('status', go.string),
   go.field('detail', go.string),
   go.field('cell', go.string, 'omitempty'),
+  go.field('items', go.slice(DoctorCheckItem), 'omitempty'),
 ]);
 
 /** One Cell's entry of the --json `cells` object (doctor_harnesses.go doctorCellHarnesses). */
@@ -59,8 +83,8 @@ export interface DoctorSection {
   checks: DoctorCheck[];
 }
 
-/** A row's verdict: [status, detail]. */
-export type Row = [status: string, detail: string];
+/** A row's verdict: [status, detail], and its items when it has any. */
+export type Row = [status: string, detail: string, items?: DoctorCheckItem[]];
 
 // The check names (stable faces; the details carry the specifics).
 export const docChConfig = 'config';
@@ -128,7 +152,7 @@ export function passOrFail(ok: boolean): string {
   return ok ? 'pass' : 'fail';
 }
 
-/** A check value's row (Go doctorCheck.row). */
+/** A check value's row (Go doctorCheck.row), its items along. */
 export function row(c: DoctorCheck): Row {
-  return [c.status, c.detail];
+  return c.items && c.items.length > 0 ? [c.status, c.detail, c.items] : [c.status, c.detail];
 }

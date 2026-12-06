@@ -39,12 +39,12 @@ test('the first column lists its rows; 界面 and 主机 list their pages beside
   await open(page);
   // No titled groups: every row a button of the one navigation.
   await expect(nav(page).getByRole('group')).toHaveCount(0);
-  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理', 'AIHub', '工作空间']);
+  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间']);
   await expectSettingsPage(page, '外观');
   await expect(settings(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   expect(await pageWidth(page)).toBeGreaterThanOrEqual(560);
-  // Every page of 界面 and 主机 (but the Mac app's saved hosts), then the pages standing alone.
-  const pages = [...settingsLists['界面'], ...settingsLists['主机'].filter(name => name !== '这台 Mac 保存的主机'), '子代理', '工作空间'];
+  // Every page of 界面 and 主机, then the pages standing alone.
+  const pages = [...settingsLists['界面'], ...settingsLists['主机'], 'Harness', '工作空间'];
   for (const name of pages) {
     await go(page, name);
     await expectSettingsPage(page, name);
@@ -71,10 +71,10 @@ test('设置 opens on the page shown last, after a reload too', async ({ page })
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
-  await go(page, '子代理');
+  await go(page, '工作空间');
   await page.keyboard.press('Escape');
   await open(page);
-  await expect(nav(page).getByRole('button', { name: '子代理', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav(page).getByRole('button', { name: '工作空间', exact: true })).toHaveAttribute('aria-current', 'page');
   await go(page, '开发环境');
   await page.keyboard.press('Escape');
   // Kept in the host's client state: a new page load opens on it as well, in 主机's list.

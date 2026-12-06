@@ -46,6 +46,9 @@
 /* The detail: a published lane, read-only. */
 .wf-detail { display: grid; gap: 10px; align-content: start; min-width: 0; }
 .wf-detail h3, .wf-preview h3, .wf-publish-section h3 { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
+/* 「步骤」 and, when every step's definition comes from one place, that place beside it */
+.wf-steps-head { display: flex; align-items: baseline; gap: 8px; }
+.wf-steps-head small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .wf-detail-head, .wf-editor-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }
 .wf-detail-head > div:first-child { flex: 1 1 240px; min-width: 0; }
 .wf-detail-head h2, .wf-editor-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font: 650 calc(18px * var(--pf-ui-scale, 1))/1.4 var(--pf-font-mono); }
@@ -232,5 +235,6 @@
   .wf-steps th, .wf-steps td { padding: 2px 0; border: 0; }
   .wf-steps td { position: relative; padding-inline-start: 5em; }
   .wf-steps td::before { content: attr(data-label); position: absolute; inset-inline-start: 0; color: var(--muted); }
+  .wf-steps td:has(> [data-empty]) { display: none; }
   .wf-table-wrap { overflow: visible; }
 }

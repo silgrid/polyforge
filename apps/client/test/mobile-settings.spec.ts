@@ -72,7 +72,7 @@ test.describe('in the page, a phone browser', () => {
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
     await level(page, '设置', undefined, '关闭设置');
-    // 界面, 主机 and AIHub under their titles, the others untitled (Harness, 子代理; 工作空间).
+    // 界面, 主机 and AIHub under their titles, the others untitled (Harness; 工作空间).
     await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'AIHub']);
     const phoneList = await listed(page);
     expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接'],
@@ -85,7 +85,7 @@ test.describe('in the page, a phone browser', () => {
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
     await expect(head(page).getByRole('button', { name: '关闭设置', exact: true })).toBeVisible();
-    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理', 'AIHub', '工作空间']);
+    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间']);
     await page.setViewportSize({ width, height });
     await expect(settings(page)).toHaveAttribute('data-phone', 'true');
     await level(page, '设置', undefined, '关闭设置');
@@ -207,30 +207,59 @@ test.describe('in the page, a phone browser', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a page\'s edit dialog fills the screen: 子代理 › 新建类型', async ({ page }) => {
+  test('Harness › Pi on a phone: its 子代理 (启用、数量、模型) and the types it can use, read only; custom types are edited on a computer', async ({ page }) => {
     test.setTimeout(90_000);
-    // The host's subagent settings with no custom type yet (shapes of settings-subagent-types.spec.ts).
+    // The host's subagent settings with one custom type (shapes of settings-subagent-types.spec.ts).
     await page.route('**/api/settings/subagents', route => route.fulfill({ json: {
       harnesses: { pi: { enabled: true, limit: { value: 8, min: 1, max: 32, default: 8 },
         model: { value: 'parent', options: [{ value: 'parent', label: '跟随父会话' }], effective: { kind: 'parent' } } } },
-      types: { dir: '/home/station/.pi/agent/polyforge/agents', truncated: false, items: [],
+      types: { dir: '/home/station/.pi/agent/polyforge/agents', truncated: false, items: [{ file: '/home/station/.pi/agent/polyforge/agents/critic.md',
+        name: 'critic', valid: true, errors: [], fields: { name: 'critic', description: 'Critiques', piTools: ['read'], model: 'inherit' },
+        harnesses: { pi: { label: 'Pi', model: '跟随「子代理模型」设置' } } }],
         builtins: [{ name: 'general-purpose', description: 'General-purpose agent' }],
         tools: { pi: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'], claude: ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob'] },
         thinking: ['off', 'low', 'high'] } } }));
     await signIn(page);
     await open(page);
-    await go(page, '子代理');
-    await settings(page).getByRole('button', { name: '新建类型', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: '新建自定义类型' });
-    await expect(editor).toBeVisible();
-    const { width, height } = page.viewportSize()!;
-    expect(await box(editor)).toEqual({ x: 0, y: 0, width, height });
-    expect(await editor.evaluate(dialog => [...dialog.querySelectorAll('*')].filter(element => {
-      const rect = element.getBoundingClientRect();
-      return rect.width > 0 && rect.right > innerWidth + 1;
-    }).length)).toBe(0);
-    await editor.getByRole('button', { name: '取消', exact: true }).click();
-    await expect(editor).toHaveCount(0);
+    await go(page, 'Harness');
+    await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Pi', exact: true }).click();
+    await level(page, 'Pi', '设置 › Harness', '返回 Harness');
+    const subagents = settings(page).getByRole('region', { name: '子代理', exact: true });
+    await expect(subagents.getByRole('switch', { name: /启用子代理/ })).toBeChecked();
+    await expect(subagents.getByRole('textbox', { name: '子代理数量', exact: true })).toHaveValue('8');
+    await expect(subagents.getByRole('combobox', { name: '子代理模型', exact: true })).toHaveValue('parent');
+    const types = settings(page).getByRole('region', { name: '可用类型', exact: true });
+    await expect(types.locator('[data-type="critic"]')).toBeVisible();
+    await expect(types).toContainText('在电脑上编辑自定义类型。');
+    await expect(types.getByRole('button', { name: '新建类型' })).toHaveCount(0);
+    await expect(types.getByRole('button', { name: '编辑' })).toHaveCount(0);
+    // No page of its own (owner 12-06): 子代理 is in each Harness.
+    await head(page).getByRole('button', { name: '返回 Harness', exact: true }).click();
+    await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
+    await expect(nav(page).getByRole('button', { name: '子代理', exact: true })).toHaveCount(0);
+    await fitsWidth(page);
+  });
+
+  test('Git 与 GitHub on a phone: the default identity and the GitHub account; per-remote rules and hand-written includes are a desktop\'s', async ({ page }) => {
+    test.setTimeout(90_000);
+    // A host with a rule and a hand-written include (shapes of git-identity.spec.ts, the real route's).
+    await page.route('**/api/settings/git-identity', route => route.fulfill({ json: {
+      git: { state: 'ready', version: '2.43.0', hasconfig: true }, file: '~/.gitconfig', managedDir: '~/.config/polyforge/git-identity',
+      default: { name: 'Owner Name', email: 'owner@example.com' },
+      rules: [{ id: 'r1', remote: 'github.com/acme', email: 'owner@acme.example', patterns: ['https://github.com/acme/**'] }],
+      manual: [{ path: '~/.gitconfig-work', conditions: ['gitdir:~/work/'], email: 'owner@work.example' }] } }));
+    await signIn(page);
+    await open(page);
+    await go(page, 'Git 与 GitHub');
+    await level(page, 'Git 与 GitHub', '设置 › 主机', '返回设置列表');
+    const identity = settings(page).locator('[data-settings-section="identity"]');
+    await expect(identity.getByRole('group', { name: '默认身份', exact: true }).getByLabel('邮箱')).toHaveValue('owner@example.com');
+    await expect(identity).toContainText('按远程地址的身份和手工配置请在电脑上查看、修改。');
+    await expect(identity.getByRole('list', { name: '按远程地址的规则' })).toHaveCount(0);
+    await expect(identity.getByRole('list', { name: '手工配置' })).toHaveCount(0);
+    await expect(identity.getByRole('button', { name: '添加规则', exact: true })).toHaveCount(0);
+    await expect(settings(page).locator('[data-settings-section="account"]')).toBeVisible();
+    await fitsWidth(page);
   });
 
   test('关闭对外访问 and 退出 Tailscale first say 「这台手机会断开」 in a sheet at the screen\'s foot; a browser keeps 「退出此浏览器」', async ({ page, baseURL }) => {
@@ -266,6 +295,25 @@ test.describe('in the page, a phone browser', () => {
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
     await go(page, '此主机');
     await expect(settings(page).getByRole('button', { name: '退出此浏览器', exact: true })).toBeVisible();
+  });
+
+  test('对外访问 on a phone: Tailscale and the paired phones, each removable; adding a phone is a desktop\'s', async ({ page }) => {
+    test.setTimeout(90_000);
+    const at = Date.parse('2026-12-02T09:30:00');
+    await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { max: 32, canPair: true, devices: [
+      { id: '0011223344556677', name: 'Pixel 7', platform: 'android', createdAt: at, lastSeenAt: at, origin: 'https://polyforge.tail1234.ts.net', current: false },
+    ] } }));
+    await signIn(page, { remote: { view: { state: 'off', enabled: false, hostname: 'polyforge-gcp', installed: '1.104.7', latest: '1.104.7' } } });
+    await open(page);
+    await go(page, '对外访问');
+    await level(page, '对外访问', '设置 › 主机', '返回设置列表');
+    await expect(settings(page).getByRole('heading', { level: 3 })).toHaveText(['Tailscale', '手机']);
+    const phones = settings(page).getByRole('region', { name: '手机', exact: true });
+    await expect(phones).toContainText('添加手机请在电脑上操作');
+    await expect(phones.getByRole('listitem', { name: 'Pixel 7' }).getByRole('button', { name: '移除', exact: true })).toBeVisible();
+    await expect(settings(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
+    await expect(settings(page).getByRole('link', { name: '下载安卓 App' })).toHaveCount(0);
+    await fitsWidth(page);
   });
 
   test('对外访问 off with a kept login offers 退出 Tailscale too, and its hint says every tailnet member may open it once allowed; all within the width', async ({ page }) => {
@@ -359,7 +407,7 @@ test.describe('opened at a place, the phone app', () => {
     await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { max: 32, canPair: false, devices: [
       { id: '0011223344556677', name: 'Galaxy S24', platform: 'android', createdAt: at, lastSeenAt: at, origin: 'https://polyforge.tail1234.ts.net', current: true },
     ] } }));
-    await openAt(page, { page: 'devices' });
+    await openAt(page, { page: 'remote', section: 'devices' });
     await settings(page).getByRole('listitem', { name: 'Galaxy S24' }).getByRole('button', { name: '移除', exact: true }).click();
     const remove = page.getByRole('dialog', { name: '移除「Galaxy S24」？' });
     await expect(remove).toContainText('这台手机会断开。');

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { formatDuration } from '../format.ts';
 import { HostError } from '../host-login.ts';
@@ -6,6 +6,7 @@ import { usePoll } from '../poll.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { packageNamePattern, systemPackagesCall } from './health-client.ts';
 import type { SystemPackagesJob, SystemPackagesRequest, SystemPackagesView } from './health-client.ts';
+import { InstallJobPanel, useInstallLogDismissed } from './InstallJobPanel.tsx';
 import { Button, failureDetail, Icon, LearnMore, ReadState, Section, StatusBadge } from './ui.tsx';
 
 /*
@@ -13,7 +14,9 @@ import { Button, failureDetail, Icon, LearnMore, ReadState, Section, StatusBadge
  * GET/POST /api/host/system-packages (workstation/service/system-packages.ts). Their names stay on the host: after the
  * container is rebuilt (an image upgrade, a reinstall) 全部重装 brings them back, and with 「主机启动后自动重装」 on (the
  * default) the host does so itself once it is up. Only a host that runs as root installs; another says how to switch.
- * Polled while a job runs; a host without the route (404) predates it and shows nothing.
+ * 清单外的包 lists what a terminal or an agent installed with apt that the list lacks; 「加入清单」 puts them on it (no apt
+ * runs). The job's panel is InstallJobPanel.tsx (folds when done, × closes it). Polled while a job runs; a host without
+ * the route (404) predates it and shows nothing.
  */
 
 const stepText: Record<SystemPackagesJob['step'], string> = { configure: '修复上次中断的安装', update: '更新 Ubuntu 软件源', install: '安装' };
@@ -36,8 +39,7 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
   const [pending, setPending] = useState<string>();
   const [failure, setFailure] = useState<{ reason: string; detail?: string }>();
   const [input, setInput] = useState('');
-  const logRef = useRef<HTMLPreElement>(null);
-  const stick = useRef(true);
+  const logClosed = useInstallLogDismissed(connected, 'systemPackages');
 
   async function load(signal?: AbortSignal) {
     try {
@@ -54,18 +56,12 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
   const running = view?.job?.state === 'running';
   usePoll(signal => connected ? load(signal) : undefined, connected && running ? 1500 : undefined, [connected, running]);
 
-  useLayoutEffect(() => {
-    const element = logRef.current;
-    if (element && stick.current) element.scrollTop = element.scrollHeight;
-  }, [view?.job?.log.length]);
-
   async function run(request: SystemPackagesRequest, key: string) {
     if (pending) return;
     setPending(key);
     setFailure(undefined);
     try {
       const next = await systemPackagesCall(request);
-      stick.current = true;
       setView(next);
       if (request.action === 'install') setInput('');
     } catch (error) {
@@ -120,22 +116,20 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
         </span>
       </li>)}
     </ul>}
+    {installs && view.unlisted && view.unlisted.length > 0 && <div className="pf-settings-panel pf-settings-env-unlisted" role="group" aria-label="清单外的包">
+      <p>{`终端里用 apt 装过、清单里没有：${view.unlisted.join('、')}。容器重建后它们会没有；加入清单后会自动装回。`}</p>
+      <Button size="small" disabled={running || Boolean(pending)} aria-busy={pending === 'adopt' || undefined}
+        onClick={() => void run({ action: 'adopt', names: view.unlisted! }, 'adopt')}>加入清单</Button>
+    </div>}
     {installs && view.missing.length > 0 && !running && <div className="pf-settings-actions">
       <Button size="small" disabled={Boolean(pending)} aria-busy={pending === 'reinstall' || undefined}
         onClick={() => void run({ action: 'reinstall' }, 'reinstall')}>全部重装</Button>
     </div>}
-    {job && <div className="pf-settings-panel pf-settings-env-job" role="group" aria-label="系统软件包进度" data-state={job.state}>
-      <div className="pf-settings-env-job-head">
-        <p role="status">{jobTitle(job)}<span className="pf-settings-muted"> · 用时 {formatDuration(job.elapsedMs)}</span></p>
-        {running && <Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' }, 'cancel')}>取消</Button>}
-      </div>
-      {job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>}
-      {job.log.length > 0 && <pre className="pf-settings-env-log" ref={logRef} role="log" aria-label="系统软件包日志" tabIndex={0}
-        onScroll={event => {
-          const element = event.currentTarget;
-          stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
-        }}>{job.log.join('\n')}</pre>}
-    </div>}
+    {job && <InstallJobPanel label="系统软件包进度" logLabel="系统软件包日志" job={job} lines={job.log} closed={logClosed.closed}
+      onDismiss={id => void logClosed.dismiss(id)}
+      status={<>{jobTitle(job)}<span className="pf-settings-muted"> · 用时 {formatDuration(job.elapsedMs)}</span></>}
+      actions={running && <Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' }, 'cancel')}>取消</Button>}
+      failure={job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>} />}
     {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.reason}</ErrorDetail>}
     <LearnMore>软件源跟随上面的「下载源」：国内镜像用中科大（USTC），官方源用 archive.ubuntu.com（arm64 为 ports.ubuntu.com），由 apt 按 Ubuntu 的签名校验。
       只有以 root 运行的主机能安装；移出清单不会卸载，容器重建后就不再装回。</LearnMore>

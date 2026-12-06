@@ -1,6 +1,7 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, apps/client/src/shared/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/client/src/renderer/LocalUpdateStatus.tsx, apps/client/src/renderer/local-update-status.css, apps/brand/icon-small.svg
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, apps/client/src/shared/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/client/src/renderer/LocalUpdateStatus.tsx, apps/client/src/renderer/local-update-status.css, apps/brand/icon-small.svg, apps/client/src/renderer/ThemeMenu.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { chooseTheme } from './theme-mist-fixture.ts';
 import { expectBrandMark } from './brand-mark.ts';
 import { fontSize, fontWeight, px, screens } from './screens.ts';
 
@@ -60,10 +61,11 @@ test('work-item navigation opens a full-width central page and the toolbar contr
   const workNav = rail(page).getByRole('button', { name: '工单入口', exact: true });
   const memoryNav = rail(page).getByRole('button', { name: '记忆', exact: true });
   const workPage = page.locator('.shell-center-page');
-  const crumbs = page.getByRole('navigation', { name: '面包屑' });
   await workNav.click();
   await expect(workNav).toHaveAttribute('aria-current', 'page');
-  await expect(crumbs.getByText('工单', { exact: true })).toHaveAttribute('aria-current', 'page');
+  // No breadcrumb (UI-COPY R4): the page's own title names it.
+  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
+  await expect(workPage.getByRole('heading', { level: 1, name: '工单', exact: true })).toBeAttached();
   await expect(workPage).toBeVisible();
   await expect(page.getByRole('region', { name: '会话分屏区域' })).toHaveCount(0);
   await expect(jobsPanel(page)).toBeHidden();
@@ -72,7 +74,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 
   await topJobs(page).click();
   await expect(topJobs(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(jobsPanel(page).getByRole('tab', { name: /进行中的工单/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(jobsPanel(page).getByRole('tab', { name: /^工单/ })).toHaveAttribute('aria-selected', 'true');
   await expect(workNav).toHaveAttribute('aria-current', 'page');
   await expect(workPage).toBeVisible();
   await topJobs(page).click();
@@ -95,7 +97,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
   const claudeRow = rail(page).getByRole('button', { name: 'Claude 历史', exact: false });
   await claudeRow.click();
   await expect(claudeRow).toBeFocused();
-  await expect(crumbs.getByText('会话', { exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(workPage).toHaveCount(0);
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
   await expect(composer(page)).toHaveValue('另一个窗格的草稿');
   await expect(page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('textbox', { name: '消息', exact: true }))
@@ -309,7 +311,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await settings.getByRole('group', { name: /^发送快捷键/ }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
-    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理',
+    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['界面', '主机', 'Harness',
       'AIHub', '工作空间']);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
@@ -415,8 +417,10 @@ test('the UI font size scales the interface text but not the conversation, and e
   const title = (at: Page) => rail(at).locator('.shell-session-title').first();
   const meta = rail(page).locator('.shell-session-meta').first();
   const body = (at: Page) => at.locator('.conversation-pane .session-message[data-role="assistant"] .session-message-body').first();
+  // The current row's title (Pi 历史, opened above) is semibold where the screen allows it; its time line 11px regular
+  // at the design's 12 (owner 12-06, polyforge#313), so 11 × 13/12 here.
   await expect.poll(() => type(title(page))).toBe('13px 400');
-  await expect.poll(() => type(meta)).toBe('11px 400');
+  await expect.poll(() => type(meta)).toBe('11.9167px 400');
   await expect.poll(() => type(body(page))).toBe('14px 400');
 
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
@@ -433,7 +437,7 @@ test('the UI font size scales the interface text but not the conversation, and e
   for (let step = 0; step < 2; step += 1) await page.keyboard.press('ArrowRight');
   await expect(slider).toHaveValue('15');
   await expect.poll(() => type(title(page))).toBe('15px 400');
-  await expect.poll(() => type(meta)).toBe('12.5px 400');
+  await expect.poll(() => type(meta)).toBe('13.75px 400');
   await expect.poll(() => type(body(page))).toBe('14px 400');
   await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '15' });
   expect((await savedState(page)).uiFontSizeHighDpi).toBeUndefined();
@@ -448,11 +452,11 @@ test('the UI font size scales the interface text but not the conversation, and e
   await screen(2);
   await expect(settings.getByText('当前为高清屏', { exact: false })).toBeVisible();
   await expect(slider).toHaveValue('12');
-  await expect.poll(() => type(title(page))).toBe('12px 550');
-  await expect.poll(() => type(meta)).toBe('10px 550');
+  await expect.poll(() => type(title(page))).toBe('12px 600');
+  await expect.poll(() => type(meta)).toBe('11px 400');
   await slider.press('Home');
   await expect(slider).toHaveValue('11');
-  await expect.poll(() => type(title(page))).toBe('11px 550');
+  await expect.poll(() => type(title(page))).toBe('11px 600');
   await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '15', uiFontSizeHighDpi: '11' });
   await screen(1);
   await expect(settings.getByText('当前为普通屏', { exact: false })).toBeVisible();
@@ -460,7 +464,7 @@ test('the UI font size scales the interface text but not the conversation, and e
   await expect.poll(() => type(title(page))).toBe('15px 400');
 
   // A browser on a 高清屏 (device scale 2) and one on a 普通屏 (1) each get their own value back from the host.
-  for (const [deviceScaleFactor, expected] of [[2, '11px 550'], [1, '15px 400']] as const) {
+  for (const [deviceScaleFactor, expected] of [[2, '11px 600'], [1, '15px 400']] as const) {
     const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 980 }, deviceScaleFactor });
     try {
       const next = await context.newPage();
@@ -485,7 +489,7 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await split(page);
   await rail(page).getByRole('button', { name: 'Claude 历史', exact: false }).click();
-  await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+  await chooseTheme(page, '深色');
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('slider', { name: '对话字号' }).fill('18');
@@ -522,9 +526,9 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   } finally { await context.close(); }
 });
 
-test('the jobs tool counts running work items and the breadcrumb starts at Polyforge', async ({ page, request }) => {
+test('the jobs tool counts running work items; the top bar has no breadcrumb', async ({ page, request }) => {
   await signIn(page);
-  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveText('Polyforge/会话');
+  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
   await expect(tool(page, '工单').locator('.shell-tool-count')).toHaveText('1');
   await expect(tool(page, '工单')).toHaveAccessibleDescription('1 个工单进行中');
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
@@ -549,7 +553,7 @@ test('the jobs tool counts running work items and the breadcrumb starts at Polyf
   await page.mouse.wheel(0, -120);
   await expect(tool(page, '工单').locator('.shell-tool-count')).toHaveCount(0);
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
-  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveText('Polyforge/工单');
+  await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
 
 test('without a workspace the sidebar says so in one line, and an empty list adds no line of its own', async ({ page, request }) => {
@@ -789,11 +793,11 @@ test('a workspace header shows its folder, its name over its projects, and its c
   expect(general.color).toBe(work.color);
   for (const edge of ['guide', 'icon', 'title'] as const) expect(Math.abs(general[edge] - work[edge])).toBeLessThanOrEqual(1);
 
-  // The workspace header: chevron, then a folder, then the name over its 「AIHub · 项目」 line. It has a session title's
-  // weight (design 550) and stands apart by its colour: an open group's name reads in the text colour, a row's muted.
+  // The workspace header: chevron, then a folder, then the name over its 「AIHub · 项目」 line. Its name stands a level
+  // above a session's title (owner 12-06, polyforge#313): bold and a pixel larger, both in the text colour.
   const icons = workHead.locator('svg');
   await expect(icons).toHaveCount(2);
-  const name = workHead.locator('.shell-workspace-label > span');
+  const name = workHead.locator('.shell-workspace-name');
   const tags = workHead.locator('.shell-workspace-tags');
   await expect(name).toHaveText('work');
   await expect(tags).toHaveText('未配置项目');
@@ -802,10 +806,12 @@ test('a workspace header shows its folder, its name over its projects, and its c
   expect(nameBox.x).toBeGreaterThanOrEqual(folder.x + folder.width);
   expect(Math.abs(tagsBox.x - nameBox.x)).toBeLessThanOrEqual(1);
   expect(tagsBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
-  const style = (locator: Locator) => locator.evaluate(node => ({ weight: getComputedStyle(node).fontWeight, color: getComputedStyle(node).color }));
+  const style = (locator: Locator) => locator.evaluate(node => ({ weight: Number(getComputedStyle(node).fontWeight),
+    size: parseFloat(getComputedStyle(node).fontSize), color: getComputedStyle(node).color }));
   const [header, title] = await Promise.all([style(name), style(workRow.locator('.shell-session-title'))]);
-  expect(header.weight).toBe(title.weight);
-  expect(header.color).not.toBe(title.color);
+  expect(header.weight).toBeGreaterThan(title.weight);
+  expect(header.size).toBeGreaterThan(title.size);
+  expect(header.color).toBe(title.color);
 
   // Count then 「+」 on the right; the 「+」 is the rightmost control of both groups, in one column.
   const count = workHead.locator('.shell-group-count');
@@ -1079,17 +1085,19 @@ test('the brand names the connected host\'s version and opens its version popove
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.pf-version')).toHaveCount(0);
   await signIn(page);
-  // Connected: the host's Bundle version under the name, without a 「v」 or a prefix; the app's own version is gone.
-  await expect(brand.locator('small')).toHaveText('0.3.0-dev.18');
-  await expect(brand).toHaveText('Polyforge0.3.0-dev.18');
+  // Connected: the host's Bundle version under the name, without a 「v」 or a prefix; the app's own version is gone. The
+  // page checks the Bundle once in the background (polyforge#313) and marks the newer one after it, 「· B ↑」 (only 「↑」
+  // where the rail leaves no room for B: version-popover.spec.ts).
+  await expect(brand.locator('small')).toHaveText(/^0\.3\.0-dev\.18( · dev\.19)? ↑$/);
+  await expect(brand).toHaveText(/^Polyforge0\.3\.0-dev\.18( · dev\.19)? ↑$/);
   const trigger = brand.getByRole('button', { name: 'Bundle 版本 0.3.0-dev.18', exact: true });
   await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
-  expect(checks).toEqual([]);
+  expect(checks).toEqual(['GET']);
   await trigger.click();
   const panel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
   await expect(panel.getByRole('status')).toHaveText('可更新到 0.3.0-dev.19');
   await expect(panel.locator('.pf-version-number strong')).toHaveText('0.3.0-dev.18');
-  expect(checks).toEqual(['GET']);
+  expect(checks).toEqual(['GET', 'GET']);
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   // Under the brand, left edges aligned, inside the window.
   const button = (await trigger.boundingBox())!;
@@ -1125,7 +1133,7 @@ test('the brand shows the app icon beside the name, centred on it, signed out an
 // Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
 for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
-  test('the sidebar takes the design\'s type: 550 rows, 12px/700 section titles, a plain count and 10px harness labels', async ({ page, request }) => {
+  test('the sidebar takes the design\'s type: 550 links, regular session rows, 12px/700 section titles, a plain count and 11px time lines', async ({ page, request }) => {
     expect((await request.post('/__fixture/reset', { data: { sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }] } })).ok()).toBe(true);
     await page.goto('/');
     await signIn(page);
@@ -1134,9 +1142,11 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
       return { size: style.fontSize, weight: style.fontWeight, background: style.backgroundColor };
     });
     const row = rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true });
-    for (const item of [rail(page).getByRole('button', { name: '工单入口' }), row, rail(page).getByRole('button', { name: '设置', exact: true })]) {
+    for (const item of [rail(page).getByRole('button', { name: '工单入口' }), rail(page).getByRole('button', { name: '设置', exact: true })]) {
       expect(await type(item)).toMatchObject({ size: fontSize(screen, 12), weight: fontWeight(screen, 550, 12) });
     }
+    // A session row in the regular weight (owner 12-06, polyforge#313): its workspace's bold name stands above it.
+    expect(await type(row)).toMatchObject({ size: fontSize(screen, 12), weight: '400' });
     // 工作空间 and 普通对话 are one level of section title (owner 2026-12-01): both 12px/700 in the muted colour, each with
     // its chevron, the two chevrons and the two names in one column.
     const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
@@ -1151,7 +1161,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     for (const part of ['svg', 'span']) {
       expect(Math.abs(await left(spaces.locator(part)) - await left(general.locator(part)))).toBeLessThanOrEqual(1);
     }
-    expect(await type(row.locator('small'))).toMatchObject({ size: fontSize(screen, 10), weight: fontWeight(screen, 550, 10) });
+    expect(await type(row.locator('small'))).toMatchObject({ size: fontSize(screen, 11), weight: '400' });
     const head = project(page, '/fixture/work');
     const count = head.locator('.shell-group-count');
     expect(await type(count)).toEqual({ size: fontSize(screen, 10), weight: (await type(head)).weight, background: 'rgba(0, 0, 0, 0)' });

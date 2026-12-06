@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import type { DashboardLiveJob, Row, RowLive } from '@polyforge/shared';
 import {
-  byModel, countText, dashboardTabs, filtered, groupPage, groupValue, itemNumber, later, laterText, modelText, rangeText, sinceText, sortPage, spanText,
+  byModel, countText, dashboardTabs, filtered, groupPage, groupValue, itemNumber, later, laterLine, laterText, modelText, rangeText, sinceText, sortPage, spanText,
   stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged, unreportedText,
 } from '../src/renderer/dashboard/model.ts';
 import { dashboardPaths } from '../src/renderer/dashboard/reads.ts';
@@ -43,6 +43,15 @@ test('a placeholder names the release and the reason, and has no number of its o
   // dev.31's placeholders are gone: the slots, the fleet's questions and the rate-limited jobs come from the live view
   for (const name of ['slots', 'fleetAwaiting', 'throttled']) assert.equal(name in later, false, name);
   for (const [name, entry] of Object.entries(later)) assert.match(entry.since, /^v0\.4 M[1-4]$/, name);
+});
+
+test('the numbers of a later release share one line per block, grouped by release, their reasons kept for its title (UI-COPY)', { timeout: 10_000 }, () => {
+  assert.deepEqual(laterLine([['每小时吞吐', later.throughput], ['成功率', later.successRate]]), {
+    text: 'v0.4 M1 起提供：每小时吞吐、成功率',
+    reasons: '每小时吞吐：现有工单列表按创建时间排序，算不准近 1 小时完成数\n成功率：要派发记录',
+  });
+  assert.equal(laterLine([['甲', { since: 'v0.4 M1', why: '一' }], ['乙', { since: 'v0.4 M3', why: '二' }], ['丙', { since: 'v0.4 M1', why: '三' }]]).text,
+    'v0.4 M1 起提供：甲、丙；v0.4 M3 起提供：乙');
 });
 
 test('a placeholder of 只看我的\'s queue is gone: dev.31 counts it (v2 §18-Q2)', { timeout: 10_000 }, () => {

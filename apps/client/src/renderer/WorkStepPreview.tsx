@@ -295,11 +295,14 @@ export function StepNavigation({ steps, selected, current, onSelect }: {
 /**
  * One work item's execution steps: the step navigation and the selected step's progress — its next-dispatch settings,
  * recorded status, events, the current model and context usage, the owner's reply receipts and, given a
- * `transcript` source, the step agent's conversation.
+ * `transcript` source, the step agent's conversation. `shownStatus`: the work item's status its title already shows —
+ * the current step's record does not say it again (UI-COPY R2); another step's, or a different one, it does.
  */
-export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, dispatch, models, transcript, refresh = 0, variant }: {
+export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, dispatch, models, transcript, refresh = 0, variant,
+  shownStatus }: {
   detail: JobDetail; selected?: string; onSelect: (name: string) => void; hiddenQuestionStep?: string;
   dispatch?: DispatchClient; models?: DispatchModels; transcript?: TranscriptSource; refresh?: number; variant: 'page' | 'pane';
+  shownStatus?: string;
 }) {
   const steps = workflowSteps(detail);
   const step = steps.find(item => item.name === selected) ?? steps.find(item => item.name === detail.currentStep) ?? steps[0];
@@ -311,14 +314,16 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
   const model = current ? detail.context?.stats?.model : undefined;
   return <div className="step-preview" data-variant={variant}>
     {steps.length > 0 && <StepNavigation steps={steps} selected={step?.name} current={detail.currentStep} onSelect={onSelect} />}
+    {/* the region keeps the step's name for a screen reader; on screen the pressed step button names it (UI-COPY R2) */}
     {step ? <section className="step-progress" aria-label={`${stepLabel(step.name)}进度`}>
       <div className="step-progress-heading">
-        <Heading>{stepLabel(step.name)}进度</Heading>
+        <Heading>进度</Heading>
         <small>已完成 {steps.filter(item => isDone(item.status)).length}/{steps.length} 步</small>
       </div>
       {dispatch && <Dispatch client={dispatch} step={step.name} refresh={refresh} models={models} />}
       <div className="step-record">
-        <div className="step-record-header"><span>步骤记录</span><WorkStatus value={step.status} /></div>
+        <div className="step-record-header"><span>步骤记录</span>
+          {!(current && shownStatus !== undefined && statusLabel(shownStatus) === statusLabel(step.status)) && <WorkStatus value={step.status} />}</div>
         {(model || usage) && <dl className="step-facts">
           {model && <div><dt>当前模型</dt><dd>{model}</dd></div>}
           {usage && <div><dt>上下文用量</dt><dd>{usage}</dd></div>}

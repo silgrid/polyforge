@@ -163,6 +163,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   margin-top: 0; padding-top: 0; border-top: 0;
 }
 .pf-settings-group > .pf-settings-section-head { margin-bottom: 4px; }
+/* A part of a section under its own small title (提交身份's 默认身份 and 按远程地址, 手机's 已添加的手机; polyforge#314). */
+.pf-settings-subhead { margin: 16px 0 4px; font-size: inherit; font-weight: var(--pf-ui-medium, 500); }
 /* The two boxes (rule 6): a card holds one object of a list; a panel a flow in progress (progress, a QR code, a log). */
 .pf-settings-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .pf-settings-panel { padding: 10px 12px; border-radius: 8px; background: var(--sub); }

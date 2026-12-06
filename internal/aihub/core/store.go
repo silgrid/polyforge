@@ -38,8 +38,10 @@ type DB struct {
 // never work_items.lane_pin. There the server registers no registry route
 // (an older AIHub's plain-text 404) and the work-item paths neither read
 // nor write lane_pin. Delete it — this field, the probe in Open and every
-// RegistryPresent branch — once the shared AIHub has applied
-// deploy/sql/v0.3.1 through deploy.sh (the v0.3.1 tag's deploy).
+// RegistryPresent branch — in the release after both shared AIHubs have
+// applied deploy/sql/v0.3.1 through deploy.sh and passed their acceptance
+// (owner 12-06), together with pf's registry-absence probe
+// (packages/pf-cli/src/verbs/workflows/registry.ts registryAbsence).
 func (db *DB) RegistryPresent() bool { return !db.registryAbsent }
 
 // DDL is the Core schema. First boot installs it as-is; Open runs no

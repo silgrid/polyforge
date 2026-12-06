@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { aihubTab, aihubTabs, goToSettings, settingsDialog as settings, settingsList, settingsNav as nav } from './settings-nav.ts';
 
 // 设置 in dev.29's layout with the owner's 12-05 improvements (dev.31 SETLAYOUT): a narrow first column of one-line rows
-// (界面, 主机, Harness, 子代理, AIHub, 工作空间), 界面's and 主机's pages listed beside the page, each column
+// (界面, 主机, Harness, AIHub, 工作空间), 界面's and 主机's pages listed beside the page, each column
 // scrolling on its own; the dialog 10% larger with its type kept and every dialog's title bar 10% lower (not on a
 // phone); dev.29's rows; AIHub's projects folding under each AIHub, 项目 and 用户 the tabs of the AIHub picked, a user a
 // line; Harness and a workspace in tabs.
@@ -51,7 +51,7 @@ test('the first column lists seven rows on one line each; 界面 and 主机 list
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
-  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理', 'AIHub', '工作空间']);
+  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间']);
   // No group titles, no row on two lines, and nothing to scroll in it at 1280×800.
   await expect(nav(page).locator('.pf-settings-nav-title')).toHaveCount(0);
   for (const row of await nav(page).getByRole('button').all()) expect((await box(row)).height).toBeLessThanOrEqual(32);
@@ -61,7 +61,7 @@ test('the first column lists seven rows on one line each; 界面 and 主机 list
   await expect(nav(page).getByRole('button', { name: '主机', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(settings(page).getByRole('heading', { name: '主机', level: 2, exact: true })).toBeVisible();
   const list = settingsList(page, '主机');
-  await expect(list.getByRole('button')).toHaveText(['此主机', '健康检查', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境']);
+  await expect(list.getByRole('button')).toHaveText(['此主机', '健康检查', 'Git 与 GitHub', '对外访问', '开发环境']);
   await expect(list.getByRole('button', { name: '此主机', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(Math.round((await box(list)).width)).toBeLessThanOrEqual(240);
   // The page beside the list, its title an object's (16px) under the row's (19px).
@@ -151,7 +151,7 @@ test('dev.29\'s rows: the label and its help on the left, the control at the rig
   await expect(fact).toHaveCSS('border-top-width', '0px');
 });
 
-test('Harness lists Pi and Claude Code on the left and shows the one picked in three tabs', async ({ page }) => {
+test('Harness lists Pi and Claude Code on the left and shows the one picked in four tabs, 子代理 the last', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
@@ -163,7 +163,8 @@ test('Harness lists Pi and Claude Code on the left and shows the one picked in t
   const detail = settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
   expect((await box(detail)).x).toBeGreaterThan((await box(pi)).x + 200);
   const tabs = detail.getByRole('tablist', { name: 'Pi 设置', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值']);
+  // 子代理 is each Harness's fourth tab (owner 12-06, polyforge#314).
+  await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理']);
   await expect(tabs.getByRole('tab', { name: '安装与登录' })).toHaveAttribute('aria-selected', 'true');
   await expect(detail.getByRole('heading', { name: '安装状态', level: 3 })).toBeVisible();
   await expect(detail.getByRole('heading', { name: '默认值', level: 3 })).toBeHidden();
