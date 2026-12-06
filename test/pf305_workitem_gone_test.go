@@ -22,7 +22,6 @@ package test
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -121,11 +120,19 @@ func (r *goneRig) slotFrees(t *testing.T) {
 	w348WaitTerminal(t, r.h, r.alpha, wi2, 90*time.Second)
 }
 
-// noPark checks the station log never parked the record on the refusal.
+// relaunch starts the Host again, keeping the log of the start before it: a start truncates the log file, and the
+// release may land in any of the starts (a kill -9 can come after it finished).
+func (r *goneRig) relaunch(t *testing.T) {
+	t.Helper()
+	r.earlierLogs = r.stationLog()
+	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
+}
+
+// noPark checks no start's station log parked the record on the refusal.
 func (r *goneRig) noPark(t *testing.T) {
 	t.Helper()
-	raw, _ := os.ReadFile(r.h.logPath)
-	if strings.Contains(string(raw), "record kept end_pending for a human") || strings.Contains(string(raw), "the record stays end_pending for a human") {
+	log := r.stationLog()
+	if strings.Contains(log, "record kept end_pending for a human") || strings.Contains(log, "the record stays end_pending for a human") {
 		t.Fatalf("the station parked %s instead of releasing it (log tail: %s)", r.wi, r.h.logTail())
 	}
 }
@@ -134,7 +141,7 @@ func TestPF305ParkedJobGoneWithoutRotationIsReleasedAtStart(t *testing.T) {
 	r := newGoneRig(t)
 	r.restore(t)
 	r.h.stop()
-	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
+	r.relaunch(t)
 	r.waitReleased(t, 30*time.Second)
 	r.noPark(t)
 	r.watchShowsGone(t)
@@ -157,9 +164,9 @@ func TestPF305Kill9WhileReleasingConverges(t *testing.T) {
 	r := newGoneRig(t)
 	r.restore(t)
 	w348Kill9(t, r.h)
-	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
+	r.relaunch(t)
 	w348Kill9(t, r.h) // wherever the reconciliation was: verifying, releasing, or done
-	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
+	r.relaunch(t)
 	r.waitReleased(t, 30*time.Second)
 	r.noPark(t)
 	r.slotFrees(t)
