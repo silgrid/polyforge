@@ -96,4 +96,23 @@ class OriginsTest {
         for (bad in listOf("https://pf.tail1.ts.net/app/pair#v1.$t", "https://pf.tail1.ts.net/app/pair", "https://example.com/other",
             "WIFI:S:home;T:WPA;P:secret;;", "https://u:p@pf.tail1.ts.net/", "hello", null)) assertNull(bad, Origins.hostAddressCode(bad))
     }
+
+    /**
+     * B4 (#307): a preview (dev.31 PREVIEW, station preview.ts) opens in the app's own preview screen with the host's login,
+     * not in a Custom Tab: only the active host's /preview/<port>/ pages (the Mac app's isPreviewPage, workstation-url.ts).
+     */
+    @Test fun aPreviewIsTheActiveHostsOwnPreviewPage() {
+        val origin = "https://office.example.com:8443"
+        for (u in listOf("$origin/preview/5173/", "$origin/preview/5173/src/main.ts?t=1#x", "$origin/preview/65535/")) {
+            assertTrue(u, Origins.isPreviewPage(origin, u))
+        }
+        assertTrue(Origins.isPreviewPage("http://192.168.1.5:30190", "http://192.168.1.5:30190/preview/3000/"))
+        for (u in listOf("$origin/preview/5173", "$origin/preview/0/", "$origin/preview/05173/", "$origin/preview/abc/", "$origin/preview/65536/",
+            "$origin/app/", "$origin/api/preview/ports", "$origin/preview/5173%2f..%2fapp/", "$origin/preview/5173/%5C..", "https://evil.example.com:8443/preview/5173/",
+            "https://office.example.com/preview/5173/", "https://user@office.example.com:8443/preview/5173/", "blob:$origin/preview/5173/", "not a url")) {
+            assertFalse(u, Origins.isPreviewPage(origin, u))
+        }
+        assertFalse("no active host", Origins.isPreviewPage(null, "$origin/preview/5173/"))
+        assertFalse("a preview is not an app page", Origins.allowsAppNavigation(origin, "$origin/preview/5173/"))
+    }
 }

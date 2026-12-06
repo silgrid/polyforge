@@ -11,7 +11,10 @@ import java.security.cert.X509Certificate
 interface CookieJar {
     /** Stores the host's Set-Cookie value for `origin` as is and returns once it is persisted (flush). */
     suspend fun put(origin: String, setCookie: String)
-    /** Drops the session cookie and the site data of `origin` (cookies ignore ports: other ports lose it too). */
+    /**
+     * Drops the session cookies (HostApi.cookieNames) and the site data of `origin`. pi_web_session ignores ports: other
+     * ports lose it too; their own pi_web_session_<port> stays.
+     */
     suspend fun clear(origin: String)
 }
 
@@ -22,6 +25,12 @@ interface CookieJar {
  * its request again at once. `api(origin, ca)`: the client for a host, trusting `ca` besides the system's roots when the host
  * was paired with its own CA (PinnedCa); `readCa(origin)`: the client that reads that CA before pairing (its TLS unverified, the QR
  * code's pin checks the answer).
+ *
+ * B21 (#307, MULTIHOST): WebView cookies ignore ports, so two hosts at one address on two ports overwrote each other's
+ * pi_web_session and every switch between them logged in again. A login's cookie is therefore also stored under
+ * pi_web_session_<port> at an origin with an explicit port (HostApi.cookieNames), the name the host reads before
+ * pi_web_session (dev.31 station auth.ts presented; an older host ignores it and the page's 401 reauth logs in as
+ * before). `holds` says whether the host's own login from this run is still the one the WebView sends there.
  */
 class DeviceAuth(
     private val hosts: HostStore,
@@ -36,6 +45,11 @@ class DeviceAuth(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Mutex()
+
+    /** A login this run left in the WebView: whose, and until when (the phone's clock, from its Max-Age). */
+    private class Held(val hostId: String, val until: Long)
+    /** By the place a cookie takes in the WebView (places): another host's login there replaces it. In memory only. */
+    private val held = java.util.concurrent.ConcurrentHashMap<String, Held>()
 
     sealed class Outcome {
         data class Ok(val host: Host) : Outcome()
@@ -54,7 +68,7 @@ class DeviceAuth(
         val cred = creds.load(hostId) ?: return revoke(host, "这台主机的设备凭据已无法读取，请重新扫码。")
         return when (val r = withContext(io) { api(host.origin, host.pinnedCa).login(cred) }) {
             is HostApi.Result.Ok -> {
-                cookies.put(host.origin, r.value.setCookie)
+                keep(host, r.value.setCookie)
                 Outcome.Ok(host)
             }
             is HostApi.Result.Err -> when (r.failure) {
@@ -64,11 +78,52 @@ class DeviceAuth(
         }
     }
 
+    /** The login's cookie under every name of its origin (same value and attributes), then held. */
+    private suspend fun keep(host: Host, setCookie: String) {
+        for (name in HostApi.cookieNames(host.origin)) {
+            cookies.put(host.origin, if (name == HostApi.COOKIE) setCookie else name + "=" + setCookie.substringAfter('='))
+        }
+        loggedIn(host, setCookie)
+    }
+
     private suspend fun revoke(host: Host, message: String): Outcome {
         creds.delete(host.id)
-        cookies.clear(host.origin)
+        clearCookies(host)
         val h = hosts.update(host.id) { it.copy(revoked = true) } ?: host
         return Outcome.Revoked(h, message)
+    }
+
+    /**
+     * `host`'s login cookies and site data go, and with them what they held: the host name's plain cookie may have been
+     * another host's at that name (one without a port), which then logs in again too.
+     */
+    private suspend fun clearCookies(host: Host) {
+        forget(host.id)
+        cookies.clear(host.origin)
+        for (p in places(host.origin)) held.remove(p)
+    }
+
+    /**
+     * Whether the WebView still sends `host` the login it got this run: the place the host reads first (its port's cookie,
+     * else the host name's) still holds its own, with more than HOLD_MARGIN_MS left. Then opening it needs no login; a
+     * login the host ended meanwhile is a 401, which the page's reauth answers.
+     */
+    fun holds(host: Host): Boolean {
+        val mine = places(host.origin).last()
+        val h = held[mine] ?: return false
+        return !host.revoked && h.hostId == host.id && h.until - now() > HOLD_MARGIN_MS
+    }
+
+    /** The next open of `hostId` logs in again (a retry, another path to it, its trust or entry gone). */
+    fun forget(hostId: String) { held.values.removeIf { it.hostId == hostId } }
+
+    /** Every host logs in again on its next open. */
+    fun forgetAll() = held.clear()
+
+    /** Records the login `setCookie` (its Max-Age) as `host`'s in every place it took; none without a Max-Age. */
+    internal fun loggedIn(host: Host, setCookie: String) {
+        val age = Regex(""";\s*max-age=(\d+)""", RegexOption.IGNORE_CASE).find(setCookie)?.groupValues?.get(1)?.toLongOrNull()
+        for (p in places(host.origin)) if (age == null) held.remove(p) else held[p] = Held(host.id, now() + age * 1000)
     }
 
     /** Marks `hostId` opened now (启动时直接进上次打开的主机). */
@@ -109,7 +164,7 @@ class DeviceAuth(
         creds.save(id, claimed.credential)
         val host = hosts.put(Host(id, known?.name ?: Origins.displayName(origin), origin, claimed.credential.deviceId,
             claimed.deviceName, known?.addedAt ?: now(), known?.lastOpenedAt ?: 0, revoked = false, ca = ca?.let(PinnedCa::pem)))
-        cookies.put(origin, claimed.session.setCookie)
+        keep(host, claimed.session.setCookie)
         return Paired.Ok(host, known != null)
     }
 
@@ -164,8 +219,22 @@ class DeviceAuth(
             }
         }
         creds.delete(hostId)
-        cookies.clear(host.origin)
+        clearCookies(host)
         hosts.remove(hostId)
         told
+    }
+
+    companion object {
+        /** A login with less left than this is not relied on (holds): the next open logs in. */
+        const val HOLD_MARGIN_MS = 5 * 60_000L
+
+        /**
+         * The places a login's cookies take in the WebView: the host name's pi_web_session (shared by every port and
+         * scheme there) and, at an origin with an explicit port, that origin's own pi_web_session_<port>.
+         */
+        internal fun places(origin: String): List<String> {
+            val name = try { java.net.URI(origin).host } catch (_: Exception) { null } ?: origin
+            return listOf("name:$name") + if (HostApi.cookieNames(origin).size > 1) listOf("port:$origin") else emptyList()
+        }
     }
 }
