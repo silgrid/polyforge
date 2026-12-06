@@ -830,8 +830,9 @@ export class CellEngine implements Cell {
         continue;
       }
       if (this.q.isRunning(it.id) || this.q.isPending(it.id)) continue;
-      // the drain check, the redo guard and the reservation are one synchronous step (Go: under drainGate)
-      if (drainRefusal(this.core) !== null) return;
+      // the drain check, the redo guard and the reservation are one synchronous step (Go: under drainGate); the plane
+      // is re-read here too: an unbind may have closed it while the wave awaited the hub (polyforge#305 B8)
+      if (drainRefusal(this.core) !== null || this.executionDisabled() !== '') return;
       if (this.analysis.redoBlocks(it.id, it.updated_at)) continue;
       const release = beginAdmit(this.core);
       let ok: boolean;
