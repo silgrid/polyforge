@@ -44,6 +44,12 @@ export interface EngineOptions {
    * `harnesses` is then omitted (the dev entry injects none).
    */
   harnesses?: ((cell: HarnessCell) => Promise<Record<string, cli.HarnessStatus>>) | null;
+  /**
+   * The owner's Pi variables (设置 › Harness › 环境变量, polyforge#326: apps/workstation/service harness-env.ts
+   * piVariables), read at each pi step's and pi task's start and added under the names the station sets. null/absent =
+   * none (the dev entry injects none).
+   */
+  piEnv?: (() => Readonly<Record<string, string>>) | null;
 }
 
 /** One Cell's current harness settings, read anew at every GET /status?harnesses=1 (F3 HarnessCell's shape). */

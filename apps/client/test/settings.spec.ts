@@ -66,12 +66,15 @@ const cellProfile = (page: Page) => settings(page).getByRole('region', { name: '
 const blueBg = 'rgb(237, 242, 252)';
 const blue = 'rgb(36, 91, 206)';
 
-/** A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (安装状态, 授权状态), 模型 (模型列表管理), 默认值, 子代理 (polyforge#314). */
-const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值' | '子代理') => harnessDetail(page).getByRole('tab', { name, exact: true });
+/**
+ * A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (安装状态, 授权状态), 模型 (模型列表管理), 默认值, 子代理 (polyforge#314), 环境变量
+ * (polyforge#326).
+ */
+const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值' | '子代理' | '环境变量') => harnessDetail(page).getByRole('tab', { name, exact: true });
 
 async function expectHarnessSections(page: Page) {
-  await expect(harnessDetail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理']);
-  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '子代理']);
+  await expect(harnessDetail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量']);
+  await expect(harnessDetail(page).locator('.pf-settings-section-head h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '子代理', '环境变量']);
 }
 
 function json(response: ServerResponse, body: unknown, status = 200) {

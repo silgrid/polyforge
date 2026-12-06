@@ -4652,7 +4652,78 @@ Going back to dev.31: its page drops the saved `debug` value and opens
 the side panel it defaults to; nothing else this writes is new. A beta.1
 page on a dev.31 host gets 404 for the resources read and says
 此主机版本不提供资源数据; the rest of the panel works as before.
+## v0.3.0, each Harness sets its own environment variables in Settings (polyforge#326, beta.1)
 
+设置 › Harness › Pi / Claude Code has a fifth tab, 环境变量: the variables every process of that harness the host starts carries, for the whole host.
+
+- **Claude Code**: the page edits the `env` block of Claude Code's own `~/.claude/settings.json`, one entry at a time. Every other key of the file and every other entry of `env` stays as it was, entries you wrote by hand included (they are listed and editable too). Claude Code applies the block itself, so a `claude` you run in a terminal gets the variables as well. A file that is not valid JSON, or whose `env` is not a map of strings, is reported and never rewritten.
+- **Pi**: Pi has no variables of its own in its configuration, so the host keeps them (`<state>/harness-env.json`) and adds them whenever it starts a Pi: a session, a step or a task. A `pi` you run in a terminal does not get them.
+- **When they apply**: to sessions and steps started after the change; a running session gets them when it is reopened.
+- **Who sees them**: every session and every step of that harness, a secret value included. The page shows values masked; 「显示」 reads one value at a time, and leaving the tab masks it again. A step agent cannot list or change them (the route needs the host login), and a paired phone (its app or its browser) never gets a value.
+- **Names you cannot set here**: `PATH`, `HOME`, `PWD`, `NODE_COMPILE_CACHE`, `CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`, `PF_*`, `POLYFORGE_*`; for Claude Code also the switches every Claude step carries and the sign-in variables (set those in 授权状态); for Pi also `PI_CODING_AGENT_SESSION_DIR`. A sign-in variable you wrote into `settings.json` yourself (an `ANTHROPIC_API_KEY`, say) is listed as 「认证变量：在「授权状态」或直接在 settings.json 里管理」 with no button: edit it in the file.
+- **项目内隔离 and 只读隔离 (Claude Code)**: they no longer refuse to start because `settings.json` holds entries other than the gateway's pair, as long as none of them signs in or points at other settings. Those sessions still carry only the gateway's pair, never your variables; the same holds for a restricted Pi.
+- The phone app and a phone browser only say to edit them on a computer.
+
+Rolling back to dev.31: the Claude Code entries stay in `settings.json` and keep working, since Claude Code reads them itself; dev.31's 项目内隔离 and 只读隔离 refuse to start again while there are entries besides the gateway's pair, with their usual message. dev.31 does not read `<state>/harness-env.json`, so Pi sessions, steps and tasks start without your Pi variables until you upgrade again; the file stays and is used again after the upgrade.
+
+## v0.3.0, a workspace rebuilds its development environment from what its repositories declare (polyforge#319, beta.1)
+
+A workspace's 「⋯ → 重建环境」 opens a page listing what the workspace's
+repositories declare, judged against this host. A repository declares its
+toolchains in its root `.mise.toml` (read by `mise ls --current --json`), and
+everything else in `.polyforge/environment.json`, format `pf-environment/1`
+(docs/reference/config.md). That covers system packages, images (pulled by
+digest, built from a Dockerfile in the repository, or `carry`: pinned by ID,
+only checked), harnesses, skills, Pi packages, setup commands, and the
+credentials it needs (name and purpose only). Claude plugins are listed for a
+manual install. A project bound to the workspace whose repository is not
+cloned yet comes first, cloned with the host's own git credentials. Listing
+runs no declared command: `.mise.toml` is read untrusted, so one that needs
+trust (a template, `[env]`, a hook) is refused with why, even if it was
+`mise trust`ed before. A setup entry's check and run commands are shown
+verbatim and run only when ticked. Every runnable entry starts ticked, and an
+unticked one is skipped. 执行 runs the ticked entries one at a time:
+
+1. clones
+2. system packages (one apt run, as 系统软件包)
+3. toolchains (`mise install` only, never made global)
+4. setup commands
+5. images
+6. harnesses
+7. skills
+8. Pi packages
+
+Then it runs the health check. The end lists the entries that failed and the
+health check's rows that need handling. What is already there is skipped, so a
+second run does nothing. 取消 stops the step that is running, also a
+system-package, toolchain or harness install the rebuild started; an install
+started from its own settings page goes on. An SSH clone of a server the host
+does not know yet fails with the command to confirm its host key once in a
+terminal (`ssh -T git@<host>`); the rebuild never accepts a host key itself.
+A clone URL's user and password show as `***`. When 添加工作空间 binds projects, the page opens on
+the new workspace behind the dialog's result. When a workspace has a v0.2
+import package with an `environment-snapshot.json`, the old host's versions
+show beside each entry, for comparison only.
+
+New route `GET/POST /api/host/rebuild`, a host login only; a step agent
+cannot reach it. A run keeps its command's pid in `station/rebuild/` on the
+state volume while it goes, so a host that restarts mid-run stops what it
+left behind. Nothing else is stored; the last run's outcome lives until the
+host restarts.
+
+This repository now declares its own environment: `.mise.toml` (node, go, also
+1.27 for the Android AAR, python, rust, java) and `.polyforge/environment.json`;
+every download there is checked against a pinned sha256, and the ones pinned
+for x86_64 stop with an explanation on another architecture.
+The release kit's sshd fixture is built from
+`tools/release/lib/smoke/ssh/sshd/Dockerfile`.
+
+Rolling back to a dev.31 Bundle: the page and the route go with the Bundle.
+dev.31 does not read `.polyforge/environment.json`. `.mise.toml` is mise's
+own file, not the Bundle's, so under any Bundle a terminal or step in this
+repository's directory runs the versions it names, as it does for any
+repository with a `.mise.toml`. What a rebuild installed stays.
+`station/rebuild/` is left on the volume and not read.
 ## v0.3.0, v0.2-only code removed: unsigned heartbeats refused, the version-line cutover gone (polyforge#300, beta.1)
 
 beta.1 deletes the code that only a v0.2.x machine, server or release
