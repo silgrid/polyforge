@@ -1,0 +1,206 @@
+// The host's resources (polyforge#315 MONITOR; README「主机资源」; shape in @polyforge/shared resources.ts): what this
+// host's container may use and uses now, for the 调试 panel's 主机资源 card. cgroup v2 (`cpu.max`, `cpu.stat`,
+// `cpuset.cpus.effective`, `memory.*`, `io.stat`) under Docker's private cgroup namespace, the container's own network
+// namespace (`/proc/net/dev`), its mount table (`/proc/self/mountinfo`) and statfs of each mount point. Without a limit
+// on the container (`max`: a Mac's host in Kiri) the limit is the kernel's — the virtual machine's on a Mac, the
+// server's on Linux — marked `kernel`. Read-only and stateless: each read is a dozen small files and one statfs per
+// disk; anything unreadable is null (or `unreadable`), never an error. Running counters only: the page makes the rates.
+// The module is the one place the host reads these (another reader reuses readHostResources). Reach: the route takes
+// the host login only, so a step or task agent's process, which has none, cannot reach it (401).
+import { readFile, statfs } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join } from 'node:path';
+import { hostDisksMax, hostResourcesVersion } from '@polyforge/shared';
+import type { HostCpu, HostDisk, HostIo, HostMemory, HostNetwork, HostResources } from '@polyforge/shared';
+import { hostCgroup, oomKillCount } from './host-memory.ts';
+import { HttpError, json } from './http.ts';
+
+export const resourcesPath = '/api/workstation/resources';
+
+/** Where the reads look: the container's cgroup and /proc (tests point them at fixtures). */
+export type ResourceRoots = { cgroup?: string; proc?: string };
+
+const read = (path: string) => readFile(path, 'utf8').catch(() => undefined);
+
+function count(text: string | undefined): number | undefined {
+  if (text === undefined || !/^\d+$/.test(text)) return;
+  const value = Number(text);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+/** A flat-keyed cgroup file (`cpu.stat`, `memory.stat`): each `key value` line whose value is a count. */
+function keyed(text: string | undefined): Map<string, number> {
+  const values = new Map<string, number>();
+  for (const line of (text ?? '').split('\n')) {
+    const [key, value, extra] = line.trim().split(/\s+/);
+    const parsed = extra === undefined ? count(value) : undefined;
+    if (key && parsed !== undefined) values.set(key, parsed);
+  }
+  return values;
+}
+
+/** The CPUs a cpuset list names (`0-3,8`); undefined for an empty or malformed list. */
+export function cpusetCount(text: string): number | undefined {
+  const list = text.trim();
+  if (!list) return;
+  let total = 0;
+  for (const part of list.split(',')) {
+    const range = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!range) return;
+    const from = Number(range[1]);
+    const to = range[2] === undefined ? from : Number(range[2]);
+    if (to < from) return;
+    total += to - from + 1;
+  }
+  return total;
+}
+
+/** The kernel's processors (`/proc/cpuinfo`); undefined without any. */
+function processors(text: string | undefined): number | undefined {
+  const found = text?.match(/^processor\s*:/gm)?.length;
+  return found ? found : undefined;
+}
+
+const twoPlaces = (value: number) => Math.round(value * 100) / 100;
+
+async function cpu(cgroup: string, proc: string): Promise<HostCpu> {
+  const [max, cpuset, stat] = await Promise.all([read(join(cgroup, 'cpu.max')), read(join(cgroup, 'cpuset.cpus.effective')),
+    read(join(cgroup, 'cpu.stat'))]);
+  const counters = keyed(stat);
+  const used = {
+    usageUsec: counters.get('usage_usec') ?? null,
+    throttledUsec: counters.get('throttled_usec') ?? null,
+    throttledPeriods: counters.get('nr_throttled') ?? null,
+  };
+  const quota = /^(max|\d+) (\d+)$/.exec(max?.trim() ?? '');
+  const cores = cpuset === undefined ? undefined : cpusetCount(cpuset);
+  if (!quota || Number(quota[2]) <= 0) return { limitCores: null, limitSource: null, ...used };
+  if (quota[1] === 'max') {
+    const kernel = cores ?? processors(await read(join(proc, 'cpuinfo')));
+    return { limitCores: kernel ?? null, limitSource: kernel === undefined ? null : 'kernel', ...used };
+  }
+  const limit = Number(quota[1]) / Number(quota[2]);
+  if (!(limit > 0)) return { limitCores: null, limitSource: null, ...used };
+  return { limitCores: twoPlaces(Math.min(limit, cores ?? Infinity)), limitSource: 'cgroup', ...used };
+}
+
+// What memory.stat counts as kernel memory on a kernel without its `kernel` line (before 5.18).
+const kernelParts = ['kernel_stack', 'pagetables', 'percpu', 'sock', 'slab', 'vmalloc'];
+
+async function memory(cgroup: string, proc: string): Promise<HostMemory> {
+  const [max, current, stat, events] = await Promise.all(['memory.max', 'memory.current', 'memory.stat', 'memory.events']
+    .map(name => read(join(cgroup, name))));
+  const values = keyed(stat);
+  const parts = kernelParts.filter(key => values.has(key));
+  const kernel = values.get('kernel') ?? (parts.length ? parts.reduce((sum, key) => sum + values.get(key)!, 0) : undefined);
+  let limitBytes: number | null = null;
+  let limitSource: HostMemory['limitSource'] = null;
+  if (max?.trim() === 'max') {
+    const total = /^MemTotal:\s+(\d+) kB$/m.exec(await read(join(proc, 'meminfo')) ?? '')?.[1];
+    if (total !== undefined) [limitBytes, limitSource] = [Number(total) * 1024, 'kernel'];
+  } else {
+    const bytes = count(max?.trim());
+    if (bytes !== undefined) [limitBytes, limitSource] = [bytes, 'cgroup'];
+  }
+  return {
+    limitBytes, limitSource, currentBytes: count(current?.trim()) ?? null,
+    anonBytes: values.get('anon') ?? null, kernelBytes: kernel ?? null, fileBytes: values.get('file') ?? null,
+    oomKills: events === undefined ? null : oomKillCount(events) ?? null,
+  };
+}
+
+// Interfaces that count bytes another one already counts: loopback, a veth's peer and the nested engine's bridges.
+const sharedInterface = /^(lo|veth.*|docker\d*|br-.*|virbr.*)$/;
+
+/** The container's own interfaces' summed byte counters (`/proc/net/dev`); undefined without any interface line. */
+export function networkTotals(text: string): HostNetwork | undefined {
+  let lines = 0;
+  const totals: HostNetwork = { rxBytes: 0, txBytes: 0, interfaces: [] };
+  for (const line of text.split('\n')) {
+    const row = /^\s*([^\s:]+):\s*(.*)$/.exec(line);
+    const fields = row?.[2].trim().split(/\s+/);
+    const [rx, tx] = [count(fields?.[0]), count(fields?.[8])];
+    if (!row || rx === undefined || tx === undefined) continue;
+    lines += 1;
+    if (sharedInterface.test(row[1])) continue;
+    totals.rxBytes += rx;
+    totals.txBytes += tx;
+    totals.interfaces.push(row[1]);
+  }
+  return lines ? totals : undefined;
+}
+
+/** Every device's `rbytes` and `wbytes` of an `io.stat`, summed (an empty one is zero). */
+function ioTotals(text: string): HostIo {
+  const totals = { readBytes: 0, writeBytes: 0 };
+  for (const [, key, value] of text.matchAll(/\b([rw]bytes)=(\d+)/g)) {
+    if (key === 'rbytes') totals.readBytes += Number(value);
+    else totals.writeBytes += Number(value);
+  }
+  return totals;
+}
+
+const unescape = (path: string) => path.replace(/\\([0-7]{3})/g, (_, code: string) => String.fromCharCode(parseInt(code, 8)));
+
+/** `/proc/self/mountinfo`'s mounts in its order: device (major:minor), mount point and file system type. */
+export function mountPoints(text: string): { device: string; point: string; fs: string }[] {
+  const mounts = [];
+  for (const line of text.split('\n')) {
+    const [before, after] = line.split(' - ');
+    const fields = before?.split(' ');
+    const fs = after?.split(' ')[0];
+    if (!fields || fields.length < 6 || !fs || !/^\d+:\d+$/.test(fields[2])) continue;
+    mounts.push({ device: fields[2], point: unescape(fields[4]), fs });
+  }
+  return mounts;
+}
+
+// Not a disk: kernel and memory file systems, and the files Docker binds into /etc (hosts, resolv.conf, hostname).
+const pseudo = new Set(['autofs', 'binfmt_misc', 'bpf', 'cgroup', 'cgroup2', 'configfs', 'debugfs', 'devpts', 'devtmpfs',
+  'efivarfs', 'fusectl', 'hugetlbfs', 'mqueue', 'nsfs', 'proc', 'pstore', 'ramfs', 'rpc_pipefs', 'securityfs', 'selinuxfs',
+  'sysfs', 'tmpfs', 'tracefs']);
+const systemDirs = ['/proc', '/sys', '/dev', '/etc'];
+
+async function disks(proc: string): Promise<HostDisk[]> {
+  const byDevice = new Map<string, { mount: string; also: string[]; fs: string }>();
+  for (const { device, point, fs } of mountPoints(await read(join(proc, 'self', 'mountinfo')) ?? '')) {
+    if (pseudo.has(fs) || systemDirs.some(dir => point === dir || point.startsWith(`${dir}/`))) continue;
+    const seen = byDevice.get(device);
+    if (seen) seen.also.push(point);
+    else if (byDevice.size < hostDisksMax) byDevice.set(device, { mount: point, also: [], fs });
+  }
+  return Promise.all([...byDevice.values()].map(async disk => {
+    try {
+      const { bsize, blocks, bfree, bavail } = await statfs(disk.mount);
+      return { ...disk, totalBytes: blocks * bsize, usedBytes: (blocks - bfree) * bsize, availableBytes: bavail * bsize };
+    } catch {
+      return { ...disk, unreadable: true as const };
+    }
+  }));
+}
+
+/** One read of the host's resources; never throws. */
+export async function readHostResources({ cgroup = hostCgroup, proc = '/proc' }: ResourceRoots = {}, now = Date.now()):
+  Promise<HostResources> {
+  const [cpuPart, memoryPart, net, io, diskList] = await Promise.all([cpu(cgroup, proc), memory(cgroup, proc),
+    read(join(proc, 'net', 'dev')), read(join(cgroup, 'io.stat')), disks(proc)]);
+  return {
+    version: hostResourcesVersion, now, cpu: cpuPart, memory: memoryPart,
+    network: net === undefined ? null : networkTotals(net) ?? null,
+    io: io === undefined ? null : ioTotals(io),
+    disks: diskList,
+  };
+}
+
+/**
+ * GET resourcesPath for a signed-in `token` (station.ts checked the login and the origin): only GET, no query;
+ * `authorize` refuses a login that ended or a host that is closing. A read: no write admission, so a maintenance
+ * lease does not hold it back.
+ */
+export async function handleResources(req: IncomingMessage, res: ServerResponse, url: URL, token: string,
+  authorize: (token: string) => void, roots?: ResourceRoots): Promise<void> {
+  if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+  if ([...url.searchParams.keys()].length) throw new HttpError(400, 'The resources read takes no query.');
+  authorize(token);
+  json(res, 200, await readHostResources(roots));
+}
