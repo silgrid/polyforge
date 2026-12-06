@@ -87,11 +87,20 @@ class DeviceAuth(
     }
 
     private suspend fun revoke(host: Host, message: String): Outcome {
-        forget(host.id)
         creds.delete(host.id)
-        cookies.clear(host.origin)
+        clearCookies(host)
         val h = hosts.update(host.id) { it.copy(revoked = true) } ?: host
         return Outcome.Revoked(h, message)
+    }
+
+    /**
+     * `host`'s login cookies and site data go, and with them what they held: the host name's plain cookie may have been
+     * another host's at that name (one without a port), which then logs in again too.
+     */
+    private suspend fun clearCookies(host: Host) {
+        forget(host.id)
+        cookies.clear(host.origin)
+        for (p in places(host.origin)) held.remove(p)
     }
 
     /**
@@ -209,9 +218,8 @@ class DeviceAuth(
                 }
             }
         }
-        forget(hostId)
         creds.delete(hostId)
-        cookies.clear(host.origin)
+        clearCookies(host)
         hosts.remove(hostId)
         told
     }

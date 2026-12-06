@@ -217,6 +217,30 @@ class DeviceAuthTest {
     }
 
     /**
+     * Revoking or removing a host clears the cookies at its address, the host name's pi_web_session too: a host without
+     * a port at that name (whose place that is) no longer holds its login there, its next open logs in.
+     */
+    @Test fun clearingAHostsCookiesEndsWhatTheyHeldForAnotherHostAtTheName() = runBlocking {
+        FakeHost().use { h ->
+            val dir = tmp.newFolder()
+            val auth = DeviceAuth(HostStore(File(dir, "hosts.json")), CredentialStore(dir, SoftwareBox(), "p"), RecordingJar(), "Pixel 7",
+                io = Dispatchers.IO, now = { 0 })
+            val b = paired(auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
+            val name = java.net.URI(b.origin).host
+            val a = Host("aaaaaaaaaaaaaaaa", "plain", "http://$name", "d", "p", addedAt = 1)
+            auth.loggedIn(a, "pi_web_session=x; HttpOnly; Path=/; Max-Age=43200")
+            assertTrue(auth.holds(a) && auth.holds(b))
+            assertTrue(auth.remove(b.id))
+            assertFalse("removing b cleared pi_web_session at the name: a's login there is gone", auth.holds(a))
+            val c = paired(auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
+            auth.loggedIn(a, "pi_web_session=y; HttpOnly; Path=/; Max-Age=43200")
+            h.revokeAll()
+            assertTrue(auth.login(c.id) is DeviceAuth.Outcome.Revoked)
+            assertFalse("revoking c cleared it too", auth.holds(a))
+        }
+    }
+
+    /**
      * Without a port, the cookie's place in the WebView is the host name (cookies ignore ports and schemes): the login of
      * any other host there takes it. With a port, its own name pi_web_session_<port> is the host's alone.
      */
