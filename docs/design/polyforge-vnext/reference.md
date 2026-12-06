@@ -397,7 +397,7 @@ table; `POST /machines/{id}/rekey` (admin) overwrites the binding.
   pre-`v2.20.8` row's liveness was deleted in polyforge#300.
 - Reachability: a daemon holding its operator's API key plus the machine key
   reaches the route; the operator's key alone does not. A step agent
-  holds no aihub key and reaches it not.
+  holds no aihub key, so it cannot reach the route.
 
 The live summary (polyforge#286 dev.31, `api.MachineLive`, `server/fleet.go`):
 a heartbeat may carry `live` `{as_of, slots {max, busy, pending, tasks_max,

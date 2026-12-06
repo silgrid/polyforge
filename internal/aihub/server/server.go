@@ -1362,7 +1362,7 @@ func (s *Server) authorizeMachineRegistration(idn *identity) error {
 // freshness, replay) rides into core as a HeartbeatProof. Reachability: a
 // daemon holding its operator's API key plus the machine key reaches it;
 // the operator's key alone (an unsigned beat) is refused. A step agent
-// holds no aihub key and reaches it not.
+// holds no aihub key, so it cannot reach it.
 func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
 	if err != nil {
