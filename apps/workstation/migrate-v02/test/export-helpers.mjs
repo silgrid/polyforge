@@ -485,6 +485,7 @@ export function makeBareMetal(root, { mapTwice = false, cellList = true } = {}) 
   put(join(f.ws, 'capsules', 'team-9', 'capsule.json'), '{"never":"exported"}\n');
   put(join(f.ws, 'scratch', 'raw', '20261201T000000Z-batch-a1', 'data.json'), '{"raw":1}\n');
   put(join(f.ws, 'scratch', 'tasks', 'task-t1', 'out.log'), 'task log\n');
+  put(join(f.ws, 'scratch', 'tasks', 'task-t1', 'summary.md'), 'task summary\n');
   const origin = join(root, 'remotes', 'proj.git');
   mkdirSync(origin, { recursive: true });
   gitIn(origin, 'init', '-q', '--bare');
@@ -499,23 +500,6 @@ export function makeBareMetal(root, { mapTwice = false, cellList = true } = {}) 
   commitAll(proj, 'unpushed feature');
   gitIn(proj, 'remote', 'set-url', 'origin', `https://user:${SENTINEL}@example.test/proj.git`);
 
-  // v2: a scratch entry with documents, other files, everything rebuildable and a clone of proj with an unpushed branch
-  const s2 = join(f.ws, 'scratch', 'sessions', '20261203T000000Z-s2');
-  put(join(s2, 'report.md'), '# report\n');
-  put(join(s2, 'diagram.svg'), '<svg/>\n');
-  put(join(s2, 'data.bin'), 'binary\n');
-  put(join(s2, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1;\n');
-  put(join(s2, 'dist', 'app.js'), 'built\n');
-  put(join(s2, 'run.log'), 'log\n');
-  put(join(s2, 'logs', 'x.txt'), 'log dir\n');
-  put(join(s2, 'image.tar.zst'), 'zst\n');
-  put(join(s2, 'gen', 'out', 'big.bin'), 'generated\n');
-  gitIn(s2, 'clone', '-q', origin, 'proj-copy');
-  const copy = join(s2, 'proj-copy');
-  gitIn(copy, 'checkout', '-q', '-b', 'experiment');
-  put(join(copy, 'exp.txt'), 'experiment\n');
-  commitAll(copy, 'experiment');
-  gitIn(copy, 'remote', 'set-url', 'origin', 'https://example.test/proj.git');
   put(join(f.other, 'AGENTS.md'), `${OTHER_MARKER}\n`);
 
   mkdirSync(join(root, 'answers'), { recursive: true });

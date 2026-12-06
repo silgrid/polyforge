@@ -246,7 +246,7 @@ describe('local mode (built-in AIHub)', () => {
       assert.deepEqual(schemaErrors(SCHEMA, manifest), []);
       assert.deepEqual(manifest.selection.categories, r.json.selection);
       const kinds = new Set(manifest.entries.map(e => e.kind));
-      assert.deepEqual([...kinds].sort(), ['records', 'session', 'session-sidecar']);
+      assert.deepEqual([...kinds].sort(), ['environment', 'records', 'session', 'session-sidecar'], 'the environment snapshot always travels (v2)');
       assert.deepEqual([manifest.files, manifest.repos, manifest.capsules], [{ count: 0, bytes: 0 }, [], []]);
       assert.deepEqual(manifest.records.files, { projects: 'records/projects.jsonl', users: 'records/users.jsonl', workItems: 'records/work-items.jsonl',
         dependencies: 'records/dependencies.jsonl', comments: 'records/comments.jsonl', events: 'records/events.jsonl', schema: 'records/schema.json' });
@@ -257,11 +257,11 @@ describe('local mode (built-in AIHub)', () => {
       const none = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'none', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'none'), ...locationFlags(f)]);
       assert.equal(none.status, 0, none.stdout);
       const empty = JSON.parse(readPackage(none.json.package).members[0].data);
-      assert.deepEqual([empty.records, empty.entries.length, empty.sessions.length], [null, 0, 0]);
+      assert.deepEqual([empty.records, empty.entries.map(e => e.path), empty.sessions.length], [null, ['environment/snapshot.json'], 0]);
       const reposOnly = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'repos', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'repos-only'), ...locationFlags(f)]);
       assert.equal(reposOnly.status, 0, reposOnly.stdout);
       const kindsOnly = new Set(JSON.parse(readPackage(reposOnly.json.package).members[0].data).entries.map(e => e.kind));
-      assert.deepEqual([...kindsOnly].sort(), ['repo-bundle', 'repo-diff', 'repo-untracked'], 'repositories without workspace files');
+      assert.deepEqual([...kindsOnly].sort(), ['environment', 'repo-bundle', 'repo-diff', 'repo-untracked'], 'repositories without workspace files');
     } finally {
       setStatus(f, { machine_id: 'm1', auto: false, jobs: [], queue: { pending: 0, running: 0 } });
     }

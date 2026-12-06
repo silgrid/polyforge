@@ -153,10 +153,12 @@ test('topoOrder puts related items first and reports the edge that closes a cycl
 
 test('the exporter registry holds the released export kits (MIG-EXP increment 5 build)', () => {
   // registered, so packages from these kits still import once a later Bundle ships another export-v02.mjs:
-  // 452bef50… is the dev.28 kit, 82dde525… the one dev.29 and dev.30 shipped (dev.31 changed export-v02.mjs)
+  // 452bef50… is the dev.28 kit, 82dde525… the one dev.29 and dev.30 shipped (dev.31 changed export-v02.mjs), b06a09ad… dev.31's
+  // (beta.1's package v2 changed export-v02.mjs)
   assert.deepEqual(KNOWN_EXPORTER_SHAS, [
     '452bef50c5a81a5c69a227ba364ca656e2aa9559c86f086bfc0ce2b43cf6cf72',
     '82dde5254e8a7a7826045054d9782c0b48afcaa1f07881f5606a6c022bd07aac',
+    'b06a09adf9214ee509195ca5cdb54ccda2c50e6f31eb769858190300d2e14d9a',
   ]);
   for (const sha of KNOWN_EXPORTER_SHAS) assert.ok(acceptedExporters().has(sha));
 });

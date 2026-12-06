@@ -1,6 +1,13 @@
 #!/usr/bin/env node
-// import-v02.mjs — imports a v0.2 workstation export package (MIG-EXP `pf-v02-export/1`) into one v0.3 workspace
-// (MIG02c §2–§7).
+// import-v02.mjs — imports a migration export package (`pf-v02-export/2`, and MIG-EXP's `pf-v02-export/1` that dev.28–dev.31
+// write) into one v0.3 workspace (MIG02c §2–§7; v2: polyforge#319).
+//
+// v2 repositories arrive as remote + commits + a bundle of the unpushed commits: a missing .repo/<name> is cloned from
+// its recorded remote to the same commits and the bundle applied on top; a repository under capsules/ or scratch/ has
+// its unpushed commits fetched into the .repo/<name> it belongs to, under refs/heads/v02/<its old path>/* (no worktree is
+// recreated). A clone that fails (no credentials, remote gone) is a named row, not a failed import: running apply again
+// retries exactly those. The environment snapshot lands as v02-import/<pkg8>/environment-snapshot.json, the credentials
+// to log in again are listed.
 //
 // The import session's AI runs this script and only talks to the user; the script does the parsing, the id mapping,
 // the journal and the undo. The AIHub data comes as the package's JSON records (no database, no schema migration;
@@ -31,8 +38,14 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createGunzip } from 'node:zlib';
 
-/** The package formats this importer reads (manifest `format`, MIG-EXP §4). */
-export const FORMATS = Object.freeze(['pf-v02-export/1']);
+/**
+ * The package formats this importer reads (manifest `format`): v1 (MIG-EXP §4) is the data contract of the export kits
+ * already released (dev.28–dev.31) and of packages on users' disks — not transition code. Deletion condition: drop
+ * 'pf-v02-export/1' (and normalizeManifest's v1 reading, repoAction's v1 branch, importRepoV1, and the v1 format in
+ * apps/workstation/service/migration-ssh.ts readManifest) in the release after the one following v0.3.0 (owner ruling ⑦,
+ * 12-06).
+ */
+export const FORMATS = Object.freeze(['pf-v02-export/1', 'pf-v02-export/2']);
 /** The JSON record formats it reads (manifest `records.format`; MIG-EXP increment 3). */
 export const RECORD_FORMATS = Object.freeze(['pf-v02-records/1']);
 /** The record files a package may carry, by the name the manifest's `records.files` gives them. */
@@ -47,6 +60,7 @@ const IMPORT_FORMATS = Object.freeze(['pf-v02-import/1']);
 export const KNOWN_EXPORTER_SHAS = Object.freeze([
   '452bef50c5a81a5c69a227ba364ca656e2aa9559c86f086bfc0ce2b43cf6cf72', // dev.28
   '82dde5254e8a7a7826045054d9782c0b48afcaa1f07881f5606a6c022bd07aac', // dev.29, dev.30
+  'b06a09adf9214ee509195ca5cdb54ccda2c50e6f31eb769858190300d2e14d9a', // dev.31
 ]);
 const MAX_RATIO = 50;
 const RATIO_FLOOR = 64 * 1024 * 1024;
@@ -77,6 +91,7 @@ const slugSafe = slug => String(slug).replace('#', '-').replace(/[^A-Za-z0-9._-]
 const errno = error => error?.code;
 const sleep = ms => new Promise(resolvePromise => setTimeout(resolvePromise, ms));
 const stripUserinfo = url => { try { const u = new URL(url); u.username = ''; u.password = ''; return u.toString(); } catch { return String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, '$1'); } };
+const mib = bytes => `${(bytes / 1048576).toFixed(1)} MiB`;
 const hostOf = value => { try { return new URL(value).hostname.replace(/^\[|\]$/g, ''); } catch { return String(value ?? '').replace(/^[a-z]+:\/\//, '').split(/[/:]/)[0]; } };
 
 export function fileSha(path) {
@@ -458,8 +473,21 @@ export function normalizeManifest(doc, accepted = acceptedExporters()) {
     records = { format: doc.records.format, files, counts, schema };
   }
   const ext = doc.externalWorkItems && typeof doc.externalWorkItems === 'object' ? doc.externalWorkItems : null;
+  // v2 only: the environment snapshot member, the credentials by name, what was left out as rebuildable, scratch modes
+  const version = doc.format === 'pf-v02-export/2' ? 2 : 1;
+  const environment = version === 2 && typeof doc.environment === 'string' ? doc.environment : null;
+  if (environment && !entries.has(environment)) throw new Refusal('pkg-bad-manifest', `environment (${environment}) is not a member`);
+  const credentials = version === 2 ? list(doc.credentials).filter(c => /^[A-Za-z0-9._-]{1,64}$/.test(c?.name ?? '') && typeof c.purpose === 'string')
+    .map(c => ({ name: c.name, purpose: c.purpose, source: c.source === 'declared' ? 'declared' : 'found' })) : [];
+  const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
+  const rebuildable = version === 2 && doc.rebuildable && typeof doc.rebuildable === 'object' ? { files: count(doc.rebuildable.files), bytes: count(doc.rebuildable.bytes) } : null;
+  const modes = version === 2 && doc.scratch?.modes && typeof doc.scratch.modes === 'object' ? doc.scratch.modes : {};
   return {
     format: doc.format,
+    version,
+    environment,
+    credentials,
+    rebuildable,
     exportId: doc.exportId ?? null,
     createdAt: doc.createdAt ?? null,
     exporter: { version: doc.exporter?.version ?? null, sha256: exporterSha },
@@ -474,7 +502,7 @@ export function normalizeManifest(doc, accepted = acceptedExporters()) {
     capsules: list(doc.capsules),
     repos: list(doc.repos),
     excluded: list(doc.excluded),
-    scratch: { offered: list(doc.scratch?.offered), selected: list(doc.scratch?.selected) },
+    scratch: { offered: list(doc.scratch?.offered), selected: list(doc.scratch?.selected), docs: list(doc.scratch?.selected).filter(id => modes[id] === 'docs') },
     harness: { offered: list(doc.harness?.offered), selected: list(doc.harness?.selected) },
     categories: doc.selection?.categories && typeof doc.selection.categories === 'object' ? doc.selection.categories : null,
     // external mode: the work items the v0.2 machine held, as the export read them from the team AIHub (increment 2)
@@ -528,6 +556,9 @@ function notCarried(manifest) {
   }
   const skipped = manifest.scratch.offered.filter(id => !manifest.scratch.selected.includes(id));
   if (skipped.length) out.push(`scratch 里没选的 ${skipped.length} 项：${skipped.slice(0, 10).join('、')}${skipped.length > 10 ? ' …' : ''}`);
+  if (manifest.scratch.docs.length) out.push(`scratch 里 ${manifest.scratch.docs.length} 项只带了文档：${manifest.scratch.docs.slice(0, 10).join('、')}${manifest.scratch.docs.length > 10 ? ' …' : ''}`);
+  if (manifest.rebuildable?.files) out.push(`可重建的内容（依赖、构建产物、缓存、镜像和归档、日志等）${manifest.rebuildable.files} 个文件、${mib(manifest.rebuildable.bytes)} 自动排除，到新主机按仓库的环境声明重建`);
+  if (manifest.version === 2 && manifest.repos.length) out.push('仓库只带了远端地址、分支和提交，以及远端没有的提交；其余从远端克隆');
   const harness = manifest.harness.offered.filter(id => !manifest.harness.selected.includes(id));
   if (harness.length) out.push(`本地记忆、规则和 skill 里没选的 ${harness.length} 项：${harness.slice(0, 10).join('、')}${harness.length > 10 ? ' …' : ''}`);
   return out;
@@ -1153,6 +1184,14 @@ export async function inspect(ctx, decisionsPath) {
     recordsSource: data?.recordsSource ?? null,
     conflicts: conflicts(ctx, plan),
     harness: plan.harness.map(h => ({ item: h.entry.path, target: `~/${h.rel}`, status: h.status })),
+    // per repository what apply will do: clone (from `from`), fetch (into an existing clone, or `into`), worktree, reference, skip
+    repos: plan.repos.filter(r => safeRel(r.path ?? '')).map(r => {
+      const action = repoAction(ctx, manifest, r);
+      return { path: r.path, location: r.location ?? null, action, from: action === 'clone' && manifest.version === 2 ? pickRemote(r)?.url ?? null : null, into: r.into ?? null };
+    }),
+    credentials: manifest.credentials,
+    environment: manifest.environment,
+    rebuildable: manifest.rebuildable,
     resume,
     notCarried: notCarried(manifest),
     categories: manifest.categories,
@@ -1341,7 +1380,7 @@ function copyOut(ctx, src, rel) {
   copyFileSync(src, path);
 }
 
-function resumeMd(ctx, rows, deps, profile, fix) {
+function resumeMd(ctx, rows, deps, profile, fix, report = null) {
   const pfp = profile ? `pf --profile ${profile}` : 'pf';
   const importRel = relative(ctx.workspace, ctx.importPath);
   const out = ['# 续跑清单（v0.2 导入）', '', `包 ${ctx.pkg8}。按顺序逐张处理；每张执行前先和用户确认。\`<导入脚本>\` 是 import-v02 skill 里的 import-v02.mjs。`, ''];
@@ -1379,6 +1418,16 @@ function resumeMd(ctx, rows, deps, profile, fix) {
     for (const d of deps) out.push(`- \`${pfp} file dep add ${d.blocker} ${d.blocked}\``);
     out.push('');
   }
+  if (report?.repos.failed.length) {
+    out.push('## 没克隆成功的仓库', '', `原因修好后（例如在这台主机登录了需要的凭据），对导入对话再运行一次 \`node <导入脚本> apply ${importRel}\`：只重试这些仓库。以最近一次 apply 的回答为准。`, '');
+    for (const r of report.repos.failed) out.push(`- \`${r.path}\`：${r.reason}`);
+    out.push('');
+  }
+  if (report?.credentials.length) {
+    out.push('## 要重新登录的凭据', '', '凭据和私钥不进数据包，只带了名字和用途；请在这台主机上重新登录或另行搬运：', '');
+    for (const c of report.credentials) out.push(`- \`${c.name}\`：${c.purpose}${c.source === 'declared' ? '（仓库的环境声明要求）' : ''}`);
+    out.push('');
+  }
   return out.join('\n');
 }
 
@@ -1391,10 +1440,130 @@ function git(args, opts = {}) {
   return run.stdout;
 }
 
+const gitOk = args => spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).status === 0;
 const refsDigest = dest => sha256(git(['-C', dest, 'for-each-ref', '--format=%(objectname) %(refname)']));
+const OID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+const REMOTE_NAME = /^[A-Za-z0-9._-]+$/;
+const pickRemote = repo => { const remotes = (repo.remotes ?? []).filter(r => typeof r?.url === 'string' && r.url); return remotes.find(r => r.name === 'origin') ?? remotes[0] ?? null; };
+
+/**
+ * git against a remote (clone, fetch): never prompts; a failure is a `repo-unavailable` refusal saying why in words —
+ * missing credentials (log in on this host, then run apply again) or the remote's own answer.
+ */
+function netGit(args) {
+  const run = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  if (run.status === 0) return run.stdout;
+  const text = `${run.stderr ?? ''}${run.error?.message ?? ''}`.trim();
+  const last = text.split('\n').at(-1) ?? '';
+  throw new Refusal('repo-unavailable', /denied|authenticat|could not read username|permission|host key|publickey|\b40[13]\b/i.test(text)
+    ? `缺凭据，登录后重试（${last}）` : `克隆失败：${last}`);
+}
+
+/** The refs/heads/ prefix a capsule or scratch repository's branches land under in its .repo clone: v02/<old path>/. */
+function v02Prefix(path) {
+  const parts = path.split('/').map(part => part.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\./, '_').replace(/\.lock$/, '_lock').replace(/\.\.+/g, '_'));
+  return `v02/${parts.join('/')}/`;
+}
+
+/**
+ * What the import does with one repository: clone (a missing .repo/<name>), fetch (into an existing .repo/<name>, or a
+ * capsule/scratch repository's commits into its `into`), worktree (a capsule/scratch worktree: its branch came with its
+ * repository), reference (a bundle kept in v02-import/<pkg8>/ only) or skip.
+ */
+function repoAction(ctx, manifest, repo) {
+  const bundle = !!repo.bundle && manifest.entries.has(repo.bundle);
+  if (manifest.version === 1) return !bundle ? 'skip' : repo.location !== 'repo-dir' ? 'reference' : lstatOrNull(join(ctx.workspace, repo.path)) ? 'fetch' : 'clone';
+  if (repo.reason === 'empty') return 'skip';
+  if (repo.location === 'capsule' || repo.location === 'scratch') {
+    return repo.reason === 'worktree' ? 'worktree' : !bundle ? 'skip' : repo.into && safeRel(repo.into) ? 'fetch' : 'reference';
+  }
+  if (repo.location !== 'repo-dir') return bundle ? 'reference' : 'skip';
+  if (lstatOrNull(join(ctx.workspace, repo.path))) return bundle ? 'fetch' : 'skip';
+  return pickRemote(repo) || (bundle && repo.bundleScope === 'all') ? 'clone' : 'skip';
+}
+
+/** Puts a fresh clone's untracked files back (nothing there to collide with). */
+function placeUntracked(ctx, repo, dest) {
+  const prefix = `repos/${repo.path}/untracked/`;
+  for (const path of (repo.untracked ?? []).filter(p => ctx.pkg.manifest.entries.has(p))) {
+    const rel = path.slice(prefix.length);
+    if (!path.startsWith(prefix) || !safeRel(rel) || rel.split('/')[0] === '.git') continue;
+    const kind = targetState(dest, rel).kind;
+    if (kind === 'missing' || kind === 'missing-parent') placeFile(join(ctx.pkg.dir, path), dest, rel);
+  }
+}
+
+/**
+ * A v2 .repo/<name> that is missing: cloned from its recorded remote (or, without one, from its whole-history bundle),
+ * the unpushed bundle fetched on top, every recorded branch set to its commit, HEAD checked out where it was (branch or
+ * commit), the other remotes and upstreams restored, untracked files placed. A branch whose commit the clone cannot
+ * reach is named in `missing`. Anything failing removes the clone again (it did not exist before).
+ */
+function cloneRepoV2(ctx, repo, dest) {
+  const bundle = repo.bundle && ctx.pkg.manifest.entries.has(repo.bundle) ? join(ctx.pkg.dir, repo.bundle) : null;
+  const remote = pickRemote(repo);
+  mkdirSync(dirname(dest), { recursive: true });
+  try {
+    if (remote) netGit(['clone', '--quiet', '--no-checkout', '--origin', REMOTE_NAME.test(remote.name) ? remote.name : 'origin', remote.url, dest]);
+    else {
+      git(['clone', '--quiet', '--no-checkout', bundle, dest]);
+      git(['-C', dest, 'remote', 'remove', 'origin']);
+    }
+    if (bundle && remote) {
+      const head = (repo.refs ?? []).some(r => r?.name === 'HEAD');
+      git(['-C', dest, 'fetch', '--quiet', '--update-head-ok', bundle, 'refs/heads/*:refs/heads/*', ...(head ? ['HEAD'] : [])]);
+    }
+    const missing = [];
+    for (const b of repo.branches ?? []) {
+      if (!OID.test(b?.commit ?? '') || !gitOk(['check-ref-format', '--branch', String(b.name)])) continue;
+      if (gitOk(['-C', dest, 'cat-file', '-e', `${b.commit}^{commit}`])) git(['-C', dest, 'update-ref', `refs/heads/${b.name}`, b.commit]);
+      else missing.push(b.name);
+    }
+    for (const r of repo.remotes ?? []) {
+      if (r !== remote && REMOTE_NAME.test(r?.name ?? '') && typeof r.url === 'string' && !gitOk(['-C', dest, 'remote', 'get-url', r.name])) git(['-C', dest, 'remote', 'add', r.name, r.url]);
+    }
+    const onBranch = (repo.branches ?? []).some(b => b.name === repo.head && !missing.includes(b.name) && OID.test(b.commit ?? ''));
+    if (onBranch) git(['-C', dest, 'checkout', '--quiet', '--force', repo.head]);
+    else if (OID.test(repo.commit ?? '') && gitOk(['-C', dest, 'cat-file', '-e', `${repo.commit}^{commit}`])) git(['-C', dest, 'checkout', '--quiet', '--force', '--detach', repo.commit]);
+    else gitOk(['-C', dest, 'reset', '--quiet', '--hard']);
+    for (const b of repo.branches ?? []) if (b.upstream && !missing.includes(b.name)) gitOk(['-C', dest, 'branch', '--quiet', `--set-upstream-to=${b.upstream}`, b.name]);
+    placeUntracked(ctx, repo, dest);
+    return { target: relative(ctx.workspace, dest), mode: 'clone', refs: refsDigest(dest), status: statusDigest(dest), ...(missing.length ? { missing } : {}) };
+  } catch (error) {
+    rmSync(dest, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/**
+ * A v2 bundle fetched into an existing clone DEST under refs/heads/<prefix>* (a detached HEAD as <prefix>detached); the
+ * bundle's prerequisites come from the recorded remote first when the clone lacks them.
+ */
+function fetchRepoV2(ctx, repo, dest, prefix) {
+  const target = relative(ctx.workspace, dest);
+  if (!lstatOrNull(join(dest, '.git'))) throw new Refusal('repo-unavailable', `${target} 还没有（它的克隆没成功）：它克隆成功后，再运行一次 apply`);
+  const bundle = join(ctx.pkg.dir, repo.bundle);
+  const lacking = (repo.prerequisites ?? []).filter(oid => OID.test(oid) && !gitOk(['-C', dest, 'cat-file', '-e', `${oid}^{commit}`]));
+  const remote = pickRemote(repo);
+  if (lacking.length) {
+    const name = remote && REMOTE_NAME.test(remote.name) && gitOk(['-C', dest, 'remote', 'get-url', remote.name]) ? remote.name : null;
+    if (!name) throw new Refusal('repo-unavailable', `${target} 缺少 ${repo.path} 的未推送提交所依赖的 ${lacking.length} 个提交：先在 ${target} 里 git fetch 它的远端，再运行一次 apply`);
+    netGit(['-C', dest, 'fetch', '--quiet', name]);
+  }
+  const base = `refs/heads/${prefix}`;
+  const before = new Set(git(['-C', dest, 'for-each-ref', '--format=%(refname)', base]).split('\n').filter(Boolean));
+  const head = (repo.refs ?? []).some(r => r?.name === 'HEAD');
+  git(['-C', dest, 'fetch', '--quiet', bundle, `refs/heads/*:${base}*`, ...(head ? [`HEAD:${base}detached`] : [])]);
+  const created = git(['-C', dest, 'for-each-ref', '--format=%(objectname) %(refname)', base]).split('\n').filter(Boolean)
+    .map(line => line.split(' ')).filter(([, ref]) => !before.has(ref)).map(([sha, ref]) => ({ ref, sha }));
+  if (repo.location === 'repo-dir') for (const path of (repo.untracked ?? []).filter(p => ctx.pkg.manifest.entries.has(p))) copyOut(ctx, join(ctx.pkg.dir, path), path);
+  return { target, mode: 'fetch', created };
+}
 const statusDigest = dest => sha256(git(['-C', dest, 'status', '--porcelain', '--untracked-files=all']));
 
-function importRepo(ctx, repo, dest) {
+/** A v1 repository: cloned from its whole-history bundle, or its branches fetched to refs/heads/v02/* when it exists. */
+function importRepoV1(ctx, repo, dest) {
   const bundle = join(ctx.pkg.dir, repo.bundle);
   const untracked = (repo.untracked ?? []).filter(path => ctx.pkg.manifest.entries.has(path));
   if (!lstatOrNull(dest)) {
@@ -1422,15 +1591,95 @@ function importRepo(ctx, repo, dest) {
   return { target: relative(ctx.workspace, dest), mode: 'fetch', created };
 }
 
+/**
+ * The repositories, .repo/<name> ones first (a capsule or scratch repository's commits go into one of them). v1: a
+ * missing repo cloned from its bundle, an existing one's branches fetched to refs/heads/v02/*. v2: see repoAction; a
+ * clone or fetch that fails is journaled `failed` and named in report.repos.failed (ONLY: the journal keys to retry).
+ * Diffs stay files in v02-import/<pkg8>/.
+ */
+async function importRepos(ctx, pkg, plan, report, only = null) {
+  const journal = ctx.journal;
+  const manifest = pkg.manifest;
+  const ordered = plan.repos.filter(repo => safeRel(repo.path ?? '')).map((repo, i) => [repo, i])
+    .sort(([a, i], [b, j]) => (a.location === 'repo-dir' ? 0 : 1) - (b.location === 'repo-dir' ? 0 : 1) || i - j).map(([repo]) => repo);
+  for (const repo of ordered) {
+    const key = `repo:${repo.path}`;
+    if (only && !only.has(key)) continue;
+    if (repo.diff && manifest.entries.has(repo.diff)) copyOut(ctx, join(pkg.dir, repo.diff), repo.diff);
+    const action = repoAction(ctx, manifest, repo);
+    if (action === 'skip') {
+      if (manifest.version === 1 && repo.reason === 'all-pushed-clean' && !lstatOrNull(join(ctx.workspace, repo.path)) && repo.remotes?.[0]?.url) {
+        report.repos.notes.push(`${repo.path} 在 v0.2 已全部推送，包里没带：需要时从 ${repo.remotes[0].url} 重新 clone。`);
+      }
+      continue;
+    }
+    if (action === 'worktree') {
+      report.repos.notes.push(repo.into ? `${repo.path} 是 ${repo.into} 的 worktree：分支 ${repo.head} 随 ${repo.into} 一起导入，没有重建 worktree。`
+        : `${repo.path} 是一个 worktree：它的分支 ${repo.head} 在它所属仓库的提交里。`);
+      continue;
+    }
+    if (action === 'reference') {
+      // a nested repo's worktree came in through files/; its history stays a reference bundle
+      copyOut(ctx, join(pkg.dir, repo.bundle), repo.bundle);
+      for (const path of repo.untracked ?? []) if (manifest.entries.has(path)) copyOut(ctx, join(pkg.dir, path), path);
+      report.repos.reference++;
+      const remote = pickRemote(repo);
+      report.repos.notes.push(manifest.version === 2 && repo.bundleScope === 'unpushed'
+        ? `${repo.path} 的未推送提交放在 ${ctx.outRel}/${repo.bundle}：先 git clone ${remote?.url ?? '它的远端'}，再在里面 git fetch 这个 bundle。`
+        : `${repo.path} 的提交历史放在 ${ctx.outRel}/${repo.bundle}（可 git clone 它找回未推送的提交）。`);
+      continue;
+    }
+    const nested = action === 'fetch' && repo.location !== 'repo-dir';
+    const dest = join(ctx.workspace, nested ? repo.into : repo.path);
+    const prefix = nested ? v02Prefix(repo.path) : 'v02/';
+    let done;
+    try {
+      done = await journal.act('repo', key, () => (manifest.version === 1 ? importRepoV1(ctx, repo, dest)
+        : action === 'clone' ? cloneRepoV2(ctx, repo, dest) : fetchRepoV2(ctx, repo, dest, prefix)));
+    } catch (error) {
+      if (manifest.version === 1 || !(error instanceof Refusal) || !['repo-unavailable', 'git-failed'].includes(error.code)) throw error;
+      journal.record(key, { kind: 'repo', state: 'failed', reason: error.message });
+      report.repos.failed.push({ path: repo.path, reason: error.message });
+      continue;
+    }
+    if (done.mode === 'clone') {
+      report.repos.cloned++;
+      if (done.missing?.length) report.repos.notes.push(`${repo.path} 的分支 ${done.missing.join('、')} 的提交远端和包里都没有，没有建出来。`);
+    } else {
+      report.repos.fetched++;
+      report.repos.notes.push(nested ? `${repo.path} 的未推送提交取到了 ${repo.into} 的 refs/heads/${prefix}*，没有重建它的目录。`
+        : `${repo.path} 已存在：${manifest.version === 1 ? 'v0.2' : '旧主机'}的分支取到了 refs/heads/v02/*，未自动合并。`);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // apply
+
+/** Done already: the repositories whose clone failed are retried (v2), nothing else; the saved result is updated. */
+async function retryRepos(ctx) {
+  const journal = ctx.journal;
+  const failed = [...journal.items.values()].filter(item => item.kind === 'repo' && item.state === 'failed');
+  const result = journal.state.result ?? null;
+  if (!failed.length) return { ok: true, command: 'apply', already: 'imported', detail: '这个包已经导入过了。', result };
+  const { pkg, plan } = await load(ctx);
+  const report = { repos: { cloned: 0, fetched: 0, reference: 0, failed: [], notes: [] } };
+  await importRepos(ctx, pkg, plan, report, new Set(failed.map(item => item.key)));
+  if (result?.report?.repos) {
+    const repos = result.report.repos;
+    Object.assign(repos, { cloned: repos.cloned + report.repos.cloned, fetched: repos.fetched + report.repos.fetched, failed: report.repos.failed,
+      notes: [...repos.notes, ...report.repos.notes] });
+  }
+  journal.saveState({ result });
+  rmSync(join(ctx.work, 'pkg'), { recursive: true, force: true });
+  return { ok: true, command: 'apply', already: 'imported', detail: '这个包已经导入过了；上次没成功的仓库重试了一遍。',
+    retried: { cloned: report.repos.cloned, fetched: report.repos.fetched, failed: report.repos.failed }, notes: report.repos.notes, result };
+}
 
 export async function apply(ctx, decisionsPath) {
   const decisions = readDecisions(decisionsPath);
   const journal = ctx.journal;
-  if (journal.state?.status === 'done') {
-    return { ok: true, command: 'apply', already: 'imported', detail: '这个包已经导入过了。', result: journal.state.result ?? null };
-  }
+  if (journal.state?.status === 'done') return retryRepos(ctx);
   if (journal.state?.status === 'undoing') throw new Refusal('undo-unfinished', '上一次撤销没有做完：请先再运行一次 undo。');
   const { pkg, data, plan } = await load(ctx);
   const manifest = pkg.manifest;
@@ -1455,7 +1704,7 @@ export async function apply(ctx, decisionsPath) {
     journal.saveState({ version: 1, importId: ctx.importId, workspace: ctx.workspace, out: ctx.outRel, applyN: 1, status: 'applying', startedAt: now, target, whoami: me?.id ?? null });
   } else journal.saveState({ target, whoami: me?.id ?? null });
   const applyN = journal.state.applyN;
-  const report = { files: { written: 0, same: 0, kept: 0, v02: 0, overwritten: 0, skipped: [] }, repos: { cloned: 0, fetched: 0, reference: 0, notes: [] },
+  const report = { files: { written: 0, same: 0, kept: 0, v02: 0, overwritten: 0, skipped: [] }, repos: { cloned: 0, fetched: 0, reference: 0, failed: [], notes: [] },
     scratch: 0, harness: { written: 0, same: 0, v02: 0, blocked: [] }, sessions: { imported: 0, existing: 0, unusable: [] }, workItems: 0, comments: 0, memories: 0, memoriesTooLarge: [], capsules: 0, references: 0 };
 
   // 0. the output directory, journaled so undo knows this import made what is in it
@@ -1537,33 +1786,6 @@ export async function apply(ctx, decisionsPath) {
       if (!(error instanceof Refusal) || !['target-appeared', 'target-unsafe'].includes(error.code)) throw error;
       journal.record(key, { kind, state: 'skipped', reason: error.code });
       blocked();
-    }
-  }
-
-  // 2. .repo/<name>: clone a missing repo from its bundle, else fetch its branches to refs/heads/v02/*; diffs stay files
-  for (const repo of plan.repos) {
-    if (!safeRel(repo.path ?? '')) continue;
-    if (repo.diff && pkg.manifest.entries.has(repo.diff)) copyOut(ctx, join(pkg.dir, repo.diff), repo.diff);
-    if (!repo.bundle || !pkg.manifest.entries.has(repo.bundle)) {
-      if (repo.reason === 'all-pushed-clean' && !lstatOrNull(join(ctx.workspace, repo.path)) && repo.remotes?.[0]?.url) {
-        report.repos.notes.push(`${repo.path} 在 v0.2 已全部推送，包里没带：需要时从 ${repo.remotes[0].url} 重新 clone。`);
-      }
-      continue;
-    }
-    if (repo.location !== 'repo-dir') {
-      // a nested repo's worktree came in through files/; its history stays a reference bundle
-      copyOut(ctx, join(pkg.dir, repo.bundle), repo.bundle);
-      for (const path of repo.untracked ?? []) if (pkg.manifest.entries.has(path)) copyOut(ctx, join(pkg.dir, path), path);
-      report.repos.reference++;
-      report.repos.notes.push(`${repo.path} 的提交历史放在 ${ctx.outRel}/${repo.bundle}（可 git clone 它找回未推送的提交）。`);
-      continue;
-    }
-    const dest = join(ctx.workspace, repo.path);
-    const done = await journal.act('repo', `repo:${repo.path}`, () => importRepo(ctx, repo, dest));
-    if (done.mode === 'clone') report.repos.cloned++;
-    else {
-      report.repos.fetched++;
-      report.repos.notes.push(`${repo.path} 已存在：v0.2 的分支取到了 refs/heads/v02/*，未自动合并。`);
     }
   }
 
@@ -1712,7 +1934,13 @@ export async function apply(ctx, decisionsPath) {
       resumeRows.push({ slug: wi.slug, id: wi.id, goal: wi.goal ?? null, lane: wi.lane ?? null, step: wi.step ?? null, mode: 'end-session', resumable: true });
     }
   }
-  writeOut(ctx, 'RESUME.md', resumeMd(ctx, resumeRows, depRows, target?.profile, fix));
+  // 10. the repositories, after the data: cloned to the same commits, unpushed commits on top (a failed clone is a row)
+  await importRepos(ctx, pkg, plan, report);
+  // 11. the old machine's environment snapshot, for the rebuild to compare against; the credentials to log in again
+  report.environment = manifest.environment && pkg.manifest.entries.has(manifest.environment)
+    ? (copyOut(ctx, join(pkg.dir, manifest.environment), 'environment-snapshot.json'), { snapshot: `${ctx.outRel}/environment-snapshot.json` }) : null;
+  report.credentials = manifest.credentials;
+  writeOut(ctx, 'RESUME.md', resumeMd(ctx, resumeRows, depRows, target?.profile, fix, report));
   writeAtomic(join(ctx.work, 'idmap.json'), JSON.stringify(idmap.toJSON(), null, 2));
   const result = { ok: true, command: 'apply', importId: ctx.importId, applyN, target, report,
     binding: { ok: binding.ok, problems: binding.problems },
