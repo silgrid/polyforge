@@ -4351,6 +4351,72 @@ search back; a dev.31 host answers the page's install into the machine
 itself with 400 (the page says its version cannot, and offers the manual
 download).
 
+## v0.3.0, a Claude session's background sub-agents and commands are listed and opened like Pi's, and a finished task leaves the list (polyforge#320, beta.1)
+
+A Claude background sub-agent (the `Agent` tool in the background) was
+missing from the list above the composer, its card read 结果未知 once its
+turn ended, and a background command opened nothing but its card. A task
+Claude had finished could also stay listed as running.
+
+- A Claude background sub-agent is listed while it runs, also after its
+  turn, sub-agents first; its card says 运行中 and, when it ends, how it
+  ended. Its 「查看详情」 (on the card, or a click in the list) opens its
+  own session, read from the record Claude keeps beside the session's
+  transcript. When the main agent wakes a finished one with
+  `SendMessage`, the same card and the same list entry, with its first
+  description, run again; there is no 「SendMessage」 card. This holds
+  also after the session's runtime was replaced (a permission change, a
+  rewind or fork, an exit, a service restart): the card is found again by
+  the agent's id. A card saved before this release has no such id; an
+  agent of such a card, woken now, shows in the list and its detail only.
+  A `SendMessage` to an agent still running, or to none, is no
+  「SendMessage 运行中」 card or item above the composer either.
+- A Claude background `Bash` or `Monitor` opens its output (the last
+  8 KiB Claude keeps) and 「停止」, as a Pi background task does.
+- A task that leaves Claude's list of live background tasks ends there as
+  stopped, also when Claude sends no end of its own for it.
+- The detail of background work, Pi's and Claude's, opens as a panel over
+  the foot of the transcript, right above the composer and as wide as
+  the message column, instead of a drawer at the session's right side.
+  Dragging its top edge sets its height, which the browser keeps.
+
+`GET /api/sessions/<id>/background/<id>/transcript`, `…/output` and
+`POST …/stop`, Pi-only until now, also serve a Claude session; they take
+the host login cookie, which a step agent does not hold. Nothing else in
+the API changes. A sub-agent's saved card gains the `agentId` field.
+
+Nothing to do on a host. Nothing is stored in a new place: the panel's
+height is a browser setting. Rolling back to dev.31 needs nothing: dev.31
+answers 404 for a Claude session on those routes, lists no Claude
+sub-agent and ignores a card's `agentId`; the card of a background
+sub-agent still running reads 结果未知 again after its turn there, and one
+saved with its end keeps it.
+## v0.3.0, the same-machine direct write finds the target host's container when the machine is itself a container or runs Kiri (polyforge#299, beta.1)
+
+数据迁移 (data migration) copies a v0.2 package straight into the target
+host's workspace when the source and the target host run on one machine
+and the host's workspace is a plain bind mount there (the same-machine
+direct write). To decide, the host reads its own container id. It used to
+take the first `/containers/<id>/` anywhere in its mount table, which could
+name the wrong container:
+
+- a machine that is itself a container, with the host nested in it: the
+  machine's own container (its overlay's upperdir) came first;
+- a machine that runs containers of its own (for example a polyforge host
+  container whose Kiri runs builds): one of those containers.
+
+The host then fell back to the network transfer with 「机器上的 Docker 里找不到
+目标主机的容器」 or similar, or listed itself among the source containers. Now
+the id comes only from where the engine mounts the host's /etc/hostname,
+/etc/hosts and /etc/resolv.conf: Docker's `containers/<id>/` or Kiri's
+`kiri/<id>/`. A host run by Kiri counts as in a container like one run by
+Docker, and the machine's `docker` (Kiri) is asked about it the same way.
+In all three cases the direct write is used when its other conditions
+hold; otherwise the fallback reason is the real one.
+
+Nothing to do on a host. Rolling back to dev.31 brings the old reading
+back; a migration job keeps no state of this decision.
+
 ## v0.3.0, a sent message shows at once with its state under it (polyforge#324, beta.1)
 
 In a session, 发送 now empties the composer at once and puts the message at
