@@ -56,11 +56,17 @@ function message({ status, body }: Answer): string {
 
 const ok = (answer: Answer) => answer.status >= 200 && answer.status < 300;
 
-/** Whether the engine's words say the network could not be wired (not a busy port, not a missing image). */
+/**
+ * Whether the engine's words say the network could not be wired (not a busy port, not a missing image). An `os error`
+ * alone says nothing about it: Kiri's missing-module answer names the network ("network: … (os error 2)").
+ */
 export function networkFailure(text: string): boolean {
   if (/port is already allocated|address already in use/i.test(text)) return false;
-  return /\bnetwork\b|nft|netlink|masquerade|\bnat\b|iptables|os error/i.test(text);
+  return /\bnetwork\b|nft|netlink|masquerade|\bnat\b|iptables/i.test(text);
 }
+
+/** The empty image's command, which does not exist: an engine that says so has wired the network and the port first. */
+const missingEntry = '/pf-none';
 
 /** The kernel facts the sentence names: nft_masq loaded (`/proc/modules`) and module autoload on (`kernel.modprobe` set). */
 export type KernelFacts = { masq?: boolean; autoload?: boolean };
@@ -139,12 +145,14 @@ export async function probeContainerNetwork({ call, platform, signal, proc = '/p
         detail: message(imported) };
     }
     const created = await call('POST', `/containers/create?name=${encodeURIComponent(name)}`, {
-      Image: `${image}:${id}`, Cmd: ['/pf-none'], ExposedPorts: { '9/tcp': {} },
+      Image: `${image}:${id}`, Cmd: [missingEntry], ExposedPorts: { '9/tcp': {} },
       HostConfig: { NetworkMode: name, PortBindings: { '9/tcp': [{ HostIp: '127.0.0.1', HostPort: '' }] } },
     }, signal);
     if (!ok(created)) return networkFailure(message(created)) ? broken(message(created)) : other('建临时容器', message(created));
     const started = await call('POST', `/containers/${encodeURIComponent(name)}/start`, undefined, signal);
-    if (ok(started)) return { status: 'pass', summary: '容器的 bridge 网络和端口映射（-p）可用。' };
+    // An engine that runs the command within the start (not after it, as Kiri does) refuses it for the missing command,
+    // after the network and the port were wired.
+    if (ok(started) || message(started).includes(missingEntry)) return { status: 'pass', summary: '容器的 bridge 网络和端口映射（-p）可用。' };
     return networkFailure(message(started)) ? broken(message(started)) : other('启动临时容器', message(started));
   } catch (error) {
     signal.throwIfAborted();

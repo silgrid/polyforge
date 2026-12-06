@@ -54,7 +54,7 @@ test('健康检查 follows 此主机 in 主机\'s list; only 需要处理 and �
   await expect(shown.locator(':scope > li')).toHaveText([/项目要求的主机工具/, /Git 身份/, /临时目录/]);
   await expect(healthPage(page).getByRole('group', { name: 'Git 身份', exact: true }).getByRole('button', { name: '去设置' })).toBeVisible();
   // A row's parts that need care, each with its page; nothing to copy, prune or read raw here.
-  await expect(healthPage(page).getByRole('group', { name: 'go（ieops）', exact: true }).getByRole('button', { name: '去开发环境装 Go' })).toBeVisible();
+  await expect(healthPage(page).getByRole('group', { name: 'go（ieops）', exact: true }).getByRole('button', { name: '去开发环境设默认 Go' })).toBeVisible();
   await expect(healthPage(page).getByRole('group', { name: 'golangci-lint（ieops）', exact: true })).toContainText('没装好');
   await expect(healthPage(page).getByRole('group', { name: 'git（ieops）', exact: true })).toHaveCount(0);
   for (const name of ['复制命令', '清理']) await expect(healthPage(page).getByRole('button', { name, exact: true })).toHaveCount(0);

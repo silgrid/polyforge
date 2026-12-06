@@ -16,4 +16,5 @@
 .pf-settings-health-parts { display: grid; gap: 6px; margin: 4px 0 0; padding: 0 0 0 12px; list-style: none;
   border-inline-start: 2px solid var(--line); }
 .pf-settings-health-part { display: grid; gap: 2px; min-width: 0; }
-.pf-settings-health-confirm-detail { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-health-confirm-detail { display: grid; gap: 4px; max-height: 160px; margin: 8px 0 0; padding-inline-start: 18px; overflow: auto;
+  overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); }

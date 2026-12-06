@@ -4,8 +4,10 @@
 // host image, the built-in AIHub, the container engine, remote access, the download origins) plus what the check read
 // itself (the state volume's disk, the container network). Nothing is judged again here: a row's status is the one
 // doctor or that route gave (the disk's 70% and 95% are this page's, owner 12-06). A doctor row with items (its tools)
-// lists them as parts, each with its own fix: a mise toolchain → 开发环境, a command its hint names → 复制命令, else
-// 系统软件包 where this host installs them. doctor's own English words stay under 「原文」, `Cell` said as 连接.
+// lists them as parts, each with its own fix: a mise toolchain → 开发环境 (装, or 设默认 when mise has it without a
+// default), a command its hint names → 复制命令, a tool Ubuntu's packages bring → 系统软件包 where this host installs
+// them, any other its hint in the sentence. 清理's confirmation says the prune covers every connection.
+// doctor's own English words stay under 「原文」, `Cell` said as 连接.
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
 import type { HostAihub } from '@polyforge/shared';
 import { formatBytes } from '../format.ts';
@@ -66,7 +68,8 @@ const open = (label: string, page: SettingsPage, target?: SettingsTarget): Healt
   ({ kind: 'open', label, page, ...(target ? { target } : {}) });
 const copy = (text: string): HealthAction => ({ kind: 'copy', label: '复制命令', text });
 const prune = (target: PruneTarget, what: string): HealthAction =>
-  ({ kind: 'prune', label: '清理', target, confirm: `${what}主机会运行 pf doctor --prune-${target}，并列出删掉的每个路径。删除后不能恢复。` });
+  ({ kind: 'prune', label: '清理', target,
+    confirm: `${what}对此主机所有连接的工作空间都生效，不只是点的这一行。主机会运行 pf doctor --prune-${target}，并列出删掉的每个路径。删除后不能恢复。` });
 const environment = open('打开开发环境', 'environment');
 const connections = open('打开连接', 'cells');
 const workspaces = open('打开工作空间', 'workspaces');
@@ -127,6 +130,10 @@ const miseTools: Record<string, { id: string; label: string }> = Object.fromEntr
   ...['java', 'javac', 'jar'].map(name => [name, { id: 'java', label: 'Java' }]),
 ]);
 const shimless = /No version is set for shim: ([\w.-]+)/;
+/** Commands Ubuntu's packages bring (系统软件包 installs them): only these point there. */
+const ubuntuTools = new Set(['gcc', 'g++', 'cc', 'c++', 'make', 'cmake', 'ninja', 'pkg-config', 'autoconf', 'automake', 'libtool', 'clang',
+  'protoc', 'jq', 'curl', 'wget', 'zip', 'unzip', 'rsync', 'sqlite3', 'psql', 'mysql', 'redis-cli', 'bison', 'flex', 'patch', 'xz', 'zstd',
+  'shellcheck', 'graphviz', 'dot', 'ffmpeg', 'git-lfs']);
 
 /** The first command a hint names in backquotes (a repository's install hint, a doctor fix). */
 function hintCommand(hint: string | undefined, prefix = ''): string | undefined {
@@ -141,10 +148,12 @@ function prerequisitePart(item: DoctorItem, index: number, input: HealthInputs):
   const shim = shimless.exec(item.detail ?? '')?.[1];
   const mise = miseTools[item.name] ?? (shim ? miseTools[shim] : undefined);
   const summary = `${repo ? `${repo} 要求的 ` : ''}${item.name} 没装好${shim ? '：mise 装了它，但没有设默认版本' : ''}。`;
-  if (mise) return { ...base, summary, action: open(`去开发环境装 ${mise.label}`, 'environment', { section: `tool-${mise.id}` }) };
+  if (mise) return { ...base, summary, action: open(`去开发环境${shim ? '设默认' : '装'} ${mise.label}`, 'environment', { section: `tool-${mise.id}` }) };
   const command = hintCommand(item.hint);
   if (command) return { ...base, summary, action: copy(command) };
-  return { ...base, summary, ...(input.packages?.support === 'ok' ? { action: systemPackages } : {}) };
+  // No command to copy: the repository's own hint, and 系统软件包 only for a tool Ubuntu's packages bring.
+  const said = item.hint ? `${summary}提示：${item.hint}` : summary;
+  return { ...base, summary: said, ...(input.packages?.support === 'ok' && ubuntuTools.has(item.name) ? { action: systemPackages } : {}) };
 }
 
 /** A step PATH tool's part: where it resolves, or that it does not and the command its fix names. */

@@ -19,9 +19,11 @@ const unix = { skip: process.platform === 'win32' && 'needs a unix socket', time
 const kiriNoMasq = 'network: No such file or directory (os error 2)';
 
 type Fault = Partial<Record<'import' | 'network' | 'create' | 'start', { status: number; message: string }>>;
+/** A step where the engine takes the call (and makes the object) but never answers: the try is cancelled there. */
+type Hang = 'create' | 'start';
 
 /** A fake engine on a unix socket: its objects by name, every call it saw, and the faults it answers with. */
-async function fakeEngine(t: TestContext, fault: Fault = {}, leftovers = false) {
+async function fakeEngine(t: TestContext, fault: Fault = {}, leftovers = false, hang?: Hang) {
   const root = await mkdtemp(join(tmpdir(), 'pf-net-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const socket = join(root, 'docker.sock');
@@ -60,10 +62,12 @@ async function fakeEngine(t: TestContext, fault: Fault = {}, leftovers = false) 
         assert.ok(networks.has(body.HostConfig.NetworkMode));
         assert.deepEqual(body.HostConfig.PortBindings, { '9/tcp': [{ HostIp: '127.0.0.1', HostPort: '' }] });
         containers.set(`id-${containers.size}`, url.searchParams.get('name')!);
+        if (hang === 'create') return;
         return answer(201, { Id: 'c' });
       }
       if (req.method === 'POST' && /^\/containers\/[^/]+\/start$/.test(path)) {
         if (refuse('start')) return;
+        if (hang === 'start') return;
         return res.writeHead(204).end();
       }
       if (req.method === 'DELETE' && path.startsWith('/containers/')) {
@@ -82,6 +86,8 @@ async function fakeEngine(t: TestContext, fault: Fault = {}, leftovers = false) 
       answer(404, { message: 'page not found' });
     });
   });
+  // A hung call is left open until the client gives up on it; the server closes it at the end.
+  t.after(() => server.closeAllConnections());
   server.listen(socket);
   await once(server, 'listening');
   t.after(() => new Promise<void>(done => server.close(() => done())));
@@ -151,6 +157,31 @@ test('anything else is 提醒 with the engine\'s words; an engine that does not 
   const gone = await probeContainerNetwork({ call: dockerApi(join(tmpdir(), 'pf-net-none', 'docker.sock'), 1_000), platform: 'linux',
     signal: signal() });
   assert.deepEqual([gone.status, gone.summary], ['warn', '容器网络没能检查：容器引擎没有回答。']);
+});
+
+test('a try cancelled while the engine has not answered throws the cancel and still leaves nothing behind', unix, async t => {
+  for (const step of ['create', 'start'] as const) {
+    const engine = await fakeEngine(t, {}, false, step);
+    const controller = new AbortController();
+    const tried = probeContainerNetwork({ call: engine.call, platform: 'linux', signal: controller.signal, proc: engine.proc });
+    const waiting = step === 'create' ? 'POST /containers/create' : /^POST \/containers\/pf-health-probe-[0-9a-f]{8}\/start$/;
+    while (!engine.seen.some(call => typeof waiting === 'string' ? call === waiting : waiting.test(call))) await new Promise(done => setTimeout(done, 5));
+    // The engine made the container and the network; the cancel comes before it answers.
+    assert.ok(engine.left().containers.some(name => name.startsWith('pf-health-probe-')), step);
+    controller.abort();
+    await assert.rejects(tried, { name: 'AbortError' }, step);
+    assert.deepEqual(engine.left(), { images: ['busybox:latest'], networks: ['bridge'], containers: ['mine'] }, step);
+  }
+});
+
+test('an engine that fails the start on the empty image\'s missing command has wired the network: pass, not a kernel to fix', unix, async t => {
+  const words = 'failed to create task: exec: "/pf-none": stat /pf-none: No such file or directory (os error 2)';
+  const engine = await fakeEngine(t, { start: { status: 500, message: words } });
+  assert.deepEqual(await probeContainerNetwork({ call: engine.call, platform: 'linux', signal: signal(), proc: engine.proc }),
+    { status: 'pass', summary: '容器的 bridge 网络和端口映射（-p）可用。' });
+  // An `os error` alone says nothing about the network.
+  assert.equal(networkFailure('No such file or directory (os error 2)'), false);
+  assert.equal(networkFailure(kiriNoMasq), true);
 });
 
 test('the words, the kernel facts and the row are what the page shows', unix, async t => {

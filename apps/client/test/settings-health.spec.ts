@@ -136,8 +136,8 @@ test('开始检查 runs the check; 5 classes, those with something to do open, �
   await expect(row(page, '映射的项目')).toBeHidden();
   await group(page, 'AIHub 与工作空间').getByText('1 项未检查', { exact: true }).click();
   await expect(row(page, '映射的项目')).toContainText('未检查：前置条件不满足');
-  // 去开发环境装 Go lands on Go's row.
-  await part(page, 'go（ieops）').getByRole('button', { name: '去开发环境装 Go', exact: true }).click();
+  // mise has Go without a default: 去开发环境设默认 Go lands on Go's row.
+  await part(page, 'go（ieops）').getByRole('button', { name: '去开发环境设默认 Go', exact: true }).click();
   const environment = settings(page).getByRole('region', { name: '开发环境', exact: true });
   await expect(environment.getByRole('group', { name: 'Go', exact: true })).toBeInViewport();
 });
@@ -165,6 +165,21 @@ test('清理 asks first and says it cannot be undone; confirmed, the host prunes
   await expect(row(page, '临时目录')).toBeVisible();
   await row(page, '临时目录').getByText('原文', { exact: true }).click();
   await expect(row(page, '临时目录')).toContainText('/w/scratch/raw/a; /w/scratch/raw/b');
+});
+
+test('清理 on one connection\'s row says it prunes every connection\'s, and lists each with doctor\'s words', async ({ page }) => {
+  const two = { ...report, checks: [...report.checks,
+    { name: 'capsule retention', status: 'warn', detail: '3 reclaimable (1.2 GiB)', cell: 'default' },
+    { name: 'capsule retention', status: 'warn', detail: '2 reclaimable (300 MiB)', cell: 'team' }] };
+  const posts = await script(page, { health: [done('r5', { doctor: two })], packageViews: [packages(false)] });
+  await open(page);
+  await row(page, '胶囊保留').first().getByRole('button', { name: '清理', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '清理胶囊保留？', exact: true });
+  await expect(confirm).toContainText('此主机所有连接');
+  await expect(confirm.getByRole('listitem')).toHaveText([/3 reclaimable \(1\.2 GiB\)/, /^连接 team：2 reclaimable \(300 MiB\)/]);
+  await expect(confirm).toContainText('删除后不能恢复。');
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  expect(posts).toEqual([]);
 });
 
 test('全部重装 reinstalls what the container lacks; 加入清单 puts what apt installed on the list', async ({ page }) => {

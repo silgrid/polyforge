@@ -4121,15 +4121,18 @@ sentence with its fix; doctor's own words are under 「原文」.
   `daemon command path` rows an optional `items` list, one entry per
   tool (`subject`, `name`, `status`, `detail`, `hint`). The text report
   is unchanged. The page lists those tools one by one, each with its own
-  fix: a mise toolchain opens its row on 开发环境, a command in the
-  repository's hint is offered to copy, anything else points to
-  系统软件包.
+  fix: a mise toolchain opens its row on 开发环境 (to install it, or to
+  set a default when mise has it without one), a command in the
+  repository's hint is offered to copy, a command Ubuntu's packages bring
+  points to 系统软件包, and any other shows the repository's hint.
 - The check runs `pf` with the host's mise directories, so a Go or Rust
   toolchain set as the default on 开发环境 is found; dev.31 reported it
   as missing ("No version is set for shim").
 - 清理 on the 临时目录, 胶囊保留 and 可重建产物 rows runs doctor's own
   `--prune-scratch`, `--prune-capsules` or `--prune-rebuildables` after a
   confirmation, as a new check; the pruned paths are in that row's 原文.
+  doctor prunes every connection's at once, so the confirmation says so
+  and lists each connection's row of that check.
 - New rows: 状态卷磁盘 (the state volume's disk: above 70% used a
   reminder, from 95% needs care), 容器网络 (while the container engine
   runs, one try of a bridge network with a published port on 127.0.0.1,
@@ -4138,9 +4141,9 @@ sentence with its fix; doctor's own words are under 「原文」.
   that the 系统软件包 list lacks, read from the container's apt history;
   「加入清单」 adds them to the list without running apt, root hosts only).
 - 开发环境's install logs (toolchains and system packages) fold to one
-  line once a job succeeds; × hides a finished job's log in every window
-  until the next job. The dismissal is kept in the host's client state
-  under `installLogDismissed`.
+  line once a job succeeds; × hides a finished job's log until the next
+  job, in every window opened or reloaded afterwards. The dismissal is kept
+  in the host's client state under `installLogDismissed`.
 - A phone lists only the rows that need care or are reminders, each with
   the page to go to.
 

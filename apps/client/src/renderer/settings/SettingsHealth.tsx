@@ -254,7 +254,11 @@ export function SettingsHealth({ connected, cells, navigate }: {
     {pruning && <ConfirmDialog title={`清理${pruning.row.title}？`} confirmLabel="清理" danger busy={pending === 'prune'}
       message={<>
         <p>{pruning.action.confirm}</p>
-        {pruning.row.detail && <pre className="pf-settings-health-confirm-detail">{pruning.row.detail}</pre>}
+        {/* doctor prunes every connection's at once: each connection's row of this check, in doctor's words (sizes in them). */}
+        <ul className="pf-settings-health-confirm-detail" aria-label="将清理的各连接">
+          {rows.filter(row => row.id.startsWith(`doctor:${pruneRows[pruning.action.target].name}:`)).map(row =>
+            <li key={row.id}>{`${row.connection ? `${row.connection}：` : ''}${row.detail ?? row.summary}`}</li>)}
+        </ul>
       </>}
       onConfirm={() => void start(pruning.action.target)} onCancel={() => setPruning(undefined)} />}
   </section>;

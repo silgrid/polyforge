@@ -37,6 +37,7 @@ const prerequisites = { name: 'host prerequisites', status: 'fail', detail: 'unm
   { subject: 'ieops-datachain (/workspace/gmi-ws)', name: 'golangci-lint', status: 'fail', detail: 'probe `golangci-lint version` exited 127',
     hint: 'install golangci-lint v2.12.2: `make golangci-lint` installs it into ./bin' },
   { subject: 'kv (/workspace/gmi-ws)', name: 'protoc', status: 'fail', detail: 'probe `protoc --version` exited 127', hint: 'install protobuf-compiler' },
+  { subject: 'kv (/workspace/gmi-ws)', name: 'buf', status: 'fail', detail: 'probe `buf --version` exited 127', hint: 'see https://buf.build/docs/installation' },
   { subject: 'ieops-datachain (/workspace/gmi-ws)', name: 'gcc', status: 'pass', detail: 'gcc (Ubuntu 13.3.0) 13.3.0' },
 ] } as const;
 
@@ -74,26 +75,37 @@ test('清理: the three storage rows that warn offer doctor\'s prune behind a co
     assert.equal(found?.kind === 'prune' && found.target, target);
     assert.equal(found?.label, '清理');
     assert.match(found?.kind === 'prune' ? found.confirm : '', /删除后不能恢复。$/);
+    // doctor prunes every connection's at once, whichever row was clicked: the confirmation says so.
+    assert.match(found?.kind === 'prune' ? found.confirm : '', /此主机所有连接/);
   }
   assert.equal(action('doctor:disk watermark:default'), undefined);
   assert.equal(healthRows({ doctor: { ok: true, checks: [{ name: 'workspace scratch', status: 'pass', detail: 'clean' }] } })[0]!.action, undefined);
 });
 
-test('a project\'s tools, one part each: a mise toolchain goes to 开发环境, a hint\'s command is copied, any other to 系统软件包', () => {
+test('a project\'s tools, one part each: a mise toolchain goes to 开发环境, a hint\'s command is copied, an Ubuntu tool to 系统软件包, any other says its hint', () => {
   const rows = healthRows({ doctor: { ok: false, checks: [structuredClone(prerequisites) as never] }, packages: structuredClone(packages) as never });
   const row = byId(rows, 'doctor:host prerequisites:default')!;
-  assert.deepEqual([row.status, row.summary, row.action], ['fail', '有 4 个工具没装好，逐项见下。', undefined]);
+  assert.deepEqual([row.status, row.summary, row.action], ['fail', '有 5 个工具没装好，逐项见下。', undefined]);
   assert.deepEqual(row.parts?.map(part => [part.title, part.status, part.action]), [
-    ['go（ieops-datachain）', 'fail', { kind: 'open', label: '去开发环境装 Go', page: 'environment', target: { section: 'tool-go' } }],
-    ['cargo-clippy（ieops-datachain）', 'fail', { kind: 'open', label: '去开发环境装 Rust', page: 'environment', target: { section: 'tool-rust' } }],
+    // mise has them without a default: the fix is to set one.
+    ['go（ieops-datachain）', 'fail', { kind: 'open', label: '去开发环境设默认 Go', page: 'environment', target: { section: 'tool-go' } }],
+    ['cargo-clippy（ieops-datachain）', 'fail', { kind: 'open', label: '去开发环境设默认 Rust', page: 'environment', target: { section: 'tool-rust' } }],
     ['golangci-lint（ieops-datachain）', 'fail', { kind: 'copy', label: '复制命令', text: 'make golangci-lint' }],
     ['protoc（kv）', 'fail', { kind: 'open', label: '去装系统软件包', page: 'environment', target: { section: 'system-packages' } }],
+    // Neither a toolchain, a command nor an Ubuntu tool: no button, the repository's hint in the sentence.
+    ['buf（kv）', 'fail', undefined],
     ['gcc（ieops-datachain）', 'pass', undefined],
   ]);
+  assert.equal(row.parts![3]!.summary, 'kv 要求的 protoc 没装好。提示：install protobuf-compiler');
+  assert.equal(row.parts![4]!.summary, 'kv 要求的 buf 没装好。提示：see https://buf.build/docs/installation');
+  // A toolchain mise does not have yet: 装.
+  const missingGo = byId(healthRows({ doctor: { ok: false, checks: [{ ...structuredClone(prerequisites), items: [
+    { subject: 'a (/w)', name: 'go', status: 'fail', detail: 'probe `go version` exited 127' }] } as never] } }), 'doctor:host prerequisites:default')!;
+  assert.deepEqual(missingGo.parts![0]!.action, { kind: 'open', label: '去开发环境装 Go', page: 'environment', target: { section: 'tool-go' } });
   // mise's own word for a toolchain installed without a default says so.
   assert.equal(row.parts![0]!.summary, 'ieops-datachain 要求的 go 没装好：mise 装了它，但没有设默认版本。');
   assert.equal(row.parts![2]!.summary, 'ieops-datachain 要求的 golangci-lint 没装好。');
-  assert.equal(row.parts![4]!.summary, '已装好：gcc (Ubuntu 13.3.0) 13.3.0');
+  assert.equal(row.parts![5]!.summary, '已装好：gcc (Ubuntu 13.3.0) 13.3.0');
   // Where this host installs no system package, a tool that is no mise toolchain and names no command has no button.
   const notRoot = byId(healthRows({ doctor: { ok: false, checks: [structuredClone(prerequisites) as never] },
     packages: { ...structuredClone(packages), support: 'not-root', message: '装系统软件包需要以 root 运行的主机。' } as never }),
@@ -149,7 +161,7 @@ test('the phone lists 需要处理 and 提醒 only, each with a page to go to, n
   assert.equal(byId(phone, 'system-packages')!.action, undefined);
   const parts = byId(phone, 'doctor:host prerequisites:default')!.parts!;
   assert.deepEqual(parts.map(part => [part.title, part.action?.kind]), [['go（ieops-datachain）', 'open'], ['cargo-clippy（ieops-datachain）', 'open'],
-    ['golangci-lint（ieops-datachain）', undefined], ['protoc（kv）', 'open']]);
+    ['golangci-lint（ieops-datachain）', undefined], ['protoc（kv）', 'open'], ['buf（kv）', undefined]]);
 });
 
 test('Harness rows: installed, missing (去安装), all missing is 需要处理', () => {
