@@ -12,7 +12,7 @@ import {
   WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { ConnectResult, LauncherWorkstation, LocalStartStep } from '../launcher/bridge.ts';
-import { androidDownloadUrl, CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
+import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
 } from '../shared/client-app-bridge.ts';
@@ -20,7 +20,7 @@ import { isLocalWorkstationEntry, LOCAL_ORIGIN } from '../shared/local-workstati
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
 import { APP_NAME, applicationMenu, nameApp } from './app-menu.ts';
-import { createAppUpdate } from './app-update.ts';
+import { createAppUpdate, watchAppUpdate } from './app-update.ts';
 import { appRelease, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
 import { HostBase } from './host-base.ts';
@@ -272,6 +272,15 @@ const appUpdate = createAppUpdate(release, dirname(dirname(dirname(dirname(app.g
   },
   changed() { refreshUpdateMenu(); },
 });
+// The newer-version mark's app half (polyforge#313): one background watch for every host page, started when the app is
+// ready (an app without a release has no check and no watch). The menu's 「检查更新…」 answers it too.
+let appNews: ReturnType<typeof watchAppUpdate> | undefined;
+async function checkApp() {
+  const result = await appUpdate.check();
+  if (result.status === 'latest') appNews?.set(null);
+  else if (result.status === 'offered') appNews?.set(result.version);
+  return result;
+}
 
 // ---- The host list ----
 
@@ -1342,7 +1351,15 @@ ipcMain.on(WINDOW_FULL_SCREEN, event => {
 registerLocalIpc(local, () => {
   const owned = ownedHost();
   return quitting || currentId !== LOCAL_ID || !owned || !stage ? undefined : { contents: owned.contents, window: stage.window };
-}, () => updateLocalWorkstation(), () => appUpdate.check(), () => upgradeLocalImage());
+}, () => updateLocalWorkstation(), () => checkApp(), () => upgradeLocalImage());
+// polyforgeClient.appUpdate (polyforge#313): any host page — a remote host's too, it is this Mac's app — reads the watch's
+// answer and may run the menu's 「检查更新…」 (its own native dialog asks before anything is installed). Electron IPC of
+// the Mac app, not a host or AIHub route: a step agent cannot reach it.
+ipcMain.handle(CLIENT_APP_UPDATE.state, event => senderHost(event) ? appNews?.version ?? null : null);
+ipcMain.handle(CLIENT_APP_UPDATE.check, async event => {
+  if (!senderHost(event) || quitting || !appUpdate.available) return;
+  await checkApp();
+});
 // Synchronous, from the local page's preload on each load: the update outcome waiting for that page, once.
 ipcMain.on(LOCAL_UPDATE_PENDING, event => {
   const pending = pendingUpdate;
@@ -1442,6 +1459,11 @@ void app.whenReady().then(() => {
     app.quit();
   });
   powerMonitor.on('suspend', () => { local.cancelUpdate(); refreshUpdateMenu(); });
+  if (appUpdate.available) {
+    appNews = watchAppUpdate(() => appUpdate.peek(), version => {
+      for (const host of allHosts()) if (!host.contents.isDestroyed()) host.contents.send(CLIENT_APP_UPDATE.changed, version);
+    });
+  }
   // Before any window exists, so the first frames of this start already have the last chosen theme's background.
   nativeTheme.themeSource = themeCache.initial;
   nativeTheme.on('updated', applyWindowBackground);
@@ -1456,7 +1478,7 @@ void app.whenReady().then(() => {
   });
   if (process.platform === 'darwin') app.setAboutPanelOptions({ applicationName: APP_NAME });
   Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu(process.platform, {
-    ...(appUpdate.available && { checkClientUpdate: () => { if (!quitting) void appUpdate.check(); } }),
+    ...(appUpdate.available && { checkClientUpdate: () => { if (!quitting) void checkApp(); } }),
     // ⌘,: the shown page's 设置; the launcher's host list where no page shows or the page cannot (an older one).
     openSettings: () => {
       const shown = currentHost();
@@ -1493,6 +1515,7 @@ app.on('before-quit', event => {
     return;
   }
   quitting = true;
+  appNews?.stop();
   settleLocalSwitch(switchFailure());
   const cleanup = local.close();
   if (!cleanup) return;

@@ -290,7 +290,7 @@ describe('§I1.8 starting stage 1, 附录 B2 first boot of an empty volume (the 
     assert.ok(ranges.size >= 5 && ranges.has('bytes=0-0'), [...ranges].join());
     await h.stop();
   });
-  test('附录 E: behind a proxy the first boot gets the manifest and the ZIPs through HTTP_PROXY; NO_PROXY goes directly; an unparseable proxy is download-proxy-invalid, never its text', async t => {
+  test('附录 E: behind a proxy the first boot gets the manifest and the ZIPs through HTTP_PROXY; NO_PROXY goes directly; an unparseable proxy is download-proxy-invalid and a 407 download-proxy-refused, never its text', async t => {
     const proxy = await startProxy(t, { hosts: { 'channel.invalid': '127.0.0.1' } });
     const img = image(t);
     const ch = await img.serve();
@@ -308,6 +308,15 @@ describe('§I1.8 starting stage 1, 附录 B2 first boot of an empty volume (the 
     await h.stop();
     assert.ok(!h.stderr.includes('s3cret') && !JSON.stringify(h.state()).includes('s3cret'), h.stderr);
     assert.deepEqual([ch.requests, proxy.log], [[], []]);
+    // A proxy that answers 407 (Proxy Authentication Required): download-proxy-refused, install.reason says so, no
+    // credentials in the log or boot-state.
+    const refusing = await startProxy(t, { hosts: { 'channel.invalid': '127.0.0.1' }, deny: true });
+    h = img.boot({ env: { HTTP_PROXY: refusing.withAuth('user', 's3cret') } });
+    await h.until('install-failed', { code: 'download-proxy-refused', n: 1 });
+    await h.stop();
+    assert.equal(h.state().install.reason, 'download-proxy-refused');
+    assert.ok(!h.stderr.includes('s3cret') && !JSON.stringify(h.state()).includes('s3cret'), h.stderr);
+    assert.deepEqual([ch.requests.length, refusing.log.map(entry => entry.target.split('/').pop())], [0, ['manifest.json']]);
     // HTTP_PROXY: the manifest and the four ZIPs come through the proxy, segmented as before.
     h = img.boot({ env: { HTTP_PROXY: proxy.url } });
     await h.until('ready');

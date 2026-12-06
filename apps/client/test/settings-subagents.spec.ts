@@ -79,10 +79,11 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
     await route.fulfill({ json: { ...snapshot(pi), saved } });
   });
   await openHarness(page);
-  // The tab is Pi's own: one section for its settings (no types in this snapshot), read once; it says where it writes.
+  // The tab is Pi's own: one section for its settings (no types in this snapshot), read once; where it writes is the
+  // page's, said beside the page's title (UI-COPY A22).
   await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理']);
-  await expect(section(page)).toContainText('此主机');
+  await expect(section(page).locator('.pf-settings-scope-tag')).toHaveCount(0);
   expect(gets).toBe(1);
   const enabled = section(page).getByRole('switch', { name: /启用子代理/ });
   const limit = section(page).getByRole('textbox', { name: '子代理数量', exact: true });

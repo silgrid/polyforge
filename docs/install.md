@@ -72,6 +72,23 @@ installs, reinstalling, moving a host — is documented in
 [apps/workstation/README.md](../apps/workstation/README.md) (in Chinese),
 the installer's reference.
 
+Behind a proxy, set the proxy variables (`https_proxy`, `no_proxy`, upper
+or lower case) in the shell that runs the installer: its image downloads go
+through them, and it passes them into the host, which downloads its Bundle
+and runs its container engine through the same proxy. The output names the
+variables, never their values. A proxy answering 407 (missing or wrong
+credentials) fails a download at once instead of retrying. On the server
+the installer also loads the two kernel modules the host's container engine
+needs for its networks and published ports (`nft_masq`, `nft_nat`) when the
+kernel ships them but has not loaded them, and lists them in
+`/etc/modules-load.d/polyforge-kiri.conf` for the next boot on systemd
+(modules loaded by hand are added there too); without root, or on a kernel
+without them, it says so and installs anyway. A new host whose HTTPS front
+does not start after the port check (its port taken meanwhile) is removed
+again — its containers, not its two directories — so the same command
+reruns as a fresh install, also after a first run that was interrupted; any
+other failure leaves it retrying, and an existing host is never removed.
+
 One server can carry several hosts, each with its own data directory,
 workspace directory and published port (its own Compose project, named after
 the data directory). The Mac app's 「新建 Docker 主机」 defaults both

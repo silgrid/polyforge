@@ -98,8 +98,9 @@ test('dev.29\'s rows: a section\'s title at the body\'s size; a row\'s help unde
   });
   expect(await style(sectionTitle)).toEqual({ size: fontSize(screen, 13), weight: fontWeight(screen, 500, 13) });
   expect(await style(rowLabel)).toEqual({ size: fontSize(screen, 13), weight: fontWeight(screen, 400, 13) });
-  // The section says where it writes, once.
-  await expect(sectionTitle.locator('xpath=..')).toContainText('此主机');
+  // The page says where it writes, once beside its title; the section does not repeat it (UI-COPY A22).
+  await expect(sectionTitle.locator('xpath=..')).not.toContainText('此主机');
+  await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
   // The help line runs under the label, on the left; the switch sits at the row's right end; a line between rows.
   const row = settings(page).locator('.pf-settings-row', { hasText: '显示已过滤的会话' });
   const [label, help, control, whole] = await Promise.all(['.pf-inline-label', '.pf-settings-help', '.pf-inline-control']

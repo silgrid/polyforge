@@ -1,10 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
+import { CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
 import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
 import type { ClientMigration } from '../shared/client-app-bridge.ts';
 import type { AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import type {
-  ClientAppBridge, ClientWorkstation, ClientWorkstations, ImageUpgradeJob, RemoteInstall, RemoteInstallEvent, WorkstationId,
+  ClientAppBridge, ClientAppUpdate, ClientWorkstation, ClientWorkstations, ImageUpgradeJob, RemoteInstall, RemoteInstallEvent, WorkstationId,
 } from '../shared/client-app-bridge.ts';
 import { isLocalWorkstationEntry, UPDATE_LOCAL_WORKSTATION } from '../shared/local-workstation-bridge.ts';
 import { EXPORT_LOCAL_DATA, LOCAL_EXPORT_PHASES, LOCAL_EXPORT_PROGRESS, REVEAL_LOCAL_EXPORT, REVEAL_LOCAL_WORKSPACE } from '../shared/local-workstation-bridge.ts';
@@ -120,6 +120,16 @@ if (process.isMainFrame) {
     cancelLocal: jobId => ipcRenderer.invoke(migrationChannel.cancelLocal, jobId),
     installKit: input => ipcRenderer.invoke(migrationChannel.installKit, input),
   };
+  // The app's own newer release (polyforge#313): the main process's one watch; installing is the menu's own check.
+  const appUpdate: ClientAppUpdate = {
+    state: () => ipcRenderer.invoke(CLIENT_APP_UPDATE.state),
+    onChange: listener => {
+      const forward = (_event: unknown, version: string | null) => listener(version);
+      ipcRenderer.on(CLIENT_APP_UPDATE.changed, forward);
+      return () => { ipcRenderer.removeListener(CLIENT_APP_UPDATE.changed, forward); };
+    },
+    check: () => ipcRenderer.invoke(CLIENT_APP_UPDATE.check),
+  };
   const client: ClientAppBridge = {
     ...(chrome && { windowChrome: chrome }),
     setThemeSource: themeSourceSetter(ipcRenderer),
@@ -127,6 +137,7 @@ if (process.isMainFrame) {
     remoteInstall,
     onHostUpdateRequest,
     onSettingsRequest,
+    appUpdate,
     migration,
   };
   contextBridge.exposeInMainWorld('polyforgeClient', client);

@@ -462,6 +462,12 @@ export type ClientAppBridge = {
    * launcher's host list there); the returned function unsubscribes.
    */
   onSettingsRequest(listener: () => void): () => void;
+  /**
+   * The Mac app's own newer release (polyforge#313): the main process checks the channel's signed mac manifest every 6
+   * hours, once for all its pages (main/app-update.ts watchAppUpdate), and every host page reads the answer here — a
+   * remote host's page too, as it is this Mac's app. Absent in a Mac app before beta.1, a phone app and a browser.
+   */
+  appUpdate?: ClientAppUpdate;
   // ---- Phone apps: Android (plan-android §2.3) and iPhone (plan-ios §3, V/ios/PolyforgeCore/Sources/PolyforgeCore/
   // Bridge.swift); a Mac app and a browser have none of these. Neither phone app offers workstations, remoteInstall or
   // onHostUpdateRequest: each keeps its own host list (from dev.30 the page's host menu reads it, listHosts below). ----
@@ -574,6 +580,31 @@ export type AppHostSwitchResult = { ok: true } | { ok: false; code: 'not-found' 
 
 /** The most text readClipboard hands over; the rest is cut off (`truncated`). */
 export const CLIPBOARD_MAX_CHARS = 262_144;
+
+/**
+ * The Mac app's own newer release, as polyforgeClient.appUpdate gives it to a host page. It only finds one: installing
+ * stays the menu's 「检查更新…」 (install-mac.sh in Terminal), and the app never replaces itself (no Squirrel until a
+ * Developer ID signs it, dev.25).
+ */
+export type ClientAppUpdate = {
+  /** The newer release the last background check found; null when there is none, or none is known (offline, failed). */
+  state(): Promise<string | null>;
+  /** Calls `listener` with each change of that answer; returns the unsubscribe function. */
+  onChange(listener: (version: string | null) => void): () => void;
+  /** The menu's 「检查更新…」: the same check and native dialog; resolves when it ends. */
+  check(): Promise<void>;
+};
+
+/**
+ * polyforgeClient.appUpdate's channels, for the host preload and the main process only: `state` and `check` (page →
+ * main, invoke), `changed` (main → every host page, the version or null). Electron IPC of the Mac app, not a host or
+ * AIHub route: a step agent cannot reach it.
+ */
+export const CLIENT_APP_UPDATE = {
+  state: 'client-app-update:state',
+  check: 'client-app-update:check',
+  changed: 'client-app-update:changed',
+} as const;
 
 /** The host page's IPC channels, for the host preload and the main process only; the launcher has its own. */
 export const CLIENT_WORKSTATIONS = {
