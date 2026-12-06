@@ -81,11 +81,13 @@ credentials) fails a download at once instead of retrying. On the server
 the installer also loads the two kernel modules the host's container engine
 needs for its networks and published ports (`nft_masq`, `nft_nat`) when the
 kernel ships them but has not loaded them, and lists them in
-`/etc/modules-load.d/polyforge-kiri.conf` for the next boot; without root,
-or on a kernel without them, it says so and installs anyway. A new host
-that does not start (say, its port taken after the check) is removed again
-— its containers, not its two directories — so the same command reruns as
-a fresh install; an existing host is never removed.
+`/etc/modules-load.d/polyforge-kiri.conf` for the next boot on systemd
+(modules loaded by hand are added there too); without root, or on a kernel
+without them, it says so and installs anyway. A new host whose HTTPS front
+does not start after the port check (its port taken meanwhile) is removed
+again — its containers, not its two directories — so the same command
+reruns as a fresh install, also after a first run that was interrupted; any
+other failure leaves it retrying, and an existing host is never removed.
 
 One server can carry several hosts, each with its own data directory,
 workspace directory and published port (its own Compose project, named after
