@@ -37,7 +37,8 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * limits, its network on this Mac, a new Docker host's install directories, this Mac's own host's data export and key,
  * a browser's 「退出此浏览器」, and 「从这台 Mac 移除」 last. This Mac's other hosts are 这台 Mac 保存的主机
  * (SettingsSavedHosts). `target` `{ host, focus: 'key' }` (the shown host refused its saved key) puts the caret in its
- * key field; `{ section: 'image' }` (the rail's 「需要先更新镜像」) lands on the image row.
+ * key field; `{ section: 'image' }` (the rail's 「需要先更新镜像」) lands on the image row, `{ section: 'resources' }` (主机资源's
+ * 「去设置」) on the 资源与安装 tab.
  */
 /**
  * A host's page in tabs on a desktop's Mac app (owner 12-05): how it is reached (its record, network, sign-in and
@@ -46,7 +47,7 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * every section in one run.
  */
 const hostTabs = [
-  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image'] }, { id: 'data', label: '数据' },
+  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image', 'resources'] }, { id: 'data', label: '数据' },
 ] as const satisfies readonly PageTab<string>[];
 type HostTab = typeof hostTabs[number]['id'];
 

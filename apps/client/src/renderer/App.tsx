@@ -95,8 +95,11 @@ const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'w
 
 type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
-const panelLabels = { jobs: '工单', messages: '团队消息', files: '文件', shell: '终端' } as const;
-const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 'terminal' } as const;
+const panelLabels = { jobs: '工单', messages: '团队消息', files: '文件', shell: '终端', debug: '调试' } as const;
+const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 'terminal', debug: 'bug' } as const;
+/** The side panels' top bar icons: 调试 is a desktop's only (a phone's is 设置 › 主机 › 调试). */
+const deskTools: readonly SidePanel[] = ['jobs', 'messages', 'files', 'shell', 'debug'];
+const phoneTools: readonly SidePanel[] = ['jobs', 'messages', 'files', 'shell'];
 
 const icons = {
   station: 'M2 2.8h12v8.1H2zM8 11v2.2m-3 0h6',
@@ -149,12 +152,17 @@ const FileExplorer = lazyView(() => import('./FileExplorer.tsx').then(module => 
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
     <LoadState className="lazy-load-state" what="文件" failed={failed} />
   </aside>);
-// The 调试 panel (desktop: the top bar's icon; a phone: 设置 › 主机 › 调试), one mounted at a time. Its stand-in takes the
-// panel's place (the desktop's a fixed layer too), so loading it moves nothing.
+// The 调试 panel (desktop: the side panel's fifth; a phone: 设置 › 主机 › 调试), one mounted at a time. Its stand-in takes
+// the panel's place, so loading it moves nothing.
 const DebugPanel = lazyView(() => import('./debug/DebugPanel.tsx').then(module => module.DebugPanel),
-  ({ variant }, failed) => <section className="debug-panel" data-variant={variant} aria-label={loadCopy.name('调试', failed)}>
-    <LoadState className="lazy-load-state" what="调试" failed={failed} />
-  </section>);
+  ({ variant, onClose }, failed) => variant === 'side'
+    ? <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('调试', failed)}>
+      <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭调试栏" icon={<Icon name="close" />} onClick={onClose} /></div>
+      <LoadState className="lazy-load-state" what="调试" failed={failed} />
+    </aside>
+    : <section className="debug-panel" data-variant={variant} aria-label={loadCopy.name('调试', failed)}>
+      <LoadState className="lazy-load-state" what="调试" failed={failed} />
+    </section>);
 const WorkstationDialog = lazyView(() => import('./settings/WorkstationDialog.tsx').then(module => module.WorkstationDialog),
   ({ onClose }, failed) => <LoadDialog view={WORKSTATION_COPY.dialog.addTitle} failed={failed} onClose={onClose} />);
 
@@ -260,8 +268,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
   /** Where 设置 is open; closed while undefined. */
   const [settings, setSettings] = useState<SettingsPlace>();
   // The 调试 panel's layer (desktop): plain state, never the client state, so opening it writes nothing.
-  const [debugOpen, setDebugOpen] = useState(false);
-  const debugButton = useRef<HTMLButtonElement>(null);
   const phone = usePhone();
   const [clientState, clientStore] = useClientState();
   const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
@@ -527,7 +533,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
       : workItemsOpen ? drawers['work-items'] ?? 'closed' : workflowsOpen ? drawers.workflows ?? 'closed'
         : aihubOpen ? drawers.aihub ?? 'closed' : drawers.migration ?? 'closed';
-  const panel = phoneShell() ? phonePanel : savedPanel;
+  // 调试 saved on a desktop is no panel at a phone's width (a phone's 调试 is a settings page).
+  const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);
@@ -1509,7 +1516,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
       </nav>
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
-        {(['jobs', 'messages', 'files', 'shell'] as const).map(which =>
+        {(phone ? phoneTools : deskTools).map(which =>
           <button key={which} ref={node => { toolButtons.current[which] = node ?? undefined; }} data-tool={which}
             className="shell-button shell-icon-button shell-side-tool" title={panelLabels[which]} aria-label={panelLabels[which]}
             aria-description={which === 'messages' ? teamUnreadLabel : which === 'jobs' ? runningJobsLabel : undefined}
@@ -1522,11 +1529,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
           </button>)}
         {/* Flips the scheme shown now: a light palette (雾青 too) goes to 深色 and is remembered, 深色 goes back to it
             (ui/theme.ts themeSwitch); the choice it saves replaces 「跟随系统」 until Settings picks it again. */}
-        {/* 调试 (debug/DebugPanel.tsx): a desktop's one entry; a phone's is 设置 › 主机 › 调试. */}
-        {!phone && <button ref={debugButton} className="shell-button shell-icon-button shell-debug" aria-label="调试" title="调试"
-          aria-expanded={debugOpen} aria-controls={debugOpen ? 'debug-panel' : undefined} onClick={() => setDebugOpen(open => !open)}>
-          <Icon name="bug" />
-        </button>}
         <button className="shell-button shell-icon-button shell-theme" aria-label={shownLight ? '切换深色主题' : '切换浅色主题'}
           title={shownLight ? '切换深色主题' : '切换浅色主题'}
           onClick={() => clientStore.update(themeSwitch(shownTheme, clientState.lightTheme))}>
@@ -1534,8 +1536,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </button>
       </div>
     </header>
-    {debugOpen && !phone && <DebugPanel variant="overlay" active titleOf={sessionTitle} versions={debugVersions}
-      onClose={() => { setDebugOpen(false); debugButton.current?.focus({ preventScroll: true }); }} />}
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
@@ -1657,6 +1657,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem} />
+        {/* 调试 (debug/DebugPanel.tsx) reads only while it shows: another panel or a closed one unmounts it, its reads dropped. */}
+        {panelOpen && panel === 'debug' && <DebugPanel variant="side" active titleOf={sessionTitle} versions={debugVersions} onClose={closePanel}
+          resources={{ local: localStation, onAdjust: clientApp() ? () => openSettings('workstation', { section: 'resources' }) : undefined }} />}
         {/* Keyed by the connection only: another panel, a collapsed panel or another session leaves its terminal running. */}
         <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}

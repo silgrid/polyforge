@@ -1,8 +1,9 @@
 // carries: apps/client/src/renderer/debug/*, apps/client/src/shared/page-debug*, apps/workstation/service/debug-snapshot*
-// The host page's 调试 panel on a desktop (client README「调试面板」): the top bar's icon opens a layer that only reads —
-// one GET /api/workstation/debug every 2 s while it shows and the page is visible, nothing else — says 正常 on a quiet
-// page, notices the page's stream missing on the host, copies a JSON without titles or stream ids, survives a host
-// without the route, and closes with Escape from inside it, focus back on the icon.
+// The host page's 调试 panel on a desktop (client README「调试面板」): the top bar's icon opens it as the right side
+// panel's fifth panel, one column, and it only reads — one GET /api/workstation/debug every 2 s while it shows and the
+// page is visible (主机资源's own read: host-resources.spec.ts), no write but the side panel's choice — says 正常 on a
+// quiet page (and no 「连接状态 正常」 row under it), notices the page's stream missing on the host, copies a JSON without
+// titles or stream ids, survives a host without the route, and closes with Escape from inside it, focus back on the icon.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
@@ -11,9 +12,9 @@ test.describe.configure({ timeout: 60_000 });
 const shots = process.env.DEBUG_PANEL_SHOTS;
 test.use({ viewport: { width: 1280, height: 800 } });
 
-const panel = (page: Page) => page.getByRole('region', { name: '调试', exact: true });
+const panel = (page: Page) => page.getByRole('complementary', { name: '调试', exact: true });
 const icon = (page: Page) => page.getByRole('button', { name: '调试', exact: true });
-const verdict = (page: Page) => panel(page).getByRole('status');
+const verdict = (page: Page) => panel(page).locator('.debug-head').getByRole('status');
 
 async function reset(page: Page, options: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
@@ -59,7 +60,7 @@ async function hide(page: Page, hidden: boolean) {
   }, hidden);
 }
 
-test('opening only reads: GET /api/workstation/debug every 2 s, no write, no lease; the layout stays; closed, nothing', async ({ page }) => {
+test('opening only reads: GET /api/workstation/debug every 2 s, no write but the panel choice, no lease; the layout stays; closed, nothing', async ({ page }) => {
   await reset(page);
   // A quiet page (a running turn's own lease renewals and read marks would blur what the panel does): settled first.
   await opened(page);
@@ -74,17 +75,19 @@ test('opening only reads: GET /api/workstation/debug every 2 s, no write, no lea
   await page.waitForTimeout(7_000);
   const open = [...log.seen];
   expect(await conversations.boundingBox()).toEqual(before);
-  expect(open.filter(item => item.method !== 'GET'), 'no write while open').toEqual([]);
+  // The side panel's choice is kept like the other four's (client state); nothing else is written.
+  expect(open.filter(item => item.method !== 'GET' && item.path !== '/api/client-state'), 'no write while open').toEqual([]);
   expect(open.filter(item => /\/lease$|^\/api\/agent\//.test(item.path)), 'no lease, no session call').toEqual([]);
   const reads = debugReads(open).length;
   expect(reads).toBeGreaterThanOrEqual(3);
   expect(reads).toBeLessThanOrEqual(5);
+  // The icon again closes it (the side panel with it, as the other four's icons do).
   await icon(page).click();
   await expect(panel(page)).toHaveCount(0);
+  await expect(icon(page)).toHaveAttribute('aria-expanded', 'false');
   const closedAt = log.seen.length;
   await page.waitForTimeout(5_000);
   expect(debugReads(log.seen.slice(closedAt)), 'closed: no read').toEqual([]);
-  expect(await conversations.boundingBox()).toEqual(before);
   log.stop();
 });
 
@@ -115,6 +118,11 @@ test('a quiet page says 正常 with its three sections and no issue list; the pa
   for (const name of ['本页面', '事件流', '主机']) await expect(panel(page).getByRole('region', { name, exact: true })).toBeVisible();
   const page_ = panel(page).getByRole('region', { name: '本页面', exact: true });
   await expect(page_).toContainText('浏览器');
+  // 正常 is said once, in the header: a connection that is fine has no row of its own (UI audit D-A1).
+  await expect(page_).not.toContainText('连接状态');
+  // One column: 主机资源 on top, then the three sections, each under the one before.
+  const boxes = await Promise.all(['主机资源', '本页面', '事件流', '主机'].map(name => panel(page).getByRole('region', { name, exact: true }).boundingBox()));
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.y, 'one column').toBeGreaterThan(boxes[i - 1]!.y);
   await expect(page_).toContainText('http/1.1');
   const stream = panel(page).getByRole('region', { name: '事件流', exact: true });
   await expect(stream).toContainText('已连接');
@@ -163,17 +171,14 @@ test('a host without the route: 「主机返回 HTTP 404」, the page sections s
   await expect(panel(page).getByRole('region', { name: '事件流', exact: true })).toContainText('已连接');
 });
 
-test('Escape inside the panel closes it, focus back on the icon, the side panel stays; Escape in the composer leaves it', async ({ page }) => {
+test('opening focuses its ✕; Escape inside the panel closes it, focus back on the icon; Escape in the composer leaves it', async ({ page }) => {
   await reset(page);
   await watching(page);
-  const sidePanel = page.locator('#workstation-panels');
-  const sideOpen = await sidePanel.isVisible();
   await icon(page).click();
-  await expect(panel(page)).toBeFocused();
+  await expect(panel(page).getByRole('button', { name: '关闭调试栏', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(panel(page)).toHaveCount(0);
   await expect(icon(page)).toBeFocused();
-  expect(await sidePanel.isVisible()).toBe(sideOpen);
 
   await icon(page).click();
   await expect(panel(page)).toBeVisible();
