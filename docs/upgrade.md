@@ -4536,7 +4536,6 @@ as before. Nothing to do on a host or an AIHub. A script that matched the
 old English sentence should match `extra.reason` instead. Rolling back to
 dev.31 brings the single "too old" sentence back; nothing on disk or on the
 wire changed.
-
 ## v0.3.0, two refusals name Settings' new places (polyforge#307, beta.1)
 
 Two sentences still named Settings' old places and now name the ones
