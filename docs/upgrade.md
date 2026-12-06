@@ -4899,6 +4899,50 @@ to stall and then arrive at once.
 Rolling back to dev.31 keeps every session as it was: the new frames are of
 a kind dev.31's page ignores, and nothing stored changed.
 
+## v0.3.0, 端口 opens a dev server's page in a 网页 tab and names who started each port (polyforge#308, beta.1)
+
+The rail's 「端口」 (beside 「设置」 since polyforge#313) is no longer only a
+list of links. On a desktop it reads 「端口 N」 and opens a small popover
+above the button: each listening port with its command, its folder and who
+started it — the session's title, 「终端」, or 「工单 <id>」 for a step.
+In a desktop browser, clicking a row opens the port in a 网页 tab of the
+selected pane: a toolbar (back, forward, reload, address, open in a new
+window) over the dev server's page in an iframe of the host page. A reply's
+`/preview/<port>/` link does the same; Cmd, Ctrl or Shift keeps the new
+tab. An address that resolves out of its port (`..`, `%2e%2e`) is refused.
+The tab stays loaded behind other tabs and comes back after a reload. The
+Mac app opens no 网页 tab — its host page carries the app's bridges, which
+a same-origin dev page could reach — and keeps its own preview window, as
+in dev.31. A phone keeps the dialog and a new page per port.
+
+- A port nobody listens on, or a server the host cannot reach, shows the
+  tab's own state in the chosen theme, with the usual causes and 「重试」;
+  it checks again every 5 s and, once the server is up, loads the page the
+  user was on. A refused port or an expired login gives the host's reason,
+  without the causes and without retrying. The host's
+  own preview pages (seen in a plain new tab) now follow light or dark,
+  list the same causes, offer 「重试」 and 「返回主机」, and a 502 reloads
+  itself every 5 s.
+- Only for that iframe (a same-origin request whose Fetch Metadata says
+  `iframe`) the host drops the dev server's `X-Frame-Options` and the
+  `frame-ancestors` part of its `Content-Security-Policy`. A dev server's
+  clickjacking protection therefore does not hold inside the host's own
+  logged-in origin; a new tab, a typed address and every other site keep
+  it.
+- Sessions and the terminal now start their processes with
+  `PF_STATION_SESSION` (the session id, or `terminal`); the port list reads
+  it, or a step's `PF_WI_ID`, from the listener's environment and nothing
+  else. A script that relied on that name being unset should not.
+- The Mac app's preview window: a `target=_blank` link to another site
+  opens in the system browser (at most one a second); a page that moves
+  itself to another site stays where it is; the 401 page's 「打开主机页面」
+  brings that host's window to the front.
+
+Nothing to do on a host or an AIHub. Rolling back to dev.31: the saved pane
+layout's 网页 tabs (`web:<port><path>`) are skipped as sessions that no
+longer exist, and the next save drops them; the port list's new `owner`
+field is ignored; nothing else on disk or on the wire changed.
+
 
 ## v0.3.0, the phone keeps the main things and shows content in the first screen (polyforge#318, beta.1)
 

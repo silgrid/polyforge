@@ -38,7 +38,7 @@ import { OpenInFilesContext, openInFilesFailure, probeSessionPath, resolveOpenIn
 import type { FileReveal, FilesWorkspace, OpenInFiles } from './open-in-files.ts';
 import type { SidebarSide } from './SidebarResize.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
-import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from './pane-layout.ts';
+import { initialPaneLayout, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from './pane-layout.ts';
 import { usePoll } from './poll.ts';
 import { applyDocumentPreferences, mergePreferences, terminalPreferences } from './shell-preferences.ts';
 import { useHighDpi } from './screen-density.ts';
@@ -46,7 +46,8 @@ import { useClientState, withFileTabs, withFileTree } from './client-state.ts';
 import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
 import { topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
-import { PreviewDialog } from './PreviewDialog.tsx';
+import { PortsPopover, PreviewDialog } from './PreviewDialog.tsx';
+import { OpenWebTabContext, webTabsHere } from './web-tab-context.ts';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { ActivityMark, RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
@@ -571,7 +572,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const all = [...created.filter(row => !sessionsById.has(row.id)).map(placed), ...listed];
   const panes = listPanes(layout.tree);
   const selected = panes.find(pane => pane.id === layout.selected);
-  const session = selected?.tabs.find(row => row.id === selected.active);
+  // The selected pane's session; a 网页 tab (WebTab.tsx) shows none, so the session panels show nothing for it.
+  const shownTab = selected?.tabs.find(row => row.id === selected.active);
+  const session = isWebTab(shownTab) ? undefined : shownTab;
   const sessionPlace = session && placed(session);
   const running = new Set(connection?.list.running);
   const awaiting = new Set(connection?.list.awaiting);
@@ -703,7 +706,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       if (!place?.connected) return undefined;
       for (const pane of place.panes) {
         const row = pane.tabs.find(item => item.id === pane.active);
-        if (row?.id === request.sessionId) return { pane: pane.id, row };
+        if (row && !isWebTab(row) && row.id === request.sessionId) return { pane: pane.id, row };
       }
     };
     const found = find();
@@ -972,6 +975,20 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setDialog('preview');
   }
 
+  /** 网页 tabs only in a desktop browser: never beside the Mac app's bridges, never on a phone (web-tab-context.ts). */
+  const webTabs = !phone && webTabsHere();
+
+  /**
+   * 端口 (PORTS, polyforge#308; desktop only): a dev server's page in a 网页 tab (WebTab.tsx) — the port's open tab, else
+   * a new one in the selected pane. A path (a reply's link) moves that tab's page there; none keeps where it is.
+   */
+  function openWebTab(port: number, path?: string) {
+    if (!webTabs) return;
+    dispatchPanes({ type: 'open', row: webTab(port, path) });
+    if (path !== undefined) dispatchPanes({ type: 'web-page', id: webTabId(port), path });
+    setCenterPage('conversation');
+  }
+
   /**
    * 数据迁移, opened only for a workspace (its 「⋯ → 导入」, or one 添加工作空间 just made with 「从旧环境导入数据」): a new
    * migration into it on this host.
@@ -1143,8 +1160,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setConnection(current => current?.key === key
       ? { ...current, list: { ...current.list, sessions: current.list.sessions.map(update) } } : current);
     setCreated(current => current.map(update));
-    const tab = panes.flatMap(pane => pane.tabs).find(row => row.id === id);
-    if (tab && !('seenAt' in change)) dispatchPanes({ type: 'refresh', rows: new Map([[id, update(tab)]]) });
+    const tab = panes.flatMap(pane => pane.tabs).find(row => row.id === id && !isWebTab(row));
+    if (tab && !isWebTab(tab) && !('seenAt' in change)) dispatchPanes({ type: 'refresh', rows: new Map([[id, update(tab)]]) });
   }
 
   // The messages of a session in view are seen: the host records how far (`seenAt`), so the green dot stays off on
@@ -1260,7 +1277,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   /** A new session's directory: the workspace of the pane's session, else the workstation root (design panes.js 'new-session'). */
   function contextCwd(pane: number) {
     const owner = panes.find(item => item.id === pane);
-    const row = owner?.tabs.find(tab => tab.id === owner.active);
+    const active = owner?.tabs.find(tab => tab.id === owner.active);
+    const row = isWebTab(active) ? undefined : active;
     const place = row && placed(row).workspace;
     // A disabled workspace takes no new session: the root does.
     return (place && !disabledPaths.has(place) && place) || root;
@@ -1538,9 +1556,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
       <div className="shell-rail-footer">
         <button className="shell-button" onClick={() => openSettings()}><Icon name="settings" />设置</button>
         {/* 端口 (PreviewDialog.tsx; 预览 among the page links before beta.1, polyforge#313): the dev servers listening
-            inside the host, opened through its /preview/<port>/. */}
-        <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
+            inside the host, opened through its /preview/<port>/ — on a desktop a popover above, a row in a 网页 tab
+            (PORTS polyforge#308); on a phone a dialog, a row in a page of its own. */}
+        {phone ? <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
           onClick={showPreview}><Icon name="preview" />端口</button>
+          : <PortsPopover key={connection?.key ?? 'disconnected'} disabled={!connection} sessionTitle={sessionTitle}
+            onOpen={webTabs ? port => openWebTab(port) : undefined} icon={<Icon name="preview" />} />}
       </div>
     </aside>
     <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />
@@ -1579,6 +1600,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
+          {/* A reply's /preview/<port>/ link opens a 网页 tab in a desktop browser (PORTS); the Mac app and a phone keep a
+              page of its own (webTabsHere). */}
+          <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}>
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow} phone={phone}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
@@ -1612,6 +1636,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
                   {connection ? (panes.length > 1 ? '选择会话' : '新建会话') : hosts ? WORKSTATION_COPY.expiredAction : '设置主机'}
                 </Button>
               </main>} />
+          </OpenWebTabContext.Provider>
         </div>
         {memoryOpen && <MemoryView key={connection?.key} icon={Icon} blocked={dataBlocked}
           connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} target={referenceTarget?.title} scope={dataScope}
@@ -1838,7 +1863,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         }) : <p className="muted">暂无会话</p>}
       </div>
     </Dialog>}
-    {dialog === 'preview' && connection && <PreviewDialog key={connection.key} onClose={() => setDialog(undefined)} />}
+    {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}
       root={root} initialPath={addPath} onClose={() => {
         setDialog(undefined);
