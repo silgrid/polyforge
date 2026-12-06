@@ -452,6 +452,27 @@ test('the station serves /api/host/env to a signed-in page only (registration in
   }
 });
 
+const realMise = '/usr/local/bin/mise';
+test('重建环境 with the real mise: listing a .mise.toml runs none of its templates and leaves no trust behind', {
+  timeout: 60_000, skip: existsSync(realMise) ? false : `no ${realMise} on this host` }, async t => {
+  const { hostEnv, root, home } = await fixture(t, { mise: realMise });
+  const repo = join(root, 'repo');
+  await mkdir(repo);
+  const marker = join(root, 'template-ran');
+  await writeFile(join(repo, '.mise.toml'),
+    `[env]\nPF_PROBE = "{{ exec(command='touch ${marker}') }}"\n[tools]\nnode = "{{ exec(command='touch ${marker}') }}24.22.2"\n`);
+  const refused = await hostEnv.declared(repo);
+  assert.ok('error' in refused, JSON.stringify(refused));
+  assert.match(refused.error, /要信任才能读的内容/);
+  assert.equal(existsSync(marker), false, 'a template ran while the list was read');
+  const records = join(home, '.local', 'state', 'mise', 'trusted-configs');
+  assert.deepEqual(existsSync(records) ? readdirSync(records) : [], []);
+  // A file of plain versions reads untrusted.
+  await writeFile(join(repo, '.mise.toml'), '[tools]\nnode = "24.22.2"\n');
+  assert.deepEqual(await hostEnv.declared(repo), { tools: [{ tool: 'node', requested: '24.22.2', version: '24.22.2', installed: false }] });
+  assert.equal(existsSync(marker), false);
+});
+
 test('重建环境: a repository .mise.toml is read in its directory, untrusted, so one needing trust is refused; installOnly installs without the global config', async t => {
   const { hostEnv, calls, home, root } = await fixture(t);
   const repo = join(root, 'repo');
@@ -469,7 +490,11 @@ test('重建环境: a repository .mise.toml is read in its directory, untrusted,
     { tool: 'go', requested: '1.27.4', version: '1.27.4', installed: false },
   ] });
   const read = (await calls()).find(call => call.args.join(' ') === 'ls --current --json')!;
+  // Untrusted: no trusted path, no MISE_YES=1 to answer mise's trust question, a state directory of its own (so no
+  // earlier `mise trust` of the owner's counts either).
   assert.equal(read.env.MISE_TRUSTED_CONFIG_PATHS, undefined);
+  assert.notEqual(read.env.MISE_YES, '1');
+  assert.ok(read.env.MISE_STATE_DIR && read.env.MISE_STATE_DIR !== join(home, '.local', 'state', 'mise'), read.env.MISE_STATE_DIR);
   assert.equal(read.env.GITHUB_TOKEN, undefined);
   const job = await hostEnv.installOnly('go', '1.27.4');
   assert.equal(job.state, 'done', JSON.stringify(job));
@@ -488,11 +513,22 @@ test('重建环境: a repository .mise.toml is read in its directory, untrusted,
   await assert.rejects(hostEnv.installOnly('node', '26'), (error: unknown) => error instanceof HttpError && error.status === 409);
   await writeFile(join(home, '.fake-mise', 'release'), '');
   assert.equal((await held).state, 'done');
-  // A file that needs trust to be read (a template could run a command) is refused, never trusted for the read.
+  // A file that needs trust to be read (a template could run a command) is refused, never trusted for the read: the
+  // template does not run and mise records no trust — not even for a file the owner trusted before.
   await writeFile(join(repo, '.mise.toml'), '[tools]\nnode = "{{ exec(command=\'id\') }}24"\n');
-  const template = await hostEnv.declared(repo);
-  assert.ok('error' in template, JSON.stringify(template));
-  assert.match(template.error, /^无法读取 \.mise\.toml 声明的版本（mise ls 退出码 1：mise ERROR Config files in .* are not trusted\.）。$/);
+  const records = join(home, '.local', 'state', 'mise', 'trusted-configs');
+  for (const before of ['', `${join(repo, '.mise.toml')}\n`]) {
+    if (before) {
+      await mkdir(join(records, '..'), { recursive: true });
+      await writeFile(records, before);
+    }
+    const template = await hostEnv.declared(repo);
+    assert.ok('error' in template, JSON.stringify(template));
+    assert.equal(template.error, '.mise.toml 里有要信任才能读的内容（模板、[env] 或钩子），列清单时不读它：只写 [tools] 的版本号，或者在终端里自己 mise install。');
+    assert.equal(existsSync(join(home, '.fake-mise', 'template-ran')), false);
+    assert.equal(await readFile(records, 'utf8').catch(() => ''), before);
+  }
+  await rm(records);
   // A file mise cannot read is an error naming the command, not an empty list.
   await writeFile(join(repo, '.mise.toml'), 'node = x\n');
   const broken = await hostEnv.declared(repo);

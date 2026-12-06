@@ -495,13 +495,18 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
   /**
    * For 重建环境: installs `names` as the page's 安装 does — the same job, the list gaining the names — and answers the
    * job once it has ended. Refused (HttpError 409) as the page is: a job running, or a station that does not install.
+   * `signal` cancels that job — the one this call started, never another.
    */
-  async function install(names: string[]): Promise<SystemPackagesJob> {
+  async function install(names: string[], signal?: AbortSignal): Promise<SystemPackagesJob> {
     if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
     if (quick || running()) throw busyRefusal();
     requireOk();
     const current = launch('install', names, 'page');
-    await current.done;
+    // `signal` (the rebuild's cancel) stops this job only, as 取消 on the page would.
+    const stop = () => current.abort.abort();
+    signal?.addEventListener('abort', stop, { once: true });
+    if (signal?.aborted) stop();
+    try { await current.done; } finally { signal?.removeEventListener('abort', stop); }
     return jobView(current);
   }
 

@@ -630,7 +630,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
    * Installs `release` of the chosen registry `from` step by step: its verified tarball, npm, the link, the version
    * check. A failed step throws a StepFailure that says which one and why (and when the official check was skipped).
    */
-  async function installVersion(id: Harness, pkg: Package, release: Release, from: string) {
+  async function installVersion(id: Harness, pkg: Package, release: Release, from: string, signal: AbortSignal = abort.signal) {
     let scratch: string | undefined;
     let note: string | undefined;
     const { version } = release;
@@ -642,14 +642,14 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
         .catch(error => fail(`无法创建 ~/.local/bin：${redactedTail(messageOf(error), paths())}`));
       scratch = await mkdtemp(join(tmpdir(), 'pf-harness-')).catch(error => fail(`无法创建临时目录：${messageOf(error)}`));
       const tarball = join(scratch, 'package.tgz');
-      note = await verifiedTarball(id, pkg, release, from, tarball, paths());
-      await install({ spec, tarball, registry: from }, prefix, scratch, abort.signal)
+      note = await verifiedTarball(id, pkg, release, from, tarball, paths(), signal);
+      await install({ spec, tarball, registry: from }, prefix, scratch, signal)
         .catch(error => { throw raise(npmFailure(error, spec, paths())); });
-      abort.signal.throwIfAborted();
+      signal.throwIfAborted();
       try { link(id, pkg); } catch (error) { fail(`无法创建 ~/.local/bin/${id} 链接：${redactedTail(messageOf(error), paths())}`); }
       const bin = executable(id);
       if (!bin) fail(`装好后 ~/.local/bin/${id} 不是可执行文件。`, `步骤：查找命令\n链接：~/.local/bin/${id} -> ${linkTarget(pkg)}`);
-      const reply = await versionReply(id, bin, scratch, abort.signal, probeTimeout);
+      const reply = await versionReply(id, bin, scratch, signal, probeTimeout);
       if (replyVersion(id, reply) !== version) throw raise(probeFailure(id, version, reply, paths(), probeTimeout));
     } catch (error) {
       // A later step's failure also says the tarball was only checked against the chosen registry.
@@ -666,10 +666,10 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
    * and returns the note that says so; a mismatch, or a release the official registry does not have, fails.
    */
   async function verifiedTarball(id: Harness, pkg: Package, release: Release, from: string, file: string,
-    paths: readonly [string | undefined, string][]): Promise<string | undefined> {
+    paths: readonly [string | undefined, string][], signal: AbortSignal = abort.signal): Promise<string | undefined> {
     const spec = `${pkg.name}@${release.version}`;
     const official = from === officialRegistry && release.integrity ? { integrity: release.integrity }
-      : await officialIntegrity(pkg, release.version, abort.signal, request);
+      : await officialIntegrity(pkg, release.version, signal, request);
     if ('missing' in official) {
       fail(`官方源 registry.npmjs.org 没有 ${spec} 的校验值，已拒绝安装。`, `步骤：核对官方源\n所选源：${from}`);
     }
@@ -678,7 +678,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     if (!expected || !integrityDigests(expected).length) {
       fail(`所选源没有给出 ${spec} 的校验值${note ? '，且未能与官方源核对' : ''}，已拒绝安装。`, `步骤：核对主包\n所选源：${from}${note ? `\n${note}` : ''}`);
     }
-    const digests = await downloadTarball(release.tarball, file, abort.signal, request).catch((error: unknown) => {
+    const digests = await downloadTarball(release.tarball, file, signal, request).catch((error: unknown) => {
       if (error instanceof StepFailure) throw error;
       const timedOut = error instanceof Error && error.name === 'TimeoutError';
       return fail(timedOut ? `下载主包超过 ${npmTimeoutMs / 1000} 秒没有完成，已中止。` : `下载主包失败：${redactedTail(messageOf(error), paths)}`,
@@ -716,11 +716,13 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   }
 
   /** The newest supported release on npm, which both the first install and an update take; undefined when npm cannot tell. */
-  function newestRelease(id: Harness, pkg: Package, from: string) {
-    return latestRelease(id, pkg, from, abort.signal, request).catch(() => undefined);
+  function newestRelease(id: Harness, pkg: Package, from: string, signal: AbortSignal = abort.signal) {
+    return latestRelease(id, pkg, from, signal, request).catch(() => undefined);
   }
 
-  async function performInstall(id: Harness) {
+  /** `signal`: the module's own, or (重建环境's ensure) one that also stops this install alone; stopped so, no failure stays. */
+  async function performInstall(id: Harness, signal: AbortSignal = abort.signal) {
+    const stopped = () => signal.aborted && !abort.signal.aborted;
     const pkg = packageFor(id);
     if (!pkg) {
       failures.set(id, { error: `此平台不支持安装 ${labels[id]}。` });
@@ -728,12 +730,15 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     }
     // No fallback: without an answer from the chosen registry nothing is installed.
     const from = registry;
-    const release = await newestRelease(id, pkg, from);
+    const release = await newestRelease(id, pkg, from, signal);
+    if (stopped()) return;
     if (!release) {
       failures.set(id, { error: checkFailed(id, from) });
       return;
     }
-    await installVersion(id, pkg, release, from).catch(error => failures.set(id, failed(id, '安装', error)));
+    await installVersion(id, pkg, release, from, signal).catch(error => {
+      if (!stopped()) failures.set(id, failed(id, '安装', error));
+    });
   }
 
   function startJob(id: Harness, task: Promise<void>, previousVersion?: string) {
@@ -743,19 +748,20 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     }), previousVersion, startedAt: Date.now() });
   }
 
-  async function initialize(id: Harness, authorize: () => void): Promise<void> {
-    if (jobs.has(id)) return;
+  async function initialize(id: Harness, authorize: () => void, signal: AbortSignal = abort.signal): Promise<boolean> {
+    if (jobs.has(id)) return false;
     const current = await detected(id);
     authorize();
-    if (current.state === 'ready' || jobs.has(id)) return;
+    if (current.state === 'ready' || jobs.has(id)) return false;
     const refused = unmanaged(id);
     if (refused) {
       failures.set(id, { error: refused });
-      return;
+      return false;
     }
     failures.delete(id);
     updates.delete(id);
-    startJob(id, performInstall(id));
+    startJob(id, performInstall(id, signal));
+    return true;
   }
 
   function failUpdate(id: Harness, failure: string | Failure) {
@@ -795,12 +801,27 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   }
 
   /**
-   * 重建环境 (env-rebuild.ts): installs a harness that is not ready as 初始化 does (the same job, the same refusals) and
-   * answers its row once that install has ended; a ready one is answered as it is.
+   * 重建环境: installs a missing harness as 初始化 does and answers its row once that install has ended. `signal` (the
+   * rebuild's cancel) stops only an install this call started; one already running (the page's) is waited for and, when
+   * `signal` fires, left to go on.
    */
-  async function ensure(id: Harness): Promise<Row> {
-    await initialize(id, () => {});
-    await jobs.get(id)?.pending;
+  async function ensure(id: Harness, signal?: AbortSignal): Promise<Row> {
+    const own = new AbortController();
+    const stop = () => own.abort();
+    signal?.addEventListener('abort', stop, { once: true });
+    if (signal?.aborted) stop();
+    try {
+      // The install initialize starts carries `own` and is waited for to its end (stopped, it ends at once); one already
+      // running is not touched, only no longer waited for once `signal` fires.
+      const started = await initialize(id, () => {}, AbortSignal.any([abort.signal, own.signal]));
+      const pending = jobs.get(id)?.pending;
+      if (pending && signal && !started) {
+        await Promise.race([pending, new Promise<void>(resolve => {
+          if (signal.aborted) resolve();
+          else signal.addEventListener('abort', () => resolve(), { once: true });
+        })]);
+      } else await pending;
+    } finally { signal?.removeEventListener('abort', stop); }
     return status(id);
   }
 

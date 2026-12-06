@@ -86,7 +86,9 @@ else if (command === 'ls' && rest[0] === '--json') {
   console.log(JSON.stringify(out, null, 2));
 } else if (command === 'ls' && rest[0] === '--current' && rest[1] === '--json') {
   // The global config's tools, then the directory's .mise.toml: plain versions are read untrusted; a template, [env],
-  // [hooks] or [tasks] needs the file trusted (MISE_TRUSTED_CONFIG_PATHS), as real mise does.
+  // [hooks] or [tasks] needs the file trusted, as real mise does: named in MISE_TRUSTED_CONFIG_PATHS, recorded in
+  // $MISE_STATE_DIR/trusted-configs by an earlier `mise trust`, or trusted on the spot by MISE_YES=1 answering mise's
+  // question — which records it there too (and the template then runs: the fake writes .fake-mise/template-ran).
   const local = join(process.cwd(), '.mise.toml');
   const out = {};
   const add = (tool, requested, path) => {
@@ -96,10 +98,19 @@ else if (command === 'ls' && rest[0] === '--json') {
   };
   for (const [tool, version] of Object.entries(readConfig())) add(tool, version, configFile);
   if (existsSync(local)) {
-    if (/\{\{|\{%|^\s*\[(?:env|hooks|tasks)\b/m.test(readFileSync(local, 'utf8')) &&
-        !(env.MISE_TRUSTED_CONFIG_PATHS ?? '').split(':').includes(process.cwd())) {
-      console.error(`mise ERROR Config files in ${local} are not trusted.`);
-      process.exit(1);
+    if (/\{\{|\{%|^\s*\[(?:env|hooks|tasks)\b/m.test(readFileSync(local, 'utf8'))) {
+      const records = join(env.MISE_STATE_DIR || join(env.HOME, '.local', 'state', 'mise'), 'trusted-configs');
+      const recorded = existsSync(records) && readFileSync(records, 'utf8').split('\n').includes(local);
+      const trusted = (env.MISE_TRUSTED_CONFIG_PATHS ?? '').split(':').includes(process.cwd()) || recorded;
+      if (!trusted && env.MISE_YES !== '1') {
+        console.error(`mise ERROR Config files in ${local} are not trusted.`);
+        process.exit(1);
+      }
+      if (!recorded && env.MISE_YES === '1') {
+        mkdirSync(join(records, '..'), { recursive: true });
+        appendFileSync(records, `${local}\n`);
+      }
+      if (/exec\(/.test(readFileSync(local, 'utf8'))) writeFileSync(join(control, 'template-ran'), local);
     }
     for (const line of readFileSync(local, 'utf8').split('\n')) {
       const match = /^([a-z][a-z-]*) = (.+)$/.exec(line.trim());

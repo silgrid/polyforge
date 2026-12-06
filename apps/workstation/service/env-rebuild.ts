@@ -97,15 +97,15 @@ export type RebuildOptions = {
   projectRepos: (workspace: string) => Promise<{ repos: { name: string; url: string }[]; error?: string }>;
   systemPackages: {
     inspect(names: string[]): Promise<{ support: string; message?: string; rows: PackageRow[]; error?: string }>;
-    install(names: string[]): Promise<SystemPackagesJob>;
+    install(names: string[], signal?: AbortSignal): Promise<SystemPackagesJob>;
   };
   hostEnv: {
     declared(dir: string): Promise<{ tools: DeclaredTool[] } | { error: string }>;
-    installOnly(tool: string, version: string): Promise<HostEnvJob>;
+    installOnly(tool: string, version: string, signal?: AbortSignal): Promise<HostEnvJob>;
   };
   harnesses: {
     ready(id: HarnessId): Promise<boolean>;
-    ensure(id: HarnessId): Promise<{ state: string; version?: string; error?: string }>;
+    ensure(id: HarnessId, signal?: AbortSignal): Promise<{ state: string; version?: string; error?: string }>;
     executable(id: HarnessId): string | undefined;
   };
   health: { checked(): Promise<HealthRunView> };
@@ -155,6 +155,18 @@ function newestSnapshot(workspace: string): { package: string; snapshot: Snapsho
     if (snapshot && (!best || at > best.at)) best = { package: name, snapshot, at };
   }
   return best && { package: best.package, snapshot: best.snapshot };
+}
+
+/** A url as the page and the log show it: a user:password (or token) in it masked. */
+const shownUrl = (url: string) => url.replace(urlCredentials[0], urlCredentials[1]);
+
+/** The `ssh -T` that shows a git-over-ssh url's server and asks to confirm its host key; undefined for another url. */
+function sshCheck(url: string): { host: string; command: string } | undefined {
+  const scp = /^(?:([^@/\s]+)@)?([^:/\s]+):(?!\/\/)/.exec(url);
+  const ssh = /^ssh:\/\/(?:([^@/\s]+)@)?([^:/\s]+)(?::(\d+))?\//.exec(url);
+  const [, user, host, port] = ssh ?? (scp && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? [...scp, undefined] : []);
+  if (!host) return;
+  return { host, command: `ssh -T ${port ? `-p ${port} ` : ''}${user ? `${user}@` : ''}${host}` };
 }
 
 const quote = (value: string) => /^[A-Za-z0-9_./:@=+-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
@@ -242,16 +254,16 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
     for (const repo of listed.repos) {
       if (!repoName.test(repo.name) || !repo.url || /[\s\0]/.test(repo.url)) continue;
       const target = join(workspace, '.repo', repo.name);
-      const command = `git clone ${quote(repo.url)} ${quote(join('.repo', repo.name))}`;
+      const command = `git clone ${quote(shownUrl(repo.url))} ${quote(join('.repo', repo.name))}`;
       const base = { id: `clone:${repo.name}`, group: 'clone' as const, label: `克隆 ${repo.name}`, repos: [repo.name], command };
       let exists = false;
       try { exists = lstatSync(target) !== undefined; } catch { /* absent */ }
-      if (!exists) { add({ ...base, state: 'missing', detail: repo.url, run: { kind: 'clone', url: repo.url, dir: target } }, repo.name); continue; }
+      if (!exists) { add({ ...base, state: 'missing', detail: shownUrl(repo.url), run: { kind: 'clone', url: repo.url, dir: target } }, repo.name); continue; }
       const remote = await short(bin.git, ['-C', target, 'remote', 'get-url', 'origin']);
       const url = remote.stdout.trim();
-      add(remote.code === 0 && url === repo.url ? { ...base, state: 'present', detail: url }
+      add(remote.code === 0 && url === repo.url ? { ...base, state: 'present', detail: shownUrl(url) }
         : { ...base, state: 'manual', detail: remote.code === 0
-          ? `.repo/${repo.name} 已存在，但它的 origin 是 ${url}，项目登记的是 ${repo.url}。请自己核对后改名或删除。`
+          ? `.repo/${repo.name} 已存在，但它的 origin 是 ${shownUrl(url)}，项目登记的是 ${shownUrl(repo.url)}。请自己核对后改名或删除。`
           : `.repo/${repo.name} 已存在，但不是带 origin 的 git 仓库。请自己核对后改名或删除。` }, repo.name);
     }
 
@@ -429,14 +441,24 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
         const parent = join(run.dir, '..');
         await mkdir(parent, { recursive: true });
         const pending = join(parent, `.${item.repos[0]}${clonePending}${randomUUID()}`);
+        const from = current.log.length;
         try {
           await command(current, bin.git, ['clone', '--', run.url, pending], { timeoutMs: timeouts.cloneMs, what: `克隆 ${item.repos[0]} ` });
           await rename(pending, run.dir);
         } catch (error) {
           await rm(pending, { recursive: true, force: true });
-          const text = current.log.slice(-20).join('\n');
-          if (/Permission denied|Authentication failed|could not read Username|Host key verification failed|Repository not found/i.test(text)) {
-            throw new Error(`克隆 ${item.repos[0]} 被拒绝：主机的 git 凭据访问不了 ${run.url}（缺 SSH 密钥或 gh 登录）。登录后重试。`);
+          // This clone's own output only (the log also holds the entries before it).
+          const text = current.log.slice(Math.max(from, current.log.length - 40)).join('\n');
+          // A server this host has never seen (no known_hosts entry; ssh runs in batch mode, so it cannot ask): not a
+          // missing credential. Its key is the owner's to confirm — accepting it unasked would change who is trusted.
+          if (/Host key verification failed/i.test(text)) {
+            const check = sshCheck(run.url);
+            throw new Error(check
+              ? `克隆 ${item.repos[0]} 失败：主机还不认识 ${check.host} 的主机密钥。请先在终端执行一次 ${check.command}，核对并确认密钥后重试。`
+              : `克隆 ${item.repos[0]} 失败：主机还不认识这台服务器的主机密钥。请先在终端用 ssh 连一次这台服务器，核对并确认密钥后重试。`);
+          }
+          if (/Permission denied|Authentication failed|could not read Username|Repository not found/i.test(text)) {
+            throw new Error(`克隆 ${item.repos[0]} 被拒绝：主机的 git 凭据访问不了 ${shownUrl(run.url)}（缺 SSH 密钥或 gh 登录）。登录后重试。`);
           }
           throw error;
         }
@@ -444,7 +466,7 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
         return;
       }
       case 'tool': {
-        const ended = await hostEnv.installOnly(run.tool, run.version);
+        const ended = await hostEnv.installOnly(run.tool, run.version, current.abort.signal);
         if (ended.state !== 'done') throw new Error(ended.error ?? `安装 ${run.tool} ${run.version} 没有完成。`);
         return;
       }
@@ -469,7 +491,7 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
         return;
       }
       case 'harness': {
-        const row = await harnesses.ensure(run.harness);
+        const row = await harnesses.ensure(run.harness, current.abort.signal);
         if (row.state !== 'ready') throw new Error(row.error ?? `${harnessLabels[run.harness]} 没有装好。`);
         return row.version ? `已装 ${row.version}` : undefined;
       }
@@ -504,7 +526,7 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
           for (const other of packages) result(other.id).state = 'running';
           const names = packages.map(other => (other.run as { name: string }).name);
           log(current, `系统软件包：${names.join(' ')}`);
-          const ended = await systemPackages.install(names);
+          const ended = await systemPackages.install(names, current.abort.signal);
           for (const line of ended.log.slice(-40)) log(current, line);
           const after = (await systemPackages.inspect(names)).rows;
           for (const other of packages) {

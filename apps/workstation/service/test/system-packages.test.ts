@@ -352,6 +352,13 @@ test('重建环境 asks dpkg about any names, and installs through the same job,
   const busy = await refused(packages.install(['wget']));
   assert.equal(busy.status, 409);
   await packages.act({ action: 'cancel' }, verify);
+  // The rebuild's cancel stops the job its install started, as the page's 取消 would.
+  fake.set('stall');
+  const cancel = new AbortController();
+  const held = packages.install(['tmux'], cancel.signal);
+  await delay(200);
+  cancel.abort();
+  assert.equal((await held).state, 'cancelled');
   // A host that does not install says why, with the same sentence.
   const user = await fixture(t, { uid: 1000 });
   const notRoot = await user.packages.inspect(['jq']);

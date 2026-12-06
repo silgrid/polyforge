@@ -39,13 +39,15 @@ function fakeBins(dir: string) {
   const at = (name: string) => join(dir, name);
   writeFileSync(at('calls'), '');
   // git clone -- <url> <dir>: copies `templates/<last part of url>` (a repository's files) and records the origin;
-  // a url with `denied` fails as ssh does without a key. git -C <dir> remote get-url origin: the recorded origin.
+  // a url with `denied` fails as ssh does without a key, one with `hostkey` as ssh does for a server it does not know.
+  // git -C <dir> remote get-url origin: the recorded origin.
   writeFileSync(at('git'), `#!/bin/sh
 D='${dir}'
 printf 'git %s\\n' "$*" >> "$D/calls"
 if [ "$1" = clone ]; then
   url=$3; target=$4
   case "$url" in *denied*) echo "git@host: Permission denied (publickey)." >&2; echo "fatal: Could not read from remote repository." >&2; exit 128;; esac
+  case "$url" in *hostkey*) echo "Host key verification failed." >&2; echo "fatal: Could not read from remote repository." >&2; exit 128;; esac
   mkdir -p "$target/.git"
   name=\${url##*/}
   if [ -d "$D/templates/$name" ]; then cp -R "$D/templates/$name/." "$target/"; fi
@@ -118,7 +120,7 @@ const declaration = {
 };
 
 async function fixture(t: TestContext, { projects = [] as { name: string; url: string }[], projectsError = undefined as string | undefined,
-  supported = true } = {}) {
+  supported = true, hold = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-env-rebuild-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const home = join(root, 'home');
@@ -142,8 +144,14 @@ async function fixture(t: TestContext, { projects = [] as { name: string; url: s
       return supported ? { support: 'ok', rows: names.map((name): PackageRow => installed.has(name) ? { name, installed: true, version: '1.0' } : { name, installed: false }) }
         : { support: 'not-root', message: '装系统软件包需要以 root 运行的主机。', rows: names.map(name => ({ name, installed: false })) };
     },
-    async install(names: string[]): Promise<SystemPackagesJob> {
+    async install(names: string[], signal?: AbortSignal): Promise<SystemPackagesJob> {
       packageCalls.push(names);
+      // `hold`: an apt run that goes on until the rebuild's cancel reaches it through `signal`.
+      if (hold) {
+        await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+        stopped.push('packages');
+        return { id: 'j', action: 'install', names, trigger: 'page', step: 'install', state: 'cancelled', elapsedMs: 1, error: '已取消。', log: [] };
+      }
       const bad = names.find(name => unknown.has(name));
       if (!bad) for (const name of names) installed.add(name);
       return { id: 'j', action: 'install', names, trigger: 'page', step: 'install', state: bad ? 'failed' : 'done', elapsedMs: 1,
@@ -152,9 +160,19 @@ async function fixture(t: TestContext, { projects = [] as { name: string; url: s
   };
   const ready = new Set<string>();
   const harnessCalls: string[] = [];
+  const stopped: string[] = [];
   const harnesses = {
     ready: async (id: string) => ready.has(id),
-    ensure: async (id: 'pi' | 'claude') => { harnessCalls.push(id); ready.add(id); return { state: 'ready', version: '1.7.0' }; },
+    ensure: async (id: 'pi' | 'claude', signal?: AbortSignal) => {
+      harnessCalls.push(id);
+      if (hold) {
+        await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+        stopped.push(`harness ${id}`);
+        return { state: 'missing' };
+      }
+      ready.add(id);
+      return { state: 'ready', version: '1.7.0' };
+    },
     executable: (id: string) => ready.has(id) ? fake.pi : undefined,
   };
   let checks = 0;
@@ -168,8 +186,8 @@ async function fixture(t: TestContext, { projects = [] as { name: string; url: s
     workspaces: () => registered, projectRepos: async () => ({ repos: projects, ...(projectsError ? { error: projectsError } : {}) }),
     systemPackages, hostEnv, harnesses, health, bin: fake.bin });
   t.after(() => rebuild.close());
-  return { root, home, state, workspace, fakes, fake, rebuild, installed, unknown, packageCalls, ready, harnessCalls,
-    checks: () => checks, registered };
+  return { root, home, state, workspace, fakes, fake, rebuild, hostEnv, installed, unknown, packageCalls, ready, harnessCalls,
+    checks: () => checks, registered, stopped };
 }
 
 async function settle(rebuild: { view(workspace: string): Promise<RebuildView> }, workspace: string, ms = 30_000) {
@@ -296,13 +314,18 @@ test('a run installs what is missing in order, skips what is there and what is u
 
 test('a fresh workspace: the missing project repos are cloned first with the host\'s credentials; what they declare waits for the next look', unix, async t => {
   const { workspace, fakes, fake, rebuild } = await fixture(t, { projects: [{ name: 'app', url: 'file:///srv/git/app' },
-    { name: 'locked', url: 'git@example.test:team/denied' }, { name: 'here', url: 'file:///srv/git/here' }] });
+    { name: 'locked', url: 'git@example.test:team/denied' }, { name: 'here', url: 'file:///srv/git/here' },
+    { name: 'unknown', url: 'git@unknown.test:team/hostkey' }, { name: 'token', url: 'https://bob:tok3n-secret@example.test/team/denied' }] });
   await repoFiles(join(fakes, 'templates', 'app'), { [environmentFile]: JSON.stringify({ format: environmentFormat, systemPackages: ['zstd'] }) });
   // `here` exists with another origin: the owner's to sort out, never overwritten.
   await repoFiles(join(workspace, '.repo', 'here', '.git'), { origin: 'file:///elsewhere/here' });
   const view = await rebuild.view(workspace);
-  assert.deepEqual(states(view), { 'clone:app': 'missing', 'clone:locked': 'missing', 'clone:here': 'manual' });
+  assert.deepEqual(states(view), { 'clone:app': 'missing', 'clone:locked': 'missing', 'clone:here': 'manual', 'clone:unknown': 'missing',
+    'clone:token': 'missing' });
   assert.equal(view.items[0].command, 'git clone file:///srv/git/app .repo/app');
+  // A url's credentials are never shown: not in the list, its plan, the results or the log.
+  assert.equal(view.items.find(item => item.id === 'clone:token')!.command, "git clone 'https://***@example.test/team/denied' .repo/token");
+  assert.doesNotMatch(JSON.stringify(view), /tok3n/);
   assert.match(view.items.find(item => item.id === 'clone:here')!.detail ?? '', /origin 是 file:\/\/\/elsewhere\/here/);
   await rebuild.act({ action: 'run', workspace, plan: view.plan, skip: [] }, verify);
   const job = (await settle(rebuild, workspace)).job!;
@@ -311,12 +334,19 @@ test('a fresh workspace: the missing project repos are cloned first with the hos
   const locked = job.results.find(row => row.id === 'clone:locked')!;
   assert.equal(locked.state, 'failed');
   assert.equal(locked.message, '克隆 locked 被拒绝：主机的 git 凭据访问不了 git@example.test:team/denied（缺 SSH 密钥或 gh 登录）。登录后重试。');
+  // A server whose host key this host does not know yet: said so, with the command that shows the key to confirm.
+  assert.equal(job.results.find(row => row.id === 'clone:unknown')!.message,
+    '克隆 unknown 失败：主机还不认识 unknown.test 的主机密钥。请先在终端执行一次 ssh -T git@unknown.test，核对并确认密钥后重试。');
+  assert.equal(job.results.find(row => row.id === 'clone:token')!.message,
+    '克隆 token 被拒绝：主机的 git 凭据访问不了 https://***@example.test/team/denied（缺 SSH 密钥或 gh 登录）。登录后重试。');
+  assert.doesNotMatch(JSON.stringify(await rebuild.view(workspace)), /tok3n/);
   // No half clone is left under the real name or beside it.
   assert.deepEqual((await readdir(join(workspace, '.repo'))).sort(), ['app', 'here']);
   // The cloned repository's declaration was not run; it is listed now.
   assert.ok(!job.results.some(row => row.id === 'package:zstd'));
   const next = await rebuild.view(workspace);
-  assert.deepEqual(states(next), { 'clone:app': 'present', 'clone:locked': 'missing', 'clone:here': 'manual', 'package:zstd': 'missing' });
+  assert.deepEqual(states(next), { 'clone:app': 'present', 'clone:locked': 'missing', 'clone:here': 'manual', 'clone:unknown': 'missing',
+    'clone:token': 'missing', 'package:zstd': 'missing' });
   assert.ok(fake.calls().some(line => line.startsWith('git clone -- file:///srv/git/app ')));
 });
 
@@ -372,6 +402,36 @@ test('cancel stops the running setup command and the rest; the next run starts o
   assert.equal(checks(), 0);
   await delay(100);
   assert.throws(() => process.kill(pid, 0));
+});
+
+test('cancel reaches the steps other modules run: a toolchain install, the apt run and a harness install stop at once', unix, async t => {
+  // A toolchain: the real host-env, its fake mise holding the download until killed.
+  const tools = await fixture(t);
+  await repoFiles(join(tools.workspace, '.repo', 'app'), { '.mise.toml': '[tools]\nnode = "24"\n' });
+  await writeFile(join(tools.home, '.fake-mise', 'hold'), '');
+  const listed = await tools.rebuild.view(tools.workspace);
+  await tools.rebuild.act({ action: 'run', workspace: tools.workspace, plan: listed.plan, skip: [] }, verify);
+  for (let i = 0; i < 400 && !existsSync(join(tools.home, '.fake-mise', 'child.pid')); i++) await delay(25);
+  assert.ok(existsSync(join(tools.home, '.fake-mise', 'child.pid')), 'mise never started its download');
+  const started = Date.now();
+  const cancelled = await tools.rebuild.act({ action: 'cancel' }, verify) as { job: { state: string; results: { state: string }[] } };
+  assert.ok(Date.now() - started < 5000, `cancel took ${Date.now() - started} ms`);
+  assert.deepEqual([cancelled.job.state, cancelled.job.results.map(row => row.state)], ['cancelled', ['cancelled']]);
+  // The job the rebuild started was cancelled as its page's 取消 would; nothing else ran after it.
+  assert.equal((await tools.hostEnv.status()).job?.state, 'cancelled');
+  assert.equal(tools.checks(), 0);
+
+  // The apt run and a harness install, each held until the rebuild's cancel reaches it.
+  for (const [declared, which] of [[{ systemPackages: ['zstd'] }, 'packages'], [{ harnesses: ['pi'] }, 'harness pi']] as const) {
+    const held = await fixture(t, { hold: true });
+    await repoFiles(join(held.workspace, '.repo', 'app'), { [environmentFile]: JSON.stringify({ format: environmentFormat, ...declared }) });
+    const view = await held.rebuild.view(held.workspace);
+    await held.rebuild.act({ action: 'run', workspace: held.workspace, plan: view.plan, skip: [] }, verify);
+    for (let i = 0; i < 200 && !(held.packageCalls.length || held.harnessCalls.length); i++) await delay(25);
+    const job = await held.rebuild.act({ action: 'cancel' }, verify) as { job: { state: string } };
+    assert.equal(job.job.state, 'cancelled', which);
+    assert.deepEqual(held.stopped, [which]);
+  }
 });
 
 test('the station serves /api/host/rebuild to a signed-in page only, for a registered workspace (station.ts)', { ...unix, timeout: 60_000 }, async t => {
