@@ -39,12 +39,12 @@ test('the first column lists its rows; 界面 and 主机 list their pages beside
   await open(page);
   // No titled groups: every row a button of the one navigation.
   await expect(nav(page).getByRole('group')).toHaveCount(0);
-  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理', '能力档', 'AIHub', '工作空间']);
+  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '能力档', 'AIHub', '工作空间']);
   await expectSettingsPage(page, '外观');
   await expect(settings(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   expect(await pageWidth(page)).toBeGreaterThanOrEqual(560);
-  // Every page of 界面 and 主机 (but the Mac app's saved hosts), then the pages standing alone.
-  const pages = [...settingsLists['界面'], ...settingsLists['主机'].filter(name => name !== '这台 Mac 保存的主机'), '子代理', '工作空间'];
+  // Every page of 界面 and 主机, then the pages standing alone.
+  const pages = [...settingsLists['界面'], ...settingsLists['主机'], 'Harness', '工作空间'];
   for (const name of pages) {
     await go(page, name);
     await expectSettingsPage(page, name);
@@ -98,8 +98,9 @@ test('dev.29\'s rows: a section\'s title at the body\'s size; a row\'s help unde
   });
   expect(await style(sectionTitle)).toEqual({ size: fontSize(screen, 13), weight: fontWeight(screen, 500, 13) });
   expect(await style(rowLabel)).toEqual({ size: fontSize(screen, 13), weight: fontWeight(screen, 400, 13) });
-  // The section says where it writes, once.
-  await expect(sectionTitle.locator('xpath=..')).toContainText('此主机');
+  // The page says where it writes, once beside its title; the section does not repeat it (UI-COPY A22).
+  await expect(sectionTitle.locator('xpath=..')).not.toContainText('此主机');
+  await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
   // The help line runs under the label, on the left; the switch sits at the row's right end; a line between rows.
   const row = settings(page).locator('.pf-settings-row', { hasText: '显示已过滤的会话' });
   const [label, help, control, whole] = await Promise.all(['.pf-inline-label', '.pf-settings-help', '.pf-inline-control']

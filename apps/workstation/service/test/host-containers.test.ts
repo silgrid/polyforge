@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -91,7 +92,8 @@ async function fixture(t: TestContext, fake: Partial<Fake> = {}, { supervised = 
   await fakeLauncher(t, state, launcher);
   const { release, bytes } = kiriPackage(root);
   const calls: string[] = [];
-  const containers = createHostContainers({ state, bootstrap, home, release, request: serve(release.url, bytes, { calls, stall }) });
+  const containers = createHostContainers({ state, bootstrap, home, release, request: serve(release.url, bytes, { calls, stall }),
+    fixup: fileURLToPath(new URL('../adapters/oci-fixup.mjs', import.meta.url)) });
   t.after(() => containers.close());
   return { root, state, home, launcher, release, calls, containers };
 }
@@ -125,7 +127,8 @@ test('enable installs the pinned package, links docker and buildx, then has the 
     cli: '~/.local/bin/docker', buildx: '~/.docker/cli-plugins/docker-buildx', version: '0.3.0' });
   assert.deepEqual(calls, [release.url]);
   assert.equal(readFileSync(join(state, 'containers', 'current'), 'utf8'), '0.3.0\n');
-  assert.equal(readlinkSync(join(home, '.local/bin/docker')), join(state, 'containers/bin/0.3.0/docker'));
+  assert.equal(readlinkSync(join(home, '.local/bin/docker')), join(state, 'containers/bin/0.3.0/docker-pf'));
+  assert.match(readFileSync(join(state, 'containers/bin/0.3.0/docker-pf'), 'utf8'), /^#!\/bin\/sh\n/);
   assert.equal(readlinkSync(join(home, '.docker/cli-plugins/docker-buildx')), join(state, 'containers/bin/0.3.0/docker-buildx'));
   assert.ok(launcher.asked.includes('start'));
   assert.equal(containers.busy, false);

@@ -317,22 +317,40 @@ test('show <name>@v<N>: the public version as the loader reads it on this host, 
 
 // ---- an AIHub without the registry --------------------------------------------------------
 
-test('an AIHub without the registry (plain-text 404): one clear refusal; the listing keeps it as its registry_reason', T, async () => {
+const oldText = "this AIHub's program predates public workflows (its administrator upgrades it); local lanes and drafts still work in this workspace";
+const unmigratedText = 'this AIHub has not enabled public workflows yet (its database awaits the registry upgrade); local lanes and drafts still work in this workspace';
+
+test('an AIHub without the registry (plain-text 404, fleet/live too): one clear refusal; the listing keeps it as its registry_reason', T, async () => {
   const reg = new FakeRegistry();
   reg.absent = true;
+  reg.fleetLive = 404;
   await withBench(async (b) => {
     const dir = writeLane(join(b.dir, 'src'), 'alpha', laneFiles('alpha'));
     let r = await pf(b, ['workflows', 'publish', dir, '--global']);
     assert.equal(r.code, 1);
-    assert.equal(r.stderr, 'pf: HTTP-404: this AIHub does not support public workflows (its version is too old)\n');
+    assert.equal(r.stderr, `pf: HTTP-404: ${oldText}\n`);
     r = await pf(b, ['--json', 'workflows', 'install', 'alpha', '--project', 'proj']);
     assert.equal(r.code, 1);
-    assert.equal(r.stderr, '{"code":"HTTP-404","detail":"this AIHub does not support public workflows (its version is too old)","extra":{"reason":"REGISTRY_ABSENT"}}\n');
+    assert.equal(r.stderr, JSON.stringify({ code: 'HTTP-404', detail: oldText, extra: { reason: 'REGISTRY_ABSENT' } }) + '\n');
     r = await pf(b, ['workflows', 'clone', 'basic', '--as', 'x', '--out', join(b.dir, 'o')]);
-    assert.equal(r.stderr, 'pf: HTTP-404: this AIHub does not support public workflows (its version is too old)\n');
+    assert.equal(r.stderr, `pf: HTTP-404: ${oldText}\n`);
     r = await pf(b, ['workflows', '--public']);
     assert.equal(r.code, 0, r.stderr);
-    assert.equal((JSON.parse(r.stdout) as { registry_reason: string }).registry_reason, 'HTTP-404: this AIHub does not support public workflows (its version is too old)');
+    assert.equal((JSON.parse(r.stdout) as { registry_reason: string }).registry_reason, `HTTP-404: ${oldText}`);
+  }, reg);
+});
+
+test('a current AIHub whose database lacks the registry (registry 404, fleet/live answers): "not enabled yet", never "too old"', T, async () => {
+  const reg = new FakeRegistry();
+  reg.absent = true;
+  reg.fleetLive = 200;
+  await withBench(async (b) => {
+    let r = await pf(b, ['--json', 'workflows', 'install', 'alpha', '--project', 'proj']);
+    assert.equal(r.code, 1);
+    assert.equal(r.stderr, JSON.stringify({ code: 'HTTP-404', detail: unmigratedText, extra: { reason: 'REGISTRY_NOT_MIGRATED' } }) + '\n');
+    r = await pf(b, ['workflows', '--public']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal((JSON.parse(r.stdout) as { registry_reason: string }).registry_reason, `HTTP-404: ${unmigratedText}`);
   }, reg);
 });
 

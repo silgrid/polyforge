@@ -19,7 +19,8 @@ import type { CliContext } from '@polyforge/pf-cli/kernel';
 import { resume as resumeOp } from '@polyforge/pf-cli/verbs/exec';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import {
-  checkReportJSON, confirmHere, diffFiles as fileDiffs, judgeLane, readPublicVersion, REGISTRY_ABSENT, registryRefusal, ShowDocT, ValidateReportT, workflowsCatalog, workflowsCheckFor,
+  checkReportJSON, confirmHere, diffFiles as fileDiffs, isRegistryAbsence, judgeLane, readPublicVersion, REGISTRY_ABSENT, REGISTRY_NOT_MIGRATED,
+  REGISTRY_UNCONFIRMED, registryRefusal, ShowDocT, ValidateReportT, workflowsCatalog, workflowsCheckFor,
   workflowsCloneSource, workflowsDelete, workflowsInstall, workflowsInstallPlan, workflowsInstalls, workflowsList, WorkflowsDocT, workflowsPublish,
   workflowsPublishPlan, workflowsShowFor, workflowsShowPublic, workflowsSimulateDoc, workflowsUninstall, workflowsValidateFor, workflowsWiden,
 } from '@polyforge/pf-cli/verbs/workflows';
@@ -79,8 +80,15 @@ const workRefPattern = /^(?:wi_[A-Za-z0-9]{1,64}|[A-Za-z0-9][A-Za-z0-9_.-]{0,127
 const WorkflowDeleted = 'deleted';
 const ScopeGlobal = 'global';
 const ScopeProject = 'project';
-/** What the page says of an AIHub without the workflow registry (an older one): publish and install are greyed out. */
-export const registryAbsentText = '这个 AIHub 不支持公共工作流（版本过旧）。';
+/**
+ * What the page says of an AIHub without the workflow registry, by pf's reason (owner 12-06: a current AIHub whose
+ * database awaits the upgrade is not "too old"); publish and install are greyed out either way.
+ */
+export const registryAbsentTexts: Readonly<Record<string, string>> = {
+  [REGISTRY_ABSENT]: '这个 AIHub 的程序版本过旧，不支持公共工作流，请 AIHub 管理员升级；草稿仍可在本工作空间使用。',
+  [REGISTRY_NOT_MIGRATED]: '这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。',
+  [REGISTRY_UNCONFIRMED]: '这个 AIHub 没有公共工作流：程序版本过旧，或数据库还没升级（无法确认是哪一种）；草稿仍可在本工作空间使用。',
+};
 
 type Severity = 'error' | 'warning' | 'info';
 export type Finding = { code: string; file: string; line?: number; path?: string; message: string; severity: Severity; rule?: string };
@@ -527,8 +535,9 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
   /** One registry call on the AIHub `profile`, run in `cwd` (the workspace, else the host's data directory). */
   const onHub = <R>(op: string, profile: string, cwd: string, body: (cli: CliContext) => Promise<R>, timeoutMs = registryTimeoutMs) =>
     pf.cell(op, { profile, cwd }, (_ctx, cli) => body(cli), { timeoutMs });
-  /** pf's refusal of an AIHub without the registry (its plain-text 404 on every registry route). */
-  const absent = (refusal: PfRefusal) => refusal.extra?.reason === REGISTRY_ABSENT;
+  /** pf's refusal of an AIHub without the registry (its plain-text 404 on every registry route), and the page's words for it. */
+  const absent = (refusal: PfRefusal) => typeof refusal.extra?.reason === 'string' && isRegistryAbsence(refusal.extra.reason);
+  const absentText = (refusal: PfRefusal) => registryAbsentTexts[String(refusal.extra?.reason)]!;
   /**
    * A registry call's failure as the route answers it: an AIHub without the registry 501 `registry-absent`; pf's refusal
    * at its status (station-pf.ts pfStatus) with its code and AIHub's reason; for a write also its outcome.
@@ -536,7 +545,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
   function hubError(error: unknown, what: string, write = false): unknown {
     if (!(error instanceof PfRefusal)) return error;
     const outcome = write ? { ok: false, outcome: error.declined ? 'refused' : 'unknown' } : {};
-    if (absent(error)) return new HttpError(501, registryAbsentText, { code: 'registry-absent', ...outcome });
+    if (absent(error)) return new HttpError(501, absentText(error), { code: 'registry-absent', ...outcome });
     const reason = typeof error.extra?.reason === 'string' ? error.extra.reason : undefined;
     return new HttpError(pfStatus(error), `${what}：${error.reason() || 'pf 未能完成。'}`, {
       ...(error.code ? { code: error.code } : {}), ...(reason ? { reason } : {}), ...outcome });
@@ -601,7 +610,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     const read = await settled(onHub('workflows installs', profile, cwd, cli => workflowsInstalls(cli, { project })));
     if (read instanceof PfRefusal) {
       return { project, installs: [], registry: absent(read) ? 'absent' as const : 'unavailable' as const,
-        issue: absent(read) ? registryAbsentText : `无法读取项目 ${project} 已安装的工作流：${read.reason()}` };
+        issue: absent(read) ? absentText(read) : `无法读取项目 ${project} 已安装的工作流：${read.reason()}` };
     }
     return { project, installs: (read.installs ?? []).map(installRow), registry: 'ok' as const };
   }
@@ -615,7 +624,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       settled(onHub('workflows catalog', hub.profile, ws, cli => workflowsCatalog(cli, { includeDeleted: true }))), meOn(hub.profile, ws)]);
     const base = { profile: hub.profile, builtin: hub.profile === builtinAt };
     if (catalog instanceof PfRefusal) {
-      return { ...base, registry: absent(catalog) ? 'absent' : 'unavailable', issue: absent(catalog) ? registryAbsentText : `无法读取公共工作流：${catalog.reason()}`,
+      return { ...base, registry: absent(catalog) ? 'absent' : 'unavailable', issue: absent(catalog) ? absentText(catalog) : `无法读取公共工作流：${catalog.reason()}`,
         me: me && { id: me.id, admin: me.admin }, catalog: [], deleted: [], projects: hub.projects.map(project => ({ project, installs: [] })) };
     }
     const scoped = [...new Set((catalog.workflows ?? []).flatMap(workflow => workflow.scope === ScopeProject && workflow.project ? [workflow.project] : []))];
@@ -902,9 +911,10 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
   async function planOn(profile: string, cwd: string, dir: string, name: string, derivedFrom: string | null | undefined, scope: Scope) {
     return onHub('workflows publish', profile, cwd, async cli => {
       let base = 0;
-      try { base = (await (await cli.aihub()).getWorkflow(name)).latest_version; }
+      const hub = await cli.aihub();
+      try { base = (await hub.getWorkflow(name)).latest_version; }
       catch (error) {
-        if (registryAbsent(error)) throw registryRefusal(error);
+        if (registryAbsent(error)) throw await registryRefusal(hub, error);
         if (asPfError(error)?.code !== 'CORE-404') throw error;
       }
       return workflowsPublishPlan(cli, { dir, base, ...(base === 0 ? { ...scopeInput(scope), ...derivedFrom ? { derivedFrom } : {} } : {}) });
@@ -1238,7 +1248,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       for (const project of preview.project ? [] : projects) {
         const done = await settled(onHub('workflows install', profile, ws, cli => workflowsInstall(cli, { project, name: lane, version,
           confirmRelaxations: input.confirmRelaxations === true }), judgeTimeoutMs));
-        if (done instanceof PfRefusal) failed.push({ project, reason: absent(done) ? registryAbsentText : done.reason() });
+        if (done instanceof PfRefusal) failed.push({ project, reason: absent(done) ? absentText(done) : done.reason() });
         else installed.push(project);
       }
       broadcast({ type: 'workflows', workspace: ws, profile, lane, change: 'published' });

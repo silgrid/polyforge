@@ -493,7 +493,8 @@ function createProjectsHub(options = {}, aihub, created) {
 // to needs-auth, as the service does when the source refuses its key; `advance` the bytes a transfer gains per read of its
 // job (default a third of the package; 0 holds it), after which it is verified at the next read and becomes importable;
 // `placed` the package is already in place (a start or a mac-local job is importable at once); `kitRoute: false` a host of
-// dev.29 without POST <id>/kit. POST /__fixture/migrations
+// dev.29 without POST <id>/kit, `kitRoute: 'container'` one of dev.30–dev.31 whose POST <id>/kit takes a container only; a
+// workspace `missing: true` has lost its directory (polyforge#319 e). POST /__fixture/migrations
 // `{ host?, id?, patch?, refuse?, advance?, source? }` merges `patch` into a job (the newest without `id`), as the host's own
 // progress would, and `source` into the old machine (an export that ran there); GET answers every host's jobs and the
 // requests the routes took. Like the service (MIGX-SVC handoff §3):
@@ -510,6 +511,7 @@ const migrationCopy = {
   stopped: '这个容器没有运行，列不出数据包。可以先在旧环境启动它，或直接输入数据包路径。',
   notPackage: '这个文件不是导出的数据包（读不到 manifest.json）。',
   kitStopped: '这个容器没有运行，装不进去。请先在旧环境启动它。',
+  dirMissing: ({ name, path }) => `工作空间 ${name} 的目录 ${path} 不在了。请在这台主机的终端执行 mkdir -p '${path}' 重新建好它，或在「设置 → 工作空间」移除这个工作空间后重新添加。`,
 };
 function migrationSource(options = {}) {
   return {
@@ -538,7 +540,7 @@ function createMigrations(options = {}, startSession) {
     name: host.name ?? key,
     workspaces: structuredClone(host.workspaces ?? [{ path: '/fixture/work', name: 'work', free: 871_878_361_088 }]),
     kit: host.kit === null ? null : { file: 'export-v02-kit.tar.gz', size: 20, sha256: '3e43dcb3'.repeat(8), ...(host.kit ?? {}) },
-    kitRoute: host.kitRoute !== false,
+    kitRoute: host.kitRoute === undefined ? true : host.kitRoute,
     jobs: new Map(),
   }]));
   const source = migrationSource(options.source);
@@ -613,12 +615,14 @@ function createMigrations(options = {}, startSession) {
       if (asked !== null && !workspace) return send(response, { ok: false, error: 'Workspace not found.', code: 'workspace-missing' }, 404);
       return send(response, { jobs: [...host.jobs.values()].reverse().map(job => view(host, job)),
         kit: host.kit && { file: host.kit.file, size: host.kit.size, sha256: host.kit.sha256 },
-        workspaces: host.workspaces.map(({ path, name }) => ({ path, name })), ...(workspace ? { free: workspace.free } : {}) });
+        workspaces: host.workspaces.map(({ path, name, missing }) => ({ path, name, ...(missing ? { missing } : {}) })),
+        ...(workspace && !workspace.missing ? { free: workspace.free } : {}) });
     }
     if (!parts.length && method === 'POST') {
       if (refusal(response, 'create')) return true;
       const workspace = host.workspaces.find(item => item.path === input?.workspace);
       if (!workspace) return send(response, { ok: false, error: 'Workspace not found.', code: 'workspace-missing' }, 404);
+      if (workspace.missing) return send(response, { ok: false, error: migrationCopy.dirMissing(workspace), code: 'workspace-dir-missing' }, 409);
       const invalid = invalidSource(input?.source);
       if (invalid) return send(response, { ok: false, error: invalid, code: 'invalid' }, 400);
       const id = (++serial).toString(16).padStart(16, '0').replace(/^0/, 'a');
@@ -737,6 +741,12 @@ function createMigrations(options = {}, startSession) {
       if (refusal(response, 'kit', job)) return true;
       if (job.status !== 'ready') return send(response, { ok: false, error: '请先登录那台机器。', code: 'state' }, 409);
       if (!host.kit) return send(response, { ok: false, error: '目标主机没有导出工具，请先升级它。', code: 'kit-missing' }, 404);
+      // No container: the login user's own skills directories (polyforge#319 a); a host of dev.31 wants a container.
+      if (input?.container === undefined) {
+        if (host.kitRoute === 'container') return send(response, { ok: false, error: '缺少字段：container', code: 'invalid' }, 400);
+        const home = job.source.user === 'root' ? '/root' : `/home/${job.source.user}`;
+        return send(response, { installed: [`${home}/.pi/agent/skills/export-v02`, `${home}/.claude/skills/export-v02`] });
+      }
       const container = source.containers.find(item => item.id === input?.container);
       if (!container) return send(response, { ok: false, error: '那台机器上没有这个容器。', code: 'container-missing' }, 404);
       if (container.state !== 'running') return send(response, { ok: false, error: migrationCopy.kitStopped, code: 'container-stopped' }, 409);
@@ -793,12 +803,16 @@ export function createFixture({ tls, assets } = {}) {
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
   let remote; // 设置 → 常规 → 对外访问 (createRemote)
   let migrations; // 数据迁移 (createMigrations)
-  let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer;
+  let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails;
   let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it) or
   // `{ dropSelf: true }` (the page's own stream missing from the answer).
   let debugOptions;
+  // 主机资源 (GET /api/workstation/resources, workstation/service/host-resources.ts): `reset({ resources })` takes
+  // 'linux' (the default: the container's own limits), 'mac' (none on the container: the virtual machine's, `kernel`),
+  // 'none' (nothing readable) or 'absent' (404, a host before it). Its running counters grow with each read.
+  let resourcesLayout, resourcesReads, resourcesUsage;
   // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
   // that the HTTP/1.1 hint reads); none by default, as a host before it.
   let loginStreams;
@@ -879,6 +893,9 @@ export function createFixture({ tls, assets } = {}) {
     clientState = structuredClone(options.clientState ?? {});
     losePrompt = options.losePrompt ?? false;
     loseAnswer = options.loseAnswer ?? false;
+    // The next prompt's runtime fails to start (host.ts dispatch): the host takes the prompt and runs the turn, echoes
+    // nothing, and ends it with the run error at /__fixture/start-failed.
+    startFails = options.startFails ?? false;
     jobMode = options.jobMode;
     job = jobMode && {
       wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'needs_input',
@@ -886,6 +903,9 @@ export function createFixture({ tls, assets } = {}) {
     jobQuestion = { id: 'ask-1', step: 'build', question: '请确认下一步。', askedAt: '2026-11-29T12:00:00Z' };
     workItemPage = options.workItemPage ?? 50;
     debugOptions = options.debug ?? {};
+    resourcesLayout = options.resources ?? 'linux';
+    resourcesReads = 0;
+    resourcesUsage = 0;
     previewPorts = options.previewPorts ?? [];
   }
   reset();
@@ -912,6 +932,35 @@ export function createFixture({ tls, assets } = {}) {
     for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value });
   };
   let pageSerial = 0;
+  // The host's resources as host-resources.ts answers them, for `resourcesLayout`; each read moves the counters on.
+  function hostResources() {
+    const n = ++resourcesReads;
+    const now = Date.now();
+    const gib = 2 ** 30;
+    if (resourcesLayout === 'none') {
+      return { version: 1, now, cpu: { limitCores: null, limitSource: null, usageUsec: null, throttledUsec: null, throttledPeriods: null },
+        memory: { limitBytes: null, limitSource: null, currentBytes: null, anonBytes: null, kernelBytes: null, fileBytes: null, oomKills: null },
+        network: null, io: null, disks: [] };
+    }
+    const mac = resourcesLayout === 'mac';
+    // About 1.2 cores busy, a wave on top; the network and the disks a few hundred KiB/s.
+    resourcesUsage += Math.round(5e6 * (1.2 + 0.6 * Math.sin(n / 2)));
+    return {
+      version: 1, now,
+      cpu: { limitCores: mac ? 4 : 2.8, limitSource: mac ? 'kernel' : 'cgroup', usageUsec: resourcesUsage,
+        throttledUsec: mac ? 0 : n * 1200, throttledPeriods: mac ? 0 : n },
+      memory: { limitBytes: mac ? 8 * gib : 6 * gib, limitSource: mac ? 'kernel' : 'cgroup', currentBytes: Math.round(3.4 * gib),
+        anonBytes: Math.round(2.1 * gib), kernelBytes: Math.round(0.2 * gib), fileBytes: Math.round(1.1 * gib), oomKills: mac ? 0 : 1 },
+      network: { rxBytes: n * 1_500_000, txBytes: n * 400_000 + (n % 3) * 200_000, interfaces: mac ? ['eth0'] : ['eth0', 'tailscale0'] },
+      io: { readBytes: n * 900_000, writeBytes: n * 2_100_000 },
+      disks: [
+        { mount: '/', also: [], fs: 'overlay', totalBytes: 250 * gib, usedBytes: 92 * gib, availableBytes: 145 * gib },
+        { mount: '/data', also: ['/root/.pi'], fs: 'ext4', totalBytes: 1000 * gib, usedBytes: 610 * gib, availableBytes: 340 * gib },
+        ...(mac ? [] : [{ mount: '/mnt/backup', also: [], fs: 'nfs4', unreadable: true }]),
+      ],
+    };
+  }
+
   // The host's 调试 snapshot (workstation/service/debug-snapshot.ts) from this fixture's streams, all of one login, and
   // its sessions running or watched.
   function debugSnapshot(self) {
@@ -1226,6 +1275,13 @@ export function createFixture({ tls, assets } = {}) {
         end(row);
         return json(response, { ok: true });
       }
+      if (pathname === '/__fixture/start-failed' && method === 'POST') {
+        const row = rows.get(input?.id);
+        if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
+        emit(row.id, { type: 'prompt_error', errorMessage: input.error ?? 'Runtime could not start.' });
+        end(row, true);
+        return json(response, { ok: true });
+      }
       if (pathname === '/__fixture/dialog' && method === 'POST') {
         const row = rows.get(input.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
@@ -1334,6 +1390,11 @@ export function createFixture({ tls, assets } = {}) {
           if (debugOptions.absent) return json(response, { error: 'Not found.' }, 404);
           if (method !== 'GET') return json(response, { error: 'Method not allowed.' }, 405);
           return json(response, debugSnapshot(searchParams.get('stream')));
+        }
+        if (pathname === '/api/workstation/resources') {
+          if (resourcesLayout === 'absent') return json(response, { error: 'Not found.' }, 404);
+          if (method !== 'GET') return json(response, { error: 'Method not allowed.' }, 405);
+          return json(response, hostResources());
         }
         if (pathname === '/api/client-state') {
           if (method === 'GET') return json(response, { state: clientState });
@@ -1702,6 +1763,11 @@ export function createFixture({ tls, assets } = {}) {
             return json(response, { error: 'Pi is compacting the context; send once it ends.', accepted: false, reason: 'pi-compacting' }, 409);
           }
           if (!input.streamingBehavior) row.compacting = row.harness !== 'claude' && /^\/compact(?:\s|$)/.test(input.message.trim());
+          if (startFails && !input.streamingBehavior) {
+            startFails = false;
+            row.running = true;
+            return json(response, { success: true, data: null });
+          }
           // The host keeps a prompt's images with the history; its message names them (history-images.ts).
           const images = Array.isArray(input.images) ? input.images.map(item => keepImage(id, item)) : [];
           const turn = images.length ? { role: 'user', content: [...(input.message ? [{ type: 'text', text: input.message }] : []), ...images] }

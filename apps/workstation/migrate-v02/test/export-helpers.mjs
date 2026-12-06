@@ -2,7 +2,8 @@
 // host (station state with its session store and built-in AIHub), a fake pf, an independent tar reader and a small
 // JSON-Schema checker. The v0.2 sample database is the v0.2.4 DDL verbatim (export-fixtures/v024-ddl.sql), the v0.3 one
 // the current G DDL verbatim (export-fixtures/v030-ddl.sql).
-import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, utimesSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -141,11 +142,48 @@ function workspace(f) {
   gitIn(proj, 'push', '-q', '-u', 'origin', 'main');
   gitIn(proj, 'checkout', '-q', '-b', 'feature');
   put(join(proj, 'feature.txt'), 'unpushed work\n');
+  // v2: the repository's own declarations (the credentials it needs, its rebuildable directories)
+  put(join(proj, '.polyforge', 'environment.json'), `${JSON.stringify({ format: 'pf-environment/1', credentials: [{ name: 'github-ssh', purpose: 'push to the git host' }] })}\n`);
+  put(join(proj, '.polyforge', 'capsule-gc.conf'), 'rebuild_dir=gen/out\n');
   commitAll(proj, 'unpushed feature');
+  // v2: the capsule directory is itself a repository (its chain, pushed to the hub), holding a worktree of .repo/proj whose
+  // own branch is one unpushed commit ahead
+  const chainOrigin = join(f.root, 'remotes', 'chain.git');
+  mkdirSync(chainOrigin, { recursive: true });
+  gitIn(chainOrigin, 'init', '-q', '--bare');
+  const chain = join(f.ws, 'capsules', 'workstation-1');
+  gitIn(chain, 'init', '-q');
+  put(join(chain, '.gitignore'), 'repos/\n');
+  commitAll(chain, 'chain');
+  gitIn(chain, 'remote', 'add', 'origin', chainOrigin);
+  gitIn(chain, 'push', '-q', '-u', 'origin', 'main');
+  const worktree = join(f.ws, 'capsules', 'workstation-1', 'repos', 'proj');
+  gitIn(proj, 'worktree', 'add', '-q', '-b', 'wi-1', worktree, 'main');
+  put(join(worktree, 'wi.txt'), 'capsule work\n');
+  commitAll(worktree, 'capsule work');
   put(join(proj, 'README.md'), 'proj v1\nlocal edit\n');
   put(join(proj, 'notes.txt'), 'untracked notes\n');
   put(join(proj, '.env'), `${SENTINEL}-repo\n`);
   gitIn(proj, 'remote', 'set-url', 'origin', `https://user:${SENTINEL}@example.test/proj.git`);
+
+  // v2: a scratch entry with documents, other files, everything rebuildable and a clone of proj with an unpushed branch
+  const s2 = join(f.ws, 'scratch', 'sessions', '20261203T000000Z-s2');
+  put(join(s2, 'report.md'), '# report\n');
+  put(join(s2, 'diagram.svg'), '<svg/>\n');
+  put(join(s2, 'data.bin'), 'binary\n');
+  put(join(s2, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1;\n');
+  put(join(s2, 'dist', 'app.js'), 'built\n');
+  put(join(s2, 'run.log'), 'log\n');
+  put(join(s2, 'logs', 'x.txt'), 'log dir\n');
+  put(join(s2, 'logs', 'metrics.md'), '# metrics\n');
+  put(join(s2, 'image.tar.zst'), 'zst\n');
+  put(join(s2, 'gen', 'out', 'big.bin'), 'generated\n');
+  gitIn(s2, 'clone', '-q', origin, 'proj-copy');
+  const copy = join(s2, 'proj-copy');
+  gitIn(copy, 'checkout', '-q', '-b', 'experiment');
+  put(join(copy, 'exp.txt'), 'experiment\n');
+  commitAll(copy, 'experiment');
+  gitIn(copy, 'remote', 'set-url', 'origin', 'https://example.test/proj.git');
 
   // .repo/clean: everything pushed, nothing changed
   const cleanOrigin = join(f.root, 'remotes', 'clean.git');
@@ -329,6 +367,7 @@ export function makeV03Host(root) {
   credentials(f);
   put(join(state, 'imports', 'deadbeef', 'token'), `{"token":"${SENTINEL}-token"}`);
   put(join(state, 'aihub', '.issue', 'key'), `${SENTINEL}-hubkey\n`);
+  put(join(state, 'harness-env.json'), JSON.stringify({ pi: { OWN_KEY: `${SENTINEL}-pi-env` } }));
   const meta = (id, extra) => put(join(state, 'sessions', id, 'meta.json'), JSON.stringify({ id, createdAt: 1764700000000, inFlight: false, ...extra }));
   const piHeader = (cwd) => JSON.stringify({ type: 'session', version: 3, id: V03.native, timestamp: '2026-12-01T00:00:00.000Z', cwd });
   meta(V03.pi, { harness: 'pi', cwd: f.ws, firstMessage: 'hello v03', title: 'Pi 会话' });
@@ -458,6 +497,7 @@ export function makeBareMetal(root, { mapTwice = false, cellList = true } = {}) 
   put(join(f.ws, 'capsules', 'team-9', 'capsule.json'), '{"never":"exported"}\n');
   put(join(f.ws, 'scratch', 'raw', '20261201T000000Z-batch-a1', 'data.json'), '{"raw":1}\n');
   put(join(f.ws, 'scratch', 'tasks', 'task-t1', 'out.log'), 'task log\n');
+  put(join(f.ws, 'scratch', 'tasks', 'task-t1', 'summary.md'), 'task summary\n');
   const origin = join(root, 'remotes', 'proj.git');
   mkdirSync(origin, { recursive: true });
   gitIn(origin, 'init', '-q', '--bare');
@@ -471,6 +511,7 @@ export function makeBareMetal(root, { mapTwice = false, cellList = true } = {}) 
   put(join(proj, 'feature.txt'), 'unpushed work\n');
   commitAll(proj, 'unpushed feature');
   gitIn(proj, 'remote', 'set-url', 'origin', `https://user:${SENTINEL}@example.test/proj.git`);
+
   put(join(f.other, 'AGENTS.md'), `${OTHER_MARKER}\n`);
 
   mkdirSync(join(root, 'answers'), { recursive: true });
@@ -513,9 +554,36 @@ export function locationFlags(f) {
     '--pi-agent-dir', join(f.home, '.pi', 'agent'), '--claude-dir', join(f.home, '.claude'), '--pf', f.pf, '--system-root', f.sys];
 }
 
+/**
+ * The read-only tools the environment snapshot runs, faked (export-v02.mjs never reaches this machine's own mise, dpkg,
+ * docker or harnesses in tests): every export child gets FAKE_TOOLS first on its PATH.
+ */
+export const FAKE_TOOLS = mkdtempSync(join(tmpdir(), 'pf-export-tools-'));
+process.on('exit', () => rmSync(FAKE_TOOLS, { recursive: true, force: true }));
+export const FAKE_IMAGE = `sha256:${'a'.repeat(64)}`;
+const tool = (name, body) => put(join(FAKE_TOOLS, name), `#!/bin/sh\n${body}\n`, 0o755);
+tool('mise', `[ "$*" = 'ls --installed --json' ] || exit 2\necho '{"node":[{"version":"24.22.2","installed":true}],"go":[{"version":"1.26.11"},{"version":"1.27.4"}]}'`);
+tool('dpkg-query', "printf 'jq\\t1.7.1-3\\nzstd\\t1.5.6+dfsg-1\\n'");
+tool('docker', `case "$*" in
+  'image ls -q --no-trunc') echo '${FAKE_IMAGE}'; echo '${FAKE_IMAGE}' ;;
+  'image inspect ${FAKE_IMAGE}') echo '[{"Id":"${FAKE_IMAGE}","RepoTags":["caddy:2.10.2-alpine"],"RepoDigests":["caddy@sha256:${'b'.repeat(64)}"],"Config":{"Env":["SECRET=x"]}}]' ;;
+  *) exit 2 ;;
+esac`);
+tool('node', 'echo v24.22.2');
+tool('go', 'echo go version go1.26.11 linux/amd64');
+tool('python3', 'echo Python 3.12.3');
+tool('rustc', 'echo rustc 1.98.0');
+tool('java', 'echo \'openjdk version "21.0.5" 2024-10-15\' >&2');
+tool('pi', 'echo 0.70.0');
+tool('claude', "echo '2.1.0 (Claude Code)'");
+/** A PATH holding git and nothing else: every snapshot tool is missing. */
+export const GIT_ONLY = mkdtempSync(join(tmpdir(), 'pf-export-gitonly-'));
+process.on('exit', () => rmSync(GIT_ONLY, { recursive: true, force: true }));
+symlinkSync(spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim(), join(GIT_ONLY, 'git'));
+
 /** Runs the exporter as the AI would: a child process; answers the exit code, the parsed stdout JSON and the raw streams. */
 export function runExport(f, args, { env: extra = {}, cwd = f.root } = {}) {
-  const env = gitEnv({ HOME: f.home });
+  const env = gitEnv({ HOME: f.home, PATH: `${FAKE_TOOLS}:${process.env.PATH}` });
   delete env.PI_CODING_AGENT_DIR;
   delete env.CLAUDE_CONFIG_DIR;
   delete env.POLYFORGE_DATA_DIR;

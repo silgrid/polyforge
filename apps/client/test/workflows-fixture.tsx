@@ -30,7 +30,7 @@ function FixtureChat({ draftId, lane, onChange }: { draftId: string; lane: strin
 function Fixture() {
   return <div className="app-shell" data-theme={query.get('theme') ?? 'light'} style={{ '--shell-rail-width': '224px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
-    <header className="shell-topbar"><span>本机</span><span className="shell-crumbs">Polyforge / 工作流</span></header>
+    <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
       <WorkflowsView workspaces={query.get('empty') ? [] : workspaces} initialWorkspace="/workspace/polyforge"
         blocked={query.get('blocked') ?? undefined} onAddWorkspace={() => undefined}

@@ -3,13 +3,11 @@
 # backup and restore are always whole-volume operations.
 services:
   aihub:
-    # Images are built by .polyforge/release.sh (docker build from deploy/Dockerfile
-    # + the released pf binary, run as `pf aihub`, pushed to
+    # Images are built by .polyforge/release.sh (pushed to
     # ghcr.io/silgrid/polyforge-aihub:<tag>) and pulled /
     # loaded by .polyforge/deploy.sh (for the rollback image of a release
     # without a GHCR image, deploy.sh reuses the running container's image
-    # when its ID verifies, and builds only the legacy fallback image),
-    # never by compose: a
+    # when its ID verifies), never by compose: a
     # container recreate must not silently fall back to an older image. Production pins the literal tag
     # (polyforge/aihub:<tag>); here it comes from the environment.
     image: polyforge/aihub:${AIHUB_TAG:?set AIHUB_TAG to a built tag}

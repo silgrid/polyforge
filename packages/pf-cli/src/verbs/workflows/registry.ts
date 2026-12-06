@@ -11,15 +11,19 @@
 // whitelist carries no registry route.
 //
 // An AIHub without the registry (an older one, or one whose store lacks the v0.3.1 schema) answers each registry
-// route the router's plain-text 404; registryRefusal turns it into one refusal (extra.reason REGISTRY_ABSENT) the
-// CLI words in English and the host page in Chinese.
+// route the router's plain-text 404; registryRefusal turns it into one refusal the CLI words in English and the host
+// page in Chinese, and tells the two cases apart (owner 12-06: a current AIHub awaiting its database upgrade must not
+// read "too old") by probing GET /api/v1/fleet/live, which shipped in the same release as the registry and is
+// registered whatever the store: answered — the program is current, its database lacks the schema
+// (REGISTRY_NOT_MIGRATED); the router's 404 too — the program predates the registry (REGISTRY_ABSENT); any other
+// failure — neither is claimed (REGISTRY_UNCONFIRMED).
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { summarizeLane, type LaneAccessSummary, type LooserKey } from '@polyforge/harness/access';
 import {
-  AihubClient, checkWorkflowFiles, decodeWorkflowArchive, registryAbsent, WORKFLOW_NAME_RE, workflowArchiveHash,
+  AihubClient, AihubError, checkWorkflowFiles, decodeWorkflowArchive, registryAbsent, WORKFLOW_NAME_RE, workflowArchiveHash,
   type WorkflowArchiveFile,
 } from '@polyforge/pf-core/aihub';
 import { dataDir, loadConfig, userHomeDir } from '@polyforge/pf-core/config';
@@ -31,23 +35,57 @@ import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/in
 import { callEngine } from '../../transport/index.ts';
 import { emitJSON, laneFiles, onlyFlags } from './common.ts';
 
-/** extra.reason of the refusal an AIHub without the workflow registry earns. */
+/** extra.reason of the refusal an AIHub whose program predates the workflow registry earns. */
 export const REGISTRY_ABSENT = 'REGISTRY_ABSENT';
+/** extra.reason of the refusal a current AIHub earns whose store lacks the registry's schema (deploy/sql/v0.3.1). */
+export const REGISTRY_NOT_MIGRATED = 'REGISTRY_NOT_MIGRATED';
+/** extra.reason when the probe could not tell which of the two it is. */
+export const REGISTRY_UNCONFIRMED = 'REGISTRY_UNCONFIRMED';
 
-/** The CLI's words for it (the host page says 这个 AIHub 不支持公共 workflow（版本过旧）). */
-export const registryAbsentText = 'this AIHub does not support public workflows (its version is too old)';
+/** The CLI's words for each (the host page words them in Chinese, apps/workstation/service/workflows.ts). */
+export const registryAbsentTexts: Readonly<Record<string, string>> = {
+  [REGISTRY_ABSENT]: "this AIHub's program predates public workflows (its administrator upgrades it); local lanes and drafts still work in this workspace",
+  [REGISTRY_NOT_MIGRATED]: 'this AIHub has not enabled public workflows yet (its database awaits the registry upgrade); local lanes and drafts still work in this workspace',
+  [REGISTRY_UNCONFIRMED]: 'this AIHub has no public workflows (its program predates them, or its database awaits the registry upgrade); local lanes and drafts still work in this workspace',
+};
+
+/** isRegistryAbsence: reason is one of the three absence reasons. */
+export function isRegistryAbsence(reason: string): boolean {
+  return Object.hasOwn(registryAbsentTexts, reason);
+}
+
+// One probe per AIHub client: a listing's catalog and installs reads fail alike.
+const absenceProbes = new WeakMap<AihubClient, Promise<string>>();
+
+/**
+ * registryAbsence: which absence a registry route's plain-text 404 from hub is (the fleet/live probe above).
+ * Transition code: delete it with core.DB.RegistryPresent (internal/aihub/core/store.go) — in the release after both
+ * shared AIHubs passed their acceptance on deploy/sql/v0.3.1 (owner 12-06); a refusal then is REGISTRY_ABSENT alone.
+ */
+export function registryAbsence(hub: AihubClient): Promise<string> {
+  let p = absenceProbes.get(hub);
+  if (!p) {
+    p = hub.fleetLive({}).then(
+      () => REGISTRY_NOT_MIGRATED,
+      (e: unknown) => (e instanceof AihubError && (e.code === 'HTTP-404' || e.code === 'CORE-404') ? REGISTRY_ABSENT : REGISTRY_UNCONFIRMED),
+    );
+    absenceProbes.set(hub, p);
+  }
+  return p;
+}
 
 /** registryRefusal: the one refusal for an AIHub that answers a registry route the router's plain-text 404. */
-export function registryRefusal(cause: unknown): PfError {
-  return new PfError('HTTP-404', registryAbsentText, new GoRawJSON(JSON.stringify({ reason: REGISTRY_ABSENT })), { cause });
+export async function registryRefusal(hub: AihubClient, cause: unknown): Promise<PfError> {
+  const reason = await registryAbsence(hub);
+  return new PfError('HTTP-404', registryAbsentTexts[reason]!, new GoRawJSON(JSON.stringify({ reason })), { cause });
 }
 
 /** onRegistry: p's answer; an AIHub without the registry rejects with registryRefusal, any other failure as it came. */
-export async function onRegistry<T>(p: Promise<T>): Promise<T> {
+export async function onRegistry<T>(hub: AihubClient, p: Promise<T>): Promise<T> {
   try {
     return await p;
   } catch (e) {
-    if (registryAbsent(e)) throw registryRefusal(e);
+    if (registryAbsent(e)) throw await registryRefusal(hub, e);
     throw e;
   }
 }
@@ -249,11 +287,11 @@ export interface PublicVersion {
  * (read: the workflow when the caller already read it).
  */
 export async function readPublicVersion(hub: AihubClient, ref: VersionRef, read?: api.Workflow): Promise<PublicVersion> {
-  const workflow = read ?? (await onRegistry(hub.getWorkflow(ref.name)));
+  const workflow = read ?? (await onRegistry(hub, hub.getWorkflow(ref.name)));
   const want = ref.version ?? workflow.latest_version;
   const version = (workflow.versions ?? []).find((v) => v.version === want);
   if (version === undefined) throw new PfError(ERROR_CODES.ErrCoreNotFound, `workflow ${ref.name} has no version v${want} (its newest is v${workflow.latest_version})`);
-  const archive = await onRegistry(hub.workflowArchive(version.content_hash));
+  const archive = await onRegistry(hub, hub.workflowArchive(version.content_hash));
   const got = workflowArchiveHash(archive);
   if (got !== version.content_hash) throw new Error(`the archive of ${refText(ref.name, want)} hashes to ${got}, not its content hash ${version.content_hash}`);
   let files: WorkflowArchiveFile[];
@@ -327,20 +365,20 @@ export function contractText(errors: readonly ContractError[]): string {
 /** workflowsCatalog: the public workflows by name, each with its newest version (the tombstones too with includeDeleted). */
 export async function workflowsCatalog(cli: CliContext, input: { includeDeleted?: boolean } = {}): Promise<api.WorkflowCatalog> {
   const hub = await hubFor(cli);
-  return onRegistry(hub.workflowCatalog(input.includeDeleted ?? false));
+  return onRegistry(hub, hub.workflowCatalog(input.includeDeleted ?? false));
 }
 
 /** workflowsInstalls: one project's installs (each with its workflow's status and newest version). */
 export async function workflowsInstalls(cli: CliContext, input: { project: string }): Promise<api.WorkflowInstallsList> {
   const hub = await hubFor(cli, input.project);
-  return onRegistry(hub.projectWorkflows(input.project));
+  return onRegistry(hub, hub.projectWorkflows(input.project));
 }
 
 /** workflowsUninstall: removes one workflow from a project; answers the removed install. Work items pinned to it keep their pin. */
 export async function workflowsUninstall(cli: CliContext, input: { project: string; name: string }): Promise<api.WorkflowInstall> {
   if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows uninstall: ${JSON.stringify(input.name)} is not a workflow name`);
   const hub = await hubFor(cli, input.project);
-  return onRegistry(hub.uninstallWorkflow(input.project, input.name));
+  return onRegistry(hub, hub.uninstallWorkflow(input.project, input.name));
 }
 
 /**
@@ -351,7 +389,7 @@ export async function workflowsDelete(cli: CliContext, input: { name: string }):
   if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows delete: ${JSON.stringify(input.name)} is not a workflow name`);
   const hub = await hubFor(cli);
   try {
-    return await onRegistry(hub.deleteWorkflow(input.name));
+    return await onRegistry(hub, hub.deleteWorkflow(input.name));
   } catch (e) {
     if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its publisher or an admin deletes a workflow (a project workflow also that project\'s maintainer), with an unscoped key');
     throw e;
@@ -366,7 +404,7 @@ export async function workflowsWiden(cli: CliContext, input: { name: string }): 
   if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows widen: ${JSON.stringify(input.name)} is not a workflow name`);
   const hub = await hubFor(cli);
   try {
-    return await onRegistry(hub.widenWorkflow(input.name));
+    return await onRegistry(hub, hub.widenWorkflow(input.name));
   } catch (e) {
     if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its original publisher widens a workflow, with an unscoped key');
     throw e;

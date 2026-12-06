@@ -5,7 +5,8 @@ host start with its built-in AIHub, optionally add a Linux server as a remote
 host, bind a workspace to a project, and learn what a work item is and where
 it is created. The page explains; it does not walk a first work item
 through to the end — [the user guide](user-guide.md) does. It assumes an
-Apple silicon Mac and nothing else — the app carries the host image, the
+Apple silicon Mac and nothing else — the app downloads the host image
+(base, arm64) from its channel on first start; the image carries the
 station, the built-in AIHub and the workflows. Every mechanism it touches
 has one owner under `docs/`; this page links there and never restates it. A Chinese version of this page is
 [docs/zh/getting-started.md](zh/getting-started.md).
@@ -41,13 +42,12 @@ on one AIHub (shown as "AIHub · project"). The full glossary is
 - **There is no host-installed `pf` any more** (dev.29): no install
   one-liner and no `pf` running natively on a Mac — every host is the
   local host or a Linux remote host the app adds, and `pf` runs inside
-  it. [Install](install.md) is the hosts' install and upgrade page; [the
-  macOS Quickstart](quickstart-macos.md) only records the native macOS path
-  it replaced.
+  it. [Install](install.md) is the hosts' install and upgrade page.
 - **The v0.2.x single-container workstation image is retired**: no release
-  from v0.3.0 on publishes it, and this page no longer teaches it. A machine
-  still on a published v0.2.x image keeps running from it —
-  [running a published image](workstation.md#running-a-published-image).
+  from v0.3.0 on publishes it, and this page no longer teaches it. Its data
+  (and a native v0.2.x `pf`'s) moves to v0.3 through the app's data
+  migration page: export on the old machine, then import from a workspace's
+  `⋯` menu.
 
 ## 1. Install the Mac app
 
@@ -175,7 +175,7 @@ and their steps are [concepts](concepts.md).
   through mise; the host's terminals, sessions and work-item steps use them.
 - **The Android app (dev channel).** The home page's dev-channel section
   offers the Android app (arm64, Android 8.0 and later). It reaches a host
-  over its built-in Tailscale: pair it from Settings › Host › Phones by
+  over its built-in Tailscale: pair it from Settings › Host › Remote access › Phones by
   scanning the QR code in the app.
 - **Updates.** The Mac app updates through **Check for Updates…** (or the
   install line again); a host's updates show on Settings › Host › This host. The per-version history is

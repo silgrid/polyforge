@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// export-v02.mjs — packs one workspace's data for the v0.3 import (format pf-v02-export/1).
+// export-v02.mjs — packs one workspace's data for the v0.3 import (format pf-v02-export/2).
 //
 // Runs on the machine that holds the data, started by the export-v02 skill's AI, which only orchestrates: it runs
 // `probe`, asks the user category by category (and scratch entry by entry) what to bring over, pauses the work items
@@ -15,10 +15,20 @@
 // (aihub/*.jsonl), read inside ONE read-only transaction on the live database: in WAL mode that is a consistent snapshot
 // that never waits for, blocks or joins the service's writes, and nothing is copied. No database file enters the package.
 // This script does all reading and writing. Single file, Node standard library only, no network code; the only child
-// processes are `pf --json version|ops status|cell list|config list|queue|watch` (read-only) and `git` (read-only on
-// the repositories, writing bundles/diffs into the staging dir only).
+// processes are `pf --json version|ops status|cell list|config list|queue|watch` (read-only), `git` (read-only on
+// the repositories, writing bundles/diffs into the staging dir only) and, for the environment snapshot, the read-only
+// `mise ls --installed --json`, `dpkg-query -W`, `docker image ls -q --no-trunc` / `docker image inspect`, and the
+// version flags of node, go, python3, rustc, java, pi and claude (a tool that is missing or fails is recorded as null).
 //
-// Package contract (frozen): lanes/D26-dist/MIG-EXP/interface.md and manifest.schema.json beside this file.
+// Package v2 (owner 12-06, MIGRATE-SLIM) carries only what must move: a repository travels as its remotes, branches and
+// commits plus a bundle of the commits no remote has (with their prerequisites; the whole history only without a
+// remote), repositories under capsules/ and scratch/ by those commits alone; a scratch entry travels whole or as its
+// documents, never with what can be rebuilt (dependencies, build output, caches, archives and images, test temp dirs,
+// logs, a repository's declared rebuild_dir); an environment snapshot and the names of the credentials to log in again
+// go along. `build --dry-run` answers the expected size first.
+//
+// Package contract: manifest.schema.json beside this file (v1, lanes/D26-dist/MIG-EXP/interface.md, is what dev.28–dev.31
+// write; import-v02.mjs reads both).
 // Credential files never enter the package: collection only walks allowlisted roots (the session stores, Pi Web's
 // Claude index, ~/.claude/projects, the workspace, the AIHub's aihub.db and git/<wi>.git, the harness items: the
 // workspace's Claude memory, the rules files, the skills directories), and every candidate
@@ -33,14 +43,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createGunzip, createGzip } from 'node:zlib';
+import { createGunzip, createGzip, gzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
-export const FORMAT = 'pf-v02-export/1';
-export const VERSION = '1.1.1';
+export const FORMAT = 'pf-v02-export/2';
+export const VERSION = '2.0.0';
+export const SNAPSHOT_FORMAT = 'pf-environment-snapshot/1';
 const SCRIPT = fileURLToPath(import.meta.url);
 
 const OPEN_STATUSES = ['queued', 'running', 'paused', 'blocked'];
@@ -63,6 +74,7 @@ export const CATEGORIES = ['sessions', 'files', 'repos', 'work-items', 'memories
 const RECORD_CATEGORIES = ['work-items', 'memories', 'messages'];
 const LOCAL_ONLY = new Set([...RECORD_CATEGORIES, 'capsules']);
 export const RECORDS_FORMAT = 'pf-v02-records/1';
+const SNAPSHOT_PATH = 'environment/snapshot.json';
 const camel = name => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 
 export class ExportError extends Error {
@@ -87,12 +99,12 @@ const sortedNames = dir => readdirSync(dir).sort((a, b) => (a < b ? -1 : a > b ?
 const LOCATION_FLAGS = ['workspace', 'home', 'data-dir', 'aihub-dir', 'pi-agent-dir', 'claude-dir', 'state', 'project', 'system-root', 'pf'];
 const COMMAND_FLAGS = {
   probe: { values: LOCATION_FLAGS, bools: [] },
-  build: { values: [...LOCATION_FLAGS, 'expect-sha', 'categories', 'scratch', 'harness', 'out'], bools: ['allow-running'] },
+  build: { values: [...LOCATION_FLAGS, 'expect-sha', 'categories', 'scratch', 'harness', 'out'], bools: ['allow-running', 'dry-run'] },
 };
 const LIST_FLAGS = new Set(['categories', 'scratch', 'harness']);
 const USAGE = `usage:
   export-v02.mjs probe [location flags]
-  export-v02.mjs build --expect-sha <hex> --categories <name,…|none> --scratch <id,…|none> --harness <id,…|none> [--allow-running] [--out <dir>] [location flags]
+  export-v02.mjs build --expect-sha <hex> --categories <name,…|none> --scratch <id[:full|:docs],…|none> --harness <id,…|none> [--dry-run] [--allow-running] [--out <dir>] [location flags]
 location flags: --workspace --home --data-dir --aihub-dir --pi-agent-dir --claude-dir --state --project --system-root --pf
 categories: ${CATEGORIES.join(', ')}`;
 
@@ -451,9 +463,105 @@ export function presentCredentials(ctx) {
   for (const name of cellKeys) file(join(ctx.dataDir, name));
   cells(join(ctx.dataDir, 'cells'), cellKeys);
   file(join(ctx.aihubDir, 'bootstrap-admin.key'));
-  if (ctx.state) file(join(dirname(ctx.aihubDir), '.issue', 'key'));
+  if (ctx.state) {
+    file(join(dirname(ctx.aihubDir), '.issue', 'key'));
+    // 设置 › Harness › Pi › 环境变量 (polyforge#326): the host keeps Pi's variables, a key among them perhaps.
+    file(join(ctx.state, 'harness-env.json'));
+  }
   return found;
 }
+
+/** What a credential file found here is for, by its place (never its content): [name, purpose]. */
+function credentialKind(ctx, path) {
+  const base = basename(path);
+  if (isInside(ctx.piAgentDir, path)) return base === 'web-push.json' ? ['pi-web-push', 'Pi Web 的推送密钥'] : ['pi-provider', 'Pi 的模型服务登录'];
+  if ((base === '.credentials.json' && isInside(ctx.claudeDir, path)) || base === '.claude.json') return ['claude', 'Claude Code 的登录'];
+  if (isInside(ctx.claudeDir, path)) return ['claude-settings', 'Claude Code 的设置（settings.json 里可能有 key）'];
+  if (base === '.ssh') return ['ssh', 'SSH 密钥（git 远端、登录别的机器）'];
+  if (base === 'gh') return ['gh', 'GitHub CLI 的登录'];
+  if (/^cli.*\.toml$/.test(base)) return ['aihub', 'pf 连接 AIHub 的 key'];
+  if (base === '.git-credentials' || base === '.netrc') return ['git-https', 'git 走 https 时的用户名和 token'];
+  if (base === '.npmrc') return ['npm', 'npm 源的 token'];
+  if (base === 'config.json' && basename(dirname(path)) === '.docker') return ['docker-registry', '镜像仓库的登录'];
+  if (base === 'bootstrap-admin.key' || base === 'key') return ['aihub-admin', '内置 AIHub 的管理员 key'];
+  if (base === 'harness-env.json' && ctx.state && isInside(ctx.state, path)) return ['pi-env', 'Pi 的环境变量（可能含 key）'];
+  return ['pf-cell', 'pf 的机器密钥和步骤代理的模型登录'];
+}
+
+const CREDENTIAL_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+
+/**
+ * The credentials the new host needs logged in again, by name and purpose only (v2): those the workspace's repositories
+ * declare (`credentials` of <ws>/.repo/<name>/.polyforge/environment.json, format pf-environment/1), then the kinds of
+ * credential file found on this machine. Nothing is opened but the declarations.
+ */
+export function credentialList(ctx, excluded) {
+  const out = [];
+  const seen = new Set();
+  const add = (name, purpose, source) => { if (!seen.has(name)) { seen.add(name); out.push({ name, purpose, source }); } };
+  const repoRoot = join(ctx.workspace, '.repo');
+  for (const name of lstatOrNull(repoRoot)?.isDirectory() ? sortedNames(repoRoot) : []) {
+    const doc = readSmallJson(join(repoRoot, name, '.polyforge', 'environment.json'));
+    if (doc?.format !== 'pf-environment/1' || !Array.isArray(doc.credentials)) continue;
+    for (const item of doc.credentials) {
+      if (CREDENTIAL_NAME.test(item?.name ?? '') && typeof item.purpose === 'string' && item.purpose.length <= 200) add(item.name, item.purpose, 'declared');
+    }
+  }
+  for (const item of excluded) if (item.reason === 'credential') add(...credentialKind(ctx, item.path), 'found');
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The environment snapshot (v2): what this machine has installed, for the new host to compare against
+
+function runTool(command, args) {
+  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 20_000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  return result.error || result.status !== 0 ? null : result;
+}
+
+const firstLine = result => {
+  const text = (result?.stdout ?? '').trim() || (result?.stderr ?? '').trim();
+  const line = text.split('\n')[0].trim();
+  return line ? line.slice(0, 200) : null;
+};
+const strings = value => (Array.isArray(value) ? value.filter(item => typeof item === 'string') : []);
+
+/**
+ * Read-only: mise's installed tool versions, the toolchains' and harnesses' own version lines, the system packages
+ * (dpkg) and the container images (id, tags, digests — nothing else of an image's config). null = the tool is missing
+ * or failed.
+ */
+export function environmentSnapshot() {
+  const version = (command, ...args) => firstLine(runTool(command, args));
+  let mise = null;
+  const listed = runTool('mise', ['ls', '--installed', '--json']);
+  try {
+    if (listed) mise = Object.fromEntries(Object.entries(JSON.parse(listed.stdout)).filter(([, rows]) => Array.isArray(rows))
+      .map(([name, rows]) => [name, rows.map(row => row?.version).filter(v => typeof v === 'string')]));
+  } catch { mise = null; }
+  const dpkg = runTool('dpkg-query', ['-W', '-f=${Package}\t${Version}\n']);
+  const packages = dpkg ? lines(dpkg.stdout).map(line => { const [name, ver = ''] = line.split('\t'); return { name, version: ver }; }).filter(p => p.name) : null;
+  let images = null;
+  const ids = runTool('docker', ['image', 'ls', '-q', '--no-trunc']);
+  if (ids) {
+    const unique = [...new Set(lines(ids.stdout))].slice(0, 500);
+    try {
+      images = unique.length ? JSON.parse(runTool('docker', ['image', 'inspect', ...unique])?.stdout ?? 'null')
+        .map(image => ({ id: String(image.Id), tags: strings(image.RepoTags), digests: strings(image.RepoDigests) })) : [];
+    } catch { images = null; }
+  }
+  return {
+    format: SNAPSHOT_FORMAT, takenAt: new Date().toISOString(), mise,
+    toolchains: { node: version('node', '--version'), go: version('go', 'version'), python: version('python3', '--version'), rust: version('rustc', '--version'),
+      java: version('java', '-version') },
+    packages, images,
+    harnesses: { pi: version('pi', '--version'), claude: version('claude', '--version') },
+  };
+}
+
+/** What probe tells about the snapshot: counts and which harnesses answered. */
+const snapshotSummary = snap => ({ packages: snap.packages?.length ?? null, images: snap.images?.length ?? null,
+  mise: snap.mise ? Object.keys(snap.mise).length : null, harnesses: Object.keys(snap.harnesses).filter(name => snap.harnesses[name]).sort() });
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Walking
@@ -496,12 +604,12 @@ const isRepoClone = dir => { const st = lstatOrNull(join(dir, '.git')); return !
 // ---------------------------------------------------------------------------------------------------------------------
 // Sessions
 
-function readHead(path, limit = 1024 * 1024) {
+function readHead(path, limit = 1024 * 1024, raw = false) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const buf = Buffer.alloc(Math.min(limit, fstatSync(fd).size));
     const n = buf.length ? readSync(fd, buf, 0, buf.length, 0) : 0;
-    return buf.subarray(0, n).toString('utf8');
+    return raw ? buf.subarray(0, n) : buf.subarray(0, n).toString('utf8');
   } finally { closeSync(fd); }
 }
 
@@ -722,37 +830,131 @@ function gitBytes(dir) {
 const lines = text => (text ?? '').split('\n').filter(Boolean);
 const nul = text => (text ?? '').split('\0').filter(Boolean);
 
-/** A repository's facts (read-only git calls) and whether its history must travel in a bundle. */
-export function inspectRepo(abs, rel, location) {
+/**
+ * A repository's facts (read-only git calls) and what of its history travels (v2): with a remote, a bundle of the commits
+ * no remote-tracking ref reaches (every branch, the tags on such commits, and a detached HEAD); without one, the whole
+ * history; nothing when every commit is on a remote. `bundleArgs` are the rev-list arguments of that bundle (null: no
+ * bundle). Stashes never travel (a v2 bundle names branches and tags only): `stashes` counts them for the report. The
+ * remote-tracking refs are trusted as they are: the export never fetches (it stays read-only on the old machine).
+ */
+export function inspectRepo(abs, rel, location, workspace = null) {
   const refs = lines(git(['for-each-ref', '--format=%(refname)'], { cwd: abs, allowFail: true }));
-  const hasHead = git(['rev-parse', '-q', '--verify', 'HEAD^{commit}'], { cwd: abs, allowFail: true }) !== null;
+  const commit = git(['rev-parse', '-q', '--verify', 'HEAD^{commit}'], { cwd: abs, allowFail: true })?.trim() || null;
+  const hasHead = commit !== null;
   const symbolic = git(['symbolic-ref', '-q', '--short', 'HEAD'], { cwd: abs, allowFail: true })?.trim() || null;
-  const head = symbolic ?? (hasHead ? git(['rev-parse', 'HEAD'], { cwd: abs }).trim() : null);
+  const head = symbolic ?? commit;
   const remotes = lines(git(['config', '--get-regexp', '^remote\\..*\\.url$'], { cwd: abs, allowFail: true })).map(line => {
     const space = line.indexOf(' ');
     return { name: line.slice('remote.'.length, space).replace(/\.url$/, ''), url: stripUserinfo(line.slice(space + 1)) };
   });
-  const branches = lines(git(['for-each-ref', '--format=%(refname:short)%00%(upstream:short)', 'refs/heads'], { cwd: abs, allowFail: true }))
+  const branches = lines(git(['for-each-ref', '--format=%(refname:short)%00%(upstream:short)%00%(objectname)', 'refs/heads'], { cwd: abs, allowFail: true }))
     .map(line => {
-      const [name, upstream] = line.split('\0');
+      const [name, upstream, oid] = line.split('\0');
       const count = git(['rev-list', '--count', `refs/heads/${name}`, '--not', '--remotes', '--'], { cwd: abs, allowFail: true });
-      return { name, upstream: upstream || null, unpushed: Number(count?.trim() ?? 0) };
+      return { name, upstream: upstream || null, unpushed: Number(count?.trim() ?? 0), commit: oid };
     });
   const detachedUnpushed = !symbolic && hasHead
     ? Number(git(['rev-list', '--count', 'HEAD', '--not', '--remotes', '--branches', '--'], { cwd: abs, allowFail: true })?.trim() ?? 0)
     : 0;
+  const tagsUnpushed = refs.some(ref => ref.startsWith('refs/tags/'))
+    ? Number(git(['rev-list', '--count', '--tags', '--not', '--remotes', '--'], { cwd: abs, allowFail: true })?.trim() ?? 0)
+    : 0;
+  const stashes = refs.includes('refs/stash') ? lines(git(['reflog', 'show', '--format=%H', 'refs/stash', '--'], { cwd: abs, allowFail: true })).length : 0;
   const status = git(['status', '--porcelain=v1', '-z', '--untracked-files=no'], { cwd: abs, allowFail: true }) ?? '';
   const untracked = nul(git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: abs, allowFail: true }));
   const tracked = status.length > 0;
   const dirty = tracked || untracked.length > 0;
+  const dir = name => { const out = git(['rev-parse', name], { cwd: abs, allowFail: true })?.trim(); return out ? realOr(resolve(abs, out)) : null; };
+  const gitDir = dir('--git-dir');
+  const commonDir = dir('--git-common-dir');
+  // the other worktrees of this repository (the first entry of the list is this one), workspace-relative when inside it
+  const ws = workspace ? realOr(workspace) : null;
+  const worktrees = [];
+  if (gitDir && gitDir === commonDir) {
+    let entry = null;
+    for (const line of [...lines(git(['worktree', 'list', '--porcelain'], { cwd: abs, allowFail: true })), 'worktree ']) {
+      if (line.startsWith('worktree ')) {
+        if (entry && entry.path !== realOr(abs)) worktrees.push({ path: ws && isInside(ws, entry.path) ? relative(ws, entry.path).split(sep).join('/') : entry.path, branch: entry.branch, commit: entry.commit });
+        entry = { path: line.slice(9), branch: null, commit: null };
+      } else if (line.startsWith('HEAD ') && entry) entry.commit = line.slice(5);
+      else if (line.startsWith('branch refs/heads/') && entry) entry.branch = line.slice(18);
+    }
+  }
   let reason;
   if (!refs.length && !hasHead) reason = 'empty';
   else if (remotes.length === 0) reason = 'no-remote';
-  else if (branches.some(b => b.unpushed > 0) || detachedUnpushed > 0) reason = 'unpushed';
+  else if (branches.some(b => b.unpushed > 0) || detachedUnpushed > 0 || tagsUnpushed > 0) reason = 'unpushed';
   else if (dirty) reason = 'dirty';
   else reason = 'all-pushed-clean';
-  return { abs, path: rel, location, head, hasHead, remotes, branches, tracked, untracked, dirty, reason,
-    bundled: reason === 'unpushed' || reason === 'no-remote' || reason === 'dirty' };
+  const bundleArgs = reason === 'no-remote' ? ['--all'] : reason === 'unpushed' ? ['--branches', ...(tagsUnpushed > 0 ? ['--tags'] : []), ...(detachedUnpushed > 0 ? ['HEAD'] : []), '--not', '--remotes'] : null;
+  return { abs, path: rel, location, head, commit, hasHead, remotes, branches, worktrees, tracked, untracked, dirty, reason, detachedUnpushed, stashes, of: null,
+    gitDir, commonDir, linked: !!gitDir && !!commonDir && gitDir !== commonDir, bundleArgs, bundleScope: bundleArgs ? (reason === 'no-remote' ? 'all' : 'unpushed') : null, into: null };
+}
+
+/**
+ * A repository under capsules/ or scratch/ (owner ruling ⑤): only its unpushed commits travel, never its worktree,
+ * diff or untracked files. One bundle per repository (its git common dir), however many worktrees it has: a worktree of
+ * a repository in OWNERS (the workspace's repositories, the capsule and scratch clones, then the first worktree of a
+ * repository none of those is) has its branch in that one's bundle — `worktree`, `of` naming it, no bundle of its own —
+ * unless it sits on a detached HEAD nothing else reaches. `into` is the workspace's .repo/<name> clone the import
+ * fetches these commits into: the owner's (a .repo clone itself, else its `into`), else the one sharing a remote URL (or
+ * whose directory is its remote).
+ */
+function placeRepo(repo, owners) {
+  const main = repo.linked ? owners.find(m => m.commonDir === repo.commonDir && m.path !== repo.path) : null;
+  const repoDirs = owners.filter(m => m.location === 'repo-dir');
+  const local = url => { try { return realOr(url.startsWith('file://') ? fileURLToPath(url) : resolve(url)); } catch { return null; } };
+  const into = main ? (main.location === 'repo-dir' ? main.path : main.into)
+    : repoDirs.find(m => repo.remotes.some(r => m.remotes.some(x => x.url === r.url) || (isAbsolute(r.url) || r.url.startsWith('file://')) && local(r.url) === realOr(m.abs)))?.path ?? null;
+  const out = { ...repo, into, tracked: false, untracked: [], worktrees: [] };
+  if (main && repo.reason !== 'empty') {
+    const detached = repo.detachedUnpushed > 0;
+    return { ...out, of: main.path, reason: detached ? 'unpushed' : 'worktree', bundleArgs: detached ? ['HEAD', '--not', '--remotes', '--branches'] : null, bundleScope: detached ? 'unpushed' : null };
+  }
+  return out.reason === 'dirty' ? { ...out, reason: 'all-pushed-clean' } : out;
+}
+
+// Directories a repository search never descends into: what can be rebuilt, and git's own.
+const searchPruned = name => name === '.git' || REBUILDABLE_DIRS.has(name) || LOG_DIRS.has(name);
+
+/**
+ * The repositories under capsules/ and scratch/, at most 8 levels deep. A repository is searched further: a capsule
+ * directory is itself a repository (its chain) holding the task repositories under repos/<name>.
+ */
+export function findNestedRepos(ctx, outDir) {
+  const found = [];
+  const visit = (abs, rel, location, depth) => {
+    let names;
+    try { names = sortedNames(abs); } catch { return; }
+    for (const name of names) {
+      const childAbs = join(abs, name);
+      const childRel = `${rel}/${name}`;
+      if (searchPruned(name) || !lstatOrNull(childAbs)?.isDirectory()) continue;
+      if (outDir && isInside(outDir, childAbs)) continue;
+      if (/^scratch\/raw\/[^/]+$/.test(childRel) && EXPORT_BATCH.test(name)) continue;
+      if (isRepoClone(childAbs)) found.push({ abs: childAbs, rel: childRel, location });
+      if (depth < 8) visit(childAbs, childRel, location, depth + 1);
+    }
+  };
+  for (const [top, location] of [['capsules', 'capsule'], ['scratch', 'scratch']]) {
+    const root = join(ctx.workspace, top);
+    if (lstatOrNull(root)?.isDirectory()) visit(root, top, location, 1);
+  }
+  return found;
+}
+
+/** The prerequisite commits a bundle names (its header's `-<oid>` lines): the receiving clone must already have them. */
+function bundlePrerequisites(path) {
+  const head = readHead(path, 4 * 1024 * 1024);
+  const end = head.indexOf('\n\n');
+  return (end >= 0 ? head.slice(0, end) : head).split('\n').map(line => /^-([0-9a-f]{40,64})/.exec(line)?.[1]).filter(Boolean);
+}
+
+/** The bytes a repository's bundle will take, about: the objects it carries as stored on disk. */
+function bundleBytes(repo) {
+  if (!repo.bundleArgs) return 0;
+  const out = git(['rev-list', '--objects', '--disk-usage', ...repo.bundleArgs], { cwd: repo.abs, allowFail: true });
+  return out && /^\d+\s*$/.test(out) ? Number(out.trim()) : gitBytes(repo.abs);
 }
 
 /** Repositories: the clones under .repo/ and any other directory of the workspace that carries a .git. */
@@ -800,11 +1002,114 @@ function isInside(root, path) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Scratch
 
-/** Every scratch entry the user may choose: each child of a category, and each other top-level entry of scratch/. */
+// What can be rebuilt never travels, whatever the user chose (owner 12-06, ruling ⑥): counted by reason, never packed.
+const REBUILDABLE_DIRS = new Map(Object.entries({
+  node_modules: 'dependencies', '.venv': 'dependencies', '.next': 'build-output', dist: 'build-output', build: 'build-output', target: 'build-output',
+  'go-build': 'build-output', '.cache': 'cache', __pycache__: 'cache', '.gradle': 'cache', 'ms-playwright': 'cache',
+  tmp: 'test-temp', '.tmp': 'test-temp', 'test-results': 'test-temp', 'playwright-report': 'test-temp',
+}));
+const REBUILDABLE_FILES = [[/\.(tar(\.[A-Za-z0-9]+)?|tgz|zst|img|apk|aab|dmg)$/i, 'archive'], [/\.log$/i, 'log']];
+// Under a logs/ directory the raw output is rebuildable (`log`), but a report written there is not: these stay.
+const LOG_DIRS = new Set(['logs']);
+const REPORT_EXTENSIONS = new Set(['md', 'html', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'drawio']);
+// A scratch entry chosen as `docs` carries only these.
+const DOC_EXTENSIONS = new Set(['md', 'html', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'txt', 'csv', 'tsv', 'json', 'yaml', 'yml', 'toml', 'drawio']);
+export const SCRATCH_MODES = Object.freeze(['full', 'docs']);
+const isDoc = rel => { const name = rel.slice(rel.lastIndexOf('/') + 1); const dot = name.lastIndexOf('.'); return dot > 0 && DOC_EXTENSIONS.has(name.slice(dot + 1).toLowerCase()); };
+const rebuildableFile = name => REBUILDABLE_FILES.find(([test]) => test.test(name))?.[1] ?? null;
+const extension = name => { const dot = name.lastIndexOf('.'); return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''; };
+/** A file's rebuildable reason by its path inside a scratch entry: its name, else raw output under a logs/ directory. */
+const rebuildablePath = rel => {
+  const name = rel.slice(rel.lastIndexOf('/') + 1);
+  return rebuildableFile(name) ?? (rel.split('/').slice(0, -1).some(dir => LOG_DIRS.has(dir)) && !REPORT_EXTENSIONS.has(extension(name)) ? 'log' : null);
+};
+
+/** The rebuild_dir lines of the workspace's repositories (<ws>/.repo/<name>/.polyforge/capsule-gc.conf, repo-root relative). */
+export function rebuildDirs(ctx) {
+  const out = new Set();
+  const repoRoot = join(ctx.workspace, '.repo');
+  for (const name of lstatOrNull(repoRoot)?.isDirectory() ? sortedNames(repoRoot) : []) {
+    let text = '';
+    try { text = readFileSync(join(repoRoot, name, '.polyforge', 'capsule-gc.conf'), 'utf8'); } catch { continue; }
+    for (const line of text.split('\n')) {
+      const dir = /^rebuild_dir=(.+)$/.exec(line.trim())?.[1];
+      if (dir && memberPathOk(dir)) out.add(dir);
+    }
+  }
+  return [...out];
+}
+
+/** Files, bytes and the newest mtime under a directory (links not followed). */
+function usage(dir) {
+  const out = { files: 0, bytes: 0, newest: 0 };
+  const visit = d => {
+    let names;
+    try { names = readdirSync(d); } catch { return; }
+    for (const name of names) {
+      const st = lstatOrNull(join(d, name));
+      if (st?.isDirectory()) visit(join(d, name));
+      else if (st) { out.files++; out.bytes += st.size; out.newest = Math.max(out.newest, st.mtimeMs); }
+    }
+  };
+  visit(dir);
+  return out;
+}
+
+/** {files, bytes, reasons: {reason: {files, bytes}}} summed over tallies. */
+function sumRebuildable(tallies) {
+  const reasons = {};
+  for (const tally of tallies) {
+    for (const [reason, n] of Object.entries(tally)) {
+      const r = (reasons[reason] ??= { files: 0, bytes: 0 });
+      r.files += n.files;
+      r.bytes += n.bytes;
+    }
+  }
+  const all = Object.values(reasons);
+  return { files: all.reduce((n, r) => n + r.files, 0), bytes: all.reduce((n, r) => n + r.bytes, 0), reasons: Object.fromEntries(Object.entries(reasons).sort()) };
+}
+
+/**
+ * One scratch entry's walk: its files (each marked `doc` or not) and what was left out as rebuildable, by reason — a
+ * rebuildable directory or file name, a logs/ directory's raw output (its reports stay), a repository inside (its unpushed commits travel with the repositories), a
+ * directory a repository declares rebuildable (matched as a path suffix).
+ */
+function walkScratch(abs, id, dirs) {
+  const rebuildable = {};
+  const inside = [];
+  let newest = 0;
+  const tally = (reason, n) => {
+    const r = (rebuildable[reason] ??= { files: 0, bytes: 0 });
+    r.files += n.files;
+    r.bytes += n.bytes;
+    newest = Math.max(newest, n.newest);
+  };
+  if (isRepoClone(abs)) { tally('repository', usage(abs)); return { files: [], rebuildable, excluded: inside, newest }; }
+  const skip = (rel, isDir) => {
+    const name = rel.slice(rel.lastIndexOf('/') + 1);
+    const childAbs = join(abs, rel);
+    const reason = isDir ? (isRepoClone(childAbs) ? 'repository' : REBUILDABLE_DIRS.get(name) ?? (dirs.some(dir => rel === dir || rel.endsWith(`/${dir}`)) ? 'rebuild-dir' : null))
+      : rebuildablePath(rel);
+    if (!reason) return false;
+    const st = isDir ? null : lstatOrNull(childAbs);
+    tally(reason, isDir ? usage(childAbs) : { files: 1, bytes: st?.size ?? 0, newest: st?.mtimeMs ?? 0 });
+    return true;
+  };
+  const files = walkFiles(abs, { excluded: inside, label: rel => join(abs, rel), prefix: `${id}/`, skip }).map(file => ({ ...file, doc: isDoc(file.rel) }));
+  for (const file of files) newest = Math.max(newest, file.mtimeMs);
+  return { files, rebuildable, excluded: inside, newest };
+}
+
+/**
+ * Every scratch entry the user may choose: each child of a category, and each other top-level entry of scratch/. Each
+ * answers both modes' size (`files`/`bytes` for full, `docs` for documents only), what is rebuildable in it, and the
+ * suggested mode: documents only for a raw batch (ruling ⑥), else full.
+ */
 export function listScratch(ctx, excluded, outDir) {
   const root = join(ctx.workspace, 'scratch');
   const entries = [];
   if (!lstatOrNull(root)?.isDirectory()) return entries;
+  const dirs = rebuildDirs(ctx);
   const now = Date.now();
   const add = (id, abs) => {
     const st = lstatOrNull(abs);
@@ -814,11 +1119,19 @@ export function listScratch(ctx, excluded, outDir) {
     if (!st.isDirectory() && !st.isFile()) { excluded.push({ path: abs, reason: 'special-file', count: null }); return; }
     if (id.startsWith('raw/') && EXPORT_BATCH.test(id) && st.isDirectory()) { excluded.push({ path: abs, reason: 'export-output', count: null }); return; }
     if (!memberPathOk(id)) { excluded.push({ path: abs, reason: 'unsupported-name', count: null }); return; }
-    const files = st.isDirectory() ? walkFiles(abs, { excluded: [] }) : [{ size: st.size, mtimeMs: st.mtimeMs }];
+    let walk;
+    if (st.isDirectory()) walk = walkScratch(abs, id, dirs);
+    else {
+      const reason = rebuildableFile(basename(abs));
+      walk = reason ? { files: [], rebuildable: { [reason]: { files: 1, bytes: st.size } }, excluded: [], newest: st.mtimeMs }
+        : { files: [{ abs, rel: '', size: st.size, mtimeMs: st.mtimeMs, doc: isDoc(id) }], rebuildable: {}, excluded: [], newest: st.mtimeMs };
+    }
     // A batch's age is its newest file's (a directory's own mtime moves whenever an entry is added or removed).
-    const newest = files.length ? files.reduce((n, f) => Math.max(n, f.mtimeMs), 0) : st.mtimeMs;
-    entries.push({ id, abs, kind: st.isDirectory() ? 'dir' : 'file', bytes: sumSizes(files), files: files.length,
-      newestMtime: iso(newest), ageDays: Math.max(0, Math.floor((now - newest) / 86_400_000)) });
+    const newest = walk.newest || st.mtimeMs;
+    const docs = walk.files.filter(file => file.doc);
+    entries.push({ id, abs, kind: st.isDirectory() ? 'dir' : 'file', bytes: sumSizes(walk.files), files: walk.files.length,
+      docs: { files: docs.length, bytes: sumSizes(docs) }, rebuildable: sumRebuildable([walk.rebuildable]), suggested: id.startsWith('raw/') ? 'docs' : 'full',
+      newestMtime: iso(newest), ageDays: Math.max(0, Math.floor((now - newest) / 86_400_000)), walk });
   };
   for (const name of sortedNames(root)) {
     const abs = join(root, name);
@@ -1091,7 +1404,7 @@ function capsuleFacts(ctx, wiId) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// tar (the pf-v02-export/1 subset: ustar headers, typeflag 0 and x only)
+// tar (the package's subset, the same in v1 and v2: ustar headers, typeflag 0 and x only)
 
 function octal(block, offset, length, value) {
   const digits = value.toString(8).padStart(length - 1, '0');
@@ -1306,7 +1619,7 @@ class PackageChecker {
     if (this.index === 0) {
       this.manifest = JSON.parse(Buffer.concat(this.chunks).toString('utf8'));
       this.chunks = null;
-      if (this.manifest?.format !== FORMAT || !Array.isArray(this.manifest.entries)) throw new Error('manifest.json is not pf-v02-export/1');
+      if (this.manifest?.format !== FORMAT || !Array.isArray(this.manifest.entries)) throw new Error(`manifest.json is not ${FORMAT}`);
     } else {
       const expected = this.manifest.entries[this.index - 1];
       if (this.hash.digest('hex') !== expected.sha256) throw new Error(`sha256 mismatch for ${member.path}`);
@@ -1335,6 +1648,22 @@ export async function verifyPackage(path) {
     }),
   );
   return { sha256: hash.digest('hex'), manifest: checker.manifest };
+}
+
+/**
+ * How well these files compress, from a sample (`build --dry-run`): up to 32 of them spread over the list, the first MiB
+ * of each, 8 MiB at most, gzip level 6 like the package. ratio = compressed / raw (1 with nothing to sample).
+ */
+function compressionSample(paths) {
+  const step = Math.max(1, Math.floor(paths.length / 32));
+  let raw = 0, packed = 0;
+  for (let i = 0; i < paths.length && raw < 8 * CHUNK; i += step) {
+    let data;
+    try { data = readHead(paths[i], CHUNK, true); } catch { continue; }
+    raw += data.length;
+    packed += gzipSync(data, { level: 6 }).length;
+  }
+  return { ratio: raw ? Math.min(1, Math.round((packed / raw) * 1000) / 1000) : 1, bytes: raw };
 }
 
 async function writePackage(target, manifestBytes, bodyPath, mtime) {
@@ -1366,22 +1695,33 @@ function survey(ctx, source, outDir, want = null) {
   const { sessions, stepTranscripts } = wants('sessions') ? collect(ctx, excluded) : { sessions: [], stepTranscripts: 0 };
   const walked = wants('files') || wants('repos') ? collectWorkspace(ctx, wants('files') ? excluded : [], outDir) : { files: [], repos: [] };
   const files = wants('files') ? walked.files : [];
-  const repos = wants('repos') ? walked.repos.map(r => inspectRepo(r.abs, r.rel, r.location)) : [];
+  let repos = [];
+  if (wants('repos')) {
+    const mains = walked.repos.map(r => inspectRepo(r.abs, r.rel, r.location, ctx.workspace));
+    const found = findNestedRepos(ctx, outDir).map(r => inspectRepo(r.abs, r.rel, r.location, ctx.workspace));
+    // clones first, then worktrees: a repository carrying its own commits may own the worktrees placed after it
+    const owners = [...mains];
+    const nested = [];
+    for (const repo of [...found.filter(r => !r.linked), ...found.filter(r => r.linked)]) {
+      const placed = placeRepo(repo, owners);
+      if (!placed.of) owners.push(placed);
+      nested.push(placed);
+    }
+    repos = [...mains, ...nested].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  }
   const scratch = listScratch(ctx, excluded, outDir);
   const harness = listHarness(ctx, excluded);
   // the offered memory directory is no longer "not a session" beside the transcripts: it is a harness item
   const memory = harness.find(item => item.id === 'claude/memory');
   const listed = memory ? excluded.findIndex(item => item.reason === 'not-a-session' && item.path === memory.root) : -1;
   if (listed >= 0) excluded.splice(listed, 1);
-  return { source, excluded, sessions, stepTranscripts, files, repos, scratch, harness };
+  return { source, excluded, sessions, stepTranscripts, files, repos, scratch, harness, credentials: credentialList(ctx, excluded) };
 }
 
 function sourceBlock(ctx, source) {
   return { environment: source.environment, mode: source.mode, project: source.project, server: source.server, serverHost: source.serverHost,
     pfVersion: pfVersion(ctx), versions: readVersions(ctx, source.environment), workspace: ctx.workspace, home: ctx.home };
 }
-
-const repoBytes = repo => (repo.bundled ? gitBytes(repo.abs) : 0);
 
 export async function probe(context) {
   const { ctx, source } = locate(context);
@@ -1404,8 +1744,8 @@ export async function probe(context) {
   }
   // bare-metal: the projects pf maps the workspace to (the AI asks which one when source.project is null)
   if (source.environment === 'bare-metal') projects = source.projects;
-  const repos = s.repos.map(r => ({ path: r.path, location: r.location, unpushed: r.branches.reduce((n, b) => n + b.unpushed, 0),
-    dirty: r.dirty, reason: r.reason, bytes: repoBytes(r) }));
+  const repos = s.repos.map(r => ({ path: r.path, location: r.location, unpushed: r.branches.reduce((n, b) => n + b.unpushed, 0) + r.detachedUnpushed,
+    dirty: r.dirty, reason: r.reason, into: r.into, of: r.of, stashes: r.stashes, bytes: bundleBytes(r) }));
   // One row per category the AI asks about; the database categories share one copy (`bytes` null, see estimate).
   const local = s.source.mode === 'local';
   const daemon = daemonStatus(ctx);
@@ -1432,9 +1772,12 @@ export async function probe(context) {
     messages: counts && { conversations: counts.conversations, messages: counts.messages },
     files: { count: s.files.length, bytes: sumSizes(s.files) },
     repos,
-    scratch: s.scratch.map(({ abs, ...entry }) => entry),
+    scratch: s.scratch.map(({ abs, walk, ...entry }) => entry),
     harness: s.harness.map(({ id, kind, files, bytes }) => ({ id, kind, files, bytes })),
+    credentials: s.credentials,
+    environment: snapshotSummary(environmentSnapshot()),
     excluded: excludedSummary(s.excluded),
+    rebuildable: sumRebuildable(s.scratch.map(entry => entry.walk.rebuildable)),
     estimate: { bytes: sessionBytes + sumSizes(s.files) + dbBytes + capsuleBytes + repos.reduce((n, r) => n + r.bytes, 0), dbBytes },
   };
 }
@@ -1445,7 +1788,10 @@ function liveCapsuleBytes(ctx, dbPath, project) {
   finally { db.close(); }
 }
 
-/** What the AI relays: every credential file by name, the other exclusions as counts and a few examples per reason. */
+/**
+ * What the AI relays: every credential file by name, the other exclusions as counts and a few examples per reason (what
+ * was left out as rebuildable is `rebuildable` beside it, the manifest's key path).
+ */
 export function excludedSummary(excluded) {
   const counts = {};
   const examples = {};
@@ -1498,10 +1844,19 @@ export async function build(context, opts) {
   if (opts.harness.includes('none') && opts.harness.length > 1) throw new ExportError('usage', '--harness none cannot be combined with ids', 2);
   const outDir = resolve(opts.out ?? defaultOutDir(ctx, source));
   const s = survey(ctx, source, outDir, want);
-  const selectedIds = opts.scratch.includes('none') ? [] : [...new Set(opts.scratch)];
+  // --scratch <id>[:full|:docs]: a bare id takes the entry's suggested mode (documents only for a raw batch)
   const byId = new Map(s.scratch.map(entry => [entry.id, entry]));
-  const unknown = selectedIds.filter(id => !byId.has(id));
+  const modes = new Map();
+  const unknown = [];
+  for (const item of opts.scratch.includes('none') ? [] : opts.scratch) {
+    const at = item.lastIndexOf(':');
+    const [id, mode] = byId.has(item) || at <= 0 || !byId.has(item.slice(0, at)) ? [item, byId.get(item)?.suggested] : [item.slice(0, at), item.slice(at + 1)];
+    if (!byId.has(id)) { unknown.push(item); continue; }
+    if (!SCRATCH_MODES.includes(mode)) throw new ExportError('scratch-mode', `${item}: a scratch entry is chosen as <id>, <id>:full or <id>:docs`);
+    modes.set(id, mode);
+  }
   if (unknown.length) throw new ExportError('scratch-unknown', `not a scratch entry probe offers: ${unknown.join(', ')}`);
+  const selectedIds = [...modes.keys()];
   const harnessIds = opts.harness.includes('none') ? [] : [...new Set(opts.harness)];
   const harnessById = new Map(s.harness.map(item => [item.id, item]));
   const unknownHarness = harnessIds.filter(id => !harnessById.has(id));
@@ -1514,15 +1869,30 @@ export async function build(context, opts) {
   if (want.has('capsules') && !s.source.project) {
     throw new ExportError('project-unchosen', 'the AIHub holds several projects: ask the user which one this workspace maps to, then pass --project <name>');
   }
+  // each chosen entry's files in its mode; what the mode leaves out (not a document) and what is rebuildable is counted
+  const selected = selectedIds.map(id => ({ ...byId.get(id), mode: modes.get(id) }));
+  const scratchFiles = selected.map(entry => entry.walk.files.filter(file => entry.mode === 'full' || file.doc));
+  const notDocs = selected.flatMap(entry => (entry.mode === 'docs' ? entry.walk.files.filter(file => !file.doc) : []));
+  const rebuildable = sumRebuildable(selected.map(entry => entry.walk.rebuildable));
+  const sizes = {
+    text: s.sessions.reduce((n, x) => n + x.size, 0) + sumSizes(s.files) + scratchFiles.reduce((n, files) => n + sumSizes(files), 0) + harness.reduce((n, h) => n + h.bytes, 0) +
+      (withRecords ? lstatSync(dbPath).size : 0),
+    packed: s.repos.reduce((n, r) => n + bundleBytes(r), 0) + (local && want.has('capsules') ? liveCapsuleBytes(ctx, dbPath, s.source.project) : 0),
+  };
+  const estimate = sizes.text + sizes.packed;
+  if (opts['dry-run']) {
+    // git bundles and capsule chains are packed already; the rest compresses about like a sample of it
+    const sample = compressionSample([...s.sessions.map(x => x.abs), ...s.files.map(f => f.abs), ...scratchFiles.flat().map(f => f.abs), ...harness.flatMap(h => h.items.map(f => f.abs))]);
+    return { ok: true, command: 'build', dryRun: true,
+      estimate: { bytes: estimate, compressedBytes: Math.min(estimate, Math.ceil(sizes.text * sample.ratio) + sizes.packed), ratio: sample.ratio, sampleBytes: sample.bytes },
+      counts: { sessions: s.sessions.length, files: s.files.length, repos: s.repos.length, scratch: selectedIds.length, harness: harnessIds.length },
+      selection: Object.fromEntries(CATEGORIES.map(name => [camel(name), local || !LOCAL_ONLY.has(name) ? want.has(name) : null])),
+      excluded: excludedSummary(s.excluded), rebuildable };
+  }
   // Only a work item whose progress travels has to stand still; otherwise the v0.2 machine may keep working.
   // External mode reads the daemon only to list the work items the new host may resume.
   const daemon = local && want.has('capsules') ? checkDaemon(ctx, opts['allow-running'] === true)
     : local ? { reachable: false } : daemonStatus(ctx);
-
-  const selected = selectedIds.map(id => byId.get(id));
-  const estimate = s.sessions.reduce((n, x) => n + x.size, 0) + sumSizes(s.files) + selected.reduce((n, e) => n + e.bytes, 0) + harness.reduce((n, h) => n + h.bytes, 0) +
-    s.repos.reduce((n, r) => n + repoBytes(r), 0) + (withRecords ? lstatSync(dbPath).size : 0) +
-    (local && want.has('capsules') ? liveCapsuleBytes(ctx, dbPath, s.source.project) : 0);
   const createdOut = !existsSync(outDir);
   mkdirSync(outDir, { recursive: true, mode: 0o700 });
   const fsStat = statfsSync(outDir);
@@ -1619,10 +1989,12 @@ export async function build(context, opts) {
 
     for (const repo of s.repos) {
       const base = `repos/${repo.path}`;
-      let bundle = null, diff = null;
-      if (repo.bundled && repo.reason !== 'empty') {
+      let bundle = null, diff = null, refs = [], prerequisites = [];
+      if (repo.bundleArgs) {
         const tmp = join(staging, 'repo.bundle');
-        git(['bundle', 'create', tmp, '--all'], { cwd: repo.abs });
+        git(['bundle', 'create', tmp, ...repo.bundleArgs], { cwd: repo.abs });
+        refs = lines(git(['bundle', 'list-heads', tmp])).map(line => { const [oid, name] = line.split(' '); return { name, oid }; }).filter(ref => ref.name);
+        prerequisites = bundlePrerequisites(tmp);
         bundle = body.addFile(`${base}/repo.bundle`, tmp, 'repo-bundle').path;
         rmSync(tmp, { force: true });
       }
@@ -1650,23 +2022,28 @@ export async function build(context, opts) {
         const added = addUser(`${base}/untracked/${rel}`, abs, 'repo-untracked');
         if (added) untracked.push(added.path);
       }
-      repos.push({ path: repo.path, location: repo.location, head: repo.head, remotes: repo.remotes, branches: repo.branches,
-        dirty: repo.dirty, bundle, diff, untracked, reason: repo.reason });
+      repos.push({ path: repo.path, location: repo.location, head: repo.head, commit: repo.commit, remotes: repo.remotes, branches: repo.branches,
+        worktrees: repo.worktrees, dirty: repo.dirty, bundle, bundleScope: bundle ? repo.bundleScope : null, refs, prerequisites, diff, untracked,
+        reason: repo.reason, into: repo.into, of: repo.of });
     }
     log(`${repos.length} repositor(y|ies) recorded`);
 
-    for (const entry of selected) {
+    for (const [i, entry] of selected.entries()) {
       if (entry.kind === 'file') {
         if (isCredentialPath(entry.id)) { excluded.push({ path: entry.abs, reason: 'credential', count: null }); continue; }
-        addUser(`scratch/${entry.id}`, entry.abs, 'scratch');
+        for (const file of scratchFiles[i]) addUser(`scratch/${entry.id}`, file.abs, 'scratch');
         continue;
       }
-      for (const file of walkFiles(entry.abs, { excluded, label: rel => join(entry.abs, rel), prefix: `${entry.id}/` })) {
-        addUser(`scratch/${entry.id}/${file.rel}`, file.abs, 'scratch');
-      }
+      excluded.push(...entry.walk.excluded);
+      for (const file of scratchFiles[i]) addUser(`scratch/${entry.id}/${file.rel}`, file.abs, 'scratch');
     }
     for (const item of harness) for (const file of item.items) addUser(harnessMember(item, file), file.abs, `harness-${item.kind}`);
     if (harness.length) log(`${harness.length} harness item(s) packed`);
+    log('taking the environment snapshot (read-only)');
+    const snapshotTmp = join(staging, 'snapshot.json');
+    writeFileSync(snapshotTmp, `${JSON.stringify(environmentSnapshot(), null, 2)}\n`, { mode: 0o600 });
+    const environment = body.addFile(SNAPSHOT_PATH, snapshotTmp, 'environment').path;
+    rmSync(snapshotTmp, { force: true });
     closeSync(bodyFd);
 
     const manifest = {
@@ -1682,8 +2059,12 @@ export async function build(context, opts) {
       sessions,
       repos,
       files: { count: fileCount, bytes: fileBytes },
-      scratch: { offered: s.scratch.map(e => e.id), selected: selectedIds },
+      scratch: { offered: s.scratch.map(e => e.id), selected: selectedIds, modes: Object.fromEntries(modes),
+        docsSkipped: { files: notDocs.length, bytes: sumSizes(notDocs) } },
       harness: { offered: s.harness.map(item => item.id), selected: harnessIds },
+      environment,
+      credentials: s.credentials,
+      rebuildable,
       selection: { categories: Object.fromEntries(CATEGORIES.map(name => [camel(name), local || !LOCAL_ONLY.has(name) ? want.has(name) : null])) },
       externalWorkItems: local ? null : externalWorkItems(ctx, daemon),
       excluded,
@@ -1708,6 +2089,7 @@ export async function build(context, opts) {
       selection: manifest.selection.categories,
       records: recordsBlock && recordsBlock.counts,
       excluded: excludedSummary(excluded),
+      rebuildable,
     };
   } catch (error) {
     try { closeSync(bodyFd); } catch { /* already closed */ }

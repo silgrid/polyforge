@@ -5,12 +5,14 @@ QR code (the app's ZXing decoder) with the CA's pin; the page loads through the 
 trust and the page is refused; a new scan brings it back; a replaced CA (Caddy's data volume removed) is refused.
 
     python3 -I e2e/run_e2e_pinned_ca.py --work <dir> --prefix <docker name prefix> [--subnet 172.31.231] [--adb-port 15631]
-        [--apk <redroid apk>] [--skip-web-build]
+        [--station-port 30141] [--apk <redroid apk>] [--skip-web-build]
 
 Builds nothing Android: the APK is `./gradlew :app:assembleRedroid` WITHOUT -Ppf.testCa (a trusted test CA would make
 the system accept Caddy's certificate and the pinned path would never run). Starts and removes only containers, the
 network and the volumes named <prefix>-*: Redroid (the pinned image of s0/redroid.sh), Caddy (the image named by
---caddy-image). The station runs on the network's gateway. Exit 0 only if every step passed; writes
+--caddy-image). The station runs on the network's gateway, on the product's port 30141 unless --station-port (or
+PF_E2E_STATION_PORT) names another, free one (a station of the machine's own may hold 30141 on every address); then
+Caddy gets a copy of Caddyfile.linux forwarding to that port. Exit 0 only if every step passed; writes
 <work>/out/{e2e-result.json,shots/*.png,logcat.txt,station.log}. Tickets, credentials and keys are never printed.
 """
 import argparse
@@ -41,6 +43,8 @@ ap.add_argument("--work", required=True)
 ap.add_argument("--prefix", required=True, help="every container, network and volume this run makes starts with it")
 ap.add_argument("--subnet", default="172.31.231", help="a free /24 (first three octets): .1 station, .2 Redroid, .10 Caddy")
 ap.add_argument("--adb-port", type=int, default=15631)
+ap.add_argument("--station-port", type=int, default=int(os.environ.get("PF_E2E_STATION_PORT") or 30141),
+                help="the station's port on the gateway (default PF_E2E_STATION_PORT, else the product's 30141)")
 ap.add_argument("--caddy-image", default="caddy:2.10.2-alpine")
 ap.add_argument("--apk", default=os.path.join(ROOT, "app/build/outputs/apk/redroid/app-redroid.apk"))
 ap.add_argument("--skip-web-build", action="store_true")
@@ -211,7 +215,7 @@ class Station:
         for d in ("state/home", "work"):
             os.makedirs(os.path.join(self.dir, d), exist_ok=True)
         env = {"PATH": os.environ["PATH"], "HOME": os.path.join(self.dir, "state", "home"), "PF_STATION_PASSWORD": self.key,
-               "PF_STATION_HOST": GW, "PF_STATION_PORT": "30141", "PF_STATION_ORIGIN": ORIGIN,
+               "PF_STATION_HOST": GW, "PF_STATION_PORT": str(args.station_port), "PF_STATION_ORIGIN": ORIGIN,
                "PF_STATION_HTTPS_CA_URL": f"http://{HOST_IP}:8079/",
                "PF_STATION_STATE": os.path.join(self.dir, "state"), "PF_STATION_WORKSPACE": os.path.join(self.dir, "work"),
                "PF_STATION_WEB": os.path.join(WORK, "web"), "PF_STATION_PF": os.path.join(WORK, "absent-pf")}
@@ -239,7 +243,7 @@ class Station:
     def call(self, method, path, body=None, cookie=None):
         """Straight to the station (the gateway), as Caddy forwards: the origin's Host, no TLS."""
         data = None if body is None else json.dumps(body).encode()
-        req = urllib.request.Request(f"http://{GW}:30141{path}", data=data, method=method, headers={"host": HOST_IP})
+        req = urllib.request.Request(f"http://{GW}:{args.station_port}{path}", data=data, method=method, headers={"host": HOST_IP})
         if data is not None:
             req.add_header("content-type", "application/json")
         if cookie:
@@ -265,11 +269,24 @@ def docker(*a, check_rc=True):
     return r.stdout.strip()
 
 
+def caddyfile():
+    """The product's Caddyfile.linux; with another --station-port, a copy in the work dir forwarding there."""
+    product = os.path.join(V, "workstation/Caddyfile.linux")
+    if args.station_port == 30141:
+        return product
+    text = open(product).read()
+    assert text.count("reverse_proxy station:30141\n") == 1, "Caddyfile.linux no longer forwards to station:30141"
+    copy = os.path.join(WORK, "Caddyfile.linux")
+    with open(copy, "w") as f:
+        f.write(text.replace("reverse_proxy station:30141\n", f"reverse_proxy station:{args.station_port}\n"))
+    return copy
+
+
 def caddy_up():
     CREATED.append(("container", CADDY))
     CREATED.append(("volume", CADDY_DATA))
     docker("run", "-d", "--name", CADDY, "--network", NET, "--ip", HOST_IP, "--add-host", f"station:{GW}",
-           "-e", f"WORKSTATION_HTTPS_HOST={HOST_IP}", "-v", f"{os.path.join(V, 'workstation/Caddyfile.linux')}:/etc/caddy/Caddyfile:ro",
+           "-e", f"WORKSTATION_HTTPS_HOST={HOST_IP}", "-v", f"{caddyfile()}:/etc/caddy/Caddyfile:ro",
            "-v", f"{CADDY_DATA}:/data", args.caddy_image)
     for _ in range(40):
         if run(["docker", "exec", CADDY, "test", "-f", "/data/caddy/pki/authorities/local/root.crt"]).returncode == 0:

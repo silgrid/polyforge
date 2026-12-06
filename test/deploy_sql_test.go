@@ -974,3 +974,19 @@ func TestDeployDev31LeavesV031ForItsTag(t *testing.T) {
 		t.Fatalf("a dev.31 deploy's SQL candidates = %q, want only the core dir v0.3.0 (v0.3.1 waits for its tag)\n%s", got, out)
 	}
 }
+
+// TestDeployVersionOrderIsPlainSemVer (polyforge#300, #11 AC2): deploy.sh
+// orders versions by plain SemVer precedence — no version-line mapping
+// ranks v0.2 and later above the retired v2.20.x line any more — so a
+// running v2.20.22 replaced by v0.3.0 is a downgrade and needs --force;
+// nothing is changed without it.
+func TestDeployVersionOrderIsPlainSemVer(t *testing.T) {
+	d := newDeployWorld(t, "v2.20.22")
+	d.release("v2.20.22", true, digOld, digOld)
+	d.release("v0.3.0", true, digNew, digNew)
+	out, err := d.run("", "v0.3.0", "--confirm", "v0.3.0")
+	if exitCode(err) != 1 || !strings.Contains(out, "v0.3.0 is OLDER than the running v2.20.22 - a downgrade needs --force") {
+		t.Fatalf("want exit 1 + the downgrade refusal, got %v\n%s", err, out)
+	}
+	d.assertNothingMutated("v2.20.22")
+}

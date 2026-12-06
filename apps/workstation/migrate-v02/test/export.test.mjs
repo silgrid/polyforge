@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  ALL_LOCAL, CLAUDE_ID, LONG_REL, PI_ID, PI_ID2, SCHEMA, SENTINEL, STEP_MARKER, V03, gitEnv, gitIn, hostFlags, jsonl, locationFlags,
+  ALL_LOCAL, CLAUDE_ID, FAKE_IMAGE, GIT_ONLY, LONG_REL, PI_ID, PI_ID2, SCHEMA, SENTINEL, STEP_MARKER, V03, gitEnv, gitIn, hostFlags, jsonl, locationFlags,
   answer, makeV03Host, makeWorkstation, pfCalls, readPackage, runExport, schemaErrors, setStatus, sha,
 } from './export-helpers.mjs';
 import {
@@ -26,7 +26,8 @@ function tempRoot(tag) {
 after(() => { for (const dir of roots) rmSync(dir, { recursive: true, force: true }); });
 
 const OWN_SHA = scriptSha256();
-const SELECTED = ['raw/20261201T000000Z-batch-a1', 'loose.txt'];
+const SELECTED = ['raw/20261201T000000Z-batch-a1', 'loose.txt', 'sessions/20261203T000000Z-s2:docs'];
+const S2 = 'sessions/20261203T000000Z-s2';
 
 function assertNoSecrets(text, what) {
   assert.ok(!text.includes(SENTINEL), `${what} carries a credential sentinel`);
@@ -144,7 +145,7 @@ describe('local mode (built-in AIHub)', () => {
       serverHost: '127.0.0.1', pfVersion: 'v0.2.4', versions: { image: 'v0.2.4', imageBaseLevel: null, imageStage0: null, imagePlatform: null, components: 'v0.2.4', bundle: null }, workspace: f.ws, home: f.home });
     assert.deepEqual(p.daemon, { reachable: true, auto: false, running: 0, pending: 0,
       jobs: [{ workItemId: 'wi_paused', slug: 'workstation#1', status: 'paused' }] });
-    assert.deepEqual(p.categories.map(c => [c.name, c.available, c.count]), [['sessions', true, 3], ['files', true, 8], ['repos', true, 3],
+    assert.deepEqual(p.categories.map(c => [c.name, c.available, c.count]), [['sessions', true, 3], ['files', true, 8], ['repos', true, 6],
       ['work-items', true, 6], ['memories', true, 2], ['messages', true, 1], ['capsules', true, 1]]);
     assert.ok(p.categories.find(c => c.name === 'sessions').bytes > 0);
     assert.equal(p.sessions.pi, 2);
@@ -159,14 +160,27 @@ describe('local mode (built-in AIHub)', () => {
     assert.equal(p.workItems.closed, 1);
     assert.equal(p.workItems.otherProjectsOpen, 1);
     assert.deepEqual(p.memories, { active: 2 });
-    assert.deepEqual(p.scratch.map(s => s.id), ['loose.txt', 'raw/20261201T000000Z-batch-a1', 'sessions/20261202T000000Z-s1', 'tasks/task-t1']);
+    assert.deepEqual(p.scratch.map(s => s.id), ['loose.txt', 'raw/20261201T000000Z-batch-a1', 'sessions/20261202T000000Z-s1', 'sessions/20261203T000000Z-s2', 'tasks/task-t1']);
+    // v2: each entry's two modes and what is excluded as rebuildable; raw batches suggest documents only
+    const s2 = p.scratch.find(s => s.id === 'sessions/20261203T000000Z-s2');
+    assert.deepEqual([s2.suggested, s2.files, s2.docs.files], ['full', 4, 3], 'a report under logs/ is a document, the raw log beside it is not');
+    assert.ok(s2.rebuildable.files > 6, 'node_modules, dist, two logs, an archive, the declared rebuild dir and the clone');
+    assert.equal(p.scratch.find(s => s.id === 'raw/20261201T000000Z-batch-a1').suggested, 'docs');
+    assert.equal(p.scratch.find(s => s.id === 'tasks/task-t1').files, 0, 'a log is rebuildable');
+    assert.ok(p.rebuildable.files >= 8 && p.rebuildable.bytes > 0);
+    assert.equal(p.excluded.rebuildable, undefined, 'one key path for rebuildable: the top level, as in the manifest');
     assert.ok(p.scratch.find(s => s.id === 'tasks/task-t1').ageDays >= 10);
     assert.equal(p.excluded.counts['export-output'], 1);
     for (const name of ['auth.json', '.credentials.json', 'cli.toml', '.ssh', 'machine-key', 'bootstrap-admin.key']) {
       assert.ok(p.excluded.credentials.some(path => path.endsWith(name)), `credential ${name} listed by name`);
     }
-    assert.deepEqual(p.repos.map(x => [x.path, x.location, x.reason]), [
-      ['.repo/clean', 'repo-dir', 'all-pushed-clean'], ['.repo/proj', 'repo-dir', 'unpushed'], ['tools/sub', 'nested', 'no-remote']]);
+    assert.deepEqual(p.repos.map(x => [x.path, x.location, x.reason, x.into]), [
+      ['.repo/clean', 'repo-dir', 'all-pushed-clean', null], ['.repo/proj', 'repo-dir', 'unpushed', null],
+      ['capsules/workstation-1', 'capsule', 'all-pushed-clean', null], ['capsules/workstation-1/repos/proj', 'capsule', 'worktree', '.repo/proj'],
+      ['scratch/sessions/20261203T000000Z-s2/proj-copy', 'scratch', 'unpushed', '.repo/proj'], ['tools/sub', 'nested', 'no-remote', null]]);
+    assert.deepEqual(p.credentials.filter(c => c.source === 'declared'), [{ name: 'github-ssh', purpose: 'push to the git host', source: 'declared' }]);
+    for (const name of ['pi-provider', 'claude', 'aihub', 'ssh']) assert.ok(p.credentials.some(c => c.name === name && c.source === 'found'), name);
+    assert.deepEqual(p.environment, { packages: 2, images: 1, mise: 2, harnesses: ['claude', 'pi'] });
     assertNoSecrets(r.stdout + r.stderr, 'probe output');
     assert.ok(!r.stdout.includes('hello pi') && !r.stdout.includes('paused goal'), 'probe prints no content');
     assert.deepEqual([...new Set(pfCalls(f))].sort(), ['--json ops status', '--json version']);
@@ -182,6 +196,7 @@ describe('local mode (built-in AIHub)', () => {
       [['--expect-sha', OWN_SHA, '--categories', 'sessions,capsules', '--harness', 'none', '--scratch', 'none'], 'category-conflict'],
       [['--expect-sha', OWN_SHA, '--categories', ALL_LOCAL], 'scratch-unchosen'],
       [['--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--harness', 'none', '--scratch', 'raw/nope'], 'scratch-unknown'],
+      [['--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--harness', 'none', '--scratch', 'loose.txt:some'], 'scratch-mode'],
     ];
     for (const [args, code] of cases) {
       const r = runExport(f, ['build', ...args, '--out', out, ...locationFlags(f)]);
@@ -232,7 +247,7 @@ describe('local mode (built-in AIHub)', () => {
       assert.deepEqual(schemaErrors(SCHEMA, manifest), []);
       assert.deepEqual(manifest.selection.categories, r.json.selection);
       const kinds = new Set(manifest.entries.map(e => e.kind));
-      assert.deepEqual([...kinds].sort(), ['records', 'session', 'session-sidecar']);
+      assert.deepEqual([...kinds].sort(), ['environment', 'records', 'session', 'session-sidecar'], 'the environment snapshot always travels (v2)');
       assert.deepEqual([manifest.files, manifest.repos, manifest.capsules], [{ count: 0, bytes: 0 }, [], []]);
       assert.deepEqual(manifest.records.files, { projects: 'records/projects.jsonl', users: 'records/users.jsonl', workItems: 'records/work-items.jsonl',
         dependencies: 'records/dependencies.jsonl', comments: 'records/comments.jsonl', events: 'records/events.jsonl', schema: 'records/schema.json' });
@@ -243,14 +258,37 @@ describe('local mode (built-in AIHub)', () => {
       const none = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'none', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'none'), ...locationFlags(f)]);
       assert.equal(none.status, 0, none.stdout);
       const empty = JSON.parse(readPackage(none.json.package).members[0].data);
-      assert.deepEqual([empty.records, empty.entries.length, empty.sessions.length], [null, 0, 0]);
+      assert.deepEqual([empty.records, empty.entries.map(e => e.path), empty.sessions.length], [null, ['environment/snapshot.json'], 0]);
       const reposOnly = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'repos', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'repos-only'), ...locationFlags(f)]);
       assert.equal(reposOnly.status, 0, reposOnly.stdout);
       const kindsOnly = new Set(JSON.parse(readPackage(reposOnly.json.package).members[0].data).entries.map(e => e.kind));
-      assert.deepEqual([...kindsOnly].sort(), ['repo-bundle', 'repo-diff', 'repo-untracked'], 'repositories without workspace files');
+      assert.deepEqual([...kindsOnly].sort(), ['environment', 'repo-bundle', 'repo-diff', 'repo-untracked'], 'repositories without workspace files');
     } finally {
       setStatus(f, { machine_id: 'm1', auto: false, jobs: [], queue: { pending: 0, running: 0 } });
     }
+  });
+
+  it('scratch full mode (v2) carries every file of the entry but the rebuildable ones', () => {
+    const r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'none', '--harness', 'none', '--scratch', `${S2}:full`, '--out', join(f.root, 'full-s2'), ...locationFlags(f)]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const pkg = readPackage(r.json.package);
+    assert.deepEqual(pkg.members.map(m => m.path).filter(p => p.startsWith('scratch/')).sort(), [`scratch/${S2}/data.bin`, `scratch/${S2}/diagram.svg`, `scratch/${S2}/logs/metrics.md`, `scratch/${S2}/report.md`]);
+    const manifest = JSON.parse(pkg.members[0].data);
+    assert.deepEqual(schemaErrors(SCHEMA, manifest), []);
+    assert.deepEqual(manifest.scratch.modes, { [S2]: 'full' });
+    assert.ok(r.json.rebuildable.files > 6);
+    assert.equal(r.json.excluded.rebuildable, undefined);
+  });
+
+  it('build --dry-run (v2) answers the expected size of this choice, raw and compressed, and writes nothing', () => {
+    const out = join(f.root, 'dry');
+    const r = runExport(f, ['build', '--dry-run', '--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--harness', 'none', '--scratch', SELECTED.join(','), '--out', out, ...locationFlags(f)]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.json.dryRun, true);
+    assert.ok(r.json.estimate.bytes > 0);
+    assert.ok(r.json.estimate.compressedBytes > 0 && r.json.estimate.compressedBytes <= r.json.estimate.bytes);
+    assert.ok(r.json.rebuildable.files > 0);
+    assert.equal(existsSync(out), false);
   });
 
   describe('a full build while the AIHub holds an open write', () => {
@@ -281,7 +319,8 @@ describe('local mode (built-in AIHub)', () => {
     it('manifest.json comes first, satisfies manifest.schema.json and lists every other member in order with its sha256', () => {
       assert.equal(pkg.members[0].path, 'manifest.json');
       assert.deepEqual(schemaErrors(SCHEMA, manifest), []);
-      assert.equal(manifest.format, 'pf-v02-export/1');
+      assert.equal(manifest.format, 'pf-v02-export/2');
+      assert.equal(manifest.exporter.version, '2.0.0');
       assert.equal(manifest.exporter.sha256, OWN_SHA);
       const rest = pkg.members.slice(1);
       assert.deepEqual(rest.map(m => m.path), manifest.entries.map(e => e.path));
@@ -418,32 +457,77 @@ describe('local mode (built-in AIHub)', () => {
       assert.deepEqual(manifest.files, { count: files.length, bytes: files.reduce((n, p) => n + members.get(p).size, 0) });
     });
 
-    it('repositories: unpushed and no-remote ones travel as cloneable bundles with diff and untracked files; remotes lose userinfo', () => {
+    it('repositories (v2): only unpushed commits travel, with their prerequisites; a pushed repo is its remote and commits', () => {
       const byPath = Object.fromEntries(manifest.repos.map(x => [x.path, x]));
+      const projDir = join(f.ws, '.repo', 'proj');
+      const commit = (ref, dir = projDir) => gitIn(dir, 'rev-parse', ref).trim();
       const proj = byPath['.repo/proj'];
       assert.equal(proj.reason, 'unpushed');
       assert.equal(proj.head, 'feature');
+      assert.equal(proj.commit, commit('HEAD'));
       assert.deepEqual(proj.remotes, [{ name: 'origin', url: 'https://example.test/proj.git' }]);
-      assert.deepEqual(proj.branches, [{ name: 'feature', upstream: null, unpushed: 1 }, { name: 'main', upstream: 'origin/main', unpushed: 0 }]);
+      assert.deepEqual(proj.branches, [{ name: 'feature', upstream: null, unpushed: 1, commit: commit('feature') },
+        { name: 'main', upstream: 'origin/main', unpushed: 0, commit: commit('main') }, { name: 'wi-1', upstream: null, unpushed: 1, commit: commit('wi-1') }]);
+      assert.deepEqual(proj.worktrees, [{ path: 'capsules/workstation-1/repos/proj', branch: 'wi-1', commit: commit('wi-1') }]);
+      assert.equal(proj.bundleScope, 'unpushed');
+      assert.deepEqual(proj.prerequisites, [commit('main')]);
+      assert.deepEqual(proj.refs.map(r => r.name), ['refs/heads/feature', 'refs/heads/wi-1']);
+      assert.equal(proj.into, null);
       assert.equal(proj.dirty, true);
       assert.deepEqual(proj.untracked, ['repos/.repo/proj/untracked/notes.txt']);
       assert.match(members.get(proj.diff).data.toString('utf8'), /\+local edit/);
+      // the bundle alone is no clone; the remote plus the bundle bring the unpushed commits back
+      const bundle = bundleFile(f.root, members.get(proj.bundle));
+      assert.notEqual(spawnSync('git', ['clone', '-q', bundle, join(f.root, 'bundle-alone')], { env: gitEnv() }).status, 0);
       const clone = join(f.root, 'clone-proj');
-      gitIn(f.root, 'clone', '-q', bundleFile(f.root, members.get(proj.bundle)), clone);
-      assert.equal(gitIn(clone, 'log', '-1', '--format=%s', 'origin/feature').trim(), 'unpushed feature');
-      assert.equal(byPath['.repo/clean'].reason, 'all-pushed-clean');
-      assert.equal(byPath['.repo/clean'].bundle, null);
-      assert.equal(byPath['tools/sub'].reason, 'no-remote');
-      assert.equal(byPath['tools/sub'].location, 'nested');
-      assert.ok(members.has('repos/tools/sub/repo.bundle'));
+      gitIn(f.root, 'clone', '-q', join(f.root, 'remotes', 'proj.git'), clone);
+      gitIn(clone, 'fetch', '-q', bundle, 'refs/heads/*:refs/remotes/b/*');
+      assert.equal(gitIn(clone, 'log', '-1', '--format=%s', 'b/feature').trim(), 'unpushed feature');
+      assert.equal(gitIn(clone, 'log', '-1', '--format=%s', 'b/wi-1').trim(), 'capsule work');
+      const clean = byPath['.repo/clean'];
+      assert.deepEqual([clean.reason, clean.bundle, clean.bundleScope, clean.commit], ['all-pushed-clean', null, null, commit('HEAD', join(f.ws, '.repo', 'clean'))]);
+      const sub = byPath['tools/sub'];
+      assert.deepEqual([sub.reason, sub.location, sub.bundleScope, sub.prerequisites], ['no-remote', 'nested', 'all', []]);
+      gitIn(f.root, 'clone', '-q', bundleFile(f.root, members.get(sub.bundle)), join(f.root, 'clone-sub'));
+      // a capsule's worktree: its branch travels in its repository's bundle; nothing of its own
+      const worktree = byPath['capsules/workstation-1/repos/proj'];
+      assert.deepEqual([worktree.location, worktree.reason, worktree.into, worktree.head, worktree.bundle, worktree.diff, worktree.untracked],
+        ['capsule', 'worktree', '.repo/proj', 'wi-1', null, null, []]);
+      // a clone in scratch: only its unpushed commits, for .repo/proj (same remote); no diff, no untracked files
+      const copy = byPath[`scratch/${S2}/proj-copy`];
+      assert.deepEqual([copy.location, copy.reason, copy.into, copy.bundleScope, copy.diff, copy.untracked], ['scratch', 'unpushed', '.repo/proj', 'unpushed', null, []]);
+      assert.deepEqual(copy.refs.map(r => r.name), ['refs/heads/experiment']);
       assert.ok(![...members.keys()].some(p => p.includes('/.git/') || p.startsWith('files/.repo/')));
     });
 
-    it('scratch: exactly the entries the user chose, minus credential files', () => {
+    it('scratch (v2): the chosen entries in their mode; rebuildable content never travels and is counted by reason', () => {
       const scratch = [...members.keys()].filter(p => p.startsWith('scratch/')).sort();
-      assert.deepEqual(scratch, ['scratch/loose.txt', 'scratch/raw/20261201T000000Z-batch-a1/data.json']);
-      assert.deepEqual(manifest.scratch.selected, SELECTED);
-      assert.deepEqual(manifest.scratch.offered, ['loose.txt', 'raw/20261201T000000Z-batch-a1', 'sessions/20261202T000000Z-s1', 'tasks/task-t1']);
+      assert.deepEqual(scratch, ['scratch/loose.txt', 'scratch/raw/20261201T000000Z-batch-a1/data.json', `scratch/${S2}/diagram.svg`, `scratch/${S2}/logs/metrics.md`, `scratch/${S2}/report.md`]);
+      assert.deepEqual(manifest.scratch.selected, ['raw/20261201T000000Z-batch-a1', 'loose.txt', S2]);
+      assert.deepEqual(manifest.scratch.modes, { 'raw/20261201T000000Z-batch-a1': 'docs', 'loose.txt': 'full', [S2]: 'docs' });
+      assert.deepEqual(manifest.scratch.docsSkipped, { files: 1, bytes: 'binary\n'.length });
+      assert.deepEqual(manifest.scratch.offered, ['loose.txt', 'raw/20261201T000000Z-batch-a1', 'sessions/20261202T000000Z-s1', S2, 'tasks/task-t1']);
+      assert.deepEqual(Object.keys(manifest.rebuildable.reasons).sort(), ['archive', 'build-output', 'dependencies', 'log', 'rebuild-dir', 'repository']);
+      assert.deepEqual(manifest.rebuildable.reasons.log, { files: 2, bytes: 'log\n'.length + 'log dir\n'.length });
+      assert.equal(manifest.rebuildable.files, Object.values(manifest.rebuildable.reasons).reduce((n, r) => n + r.files, 0));
+    });
+
+    it('environment (v2): a snapshot of what the machine has installed, from read-only tools; credentials by name and purpose only', () => {
+      const member = members.get('environment/snapshot.json');
+      assert.equal(manifest.environment, 'environment/snapshot.json');
+      assert.equal(manifest.entries.find(e => e.path === 'environment/snapshot.json').kind, 'environment');
+      const snap = JSON.parse(member.data);
+      assert.equal(snap.format, 'pf-environment-snapshot/1');
+      assert.deepEqual(snap.mise, { node: ['24.22.2'], go: ['1.26.11', '1.27.4'] });
+      assert.deepEqual(snap.toolchains, { node: 'v24.22.2', go: 'go version go1.26.11 linux/amd64', python: 'Python 3.12.3', rust: 'rustc 1.98.0',
+        java: 'openjdk version "21.0.5" 2024-10-15' });
+      assert.deepEqual(snap.packages, [{ name: 'jq', version: '1.7.1-3' }, { name: 'zstd', version: '1.5.6+dfsg-1' }]);
+      assert.deepEqual(snap.images, [{ id: FAKE_IMAGE, tags: ['caddy:2.10.2-alpine'], digests: [`caddy@sha256:${'b'.repeat(64)}`] }]);
+      assert.deepEqual(snap.harnesses, { pi: '0.70.0', claude: '2.1.0 (Claude Code)' });
+      assert.ok(!member.data.includes('SECRET'), 'of an image only its id, tags and digests');
+      assert.deepEqual(manifest.credentials.filter(c => c.source === 'declared'), [{ name: 'github-ssh', purpose: 'push to the git host', source: 'declared' }]);
+      for (const name of ['pi-provider', 'claude', 'aihub', 'ssh', 'gh']) assert.ok(manifest.credentials.some(c => c.name === name && c.source === 'found'), name);
+      assertNoSecrets(JSON.stringify(manifest.credentials), 'credentials list');
     });
 
     it('the read-back check catches a changed member', async () => {
@@ -466,6 +550,17 @@ describe('external mode (team AIHub)', () => {
     assert.equal(r.status, 0, r.stdout + r.stderr);
     pkg = readPackage(r.json.package);
     manifest = JSON.parse(pkg.members[0].data);
+  });
+
+  it('without the snapshot tools (v2) the snapshot records null for each, and the build still succeeds', () => {
+    const bare = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'none', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'no-tools'), ...locationFlags(f)],
+      { env: { PATH: GIT_ONLY } });
+    assert.equal(bare.status, 0, bare.stdout + bare.stderr);
+    const members = readPackage(bare.json.package).members;
+    const snap = JSON.parse(members.find(m => m.path === 'environment/snapshot.json').data);
+    assert.deepEqual([snap.mise, snap.packages, snap.images], [null, null, null]);
+    assert.deepEqual(snap.toolchains, { node: null, go: null, python: null, rust: null, java: null });
+    assert.deepEqual(snap.harnesses, { pi: null, claude: null });
   });
 
   it('carries no AIHub record and no capsule, even with an AIHub database on disk', () => {
@@ -572,6 +667,12 @@ describe('v0.3 host (station sessions, built-in AIHub)', () => {
     assert.deepEqual(probe.json.categories.map(c => [c.name, c.available, c.count]), [['sessions', true, 2], ['files', true, 2], ['repos', true, 0],
       ['work-items', true, 2], ['memories', true, 1], ['messages', true, 1], ['capsules', true, 1]]);
     assert.deepEqual(probe.json.scratch.map(x => x.id), ['raw/20261201T000000Z-batch-a1', 'tasks/t9']);
+  });
+
+  it('names the host\'s Pi variables among the credentials to set again (polyforge#326), never their values', () => {
+    assert.ok(probe.json.credentials.some(c => c.name === 'pi-env' && c.purpose === 'Pi 的环境变量（可能含 key）' && c.source === 'found'),
+      JSON.stringify(probe.json.credentials));
+    assertNoSecrets(probe.stdout + probe.stderr, 'the v0.3 probe');
   });
 
   it('packs this workspace\'s plain sessions from the station store, with their station metadata', () => {

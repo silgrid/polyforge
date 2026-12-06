@@ -143,8 +143,8 @@ export function onceRow(run: RowFn): RowFn {
     if (elsewhere.length === 0) return run(r);
     const note = "a workspace several Cells map is judged once, in the first Cell's rows: " + elsewhere.join(', ');
     if (own.length === 0) return ['skip', 'not run here: ' + note];
-    const [st, detail] = await run({ ...r, present: own });
-    return [st, detail + '; ' + note];
+    const [st, detail, items] = await run({ ...r, present: own });
+    return items ? [st, detail + '; ' + note, items] : [st, detail + '; ' + note];
   };
 }
 
@@ -425,6 +425,14 @@ async function rung(d: CheckSpec, r: DoctorRun): Promise<Row> {
   return d.run(r);
 }
 
+/** One row of the report: its name, its Cell (a Cell-level row), its verdict and its items when it has any. */
+export function checkOf(name: string, cell: string | undefined, [status, detail, items]: Row): DoctorCheck {
+  const c: DoctorCheck = { name, status, detail };
+  if (cell !== undefined) c.cell = cell;
+  if (items && items.length > 0) c.items = items;
+  return c;
+}
+
 /** The prune switches of one run. */
 export interface PruneFlags {
   scratch: boolean;
@@ -481,12 +489,7 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
   const r = base(DefaultProfile, '', where, cfg);
   [r.sockOK, r.sockMsg, r.status] = await probeDaemonSocket(cfg.daemonSocket, token);
   [r.reachOK, r.reachMsg] = await probeServerReach(r);
-  for (const d of doctorChecks) {
-    const [status, detail] = await rung(d, r);
-    const c: DoctorCheck = { name: d.name, status, detail };
-    if (d.scope === 'cell') c.cell = r.cell;
-    checks.push(c);
-  }
+  for (const d of doctorChecks) checks.push(checkOf(d.name, d.scope === 'cell' ? r.cell : undefined, await rung(d, r)));
 
   // each named Cell: its config row, then its Cell-level rows; an invalid
   // Cell fails its config row and skips the rest
@@ -512,8 +515,7 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
     sec.checks.push(cfgRow('pass', 'loaded from ' + cc.path));
     for (const d of doctorChecks) {
       if (d.scope !== 'cell') continue;
-      const [status, detail] = await rung(d, rr);
-      sec.checks.push({ name: d.name, cell: cc.profile, status, detail });
+      sec.checks.push(checkOf(d.name, cc.profile, await rung(d, rr)));
     }
     sections.push(sec);
   }

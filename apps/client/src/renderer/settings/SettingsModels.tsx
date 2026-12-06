@@ -19,6 +19,8 @@ import { Button, Empty, Help, Icon, PageHead, PageTabs, Row, Section, StatusBadg
 import type { PageTab } from './ui.tsx';
 import { invalidateSessionOptions } from '../useSessionOptions.ts';
 import { usePhone } from '../mobile-shell.ts';
+import { HarnessEnv } from './HarnessEnv.tsx';
+import { HarnessSubagents } from './SettingsSubagents.tsx';
 
 export const harnesses: readonly Harness[] = ['pi', 'claude'];
 const piAuthMethods = { 'api-key': 'API Key', oauth: 'OAuth 登录', unknown: '授权方式未知' };
@@ -27,9 +29,10 @@ const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '�
 
 /*
  * 设置 › Harness: Pi and Claude Code listed on the left, the one picked on the right (dev.29's layout, owner 12-05),
- * its four sections in three tabs on a desktop (安装与登录 · 模型 · 默认值, owner 12-05), each a Section of ui.tsx that
- * openSettings('models', { harness, section }) can open at (its tab shows): 'install' 安装状态, 'auth' 授权状态（登录）,
- * 'models' 模型列表管理, 'defaults' 默认值. One 「刷新」 at the page's
+ * its sections in four tabs on a desktop (安装与登录 · 模型 · 默认值, owner 12-05; · 子代理, owner 12-06, polyforge#314),
+ * each a Section of ui.tsx that openSettings('models', { harness, section }) can open at (its tab shows): 'install'
+ * 安装状态, 'auth' 授权状态（登录）, 'models' 模型列表管理, 'defaults' 默认值, 'subagents' 子代理 and 'types' 可用类型
+ * (SettingsSubagents.tsx, read while its tab shows; on a phone while a Harness shows). One 「刷新」 at the page's
  * head reads everything the page shows again (the installs, Claude Code's login, the host's settings with the catalogs,
  * the connections and the defaults): those are one read on the host, so no section has a refresh of its own. On a
  * phone (dev.31 PHONESET) Pi and Claude Code are a list, each row its install, and the one picked shows a level deeper
@@ -198,10 +201,14 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
  * Code's login, kept mounted while Claude Code is installed and hidden unless it is `shown`; a new `revision` (the
  * page's 「刷新」) reads its state again. `onOpenTiers`: 设置 › 能力档 (a refusal's 「去能力档 ›」).
  */
-/** A desktop's tabs of a Harness (owner 12-05): its install and login, its models, its defaults. */
+/**
+ * A desktop's tabs of a Harness (owner 12-05): its install and login, its models, its defaults, its subagents (12-06), its
+ * environment variables (polyforge#326).
+ */
 const harnessTabs = [
   { id: 'setup', label: '安装与登录', sections: ['install', 'auth'] }, { id: 'models', label: '模型', sections: ['models'] },
-  { id: 'defaults', label: '默认值', sections: ['defaults'] },
+  { id: 'defaults', label: '默认值', sections: ['defaults'] }, { id: 'subagents', label: '子代理', sections: ['subagents', 'types'] },
+  { id: 'env', label: '环境变量', sections: ['env'] },
 ] as const satisfies readonly PageTab<string>[];
 type HarnessTab = typeof harnessTabs[number]['id'];
 
@@ -414,6 +421,13 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
             !sessionDefaultsRead?.loading && <Empty>默认值未加载</Empty>}
         </>}
       </Section>
+      </div>
+      <div role="tabpanel" hidden={!shows('subagents')}>
+        <HarnessSubagents props={props} harness={harness} active={active && (phone ? !level.list : tab === 'subagents')}
+          onOpenTiers={onOpenTiers} />
+      </div>
+      <div role="tabpanel" hidden={!shows('env')}>
+        <HarnessEnv harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'env')} />
       </div>
     </div>
     </div>

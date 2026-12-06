@@ -83,7 +83,8 @@ export function ItemDetail({ profile, row, now, project, onBack, onAnswer, onOpe
     }
   }
   const bound = Boolean(project?.bound.length);
-  const fields: [string, string][] = [
+  // A field without a value is left out (UI-COPY R3: no 「—」 row).
+  const fields = ([
     ['项目', shown.project], ['工作流', shown.bundle ?? '—'], ['优先级', shown.priority ?? '—'], ['提单人', shown.reporter ?? '—'],
     ['认领者', shown.assignee ?? '—'], ['创建', at(shown.createdAt)], ['更新', at(shown.updatedAt)], ['认领机器', machineLabel(shown) ?? '—'],
     ['开始', at(shown.startedAt)], ['已运行', sinceText(shown.startedAt, now) ?? '—'],
@@ -92,7 +93,7 @@ export function ItemDetail({ profile, row, now, project, onBack, onAnswer, onOpe
     ['等待依赖', shown.waitingFor?.length ? shown.waitingFor.map(wait => `${wait.slug}（${statusLabel(wait.status)}）`).join('、') : '—'],
     ['落地锁排位', shown.landingLock?.positions.length ? shown.landingLock.positions.map(lock => `${lock.repo} ${lock.branch} 第 ${lock.position} 位`).join('；') : '—'],
     ['子工单', shown.childCount ? `${shown.childCount} 张` : '—'],
-  ];
+  ] satisfies [string, string][]).filter(([, value]) => value !== '—');
   return <section className="dash-detail dash-card" aria-label="工单详情">
     <button type="button" className="dash-link dash-detail-back" data-back-action onClick={onBack}>返回列表</button>
     <header className="dash-detail-head">

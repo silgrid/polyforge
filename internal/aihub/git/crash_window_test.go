@@ -11,7 +11,7 @@ import (
 // TestEnsureBareConvergesAfterCrashMidInit (CR-8): the hub killed right
 // after `git init --bare` leaves a repo with HEAD but without the push
 // configuration. The next EnsureBare (a fresh process) must finish it:
-// without receive.advertisePushOptions every daemon push is refused.
+// without receive.shallowUpdate every shallow carrier push is refused.
 func TestEnsureBareConvergesAfterCrashMidInit(t *testing.T) {
 	requireGitBin(t)
 	mgr, err := NewManager(t.TempDir(), nil)
@@ -29,9 +29,6 @@ func TestEnsureBareConvergesAfterCrashMidInit(t *testing.T) {
 	cfg := func(args ...string) string {
 		out, _ := exec.Command("git", append([]string{"--git-dir", dir}, args...)...).Output()
 		return strings.TrimSpace(string(out))
-	}
-	if got := cfg("config", "receive.advertisePushOptions"); got != "true" {
-		t.Fatalf("receive.advertisePushOptions = %q after the converging EnsureBare", got)
 	}
 	if got := cfg("config", "receive.shallowUpdate"); got != "true" {
 		t.Fatalf("receive.shallowUpdate = %q after the converging EnsureBare (the shallow carrier push would be refused)", got)

@@ -41,7 +41,7 @@ class HostApi(
          * (Caddy's internal CA, dev.31): only its QR code, which carries the CA's hash, makes the phone trust it.
          */
         class Tls(origin: String) : Failure(if (Origins.isTailnet(origin) || !origin.startsWith("https://")) "主机的 HTTPS 证书无法验证，已拒绝连接。"
-            else "主机的 HTTPS 证书无法验证，已拒绝连接。直连地址的主机用它自己签发的证书：请在主机「设置 › 主机 › 手机」点「添加手机」扫码添加（二维码带证书指纹），或改用主机「对外访问」的 ts.net 地址。")
+            else "主机的 HTTPS 证书无法验证，已拒绝连接。直连地址的主机用它自己签发的证书：请在主机「设置 › 主机 › 对外访问 › 手机」点「添加手机」扫码添加（二维码带证书指纹），或改用主机「对外访问」的 ts.net 地址。")
         /** A pinned host's chain did not verify against its CA (PinnedCa.verify's reason, read after the refusal). */
         class PinnedTls(verdict: PinnedCa.Verdict) : Failure(PinnedCa.message(verdict))
         /** The QR code's pin is not the CA the host hands out. */
@@ -236,6 +236,14 @@ class HostApi(
 
     companion object {
         const val COOKIE = "pi_web_session"
+        /**
+         * The names a login's cookie is kept under in the WebView for `origin` (B21, #307): pi_web_session, and at an origin
+         * with an explicit port also pi_web_session_<port>, which the host reads first (dev.31 station auth.ts).
+         */
+        fun cookieNames(origin: String): List<String> {
+            val port = try { java.net.URI(origin).port } catch (_: Exception) { -1 }
+            return if (port > 0) listOf(COOKIE, "${COOKIE}_$port") else listOf(COOKIE)
+        }
         const val RECONNECTING = "remote-reconnecting"
     }
 }

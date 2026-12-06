@@ -22,6 +22,7 @@ PF_BOOT_TEST_FAIL_AT	env	test	env	workstation/boot/bootloader.mjs	the first writ
 PF_LAUNCHER_TEST_BOOTSTRAP	env	bypass	env	workstation/launcher/common.mjs	replaces /opt/polyforge/bootstrap, i.e. channel.json (the channel's public key: the Bundle signature anchor) and base.json; stage 0 strips only PF_BOOT_*, so it reaches stage 1 if the container environment has it
 PF_INSTALL_TEST_GATE	env	test	env	workstation/install-workstation.sh	health-gate seconds "GATE TRIAL POLL"; unset right after reading
 PF_INSTALL_TEST_NAME_PREFIX	env	test	env	workstation/install-workstation.sh	Compose project and image repository prefix; unset right after reading
+PF_INSTALL_TEST_KMOD_ROOT	env	test	env	workstation/install-workstation.sh	a directory standing for / for proc/modules, lib/modules and etc/modules-load.d (the kernel modules check); unset right after reading
 SEGFETCH_BACKOFF	env	test	env	workstation/channel/segfetch.sh	retry backoff seconds; SIZE and SHA256 stay mandatory
 SEGFETCH_STALL_SECONDS	env	test	env	workstation/channel/segfetch.sh	stall timeout; SIZE and SHA256 stay mandatory
 PF_STATION_TAILSCALE_LOGIN_SERVER	env	trust	env	workstation/service/host-remote.ts	Headscale URL for `tailscale up --login-server` (the e2e)

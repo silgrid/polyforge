@@ -130,10 +130,15 @@ type HostContainersOptions = {
   platform?: string;
   arch?: string;
   home?: string;
+  /**
+   * oci-fixup.mjs, which src.ts finds beside itself (config.ociFixup: this module is loaded by tools that compile it as
+   * CommonJS, where import.meta does not exist); linkCli copies it beside Kiri's docker CLI.
+   */
+  fixup: string | undefined;
 };
 
 export function createHostContainers({ state, bootstrap = bundleBootstrap, stationIssue, request, release: given,
-  timeouts: overrides = {}, platform = process.platform, arch = process.arch, home = homedir() }: HostContainersOptions) {
+  timeouts: overrides = {}, platform = process.platform, arch = process.arch, home = homedir(), fixup }: HostContainersOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const control = join(state, 'components', 'control.sock');
   const release = given ?? pinnedRelease(platform, arch);
@@ -146,6 +151,11 @@ export function createHostContainers({ state, bootstrap = bundleBootstrap, stati
   const shown = (path: string) => home.length > 1 && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 
   reapInstallLeftovers(state);
+  // An installed engine's links get this Bundle's docker wrapper and fixup (linkCli): only links already ours.
+  // enable waits for it: the two never write the same files at once.
+  const linked = stationIssue ? undefined : installedEngine(state);
+  const refreshed = linked ? linkCli(state, home, linked, { fixup, create: false }).then(() => undefined,
+    error => console.warn(`[containers] 没能更新 docker 命令的包装：${cleanOutput(messageOf(error), home)}`)) : Promise.resolve();
 
   /** One request to the launcher: its status, or a StepFailure with its fixed code. */
   async function ask(action: 'status' | 'start' | 'stop' | 'restart', timeoutMs: number): Promise<LauncherStatus> {
@@ -230,7 +240,8 @@ export function createHostContainers({ state, bootstrap = bundleBootstrap, stati
       writeCurrent(state, version);
       replaced = true;
     }
-    await linkCli(state, home, version);
+    await refreshed;
+    await linkCli(state, home, version, { fixup });
     current.step = 'start';
     const launcher = await ask('status', timeouts.launcherStatusMs);
     // A running engine of another version restarts on the new one; a start otherwise.

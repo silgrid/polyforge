@@ -124,7 +124,6 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
       <span className="wf-row-text"><strong>{row.name}</strong><small>{row.description || (row.source === 'builtin' ? '内置工作流' : '本地工作流')}</small></span>
       <span className="wf-row-meta">
         {row.steps !== null && <small>{row.steps} 步</small>}
-        {row.source === 'workspace' && <small className="wf-badge">仅本主机</small>}
         {row.shadowed ? <small className="wf-badge" data-tone="red">被内置遮蔽</small>
           : row.ok === false ? <small className="wf-badge" data-tone="red">校验失败 {row.errors}</small>
             : row.ok === null ? <small className="wf-badge">未校验</small> : null}
@@ -188,7 +187,8 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                 <header className="work-page-head">
                   <div>
                     <h1>工作流</h1>
-                    <p>工单按工作流执行。内置工作流随主机发布、只读；公共工作流在 AIHub 上，按项目安装；本地工作流放在工作空间里，仅映射它的主机可执行。</p>
+                    {/* the list's sections name the three sources (内置 · 只读, 公共目录, 本地 · 仅本主机): not said again here */}
+                    <p>工单按工作流执行。</p>
                   </div>
                   {!phone && list && <Button kind="primary" className="work-create-open" icon={plusIcon}
                     onClick={() => setCreating({ name: '', from: { source: 'blank' } })}>新建工作流</Button>}

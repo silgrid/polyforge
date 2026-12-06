@@ -11,6 +11,21 @@
   color: var(--text);
 }
 
+.session-tool-body .session-tool-detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 9px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
+}
+
+.session-tool-detail .session-icon {
+  width: 12px;
+  height: 12px;
+}
+
 .session-tool-name {
   color: var(--muted);
 }
