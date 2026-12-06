@@ -4417,6 +4417,179 @@ hold; otherwise the fallback reason is the real one.
 Nothing to do on a host. Rolling back to dev.31 brings the old reading
 back; a migration job keeps no state of this decision.
 
+## v0.3.0, the rail marks a newer version, 端口 moves beside 设置, roomier session rows (polyforge#313, beta.1)
+
+The rail on the left changes in four ways:
+
+- In the Mac app at full screen, the brand is centred in its whole 74 px
+  block. In a window it stays centred on the traffic lights' row, and the
+  lights do not move.
+- The page checks the host's Bundle in the background: once on
+  connecting, then every 6 hours while the page shows. The check is the
+  same `GET /api/settings/components` the version popover makes. When a
+  newer Bundle is out, the brand's version line shows it in amber,
+  「A · B ↑」 (only 「A ↑」 on a narrow rail). A failed check shows
+  nothing and tries again after 30 minutes. The host's tabs share the
+  answer through the browser's localStorage
+  (`pf.updateWatch.bundle`); nothing is written on the host.
+- The Mac app checks for its own newer version every 6 hours, once for
+  the whole app. It marks the brand 「↑」 and adds 「Polyforge 应用 X
+  可以安装了」 with 「安装…」 to the version popover. 「安装…」 is the
+  menu's 「检查更新…」 (install-mac.sh in Terminal); the app still never
+  replaces itself.
+- 「预览」 is now 「端口」 and sits at the rail's foot beside 「设置」.
+- Session rows are 44 px on a desktop and 48 px on a phone. Workspace
+  rows are 36 px and 44 px, and the drawer's one-line rows are 44 px.
+  Workspace names are bold, and session titles use the regular weight.
+  This undoes 12-05's tighter phone drawer.
+
+A Bundle that needs a newer host image now points to
+设置 › 主机 › 此主机 ›「镜像版本」. Before, it pointed to the gone
+「常规」 page.
+
+Nothing to do on a host. Rolling back to dev.31 brings back its rail. The
+localStorage entry is the browser's alone, and dev.31 does not read it. A
+dev.31 Mac app has no `polyforgeClient.appUpdate`, so a beta.1 page there
+shows no app mark. A dev.31 page in a beta.1 app ignores the app's
+messages.
+## v0.3.0, the Linux installer passes the shell's proxy into the host, loads the container engine's kernel modules, and removes a new host that does not start (polyforge#306, beta.1)
+
+Three installer leftovers from dev.31, for a Linux host installed or
+upgraded with `install-workstation.sh` (the Mac app's SSH install runs the
+same):
+
+- **Proxy.** The non-empty proxy variables of the installer's shell
+  (`http_proxy`, `HTTP_PROXY`, `https_proxy`, `HTTPS_PROXY`, `no_proxy`,
+  `NO_PROXY`, each as it is set) go into the station's environment in
+  `.pf-station/install.override.yaml`, so stage 0's first download, stage 1's
+  checks and upgrades and the container engine go through the same proxy.
+  The output names them (`The host gets the proxy settings of this shell:
+  …`), never their values; a value with a control character is refused
+  before anything changes. Each run writes what its shell has: a change,
+  dropping them included, recreates the station container, and the ones
+  dropped are named (`Dropping the proxy settings this shell does not set:
+  …`).
+- **A proxy's 407.** segfetch (stage 0 and stage 1) and stage 0's manifest
+  fetch report a proxy that answers 407, or refuses a CONNECT tunnel with a
+  4xx other than 408 or 429, as `download-proxy-refused` at once; it used to
+  retry for about 61 s as `download-network`. Stage 0's `install.reason`
+  carries the new code; stage 1's outward codes (`archive-download-failed`,
+  `channel-unavailable`) are unchanged. The stage 0 half ships with the
+  next host image. The installer's health gate fails at once
+  (`first-start-needs-network`) when stage 0 reports
+  `download-proxy-refused` or `download-proxy-invalid`; for that reason the
+  Mac app says the first start could not download and to check the server's
+  network or proxy settings, instead of pointing at the container logs.
+- **Kernel modules.** When the server's kernel ships `nft_masq` or `nft_nat`
+  but has not loaded them, the installer loads them with `modprobe` and
+  writes `/etc/modules-load.d/polyforge-kiri.conf` so systemd loads them at
+  boot; run as root, it adds modules loaded by hand but missing from that
+  file (without root it neither tries nor says so).
+  The host's container engine needs them for its bridge networks and `-p`.
+  Without root, or on a kernel without them, a line says the engine's
+  networking is unavailable and the install goes on.
+- **A new host whose front does not start.** One with no container, no
+  `host-image.json` and no installer configuration before the run (or with
+  the `.pf-station/new-host` marker such a run leaves until it succeeds, and
+  still no `host-image.json`) is removed again when its Caddy front does not
+  start after the port check
+  (`front-start-failed`): `docker compose down` (its Caddy CA volumes and
+  images stay), then the configuration that run wrote and the marker; both
+  directories stay and the same command reruns as a fresh install. The last
+  line says `the new host was removed` (or `removing the new host failed
+  too`, with the command to run by hand), and the Mac app shows each in its
+  own words. Other failures of a new host leave its station retrying, as
+  before; an existing host is never removed.
+
+Nothing to do on a host. Going back to dev.31's installer: it reads the
+override as before (the proxy lines are ordinary environment entries it
+drops on its next run, recreating the station without them); the
+modules-load.d file and a leftover `new-host` marker stay (dev.31 reads
+neither); once an install has succeeded, `host-image.json` makes such a
+marker stale and this installer treats the host as an existing one;
+dev.31's stage 0 never writes `download-proxy-refused`, and dev.31's installer and Mac app pass
+`install.reason` through as text.
+## v0.3.0, an AIHub without public workflows says why: an old program, or a database awaiting its upgrade (polyforge#301, beta.1)
+
+The workflows page, a project's 工作流 tab and the publish review used to
+call every AIHub without the workflow registry too old
+("这个 AIHub 不支持公共工作流（版本过旧）"), even one already running the
+current program whose database simply has not taken the `deploy/sql/v0.3.1`
+upgrade yet. That read as "upgrade the AIHub" when only its database was
+behind. pf now tells the two apart: after a registry route's plain-text 404
+it asks the same AIHub once for `GET /api/v1/fleet/live`, which shipped in
+the same release as the registry and answers whatever the database.
+
+- It answers: the program is current, the database lacks the registry. The page says
+  "这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。"
+  and the CLI refuses with `extra.reason` `REGISTRY_NOT_MIGRATED`.
+- A 404 too: the program predates the registry. The page says
+  "这个 AIHub 的程序版本过旧，不支持公共工作流，请 AIHub 管理员升级；草稿仍可在本工作空间使用。"
+  and the CLI keeps `REGISTRY_ABSENT` (its wording changed, the reason did not).
+- Anything else: neither is claimed (`REGISTRY_UNCONFIRMED`, a sentence
+  naming both).
+
+`pf workflows --public|--project` carries the same sentence in
+`registry_reason`, and `pf resume --lane-version` names it too. Publishing
+and installing stay greyed out in every case; drafts and local lanes work
+as before. Nothing to do on a host or an AIHub. A script that matched the
+old English sentence should match `extra.reason` instead. Rolling back to
+dev.31 brings the single "too old" sentence back; nothing on disk or on the
+wire changed.
+## v0.3.0, two refusals name Settings' new places (polyforge#307, beta.1)
+
+Two sentences still named Settings' old places and now name the ones
+Settings' second round (polyforge#314) moved them to.
+
+- A device refused on the host's tailnet address (对外访问 lets in the
+  host's own Tailscale login only) is told to widen it in 设置 → 主机 →
+  对外访问; it said 设置 → 常规 → 对外访问. The Android app's hint after
+  that refusal says the same.
+- The Android app, refused by a host on a direct address that signs its
+  HTTPS itself, says to add the phone in 设置 › 主机 › 对外访问 › 手机;
+  it said 设置 › 主机 › 手机.
+
+Nothing to do. Rolling back to dev.31 brings its sentences back with its
+pages.
+
+## v0.3.0, 设置 says where a page writes once, beside its title (polyforge#317, beta.1)
+
+设置 follows the same rule as the rest of the host page (owner 12-06).
+Nothing changes in what it reads, writes or allows.
+
+- Where a page's changes are written (此主机, 本设备, an AIHub's
+  「· 团队共享」, 外部账号) is a small word beside the page's title, once.
+  A section says its own only where it writes somewhere else: 「本设备」
+  on the Mac app's record of a host, 「外部账号」 on GitHub's account,
+  an AIHub's 「· 团队共享」 on its projects, users and workflows. 此主机's
+  page says nothing more, its title being the place. 能力档's line no
+  longer starts with 「只对此主机：」.
+- AIHub: the list beside an AIHub has no 「AIHub 列表」 title (工作空间's
+  no 「工作空间列表」); an AIHub's 「AIHub 配置」 section is 「运行参数」 and
+  its 「AIHub 并发上限」 field 「并发上限」.
+- A desktop tab holding one section (such as a workspace's 基本信息 and
+  项目绑定, a Harness's 模型 and 默认值) shows no section title under it;
+  the tab names it.
+- 此主机's rows say 「名称」 and 「地址」; the add-host dialog and the
+  launcher still say 「主机名称」 and 「主机地址」.
+- The site's iPhone steps say 「设置 → 主机 → 对外访问」: the 常规 group
+  went with polyforge#314.
+
+Nothing to do on a host. Accessible names that changed: the region
+「AIHub 配置」 is 「运行参数」 and its field 「并发上限」; on 此主机 the fields
+「主机名称」 and 「主机地址」 are 「名称」 and 「地址」. The lists keep their
+names 「AIHub 列表」 and 「工作空间列表」, and a section whose title a tab
+hides keeps it for a screen reader. Rolling back to dev.31 brings the old
+words back; no stored data changes.
+
+## v0.3.0, the Android app's manual pairing names where the host key shows (polyforge#317, beta.1)
+
+The 常规 group of 设置 went with polyforge#314. The Android app's manual
+pairing screen said the host key was under 「设置 → 常规」; it now says
+「设置 › 主机 › 此主机」. The host's READMEs name 对外访问 and 开发环境 under
+设置 › 主机 too. Nothing else changes; rolling back to the dev.31 app brings
+the old sentence back.
+
 ## v0.3.0, v0.2-only code removed: unsigned heartbeats refused, the version-line cutover gone (polyforge#300, beta.1)
 
 beta.1 deletes the code that only a v0.2.x machine, server or release

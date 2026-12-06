@@ -9,9 +9,12 @@ published, and per-project installs; the built-in lanes are not in it
 versions live in AIHub, the choice lives in the project (its install),
 the pin lives on the work item, and the run happens on whichever host
 claims it.** Every call goes through the running station's /aihub proxy
-to the routed Cell's AIHub; an AIHub that predates the registry answers
-`this AIHub does not support public workflows (its version is too old)`
-— report it and stop.
+to the routed Cell's AIHub; an AIHub without the registry is refused with
+one of three sentences — its program predates public workflows
+(`extra.reason` `REGISTRY_ABSENT`), its database awaits the registry
+upgrade (`REGISTRY_NOT_MIGRATED`), or neither could be confirmed
+(`REGISTRY_UNCONFIRMED`) — report it as said and stop; only the first asks
+for an AIHub upgrade.
 
 **Write discipline.** Publish, clone, install, upgrade, uninstall, widen
 and delete change shared state (a published version, a project's choices, a

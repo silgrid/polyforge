@@ -163,7 +163,7 @@ export function SettingsTiers({ props, onOpenHarness }: { props: SettingsViewPro
   const removing = removal?.tier.candidates?.[removal.index];
   const last = removal && removal.tier.candidates?.length === 1;
   return <>
-    {!level.detail && <PageHead title="能力档" description="只对此主机：步骤按顺序尝试模型，未配置的档位用工作流默认值。" />}
+    {!level.detail && <PageHead title="能力档" description="步骤按顺序尝试模型，未配置的档位用工作流默认值。" />}
     <div className="pf-settings-split pf-settings-tiers">
       <nav aria-label="能力档列表" hidden={level.detail}>
         <SectionHead title="档位" />

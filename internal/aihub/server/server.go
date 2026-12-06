@@ -256,7 +256,8 @@ func (s *Server) routes() {
 	// a store that carries deploy/sql/v0.3.1 — elsewhere these paths answer
 	// the router's plain-text 404, as an AIHub before the registry does
 	// (transition code: the condition goes with core.DB.RegistryPresent,
-	// once the shared AIHub has applied v0.3.1 through deploy.sh).
+	// in the release after both shared AIHubs carry v0.3.1 and passed
+	// their acceptance).
 	// Reachability: a step agent reaches none of them — a step process
 	// holds no aihub key, the daemon's /aihub proxy refuses a step or task
 	// agent (DAEMON-403), and the station's step hub forwards none.

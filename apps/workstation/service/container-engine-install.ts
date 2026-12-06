@@ -1,7 +1,6 @@
 import { lstatSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { readSmallFile as readStateFile, writeFileAtomic } from './state-file.ts';
 import { placeDirectory } from './tailscale-install.ts';
 import { download, fail, linuxArch, messageOf, redactedTail, runFile, urlCredentials } from './tool-install.ts';
@@ -37,8 +36,6 @@ export const kiriFiles = {
 } as const;
 /** What linkCli adds beside Kiri's docker CLI: the wrapper ~/.local/bin/docker points at, and the fixup it runs. */
 export const wrapperFiles = { docker: 'docker-pf', fixup: 'oci-fixup.mjs' } as const;
-/** The fixup (adapters/oci-fixup.mjs; station/adapters/ in the Bundle), copied beside the docker CLI at every link. */
-const fixupSource = fileURLToPath(new URL('./adapters/oci-fixup.mjs', import.meta.url));
 const versionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const scratchPrefix = '.pf-kiri-';
 const maxPackageBytes = 200 * 1024 * 1024;
@@ -237,8 +234,8 @@ async function placeFile(path: string, bytes: string | Buffer, mode: number): Pr
  * where the owner put something else. The wrapper and the fixup are rewritten at every link, so a Bundle's newer ones
  * reach the host. Answers which of the two are ours now.
  */
-export async function linkCli(state: string, home: string, version: string, { create = true }: { create?: boolean } = {}):
-  Promise<{ docker: boolean; buildx: boolean }> {
+export async function linkCli(state: string, home: string, version: string,
+  { fixup, create = true }: { fixup: string | undefined; create?: boolean }): Promise<{ docker: boolean; buildx: boolean }> {
   const { bin } = enginePaths(state);
   const dir = join(bin, version);
   const links = cliLinks(home);
@@ -249,7 +246,8 @@ export async function linkCli(state: string, home: string, version: string, { cr
     try { info = lstatSync(link); } catch { info = undefined; }
     if (info ? !(info.isSymbolicLink() && readlinkSync(link).startsWith(`${bin}/`)) : !create) continue;
     if (key === 'docker') {
-      await placeFile(join(dir, wrapperFiles.fixup), await readFile(fixupSource), 0o644);
+      if (!fixup) throw new Error('oci-fixup.mjs has no path (src.ts sets config.ociFixup)');
+      await placeFile(join(dir, wrapperFiles.fixup), await readFile(fixup), 0o644);
       await placeFile(target, dockerWrapper({ docker: join(dir, 'docker'), node: process.execPath, fixup: join(dir, wrapperFiles.fixup) }), 0o755);
     }
     if (info && readlinkSync(link) === target) { ours[key] = true; continue; }
