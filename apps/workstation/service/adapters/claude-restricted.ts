@@ -24,6 +24,7 @@ const executablePath = '/usr/local/bin/claude';
 const probeEnv = { PATH: '/usr/bin:/bin', LC_ALL: 'C.UTF-8' };
 const probe = { env: probeEnv, timeout: 5000, cwd: '/', maxBuffer: 4096, encoding: 'utf8' as const, killSignal: 'SIGKILL' as const };
 const run = promisify(execFile);
+const managedSettingsEnv = ['CLAUDE_CODE_MANAGED_SETTINGS_PATH', 'CLAUDE_CODE_REMOTE_SETTINGS_PATH'];
 export const unsupportedEnv = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_CUSTOM_HEADERS',
   'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_HOST_CREDS_FILE', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
 
@@ -32,7 +33,7 @@ const refusalReasons = {
   managedOverride: '项目内隔离和只读隔离无法核验自定义的 Claude 托管设置。',
   managedPolicy: '项目内隔离和只读隔离要求系统中没有 Claude 托管设置或插件目录。',
   authentication: '项目内隔离和只读隔离只支持主机保存的网关，不支持环境变量或 OAuth 鉴权。',
-  gateway: '项目内隔离和只读隔离要求 Claude 的 settings.json 只含网关地址和 Token。',
+  gateway: '项目内隔离和只读隔离要求 Claude 的 settings.json 只含网关和不涉及认证的环境变量。',
   model: 'Claude 模型或 Effort 选择不受支持。',
   executable: '项目内隔离和只读隔离需要 root 安装的 Claude Code 2.1.326。',
   version: '项目内隔离和只读隔离仅支持 Claude Code 2.1.326（Linux x64）。',
@@ -60,7 +61,7 @@ const overlaps = (left: string, right: string) => contains(left, right) || conta
 
 function checkPolicy(): void {
   if (process.platform !== 'linux' || process.arch !== 'x64') throw new ClaudeReadinessError('platform');
-  if (process.env.CLAUDE_CODE_MANAGED_SETTINGS_PATH || process.env.CLAUDE_CODE_REMOTE_SETTINGS_PATH) {
+  if (managedSettingsEnv.some(name => process.env[name])) {
     throw new ClaudeReadinessError('managedOverride');
   }
   try { lstatSync('/etc/claude-code'); }
@@ -83,20 +84,35 @@ function gateway(cwd: string) {
       const size = readSync(fd, bytes, 0, bytes.length, 0);
       const after = fstatSync(fd, { bigint: true });
       if (size !== Number(before.size) || before.ctimeNs !== after.ctimeNs || before.mtimeNs !== after.mtimeNs || before.size !== after.size) throw new Error();
-      const settings = record(JSON.parse(bytes.subarray(0, size).toString('utf8')));
-      const env = record(settings?.env);
-      const marker = record(settings?.polyforgeConnection);
-      const base = env?.ANTHROPIC_BASE_URL;
-      const token = env?.ANTHROPIC_AUTH_TOKEN;
-      if (!settings || Object.keys(settings).length !== 2 || !env || Object.keys(env).length !== 2 ||
-          !marker || Object.keys(marker).length !== 2 || typeof marker.name !== 'string' || !marker.name.trim() ||
-          typeof base !== 'string' || base !== marker.address || typeof token !== 'string' || !/^[!-~]{1,4096}$/.test(token) ||
-          token.startsWith('!') || token.includes('$') || !trustedAddress(base)) throw new Error();
-      return { config, credentials: { ANTHROPIC_BASE_URL: base, ANTHROPIC_AUTH_TOKEN: token } };
+      const credentials = restrictedGatewayCredentials(JSON.parse(bytes.subarray(0, size).toString('utf8')));
+      if (!credentials) throw new Error();
+      return { config, credentials };
     } finally { closeSync(fd); }
   } catch {
     throw new ClaudeReadinessError('gateway');
   }
+}
+
+/**
+ * The gateway credentials a restricted profile runs on, from the parsed ~/.claude/settings.json: exactly `env` and the
+ * gateway marker at the top, the marker's name and address, the address trusted and equal to `ANTHROPIC_BASE_URL`, and
+ * a literal `ANTHROPIC_AUTH_TOKEN`. Other `env` entries (设置 › Harness › 环境变量, polyforge#326) may sit beside the pair
+ * when each is a string and none signs in or points at other settings (unsupportedEnv, the managed-settings paths): the
+ * profile runs on its own CLAUDE_CONFIG_DIR and environment, which carry the pair alone. Undefined for any other shape.
+ */
+export function restrictedGatewayCredentials(parsed: unknown): { ANTHROPIC_BASE_URL: string; ANTHROPIC_AUTH_TOKEN: string } | undefined {
+  const settings = record(parsed);
+  const env = record(settings?.env);
+  const marker = record(settings?.polyforgeConnection);
+  const base = env?.ANTHROPIC_BASE_URL;
+  const token = env?.ANTHROPIC_AUTH_TOKEN;
+  const others = Object.entries(env ?? {}).filter(([name]) => name !== 'ANTHROPIC_BASE_URL' && name !== 'ANTHROPIC_AUTH_TOKEN');
+  if (!settings || Object.keys(settings).length !== 2 || !env ||
+      others.some(([name, value]) => typeof value !== 'string' || unsupportedEnv.includes(name) || managedSettingsEnv.includes(name)) ||
+      !marker || Object.keys(marker).length !== 2 || typeof marker.name !== 'string' || !marker.name.trim() ||
+      typeof base !== 'string' || base !== marker.address || typeof token !== 'string' || !/^[!-~]{1,4096}$/.test(token) ||
+      token.startsWith('!') || token.includes('$') || !trustedAddress(base)) return undefined;
+  return { ANTHROPIC_BASE_URL: base, ANTHROPIC_AUTH_TOKEN: token };
 }
 
 function trustedAddress(value: string): boolean {
