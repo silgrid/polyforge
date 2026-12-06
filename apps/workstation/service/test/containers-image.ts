@@ -9,6 +9,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 // @ts-expect-error The launcher is JavaScript (node: built-ins only, no declarations).
 import { containerEngine } from '../../launcher/container-engine.mjs';
@@ -38,7 +39,7 @@ const control = controlServer((input: { command?: string }) => {
 await new Promise<void>(resolve => control.listen(join(state, 'components', 'control.sock'), resolve));
 const bootstrap = join(state, 'e2e-bootstrap.mjs');
 writeFileSync(bootstrap, '');
-const containers = createHostContainers({ state, bootstrap, home });
+const containers = createHostContainers({ state, bootstrap, home, fixup: fileURLToPath(new URL('../adapters/oci-fixup.mjs', import.meta.url)) });
 
 const run = (file: string, args: string[], ms = 600_000) => new Promise<{ code: number | null; out: string }>(resolve => {
   execFile(file, args, { env: { ...process.env, PATH: `${home}/.local/bin:/usr/local/bin:/usr/bin:/bin` }, timeout: ms, maxBuffer: 16 * 1024 * 1024 },

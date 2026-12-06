@@ -4536,3 +4536,56 @@ as before. Nothing to do on a host or an AIHub. A script that matched the
 old English sentence should match `extra.reason` instead. Rolling back to
 dev.31 brings the single "too old" sentence back; nothing on disk or on the
 wire changed.
+## v0.3.0, two refusals name Settings' new places (polyforge#307, beta.1)
+
+Two sentences still named Settings' old places and now name the ones
+Settings' second round (polyforge#314) moved them to.
+
+- A device refused on the host's tailnet address (对外访问 lets in the
+  host's own Tailscale login only) is told to widen it in 设置 → 主机 →
+  对外访问; it said 设置 → 常规 → 对外访问. The Android app's hint after
+  that refusal says the same.
+- The Android app, refused by a host on a direct address that signs its
+  HTTPS itself, says to add the phone in 设置 › 主机 › 对外访问 › 手机;
+  it said 设置 › 主机 › 手机.
+
+Nothing to do. Rolling back to dev.31 brings its sentences back with its
+pages.
+
+## v0.3.0, 设置 says where a page writes once, beside its title (polyforge#317, beta.1)
+
+设置 follows the same rule as the rest of the host page (owner 12-06).
+Nothing changes in what it reads, writes or allows.
+
+- Where a page's changes are written (此主机, 本设备, an AIHub's
+  「· 团队共享」, 外部账号) is a small word beside the page's title, once.
+  A section says its own only where it writes somewhere else: 「本设备」
+  on the Mac app's record of a host, 「外部账号」 on GitHub's account,
+  an AIHub's 「· 团队共享」 on its projects, users and workflows. 此主机's
+  page says nothing more, its title being the place. 能力档's line no
+  longer starts with 「只对此主机：」.
+- AIHub: the list beside an AIHub has no 「AIHub 列表」 title (工作空间's
+  no 「工作空间列表」); an AIHub's 「AIHub 配置」 section is 「运行参数」 and
+  its 「AIHub 并发上限」 field 「并发上限」.
+- A desktop tab holding one section (such as a workspace's 基本信息 and
+  项目绑定, a Harness's 模型 and 默认值) shows no section title under it;
+  the tab names it.
+- 此主机's rows say 「名称」 and 「地址」; the add-host dialog and the
+  launcher still say 「主机名称」 and 「主机地址」.
+- The site's iPhone steps say 「设置 → 主机 → 对外访问」: the 常规 group
+  went with polyforge#314.
+
+Nothing to do on a host. Accessible names that changed: the region
+「AIHub 配置」 is 「运行参数」 and its field 「并发上限」; on 此主机 the fields
+「主机名称」 and 「主机地址」 are 「名称」 and 「地址」. The lists keep their
+names 「AIHub 列表」 and 「工作空间列表」, and a section whose title a tab
+hides keeps it for a screen reader. Rolling back to dev.31 brings the old
+words back; no stored data changes.
+
+## v0.3.0, the Android app's manual pairing names where the host key shows (polyforge#317, beta.1)
+
+The 常规 group of 设置 went with polyforge#314. The Android app's manual
+pairing screen said the host key was under 「设置 → 常规」; it now says
+「设置 › 主机 › 此主机」. The host's READMEs name 对外访问 and 开发环境 under
+设置 › 主机 too. Nothing else changes; rolling back to the dev.31 app brings
+the old sentence back.

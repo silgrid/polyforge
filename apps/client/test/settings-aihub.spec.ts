@@ -112,8 +112,10 @@ test('running: the built-in AIHub is first with its details; no token or remove,
   const facts = detail(page).getByRole('region', { name: /^概况/ }).locator('.pf-settings-row-control');
   await expect(facts).toHaveText(['张三（zhang）', '仅主机内部 · localhost:8420', '/srv/polyforge/station/aihub/data',
     '数据 3.5 MB · 快照 1 MB', /^(\d{4}-)?\d\d-\d\d \d\d:\d\d · 升级前（0\.3\.0-dev\.24 → 0\.3\.0-dev\.25）$/]);
-  const config = detail(page).getByRole('region', { name: /^AIHub 配置/ });
-  await expect(config.getByRole('textbox', { name: 'AIHub 并发上限', exact: true })).toBeVisible();
+  // Its section names what it holds, the AIHub being the page's (UI-COPY A23); the list has no title of its own.
+  const config = detail(page).getByRole('region', { name: /^运行参数/ });
+  await expect(config.getByRole('textbox', { name: '并发上限', exact: true })).toBeVisible();
+  await expect(settings(page).getByRole('heading', { name: 'AIHub 列表' })).toHaveCount(0);
   await expect(config.getByLabel('AIHub 密钥')).toHaveCount(0);
   await expect(detail(page).getByRole('button', { name: '移除 AIHub' })).toHaveCount(0);
   await expect(detail(page).getByRole('button', { name: '停止', exact: true })).toBeEnabled();
@@ -126,7 +128,7 @@ test('running: the built-in AIHub is first with its details; no token or remove,
 
 // 「工单执行」 says why pf keeps a Cell from running work items and how to open it (settings-service.ts
 // executionDisabledReason); a reason the host has no code for reads 已禁用 alone. No workspace mapped: 「去工作空间映射 ›」
-// opens 工作空间 (S11); no model source: the row under 「AIHub 配置」 sets it (Q12).
+// opens 工作空间 (S11); no model source: the row under 「运行参数」 sets it (Q12).
 const modelFix = '在下方「模型凭据来源」里选择，改后需重启主机。';
 const executionCases: { reason?: string; disabled?: boolean; value: string; fix?: string }[] = [
   { reason: 'no-model-source', value: '已禁用：未声明模型凭据来源', fix: modelFix },

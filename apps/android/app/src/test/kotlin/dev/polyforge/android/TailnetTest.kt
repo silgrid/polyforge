@@ -74,12 +74,13 @@ class TailnetTest {
     }
 
     @Test fun d2HintNamesTheAccountAndTheWayOut() {
-        val host = "对外访问只放行此主机登录的 Tailscale 账号。请用该账号的设备打开，或在主机的「设置 → 常规 → 对外访问」中放宽为 tailnet 所有成员。"
+        val host = "对外访问只放行此主机登录的 Tailscale 账号。请用该账号的设备打开，或在主机的「设置 → 主机 → 对外访问」中放宽为 tailnet 所有成员。"
         val h = Tailnet.d2Hint(host, "alice@example.com")
         assertTrue(h.startsWith(host))
         assertTrue(h.contains("alice@example.com"))
         assertTrue(h.contains("退出登录"))
         assertTrue(Tailnet.d2Hint("", null).startsWith("主机拒绝了这台手机的 Tailscale 账号"))
+        assertTrue("the host's page the widening is on (polyforge#314)", Tailnet.d2Hint("", null).contains("「设置 → 主机 → 对外访问」"))
     }
 
     @Test fun nodeNames() {

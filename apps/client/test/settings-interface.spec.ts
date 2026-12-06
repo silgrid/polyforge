@@ -37,6 +37,8 @@ const saved = async (page: Page) => (await (await page.request.get('/api/client-
  * lines there; every control ends at the rows' right edge.
  */
 async function expectTidy(page: Page, sections: readonly (readonly [string, string])[]) {
+  // The page says where it writes once, beside its title; a section only where it writes elsewhere (UI-COPY A22).
+  await expect(shown(page).locator('.pf-settings-page-scope')).toHaveText('此主机');
   for (const [title, scope] of sections) {
     const tag = section(page, title).locator(':scope > .pf-settings-section-head .pf-settings-scope-tag');
     if (scope) await expect(tag, title).toHaveText(scope);
@@ -69,7 +71,7 @@ test('外观 has 主题, 字号 and 布局: the layout choices sit together, the
   await signIn(page);
   await open(page);
   await expectSettingsPage(page, '外观');
-  await expectTidy(page, [['主题', '此主机'], ['字号', '此主机'], ['布局', '此主机']]);
+  await expectTidy(page, [['主题', ''], ['字号', ''], ['布局', '']]);
   await expect(section(page, '字号').getByRole('slider')).toHaveCount(2);
   const layout = section(page, '布局');
   const width = layout.getByRole('group', { name: /^会话宽度/ });
@@ -97,7 +99,7 @@ test('使用偏好 draws 入门\'s steps in place: they go to 此主机 and Harn
   await signIn(page);
   await open(page);
   await go(page, '使用偏好');
-  await expectTidy(page, [['对话', '此主机'], ['侧栏', '此主机'], ['入门', '']]);
+  await expectTidy(page, [['对话', ''], ['侧栏', ''], ['入门', '']]);
   const send = section(page, '对话').getByRole('group', { name: /^发送快捷键/ });
   await expect(send.locator('label')).toHaveText(['Enter', 'Ctrl / ⌘ + Enter']);
   await send.getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
@@ -130,7 +132,7 @@ test('终端 is the Shell panel\'s one section; its 字号 is a slider with ↺ 
   await signIn(page);
   await open(page);
   await go(page, '终端');
-  await expectTidy(page, [['终端面板', '此主机']]);
+  await expectTidy(page, [['终端面板', '']]);
   const size = shown(page).getByRole('slider', { name: '字号' });
   await expect(size).toHaveValue('13');
   await expect(size).toHaveAttribute('min', '11');

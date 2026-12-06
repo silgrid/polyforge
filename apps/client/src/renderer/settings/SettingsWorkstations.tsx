@@ -110,7 +110,7 @@ function ShownHost({ props, target, navigate, hosts }: {
     {editable && hosts ? <Section title={copy.record} scope="device">
       <HostConnection ref={currentEdit} row={editable} hosts={hosts} />
     </Section> : workstation && <Section title={copy.record}>
-      <Row label={dialogCopy.name}>{shown?.name ?? workstation.name}</Row>
+      <Row label={copy.name}>{shown?.name ?? workstation.name}</Row>
       <Row label={copy.address}><code>{workstation.address}</code></Row>
     </Section>}
     {editable && hosts && <HostNetwork row={editable} hosts={hosts} />}
@@ -192,7 +192,7 @@ function HostConnection({ ref, row, hosts, onSaved }: {
   }
 
   return <div ref={ref} className="pf-settings-host-edit">
-    <InlineField label={dialogCopy.name} value={row.name} placeholder={dialogCopy.namePlaceholder} maxLength={120}
+    <InlineField label={copy.name} value={row.name} placeholder={dialogCopy.namePlaceholder} maxLength={120}
       validate={value => nameIssue(value, others.map(other => other.name))?.message} onSave={name => save({ name }, false)} />
     <InlineGroup<Link> label={copy.link} values={{ origin: row.origin, key: '' }} onSave={draft => {
       const parsed = parseOrigin(draft.origin);
@@ -247,7 +247,7 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
 
   return <section aria-label={row.name}>
     <Button kind="plain" size="small" icon={<Icon name="back" />} className="pf-settings-host-back" onClick={onBack}>{copy.back}</Button>
-    <div ref={heading}><PageHead title={row.name} badge={{ label: copy.status[row.status], tone: statusTones[row.status] }}
+    <div ref={heading}><PageHead object title={row.name} badge={{ label: copy.status[row.status], tone: statusTones[row.status] }}
       description={row.local ? menu.localHint : undefined}
       actions={<Button kind="primary" icon={<Icon name="arrow" />} disabled={Boolean(hosts.opening) || removing.busy} onClick={() => void open()}>
         {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>} /></div>
