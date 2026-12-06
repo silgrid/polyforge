@@ -16,8 +16,8 @@ type Read = { ports?: PreviewPort[]; error?: string; loading: boolean };
 const openMs = 5_000;
 const idleMs = 30_000;
 
-/** The host's port list, read at once and then every `everyMs` while the page is shown (none: once). */
-function usePorts(everyMs?: number) {
+/** The host's port list, read at once and then every `everyMs` while the page is shown (none: once); `off`: not read. */
+function usePorts(everyMs?: number, off = false) {
   const [read, setRead] = useState<Read>({ loading: true });
   const current = useRef<AbortController>(undefined);
   const load = useCallback(() => {
@@ -35,13 +35,14 @@ function usePorts(everyMs?: number) {
     });
   }, []);
   useEffect(() => {
+    if (off) return;
     load();
     const timer = everyMs ? setInterval(() => { if (document.visibilityState === 'visible') load(); }, everyMs) : undefined;
     return () => {
       clearInterval(timer);
       current.current?.abort();
     };
-  }, [load, everyMs]);
+  }, [load, everyMs, off]);
   return { ...read, load };
 }
 
@@ -106,7 +107,7 @@ export function PortsPopover({ disabled, sessionTitle, onOpen, icon }: {
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const read = usePorts(disabled ? undefined : open ? openMs : idleMs);
+  const read = usePorts(open ? openMs : idleMs, disabled);
   const count = read.ports?.length;
 
   /** Above the button, its left edge on the button's, inside the window. */
