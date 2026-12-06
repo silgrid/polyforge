@@ -17,6 +17,7 @@ import { useHostAihub } from './aihub-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
 import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinName, builtinRowId } from './SettingsAihub.tsx';
 import { AihubIntro } from './AihubIntro.tsx';
+import { AihubVersionSection } from './AihubUpgrade.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { hostLocation } from '../WorkspaceAdd.tsx';
 
@@ -237,7 +238,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
           config={defaultCell?.identity === 'builtin' && <CellConfig cell={defaultCell}
             readOnly={builtinWritable ? undefined : readOnlyReason(connected, defaultCell)}
             onSave={builtinWritable ? onSetCellLimit : undefined} onSaveTimeout={builtinWritable ? props.onSetCellTimeout : undefined} />} />
-        : selected && <CellDetails key={selected.id} cell={selected} index={props.workspaces} navigate={navigate}
+        : selected && <CellDetails key={selected.id} cell={selected} index={props.workspaces} navigate={navigate} admin={admin}
           readOnly={writable ? undefined : readOnlyReason(connected, selected)}
           onSave={writable ? onSetCellLimit : undefined} onSaveTimeout={writable ? props.onSetCellTimeout : undefined}
           onSaveModelSource={writable ? props.onSetCellModelSource : undefined}
@@ -346,8 +347,10 @@ function executionHelp(cell: SettingsCell): string | undefined {
 const modelSourceDisabled = (cell: SettingsCell) => Boolean(cell.executionDisabled) &&
   (cell.executionDisabledReason === 'no-model-source' || cell.executionDisabledReason === 'model-source-unusable');
 
-function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, onSaveModelSource, rotate, remove }: {
+function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTimeout, onSaveModelSource, rotate, remove }: {
   cell: SettingsCell; index?: WorkspaceIndex; navigate: Navigate;
+  /** Its key is an admin's: in the Mac app, 「版本与升级」 shows (AihubUpgrade.tsx). */
+  admin: boolean;
   /** Why its settings cannot be changed now; undefined while they can. */
   readOnly?: string;
   onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout'];
@@ -378,6 +381,7 @@ function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, o
       {cell.configPath && <Row label="配置文件"><code className="pf-settings-path">{cell.configPath}</code></Row>}
       {rotate && <RotateKey cell={cell} run={rotate.run} />}
     </Section>
+    <AihubVersionSection server={cell.server} admin={admin} />
     <CellConfig cell={cell} readOnly={readOnly} onSave={onSave} onSaveTimeout={onSaveTimeout}
       modelSource={<ModelSource cell={cell} onSave={onSaveModelSource} />} />
     <Section title="工作空间映射">

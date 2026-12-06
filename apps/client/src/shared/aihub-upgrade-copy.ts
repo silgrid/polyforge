@@ -7,6 +7,7 @@ const kindText: Record<AihubRunKind, string> = { drill: '演习', upgrade: '升�
 export const AIHUB_UPGRADE_COPY = {
   row: {
     title: '版本与升级',
+    version: '版本',
     current: (version: string) => `当前版本 ${version || '未知'}`,
     latest: (version: string) => `最新版本 ${version}`,
     upToDate: '已是最新版本。',
@@ -28,6 +29,7 @@ export const AIHUB_UPGRADE_COPY = {
     title: '设置 AIHub 的 SSH 登录',
     hint: (host: string) => `用 root 登录 AIHub 所在的服务器 ${host}。登录信息只存在这台 Mac 上，只用来检查和升级这台 AIHub。`,
     prefilled: '已按同一台服务器上主机的 SSH 登录预填。',
+    hostHint: '默认取 AIHub 地址里的域名或 IP，可改。',
     save: '登录并保存',
     saving: '正在登录…',
     cancel: '取消',

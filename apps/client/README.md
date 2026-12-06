@@ -375,6 +375,18 @@ dev.31 起，安装器把发布在非回环地址上的主机只装成 HTTPS（C
 - 刷新：页面可见时运行态势、执行的运行中、模型与 harness 每 10 秒（主机对实时数据一次读取保留 10 秒），执行的其他状态与执行池每 30 秒、项目每 120 秒读一次；页面隐藏时不读，回到前台立即读；「刷新」立即重读。读失败时写明原因，可「重试」和「复制详情」；没有 AIHub、AIHub 不可用、内置 AIHub 未运行、密钥被拒、AIHub 版本过旧各有一句说明（除版本过旧外都带「去设置 ›」）。手机上（手机 App 与手机浏览器）「去设置 ›」同样打开设置里的对应页，返回回到大盘。
 - 旧的独立 AIHub 页（左下角「aihub」链接打开的那一页）和它用的工单深链参数已删除，旧地址不重定向：主机对 `/app/` 下不带扩展名的路径一律返回主界面。
 
+### 共享 AIHub 的版本与升级（Mac 应用，polyforge#302，beta.1）
+
+设置 › AIHub › 某个共享 AIHub 的「详情」里，「连接」下面一节「版本与升级」（`src/renderer/settings/AihubUpgrade.tsx`，文案 `src/shared/aihub-upgrade-copy.ts`）。只在 Mac 应用里出现（要用它的 SSH 通道；浏览器、手机、beta.1 之前的 Mac 应用都不显示），并且只给这台主机的密钥是该 AIHub 管理员的那个 AIHub 显示；内置 AIHub 不在这里升级（它随 Bundle 走）。
+
+- 「设置 SSH 登录…」：以 root 登录 AIHub 所在的服务器（应用公钥，或只用一次的密码把应用公钥加进 `/root/.ssh/authorized_keys`；首次连接先核对服务器指纹），登录按 AIHub 地址（origin）存在这台 Mac 的 `userData/ssh/aihub-targets.json`（`SshStore.saveAihubTarget`，与主机的 `targets.json` 分开）。同一台服务器已存过主机的 SSH 登录时，表单按它预填。「忘记 SSH 登录」只删这一条。
+- 「检查」：主进程（`src/main/aihub-upgrade.ts` `AihubUpgrader.check`）用应用密钥登录，读服务器的架构、入口为 `/aihub` 的运行中容器及其 `-version`、服务器上正在进行的演习或升级，再读分发频道签名的 `aihub/<arch>/manifest.json`（`src/main/aihub-source.ts`，amd64 与 arm64）。只读，不启动任何东西。
+- 「升级…」：一个对话框。服务器上有多个 AIHub 容器时先选一个；随后自动演习（`deploy.sh v<版本> --on-server --package <目录> --dry-run`，服务器上只读），显示计划（当前版本、新版本、要执行的 SQL、备份位置、会删掉的旧备份；备份只留在服务器上）；输入新版本号后才能点「升级」，升级只接受这个应用最近一次演习过的版本和容器，删除的旧备份必须正好是演习计划列出的那些（`--confirm-prune`）。没有回退按钮：新版本没通过验证时 deploy.sh 自己回到原来的版本（退出码 10，写「新版本没有通过验证，已自动回到原来的版本。」）；11 写状态不明和日志路径，3 写另有一次部署在进行，其他失败写 deploy.sh 的原因，「详情」里是日志最后 20 行。
+- 服务器上的做法（`src/shared/aihub-upgrade.ts`）：工作目录 `/var/lib/polyforge-aihub-upgrade`。镜像存档和部署包由服务器自己用 `curl --proto =https` 从频道下载、`sha256sum -c` 核对（不符即删除，什么都不运行），部署包解到 `<版本>/`，存档硬链接为其中的 `image.tar.zst`；deploy.sh 用 `setsid` 脱离 SSH 会话运行，输出写 `runs/<UTC>-<drill|upgrade>-<版本>.log`，结束时追加 `@exit <退出码>`，`current` 记着这次运行。
+- 演习和升级是 Mac 主进程的任务，每个 AIHub 地址一个（桥成员 `aihubTargets` / `saveAihubTarget` / `forgetAihubTarget` / `checkAihubUpgrade` / `startAihubUpgrade` / `aihubUpgradeJob` / `dismissAihubUpgrade` / `onAihubUpgrade`）。任务每 2 秒读一次日志的新行；连接断了就重新登录接着读（5 分钟内连不上才停下，并写明运行仍在服务器上继续）。运行本身不依赖这个进程：关闭对话框、关闭设置或退出应用都不会中断它，所以退出时不询问；之后「检查」会显示「服务器上有一次升级（X）正在进行」，「查看进度」接着跟。结果保留到关闭结果为止，只存在内存里。
+- 这些入口只在 Mac 应用进程里（preload 桥 → 主进程 IPC），step agent 运行在主机容器里，访问不到；主机与 AIHub 都没有新增路由。
+- 测试：`test/aihub-upgrade.test.ts`（主进程任务，真 sh 跑服务器脚本，假 docker/curl/deploy.sh）、`test/aihub-upgrade-scripts.test.ts`、`test/aihub-source.test.ts`、`test/remote-install.test.ts`（保存登录与经真 SSH 的检查）、`test/aihub-upgrade.spec.ts`（页面，假桥）。
+
 ## 调试面板
 
 桌面顶栏「主题」按钮前的「调试」图标（虫子）打开一个只读浮层，挂在顶栏下方靠右，最高 70% 窗口高，自己滚动，不推挤页面（推挤会让终端改尺寸，打开就成了写操作）；手机（Android、iPhone 应用和 700px 以内的触屏）在「设置 › 主机 › 调试」，同一组件单列显示。每类设备只有一个入口，同一页面最多一个面板（`src/renderer/debug/`，按需加载的分块；polyforge#286 dev.31）。
