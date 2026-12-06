@@ -14,6 +14,9 @@
 # its Bundle was switched, then the previous image again (exit 10). The package pins only the image (+ Caddy): the
 # image carries no Bundle (seedless stage 0, boot/CONTRACT.md 附录 B), so a new host's first start downloads the
 # channel's latest signed Bundle and needs the network; later starts and --upgrade keep the volume's releases.
+# The proxy variables of the installer's shell go into the host (README: 代理); the kernel modules the host's container
+# engine needs are loaded when this kernel ships them (README: 容器引擎, 内核模块); a new host that does not start is
+# removed again, an existing one never (README: 同一台服务器上的多台主机).
 set +x +v
 set -euo pipefail
 umask 077
@@ -118,6 +121,21 @@ docker_cli=(docker --host unix:///var/run/docker.sock)
 name_prefix=${PF_INSTALL_TEST_NAME_PREFIX:-}
 [[ $name_prefix =~ ^([a-z0-9][a-z0-9-]{0,31})?$ ]] || die 'invalid PF_INSTALL_TEST_NAME_PREFIX'
 unset PF_INSTALL_TEST_NAME_PREFIX
+# Test-only, the same way: a directory standing for / where the kernel modules are read and modules-load.d is written
+# (proc/modules, lib/modules, etc/modules-load.d), so that the tests never touch this server's. Hosts never set it.
+kmod_root=${PF_INSTALL_TEST_KMOD_ROOT:-}
+[[ -z $kmod_root || ($kmod_root == /* && -d $kmod_root) ]] || die 'invalid PF_INSTALL_TEST_KMOD_ROOT'
+unset PF_INSTALL_TEST_KMOD_ROOT
+
+# The proxy (README: 代理): the proxy variables of this shell, each in both cases as it is set, go into the host's
+# environment (stage 0 and stage 1 download through it, kiri/engine-gate.mjs hands it to the container engine). The
+# override quotes each value; the output names them, never their values (a user:pass in one stays out of every line).
+proxy_names=()
+for name in http_proxy HTTP_PROXY https_proxy HTTPS_PROXY no_proxy NO_PROXY; do
+  [[ -n ${!name:-} ]] || continue
+  [[ ${!name} != *[[:cntrl:]]* ]] || die "$name contains a control character; fix it in this shell and rerun"
+  proxy_names+=("$name")
+done
 
 # IP literals (README: Linux 安装). valid_ipv4 TEXT: a dotted-quad IPv4 address.
 valid_ipv4() {
@@ -664,6 +682,7 @@ write_override() {
   # permissions as root unless IS_SANDBOX is set; the host's Claude sessions do.
   printf '      PF_STATION_USER: "%s"\n' "$target"
   if [[ $user_label == root ]]; then printf '      IS_SANDBOX: "1"\n'; fi
+  for name in "${proxy_names[@]}"; do printf '      %s: %s\n' "$name" "$(yaml_path "${!name}")"; done
   if [[ $scheme == http ]]; then printf '    ports:\n      - "%s:%s:30141"\n' "$published_ip" "$port"; fi
   printf '%s\n' '    volumes:'
   for bind in "$station_dir:/var/lib/polyforge/station" "$workspace_dir:/workspace"; do
@@ -1050,6 +1069,10 @@ if [[ $scheme == https ]]; then
   if [[ -n $caddy_prior && $caddy_prior != "$caddy_id" ]]; then rollback_caddy=$caddy_prior caddy_previous=$caddy_prior; fi
   [[ $caddy_previous != "$caddy_id" ]] || caddy_previous=''
 fi
+# A new host: nothing of this project ran before this run — no container, no image in host-image.json, no installer
+# configuration. One that does not start has nothing to go back to and is removed again (remove_new_host).
+new_host=0
+if [[ -z $prior && -z $caddy_prior && ! -e $previous_override && ! -L $previous_override ]]; then new_host=1; fi
 # Images host-image.json held and stops holding.
 dropped=("$base_was" "$caddy_was")
 recorded base
@@ -1120,6 +1143,50 @@ if [[ $scheme == http ]]; then
     die 'cannot remove the previous HTTPS front'
 fi
 
+# The container engine's kernel modules (README: 容器引擎, 内核模块): Kiri inside the host (privileged) needs nft_masq
+# and nft_nat for its bridge networks and published ports. The host container has no /lib/modules to load them, and a
+# kernel with kernel.modprobe empty does not load them on demand, so the installer, on the server, does. One loaded
+# or built into the kernel is left alone; one this kernel ships (modules.dep) but has not loaded is loaded with modprobe,
+# and modules-load.d names the loadable ones so the next boot loads them; one it lacks, or one modprobe cannot load
+# (it needs root), gets a line and the install goes on without the engine's networking. Chinese, like the resource
+# messages: the SSH install shows these lines as they are.
+kiri_modules() {
+  local module release modules conf=/etc/modules-load.d/polyforge-kiri.conf
+  local -a loaded=() load=() missing=() failed=() done_now=()
+  release=$(uname -r 2>/dev/null) || release=''
+  modules=$kmod_root/lib/modules/$release
+  for module in nft_masq nft_nat; do
+    if grep -qs -- "^$module " "$kmod_root/proc/modules"; then loaded+=("$module")
+    elif [[ -n $release ]] && grep -qsE -- "(^|/)$module\.ko$" "$modules/modules.builtin"; then :
+    elif [[ -n $release ]] && grep -qsE -- "(^|/)$module\.ko(\.[a-z0-9]+)?:" "$modules/modules.dep"; then load+=("$module")
+    else missing+=("$module"); fi
+  done
+  for module in "${load[@]}"; do
+    if command -v modprobe >/dev/null && modprobe -- "$module" >/dev/null 2>&1; then done_now+=("$module"); else failed+=("$module"); fi
+  done
+  if ((${#done_now[@]})); then
+    if { [[ -d $kmod_root/etc/modules-load.d ]] || mkdir -m 0755 -- "$kmod_root/etc/modules-load.d" 2>/dev/null; } &&
+       printf "# The Polyforge host's container engine (Kiri): its bridge networks and published ports.\n%s\n" \
+         "$(printf '%s\n' "${loaded[@]}" "${done_now[@]}" | sort)" > "$kmod_root$conf.new" 2>/dev/null &&
+       chmod 0644 -- "$kmod_root$conf.new" && mv -fT -- "$kmod_root$conf.new" "$kmod_root$conf" 2>/dev/null; then
+      printf '已加载容器引擎需要的内核模块 %s，并写入 %s（服务器重启后自动加载）。\n' "${done_now[*]}" "$conf"
+    else
+      rm -f -- "$kmod_root$conf.new" 2>/dev/null || true
+      printf '已加载容器引擎需要的内核模块 %s，但写不了 %s：服务器重启后要再加载一次（重跑安装器即可）。\n' "${done_now[*]}" "$conf"
+    fi
+  fi
+  if ((${#failed[@]})); then
+    printf '内核模块 %s 没能加载（modprobe 要 root）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。用 root 运行 modprobe %s，并把这%s名字写进 %s。安装照常继续。\n' \
+      "${failed[*]}" "${failed[*]}" "$( ((${#failed[@]} == 1)) && printf 个 || printf 两个)" "$conf"
+  fi
+  if ((${#missing[@]})); then
+    printf '这台服务器的内核没有模块 %s：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。\n' "${missing[*]}"
+  fi
+}
+kiri_modules
+if ((${#proxy_names[@]})); then
+  printf 'The host gets the proxy settings of this shell: %s (values not shown).\n' "${proxy_names[*]}"
+fi
 printf 'The host runs as %s, the user who runs this installer; the workspace directory belongs to %s.\n' "$user_label" "$(label "$ws_owner")"
 # The health gate (boot/CONTRACT.md I1.18.1): healthy = stage 0 `status` says live, state running and the running
 # release ready. It waits up to 300 s, and up to 2000 s from the start while state is trial (a new Bundle on trial,
@@ -1178,6 +1245,7 @@ gate() {
 roll_back() {
   local reason=$1 now revert_out revert_status revert_reason
   if [[ -z $rollback_image ]]; then
+    ((new_host == 0)) || remove_new_host "$reason"
     die "workstation startup failed ($reason) in project $project; both directories were retained. Check the project in Docker and retry."
   fi
   printf 'The host did not become healthy on the new image (%s); going back to the previous image %s...\n' "$reason" "${rollback_image:7:12}"
@@ -1212,6 +1280,19 @@ roll_back() {
   printf 'install-workstation: the new host image %s did not start (%s); the host runs the previous image %s again. The new image stays for a retry.\n' \
     "${image_id:7:12}" "$reason" "${rollback_image:7:12}" >&2
   exit 10
+}
+# remove_new_host REASON: a new host that did not start leaves nothing running (a station retrying its first download,
+# a front that lost its port): its containers and network go with compose down — the Caddy CA volumes, the loaded
+# images and both directories (station/ included) stay — then the configuration this run published, so a rerun is a
+# new install again. An existing host is never removed: an upgrade or a rerun keeps it, its data and its settings.
+remove_new_host() {
+  printf 'The new host did not start (%s); removing its containers...\n' "$1"
+  PF_STATION_PASSWORD=config-check-only compose "$config" down --remove-orphans --timeout 90 >/dev/null 2>&1 ||
+    die "workstation startup failed ($1) in project $project, and removing the new host failed too; remove it with: docker compose --project-name $project --project-directory $config down"
+  for file in "${files[@]}"; do rm -f -- "$config/$file"; done
+  local hint=''
+  if [[ $1 == front-start-failed ]]; then hint=" (a port: ss -tlnp 'sport = :$port')"; fi
+  die "workstation startup failed ($1) in project $project; the new host was removed (nothing of it runs) and both directories were retained. Fix the cause$hint and run the same command again."
 }
 printf 'Starting the host (waiting up to %s s for it to report healthy, up to %s s while a new Bundle is on trial)...\n' \
   "$gate_seconds" "$trial_seconds"

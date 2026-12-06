@@ -9,7 +9,9 @@
 # owner of station/, the volume migration, stage 0's offline revert) itself on the
 # host paths their mounts name, a volume's content being a fixture directory, so
 # as root the migration copies, verifies and renames real files. getent reads a
-# fixture passwd (the host user's name for the built-in AIHub). Run as root, the
+# fixture passwd (the host user's name for the built-in AIHub). The kernel modules the container engine needs are read
+# from a stand-in root (PF_INSTALL_TEST_KMOD_ROOT: proc/modules, lib/modules, etc/modules-load.d) and loaded by a
+# recording modprobe stand-in, never this machine's. Run as root, the
 # tests also cover host users other than root (sudo: SUDO_UID, SUDO_GID) over a
 # workspace of another owner; as another user they cover that user's own
 # directories. WORKSTATION_TEST_REAL_COMPOSE=1 also renders each configuration
@@ -34,6 +36,36 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # that shares this Docker with others names its own; PF_INSTALL_TEST_NAME_PREFIX hands it to the installer); the
 # fixtures, the test's projects, volumes, images and DinD engines are removed at the end. TMPDIR must be a directory
 # the Docker daemon sees at the same path (a bind source).
+# The proxy variables of the shell running the tests never reach an installer (it passes them into the host); the
+# proxy cases set their own.
+unset http_proxy HTTP_PROXY https_proxy HTTPS_PROXY no_proxy NO_PROXY
+# kmod_root DIR STATE...: a stand-in root for the kernel modules the container engine needs (nft_masq, nft_nat), each
+# STATE one of loaded, builtin, shipped (in modules.dep, not loaded) or absent, in that order of the modules.
+kmod_root() {
+  local dir=$1 module state release
+  release=$(uname -r)
+  shift
+  mkdir -p "$dir/proc" "$dir/etc" "$dir/lib/modules/$release"
+  : > "$dir/proc/modules"
+  : > "$dir/lib/modules/$release/modules.dep"
+  : > "$dir/lib/modules/$release/modules.builtin"
+  for module in nft_masq nft_nat; do
+    state=$1
+    shift
+    case $state in
+      loaded) printf '%s 12288 1 - Live 0x0000000000000000
+' "$module" >> "$dir/proc/modules"
+        printf 'kernel/net/netfilter/%s.ko.zst: kernel/net/netfilter/nf_tables.ko.zst
+' "$module" >> "$dir/lib/modules/$release/modules.dep" ;;
+      builtin) printf 'kernel/net/netfilter/%s.ko
+' "$module" >> "$dir/lib/modules/$release/modules.builtin" ;;
+      shipped) printf 'kernel/net/netfilter/%s.ko.zst: kernel/net/netfilter/nf_tables.ko.zst
+' "$module" >> "$dir/lib/modules/$release/modules.dep" ;;
+      absent) ;;
+      *) return 1 ;;
+    esac
+  done
+}
 lnx=${PF_INSTALL_TEST_REAL_PREFIX:-pf286-d26-lnx-}
 [[ $lnx =~ ^[a-z0-9][a-z0-9-]{0,30}-$ ]] || { printf 'FAIL: invalid PF_INSTALL_TEST_REAL_PREFIX\n' >&2; exit 1; }
 real_fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -195,6 +227,9 @@ DOCKERFILE
 real_scenario() {
   local dir=$1 mode=$2 data=$1/data ws=$1/ws port out rc project station before g1 g2 g3 k1 n
   export PF_INSTALL_TEST_NAME_PREFIX=$lnx PF_INSTALL_TEST_GATE='90 180 1'
+  # The kernel modules: a stand-in root with both loaded, so the installer never runs modprobe on this kernel.
+  kmod_root "$dir/kmod" loaded loaded
+  export PF_INSTALL_TEST_KMOD_ROOT=$dir/kmod
   port=$((20000 + RANDOM % 20000))
   out=$dir/output
   if [[ $mode == offline ]]; then for n in 1 2 3; do cp "$dir"/files/*-test.$n-amd64.tar.zst "$dir"/files/caddy-* "$dir/pkg$n/polyforge-host-installer/"; done; fi
@@ -723,6 +758,12 @@ case $1 in
         fi
         ;;
       rm) [[ $* == 'rm --stop --force caddy' && $https == 1 && $PF_STATION_PASSWORD == config-check-only ]]; fail rm ;;
+      # A new host that did not start: its containers go (its network and volumes are not modelled).
+      down)
+        [[ $* == 'down --remove-orphans --timeout 90' && $PF_STATION_PASSWORD == config-check-only ]]
+        fail down
+        rm -f -- "$MOCK_WORLD/containers/station-$project" "$MOCK_WORLD/containers/caddy-$project"
+        ;;
       up)
         # The new image: `up -d … station`, then for HTTPS `up -d … --wait … station caddy`; going back to the
         # previous image: `up -d … --wait …` with every service.
@@ -831,6 +872,19 @@ printf 'State Recv-Q Send-Q Local Address:Port Peer Address:Port\n'
 if [[ " ${MOCK_LISTEN:-} " == *" ${BASH_REMATCH[1]} "* ]]; then printf 'LISTEN 0 4096 0.0.0.0:%s 0.0.0.0:*\n' "${BASH_REMATCH[1]}"; fi
 SS
 chmod 700 "$work/bin/ss"
+# modprobe: records its arguments into MOCK_STATE.modprobe; MOCK_MODPROBE=fail fails it (no root), else the module
+# shows in the stand-in root's proc/modules. Without that root it refuses: the tests never load this kernel's modules.
+cat > "$work/bin/modprobe" <<'MODPROBE'
+#!/usr/bin/env bash
+[[ -n ${MOCK_KMOD:-} && -d $MOCK_KMOD/proc && $# == 2 && $1 == -- ]] || exit 99
+printf '%s\n' "$2" >> "$MOCK_STATE.modprobe"
+if [[ ${MOCK_MODPROBE:-ok} == fail ]]; then printf 'modprobe: ERROR: could not insert %s: Operation not permitted\n' "$2" >&2; exit 1; fi
+printf '%s 12288 0 - Live 0x0000000000000000\n' "$2" >> "$MOCK_KMOD/proc/modules"
+MODPROBE
+chmod 700 "$work/bin/modprobe"
+# Every run reads the kernel modules from a stand-in root; by default both are loaded (nothing to do).
+kmod_root "$work/kmod" loaded loaded
+export PF_INSTALL_TEST_KMOD_ROOT=$work/kmod MOCK_KMOD=$work/kmod
 
 # The installer package: the installer and its two Compose files from this directory, segfetch.sh replaced by a
 # recording stand-in that copies artifacts/<file>, and the pins of two fixture images as package-installer.sh
@@ -994,6 +1048,13 @@ user_line=root
 [[ ${me%:*} == 0 ]] || user_line="uid ${me%:*} gid ${me#*:}"
 assert_line "The host runs as $user_line, the user who runs this installer; the workspace directory belongs to $user_line." "$work/output"
 refute_line 'Handed' "$work/output"
+# Both kernel modules of the container engine loaded already: no modprobe, no modules-load.d file, no line about them.
+[[ ! -e $MOCK_STATE.modprobe && ! -e $work/kmod/etc/modules-load.d ]] || fail 'touched kernel modules that were loaded'
+refute_line '内核' "$work/output"
+# No proxy variable in the shell: none in the override, no line about it.
+refute_line 'proxy' "$work/output"
+refute_line 'proxy' "$config/install.override.yaml"
+refute_line 'PROXY' "$config/install.override.yaml"
 if grep -rFq -- "$MOCK_KEY" "$data" "$ws"; then fail 'credential stored in installer files'; fi
 [[ -z $(find "$config" -maxdepth 1 -name 'stage.*' -print -quit) ]] || fail 'staging directory leaked'
 assert_line "compose --project-name $project --project-directory $config --env-file /dev/null -f $config/compose.linux.yaml -f $config/install.override.yaml --profile https rm --stop --force caddy" "$MOCK_TRACE"
@@ -2174,3 +2235,135 @@ MOCK_LISTEN='9447' run_ok "${args[@]}"
 assert_line 'Workstation available at https://office.example.com:9447/app/' "$work/output"
 rm -f -- "$MOCK_WORLD/containers"/c-other-caddy "$MOCK_WORLD/containers"/c-other-stopped "$MOCK_WORLD/containers"/c-plain "$MOCK_WORLD/containers"/c-old-ws
 printf 'PASS: published port: another project'"'"'s container (running or stopped) or any listener refused before anything changes; this project'"'"'s own port and a pre-v0.3.0 project'"'"'s are not\n'
+
+# The container engine's kernel modules (README: 容器引擎, 内核模块): loaded or built in, nothing happens (the first
+# HTTP install above); shipped but not loaded, modprobe loads each and modules-load.d names them for the next boot;
+# absent, or modprobe failing (no root), a line says the engine's networking is out and the install goes on. Each case
+# reads its own stand-in root; modprobe is the recording stand-in.
+installer=$pkg/install-workstation.sh
+world_images
+km_data=$work/km-data km_ws=$work/km-ws
+km_run=(--scheme http --host localhost --port 3090 --data-dir "$km_data" --workspace-dir "$km_ws" --offline)
+km_conf=etc/modules-load.d/polyforge-kiri.conf
+# km CASE STATE STATE: a fresh stand-in root $work/km-CASE with the two modules' states, in MOCK_KMOD.
+km() { rm -rf -- "$work/km-$1" "$MOCK_STATE.modprobe"; kmod_root "$work/km-$1" "$2" "$3"; MOCK_KMOD=$work/km-$1; }
+km builtin builtin loaded
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ ! -e $MOCK_STATE.modprobe && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'touched kernel modules that are built in or loaded'
+refute_line '内核' "$work/output"
+km shipped shipped shipped
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' ]] || fail "modprobe calls: $(cat "$MOCK_STATE.modprobe" 2>&1)"
+[[ $(< "$MOCK_KMOD/$km_conf") == $'# The Polyforge host\'s container engine (Kiri): its bridge networks and published ports.\nnft_masq\nnft_nat' ]] ||
+  fail "modules-load.d file: $(cat "$MOCK_KMOD/$km_conf" 2>&1)"
+[[ $(stat -c %a "$MOCK_KMOD/etc/modules-load.d" "$MOCK_KMOD/$km_conf") == $'755\n644' ]] || fail 'modes of modules-load.d and its file'
+assert_line '已加载容器引擎需要的内核模块 nft_masq nft_nat，并写入 /etc/modules-load.d/polyforge-kiri.conf（服务器重启后自动加载）。' "$work/output"
+assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
+# A rerun finds them loaded: nothing more.
+rm -f "$MOCK_STATE.modprobe"
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ ! -e $MOCK_STATE.modprobe ]] || fail 'modprobe on a rerun with the modules loaded'
+refute_line '内核' "$work/output"
+# One loaded by hand, the other shipped: modprobe loads the other; the file names both, so both load at boot.
+km mixed loaded shipped
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ $(< "$MOCK_STATE.modprobe") == nft_nat ]] || fail "modprobe calls (mixed): $(cat "$MOCK_STATE.modprobe" 2>&1)"
+[[ $(tail -n2 "$MOCK_KMOD/$km_conf") == $'nft_masq\nnft_nat' ]] || fail "modules-load.d file (mixed): $(cat "$MOCK_KMOD/$km_conf" 2>&1)"
+assert_line '已加载容器引擎需要的内核模块 nft_nat，并写入 /etc/modules-load.d/polyforge-kiri.conf（服务器重启后自动加载）。' "$work/output"
+# modules-load.d cannot be written: loaded all the same, and the line says the next boot needs them again.
+km readonly shipped shipped
+printf 'not a directory\n' > "$MOCK_KMOD/etc/modules-load.d"
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' ]] || fail 'modprobe calls (unwritable modules-load.d)'
+assert_line '已加载容器引擎需要的内核模块 nft_masq nft_nat，但写不了 /etc/modules-load.d/polyforge-kiri.conf：服务器重启后要再加载一次（重跑安装器即可）。' "$work/output"
+# modprobe fails (an installer run without root): the engine's networking is out, the install goes on.
+km denied shipped shipped
+MOCK_MODPROBE=fail PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'modprobe failing wrote modules-load.d'
+assert_line '内核模块 nft_masq nft_nat 没能加载（modprobe 要 root）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。用 root 运行 modprobe nft_masq nft_nat，并把这两个名字写进 /etc/modules-load.d/polyforge-kiri.conf。安装照常继续。' "$work/output"
+assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
+refute_line 'Operation not permitted' "$work/output"
+# The kernel ships neither (nor has /lib/modules for it): no modprobe, a line, the install goes on.
+km absent absent absent
+rm -r "$MOCK_KMOD/lib"
+PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
+[[ ! -e $MOCK_STATE.modprobe && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'an absent module reached modprobe or modules-load.d'
+assert_line '这台服务器的内核没有模块 nft_masq nft_nat：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。' "$work/output"
+assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
+MOCK_KMOD=$work/kmod
+PF_INSTALL_TEST_KMOD_ROOT=relative/root run_bad 'invalid PF_INSTALL_TEST_KMOD_ROOT' "${km_run[@]}"
+rm -f "$MOCK_STATE.modprobe"
+printf 'PASS: container engine kernel modules: loaded or built in left alone, shipped ones loaded and named in modules-load.d, an unwritable modules-load.d, modprobe failing and absent modules reported, the install going on\n'
+
+# The proxy (README: 代理): the proxy variables of the installer's shell (both cases, as they are) go into the
+# host's environment through the override, quoted like every value; the output names them, never their values (a
+# user:pass in them stays out of it); a control character is refused before anything changes; a rerun without them
+# drops them.
+px_data=$work/px-data px_ws=$work/px-ws
+px_run=(--scheme http --host localhost --port 3091 --data-dir "$px_data" --workspace-dir "$px_ws" --offline)
+px_secret='pa$s'\''w0rd'
+HTTPS_PROXY="http://user:$px_secret@proxy.example:3128" no_proxy='localhost,127.0.0.1,.corp.example' run_ok "${px_run[@]}"
+px_override=$px_data/.pf-station/install.override.yaml
+assert_line "      HTTPS_PROXY: $(yaml "http://user:$px_secret@proxy.example:3128")" "$px_override"
+assert_line "      no_proxy: 'localhost,127.0.0.1,.corp.example'" "$px_override"
+[[ $(grep -cE '^      (https?|no)_proxy: |^      (HTTPS?|NO)_PROXY: ' "$px_override") == 2 ]] || fail "proxy lines: $(grep -i proxy "$px_override")"
+assert_line 'The host gets the proxy settings of this shell: HTTPS_PROXY no_proxy (values not shown).' "$work/output"
+refute_line "$px_secret" "$work/output"
+refute_line 'proxy.example' "$work/output"
+if [[ -n $MOCK_REAL_COMPOSE ]]; then
+  python3 - "$MOCK_STATE.compose.json" "http://user:$px_secret@proxy.example:3128" <<'PY'
+import json, sys
+environment = json.load(open(sys.argv[1]))['services']['station']['environment']
+# `config` prints a reusable file: a literal dollar sign stays escaped as $$.
+assert environment['HTTPS_PROXY'] == sys.argv[2].replace('$', '$$'), environment
+assert environment['no_proxy'] == 'localhost,127.0.0.1,.corp.example', environment
+assert 'HTTP_PROXY' not in environment and 'http_proxy' not in environment, environment
+PY
+fi
+# A rerun without them: the override has none (Compose recreates the station without them).
+run_ok "${px_run[@]}"
+refute_line 'proxy' "$px_override"
+refute_line 'PROXY' "$px_override"
+refute_line 'proxy settings' "$work/output"
+cp "$px_override" "$work/px-before"
+http_proxy=$'http://proxy.example:3128\nX' run_bad 'install-workstation: http_proxy contains a control character; fix it in this shell and rerun' "${px_run[@]}"
+refute_line 'proxy.example' "$work/output"
+cmp -s "$work/px-before" "$px_override" || fail 'a refused proxy variable changed the override'
+printf 'PASS: proxy variables passed into the host by name, values quoted and never printed, control characters refused, dropped on a rerun without them\n'
+
+# A new host that does not start (README: 同一台服务器上的多台主机, 检查之后仍失败): nothing of this project ran
+# before this run (no container, no host-image.json, no installer configuration), so there is nothing to go back to;
+# its containers and network go (compose down; the Caddy CA volumes and the loaded images stay), so does the
+# configuration this run wrote, and both directories stay. A rerun is a new install again. An existing host is never
+# removed: one whose front does not start on the same image fails as before, still running.
+nh_data=$work/nh-data nh_ws=$work/nh-ws
+nh_project=pf-station-$(hash_of "$nh_data")
+nh_run=(--scheme https --host office.example.com --port 9450 --bind 127.0.0.1 --data-dir "$nh_data" --workspace-dir "$nh_ws")
+: > "$MOCK_TRACE"
+MOCK_FAIL_FRONT_IMAGE=$MOCK_ID run_bad "install-workstation: workstation startup failed (front-start-failed) in project $nh_project; the new host was removed (nothing of it runs) and both directories were retained. Fix the cause (a port: ss -tlnp 'sport = :9450') and run the same command again." "${nh_run[@]}"
+assert_line "The new host did not start (front-start-failed); removing its containers..." "$work/output"
+assert_line "compose --project-name $nh_project --project-directory $nh_data/.pf-station --env-file /dev/null -f $nh_data/.pf-station/compose.linux.yaml -f $nh_data/.pf-station/install.override.yaml --profile https down --remove-orphans --timeout 90" "$MOCK_TRACE"
+[[ ! -e $MOCK_WORLD/containers/station-$nh_project && ! -e $MOCK_WORLD/containers/caddy-$nh_project ]] || fail 'the new host left containers'
+[[ -d $nh_data/station && -d $nh_ws && -d $nh_data/.pf-station ]] || fail 'the new host lost a directory'
+[[ -z $(find "$nh_data/.pf-station" -mindepth 1 -print -quit) ]] || fail "the new host left configuration: $(ls -A "$nh_data/.pf-station")"
+refute_line 'going back' "$work/output"
+# The rerun is a new install and succeeds.
+run_ok "${nh_run[@]}"
+assert_line 'Workstation available at https://office.example.com:9450/app/' "$work/output"
+# Now an existing host: its front failing on the same image removes nothing.
+: > "$MOCK_TRACE"
+MOCK_FAIL_FRONT_IMAGE=$MOCK_ID run_bad "install-workstation: workstation startup failed (front-start-failed) in project $nh_project; both directories were retained. Check the project in Docker and retry." "${nh_run[@]}"
+refute_line ' down ' "$MOCK_TRACE"
+[[ -e $MOCK_WORLD/containers/station-$nh_project && -f $nh_data/.pf-station/install.override.yaml && -f $nh_data/.pf-station/host-image.json ]] ||
+  fail 'a failed rerun removed an existing host'
+# A new HTTP host whose stage 0 never turns healthy (health-timeout) goes the same way.
+nt_data=$work/nt-data
+nt_project=pf-station-$(hash_of "$nt_data")
+nt_run=(--scheme http --host localhost --port 3092 --data-dir "$nt_data" --workspace-dir "$work/nt-ws" --offline)
+PF_INSTALL_TEST_GATE='2 4 1' MOCK_STATUS=starting run_bad "workstation startup failed (health-timeout) in project $nt_project; the new host was removed" "${nt_run[@]}"
+[[ ! -e $MOCK_WORLD/containers/station-$nt_project && ! -e $nt_data/.pf-station/install.override.yaml ]] || fail 'the new HTTP host was not removed'
+# compose down failing too: the line says what to run by hand; the configuration stays for it.
+MOCK_FAIL=down PF_INSTALL_TEST_GATE='2 4 1' MOCK_STATUS=starting run_bad "install-workstation: workstation startup failed (health-timeout) in project $nt_project, and removing the new host failed too; remove it with: docker compose --project-name $nt_project --project-directory $nt_data/.pf-station down" "${nt_run[@]}"
+[[ -f $nt_data/.pf-station/install.override.yaml ]] || fail 'a failed removal deleted the configuration Compose needs'
+assert_no_secret
+printf 'PASS: a new host that does not start is removed (containers, network, its configuration), both directories kept, a rerun installs anew; an existing host is never removed\n'

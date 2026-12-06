@@ -79,7 +79,7 @@ printf '%s\n' "$ws_key" | ./install-workstation.sh --upgrade --data-dir ~/polyfo
 
 1. 记下本项目 station 容器（没有就取 `host-image.json`）的镜像，以及 `station/components/selection.json` 里当前的 Bundle release（C0）。老镜像没有两级启动器也能读，格式自 dev.22 起不变。
 2. `compose up -d station`，再等健康：在容器里以主机用户运行 stage 0 的 `bundle.mjs status`（`boot/CONTRACT.md` I1.18.1），`live`、`state` 为 `running` 且当前 release `ready` 才算健康。最多等 300 秒；`state` 为 `trial`（新镜像的种子 Bundle 正在试运行，含 AIHub 迁移）时顺延到从开始算起 2000 秒；`hold`（崩溃循环）或容器停止、反复重启时立即判失败。HTTPS 随后再起 Caddy（Compose 健康检查，180 秒）。健康后输出 `Bundle: <版本> (the image carries <种子版本>)`。
-3. 不健康且有不同的上一个镜像时回退：停掉新容器；`selection.json` 当前的 release（C1）已不是 C0（dev.22–25 的旧卷经新镜像的 stage 0 换成了从频道下载的 Bundle，附录 B3）时，用新镜像离线运行 `bundle.mjs revert --expect-current C1 --to C0`（`--network none`，以主机用户，只挂 `station/`），输出 `Bundle revert: reverted|refused <原因>|failed <原因>`；然后按 ID 用上一个主机镜像（和 Caddy 镜像）再起，过 Compose 的健康检查。成功时最后一行是 `install-workstation: the new host image <ID> did not start (<原因>); the host runs the previous image <ID> again. The new image stays for a retry.`，**退出码 10**；新镜像保留为「上一个」，重跑时不必再下载。上一个镜像也起不来时以退出码 1 失败。没有不同的上一个镜像（首次安装、同一镜像重跑）时，不健康就以退出码 1 失败，与以前相同。原因码：`compose-up-failed`、`health-timeout`、`bundle-hold`、`container-stopped`、`front-start-failed`。
+3. 不健康且有不同的上一个镜像时回退：停掉新容器；`selection.json` 当前的 release（C1）已不是 C0（dev.22–25 的旧卷经新镜像的 stage 0 换成了从频道下载的 Bundle，附录 B3）时，用新镜像离线运行 `bundle.mjs revert --expect-current C1 --to C0`（`--network none`，以主机用户，只挂 `station/`），输出 `Bundle revert: reverted|refused <原因>|failed <原因>`；然后按 ID 用上一个主机镜像（和 Caddy 镜像）再起，过 Compose 的健康检查。成功时最后一行是 `install-workstation: the new host image <ID> did not start (<原因>); the host runs the previous image <ID> again. The new image stays for a retry.`，**退出码 10**；新镜像保留为「上一个」，重跑时不必再下载。上一个镜像也起不来时以退出码 1 失败。没有不同的上一个镜像时，不健康就以退出码 1 失败：同一镜像重跑的已有主机原样留着（容器、配置、数据都不动）；新装的主机（这次之前本项目没有容器、`host-image.json` 和安装配置）先撤掉，见「同一台服务器上的多台主机」的「检查之后仍失败」。原因码：`compose-up-failed`、`health-timeout`、`bundle-hold`、`container-stopped`、`front-start-failed`。
 4. `--upgrade` 的设置来源：origin（协议、主机名、端口）在 `.pf-station/origin`（每次安装都写）；这个文件出现之前装的主机，从 station 容器的环境变量里只取 `PF_STATION_ORIGIN`（不碰旁边的密钥）。绑定地址和工作空间目录取自 `install.override.yaml`。资源上限照常沿用容器现值。密钥不落盘，所以仍要 `--key-stdin`。
 5. 自动改为 HTTPS：上一次安装是 HTTP、绑定地址又不是回环地址（dev.31 之前的安装器允许这样装）时，`--upgrade` 改用 HTTPS：同主机、同端口（`http://h:8080` → `https://h:8080`，`http://h` → `https://h:80`），由 Caddy 发布该端口，station 不再直接发布；先输出 `Moving the host from <旧 origin> to <新 origin>: a host published on <绑定地址> is HTTPS only (Caddy in front).`。两个目录、会话、内置 AIHub、主机密钥和登录 Cookie 都原样保留，变的只有地址；回到上一个镜像（退出码 10）时也留在 HTTPS。访问方要信任 Caddy 的内部 CA：Mac 应用经 SSH 升级镜像后自动取回 CA、改好保存的地址并重连（[apps/client/README.md](../client/README.md)「远程主机自动改用 HTTPS」）；浏览器见「HTTPS 与外层代理」。绑定回环地址的 HTTP 安装保持 HTTP。
 
@@ -190,7 +190,8 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 - **数据**：镜像层在 `station/containers/lib/`（容器里的 `/var/lib/kiri` 是指向它的链接），镜像与卷在 `station/containers/home/`，都属 root、`0700`；Kiri 不能把数据放在容器自己的 overlay 根上。关闭只停引擎（它运行的容器随之停止），数据保留，再打开即可继续；重装和升级都沿用。引擎的输出在 `station/containers/engine.log`。
 - **特权的含义**：`privileged` 让主机容器拿到全部内核能力和设备，容器引擎因此能挂载、建网络和 cgroup。同时，主机容器里的 root，以及能用引擎套接字的主机用户和 agent，都等同于能控制宿主机（Mac 上是 Kiri 的虚拟机）。不开引擎时主机照常运行，特权只是让引擎可用。
 - **升级到特权**：已装好的 Linux 主机在下一次重装或 `--upgrade`（含设置页的「升级镜像」）时以新的 `compose.linux.yaml` 重建容器，之后才是特权的；只更新 Bundle 不重建容器，设置页一直显示「主机容器没有以特权方式启动…」。Mac 更新应用后，下一次启动本机就用新参数。换主机用户重跑安装器时，`station/containers/home` 与 `lib` 不随 `station/` 改属（引擎的镜像层有自己的属主）。
-- **网络**：默认的 bridge 网络（含 `-p` 端口映射）要宿主机内核能载入 nftables 的 masquerade 模块；关掉了内核模块自动加载的服务器（`/proc/sys/kernel/modprobe` 为空）上只有 `--network host` 和 `--network none` 能用。buildx 的 `docker-container` 构建器同理可加 `--driver-opt network=host`。
+- **网络**：默认的 bridge 网络（含 `-p` 端口映射）要宿主机内核载入 nftables 的 `nft_masq` 和 `nft_nat`。主机容器里没有 `/lib/modules`，关掉了内核模块自动加载的服务器（`/proc/sys/kernel/modprobe` 为空）也不会按需载入，所以由 Linux 安装器在服务器上处理（见下面「内核模块」）。两个模块都没载入时只有 `--network host` 和 `--network none` 能用；buildx 的 `docker-container` 构建器同理可加 `--driver-opt network=host`。
+- **内核模块**（Linux 安装器，每次安装、重装和 `--upgrade`）：已载入或编进内核（`/proc/modules`、`modules.builtin`）的不动，不输出；内核带了（`/lib/modules/<uname -r>/modules.dep` 里有）但没载入的，用 `modprobe` 载入，并写 `/etc/modules-load.d/polyforge-kiri.conf`（`0644`，列出两个模块里已载入的可载入模块，服务器重启后由 systemd 载入），输出 `已加载容器引擎需要的内核模块 <模块>，并写入 /etc/modules-load.d/polyforge-kiri.conf（服务器重启后自动加载）。`；那个文件写不了时输出 `…，但写不了 …：服务器重启后要再加载一次（重跑安装器即可）。`。`modprobe` 失败（不以 root 运行安装器时）输出 `内核模块 <模块> 没能加载（modprobe 要 root）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。用 root 运行 modprobe <模块>，并把…名字写进 /etc/modules-load.d/polyforge-kiri.conf。安装照常继续。`；内核没有这些模块时输出 `这台服务器的内核没有模块 <模块>：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。`。这几种情况安装都照常进行。Mac 本机的 Kiri 虚拟机不经这个安装器。
 - **不可用时**：没有 `engine-gate.mjs` 的旧镜像，设置页显示「主机镜像太旧…」；主机容器不是以特权方式启动的，显示「主机容器没有以特权方式启动…」。两种情况开关都打不开。
 - **限制**：Kiri 的 `docker save` 不带 `index.json`，发布工具的镜像核对（`tools/release/lib/steps/images.sh`）不接受，在主机里构建、测试镜像不受影响。
 
@@ -214,7 +215,8 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 - 进度行还有 `Starting the built-in AIHub...`（只在 `--aihub` 时）；
 - 成功时：`Host image: <版本> …`、`Bundle: <版本> …`、`Workstation available at <origin>/app/`；带 `--aihub` 时倒数第二行是 `AIHub: running` 或 `AIHub: failed <代码>`；最后一行是 `Resources:`；
 - 回到上一个镜像时：退出码 10，最后一条 `install-workstation: the new host image … did not start …`（主机仍可用，跑的是上一个镜像）；
-- 失败时：其他非零退出，最后一条 `install-workstation: <原因>`。
+- 失败时：其他非零退出，最后一条 `install-workstation: <原因>`；新装的主机起不来时前面有 `The new host did not start (<原因>); removing its containers...`，最后一条仍以 `workstation startup failed (<原因>)` 开头；
+- 只供人看、应用不解析的行：`The host gets the proxy settings of this shell: …`（见「代理」）与内核模块的几行中文（见「容器引擎」的「内核模块」）。
 
 对话框里的「手动安装」仍然生成上文「Linux 安装」开头那样的命令，可复制到服务器上运行；勾选了内置 AIHub 时命令带 `--aihub`，不带 `--aihub-owner`：首次安装的管理员是服务器上的主机用户，SSH 装过的主机沿用当时传入的显示名。
 
@@ -241,6 +243,16 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 - 其他 UID：`node` 的 UID/GID 改为目标值（passwd 中占用该 UID 的其他条目删除，已有该 GID 的组保留原名），`id`、`whoami`、`getent passwd`、git 和 ssh 都能解析这个用户，家目录仍是 `HOME`；镜像里原属 `node` 的路径随之改属。两个绑定目录不在入口里改属主。
 - Linux 上 `docker exec` 默认以 root 运行（Compose 以 root 启动容器）。`node /opt/polyforge/bootstrap/bundle.mjs check|upgrade` 和 `pf` 以 root 运行时先变成 `PF_STATION_USER`，不会留下 root 的文件；其他命令在主机用户不是 root 时加 `--user node`（`node` 已是主机用户的 UID）。Mac 本机的主机用户就是 root（dev.31）：`docker exec` 本来就是主机用户，应用的迁移写包带 `--user 0:0`。
 - 安装器要求镜像带这个入口；更早的镜像报 `the workstation image predates running as the installing user`，请用与安装器同版本的镜像。
+
+### 代理
+
+服务器只能经代理出网时，在运行安装器的 shell 里设好代理变量再运行（经 SSH 安装时是那次 SSH 会话的环境）。安装器读 `http_proxy`、`HTTP_PROXY`、`https_proxy`、`HTTPS_PROXY`、`no_proxy`、`NO_PROXY` 中非空的几个，名字和值原样写进 `install.override.yaml` 的 station 环境（引号转义同其他值），于是：
+
+- 安装器自己的镜像下载（`segfetch.sh`，curl）直接读这些变量；
+- 主机里 stage 0 首启下载 Bundle、stage 1 的检查与升级经同一个代理（`launcher/README.md`「下载」、`boot/CONTRACT.md` 附录 E）；容器引擎从主机容器的环境拿到同样的变量（`kiri/engine-gate.mjs`）。代理回 407（凭据缺或错）时下载立即失败为 `download-proxy-refused`，不再按网络失败重试约 61 秒；首启时安装器的 `first-start-needs-network` 提示里就是这个码。
+- 输出 `The host gets the proxy settings of this shell: <变量名…> (values not shown).`，只列名字，值（可能含 user:pass）不进任何输出。值含控制字符时安装器在改动任何东西之前以 `install-workstation: <变量名> contains a control character; fix it in this shell and rerun` 退出。
+
+每次运行都按这次的环境重写：变量变了（包括去掉），Compose 会重建 station 容器，正在进行的会话随之中断。`sudo` 默认不保留代理变量（`env_keep` 另配，或用 `sudo -E`）。Mac 本机（`kiri/start.mjs`）不传代理变量。
 
 ### HTTPS 与外层代理
 
@@ -279,15 +291,15 @@ office.example.com {
 一台服务器上可以装多台主机：每台有自己的数据目录、工作空间目录和对外端口，也就是自己的 Compose 项目（项目名由数据目录决定，见下文「重装、停机与故障」）。Mac 应用「添加远程主机 › 新建 Docker 主机」按名称给出默认目录 `~/polyforge/<名称>/data` 和 `~/polyforge/<名称>/workspace`（见 [Mac 应用说明](../client/README.md)「远程主机」）：名称不同就是另一台主机，同名就是同一台（再装一次＝重装或升级）。手工安装时照这个布局，给每台不同的 `--data-dir`、`--workspace-dir` 和 `--port`。
 
 - **端口**：安装器在改动任何东西之前检查 `--port`。别的容器发布了它（任何 Compose 项目，在运行或已停止，不论绑定在哪个地址），或者装有 `ss` 时已有程序在监听它，安装器就退出（退出码 1），最后一行是 `install-workstation: 端口 <N> 已被 Compose 项目 <项目> 的容器 <容器> 占用（不论它是否在运行），请换一个 --port。这次没有改动任何东西。`（不是 Compose 容器时没有「Compose 项目 <项目> 的」），或 `install-workstation: 端口 <N> 已有程序在监听（用 ss -tlnp 'sport = :<N>' 查看），请换一个 --port。这次没有改动任何东西。`。这个项目自己的容器占着这个端口（重跑、升级）不算。v0.3.0 之前的 `pf-ws-*` 项目不查：同一数据目录的旧安装会被安装器连同端口一起清理（见「旧安装」）；这个例外是过渡代码，随旧安装的清理一起在 v0.3.0 正式版发布时删除。
-- **检查之后仍失败**：检查和启动之间端口被别的程序占走、或 Caddy 自己起不来时，新装的主机以 `workstation startup failed (front-start-failed)` 失败，已经启动的 station 容器留在原处，纠正后用同一命令重跑即可；装过的主机按「升级与回退」回到上一个镜像。
+- **检查之后仍失败**：检查和启动之间端口被别的程序占走、或 Caddy 自己起不来时，装过的主机按「升级与回退」回到上一个镜像；同一镜像重跑的已有主机以 `workstation startup failed (front-start-failed)` 失败，原样留着。新装的主机（这次之前本项目没有容器、`host-image.json` 和安装配置）没有可回的镜像，不论原因（`front-start-failed`、`health-timeout`、`first-start-needs-network` 等）都先撤掉：输出 `The new host did not start (<原因>); removing its containers...`，`docker compose down` 删掉它的容器和网络（Caddy 的 CA 卷、载入的镜像保留），再删掉这次写的安装配置（`.pf-station/` 下的 `compose.linux.yaml`、`Caddyfile.linux`、`install.override.yaml`、`origin`），两个目录（含 `station/`）保留；最后一行是 `install-workstation: workstation startup failed (<原因>) in project <项目>; the new host was removed (nothing of it runs) and both directories were retained. Fix the cause … and run the same command again.`（`front-start-failed` 时括号里给出查端口的 `ss` 命令），退出码 1。之后重跑同一命令仍是新装。`down` 本身失败时最后一行给出手工删除的 `docker compose … down` 命令，安装配置留着供它使用。
 - **对外访问**：每台主机的默认 tailnet 主机名都是 `polyforge-<服务器名>`。同一台服务器上的多台主机开启对外访问时，Tailscale 会给后登录的同名设备自动加数字后缀（依据的是 Tailscale 文档的说明，本项目未实测）；第一次登录前可以在设置里改主机名（见「对外访问」）。
 - **浏览器登录**：同一地址、不同端口的两台主机在同一个浏览器里各自保持登录，互不顶掉：浏览器的登录 Cookie 按端口另存一份（见[主机服务说明](service/README.md)）。
 
 ### 重装、停机与故障
 
 - Compose 项目名为 `pf-station-` 加 `--data-dir` 规范路径的 SHA-256 前 24 位。用同一个 `--data-dir` 重跑会复用项目和两个目录，只重建配置有变化的容器；移动或改名数据目录会得到新项目。安装器用目录锁拒绝并发安装。
-- 安装配置在 `<data-dir>/.pf-station/`（`0700`），包括 `compose.linux.yaml`、`Caddyfile.linux`、生成的 `install.override.yaml`（端口、两个目录的绑定、`PF_STATION_WORKSPACE_HOST`、`PF_STATION_STATE_HOST`、主机用户、内置 AIHub 的管理员、对外访问的默认主机名 `PF_STATION_MACHINE_NAME`、资源上限和 HTTPS 的 Caddy 镜像 ID）、`origin` 和 `host-image.json`，均为 `0600`，不含密钥；下载中的镜像在 `downloads/`。密钥经容器环境传入，能查看容器配置的用户可以读取它。
-- 安装器在 stage 0 报告健康（见「升级与回退」）后报告成功，并输出 `Data directory:` 和 `Workspace directory:` 两行，最后一行是 `Resources:`。失败时返回非零，两个目录原样保留，纠正后用同一命令重跑。从 HTTPS 改为 HTTP（只限回环地址）时先移除 Caddy 容器，保留其 CA 卷。
+- 安装配置在 `<data-dir>/.pf-station/`（`0700`），包括 `compose.linux.yaml`、`Caddyfile.linux`、生成的 `install.override.yaml`（端口、两个目录的绑定、`PF_STATION_WORKSPACE_HOST`、`PF_STATION_STATE_HOST`、主机用户、内置 AIHub 的管理员、对外访问的默认主机名 `PF_STATION_MACHINE_NAME`、代理变量（见「代理」，可能含代理的 user:pass）、资源上限和 HTTPS 的 Caddy 镜像 ID）、`origin` 和 `host-image.json`，均为 `0600`，不含密钥；下载中的镜像在 `downloads/`。密钥经容器环境传入，能查看容器配置的用户可以读取它。
+- 安装器在 stage 0 报告健康（见「升级与回退」）后报告成功，并输出 `Data directory:` 和 `Workspace directory:` 两行，最后一行是 `Resources:`。失败时返回非零，两个目录原样保留，纠正后用同一命令重跑；新装的主机起不来时先撤掉它的容器（见「同一台服务器上的多台主机」）。从 HTTPS 改为 HTTP（只限回环地址）时先移除 Caddy 容器，保留其 CA 卷。
 - 从 HTTP 改为 HTTPS：绑定在非回环地址上的 HTTP 安装，用新安装包 `--upgrade` 一次即自动改好（见「升级与回退」）；也可以用同一个 `--data-dir`、`--workspace-dir`、`--host`、`--port`（用过 `--bind` 的也照给）和原密钥加 `--scheme https` 重跑一次安装。会话、工作空间、内置 AIHub、模型连接与凭据、主机密钥和登录 Cookie 都原样保留（dev.29 实测），变的只有主机地址：旧的 `http://` 地址不再可用。Mac 应用经 SSH 升级镜像时自动取回 CA、改好保存的地址并重连；在服务器上手动升级的，在 Mac 应用里经 SSH 连接这台主机一次（「添加远程主机 › 新建 Docker 主机」登录，在已有主机里选「直接连接」，不重装），应用取回 CA 并改好原来那条的地址。Caddy 的 CA 卷一直保留，以后升级时 CA 不变。改回 HTTP 只能在回环地址上。Compose 自己的健康检查仍是 `/api/web-auth`（回到上一个镜像时用它）。
 - 停机用 `docker stop`（`stop_grace_period` 为 90 秒），恢复时重跑安装命令。备份时保存两个目录（数据目录含密钥）和 Caddy 的 CA 卷；内置 AIHub 运行时按上文「内置 AIHub」的备份说明处理，不要直接复制运行中的数据库。
 

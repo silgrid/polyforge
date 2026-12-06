@@ -4023,3 +4023,46 @@ previous release, so the launcher's fallback after a failed start and
 
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
+
+## v0.3.0, the Linux installer passes the shell's proxy into the host, loads the container engine's kernel modules, and removes a new host that does not start (polyforge#306, beta.1)
+
+Three installer leftovers from dev.31, for a Linux host installed or
+upgraded with `install-workstation.sh` (the Mac app's SSH install runs the
+same):
+
+- **Proxy.** The non-empty proxy variables of the installer's shell
+  (`http_proxy`, `HTTP_PROXY`, `https_proxy`, `HTTPS_PROXY`, `no_proxy`,
+  `NO_PROXY`, each as it is set) go into the station's environment in
+  `.pf-station/install.override.yaml`, so stage 0's first download, stage 1's
+  checks and upgrades and the container engine go through the same proxy.
+  The output names them (`The host gets the proxy settings of this shell:
+  …`), never their values; a value with a control character is refused
+  before anything changes. Each run writes what its shell has: a change,
+  dropping them included, recreates the station container.
+- **A proxy's 407.** segfetch (stage 0 and stage 1) and stage 0's manifest
+  fetch report a proxy that answers 407, or refuses a CONNECT tunnel with a
+  4xx other than 408 or 429, as `download-proxy-refused` at once; it used to
+  retry for about 61 s as `download-network`. Stage 0's `install.reason`
+  carries the new code; stage 1's outward codes (`archive-download-failed`,
+  `channel-unavailable`) are unchanged. The stage 0 half ships with the
+  next host image.
+- **Kernel modules.** When the server's kernel ships `nft_masq` or `nft_nat`
+  but has not loaded them, the installer loads them with `modprobe` and
+  writes `/etc/modules-load.d/polyforge-kiri.conf` so they load at boot; the
+  host's container engine needs them for its bridge networks and `-p`.
+  Without root, or on a kernel without them, a line says the engine's
+  networking is unavailable and the install goes on.
+- **A new host that does not start.** One with no container, no
+  `host-image.json` and no installer configuration before the run is removed
+  again when it does not come up (`front-start-failed`, `health-timeout`,
+  …): `docker compose down` (its Caddy CA volumes and images stay), then the
+  configuration that run wrote; both directories stay and the same command
+  reruns as a fresh install. The last line still starts with `workstation
+  startup failed`. An existing host is never removed.
+
+Nothing to do on a host. Going back to dev.31's installer: it reads the
+override as before (the proxy lines are ordinary environment entries it
+drops on its next run, recreating the station without them); the
+modules-load.d file stays and does no harm; dev.31's stage 0 never writes
+`download-proxy-refused`, and dev.31's installer and Mac app pass
+`install.reason` through as text.
