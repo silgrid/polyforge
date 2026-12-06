@@ -286,6 +286,8 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   await openRow(page, '何澄');
   // New unread messages arrive upstream: the count shown is the workstation's, not a local estimate.
   index.find(item => item.id === zhouId)!.unread = 3;
+  // The panel is 团队消息: its button says 「刷新」, the whole its accessible name (UI-COPY R2).
+  await expect(panel(page).getByRole('button', { name: '刷新团队消息', exact: true })).toHaveText('刷新');
   await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
   await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
   await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');

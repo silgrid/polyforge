@@ -5,8 +5,7 @@ import type { DashboardGap, Row } from '@polyforge/shared';
 import { FailureReason } from '../ReadFailure.tsx';
 import type { SettingsPage, SettingsTarget } from '../settings/types.ts';
 import { Button, ErrorDetail } from '../ui/index.ts';
-import { itemNumber, itemTitle, laterText } from './model.ts';
-import type { Later } from './model.ts';
+import { itemNumber, itemTitle } from './model.ts';
 import type { DashboardReadError } from './reads.ts';
 
 /** Where a 「去设置 ›」 goes (v1 §8, v2 §10): the selected AIHub's connection or key, a project, 工作空间, 用户. */
@@ -35,15 +34,6 @@ export function SettingsJump({ jump, label }: { jump: Jump; label?: string }) {
   const { profile, open } = useContext(SettingsJumpContext);
   const where = place(jump, profile);
   return <button type="button" className="dash-link" onClick={() => open(where.page, where.target)}>{label ?? `去设置 › ${where.label}`}</button>;
-}
-
-/** A number the dashboard does not have yet: 「—」 and 「vX 起提供 · 原因」 (v2 §4), in a dashed box. */
-export function LaterValue({ what, later }: { what?: string; later: Later }) {
-  return <div className="dash-later">
-    {what && <span className="dash-later-what">{what}</span>}
-    <span className="dash-later-value" aria-label={what ? `${what}：暂无` : '暂无'}>—</span>
-    <small>{laterText(later)}</small>
-  </div>;
 }
 
 /** A part of an answer the host could not read: its sentence, pf's one-line cause and 「复制详情」, and 「重试」. */
