@@ -24,13 +24,13 @@ import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decode, go, marshalIndent } from '@polyforge/pf-core/contract';
 import {
-  Execution, ExecutionJSON, StepInProgress, DirWorkflows, StepOverride, readStepOverrides, writeStepOverrides,
+  Execution, ExecutionJSON, StepInProgress, StepOverride, readStepOverrides, writeStepOverrides,
   type ParamOverride, type StepOverrides,
 } from '@polyforge/pf-core/capsule';
 import { isNotExist, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
-import { contractErrorText, load as loadLane, type ContractError } from '@polyforge/pf-core/workflow';
+import { contractErrorText, type ContractError } from '@polyforge/pf-core/workflow';
 import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
 import type { JobCore, RuntimeCore } from './core.ts';
@@ -50,10 +50,6 @@ export type CommitPushFn = (signal: AbortSignal | null, o: GitOpts, message: str
 // The overlay event kinds (one per actual change; a clear that found nothing records none).
 export const EventOverrideSet = 'override_set';
 export const EventOverrideClear = 'override_clear';
-/** the dispatch-time composition's diagnostic: an overlay tier the catalog does not declare fell through */
-export const EventStepTierFallback = 'step_tier_fallback';
-/** the claim-time diagnostic: a queued tier named a step the claim's lane snapshot no longer declares */
-export const EventStepTierDropped = 'step_tier_dropped';
 
 // The postures a write lands in (protocol.OverrideView.Posture's words).
 export const OverridePostureRunning = 'running';
@@ -142,11 +138,11 @@ async function capsuleExecution(capsuleDir: string): Promise<Execution> {
 
 /**
  * futureDispatchModelChange: the change is one of the model aspects a
- * step's NEXT dispatch takes (models/tier set or clear), which a live step
+ * step's NEXT dispatch takes (models set or clear), which a live step
  * accepts without touching the dispatch in flight.
  */
 export function futureDispatchModelChange(ch: OverrideChange): boolean {
-  return (ch.models !== undefined && ch.models !== null) || !!ch.clearModels || !!ch.tier || !!ch.clearTier;
+  return (ch.models !== undefined && ch.models !== null) || !!ch.clearModels;
 }
 
 /** stepLive: the step's record shows a live dispatch (in_progress). */
@@ -198,7 +194,7 @@ export async function applyOverrideJob(
       const ex = await capsuleExecution(j.capsuleDir);
       if (stepLive(ex, step) && !futureDispatchModelChange(ch)) {
         throw conflict(
-          `step ${step} has a live dispatch (its status is ${stepStatus(ex, step)}): only a model chain or a tier is recorded for its next dispatch — the skip switch and a param need a step that has not started, or a parked work item`,
+          `step ${step} has a live dispatch (its status is ${stepStatus(ex, step)}): only a model chain is recorded for its next dispatch — the skip switch and a param need a step that has not started, or a parked work item`,
         );
       }
       return applyOverrideScene(r, signal, j, ch, OverridePostureRunning, commitPush, now);
@@ -322,8 +318,8 @@ function sameChain(a: readonly string[] | null | undefined, b: readonly string[]
  * answering whether anything changed and the entry after. Every change
  * records its operator and time — a clear too. A param keeps the same
  * history per name; a clear leaves its tombstone. pendingRecord: the
- * entries are the daemon-local pending record (a tier clear then keeps
- * the tombstone the claim's merge applies). sealed (the pending record
+ * entries are the daemon-local pending record (read by no aspect since the
+ * capability tier went, polyforge#316). sealed (the pending record
  * only): the sealed capsule below carries the cleared chain or param.
  */
 export function applyAspectAt(
@@ -353,18 +349,6 @@ export function applyAspectAt(
     e.models_by = operator;
     e.models_at = at;
     e.models_cleared = sealed;
-  } else if (ch.tier) {
-    if (e.tier === ch.tier && !e.tier_cleared) return { changed: false, entry: e };
-    e.tier = ch.tier;
-    e.tier_by = operator;
-    e.tier_at = at;
-    e.tier_cleared = false;
-  } else if (ch.clearTier) {
-    if (!e.tier && (!sealed || e.tier_cleared)) return { changed: false, entry: e };
-    e.tier = '';
-    e.tier_by = operator;
-    e.tier_at = at;
-    e.tier_cleared = pendingRecord;
   } else if (ch.skip !== undefined && ch.skip !== null) {
     if (e.skip !== undefined && e.skip !== null && e.skip === ch.skip) return { changed: false, entry: e };
     e.skip = ch.skip;
@@ -422,10 +406,6 @@ export function tapOverride(r: RuntimeCore, wi: string, ch: OverrideChange, post
     value = ch.models.join(',');
   } else if (ch.clearModels) {
     [kind, aspect, value] = [EventOverrideClear, 'models', 'cleared'];
-  } else if (ch.tier) {
-    [aspect, value] = ['tier', ch.tier];
-  } else if (ch.clearTier) {
-    [kind, aspect, value] = [EventOverrideClear, 'tier', 'cleared'];
   } else if (ch.skip !== undefined && ch.skip !== null) {
     [aspect, value] = ['skip', String(ch.skip)];
     if (!ch.skip) kind = EventOverrideClear;
@@ -445,7 +425,6 @@ export function tapOverride(r: RuntimeCore, wi: string, ch: OverrideChange, post
     note: "the step overlay changed; it governs the step's next dispatch",
   };
   if (param !== '') body['param'] = param;
-  if (ch.tier) body['tier'] = ch.tier;
   r.cfg.eventTap?.(wi, kind, body);
 }
 
@@ -541,7 +520,7 @@ export function manualModels(r: RuntimeCore, wi: string): Promise<string[] | nul
   return loadManualModels(r, wi);
 }
 
-/** Runtime.StepTiersCatalog: the Host's live [step_tiers] catalog, null when none is configured. */
+/** Runtime.StepTiersCatalog: the Host's live [step_tiers] table (its `default` row is the host default chain), null when none. */
 export function stepTiersCatalog(r: RuntimeCore): Map<string, string[]> | null {
   return r.cfg.stepTiers ? r.cfg.stepTiers() : null;
 }
@@ -565,11 +544,8 @@ export async function writePendingStepOverrides(r: RuntimeCore, j: JobCore, sign
   } catch (err) {
     throw new WrappedError(`reading the recorded step overrides of ${j.wi}: `, err);
   }
-  let entries = all.get(j.wi) ?? null;
+  const entries = all.get(j.wi) ?? null;
   if (isEmptyRecord(entries)) return;
-  const rv = revalidatePendingTiers(r, j, entries!);
-  entries = rv.entries;
-  if (rv.dropped) await persistPendingOverrides(r, j.wi, entries);
   let ov: StepOverrides;
   try {
     ov = await readStepOverrides(j.capsuleDir);
@@ -620,73 +596,9 @@ export function sprintContractErrors(errs: readonly ContractError[]): string {
   return '[' + errs.map(contractErrorText).join(' ') + ']';
 }
 
-/**
- * revalidatePendingTiers: drops every pending tier whose step the claim's
- * fresh lane snapshot does not declare (or every pending tier when the
- * snapshot does not read) and taps one step_tier_dropped event naming the
- * work item, the lane, the steps and their tiers. Models, skip and params
- * are never touched.
- */
-export function revalidatePendingTiers(
-  r: RuntimeCore,
-  j: JobCore,
-  entries: Record<string, StepOverride | null>,
-): { entries: Record<string, StepOverride | null>; dropped: boolean } {
-  const hasTier = Object.values(entries).some((e) => !!e && (!!e.tier || !!e.tier_cleared));
-  if (!hasTier) return { entries, dropped: false };
-  const { lane, errors } = loadLane(join(j.capsuleDir, DirWorkflows, j.bundleName));
-  const byID = new Set(lane ? lane.steps.map((s) => s.id) : []);
-  const droppedSteps: Array<{ step: string; tier: string }> = [];
-  for (const [step, e] of Object.entries(entries)) {
-    if (!e || (!e.tier && !e.tier_cleared)) continue;
-    if (lane && byID.has(step)) continue;
-    droppedSteps.push({ step, tier: e.tier ?? '' });
-    e.tier = '';
-    e.tier_by = '';
-    e.tier_at = '';
-    e.tier_cleared = false;
-  }
-  if (droppedSteps.length === 0) return { entries, dropped: false };
-  droppedSteps.sort((a, b) => (a.step < b.step ? -1 : a.step > b.step ? 1 : 0));
-  r.cfg.eventTap?.(j.wi, EventStepTierDropped, {
-    work_item: j.wi,
-    lane: j.bundleName,
-    reason: lane ? 'step_missing' : 'lane_unreadable',
-    steps: droppedSteps,
-    lane_errors: sprintContractErrors(errors),
-    note: 'a queued capability tier was not merged: the claim-time lane snapshot does not declare its step; set the tier again on a step of the lane the ticket now runs',
-  });
-  return { entries, dropped: true };
-}
-
-/**
- * persistPendingOverrides: rewrites wi's pending entry (deleting it when
- * nothing is left); a failure is one stderr line, left for the next
- * claim's judgment.
- */
-export function persistPendingOverrides(r: RuntimeCore, wi: string, entries: Record<string, StepOverride | null>): Promise<void> {
-  return r.pendingMu.run(async () => {
-    let m: PendingRecord;
-    try {
-      m = await readPendingOverrides(r);
-    } catch (err) {
-      process.stderr.write(`runtime: ${wi}: re-reading the pending overlay record to drop an invalid tier failed (it is re-judged at the next claim): ${errorText(err)}\n`);
-      return;
-    }
-    if (Object.keys(entries).length === 0) m.delete(wi);
-    else m.set(wi, entries);
-    try {
-      await writePendingOverrides(r, m);
-    } catch (err) {
-      process.stderr.write(`runtime: ${wi}: persisting the pending overlay record without an invalid tier failed (it is re-judged at the next claim): ${errorText(err)}\n`);
-    }
-  });
-}
-
 /** Which aspects of a step's merged overlay entry the pending record supplied. */
 export interface PendingAspects {
   models: boolean;
-  tier: boolean;
   skip: boolean;
   /** some param of the step */
   params: boolean;
@@ -739,18 +651,12 @@ export function mergePendingMarked(
       e = {};
       setOwn(steps, id, e);
     }
-    const a: PendingAspects = { models: false, tier: false, skip: false, params: false };
+    const a: PendingAspects = { models: false, skip: false, params: false };
     if (((p.models !== undefined && p.models !== null) || p.models_cleared) && pendingAspectApplies(p.models_at ?? '', e.models_at ?? '')) {
       e.models = p.models_cleared ? null : p.models!.length === 0 ? null : [...p.models!];
       e.models_by = p.models_by;
       e.models_at = p.models_at;
       a.models = true;
-    }
-    if ((p.tier || p.tier_cleared) && pendingAspectApplies(p.tier_at ?? '', e.tier_at ?? '')) {
-      e.tier = p.tier_cleared ? '' : p.tier;
-      e.tier_by = p.tier_by;
-      e.tier_at = p.tier_at;
-      a.tier = true;
     }
     if (p.skip !== undefined && p.skip !== null && pendingAspectApplies(p.skip_at ?? '', e.skip_at ?? '')) {
       e.skip = p.skip;
@@ -766,7 +672,7 @@ export function mergePendingMarked(
       setOwn(e.params, name, { ...pp });
       a.params = true;
     }
-    if (a.models || a.tier || a.skip || a.params) applied.set(id, a);
+    if (a.models || a.skip || a.params) applied.set(id, a);
   }
   return { ov, applied };
 }

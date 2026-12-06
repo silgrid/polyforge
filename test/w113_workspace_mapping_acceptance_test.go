@@ -1551,10 +1551,8 @@ func TestW113DoctorHealthyMachine(t *testing.T) {
 	if err := os.WriteFile(cfgPath, append(raw, "\n[memory_policy.\""+ws+"\".default]\nrecord = [\"r\"]\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// polyforge#143 (85b): the Host [step_tiers] catalog is doctor's
-	// `step tiers catalog` row's subject — a healthy machine declares one,
-	// covering the project default written below, so the row passes instead
-	// of skipping (polyforge#85 fix build, verification r1#1).
+	// a healthy machine declares its host default chain ([step_tiers]
+	// default; polyforge#316 kept only that row)
 	raw, err = os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -1562,9 +1560,7 @@ func TestW113DoctorHealthyMachine(t *testing.T) {
 	if err := os.WriteFile(cfgPath, append(raw, "\n[step_tiers]\ndefault = [\"pi:prov/model-a\"]\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// a healthy machine's project default names a real model: the shipped
-	// lanes' candidates are placeholders no gateway serves, which the
-	// workspace yaml row warns about
+	// a healthy machine's project default names a real model
 	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:prov/model-a] }\n")
 	d.start()
 	defer d.stop()
@@ -1581,25 +1577,11 @@ func TestW113DoctorHealthyMachine(t *testing.T) {
 	if !doc.OK {
 		t.Fatalf("pf doctor --json (healthy): ok is false (checks %+v, output %q)", doc.Checks, jout)
 	}
-	// polyforge#143 (85b): the Host-only [step_tiers] catalog is doctor's
-	// newest row, and a healthy machine declares one — so the row passes and
-	// names the tier that covers the project default written below
-	// (polyforge#85 fix build, verification r1#1: this fixture declared no
-	// catalog, so the row read "skip" on a healthy machine).
-	var catalog *w113DoctorCheck
-	for i := range doc.Checks {
-		if doc.Checks[i].Name == "step tiers catalog" {
-			catalog = &doc.Checks[i]
+	// polyforge#316: the step tiers catalog row went with the capability tier
+	for _, c := range doc.Checks {
+		if c.Name == "step tiers catalog" {
+			t.Fatalf("pf doctor --json (healthy): the retired %q row is back (output %q)", c.Name, jout)
 		}
-	}
-	if catalog == nil {
-		t.Fatalf("pf doctor --json (healthy): no %q row (checks %+v, output %q)", "step tiers catalog", doc.Checks, jout)
-	}
-	if catalog.Status != "pass" {
-		t.Fatalf("pf doctor --json (healthy): check %q is %q, want pass (detail %q, output %q)", catalog.Name, catalog.Status, catalog.Detail, jout)
-	}
-	if !strings.Contains(catalog.Detail, "in the [step_tiers] catalog") {
-		t.Fatalf("the [step_tiers] row must report the project default as covered by the catalog: %q", catalog.Detail)
 	}
 	for _, c := range doc.Checks {
 		switch c.Name {

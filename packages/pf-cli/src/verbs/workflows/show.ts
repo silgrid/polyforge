@@ -2,8 +2,8 @@
 // dev.29 C7; Go: internal/polyforge/cli/verbs_workflow_show.go): one lane
 // as the one lane loader read it — every lane and step key, where each
 // step's definition and skill resolved, every file of the lane directory
-// with its sha256, and the effective chains: the Host [step_tiers]
-// catalog's alone (host_effective) and, with --cwd, each mapped project's
+// with its sha256, and the effective chains: the host default chain's
+// alone (host_effective, polyforge#316) and, with --cwd, each mapped project's
 // through the listing's implementation (fillEffective). A lane with
 // contract errors still prints (ok false); a lane that cannot be read at
 // all is an error. Pi Web renders a lane from it.
@@ -54,9 +54,7 @@ export interface ShowStep {
   rewind_only: boolean;
   protected_stop: boolean;
   human_mergeable: boolean;
-  model_tier: string;
   model_candidates: string[];
-  tier_candidates: string[];
   budget: { wall_minutes: GoInt; tool_minutes: GoInt };
   resources: { admission: string; locks: string[] };
   hub: { verbs: string[]; attrs: string[]; allowed: string[] };
@@ -98,7 +96,9 @@ export interface ShowDoc {
   epic: boolean;
   children_branch: string;
   resume_reset: string;
-  defaults: { model_candidates: string[]; tiers: Map<string, string[]>; effective: Map<string, EffectiveChain>; access?: ShowAccess };
+  /** the YAML path of every retired key the lane declares (the capability tier's, polyforge#316): accepted, never read */
+  retired_keys: string[] | null;
+  defaults: { model_candidates: string[]; effective: Map<string, EffectiveChain>; access?: ShowAccess };
   steps: ShowStep[];
   files: LaneFile[];
   /** a public version's registry facts (`show <name>@v<N>`); absent for a local lane */
@@ -128,7 +128,7 @@ const AccessT = go.struct('cli.showAccess', () => [go.field('files', S, 'omitemp
 const ShowStepT = go.struct('cli.showStep', () => [
   go.field('id', S), go.field('index', go.int), go.field('gate', go.bool), go.field('on_fail', S), go.field('waivable', go.bool),
   go.field('skippable', go.bool), go.field('rewind_only', go.bool), go.field('protected_stop', go.bool), go.field('human_mergeable', go.bool),
-  go.field('model_tier', S), go.field('model_candidates', strs), go.field('tier_candidates', strs),
+  go.field('model_candidates', strs),
   go.field('budget', go.struct('cli.showBudget', () => [go.field('wall_minutes', go.int), go.field('tool_minutes', go.int)])),
   go.field('resources', go.struct('cli.showResources', () => [go.field('admission', S), go.field('locks', strs)])),
   go.field('hub', go.struct('cli.showHub', () => [go.field('verbs', strs), go.field('attrs', strs), go.field('allowed', strs)])),
@@ -148,9 +148,9 @@ export const ShowDocT: GoType<ShowDoc> = go.struct<ShowDoc>('cli.showDoc', () =>
   go.field('max_rewinds', go.int),
   go.field('uncounted_rewinds', go.ptr(go.struct('cli.showUncounted', () => [go.field('reason_contains', S), go.field('max', go.int)]))),
   go.field('landing_lock', go.ptr(go.struct('cli.showInterval', () => [go.field('enter', S), go.field('exit', S)]))),
-  go.field('epic', go.bool), go.field('children_branch', S), go.field('resume_reset', S),
+  go.field('epic', go.bool), go.field('children_branch', S), go.field('resume_reset', S), go.field('retired_keys', strs, 'omitempty'),
   go.field('defaults', go.struct('cli.showDefaults', () => [
-    go.field('model_candidates', strs), go.field('tiers', go.map(strs)), go.field('effective', go.map(EffectiveChainT)),
+    go.field('model_candidates', strs), go.field('effective', go.map(EffectiveChainT)),
     go.field('access', go.ptr(AccessT), 'omitempty'),
   ])),
   go.field('steps', go.slice(ShowStepT)),
@@ -180,7 +180,7 @@ export interface WorkflowsShowInput {
   projects: string[];
   cwd: string;
   roots: ShowRoots;
-  /** the Host cli.toml to read the [step_tiers] catalog from ("" = the default location) */
+  /** the Host cli.toml to read the host default chain from ("" = the default location) */
   hostConfigPath: string;
 }
 
@@ -207,7 +207,7 @@ export async function workflowsShow(input: WorkflowsShowInput): Promise<ShowDoc>
   try {
     catalog = loadFileConfig(input.hostConfigPath).stepTiers;
   } catch (e) {
-    // the Host [step_tiers] catalog is a level of every chain: a Host file that does not load leaves the chains unknown
+    // the host default chain is a level of every chain: a Host file that does not load leaves the chains unknown
     doc.reason = errorText(e);
     return doc;
   }
@@ -256,8 +256,7 @@ async function showLane(input: WorkflowsShowInput): Promise<JudgedLane> {
 /** fillShow: the loaded lane rendered (files and chains are added after). */
 function fillShow(sl: JudgedLane, workspace: string | null, projects: string[]): ShowDoc {
   const lane = sl.lane!;
-  const tiers = new Map<string, string[]>();
-  for (const [k, v] of lane.defaults?.tiers ?? []) tiers.set(k, nonNil(v));
+  const retired = lane.retiredKeys();
   return {
     contract: ContractVersion, workflows_dir: dirname(lane.shared), workspace, projects: [...projects], reason: '',
     name: sl.name, dir: sl.dir, source: sl.source, shared: lane.shared, ok: sl.errors.length === 0, errors: sl.errors,
@@ -265,8 +264,8 @@ function fillShow(sl: JudgedLane, workspace: string | null, projects: string[]):
     exclusive: lane.exclusive, max_rewinds: lane.maxRewinds,
     uncounted_rewinds: lane.uncountedRewinds && { reason_contains: lane.uncountedRewinds.reasonContains, max: lane.uncountedRewinds.max },
     landing_lock: lane.leaseInterval && { enter: lane.leaseInterval.enter, exit: lane.leaseInterval.exit },
-    epic: lane.epic, children_branch: lane.childrenBranch, resume_reset: lane.resumeReset,
-    defaults: { model_candidates: nonNil(lane.defaults?.modelCandidates), tiers, effective: new Map(), access: lane.defaults?.access },
+    epic: lane.epic, children_branch: lane.childrenBranch, resume_reset: lane.resumeReset, retired_keys: retired.length > 0 ? retired : null,
+    defaults: { model_candidates: nonNil(lane.defaults?.modelCandidates), effective: new Map(), access: lane.defaults?.access },
     steps: lane.steps.map((_, i) => showStepOf(lane, i)),
     files: [],
   };
@@ -291,7 +290,7 @@ function showStepOf(lane: Lane, i: number): ShowStep {
   return {
     id: s.id, index: i, gate: s.gate, on_fail: s.onFailTarget, waivable: s.waivable, skippable: s.skippable,
     rewind_only: s.rewindOnly, protected_stop: s.protectedStop, human_mergeable: s.humanMergeable,
-    model_tier: s.modelTier, model_candidates: nonNil(s.modelCandidates), tier_candidates: nonNil(lane.tierCandidates(s)),
+    model_candidates: nonNil(s.modelCandidates),
     budget: { wall_minutes: s.wallMinutes, tool_minutes: s.toolMinutes },
     resources: s.resources ? { admission: s.resources.admission, locks: nonNil(s.resources.locks) } : { admission: '', locks: [] },
     hub: { verbs: nonNil(s.hub), attrs: nonNil(s.hubAttrs), allowed: nonNil(s.hubAllowed()) },

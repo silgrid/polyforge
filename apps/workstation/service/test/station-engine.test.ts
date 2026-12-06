@@ -52,7 +52,7 @@ test('the station starts its engine in process: the socket answers, the pages re
   const sock = join(dir, 'station.sock');
   for (const path of [configDir, workspace, join(dir, 'state')]) await mkdir(path, { recursive: true });
   const config = join(configDir, 'cli.toml');
-  await writeFile(config, `user_id = "usr_owner"\n\n[step_tiers]\nstrong = ["pi:fixture/strong"]\n`, { mode: 0o600 });
+  await writeFile(config, `user_id = "usr_owner"\n\n[step_tiers]\ndefault = ["pi:fixture/strong"]\n`, { mode: 0o600 });
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const env = {
@@ -103,7 +103,7 @@ test('the station starts its engine in process: the socket answers, the pages re
   const settings = await (await fetch(`${origin}/api/settings`, { headers: { cookie } })).json() as Record<string, any>;
   assert.equal(settings.version, 'dev', JSON.stringify(settings.failures ?? settings.issues));
   assert.deepEqual(settings.cells?.map((cell: { id: string }) => cell.id), ['default'], JSON.stringify(settings.failures ?? settings.issues));
-  assert.deepEqual(settings.tiers?.find((tier: { id: string }) => tier.id === 'strong')?.candidates, ['pi:fixture/strong']);
+  assert.deepEqual(settings.tiers?.find((tier: { id: string }) => tier.id === 'default')?.candidates, ['pi:fixture/strong']);
   assert.equal(settings.failures, undefined, JSON.stringify(settings.failures));
 
   child.kill('SIGTERM');

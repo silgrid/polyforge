@@ -15,14 +15,15 @@ import { writeFileAtomic } from './state-file.ts';
  * 设置 → Harness → 子代理 → 自定义类型: the custom subagent types both harnesses share, one Markdown file each in
  * `<data root>/agents/` (format and validation: pi-extensions/subagents/agent-files.ts, PROTOCOL.md §10).
  *
- * - Pi reads the directory itself on every Agent call; the host publishes what Pi cannot resolve alone, the capability
- *   tiers the types name (`settings.json` `subagents.tiers`, subagent-settings.ts).
+ * - Pi reads the directory itself on every Agent call; the host publishes what Pi cannot resolve alone, the host default
+ *   chain's Pi model when a type names it (`settings.json` `subagents.default`, subagent-settings.ts).
  * - Claude Code gets them compiled into `<data root>/claude-agents.json`, the `--agents` file of every native Claude
  *   start (adapters/claude-subagents.ts): `{"<name>": {description, prompt, tools, model?, isolation?}}`, only the types
- *   with `claude-tools`; `model: parent` → `inherit`, a tier → its first usable Claude model (none: `inherit`).
+ *   with `claude-tools`; `model: parent` → `inherit`, `model: default` → the host default chain's first usable Claude
+ *   model (none: `inherit`).
  *   No Claude type: the file is removed.
  * Both are rewritten whenever the settings are published: at start, on every read of the settings route, after a
- * type or a tier was saved.
+ * type or the host default chain was saved.
  */
 
 const PIECE = { pi: 'Pi', claude: 'Claude Code' } as const;
@@ -34,28 +35,24 @@ export function readTypes(dataRoot: string | undefined): TypesListing {
   return listAgentFiles(dataRoot);
 }
 
-/** The tiers the valid types name for `harness` (a harness-specific model wins over `model`). */
-export function typeTiers(listing: TypesListing, harness: 'pi' | 'claude'): string[] {
-  const tiers = new Set<string>();
-  for (const { type } of listing.files) {
-    if (!type || !type.model.startsWith('tier:')) continue;
-    if (harness === 'pi' ? type.piTools && !type.piModel : type.claudeTools && !type.claudeModel) tiers.add(type.model.slice(5));
-  }
-  return [...tiers].sort();
+/** Whether a valid type runs `harness` on the host default chain (`model: default`; a harness-specific model wins). */
+export function typesNameDefault(listing: TypesListing, harness: 'pi' | 'claude'): boolean {
+  return listing.files.some(({ type }) => type?.model === 'default' &&
+    (harness === 'pi' ? type.piTools && !type.piModel : type.claudeTools && !type.claudeModel));
 }
 
 export type ClaudeAgent = { description: string; prompt: string; tools: string[]; model?: string; isolation?: 'worktree' };
 
 /** Claude Code's `--agents` value for the valid types with `claude-tools`. */
-export function compileClaudeAgents(listing: TypesListing, resolve: (tier: string) => ClaudeEffective): Record<string, ClaudeAgent> {
+export function compileClaudeAgents(listing: TypesListing, chain: () => ClaudeEffective): Record<string, ClaudeAgent> {
   const agents: Record<string, ClaudeAgent> = {};
   for (const { type } of listing.files) {
     if (!type?.claudeTools) continue;
     let model: string | undefined = type.claudeModel;
     if (!model && type.model === 'parent') model = 'inherit';
-    if (!model && type.model.startsWith('tier:')) {
-      const effective = resolve(type.model.slice(5));
-      model = effective.kind === 'tier' ? effective.model : 'inherit';
+    if (!model && type.model === 'default') {
+      const effective = chain();
+      model = effective.kind === 'chain' ? effective.model : 'inherit';
     }
     agents[type.name] = { description: type.description, prompt: type.prompt, tools: type.claudeTools,
       ...(model ? { model } : {}), ...(type.isolation ? { isolation: type.isolation } : {}) };
@@ -77,23 +74,18 @@ export function publishClaudeAgents(dataRoot: string, agents: Record<string, Cla
 }
 
 /** How a type's model reads in the page for one harness. */
-function modelSummary(type: AgentType, harness: 'pi' | 'claude', pi: Record<string, SubagentModel | null>,
-  claude: (tier: string) => ClaudeEffective): string {
+function modelSummary(type: AgentType, harness: 'pi' | 'claude', pi: SubagentModel | null, claude: () => ClaudeEffective): string {
   const own = harness === 'pi' ? type.piModel : type.claudeModel;
   if (own) return own;
   if (type.model === 'parent') return '父会话的模型';
   if (type.model === 'inherit') return '跟随「子代理模型」设置';
-  const tier = type.model.slice(5);
-  if (harness === 'pi') {
-    const resolved = pi[tier];
-    return resolved ? `能力档 ${tier} → ${resolved.model}` : `能力档 ${tier}：没有可用的 Pi 模型，沿用父会话的模型`;
-  }
-  const effective = claude(tier);
-  return effective.kind === 'tier' ? `能力档 ${tier} → ${effective.label}` : `能力档 ${tier}：没有可用的 Claude Code 模型，沿用父会话的模型`;
+  if (harness === 'pi') return pi ? `主机默认回退链 → ${pi.model}` : '主机默认回退链：没有可用的 Pi 模型，沿用父会话的模型';
+  const effective = claude();
+  return effective.kind === 'chain' ? `主机默认回退链 → ${effective.label}` : '主机默认回退链：没有可用的 Claude Code 模型，沿用父会话的模型';
 }
 
 /** The `types` part of the settings snapshot. */
-export function typesSnapshot(listing: TypesListing, pi: Record<string, SubagentModel | null>, claude: (tier: string) => ClaudeEffective) {
+export function typesSnapshot(listing: TypesListing, pi: SubagentModel | null, claude: () => ClaudeEffective) {
   return {
     dir: listing.dir,
     truncated: listing.truncated,

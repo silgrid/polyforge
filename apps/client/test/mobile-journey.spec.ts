@@ -116,7 +116,7 @@ async function fitsWidth(page: Page, where: string) {
 async function routeWorkflows(page: Page) {
   const step = (id: string, index: number) => ({
     id, index, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, protected_stop: false, human_mergeable: false,
-    model_tier: '', model_candidates: [], tier_candidates: [], budget: { wall_minutes: 30, tool_minutes: 0 }, resources: { admission: '', locks: [] },
+    model_candidates: [], budget: { wall_minutes: 30, tool_minutes: 0 }, resources: { admission: '', locks: [] },
     hub: { verbs: [], attrs: [], allowed: [] }, wrap_attrs: [], fast_check_proof: null, facts_proof: null, params: {}, vars: {},
     definition: { file: `/release/workflows/_shared/steps/${id}.md`, from: 'shared' }, skill: null,
     host_effective: { models: [], from: '' }, effective: {}, skip: {}, by: {}, param_values: {},
@@ -147,7 +147,7 @@ async function routeWorkflows(page: Page) {
       contract: 1, workflows_dir: '/release/workflows', workspace, projects: ['polyforge'], reason: '', name, dir: `/x/${name}`, source: lane.source,
       shared: '/release/workflows/_shared', ok: true, errors: [], description: lane.description, acceptance: 'required', exclusive: false, max_rewinds: 0,
       uncounted_rewinds: null, landing_lock: null, epic: false, children_branch: '', resume_reset: '',
-      defaults: { model_candidates: [], tiers: {}, effective: {} }, steps: lane.steps.map(step), files: [],
+      defaults: { model_candidates: [], effective: {} }, steps: lane.steps.map(step), files: [],
     } } });
   });
   return writes;

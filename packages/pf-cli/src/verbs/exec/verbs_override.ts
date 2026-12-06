@@ -1,7 +1,8 @@
 // verbs_override.ts — `pf override` (polyforge#286 dev.29 C5; Go:
 // internal/polyforge/cli/verbs_override.go, polyforge#25/#78/#79/#81/#270):
 // view a work item's per-step overlay, or apply one change to one step — a
-// model chain, a capability tier, the skip switch, one param. The write goes
+// model chain, the skip switch, one param (the capability tier is gone,
+// polyforge#316). The write goes
 // through the station (a step agent is refused there, DAEMON-403) and governs
 // the step's next dispatch.
 //
@@ -26,9 +27,6 @@ export interface OverrideInput {
   /** --models: the overlay model chain, comma-separated ("" = not given) */
   models?: string;
   clearModels?: boolean;
-  /** --tier: the overlay capability tier ("" = not given) */
-  tier?: string;
-  clearTier?: boolean;
   skip?: boolean;
   unskip?: boolean;
   /** --param: <name>=<value> ("" = not given) */
@@ -49,12 +47,11 @@ export type OverrideResult = { kind: 'view'; raw: RawJSON } | { kind: 'write'; r
 export function overrideRequest(input: OverrideInput, user: string): protocol.OverrideWriteRequest | null {
   const step = input.step ?? '';
   const setModels = (input.models ?? '') !== '';
-  const tier = input.tier ?? '';
   const param = input.param ?? '';
   const clearParam = input.clearParam ?? '';
-  const actions = [setModels, !!input.clearModels, tier !== '', !!input.clearTier, !!input.skip, !!input.unskip, param !== '', clearParam !== ''].filter(Boolean).length;
+  const actions = [setModels, !!input.clearModels, !!input.skip, !!input.unskip, param !== '', clearParam !== ''].filter(Boolean).length;
   if (actions > 0 && step === '') throw new Error('override: --step is required for every action');
-  if (actions > 1) throw new Error('override: exactly one action per call (--models, --clear-models, --tier, --clear-tier, --skip, --unskip, --param or --clear-param)');
+  if (actions > 1) throw new Error('override: exactly one action per call (--models, --clear-models, --skip, --unskip, --param or --clear-param)');
   if (actions === 0) return null;
   const req: protocol.OverrideWriteRequest = { step, operator: input.by || user };
   if (setModels) {
@@ -64,8 +61,6 @@ export function overrideRequest(input: OverrideInput, user: string): protocol.Ov
       throw new WrappedError('override: --models: ', e);
     }
   } else if (input.clearModels) req.clear_models = true;
-  else if (tier !== '') req.tier = tier;
-  else if (input.clearTier) req.clear_tier = true;
   else if (input.skip) req.skip = true;
   else if (input.unskip) req.skip = false;
   else if (param !== '') {
@@ -89,11 +84,9 @@ const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.st
 export const overrideVerb: Verb = {
   usage: 'pf override <id> [--step <step-id> [--models <h:m[:e],...] | --clear-models | --skip | --unskip | --param <name>=<value> | --clear-param <name>] [--by user]]',
   setup(fs) {
-    fs.string('step', '', 'the step id the change applies to (required for every action; without it the command is the view); a models/tier action is accepted on a done or running step too — it takes effect on that step\'s next dispatch');
+    fs.string('step', '', 'the step id the change applies to (required for every action; without it the command is the view); a models action is accepted on a done or running step too — it takes effect on that step\'s next dispatch');
     fs.string('models', '', "set the step's overlay model chain, comma-separated in order; each is <harness>:<model>[:<effort>] with harness pi or claude (it outranks every other source: --models, the workspace yaml, the bundle); on a done or running step it governs that step's next dispatch, never the finished or live one");
     fs.bool('clear-models', false, "clear the step's overlay model chain from the step's next dispatch (it composes from its usual sources again)");
-    fs.string('tier', '', "set the step's overlay capability-tier name from the Host [step_tiers] catalog (expanded to that tier's candidates at the step's next dispatch time; an explicit --models outranks it; `default` means unset); accepted on a done or running step too, for its next dispatch");
-    fs.bool('clear-tier', false, "clear the step's overlay capability tier from its next dispatch (it composes from its usual sources again)");
     fs.bool('skip', false, 'switch the step off (only a step the lane declares skippable; it is never dispatched and records skipped)');
     fs.bool('unskip', false, "clear the step's skip switch (it dispatches again)");
     fs.string('param', '', "set one param the lane declares on the step, <name>=<value> (the value is one line of at most 256 bytes, empty allowed); it outranks the workspace yaml and the lane default from the step's next dispatch");
@@ -104,8 +97,8 @@ export const overrideVerb: Verb = {
     if (args.length !== 1) throw new Error('override: expected exactly one work item id');
     cli.bindRef(args[0]!);
     const input: OverrideInput = {
-      wi: args[0]!, step: str(fs, 'step'), models: str(fs, 'models'), clearModels: flagOn(fs, 'clear-models'), tier: str(fs, 'tier'),
-      clearTier: flagOn(fs, 'clear-tier'), skip: flagOn(fs, 'skip'), unskip: flagOn(fs, 'unskip'), param: str(fs, 'param'),
+      wi: args[0]!, step: str(fs, 'step'), models: str(fs, 'models'), clearModels: flagOn(fs, 'clear-models'),
+      skip: flagOn(fs, 'skip'), unskip: flagOn(fs, 'unskip'), param: str(fs, 'param'),
       clearParam: str(fs, 'clear-param'), by: str(fs, 'by'),
     };
     overrideRequest(input, cli.cfg.userID);
@@ -132,12 +125,6 @@ export function renderOverrideView(w: Writer, v: protocol.OverrideView): void {
     b += `step ${padRunes(s.id ?? '', 14)} status=${status}`;
     if (s.skippable) b += ' skippable';
     if (s.models !== null && s.models !== undefined) b += ` overlay-models=${s.models.join(',')} (by ${s.models_by ?? ''})`;
-    if (s.tier) {
-      b += ` overlay-tier=${s.tier} (by ${s.tier_by ?? ''})`;
-      if (s.tier_fallback === 'missing') b += ' [not in the catalog: falls to the next layer]';
-      else if (s.tier_fallback === 'empty') b += ' [the catalog tier is empty: falls to the next layer]';
-      if (s.models !== null && s.models !== undefined) b += ' [masked by overlay-models]';
-    }
     if (s.skip !== null && s.skip !== undefined) b += ` overlay-skip=${s.skip ? 'true' : 'false'} (by ${s.skip_by ?? ''})`;
     for (const p of s.params ?? []) b += ` param ${p.name ?? ''}=${goQuote(p.value ?? '')} (by ${p.by ?? ''})`;
     if (s.pending) b += ' pending';
@@ -174,13 +161,6 @@ export function renderOverrideWrite(w: Writer, res: protocol.OverrideWriteResult
   } else if (req.clear_param) {
     by = req.operator ?? '';
     b += `overlay param ${req.clear_param} cleared`;
-  } else if (req.tier) {
-    // polyforge#81: the tier aspect, its operator the tier aspect's own
-    by = step.tier_by ?? '';
-    b += `overlay tier=${req.tier}`;
-  } else if (req.clear_tier) {
-    by = req.operator ?? '';
-    b += 'overlay tier cleared';
   } else if (step.models !== null && step.models !== undefined) b += `overlay models=${step.models.join(',')}`;
   else if (step.skip !== null && step.skip !== undefined) b += `overlay skip=${step.skip ? 'true' : 'false'}`;
   else b += 'overlay cleared';
@@ -188,7 +168,7 @@ export function renderOverrideWrite(w: Writer, res: protocol.OverrideWriteResult
   if (res.published) b += 'published: the capsule chain carries it\n';
   else if (res.note) b += `${res.note}\n`;
   else b += 'not published yet\n';
-  // polyforge#270: the models/tier answer names when the change applies
+  // polyforge#270: the models answer names when the change applies
   if (step.model_effect_scope === 'next_dispatch' && res.note) b += `next dispatch: ${res.note}\n`;
   else if (step.model_effect_scope === 'next_dispatch') b += "next dispatch: the change applies on the step's next dispatch only\n";
   w.write(b);

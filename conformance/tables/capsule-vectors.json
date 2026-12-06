@@ -250,8 +250,8 @@
    "type": "StepOverrides",
    "in": "{\"steps\":{\"build\":{\"models\":[\"pi:a\",\"claude:b\"],\"models_by\":\"u\",\"models_at\":\"t\",\"tier\":\"high\",\"tier_by\":\"u\",\"tier_at\":\"t\",\"skip\":false,\"skip_by\":\"u\",\"skip_at\":\"t\",\"params\":{\"z\":{\"value\":\"\",\"by\":\"u\",\"at\":\"t\",\"cleared\":true},\"a\":{\"value\":\"1\"}}},\"plan\":null}}",
    "err": false,
-   "compact": "{\"steps\":{\"build\":{\"models\":[\"pi:a\",\"claude:b\"],\"models_by\":\"u\",\"models_at\":\"t\",\"tier\":\"high\",\"tier_by\":\"u\",\"tier_at\":\"t\",\"skip\":false,\"skip_by\":\"u\",\"skip_at\":\"t\",\"params\":{\"a\":{\"value\":\"1\"},\"z\":{\"value\":\"\",\"by\":\"u\",\"at\":\"t\",\"cleared\":true}}},\"plan\":null}}",
-   "indent": "{\n  \"steps\": {\n    \"build\": {\n      \"models\": [\n        \"pi:a\",\n        \"claude:b\"\n      ],\n      \"models_by\": \"u\",\n      \"models_at\": \"t\",\n      \"tier\": \"high\",\n      \"tier_by\": \"u\",\n      \"tier_at\": \"t\",\n      \"skip\": false,\n      \"skip_by\": \"u\",\n      \"skip_at\": \"t\",\n      \"params\": {\n        \"a\": {\n          \"value\": \"1\"\n        },\n        \"z\": {\n          \"value\": \"\",\n          \"by\": \"u\",\n          \"at\": \"t\",\n          \"cleared\": true\n        }\n      }\n    },\n    \"plan\": null\n  }\n}"
+   "compact": "{\"steps\":{\"build\":{\"models\":[\"pi:a\",\"claude:b\"],\"models_by\":\"u\",\"models_at\":\"t\",\"skip\":false,\"skip_by\":\"u\",\"skip_at\":\"t\",\"params\":{\"a\":{\"value\":\"1\"},\"z\":{\"value\":\"\",\"by\":\"u\",\"at\":\"t\",\"cleared\":true}}},\"plan\":null}}",
+   "indent": "{\n  \"steps\": {\n    \"build\": {\n      \"models\": [\n        \"pi:a\",\n        \"claude:b\"\n      ],\n      \"models_by\": \"u\",\n      \"models_at\": \"t\",\n      \"skip\": false,\n      \"skip_by\": \"u\",\n      \"skip_at\": \"t\",\n      \"params\": {\n        \"a\": {\n          \"value\": \"1\"\n        },\n        \"z\": {\n          \"value\": \"\",\n          \"by\": \"u\",\n          \"at\": \"t\",\n          \"cleared\": true\n        }\n      }\n    },\n    \"plan\": null\n  }\n}"
   },
   {
    "type": "StepOverrides",
@@ -264,8 +264,8 @@
    "type": "StepOverrides",
    "in": "{\"steps\": {\"x\": {\"models\": [], \"skip\": null, \"params\": {}, \"models_cleared\": true, \"tier_cleared\": true}}}",
    "err": false,
-   "compact": "{\"steps\":{\"x\":{\"models_cleared\":true,\"tier_cleared\":true}}}",
-   "indent": "{\n  \"steps\": {\n    \"x\": {\n      \"models_cleared\": true,\n      \"tier_cleared\": true\n    }\n  }\n}"
+   "compact": "{\"steps\":{\"x\":{\"models_cleared\":true}}}",
+   "indent": "{\n  \"steps\": {\n    \"x\": {\n      \"models_cleared\": true\n    }\n  }\n}"
   },
   {
    "type": "StepOverrides",
@@ -1485,11 +1485,11 @@
   },
   {
    "in": "{\"steps\":{\"gone\":null,\"empty\":{},\"cleared-only\":{\"models_cleared\":true,\"tier_cleared\":true},\"models\":{\"models\":[\"pi:a\"]},\"by-only\":{\"models_by\":\"u\"},\"at-only\":{\"tier_at\":\"t\"},\"skip-false\":{\"skip\":false},\"params-empty\":{\"params\":{}},\"params\":{\"params\":{\"k\":{\"value\":\"\"}}}}}",
-   "out_b64": "ewogICJzdGVwcyI6IHsKICAgICJhdC1vbmx5IjogewogICAgICAidGllcl9hdCI6ICJ0IgogICAgfSwKICAgICJieS1vbmx5IjogewogICAgICAibW9kZWxzX2J5IjogInUiCiAgICB9LAogICAgIm1vZGVscyI6IHsKICAgICAgIm1vZGVscyI6IFsKICAgICAgICAicGk6YSIKICAgICAgXQogICAgfSwKICAgICJwYXJhbXMiOiB7CiAgICAgICJwYXJhbXMiOiB7CiAgICAgICAgImsiOiB7CiAgICAgICAgICAidmFsdWUiOiAiIgogICAgICAgIH0KICAgICAgfQogICAgfSwKICAgICJza2lwLWZhbHNlIjogewogICAgICAic2tpcCI6IGZhbHNlCiAgICB9CiAgfQp9Cg=="
+   "out_b64": "ewogICJzdGVwcyI6IHsKICAgICJieS1vbmx5IjogewogICAgICAibW9kZWxzX2J5IjogInUiCiAgICB9LAogICAgIm1vZGVscyI6IHsKICAgICAgIm1vZGVscyI6IFsKICAgICAgICAicGk6YSIKICAgICAgXQogICAgfSwKICAgICJwYXJhbXMiOiB7CiAgICAgICJwYXJhbXMiOiB7CiAgICAgICAgImsiOiB7CiAgICAgICAgICAidmFsdWUiOiAiIgogICAgICAgIH0KICAgICAgfQogICAgfSwKICAgICJza2lwLWZhbHNlIjogewogICAgICAic2tpcCI6IGZhbHNlCiAgICB9CiAgfQp9Cg=="
   },
   {
    "in": "{\"steps\":{\"x\":{\"models\":[],\"models_at\":\"2026-12-01T00:00:00Z\",\"tier\":\"high \u0026 low \u003c1\u003e\"}}}",
-   "out_b64": "ewogICJzdGVwcyI6IHsKICAgICJ4IjogewogICAgICAibW9kZWxzX2F0IjogIjIwMjYtMTItMDFUMDA6MDA6MDBaIiwKICAgICAgInRpZXIiOiAiaGlnaCBcdTAwMjYgbG93IFx1MDAzYzFcdTAwM2UiCiAgICB9CiAgfQp9Cg=="
+   "out_b64": "ewogICJzdGVwcyI6IHsKICAgICJ4IjogewogICAgICAibW9kZWxzX2F0IjogIjIwMjYtMTItMDFUMDA6MDA6MDBaIgogICAgfQogIH0KfQo="
   }
  ],
  "spawn_journal": [

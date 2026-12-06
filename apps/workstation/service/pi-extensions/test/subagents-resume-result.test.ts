@@ -201,20 +201,22 @@ test('the subagent limit counts every run of the session, is read on each call, 
 
 test('the published settings file: each missing, unreadable or invalid field has its default', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pf-subagents-settings-'));
-  const defaults = { enabled: true, limit: 20, model: null, tiers: {} };
+  const defaults = { enabled: true, limit: 20, model: null };
   try {
     assert.deepEqual(readSubagentSettings(root), defaults);
     for (const [subagents, expected] of [
       [{ limit: 5 }, { ...defaults, limit: 5 }], [{ limit: 32 }, { ...defaults, limit: 32 }], [{ limit: 33 }, defaults],
       [{ limit: 0 }, defaults], [{ limit: '5' }, defaults], [{ limit: 2.5 }, defaults],
       [{ enabled: false }, { ...defaults, enabled: false }], [{ enabled: 'no' }, defaults],
-      [{ model: { model: 'fixture/swift', thinking: 'high', tier: 'cheap' } }, { ...defaults, model: { model: 'fixture/swift', thinking: 'high', tier: 'cheap' } }],
-      [{ model: { model: 'swift', thinking: 'HIGH!', tier: 'Bad Tier' } }, { ...defaults, model: { model: 'swift' } }],
+      // An older release's `tier` field is not read (polyforge#316).
+      [{ model: { model: 'fixture/swift', thinking: 'high', tier: 'cheap' } }, { ...defaults, model: { model: 'fixture/swift', thinking: 'high' } }],
+      [{ model: { model: 'swift', thinking: 'HIGH!' } }, { ...defaults, model: { model: 'swift' } }],
       [{ model: { model: '--evil' } }, defaults], [{ model: { model: 'a b' } }, defaults], [{ model: 'fixture/swift' }, defaults],
-      // SA3: tiers named by custom types; a bad entry is dropped, null (no usable Pi model) is kept.
-      [{ tiers: { cheap: { model: 'fixture/swift', thinking: 'low' }, none: null, 'Bad Tier': { model: 'x' }, worse: { model: '--x' } } },
-        { ...defaults, tiers: { cheap: { model: 'fixture/swift', thinking: 'low' }, none: null } }],
-      [{ tiers: ['cheap'] }, defaults],
+      // SA3: the host default chain for the custom types that name it; null (no usable Pi model) is kept, a bad one
+      // dropped; an older release's per-tier map is not read (polyforge#316).
+      [{ default: { model: 'fixture/swift', thinking: 'low' } }, { ...defaults, default: { model: 'fixture/swift', thinking: 'low' } }],
+      [{ default: null }, { ...defaults, default: null }], [{ default: { model: '--x' } }, defaults], [{ default: 'fixture/swift' }, defaults],
+      [{ tiers: { cheap: { model: 'fixture/swift' } } }, defaults],
     ] as const) {
       writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents }));
       assert.deepEqual(readSubagentSettings(root), expected, JSON.stringify(subagents));
@@ -229,16 +231,16 @@ test('the published settings file: each missing, unreadable or invalid field has
   assert.deepEqual(SUBAGENT_LIMIT, { min: 1, max: 32, default: 20 });
 });
 
-test('turned off, Agent calls are refused; a published tier model replaces the parent\'s model and thinking, resume included', async t => {
+test('turned off, Agent calls are refused; a published default-chain model replaces the parent\'s model and thinking, resume included', async t => {
   const { root, call } = await setup(t);
   const argvOf = (agentId: string) => JSON.parse(readFileSync(join(root, 'subagents', 'session-1', agentId, 'argv.json'), 'utf8')) as string[];
   const flag = (argv: string[], name: string) => argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined;
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { enabled: false } }));
   await assert.rejects(call({ description: 'd', prompt: 'ok' }), /Subagents are turned off in Polyforge's Harness settings/);
-  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'tiered/model-a', thinking: 'high', tier: 'cheap' } } }));
+  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'tiered/model-a', thinking: 'high' } } }));
   const tiered = detailsOf(await call({ description: 'd', prompt: 'ok' })).agentId;
   assert.deepEqual([flag(argvOf(tiered), '--model'), flag(argvOf(tiered), '--thinking')], ['tiered/model-a', 'high']);
-  // A tier candidate without an effort: no --thinking (the model's own default), not the parent's level.
+  // A chain candidate without an effort: no --thinking (the model's own default), not the parent's level.
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'tiered/model-b' } } }));
   await call({ description: 'd', prompt: 'ok', resume: tiered });
   assert.deepEqual([flag(argvOf(tiered), '--model'), flag(argvOf(tiered), '--thinking')], ['tiered/model-b', undefined]);

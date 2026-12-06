@@ -12,7 +12,7 @@ import { join } from 'node:path';
  * ---
  * name: reviewer
  * description: Reviews a change for bugs and missing tests
- * model: tier:strong
+ * model: default
  * pi-tools: read, grep, find, ls
  * claude-tools: Read, Grep, Glob
  * ---
@@ -39,20 +39,19 @@ export const DESCRIPTION_MAX_CHARS = 1024;
 export const PROMPT_MAX_BYTES = 32 * 1024;
 
 const namePattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const tierPattern = /^[a-z][a-z0-9-]{0,39}$/;
 const piModelPattern = /^[^\s\0-][^\s\0]{0,255}$/;
 const claudeModelPattern = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,199}$/;
 const claudeToolPattern = /^(?:[A-Za-z][A-Za-z0-9_]{0,63}|mcp__[A-Za-z0-9_-]{1,64}(?:__[A-Za-z0-9_-]{1,64})?)$/;
 const keyPattern = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
-export type ModelChoice = 'inherit' | 'parent' | `tier:${string}`;
+export type ModelChoice = 'inherit' | 'parent' | 'default';
 
 export interface AgentType {
   name: string;
   description: string;
   /** The body: the subagent's system prompt. */
   prompt: string;
-  /** Both harnesses: `inherit` (the 子代理模型 setting), `parent` (the parent session's model) or a capability tier. */
+  /** Both harnesses: `inherit` (the 子代理模型 setting), `parent` (the parent session's model) or `default` (the host default chain). */
   model: ModelChoice;
   /** Pi's allowlist; null: the type is not offered to Pi. */
   piTools: string[] | null;
@@ -239,8 +238,8 @@ export function validateAgent(input: AgentInput): { type?: AgentType; errors: Pa
   if (prompt) fields.prompt = prompt;
 
   const model = text('model') ?? 'inherit';
-  if (model === 'inherit' || model === 'parent' || (model.startsWith('tier:') && tierPattern.test(model.slice(5)))) fields.model = model as ModelChoice;
-  else errors.model = `model「${model}」无效：可省略（跟随「子代理模型」设置）或写 inherit、parent、tier:<能力档>；具体模型写在 pi-model / claude-model。`;
+  if (model === 'inherit' || model === 'parent' || model === 'default') fields.model = model as ModelChoice;
+  else errors.model = `model「${model}」无效：可省略（跟随「子代理模型」设置）或写 inherit、parent、default（主机默认回退链）；具体模型写在 pi-model / claude-model。`;
 
   const piTools = list('piTools');
   if (piTools !== undefined && piTools !== null) {

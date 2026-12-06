@@ -25,17 +25,12 @@ uncounted_rewinds:
 # ticket's repositories at its target branch; a lease loss or ask releases
 # it and re-enters at sync
 landing_lock: { enter: sync, exit: merge }
-defaults:
-  model_candidates: [pi:example-gateway/model-a, pi:example-claude/claude-opus-5, pi:example-openai/gpt-x]
-  tiers: { cheap: [pi:example-gateway/model-cheap], mid: [pi:example-gateway/model-mid] }
 steps:
   - id: verify-children
     skill: verify-children
-    model_tier: cheap
     budget: { tool_minutes: 10 }
   - id: sync
     skill: sync
-    model_tier: cheap
     budget: { tool_minutes: 20 }
     vars: { verifying_gate: verification, change_step: build }
   - id: build
@@ -57,7 +52,6 @@ steps:
     on_fail: { target: build }
     waivable: true
     skill: verify
-    model_tier: cheap
     resources: { admission: heavy }
     budget: { wall_minutes: 150, tool_minutes: 90 }
     # the step's `image` parameter, the same as develop's
@@ -67,7 +61,6 @@ steps:
     gate: true
     on_fail: { target: build }
     skill: publish
-    model_tier: cheap
     budget: { wall_minutes: 15 }
   - id: merge
     protected_stop: true
@@ -76,7 +69,6 @@ steps:
     human_mergeable: true
     on_fail: { target: sync }
     skill: merge
-    model_tier: cheap
     budget: { tool_minutes: 10 }
     wrap_attrs: [integration]
     vars: { verifying_gate: verification }

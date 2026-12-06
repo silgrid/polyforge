@@ -312,7 +312,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
     await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['界面', '主机', 'Harness',
-      '能力档', 'AIHub', '工作空间']);
+      'AIHub', '工作空间']);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     const expectApplied = async () => {

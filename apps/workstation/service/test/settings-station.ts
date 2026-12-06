@@ -44,7 +44,7 @@ function hostToml(state: SettingsState): string {
  * The settings station over `dir` (its steering files) with the Cell files under `configHome` (the XDG_CONFIG_HOME the
  * service itself sees). Initial state: limit 2, tier strong = pi:fixture/swift:high.
  */
-export function settingsStation(dir: string, configHome: string, initial: SettingsState = { limit: 2, tiers: { strong: ['pi:fixture/swift:high'] } }): SettingsStation {
+export function settingsStation(dir: string, configHome: string, initial: SettingsState = { limit: 2, tiers: { default: ['pi:fixture/swift:high'] } }): SettingsStation {
   const knob = (name: string) => existsSync(join(dir, name));
   const write = (state: SettingsState) => s.cell('default', { server: 'https://hub.example.test:443', apiKey: 'fixture-key', toml: hostToml(state),
     workspaces: state.workspaces });

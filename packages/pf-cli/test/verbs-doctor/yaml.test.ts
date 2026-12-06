@@ -1,6 +1,6 @@
-// yaml.test.ts — the workspace yaml, step tiers catalog and workflow lanes
-// rows (polyforge#286 dev.29 C8; ports internal/polyforge/cli/
-// w85b_doctor_not_in_catalog_test.go, w78_doctor_params_test.go,
+// yaml.test.ts — the workspace yaml and workflow lanes rows (polyforge#286
+// dev.29 C8; the step tiers catalog row went with the capability tier,
+// polyforge#316; ports internal/polyforge/cli/ w78_doctor_params_test.go,
 // pr8_placeholder_doctor_test.go, w433_lane_set_wiring_test.go (the doctor
 // half), w286_workflows_host_catalog_test.go, w286_unbound_cell_test.go,
 // verbs_workflow_test.go TestW433DoctorWorkflowLanesRowUserLanes and the
@@ -34,39 +34,27 @@ async function catalogEnv(catalog: string, yaml: string, lanes: string) {
   return { ...m, wf };
 }
 
-test('TestW85bNotInCatalogWarns', T, async () => {
-  const catalog = '\n[step_tiers]\ndefault = ["pi:in-catalog"]\ncheap = ["pi:effort-model:high"]\nextra = ["pi:extra-only"]\n\n[summarize]\nmodels = ["pi:sum-model"]\n'; // [summarize] is read no more (dev.30 D4)
-  const yaml = 'steps:\n  polyforge:\n    fix: { models: [pi:in-catalog:high, pi:effort-model, pi:other, pi:example-placeholder] }\ntiers:\n  polyforge:\n    cheap: { models: [pi:tier-cand] }\n';
+test('TestW316DoctorWarnsTheRetiredTierKeys: the yaml tiers section, the lane keys and the unread catalog rows, in the workspace yaml row', T, async () => {
+  const catalog = '\n[step_tiers]\ndefault = ["pi:in-catalog"]\ncheap = ["pi:effort-model:high"]\nextra = ["pi:extra-only"]\n';
+  const yaml = 'steps:\n  polyforge:\n    fix: { models: [pi:in-catalog] }\ntiers:\n  polyforge:\n    cheap: { models: [pi:tier-cand] }\n';
   const lanes = 'defaults:\n  model_candidates: [pi:lane-default]\n  tiers:\n    cheap: [pi:lane-cheap]\nsteps:\n  - { id: fix }\n  - { id: probe, model_tier: cheap }\n  - { id: bare }\n';
   const m = await catalogEnv(catalog, yaml, lanes);
-  const { status, detail } = find((await doctorJSON(m.env)).doc, 'step tiers catalog');
+  const doc = (await doctorJSON(m.env)).doc;
+  assert.ok(!doc.checks.some((c) => c.name === 'step tiers catalog'), 'the step tiers catalog row is gone');
+  const { status, detail } = find(doc, 'workspace yaml');
   assert.equal(status, 'warn', detail);
-  for (const w of ['pi:effort-model', 'pi:other', 'pi:tier-cand', 'steps.polyforge.fix', 'tiers.polyforge.cheap']) assert.ok(detail.includes(w), w);
-  assert.ok(!detail.includes('pi:in-catalog') && !detail.includes('pi:example-placeholder') && !detail.includes('summarize'), detail);
-  assert.ok(detail.includes('extra') && detail.includes('no installed lane declares'), detail);
-  for (const x of ['pi:lane-cheap', 'pi:lane-default', 'steps.polyforge.probe', 'steps.polyforge.bare']) assert.ok(!detail.includes(x), x);
-  // byte-level: sorted warns, the counted candidates (the placeholder never counts)
-  assert.ok(
-    detail.startsWith('3 of 4 user-written candidate(s) are not in the [step_tiers] catalog: steps.polyforge.fix → pi:effort-model, steps.polyforge.fix → pi:other, tiers.polyforge.cheap → pi:tier-cand — a warn, never a fail'),
-    detail,
-  );
-  assert.ok(detail.endsWith('; catalog tier(s) no installed lane declares (information only, never a warn): extra'), detail);
+  assert.ok(detail.includes('3 place(s) still carry the retired capability tier, accepted and never read: '), detail);
+  for (const w of [`bundle autopilot (${join(m.wf, 'autopilot')}): defaults.tiers, steps[1](probe).model_tier`, 'cli.toml [step_tiers] cheap, extra', `${join(m.ws.polyforge!, '.polyforge.yaml')}: tiers`]) {
+    assert.ok(detail.includes(w), w);
+  }
+  assert.ok(detail.endsWith("— delete each (a step runs on its own model_candidates, else the workspace yaml's lists, else the host default chain step_tiers.default)"), detail);
 });
 
-test('TestW85bNotInCatalogSkipsWhenEmpty', T, async () => {
-  const yaml = 'steps:\n  polyforge:\n    fix: { models: [pi:covered] }\n';
-  let row = find((await doctorJSON((await catalogEnv('', yaml, '')).env)).doc, 'step tiers catalog');
-  assert.equal(row.status, 'skip');
-  assert.ok(row.detail.includes('empty'));
-  row = find((await doctorJSON((await catalogEnv('\n[step_tiers]\ndefault = ["pi:covered"]\n', yaml, '')).env)).doc, 'step tiers catalog');
-  assert.deepEqual(row, { status: 'pass', detail: "all 1 user-written candidate(s) are in the [step_tiers] catalog's 1 tier(s)" });
-});
-
-test('TestW286CatalogRowNeverCallsDefaultUndeclared', T, async () => {
-  const m = await catalogEnv('\n[step_tiers]\ndefault = ["pi:covered"]\nextra = ["pi:covered"]\n', 'steps:\n  polyforge:\n    fix: { models: [pi:covered] }\n', 'defaults:\n  model_candidates: [pi:lane-default]\nsteps:\n  - { id: fix }\n');
-  const { status, detail } = find((await doctorJSON(m.env)).doc, 'step tiers catalog');
-  assert.equal(status, 'pass');
-  assert.ok(detail.includes('no installed lane declares (information only, never a warn): extra') && !detail.includes('default'), detail);
+test('TestW316DoctorQuietWithoutRetiredKeys: a default-only catalog and tier-free lanes add no retired note', T, async () => {
+  const m = await catalogEnv('\n[step_tiers]\ndefault = ["pi:covered"]\n', 'steps:\n  polyforge:\n    fix: { models: [pi:covered] }\n', 'defaults:\n  model_candidates: [pi:lane-default]\nsteps:\n  - { id: fix }\n');
+  const { status, detail } = find((await doctorJSON(m.env)).doc, 'workspace yaml');
+  assert.equal(status, 'pass', detail);
+  assert.ok(!detail.includes('retired'), detail);
 });
 
 test('TestW78DoctorNamesAnUndeclaredParam', T, async () => {

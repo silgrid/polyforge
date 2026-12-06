@@ -1,4 +1,4 @@
-// The next-dispatch face of a models/tier overlay (polyforge#286 dev.29 E2), Go daemon/override_next_dispatch_test.go
+// The next-dispatch face of a models overlay (polyforge#286 dev.29 E2), Go daemon/override_next_dispatch_test.go
 // by name: a step that already ran or runs now takes the two model aspects while the lane can dispatch it again, the
 // answer and the view say model_effect_scope=next_dispatch, the execution record is untouched, a step that will not
 // run again (or a terminal work item) refuses, and the skip switch and a param keep their step-status rules.
@@ -25,7 +25,7 @@ async function execStep(f: OvFixture, step: string): Promise<{ status?: string; 
   return ex.steps?.[step];
 }
 
-test('TestOverrideNextDispatch: the models/tier overlay of a step that runs again', T, async (t) => {
+test('TestOverrideNextDispatch: the models overlay of a step that runs again', T, async (t) => {
   await t.test('a done build accepts models and marks the next dispatch', T, async (t) => {
     const f = await ovFixture(t, 'wi_nd_done');
     await ovNextExec(f, { build: 'done', review: 'in_progress', merge: 'pending' }, 'review', 'build');
@@ -49,23 +49,6 @@ test('TestOverrideNextDispatch: the models/tier overlay of a step that runs agai
     assert.equal(row.model_override_reason ?? '', '');
     assert.deepEqual(row.models, ['pi:ovtest/m-ok', 'pi:ovtest/m-two']);
     assert.deepEqual(row.effective, ['pi:ovtest/m-ok', 'pi:ovtest/m-two']);
-  });
-
-  await t.test('a done build accepts a tier and marks the next dispatch', T, async (t) => {
-    const f = await ovFixture(t, 'wi_nd_tier', { catalog: { strong: ['claude:strong-1', 'claude:strong-2'] } });
-    await ovNextExec(f, { build: 'done', review: 'in_progress', merge: 'pending' }, 'review', 'build');
-    const r = await f.post({ step: 'build', operator: 'usr_nd', tier: 'strong' });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.equal(r.body.changed, true);
-    assert.equal(r.body.step.can_override_models, true);
-    assert.equal(r.body.step.model_effect_scope, 'next_dispatch');
-    assert.equal(r.body.step.tier, 'strong');
-    assert.deepEqual(r.body.step.effective, ['claude:strong-1', 'claude:strong-2']);
-    assert.equal(r.body.step.source, 'step override tier strong');
-    const row = await f.row('build');
-    assert.equal(row.tier, 'strong');
-    assert.deepEqual(row.effective, ['claude:strong-1', 'claude:strong-2']);
-    assert.equal(row.source, 'step override tier strong');
   });
 
   await t.test('a live step accepts models without interrupting its dispatch', T, async (t) => {
@@ -135,7 +118,7 @@ steps:
       {
         code: 'DAEMON-409',
         detail:
-          'step build has a live dispatch (its status is in_progress): only a model chain or a tier is recorded for its next dispatch — the skip switch and a param need a step that has not started, or a parked work item',
+          'step build has a live dispatch (its status is in_progress): only a model chain is recorded for its next dispatch — the skip switch and a param need a step that has not started, or a parked work item',
       },
     ]);
     assert.deepEqual((await f.overlay()).steps, {}, 'the refused writes left an overlay record');

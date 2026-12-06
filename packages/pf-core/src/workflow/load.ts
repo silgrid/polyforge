@@ -81,10 +81,14 @@ export interface UncountedRewinds {
   max: GoInt;
 }
 
-/** Defaults: the workflow-level fallback candidates, the tier table and the access layer under every step's own. */
+/** Defaults: the workflow-level fallback candidates and the access layer under every step's own. */
 export interface Defaults {
   modelCandidates: string[] | null;
-  tiers: Map<string, string[]> | null;
+  /**
+   * whether the lane declares the retired `defaults.tiers` (accepted and never read; RetiredKeyNote). Transitional:
+   * the key goes to removedKeys at the next workflow contract bump, and this field with it.
+   */
+  tiersDeclared: boolean;
   /** `defaults.access` as declared (undefined: none) */
   access?: StepAccess;
 }
@@ -152,7 +156,8 @@ export class Step {
   protectedStop = false;
   /** budget.tool_minutes (0 = none declared) */
   toolMinutes: GoInt = 0;
-  modelTier = '';
+  /** whether the step declares the retired `model_tier` (accepted and never read; Defaults.tiersDeclared) */
+  modelTierDeclared = false;
   skill = '';
   resources: Resources | null = null;
   hub: string[] | null = null;
@@ -269,10 +274,12 @@ export class Lane {
     return this.steps.find((s) => s.id === id) ?? null;
   }
 
-  /** TierCandidates: the candidate list the step's model_tier names (null when none). */
-  tierCandidates(s: Step | null): string[] | null {
-    if (s === null || s.modelTier === '' || this.defaults === null) return null;
-    return this.defaults.tiers?.get(s.modelTier) ?? null;
+  /** RetiredKeys: the YAML path of every retired key the lane declares (RetiredKeyNote), lane order. */
+  retiredKeys(): string[] {
+    const out: string[] = [];
+    if (this.defaults?.tiersDeclared) out.push('defaults.tiers');
+    for (const s of this.steps) if (s.modelTierDeclared) out.push(yjoin(s.yamlPath(), 'model_tier'));
+    return out;
   }
 
   /** RequiresAcceptance: true unless the lane declares `acceptance: none`. */
@@ -470,7 +477,6 @@ export class Loader {
       this.at(CodeInvalidValue, file, off, rr, 'resume_reset', `${goQuote(lane.resumeReset)} is not a step of this lane`);
     }
     if (lane.leaseInterval !== null) this.landingLockSteps(file, off, ll!, lane);
-    this.modelTiers(file, off, lane);
     this.definitions(lane);
     return lane;
   }
@@ -509,20 +515,6 @@ export class Loader {
     if (li.exit !== '' && exitIdx < 0) this.at(CodeInvalidValue, file, off, n, 'landing_lock.exit', `${goQuote(li.exit)} is not a step of this lane`);
     if (enterIdx >= 0 && exitIdx >= 0 && enterIdx > exitIdx) {
       this.at(CodeInvalidValue, file, off, n, 'landing_lock', `enter ${goQuote(li.enter)} follows exit ${goQuote(li.exit)}: the interval is closed and names one range`);
-    }
-  }
-
-  /** modelTiers judges every step's model_tier against defaults.tiers (WFC-198). */
-  modelTiers(file: string, off: number, lane: Lane): void {
-    for (const s of lane.steps) {
-      if (s.modelTier === '') continue;
-      if (lane.defaults === null || lane.defaults.tiers === null) {
-        this.at(CodeModelCandidate, file, off, s.node('model_tier'), yjoin(s.yamlPath(), 'model_tier'), `model_tier ${goQuote(s.modelTier)} names a tier, and the lane declares no defaults.tiers`);
-        continue;
-      }
-      if (!lane.defaults.tiers.has(s.modelTier)) {
-        this.at(CodeModelCandidate, file, off, s.node('model_tier'), yjoin(s.yamlPath(), 'model_tier'), `model_tier ${goQuote(s.modelTier)} is not a tier of defaults.tiers (${sortedGo(lane.defaults.tiers.keys()).join(', ')})`);
-      }
     }
   }
 
@@ -697,11 +689,14 @@ export class Loader {
   /** defaults decodes the lane's `defaults`. */
   defaults(file: string, off: number, n: Node): Defaults {
     const keys = this.mapping(file, off, n, 'defaults', defaultsKeys, removedKeys.get('defaults'));
-    const d: Defaults = { modelCandidates: null, tiers: null };
+    const d: Defaults = { modelCandidates: null, tiersDeclared: false };
     const c = keys.get('model_candidates');
     if (c !== undefined) d.modelCandidates = this.candidates(file, off, c, 'defaults.model_candidates');
     const t = keys.get('tiers');
-    if (t !== undefined) d.tiers = this.tiers(file, off, t, 'defaults.tiers');
+    if (t !== undefined) {
+      if (t.kind !== MappingNode) this.at(CodeInvalidValue, file, off, t, 'defaults.tiers', 'want a mapping (the key is retired: delete it)');
+      else d.tiersDeclared = true;
+    }
     const a = keys.get('access');
     if (a !== undefined) d.access = this.access(file, off, a, 'defaults.access');
     return d;
@@ -730,30 +725,6 @@ export class Loader {
       }
     }
     return c;
-  }
-
-  /** tiers decodes `defaults.tiers`: tier name -> a candidate list. */
-  tiers(file: string, off: number, n: Node, path: string): Map<string, string[]> | null {
-    if (n.kind !== MappingNode) {
-      this.at(CodeInvalidValue, file, off, n, path, 'want a mapping of tier name to model candidates');
-      return null;
-    }
-    const out = new Map<string, string[]>();
-    for (let i = 0; i + 1 < n.content.length; i += 2) {
-      const k = n.content[i]!;
-      const v = n.content[i + 1]!;
-      const p = yjoin(path, k.value);
-      if (out.has(k.value)) {
-        this.at(CodeLaneFile, file, off, k, p, 'duplicate key');
-        continue;
-      }
-      if (!idPattern.test(k.value)) {
-        this.at(CodeInvalidValue, file, off, k, p, `${goQuote(k.value)} is not a tier name (^[a-z][a-z0-9-]{0,39}$)`);
-        continue;
-      }
-      out.set(k.value, this.candidates(file, off, v, p) ?? []);
-    }
-    return out;
   }
 
   /** steps decodes and judges the step list. */
@@ -874,14 +845,7 @@ export class Loader {
     v = keys.get('model_candidates');
     if (v !== undefined) s.modelCandidates = this.candidates(file, off, v, yjoin(path, 'model_candidates'));
     v = keys.get('model_tier');
-    if (v !== undefined) {
-      const tier = this.stringValue(file, off, v, yjoin(path, 'model_tier'));
-      if (tier !== null) {
-        if (trimSpace(tier) === '') this.at(CodeInvalidValue, file, off, v, yjoin(path, 'model_tier'), 'the tier name is empty');
-        else if (keys.has('model_candidates')) this.at(CodeInvalidValue, file, off, v, yjoin(path, 'model_tier'), 'a step declares model_tier or model_candidates, not both');
-        else s.modelTier = tier;
-      }
-    }
+    if (v !== undefined && this.stringValue(file, off, v, yjoin(path, 'model_tier')) !== null) s.modelTierDeclared = true;
     v = keys.get('skill');
     if (v !== undefined) {
       const name = this.stringValue(file, off, v, yjoin(path, 'skill'));

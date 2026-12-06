@@ -1,8 +1,8 @@
 // carries: apps/workstation/service/pi-extensions/subagents/* apps/workstation/service/pi-extensions/common.ts
 // SA3 of Pi subagent v2 with a real Pi, opt-in like native.test.ts: PF_STATION_PI_TEST_REAL=1, PF_PI_EXTENSIONS_TEST_BINS
 // (comma-separated; default PF_STATION_PI or `pi`). The model is a local OpenAI-compatible fixture server: no real key,
-// no network. A custom type from <data root>/agents/*.md: its prompt, tools and (tier) model reach the child Pi; the
-// Agent tool lists it; a tier model that is gone falls back to the parent's model and the result says so.
+// no network. A custom type from <data root>/agents/*.md: its prompt, tools and (host default chain) model reach the child
+// Pi; the Agent tool lists it; a chain model that is gone falls back to the parent's model and the result says so.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -135,7 +135,7 @@ for (const bin of bins) {
   if (real) {
     try { version = execFileSync(bin, ['--version'], { encoding: 'utf8', env: { ...process.env, PI_OFFLINE: '1' } }).trim(); } catch { /* reported by the test */ }
   }
-  test(`Pi ${version} (${bin}): a custom type's prompt, tools and tier model take effect; a gone tier model falls back to the parent's`, {
+  test(`Pi ${version} (${bin}): a custom type's prompt, tools and default-chain model take effect; a gone chain model falls back to the parent's`, {
     skip: !real, timeout: 180_000,
   }, async t => {
     const root = await mkdtemp(join(tmpdir(), 'pi-extensions-sa3-'));
@@ -168,12 +168,12 @@ for (const bin of bins) {
     const modelsJson = (withTier: boolean) => JSON.stringify({ providers: {
       fixture: provider(['station-fixture', 'station-fixture-2']), ...(withTier ? { tiered: provider(['tier-model']) } : {}) } });
     await writeFile(join(agentDir, 'models.json'), modelsJson(true));
-    // A custom type (the shared format, PROTOCOL.md §10), and the host's resolution of the tier it names.
+    // A custom type (the shared format, PROTOCOL.md §10), and the host's resolution of the default chain it names.
     await writeFile(join(data, 'agents', 'reviewer.md'), [
-      '---', 'name: reviewer', 'description: Reviews a change for bugs', 'model: tier:strong', 'pi-tools: read, ls',
+      '---', 'name: reviewer', 'description: Reviews a change for bugs', 'model: default', 'pi-tools: read, ls',
       'claude-tools: Read, Glob', '---', '', 'CANARY-REVIEWER: you review code.', '',
     ].join('\n'));
-    await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { tiers: { strong: { model: 'tiered/tier-model', tier: 'strong' } } } }));
+    await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { default: { model: 'tiered/tier-model' } } }));
 
     const env = { PATH: process.env.PATH, HOME: home, XDG_CACHE_HOME: join(root, 'cache'), PI_TELEMETRY: '0' };
     rpc = new Rpc(bin, [
@@ -184,7 +184,7 @@ for (const bin of bins) {
     ], cwd, env);
     await rpc.idle();
 
-    // 1. The type runs: its tools only, its prompt after Pi's own system prompt, its tier's model; the parent offered it.
+    // 1. The type runs: its tools only, its prompt after Pi's own system prompt, the default chain's model; the parent offered it.
     let before = requests.length;
     let from = await rpc.prompt('sa3 type');
     const parent = requests.slice(before).find(request => toolsOf(request).includes('Agent'))!;
@@ -201,7 +201,7 @@ for (const bin of bins) {
     const system = textOf((child.messages as Wire[]).find(message => message.role === 'system' || message.role === 'developer'));
     assert.match(system, /You are a subagent: another agent delegated one task to you[\s\S]*CANARY-REVIEWER: you review code\./);
 
-    // 2. The tier's provider is removed after this Pi started (its registry may still list it): the agent runs on the
+    // 2. The chain model's provider is removed after this Pi started (its registry may still list it): the agent runs on the
     //    parent's model and the result says so, it does not fail.
     await writeFile(join(agentDir, 'models.json'), modelsJson(false));
     before = requests.length;
@@ -210,16 +210,16 @@ for (const bin of bins) {
     assert.equal(fellBack.isError, false, JSON.stringify(fellBack.result));
     // Which check caught it (the registry, or Pi's startup error and a relaunch) depends on whether Pi reloaded models.json.
     t.diagnostic(textOf(fellBack.result));
-    assert.match(textOf(fellBack.result), /^child on station-fixture with ls,read\n\n\[The subagent model tiered\/tier-model \(tier strong.*\) is not available in Pi .*; this agent runs on the parent session's model \(fixture\/station-fixture\) instead\.\]$/);
+    assert.match(textOf(fellBack.result), /^child on station-fixture with ls,read\n\n\[The subagent model tiered\/tier-model( \(the host default chain, type reviewer\))? is not available in Pi .*; this agent runs on the parent session's model \(fixture\/station-fixture\) instead\.\]$/);
     assert.deepEqual([...new Set(requests.slice(before).filter(request => !toolsOf(request).includes('Agent')).map(request => request.model))], ['station-fixture']);
 
-    // 2b. A tier model this Pi's registry does not list (a known provider, so Pi itself would only warn and send the
+    // 2b. A chain model this Pi's registry does not list (a known provider, so Pi itself would only warn and send the
     //     unknown id): caught before the start, on the parent's model.
-    await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { tiers: { strong: { model: 'fixture/never-there', tier: 'strong' } } } }));
+    await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { default: { model: 'fixture/never-there' } } }));
     before = requests.length;
     from = await rpc.prompt('sa3 type');
     const [unlisted] = rpc.toolEnds('Agent', from);
-    assert.match(textOf(unlisted.result), /^child on station-fixture with ls,read\n\n\[The subagent model fixture\/never-there \(tier strong, type reviewer\) is not available in Pi \(it was removed\)/);
+    assert.match(textOf(unlisted.result), /^child on station-fixture with ls,read\n\n\[The subagent model fixture\/never-there \(the host default chain, type reviewer\) is not available in Pi \(it was removed\)/);
     assert.ok(!requests.slice(before).some(request => request.model === 'never-there'));
 
     // 3. An unknown type fails with the list.

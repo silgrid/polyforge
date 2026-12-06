@@ -13,7 +13,7 @@ const WI = 'wi_w79w';
 /** the route's clock: every queued param entry carries this write time (Go time.Now().UTC().Format(RFC3339Nano)) */
 const AT = '2026-12-02T03:04:05.678Z';
 const queuedRefusal = (wi: string) =>
-  `${wi} is queued: a queued work item takes its params (they ride the work item's attrs until its claim) and its capability tier (it rides this daemon's local pending record) — set the model chain or the skip switch once it runs`;
+  `${wi} is queued: a queued work item takes its params (they ride the work item's attrs until its claim) — set the model chain or the skip switch once it runs`;
 
 /** Go w79QueuedFixture: the Cell's lane set holds w79-lane; wi_w79w is queued on it with empty attrs. */
 async function w79Queued(t: { after(fn: () => Promise<void> | void): void }) {

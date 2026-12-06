@@ -105,7 +105,7 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
     {confirming && <ConfirmDialog title={`删除连接 ${name}？`} danger busy={removing} confirmLabel="删除"
       message={<>
         <ul className="pf-settings-confirm-points">{harness === 'pi'
-          ? <><li>连接和它的模型都会删除。</li><li>仍被默认值、能力档或步骤使用时会被拒绝。</li></>
+          ? <><li>连接和它的模型都会删除。</li><li>仍被默认值、主机默认回退链或步骤使用时会被拒绝。</li></>
           : <><li>网关会从 Claude Code 的配置里删除。</li><li>之后 Claude Code 改用此主机上的登录。</li></>}</ul>
         {removeError && <ErrorDetail className="pf-settings-error">{removeError}</ErrorDetail>}
         {/* Following a link leaves this card's page: the confirmation closes with it. */}

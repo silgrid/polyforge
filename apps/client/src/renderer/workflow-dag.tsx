@@ -4,7 +4,7 @@ import { rewindEdges } from './workflow-model.ts';
 /** The step keys the DAG draws (`pf workflows show`'s steps, WFG interface §1.1). */
 export type DagStep = {
   id: string; gate: boolean; on_fail: string; rewind_only: boolean; skippable: boolean; protected_stop: boolean;
-  human_mergeable: boolean; model_tier: string;
+  human_mergeable: boolean;
 };
 /** A simulation run drawn on the DAG (workflow-model.ts simulationTrace): the path it took and where a person was asked. */
 export type DagTrace = { visited: ReadonlySet<string>; asks: ReadonlySet<string>; skipped: ReadonlySet<string>; rewinds: readonly { from: string; to: string }[] };
@@ -65,7 +65,6 @@ function Track({ steps, name, rewinds, selected, onSelect, trace, locked }: {
             {step.human_mergeable && <small className="wf-badge" data-tone="red">可人工合并</small>}
             {trace?.asks.has(step.id) && <small className="wf-badge" data-tone="blue">问</small>}
           </span>
-          {step.model_tier && <small className="wf-dag-tier">{step.model_tier}</small>}
         </>;
         return <li key={step.id} className="wf-dag-node" data-step={step.id} data-rewind-only={step.rewind_only || undefined}
           data-human={human || undefined} data-landing={locked.has(step.id) || undefined}

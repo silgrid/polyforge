@@ -5,7 +5,8 @@
 // (w079Lane) after the claim. liveCands (workspace_compose_test.go:145) is composeFor over the job, as Go's.
 
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DirWorkflows } from '@polyforge/pf-core/capsule';
@@ -90,5 +91,60 @@ test('TestPre175ShapesReachTheDriverVerbatim', { timeout: 20_000 }, async () => 
     await stop(rig.r, null, 'wi_bare', FinishWrapped);
   } finally {
     await rig.cleanup();
+  }
+});
+
+/** <dir>/step-agent/models.json declaring the given pi models (provider/id). */
+async function writePiModels(dir: string, models: string[]): Promise<void> {
+  const providers: Record<string, { models: { id: string }[] }> = {};
+  for (const m of models) {
+    const [prov, id] = [m.slice(0, m.indexOf('/')), m.slice(m.indexOf('/') + 1)];
+    (providers[prov] ??= { models: [] }).models.push({ id });
+  }
+  await mkdir(join(dir, 'step-agent'), { recursive: true });
+  await writeFile(join(dir, 'step-agent', 'models.json'), JSON.stringify({ providers }));
+}
+
+test('TestW316DispatchNarrowsToTheCellsPiModels: a pi candidate models.json lacks drops; an emptied chain takes the host default chain, else the harness default', { timeout: 20_000 }, async () => {
+  for (const hostDefault of [null, ['pi:prov/nope', 'claude:c']]) {
+    const harnessRoot = await mkdtemp(join(tmpdir(), 'w316-harness-'));
+    await writePiModels(harnessRoot, ['prov/flash']);
+    const rig = await newTestRuntime({ harnessRoot, stepTiers: () => (hostDefault === null ? null : new Map([['default', hostDefault]])) });
+    try {
+      await writeWorkspaceYaml(rig.ws, 'steps:\n  proj:\n    fix: { models: [claude:x, pi:prov/gone, pi:prov/flash] }\n');
+      await start(rig.r, null, 'wi_w316', {});
+      const j = jobOf(rig.r, 'wi_w316');
+      assert.ok(j, 'the claim must run to a live agent');
+      snapshotLane(j);
+      const got = await liveCands(rig.r, j);
+      assert.deepEqual(got.get('fix'), ['claude:x', 'pi:prov/flash'], 'the unavailable pi candidate drops, claude stays');
+      if (hostDefault === null) {
+        // grill's lane default and release's own chain name only pi models the Cell lacks, and no host default chain: harness default
+        assert.deepEqual([got.get('grill'), got.get('release')], [[], []]);
+      } else {
+        // grill composes to the host default chain itself; release's emptied chain falls back to it — narrowed both times
+        assert.deepEqual([got.get('grill'), got.get('release')], [['claude:c'], ['claude:c']]);
+      }
+      await stop(rig.r, null, 'wi_w316', FinishWrapped);
+    } finally {
+      await rig.cleanup();
+      await rm(harnessRoot, { recursive: true, force: true });
+    }
+  }
+});
+
+test('TestW316NoModelsJsonNarrowsNothing: without a readable models.json the chains stay as composed', { timeout: 20_000 }, async () => {
+  const harnessRoot = await mkdtemp(join(tmpdir(), 'w316-harness-'));
+  const rig = await newTestRuntime({ harnessRoot });
+  try {
+    await start(rig.r, null, 'wi_w316b', {});
+    const j = jobOf(rig.r, 'wi_w316b');
+    assert.ok(j, 'the claim must run to a live agent');
+    snapshotLane(j);
+    assert.deepEqual((await liveCands(rig.r, j)).get('release'), ['pi:prov/glm']);
+    await stop(rig.r, null, 'wi_w316b', FinishWrapped);
+  } finally {
+    await rig.cleanup();
+    await rm(harnessRoot, { recursive: true, force: true });
   }
 });

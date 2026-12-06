@@ -5,14 +5,10 @@ description: The integration lane - one work item per batch. The develop lane me
 max_rewinds: 3
 exclusive: true
 acceptance: none
-defaults:
-  model_candidates: [pi:example-claude/claude-opus-5, pi:example-gateway/model-a]
-  tiers: { cheap: [pi:example-gateway/model-cheap], mid: [pi:example-gateway/model-mid] }
 steps:
   - id: collect
     protected_stop: true
     skill: collect
-    model_tier: mid
     budget: { wall_minutes: 20, tool_minutes: 10 }
     hub: { verbs: [get, list, batch, file], attrs: [integration, integration_fix] }
   - id: repair
@@ -27,7 +23,6 @@ steps:
   - id: revert
     protected_stop: true
     skill: revert
-    model_tier: cheap
     budget: { tool_minutes: 20 }
     resources: { locks: [merge] }
     hub: { verbs: [get, batch], attrs: [integration] }
@@ -57,7 +52,6 @@ steps:
     hub: { verbs: [get, list, batch, file], attrs: [integration, integration_fix] }
   - id: close
     skill: close
-    model_tier: cheap
     budget: { wall_minutes: 15, tool_minutes: 10 }
     hub: { verbs: [get, list, batch], attrs: [integration] }
     wrap_attrs: [integration_batch]

@@ -30,7 +30,6 @@ import { answerError, answerJSON, type RouteRequest } from '../routes/index.ts';
 import { analysisComponentsSection } from './analysis_components.ts';
 import { AnalysisPrompt } from './analysis_prompt.ts';
 import { redoEntryNeeds, runningAnalysisTask } from './analysis_redo.ts';
-import { analysisStepTiersSection } from './analysis_step_tiers.ts';
 import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
 import { taskWorkDir } from './tasks.ts';
@@ -298,7 +297,7 @@ export function analysisNeeds(face: AnalysisFace, item: api.WorkItem, retries: n
 
 /**
  * Go analysisPrompt: the whole stdin one analysis candidate runs with — the prohibited actions, the concise rule, the
- * template, the component division (polyforge#89), the step-tier catalog (polyforge#81), then the ticket body (whose
+ * template, the component division (polyforge#89), then the ticket body (whose
  * `## 分析` section is the current draft — AC10).
  */
 export async function analysisPrompt(face: AnalysisFace, item: api.WorkItem): Promise<string> {
@@ -306,8 +305,6 @@ export async function analysisPrompt(face: AnalysisFace, item: api.WorkItem): Pr
   let p = taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + AnalysisPrompt;
   const components = await analysisComponentsSection(face, item, dir);
   if (components !== '') p += '\n\n---\n\n' + components;
-  const tiers = analysisStepTiersSection(face, item);
-  if (tiers !== '') p += '\n\n---\n\n' + tiers;
   return p + '\n\n---\n\n# 工单\n\n' + contentOf(item);
 }
 

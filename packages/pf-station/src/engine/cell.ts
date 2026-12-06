@@ -269,10 +269,6 @@ export class CellEngine implements Cell {
       workspaceFor: (project) => this.plan().workspaceFor(project),
       laneOf: (project, bundle, pin) => laneOf(this.jobsCell, project, bundle, pin ?? null),
       claimRepoNames: (wi, project) => claimRepoNamesOf(this.hub, wi, project),
-      stepTiersCatalog: () => {
-        const m = this.hostLive().getStepTiers();
-        return m === null ? null : Object.fromEntries(m);
-      },
       jobHeld: (wi) => this.q.isRunning(wi) || this.q.isPending(wi),
       log: (line) => host.log(line),
       now: () => host.now(),

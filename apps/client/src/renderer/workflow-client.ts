@@ -23,7 +23,7 @@ export type StepAccess = { files?: 'any' | 'workspace' | 'read-only'; network?: 
 /** One step of `pf workflows show` (WFG §1.1), the keys this page shows. */
 export type LaneStep = {
   id: string; index: number; gate: boolean; on_fail: string; waivable: boolean; skippable: boolean; rewind_only: boolean;
-  protected_stop: boolean; human_mergeable: boolean; model_tier: string; model_candidates: string[]; tier_candidates: string[];
+  protected_stop: boolean; human_mergeable: boolean; model_candidates: string[];
   budget: { wall_minutes: number; tool_minutes: number }; resources: { admission: string; locks: string[] };
   hub: { verbs: string[]; attrs: string[]; allowed: string[] }; wrap_attrs: string[];
   definition: { file: string; from: Resolved };
@@ -203,8 +203,8 @@ function laneStep(value: unknown, index: number): LaneStep {
   return {
     id: row.id, index: typeof row.index === 'number' ? count(row.index) : index, gate: row.gate === true, on_fail: text(row.on_fail),
     waivable: row.waivable === true, skippable: row.skippable === true, rewind_only: row.rewind_only === true,
-    protected_stop: row.protected_stop === true, human_mergeable: row.human_mergeable === true, model_tier: text(row.model_tier),
-    model_candidates: strings(row.model_candidates), tier_candidates: strings(row.tier_candidates),
+    protected_stop: row.protected_stop === true, human_mergeable: row.human_mergeable === true,
+    model_candidates: strings(row.model_candidates),
     budget: { wall_minutes: count(budget.wall_minutes), tool_minutes: count(budget.tool_minutes) },
     resources: { admission: text(resources.admission), locks: strings(resources.locks) },
     hub: { verbs: strings(hub.verbs), attrs: strings(hub.attrs), allowed: strings(hub.allowed) }, wrap_attrs: strings(row.wrap_attrs),
@@ -545,7 +545,7 @@ export async function deleteDraft(id: string): Promise<void> {
   await request(at(id), { method: 'DELETE' });
 }
 
-/** Checks the head rev again (the host's tiers may have changed); no new rev. */
+/** Checks the head rev again (the host default chain may have changed); no new rev. */
 export async function validateDraft(id: string): Promise<{ ok: boolean; findings: Finding[] }> {
   const row = await request(`${at(id)}/validate`, { method: 'POST', body: {} });
   return { ok: row.ok === true, findings: findings(row.findings) };

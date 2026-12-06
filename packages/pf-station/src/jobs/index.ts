@@ -66,7 +66,6 @@ export {
   fillRow,
   overrideView,
   modelOverlayFace,
-  tierWriteProblem,
   piModelsAcceptable,
   overrideViewRoute,
   overrideWriteRoute,

@@ -20,10 +20,9 @@ branch in, `evidence` re-runs the repository's fast evidence, `publish` opens th
 `merge` merges it. A ticket that needs a clarification, a plan, a full bar or an e2e
 scenario is not a micro ticket: it belongs on a lane whose step table carries it.
 
-`fix` and `review` run on the `mid` tier; `sync`, `evidence`, `publish` and `merge` are
-**mechanical steps** on the `cheap` tier (both tiers are the lane's `defaults.tiers`
-placeholders, overridden by the Host `cli.toml`'s `[step_tiers]` rows — set once per
-machine — and per project by the workspace yaml). `fix` follows the lane's `micro-bounds`
+`fix` and `review` judge; `sync`, `evidence`, `publish` and `merge` are **mechanical
+steps**. The lane names no models: every step runs on its step key in the workspace yaml,
+else the project default there, else the host default chain set once per machine. `fix` follows the lane's `micro-bounds`
 skill and `evidence` the lane's `evidence` skill (`workflows/micro/skills/`); `sync`,
 `publish` and `merge` the ones the develop lane uses too (`workflows/_shared/skills/`);
 `review` has no skill — its definition is its procedure. `fix`'s definition includes the

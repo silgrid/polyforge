@@ -39,7 +39,7 @@ test('the first column lists its rows; 界面 and 主机 list their pages beside
   await open(page);
   // No titled groups: every row a button of the one navigation.
   await expect(nav(page).getByRole('group')).toHaveCount(0);
-  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '能力档', 'AIHub', '工作空间']);
+  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间']);
   await expectSettingsPage(page, '外观');
   await expect(settings(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   expect(await pageWidth(page)).toBeGreaterThanOrEqual(560);
@@ -71,10 +71,10 @@ test('设置 opens on the page shown last, after a reload too', async ({ page })
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
-  await go(page, '能力档');
+  await go(page, '工作空间');
   await page.keyboard.press('Escape');
   await open(page);
-  await expect(nav(page).getByRole('button', { name: '能力档', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav(page).getByRole('button', { name: '工作空间', exact: true })).toHaveAttribute('aria-current', 'page');
   await go(page, '开发环境');
   await page.keyboard.press('Escape');
   // Kept in the host's client state: a new page load opens on it as well, in 主机's list.
@@ -83,6 +83,18 @@ test('设置 opens on the page shown last, after a reload too', async ({ page })
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await open(page);
   await expectSettingsPage(page, '开发环境');
+});
+
+// polyforge#316: 能力档 is gone; a client state that remembers it opens Harness › 默认值 at the host default chain.
+test('设置 remembered on the removed 能力档 page opens the host default chain in Harness', async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+  expect((await page.request.patch('/api/client-state', { data: { settingsPage: 'tiers' } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await open(page);
+  await expectSettingsPage(page, 'Harness');
+  await expect(settings(page).getByRole('region', { name: '主机默认回退链', exact: true })).toBeInViewport();
 });
 
 test('dev.29\'s rows: a section\'s title at the body\'s size; a row\'s help under its label; the controls end on one line', async ({ page }) => {
@@ -109,7 +121,7 @@ test('dev.29\'s rows: a section\'s title at the body\'s size; a row\'s help unde
   expect(help!.x).toBeLessThanOrEqual(label!.x + 1);
   expect(Math.abs(control!.x + control!.width - (whole!.x + whole!.width))).toBeLessThanOrEqual(1);
   expect(await row.evaluate(node => getComputedStyle(node).borderTopWidth)).toBe('1px');
-  // A help line is grey text, not a box (能力档's footer fold has a class of its own).
+  // A help line is grey text, not a box (a footer fold has a class of its own).
   expect(await row.locator('.pf-settings-help').evaluate(node => {
     const style = getComputedStyle(node);
     return { background: style.backgroundColor, padding: style.padding, size: style.fontSize };

@@ -320,7 +320,7 @@ steps:
     const d = await newDriver({
       wi: { id: 'wi_l', capsuleDir: caps, bundleName: 'mybundle' },
       spawner: sp,
-      compose: async () => config.composeCandidatesWithTier(lane, null, 'p', null, {}, null).lists,
+      compose: async () => config.composeCandidates(lane, null, 'p', null, {}, null),
     });
     await run(d, bg());
     assert.equal(sp.spawns[0]!.model, 'prov/a', 'the first dispatch uses candidate 1 of the defaults chain');

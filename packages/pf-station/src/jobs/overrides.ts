@@ -1,8 +1,8 @@
 // overrides.ts — the step-overlay face (polyforge#286 dev.29 E2). Go: internal/polyforge/daemon/overrides.go.
 //
 //   GET  /jobs/{wi}/overrides   the per-step overlay view
-//   POST /jobs/{wi}/overrides   one change, one action (models, clear_models, tier, clear_tier, skip, param,
-//                               clear_param), applied through the runtime's actor (RuntimeFacade.applyStepOverride)
+//   POST /jobs/{wi}/overrides   one change, one action (models, clear_models, skip, param, clear_param),
+//                               , applied through the runtime's actor (RuntimeFacade.applyStepOverride)
 //
 // Reach: the view is a read any local peer may make, a step or task agent included (the guard passes a GET); the
 // write is refused to a step or task token by the guard (DAEMON-403) — the user face only.
@@ -13,7 +13,7 @@ import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
 import { CapsuleJSON, DirWorkflows, ExecutionJSON, Identity, StepDone, StepInProgress, StepPending, StepSkipped, readStepOverrides } from '@polyforge/pf-core/capsule';
 import type { capsule, config } from '@polyforge/pf-core';
-import { DefaultTierName, Pi, normalizeModels, parseCandidate, stepModelSourcesWithTier, stepTierNameProblem, type TieredModelSource } from '@polyforge/pf-core/config';
+import { Pi, normalizeModels, parseCandidate, readPiModels, stepModelSources, type ModelSource } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { WorkflowFile, load as loadLane, paramValueProblem, type Lane, type Step as LaneStep } from '@polyforge/pf-core/workflow';
 import { PfError, errorText } from '@polyforge/pf-core/errors';
@@ -32,18 +32,18 @@ import {
   type PendingAspects,
 } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
-import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
+import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeStrict } from './body.ts';
 import { StatusBlocked, StatusPaused, StatusQueued, laneOf, resolveWI } from './daemon.ts';
 import { ctxOf, type JobsCell, type JobsDeps, type JobsEngine } from './deps.ts';
-import { queuedLaneOf, queuedOverrideView } from './paramsview.ts';
+import { queuedOverrideView } from './paramsview.ts';
 import { loadExecution, readExecutionFile } from './watchsnap.ts';
 
 /** The overlay source labels (protocol.OverrideStepView.source). */
 export const overrideSource = 'step override';
 export const overrideSourcePend = 'step override (pending)';
 
-/** Go modelEffectNextDispatch: the models/tier overlay's effect scope (polyforge#270). */
+/** Go modelEffectNextDispatch: the models overlay's effect scope (polyforge#270). */
 export const modelEffectNextDispatch = 'next_dispatch';
 
 /** Go overrideScene: the posture a work item resolves to, with its scene (capsule dir) and bundle name. */
@@ -187,11 +187,6 @@ export function fillRow(row: protocol.OverrideStepView, e: capsule.StepOverride 
     row.models_by = '';
     row.models_at = '';
   }
-  if ((e.tier ?? '') !== '' && !e.tier_cleared) {
-    row.tier = e.tier;
-    row.tier_by = e.tier_by ?? '';
-    row.tier_at = e.tier_at ?? '';
-  }
   if (e.skip !== undefined && e.skip !== null) {
     row.skip = e.skip;
     row.skip_by = e.skip_by ?? '';
@@ -204,30 +199,23 @@ export function fillRow(row: protocol.OverrideStepView, e: capsule.StepOverride 
   row.params?.sort((a, b) => gostd.compareGo(a.name, b.name));
 }
 
-const noAspects: PendingAspects = { models: false, tier: false, skip: false, params: false };
+const noAspects: PendingAspects = { models: false, skip: false, params: false };
 
 /**
- * Go fillEffective: one step's effective chain, its source label and a failed tier's reason onto the row
- * (polyforge#81); the pending record's own aspects are labelled "(pending)".
+ * Go fillEffective: one step's effective chain and its source label onto the row (polyforge#81); the pending
+ * record's own model chain is labelled "(pending)".
  */
 export function fillEffectiveRow(
   row: protocol.OverrideStepView,
   ov: capsule.StepOverrides,
   a: PendingAspects,
-  sources: Map<string, TieredModelSource> | null,
+  sources: Map<string, ModelSource> | null,
 ): void {
   const src = sources?.get(row.id);
   if (src === undefined) return;
   row.effective = src.models;
   row.source = src.source;
-  row.tier_fallback = src.tierFallback;
-  if (!src.fromOverlay) return;
-  if (src.tierGoverns && a.tier) {
-    const e = ov.steps?.[row.id];
-    if (e) row.source = overrideSourcePend + ' tier ' + (e.tier ?? '');
-  } else if (!src.tierGoverns && a.models) {
-    row.source = overrideSourcePend;
-  }
+  if (src.fromOverlay && a.models) row.source = overrideSourcePend;
 }
 
 /** A Map of the facade's pending entries as the merge reads them. */
@@ -261,19 +249,19 @@ export async function overrideView(cell: JobsCell, wi: string, item: api.WorkIte
   const merged = mergedStepOverrides(ov, pending);
   ov = merged.ov;
   // the effective chain and its source: overlay aspects first, below them the manual/yaml/bundle layers (polyforge#81)
-  let sources: Map<string, TieredModelSource> | null = null;
+  let sources: Map<string, ModelSource> | null = null;
   const lane = await laneSnapshotOf(scene);
   if (lane !== null) {
     const project = await laneProject(item, scene);
     const cfg = await workspaceOf(cell.rt, project);
-    sources = stepModelSourcesWithTier(lane, cfg, project, await cell.rt.manualModels(wi), ov, cell.rt.stepTiersCatalog());
+    sources = stepModelSources(lane, cfg, project, await cell.rt.manualModels(wi), ov, cell.rt.stepTiersCatalog());
   }
   const out: protocol.OverrideView = { work_item: wi, posture: scene.posture, steps: [] };
   for (const spec of wf.steps) {
     const row: protocol.OverrideStepView = { id: spec.id, skippable: spec.skippable === true, status: await statusOf(scene, spec.id), can_override_models: false };
     fillRow(row, ov.steps?.[spec.id] ?? null);
     const a = merged.applied.get(spec.id) ?? noAspects;
-    row.pending = a.models || a.tier || a.skip || a.params;
+    row.pending = a.models || a.skip || a.params;
     fillEffectiveRow(row, ov, a, sources);
     [row.can_override_models, row.model_override_reason] = await modelOverlayFace(scene, wf, spec.id);
     // a step with no next dispatch never claims one (review r1#4)
@@ -283,12 +271,12 @@ export async function overrideView(cell: JobsCell, wi: string, item: api.WorkIte
   return out;
 }
 
-/** Go modelOverlayChange: the change is one of the two model aspects a step's next dispatch takes (polyforge#270). */
+/** Go modelOverlayChange: the change is the model aspect a step's next dispatch takes (polyforge#270). */
 function modelOverlayChange(req: protocol.OverrideWriteRequest): boolean {
-  return (req.models !== undefined && req.models !== null) || req.clear_models === true || (req.tier ?? '') !== '' || req.clear_tier === true;
+  return (req.models !== undefined && req.models !== null) || req.clear_models === true;
 }
 
-/** Go modelOverlayFace: whether a models/tier write on step is accepted now, and the reason when it is not. */
+/** Go modelOverlayFace: whether a models write on step is accepted now, and the reason when it is not. */
 export async function modelOverlayFace(scene: OverrideScene, wf: Workflow, step: string): Promise<[ok: boolean, why: string]> {
   if (wf.futureDispatchable(step, await execOf(scene), await effectiveSkips(scene.capsuleDir))) return [true, ''];
   return [
@@ -349,69 +337,12 @@ async function guardStartedLastStep(scene: OverrideScene, wf: Workflow, spec: St
   }
 }
 
-/** Go sortedStepTiers: a catalog's tier names in order. */
-function sortedStepTiers(catalog: ReadonlyMap<string, readonly string[]>): string[] {
-  return [...catalog.keys()].sort(gostd.compareGo);
-}
-
-/** Go tierWriteProblem: the refusal a written capability tier takes (the lane tier grammar, then the catalog); null = accepted. */
-export function tierWriteProblem(rt: Pick<runtime.RuntimeFacade, 'stepTiersCatalog'>, name: string): PfError | null {
-  const why = stepTierNameProblem(name);
-  if (why !== '') return badInput('tier: ' + why);
-  const catalog = rt.stepTiersCatalog();
-  if (catalog !== null && catalog.has(name)) return null;
-  if (catalog === null || catalog.size === 0) {
-    return badInput(
-      "tier: the Host [step_tiers] catalog is empty — set step_tiers.<tier> with `pf config set step_tiers.<tier> '[\"<harness>:<model>\"]' --host` first, or clear the tier (`--clear-tier`)",
-    );
-  }
-  return badInput(
-    `tier: the Host [step_tiers] catalog declares no tier ${gostd.goQuote(name)} — its tiers are ${sortedStepTiers(catalog).join(', ')}; set one of them or clear the tier (\`--clear-tier\`)`,
-  );
-}
-
-/** The models.json shape piModelsAcceptable reads (Go: an anonymous struct; any other JSON kind refuses the file). */
-interface ModelsDocT {
-  providers?: Record<string, { models?: ({ id?: string } | null)[] | null } | null> | null;
-}
-const ModelsDoc = go.struct<ModelsDocT>('', () => [
-  go.field(
-    'providers',
-    go.map(
-      go.struct('', () => [go.field('models', go.slice(go.struct('', () => [go.field('id', go.string)])))]),
-    ),
-  ),
-]);
-
 /**
  * Go piModelsAcceptable: the pi model ids the Cell's step agent may run, from <harnessRoot>/step-agent/models.json
  * (`<provider>/<id>`, and the bare id when exactly one provider declares it); missing or unparsable = empty.
  */
 export async function piModelsAcceptable(harnessRoot: string): Promise<Set<string>> {
-  const out = new Set<string>();
-  let raw: string;
-  try {
-    raw = await readFile(join(harnessRoot, 'step-agent', 'models.json'), 'utf8');
-  } catch {
-    return out;
-  }
-  let doc: ModelsDocT;
-  try {
-    doc = decode(ModelsDoc, raw) ?? {};
-  } catch {
-    return out;
-  }
-  const bare = new Map<string, number>();
-  for (const [prov, p] of Object.entries(doc.providers ?? {})) {
-    for (const m of p?.models ?? []) {
-      const id = m?.id ?? '';
-      if (id === '') continue;
-      out.add(prov + '/' + id);
-      bare.set(id, (bare.get(id) ?? 0) + 1);
-    }
-  }
-  for (const [id, n] of bare) if (n === 1) out.add(id);
-  return out;
+  return (await readPiModels(harnessRoot)) ?? new Set();
 }
 
 function answerTyped<T>(t: GoType<T>, v: T): EngineResponse {
@@ -442,31 +373,22 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
     const hasSkip = r.skip !== undefined && r.skip !== null;
     const hasParam = r.param !== undefined && r.param !== null;
     const actions =
-      Number(hasModels) + Number(r.clear_models === true) + Number(hasSkip) + Number(hasParam) + Number((r.clear_param ?? '') !== '') +
-      Number((r.tier ?? '') !== '') + Number(r.clear_tier === true);
+      Number(hasModels) + Number(r.clear_models === true) + Number(hasSkip) + Number(hasParam) + Number((r.clear_param ?? '') !== '');
     if (actions !== 1) {
       return answerError(
         ERROR_CODES.ErrDaemonBadInput,
-        'exactly one action per request: models (set), clear_models, tier (set), clear_tier, skip (true/false), param (set) or clear_param',
+        'exactly one action per request: models (set), clear_models, skip (true/false), param (set) or clear_param',
       );
     }
     const operator = r.operator ?? '';
     const scene = await resolveOverrideScene(cell, wi, item, engine);
-    // polyforge#79: a queued work item's write is the attrs-key face (params) or the local pending record (tier)
+    // polyforge#79: a queued work item's write is the attrs-key face (params)
     if (scene.posture === OverridePostureQueued) {
-      if ((r.tier ?? '') !== '' || r.clear_tier === true) {
-        return answerTyped(protocol.OverrideWriteResult, await queuedTierWrite(cell, req.signal, wi, item!, r, step, operator));
-      }
       return answerTyped(protocol.OverrideWriteResult, await queuedParamWrite(cell, wi, item!, r, step, operator, now));
     }
     const wf = await laneGraph(scene);
     const spec = wfStep(wf, step);
     if (spec === null) return answerError(ERROR_CODES.ErrDaemonBadInput, `the lane declares no step ${gostd.goQuote(step)}`);
-    // polyforge#81: a written tier is a catalog name — the lane tier grammar, then the Host [step_tiers] catalog
-    if ((r.tier ?? '') !== '') {
-      const ae = tierWriteProblem(rt, r.tier!);
-      if (ae !== null) return answerErrorOf(ae);
-    }
     // a param is one the capsule's lane snapshot declares on the step, its value one line within the bound
     if (hasParam || (r.clear_param ?? '') !== '') {
       const name = hasParam ? r.param!.name ?? '' : r.clear_param!;
@@ -520,7 +442,7 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
     } else if (!modelChange && status === StepInProgress && scene.live && scene.posture === OverridePostureRunning) {
       return answerError(
         ERROR_CODES.ErrDaemonConflict,
-        `step ${step} has a live dispatch (its status is ${status}): only a model chain or a tier is recorded for its next dispatch — the skip switch and a param need a step that has not started, or a parked work item`,
+        `step ${step} has a live dispatch (its status is ${status}): only a model chain is recorded for its next dispatch — the skip switch and a param need a step that has not started, or a parked work item`,
       );
     }
     // the chain's shape, and the pi models' membership in the Cell's step-agent models.json
@@ -557,8 +479,6 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
       skip: hasSkip ? r.skip! : null,
       param: hasParam ? { name: r.param!.name ?? '', value: r.param!.value ?? '' } : null,
       clearParam: r.clear_param ?? '',
-      tier: r.tier ?? '',
-      clearTier: r.clear_tier === true,
     };
     if (!scene.live) ch.sealedDir = scene.capsuleDir; // a clear reaches the chain the sealed scene carries
     const out = await rt.applyStepOverride(req.signal, wi, ch);
@@ -577,13 +497,6 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
       row.effective = row.models;
       row.source = row.pending ? overrideSourcePend : overrideSource;
     }
-    if (out.changed && (row.tier ?? '') !== '' && (row.models === undefined || row.models === null)) {
-      const list = rt.stepTiersCatalog()?.get(row.tier!);
-      if (list !== undefined && list.length > 0 && row.tier !== DefaultTierName) {
-        row.effective = list;
-        row.source = (row.pending ? overrideSourcePend : overrideSource) + ' tier ' + row.tier;
-      }
-    }
     return answerTyped(protocol.OverrideWriteResult, {
       work_item: wi,
       changed: out.changed,
@@ -600,41 +513,6 @@ function laneStep(lane: Lane, id: string): LaneStep | null {
   let spec: LaneStep | null = null;
   for (const s of lane.steps) if (s.id === id) spec = s;
   return spec;
-}
-
-/**
- * Go queuedTierWrite: one tier change of a QUEUED work item (polyforge#81 Q8 A) — it rides the Cell's local pending
- * override record, so the next claim of the work item on this machine inherits it.
- */
-async function queuedTierWrite(
-  cell: JobsCell,
-  signal: AbortSignal,
-  wi: string,
-  item: api.WorkItem,
-  r: protocol.OverrideWriteRequest,
-  step: string,
-  operator: string,
-): Promise<protocol.OverrideWriteResult> {
-  const scene: OverrideScene = { posture: OverridePostureQueued, capsuleDir: '', bundle: item.bundle_name ?? '', live: false };
-  const lane = queuedLaneOf(cell, wi, item, scene, "a queued work item's tier is written against its lane");
-  const spec = laneStep(lane, step);
-  if (spec === null) throw badInput(`the lane declares no step ${gostd.goQuote(step)}`);
-  if ((r.tier ?? '') !== '') {
-    const ae = tierWriteProblem(cell.rt, r.tier!);
-    if (ae !== null) throw ae;
-  }
-  const out = await cell.rt.applyStepOverride(signal, wi, { step, operator, tier: r.tier ?? '', clearTier: r.clear_tier === true });
-  const row: protocol.OverrideStepView = { id: step, skippable: spec.skippable, can_override_models: false };
-  fillRow(row, out.entry);
-  row.pending = out.changed;
-  if (row.pending) row.source = overrideSourcePend;
-  // a claim that landed first sends the write to the running capsule: the answer must not pretend otherwise
-  let note =
-    "queued: the tier rides this daemon's local pending record — the next claim of the work item on this machine carries it into the fresh capsule (a claim on another machine does not inherit it; set it there instead)";
-  if (out.posture !== OverridePostureBlocked) {
-    note = `the work item was claimed while the write landed (posture ${out.posture}): read the view before you send the change again`;
-  }
-  return { work_item: wi, changed: out.changed, posture: OverridePostureQueued, published: false, note, step: row };
 }
 
 /** The step_params attrs key's whole-key value. */
@@ -657,7 +535,7 @@ async function queuedParamWrite(
   const hasParam = r.param !== undefined && r.param !== null;
   if (!hasParam && (r.clear_param ?? '') === '') {
     throw conflict(
-      `${wi} is queued: a queued work item takes its params (they ride the work item's attrs until its claim) and its capability tier (it rides this daemon's local pending record) — set the model chain or the skip switch once it runs`,
+      `${wi} is queued: a queued work item takes its params (they ride the work item's attrs until its claim) — set the model chain or the skip switch once it runs`,
     );
   }
   const bundle = item.bundle_name ?? '';

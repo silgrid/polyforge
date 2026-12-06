@@ -5,7 +5,7 @@
 // document: each lane's steps in declared order with their candidates, a
 // broken lane in bundle_errors (never failing the verb), and — when --cwd
 // resolves a mapped workspace — every mapped project's effective chain per
-// step through resolveSteps (the Host [step_tiers] catalog included).
+// step through resolveSteps (the host default chain included).
 // Every degradation is a field: an unreachable station, an invalid
 // .polyforge.yaml or a Host cli.toml that does not load still exits 0.
 
@@ -44,7 +44,6 @@ export interface WorkflowStep {
   gate: boolean;
   on_fail: string;
   rewind_only: boolean;
-  model_tier: string;
   model_candidates: string[] | null;
   effective: Map<string, EffectiveChain> | null;
   skippable: boolean;
@@ -115,7 +114,7 @@ export const WorkflowsDocT: GoType<WorkflowsDoc> = go.struct<WorkflowsDoc>('cli.
     go.field('defaults', go.struct('cli.workflowDefaults', () => [go.field('model_candidates', strs), go.field('effective', go.map(EffectiveChainT), 'omitempty')])),
     go.field('steps', go.slice(go.struct('cli.workflowStep', () => [
       go.field('id', S), go.field('gate', go.bool, 'omitempty'), go.field('on_fail', S, 'omitempty'), go.field('rewind_only', go.bool, 'omitempty'),
-      go.field('model_tier', S, 'omitempty'), go.field('model_candidates', strs, 'omitempty'), go.field('effective', go.map(EffectiveChainT), 'omitempty'),
+      go.field('model_candidates', strs, 'omitempty'), go.field('effective', go.map(EffectiveChainT), 'omitempty'),
       go.field('skippable', go.bool, 'omitempty'), go.field('skip', go.map(go.bool), 'omitempty'), go.field('human_mergeable', go.bool, 'omitempty'),
       go.field('by', go.map(S), 'omitempty'), go.field('params', go.map(go.map(StepParamT)), 'omitempty'),
     ]))),
@@ -129,14 +128,14 @@ export const WorkflowsDocT: GoType<WorkflowsDoc> = go.struct<WorkflowsDoc>('cli.
 /** A listing step of a loaded step (the lane's own facts; the per-project ones come from fillEffective). */
 export function workflowStepOf(s: Step): WorkflowStep {
   return {
-    id: s.id, gate: s.gate, on_fail: s.onFailTarget, rewind_only: s.rewindOnly, model_tier: s.modelTier, model_candidates: s.modelCandidates,
+    id: s.id, gate: s.gate, on_fail: s.onFailTarget, rewind_only: s.rewindOnly, model_candidates: s.modelCandidates,
     effective: null, skippable: s.skippable, skip: null, human_mergeable: s.humanMergeable, by: null, params: null,
   };
 }
 
 /** An empty listing step with only its id (show's one-bundle listing). */
 export function bareStep(id: string): WorkflowStep {
-  return { id, gate: false, on_fail: '', rewind_only: false, model_tier: '', model_candidates: null, effective: null, skippable: false, skip: null, human_mergeable: false, by: null, params: null };
+  return { id, gate: false, on_fail: '', rewind_only: false, model_candidates: null, effective: null, skippable: false, skip: null, human_mergeable: false, by: null, params: null };
 }
 
 /** runWorkflows: the listing (args: the positionals; none allowed); --public and --project add the AIHub groups. */
@@ -201,7 +200,7 @@ export async function workflowsList(cli: CliContext, cwdFlag: string): Promise<W
       try {
         catalog = loadFileConfig(cli.configPath).stepTiers;
       } catch (e) {
-        // the Host [step_tiers] catalog is a level of the chain: a Host file that does not load leaves the chains unknown
+        // the host default chain is a level of the chain: a Host file that does not load leaves the chains unknown
         reason = errorText(e);
       }
       if (reason !== '') doc.reason = reason;
