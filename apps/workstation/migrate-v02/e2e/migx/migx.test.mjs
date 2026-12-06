@@ -1,4 +1,4 @@
-// carries: workstation/service/migrations.ts, workstation/service/migration-ssh.ts, workstation/service/migration-samehost.ts, workstation/service/migration-scripts.ts, workstation/service/import-v02-upload.ts, workstation/service/station.ts
+// carries: workstation/service/migrations.ts, workstation/service/migration-ssh.ts, workstation/service/migration-samehost.ts, workstation/service/migration-scripts.ts, workstation/service/import-v02-upload.ts, workstation/service/station.ts, workstation/service/env-rebuild.ts, workstation/service/env-declaration.ts, workstation/service/system-packages.ts, workstation/migrate-v02/export-v02.mjs, workstation/migrate-v02/import-v02.mjs
 // 数据迁移 between two "machines" in throwaway containers (lanes/D29/MIGX-DESIGN/design.md §2–§5, §7), against the real
 // station: each target host B is the service started from this tree (src.ts) in a container, with the host login, the
 // same-origin rule and admitted writes, a real Pi on a local model stand-in for the import conversation. run.sh builds
@@ -6,17 +6,26 @@
 //   across machines  a source machine (sshd) and B on one internal network: password login and a wrong password, the
 //                    package search, kill -9 of B mid-transfer and the resume from the .part, 导入 and the conversation
 //                    opened, the package already in place, a 15 s network drop, cancel (the .part and the key line gone),
-//                    the one-line command and the key refused after the login (409 auth-failed → needs-auth), IPv6
+//                    the one-line command and the key refused after the login (409 auth-failed → needs-auth), IPv6;
+//                    then polyforge#319: the export kit put into the machine itself (no container), the real exporter
+//                    run there from it writing a v2 package seven levels down (a workspace at /root/<a>/<b>/<name>) that
+//                    the search finds, that package carried to B and imported — the repository cloned from its file://
+//                    remote to the same commits, the unpushed commit applied from the bundle — and B's workspace
+//                    directory deleted (迁到 says so, a new job and a start answer 409 workspace-dir-missing)
 //   one machine      a Docker-in-Docker machine (its /var/lib/docker a named volume) with the old container and B
 //                    (bind-mounted workspace, uid 1000): the direct write (docker cp → mv → sha256 → chown), 导入 and the
 //                    conversation, kill -9 of B mid-copy and the redo, cancel mid-copy; a B on a named volume falls back
-//                    to the stream
+//                    to the stream; then 重建环境 (polyforge#319) on a third B with the machine's Docker: a repository
+//                    declaring a system package the host has, an image built from its Dockerfile, a skill and a setup —
+//                    the first rebuild installs what is missing, the second finds everything there and skips it, the
+//                    health check after each passes, and a second workspace that clones the same repository from 0 lists
+//                    the same entries and skips them all
 // Every container, network and volume is named PF_MIGX_PREFIX… and labelled org.polyforge.e2e=migx; each test removes
-// what it made by name. Environment: PF_MIGX_PREFIX, PF_MIGX_SSHD_IMAGE, PF_MIGX_DIND_IMAGE, PF_MIGX_PI (Pi's package
-// directory), PF_MIGX_ONLY (cross|machine, optional).
+// what it made by name (the rebuild's image lives in the Docker-in-Docker machine only). Environment: PF_MIGX_PREFIX,
+// PF_MIGX_SSHD_IMAGE, PF_MIGX_DIND_IMAGE, PF_MIGX_PI (Pi's package directory), PF_MIGX_ONLY (cross|machine, optional).
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -26,8 +35,8 @@ import { fileURLToPath } from 'node:url';
 import { makePackage, piAgent } from './package.mjs';
 
 const P = process.env.PF_MIGX_PREFIX;
-const SSHD = process.env.PF_MIGX_SSHD_IMAGE ?? `${P}sshd:1`;
-const DIND = process.env.PF_MIGX_DIND_IMAGE ?? `${P}dind:1`;
+const SSHD = process.env.PF_MIGX_SSHD_IMAGE ?? `${P}sshd:2`;
+const DIND = process.env.PF_MIGX_DIND_IMAGE ?? `${P}dind:2`;
 const ONLY = process.env.PF_MIGX_ONLY;
 const skip = !P ? 'needs PF_MIGX_PREFIX (run.sh)' : !process.env.PF_MIGX_PI ? 'needs PF_MIGX_PI (Pi\'s package directory)' : false;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -90,6 +99,16 @@ function stagePayload(dir) {
   }
   cpSync(process.env.PF_MIGX_PI, join(dir, 'pi'), { recursive: true, verbatimSymlinks: true });
   cpSync(join(here, '..', 'models.mjs'), join(dir, 'models.mjs'));
+  // The Bundle's station/migrate-v02 beside the service, where src.ts's skill path leads (skills/polyforge/../..): the
+  // export kit the host hands out (exportKit) and the import script with the exporter whose sha256 it accepts.
+  const kit = join(repo, 'apps', 'workstation', 'migrate-v02');
+  for (const rel of ['export-v02.mjs', 'import-v02.mjs', 'export-guide.json', 'skills']) {
+    cpSync(join(kit, rel), join(dir, 'repo', 'apps', 'workstation', 'service', 'migrate-v02', rel), { recursive: true });
+  }
+  // The import tests' fake pf (B has neither pf nor an AIHub): what the import script asks pf, answered from a state file.
+  cpSync(join(kit, 'test', 'import-fake-pf.mjs'), join(dir, 'fake-pf.mjs'));
+  writeFileSync(join(dir, 'bin', 'fake-pf'), '#!/bin/sh\nexec /srv/b/bin/node /srv/b/fake-pf.mjs "$@"\n');
+  chmodSync(join(dir, 'bin', 'fake-pf'), 0o755);
   writeFileSync(join(dir, 'start-b.sh'), startScript);
   chmodSync(join(dir, 'start-b.sh'), 0o755);
   // B runs as uid 1000: readable whatever the umask this tree was checked out under (0077 leaves its files 0600).
@@ -97,12 +116,18 @@ function stagePayload(dir) {
   return dir;
 }
 
-/** The environment of a target host's station (B), reached at `origin`. */
-function stationEnv(origin, password, port = 30141) {
+/** The environment of a target host's station (B), reached at `origin`; `pf` its pf (none by default). */
+function stationEnv(origin, password, port = 30141, pf = '/srv/b/bin/no-pf') {
   return ['-e', `PF_STATION_PASSWORD=${password}`, '-e', `PF_STATION_ORIGIN=${origin}`, '-e', 'PF_STATION_HOST=0.0.0.0',
     '-e', `PF_STATION_PORT=${port}`, '-e', 'PF_STATION_WORKSPACE=/workspace', '-e', 'HOME=/tmp/h', '-e', 'PF_STATION_STATE=/tmp/h/state',
-    '-e', 'PF_STATION_PI=/srv/b/pi/dist/bundle/cli.js', '-e', 'PF_STATION_PF=/srv/b/bin/no-pf'];
+    '-e', 'PF_STATION_PI=/srv/b/pi/dist/bundle/cli.js', '-e', `PF_STATION_PF=${pf}`];
 }
+
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+/** git with no user or system config, its identity fixed (the test's own fixture repositories). */
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, HOME: cwd,
+  GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'migx', GIT_AUTHOR_EMAIL: 'migx@example.test',
+  GIT_COMMITTER_NAME: 'migx', GIT_COMMITTER_EMAIL: 'migx@example.test' } }).trim();
 
 /** A target host's station over HTTP: the host login (again after a restart), same origin, JSON. */
 class Station {
@@ -187,7 +212,7 @@ class Station {
 
 const sshSource = (host, port = 22) => ({ kind: 'ssh', host, port, user: 'root', label: `root@${host.includes(':') ? `[${host}]` : host}` });
 
-test('across machines: password, kill -9 of B and the resume, 导入, already in place, a 15 s drop, cancel, the one-line command and a refused key, IPv6',
+test('across machines: password, kill -9 of B and the resume, 导入, already in place, a 15 s drop, cancel, the one-line command and a refused key, IPv6; the kit in the machine itself, a v2 export seven levels down imported to its commits, a deleted workspace directory',
   { skip: skip || (ONLY && ONLY !== 'cross' ? `PF_MIGX_ONLY=${ONLY}` : false), timeout: 900_000 }, async t => {
     const work = mkdtempSync(join(tmpdir(), 'migx-e2e-cross-'));
     const src = `${P}oldbox`;
@@ -326,9 +351,95 @@ test('across machines: password, kill -9 of B and the resume, 导入, already in
       assert.equal(inB('sha256sum', placed).split(' ')[0], pkg.digest);
       assert.doesNotMatch(keys(), tag(job.id));
     });
+
+    // polyforge#319 on the source as a bare-metal pf keeps it: a workspace three levels below /root, its repository's
+    // remote a file:// URL that B reaches at the same path (the stand-in for a git server both machines can clone from).
+    const oldWs = '/root/a/b/w1';
+    const remoteUrl = 'file:///srv/remote/app.git';
+    const kitScript = readFileSync(join(repo, 'apps', 'workstation', 'migrate-v02', 'export-v02.mjs'));
+    let v2Job;
+    let v2;
+
+    await t.test('the export kit goes into the machine itself, no container: the SSH login user\'s Pi and Claude skills', async () => {
+      v2Job = await loggedIn();
+      assert.equal((await b.ok('GET', '/api/migrations')).kit?.file, 'export-v02-kit.tar.gz');
+      const { installed } = await b.ok('POST', `/api/migrations/${v2Job.id}/kit`, {});
+      assert.deepEqual(installed, ['/root/.pi/agent/skills/export-v02', '/root/.claude/skills/export-v02']);
+      for (const dir of installed) {
+        assert.equal(docker(['exec', src, 'sha256sum', `${dir}/export-v02.mjs`]).split(' ')[0], sha256(kitScript), `${dir} holds this host's exporter`);
+        assert.match(docker(['exec', src, 'head', '-c', '200', `${dir}/SKILL.md`]), /name: export-v02/);
+      }
+    });
+
+    await t.test('the exporter, run there from the kit, writes a v2 package seven levels down; the package search finds it', async () => {
+      docker(['cp', join(work, 'b', 'bin', 'node'), `${src}:/usr/local/bin/node`]);
+      docker(['exec', '-i', src, 'sh', '-eu'], [
+        'export HOME=/root GIT_AUTHOR_NAME=old GIT_AUTHOR_EMAIL=old@example.test GIT_COMMITTER_NAME=old GIT_COMMITTER_EMAIL=old@example.test',
+        'git init -q --bare -b main /srv/remote/app.git',
+        'git init -q -b main /tmp/seed && cd /tmp/seed && echo "# app" > README.md && git add -A && git commit -qm pushed',
+        `git push -q ${remoteUrl} main && mkdir -p ${oldWs}/.repo && git clone -q ${remoteUrl} ${oldWs}/.repo/app`,
+        `cd ${oldWs}/.repo/app && git checkout -q -b feature && echo unpushed > feature.txt && git add -A && git commit -qm unpushed`,
+        'mkdir -p /root/.pf-state/sessions /srv/old/sys && printf "#!/bin/sh\\nexit 2\\n" > /srv/old/no-pf && chmod 755 /srv/old/no-pf', ''].join('\n'));
+      const rev = ref => docker(['exec', src, 'git', '-C', `${oldWs}/.repo/app`, 'rev-parse', ref]);
+      v2 = { feature: rev('feature'), main: rev('main') };
+      // As the export skill's AI runs it in a session of that workspace (the location flags a v0.3 host's session gets).
+      const built = JSON.parse(docker(['exec', '-w', oldWs, '-e', 'HOME=/root', src, 'node', '/root/.pi/agent/skills/export-v02/export-v02.mjs', 'build',
+        '--expect-sha', sha256(kitScript), '--categories', 'repos', '--scratch', 'none', '--harness', 'none', '--state', '/root/.pf-state',
+        '--workspace', oldWs, '--home', '/root', '--pf', '/srv/old/no-pf', '--aihub-dir', '/root/no-aihub', '--system-root', '/srv/old/sys']));
+      assert.equal(built.ok, true, JSON.stringify(built).slice(0, 600));
+      assert.match(built.package, new RegExp(`^${oldWs}/scratch/raw/\\d{8}T\\d{6}Z-v02-export-[0-9a-f]{8}/pf-v02-export-[^/]+\\.tar\\.gz$`));
+      assert.equal(relative('/root', built.package).split('/').length, 7, 'seven levels below /root');
+      v2.path = built.package;
+      v2.sha256 = built.sha256;
+      const found = (await b.ok('GET', `/api/migrations/${v2Job.id}/packages`)).packages;
+      assert.deepEqual(found.filter(row => row.path === v2.path).map(row => [row.size, row.sha256, row.manifest?.environment, row.manifest?.workspace]),
+        [[built.bytes, built.sha256, 'v0.3-host', oldWs]]);
+      assert.ok(found.some(row => row.path === remote), 'the package in the old place is still found');
+    });
+
+    await t.test('that package carried to B and imported: the repository cloned from its file:// remote to the same commits, the bundle applied', async () => {
+      const copied = join(work, 'remote');
+      docker(['cp', `${src}:/srv/remote`, copied]);
+      inB('mkdir', '-p', '/srv');
+      docker(['cp', copied, `${hostb}:/srv/remote`]);
+      await b.ok('POST', `/api/migrations/${v2Job.id}/start`, { path: v2.path });
+      await b.until(v2Job.id, row => row.status === 'importable' && row.keyRemoved === true);
+      await b.importAndOpen(v2Job.id, v2.sha256);
+      // What the import conversation's AI runs (the import-v02 skill), with the import tests' fake pf binding w1 to a project.
+      const importJson = `/workspace/w1/v02-import/${v2.sha256.slice(0, 8)}/import.json`;
+      docker(['exec', '-i', hostb, 'sh', '-c', 'cat > /tmp/h/pf-state.json && : > /tmp/h/pf-log.jsonl'], JSON.stringify({ me: 'usr_me',
+        cells: [{ profile: 'team', state: 'serving', server: 'https://hub.example.test:8443' }], mappings: { team: { '/workspace/w1': 'team' } },
+        projects: { team: { repos: [] } }, lanes: {}, workItems: [], comments: [], memories: [], seq: {} }));
+      let applied;
+      try {
+        applied = JSON.parse(docker(['exec', '-e', 'HOME=/tmp/h', '-e', 'IMPORT_V02_PF=/srv/b/bin/fake-pf', '-e', 'FAKE_PF_STATE=/tmp/h/pf-state.json',
+          '-e', 'FAKE_PF_LOG=/tmp/h/pf-log.jsonl', hostb, '/srv/b/bin/node', '/srv/b/repo/apps/workstation/service/migrate-v02/import-v02.mjs', 'apply', importJson]));
+      } catch (error) { assert.fail(`import-v02.mjs apply: ${error.stdout ?? ''}${error.stderr ?? ''}`.slice(0, 1500)); }
+      assert.equal(applied.ok, true, JSON.stringify(applied).slice(0, 800));
+      assert.deepEqual([applied.report.repos.cloned, applied.report.repos.failed], [1, []]);
+      const app = '/workspace/w1/.repo/app';
+      const at = (...args) => inB('git', '-C', app, ...args);
+      assert.equal(at('config', '--get', 'remote.origin.url'), remoteUrl);
+      assert.deepEqual([at('rev-parse', 'main'), at('rev-parse', 'feature'), at('symbolic-ref', '--short', 'HEAD')], [v2.main, v2.feature, 'feature']);
+      assert.equal(inB('cat', `${app}/feature.txt`), 'unpushed', 'the unpushed commit came from the bundle: the remote never had it');
+      assert.notEqual(inB('sh', '-c', `git -C /srv/remote/app.git cat-file -t ${v2.feature} 2>&1 || true`), 'commit');
+    });
+
+    await t.test('B\'s workspace directory deleted: 迁到 says it is missing, a new job and a start answer 409 workspace-dir-missing', async () => {
+      const job = await loggedIn();
+      inB('rm', '-rf', '/workspace/w1');
+      const listed = (await b.ok('GET', '/api/migrations')).workspaces.find(row => row.path === '/workspace/w1');
+      assert.equal(listed?.missing, true, JSON.stringify(listed));
+      const created = await b.call('POST', '/api/migrations', { workspace: '/workspace/w1', source: sshSource(ip) });
+      assert.deepEqual([created.status, created.body.code], [409, 'workspace-dir-missing'], JSON.stringify(created.body));
+      assert.match(JSON.stringify(created.body), /mkdir -p '\/workspace\/w1'/, 'the fix is named');
+      const started = await b.call('POST', `/api/migrations/${job.id}/start`, { path: remote });
+      assert.deepEqual([started.status, started.body.code], [409, 'workspace-dir-missing'], JSON.stringify(started.body));
+      assert.equal(exists('/workspace/w1'), false, 'nothing made the directory again');
+    });
   });
 
-test('one machine (Docker in Docker): the direct write owned by B, 导入, kill -9 of B mid-copy and the redo, cancel; a named volume falls back',
+test('one machine (Docker in Docker): the direct write owned by B, 导入, kill -9 of B mid-copy and the redo, cancel; a named volume falls back; 重建环境 installs, then skips, and a workspace from 0 skips it all',
   { skip: skip || (ONLY && ONLY !== 'machine' ? `PF_MIGX_ONLY=${ONLY}` : false), timeout: 1_200_000 }, async t => {
     const work = mkdtempSync(join(tmpdir(), 'migx-e2e-machine-'));
     const M = `${P}machine`;
@@ -445,5 +556,121 @@ test('one machine (Docker in Docker): the direct write owned by B, 导入, kill 
       assert.deepEqual([started.transport, started.fallbackReason], ['stream', '目标工作空间是命名卷']);
       await v.until(job.id, row => row.status === 'importable' && row.keyRemoved === true, 600_000);
       assert.equal(mx('docker', 'exec', 'hostV', 'sha256sum', `/workspace/w1/v02-import/${digest.slice(0, 8)}/package/${name}`).split(' ')[0], digest);
+    });
+
+    // 重建环境 (polyforge#319) on a third target host in the machine, hostR: uid 1000 as B, its workspaces r1 and r2 a bind
+    // mount, the machine's Docker through its socket with the docker CLI at ~/.local/bin/docker (where the host's own
+    // container engine links it); run as under the Bundle launcher (its bootstrap file and control socket there: only such
+    // a host reads 系统软件包 — not root, it installs none; the declared package is one the image has); and for 健康检查 a pf
+    // stand-in (migx's hosts have neither pf nor an AIHub) whose `pf --json doctor` checks the four declared entries on
+    // hostR itself, exit 0 only when all are there. The repository's remote is a file:// URL inside the machine.
+    const ref = `${P}rebuilt:1`;
+    const remoteUrl = 'file:///srv/remote/app.git';
+    const R = new Station(`http://${mip}:30143`, password);
+    const rebuildPath = workspace => `/api/host/rebuild?workspace=${encodeURIComponent(workspace)}`;
+    const ids = ['package:procps', 'setup:app/migx-tool', `image:${ref}`, 'skill:migx-note'];
+    /** The list for `workspace`, then a rebuild of all of it, polled to its end. */
+    const rebuilt = async workspace => {
+      const listed = await R.ok('GET', rebuildPath(workspace));
+      let { job } = await R.ok('POST', '/api/host/rebuild', { action: 'run', workspace, plan: listed.plan, skip: [] });
+      for (const end = Date.now() + 300_000; job.state === 'running'; await delay(250)) {
+        assert.ok(Date.now() < end, `the rebuild of ${workspace} never ended: ${JSON.stringify(job).slice(0, 800)}`);
+        job = (await R.ok('GET', rebuildPath(workspace))).job;
+      }
+      return { listed, job };
+    };
+    const states = items => items.map(item => [item.id, item.state]);
+    const outcome = job => job.results.map(row => [row.id, row.state, row.message]);
+    const doctorCalls = () => Number(mx('sh', '-c', 'wc -l < /srv/rh/doctor-calls 2>/dev/null || echo 0'));
+    const allThere = [['package:procps', 'skipped', '已有，跳过。'], ['setup:app/migx-tool', 'done', '检查通过，已有，跳过。'],
+      [`image:${ref}`, 'skipped', '已有，跳过。'], ['skill:migx-note', 'skipped', '已有，跳过。']];
+    let again;
+
+    await t.test('重建环境, first run: the system package already there, the image built, the skill and the setup installed; the health check passes', async () => {
+      // The repository: its declaration, a Dockerfile (FROM the image the machine has: no network), a skill.
+      const seed = join(work, 'seed');
+      const put = (rel, text) => { mkdirSync(dirname(join(seed, rel)), { recursive: true }); writeFileSync(join(seed, rel), text); };
+      put('README.md', '# app\n');
+      put('.polyforge/environment.json', `${JSON.stringify({ format: 'pf-environment/1', systemPackages: ['procps'],
+        images: [{ ref, build: { context: 'images', file: 'images/Dockerfile' }, purpose: 'the e2e image built from the repository' }],
+        skills: [{ name: 'migx-note', path: 'skills/migx-note' }],
+        setup: [{ id: 'migx-tool', label: 'migx 工具', check: 'migx-tool',
+          run: 'mkdir -p "$HOME/.local/bin" && printf \'#!/bin/sh\\necho migx-tool 1\\n\' > "$HOME/.local/bin/migx-tool" && chmod 755 "$HOME/.local/bin/migx-tool"' }],
+        credentials: [{ name: 'git-host', purpose: 'clone and push app' }] }, null, 2)}\n`);
+      put('images/Dockerfile', `FROM ${SSHD}\nCOPY marker.txt /etc/migx-rebuilt\n`);
+      put('images/marker.txt', 'rebuilt\n');
+      put('skills/migx-note/SKILL.md', '---\nname: migx-note\ndescription: the migx e2e\'s declared skill\n---\nA note.\n');
+      git(seed, 'init', '-q', '-b', 'main');
+      git(seed, 'add', '-A');
+      git(seed, 'commit', '-q', '-m', 'declared');
+      const fixture = join(work, 'fixture');
+      mkdirSync(join(fixture, 'r'), { recursive: true });
+      git(work, 'clone', '-q', '--bare', seed, join(fixture, 'remote', 'app.git'));
+      writeFileSync(join(fixture, 'r', 'bundle.mjs'), '// the Bundle launcher\'s bootstrap file, present (bundleSupervised)\n');
+      writeFileSync(join(fixture, 'r', 'pf'), ['#!/bin/sh',
+        '# 健康检查\'s pf stand-in: `pf --json doctor` checks the four declared entries here; exit 0 only when all pass.',
+        '[ "$*" = "--json doctor" ] || { echo "pf stand-in: only --json doctor" >&2; exit 2; }',
+        'echo doctor >> /tmp/h/doctor-calls',
+        'ok=true rows=',
+        'row() { n=$1; shift; if "$@" > /dev/null 2>&1; then s=pass; else s=fail; ok=false; fi; rows="$rows${rows:+,}{\\"name\\":\\"$n\\",\\"status\\":\\"$s\\",\\"detail\\":\\"$n\\"}"; }',
+        'row system-package sh -c \'dpkg-query -W -f="\\${db:Status-Abbrev}" procps | grep -q "^ii"\'',
+        `row image /tmp/h/.local/bin/docker image inspect ${ref}`,
+        'row skill test -f /tmp/h/.claude/skills/migx-note/SKILL.md -a -f /tmp/h/.pi/agent/skills/migx-note/SKILL.md',
+        'row setup /tmp/h/.local/bin/migx-tool',
+        'printf \'{"ok":%s,"checks":[%s]}\\n\' "$ok" "$rows"',
+        '[ "$ok" = true ]', ''].join('\n'));
+      chmodSync(join(fixture, 'r', 'pf'), 0o755);
+      docker(['cp', join(fixture, 'remote'), `${M}:/srv/remote`]);
+      docker(['cp', join(fixture, 'r'), `${M}:/srv/r`]);
+      mx('sh', '-c', 'mkdir -p /srv/rh/.local/bin /srv/rh/state/components /srv/rws/r1/.repo /srv/rws/r2/.repo && cp /usr/bin/docker /srv/rh/.local/bin/docker');
+      docker(['exec', '-i', M, 'sh', '-c', 'cat > /srv/rh/state/workspaces.json'], `${JSON.stringify({ version: 1, workspaces: ['r1', 'r2']
+        .map(ws => ({ path: `/workspace/${ws}`, name: ws, addedAt: '2026-12-06T00:00:00.000Z' })) })}\n`);
+      mx('/srv/b/bin/node', '-e', 'require("node:net").createServer().listen(process.argv[1], () => process.exit(0))', '/srv/rh/state/components/control.sock');
+      mx('sh', '-c', 'chown -R 1000:1000 /srv/rh /srv/rws /srv/remote && chmod -R a+rX /srv/r');
+      const socketGroup = mx('stat', '-c', '%g', '/var/run/docker.sock');
+      mx('docker', 'run', '-d', '--name', 'hostR', '--hostname', 'rebuildhost', '--user', '1000:1000', '--group-add', socketGroup,
+        '-e', 'PF_STATION_USER=1000:1000', ...stationEnv(`http://${mip}:30143`, password, 30143, '/srv/r/pf'), '-v', '/srv/rws:/workspace',
+        '-v', '/srv/rh:/tmp/h', '-v', '/srv/b:/srv/b:ro', '-v', '/srv/r:/srv/r:ro', '-v', '/srv/remote:/srv/remote:ro',
+        '-v', '/var/run/docker.sock:/var/run/docker.sock', '-v', '/srv/r/bundle.mjs:/opt/polyforge/bootstrap/bundle.mjs:ro',
+        '-p', '30143:30143', SSHD, 'sh', '/srv/b/start-b.sh');
+      await R.up();
+      mx('docker', 'exec', 'hostR', 'git', 'clone', '-q', remoteUrl, '/workspace/r1/.repo/app');
+
+      const { listed, job } = await rebuilt('/workspace/r1');
+      assert.deepEqual(listed.repos, [{ name: 'app', declared: true, tools: false }]);
+      assert.deepEqual(states(listed.items), [[ids[0], 'present'], [ids[1], 'check'], [ids[2], 'missing'], [ids[3], 'missing']]);
+      assert.deepEqual(listed.credentials, [{ name: 'git-host', purpose: 'clone and push app', repos: ['app'] }]);
+      assert.deepEqual(outcome(job), [[ids[0], 'skipped', '已有，跳过。'], [ids[1], 'done', undefined], [ids[2], 'done', undefined], [ids[3], 'done', undefined]],
+        JSON.stringify(job.log.slice(-20)));
+      assert.equal(job.state, 'done');
+      assert.deepEqual([job.health?.state, job.health?.doctor?.ok, job.health?.doctor?.checks.map(row => row.status)],
+        ['done', true, ['pass', 'pass', 'pass', 'pass']], JSON.stringify(job.health ?? job.healthError).slice(0, 800));
+      assert.equal(doctorCalls(), 1);
+      assert.equal(mx('docker', 'run', '--rm', ref, 'cat', '/etc/migx-rebuilt'), 'rebuilt');
+      assert.equal(mx('sh', '-c', 'cat /srv/rh/.claude/skills/migx-note/SKILL.md /srv/rh/.pi/agent/skills/migx-note/SKILL.md | grep -c "^name: migx-note$"'), '2');
+      assert.equal(mx('docker', 'exec', 'hostR', '/tmp/h/.local/bin/migx-tool'), 'migx-tool 1');
+    });
+
+    await t.test('重建环境, second run: every entry is there, all skipped (nothing built again); the health check passes again', async () => {
+      const image = mx('docker', 'image', 'inspect', '-f', '{{.Id}}', ref);
+      const { listed, job } = await rebuilt('/workspace/r1');
+      again = listed;
+      assert.deepEqual(states(listed.items), [[ids[0], 'present'], [ids[1], 'check'], [ids[2], 'present'], [ids[3], 'present']]);
+      assert.deepEqual(outcome(job), allThere, JSON.stringify(job.log.slice(-20)));
+      assert.equal(job.state, 'done');
+      assert.deepEqual(job.log.filter(line => line.startsWith('$ ')), [], 'no command ran: no build, no setup');
+      assert.equal(mx('docker', 'image', 'inspect', '-f', '{{.Id}}', ref), image);
+      assert.deepEqual([job.health?.state, job.health?.doctor?.ok], ['done', true]);
+      assert.equal(doctorCalls(), 2);
+    });
+
+    await t.test('a second workspace cloning the same repository from 0: the same list entry for entry, a rebuild that skips them all', async () => {
+      mx('docker', 'exec', 'hostR', 'git', 'clone', '-q', remoteUrl, '/workspace/r2/.repo/app');
+      const { listed, job } = await rebuilt('/workspace/r2');
+      assert.deepEqual(listed.items, again.items);
+      assert.equal(listed.plan, again.plan);
+      assert.deepEqual(outcome(job), allThere, JSON.stringify(job.log.slice(-20)));
+      assert.deepEqual([job.state, job.health?.state, job.health?.doctor?.ok], ['done', 'done', true]);
+      assert.equal(doctorCalls(), 3);
     });
   });
