@@ -49,9 +49,9 @@ test('five pages: 「六个连接中的 5 个」; the sixth: the panel waits 5 s
   await watching(first, '连接池会话', true);
   await expect(first.getByText(/实时事件已连接/)).toBeAttached();
   await first.getByRole('button', { name: '调试', exact: true }).click();
-  const panel = first.getByRole('region', { name: '调试', exact: true });
+  const panel = first.getByRole('complementary', { name: '调试', exact: true });
   await expect(panel.getByRole('region', { name: '本页面', exact: true })).toContainText('http/1.1');
-  await expect(panel.getByRole('status')).toHaveText('正常');
+  await expect(panel.locator('.debug-head').getByRole('status')).toHaveText('正常');
 
   const pages: Page[] = [];
   for (let i = 0; i < 4; i++) {
@@ -71,6 +71,6 @@ test('five pages: 「六个连接中的 5 个」; the sixth: the panel waits 5 s
   void watching(sixth, '连接池会话', false).catch(() => undefined);
   await first.bringToFront();
   await expect(issues.locator('[data-issue="poll-timeout"]')).toContainText('5 秒内无应答', { timeout: 40_000 });
-  await expect(panel.getByRole('status')).toHaveText(/^问题：\d+$/);
+  await expect(panel.locator('.debug-head').getByRole('status')).toHaveText(/^问题：\d+$/);
   for (const page of pages) await page.close();
 });

@@ -35,7 +35,8 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * the Mac app: its name, address and key in place), its two layers' versions with a pointer to Harness (S4), its
  * limits, its network on this Mac, a new Docker host's install directories, this Mac's own host's data export and key,
  * a browser's 「退出此浏览器」, and 「从这台 Mac 移除」 last. `target` `{ host, focus: 'key' }` (the shown host refused its
- * saved key) puts the caret in its key field; `{ section: 'image' }` (the rail's 「需要先更新镜像」) lands on the image row.
+ * saved key) puts the caret in its key field; `{ section: 'image' }` (the rail's 「需要先更新镜像」) lands on the image row,
+ * `{ section: 'resources' }` (主机资源's 「去设置」) on the 资源与安装 tab.
  * `target.host` naming another of this Mac's hosts (the host menu's 「管理…」, a refused key on opening it; owner 12-06,
  * polyforge#314, in place of dev.30's page 这台 Mac 保存的主机) shows that host's own page here (HostDetail), with
  * 「返回此主机」: what a host that does not open needs (its key, its certificate, its limits, its removal).
@@ -47,7 +48,7 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * every section in one run.
  */
 const hostTabs = [
-  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image'] }, { id: 'data', label: '数据' },
+  { id: 'connection', label: '连接' }, { id: 'install', label: '资源与安装', sections: ['image', 'resources'] }, { id: 'data', label: '数据' },
 ] as const satisfies readonly PageTab<string>[];
 type HostTab = typeof hostTabs[number]['id'];
 

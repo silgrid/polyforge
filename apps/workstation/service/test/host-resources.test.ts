@@ -132,6 +132,33 @@ test('nothing readable (cgroup v1, outside a container): every part null or empt
   assert.equal(odd.memory.limitBytes, null);
 });
 
+test('a statfs that never returns: unreadable after its timeout, and not asked again while it hangs', { timeout: 20_000 }, async t => {
+  const root = await scratch(t);
+  const stuck = join(root, 'stuck nfs');
+  const fine = join(root, 'fine');
+  await mkdir(fine);
+  await files(join(root, 'proc'), { 'self/mountinfo': mount('0:70', stuck, 'nfs4') + mount('8:3', fine, 'ext4') });
+  const asked: string[] = [];
+  const statfs = async (path: string) => {
+    asked.push(path);
+    if (path === stuck) return new Promise<never>(() => undefined);
+    return { bsize: 4096, blocks: 100, bfree: 40, bavail: 30 };
+  };
+  const roots = { proc: join(root, 'proc'), cgroup: join(root, 'no-cgroup'), statfs, statfsTimeoutMs: 100 };
+  const started = Date.now();
+  const first = await readHostResources(roots);
+  assert.ok(Date.now() - started < 2_000, 'the read waits for the timeout only');
+  assert.deepEqual(first.disks, [{ mount: stuck, also: [], fs: 'nfs4', unreadable: true },
+    { mount: fine, also: [], fs: 'ext4', totalBytes: 409600, usedBytes: 245760, availableBytes: 122880 }]);
+  // The next read finds the first statfs still running: unreadable at once, no second call for that mount point.
+  const again = Date.now();
+  const second = await readHostResources(roots);
+  assert.ok(Date.now() - again < 90, 'no new wait for a mount point whose statfs still runs');
+  assert.deepEqual(second.disks.map(disk => 'unreadable' in disk), [true, false]);
+  assert.deepEqual(asked.filter(path => path === stuck), [stuck]);
+  assert.equal(asked.filter(path => path === fine).length, 2);
+});
+
 test('the parsers: cpuset lists, mountinfo escapes, interface names', { timeout: 10_000 }, () => {
   assert.equal(cpusetCount('0-3,8,10-11\n'), 7);
   assert.equal(cpusetCount('\n'), undefined);

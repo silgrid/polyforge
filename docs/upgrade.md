@@ -4619,3 +4619,36 @@ round trips), and the message appeared only when the Harness echoed it.
 
 Only the page changed; the host, its routes and the send queue's stored
 shape are as before, so a page of dev.31 reads a queued message as it did.
+## v0.3.0, 调试 moves into the right side panel and shows the host's resources (polyforge#315, beta.1)
+
+On a desktop, 调试 is the right side panel's fifth panel: its icon sits
+after 工单, 团队消息, 文件 and 终端 in the top bar, opens and closes it
+like theirs, and which panel is open is kept per center page as theirs
+is (client state `conversationPanel` and its siblings, value `debug`).
+The layer that opened over the page under the top bar is gone. The panel
+is one column: 主机资源 on top, then 本页面, 事件流, 主机. Its 连接状态
+row shows only when the connection is down or messages wait to be sent;
+a connection that is fine is the header's 正常.
+
+主机资源 reads the new `GET /api/workstation/resources` (host login only;
+a step agent, which has none, gets 401) every 5 s while the panel shows
+and the page is visible: what the host's container may use and uses — CPU
+against its limit (`cpu.max`), memory used and cached against
+`memory.max`, the network, each disk the container sees with its size,
+and the container's reads and writes as one total (its overlay root has
+no block device of its own, so not per disk). A disk whose size has not
+come back in 2 s (a hung network mount) shows 读不到 and is not asked
+again until that call ends. A container without a limit
+(a Mac's local host in Kiri) shows its kernel's: 虚拟机上限 on the Mac,
+未设上限，按整台服务器 on a remote host. The last 60 points (5 minutes)
+are drawn; closing the panel drops them. Under it: 不代表宿主机的资源，
+如要调整可去设置里调整, with 去设置 to 设置 › 此主机 › 资源与安装 in the Mac
+app, and in a browser a `docker update` command to run on the server.
+
+A phone keeps 设置 › 主机 › 调试 as it was, without 主机资源; a desktop's
+saved 调试 panel shows no panel at a phone's width.
+
+Going back to dev.31: its page drops the saved `debug` value and opens
+the side panel it defaults to; nothing else this writes is new. A beta.1
+page on a dev.31 host gets 404 for the resources read and says
+此主机版本不提供资源数据; the rest of the panel works as before.
