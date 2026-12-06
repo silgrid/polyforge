@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { SessionIcon } from './SessionIcon.tsx';
-import type { ToolCardRender, ToolRun } from './SessionTools.tsx';
+import type { ToolCardRender } from './SessionTools.tsx';
+import type { ToolRun } from './tool-runs.ts';
 import { ErrorDetail } from './ui/index.ts';
 import { draftDiff, readDraft } from './workflow-client.ts';
 import type { FileDiff } from './workflow-client.ts';

@@ -228,13 +228,16 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
     ...(typeof subagentType === 'string' && /^[A-Za-z0-9][\w.-]{0,63}$/.test(subagentType) ? { subagentType } : {}) };
 }
 
-/** A notice row of the history (`role: 'notice'`): background work that ended and woke the agent, or a compaction. */
+/**
+ * A notice row of the history (`role: 'notice'`): background work that ended and woke the agent, a compaction, or the
+ * mark of a round the runtime began with nothing to note (`wake`, which the page does not show).
+ */
 export function historyNotice(value: unknown, entryId: string): HistoryNotice | undefined {
   const row = record(value);
-  if (row.role !== 'notice' || (row.source !== 'background_task' && row.source !== 'subagent' && row.source !== 'compaction')) return;
+  if (row.role !== 'notice' || !['background_task', 'subagent', 'compaction', 'wake'].includes(row.source as string)) return;
   const text = Object.values(textBlocks(row.content)).join('\n').trim();
   if (!text) return;
-  return { entryId, source: row.source, text: text.slice(0, 4_000), ...(epochMs(row.timestamp) ? { timestamp: row.timestamp } : {}) };
+  return { entryId, source: row.source as HistoryNotice['source'], text: text.slice(0, 4_000), ...(epochMs(row.timestamp) ? { timestamp: row.timestamp } : {}) };
 }
 
 function toolDetail(row: Record<string, unknown>): ToolDetail {

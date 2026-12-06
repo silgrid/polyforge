@@ -73,7 +73,7 @@ type TurnLayout<T> = Heading<T> & { final?: T } & (
     durationMs?: number;
     /** The turn ended with an answer: its process starts folded. */
     answered: boolean;
-    /** The process starts open: a turn that ended without an answer, or was stopped. */
+    /** The process starts open: a turn of one round that ended without an answer, or was stopped. */
     open: boolean;
   });
 
@@ -174,9 +174,9 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
 }
 
 /**
- * A turn of several rounds (#328). Running: the rounds before the current one fold, the current one stays open after
- * the fold. Ended: everything but the answer folds. Either way, folded, each earlier round's last reply shows after the
- * head.
+ * A turn of several rounds (#328). Running, or ended with no answer (on a call, or stopped): the rounds before the last
+ * one fold, the last one stays open after the fold — the same live and read back. Ended with an answer: everything but
+ * the answer folds. Either way, folded, each earlier round's last reply shows after the head; the fold starts folded.
  */
 function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head, last, running, interrupted }: {
   anchor?: T; segment: T[]; head: Heading<T>; last: boolean; running: boolean; interrupted: boolean;
@@ -188,9 +188,10 @@ function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head,
   const compacted = starts.filter(rows => rows.some(row => row.compaction)).length;
   const body = rounds.flat();
   const final = live ? undefined : roundAnswer(body);
-  const folded = live ? earlier.flat() : body.filter(row => row !== final);
+  const opened = live || !final;
+  const folded = opened ? earlier.flat() : body.filter(row => row !== final);
   const shown = earlier.flatMap(round => { const answer = roundAnswer(round); return answer && answer !== final ? [answer] : []; });
-  const current = live ? rounds.at(-1)! : [];
+  const current = opened ? rounds.at(-1)! : [];
   const outside = folded.filter(row => row.tool && row.active);
   const process = folded.filter(row => !(row.tool && row.active));
   if (!process.length) return { kind: 'flat', rows: segment, ...(final ? { final } : {}), ...head };
@@ -203,7 +204,7 @@ function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head,
     finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown, current, woken, compacted,
     messages: process.filter(row => isReply(row) && !shown.includes(row)).length,
     tools: process.filter(row => row.tool).length,
-    answered, open: !live && !answered,
+    answered, open: false,
   };
 }
 

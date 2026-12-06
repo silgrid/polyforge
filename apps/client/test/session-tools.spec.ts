@@ -152,9 +152,13 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await emit({ type: 'agent_settled' }, { type: 'prompt_done' });
   await expect(write).toHaveAttribute('data-state', 'unknown');
   await expect(page.getByText('空闲', { exact: true })).toBeVisible();
-  // The older page loads by itself once its sentinel is in reach; the history refreshes by a pull past the top.
+  // The older page loads by itself once its sentinel is in reach; the history refreshes by a pull past the top. The
+  // turn folds on its answer; the calls the host never recorded (no toolKey: search, check) go once their turn has
+  // ended, as a refreshed page would not show them either (#328).
   const loadOlder = page.getByRole('button', { name: '加载更早记录' });
-  await expect(cards).toHaveCount(5);
+  await page.getByRole('region', { name: '会话历史' }).locator('.session-process-toggle').click();
+  await expect(cards).toHaveCount(3);
+  await expect(cards.filter({ hasText: 'search' })).toHaveCount(0);
   await expect(read.locator('pre')).toHaveText(literal);
   const thread = page.getByRole('region', { name: '会话历史' });
   await thread.evaluate(el => { el.scrollTop = 0; });

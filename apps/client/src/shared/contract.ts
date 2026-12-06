@@ -105,7 +105,7 @@ export type Message = {
  * (`subagent`) that ended and woke the agent. The round it opens has no prompt: it continues the turn before it, the
  * notice in place.
  */
-export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent' | 'compaction'; text: string; timestamp?: number };
+export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent' | 'compaction' | 'wake'; text: string; timestamp?: number };
 /** What an isolated sub-agent's worktree holds against the commit it started from (the host's live reading). */
 export type WorktreeChanges = { commits: number; dirty: number; untracked: number; files: number; insertions: number; deletions: number; stat: string };
 /**

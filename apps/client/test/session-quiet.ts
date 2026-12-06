@@ -8,10 +8,23 @@ import type { APIRequestContext, Page } from '@playwright/test';
 // names and timing kept, every text, argument and key replaced).
 
 export type Row = [string, Record<string, unknown>];
-export const replay: Row[] = JSON.parse(readFileSync(resolve('test/fixtures/session-quiet-replay.json'), 'utf8')).rows;
+const load = (name: string): Row[] => JSON.parse(readFileSync(resolve(`test/fixtures/${name}`), 'utf8')).rows;
+/** The turn as the dev.31 host wrote it, which a page still reads in the history of then. */
+export const replay = load('session-quiet-replay.json');
+/**
+ * The same turn as the host writes it now (fixtures/session-quiet-replay-host.json): no notice for a sub-agent's own
+ * command or an agent's wait on its own work; a wake left with none has the host's mark (source wake), which shows nothing.
+ */
+export const hostReplay = load('session-quiet-replay-host.json');
 export const kind = (row: Record<string, unknown>) => row.type === 'tool' ? 'tool' : row.role as string;
-// The last round: from its two notice rows on (the replay's last 17 rows).
-export const lastRound = replay.findLastIndex(([, row], index) => kind(row) === 'notice' && kind(replay[index - 1][1]) !== 'notice');
+/** Where the last round starts: its first notice row. */
+export const lastRoundOf = (rows: Row[]) => rows.findLastIndex(([, row], index) => kind(row) === 'notice' && kind(rows[index - 1][1]) !== 'notice');
+export const lastRound = lastRoundOf(replay);
+const noticesAt = (rows: Row[], from: number) => {
+  let to = from;
+  while (kind(rows[to][1]) === 'notice') to++;
+  return to;
+};
 
 export const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 export const fold = (page: Page) => thread(page).locator('.session-process-toggle');
@@ -61,29 +74,34 @@ export const shownReplies = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
 /** Ended: the rounds' last replies and the answer after the fold line and the head. */
 export const endedOrder = ['user', 'fold', 'head', ...shownReplies, 'say:回复 33'];
 export const endedLabel = /^过程详情：\s*已唤醒 27 次 · 5 条消息 · 123 次工具调用 · 耗时 37 分 53 秒$/;
+/** How the transcript reads `rows`: a notice, but a `wake` mark, which shows nothing. */
+const read = (rows: Row[]) => rows.flatMap(([, row]) => kind(row) === 'tool' ? ['tool'] : kind(row) === 'notice'
+  ? row.source === 'wake' ? [] : ['notice'] : [`say:${(row.content as { text: string }[])[0].text}`]);
+/** Its last round open after the rounds before, folded: running (the at-work line after it), or stopped before its answer. */
+export const lastRoundOrder = (rows: Row[]) => ['user', 'fold', 'head', ...shownReplies, ...read(rows.slice(lastRoundOf(rows), -1))];
 /** Running its last round, which the page joined as it started: that round's notices, calls and reply open after them. */
-export const runningOrder = ['user', 'fold', 'head', ...shownReplies, 'notice', 'notice', ...Array(7).fill('tool'), 'say:回复 32',
-  ...Array(6).fill('tool'), 'working'];
+export const runningOrder = [...lastRoundOrder(replay), 'working'];
 export const runningLabel = /^过程详情：\s*已唤醒 27 次 · 4 条消息 · 110 次工具调用$/;
 
 /**
  * The page joins the turn as its 27th wake starts (the history holds every row up to its notices), and the round runs
  * live: its calls and its reply. Returns the history's rows, for the rest of the turn.
  */
-export async function joinLastRound(page: Page, request: APIRequestContext) {
-  const rows = { now: replay.slice(0, lastRound + 2) };
+export async function joinLastRound(page: Page, request: APIRequestContext, turn = replay) {
+  const start = noticesAt(turn, lastRoundOf(turn));
+  const rows = { now: turn.slice(0, start) };
   await routeHistory(page, 'seed-claude', () => rows.now);
   await emit(request, 'seed-claude', { type: 'agent_start' });
   await open(page, /^Claude 历史/);
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
-  for (const [n, [, row]] of replay.slice(lastRound + 2, -1).entries()) await emitRow(request, 'seed-claude', row, n);
+  for (const [n, [, row]] of turn.slice(start, -1).entries()) await emitRow(request, 'seed-claude', row, n);
   return rows;
 }
 
 /** The turn's last reply: the round and the turn end, the history holding all of it. */
-export async function endTurn(page: Page, request: APIRequestContext, rows: { now: Row[] }) {
-  rows.now = replay;
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: replay.at(-1)![1] } })).ok()).toBe(true);
+export async function endTurn(page: Page, request: APIRequestContext, rows: { now: Row[] }, turn = replay) {
+  rows.now = turn;
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: turn.at(-1)![1] } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
 }

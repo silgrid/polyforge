@@ -142,10 +142,12 @@ test('while the wake-up runs only its round is open, the rounds before folded un
   assert.deepEqual(shape([...rows, reply('b1')]), [
     { anchor: 'u', process: ['bg_run', 'a1', 'n', 'bg_output'], outside: [], final: 'b1', messages: 0, tools: 2, durationMs: undefined, answered: true },
   ]);
-  // A wake-up that ends on a call, or was stopped, leaves the turn open with no answer.
+  // A wake-up that ends on a call, or was stopped, has no answer: it reads as while it ran — the rounds before folded,
+  // the last one open after the fold — read back as live (#328).
   assert.deepEqual(shape(rows), [
-    { anchor: 'u', process: ['bg_run', 'a1', 'n', 'bg_output'], outside: [], final: undefined, messages: 0, tools: 2, durationMs: undefined, answered: false },
+    { anchor: 'u', process: ['bg_run', 'a1'], outside: [], final: undefined, messages: 0, tools: 1, durationMs: undefined, answered: false },
   ]);
+  assert.deepEqual(rounds(rows), [{ shown: ['a1'], current: ['n', 'bg_output'], woken: 1, compacted: 0, open: false }]);
 });
 
 test('a wake-up keeps the turn\'s one head; a reply by another model shows the switch, open and folded', () => {
@@ -248,8 +250,14 @@ test('ended, a turn woken twice folds as one: the last reply of each round shown
   assert.deepEqual(rounds(rows), [{ shown: ['a1'], current: [], woken: 2, compacted: 0, open: false }]);
   const [turn] = layoutTurns(rows, settled);
   assert.equal(turn.kind === 'turn' && processLabel(turn), '已唤醒 2 次 · 1 条消息 · 3 次工具调用 · 耗时 1 分 0 秒');
-  // Stopped during its last round, it stays open.
-  assert.deepEqual(rounds(rows, { running: false, interrupted: true }), [{ shown: ['a1'], current: [], woken: 2, compacted: 0, open: true }]);
+  // Stopped during its last round, it reads the same, folded: the page that saw the stop keeps its fold as it was.
+  assert.deepEqual(rounds(rows, { running: false, interrupted: true }), [{ shown: ['a1'], current: [], woken: 2, compacted: 0, open: false }]);
+  // Ended on a call with no answer: the rounds before fold, the last one open after the fold, as while it ran.
+  const unanswered = rows.slice(0, -1);
+  assert.deepEqual(shape(unanswered), [
+    { anchor: 'u', process: ['t1', 'a1', 'n1', 't2'], outside: [], final: undefined, messages: 0, tools: 2, durationMs: undefined, answered: false },
+  ]);
+  assert.deepEqual(rounds(unanswered), [{ shown: ['a1'], current: ['n2', 'b0', 't3'], woken: 2, compacted: 0, open: false }]);
 });
 
 test('a compaction starts a round as a wake does, named apart', () => {

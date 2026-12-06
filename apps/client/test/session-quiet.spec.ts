@@ -1,7 +1,8 @@
 // carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/shared/wire.ts
 import { expect, test } from '@playwright/test';
-import { emit, emitRow, endedLabel, endedOrder, endTurn, fold, joinLastRound, lastRound, open, order, replay, routeHistory, runningLabel,
-  runningOrder, thread } from './session-quiet.ts';
+import type { Page } from '@playwright/test';
+import { emit, emitRow, endedLabel, endedOrder, endTurn, fold, hostReplay, joinLastRound, lastRound, lastRoundOrder, open, order, replay,
+  routeHistory, runningLabel, runningOrder, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 
 // #328: a turn the agent was woken in many times by background work does not fill the page. While it runs only the
@@ -74,4 +75,86 @@ test('the calls of earlier turns the history read no longer holds do not pile up
     await fold(page).click();
     await expect(thread(page).locator('details.session-tool'), pass).toHaveCount(2);
   }
+});
+
+/** Opens Claude 历史 again after a reload. */
+async function reopen(page: Page) {
+  await page.reload();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
+}
+
+test('as the host writes it now — a wake with nothing to note marked, not shown — the turn reads the same, live and read back', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  // Six of its wakes were an agent waiting on its own work, or carried only a sub-agent's own command: the host marks
+  // them (source wake), so each still starts a round and the round before keeps its last reply in view.
+  const rows = await joinLastRound(page, request, hostReplay);
+  await expect.poll(() => order(page)).toEqual([...lastRoundOrder(hostReplay), 'working']);
+  await expect(fold(page)).toHaveAccessibleName(runningLabel);
+  await endTurn(page, request, rows, hostReplay);
+  for (const pass of ['live', 'reload']) {
+    if (pass === 'reload') await reopen(page);
+    await expect.poll(() => order(page), { message: pass }).toEqual(endedOrder);
+    await expect(fold(page)).toHaveAccessibleName(endedLabel);
+    // Opened: the marks show nothing; the notices the host still writes do.
+    await fold(page).click();
+    await expect(thread(page).locator('.session-notice-row')).toHaveCount(hostReplay.filter(([, row]) => row.role === 'notice' && row.source !== 'wake').length);
+    await fold(page).click();
+  }
+});
+
+test('stopped in its last round before an answer, the turn reads as it ran — the rounds before folded, the last one open — live and read back', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const rows = await joinLastRound(page, request, hostReplay);
+  await expect.poll(() => order(page)).toEqual([...lastRoundOrder(hostReplay), 'working']);
+  await page.getByRole('button', { name: '停止', exact: true }).click();
+  rows.now = hostReplay.slice(0, -1);
+  await expect(page.locator('.session-state')).not.toHaveText('运行中');
+  for (const pass of ['live', 'reload']) {
+    if (pass === 'reload') await reopen(page);
+    await expect.poll(() => order(page), { message: pass }).toEqual(lastRoundOrder(hostReplay));
+    await expect(fold(page)).toHaveAccessibleName(runningLabel);
+    await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
+  }
+});
+
+test('with the host\'s pages of 50 rows, a turn of 60 calls that just ended reads the same live and read back, its first calls before the page', async ({ page, request }) => {
+  const key = (n: number) => `00000328-0007-4000-8000-${String(n).padStart(12, '0')}`;
+  const call = (n: number) => ({ type: 'tool', toolKey: key(n), toolName: 'Bash', ended: true, isError: false, output: 'ok', args: { command: `echo ${n}` } });
+  // A long answer, as the page's latest turn has much above it: the older page's control is out of reach (it would read
+  // the next page itself).
+  const text = ['六十步做完了。', ...Array.from({ length: 120 }, (_, n) => `第 ${n + 1} 步：好。`)].join('\n\n');
+  const answer = { role: 'assistant', content: [{ type: 'text', text }], model: 'claude-opus-5-5', provider: 'claude' };
+  let rows: Row[] = [['u0', { role: 'user', content: '跑六十步' }]];
+  // The host's history route: the last `tail` rows before `before` (store.ts history), as pi-web.ts asks for 50.
+  await page.route(/\/api\/sessions\/seed-claude(?:\/context)?\?/, route => {
+    const url = new URL(route.request().url());
+    const tail = Number(url.searchParams.get('tail') ?? 50);
+    const before = url.searchParams.get('before');
+    const end = before ? rows.findIndex(([id]) => id === before) : rows.length;
+    const pageRows = rows.slice(Math.max(0, end - tail), end);
+    return route.fulfill({ json: { sessionId: 'seed-claude', ...(before ? { before } : {}), context: {
+      messages: pageRows.map(([, row]) => row), entryIds: pageRows.map(([id]) => id), oldestEntryId: pageRows[0]?.[0], hasMore: end - tail > 0,
+    } } });
+  });
+  await open(page, /^Claude 历史/);
+  await page.getByLabel('消息', { exact: true }).fill('跑六十步');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  for (let n = 1; n <= 60; n++) {
+    await emitRow(request, 'seed-claude', call(n), n);
+    rows = [...rows, [`t${n}`, call(n)]];
+  }
+  rows = [...rows, ['a0', answer]];
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', reply: answer } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  const seen: Record<string, unknown> = {};
+  for (const pass of ['live', 'reload']) {
+    if (pass === 'reload') await reopen(page);
+    // The page holds the last 49 calls and the answer: the turn folds on its answer, counting what it holds; the message
+    // sent and the answer are where the history has them (the message before the page), once each.
+    await expect(fold(page), pass).toHaveAccessibleName(/^过程详情：\s*49 次工具调用$/);
+    seen[pass] = await order(page);
+    expect(seen[pass], pass).toEqual(['fold', 'head', 'say:']);
+  }
+  expect(seen.live).toEqual(seen.reload);
 });
