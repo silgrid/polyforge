@@ -597,11 +597,11 @@ process.stdout.write(readFileSync(state + '/check.json'));
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true, blocked: null, requiredBase: 1, baseLevel: 1 });
   assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.27', upgradable: true });
   // The newest release needs a newer base image (I4): not upgradable here; the sentence sends the page to the image
-  // layer (Settings → 常规 → 主机 →「镜像版本」, host-image.ts), on the Mac and on Linux alike.
+  // layer (设置 › 主机 › 此主机 ›「镜像版本」, host-image.ts), on the Mac and on Linux alike.
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
     baseLevel: 1 });
   assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
-    blockedMessage: '0.3.0-dev.40 需要 base level 2 的主机镜像，请先在 设置 → 常规 → 主机 →「镜像版本」更新镜像。' });
+    blockedMessage: '0.3.0-dev.40 需要 base level 2 的主机镜像，请先在 设置 › 主机 › 此主机 ›「镜像版本」更新镜像。' });
   // A later stage 1's other refusal: its code, in a general sentence.
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'disk-full' });
   assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.40', upgradable: false, blocked: 'disk-full',
