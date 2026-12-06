@@ -1343,7 +1343,7 @@ test.describe('in the whole page', () => {
     const nav = rail(page).getByRole('button', { name: '工作流', exact: true });
     await nav.click();
     await expect(nav).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('navigation', { name: '面包屑' }).getByText('工作流', { exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: '工作流', exact: true })).toBeVisible();
     await expect(names(page, '内置工作流')).toHaveCount(5);
     await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();

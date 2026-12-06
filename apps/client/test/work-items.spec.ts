@@ -437,10 +437,10 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   // The list column is 15% narrower than the design's (owner 2026-12-02): 440.75 × .85.
   expect(listRect.width).toBeCloseTo(374.64, 1);
   expect(detailRect.x).toBeCloseTo(637.64, 1);
-  // The filter row heads the list column right under the page heading (design work-tasks: 203 under its 44px toolbar,
-  // 201 under the 42px one since dev.23, 163 without 「返回会话」 since dev.25); the detail column starts level with it, the
-  // list under it.
-  expect(toolbarRect.y).toBeCloseTo(163, 0);
+  // The filter row heads the list column right under the page's title row (design work-tasks: 203 under its 44px toolbar,
+  // 201 under the 42px one since dev.23, 163 without 「返回会话」 since dev.25, 102 with 「工单｜任务」 as the title since
+  // UI-COPY); the detail column starts level with it, the list under it.
+  expect(toolbarRect.y).toBeCloseTo(102, 0);
   expect(toolbarRect.x).toBe(listRect.x);
   expect(detailRect.y).toBe(toolbarRect.y);
   expect(listRect.y - toolbarRect.y).toBe(46);
@@ -523,7 +523,7 @@ for (const { device, width, height } of [
     await submit.click();
     await expect(item.getByRole('status').getByText('已记录答复 · 尚未确认投递（已排队）')).toBeVisible();
     await expect(input).toHaveCount(0);
-    await expect(item.getByText('审查进度')).toBeVisible();
+    await expect(item.getByRole('region', { name: '审查进度' })).toBeVisible();
     expect(answers).toEqual([{ wi: 'wi_286', profile: 'public', text }]);
     const afterCards = () => requests.slice(requests.lastIndexOf('GET /api/polyforge/cards'));
     // The workstation preflight reads cards and the watch; the refreshed detail then reads its dispatch settings again.
@@ -664,6 +664,8 @@ test('中央详情结果未知后保留原文，刷新或打开右栏都不能�
   await input.fill('仅提交一次');
   await submit.click();
   await expect(item.getByRole('alert')).toContainText('结果未知');
+  // Its section names what it refreshes: the button says 「刷新」, its accessible name the whole (UI-COPY R2).
+  await expect(item.getByRole('button', { name: '刷新执行步骤' })).toHaveText('刷新');
   await item.getByRole('button', { name: '刷新执行步骤' }).click();
   await expect(input).toHaveValue('仅提交一次');
   await expect(submit).toBeDisabled();
@@ -690,8 +692,14 @@ test('部分 AIHub·项目读取失败时列出其余工单并点名失败者', 
   await page.goto(url);
   await expect(list(page).getByRole('button')).toHaveCount(2);
   await expect(page.locator('.work-notice').getByRole('alert')).toHaveText('无法读取 lab · sandbox 的工单。');
-  await expect(page.getByRole('button', { name: '建工单' })).toBeVisible();
+  // UI-COPY R2: 「工单｜任务」 is the title row, 建工单 at its end; no 「工单队列」 title, no line under it.
+  await expect(page.locator('.work-navigation').getByRole('button', { name: '建工单' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: '工单', exact: true })).toBeAttached();
+  await expect(page.getByRole('heading', { name: '工单队列' })).toHaveCount(0);
+  await expect(page.getByText('工单的进度、交付与待答问题。')).toHaveCount(0);
   await subpage(page, '任务').click();
+  await expect(page.getByRole('heading', { level: 1, name: '任务', exact: true })).toBeAttached();
+  await expect(page.getByText('一次性任务的状态与报告。')).toHaveCount(0);
   await expect(page.getByText('无法读取任务。')).toBeVisible();
   await expect(list(page, '任务')).toHaveCount(0);
 });
@@ -912,6 +920,8 @@ test('工单行显示当前步骤与更新时间，详情显示当前模型、�
   await expect(review.locator('.step-facts')).toContainText('当前模型gpt-6.1-sol上下文用量68,600 / 272,000 tokens · 25%');
   await detail(page).getByRole('group', { name: '工单步骤' }).getByRole('button', { name: '构建' }).click();
   const build = detail(page).getByRole('region', { name: '构建进度' });
+  // The step's name is the selected step button's: the heading says 「进度」 only (UI-COPY R2).
+  await expect(build.getByRole('heading', { level: 3 })).toHaveText('进度');
   await expect(build.locator('.step-facts')).toHaveCount(0);
   await expect(build.getByRole('list', { name: '答复回执' })).toContainText('答复已投递');
   await expect(build.getByRole('list', { name: '答复回执' }).locator('time')).toHaveCount(3);
@@ -1310,16 +1320,16 @@ test('运行工单侧栏：目标为标题、步骤与待答摘要、全部步�
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
 });
 
-test('运行工单侧栏的「进行中的任务」只列运行中的任务，详情可跳到任务页', async ({ page }) => {
+test('运行工单侧栏的「任务」只列运行中的任务，详情可跳到任务页', async ({ page }) => {
   const { requests } = await mock(page, { pane: true });
   await page.goto(url + '?pane=1');
   const jobs = page.getByRole('complementary', { name: '工单', exact: true });
   const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
   // Both counts are read once when the panel opens; the side panel reads every registered workspace (no workspace query).
-  await expect(tabs.getByRole('tab')).toHaveText(['进行中的工单1', '进行中的任务1']);
+  await expect(tabs.getByRole('tab')).toHaveText(['工单1', '任务1']);
   await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/tasks')).toHaveLength(1);
-  await tabs.getByRole('tab', { name: /进行中的任务/ }).click();
-  await expect(tabs.getByRole('tab', { name: /进行中的任务/ })).toHaveAttribute('aria-selected', 'true');
+  await tabs.getByRole('tab', { name: /^任务/ }).click();
+  await expect(tabs.getByRole('tab', { name: /^任务/ })).toHaveAttribute('aria-selected', 'true');
   const rows = jobs.locator('.jobs-row');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('分析会话工作台的导航');
@@ -1336,7 +1346,7 @@ test('运行工单侧栏的「进行中的任务」只列运行中的任务，�
   await expect(list(page, '任务').getByRole('button', { name: /分析会话工作台的导航/ })).toHaveAttribute('aria-pressed', 'true');
   await jobs.getByRole('button', { name: '返回列表', exact: true }).click();
   await expect(rows).toBeFocused();
-  await tabs.getByRole('tab', { name: /进行中的工单/ }).click();
+  await tabs.getByRole('tab', { name: /^工单/ }).click();
   await expect(jobs.getByRole('button', { name: /polyforge#286/ })).toBeVisible();
 });
 
@@ -1508,7 +1518,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   // A press outside closes it too.
   await button.click();
   await expect(group).toBeVisible();
-  await page.getByRole('heading', { name: '工单队列' }).click();
+  await page.locator('.work-content').click({ position: { x: 4, y: 4 } });
   await expect(group).toHaveCount(0);
   const statuses = pageReads(requests).map(line => new URL(line.slice(4), 'http://x').searchParams.get('status'));
   // One read per distinct list: a change the host's list already holds (等待答复 beside 运行中) filters the rows read.
@@ -1828,7 +1838,7 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
   expect(await width()).toBeGreaterThanOrEqual(149);
   await expect(list(page).getByRole('button')).toHaveText([/#286/]);
   // With text it stays open when focus leaves.
-  await page.getByRole('heading', { name: '工单队列' }).click();
+  await page.locator('.work-content').click({ position: { x: 4, y: 4 } });
   await expect(search).not.toBeFocused();
   expect(await width()).toBeGreaterThanOrEqual(149);
   // Esc with text clears it first.
@@ -1838,7 +1848,7 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
   await expect(list(page).getByRole('button')).toHaveCount(4);
   expect(await width()).toBeGreaterThanOrEqual(149);
   // Empty, it collapses when focus leaves.
-  await page.getByRole('heading', { name: '工单队列' }).click();
+  await page.locator('.work-content').click({ position: { x: 4, y: 4 } });
   expect(await width()).toBeLessThan(collapsedWidth);
   // Tab from the status dropdown reaches it and opens it.
   await statusButton(page).focus();
@@ -1849,7 +1859,7 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
   await expect(statusButton(page)).toBeFocused();
   expect(await width()).toBeLessThan(collapsedWidth);
   // 「/」 from the page opens it, the slash not typed.
-  await page.getByRole('heading', { name: '工单队列' }).click();
+  await page.locator('.work-content').click({ position: { x: 4, y: 4 } });
   await page.keyboard.press('/');
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('');
@@ -2287,7 +2297,7 @@ test('工单页左右两栏各自滚动：页头与筛选不动，切换选中�
   const workspace = page.locator('.work-workspace');
   const listPane = list(page);
   const detailPane = page.locator('.work-detail');
-  const fixed = async () => Promise.all(['.work-page-head', '.work-toolbar', '.work-search', '.work-navigation'].map(selector => box(page, selector)));
+  const fixed = async () => Promise.all(['.work-toolbar', '.work-search', '.work-navigation'].map(selector => box(page, selector)));
   const before = await fixed();
   // The page itself does not scroll; the list fits the window and scrolls inside.
   expect(await workspace.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
@@ -2517,14 +2527,14 @@ test('右栏的工单链接只用一次：目标不在列表里时不切换标�
 
   // Not in the pane's list: the request is done, the tab the owner chose stays.
   await expect(jobs.getByText('暂无活动工单')).toBeVisible();
-  await tabs.getByRole('tab', { name: /进行中的任务/ }).click();
+  await tabs.getByRole('tab', { name: /^任务/ }).click();
   await openRunning();
   await expect(jobs).toBeVisible();
-  await expect(tabs.getByRole('tab', { name: /进行中的任务/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.getByRole('tab', { name: /^任务/ })).toHaveAttribute('aria-selected', 'true');
 
   // Listed: the link selects it once; a new connection does not select it again.
   cards = true;
-  await tabs.getByRole('tab', { name: /进行中的工单/ }).click();
+  await tabs.getByRole('tab', { name: /^工单/ }).click();
   await jobs.getByRole('button', { name: '刷新工单', exact: true }).click();
   await expect(jobs.getByRole('button', { name: /polyforge#286/ })).toBeVisible();
   await openRunning();
@@ -2579,7 +2589,7 @@ test('右栏刷新：任务详情刷新时保持显示，两个刷新按钮都�
   await page.goto(url + '?pane=1');
   const jobs = page.getByRole('complementary', { name: '工单', exact: true });
   const tabs = jobs.getByRole('tablist', { name: '工单', exact: true });
-  await tabs.getByRole('tab', { name: /进行中的任务/ }).click();
+  await tabs.getByRole('tab', { name: /^任务/ }).click();
   await jobs.locator('.jobs-row').click();
   const heading = jobs.getByRole('heading', { name: '分析会话工作台的导航' });
   await expect(heading).toBeVisible();
@@ -2596,7 +2606,7 @@ test('右栏刷新：任务详情刷新时保持显示，两个刷新按钮都�
   await expect(heading).toBeVisible();
   await expect(refreshTasks).toBeFocused();
 
-  await tabs.getByRole('tab', { name: /进行中的工单/ }).click();
+  await tabs.getByRole('tab', { name: /^工单/ }).click();
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   const refreshJobs = jobs.getByRole('button', { name: '刷新工单', exact: true });
   await refreshJobs.click();

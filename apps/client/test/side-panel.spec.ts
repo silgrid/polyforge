@@ -71,8 +71,8 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   });
   await signIn(page);
   const jobs = panel(page, '工单');
-  await expect(jobs.getByRole('tablist', { name: '工单' }).getByRole('tab')).toHaveText([/^进行中的工单/, /^进行中的任务/]);
-  await expect(jobs.getByRole('tab', { name: /进行中的工单/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(jobs.getByRole('tablist', { name: '工单' }).getByRole('tab')).toHaveText([/^工单/, /^任务/]);
+  await expect(jobs.getByRole('tab', { name: /^工单/ })).toHaveAttribute('aria-selected', 'true');
 
   await tool(page, '文件').click();
   await expect(jobs).toBeHidden();

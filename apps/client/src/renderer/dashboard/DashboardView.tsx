@@ -5,14 +5,14 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CellRef } from '@polyforge/shared';
 import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/shared';
-import { aihubName } from '../aihub-label.ts';
+import { aihubName, cellLabel } from '../aihub-label.ts';
 import type { ClientState } from '../client-state.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import type { SettingsPage, SettingsTarget } from '../settings/types.ts';
 import { Button, EmptyState, ErrorDetail } from '../ui/index.ts';
 import { ActivePage } from './ActivePage.tsx';
 import type { ActiveView } from './ActivePage.tsx';
-import { dashboardTabs, isDashboardStatus, lensLabels, shownLens, timeText } from './model.ts';
+import { dashboardTabs, isDashboardStatus, lensHints, lensLabels, shownLens, timeText } from './model.ts';
 import type { ActiveTag, DashboardTab } from './model.ts';
 import { OverviewPage } from './OverviewPage.tsx';
 import { ModelsPage } from './ModelsPage.tsx';
@@ -160,31 +160,33 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   return <SettingsJumpContext.Provider value={jumps}>
     <main ref={page} className="dash" aria-labelledby={label} tabIndex={-1}>
       <div className="dash-content">
+        {/* The title, then the AIHub it shows: the picker names only the AIHub, 「AIHub」 being its accessible name (UI-COPY
+            R1, owner 12-06); the page says it only reads by having nothing that writes. */}
         <header className="dash-head">
           <h1 id={label}>AIHub</h1>
-          <p>所选 AIHub 上你有权限看到的执行情况。这里只读，要修改请去设置。</p>
+          {!blocked && profile && (hubs.length > 1
+            ? <select className="dash-hub" aria-label="AIHub" value={profile} onChange={event => save({ dashboardAihub: event.target.value })}>
+              {hubs.map(cell => <option key={cell.profile} value={cell.profile}>{cellLabel(cells, cell.profile)}
+                {cellProblem(cell, '') ? '（不可用）' : ''}</option>)}</select>
+            : <strong className="dash-hub">{cellLabel(cells, profile)}</strong>)}
         </header>
         {!blocked && hubs.length > 0 && <div className="dash-bar">
-          <label className="dash-field"><span>AIHub</span>{hubs.length > 1
-            ? <select aria-label="AIHub" value={profile} onChange={event => save({ dashboardAihub: event.target.value })}>
-              {hubs.map(cell => <option key={cell.profile} value={cell.profile}>{aihubName(cells, cell.profile)}
-                {cellProblem(cell, '') ? '（不可用）' : ''}</option>)}</select>
-            : <strong>{name}</strong>}</label>
           <SettingsJump jump={{ to: 'aihub' }} label="管理 AIHub 连接 ›" />
           {readable && <>
-            <label className="dash-field"><span>项目</span><select aria-label="项目" value={project}
+            {/* 项目's own list picks the project there (R2) */}
+            {tab !== 'projects' && <select className="dash-project" aria-label="项目" value={project}
               onChange={event => { setProject(event.target.value); setSelected(undefined); setProjectShown(undefined); }}>
               <option value="">全部项目</option>{projectNames.map(item => <option key={item} value={item}>{item}</option>)}
-            </select></label>
+            </select>}
             <div className="dash-lens" role="group" aria-label="视角">{(['ops', 'mine'] as const).map(id =>
-              <button key={id} type="button" aria-pressed={lens === id} onClick={() => chooseLens(id)}>{lensLabels[id]}</button>)}</div>
+              <button key={id} type="button" aria-pressed={lens === id} aria-description={lensHints[id]} title={lensHints[id]}
+                onClick={() => chooseLens(id)}>{lensLabels[id]}</button>)}</div>
             {answer?.me && <span className="dash-me">以 {answer.me.displayName} 身份（{answer.me.admin ? '管理员' : '成员'}）
               {answer.me.projectScope && <> · 此密钥仅限项目 {answer.me.projectScope}</>}</span>}
             {answer && <span className="dash-read">更新于 {timeText(answer.readAt)}</span>}
             <Button size="small" className="dash-refresh" disabled={read.reading} onClick={() => setToken(value => value + 1)}>刷新</Button>
           </>}
         </div>}
-        {readable && lens === 'mine' && <p className="dash-banner">只看我的：我提的、指派给我的、在我的机器上跑的。</p>}
         {readable && !issue ? <div className="dash-body">
           <nav className="dash-tabs" aria-label="AIHub 子页">{dashboardTabs.map(item => <button key={item.id} type="button"
             aria-current={tab === item.id ? 'page' : undefined} onClick={() => showTab(item.id)}>{item.label}</button>)}</nav>

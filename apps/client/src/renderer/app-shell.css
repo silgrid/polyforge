@@ -146,7 +146,7 @@
 /* A plain number in the header's weight and colour (design sidebar.css); 16px keeps the ⋯ swap below at 28px. */
 .shell-group-count { flex: none; margin-inline-start: auto; min-width: 16px;
   font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-weight: inherit; color: inherit; line-height: 16px; text-align: end; font-variant-numeric: tabular-nums; }
-.shell-directory-toggle span, .shell-session-title, .shell-station-menu summary span, .shell-crumbs span {
+.shell-directory-toggle span, .shell-session-title, .shell-station-menu summary span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -298,8 +298,6 @@
 .shell-station-option strong { font-weight: var(--pf-ui-medium, 500); }
 .shell-station-option small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-station-footer:not(:first-child) { border-top: 1px solid var(--line); margin-top: 3px; padding-top: 3px; }
-.shell-crumbs { display: flex; gap: 6px; min-width: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
-.shell-crumbs [aria-current] { flex: none; color: var(--text); }
 .shell-top-tools { display: flex; align-items: center; flex: none; gap: 4px; margin-inline-start: auto; }
 .shell-top-tools .shell-icon { width: 16px; height: 16px; }
 .shell-top-tools .shell-button { border-radius: 6px; }
@@ -363,7 +361,6 @@
 @media (max-width: 700px) {
   .app-shell { --shell-toolbar-height: 42px; }
   .shell-topbar { gap: 2px; }
-  .shell-crumbs { display: none; }
   .shell-top-tools { gap: 0; }
   .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 40px; height: 40px; border: 0; border-radius: 6px; }
   .shell-side-tool[aria-expanded='true'], .shell-side-tool[aria-expanded='true']:hover:not(:disabled) { background: var(--blue-bg); }

@@ -969,7 +969,7 @@ async function run() {
     console.log('PASS browser searches authorized project memory and attaches it to the active session as a removable reference');
 
     await page.getByRole('button', { name: '工单入口', exact: true }).click();
-    await check(page.getByRole('heading', { name: '工单队列', exact: true })).toBeVisible();
+    await check(page.getByRole('heading', { level: 1, name: '工单', exact: true })).toBeAttached();
     await check(page.getByRole('complementary', { name: '工单', exact: true })).toHaveCount(0);
     const workList = page.getByRole('region', { name: '工单列表', exact: true });
     await workList.getByRole('button', { name: /验证工单与运行侧栏/ }).click();
@@ -1439,7 +1439,7 @@ async function run() {
     // item and two of the other machine's running, #312 waiting in the queue.
     await dashTab('运行态势').click();
     await lens.getByRole('button', { name: '只看我的', exact: true }).click();
-    await check(dash.getByText('只看我的：我提的、指派给我的、在我的机器上跑的。', { exact: true })).toBeVisible();
+    await check(lens.getByRole('button', { name: '只看我的', exact: true })).toHaveAccessibleDescription('我提的、指派给我的、在我的机器上跑的。');
     await check(metric('我的运行中')).toHaveText('3');
     await check(metric('我的排队')).toHaveText('1');
     await check(metric('待我答复')).toHaveText('1');

@@ -85,7 +85,7 @@ test('a browser asks once for the key when the work items read meets an expired 
   await expect(row(page)).toBeVisible();
   await expect(jobsPane(page).getByRole('alert')).toHaveCount(0);
   // The 进行中的任务 tab read behind the same prompt: whatever it shows, it is not the lost login.
-  await jobsPane(page).getByRole('tab', { name: /进行中的任务/ }).click();
+  await jobsPane(page).getByRole('tab', { name: /^任务/ }).click();
   await expect(jobsPane(page).getByRole('tabpanel')).not.toContainText(/登录|认证/);
   // One prompt: every read that met the 401 meanwhile waited for it.
   const logins = (await trace(page.request)).filter(entry => entry.pathname === '/api/web-auth' && entry.method === 'POST');
