@@ -4590,6 +4590,69 @@ pairing screen said the host key was under 「设置 → 常规」; it now says
 设置 › 主机 too. Nothing else changes; rolling back to the dev.31 app brings
 the old sentence back.
 
+## v0.3.0, a sent message shows at once with its state under it (polyforge#324, beta.1)
+
+In a session, 发送 now empties the composer at once and puts the message at
+the end of the conversation with 「正在发送…」 under it; the state goes once
+the host takes the message, and the Harness's echo takes the message's place
+(it never shows twice). Before, the text stayed in the composer, the
+session's state read 「正在发送…」 until the host answered (on a phone, several
+round trips), and the message appeared only when the Harness echoed it.
+
+- The next message can be written, and files added, while one is on its
+  way; it goes once the first one shows.
+- A refused message stays where it is with 「未送达：<reason>」, 「重试」 and
+  「改后重发」 (back into the composer with its attachments, memory reference
+  and 「从此处编辑」). A message the host took whose turn ended without the
+  Harness taking it in (its runtime failed to start) is shown the same way;
+  before, its text was lost.
+- An answer the page could not read shows 「发送结果未知」 under the message
+  with 「刷新核对」: found in the history it goes, otherwise it can be sent
+  again. This replaces the composer's 「再次发送」.
+- A message waiting for the network (the page's send queue) stands at the
+  end of the conversation too, also after a reload; 「取消发送」 puts it back
+  into the composer, which stays writable meanwhile.
+- A sub-agent's 「插话」 does the same: it leaves the box at once and is
+  listed as 「正在发送…」, then 「已排队」 and 「已送达」; a refused one stays
+  listed with its reason, 「重试」 and 「改后重发」. Before, the box was locked
+  with the text in it until the host answered.
+
+Only the page changed; the host, its routes and the send queue's stored
+shape are as before, so a page of dev.31 reads a queued message as it did.
+## v0.3.0, 调试 moves into the right side panel and shows the host's resources (polyforge#315, beta.1)
+
+On a desktop, 调试 is the right side panel's fifth panel: its icon sits
+after 工单, 团队消息, 文件 and 终端 in the top bar, opens and closes it
+like theirs, and which panel is open is kept per center page as theirs
+is (client state `conversationPanel` and its siblings, value `debug`).
+The layer that opened over the page under the top bar is gone. The panel
+is one column: 主机资源 on top, then 本页面, 事件流, 主机. Its 连接状态
+row shows only when the connection is down or messages wait to be sent;
+a connection that is fine is the header's 正常.
+
+主机资源 reads the new `GET /api/workstation/resources` (host login only;
+a step agent, which has none, gets 401) every 5 s while the panel shows
+and the page is visible: what the host's container may use and uses — CPU
+against its limit (`cpu.max`), memory used and cached against
+`memory.max`, the network, each disk the container sees with its size,
+and the container's reads and writes as one total (its overlay root has
+no block device of its own, so not per disk). A disk whose size has not
+come back in 2 s (a hung network mount) shows 读不到 and is not asked
+again until that call ends. A container without a limit
+(a Mac's local host in Kiri) shows its kernel's: 虚拟机上限 on the Mac,
+未设上限，按整台服务器 on a remote host. The last 60 points (5 minutes)
+are drawn; closing the panel drops them. Under it: 不代表宿主机的资源，
+如要调整可去设置里调整, with 去设置 to 设置 › 此主机 › 资源与安装 in the Mac
+app, and in a browser a `docker update` command to run on the server.
+
+A phone keeps 设置 › 主机 › 调试 as it was, without 主机资源; a desktop's
+saved 调试 panel shows no panel at a phone's width.
+
+Going back to dev.31: its page drops the saved `debug` value and opens
+the side panel it defaults to; nothing else this writes is new. A beta.1
+page on a dev.31 host gets 404 for the resources read and says
+此主机版本不提供资源数据; the rest of the panel works as before.
+
 ## v0.3.0, a workspace rebuilds its development environment from what its repositories declare (polyforge#319, beta.1)
 
 A workspace's 「⋯ → 重建环境」 opens a page listing what the workspace's

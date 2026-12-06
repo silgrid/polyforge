@@ -5,8 +5,8 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 // The page against a real host service behind a proxy that takes the network away (test/conn-host-server.mjs): a
-// message sent offline waits with its text in the composer, survives a reload, can be cancelled, and goes once when the
-// host is back; a send whose answer was lost goes again with its request ID and runs once; a stream cut mid-reply
+// message sent offline waits at the end of the conversation with its state under it (polyforge#324), survives a reload,
+// can be cancelled back into the composer, and goes once when the host is back; a send whose answer was lost goes again with its request ID and runs once; a stream cut mid-reply
 // catches up with what it missed without reading the history again.
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 7;
@@ -50,7 +50,7 @@ async function open(page: Page, name: string) {
   return pane;
 }
 
-test('offline, a message waits with its text in the composer, survives a reload, can be cancelled, and goes once when the host is back', async ({ page }) => {
+test('offline, a message waits at the end of the conversation, survives a reload, can be cancelled, and goes once when the host is back', async ({ page }) => {
   const { id } = await control(page, 'session', { name: '离线发送' }) as { id: string };
   await signIn(page);
   let pane = await open(page, '离线发送');
@@ -61,8 +61,11 @@ test('offline, a message waits with its text in the composer, survives a reload,
   await composer().fill('断网时写的消息');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(notice()).toBeVisible();
-  await expect(composer()).toHaveValue('断网时写的消息');
-  await expect(composer()).toHaveJSProperty('readOnly', true);
+  // The state is the message's: the composer is free for the next one.
+  await expect(pane.getByRole('article').filter({ hasText: '断网时写的消息' })
+    .filter({ has: page.getByRole('status').filter({ hasText: '网络已断开，恢复后自动发送。' }) })).toHaveCount(1);
+  await expect(composer()).toHaveValue('');
+  await expect(composer()).toHaveJSProperty('readOnly', false);
   await expect(page.locator('.connection-bar')).toContainText('1 条消息待发送', { timeout: 10_000 });
   expect(await sent(page, id)).toEqual([]);
 
@@ -74,21 +77,22 @@ test('offline, a message waits with its text in the composer, survives a reload,
   await page.reload();
   pane = page.locator('.conversation-pane[data-selected="true"]');
   if (!await composer().isVisible().catch(() => false)) pane = await open(page, '离线发送');
-  // Back online, it goes by itself, once.
+  // Back online, it goes by itself, once, and shows once.
   await expect(pane.getByText('回复：断网时写的消息', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(notice()).toHaveCount(0);
+  await expect(pane.locator('article[data-role="user"]').filter({ hasText: '断网时写的消息' })).toHaveCount(1);
   await expect(composer()).toHaveValue('');
   expect(await sent(page, id)).toEqual(['断网时写的消息']);
 
-  // Cancelled, it stays in the composer and never goes.
+  // Cancelled, it goes back into the composer and never goes.
   await control(page, 'network', { offline: true });
   await composer().fill('取消的消息');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(notice()).toBeVisible();
   await pane.getByRole('button', { name: '取消发送', exact: true }).click();
   await expect(notice()).toHaveCount(0);
+  await expect(pane.getByRole('article').filter({ hasText: '取消的消息' })).toHaveCount(0);
   await expect(composer()).toHaveValue('取消的消息');
-  await expect(composer()).toHaveJSProperty('readOnly', false);
   await control(page, 'network', { offline: false });
   await expect(page.locator('.connection-bar')).toHaveCount(0, { timeout: 20_000 });
   expect(await sent(page, id)).toEqual(['断网时写的消息']);
