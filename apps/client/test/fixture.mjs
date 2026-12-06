@@ -812,7 +812,9 @@ export function createFixture({ tls, assets } = {}) {
   // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
   // that the HTTP/1.1 hint reads); none by default, as a host before it.
   let loginStreams;
-  let previewPorts; // 预览's list (GET /api/preview/ports, workstation/service/preview.ts): `previewPorts`, none by default
+  let previewPorts; // 端口's list (GET /api/preview/ports, workstation/service/preview.ts): `previewPorts`, none by default
+  // Ports whose dev server does not answer: the host's 502 page with its pf-preview-error marker (`previewDown`, PORTS).
+  let previewDown;
   // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
   let historyImages;
@@ -897,6 +899,7 @@ export function createFixture({ tls, assets } = {}) {
     workItemPage = options.workItemPage ?? 50;
     debugOptions = options.debug ?? {};
     previewPorts = options.previewPorts ?? [];
+    previewDown = new Set(options.previewDown ?? []);
   }
   reset();
 
@@ -1190,11 +1193,17 @@ export function createFixture({ tls, assets } = {}) {
       const input = ['POST', 'PATCH', 'PUT'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
       if (pathname === '/__fixture/reset' && method === 'POST') { reset(input ?? {}); return json(response, { ok: true }); }
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);
-      // 预览: the ports, and a dev server's page under /preview/<port>/ (the host forwards it, preview.ts).
+      // 端口: the ports, and a dev server's page under /preview/<port>/ (the host forwards it, preview.ts), or the host's
+      // 502 page for a port in previewDown.
       if (pathname === '/api/preview/ports' && method === 'GET') return json(response, { ports: previewPorts });
-      if (/^\/preview\/[1-9][0-9]*\//.test(pathname) && method === 'GET') {
+      const preview = /^\/preview\/([1-9][0-9]*)\//.exec(pathname);
+      if (preview && method === 'GET') {
+        if (previewDown.has(Number(preview[1]))) {
+          response.writeHead(502, { 'content-type': 'text/html; charset=utf-8' });
+          return response.end(`<!doctype html><meta name="pf-preview-error" content="502"><title>x</title><h1>连不上端口 ${preview[1]} 上的服务</h1>`);
+        }
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-        return response.end(`<!doctype html><title>dev server</title><h1>fixture preview ${pathname}</h1>`);
+        return response.end(`<!doctype html><title>dev server ${preview[1]}</title><h1>fixture preview ${pathname}</h1>`);
       }
       // The open page streams and their channels.
       if (pathname === '/__fixture/streams' && method === 'GET') {

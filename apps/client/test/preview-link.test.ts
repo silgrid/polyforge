@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Root } from 'mdast';
-import { previewHref, previewPorts, remarkPreviewLinks, splitPreviewText } from '../src/renderer/preview-link.ts';
+import { previewHref, previewPorts, previewTarget, remarkPreviewLinks, splitPreviewText } from '../src/renderer/preview-link.ts';
 
 const T = { timeout: 10_000 };
 
@@ -65,9 +65,27 @@ test('the remark plugin links preview paths in text, never inside a link or code
 });
 
 test('the port list: rows of a port with an optional command and folder; anything else is unreadable', T, () => {
+  // A dev.31 host names no owner: unknown (null), as an owner of a kind this page does not know.
   assert.deepEqual(previewPorts({ ports: [{ port: 5173, process: 'node vite', cwd: 'demo/app' }, { port: 8080, process: null, cwd: null }] }),
-    [{ port: 5173, process: 'node vite', cwd: 'demo/app' }, { port: 8080, process: null, cwd: null }]);
+    [{ port: 5173, process: 'node vite', cwd: 'demo/app', owner: null }, { port: 8080, process: null, cwd: null, owner: null }]);
+  // 端口 (PORTS): who started each listener.
+  assert.deepEqual(previewPorts({ ports: [
+    { port: 3000, process: null, cwd: null, owner: { kind: 'session', id: 's-1' } },
+    { port: 3001, process: null, cwd: null, owner: { kind: 'terminal' } },
+    { port: 3002, process: null, cwd: null, owner: { kind: 'work-item', id: 'wi_9' } },
+    { port: 3003, process: null, cwd: null, owner: { kind: 'robot' } },
+    { port: 3004, process: null, cwd: null, owner: { kind: 'session', id: 7 } },
+  ] })?.map(row => row.owner), [{ kind: 'session', id: 's-1' }, { kind: 'terminal' }, { kind: 'work-item', id: 'wi_9' }, null, null]);
   assert.deepEqual(previewPorts({ ports: [] }), []);
   for (const bad of [{}, { ports: 'x' }, { ports: [{ port: '5173', process: null, cwd: null }] }, { ports: [{ port: 0, process: null, cwd: null }] },
     { ports: [{ port: 5173, process: 7, cwd: null }] }]) assert.equal(previewPorts(bad), undefined, JSON.stringify(bad));
+});
+
+test('a preview address as a 网页 tab opens it: its port and the path under /preview/<port> (PORTS)', T, () => {
+  assert.deepEqual(previewTarget('/preview/5173/'), { port: 5173, path: '/' });
+  assert.deepEqual(previewTarget('/preview/8080/about?x=1#top'), { port: 8080, path: '/about?x=1#top' });
+  assert.deepEqual(previewTarget('http://localhost:5173/preview/5173/a'), { port: 5173, path: '/a' });
+  for (const none of ['/preview/0/', '/preview/5173', '/files/a', 'https://example.com/preview/5173/', '/preview/70000/']) {
+    assert.equal(previewTarget(none), undefined, none);
+  }
 });
