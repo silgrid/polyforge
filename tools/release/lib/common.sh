@@ -181,6 +181,9 @@ stage_kinds() {
 stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }   # stages_kind MODE KIND
 builds_images() { [[ $1 == image || $1 == full ]]; }              # B, host images, Caddy, installer: last-full.env
 in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }              # in_plan MODE STEP
+# builds_with_qemu MODE: the plan builds with buildx and runs arm64 containers under QEMU (images, or the aihub step):
+# preflight checks docker buildx and the arm64 run probe for it.
+builds_with_qemu() { builds_images "$1" || in_plan "$1" aihub; }
 # live_mac_base ROOT CHANNEL: the arm64 host image an app run's Mac app pairs with (MACSPLIT: the image is the channel's
 # base/arm64, which the app downloads): the live base/arm64 pointer of a pf-channel root (the mirror), verified with
 # PUBKEY (key id DEV_KEY_ID, channel, kind base, platform linux/arm64); prints {version, level, imageId, stage0}
@@ -296,6 +299,7 @@ aihub_kit() {
     echo "aihub_kit：$src 缺 .polyforge/deploy.sh、deploy/sql 或 deploy/docker-compose.yml" >&2
     return 1
   fi
+  aihub_deploy_ready "$src/.polyforge/deploy.sh" || return 1
   tmp=$(mktemp -d) || return 1
   mkdir "$tmp/kit" "$tmp/kit/sql" && cp "$src/.polyforge/deploy.sh" "$tmp/kit/deploy.sh" &&
     cp "$src/deploy/docker-compose.yml" "$tmp/kit/docker-compose.yml" || { rm -rf "$tmp"; return 1; }
@@ -309,6 +313,36 @@ aihub_kit() {
   rc=$?
   rm -rf "$tmp"
   return "$rc"
+}
+# aihub_deploy_ready DEPLOY_SH: the deploy package's deploy.sh has the server mode (--on-server) the Mac app's
+# 「升级…」 runs it in on the AIHub's server; without it the release's aihub series could not be installed.
+aihub_deploy_ready() {
+  grep -q -e '--on-server' "$1" 2> /dev/null && return 0
+  echo "$1 没有服务器模式（--on-server）：Mac 应用的「升级…」在 AIHub 的服务器上用它装部署包，没有它这一版的 aihub 系列装不上（polyforge#302 的 deploy.sh 部分）" >&2
+  return 1
+}
+# aihub_image_ok ARCH VERSION TAR INSPECT WANT_SHA GOT_SHA GOT_VERSION HTTP_CODE: aihub.sh's checks of a built shared
+# AIHub image, without Docker. INSPECT is the loaded image's docker image inspect, TAR the archive BuildKit wrote in
+# the same build; the rest is what the step read from the image. Passes when the image is linux/ARCH, starts /aihub
+# (Entrypoint[0], no Cmd), the archive's index.json names one manifest and its manifest.json's Config is the image's
+# ID, /aihub's sha256 is pf's (WANT_SHA, 64 hex), `/aihub --version` is exactly vVERSION and the probe got an HTTP
+# status; prints that manifest's digest. A failed check says which, on stderr.
+aihub_image_ok() {
+  local arch=$1 v=$2 tar=$3 inspect=$4 want=$5 got=$6 version=$7 code=$8 id digest
+  id=$(jq -r '.[0].Id // ""' "$inspect" 2> /dev/null)
+  [[ $id =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "inspect 里没有镜像 ID（$inspect）" >&2; return 1; }
+  jq -e --arg a "$arch" '.[0].Os == "linux" and .[0].Architecture == $a' "$inspect" > /dev/null 2>&1 ||
+    { echo "镜像平台是 $(jq -r '"\(.[0].Os)/\(.[0].Architecture)"' "$inspect" 2> /dev/null)，应为 linux/$arch" >&2; return 1; }
+  jq -e '(.[0].Config.Entrypoint // [])[0] == "/aihub" and ((.[0].Config.Cmd // []) | length) == 0' "$inspect" > /dev/null 2>&1 ||
+    { echo "镜像入口是 $(jq -c '.[0].Config.Entrypoint' "$inspect")、Cmd $(jq -c '.[0].Config.Cmd' "$inspect")，应为 /aihub 启动、没有 Cmd" >&2; return 1; }
+  digest=$(tar -xOf "$tar" index.json 2> /dev/null | jq -r 'if (.manifests | length) == 1 then .manifests[0].digest else "" end' 2> /dev/null)
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "存档 $tar 的 index.json 不是一个镜像" >&2; return 1; }
+  tar -xOf "$tar" manifest.json 2> /dev/null | jq -e --arg c "blobs/sha256/${id#sha256:}" 'length == 1 and .[0].Config == $c' > /dev/null 2>&1 ||
+    { echo "存档 $tar 的 config 不是镜像 $id" >&2; return 1; }
+  [[ $want =~ ^[0-9a-f]{64}$ && $got == "$want" ]] || { echo "镜像里 /aihub 的 sha256 是「$got」，pf 的 $arch/aihub 是「$want」" >&2; return 1; }
+  [[ $version == "v$v" ]] || { echo "/aihub --version 是「$version」，应为 v$v" >&2; return 1; }
+  [[ $code =~ ^[1-5][0-9][0-9]$ ]] || { echo "无网络、空 /data 起容器，120 秒内 127.0.0.1:8080 没有 HTTP 应答（「$code」）" >&2; return 1; }
+  printf '%s\n' "$digest"
 }
 # aihub_items W VERSION: stage.sh's aihub items (vm/lib/stage.mjs's shape), one JSON line per arch from aihub.sh's
 # W/aihub/polyforge-aihub-<v>-<arch>.json: its archive beside it, the deploy package, imageId, manifestDigest and the

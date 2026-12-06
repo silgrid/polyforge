@@ -59,7 +59,11 @@ if need "$mac_base_tar" 'Mac 主机镜像 tar'; then audit image-tar --label 'Ma
 if stages_kind "$MODE" aihub; then
   for arch in "${ARCHES[@]}"; do
     aihub_tar=$W/aihub/polyforge-aihub-$VERSION-$arch.tar.zst
-    if need "$aihub_tar" "AIHub 镜像 tar $arch"; then audit image-tar --label "AIHub 镜像 tar（aihub/$arch，发布的字节）" "$aihub_tar"; fi
+    if [[ -e $aihub_tar ]] || dry; then   # a plan with the aihub step makes it: missing is a failure in every mode
+      audit image-tar --label "AIHub 镜像 tar（aihub/$arch，发布的字节）" "$aihub_tar"
+    else
+      say "FAIL 缺 AIHub 镜像 tar $arch：$aihub_tar（$MODE 的 aihub 步产出它）" | tee -a "$out/report.txt"; rc=1
+    fi
   done
 fi
 mac_zip=$W/delivery/Polyforge-$VERSION-arm64.zip
