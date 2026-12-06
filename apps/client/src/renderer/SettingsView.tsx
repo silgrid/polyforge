@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { lazyView, loadCopy, LoadState } from './lazy-view.tsx';
-import { usePhone } from './mobile-shell.ts';
+import { desktopOnlyText, usePhone } from './mobile-shell.ts';
 // The navigation's pages are loaded with the dialog (LazySettings); their stylesheets stay here (scripts/vite-lazy-styles.mjs).
 import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage, SettingsNavRow } from './settings/nav.tsx';
 import { settingsPath } from './settings/terms.ts';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from './settings/types.ts';
-import { Button, DetailFrameProvider, FrameTitle, Icon, PageHead, PageNotices, PageScope, ReadState } from './settings/ui.tsx';
+import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageHead, PageNotices, PageScope, ReadState } from './settings/ui.tsx';
 import type { DetailFrame } from './settings/ui.tsx';
+import { EmptyState } from './ui/EmptyState.tsx';
 import { useResolvedTheme } from './ui/theme.ts';
 import './settings-view.css';
 
@@ -95,12 +96,12 @@ type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<
  * Opened at a page, it shows that page; at an object of one, that object.
  */
 function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) {
-  const { landingPage, movedPage, settingsPageOf, visibleNav } = nav;
+  const { landingPage, movedPage, navPage, settingsPageOf, visibleNav } = nav;
   const { onClose, onNavigate, workstation } = props;
   // The page's own root carries the theme in App; a fixture without App gets it from here.
   const shownTheme = useResolvedTheme(props.preferences?.theme);
   const phone = usePhone();
-  const groups = visibleNav(props);
+  const groups = visibleNav(props, phone);
   // The page asked for stays asked for: one listed only once a read answers (AIHub › 用户 for an admin) shows then;
   // until it is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
@@ -116,6 +117,8 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   });
   // The object the page shown names (useDetailLevel); without one a phone shows the page's list.
   const [object, setObject] = useState<string>();
+  // A phone's head: the shown page's actions at its right (ui.tsx FrameActions).
+  const [headActions, setHeadActions] = useState<HTMLDivElement | null>(null);
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -128,7 +131,10 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   const shownIn = useRef<Record<string, SettingsPage>>({});
   const row = landingPage(at.page, groups);
   const listing = phone && at.list;
-  const deeper = phone && !at.list && at.detail && object !== undefined;
+  // A desktop's page a phone was sent to (a link, a jump): it says so in its place, under ← (polyforge#318).
+  const asked = navPage(at.page);
+  const desktopOnly = phone && !listing && asked?.desktopOnly ? asked : undefined;
+  const deeper = phone && !at.list && !desktopOnly && at.detail && object !== undefined;
   const mountOf = (page: SettingsNavPage) => page.mount ?? page.id;
 
   useLayoutEffect(() => {
@@ -146,7 +152,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
 
   // Each page shown, the one this dialog opens on included, is the one it opens on next time (S17); a phone's list is
   // no page, and neither is a page not remembered (调试).
-  useEffect(() => { if (!listing && row.remember !== false) onNavigate?.(row.id); }, [row.id, listing]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!listing && !desktopOnly && row.remember !== false) onNavigate?.(row.id); }, [row.id, listing, desktopOnly]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     if (!navigated.current) return;
@@ -250,8 +256,9 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   const rows = groups.flatMap(group => group.pages);
   const kept = rows.filter(item => item.keep && (listing || mountOf(item) !== mountOf(row)));
   const mounted = listing ? kept : [row, ...kept];
-  const read = row.read?.(props);
-  const group = groups.find(item => item.pages.includes(row));
+  // A desktop's page a phone was sent to says its one line alone: not the notices of the page listed in its place.
+  const read = desktopOnly ? undefined : row.read?.(props);
+  const group = desktopOnly ? nav.settingsNav.find(item => item.pages.includes(desktopOnly)) : groups.find(item => item.pages.includes(row));
   // A desktop's first level (nav.tsx desktopRows): the row of the page shown; a row picked again opens its page shown last.
   const desktop = phone ? undefined : nav.desktopRows(groups);
   const category = desktop?.find(item => item.pages.includes(row));
@@ -266,12 +273,14 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     return <section key={`${mount}:${workstation?.id ?? ''}:${at.visits[mount] ?? 0}`} className="pf-settings-page"
       aria-label={pageLabel(active ? row.label : page.label)} hidden={!active}>
       <FrameTitle value={phone && active ? deeper ? object : row.label : undefined}>
-        <DetailFrameProvider value={active ? level : keptLevel}>
-          <PageScope value={(active ? row : page).scope}>
-            {page.render({ props, page: active ? row.id : page.id, active,
-              target: mountOf(row) === mount ? at.target : {}, navigate })}
-          </PageScope>
-        </DetailFrameProvider>
+        <FrameActions value={phone && active ? headActions : null}>
+          <DetailFrameProvider value={active ? level : keptLevel}>
+            <PageScope value={(active ? row : page).scope}>
+              {page.render({ props, page: active ? row.id : page.id, active,
+                target: mountOf(row) === mount ? at.target : {}, navigate })}
+            </PageScope>
+          </DetailFrameProvider>
+        </FrameActions>
       </FrameTitle>
     </section>;
   }
@@ -285,9 +294,10 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     {phone ? <header className="pf-settings-head">
       <Button icon={<Icon name="back" />} kind="icon" aria-label={listing ? '关闭设置' : deeper ? backTo(row.label) : '返回设置列表'} onClick={back} />
       <div className="pf-settings-head-title">
-        <h2 id={titleId} tabIndex={-1} data-settings-focus>{listing ? '设置' : deeper ? object : row.label}</h2>
+        <h2 id={titleId} tabIndex={-1} data-settings-focus>{listing ? '设置' : desktopOnly ? desktopOnly.label : deeper ? object : row.label}</h2>
         {!listing && <small>{settingsPath(...group?.title ? [group.title] : [], ...deeper ? [row.label] : [])}</small>}
       </div>
+      {!listing && !desktopOnly && <div className="pf-settings-head-actions" ref={setHeadActions} />}
     </header> : <header className="pf-settings-head">
       <h2 id={titleId} tabIndex={-1} data-settings-focus><Icon name="settings" />设置</h2>
       <Button icon={<Icon name="close" />} kind="icon" size="small" aria-label="关闭设置" onClick={onClose} />
@@ -313,7 +323,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       <div className="pf-settings-content" ref={scroll} hidden={listing}>
         <PageNotices notices={[
           props.issues?.station ? { id: 'station', tone: 'error', role: 'note', content: props.issues.station } : undefined,
-          ...row.notices?.(props) ?? [],
+          ...(desktopOnly ? [] : row.notices?.(props) ?? []),
           // ReadState announces itself (an alert, or a status while it reads): the notice around it is no second alert.
           read && (read.loading || read.error) ? { id: 'read', tone: read.error ? 'error' : 'note', role: 'note',
             content: <ReadState loading={read.loading} error={read.error} what="主机设置"
@@ -332,6 +342,11 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
               <div className="pf-settings-detail">{pageSection(row)}</div>
             </div>
           </div>
+          {kept.map(pageSection)}
+        </> : desktopOnly ? <>
+          <section className="pf-settings-page" aria-label={pageLabel(desktopOnly.label)}>
+            <EmptyState className="pf-settings-desktop-only">{desktopOnlyText}</EmptyState>
+          </section>
           {kept.map(pageSection)}
         </> : mounted.map(pageSection)}
       </div>

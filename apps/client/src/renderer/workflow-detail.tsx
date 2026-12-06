@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { usePhone } from './mobile-shell.ts';
+import { BackIcon } from './ui/icons.tsx';
 import { errorText } from '../shared/contract.ts';
 import { writeRefused } from './host-login.ts';
 import { Button, ConfirmActionDialog, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed, useConfirmAction } from './ui/index.ts';
@@ -38,6 +41,23 @@ function LaneBody({ lane, texts, definitions, skills, onRecheck }: {
  * `.polyforge/workflows/<lane>/`, kept by hand, run only by a host that maps the workspace) 「复制为草稿」 — under its
  * own name too: publishing that draft is how it moves to AIHub. `onBack` returns to the list on a narrow page.
  */
+/**
+ * A detail's 「返回列表」 and its title: a line above the title, or on a phone (polyforge#318 F-B2) the title row's 「←」,
+ * the page's head hidden (workflow-view.css).
+ */
+function DetailTitle({ name, onBack, children }: { name: string; onBack: () => void; children: ReactNode }) {
+  const phone = usePhone();
+  return <>
+    {!phone && <button type="button" className="shell-button wf-link wf-detail-back" data-back-action onClick={onBack}>返回列表</button>}
+    <div className="wf-detail-title">
+      {phone && <button type="button" className="shell-button shell-icon-button wf-detail-back" data-back-action aria-label="返回列表"
+        title="返回列表" onClick={onBack}><BackIcon /></button>}
+      <h2 tabIndex={-1}>{name}</h2>
+    </div>
+    {children}
+  </>;
+}
+
 export function WorkflowDetail({ row, workspace, onBack, onCopy }: {
   row: WorkflowRow; workspace: string; onBack: () => void; onCopy?: () => void;
 }) {
@@ -56,12 +76,12 @@ export function WorkflowDetail({ row, workspace, onBack, onCopy }: {
   const lane = current.value?.lane;
   const local = row.source === 'workspace';
   return <section className="wf-detail" aria-label="工作流详情">
-    <button type="button" className="shell-button wf-link wf-detail-back" data-back-action onClick={onBack}>返回列表</button>
     <header className="wf-detail-head">
       <div>
-        <h2 tabIndex={-1}>{row.name}</h2>
+        <DetailTitle name={row.name} onBack={onBack}>
         <p>{local ? '本地 · 仅映射这个工作空间的主机可执行' : '内置 · 只读'}
           {lane?.description || row.description ? ` · ${lane?.description || row.description}` : ''}</p>
+        </DetailTitle>
       </div>
       <div className="wf-actions">
         {onCopy && <Button onClick={onCopy}>{local ? '复制为草稿' : '克隆'}</Button>}
@@ -115,12 +135,12 @@ export function PublicWorkflowDetail({ hub, name, workspace, onBack, onClone, on
   const scoped = workflow?.scope === 'project' ? workflow.project : null;
   const targets = hub.projects.map(project => project.project).filter(project => !scoped || project === scoped);
   return <section className="wf-detail" aria-label="工作流详情">
-    <button type="button" className="shell-button wf-link wf-detail-back" data-back-action onClick={onBack}>返回列表</button>
     <header className="wf-detail-head">
       <div>
-        <h2 tabIndex={-1}>{name}</h2>
+        <DetailTitle name={name} onBack={onBack}>
         <p>{`公共 · ${hubName(hub)}`}{workflow ? ` · ${scoped ? `项目 ${scoped}` : '全局'}` : ''}{shown ? ` · v${shown}` : ''}{workflow ? ` · 发布者 ${workflow.publisher || workflow.publisherId}` : ''}
           {deleted ? ' · 作者已删除，不再更新' : ''}{detail?.lane.description ? ` · ${detail.lane.description}` : ''}</p>
+        </DetailTitle>
       </div>
       {workflow && <div className="wf-actions">
         {onClone && <Button onClick={() => onClone(shown)}>克隆</Button>}

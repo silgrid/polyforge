@@ -1,6 +1,7 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType, RefObject } from 'react';
 import type { AppHost, ClientWorkstation } from '../shared/client-app-bridge.ts';
+import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
 import { errorText } from '../shared/contract.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { PhoneHosts } from './app-hosts.ts';
@@ -70,6 +71,12 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
   const rows = listed?.length ? listed : undefined;
   const opening = phone ? phoneOpening : hosts?.opening;
   const waiting = Boolean(disabled || opening || hosts?.signingIn);
+  // The shown host's state as a dot after its icon, where a phone's button is the icon alone (owner Q26 ①, polyforge#318):
+  // the page's connection down (ConnectionBar's same source), or the host the menu last listed marked offline or refused.
+  const link = useSyncExternalStore(subscribeConnection, connectionSnapshot);
+  const badge = rows?.find(row => row.current)?.badge;
+  const dot: 'on' | 'down' | 'off' = link.down ? 'down' : badge ? 'off' : 'on';
+  const dotText = { down: '正在重连', off: badge ?? '' };
 
   /** Closes the menu and puts focus on its summary, where a dialog opened next returns it. */
   function close() {
@@ -116,8 +123,10 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
     hosts?.refresh();
     phone?.list().then(setPhoneList, () => undefined);
   }} {...menuClosing}>
-    <summary className="shell-button" aria-label={menu.summary(name)} title={current?.origin ?? own.origin}>
+    <summary className="shell-button" aria-label={menu.summary(name)} title={current?.origin ?? own.origin}
+      aria-description={dot === 'on' ? undefined : dotText[dot]}>
       <Icon name="station" /><span>{name}</span><Icon name="chevron" />
+      <span className="shell-station-dot" data-state={dot} aria-hidden="true" />
     </summary>
     <div className="shell-station-popover" role="group" aria-label={TERM.host} aria-busy={waiting || undefined}>
       {rows ? rows.map(row => {

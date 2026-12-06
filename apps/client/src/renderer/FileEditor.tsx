@@ -1,5 +1,5 @@
-import { useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, Ref } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { codeLanguageForPath, highlightLimits, useLiveHighlight, withinHighlightLimits } from './code-highlight.ts';
 import { indentSelection, indentUnit } from './file-edit.ts';
 import { scrollIntoContainer } from './file-ide-layout.ts';
@@ -26,13 +26,6 @@ function replace(textarea: HTMLTextAreaElement, change: Replacement) {
 const numbers = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index).join('\n');
 
 /**
- * What a phone's edit toolbar does with the editor (FileView.tsx): each puts the focus back in the text first (a tool
- * that keeps the soft keyboard up never took it), then acts as its key would — 撤销 Ctrl+Z, 重做 Shift+Ctrl+Z, 减少缩进
- * Shift+Tab — and 缩进 indents the caret's whole line (Tab would put the indentation at the caret).
- */
-export type FileEditorHandle = { focus(): void; undo(): void; redo(): void; indent(outdent: boolean): void };
-
-/**
  * The files panel's text editor (owner 12-04, 「像 VS Code 那样」「能编辑」): a transparent textarea over the highlighted
  * text in the same metrics (pi-web FileEditorOverlay), so caret and selection sit on the highlighted glyphs, beside a
  * line-number gutter. Lines do not wrap; the file view's body scrolls both ways and the textarea is as large as the
@@ -42,10 +35,8 @@ export type FileEditorHandle = { focus(): void; undo(): void; redo(): void; inde
  * (「在文件浏览器里打开」) is marked as the read-only view marks it — a band behind the text, its number bold — and
  * scrolled to once per request.
  */
-export function FileEditor({ path, value, onChange, target, handle }: {
+export function FileEditor({ path, value, onChange, target }: {
   path: string; value: string; onChange: (text: string) => void; target?: { line: number; serial: number };
-  /** The phone toolbar's way in (FileEditorHandle). */
-  handle?: Ref<FileEditorHandle>;
 }) {
   const language = codeLanguageForPath(path);
   const highlight = Boolean(language) && withinHighlightLimits(value);
@@ -62,7 +53,7 @@ export function FileEditor({ path, value, onChange, target, handle }: {
   }, [target?.serial]);
   // The browser brings the focused field and the caret into view as though the body's left edge were free, and the
   // sticky numbers cover it: the body's scroll padding is their width, kept as it changes (digits, text size). Without it
-  // a phone's focus scrolled the first columns under the numbers, and Home on a line scrolled sideways put its start there.
+  // a focus scrolled the first columns under the numbers, and Home on a line scrolled sideways put its start there.
   const gutter = useRef<HTMLPreElement>(null);
   useLayoutEffect(() => {
     const numbers = gutter.current!;
@@ -78,24 +69,6 @@ export function FileEditor({ path, value, onChange, target, handle }: {
     };
   }, []);
   const line = target && target.line <= lines ? target.line : undefined;
-  const input = useRef<HTMLTextAreaElement>(null);
-  useImperativeHandle(handle, () => {
-    const focused = () => {
-      input.current?.focus({ preventScroll: true });
-      return input.current;
-    };
-    return {
-      focus: focused,
-      undo: () => { if (focused()) document.execCommand('undo'); },
-      redo: () => { if (focused()) document.execCommand('redo'); },
-      indent(outdent) {
-        const textarea = focused();
-        if (!textarea) return;
-        const change = indentSelection(textarea.value, textarea.selectionStart, textarea.selectionEnd, unit, outdent, true);
-        if (change) replace(textarea, change);
-      },
-    };
-  }, [unit]);
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     const textarea = event.currentTarget;
@@ -139,7 +112,7 @@ export function FileEditor({ path, value, onChange, target, handle }: {
           data-highlighted={nodes ? 'true' : undefined}>
           {line && <span ref={mark} className="file-code-line-mark" aria-hidden="true" style={{ '--line': line - 1 } as CSSProperties} />}
           <code>{nodes ?? value}{'\n'}</code></pre>
-        <textarea ref={input} className="file-editor-input" value={value} onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown}
+        <textarea className="file-editor-input" value={value} onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown}
           aria-label={`编辑 ${name}`} aria-describedby={hint} wrap="off" spellCheck={false} autoComplete="off" autoCorrect="off"
           autoCapitalize="off" rows={1} cols={1} />
       </div>

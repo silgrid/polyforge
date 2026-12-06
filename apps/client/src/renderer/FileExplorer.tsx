@@ -184,7 +184,7 @@ function foldersTo(path: string, kind: FileReveal['kind']) {
 // draggable divider, hidable) and the file tabs with the open file on the right, as an IDE; narrow, one column where the
 // tree is the pinned first tab. Both share the open tabs, the expanded folders and the marked row. A phone (usePhone:
 // the phone apps, a phone's browser) has no tabs: a whole-screen page of one level at a time — the tree under its folder's
-// header, then a file under its own (FileView.tsx), then its editor — that 返回 and the back gesture step out of.
+// header, then a file under its own (FileView.tsx), read only — that 返回 and the back gesture step out of.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
   tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
   onRevealDone, onLeaveWorkspace }: {

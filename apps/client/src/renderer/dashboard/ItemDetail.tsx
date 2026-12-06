@@ -9,6 +9,7 @@ import { jobDetail, listFailure, workflowSteps } from '../../shared/jobs-wire.ts
 import { dateMinute } from '../format.ts';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { Button } from '../ui/index.ts';
+import { BackIcon } from '../ui/icons.tsx';
 import { itemNumber, itemTitle, machineLabel, modelText, sinceText, stepText, timeText, unreportedText } from './model.ts';
 import { Loading, ReadError, SettingsJump, Tag } from './parts.tsx';
 import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
@@ -56,7 +57,9 @@ function Steps({ progress }: { progress: Progress }) {
 
 const at = (value: string | undefined) => (value && dateMinute(value)) || '—';
 
-export function ItemDetail({ profile, row, now, project, onBack, onAnswer, onOpenWorkItem }: {
+export function ItemDetail({ phone = false, profile, row, now, project, onBack, onAnswer, onOpenWorkItem }: {
+  /** A phone: 「← #317 标题」 is the detail's one title row, the page's head hidden (polyforge#318 H-B4). */
+  phone?: boolean;
   profile: string; row: Row; now: number; project?: DashboardProject;
   onBack: () => void; onAnswer: (wi: string) => void; onOpenWorkItem?: (wi: string) => void;
 }) {
@@ -95,8 +98,10 @@ export function ItemDetail({ profile, row, now, project, onBack, onAnswer, onOpe
     ['子工单', shown.childCount ? `${shown.childCount} 张` : '—'],
   ] satisfies [string, string][]).filter(([, value]) => value !== '—');
   return <section className="dash-detail dash-card" aria-label="工单详情">
-    <button type="button" className="dash-link dash-detail-back" data-back-action onClick={onBack}>返回列表</button>
+    {!phone && <button type="button" className="dash-link dash-detail-back" data-back-action onClick={onBack}>返回列表</button>}
     <header className="dash-detail-head">
+      {phone && <button type="button" className="shell-button shell-icon-button dash-detail-back" data-back-action aria-label="返回列表"
+        title="返回列表" onClick={onBack}><BackIcon /></button>}
       <h3>{itemNumber(shown)} {itemTitle(shown)}</h3>
       <Tag tone={shown.status === 'running' ? 'blue' : shown.status === 'blocked' ? 'red' : 'neutral'}>{statusLabel(shown.status)}</Tag>
     </header>

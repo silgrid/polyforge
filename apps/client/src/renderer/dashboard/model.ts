@@ -11,6 +11,8 @@ export const dashboardTabs = [
   { id: 'models', label: '模型与 harness' },
 ] as const;
 export type DashboardTab = typeof dashboardTabs[number]['id'];
+/** A phone's two (polyforge#318): 运行态势, and 执行 as 我的工单 — the page reads 只看我的 there. */
+export const phoneTabs: readonly { id: DashboardTab; label: string }[] = [{ id: 'overview', label: '运行态势' }, { id: 'active', label: '我的工单' }];
 export const isDashboardTab = (value: unknown): value is DashboardTab => dashboardTabs.some(tab => tab.id === value);
 
 export const lensLabels: Readonly<Record<DashboardLens, string>> = { ops: '运维视角', mine: '只看我的' };
