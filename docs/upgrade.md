@@ -4180,6 +4180,55 @@ station start (only where `~/.local/bin/docker` is the station's link; a
 file of your own there stays). Going back to dev.31 leaves the link on the
 wrapper until the engine is switched on again there, which points it back at
 Kiri's CLI; the wrapper keeps working meanwhile.
+## v0.3.0, a migration package carries only what must move (polyforge#319, beta.1)
+
+The export kit (`export-v02.mjs` 2.0.0) writes packages of format
+`pf-v02-export/2`:
+
+- A repository travels as its remotes, branches and commits plus a
+  bundle of the commits no remote has (and the tags on them), with their
+  prerequisites; only a repository without a remote still travels whole.
+  Whether a commit is on a remote is read from the old host's
+  remote-tracking refs (the export never fetches: fetch first). Stashes
+  do not travel; the probe counts them per repository. Repositories
+  under `capsules/` and `scratch/` carry their unpushed commits only,
+  one bundle per repository however many worktrees it has (a worktree
+  records the branch it had checked out and, as `of`, the repository
+  carrying it).
+- Each scratch entry is chosen whole (`<id>:full`) or as its documents
+  (`<id>:docs`); a bare id takes the suggestion, documents only for a
+  `raw/` batch. Dependencies, build output, caches, archives and images,
+  test temp directories, logs (under `logs/` only reports — md, html,
+  images, pdf — stay), repositories inside scratch and a repository's
+  declared `rebuild_dir` never travel; the package records how much was
+  left out, by reason (`rebuildable`, the same key in the probe, the
+  dry run and the build answer).
+- The package holds an environment snapshot of the old host (read-only
+  `mise`, `dpkg-query`, `docker image`, version lines) and the
+  credentials to log in again by name and purpose.
+- `build --dry-run` answers the expected size before anything is
+  written; `--scratch` refuses an unknown mode with `scratch-mode`.
+
+The importer reads `pf-v02-export/1` and `/2`. For v2 it clones a
+missing `.repo/<name>` from the recorded remote, adds and fetches the
+other recorded remotes, and applies the bundle; a branch that diverged
+because the remote moved on after the export keeps the remote's commit
+and the old host's goes to `refs/heads/v02/<old path>/<branch>`.
+Capsule and scratch repositories' commits land in their `.repo/<name>`
+under `refs/heads/v02/<old path>/*`. A repository that fails is listed
+with its reason, whether a retry helps, and its bundle copied out
+beside the import; running `apply` again after the import retries those
+a retry can fix (a remote out of reach). The snapshot lands as
+`v02-import/<pkg8>/environment-snapshot.json`; `RESUME.md` lists the
+failed repositories (to retry, or to recover by hand from the bundle)
+and the credentials. The dev.31 export kit's digest is
+registered, so its packages keep importing. The host's package list
+accepts both formats.
+
+Rolling back to dev.31: dev.31's importer refuses a v2 package with
+`pkg-format` and its migration page lists it as not a package — export
+again with dev.31's kit. An import beta.1 made can still be undone by
+dev.31: undo reads only the journal, whose records keep their shape.
 
 ## v0.3.0, a readable health check (polyforge#310, beta.1)
 
