@@ -58,6 +58,7 @@ import { createSubagentSettings } from './subagent-settings.ts';
 import { WorkspaceShell } from './workspace-shell.ts';
 import { createEventStreams, streamRoute } from './event-stream.ts';
 import { watchHostMemory } from './host-memory.ts';
+import { handleResources, resourcesPath } from './host-resources.ts';
 import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from './store.ts';
 import type { Harness, Session } from './store.ts';
@@ -561,6 +562,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (path === '/api/workstation/maintenance') return changeMaintenance(req, res, url, token, origin);
     // A read for the 调试 panel: before write admission, so another method is 405 and a maintenance lease never holds it.
     if (path === debugPath) return handleDebug(req, res, url, token, debugSources, authorizeRequest);
+    // The 主机资源 card's read (host-resources.ts): the host login only, so a step agent (no login) gets the 401 above.
+    if (path === resourcesPath) return handleResources(req, res, url, token, authorizeRequest);
 
     const agent = method === 'POST' && path === '/api/agent/new' ? null : agentRoute.exec(path);
     let writing = false;
