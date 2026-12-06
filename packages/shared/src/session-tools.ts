@@ -11,12 +11,16 @@ export type ToolDiff = { patch: string; added: number; removed?: number };
 export type SubagentTool = { name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' };
 /**
  * A sub-agent started by a tool call: its latest tools and its result or latest text; `startedAt` when its call started
- * (epoch ms), `background` when it runs on after the call ended.
+ * (epoch ms), `background` when it runs on after the call ended; `agentId` the runtime's id for it (Claude's task id,
+ * which names its transcript: the `…/background/<agentId>/transcript` route reads it).
  */
 export type SubagentRun = {
   status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; tools: SubagentTool[]; result?: string;
-  startedAt?: number; background?: true;
+  startedAt?: number; background?: true; agentId?: string;
 };
+/** An id a runtime gives a sub-agent or a background task: one path segment, as the background routes take it. */
+export const backgroundId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
 /**
  * The git worktree of a Pi sub-agent started with `isolation: "worktree"` (the host's pi-extensions/PROTOCOL.md §11): its
  * path and branch, `state` as the extension last reported it (`active` while it runs in it, `kept` with changes,

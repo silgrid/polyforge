@@ -98,10 +98,10 @@ test('a TLS failure names a way to a CA only the host\'s page trusts: 重新取�
     { id: 'r-00000000000000b2', name: '办公室', origin: 'https://office.test' }];
   const targets = { 'r-00000000000000a1': { host: 'gcp-dev.test', port: 22, user: 'root' } };
   assert.equal(tlsMessage('gcp-dev', 'https://gcp-dev.test', saved, targets),
-    '无法验证 gcp-dev 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › gcp-dev › 网络，点「重新取回证书」。');
+    '无法验证 gcp-dev 的 HTTPS 证书：点顶栏主机菜单「gcp-dev」一行的「管理…」，在「网络」点「重新取回证书」。');
   // Saved by hand: the add dialog's form takes no saved name or address, so the saved host goes first.
   assert.equal(tlsMessage('办公室', 'https://office.test', saved, targets),
-    '无法验证 办公室 的 HTTPS 证书：在这台 Mac 的系统中信任它的证书；或在 设置 › 主机 › 这台 Mac 保存的主机 移除「办公室」，' +
+    '无法验证 办公室 的 HTTPS 证书：在这台 Mac 的系统中信任它的证书；或点顶栏主机菜单「办公室」一行的「管理…」，从这台 Mac 移除它，' +
     '再用「添加远程主机 › 新建 Docker 主机」登录这台服务器，在已有主机里选「直接连接」，会经 SSH 取回证书（不重装）。');
   // An address no saved host has (an add, or a saved host's new address), and every failure that knows no saved host.
   const unsaved = '无法验证 新主机 的 HTTPS 证书：用「添加远程主机 › 新建 Docker 主机」登录这台服务器，在已有主机里选「直接连接」，' +

@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
-import { checkSpace, enabledWorkspace, exportKit, importDir, importDirName, kitFile, landPackage, packagePath, readRecord } from './import-v02-upload.ts';
+import { checkSpace, directoryAt, enabledWorkspace, exportKit, importDir, importDirName, kitFile, landPackage, packagePath, readRecord } from './import-v02-upload.ts';
 import type { ImportV02Deps } from './import-v02-upload.ts';
 import { judge, runSamehost, selfContainerId, stopCommand } from './migration-samehost.ts';
 import type { SamehostPlan } from './migration-samehost.ts';
@@ -19,7 +19,7 @@ import type { ManifestSummary, Outcome, Place, Probe, SshFailure, SshTools, Targ
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { errorText } from '@polyforge/pf-core/errors';
-import { INSTALL_KIT_SCRIPT } from '@polyforge/shared';
+import { INSTALL_KIT_SCRIPT, PACKAGE_FIND } from '@polyforge/shared';
 
 // 数据迁移 on the target host B (lanes/D29/MIGX-DESIGN/design.md, owner 12-04; interface lanes/D29/MIGX-SVC/interface.md):
 // /api/migrations and the jobs behind it. A job belongs to this host: its state, its one-time private key and its bytes
@@ -101,7 +101,9 @@ const copy = {
   vanished: '数据包在那台机器上不见了。',
   kitMissing: '目标主机没有导出工具，请先升级它。',
   kitStopped: '这个容器没有运行，装不进去。请先在旧环境启动它。',
-  kitFailed: (reason: string) => `装不进这个容器：${reason}`,
+  /** The install script's failure, in a container or on the machine itself; its exit 33 (a skills directory not writable) in words. */
+  kitFailed: (container: boolean, code: number | null, line: string) => `装不进${container ? '这个容器' : '这台机器'}：${code === 33
+    ? `${container ? '容器的默认用户' : '登录用户'}写不了自己的家目录（${line || `exit ${code}`}）` : line || `exit ${code}`}`,
 };
 
 function hostLabel(): string {
@@ -667,10 +669,12 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
 
   async function candidates(job: Job, where: Place): Promise<string[]> {
     const timeout = 'if command -v timeout >/dev/null 2>&1; then T="timeout 20"; else T=; fi';
-    const name = "-type f -name 'pf-v02-export-*.tar.gz'";
+    // A container: where v0.2.4 (/workspace), a v0.3 host (/workspace) and a bare-metal pf (anywhere under a home) keep
+    // their workspaces; the machine itself: the login's HOME and the same three (a bare-metal pf's workspaces are often
+    // outside that HOME). Ten levels down, past dependency trees (PACKAGE_FIND); a path found twice is listed once.
     const script = where.container
-      ? `${timeout}; $T ${where.docker} exec ${q(where.container)} find /workspace /root -maxdepth 6 ${name} 2>/dev/null; true`
-      : `${timeout}; $T find "$HOME" -maxdepth 8 ${name} 2>/dev/null; true`;
+      ? `${timeout}; $T ${where.docker} exec ${q(where.container)} find /workspace /root /home ${PACKAGE_FIND} 2>/dev/null; true`
+      : `${timeout}; $T find "$HOME" /workspace /root /home ${PACKAGE_FIND} 2>/dev/null; true`;
     const out = await ssh(job, `sh -c ${q(script)}`, { timeoutMs: 45_000 });
     const error = routeFailure(job, out);
     if (error) throw error;
@@ -835,6 +839,8 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     const rows = listed.stdout.toString('utf8').split('\n').flatMap(line => {
       const [id, name = '', image = '', state = '', labels = ''] = line.split('\t');
       if (!/^[0-9a-f]{64}$/.test(id) || id === self) return [];
+      // Another v0.3 host (compose service station) exports from its own 「⋯ → 导出」: no source to install into.
+      if (/(?:^|,)com\.docker\.compose\.service=station(?:,|$)/.test(labels)) return [{ id, name, image, state, candidate: false, host: true }];
       return [{ id, name, image, state,
         candidate: /(?:^|,)com\.docker\.compose\.service=workstation/.test(labels) || /polyforge|workstation/i.test(image) }];
     });
@@ -866,24 +872,25 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
   }
 
   /**
-   * 「把导出工具装进这个容器」: this host's export kit into a running container on the source, through the job's key
-   * (INSTALL_KIT_SCRIPT, as the container's default user). The job stays as it is; trying again installs again.
+   * 「把导出工具装进…」: this host's export kit through the job's key (INSTALL_KIT_SCRIPT) into a running container on the
+   * source, as its default user, or without `container` into the machine itself, as the SSH login user (a bare-metal pf,
+   * polyforge#319). The job stays as it is; trying again installs again.
    */
   async function installKit(job: Job, req: IncomingMessage, verify: () => void): Promise<Data> {
     const input = await readJson(req, maxBody);
-    exactKeys(input, ['container']);
+    exactKeys(input, ['container'], []);
     const { container } = input;
-    if (!containerName(container)) throw fail(400, 'invalid', '容器无效。');
+    if (container !== undefined && !containerName(container)) throw fail(400, 'invalid', '容器无效。');
     requireReady(job);
     const kit = await exportKit(options.kit);
     if (!kit) throw fail(404, 'kit-missing', copy.kitMissing);
     verify();
-    if (!await containerState(job, container)) throw fail(409, 'container-stopped', copy.kitStopped);
-    const where: Place = { docker: dockerOf(job), container, running: true };
+    if (container !== undefined && !await containerState(job, container)) throw fail(409, 'container-stopped', copy.kitStopped);
+    const where: Place = { docker: dockerOf(job), container, running: container !== undefined };
     const outcome = await ssh(job, inPlace(where, INSTALL_KIT_SCRIPT, true), { input: gunzipSync(kit.bytes), timeoutMs: 60_000 });
     const error = routeFailure(job, outcome);
     if (error) throw error;
-    if (outcome.code !== 0) throw fail(502, 'install-failed', copy.kitFailed(lastLine(outcome.stderr) || `exit ${outcome.code}`));
+    if (outcome.code !== 0) throw fail(502, 'install-failed', copy.kitFailed(container !== undefined, outcome.code, lastLine(outcome.stderr)));
     return { installed: outcome.stdout.toString('utf8').split('\n').filter(line => line.startsWith('/') && !control.test(line)) };
   }
 
@@ -1024,10 +1031,13 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
   async function list(url: URL, verify: () => void): Promise<Data> {
     for (const key of url.searchParams.keys()) if (key !== 'workspace') throw fail(400, 'invalid', `不认识的参数：${key}`);
     const workspace = url.searchParams.get('workspace');
-    const free = workspace === null ? undefined : await freeBytes(registered(workspace).path);
+    const asked = workspace === null ? undefined : registered(workspace).path;
+    // A workspace whose directory is gone has no free space to tell: the page says so at 迁到 (`missing`, polyforge#319 e).
+    const free = asked === undefined || !directoryAt(asked) ? undefined : await freeBytes(asked);
     const kit = await exportKit(options.kit);
     // The workspaces a package can go to: a page on another host reaches this host through /api/migrations only.
-    const workspaces = (options.workspaces.registered() ?? []).filter(row => !options.workspaces.disabledAt(row.path)).map(({ path, name }) => ({ path, name }));
+    const workspaces = (options.workspaces.registered() ?? []).filter(row => !options.workspaces.disabledAt(row.path))
+      .map(({ path, name }) => ({ path, name, ...(!directoryAt(path) && { missing: true }) }));
     verify();
     return { jobs: [...jobs.values()].sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)).map(view),
       kit: kit ? { file: kitFile, size: kit.bytes.length, sha256: kit.sha256 } : null, workspaces, ...(free !== undefined && { free }) };

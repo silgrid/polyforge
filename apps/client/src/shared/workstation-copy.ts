@@ -23,6 +23,11 @@ export const WORKSTATION_COPY = {
   menu: {
     localHint: '这台设备',
     offline: '离线',
+    /** A saved host answering as another host (WorkstationStatus 'host-mismatch'). */
+    hostMismatch: '地址不符',
+    /** The end of a Mac app's row (owner 12-06, polyforge#314): that host's page in 设置. */
+    manage: '管理…',
+    manageRow: (name: string) => `管理 ${name}…`,
     add: `添加${TERM.remote}`,
     summary: (name: string) => `切换${TERM.host}，当前为 ${name}`,
     opening: (name: string) => `正在打开 ${name}…`,
@@ -111,12 +116,13 @@ export const WORKSTATION_COPY = {
      * takes no name or address saved already, so a host saved by hand is removed first.
      */
     tls: (name: string, saved?: { name: string; ssh: boolean }) => {
-      const where = `设置 › ${TERM.host} › 这台 Mac 保存的${TERM.host}`;
+      // That host's page (owner 12-06, polyforge#314): 「管理…」 at its row of the host menu.
+      const where = (host: string) => `顶栏${TERM.host}菜单「${host}」一行的「管理…」`;
       const login = `用「添加${TERM.remote} › 新建 Docker ${TERM.host}」登录这台服务器，在已有${TERM.host}里选「直接连接」，会经 SSH 取回证书（不重装）`;
       const system = '在这台 Mac 的系统中信任它的证书';
       if (!saved) return `无法验证 ${name} 的 HTTPS 证书：${login}；或${system}。`;
-      if (saved.ssh) return `无法验证 ${name} 的 HTTPS 证书：到 ${where} › ${saved.name} › 网络，点「重新取回证书」。`;
-      return `无法验证 ${name} 的 HTTPS 证书：${system}；或在 ${where} 移除「${saved.name}」，再${login}。`;
+      if (saved.ssh) return `无法验证 ${name} 的 HTTPS 证书：点${where(saved.name)}，在「网络」点「重新取回证书」。`;
+      return `无法验证 ${name} 的 HTTPS 证书：${system}；或点${where(saved.name)}，从这台 Mac 移除它，再${login}。`;
     },
     /**
      * A saved HTTP address whose port now answers TLS (main/remote-auth.ts): the installer moved the host to HTTPS on the
@@ -145,14 +151,8 @@ export const WORKSTATION_COPY = {
   settings: {
     /** 设置 › 主机 › 此主机: the host this window shows. */
     nav: `此${TERM.host}`,
-    /** 设置 › 主机 › 这台 Mac 保存的主机: the Mac app's saved hosts (owner Q3). */
-    all: `这台 Mac 保存的${TERM.host}`,
-    /** The saved hosts' list section. */
-    list: `${TERM.host}`,
-    back: '返回',
-    currentBadge: '当前',
-    /** The current host's row in the saved list goes to 此主机. */
-    currentHint: `在「此${TERM.host}」里设置`,
+    /** Back from another saved host's page (the host menu's 「管理…」) to 此主机. */
+    back: `返回此${TERM.host}`,
     status: { online: '在线', offline: '离线', 'host-mismatch': '地址不符', unchecked: '未检查' } satisfies Record<WorkstationStatus, string>,
     open: `打开${TERM.host}`,
     /** Only this Mac's record of a host goes (K3, K4): the entry says so. */
@@ -528,13 +528,22 @@ export const WORKSTATION_COPY = {
       aihub: '正在启动内置 AIHub…',
     },
     imageLabel: { 'host image': `${TERM.host}镜像`, 'HTTPS front image (Caddy)': 'HTTPS 前置镜像（Caddy）' } as Record<string, string>,
-    /** install-workstation.sh's 'install-workstation: …' sentences, first match wins; each `match` must stay in the script. */
+    /** install-workstation.sh's 'install-workstation: …' sentences, first match wins; each `match` must stay in the script.
+     * `fix` is a command to copy, or a function of the installer's sentence that picks one out of it. */
     errors: [
       // 'downloading the host image failed (…)' and the HTTPS front's (Caddy): the script writes `downloading the $label failed`.
       { match: 'downloading the ', message: `镜像下载失败：检查服务器能否访问 ${DOWNLOAD_HOST}（代理设 https_proxy）；重试会续传。` },
       { match: 'not the pinned', message: `服务器上的${TERM.host}镜像文件与安装包记录的不一致，请删除安装器旁的镜像文件后重试。` },
       { match: 'nor did the previous image', message: '新镜像和回退都失败，目录已保留；查看容器日志后重试。' },
       { match: 'the host runs the previous image', message: '新镜像没起来，已回到上一镜像，数据无损，可直接连接。' },
+      // A new host whose HTTPS front did not start after the port check is removed again (README 检查之后仍失败): no
+      // container logs are left. Removing it failing too: its last line ends with the command to run by hand.
+      { match: 'the new host was removed', message: `新装的${TERM.host}没起来（HTTPS 前置 Caddy 起不来，多半是端口刚被别的程序占用），已撤掉它的容器，两个目录已保留；排除原因后重试即可。` },
+      { match: 'removing the new host failed too', message: `新装的${TERM.host}没起来，撤掉它的容器也失败了；请在服务器上运行下面的命令手工删除，再重试。`,
+        fix: (text: string) => text.includes('remove it with: ') ? text.slice(text.indexOf('remove it with: ') + 'remove it with: '.length).trim() : undefined },
+      // The first start could not download the latest Bundle (the channel unreachable, or a proxy refusing it, which
+      // fails the health gate at once): the server's network or proxy, not the container logs.
+      { match: 'first-start-needs-network', message: `${TERM.host}第一次启动要联网下载最新的 Bundle，没能下载下来，两个目录已保留。请检查服务器的网络；经代理上网时检查安装所用 shell 里的代理变量（或代理的用户名密码），再重试。` },
       { match: 'workstation startup failed', message: `${TERM.host}启动失败，两个目录已保留。可在服务器上查看容器日志后重试。` },
       { match: 'another install holds the data directory lock', message: '上一次安装还在服务器上运行，请稍后重试。' },
       { match: 'the data directory must be owned by the installer user with mode 0700', message: '数据目录须属 root 且权限为 0700。' },
