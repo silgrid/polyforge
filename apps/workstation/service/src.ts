@@ -4,6 +4,7 @@ import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '
 import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
 import { readConfig } from './config.ts';
 import { createHarnesses } from './harnesses.ts';
+import { piVariables } from './harness-env.ts';
 import { withMiseShims } from './mise-shims.ts';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
 import { createStationPf, pfEnv } from './station-pf.ts';
@@ -73,7 +74,8 @@ async function main(): Promise<void> {
   const [{ createPiAdapter }, { createClaudeAdapter }] = await Promise.all([import('./adapters/pi.ts'), import('./adapters/claude.ts')]);
   const harnesses = createHarnesses(config);
   const adapters = {
-    pi: createPiAdapter(() => harnesses.executable('pi')),
+    // 设置 › Harness › 环境变量: the owner's Pi variables, read at each start (Claude Code reads its own settings.json).
+    pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, () => piVariables(config.state)),
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
   };
   // pf in this process (station-pf.ts): the engine's Router once it serves; until then, and when it is down, each call
