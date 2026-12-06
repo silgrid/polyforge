@@ -15,9 +15,9 @@
 #   --build-arg PF_REVISION           optional: the source revision label (org.opencontainers.image.revision)
 # The image keeps B's labels (ai.silgrid.polyforge.base=1, …base.level) and adds ai.silgrid.polyforge.stage0=2:
 # kiri/export-base.mjs, kiri/start.mjs's image collection and the Linux installer read them.
-# The image runs as node, as Kiri (the Mac) starts it and as its `docker exec` runs. The Linux installer's Compose
-# file starts it as root with PF_STATION_USER: enter-station.sh then becomes that user and runs boot-station.sh in its
-# place.
+# The image's own user is node (B's); the host runs as root only (polyforge#321): Kiri's start.mjs (the Mac) and the
+# Linux installer's Compose file start it as root with PF_STATION_USER=0:0 and HOME=/root (the state's home bound
+# there); enter-station.sh starts the engine gate and runs boot-station.sh in its place, as root.
 FROM scratch AS base
 FROM scratch AS bundle-channel
 

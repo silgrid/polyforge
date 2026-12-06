@@ -1,7 +1,7 @@
-// The engine gate (polyforge#286 dev.31): Kiri's engine (`kiri daemon`) runs as root, everything else in the host
-// container as the station user (enter-station.sh drops root before boot-station.sh, stage 0 again at every start). As
-// root, before it drops root, enter-station.sh starts this gate in its own session when the container is privileged
-// and PF_STATION_USER is set (0:0 included); nothing else starts it. It only runs the engine the station installed on
+// The engine gate (polyforge#286 dev.31): Kiri's engine (`kiri daemon`) runs as root, and since polyforge#321 so does
+// everything else in the host container (the host runs as root only: the station user is root, PF_STATION_USER=0:0;
+// --owner stays a parameter). enter-station.sh starts this gate in its own session when the container is privileged
+// and PF_STATION_USER is set; nothing else starts it. It only runs the engine the station installed on
 // the state volume (Settings › 开发环境, service/container-engine-install.ts), for the launcher, which supervises it
 // (launcher/container-engine.mjs: the switch, restarts with backoff, the stop with every Bundle switch).
 //

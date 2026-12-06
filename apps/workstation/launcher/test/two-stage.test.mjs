@@ -6,7 +6,7 @@
 // with the hub restored by the old release, a power loss mid-trial, online and offline revert (restoring the snapshot
 // of a store the older pf refuses, keeping one it accepts: 附录 C1), a fallback, a power loss at each step of a revert's
 // hub restore, the channel's Bundle taken over a dev.22–25 volume as the candidate that fosters it (附录 B3), and (as
-// root) run-pf becoming PF_STATION_USER — ported from the dev.25 runtime.test.mjs.
+// root) run-pf staying root whatever PF_STATION_USER says.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -356,10 +356,9 @@ test('first boot of the seedless stage 0 on a dev.22–25 volume: the downloaded
   await noTransition(run);
 });
 
-// A `docker exec` on a Linux host runs as root (its Compose file starts the container as root). Run as root with
-// PF_STATION_USER, bundle.mjs becomes that user first, so the pf it runs writes nothing as root; without it (the Mac)
-// or for a root host user it stays as started. Ported from runtime.test.mjs: since M this is stage 0's (§I1.18).
-test('run as root, bundle.mjs becomes PF_STATION_USER before anything else', {
+// A `docker exec` runs as root (both hosts start the container as root), and the host runs as root only: bundle.mjs
+// stays root whatever PF_STATION_USER says (no drop to another user any more), so the pf it runs writes root's files.
+test('run as root, bundle.mjs stays root and runs pf as root', {
   skip: (process.platform !== 'linux' || process.getuid?.() !== 0) && 'needs root on Linux',
 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'launcher-station-user-'));
@@ -383,10 +382,7 @@ test('run as root, bundle.mjs becomes PF_STATION_USER before anything else', {
   const pf = (name, user) => spawnSync(process.execPath, [join(bootstrap, 'bundle.mjs'), 'run-pf', name], {
     encoding: 'utf8', env: { PATH: process.env.PATH, PF_STATION_STATE: state, ...(user && { PF_STATION_USER: user }) } });
   const owner = async name => { const info = await stat(join(state, 'out', name)); return `${info.uid}:${info.gid}`; };
-  const dropped = pf('dropped', '1001:1002');
-  assert.equal(dropped.stdout, '1001:1002', dropped.stderr);
-  assert.equal(await owner('dropped'), '1001:1002');
-  for (const [name, user] of [['mac', undefined], ['root-host', '0:0'], ['malformed', 'node']]) {
+  for (const [name, user] of [['unset', undefined], ['root-host', '0:0'], ['other', '1001:1002'], ['malformed', 'node']]) {
     const kept = pf(name, user);
     assert.equal(kept.stdout, '0:0', kept.stderr);
     assert.equal(await owner(name), '0:0');
