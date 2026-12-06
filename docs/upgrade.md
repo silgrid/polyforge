@@ -5279,3 +5279,31 @@ For the AIHub's operator:
 - Going back to v0.3.0-dev.31 is unaffected: nothing here changes the
   AIHub's data, and dev.31's deploy.sh deploys and rolls back as before
   as long as it locks the same file.
+
+## v0.3.0, the release kit no longer needs the old /bundle channel server (polyforge#337, rc.1)
+
+The development releases go to the distribution channel only
+(`PF_RELEASE_DL_ORIGIN`, the distribution VM, the channel mirror). The
+old channel, `/bundle/dev` and `/bundle/dev2` on the old machine's
+`pf286-dev-bundle-http`, is retired, so `tools/release` stops depending
+on it:
+
+- `baseline` records the Docker state without requiring
+  `pf286-dev-bundle-http` to run; `docker-restore` still proves that every
+  container running at the baseline was not restarted.
+- `preflight` no longer asserts `/bundle/dev` and `/bundle/dev2` from the
+  release data's `public/`, no longer compares them online and no longer
+  copies `W/channel-before/`. The distribution channel's checks (newer
+  than every live series, the VM read-only, both certificates) stay.
+- The release config no longer requires `PF_RELEASE_LEGACY_ORIGIN`. A line
+  that still names it is accepted and not read; the template drops it.
+  The release data's `public/` and `Caddyfile` have no reader any more.
+- `cleanup_prefix` still never removes `pf286-dev-bundle-http`, should a
+  machine still run it. The handoff no longer reports the old server.
+- The Mac package's generic `UPGRADE.md` never used `{{VIA}}`; it is now
+  the last full release, like `{{PREV}}`.
+
+Nothing to do on a release machine. Rolling back to dev.31's kit: it still
+requires `PF_RELEASE_LEGACY_ORIGIN`, the old server running and its
+`public/` files, so keep that line in the release config while the
+rollback window is open; this kit accepts it unread.

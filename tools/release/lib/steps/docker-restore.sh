@@ -2,7 +2,7 @@
 # docker-restore: this run's containers, volumes and networks (names PFX*) removed, then Docker compared with the
 # baseline: every baseline container name, volume and network must still exist and none of this run's (PFX*) may be
 # left (names other concurrent work added are reported only); every container running at the
-# baseline must still run with the same start time (not restarted, pf286-dev-bundle-http included). This run's test
+# baseline must still run with the same start time (not restarted). This run's test
 # images (repository PFX*) and its buildx builder go first; the other images are only reported (W/images-added.txt).
 set -euo pipefail
 # shellcheck source=../common.sh
@@ -10,7 +10,7 @@ set -euo pipefail
 need_context
 
 note "清理：名字以 $PFX 开头的容器、卷、网络，仓库名以 $PFX 开头的镜像（冒烟的测试镜像），本次的 builder $(builder_name)"
-note "docker_inventory → W/final-*.txt；与 W/baseline-*.txt 比：容器名、卷、网络必须相同；基线时运行的容器 StartedAt 不变（含 $BUNDLE_HTTP）"
+note "docker_inventory → W/final-*.txt；与 W/baseline-*.txt 比：容器名、卷、网络必须相同；基线时运行的容器 StartedAt 不变"
 if dry; then exit 0; fi
 cleanup_prefix "$PFX"
 docker buildx rm "$(builder_name)" > /dev/null 2>&1 || true

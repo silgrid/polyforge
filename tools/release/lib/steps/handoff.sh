@@ -99,7 +99,7 @@ done
   echo "# $VERSION 开发版发布 handoff（$MODE）"
   echo
   if (( complete )); then
-    echo "结论：全部步骤通过。冒烟（发布前、本地频道）通过后，$VERSION 已发布到分发频道 $DIST_CHANNEL（$DL_ORIGIN，主页 $SITE_ORIGIN）；老服务器未动（/bundle/dev $DEV_FROZEN、/bundle/$CHANNEL $DEV2_FROZEN，preflight 断言），Docker 已回到基线，secret-scan 为 0。"
+    echo "结论：全部步骤通过。冒烟（发布前、本地频道）通过后，$VERSION 已发布到分发频道 $DIST_CHANNEL（$DL_ORIGIN，主页 $SITE_ORIGIN），Docker 已回到基线，secret-scan 为 0。"
   else
     published="分发频道：$( [[ $(steps_last_rc "$W/steps.tsv" publish-vm) == 0 ]] && echo 已发布 || echo '未发布（VM 与镜像目录没动）')"
     echo "结论：**未完成**，失败或停在 \`${failed_step:-?}\`（$published）。修好后续跑：\`$KIT/dev-release.sh $MODE --version $VERSION --resume ${failed_step:-<step>}\`"
@@ -120,7 +120,6 @@ done
   for arch in "${ARCHES[@]}"; do
     echo "| Bundle 信封 $arch | \`$ch/bundle/$arch/manifest-$VERSION.json\`（组件在 blobs/sha256/） | \`$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
   done
-  echo "| /bundle/dev、/bundle/$CHANNEL | 未动，应为 $DEV_FROZEN、$DEV2_FROZEN（preflight 断言） | — |"
   if stages_kind "$MODE" aihub; then   # the shared AIHub's channel files (aihub step; polyforge#302)
     for arch in "${ARCHES[@]}"; do
       hub_file=polyforge-aihub-$VERSION-$arch.tar.zst
@@ -161,7 +160,7 @@ done
   fi
   if [[ -f $W/images-added.txt ]]; then
     echo
-    echo "Docker：容器、卷、网络与基线比对见 docker-restore 日志；新增镜像 $(wc -l < "$W/images-added.txt") 个（W/images-added.txt）。$BUNDLE_HTTP 未改动、未重启。"
+    echo "Docker：容器、卷、网络与基线比对见 docker-restore 日志；新增镜像 $(wc -l < "$W/images-added.txt") 个（W/images-added.txt）。"
   fi
   if builds_images "$MODE"; then
     echo

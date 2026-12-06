@@ -432,7 +432,10 @@ sees the private key. The procedure, its steps, its hard constraints and
 how a failed run resumes are in
 [tools/release/README.md](../../tools/release/README.md) (in Chinese). The
 one-line installer's local development channel this section used to
-describe is removed together with the host-installed `pf`.
+describe is removed together with the host-installed `pf`. The old
+`/bundle/dev` and `/bundle/dev2` channel is retired: a run neither reads,
+checks nor needs its server (`pf286-dev-bundle-http`), and the release
+config no longer requires `PF_RELEASE_LEGACY_ORIGIN`.
 
 The Bundle channel carries the shared AIHub too, from rc.1
 (polyforge#302): the bundle and full runs build its image per
