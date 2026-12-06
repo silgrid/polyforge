@@ -6,10 +6,10 @@
 # (「数据迁移」's /api/migrations with the page's own client); this machine's sshd and docker as the old machine the
 # v0.3 host pulls the package from; the import/export skills' scripts. Models are a local stand-in (models.mjs) and
 # step agents the fake harness (G test/fakepi): nothing leaves the machine. Phases (all by default, or --only a,b):
-#   kit       a v0.3 host's 「数据迁移」 ① 「下载」 (the kit the v0.2 user uploads)
+#   kit       a v0.3 host's 「数据迁移」 「下载导出工具，手动装」 (the kit the v0.2 user uploads, GET /api/migrations/kit)
 #   local     v0.2.4 with its built-in AIHub: seed, upload the kit through Pi Web's file browser, export (probe → build),
 #             download the package through Pi Web (checked against its .sha256); then a v0.3 host's 「数据迁移」 pulls
-#             the package over SSH from the running v0.2.4 container and imports it (②③④)
+#             the package over SSH from the running v0.2.4 container and imports it (①②③)
 #   external  the same against a team AIHub (a v0.3 AIHub the workstation reaches as hub.mige.test)
 #   v03       v0.3 → v0.3: 「⋯ → 导出」 on one host, 「数据迁移」 (the path typed by hand) on another
 # Docker resources are named ${MIGE_PREFIX}* (default pf-migrate-e2e-) and removed on exit unless --keep; v0.3 hosts

@@ -4266,6 +4266,91 @@ opens its first page. A per-remote identity file written by beta.1 names
 the new page in its header comment, which nothing reads; dev.31 writes its
 own header the next time it saves that rule.
 
+## v0.3.0, a readable health check (polyforge#310, beta.1)
+
+设置 › 主机 › 健康检查 groups its rows in five classes (版本与组件, 开发工具,
+AIHub 与工作空间, 磁盘与清理, 网络); a class with something to do opens,
+its passing and unchecked rows fold to one line each. Each row says one
+sentence with its fix; doctor's own words are under 「原文」.
+
+- `pf doctor --json` gives the `host prerequisites` and
+  `daemon command path` rows an optional `items` list, one entry per
+  tool (`subject`, `name`, `status`, `detail`, `hint`). The text report
+  is unchanged. The page lists those tools one by one, each with its own
+  fix: a mise toolchain opens its row on 开发环境 (to install it, or to
+  set a default when mise has it without one), a command in the
+  repository's hint is offered to copy, a command Ubuntu's packages bring
+  points to 系统软件包, and any other shows the repository's hint.
+- The check runs `pf` with the host's mise directories, so a Go or Rust
+  toolchain set as the default on 开发环境 is found; dev.31 reported it
+  as missing ("No version is set for shim").
+- 清理 on the 临时目录, 胶囊保留 and 可重建产物 rows runs doctor's own
+  `--prune-scratch`, `--prune-capsules` or `--prune-rebuildables` after a
+  confirmation, as a new check; the pruned paths are in that row's 原文.
+  doctor prunes every connection's at once, so the confirmation says so
+  and lists each connection's row of that check.
+- New rows: 状态卷磁盘 (the state volume's disk: above 70% used a
+  reminder, from 95% needs care), 容器网络 (while the container engine
+  runs, one try of a bridge network with a published port on 127.0.0.1,
+  removed afterwards; a kernel without NAT support gets the command to
+  load it), and 清单外的包 (packages installed with apt in a terminal
+  that the 系统软件包 list lacks, read from the container's apt history;
+  「加入清单」 adds them to the list without running apt, root hosts only).
+- 开发环境's install logs (toolchains and system packages) fold to one
+  line once a job succeeds; × hides a finished job's log until the next
+  job, in every window opened or reloaded afterwards. The dismissal is kept
+  in the host's client state under `installLogDismissed`.
+- A phone lists only the rows that need care or are reminders, each with
+  the page to go to.
+
+Nothing to do on a host. Rolling back to dev.31: its page ignores the
+`items` and the new run fields, the packages 「加入清单」 added stay on
+the list as if typed, and the `installLogDismissed` key is kept unread.
+## v0.3.0, 数据迁移 puts the export tool in from where the data comes from, with no export step of its own (polyforge#319, beta.1)
+
+The 数据迁移 page lost its step ① 在旧环境导出 (download the export tool,
+follow the old environment's steps, 「我已导出，下一步」). Under 迁到 come
+three steps: ① 数据从哪里来, ② 传输, ③ 导入. The export tool goes in from
+①, after the login, worded for what is chosen there:
+
+- An old container: 「把导出工具装进这个容器」, as before; the next thing
+  to do is a new session in the workspace to export.
+- 机器本身的目录 (a bare-metal pf): 「把导出工具装进这台机器」 puts it into
+  the SSH login user's `~/.pi/agent/skills/export-v02` and
+  `~/.claude/skills/export-v02`; `POST /api/migrations/<id>/kit` now takes
+  `{}` (no container) for that. On the Mac, 「这台 Mac 本身的目录」 has
+  「把导出工具装进这台 Mac」, by the Mac app into the user's own. The next
+  thing to do: a session in the workspace's directory, the daemon running.
+- Another v0.3 host's container (compose service `station`, now listed
+  with `host: true` and not as a candidate): nothing to install, its own
+  「⋯ → 导出」.
+
+Each says the package is kept 3 days. A failed install says why (the
+container is stopped; its default user, or the login user, cannot write
+its own home; the host or the Mac app is of a version without that
+route) and offers 「下载导出工具，手动装」: the kit with its sha256, whose
+`使用说明.txt` (`migrate-v02/export-guide.json`) now is the manual way only
+and has no 「已装，可跳过」 marks.
+
+The package search goes ten levels down from the container's
+`/workspace`, `/root` and `/home` (the machine itself: the login's home
+and the same three; the Mac app's search of a local container: the same
+three) and skips `node_modules`, `.git` and `.cache`; before it went six
+levels in a container (`/workspace` and `/root` only) and eight in the
+machine's home only, so a bare-metal pf's package seven levels down in a
+container, or outside the login's home on the machine, was not found.
+
+A workspace whose directory is gone is marked `missing: true` in
+`GET /api/migrations`, without `free`; the page says so at 迁到 with the
+fix (`mkdir -p` the path again, or remove the workspace and add it back)
+and connects nothing. `POST /api/migrations` and `…/start` into it answer
+409 `workspace-dir-missing` with that sentence instead of a 500.
+
+Nothing to do on a host. Rolling back to dev.31 brings the old page and
+search back; a dev.31 host answers the page's install into the machine
+itself with 400 (the page says its version cannot, and offers the manual
+download).
+
 ## v0.3.0, the same-machine direct write finds the target host's container when the machine is itself a container or runs Kiri (polyforge#299, beta.1)
 
 数据迁移 (data migration) copies a v0.2 package straight into the target
