@@ -1,6 +1,7 @@
-// carries: apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/ui/window-chrome.ts, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/main.tsx, apps/client/src/renderer/style.css, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/client-state.ts, apps/client/src/shared/client-app-bridge.ts, apps/client/src/renderer/SessionRows.tsx
+// carries: apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/ui/window-chrome.ts, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/main.tsx, apps/client/src/renderer/style.css, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/client-state.ts, apps/client/src/shared/client-app-bridge.ts, apps/client/src/renderer/ThemeMenu.tsx, apps/client/src/renderer/SessionRows.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { themeButton } from './theme-mist-fixture.ts';
 import { centre, regionAt } from './app-region.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
@@ -217,7 +218,7 @@ test('the theme follows the system until Settings picks light or dark, and follo
   await expect(html).toHaveAttribute('data-theme', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(html).toHaveAttribute('data-theme', 'light');
-  await expect(page.getByRole('button', { name: '切换深色主题', exact: true })).toBeVisible();
+  await expect(themeButton(page)).toHaveAccessibleName('主题：跟随系统');
 
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });

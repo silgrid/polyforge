@@ -4024,6 +4024,56 @@ previous release, so the launcher's fallback after a failed start and
 `pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
 failure-classification patterns as RE2 regexes.
 
+## v0.3.0, a host polls a slim ready queue (polyforge#295, beta.1)
+
+A host with auto-pull on reads every project's ready queue every few
+seconds. The answer carried the running and paused tickets' full rows,
+which the host never reads; at a fleet of 10 hosts × 3 projects with 100
+tickets running per project that was about 7 MB/s out of the AIHub and
+0.4 of a core.
+
+- The ready queue (`GET /api/v1/projects/{project}/ready-queue`) takes
+  `?view=items`: it answers `{project, view: "items", items}`, the same
+  executable tickets, each row without `content` and `attrs` and with the
+  `content_facts` a summary row carries. Any other `view` value is
+  `CORE-400`. Without the parameter the answer is unchanged.
+- The host asks for this view. At the scale above (measured with
+  `tools/measure-ready-queue`) the poll costs about 13 KB/s and 0.05 of a
+  core.
+
+Upgrade the AIHub first, as always; a host of this release works with an
+older AIHub too: that AIHub ignores the parameter, answers the full queue
+without the `view` echo, and the host reads the tickets' content as
+before. A host older than this release never sends the parameter.
+
+Nothing is stored differently. Rolling back the AIHub or a host to dev.31
+needs nothing.
+
+## v0.3.0, the terminal has colours and keeps its history; the top bar's theme button lists the four themes (polyforge#309, beta.1)
+
+The browser terminal no longer starts Bash with `--norc`. The host service
+hands Bash an rcfile of its own (never written to disk): a coloured prompt
+with the git branch, `ls` and `grep` in colour, `COLORTERM=truecolor`, then
+your `~/.bashrc` in the host's `HOME`, then `PATH` and the mise variables
+set back to the service's values. A hook your `~/.bashrc` installs, such as
+`mise activate`, may change `PATH` again later. History is now appended to
+`~/.bash_history` in the host's `HOME` (0600, shared by all terminals; a
+command typed with a leading space is not kept). Before, `HISTFILE` was
+`/dev/null` and nothing was kept.
+
+The top bar's theme button is a menu of the four choices Settings ›
+界面 › 外观 lists (跟随系统, 浅色, 雾青, 深色); picking one saves it at once.
+The button no longer flips between light and dark, and the client state's
+`lightTheme` value it kept is no longer read or written.
+
+On a phone, 选择文字 shows the last 5000 rows of a longer buffer; 复制全部
+still copies the whole buffer.
+
+Nothing to do on a host. Rolling back to dev.31 brings `--norc` back: the
+terminal ignores `~/.bash_history` and `~/.bashrc` again, and both files
+stay as they are. A `lightTheme` value already saved stays in the client
+state, so dev.31's switch still finds it.
+
 ## v0.3.0, the rail marks a newer version, 端口 moves beside 设置, roomier session rows (polyforge#313, beta.1)
 
 The rail on the left changes in four ways:

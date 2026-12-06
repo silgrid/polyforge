@@ -1,7 +1,7 @@
 // carries: apps/workstation/service/workspace-shell.ts
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -314,7 +314,9 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   for (const [name, value] of [['MISE_CONFIG_DIR', '.config/mise'], ['MISE_CACHE_DIR', '.cache/mise'], ['MISE_STATE_DIR', '.local/state/mise']]) {
     assert.equal(environment.match(new RegExp(`^${name}=([^\\r\\n]+?)\\r?$`, 'm'))?.[1], `${f.home}/${value}`, name);
   }
-  assert.match(environment, /^HISTFILE=\/dev\/null\r?$/m);
+  // Colours: xterm's 24-bit palette is announced; ls and grep get dircolors' colours (the service's rcfile).
+  assert.match(environment, /^COLORTERM=truecolor\r?$/m);
+  assert.match(environment, /^LS_COLORS=.+$/m);
   // mise trusts the workspaces' own .mise.toml: the workspace root, the directory the station serves.
   assert.equal(environment.match(/^MISE_TRUSTED_CONFIG_PATHS=([^\r\n]+?)\r?$/m)?.[1], f.workspace);
   for (const [name, value] of Object.entries(pf)) assert.equal(environment.match(new RegExp(`^${name}=([^\\r\\n]+?)\\r?$`, 'm'))?.[1], value, name);
@@ -342,6 +344,39 @@ test('terminals share the service HOME, so dotfiles persist from one terminal to
   const second = await f.open(owner, 's2', true);
   await second.input('cat ~/.pf-shell-marker; printf "|%s\\n" "$HOME"\r');
   await second.until(new RegExp(`\\r\\nkept\\|${f.home.replaceAll('/', '\\/')}\\r\\n`));
+});
+
+test('the terminal reads the owner\'s ~/.bashrc, keeps the service\'s PATH and mise variables, colours ls and grep, and keeps history in HOME', options, async t => {
+  const f = await fixture(t);
+  // The owner's rc moves PATH and mise's data and sets an alias and a prompt of its own: the alias and the prompt stay,
+  // PATH and the mise variable the service passes go back to the service's values.
+  const rc = 'export PATH=/owner-path:$PATH\nexport MISE_DATA_DIR=/owner-mise\nalias hello=\'printf "OWNER-%s\\n" ALIAS\'\n';
+  await writeFile(join(f.home, '.bashrc'), rc);
+  const previous = process.env.MISE_DATA_DIR;
+  process.env.MISE_DATA_DIR = `${f.home}/.mise-data-fixture`;
+  t.after(() => { if (previous === undefined) delete process.env.MISE_DATA_DIR; else process.env.MISE_DATA_DIR = previous; });
+  const terminal = await f.open(await f.login());
+  await terminal.input('hello; printf "P=%s|M=%s\\n" "$PATH" "$MISE_DATA_DIR"; alias ls grep; printf "H=%s\\n" "$HISTFILE"\r');
+  await terminal.until(/\r\nOWNER-ALIAS\r\n/);
+  const [, path, mise] = await terminal.until(/\r\nP=([^|\r\n]*)\|M=([^\r\n]*)\r\n/);
+  assert.equal(path, `${f.home}/.mise-data-fixture/shims:${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
+  assert.equal(mise, `${f.home}/.mise-data-fixture`);
+  await terminal.until(/alias ls='ls --color=auto'\r\nalias grep='grep --color=auto'\r\n/);
+  await terminal.until(new RegExp(`\\r\\nH=${f.home.replaceAll('/', '\\/')}\\/\\.bash_history\\r\\n`));
+  // The prompt is coloured and names the git branch in a repository.
+  await terminal.input('git init -q -b pf-branch repo && cd repo\r');
+  await terminal.until(/\x1b\[[0-9;]*m \(pf-branch\)/);
+  await terminal.input(' printf "%s\\n" secret-not-kept\r');
+  await terminal.until(/\r\nsecret-not-kept\r\n/);
+  await terminal.input('printf "%s\\n" kept-in-history\rexit 0\r');
+  assert.deepEqual(await terminal.exit(), { type: 'exit', code: 0, reason: 'exited' });
+  // History is appended to ~/.bash_history (0600; a command starting with a space is left out); the owner's rc is untouched.
+  const history = join(f.home, '.bash_history');
+  assert.equal((await stat(history)).mode & 0o777, 0o600);
+  const kept = await readFile(history, 'utf8');
+  assert.match(kept, /kept-in-history/);
+  assert.doesNotMatch(kept, /secret-not-kept/);
+  assert.equal(await readFile(join(f.home, '.bashrc'), 'utf8'), rc);
 });
 
 test('the terminal runs the harness commands the workstation installs in ~/.local/bin before system ones', options, async t => {
@@ -444,7 +479,8 @@ test('a dropped stream leaves the terminal running: a new stream attaches it, ge
   const second = await f.attach(owner, first.terminal, first.received);
   assert.equal(second.terminal, first.terminal);
   assert.equal(second.offset, first.received);
-  await second.until(/\r\nWHILE_AWAY\r\n/);
+  // The line break before it may be the last of the bytes the first stream had, or the first of the attached ones.
+  await second.until(/(?:^|\r\n)WHILE_AWAY\r\n/);
   assert.doesNotMatch(second.output, /JOB=\d/);
   await second.input("printf 'BACK_%s\\n' AGAIN\r");
   await second.until(/\r\nBACK_AGAIN\r\n/);
