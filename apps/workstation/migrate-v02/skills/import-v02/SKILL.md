@@ -38,7 +38,7 @@ description: Imports a migration package (pf-v02-export/2, or /1 from an older e
    - 包里带了多少条记录，用 `recordCounts`（导出端写的各类条数）；会导入什么，用 `counts`：会话数、新文件数、与现有文件相同的文件数、冲突数、仓库数、scratch 条目数、未完成工单数、评论数、记忆数；只作参考的已关闭工单数、其他项目的记忆数、团队消息会话数。
    - 没带过来的，照 `notCarried` 逐条说（含「可重建的内容自动排除」和「scratch 只带了文档」的几项）；`excluded` 里 `reason` 为 `credential` 的只报名字，说明凭据文件不会迁移，需要在 v0.3 重新登录或配置。
    - 要重新登录的凭据：`credentials` 每项报 `name` 和 `purpose`（`declared` 是仓库的环境声明要求的）。只有新格式（`package.format` 为 `pf-v02-export/2`）的包有这份名单。
-   - 仓库：`repos[]` 每个仓库一行，按 `action` 讲：`clone` 从 `from`（旧主机记下的远端）克隆到旧主机的同一提交，再套上包里远端没有的提交；`fetch` 仓库已存在，旧主机的分支取到 `refs/heads/v02/*`（`capsules/`、`scratch/` 下的仓库取到 `into` 那个仓库的 `refs/heads/v02/<原路径>/*`），不自动合并；`worktree` 是 capsule 里的 worktree，它检出的分支随 `of` 那个仓库的提交一起来（落在 `into`），不重建目录；`reference` 只把 bundle 放进 `v02-import/<包8>/` 供参考；`skip` 不动。克隆要用这台主机的 git 凭据。
+   - 仓库：`repos[]` 每个仓库一行，按 `action` 讲：`clone` 从 `from`（旧主机记下的远端）克隆到旧主机的同一提交，再套上包里远端没有的提交；`fetch` 仓库已存在，旧主机的分支取到 `refs/heads/v02/*`（`capsules/`、`scratch/` 下的仓库取到 `into` 那个仓库的 `refs/heads/v02/<原路径>/*`（路径里以 `.` 开头的段改成 `_`，例如 `.repo/app` 的 `main` 是 `refs/heads/v02/_repo/app/main`）），不自动合并；`worktree` 是 capsule 里的 worktree，它检出的分支随 `of` 那个仓库的提交一起来（落在 `into`），不重建目录；`reference` 只把 bundle 放进 `v02-import/<包8>/` 供参考；`skip` 不动。克隆要用这台主机的 git 凭据。
    - `environment` 不为 null：包里有旧主机的环境快照，导入后放在 `v02-import/<包8>/environment-snapshot.json`。
    - 写到哪里：`target.target`（AIHub 与项目）。`target.problems` 里：
      - `unbound`：停下，请用户先在设置里给这个工作空间绑定项目，再重新运行预览；
@@ -67,11 +67,12 @@ description: Imports a migration package (pf-v02-export/2, or /1 from an older e
    - 会话：`sessions.imported` 个已出现在会话列表，可以打开、继续聊；`sessions.unusable` 里的会话主机读不了，原文件留在 `reference` 路径；
    - 文件：写入、相同跳过、保留现有、另存 `.v02`、覆盖、跳过（`skipped`，导入途中路径被占用或不安全）各多少；
    - 本地记忆、规则与 skill（`harness`）：新放入 `written`、相同跳过 `same`、另存 `.v02` 的 `v02` 各多少，`blocked` 里的只放在 `v02-import/<包8>/harness/` 供参考；新会话才会读到放入的规则和 skill；
-   - 仓库：新 clone 几个（停在旧主机的同一提交）、取了分支的几个；已存在的仓库，旧主机的分支放在 `refs/heads/v02/*`，没有自动合并；远端在导出后前进、和旧主机分叉的分支，克隆停在远端的版本，旧主机的版本在 `refs/heads/v02/<原路径>/<分支>`（`repos.notes` 有写）；`repos.notes` 照说；`repos.failed` 每行是没导入成功的仓库、原因 `reason`、`retry` 和 `bundle`（未推送提交的 bundle 拷到了这里）：`retry` 为 true 的（网络、凭据、远端暂时不可达）请用户修好后让你再运行一次第 4 步的命令，只重试这些；为 false 的（缺依赖的提交，重试没用）照 RESUME.md 里的步骤手工从 bundle 取回；
+   - 仓库：新 clone 几个（停在旧主机的同一提交）、取了分支的几个；已存在的仓库，旧主机的分支放在 `refs/heads/v02/*`，没有自动合并；远端在导出后前进、和旧主机分叉的分支，克隆停在远端的版本，旧主机的版本在 `refs/heads/v02/<原路径>/<分支>`（`repos.notes` 有写真实的名字）；远端前进了而旧主机没有新提交的分支，停在远端更新的提交上，`repos.notes` 写了两边的提交号，要照说；`repos.notes` 照说；`repos.failed` 每行是没导入成功的仓库、原因 `reason`、`retry` 和 `bundle`（未推送提交的 bundle 拷到了这里）：`retry` 为 true 的（网络、凭据、远端暂时不可达）请用户修好后让你再运行一次第 4 步的命令，只重试这些；为 false 的（缺依赖的提交，重试没用）照 RESUME.md 里的步骤手工从 bundle 取回；
    - 凭据：`credentials` 逐项提醒用户在这台主机重新登录（`RESUME.md` 末尾也列了）；
    - 环境快照：`environment.snapshot` 不为 null 时，告诉用户旧主机装了什么记在这个文件里；
    - 工单、评论、记忆各写了多少条；参考资料在 `paths.output`；
    - 续跑清单：`paths.resume`（即 `RESUME.md`），把 `resume[]` 每张票一行讲给用户。
+   - 最后一步，重建环境：导入只带数据，开发环境要按各仓库的声明在这台主机上重建。请用户在工作空间菜单打开「⋯ → 重建环境」，看清单、勾选后执行（这一页只有用户能操作，你不能替他执行）；有环境快照时，页面在各项旁边显示旧主机的版本。再提醒一遍上面要重新登录的凭据。
 6. **续跑**（每张都先问用户）：照 `RESUME.md` 逐张处理。
    - **local**：如果有「先补仓库」，先请用户（或项目维护者）执行那条命令。然后运行 `node <脚本> resume <import.json> <新工单 slug>`：
      - 脚本提交后会只读核对接链是否真正落定（最多约 90 秒）：本机已领取、链是导入的那条（`evidence`：`capsule_adopted` 或 `execution`）才答成功（`confirmed: true`、`placement: "claimed"`）。本机的自动领取抢先领走时也走同一套核对。

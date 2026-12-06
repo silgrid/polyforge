@@ -149,8 +149,16 @@ minute), so an aihub outage of up to a day is ridden out; at the bound it
 records a `retry_exhausted` event and leaves the record in its state for a
 human — nothing retries until the daemon is restarted, and that start
 reconciles the record afresh. A verify aihub refuses with a typed 4xx (a
-revoked or rotated machine key, a deleted work item) is an answer, not an
-outage. On a record whose close already ran (`end_pending`, `sealing`) the
+revoked or rotated machine key) is an answer, not an outage. A `CORE-404` —
+aihub has no such work item for this machine (it was deleted, aihub was
+restored to an earlier snapshot, or the key can no longer read it) — releases
+the local job instead: its process tree is stopped, its capsule is renamed
+`<capsule>.quarantined.<time>` (nothing deleted), the job leaves `pf ops
+status`, a `work_item_gone` event (`pf watch <wi_…id> --once` shows it) and a
+log line `has no work item <id>` say why, and nothing is sent to aihub. The
+30 s session revalidation does the same for a paused job, or one parked with
+its close refused, without waiting for a restart. On any other refusal: on a
+record whose close already ran (`end_pending`, `sealing`) the
 refusal re-runs nothing: the record is parked in its state with a
 `session_verify_outage` event and nothing retries it. On any other record —
 running, or retained paused with a pending close or pending pause — it takes

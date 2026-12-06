@@ -12,7 +12,8 @@
 //     attach and resume once the operator cleared clean_pause (M3); not ours → notOurs (no hub transition).
 //
 // An unreachable hub is not a verdict: the record is kept and its actor retries with backoff (one bounded chain).
-// A typed 4xx refusal is a verdict: a closing record parks, any other takes the ordinary blocked path once.
+// A typed 4xx refusal is a verdict: a closing record parks, any other takes the ordinary blocked path once — except
+// CORE-404 (the AIHub has no such work item for this Cell, polyforge#305 B2): the record is released (releaseGone).
 //
 // W72 (GATE-3C): the shutdown closes every entry here on its own — restart, reconcile, the resume door and the
 // paused revalidation each check it (post and call refuse after it, and every turn re-checks), so no path of this
@@ -637,10 +638,11 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
   } catch (err) {
     if (claimRefused(err)) {
       logf(`runtime: ${wi}: session verify refused: ${errorText(err)}`);
-      if (workItemGone(err) && r.cfg.rotationReverify?.() === true) {
-        // dev.31 ROTDRAIN: the Cell still checks a key rotation the AIHub forced — its store may have been replaced
+      if (workItemGone(err)) {
+        // polyforge#305 B2: the AIHub has no such work item for this Cell (gone, or no longer readable with its key) —
+        // released, never parked: a park would hold a slot and come back at every start
         await releaseGone(r, j, asError(err));
-        throw conflict(goneDetail(wi, asError(err)));
+        throw conflict(goneDetail(r, wi, asError(err)));
       }
       if (rec.state === StateEndPending || rec.state === StateSealing) {
         // the record's close already ran its aftermath once: a refusal is a final answer, parked here
@@ -812,13 +814,15 @@ export async function resumePaused(r: Runtime, signal: AbortSignal | null, wi: s
 /**
  * Runtime.revalidatePaused (restart.go:904): the M4 revalidation of the retained PAUSED records — one check per
  * paused record posted to its actor; a work item whose actor is busy is checked at a later tick. The shutdown
- * refuses every post (W72).
+ * refuses every post (W72). polyforge#305 B2: the idle END_PENDING and SEALING records are checked too (a live close
+ * the hub refused parks there until a human or a start), so a work item the AIHub no longer has is released within
+ * one tick; a close parked on a live Run (closeParked) is left to its own waiter.
  */
 export function revalidatePaused(r: Runtime): void {
   if (r.signal.aborted) return;
   const ids: string[] = [];
   for (const [id, j] of r.jobs) {
-    if (j.state === StatePaused && !r.boxes.has(id)) ids.push(id);
+    if (revalidated(j.state) && !closeParked(j) && !r.boxes.has(id)) ids.push(id);
   }
   for (const id of ids) post(r, id, () => revalidatePausedRecord(r, id));
 }
@@ -861,9 +865,17 @@ export function workItemGone(err: unknown): boolean {
   return asPfError(err)?.code === ERROR_CODES.ErrCoreNotFound;
 }
 
+/** The states the periodic revalidation checks (polyforge#305 B2: paused, and where a refused close parks). */
+function revalidated(st: JobState): boolean {
+  return st === StatePaused || st === StateEndPending || st === StateSealing;
+}
+
 /** goneDetail: why a record was released (the event's detail, the log line, the resume door's refusal). */
-function goneDetail(wi: string, cause: Error): string {
-  return `the AIHub this Cell now uses has no work item ${wi} (${cause.message}) after a key rotation the AIHub forced (it refused the old key — its store was replaced, e.g. by an aihub delete): the local job was released and its capsule quarantined (bytes kept, beside it as .quarantined.<time>); nothing was sent to the AIHub and nothing is retried`;
+function goneDetail(r: Runtime, wi: string, cause: Error): string {
+  const why = r.cfg.rotationReverify?.() === true
+    ? `the AIHub this Cell now uses has no work item ${wi} (${cause.message}) after a key rotation the AIHub forced (it refused the old key — its store was replaced, e.g. by an aihub delete)`
+    : `the AIHub has no work item ${wi} (${cause.message}) for this Cell — it is not there, or this Cell's key can no longer read it (e.g. the AIHub was restored to an earlier snapshot, or the project membership was removed)`;
+  return `${why}: the local job was released and its capsule quarantined (bytes kept, beside it as .quarantined.<time>); nothing was sent to the AIHub and nothing is retried`;
 }
 
 /**
@@ -873,7 +885,7 @@ function goneDetail(wi: string, cause: Error): string {
  * once that Run exits. A kill -9 anywhere in it converges: the next start under the station's mark verifies again.
  */
 export async function releaseGone(r: Runtime, j: JobCore, cause: Error): Promise<void> {
-  const detail = goneDetail(j.wi, cause);
+  const detail = goneDetail(r, j.wi, cause);
   logf(`runtime: ${j.wi}: ${detail}`);
   try {
     await supersede(r, j, EventWorkItemGone, detail, '', 'the AIHub has no such work item: nothing to resume or close there');
@@ -884,19 +896,21 @@ export async function releaseGone(r: Runtime, j: JobCore, cause: Error): Promise
 }
 
 /**
- * Runtime.revalidatePausedRecord (restart.go:926): verifies one retained paused record's session (wi's actor); a
- * session the hub no longer holds settles as notOurs; a match or an unanswered verify changes nothing.
+ * Runtime.revalidatePausedRecord (restart.go:926): verifies one retained record's session (wi's actor). polyforge#305
+ * B2: the AIHub's CORE-404 releases it (releaseGone), whatever its revalidated state; for a paused record a session the
+ * hub no longer holds settles as notOurs; a match, an unanswered verify or another refusal changes nothing.
  */
 export async function revalidatePausedRecord(r: Runtime, wi: string): Promise<void> {
   const j = jobOf(r, wi);
-  if (j === null || j.state !== StatePaused || r.signal.aborted) return;
+  if (j === null || !revalidated(j.state) || closeParked(j) || r.signal.aborted) return;
   let v: api.SessionVerifyResponse;
   try {
     v = await r.hub.sessionVerify(wi, record(j).session_id);
-  } catch {
+  } catch (err) {
+    if (workItemGone(err)) await releaseGone(r, j, asError(err));
     return;
   }
-  if (v.matches) return;
+  if (v.matches || j.state !== StatePaused) return;
   try {
     await notOurs(r, j, v);
   } catch {
@@ -941,7 +955,7 @@ export async function blockUnrecoverable(r: Runtime, j: JobCore, cause: Error): 
 export const EventCapsuleMissing = 'capsule_missing';
 export const EventProjectUnmapped = 'project_unmapped';
 export const EventSessionVerifyOutage = 'session_verify_outage';
-/** dev.31 ROTDRAIN: a record released after a forced key rotation because the AIHub has no such work item (CORE-404). */
+/** A record released because the AIHub has no such work item for the Cell (CORE-404; dev.31 ROTDRAIN, polyforge#305 B2). */
 export const EventWorkItemGone = 'work_item_gone';
 
 /** Resume outcomes of the live-holder resume door (restart.go:993; RuntimeFacade.resumePaused). */
