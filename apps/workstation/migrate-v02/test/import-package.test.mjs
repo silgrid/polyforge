@@ -33,7 +33,19 @@ test('a well-formed external package unpacks and previews', t => {
 });
 
 test('an unknown format is refused', t => {
-  refused(t, { manifest: { format: 'pf-v02-export/2' } }, 'pkg-format');
+  refused(t, { manifest: { format: 'pf-v02-export/3' } }, 'pkg-format');
+});
+
+test('a v2 package (pf-v02-export/2) unpacks and previews beside v1', t => {
+  const s = scene(t, { mode: 'external', files: [file('files/a.txt', 'a'), file('environment/snapshot.json', '{"format":"pf-environment-snapshot/1"}', 'environment')],
+    manifest: { format: 'pf-v02-export/2', environment: 'environment/snapshot.json', credentials: [{ name: 'ssh', purpose: 'SSH 密钥', source: 'found' }],
+      rebuildable: { files: 3, bytes: 300, reasons: { dependencies: { files: 3, bytes: 300 } } } } });
+  const { code, out } = run(s, 'inspect');
+  assert.equal(code, 0, JSON.stringify(out));
+  assert.equal(out.package.format, 'pf-v02-export/2');
+  assert.deepEqual(out.credentials, [{ name: 'ssh', purpose: 'SSH 密钥', source: 'found' }]);
+  assert.equal(out.environment, 'environment/snapshot.json');
+  assert.ok(out.notCarried.some(line => line.includes('可重建') && line.includes('3')), JSON.stringify(out.notCarried));
 });
 
 test('a package from an export script the Bundle does not know is refused', t => {
