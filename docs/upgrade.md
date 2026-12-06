@@ -5117,12 +5117,17 @@ was open, often hundreds of rows. A turn with no wake reads as before.
 
 - A page left open for hours no longer piles the calls of earlier turns
   under the last one: its fold counted them (「402 次工具调用」 under a
-  turn of ten); it now counts what a refreshed page counts.
+  turn of ten); nor, once a long turn ends, the turn's own first calls
+  the page no longer holds; it now counts what a refreshed page counts.
+- A turn that ended without an answer (stopped, or on a call) reads as
+  it did while it ran, folded, also after a refresh; before, a refresh
+  opened every row of it.
 - A Claude session no longer shows a sub-agent's own background command
-  as its background task, nor is woken by its end; an agent that
-  stopped to wait for its own background work still shows running, and
-  wakes the session once, when it finishes. Before, each such wait woke
-  the session and read as the agent's end.
+  as its background task, nor notes its end; an agent that stopped to
+  wait for its own background work still shows running, and its end is
+  noted once, when it finishes. Before, each such wait read as the
+  agent's end. Claude still wakes the session for the wait: that round
+  starts a round of its own on the page, with no line of its own.
 - A compaction of the context leaves a line 「上下文已压缩」 in the
   conversation, Claude's and Pi's alike.
 - A page that opens a session while the model thinks or writes a call's
@@ -5130,5 +5135,6 @@ was open, often hundreds of rows. A turn with no wake reads as before.
 - A pane divider removed while dragged (the window narrowed to one pane)
   no longer leaves its resize cursor over the panes.
 
-Rolling back to dev.31 keeps every session: the compaction line is a
-history row dev.31's page leaves out, and nothing else stored changed.
+Rolling back to dev.31 keeps every session: the compaction line and
+the mark where a round starts with nothing to note are history rows
+dev.31's page leaves out, and nothing else stored changed.
