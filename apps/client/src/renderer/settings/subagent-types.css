@@ -1,4 +1,4 @@
-/* 设置 › 子代理 › 自定义类型 (SettingsSubagentTypes.tsx): a card per type (settings-view.css .pf-settings-card), the
+/* 设置 › Harness › 子代理 › 可用类型 (SettingsSubagentTypes.tsx): a card per type (settings-view.css .pf-settings-card), the
    client's theme colours. */
 .pf-subagent-types { display: grid; gap: 8px; }
 .pf-subagent-type-file code, .pf-subagent-types .pf-settings-learn-more code { font-size: calc(12px * var(--pf-ui-scale, 1)); word-break: break-all; }
