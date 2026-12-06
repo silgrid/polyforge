@@ -1,6 +1,7 @@
-// carries: apps/client/src/renderer/SessionRunningDetail.tsx, apps/client/src/renderer/session-running-detail.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
+// carries: apps/client/src/renderer/SessionRunningDetail.tsx, apps/client/src/renderer/session-running-detail.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/ThemeMenu.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { chooseTheme } from './theme-mist-fixture.ts';
 
 // Pi's background work (the bundled extensions' tasks and background sub-agents) in the running list above the
 // composer, the detail drawer each opens — a task's log and 「停止」, a sub-agent's tool calls and session — and the
@@ -96,7 +97,7 @@ test('Pi background work lists with the sub-agents first in violet and the tasks
   const light = await tones();
   for (const tone of Object.values(light)) expect(tone.actual).toBe(tone.expected);
   expect(light.agent.actual).not.toBe(light.task.actual);
-  await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+  await chooseTheme(page, '深色');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   const dark = await tones();
   for (const tone of Object.values(dark)) expect(tone.actual).toBe(tone.expected);

@@ -185,6 +185,8 @@ export type SessionPanelProps = {
   showLocation?: boolean;
   /** A turn ended (finished, stopped or failed). */
   onSettled?: () => void;
+  /** The session started or stopped running, or started or stopped waiting for an answer (App reads the list at once). */
+  onActivity?: () => void;
   /** A tool call reported its end on this page's stream (not for the history's calls). */
   onToolEnd?: (tool: ToolEnd) => void;
   /** 「新会话」 from the user message of history row `entryId`; App opens the new session in a new tab. */
@@ -238,7 +240,7 @@ function OwnComposer(props: Omit<PanelProps, 'composer' | 'updateComposer'>) {
   return <SessionBody {...props} composer={composer} updateComposer={setComposer} />;
 }
 
-function SessionBody({ transport, session, connection, onSettled, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
+function SessionBody({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', location, harnessChoice, onManageConnections, onNewSession, readOnly, landmark = 'region', label = '当前会话',
   showLocation = true }: PanelProps) {
   const { id } = session;
@@ -317,7 +319,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     answer: (request: OpenDialog, answer: Answer) => Promise<void>;
   } | null>(null);
   // The host's callbacks, read when the stream reports (the stream's effect does not restart for a new callback).
-  const notify = useRef({ onSettled, onToolEnd });
+  const notify = useRef({ onSettled, onActivity, onToolEnd });
   const thread = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const phone = usePhone();
@@ -340,7 +342,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   const follow = useRef(restoring.current?.follow ?? true);
   const savePosition = useRef(0);
   const beforePrepend = useRef<{ height: number; top: number } | null>(null);
-  useLayoutEffect(() => { notify.current = { onSettled, onToolEnd }; }, [onSettled, onToolEnd]);
+  useLayoutEffect(() => { notify.current = { onSettled, onActivity, onToolEnd }; }, [onSettled, onActivity, onToolEnd]);
   useLayoutEffect(() => { composerUpdate.current = updateComposer; }, [updateComposer]);
   useLayoutEffect(() => {
     const el = thread.current;
@@ -439,7 +441,9 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     }
 
     function report(value: Lease) {
+      const changed = value.running !== current.running || value.awaiting !== current.awaiting;
       current = value;
+      if (changed) notify.current.onActivity?.();
       setStatus(value);
       setLeaseKnown(true);
       // A turn started from anywhere ends the pause, also one first seen after a tab switch.
