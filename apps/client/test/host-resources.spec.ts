@@ -16,19 +16,22 @@ const card = (page: Page) => panel(page).getByRole('region', { name: '主机资�
 const tile = (page: Page, name: string) => card(page).getByRole('region', { name, exact: true });
 const resourceReads = (seen: string[]) => seen.filter(path => path === '/api/workstation/resources');
 
-/** A page that says it is the Mac app (a bridge without hosts: the page's own host only). */
+/** A page in the Mac app showing this Mac's own host (its host list: that one row, current and local). */
 async function macApp(page: Page) {
   await page.addInitScript(() => {
-    Object.assign(window, { polyforgeClient: { state: async () => null, check: async () => null, install: async () => null, onChange: () => () => undefined } });
+    const rows = [{ id: 'local', local: true, name: '本机', origin: location.origin, current: true, status: 'online' }];
+    Object.assign(window, { polyforgeClient: { setThemeSource() {}, workstations: {
+      list: async () => rows, refresh: async () => rows, onChange: () => () => {}, generateKey: async () => 'k', test: async () => ({ ok: true }),
+      add: async () => ({ ok: true }), open: async () => ({ ok: true }), update: async () => ({ ok: true }), remove: async () => ({ ok: true }),
+      signInAgain: async () => ({ ok: true }), installerSource: async () => null,
+    } } });
   });
 }
 
 async function signedIn(page: Page, resources: string) {
   expect((await page.request.post('/__fixture/reset', { data: { resources } })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密码').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
@@ -53,9 +56,12 @@ test("a Linux host in a browser: its own limits, curves after two reads, each di
   const log = recorder(page);
   await page.getByRole('button', { name: '调试', exact: true }).click();
   await expect(tile(page, 'CPU')).toContainText('上限 2.8 核');
-  await expect(tile(page, 'CPU')).toContainText(/被限流 \d+ 次/);
+  // Counts since the container started say so.
+  await expect(tile(page, 'CPU')).toContainText(/累计被限流 \d+ 次/);
   await expect(tile(page, '内存')).toContainText('上限 6 GB');
-  await expect(tile(page, '内存')).toContainText('内存不足结束过 1 次进程');
+  await expect(tile(page, '内存')).toContainText('累计因内存不足结束 1 次进程');
+  // The value is the ring's 已用 (anon and kernel), not memory.current with its cache.
+  await expect(tile(page, '内存').locator('.debug-tile-head > span')).toHaveText('已用 2.3 GB');
   await expect(tile(page, '内存').getByRole('img')).toHaveAccessibleName(/^内存：已用 2\.3 GB，缓存 1\.1 GB，可用 2\.6 GB$/);
   await expect(tile(page, '网络')).toContainText('eth0、tailscale0');
   const disks = tile(page, '磁盘');
@@ -63,6 +69,9 @@ test("a Linux host in a browser: its own limits, curves after two reads, each di
   await expect(disks).toContainText('还有 /root/.pi');
   await expect(disks.getByRole('listitem').filter({ hasText: '/mnt/backup' })).toContainText('读不到');
   await expect(tile(page, '读写')).toContainText('整个容器合计');
+  // One column, as the whole panel (owner 12-06「上下排列」, the 13.png reference): each tile under the one before.
+  const tiles = await Promise.all(['CPU', '内存', '网络', '磁盘', '读写'].map(name => tile(page, name).boundingBox()));
+  for (let i = 1; i < tiles.length; i++) expect(tiles[i]!.y, 'one column').toBeGreaterThan(tiles[i - 1]!.y + tiles[i - 1]!.height - 1);
   // The second read makes the first point: rates and curves.
   await expect(tile(page, 'CPU').locator('.debug-tile-head > span')).toHaveText(/核$/, { timeout: 12_000 });
   await expect(tile(page, '网络')).toContainText(/接收 [\d.]+ [KM]B\/s/);
@@ -78,18 +87,18 @@ test("a Linux host in a browser: its own limits, curves after two reads, each di
   const from = resourceReads(log.seen).length;
   await page.waitForTimeout(10_500);
   const reads = resourceReads(log.seen).length - from;
-  expect(reads).toBeGreaterThanOrEqual(1);
+  expect(reads).toBeGreaterThanOrEqual(2);
   expect(reads).toBeLessThanOrEqual(3);
   if (shots) await page.screenshot({ path: `${shots}/desktop-1440-resources-linux.png` });
   log.stop();
 });
 
-test("a Mac's host in the Mac app: the virtual machine's limits, 「去设置」 opens 此主机", async ({ page }) => {
+test("a Mac's own host in the Mac app: the virtual machine's limits, 「去设置」 opens 此主机 on 资源与安装", async ({ page }) => {
   await macApp(page);
   await signedIn(page, 'mac');
   await page.getByRole('button', { name: '调试', exact: true }).click();
-  await expect(tile(page, 'CPU')).toContainText('上限 4 核（');
-  await expect(tile(page, '内存')).toContainText('上限 8 GB（');
+  await expect(tile(page, 'CPU')).toContainText('上限 4 核（虚拟机上限）');
+  await expect(tile(page, '内存')).toContainText('上限 8 GB（虚拟机上限）');
   await expect(card(page)).toContainText('不代表宿主机的资源，如要调整可去设置里调整');
   await expect(card(page).locator('pre')).toHaveCount(0);
   await expect(tile(page, 'CPU')).toContainText(/核$/, { timeout: 12_000 });
@@ -97,13 +106,15 @@ test("a Mac's host in the Mac app: the virtual machine's limits, 「去设置」
   await card(page).getByRole('button', { name: '去设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect(settings.getByRole('heading', { name: '此主机' })).toBeVisible();
+  await expect(settings.getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab', { name: '资源与安装', exact: true }))
+    .toHaveAttribute('aria-selected', 'true');
 });
 
-test('nothing readable: 读不到 CPU 上限, 未设上限, no network, no curve; the rest of the panel stays', async ({ page }) => {
+test('nothing readable: 读不到 CPU 上限, 读不到内存上限, no network, no curve; the rest of the panel stays', async ({ page }) => {
   await signedIn(page, 'none');
   await page.getByRole('button', { name: '调试', exact: true }).click();
   await expect(tile(page, 'CPU')).toContainText('读不到 CPU 上限');
-  await expect(tile(page, '内存')).toContainText('未设上限');
+  await expect(tile(page, '内存')).toContainText('读不到内存上限');
   await expect(tile(page, '磁盘')).toContainText('读不到');
   await expect(tile(page, '网络')).toHaveCount(0);
   await expect(tile(page, '读写')).toHaveCount(0);

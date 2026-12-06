@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { HostResources } from '@polyforge/shared';
 import {
-  addReading, emptySeries, limitNote, parseHostResources, readFailed, seriesPoints, updateCommand,
+  addReading, emptySeries, limitNote, linePath, parseHostResources, readFailed, resourcesCopy, seriesPoints, updateCommand,
 } from '../src/renderer/debug/resources-state.ts';
 
 // The 主机资源 card's pure part (renderer/debug/resources-state.ts; client README「调试面板」, polyforge#315): the host's
@@ -67,4 +67,30 @@ test('limits and the browser command', { timeout: 5_000 }, () => {
   assert.match(updateCommand(read()), /docker update --cpus 2\.8 --memory 8192m --memory-swap 8192m "\$station"$/);
   assert.match(updateCommand(null), /--cpus 4 --memory 8192m --memory-swap 8192m/);
   assert.match(updateCommand(null), /label=com\.docker\.compose\.service=station/);
+});
+
+test('a long gap (a hidden page, a lost connection) is a break in the curves, not one point averaged over it', { timeout: 5_000 }, () => {
+  let series = addReading(addReading(emptySeries, read()), read({ now: now + 5_000, cpu: { ...read().cpu, usageUsec: 15_000_000 } }));
+  assert.equal(series.points.length, 1);
+  // 12 s apart is still a point; 20 s is a gap: one empty point and no rate.
+  series = addReading(series, read({ now: now + 17_000, cpu: { ...read().cpu, usageUsec: 27_000_000 } }));
+  assert.deepEqual(series.points.at(-1)?.cpuCores, 1);
+  series = addReading(series, read({ now: now + 37_000, cpu: { ...read().cpu, usageUsec: 47_000_000 } }));
+  assert.deepEqual(series.points.at(-1), { cpuCores: null, rxPerSec: null, txPerSec: null, readPerSec: null, writePerSec: null });
+  // The next read after the gap is a point again.
+  series = addReading(series, read({ now: now + 42_000, cpu: { ...read().cpu, usageUsec: 52_000_000 } }));
+  assert.equal(series.points.at(-1)?.cpuCores, 1);
+});
+
+test('a curve: a gap breaks the line, and a point alone still makes a mark', { timeout: 5_000 }, () => {
+  const at = (index: number) => index * 10;
+  const level = (value: number) => 100 - value;
+  assert.equal(linePath([1, 2, null, 3], at, level), 'M0.0 99.0L10.0 98.0M30.0 97.0h0.01');
+  assert.equal(linePath([5], at, level), 'M0.0 95.0h0.01');
+  assert.equal(linePath([null, null], at, level), '');
+});
+
+test('the memory limit unread says so, as the CPU one does', { timeout: 5_000 }, () => {
+  assert.equal(resourcesCopy.noMemoryLimit, '读不到内存上限');
+  assert.equal(resourcesCopy.noCpuLimit, '读不到 CPU 上限');
 });

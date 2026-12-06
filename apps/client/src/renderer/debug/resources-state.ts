@@ -84,11 +84,20 @@ function rate(now: number | null | undefined, before: number | null | undefined,
   return (now - before) / seconds;
 }
 
-/** A new read: a point against the last read (none for the first, nor when the host's clock did not move on). */
+/** Reads further apart than this (a hidden page, a lost connection): a break in the curves, not one averaged point. */
+export const resourcesGapSeconds = 2.5 * resourcesPollMs / 1000;
+
+const gapPoint: ResourcePoint = { cpuCores: null, rxPerSec: null, txPerSec: null, readPerSec: null, writePerSec: null };
+
+/**
+ * A new read: a point against the last read (none for the first, nor when the host's clock did not move on); after a
+ * gap longer than resourcesGapSeconds, an empty point, so each point stays one poll's worth of the time axis.
+ */
 export function addReading(series: ResourceSeries, read: HostResources): ResourceSeries {
   const last = series.last;
   const seconds = last ? (read.now - last.now) / 1000 : 0;
   if (!last || seconds <= 0) return { last: read, points: series.points, failure: null };
+  if (seconds > resourcesGapSeconds) return { last: read, points: [...series.points, gapPoint].slice(-seriesPoints), failure: null };
   const usage = rate(read.cpu.usageUsec, last.cpu.usageUsec, seconds);
   const point: ResourcePoint = {
     cpuCores: usage === null ? null : usage / 1e6,
@@ -98,6 +107,22 @@ export function addReading(series: ResourceSeries, read: HostResources): Resourc
     writePerSec: rate(read.io?.writeBytes, last.io?.writeBytes, seconds),
   };
   return { last: read, points: [...series.points, point].slice(-seriesPoints), failure: null };
+}
+
+/**
+ * One curve's SVG path: a line through the known values, broken at each null; a value with no neighbour gets a short
+ * stroke (round caps make it a dot), so a lone point still shows.
+ */
+export function linePath(values: readonly (number | null)[], at: (index: number) => number, level: (value: number) => number): string {
+  let path = '';
+  values.forEach((value, index) => {
+    if (value === null) return;
+    const start = index === 0 || values[index - 1] === null;
+    path += `${start ? 'M' : 'L'}${at(index).toFixed(1)} ${level(value).toFixed(1)}`;
+    const end = index === values.length - 1 || values[index + 1] === null;
+    if (start && end) path += 'h0.01';
+  });
+  return path;
 }
 
 /** A failed read keeps the curves; a 404 (a host from before this read) says so. */
@@ -120,8 +145,8 @@ export const resourcesCopy = {
     invalid: '主机的应答不是资源数据',
   } satisfies Record<ReadFailure, string>,
   cpu: 'CPU', memory: '内存', network: '网络', disk: '磁盘',
-  noCpuLimit: '读不到 CPU 上限', noMemoryLimit: '未设上限', unreadable: '读不到',
-  used: '已用', cache: '缓存', free: '可用',
+  noCpuLimit: '读不到 CPU 上限', noMemoryLimit: '读不到内存上限', unreadable: '读不到',
+  used: '已用', cache: '缓存', free: '可用', withCache: '（含缓存）',
   receive: '接收', send: '发送', read: '读取', write: '写入',
 } as const;
 

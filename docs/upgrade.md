@@ -4569,7 +4569,9 @@ and the page is visible: what the host's container may use and uses — CPU
 against its limit (`cpu.max`), memory used and cached against
 `memory.max`, the network, each disk the container sees with its size,
 and the container's reads and writes as one total (its overlay root has
-no block device of its own, so not per disk). A container without a limit
+no block device of its own, so not per disk). A disk whose size has not
+come back in 2 s (a hung network mount) shows 读不到 and is not asked
+again until that call ends. A container without a limit
 (a Mac's local host in Kiri) shows its kernel's: 虚拟机上限 on the Mac,
 未设上限，按整台服务器 on a remote host. The last 60 points (5 minutes)
 are drawn; closing the panel drops them. Under it: 不代表宿主机的资源，

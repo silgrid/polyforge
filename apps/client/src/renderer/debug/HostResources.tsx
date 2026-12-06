@@ -11,7 +11,7 @@ import { formatBytes } from '../format.ts';
 import { usePoll } from '../poll.ts';
 import { Button } from '../ui/index.ts';
 import {
-  addReading, emptySeries, formatCores, formatRate, limitNote, parseHostResources, readFailed, resourcesCopy as copy, resourcesPollMs,
+  addReading, emptySeries, formatCores, formatRate, limitNote, linePath, parseHostResources, readFailed, resourcesCopy as copy, resourcesPollMs,
   resourcesPollTimeoutMs, seriesPoints, updateCommand,
 } from './resources-state.ts';
 import type { ResourcePoint, ResourceSeries } from './resources-state.ts';
@@ -84,7 +84,7 @@ function Cpu({ read, points, point, local }: { read: Resources; points: Resource
   const value = used === null ? '—' : formatCores(used);
   const note = limitNote(limitSource, local);
   const sub = [limitCores === null ? copy.noCpuLimit : `上限 ${formatCores(limitCores)}${note ? `（${note}）` : ''}`,
-    throttledPeriods ? `被限流 ${throttledPeriods} 次` : ''].filter(Boolean).join(' · ');
+    throttledPeriods ? `累计被限流 ${throttledPeriods} 次` : ''].filter(Boolean).join(' · ');
   if (read.cpu.usageUsec === null) return <Tile title={copy.cpu} value={value} sub={sub} />;
   return <Tile title={copy.cpu} value={value} sub={sub}>
     <Lines label={copy.cpu} points={points} lines={[{ key: 'cpuCores', name: '已用' }]} max={limitCores ?? undefined} format={formatCores} />
@@ -96,8 +96,9 @@ function Memory({ read, local }: { read: Resources; local: boolean }) {
   const note = limitNote(limitSource, local);
   const limitText = limitBytes === null ? copy.noMemoryLimit : `上限 ${formatBytes(limitBytes)}${note ? `（${note}）` : ''}`;
   const used = anonBytes !== null || kernelBytes !== null ? (anonBytes ?? 0) + (kernelBytes ?? 0) : null;
-  const sub = [limitText, oomKills ? `内存不足结束过 ${oomKills} 次进程` : ''].filter(Boolean).join(' · ');
-  const value = currentBytes === null ? '—' : formatBytes(currentBytes);
+  const sub = [limitText, oomKills ? `累计因内存不足结束 ${oomKills} 次进程` : ''].filter(Boolean).join(' · ');
+  // The head value is the ring's 「已用」 (cache left out); with that unknown, the total, saying it counts the cache.
+  const value = used !== null ? `${copy.used} ${formatBytes(used)}` : currentBytes === null ? '—' : `${formatBytes(currentBytes)}${copy.withCache}`;
   if (limitBytes === null || used === null) return <Tile title={copy.memory} value={value} sub={sub} tone={oomKills ? 'warning' : undefined} />;
   const cache = Math.min(fileBytes ?? 0, Math.max(0, limitBytes - used));
   const free = Math.max(0, limitBytes - used - cache);
@@ -144,17 +145,7 @@ function Lines({ label, points, lines, max, format = formatRate }: { label: stri
   const top = Math.max(max ?? 0, ...values, 1e-9);
   const x = (index: number) => (seriesPoints - points.length + index) / (seriesPoints - 1) * width;
   const y = (value: number) => height - 1 - Math.min(value, top) / top * (height - 2);
-  const path = (key: LineKey) => {
-    let d = '';
-    let pen = false;
-    points.forEach((point, index) => {
-      const value = point[key];
-      if (value === null) { pen = false; return; }
-      d += `${pen ? 'L' : 'M'}${x(index).toFixed(1)} ${y(value).toFixed(1)}`;
-      pen = true;
-    });
-    return d;
-  };
+  const path = (key: LineKey) => linePath(points.map(point => point[key]), x, y);
   const latest = (key: LineKey) => points.at(-1)?.[key] ?? null;
   const summary = `${label}，最近 5 分钟，纵轴 0 到 ${format(top)}：` +
     lines.map(line => `${line.name} ${latest(line.key) === null ? '—' : format(latest(line.key)!)}`).join('，');

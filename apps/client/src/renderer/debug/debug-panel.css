@@ -68,7 +68,7 @@
 .debug-resources h3 { margin: 0; font-size: 1em; font-weight: 600; color: var(--muted); }
 .debug-resources-note { margin: 0; color: var(--muted); }
 .debug-resources-note[data-tone='warning'] { color: var(--amber); }
-.debug-resources-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.debug-resources-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .debug-tile { display: grid; gap: 4px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .debug-tile-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .debug-tile-head h4 { margin: 0; font-size: 1em; font-weight: 600; }
