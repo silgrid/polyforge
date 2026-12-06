@@ -1294,7 +1294,7 @@ in these categories.
 | What does a term mean? | this page (the glossary above) |
 | Where hosts come from, platforms | [getting started](getting-started.md) (the Mac app and the Linux remote hosts it adds) |
 | Upgrading a host (its Bundle) and the per-version history | [upgrade](upgrade.md) |
-| A first from-zero run (developers, macOS) | the quickstarts: [developers](quickstart-developers.md), [macOS](quickstart-macos.md) |
+| A first from-zero run (developers) | the [developers' quickstart](quickstart-developers.md) |
 | Daily use: filing, submitting, watching, answering | the [user guide](user-guide.md) |
 | One command's exact shapes and flags | [commands](reference/commands.md) — `pf help`, `pf help <verb>`, the skill fragments |
 | Every config key (cli.toml, .polyforge.yaml) | [config](reference/config.md) |
