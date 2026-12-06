@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { claudeStepEnv } from '@polyforge/pf-engine/runtime/spawn';
-import { unsupportedEnv as claudeAuthEnv } from './adapters/claude-restricted.ts';
+import { claudeManagedSettingsEnv, claudeSignInEnv } from './adapters/claude-auth-env.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { configObject, markerKey, readNative, writePrivate } from './model-connections.ts';
@@ -45,7 +45,7 @@ const hostPrefixes = ['PF_', 'POLYFORGE_'];
 // Claude: the switches every Claude step carries (its settings.json env block would win over them), and the sign-in
 // with the settings sources a restricted profile refuses.
 const claudeSwitches = new Set(Object.keys(claudeStepEnv()));
-const claudeSignIn = new Set([...claudeAuthEnv, 'CLAUDE_CODE_MANAGED_SETTINGS_PATH', 'CLAUDE_CODE_REMOTE_SETTINGS_PATH']);
+const claudeSignIn = new Set([...claudeSignInEnv, ...claudeManagedSettingsEnv]);
 const piNames = new Set(['PI_CODING_AGENT_SESSION_DIR']);
 
 const invalid = (message: string) => new HttpError(400, message);

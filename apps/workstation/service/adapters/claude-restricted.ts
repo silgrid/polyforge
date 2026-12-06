@@ -10,6 +10,7 @@ import { claudeEfforts, modelRef } from '@polyforge/shared';
 import type { HarnessPicks } from '@polyforge/shared';
 import { contains } from '../config.ts';
 import { HttpError, record } from '../http.ts';
+import { claudeManagedSettingsEnv as managedSettingsEnv, claudeSignInEnv as unsupportedEnv } from './claude-auth-env.ts';
 import { locateClaudeResumeTranscript } from './claude-fork.ts';
 import type { AccessCapability, RuntimeInput } from './types.ts';
 import { workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
@@ -24,9 +25,6 @@ const executablePath = '/usr/local/bin/claude';
 const probeEnv = { PATH: '/usr/bin:/bin', LC_ALL: 'C.UTF-8' };
 const probe = { env: probeEnv, timeout: 5000, cwd: '/', maxBuffer: 4096, encoding: 'utf8' as const, killSignal: 'SIGKILL' as const };
 const run = promisify(execFile);
-const managedSettingsEnv = ['CLAUDE_CODE_MANAGED_SETTINGS_PATH', 'CLAUDE_CODE_REMOTE_SETTINGS_PATH'];
-export const unsupportedEnv = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_CUSTOM_HEADERS',
-  'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_HOST_CREDS_FILE', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
 
 const refusalReasons = {
   platform: '项目内隔离和只读隔离仅支持 Linux x64。',
