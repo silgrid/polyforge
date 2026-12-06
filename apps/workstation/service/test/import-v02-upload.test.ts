@@ -317,6 +317,17 @@ test('the export kit: the Bundle\'s script, skill and guide (使用说明.txt) a
     for (const note of environment.notes) assert.ok(text.includes(`· ${note}`), note);
   }
   assert.doesNotMatch(text, /\{(?:file|sha256)\}|工作站|客户端|宿主机|Cell/);
+  // The manual way only (polyforge#319): the page has no step ① and no 「我已导出」 any more; back on the page it is 「重新查找」.
+  assert.doesNotMatch(text, /第 ①|我已导出|已装，可跳过/);
+  assert.match(text, /「重新查找」/);
+  // v0.2.4: Pi Web's file browser uploads only into a session's working directory (dev.29 pi-web lib/file-access.ts), so the
+  // kit goes into the workspace being exported, and is deleted there once unpacked (else it would be exported with it).
+  const [v024, bare] = guide.environments;
+  assert.equal(v024.steps[0].text, '在旧环境的 Pi Web 文件浏览器里，把导出工具上传到要导出的那个工作空间。');
+  assert.equal(v024.steps[1].code, '工作空间里有 {file}，sha256 应为 {sha256}。请核对，一致就解压到 /root/.pi/agent/skills/'
+    + '（应得到 export-v02/SKILL.md 和 export-v02.mjs），解压后把工作空间里的这个压缩包删掉，不一致就停下告诉我。');
+  assert.doesNotMatch(JSON.stringify(v024), /上传到 \/root|家目录下有/);
+  assert.equal(bare.steps[0].code, 'scp {file} 用户@机器:~/');
   assert.equal(readFileSync(join(out, 'export-v02', 'export-v02.mjs'), 'utf8'), readFileSync(join(kit, 'export-v02.mjs'), 'utf8'));
   assert.equal(readFileSync(join(out, 'export-v02', 'SKILL.md'), 'utf8'), readFileSync(join(kit, 'skills', 'export-v02', 'SKILL.md'), 'utf8'));
   // The Bundle's files never change under a running station: the same bytes every time.

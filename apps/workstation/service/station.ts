@@ -26,7 +26,9 @@ import { createGitIdentity } from './git-identity.ts';
 import { createHarnesses } from './harnesses.ts';
 import { SessionHost } from './host.ts';
 import { createHostAihub } from './host-aihub.ts';
-import { createHostContainers } from './host-containers.ts';
+import { createHostContainers, dockerSocket } from './host-containers.ts';
+import { dockerApi, probeContainerNetwork } from './container-network.ts';
+import { hostKind } from './supervisor.ts';
 import { createHostEnv } from './host-env.ts';
 import { createHostHealth } from './host-health.ts';
 import { createHostRemote } from './host-remote.ts';
@@ -126,10 +128,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     events.revokeInactive();
   } });
   routes.push(devices.handle);
-  // 设置 → 常规 → GitHub (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
+  // 设置 → 主机 → Git 与 GitHub, GitHub 账号 and gh (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
   const github = createGitHub({ state, workspace, stationIssue: config.stationIssue });
   routes.push(github.handle);
-  // 设置 → 主机 → Git 身份 (git-identity.ts): the default identity and per-remote rules in this host's ~/.gitconfig.
+  // 设置 → 主机 → Git 与 GitHub, 提交身份 (git-identity.ts): the default identity and per-remote rules in this host's ~/.gitconfig.
   routes.push(createGitIdentity({ stationIssue: config.stationIssue }).handle);
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token));
   // The page's update of its own host (host-update.ts): the Bundle bootstrap's upgrade, run detached; it closes the
@@ -160,8 +162,14 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const systemPackages = createSystemPackages({ state, bootstrap: config.bootstrap });
   routes.push(systemPackages.handle);
   // GET/POST /api/host/health (健康检查, host-health.ts): the Bundle's pf --json doctor in a child process, with the
-  // station pf's environment, and the download origins asked once. Host login cookie only (no step agent).
-  const health = createHostHealth({ state, pf: config.pf, env: pfEnv() });
+  // station pf's environment and mise's directories, the download origins asked once, the state volume's disk and,
+  // while the container engine runs, one try of its network (container-network.ts); 清理 is the check with one of
+  // doctor's prunes. Host login cookie only (no step agent).
+  const hostPlatform = hostKind({ stateHost: config.stateHost, workspaceHost: config.workspaceHost }).platform;
+  const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), containerNetwork: async signal => {
+    if ((await containers.view()).state !== 'running') return;
+    return probeContainerNetwork({ call: dockerApi(dockerSocket), platform: hostPlatform, signal });
+  } });
   routes.push(health.handle);
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list. Step agents hold no host login: neither answers them.

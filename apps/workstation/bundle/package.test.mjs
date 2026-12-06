@@ -291,7 +291,7 @@ for (const arch of ['arm64', 'amd64']) {
     const stationNames = zipNames(join(out, 'components', 'station.zip'));
     for (const expected of [
       'station/station.mjs', 'station/hub-key.mjs', AIHUB_ENTRY, 'station/src.ts', 'station/package.json', 'station/adapters/claude-workspace-mcp.mjs',
-      'station/adapters/pi-restricted-extension.mjs', 'station/adapters/workspace-worker.py',
+      'station/adapters/oci-fixup.mjs', 'station/adapters/pi-restricted-extension.mjs', 'station/adapters/workspace-worker.py',
       'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh', 'station/skills/output-format/SKILL.md',
       'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
       'station/pi-extensions/bg-tasks/index.ts', 'station/pi-extensions/bg-tasks/supervisor.ts',
@@ -307,7 +307,8 @@ for (const arch of ['arm64', 'amd64']) {
     // The service's TypeScript is inside station.mjs (build-station.mjs): only the Pi extensions and the placeholder are .ts.
     assert.deepEqual(stationNames.filter(name => name.endsWith('.ts') && !name.startsWith('station/pi-extensions/')), ['station/src.ts']);
     assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')),
-      ['station/adapters/claude-workspace-mcp.mjs', 'station/adapters/pi-restricted-extension.mjs', 'station/adapters/workspace-worker.py']);
+      ['station/adapters/claude-workspace-mcp.mjs', 'station/adapters/oci-fixup.mjs', 'station/adapters/pi-restricted-extension.mjs',
+        'station/adapters/workspace-worker.py']);
     assert.deepEqual(zipNames(join(out, 'components', 'workflows.zip')), ['workflows/micro/run.sh', 'workflows/micro/workflow.yaml']);
     assert.deepEqual(zipNames(join(out, 'components', 'web.zip')), ['web/assets/index-test.js', 'web/index.html']);
     assert.equal((await stat(join(extracted, 'bin', 'pf'))).mode & 0o111, 0o100);

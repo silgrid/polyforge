@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { onHostNotice } from '../../shared/page-stream.ts';
@@ -6,6 +6,7 @@ import { formatDuration } from '../format.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { InlineRadio } from './inline.tsx';
+import { InstallJobPanel, useInstallLogDismissed } from './InstallJobPanel.tsx';
 import { SettingsContainers } from './SettingsContainers.tsx';
 import { SettingsSystemPackages } from './SettingsSystemPackages.tsx';
 import { Button, Empty, failureDetail, Icon, LearnMore, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
@@ -102,7 +103,8 @@ const mirrorChoices = [{ value: 'china', label: '国内镜像' }, { value: 'offi
  * 设置 › 主机 › 开发环境: the shown host's Python, Node.js, Go, Java and Rust through mise (workstation/service/host-env.ts).
  * One operation runs on the host at a time and keeps running when the page closes; its log streams in (host-wide
  * `host-env` frames on the page's event stream, and the status read every 1.5 s while it runs). A host without mise
- * (an image before base image B) shows 「需要更新主机镜像」 and nothing can be changed. System packages
+ * (an image before base image B) shows 「需要更新主机镜像」 and nothing can be changed. Each language's row is
+ * `{ section: 'tool-<id>' }` for openSettings (健康检查's 「去开发环境装 …」). System packages
  * (SettingsSystemPackages.tsx) and the container engine (SettingsContainers.tsx) follow.
  */
 export function SettingsEnvironment({ connected }: { connected: boolean }) {
@@ -116,8 +118,7 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
   const [log, setLog] = useState<{ id: string; from: number; lines: string[] }>();
   const busy = useRef(false);
   const alive = useRef(true);
-  const logRef = useRef<HTMLPreElement>(null);
-  const stick = useRef(true);
+  const logClosed = useInstallLogDismissed(connected, 'toolchain');
   const reload = useRef<() => void>(() => {});
 
   function accept(next: Status) {
@@ -188,11 +189,6 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
     });
   }, [connected]);
 
-  useLayoutEffect(() => {
-    const element = logRef.current;
-    if (element && stick.current) element.scrollTop = element.scrollHeight;
-  }, [log]);
-
   async function run(request: Request) {
     if (busy.current) return;
     busy.current = true;
@@ -202,7 +198,6 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
     try {
       const next = await call(request);
       if (!alive.current) return;
-      stick.current = true;
       accept(next);
     } catch (error) {
       if (!alive.current) return;
@@ -222,7 +217,6 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
     try {
       const next = await call({ action: 'remove', tool: tool.id, version });
       if (!alive.current) return;
-      stick.current = true;
       accept(next);
     } finally {
       busy.current = false;
@@ -254,21 +248,16 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
   const jobTool = job && status?.tools.find(tool => tool.id === job.tool);
   const jobTitle = job && `${verb(job.action)} ${jobTool?.label ?? job.tool} ${shortVersion(job.version)}`;
 
-  // The running or last operation, its log and its failure, shown under its language's row (where the click was).
-  const panel = job && log?.id === job.id ? <div className="pf-settings-panel pf-settings-env-job" role="group" aria-label="操作进度" data-state={job.state}>
-    <div className="pf-settings-env-job-head">
-      <p role="status">{job.state === 'running' ? `正在${jobTitle}…` : job.state === 'done' ? `已${jobTitle}。`
-        : job.state === 'cancelled' ? `已取消${jobTitle}。` : `${jobTitle} 失败。`}
-        <span className="pf-settings-muted"> · {job.mirror === 'china' ? '国内镜像' : '官方源'} · 用时 {formatDuration(job.elapsedMs + (running ? since : 0))}</span></p>
-      {running && <Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消</Button>}
-    </div>
-    {job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>}
-    <pre className="pf-settings-env-log" ref={logRef} role="log" aria-label="操作日志" tabIndex={0}
-      onScroll={event => {
-        const element = event.currentTarget;
-        stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
-      }}>{log.lines.join('\n')}</pre>
-  </div> : undefined;
+  // The running or last operation, its log and its failure, shown under its language's row (where the click was); a
+  // finished one folds to its line, × closes it (InstallJobPanel.tsx).
+  const panel = job && log?.id === job.id ? <InstallJobPanel label="操作进度" logLabel="操作日志" job={job} lines={log.lines}
+    closed={logClosed.closed} onDismiss={id => void logClosed.dismiss(id)}
+    status={<>{job.state === 'running' ? `正在${jobTitle}…` : job.state === 'done' ? `已${jobTitle}。`
+      : job.state === 'cancelled' ? `已取消${jobTitle}。` : `${jobTitle} 失败。`}
+      <span className="pf-settings-muted"> · {job.mirror === 'china' ? '国内镜像' : '官方源'} · 用时 {formatDuration(job.elapsedMs + (running ? since : 0))}</span></>}
+    actions={running && <Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消</Button>}
+    failure={job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>} />
+    : undefined;
 
   return <section className="pf-settings-env" aria-label="开发环境">
     <PageHead title="开发环境" description="用 mise 在此主机安装语言工具链，更新镜像后仍在。" />
@@ -323,7 +312,7 @@ function ToolRow({ tool, job, locked, pending, panel, onInstall, onDefault, onRe
   const badge: [string, BadgeTone?] = working ? [job.action === 'remove' ? '正在删除' : '正在安装', 'blue']
     : active ? [`默认 ${shortVersion(active.version)}`, 'green'] : tool.installed.length ? ['已安装', 'green'] : ['未安装'];
   const selectId = `pf-env-${tool.id}-version`;
-  return <li className="pf-settings-card pf-settings-env-tool" role="group" aria-label={tool.label}>
+  return <li className="pf-settings-card pf-settings-env-tool" role="group" aria-label={tool.label} data-settings-section={`tool-${tool.id}`}>
     <div className="pf-settings-env-tool-head">
       <strong>{tool.label}</strong>
       <span role="status"><StatusBadge label={badge[0]} tone={badge[1]} /></span>
