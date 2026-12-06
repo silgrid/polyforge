@@ -116,7 +116,8 @@ export async function fromDrawer(page: Page, name: string, title = false) {
 
 /**
  * Where the first element matching `anchor` that shows starts, as a share of the screen's height, and how many rows of
- * controls (tops within 8 px one row) stand between the top bar and it — the page's head.
+ * controls and page titles (those overlapping one another one row) stand between the top bar and it — the page's head. A side panel's
+ * own tab header is its top bar and does not count; a list's section headings are content, not head.
  */
 export async function firstScreen(page: Page, anchor: string) {
   return page.evaluate(anchor => {
@@ -125,18 +126,23 @@ export async function firstScreen(page: Page, anchor: string) {
     const shown = (element: Element) => {
       const box = element.getBoundingClientRect();
       const style = getComputedStyle(element);
-      return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && box.top < height && box.bottom > barBottom;
+      // a closed menu's items still measure (Chromium lays out a closed <details>'s content on demand)
+      return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && box.top < height && box.bottom > barBottom
+        && !element.closest('details:not([open]) > :not(summary)');
     };
     const first = [...document.querySelectorAll(anchor)].find(shown);
     const top = first ? first.getBoundingClientRect().top : -1;
-    const tops = [...document.querySelectorAll('select, input:not([type=hidden]), button, summary, [role=tab], h1, h2')]
-      .filter(element => shown(element) && !element.closest('.shell-topbar, .shell-rail, .shell-visually-hidden, .session-sr-only'))
-      .map(element => element.getBoundingClientRect().top).filter(at => at >= barBottom && at < top - 2).sort((a, b) => a - b);
-    let rows = 0;
-    let last = -Infinity;
-    for (const at of tops) {
-      if (at - last > 8) rows++;
-      last = at;
+    const tops = [...document.querySelectorAll('select, input:not([type=hidden]), button, summary, [role=tab], h1')]
+      .filter(element => shown(element) && !element.closest('.shell-topbar, .shell-rail, .shell-sidepanel > header, .shell-visually-hidden, .session-sr-only'))
+      .map(element => ({ at: element.getBoundingClientRect().top, end: element.getBoundingClientRect().bottom,
+        what: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 12) || element.tagName }))
+      .filter(({ at }) => at >= barBottom && at < top - 2).sort((a, b) => a.at - b.at);
+    // A row: the controls that overlap it from top to bottom (a select beside a shorter search field is one row).
+    const rows: string[] = [];
+    let bottom = -Infinity;
+    for (const { at, end, what } of tops) {
+      if (at >= bottom - 2) rows.push(`${Math.round(at)}:${what}`);
+      bottom = at >= bottom - 2 ? end : Math.max(bottom, end);
     }
     return { share: first ? top / height : -1, rows, scrollWidth: document.documentElement.scrollWidth, width: innerWidth };
   }, anchor);
@@ -149,6 +155,6 @@ export async function expectFirstScreen(page: Page, anchor: string, what: string
     .toBeLessThanOrEqual(0.35);
   const facts = await firstScreen(page, anchor);
   expect(facts.share, `${what}: shown`).toBeGreaterThanOrEqual(0);
-  expect(facts.rows, `${what}: rows of controls above the first content`).toBeLessThanOrEqual(2);
+  expect(facts.rows.length, `${what}: rows of controls above the first content (${facts.rows.join(' | ')})`).toBeLessThanOrEqual(2);
   expect(facts.scrollWidth, `${what}: fits the width`).toBeLessThanOrEqual(facts.width);
 }

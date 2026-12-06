@@ -48,7 +48,7 @@ test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under �
   await expect(dash.getByRole('group', { name: '视角' })).toHaveCount(0);
   await expect(dash.getByRole('combobox', { name: '项目' })).toHaveCount(0);
   await expect(dash.getByRole('button', { name: /去设置/ })).toHaveCount(0);
-  await dash.getByRole('button', { name: '更多', exact: true }).click();
+  await dash.locator('summary[aria-label="更多"]').click();
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem')).toHaveText(['刷新', '管理 AIHub 连接']);
   await expect(menu).toContainText('以 林 身份');

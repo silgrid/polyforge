@@ -42,6 +42,11 @@ const groupingText = ({ id, label }: { id: Grouping; label: string }) =>
 const filterKeys = [['step', '步骤', '全部步骤'], ['harness', 'harness', '全部 harness'], ['model', '模型', '全部模型'], ['machine', '机器', '全部机器']] as const;
 
 type Props = {
+  /**
+   * A phone (polyforge#318): 我的工单 — the statuses one row, no filter, no grouping; each work item a card of two lines
+   * (its number and title with its marks; project, workflow, step and time) and its detail in the list's place.
+   */
+  phone?: boolean;
   profile: string; lens: DashboardLens; project: string; overview: DashboardOverview; now: number;
   view: ActiveView; onView: (next: ActiveView) => void;
   selected?: Row; onSelect: (row: Row | undefined) => void;
@@ -57,7 +62,7 @@ type Props = {
 export const listOf = (profile: string, lens: DashboardLens, project: string, view: Pick<ActiveView, 'status' | 'bundle'>) =>
   JSON.stringify([profile, lens, project, view.status, view.bundle]);
 
-export function ActivePage({ profile, lens, project, overview, now, view, onView, selected, onSelect, bundles, onRows, projectOf, onAnswer,
+export function ActivePage({ phone = false, profile, lens, project, overview, now, view, onView, selected, onSelect, bundles, onRows, projectOf, onAnswer,
   onOpenWorkItem, token }: Props) {
   const list = listOf(profile, lens, project, view);
   const paging = view.paging.of === list ? view.paging : { of: list, page: 0, cursors: [undefined] };
@@ -101,6 +106,23 @@ export function ActivePage({ profile, lens, project, overview, now, view, onView
       : !answer.items ? <p className="dash-empty">没有读到这一页。</p>
         : !shown.length ? <p className="dash-empty">{view.tag || Object.values(view.filter).some(Boolean) ? `${running ? '' : '本页'}没有符合筛选的工单。`
           : `没有${{ running: '运行中', paused: '暂停', blocked: '受阻', queued: '等待认领' }[view.status]}的工单。`}</p>
+          : phone ? <ul className="dash-phone-list" aria-label="执行列表">{(page ? page.map(entry => entry.row) : shown).map(row => {
+            const step = row.live && stepText(row.live, stepLabel);
+            const since = queued ? sinceText(row.updatedAt, now) : sinceText(row.startedAt, now);
+            return <li key={row.id} className="dash-phone-card" aria-current={selected?.id === row.id || undefined}>
+              <button type="button" onClick={() => onSelect(row)}>
+                <span className="dash-phone-card-head"><span className="dash-row-name"><ItemName row={row} /></span>
+                  <span className="dash-row-tags">
+                    {row.local?.awaiting && <Tag tone="amber">本机待答</Tag>}
+                    {!row.local?.awaiting && row.live?.question !== undefined && <Tag tone="amber">他机待答</Tag>}
+                    {row.live?.throttled && <Tag tone="red">限流中</Tag>}
+                    {staleRow(row) && <Tag tone="red">失联</Tag>}
+                  </span></span>
+                <small data-tone={!queued && stepOverdue(row, now) ? 'amber' : undefined}>
+                  {[row.project, row.bundle, step, since].filter(Boolean).join(' · ')}</small>
+              </button>
+            </li>;
+          })}</ul>
           : <table className="dash-table" aria-label="执行列表">
             <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
             {groups.map(group => <tbody key={group.key}>
@@ -139,7 +161,7 @@ export function ActivePage({ profile, lens, project, overview, now, view, onView
         <div className="dash-status-tabs" role="group" aria-label="状态">{activeStatuses.map(status =>
           <button key={status.id} type="button" aria-pressed={view.status === status.id}
             onClick={() => { onSelect(undefined); set({ status: status.id }); }}>{status.label} {count(status.id)}</button>)}</div>
-        <select aria-label="工作流" value={view.bundle} onChange={event => set({ bundle: event.target.value })}>
+        {!phone && <><select aria-label="工作流" value={view.bundle} onChange={event => set({ bundle: event.target.value })}>
           <option value="">全部工作流</option>{choices.map(name => <option key={name} value={name}>{name}</option>)}
         </select>
         {running && filterKeys.map(([key, label, all]) => <select key={key} aria-label={label} value={view.filter[key] ?? ''}
@@ -150,7 +172,7 @@ export function ActivePage({ profile, lens, project, overview, now, view, onView
           paging: { ...paging, page: running ? 0 : paging.page } })}>
           {groupings.filter(group => running || !liveGroupings.includes(group.id)).map(group => <option key={group.id} value={group.id}>
             {groupingText(group)}</option>)}
-        </select>
+        </select></>}
         {view.tag && <span className="dash-chip">仅看：{tagText}{scope}
           <button type="button" aria-label={`清除「仅看：${tagText}」`} onClick={() => set({ tag: undefined })}>✕</button></span>}
       </div>
@@ -166,8 +188,8 @@ export function ActivePage({ profile, lens, project, overview, now, view, onView
       </div>}
       {running && answer?.capped && <p className="dash-foot">只读了前 200 张运行中的工单。</p>}
     </div>
-    {selected ? <ItemDetail key={selected.id} profile={profile} row={selected} now={now} project={projectOf(selected.project)}
+    {selected ? <ItemDetail key={selected.id} phone={phone} profile={profile} row={selected} now={now} project={projectOf(selected.project)}
       onBack={() => onSelect(undefined)} onAnswer={onAnswer} onOpenWorkItem={onOpenWorkItem} />
-      : <p className="dash-detail-empty">点一张工单查看只读详情。</p>}
+      : !phone && <p className="dash-detail-empty">点一张工单查看只读详情。</p>}
   </div>;
 }

@@ -8,6 +8,7 @@ import { createJobAnswers, JobAnswerForm, JobAnswerHistory, mountJobAnswers } fr
 import { ListNote } from './ReadFailure.tsx';
 import type { ListNoteProps } from './ReadFailure.tsx';
 import { BackIcon, NextIcon } from './ui/icons.tsx';
+import { usePhone } from './mobile-shell.ts';
 import { call } from './transport.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import { candidateLabel, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
@@ -247,15 +248,17 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   const detailStatus = (shown: JobRow) => question && (shown.status === 'needs_input' || shown.status === 'awaiting_owner') &&
     value?.status === 'running' ? shown.status : value?.status ?? shown.status;
   const refreshing = Boolean(connectionKey && (!list || (selected && !detail)));
+  // A phone answers (polyforge#318 J-B1): the question right under the title, and 「下次派发设置」 is a desktop's.
+  const phone = usePhone();
   const dispatch = useMemo<DispatchClient | undefined>(() => {
-    if (!connectionKey || !selected) return;
+    if (!connectionKey || !selected || phone) return;
     const { wi, profile } = selected;
     return {
       key: JSON.stringify([connectionKey, wi, profile]),
       view: () => call(transport, 'jobDispatch', { key: connectionKey, wi, profile }),
       save: (step, change) => call(transport, 'jobOverride', { key: connectionKey, wi, profile, step, change }),
     };
-  }, [connectionKey, selected, transport]);
+  }, [connectionKey, selected, transport, phone]);
 
   // A request is used once: a reconnect (a new pane) or a later read does not select it again.
   useEffect(() => {
@@ -297,7 +300,10 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
     setSelected(row);
   }
 
-  return <aside ref={pane} className="shell-sidepanel jobs-pane" aria-label="工单" hidden={!open}>
+  const answerForm = selected && showQuestion && question && detail && answers && <JobAnswerForm answers={answers} target={selected}
+    question={question} readStartedAt={detail.startedAt} enabled={open} canSubmit={() => revision === revisionRef.current}
+    onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') refresh(); }} />;
+  return <aside ref={pane} className="shell-sidepanel jobs-pane" aria-label="工单" hidden={!open} data-phone={phone || undefined}>
     <SidePanelTabs label="工单" tabs={tabs} active={tab} panelId={panelId} onSelect={id => setTab(id as PaneTab)}
       closeIcon={closeIcon} collapseLabel="关闭工单栏" onCollapse={onClose}
       // A refresh in flight only marks its button: a disabled one would drop the focus to the page.
@@ -312,16 +318,20 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
       ? <TaskList read={taskRead} onOpenTask={onOpenTask} onOpenSettings={onOpenAIHubSettings} /> : selected ? <>
       <div className="jobs-body">
         <div className="jobs-detail">
-          <button type="button" ref={backButton} className="shell-button jobs-link jobs-back" onClick={() => select(undefined)}>
-            <BackIcon />返回列表
-          </button>
-          <h3>{titleOf({ slug: value?.slug ?? selected.slug, goal: row?.goal })}</h3>
+          <div className="jobs-detail-title">
+            <button type="button" ref={backButton} className="shell-button jobs-link jobs-back" aria-label={phone ? '返回列表' : undefined}
+              title={phone ? '返回列表' : undefined} onClick={() => select(undefined)}>
+              <BackIcon />{!phone && '返回列表'}
+            </button>
+            <h3>{titleOf({ slug: value?.slug ?? selected.slug, goal: row?.goal })}</h3>
+          </div>
           <div className="jobs-detail-meta">
             <WorkStatus value={detailStatus(row ?? selected)} />
             {onOpenWorkItem && <button type="button" className="shell-button jobs-link" onClick={() => onOpenWorkItem(selected.wi)}>
               <NextIcon />完整工单
             </button>}
           </div>
+          {phone && answerForm}
           {!detail ? <PaneNote kind="loading">正在读取工单详情…</PaneNote>
             : detail.error !== undefined ? <PaneNote kind="error">{detail.error || '无法读取工单详情。'}</PaneNote> : steps.length ? <StepProgress detail={detail.value} selected={step?.name} onSelect={setStepName}
               hiddenQuestionStep={hiddenQuestionStep} dispatch={dispatch} models={models} refresh={revision + openings} variant="pane"
@@ -341,9 +351,7 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
           <JobAnswerHistory answers={answers} target={selected} question={question} />
         </div>
       </div>
-      {showQuestion && question && detail && answers && <JobAnswerForm answers={answers} target={selected} question={question}
-        readStartedAt={detail.startedAt} enabled={open} canSubmit={() => revision === revisionRef.current}
-        onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') refresh(); }} />}
+      {!phone && answerForm}
     </> : <div className="jobs-body">
       {!list ? <PaneNote kind="loading">正在读取工单列表…</PaneNote>
         : list.error !== undefined ? <PaneNote kind="error" failure={list.failure}>{list.error || '无法读取工单列表。'}</PaneNote> : list.value.unconfigured ? <Unconfigured what="工单" onOpenSettings={onOpenAIHubSettings} />

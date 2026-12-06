@@ -287,3 +287,37 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-status-tabs { display: flex; }
   .dash-status-tabs button { flex: 1 1 auto; }
 }
+
+/* A phone (polyforge#318, data-phone — the app or a touch screen up to 700 px, whatever the page's width): one head row,
+   the sub-pages in the title's place, then the AIHub and 「⋯」 (刷新, the jump to its connection, who reads and when);
+   我的工单 is the statuses' row over cards of two lines; a work item's detail takes the whole page, 「←」 beside its title. */
+.dash[data-phone] .dash-head { flex-wrap: nowrap; align-items: center; border-bottom: 1px solid var(--line); }
+.dash[data-phone] .dash-head > .dash-tabs { display: flex; flex: none; gap: 0; border-bottom: 0; }
+.dash[data-phone] .dash-tabs button { flex: none; min-height: 40px; padding: 6px 9px; border-radius: 0; border-bottom: 2px solid transparent;
+  background: transparent; }
+.dash[data-phone] .dash-tabs button[aria-current='page'] { border-bottom-color: var(--blue); color: var(--blue); }
+.dash[data-phone] .dash-body { grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
+.dash[data-phone] .dash-hub { flex: 0 1 auto; min-width: 0; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-phone-menu { position: relative; flex: none; margin-inline-start: auto; }
+.dash-phone-menu > summary { list-style: none; }
+.dash-phone-menu > summary::-webkit-details-marker { display: none; }
+.dash-phone-menu-popover { min-width: 190px; }
+.dash-phone-list { list-style: none; margin: 0; padding: 0; }
+.dash-phone-card + .dash-phone-card { border-top: 1px solid var(--line); }
+.dash-phone-card > button { display: grid; gap: 2px; width: 100%; min-height: 48px; padding: 6px 12px; border: 0; background: transparent;
+  color: var(--text); text-align: start; }
+.dash-phone-card[aria-current] > button { background: var(--blue-bg); }
+.dash-phone-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.dash-phone-card-head .dash-row-name { flex: 1; overflow: hidden; }
+.dash-phone-card-head .dash-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-phone-card small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-phone-card small[data-tone='amber'] { color: var(--amber); }
+.dash[data-phone] .dash-toolbar { display: block; }
+.dash[data-phone] .dash-toolbar > .dash-chip { display: inline-flex; margin-top: 8px; }
+.dash[data-phone][data-detail] :is(.dash-head, .dash-tabs) { display: none; }
+.dash[data-phone] .dash-detail { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 0 12px; }
+.dash[data-phone] .dash-detail > .dash-detail-head { grid-column: 1; flex-wrap: nowrap; justify-content: flex-start; }
+.dash[data-phone] .dash-detail-head h3 { flex: 1; min-width: 0; }
+.dash[data-phone] .dash-detail-head > .dash-detail-back { display: inline-flex; flex: none; }
+.dash[data-phone] .dash-active { grid-template-columns: minmax(0, 1fr); }
+.dash[data-phone] .dash-active[data-detail] .dash-list { display: none; }

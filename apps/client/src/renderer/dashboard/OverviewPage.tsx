@@ -11,6 +11,11 @@ import { ItemName, SettingsJump, Tag } from './parts.tsx';
 import { NoProjects } from './ProjectsPage.tsx';
 
 type Props = {
+  /**
+   * A phone (polyforge#318): 只看我的's numbers and 需要关注's first ten — no line of numbers to come, no 我的执行
+   * (我的工单 lists them).
+   */
+  phone?: boolean;
   overview: DashboardOverview;
   /** The AIHub's name, as the page writes it. */
   aihub: string;
@@ -39,11 +44,15 @@ function LaterLine({ entries }: { entries: readonly (readonly [string, Later])[]
   return <p className="dash-later-line" title={line.reasons}>{line.text}</p>;
 }
 
+/** How many of 需要关注's rows a phone shows. */
+const phoneAttention = 10;
+
 const reasonTone = { awaiting: 'amber', stale: 'red', blocked: 'red', throttled: 'red', awaitingElsewhere: 'amber', paused: 'neutral' } as const;
 
 /** 需要关注: one row per work item with all its reasons; 本机待答 offers 「去答复 ›」. */
-function Attention({ overview, onItem, onAnswer, onMore }: Pick<Props, 'overview' | 'onItem' | 'onAnswer'> & { onMore: () => void }) {
-  const { attention, attentionTotal } = overview;
+function Attention({ overview, onItem, onAnswer, onMore, phone }: Pick<Props, 'overview' | 'onItem' | 'onAnswer' | 'phone'> & { onMore: () => void }) {
+  const { attentionTotal } = overview;
+  const attention = phone ? overview.attention.slice(0, phoneAttention) : overview.attention;
   return <section className="dash-card" aria-labelledby="dash-attention">
     <h3 className="dash-card-head" id="dash-attention">需要关注（{attentionTotal}）</h3>
     {attention.length ? <ul className="dash-rows">{attention.map((row: AttentionRow) => <li key={row.id}>
@@ -55,7 +64,7 @@ function Attention({ overview, onItem, onAnswer, onMore }: Pick<Props, 'overview
       {row.reasons.includes('awaiting') && <button type="button" className="dash-link dash-answer" onClick={() => onAnswer(row.id)}>去答复 ›</button>}
     </li>)}</ul> : <p className="dash-empty">没有需要关注的工单。</p>}
     {attentionTotal > attention.length && <button type="button" className="dash-link dash-more" onClick={onMore}>
-      还有 {attentionTotal - attention.length} 张，在「执行」中查看 ›</button>}
+      还有 {attentionTotal - attention.length} 张，在「{phone ? '我的工单' : '执行'}」中查看 ›</button>}
   </section>;
 }
 
@@ -101,7 +110,7 @@ function Recent({ rows, now, onItem }: { rows: Row[]; now: number; onItem: (row:
 /** The words of a number the live view gives, when the AIHub has none (it predates the view). */
 const liveMissing = '此 AIHub 版本不提供';
 
-export function OverviewPage({ overview, aihub, now, onActive, onItem, onAnswer }: Props) {
+export function OverviewPage({ phone = false, overview, aihub, now, onActive, onItem, onAnswer }: Props) {
   const { counts, me, stale, queueWait, slots } = overview;
   const capped = (status: DashboardStatus) => counts.capped.includes(status);
   const admin = Boolean(me?.admin && !me.projectScope);
@@ -124,10 +133,10 @@ export function OverviewPage({ overview, aihub, now, onActive, onItem, onAnswer 
         <Metric label="我的受阻 · 暂停" value={`${countText(counts.blocked, capped('blocked'))} · ${countText(counts.paused, capped('paused'))}`}
           caption="需要我处理或续跑" to={() => onActive('blocked')} />
       </div>
-      <LaterLine entries={[['我的今日成本', later.cost], ['我的失败（24 小时）', later.failed]]} />
+      {!phone && <LaterLine entries={[['我的今日成本', later.cost], ['我的失败（24 小时）', later.failed]]} />}
       <div className="dash-columns">
-        <Attention overview={overview} onItem={onItem} onAnswer={onAnswer} onMore={onMore} />
-        <Recent rows={overview.recent ?? []} now={now} onItem={onItem} />
+        <Attention overview={overview} onItem={onItem} onAnswer={onAnswer} onMore={onMore} phone={phone} />
+        {!phone && <Recent rows={overview.recent ?? []} now={now} onItem={onItem} />}
       </div>
     </div>;
   }
