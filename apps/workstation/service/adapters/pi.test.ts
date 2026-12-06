@@ -627,6 +627,29 @@ test('forwards an applied edit patch, builds a write patch and reports context u
     stats: { model: 'fixture/pi-standard', totals: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, cost: 0.00945 } } }]);
 });
 
+test('a reply\'s frames stay small however long it grows: text deltas as Pi sends them, a call\'s arguments as a throttled size', { timeout: 5_000 }, async t => {
+  const { events, input } = await fixture(t);
+  const runtime = await pi.start(input);
+  later(t, () => runtime.close());
+  await runtime.prompt('tool input stream');
+  const deadline = Date.now() + 2_000;
+  while (!events.some(event => event.type === 'agent_settled') && Date.now() < deadline) await setImmediate();
+  const updates = events.filter(event => event.type === 'message_update');
+  const of = (type: string) => updates.filter(event => (event.assistantMessageEvent as Record<string, unknown>).type === type);
+  // Every text delta reaches the page, each as small as the first however long the reply grew (no partial message).
+  const texts = of('text_delta');
+  assert.equal(texts.length, 200);
+  assert.equal(JSON.stringify(texts.at(-1)).length, JSON.stringify(texts[0]).length);
+  // 200 deltas of a call's 20 KB arguments, written at once, are its start and its end: no frame carries the arguments.
+  const calls = updates.filter(event => String((event.assistantMessageEvent as Record<string, unknown>).type).startsWith('toolcall_'));
+  assert.ok(calls.length <= 3, `${calls.length} call frames`);
+  assert.deepEqual(calls[0].assistantMessageEvent, { type: 'toolcall_start', contentIndex: 1, id: 'pi-stream-write', toolName: 'write' });
+  assert.deepEqual(calls.at(-1)!.assistantMessageEvent, { type: 'toolcall_end', contentIndex: 1, id: 'pi-stream-write', toolName: 'write' });
+  for (const frame of [...texts, ...calls]) assert.ok(JSON.stringify(frame).length < 400, `${JSON.stringify(frame).length} bytes`);
+  // The call itself still starts with its arguments whole.
+  assert.equal(((events.find(event => event.type === 'tool_execution_start')?.args as Record<string, string>).content).length, 20_000);
+});
+
 async function usageReports(t: TestContext, compaction: 'on' | 'off') {
   const setup = await fixture(t);
   const home = join(setup.dir, 'home');

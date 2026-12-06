@@ -8,12 +8,12 @@ import type { APIRequestContext, Page } from '@playwright/test';
 // session messages whose component ran in that commit. SESSION_RENDER_PERF=<file> also measures main-thread time per
 // streamed chunk (500 messages, 300 chunks) and writes the numbers there.
 
-type Counts = { commits: number; completed: number; streaming: number };
+type Counts = { commits: number; completed: number; streaming: number; keys: string[] };
 declare global { interface Window { __renderCounts: Counts; __renderWalk: boolean } }
 
 /** A stand-in for React DevTools' global hook: React's production build reports each commit to it. */
 function installRenderHook() {
-  const counts = { commits: 0, completed: 0, streaming: 0 };
+  const counts = { commits: 0, completed: 0, streaming: 0, keys: [] as string[] };
   window.__renderCounts = counts;
   window.__renderWalk = true;
   // The fibers of the last committed tree: one found again was not rendered in this commit, nor was anything under it.
@@ -41,7 +41,10 @@ function installRenderHook() {
         // PerformedWork (flag 1): the component ran, rather than bailing out.
         if (!owner || previous.has(owner) || (owner.alternate !== null && !(owner.flags & 1))) continue;
         if (node.dataset.streaming !== undefined) counts.streaming++;
-        else counts.completed++;
+        else {
+          counts.completed++;
+          if (node.dataset.messageKey) counts.keys.push(node.dataset.messageKey);
+        }
       }
       previous = seen;
     },
@@ -119,10 +122,10 @@ const scrollThread = (page: Page, by: number) => thread(page).evaluate(async (el
 }, Number.isFinite(by) ? by : null);
 
 const resetCounts = (page: Page, walk = true) => page.evaluate(walking => {
-  Object.assign(window.__renderCounts, { commits: 0, completed: 0, streaming: 0 });
+  Object.assign(window.__renderCounts, { commits: 0, completed: 0, streaming: 0, keys: [] });
   window.__renderWalk = walking;
 }, walk);
-const readCounts = (page: Page) => page.evaluate(() => ({ ...window.__renderCounts }));
+const readCounts = (page: Page) => page.evaluate(() => ({ ...window.__renderCounts, keys: [...window.__renderCounts.keys] }));
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
@@ -163,6 +166,63 @@ test('completed messages do not re-render while a reply streams into a long sess
   await expect(streamingRow(page)).toHaveCount(0);
   await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
   await expect(thread(page).getByText('总结全部模块', { exact: true })).toBeVisible();
+});
+
+test('a turn\'s end re-renders none of the messages the history held before it: only the rows it adds', async ({ page, request }) => {
+  await startStreaming(page);
+  const before = new Set(await thread(page).locator('article.session-message[data-message-key]')
+    .evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.messageKey!)));
+  expect(before.size).toBeGreaterThan(400);
+  await resetCounts(page);
+  // The turn ends: the page reads the history again (its tail, the new rows with it) and its status.
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  const { keys } = await readCounts(page);
+  expect(keys.filter(key => before.has(key))).toEqual([]);
+});
+
+test('under 4x CPU throttling a reply streamed at 20 chunks a second, with a call reporting progress, never stalls for 500 ms', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await startStreaming(page);
+  // A call of the turn runs on (a background one, as a sub-agent's): it started before the reply that now streams.
+  const call = { toolCallId: 'paced-bash', toolName: 'Bash' };
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: {
+    type: 'tool_execution_start', ...call, args: { command: 'npm test' } } } })).ok()).toBe(true);
+  await expect(thread(page).locator('details.session-tool').filter({ hasText: 'npm test' })).toBeVisible();
+  // Timed without the counting walk (it visits every element of the page at each commit).
+  await resetCounts(page, false);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  // Each change of the streaming row's text, timed in the page from when the chunks start.
+  await page.evaluate(() => {
+    const times: number[] = [];
+    (window as unknown as { __changes: number[] }).__changes = times;
+    let last = document.querySelector('article[data-streaming]')?.textContent ?? '';
+    new MutationObserver(() => {
+      const text = document.querySelector('article[data-streaming]')?.textContent ?? '';
+      if (text !== last) { last = text; times.push(performance.now()); }
+    }).observe(document.querySelector('section.session-thread')!, { subtree: true, childList: true, characterData: true });
+  });
+  const events: object[] = [];
+  for (let n = 0; n < 160; n++) {
+    events.push({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: chunk(n) } });
+    // A busy call's output, as often as the host sends it (host.ts coalesceMs: one each 150 ms).
+    if (n % 3 === 2) events.push({ type: 'tool_execution_update', ...call, partialResult: `第 ${n} 行输出` });
+  }
+  const began = await page.evaluate(() => performance.now());
+  expect((await request.post('/__fixture/pace', { data: { id: 'seed-pi', events, everyMs: 50 } })).ok()).toBe(true);
+  await expect.poll(async () => (await (await request.get('/__fixture/paced')).json()).done, { timeout: 60_000 }).toBe(true);
+  await expect(streamingRow(page)).toContainText('片段159', { timeout: 30_000 });
+  const changes = [began, ...await page.evaluate(() => (window as unknown as { __changes: number[] }).__changes)];
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  const gaps = changes.slice(1).map((at, index) => at - changes[index]);
+  console.log(JSON.stringify({ changes: changes.length - 1, span: Math.round(changes.at(-1)! - changes[1]), maxGap: Math.round(Math.max(...gaps)),
+    at: gaps.indexOf(Math.max(...gaps)), top: [...gaps].sort((a, b) => b - a).slice(0, 5).map(Math.round) }));
+  // The 160 chunks came over about 11 s (213 events, one each 50 ms): the row changed throughout (a frame shows what came
+  // since the last), never 500 ms apart — nor 500 ms after they began.
+  expect(changes.at(-1)! - changes[1]).toBeGreaterThan(8_000);
+  expect(Math.max(...gaps)).toBeLessThan(500);
 });
 
 test('main-thread time per streamed chunk (SESSION_RENDER_PERF)', async ({ page, request }) => {

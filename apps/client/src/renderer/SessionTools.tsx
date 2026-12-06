@@ -5,6 +5,8 @@ import type { History, HistoryImage, HistoryNotice, Message, ToolEvent } from '.
 import { HistoryImages } from './HistoryImages.tsx';
 import { isRecord } from '../shared/wire.ts';
 import { SessionIcon } from './SessionIcon.tsx';
+import { WorkingLine } from './TurnActivity.tsx';
+import type { TurnActivity } from './TurnActivity.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
 import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
 import './session-tools.css';
@@ -400,7 +402,18 @@ function NoticeRow({ notice }: { notice: HistoryNotice }) {
   </p>;
 }
 
-export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false,
+// A live call's card made with its saved row, the same object while neither changed (nor the sub-agent it shows): a
+// card renders by identity (ToolCard), so an update of one call renders that call's card only.
+const overlays = new WeakMap<ToolRun, { saved: ToolRun | undefined; agent: ToolRun['agent']; value: ToolRun }>();
+function overlay(run: ToolRun, saved: ToolRun | undefined, agent: ToolRun['agent'], make: () => ToolRun): ToolRun {
+  const held = overlays.get(run);
+  if (held && held.saved === saved && held.agent === agent) return held.value;
+  const value = make();
+  overlays.set(run, { saved, agent, value });
+  return value;
+}
+
+export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false, activity,
   running = false, interrupted = false, foldKey = '', reveal, background }: {
   runs: ToolRuns;
   history: History;
@@ -416,6 +429,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   runtimeModel?: ModelRef;
   /** The turn in progress has nothing streaming and no call of its own running: a line says it is at work. */
   working?: boolean;
+  /** What the turn's reply is at while it shows no text (thinking, a call's arguments): the at-work line names it. */
+  activity?: TurnActivity;
   /** The last turn is in progress: it stays unfolded. */
   running?: boolean;
   /** The last turn was stopped or failed in this connection: its process stays open. */
@@ -437,14 +452,17 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   }
   for (const run of [...runs.previous, ...runs.current.values()]) {
     const saved = cards.get(run.key);
-    if (!saved?.ended) cards.set(run.key, { ...run, args: run.args ?? saved?.args, agent: run.agent ?? saved?.agent });
+    if (!saved?.ended) {
+      const agent = run.agent ?? saved?.agent;
+      cards.set(run.key, overlay(run, saved, agent, () => ({ ...run, args: run.args ?? saved?.args, agent })));
+    }
     else if (run.result !== undefined || run.partial !== undefined || run.agent) {
       // A live sub-agent snapshot is newer than the saved one, unless the saved one says how it ended (a reread history
       // after an end the live stream missed) and the runtime does not report it running again in the background (woken
       // after its end: Claude's SendMessage).
       const settled = saved.agent && saved.agent.status !== 'running' && run.agent?.status === 'running' && !background?.has(run.key);
       const agent = settled ? saved.agent : run.agent ?? saved.agent;
-      cards.set(run.key, { ...saved, result: run.result ?? saved.result, partial: run.partial, agent });
+      cards.set(run.key, overlay(run, saved, agent, () => ({ ...saved, result: run.result ?? saved.result, partial: run.partial, agent })));
     }
   }
 
@@ -543,8 +561,6 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   return <section className="session-tools" aria-label="工具活动">
     {nodes}
     {/* The at-work line continues the turn under its head, or stands for the reply to come. */}
-    {working && <div className="session-working" role="status">
-      <span>正在处理</span><span className="session-working-dots" aria-hidden="true"><i /><i /><i /></span>
-    </div>}
+    <WorkingLine activity={activity} working={working} />
   </section>;
 }

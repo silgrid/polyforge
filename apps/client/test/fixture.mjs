@@ -931,6 +931,8 @@ export function createFixture({ tls, assets } = {}) {
   // channel being { session } for a watch or { terminal } for a terminal. A session's events go to every channel watching it.
   const watchers = id => [...streams.values()].flatMap(page => [...page.channels]
     .filter(([, channel]) => channel.session === id).map(([name]) => ({ page, name })));
+  // The last /__fixture/pace run: whether its events all went out, and when each did.
+  let paced;
   // `row.reply`: the reply streaming in the session, followed as the workstation's host follows it (live-reply.ts), so
   // that a watch joining while it streams gets what the host sends one: its start, with the text so far.
   const emit = (id, value) => {
@@ -1308,6 +1310,21 @@ export function createFixture({ tls, assets } = {}) {
         emit(row.id, row.dialog);
         return json(response, { ok: true });
       }
+      // `events` one after another, each `everyMs` after the last, timed here rather than by a spec's requests (whose own
+      // timing a loaded machine stretches); answers at once and `{done}` from /__fixture/paced once the last went out.
+      if (pathname === '/__fixture/pace' && method === 'POST') {
+        if (!rows.has(input?.id) || !Array.isArray(input.events)) return json(response, { error: 'Fixture session not found' }, 404);
+        const events = [...input.events];
+        paced = { done: false, sentAt: [] };
+        const run = paced;
+        const timer = setInterval(() => {
+          const next = events.shift();
+          if (next) { emit(input.id, next); run.sentAt.push(Date.now()); }
+          if (!events.length) { clearInterval(timer); run.done = true; }
+        }, Number(input.everyMs) || 50);
+        return json(response, { ok: true });
+      }
+      if (pathname === '/__fixture/paced' && method === 'GET') return json(response, paced ?? { done: true, sentAt: [] });
       if (pathname === '/__fixture/emit' && method === 'POST') {
         if (!rows.has(input?.id)) return json(response, { error: 'Fixture session not found' }, 404);
         // Like the workstation's meta.json, the lease keeps the last reported usage and its statistics, whole.

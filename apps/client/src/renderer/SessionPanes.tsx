@@ -167,6 +167,9 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
       drag.current = { pointer: event.pointerId, offset: (columns ? event.clientX : event.clientY) - start };
       event.currentTarget.focus({ preventScroll: true });
       event.currentTarget.setPointerCapture(event.pointerId);
+      // The whole workspace takes the drag's cursor (session-panes.css): marked here, not found by :has(), whose check would
+      // re-style every element of the panes at each change of a streaming reply.
+      event.currentTarget.closest<HTMLElement>('.pane-workspace')?.setAttribute('data-resizing', node.axis);
       event.preventDefault();
     }} onPointerMove={event => {
       const active = drag.current;
@@ -174,7 +177,10 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
       const frame = event.currentTarget.closest('.pane-canvas')!.getBoundingClientRect();
       const point = columns ? event.clientX - frame.left : event.clientY - frame.top;
       resize(100 * (point - origin - active.offset) / length);
-    }} onLostPointerCapture={() => { drag.current = undefined; }}
+    }} onLostPointerCapture={event => {
+      drag.current = undefined;
+      event.currentTarget.closest('.pane-workspace')?.removeAttribute('data-resizing');
+    }}
     onKeyDown={event => {
       const [less, more] = columns ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
       if (![less, more, 'Home', 'End'].includes(event.key)) return;

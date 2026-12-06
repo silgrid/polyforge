@@ -606,6 +606,40 @@ test('projects call arguments, applied edits, sub-agents and context usage from 
   await s.close();
 });
 
+test('a thinking block and a call whose arguments are still being written reach the page while they last, the arguments as a throttled size', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  const sent = Date.now();
+  await s.runtime.prompt('tool input stream');
+  const update = (type: string) => s.events.filter(event => event.type === 'message_update' && event.assistantMessageEvent?.type === type)
+    .map(event => event.assistantMessageEvent);
+  await s.event('message_update');
+  assert.deepEqual(update('thinking_start'), [{ type: 'thinking_start', contentIndex: 0 }]);
+  // The call shows as it starts being written, long before its arguments are whole (about 1.6 s later).
+  const deadline = Date.now() + 1_000;
+  while (!update('toolcall_start').length && Date.now() < deadline) await pause(5);
+  assert.deepEqual(update('toolcall_start'), [{ type: 'toolcall_start', contentIndex: 1, id: 'toolu_stream', toolName: 'Write' }]);
+  assert.ok(Date.now() - sent < 1_500, 'the call showed before its arguments were whole');
+  assert.deepEqual(update('thinking_end'), [{ type: 'thinking_end', contentIndex: 0 }]);
+  await s.event('agent_settled');
+  const progress = update('toolcall_delta');
+  // 32 native deltas over about 1.6 s become a few frames: at most one each 250 ms, each its size so far, not its text.
+  assert.ok(progress.length >= 2 && progress.length <= 8, `${progress.length} progress frames`);
+  for (const [index, frame] of progress.entries()) {
+    assert.deepEqual(Object.keys(frame).sort(), ['bytes', 'contentIndex', 'id', 'toolName', 'type']);
+    assert.ok(frame.bytes > (progress[index - 1]?.bytes ?? 0));
+  }
+  assert.ok(progress.at(-1)!.bytes <= JSON.stringify({ file_path: 'big.md', content: 'x'.repeat(3000) }).length);
+  assert.deepEqual(update('toolcall_end'), [{ type: 'toolcall_end', contentIndex: 1, id: 'toolu_stream', toolName: 'Write' }]);
+  const order = s.events.map(event => event.assistantMessageEvent?.type ?? event.type);
+  assert.ok(order.indexOf('toolcall_start') < order.indexOf('tool_execution_start'));
+  // The page reads them as the turn's activity.
+  assert.deepEqual(agentEvent(s.events.find(event => event.assistantMessageEvent?.type === 'toolcall_start'), 'session'),
+    { type: 'activity', index: 1, kind: 'toolcall', id: 'toolu_stream', toolName: 'Write', bytes: 0 });
+  assert.deepEqual(agentEvent(s.events.find(event => event.assistantMessageEvent?.type === 'thinking_end'), 'session'),
+    { type: 'activity-end', index: 0 });
+  await s.close();
+});
+
 test('a background Bash or Monitor is reported as background work while it runs; a foreground Bash is not', testOptions, async t => {
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('background shell');
