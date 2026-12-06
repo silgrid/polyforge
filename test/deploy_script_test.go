@@ -66,7 +66,7 @@ func (d *deployWorld) sshLog() string {
 }
 
 func (d *deployWorld) lockFree() bool {
-	return exec.Command("flock", "-n", filepath.Join(d.w, "srv", "deploy.lock"), "true").Run() == nil
+	return exec.Command("flock", "-n", filepath.Join(d.w, "srv", "compose", ".deploy.lock"), "true").Run() == nil
 }
 
 func newReadyWorld(t *testing.T) *deployWorld {
@@ -163,7 +163,7 @@ func TestDeployDryRunPlanNamesTheProbe(t *testing.T) {
 
 func TestDeployLockHeldFailsFastNothingMutated(t *testing.T) {
 	d := newReadyWorld(t)
-	lock := filepath.Join(d.w, "srv", "deploy.lock")
+	lock := filepath.Join(d.w, "srv", "compose", ".deploy.lock")
 	// Blocking flock, not -n: lockFree's probe takes the lock for an
 	// instant, and a non-blocking holder that starts in that instant would
 	// exit at once and never hold it (the test then failed "could not hold").

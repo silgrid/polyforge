@@ -139,6 +139,8 @@
 # Usage:
 #   .polyforge/deploy.sh <version> --confirm <version> [--dry-run] [--force]
 #                        [--confirm-prune <backup>[,<backup>...]]
+#   ./deploy.sh <version> --on-server --package <dir> (--dry-run | --confirm <version>
+#                        [--confirm-prune <backup>[,<backup>...]])   (server mode, below)
 #     --confirm  REQUIRED for a real deploy; must equal <version>. There is
 #                deliberately no prompt and no --yes.
 #     --confirm-prune  the backup dirs (names, comma separated) this run may
@@ -195,7 +197,40 @@
 # release (release.sh --channel dev) carries its tag, so it passes like any
 # release once the tags are fetched.
 #
-# Deploy lock: `flock -n` on the server (DEPLOY_LOCK_FILE, required) taken
+# Server mode (polyforge#302): `--on-server --package <dir>` runs ON the
+# AIHub's server, from a deploy package the distribution channel publishes
+# beside the AIHub image archive (aihub/<arch>: deploy.sh, sql/<version>/,
+# docker-compose.yml) - the Mac app's Settings 「升级…」 downloads both,
+# checks them against the signed channel envelope, unpacks the package into
+# <dir> next to the archive (image.tar.zst) and a package.json it writes from
+# the envelope (version, arch, imageId, manifestDigest, archive), and runs
+# this script there, detached from its ssh session; a person can run the same
+# command. The steps are the ones above, with these differences:
+#   * configuration: no deploy.env and no ssh - the running aihub container
+#     (AIHUB_CONTAINER, default aihub) states it: its compose labels (project,
+#     config file, service), its /data mount (AIHUB_DATA) and its published
+#     8080 (AIHUB_PORT); the lock file is <compose dir>/.deploy.lock;
+#   * step 0: package.json must name this version and this server's arch, and
+#     the archive's index.json one image whose config is package.json's imageId
+#     (read from the archive, nothing loaded); no GitHub, no GHCR, no git: the
+#     upgrade SQL is the package's sql/ (the target's frozen tree; the
+#     comparison with the running version's tree is not made here), the
+#     rollback image is the running container's, reused when it verifies;
+#   * step 5: no off-host copy - the server backup is checked (integrity,
+#     counts == the frozen baseline), marked .verified, and retention runs on
+#     the server only; the plan says the backup stays on this server;
+#   * step 6: the archive is loaded (zstd -dc | docker load), the image taken
+#     by package.json's imageId (never by the name inside the archive, the
+#     release run's, which is removed) and tagged polyforge/aihub:<version>;
+#     its /aihub -version is checked before the window, as on the GHCR path;
+#   * only upgrades: --force and --preflight are refused.
+# Both modes print the plan once more as `@plan<TAB><key><TAB><value>` lines
+# (from, to, sql, backup, prune), which the Mac app's drill shows.
+#
+# Deploy lock: one file for both modes, <compose dir>/.deploy.lock
+# (DEPLOY_LOCK_FILE must name it - refused otherwise, exit 2): the command
+# line deploy and the Mac app's upgrade never run at once.
+# `flock -n` on the server (DEPLOY_LOCK_FILE, required) taken
 # through a long-lived background ssh session that runs
 # `flock -n <file> sh -c 'echo LOCKED; exec cat'`. The lock lives exactly as
 # long as that remote `cat` has an open stdin. If this script is killed or
@@ -254,7 +289,8 @@ set -eu
 
 USAGE="usage: .polyforge/deploy.sh <version> --confirm <version> [--dry-run] [--force]
                             [--confirm-prune <backup>[,<backup>...]]
-       .polyforge/deploy.sh --preflight"
+       .polyforge/deploy.sh --preflight
+       ./deploy.sh <version> --on-server --package <dir> (--dry-run | --confirm <version> [--confirm-prune ...])"
 TAG=""
 DRY=""
 PREFLIGHT=""
@@ -262,6 +298,7 @@ FORCE=""
 CONFIRM=""
 CONFIRM_SET=""
 CONFIRM_PRUNE=""; CONFIRM_PRUNE_SET=""   # the backup dirs the operator lets this run delete (see "Backup retention")
+ON_SERVER=""; PKG=""   # server mode (see "Server mode"): --on-server, and the unpacked deploy package --package <dir>
 # The exact name of a backup directory this script makes (and the only
 # shape its retention ever considers): aihub-backup-<version>-<UTC stamp>.
 BACKUP_NAME_RE='^aihub-backup-[A-Za-z0-9._+-]+-[0-9]{8}T[0-9]{6}Z$'
@@ -273,6 +310,11 @@ while [ $# -gt 0 ]; do
   case "$a" in
     --dry-run) DRY=1 ;;
     --preflight) PREFLIGHT=1 ;;
+    --on-server) ON_SERVER=1 ;;
+    --package)
+      if [ $# -lt 1 ]; then echo "deploy: $a needs a value (the unpacked deploy package)" >&2; echo "$USAGE" >&2; exit 2; fi
+      PKG="$1"; shift ;;
+    --package=*) PKG="${a#--package=}" ;;
     --force) FORCE=1 ;;
     --confirm)
       if [ $# -lt 1 ]; then echo "deploy: --confirm needs a value (the version again)" >&2; echo "$USAGE" >&2; exit 2; fi
@@ -283,12 +325,22 @@ while [ $# -gt 0 ]; do
       CONFIRM_PRUNE="$1"; CONFIRM_PRUNE_SET=1; shift ;;
     --confirm-prune=*) CONFIRM_PRUNE="${a#--confirm-prune=}"; CONFIRM_PRUNE_SET=1 ;;
     --yes|-y) echo "deploy: --yes is not allowed - confirm with --confirm <version>" >&2; exit 2 ;;
-    -*) echo "deploy: unknown flag $a (use --confirm <version>, --dry-run, --force, --confirm-prune <backups>)" >&2; exit 2 ;;
+    -*) echo "deploy: unknown flag $a (use --confirm <version>, --dry-run, --force, --confirm-prune <backups>, --on-server --package <dir>)" >&2; exit 2 ;;
     *)
       if [ -n "$TAG" ]; then echo "deploy: more than one version given" >&2; exit 2; fi
       TAG="$a" ;;
   esac
 done
+if [ -n "$ON_SERVER$PKG" ]; then
+  [ -n "$PKG" ] || { echo "deploy: --on-server needs --package <dir> (the unpacked deploy package)" >&2; echo "$USAGE" >&2; exit 2; }
+  [ -n "$ON_SERVER" ] || { echo "deploy: --package needs --on-server (a deploy package is deployed on the AIHub's server itself)" >&2; echo "$USAGE" >&2; exit 2; }
+  [ -z "$FORCE$PREFLIGHT" ] || { echo "deploy: --on-server only upgrades: no --force, no --preflight (redeploy or downgrade from the command line)" >&2; exit 2; }
+  [ -d "$PKG" ] || { echo "deploy: --package $PKG is not a directory" >&2; exit 2; }
+  PKG="$(cd "$PKG" && pwd -P)"
+  case "$PKG" in
+    *[!A-Za-z0-9._/+@:,%=-]*) echo "deploy: --package must be a plain path (letters, digits, . _ / + - @ : , % =), got $PKG" >&2; exit 2 ;;
+  esac
+fi
 if [ -n "$PREFLIGHT" ]; then
   if [ -n "$TAG$CONFIRM_SET$DRY$FORCE$CONFIRM_PRUNE_SET" ]; then echo "deploy: --preflight takes no version and no other flag" >&2; echo "$USAGE" >&2; exit 2; fi
 elif [ -z "$TAG" ]; then
@@ -361,7 +413,7 @@ _tc_differs() {
 # script (PF_DEPLOY_ONE=1 marks it) that carries only its own Cell's
 # facts (PF_CELL, PF_CELL_SERVER, PF_DEPLOY_ENV) and reads only its own
 # Cell's configuration - one target's values can never reach another's.
-if [ -n "${PF_CELL_TARGETS:-}" ] && [ -z "${PF_DEPLOY_ONE:-}" ]; then
+if [ -n "${PF_CELL_TARGETS:-}" ] && [ -z "${PF_DEPLOY_ONE:-}" ] && [ -z "$PKG" ]; then
   _mt_rows=""
   while IFS='	' read -r _mt_p _mt_s _mt_e; do
     [ -n "$_mt_p" ] || continue
@@ -497,14 +549,54 @@ fi
 # and --preflight included: a Cell never falls back to
 # another Cell's configuration.
 DEPLOY_ENV="${HOME:-}/.config/polyforge/deploy.env"
-if [ -n "${PF_DEPLOY_ENV:-}" ]; then
+if [ -n "$PKG" ]; then
+  # Server mode: no deploy configuration file. The deploy is configured by
+  # the running aihub container itself - compose labels, /data mount,
+  # published 8080 - read once here (read-only), before any other work.
+  AIHUB_CONTAINER="${AIHUB_CONTAINER:-aihub}"
+  # shellcheck disable=SC2016
+  _pcfg='import json, os, sys
+c = json.load(sys.stdin)[0]
+l = (c.get("Config") or {}).get("Labels") or {}
+def stop(m):
+    print(m)
+    sys.exit(3)
+proj, svc = l.get("com.docker.compose.project", ""), l.get("com.docker.compose.service", "")
+if not proj or not svc:
+    stop("it was not started by docker compose (no com.docker.compose.project / service labels)")
+files = [f for f in l.get("com.docker.compose.project.config_files", "").split(",") if f]
+if len(files) != 1:
+    stop("its compose project has %d config files (%s); deploy.sh edits exactly one" % (len(files), ",".join(files)))
+f = files[0]
+if not os.path.isabs(f):
+    f = os.path.join(l.get("com.docker.compose.project.working_dir", ""), f)
+data = [m.get("Source", "") for m in c.get("Mounts") or [] if m.get("Destination") == "/data"]
+if len(data) != 1 or not data[0]:
+    stop("it mounts no /data")
+ports = ((c.get("NetworkSettings") or {}).get("Ports") or {}).get("8080/tcp") or []
+hp = [p.get("HostPort") for p in ports if p.get("HostPort") and p.get("HostIp", "") in ("", "0.0.0.0", "127.0.0.1", "::")]
+if not hp:
+    stop("it publishes no host port for 8080/tcp on 127.0.0.1 (the switch window polls http://127.0.0.1:<port>/)")
+print("\n".join([proj, f, svc, data[0], hp[0]]))'
+  _pout="$(docker inspect "$AIHUB_CONTAINER" 2>/dev/null | python3 -I -c "$_pcfg" 2>/dev/null)" || {
+    printf '\ndeploy: FAILED at step 0: container %s on this server: %s - nothing was touched\n' "$AIHUB_CONTAINER" "${_pout:-docker inspect failed (no such container here?)}" >&2
+    exit 1
+  }
+  COMPOSE_PROJECT="$(printf '%s\n' "$_pout" | sed -n 1p)"
+  COMPOSE_FILE="$(printf '%s\n' "$_pout" | sed -n 2p)"
+  AIHUB_SERVICE="$(printf '%s\n' "$_pout" | sed -n 3p)"
+  AIHUB_DATA="$(printf '%s\n' "$_pout" | sed -n 4p)"
+  AIHUB_PORT="$(printf '%s\n' "$_pout" | sed -n 5p)"
+  DEPLOY_LOCK_FILE="$(dirname "$COMPOSE_FILE")/.deploy.lock"
+  AIHUB_HOST="$(hostname 2>/dev/null || echo localhost)"
+elif [ -n "${PF_DEPLOY_ENV:-}" ]; then
   if [ ! -f "$PF_DEPLOY_ENV" ]; then
     echo "deploy: REFUSED - PF_DEPLOY_ENV names $PF_DEPLOY_ENV, which does not exist - this Cell's deploy configuration is missing; nothing was touched." >&2
     exit 1
   fi
   DEPLOY_ENV="$PF_DEPLOY_ENV"
 fi
-if [ -n "${HOME:-}" ] && [ -f "$DEPLOY_ENV" ]; then
+if [ -z "$PKG" ] && [ -n "${HOME:-}" ] && [ -f "$DEPLOY_ENV" ]; then
   ENV_SNAPSHOT="$(export -p)"
   set -a
   # shellcheck source=/dev/null # an operator-owned deploy configuration
@@ -558,6 +650,7 @@ if [ -z "$REPO_CHECK" ]; then
     REPO_CHECK="this checkout's origin is $DEPLOY_REMOTE_IS (DEPLOY_REMOTE_IS) but GH_REPO is $GH_REPO"
   fi
 fi
+[ -z "$PKG" ] || REPO_CHECK=""   # server mode: no checkout, nothing is downloaded from GitHub
 if [ -n "$REPO_CHECK" ] && [ -z "$PREFLIGHT" ]; then
   echo "deploy: REFUSED - $REPO_CHECK. Nothing was touched." >&2
   exit 1
@@ -580,6 +673,9 @@ if [ -n "$PREFLIGHT" ]; then
     eval "[ -n \"\${$v:-}\" ]" || _vars="$_vars $v"
   done
   [ -z "$_vars" ] || pf_problem "required variable(s) unset:$_vars - set them in the environment or in $DEPLOY_ENV (see this script's header)"
+  if [ -n "${COMPOSE_FILE:-}" ] && [ -n "${DEPLOY_LOCK_FILE:-}" ] && [ "$DEPLOY_LOCK_FILE" != "$(dirname "$COMPOSE_FILE")/.deploy.lock" ]; then
+    pf_problem "DEPLOY_LOCK_FILE must be $(dirname "$COMPOSE_FILE")/.deploy.lock (got $DEPLOY_LOCK_FILE): the Mac app's upgrade (deploy.sh --on-server) locks that file"
+  fi
   # the Cell's target gate (polyforge#75): before the ssh probe below
   # reaches the network, and as one reported problem among the rest
   if [ -z "${PF_CELL_SERVER:-}" ]; then
@@ -619,6 +715,13 @@ for v in AIHUB_HOST AIHUB_DATA COMPOSE_FILE COMPOSE_PROJECT DEPLOY_LOCK_FILE; do
 done
 if [ -n "$MISSING" ]; then
   echo "deploy: missing required variable(s):$MISSING - set them in the environment or in $DEPLOY_ENV (see this script's header). Nothing was touched." >&2
+  exit 2
+fi
+# One lock for both ways of deploying: the Mac app's upgrade (server mode)
+# locks <compose dir>/.deploy.lock on the server, so the command line must
+# lock that same file or the two could run at once.
+if [ "$DEPLOY_LOCK_FILE" != "$(dirname "$COMPOSE_FILE")/.deploy.lock" ]; then
+  echo "deploy: DEPLOY_LOCK_FILE must be $(dirname "$COMPOSE_FILE")/.deploy.lock (got $DEPLOY_LOCK_FILE): the Mac app's upgrade (deploy.sh --on-server) locks that file, and one lock keeps the two from running at once. Nothing was touched." >&2
   exit 2
 fi
 # BACKUP_KEEP (see "Backup retention"): all, or how many verified backups stay
@@ -671,7 +774,20 @@ APPLIED_VERS=""   # versions whose upgrade.sql was applied THIS run (rollback.sq
 SQLSRV=""         # server-side staging dir of the SQL files (filled before the window)
 DELTA_VERS=""     # the subset of SQLVERS that ships an expected_deltas declaration
 
-rssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$AIHUB_HOST" "$@"; }
+# rssh <command...>: one command on the server - over ssh, or (server mode)
+# here: ssh joins its arguments into one shell command line, sh -c the same.
+# srv_put <local file> <server path>: copy a file onto the server.
+# ON / ONQ: how the printed manual commands reach the server (ONQ before a
+# quoted command line).
+if [ -n "$PKG" ]; then
+  rssh() { sh -c "$*"; }
+  srv_put() { cp "$1" "$2"; }
+  ON=""; ONQ="sh -c"
+else
+  rssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$AIHUB_HOST" "$@"; }
+  srv_put() { scp -o BatchMode=yes "$1" "$AIHUB_HOST:$2"; }
+  ON="ssh $AIHUB_HOST "; ONQ="ssh $AIHUB_HOST"
+fi
 # check_lock [restore-compose]: the lock session (background ssh) must still be
 # alive; otherwise another deploy could be running unlocked.
 check_lock() {
@@ -732,10 +848,15 @@ take_lock() {
   mkfifo "$WORK/lock.in" || die "mkfifo failed"
   exec 7<>"$WORK/lock.in"   # we hold the write side: EOF for the remote cat only when we die
   : >"$WORK/lock.out"
-  # fd 7 is closed for the ssh child so that only THIS script keeps the pipe open.
-  ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$AIHUB_HOST" \
-    "flock -n '$DEPLOY_LOCK_FILE' sh -c 'echo LOCKED; exec cat'; rc=\$?; [ \$rc -eq 1 ] && echo LOCK-BUSY; exit \$rc" \
-    <"$WORK/lock.in" >"$WORK/lock.out" 2>&1 7>&- &
+  # fd 7 is closed for the lock child so that only THIS script keeps the pipe
+  # open; in server mode the child is a local sh, the same command.
+  lock_cmd="flock -n '$DEPLOY_LOCK_FILE' sh -c 'echo LOCKED; exec cat'; rc=\$?; [ \$rc -eq 1 ] && echo LOCK-BUSY; exit \$rc"
+  if [ -n "$PKG" ]; then
+    sh -c "$lock_cmd" <"$WORK/lock.in" >"$WORK/lock.out" 2>&1 7>&- &
+  else
+    ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$AIHUB_HOST" \
+      "$lock_cmd" <"$WORK/lock.in" >"$WORK/lock.out" 2>&1 7>&- &
+  fi
   LOCK_PID=$!
   lw=0
   while :; do
@@ -762,9 +883,9 @@ rollback_text() {
   # point the aihub service back at the rollback image $OLDIMG (prepared in step 2:
   # the old GHCR image or the reused running image) and recreate it
   # (seconds of downtime):
-  ssh $AIHUB_HOST "sed -i 's|image: $NEWIMG|image: $OLDIMG|' $COMPOSE_FILE"
-  ssh $AIHUB_HOST docker compose -f $COMPOSE_FILE -p $COMPOSE_PROJECT up -d --no-deps $AIHUB_SERVICE
-  ssh $AIHUB_HOST docker exec $AIHUB_CONTAINER /aihub -version   # must print $OLDVER
+  $ONQ "sed -i 's|image: $NEWIMG|image: $OLDIMG|' $COMPOSE_FILE"
+  ${ON}docker compose -f $COMPOSE_FILE -p $COMPOSE_PROJECT up -d --no-deps $AIHUB_SERVICE
+  ${ON}docker exec $AIHUB_CONTAINER /aihub -version   # must print $OLDVER
   # (the pre-deploy compose file is kept as $COMPOSE_BAK, but its image/build keys
   #  point at the stale v1.0.0 image - do NOT use it to roll back the binary)
   # the schema: if upgrade SQL was applied this run, deploy.sh already ran the
@@ -775,7 +896,7 @@ rollback_text() {
   # printed after this block when they apply)
   # OPTIONAL, ONLY if the data is damaged (this needs a STOP = real downtime; the backup's
   # aihub.db is the consistent snapshot):
-  ssh $AIHUB_HOST "docker stop $AIHUB_CONTAINER && mv $AIHUB_DATA $AIHUB_DATA.failed-$TS && cp -a $SRV_BACKUP $AIHUB_DATA && docker start $AIHUB_CONTAINER"
+  $ONQ "docker stop $AIHUB_CONTAINER && mv $AIHUB_DATA $AIHUB_DATA.failed-$TS && cp -a $SRV_BACKUP $AIHUB_DATA && docker start $AIHUB_CONTAINER"
 EOF
   if [ -n "$APPLIED_VERS" ]; then
     desc="$(printf '%s\n' "$APPLIED_VERS" | awk 'NF {a[++n] = $0} END {for (i = n; i >= 1; i--) print a[i]}')"
@@ -853,9 +974,13 @@ auto_rollback() {
     else
       echo "schema: untouched by the rollback (no upgrade SQL was applied this run)"
     fi
-    echo "data: untouched by the rollback; backups at $AIHUB_HOST:$SRV_BACKUP and $LOCAL_BACKUP."
+    if [ -n "$PKG" ]; then
+      echo "data: untouched by the rollback; the backup is at $SRV_BACKUP on this server."
+    else
+      echo "data: untouched by the rollback; backups at $AIHUB_HOST:$SRV_BACKUP and $LOCAL_BACKUP."
+    fi
     echo "only if the DATA is damaged (needs a STOP = real downtime), by hand:"
-    echo "  ssh $AIHUB_HOST \"docker stop $AIHUB_CONTAINER && mv $AIHUB_DATA $AIHUB_DATA.failed-$TS && cp -a $SRV_BACKUP $AIHUB_DATA && docker start $AIHUB_CONTAINER\""
+    echo "  $ONQ \"docker stop $AIHUB_CONTAINER && mv $AIHUB_DATA $AIHUB_DATA.failed-$TS && cp -a $SRV_BACKUP $AIHUB_DATA && docker start $AIHUB_CONTAINER\""
   } >&2
   echo "deployed=ROLLED_BACK previous=$OLDVER attempted=$TAG"
   exit 10
@@ -940,6 +1065,13 @@ vsort_uniq() {
 # this shell (never inside $(...)) so its die stops the deploy.
 tree_dirs() {
   TREE_DIRS=""
+  if [ -n "$PKG" ]; then
+    # server mode: the package is the target's tree (its sql/ is the
+    # frozen commit's deploy/sql) - and the only tree there is
+    TREE_DIRS=$(cd "$PKG/sql" 2>/dev/null && for _d in v*; do [ ! -f "$_d/upgrade.sql" ] || printf '%s\n' "$_d"; done \
+      | sed -n '/^v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$/p')
+    return 0
+  fi
   _ent=$(git -C "$SCRIPT_DIR" ls-tree --full-tree "$1" deploy/sql) \
     || die "cannot list deploy/sql of $1 (git ls-tree failed - a missing object?) - refusing (nothing was changed)"
   [ -n "$_ent" ] || return 0
@@ -958,6 +1090,7 @@ in_list() {
 # needs the running version's tag locally, to compare the deploy/sql dirs it
 # shipped with the target's (the frozen check).
 sql_tags_between() {
+  [ -z "$PKG" ] || return 0   # server mode: no tags; the package's tree (SQL_TREE) is every candidate
   git -C "$SCRIPT_DIR" tag -l 'v*' | LC_ALL=C awk -v old="$1" -v new="$2" "$VORD_AWK"'
     $0 ~ /^v[0-9]+\.[0-9]+\.[0-9]+/ && vord($0, old) > 0 && vord($0, new) <= 0 { t[++n] = $0 }
     END {
@@ -975,6 +1108,11 @@ sql_tags_between() {
 # version has no such file (no dir -> no schema change for it).
 sql_fetch() {
   sv="$1"; sf="$2"; dst="$3"
+  if [ -n "$PKG" ]; then   # server mode: the package's sql/<version>/
+    if [ -s "$PKG/sql/$sv/$sf" ]; then cp "$PKG/sql/$sv/$sf" "$dst"; return 0; fi
+    rm -f "$dst"
+    return 1
+  fi
   # a dir of the target's tree (SQL_TREE) is read from the target tag's tree
   # and nowhere else (the frozen check of step 0 made it equal to every
   # earlier tree that carried it)
@@ -1118,8 +1256,8 @@ sql_plan() {
   rssh "mkdir -p '$SQLSRV'" || die "cannot create the SQL staging dir $SQLSRV on $AIHUB_HOST"
   for v in $SQLVERS; do
     for f in upgrade rollback probe; do
-      scp -o BatchMode=yes "$WORK/sql-$v-$f.sql" "$AIHUB_HOST:$SQLSRV/$v-$f.sql" >"$WORK/scpsql-$v-$f.log" 2>&1 \
-        || die "scp of deploy/sql/$v/$f.sql to $AIHUB_HOST failed: $(tail -2 "$WORK/scpsql-$v-$f.log")"
+      srv_put "$WORK/sql-$v-$f.sql" "$SQLSRV/$v-$f.sql" >"$WORK/scpsql-$v-$f.log" 2>&1 \
+        || die "copying deploy/sql/$v/$f.sql to $AIHUB_HOST failed: $(tail -2 "$WORK/scpsql-$v-$f.log")"
     done
   done
   for v in $SQLVERS; do
@@ -1461,6 +1599,61 @@ ship_image() {
   note "image $simg shipped; server image ID == $sid; git and curl work"
 }
 
+# pkg_check (server mode, step 0, read-only): the package is the image of
+# this version for this server's arch - package.json (written by the Mac app
+# from the signed channel envelope) names version, arch, imageId and the
+# archive; the archive's own index.json must name one image and its
+# manifest.json's config must be that imageId, read from the archive before
+# anything is loaded. Sets PKG_ID, PKG_ARCHIVE and PKG_TAGS (the names the
+# archive carries: the release run's, dropped after the load).
+# shellcheck disable=SC2016
+PYPKG='import json, sys
+idx = json.load(open(sys.argv[1])); man = json.load(open(sys.argv[2])); want = sys.argv[3]
+if len(idx.get("manifests") or []) != 1:
+    print("index.json does not name one image"); sys.exit(1)
+if len(man) != 1 or man[0].get("Config") != "blobs/sha256/" + want.split(":", 1)[1]:
+    print("the archive is not image %s (its manifest.json config: %s)" % (want, ",".join(str(m.get("Config")) for m in man))); sys.exit(1)
+print(" ".join(man[0].get("RepoTags") or []))'
+pkg_check() {
+  [ -s "$PKG/package.json" ] || die "the package $PKG has no package.json - refusing (nothing was changed)"
+  pj="$(python3 -I -c 'import json, sys
+p = json.load(open(sys.argv[1]))
+print("\n".join(str(p.get(k, "")) for k in ("version", "arch", "imageId", "archive")))' "$PKG/package.json" 2>&1)" \
+    || die "package.json of $PKG is not JSON: $pj"
+  pver="$(printf '%s\n' "$pj" | sed -n 1p)"; parch="$(printf '%s\n' "$pj" | sed -n 2p)"
+  PKG_ID="$(printf '%s\n' "$pj" | sed -n 3p)"; parc="$(printf '%s\n' "$pj" | sed -n 4p)"
+  [ "v$pver" = "$TAG" ] || die "package.json says version $pver, but this deploy is of $TAG - refusing (nothing was changed)"
+  case "$(uname -m)" in x86_64|amd64) sarch=amd64 ;; aarch64|arm64) sarch=arm64 ;; *) sarch="$(uname -m)" ;; esac
+  [ "$parch" = "$sarch" ] || die "package.json says arch $parch, this server is $sarch - refusing (nothing was changed)"
+  printf '%s\n' "$PKG_ID" | grep -Eq '^sha256:[0-9a-f]{64}$' || die "package.json's imageId \"$PKG_ID\" is not sha256:<64 hex> - refusing (nothing was changed)"
+  case "$parc" in ''|*/*|.*) die "package.json's archive \"$parc\" is not a file name in the package - refusing (nothing was changed)" ;; esac
+  PKG_ARCHIVE="$PKG/$parc"
+  [ -s "$PKG_ARCHIVE" ] || die "the package has no image archive $parc - refusing (nothing was changed)"
+  mkdir -p "$WORK/pkg"
+  zstd -dc "$PKG_ARCHIVE" 2>"$WORK/pkg-zstd.err" | tar -xf - -C "$WORK/pkg" index.json manifest.json 2>"$WORK/pkg-tar.err" \
+    || die "cannot read index.json and manifest.json from the archive $parc: $(tail -1 "$WORK/pkg-zstd.err" "$WORK/pkg-tar.err" | tr '\n' ' ') - refusing (nothing was changed)"
+  PKG_TAGS="$(python3 -I -c "$PYPKG" "$WORK/pkg/index.json" "$WORK/pkg/manifest.json" "$PKG_ID" 2>&1)" \
+    || die "the archive $parc: $PKG_TAGS - refusing (nothing was changed)"
+  note "package: $TAG $parch, image $PKG_ID (the archive $parc names one image, its config is that ID; it is loaded, and its /aihub -version checked, in step 6)"
+}
+
+# pkg_load <polyforge-image> (server mode, step 6): load the package's archive
+# (the service keeps running), take the image by package.json's imageId -
+# never by a name the archive carries (the release run's) - tag it, drop the
+# archive's own names, verify git and curl in it.
+pkg_load() {
+  zstd -dc "$PKG_ARCHIVE" | docker load >"$WORK/load.log" 2>&1 || die "docker load of the package's archive failed: $(tail -3 "$WORK/load.log")"
+  dk image inspect "$PKG_ID" >/dev/null 2>&1 || die "after the load, image $PKG_ID (package.json) is not on this server - the archive held another image (service untouched)"
+  dk tag "$PKG_ID" "$1" || die "docker tag $PKG_ID $1 failed"
+  for n in $PKG_TAGS; do
+    [ "$n" != "$1" ] || continue
+    if [ "$(dk image inspect -f '{{.Id}}' "$n" 2>/dev/null || true)" = "$PKG_ID" ]; then dk rmi "$n" >/dev/null 2>&1 || true; fi
+  done
+  dk run --rm --entrypoint git "$1" --version >/dev/null 2>&1 || die "image $1: git --version does not work"
+  dk run --rm --entrypoint curl "$1" --version >/dev/null 2>&1 || die "image $1: curl --version does not work"
+  note "image $1 loaded from the package; its image ID == $PKG_ID (package.json); git and curl work"
+}
+
 # The compose edit (python3 stdlib, line-based, scoped to the aihub service block):
 # image -> new tag, drop build:, stop_grace_period, add the healthcheck if absent.
 # mode diff = print a unified diff only; mode apply = write the file.
@@ -1554,20 +1747,27 @@ compose_edit() { printf '%s\n' "$PYCOMPOSE" | rssh python3 - "$COMPOSE_FILE" "$A
 # ---------------------------------------------------------------- step 0
 step 0 "preflight"
 note "target: $TAG on $AIHUB_HOST (container $AIHUB_CONTAINER, data $AIHUB_DATA)"
-for c in gh docker ssh scp rsync python3 sha256sum; do
-  command -v "$c" >/dev/null 2>&1 || die "local tool $c not found on PATH"
-done
-
-REL="$WORK/release"
-note "downloading release assets of $GH_REPO $TAG ..."
-fetch_release "$TAG" "$REL" 1
-note "assets verified locally (SHA256SUMS covers $(awk '{print $2}' "$REL/SHA256SUMS" | tr '\n' ' '))"
-ghcr_login
-pull_verified "$TAG" "$REL" "$TAG"
-NEW_LOCAL_ID="$PULLED_ID"
-
-rssh true >/dev/null 2>&1 || die "ssh to $AIHUB_HOST failed (BatchMode)"
-note "ssh $AIHUB_HOST: reachable"
+if [ -n "$PKG" ]; then
+  note "server mode: deploying the package $PKG on this server (compose $COMPOSE_FILE, project $COMPOSE_PROJECT, service $AIHUB_SERVICE, port $AIHUB_PORT)"
+  for c in docker python3 zstd tar sha256sum; do
+    command -v "$c" >/dev/null 2>&1 || die "tool $c not found on this server"
+  done
+  pkg_check
+  NEW_LOCAL_ID="$PKG_ID"
+else
+  for c in gh docker ssh scp rsync python3 sha256sum; do
+    command -v "$c" >/dev/null 2>&1 || die "local tool $c not found on PATH"
+  done
+  REL="$WORK/release"
+  note "downloading release assets of $GH_REPO $TAG ..."
+  fetch_release "$TAG" "$REL" 1
+  note "assets verified locally (SHA256SUMS covers $(awk '{print $2}' "$REL/SHA256SUMS" | tr '\n' ' '))"
+  ghcr_login
+  pull_verified "$TAG" "$REL" "$TAG"
+  NEW_LOCAL_ID="$PULLED_ID"
+  rssh true >/dev/null 2>&1 || die "ssh to $AIHUB_HOST failed (BatchMode)"
+  note "ssh $AIHUB_HOST: reachable"
+fi
 # server tools (read-only): everything the later steps run over ssh.
 # shellcheck disable=SC2016
 missing="$(rssh 'for c in docker python3 rsync flock curl; do command -v "$c" >/dev/null 2>&1 || printf "%s " "$c"; done' 2>/dev/null || true)"
@@ -1588,7 +1788,7 @@ note "container: running, version $OLDVER (/aihub -version) -> $TAG"
 # automatically, single target or one of several. A dev release from
 # release.sh --channel dev carries its tag, so it passes once the tags are
 # fetched.
-case "$OLDVER" in
+[ -n "$PKG" ] || case "$OLDVER" in
   v[0-9]*.[0-9]*.[0-9]*-*)
     if ! git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null; then
       if printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+'; then
@@ -1607,10 +1807,10 @@ if [ "$TAG" = "$OLDVER" ] || [ "$cmp" = "0" ]; then
     echo "already_deployed=$TAG"
     exit 0
   fi
-  [ -n "$FORCE" ] || die "$OLDVER is already running (use --force to redeploy it)"
+  [ -n "$FORCE" ] || die "$OLDVER is already running (use --force to redeploy it${PKG:+, from the command line: --on-server only upgrades})"
   note "WARNING: redeploying the running version (--force)"
 elif [ "$cmp" = "-1" ]; then
-  [ -n "$FORCE" ] || die "$TAG is OLDER than the running $OLDVER - a downgrade needs --force"
+  [ -n "$FORCE" ] || die "$TAG is OLDER than the running $OLDVER - a downgrade needs --force${PKG:+ on the command line (--on-server only upgrades)}"
   # deploy.sh runs rollback SQL only inside an auto-rollback; a downgrade
   # to a binary that does not carry a schema the running one may have
   # applied would start it on a store it cannot read. The two trees decide
@@ -1632,7 +1832,7 @@ fi
 # The SQL plan reads the LOCAL git tags: a stale clone without the target tag
 # would silently skip that version's SQL. Only the TARGET tag is required (a
 # first deploy from an old running version needs nothing else).
-git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
+[ -n "$PKG" ] || git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
   || die "tag $TAG not in the local repo - git fetch --tags"
 
 # The schema the target carries (polyforge#301): every deploy/sql dir of the
@@ -1673,7 +1873,14 @@ done
 # A target tree without deploy/sql has nothing to compare: then (only) a
 # verified running image is enough and the running version's tag may be
 # absent here (TestW13ReuseNeedsNoLocalOldTag).
-if [ -n "$TAG_DIRS" ]; then
+# Server mode has no git: the package is the target's tree and nothing
+# else is here to compare it with - the release that cut the package ran
+# this check (the frozen rule holds for the repo, deploy.sh from a
+# checkout refuses an edited dir).
+if [ -n "$PKG" ]; then
+  TREE_DIRS=""
+  note "server mode: the package's sql/ is $TAG's tree; the dirs the running $OLDVER shipped are not compared here (no git on the server)"
+elif [ -n "$TAG_DIRS" ]; then
   git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null \
     || die "tag $OLDVER (the running version) not in the local repo - git fetch --tags (needed to check that the deploy/sql dirs it shipped are unchanged)"
   tree_dirs "$OLDVER"
@@ -1689,7 +1896,7 @@ for v in $TAG_DIRS; do
   }
 done
 for v in $SQL_TREE; do
-  [ "$v" != "$TAG" ] || continue
+  [ "$v" != "$TAG" ] && [ -z "$PKG" ] || continue
   git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$v^{commit}" >/dev/null || continue
   git -C "$SCRIPT_DIR" diff --quiet "$v:deploy/sql/$v" "$TAG:deploy/sql/$v" 2>/dev/null || {
     rc=$?
@@ -1708,7 +1915,9 @@ sql_plan
 # that published aihub-image.digest); else (no GHCR image) the running
 # container's image, reused by its ID ({{.Image}}) when it verifies as
 # $OLDVER; else there is no rollback image and the deploy stops here.
-if gh release view "$OLDVER" -R "$GH_REPO" --json assets -q '.assets[].name' >"$WORK/oldassets.txt" 2>"$WORK/oldrel.err"; then
+if [ -n "$PKG" ]; then
+  :   # server mode: no GHCR - the running container's image is the rollback image (reused below when it verifies)
+elif gh release view "$OLDVER" -R "$GH_REPO" --json assets -q '.assets[].name' >"$WORK/oldassets.txt" 2>"$WORK/oldrel.err"; then
   if grep -qx "$ASSET_DIGEST" "$WORK/oldassets.txt"; then OLD_HAS_GHCR=1; fi
 else
   note "WARNING: cannot read release $OLDVER of $GH_REPO ($(head -1 "$WORK/oldrel.err")); the rollback image falls back to the running container's image (reused when it verifies as $OLDVER)"
@@ -1748,11 +1957,13 @@ FREE_KB="$(rssh "df -Pk '$SRV_ROOT'" | awk 'NR==2{print $4}')"
 case "$DATA_KB$FREE_KB" in ''|*[!0-9]*) die "could not read server disk sizes (du='$DATA_KB' df='$FREE_KB')" ;; esac
 note "server: data $((DATA_KB / 1024)) MiB, free on $SRV_ROOT $((FREE_KB / 1024)) MiB (need >= 2x data = $((DATA_KB * 2 / 1024)) MiB)"
 [ "$FREE_KB" -ge $((DATA_KB * 2)) ] || die "not enough free space on $SRV_ROOT of the server for a full data copy (+ margin)"
-LB="$BACKUP_ROOT"
-while [ ! -d "$LB" ] && [ "$LB" != "/" ]; do LB="$(dirname "$LB")"; done
-LFREE_KB="$(df -Pk "$LB" | awk 'NR==2{print $4}')"
-note "local: free on $LB $((LFREE_KB / 1024)) MiB (need >= data = $((DATA_KB / 1024)) MiB) for $BACKUP_ROOT"
-[ "$LFREE_KB" -ge "$DATA_KB" ] || die "not enough free space locally under $BACKUP_ROOT for the off-host copy"
+if [ -z "$PKG" ]; then
+  LB="$BACKUP_ROOT"
+  while [ ! -d "$LB" ] && [ "$LB" != "/" ]; do LB="$(dirname "$LB")"; done
+  LFREE_KB="$(df -Pk "$LB" | awk 'NR==2{print $4}')"
+  note "local: free on $LB $((LFREE_KB / 1024)) MiB (need >= data = $((DATA_KB / 1024)) MiB) for $BACKUP_ROOT"
+  [ "$LFREE_KB" -ge "$DATA_KB" ] || die "not enough free space locally under $BACKUP_ROOT for the off-host copy"
+fi
 
 # ---------------------------------------------------------------- step 1
 step 1 "baseline (read-only)"
@@ -1772,6 +1983,7 @@ done
 BIN_SAVED="$SRV_ROOT/aihub-bin-$OLDVER-$TS"
 SRV_BACKUP="$SRV_ROOT/aihub-backup-$OLDVER-$TS"
 LOCAL_BACKUP="$BACKUP_ROOT/aihub-backup-$OLDVER-$TS"
+[ -z "$PKG" ] || LOCAL_BACKUP=""   # server mode: no off-host copy
 BACKUP_NAME="aihub-backup-$OLDVER-$TS"
 
 # Backup retention: the newest KEEP_BACKUPS VERIFIED backup dirs (this
@@ -1802,7 +2014,7 @@ for d in aihub-backup-*; do
 done
 exit 0'
 srv_backups() { printf '%s\n' "$LIST_BACKUPS" | rssh sh -s -- "'$SRV_ROOT'"; }
-local_backups() { sh -c "$LIST_BACKUPS" sh "$BACKUP_ROOT"; }
+local_backups() { [ -z "$PKG" ] || return 0; sh -c "$LIST_BACKUPS" sh "$BACKUP_ROOT"; }
 # prune_candidates: LIST_BACKUPS lines on stdin; prints the verified ones
 # beyond the newest KEEP_BACKUPS once this run's $BACKUP_NAME is counted
 # in (it may not exist yet: the plan), never $BACKUP_NAME itself.
@@ -1877,7 +2089,7 @@ else
   SQL_LINE=": none (no pending deploy/sql in ($OLDVER, $TAG] nor after $OLDVER in $TAG's tree)"
 fi
 cat <<EOF
-2. save old binary   ssh $AIHUB_HOST docker cp $AIHUB_CONTAINER:/aihub $BIN_SAVED
+2. save old binary   ${ON}docker cp $AIHUB_CONTAINER:/aihub $BIN_SAVED
                      rollback image $OLDIMG (if absent on the server): $OLD_PLAN; verify /aihub -version == $OLDVER
 3. online backup     (service keeps running; NO docker stop anywhere)
                      rsync -a $AIHUB_DATA/ -> $SRV_BACKUP/   (pass 1, excluding aihub.db, -wal, -shm, service.lock, bootstrap-admin.key, .verified)
@@ -1885,6 +2097,18 @@ cat <<EOF
                      rsync -a again (catch-up, files at least as new as the DB)
 4. consistency       every active memories row in the snapshot carries its content or has its memory.md in the backup (otherwise stop, nothing changed);
                      a snapshot predating memories.content: its memories rows == memory.md files under $SRV_BACKUP/memory (retry up to 2x; still different -> stop)
+EOF
+if [ -n "$PKG" ]; then
+cat <<EOF
+5. server backup     no off-host copy (--on-server): the backup stays on this server; integrity_check ok + row counts == frozen baseline on $SRV_BACKUP/aihub.db
+   retention         then mark this backup .verified and $RETAIN_TEXT on this server; would prune: $(words "$PLAN_SRV_PRUNE")
+                     unverified, kept (remove by hand): $(words "$PLAN_SRV_UNVER")
+6. load + swap       (already checked in step 0: the archive names one image, its config is $PKG_ID)
+                     zstd -dc $PKG_ARCHIVE | docker load  (service keeps running); image $PKG_ID present
+                     docker tag $PKG_ID -> $NEWIMG (the archive's own names are dropped) ; verify /aihub -version == $TAG, git, curl in it
+EOF
+else
+cat <<EOF
 5. off-host copy     rsync $AIHUB_HOST:$SRV_BACKUP/ -> $LOCAL_BACKUP/
                      server manifest == local manifest; integrity_check ok + row counts == frozen baseline on the local aihub.db
    retention         then mark this backup .verified on both sides and $RETAIN_TEXT on each side; would prune:
@@ -1894,6 +2118,9 @@ cat <<EOF
 6. load + swap       (already verified in step 0 on this machine: $GHCR_IMAGE:$TAG repo digest == $ASSET_DIGEST, /aihub -version == $TAG)
                      docker save $GHCR_IMAGE:$TAG | ssh $AIHUB_HOST docker load  (service keeps running); server image ID == $NEW_LOCAL_ID
                      docker tag on the server -> $NEWIMG ; verify git, curl in it
+EOF
+fi
+cat <<EOF
                      back up $COMPOSE_FILE -> $COMPOSE_BAK ; edit ONLY service $AIHUB_SERVICE (planned diff below) ; docker compose config -q (failure -> backup restored, stop)
    switch window     docker compose stop $AIHUB_SERVICE (graceful drain <= ${DRAIN_SECS}s) -> when an applied version declares expected_deltas, a read-only count of just those tables -> upgrade SQL${SQL_LINE} -> count the declared tables again -> docker compose -f $COMPOSE_FILE -p $COMPOSE_PROJECT up -d --no-deps $AIHUB_SERVICE ; poll http://127.0.0.1:$AIHUB_PORT/ every 0.2s ; downtime = stop until HTTP answers (warn > ${MAX_DOWNTIME_SECS}s, fail if not up in ${UP_WAIT_SECS}s)
    (a failure from the window on AUTO-ROLLS BACK: the rollback SQL of every version applied this run runs FIRST (descending, one transaction each), then the swap back to $OLDIMG; exits 10; rollback failure exits 11)
@@ -1929,9 +2156,30 @@ else
 fi
 [ -z "$SNAP_LINE" ] || echo "   $SNAP_LINE"
 echo
+# The plan once more, machine-readable (the Mac app's drill shows these):
+# @plan<TAB><key><TAB><value> for from, to, sql, backup and prune.
+if [ -n "$SQLTODO" ]; then
+  plan_sql="$(words "$SQLTODO")(applied in the switch window)"
+elif [ -n "$SQLVERS" ]; then
+  if [ "$(printf '%s' "$SQLVERS" | grep -c .)" = 1 ]; then
+    plan_sql="$(words "$SQLVERS")(candidate; its probe decides at upgrade time)"
+  else
+    plan_sql="$(words "$SQLVERS")(candidates; their probes decide at upgrade time)"
+  fi
+else
+  plan_sql="none"
+fi
+if [ -n "$PKG" ]; then plan_backup="$SRV_BACKUP (this server only; no off-host copy)"; else plan_backup="$AIHUB_HOST:$SRV_BACKUP and $LOCAL_BACKUP"; fi
+plan_prune="$(tr '\n' ',' <"$WORK/prune.plan" | sed 's/,$//')"
+printf '@plan\tfrom\t%s\n@plan\tto\t%s\n@plan\tsql\t%s\n@plan\tbackup\t%s\n@plan\tprune\t%s\n' \
+  "$OLDVER" "$TAG" "$plan_sql" "$plan_backup" "${plan_prune:-none}"
 
 if [ -n "$DRY" ]; then
-  echo "dry-run: steps 0-1 ran read-only (the image pull is local to this machine); steps 2-8 above were NOT executed. Nothing was changed."
+  if [ -n "$PKG" ]; then
+    echo "dry-run: steps 0-1 ran read-only (the package was read, nothing loaded); steps 2-8 above were NOT executed. Nothing was changed."
+  else
+    echo "dry-run: steps 0-1 ran read-only (the image pull is local to this machine); steps 2-8 above were NOT executed. Nothing was changed."
+  fi
   exit 0
 fi
 # A real deploy never deletes a backup nobody named (owner ruling
@@ -2088,6 +2336,13 @@ fi
 note "consistent"
 
 # ---------------------------------------------------------------- step 5
+if [ -n "$PKG" ]; then
+step 5 "server backup - no off-host copy (--on-server)"
+check_lock
+probe_to remote "$SRV_BACKUP/aihub.db" copy "$WORK/srvbak.counts"
+counts_cmp "$WORK/frozen.counts" "$WORK/srvbak.counts" eq || die "row counts of the server backup differ from the baseline"
+note "server backup $SRV_BACKUP: integrity_check ok, row counts equal the frozen baseline; no off-host copy (--on-server): it stays on this server"
+else
 step 5 "off-host copy"
 check_lock
 # the off-host copy holds the whole data dir (team source in git/, memory/):
@@ -2110,11 +2365,12 @@ probe_to local "$LOCAL_BACKUP/aihub.db" copy "$WORK/local.counts"
 note "local aihub.db: integrity_check ok"
 counts_cmp "$WORK/frozen.counts" "$WORK/local.counts" eq || die "row counts of the local copy differ from the baseline"
 note "local row counts equal the frozen baseline"
+fi
 # This run's backup verified on both sides: mark it, then retention. A
 # failed marker write or prune warns and never fails the deploy (the
 # backup is good); an unmarked backup is simply never pruned.
 rssh "touch '$SRV_BACKUP/.verified'" || note "WARN: could not mark $SRV_BACKUP verified (retention will leave it alone)"
-touch "$LOCAL_BACKUP/.verified" || note "WARN: could not mark $LOCAL_BACKUP verified (retention will leave it alone)"
+[ -n "$PKG" ] || touch "$LOCAL_BACKUP/.verified" || note "WARN: could not mark $LOCAL_BACKUP verified (retention will leave it alone)"
 # only directories of each side's plan (all named by --confirm-prune) are
 # deleted: a candidate that appeared since the plan is kept and named
 SRV_LIST="$(srv_backups)" || SRV_LIST=""
@@ -2133,6 +2389,7 @@ else
   note "retention: nothing to prune on the server ($RETAIN_TEXT)"
 fi
 LOCAL_LIST="$(local_backups)" || LOCAL_LIST=""
+if [ -z "$PKG" ]; then
 LOCAL_ALL="$(printf '%s\n' "$LOCAL_LIST" | prune_candidates)"
 LOCAL_PRUNE="$(printf '%s\n' "$LOCAL_ALL" | grep -xF -f "$WORK/prune.local" || true)"
 LOCAL_SKIP="$(printf '%s\n' "$LOCAL_ALL" | grep . | grep -vxF -f "$WORK/prune.local" || true)"
@@ -2147,6 +2404,7 @@ if [ -n "$LOCAL_PRUNE" ]; then
 else
   note "retention: nothing to prune locally ($RETAIN_TEXT)"
 fi
+fi
 SRV_UNVER="$(printf '%s\n' "$SRV_LIST" | unverified_backups)"
 LOCAL_UNVER="$(printf '%s\n' "$LOCAL_LIST" | unverified_backups)"
 [ -z "$SRV_UNVER" ] || note "retention: unverified, kept; remove by hand: server ($SRV_ROOT): $(words "$SRV_UNVER")"
@@ -2155,7 +2413,7 @@ LOCAL_UNVER="$(printf '%s\n' "$LOCAL_LIST" | unverified_backups)"
 # ---------------------------------------------------------------- step 6
 step 6 "load image, edit compose, run the switch window (stop -> upgrade SQL -> up)"
 check_lock
-ship_image "$TAG" "$NEW_LOCAL_ID" "$NEWIMG"
+if [ -n "$PKG" ]; then pkg_load "$NEWIMG"; else ship_image "$TAG" "$NEW_LOCAL_ID" "$NEWIMG"; fi
 probe_img dk "$NEWIMG"
 [ "$GOT" = "$TAG" ] || die "image $NEWIMG on the server does not report $TAG on /aihub -version (service untouched); probe output: $PROBE_RAW"
 # (b) compose: back up, edit ONLY the aihub service, validate, show the diff.
@@ -2285,7 +2543,7 @@ fi
 counts_cmp "$WORK/verify.counts" "$WORK/after.counts" ge || die "row counts after the swap are BELOW the baseline"
 note "row counts >= baseline"
 note "HTTP answered during the restart poll (any status = serving)"
-if command -v pf >/dev/null 2>&1; then
+if [ -z "$PKG" ] && command -v pf >/dev/null 2>&1; then
   if pf queue --limit 1 >"$WORK/pf.out" 2>&1; then
     note "local 'pf queue --limit 1': ok ($(head -1 "$WORK/pf.out"))"
   else
@@ -2309,7 +2567,7 @@ else
 fi
 echo "  old binary:     $AIHUB_HOST:$BIN_SAVED"
 echo "  server backup:  $AIHUB_HOST:$SRV_BACKUP"
-echo "  local backup:   $LOCAL_BACKUP"
+echo "  local backup:   ${LOCAL_BACKUP:-none (--on-server: the backup stays on this server)}"
 echo "  baseline counts (snapshot; files: memory/ $MEM_FILES, git/ $GIT_FILES at step 1):"
 show_counts "$WORK/frozen.counts"
 echo

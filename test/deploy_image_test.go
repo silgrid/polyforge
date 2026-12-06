@@ -87,16 +87,33 @@ case "$1" in
     case "$ep" in /aihub) ver "$f" "$ep" "$@"; exit $? ;; git|curl) echo "$ep version 1" ;; esac
     exit 0 ;;
   save) shift; [ "$1" = -o ] && { cp "$S/img/$(key "$3")" "$2.body"; { echo "$3"; cat "$2.body"; } > "$2"; rm -f "$2.body"; }; exit 0 ;;
-  load) ref=$(head -1 /dev/stdin >/dev/null 2>&1; true); in="$(cat)"; ref=$(printf '%s\n' "$in" | sed -n 1p)
+  load) cat > "$S/load.in"
+        # an image archive (the --package path: a docker-format tar whose
+        # manifest.json names the config blob = the image ID, its tags, and a
+        # fake.txt "version\nlayout"): registered under each tag and its ID
+        if tar -tf "$S/load.in" manifest.json >/dev/null 2>&1; then
+          python3 -I -c 'import json, sys, tarfile
+t = tarfile.open(sys.argv[1]); m = json.load(t.extractfile("manifest.json"))[0]
+v, lay = t.extractfile("fake.txt").read().decode().split("\n")[:2]
+cid = "sha256:" + m["Config"].split("/")[-1]
+tags = m.get("RepoTags") or [cid]
+for tag in tags:
+    open(sys.argv[2] + "/" + tag.replace("/", "_").replace(":", "_").replace("@", "_"), "w").write("%s\n%s\n\n%s\n" % (cid, v, lay))
+print("Loaded image: " + tags[0])' "$S/load.in" "$S/img"; exit $?
+        fi
+        ref=$(sed -n 1p "$S/load.in")
         # simulate the lock ssh session dying while this image is being loaded
         if [ -n "$FAKE_KILL_LOCK_ON_LOAD" ] && [ "$ref" = "$FAKE_KILL_LOCK_ON_LOAD" ]; then
           lp=$(cat "$FAKE_W/lockpid"); pkill -KILL -P "$lp"; kill -KILL "$lp"; sleep 0.3
         fi
-        printf '%s\n' "$in" | sed 1d > "$S/img/$(key "$ref")"; echo "Loaded image: $ref"; exit 0 ;;
+        sed 1d "$S/load.in" > "$S/img/$(key "$ref")"; echo "Loaded image: $ref"; exit 0 ;;
   tag) f=$(imgf "$2") || exit 1; cp "$f" "$S/img/$(key "$3")"; exit 0 ;;
   rmi) rm -f "$S/img/$(key "$2")"; exit 0 ;;
   images) for f in "$S/img/"*; do [ -e "$f" ] && basename "$f"; done; exit 0 ;;
   inspect)
+    # docker inspect <container> without -f: the whole JSON (the --on-server
+    # path reads its compose labels, /data mount and published port there)
+    if [ "$2" != -f ]; then [ -f "$S/inspect.json" ] || exit 1; cat "$S/inspect.json"; exit 0; fi
     c="$S/container"; [ -f "$c" ] || exit 1
     bad=false; [ -n "$FAKE_BAD_IMG" ] && [ "$(cat "$c")" = "$FAKE_BAD_IMG" ] && bad=true
     case "$3" in
@@ -110,6 +127,9 @@ case "$1" in
     c="$S/container"; [ -n "$FAKE_BAD_IMG" ] && [ "$(cat "$c")" = "$FAKE_BAD_IMG" ] && exit 1
     shift 2; f="$S/img/$(key "$(cat "$c")")"; ver "$f" "$@"; exit $? ;;
   cp)
+    # FAKE_KILL9_ON_CP: the deploy is killed (SIGKILL) while step 2 runs -
+    # after the lock is taken, before any backup or service change
+    if [ -n "${FAKE_KILL9_ON_CP:-}" ]; then kill -KILL "$(cat "$FAKE_W/deploypid")"; sleep 0.5; exit 1; fi
     # FAKE_ON_CP_SEED=<dir>: a verified backup dir appears while step 2
     # runs - after the plan, before step 5's retention
     [ -z "${FAKE_ON_CP_SEED:-}" ] || { mkdir -p "$FAKE_ON_CP_SEED"; : > "$FAKE_ON_CP_SEED/.verified"; }
@@ -367,7 +387,7 @@ c.commit()`
 		"PATH="+d.path, "FAKE_W="+w, "TMPDIR="+w,
 		"HOME="+filepath.Join(w, "home"), "DOCKER_CONFIG="+filepath.Join(w, "home", ".docker"),
 		"AIHUB_HOST=fakehost", "AIHUB_DATA="+data,
-		"BACKUP_ROOT="+filepath.Join(w, "backups"), "DEPLOY_LOCK_FILE="+filepath.Join(w, "srv", "deploy.lock"), "COMPOSE_FILE="+compose,
+		"BACKUP_ROOT="+filepath.Join(w, "backups"), "DEPLOY_LOCK_FILE="+filepath.Join(w, "srv", "compose", ".deploy.lock"), "COMPOSE_FILE="+compose,
 		"COMPOSE_PROJECT=aihub-app",
 		// the deployer repo has no origin: state which GitHub repo it stands
 		// for (deploy.sh refuses a GH_REPO it cannot match)

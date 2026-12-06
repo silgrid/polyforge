@@ -68,7 +68,7 @@ c.commit()`
 		"AIHUB_DATA="+data+"\n"+
 		"COMPOSE_FILE="+compose+"\n"+
 		"COMPOSE_PROJECT=aihub-app2\n"+
-		"DEPLOY_LOCK_FILE="+filepath.Join(w2, "srv", "deploy.lock")+"\n"+
+		"DEPLOY_LOCK_FILE="+filepath.Join(w2, "srv", "compose", ".deploy.lock")+"\n"+
 		"BACKUP_ROOT="+filepath.Join(w2, "backups")+"\n"+
 		"IMAGE_REPO=polyforge/aihub2\n", 0o600)
 	d.env = append(d.env, "FAKE_W2="+w2)
@@ -85,7 +85,7 @@ func (d *deployWorld) defaultCellDeployEnv(t *testing.T) string {
 		"AIHUB_DATA="+filepath.Join(d.w, "srv", "data", "aihub")+"\n"+
 		"COMPOSE_FILE="+filepath.Join(d.w, "srv", "compose", "docker-compose.yml")+"\n"+
 		"COMPOSE_PROJECT=aihub-app\n"+
-		"DEPLOY_LOCK_FILE="+filepath.Join(d.w, "srv", "deploy.lock")+"\n"+
+		"DEPLOY_LOCK_FILE="+filepath.Join(d.w, "srv", "compose", ".deploy.lock")+"\n"+
 		"BACKUP_ROOT="+filepath.Join(d.w, "backups")+"\n", 0o600)
 	return env
 }
