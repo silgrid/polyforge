@@ -1,13 +1,12 @@
 // The 「数据迁移」 page (design lanes/D29/MIGX-DESIGN/design.md §8; dev.30: opened from a workspace's 「⋯ → 导入」 or
 // 添加工作空间's 「从旧环境导入数据」, which fix where the package goes — this host and that workspace, shown above the
-// steps): ① download the export tool and follow the old environment's steps (export-guide.ts), ② the source machine, its
-// login, container (into which the export tool can go straight) and package, ③ the transfer the target host runs, ④ the
-// import conversation. A job belongs to its target host, which keeps it going whatever this page does; the page reads
+// steps): ① the source machine, its login, container (or the machine itself) and package — the export tool goes straight
+// into the chosen container or machine, worded per source, its manual download only a fallback (polyforge#319: no export
+// step of its own) —, ② the transfer the target host runs, ③ the import conversation. A job belongs to its target host, which keeps it going whatever this page does; the page reads
 // it again from every host it reaches (GET /api/migrations) when it shows, and every second while a transfer moves and
 // the page is visible. In the Mac app the other hosts are reached through the main process: their jobs in the history,
 // opened and acted on there.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fillGuide } from '../../shared/export-guide.ts';
 import { MIGRATION_COPY as copy } from '../../shared/migration-copy.ts';
 import type { SshTarget } from '../../shared/client-app-bridge.ts';
 import { clientApp } from '../client-workstations.ts';
@@ -33,14 +32,20 @@ import './migration.css';
 type Target = { key: string; id?: string; name: string; current: boolean; local: boolean; online: boolean; api: MigrationApi };
 type HostRead = { jobs?: MigrationJob[]; kit?: MigrationKit | null; workspaces?: MigrationWorkspace[]; error?: string; loading: boolean };
 type Active = { key: string; job: MigrationJob };
-type Step = 'export' | 'target' | 'source' | 'transfer' | 'import';
+type Step = 'target' | 'source' | 'transfer' | 'import';
 type Failure = { step: Step; text: string };
 type SourceChoice = '' | 'this-machine' | 'other' | 'mac-local' | `saved:${string}`;
 type Listing<T> = { rows?: T[]; error?: string; loading?: boolean };
 /** A mac-local job this page started: what pumpLocal needs to go on (the job's own source has no engine). */
 type Pump = { jobId: string; engine: LocalSourceKind; container?: string; path: string };
-/** 「把导出工具装进这个容器」 for one container of one search (`key`): where it went, or why it did not. */
+/** The export tool into one container or machine of one search (`key`): where it went, or why it did not. */
 type KitInstall = { key: string; installed?: string[]; error?: string };
+/**
+ * Where the export tool would go, as the page words it: an old container (running or not), another v0.3 host's container
+ * (nothing to install: its own 「⋯ → 导出」), the source machine itself as the login user, or this Mac itself.
+ */
+type KitPlace = { kind: 'container'; name: string; running: boolean } | { kind: 'v03'; name: string }
+  | { kind: 'machine'; name: string; user: string } | { kind: 'mac' };
 
 const pollMs = 1_000;
 /** A job the page picks up again by itself when it opens: one that moves, waits for the Mac app, for a login or for the import. */
@@ -101,8 +106,8 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   const [workspace, setWorkspace] = useState<string>();
   const [reads, setReads] = useState<Record<string, HostRead>>({});
   const [free, setFree] = useState<{ key: string; path: string; bytes: number }>();
-  const [exported, setExported] = useState(false);
-  const [kit, setKit] = useState<{ busy?: boolean; file?: string; saved?: boolean }>({});
+  /** 「下载导出工具，手动装」: being fetched, or where it went and its sha256. */
+  const [kit, setKit] = useState<{ busy?: boolean; file?: string; sha256?: string; saved?: boolean }>({});
   const [active, setActive] = useState<Active>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [failure, setFailure] = useState<Failure>();
@@ -210,6 +215,8 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     return () => { current = false; };
   }, [visible, blocked, target.key, chosenWorkspace?.path, Boolean(job)]); // eslint-disable-line react-hooks/exhaustive-deps
   const freeBytes = free && free.key === target.key && free.path === chosenWorkspace?.path ? free.bytes : undefined;
+  /** The entry's workspace lost its directory (polyforge#319 e): said at 迁到 with the fix; nothing is connected or started until it is back. */
+  const dirMissing = !job && Boolean(chosenWorkspace?.missing);
 
   // The sources this target can take.
   const savedSources = (rows ?? []).filter(row => !row.local && saved[row.id]);
@@ -273,34 +280,10 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     } finally { if (live.current) setBusy(undefined); }
   }
 
-  // ① The export tool of the target host: the Mac app saves it itself, a browser downloads this host's.
-  const targetKit = targetRead?.kit;
-  function saveKit() {
-    const at = target;
-    void run('kit', 'export', async () => {
-      setKit({ busy: true });
-      try {
-        if (bridge) {
-          const id = at.current ? ownId : at.id;
-          if (!id) throw new MigrationError(0, copy.failure.network);
-          const result = await settleBridge(() => bridge.saveKit(id));
-          if (!result.ok) {
-            if (result.code === 'cancelled') return setKit({});
-            throw bridgeError(result, at.name);
-          }
-          setKit({ file: result.file, saved: true });
-        } else setKit({ file: (await downloadKit()).file, saved: false });
-      } catch (error) {
-        setKit({});
-        throw error;
-      }
-    }, at);
-  }
-
   // ③ Connecting: an SSH source gets a job waiting for its login; a saved host logs in through the Mac app.
   function connect() {
     const workspace = chosenWorkspace?.path;
-    if (!workspace) return;
+    if (!workspace || dirMissing) return;
     const at = target;
     if (sourceChoice.startsWith('saved:')) {
       const source = sourceChoice.slice('saved:'.length);
@@ -432,23 +415,34 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     });
   }
 
-  // ③ 「把导出工具装进这个容器」: the target host's export kit straight into the chosen running container — through the
-  // target host's ssh to the source (any SSH source with docker), or for 本机 Docker by the Mac app. A Mac app of dev.29
-  // has no installKit: then neither 本机 Docker nor a host reached through its relay (which refuses the route) offers it.
+  // ① The export tool, from the target host's kit, into what was chosen: an old container — through the target host's
+  // ssh to the source (any SSH source with docker), or for 本机 Docker by the Mac app —, the source machine itself as the
+  // login user (a bare-metal pf), or this Mac itself by the Mac app; another v0.3 host takes none (its own 「⋯ → 导出」).
+  // A Mac app of dev.29 has no installKit: then neither 本机 Docker nor a host reached through its relay (which refuses the
+  // route) offers it. Where it cannot go, or did not, the kit's manual download is the fallback.
   const appInstalls = typeof bridge?.installKit === 'function';
   const chosenContainer = container ? containers.rows?.find(row => row.id === container) : undefined;
-  const installKey = chosenContainer && searchKey ? `${searchKey}:${chosenContainer.id}` : undefined;
+  const installKey = searchKey && container !== undefined ? `${searchKey}:${container}` : undefined;
   const kitHost = localMode ? target : activeTarget;
-  const kitOffered = Boolean(installKey && kitHost && reads[kitHost.key]?.kit !== null
+  const hostKit = kitHost ? reads[kitHost.key]?.kit : undefined;
+  const kitPlace: KitPlace | undefined = !installKey ? undefined
+    : chosenContainer ? chosenContainer.host ? { kind: 'v03', name: chosenContainer.name || chosenContainer.id.slice(0, 12) }
+      : { kind: 'container', name: chosenContainer.name || chosenContainer.id.slice(0, 12), running: chosenContainer.state === 'running' }
+    : container !== '' ? undefined
+    : localMode ? { kind: 'mac' }
+    : job?.source.kind === 'ssh' ? { kind: 'machine', name: job.source.label, user: job.source.user ?? '' } : undefined;
+  const kitOffered = Boolean(kitPlace && kitPlace.kind !== 'v03' && kitHost && hostKit !== null
     && (localMode ? appInstalls && Boolean(engine) : readyId && (kitHost.current || appInstalls)));
+  /** The manual download: this host's kit in a browser, any host's through the Mac app. */
+  const kitDownloads = Boolean(kitHost && hostKit && (bridge || kitHost.current));
   const kitState = kitInstall?.key === installKey ? kitInstall : undefined;
 
   function installKit() {
-    if (busy || !kitOffered || !chosenContainer || !installKey || !kitHost) return;
+    if (busy || !kitOffered || !kitPlace || kitPlace.kind === 'v03' || !installKey || !kitHost) return;
     const key = installKey;
     const at = kitHost;
     const one = job;
-    const id = chosenContainer.id;
+    const id = kitPlace.kind === 'container' ? container : undefined;
     setBusy('kit');
     setKitInstall({ key });
     void (async () => {
@@ -456,8 +450,13 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
         let installed: string[];
         if (localMode) {
           if (!bridge || !engine) throw new MigrationError(0, copy.failure.network);
-          const result = await settleBridge(() => bridge.installKit({ engine, container: id }));
-          if (!result.ok) throw bridgeError(result, at.name);
+          const result = await settleBridge(() => bridge.installKit(id ? { engine, container: id } : { engine: 'mac' }));
+          if (!result.ok) {
+            // This Mac itself: a Mac app of dev.30–dev.31 takes a container only; the script's own reason on this Mac.
+            if (!id && result.code === 'refused') throw new MigrationError(0, copy.kit.appOld, 'refused');
+            if (!id && result.code === 'install-failed') throw new MigrationError(0, copy.kit.cannotMac(result.detail ?? ''), 'install-failed');
+            throw bridgeError(result, at.name);
+          }
           installed = result.installed;
         } else {
           if (!one) throw new MigrationError(0, copy.failure.state, 'state');
@@ -466,15 +465,45 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
         if (live.current) setKitInstall({ key, installed });
       } catch (error) {
         if (!live.current) return;
-        setKitInstall({ key, error: kitFailureText(error, about(at.name, one)) });
+        setKitInstall({ key, error: kitFailureText(error, about(at.name, one), !id) });
         if (one && !localMode && stale(error)) void reread(at, one.id);
       } finally { if (live.current) setBusy(undefined); }
     })();
   }
 
-  const kitBlock = kitOffered && chosenContainer ? <KitInstallRow state={kitState} name={chosenContainer.name || chosenContainer.id.slice(0, 12)}
-    running={chosenContainer.state === 'running'} busy={Boolean(busy)} installing={busy === 'kit'} onInstall={installKit}
-    onResearch={() => setSearchSerial(value => value + 1)} /> : null;
+  /** 「下载导出工具，手动装」: the Mac app saves the kit host's itself, a browser downloads this host's. */
+  function saveKit() {
+    const at = kitHost;
+    if (!at) return;
+    void run('kit-save', 'source', async () => {
+      setKit({ busy: true });
+      try {
+        if (bridge) {
+          const id = at.current ? ownId : at.id;
+          if (!id) throw new MigrationError(0, copy.failure.network);
+          const result = await settleBridge(() => bridge.saveKit(id));
+          if (!result.ok) {
+            if (result.code === 'cancelled') return setKit({});
+            throw bridgeError(result, at.name);
+          }
+          setKit({ file: result.file, sha256: result.sha256, saved: true });
+        } else {
+          const downloaded = await downloadKit();
+          setKit({ file: downloaded.file, sha256: downloaded.sha256 || hostKit?.sha256, saved: false });
+        }
+      } catch (error) {
+        setKit({});
+        throw error;
+      }
+    }, at);
+  }
+
+  const kitBlock = kitPlace && hostKit !== null && (kitOffered || kitDownloads || kitPlace.kind === 'v03')
+    ? <KitInstallRow place={kitPlace} state={kitState} offered={kitOffered} downloads={kitDownloads} download={kit}
+      busy={Boolean(busy)} installing={busy === 'kit'} onInstall={installKit} onDownload={saveKit}
+      onResearch={() => setSearchSerial(value => value + 1)} /> : null;
+  /** The target host has no export kit: said once in ①, before a login and with the containers (not over the login's own refusals). */
+  const kitMissing = (kitHost ? hostKit : targetRead?.kit) === null && (!job || Boolean(readyId));
 
   function startTransfer() {
     if (!job || !activeTarget || !chosenPackage) return;
@@ -691,29 +720,16 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
       <h2 id="migration-step-target">{copy.steps.target}</h2>
       {job ? <p>{copy.target.chosen(activeTarget?.current ? copy.target.current : activeTarget?.name ?? job.host, job.workspace.name)}</p>
         : chosenWorkspace ? <p>{copy.target.chosen(copy.target.current, chosenWorkspace.name)}
-          {freeBytes !== undefined && <small className="migration-muted"> · {copy.target.free(formatBytes(freeBytes))}</small>}</p>
+          {freeBytes !== undefined && !dirMissing && <small className="migration-muted"> · {copy.target.free(formatBytes(freeBytes))}</small>}</p>
         : <p className="migration-muted" role="status">{workspaceRows.length ? copy.target.pick : copy.target.noWorkspace}</p>}
+      {dirMissing && chosenWorkspace && failure?.step !== 'target'
+        && <p className="migration-error" role="alert">{copy.target.missingDir(chosenWorkspace.name, chosenWorkspace.path)}</p>}
       {failureAt('target')}
-    </section>
-
-    <section className="migration-card" aria-labelledby="migration-step-export" data-done={exported || undefined}>
-      <h2 id="migration-step-export">{copy.steps.export}</h2>
-      <div className="migration-row">
-        <Button onClick={saveKit} disabled={kit.busy || Boolean(busy) || targetKit === null}>{kit.busy ? copy.export.downloading : copy.export.download}</Button>
-        <small className="migration-muted">{copy.export.from(target.name)}{targetKit && <> · {copy.export.sha} <code>{targetKit.sha256}</code></>}</small>
-      </div>
-      {targetKit === null && <p className="migration-error" role="alert">{copy.export.missing}</p>}
-      {kit.file && <p className="migration-kit" role="status">{kit.saved ? copy.export.saved(kit.file) : copy.export.downloaded(kit.file)}</p>}
-      {failureAt('export')}
-      <ExportSteps kit={targetKit} placed={Boolean(kitInstall?.installed)} />
-      {!exported && <Button kind="primary" onClick={() => {
-        setExported(true);
-        document.getElementById('migration-step-source')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      }}>{copy.export.done}</Button>}
     </section>
 
     <section className="migration-card" aria-labelledby="migration-step-source">
       <h2 id="migration-step-source">{copy.steps.source}</h2>
+      {kitMissing && <p className="migration-error" role="alert">{copy.kit.missing}</p>}
       {!job && <>
         <Field label={copy.source.label}>
           <select aria-label={copy.source.label} value={sourceChoice} onChange={event => chooseSource(event.target.value as SourceChoice)}>
@@ -728,12 +744,12 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
           <Field label={copy.source.port}><input value={ssh.port} inputMode="numeric" onChange={event => setSsh({ ...ssh, port: event.target.value })} /></Field>
           <Field label={copy.source.user}><input value={ssh.user} autoComplete="off" spellCheck={false}
             onChange={event => setSsh({ ...ssh, user: event.target.value })} /></Field>
-          <Button type="submit" kind="primary" disabled={!sshReady || !chosenWorkspace || Boolean(busy)}>
+          <Button type="submit" kind="primary" disabled={!sshReady || !chosenWorkspace || dirMissing || Boolean(busy)}>
             {busy === 'connect' ? copy.source.connecting : copy.source.connect}</Button>
         </form>}
         {sourceChoice.startsWith('saved:') && <div className="migration-row">
           <span className="migration-muted">{copy.source.login}：{copy.source.auto}</span>
-          <Button kind="primary" disabled={!chosenWorkspace || Boolean(busy)} onClick={connect}>{busy === 'connect' ? copy.source.connecting : copy.source.connect}</Button>
+          <Button kind="primary" disabled={!chosenWorkspace || dirMissing || Boolean(busy)} onClick={connect}>{busy === 'connect' ? copy.source.connecting : copy.source.connect}</Button>
         </div>}
         {localMode && <>
           {engines.loading && <p className="migration-muted" role="status">{copy.source.searching}</p>}
@@ -748,7 +764,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
           {container !== undefined && <PackageChoice listing={packages} value={chosenPackage} onChange={setChosenPackage}
             note={localNoSha ? copy.source.noSha : undefined} />}
           {container !== undefined && !packages.loading && <ManualPath manual={manual} busy={Boolean(busy)} onChange={setManual} onCheck={checkManual} />}
-          <div className="migration-row"><Button kind="primary" disabled={!chosenPackage || localNoSha || Boolean(busy)} onClick={startLocal}>
+          <div className="migration-row"><Button kind="primary" disabled={!chosenPackage || localNoSha || dirMissing || Boolean(busy)} onClick={startLocal}>
             {busy === 'start' ? copy.source.starting : copy.source.start}</Button></div>
         </>}
       </>}
@@ -855,52 +871,38 @@ function ContainerChoice({ listing, value, onChange, machine }: {
 }
 
 /**
- * ① What to do in the old environment, by its kind (export-guide.ts, the kit's 使用说明 too): numbered steps, the text
- * to paste or say with a copy button (the kit's sha256 in it), remarks. `placed`: the kit went into an old container
- * (「把导出工具装进这个容器」), so its upload and unpack steps can be skipped.
+ * The export tool under the chosen container or machine: the install button worded for it (a stopped container cannot
+ * take it), then where the kit went, what to do there next and how long the package stays, with 「重新查找」; or why it
+ * did not (the button stays: pressing it again is the retry). The manual download shows where the install is not
+ * offered, cannot go, or failed. Another v0.3 host's container: only where its export starts.
  */
-function ExportSteps({ kit, placed }: { kit?: MigrationKit | null; placed: boolean }) {
-  const environments = copy.guide.environments;
-  const [chosen, setChosen] = useState(environments[0].id);
-  const environment = environments.find(one => one.id === chosen) ?? environments[0];
-  const copyLine = (text: string) => void copyText(text).then(() => toast(copy.source.copied), () => toast(copy.source.copyFailed, { tone: 'error' }));
-  return <div className="migration-guide">
-    <p>{copy.guide.intro}</p>
-    <fieldset className="migration-options migration-environments">
-      <legend>{copy.export.environment}</legend>
-      {environments.map(one => <label key={one.id}><input type="radio" name="migration-environment" checked={one.id === environment.id}
-        onChange={() => setChosen(one.id)} />{one.label}</label>)}
-    </fieldset>
-    <ol aria-label={environment.label}>
-      {environment.steps.map((step, at) => <li key={at}>
-        <span>{fillGuide(step.text, kit)}{step.skippable && placed && <span className="migration-skip">{copy.guide.skippable}</span>}</span>
-        {step.code && <div className="migration-guide-code"><code>{fillGuide(step.code, kit)}</code>
-          <Button size="small" onClick={() => copyLine(fillGuide(step.code!, kit))}>{copy.source.copy}</Button></div>}
-        {step.hint && <small className="migration-muted">{fillGuide(step.hint, kit)}</small>}
-      </li>)}
-    </ol>
-    {environment.notes.map(note => <p key={note} className="migration-muted">· {fillGuide(note, kit)}</p>)}
-    {environment.id === 'v024' && <p className="migration-muted">{copy.export.containerHint}</p>}
-  </div>;
-}
-
-/**
- * 「把导出工具装进这个容器」 under the chosen container: the button (a stopped container cannot take it), then where the
- * kit went with 「重新查找」, or why it did not (the button stays: pressing it again is the retry).
- */
-function KitInstallRow({ state, name, running, busy, installing, onInstall, onResearch }: {
-  state?: KitInstall; name: string; running: boolean; busy: boolean; installing: boolean; onInstall: () => void; onResearch: () => void;
+function KitInstallRow({ place, state, offered, downloads, download, busy, installing, onInstall, onDownload, onResearch }: {
+  place: KitPlace; state?: KitInstall; offered: boolean; downloads: boolean; download: { busy?: boolean; file?: string; sha256?: string; saved?: boolean };
+  busy: boolean; installing: boolean; onInstall: () => void; onDownload: () => void; onResearch: () => void;
 }) {
+  if (place.kind === 'v03') return <div className="migration-kit-install"><p className="migration-muted">{copy.kit.v03(place.name)}{copy.kit.keep}</p></div>;
+  const stopped = place.kind === 'container' && !place.running;
+  const label = place.kind === 'container' ? copy.kit.install : place.kind === 'machine' ? copy.kit.installMachine : copy.kit.installMac;
+  const hint = place.kind === 'container' ? place.running ? copy.kit.hint : copy.kit.stopped
+    : place.kind === 'machine' ? copy.kit.hintMachine(place.user) : copy.kit.hintMac;
+  const name = place.kind === 'mac' ? copy.kit.thisMac : place.name;
+  const manual = downloads && (!offered || stopped || Boolean(state?.error) || Boolean(download.file));
   return <div className="migration-kit-install">
-    <div className="migration-row">
-      <Button size="small" disabled={!running || busy} onClick={onInstall}>{installing ? copy.kit.installing : copy.kit.install}</Button>
-      <small className="migration-muted">{running ? copy.kit.hint : copy.kit.stopped}</small>
-    </div>
+    {offered && <div className="migration-row">
+      <Button size="small" disabled={stopped || busy} onClick={onInstall}>{installing ? copy.kit.installing : label}</Button>
+      <small className="migration-muted">{hint}</small>
+    </div>}
     {state?.installed && <div className="migration-row">
-      <p className="migration-kit" role="status">{copy.kit.installed(name, state.installed.join('、'))}</p>
+      <p className="migration-kit" role="status">{copy.kit.installed(name, state.installed.join('、'))}
+        {place.kind === 'container' ? copy.kit.nextContainer : copy.kit.nextMachine}{copy.kit.keep}</p>
       <Button size="small" disabled={busy} onClick={onResearch}>{copy.kit.research}</Button>
     </div>}
     {state?.error && <p className="migration-error" role="alert">{state.error}</p>}
+    {manual && <div className="migration-row">
+      <Button size="small" kind="plain" disabled={busy} onClick={onDownload}>{download.busy ? copy.kit.downloading : copy.kit.manual}</Button>
+      {download.file && <small className="migration-kit" role="status">
+        {download.saved ? copy.kit.saved(download.file, download.sha256 ?? '') : copy.kit.downloaded(download.file, download.sha256 ?? '')}</small>}
+    </div>}
   </div>;
 }
 

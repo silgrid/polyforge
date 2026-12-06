@@ -79,7 +79,7 @@ test('login: an unreachable machine is 502; boot_id equal marks the same machine
   assert.equal(same.job.sameMachine, true);
 });
 
-test('containers: the source docker lists, B itself left out, workstation-like ones marked; denied and absent docker refused', async t => {
+test('containers: the source docker lists, B itself left out, workstation-like ones marked, another v0.3 host named; denied and absent docker refused', async t => {
   const self = 'b'.repeat(64);
   const machineBoot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
   const b = await setup(t, { bootId: () => machineBoot, selfContainer: () => self });
@@ -87,11 +87,14 @@ test('containers: the source docker lists, B itself left out, workstation-like o
     ['a'.repeat(64), 'pf-workstation-1', 'ghcr.io/x/polyforge-workstation:0.2.4', 'running', 'com.docker.compose.project=pf,com.docker.compose.service=workstation'],
     [self, 'polyforge-station', 'polyforge-host:0.3', 'running', ''],
     ['c'.repeat(64), 'redis', 'redis:7', 'exited', 'com.docker.compose.service=cache'],
+    ['d'.repeat(64), 'pf-station-1', 'polyforge-base:0.3.0-dev.31', 'running', 'com.docker.compose.project=pf,com.docker.compose.service=station'],
   ].map(row => row.join('\t')).join('\n'));
   const job = await b.ready();
   assert.equal(job.sameMachine, true);
   const listed = await b.ok('GET', `/api/migrations/${job.id}/containers`);
-  assert.deepEqual(listed.containers.map((row: any) => [row.name, row.state, row.candidate]), [['pf-workstation-1', 'running', true], ['redis', 'exited', false]]);
+  // polyforge#319 b: a v0.3 host is no source to install into (its own 「⋯ → 导出」 exports); the page says so.
+  assert.deepEqual(listed.containers.map((row: any) => [row.name, row.state, row.candidate, row.host]),
+    [['pf-workstation-1', 'running', true, undefined], ['redis', 'exited', false, undefined], ['pf-station-1', 'running', false, true]]);
   assert.doesNotMatch(b.log(), /json \./);
   b.flag('docker-denied');
   const denied = await b.ready();
@@ -428,7 +431,7 @@ test('the kit into a running container (POST <id>/kit): both skills directories,
   const stopped = await b.call('POST', kitPath, { container: 'stopped' });
   assert.deepEqual([stopped.status, stopped.body.code], [409, 'container-stopped']);
   assert.equal((await b.call('POST', kitPath, { container: 'gone' })).body.code, 'container-missing');
-  for (const body of [{}, { container: '-rf' }, { container: 'old', extra: 1 }]) assert.equal((await b.call('POST', kitPath, body)).body.code, 'invalid');
+  for (const body of [{ container: '' }, { container: '-rf' }, { container: 'old', extra: 1 }]) assert.equal((await b.call('POST', kitPath, body)).body.code, 'invalid');
   assert.equal((await b.call('GET', kitPath)).status, 405);
   const { job: fresh } = await b.ok('POST', '/api/migrations', { workspace: b.ws, source: b.sshSource() });
   assert.equal((await b.call('POST', `/api/migrations/${fresh.id}/kit`, { container: 'old' })).body.code, 'state');
@@ -443,7 +446,8 @@ test('the list names the workspaces a package can go to: the page on another hos
   const off = join(b.work, 'gamma');
   await b.restart({ workspaces: { ...b.options.workspaces, registered: () => [{ path: b.ws, name: 'alpha' }, { path: other, name: 'beta' }, { path: off, name: 'gamma' }],
     disabledAt: path => path === off } });
-  assert.deepEqual((await b.ok('GET', '/api/migrations')).workspaces, [{ path: b.ws, name: 'alpha' }, { path: other, name: 'beta' }]);
+  // beta's directory was never made: listed, marked missing (polyforge#319 e).
+  assert.deepEqual((await b.ok('GET', '/api/migrations')).workspaces, [{ path: b.ws, name: 'alpha' }, { path: other, name: 'beta', missing: true }]);
   await b.restart({ workspaces: { ...b.options.workspaces, registered: () => undefined } });
   assert.deepEqual((await b.ok('GET', '/api/migrations')).workspaces, []);
 });

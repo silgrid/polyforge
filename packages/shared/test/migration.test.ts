@@ -7,10 +7,10 @@ import { test } from 'node:test';
 import { EXPORT_KIT_FILE, fillExportGuide, INSTALL_KIT_SCRIPT, PACKAGE_FIND } from '../src/index.ts';
 
 test('a guide\'s words take the kit\'s file name and sha256; without a known sha256, the guide\'s own words for it', { timeout: 10_000 }, () => {
-  const guide = { sha256: '（新主机第 ① 步显示的 sha256）' };
+  const guide = { sha256: '（新主机给出的 sha256）' };
   assert.equal(fillExportGuide('上传 {file}，核对 {sha256}', guide, { file: 'kit.tar.gz', sha256: 'abc' }), '上传 kit.tar.gz，核对 abc');
-  assert.equal(fillExportGuide('{file} {file} {sha256}', guide), `${EXPORT_KIT_FILE} ${EXPORT_KIT_FILE} （新主机第 ① 步显示的 sha256）`);
-  assert.equal(fillExportGuide('{file} {sha256}', guide, null), `${EXPORT_KIT_FILE} （新主机第 ① 步显示的 sha256）`);
+  assert.equal(fillExportGuide('{file} {file} {sha256}', guide), `${EXPORT_KIT_FILE} ${EXPORT_KIT_FILE} （新主机给出的 sha256）`);
+  assert.equal(fillExportGuide('{file} {sha256}', guide, null), `${EXPORT_KIT_FILE} （新主机给出的 sha256）`);
   assert.equal(fillExportGuide('{sha256}', guide, { sha256: '' }), guide.sha256);
 });
 

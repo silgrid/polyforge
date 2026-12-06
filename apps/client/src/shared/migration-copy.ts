@@ -1,7 +1,6 @@
 // Every sentence of the 「数据迁移」 page (renderer/migration/), in one place so the forbidden-word test
-// (test/migration-copy.test.ts) reads them all; step ①'s guide is export-guide.ts's (the export kit's 使用说明 too).
-// Hosts are named through TERM, as everywhere else on the page.
-import { EXPORT_GUIDE } from './export-guide.ts';
+// (test/migration-copy.test.ts) reads them all. The old environment's own steps live in the export kit's 使用说明.txt
+// (workstation/migrate-v02/export-guide.json), the manual fallback. Hosts are named through TERM, as everywhere else on the page.
 import { TERM } from './workstation-copy.ts';
 
 /** A job's status as the panel names it (design appendix A.1 `status`). */
@@ -21,7 +20,7 @@ export const MIGRATION_STATUS = {
 
 export const MIGRATION_COPY = {
   title: '数据迁移',
-  intro: '把 v0.2 旧环境里的数据搬到这个工作空间：先在旧环境导出数据包，再选来源，传完后导入。',
+  intro: '把旧环境里的数据搬到这个工作空间：选好数据从哪里来（导出工具可以从这里直接装进去），传完后导入。',
   restart: '新的迁移',
   history: {
     toggle: '历史',
@@ -34,24 +33,12 @@ export const MIGRATION_COPY = {
     row: (host: string, workspace: string) => `${host} · ${workspace}`,
   },
   // 「迁到」 is the entry's (a workspace's 「⋯ → 导入」, or 添加工作空间's 「从旧环境导入数据」): shown, not chosen, so not numbered.
+  // No export step of its own (polyforge#319): the export tool goes in from ①.
   steps: {
     target: '迁到',
-    export: '① 在旧环境导出',
-    source: '② 数据从哪里来',
-    transfer: '③ 传输',
-    import: '④ 导入',
-  },
-  export: {
-    download: '下载导出工具',
-    from: (host: string) => `来自目标${TERM.host} ${host}`,
-    downloading: '正在下载…',
-    downloaded: (file: string) => `已下载 ${file}`,
-    saved: (file: string) => `已保存到 ${file}`,
-    sha: 'sha256',
-    environment: '旧环境',
-    containerHint: '旧环境是容器时，也可以到 ② 选好它，直接把导出工具装进去，省去下载和拷贝。',
-    done: '我已导出，下一步',
-    missing: `目标${TERM.host}没有导出工具，请先升级它。`,
+    source: '① 数据从哪里来',
+    transfer: '② 传输',
+    import: '③ 导入',
   },
   target: {
     current: `本${TERM.host}`,
@@ -60,6 +47,9 @@ export const MIGRATION_COPY = {
     pick: '请从左侧工作空间行的「⋯ → 导入」打开这一页，选定迁到哪个工作空间。',
     noWorkspace: '还没有工作空间：在左侧添加工作空间时勾选「从旧环境导入数据」。',
     chosen: (host: string, workspace: string) => `${host} · 工作空间 ${workspace}`,
+    // The workspace service's own sentence for 409 workspace-dir-missing (import-v02-upload.ts workspaceDirMissing).
+    missingDir: (name: string, path: string) => `工作空间 ${name} 的目录 ${path} 不在了。请在这台${TERM.host}的终端执行 mkdir -p '${path}' 重新建好它，`
+      + '或在「设置 → 工作空间」移除这个工作空间后重新添加。',
   },
   source: {
     label: '来源',
@@ -111,18 +101,33 @@ export const MIGRATION_COPY = {
     start: '开始传输',
     starting: '正在开始…',
   },
-  // ③ 「把导出工具装进这个容器」: the target host's kit straight into the chosen old container.
+  // ① The export tool: the target host's kit straight into the chosen old container or the machine itself, worded per
+  // source; on a failure its reason and the manual download (the kit with its 使用说明.txt).
   kit: {
     install: '把导出工具装进这个容器',
+    installMachine: '把导出工具装进这台机器',
+    installMac: '把导出工具装进这台 Mac',
     installing: '正在装入…',
-    hint: '省去下载和拷贝：直接装进这个容器的 skills 目录。',
-    installed: (name: string, paths: string) =>
-      `已装进 ${name}：${paths}。在旧环境里新开一个会话，说「用 export-v02 skill 导出」；导出完成后点「重新查找」。`,
+    hint: '直接装进这个容器的 skills 目录，不用下载和拷贝。',
+    hintMachine: (user: string) => `pf 直接装在这台机器上时用这个：装进登录用户 ${user} 自己的 skills 目录（~/.pi/agent/skills 和 ~/.claude/skills）。`,
+    hintMac: 'pf 直接装在这台 Mac 上时用这个：装进当前用户自己的 skills 目录（~/.pi/agent/skills 和 ~/.claude/skills）。',
+    thisMac: '这台 Mac',
+    installed: (name: string, paths: string) => `已装进 ${name}：${paths}。`,
+    nextContainer: '在旧环境里给要导出的那个工作空间新建一个会话，说「用 export-v02 skill 导出」；导出完成后点「重新查找」。',
+    nextMachine: '在那台机器上进入要导出的工作空间目录开一个会话（pf 的 daemon 要在跑），说「用 export-v02 skill 导出」；导出完成后点「重新查找」。',
+    v03: (name: string) => `${name} 是 v0.3 ${TERM.host}，不用装导出工具：在它的页面上，从要导出的工作空间的「⋯ → 导出」开始。`,
+    keep: '导出的数据包只保留 3 天，请在这之内传过来。',
     research: '重新查找',
     stopped: '这个容器没有运行，装不进去。请先在旧环境启动它。',
     cannot: (reason: string) => `装不进这个容器：${reason}`,
-    failed: (text: string) => `${text}。可以改用 ① 的「下载导出工具」。`,
-    unsupported: (name: string) => `目标${TERM.host} ${name} 的版本还不支持直接装进容器，请用 ① 的「下载导出工具」。`,
+    cannotMac: (reason: string) => `装不进这台 Mac：${reason}`,
+    unsupported: (name: string) => `目标${TERM.host} ${name} 的版本还不能直接装进去。`,
+    appOld: '这个 Mac 应用的版本还不能把导出工具装进这台 Mac，请先升级应用。',
+    missing: `目标${TERM.host}没有导出工具，请先升级它。`,
+    manual: '下载导出工具，手动装',
+    downloading: '正在下载…',
+    downloaded: (file: string, sha256: string) => `已下载 ${file}（sha256 ${sha256}）。压缩包里的「使用说明.txt」写了每种旧环境怎么装、怎么导出。`,
+    saved: (file: string, sha256: string) => `已保存到 ${file}（sha256 ${sha256}）。压缩包里的「使用说明.txt」写了每种旧环境怎么装、怎么导出。`,
   },
   transfer: {
     idle: '选好来源和数据包后在这里显示进度。',
@@ -180,5 +185,4 @@ export const MIGRATION_COPY = {
     hours: (h: number, m: number) => m ? `${h} 小时 ${m} 分钟` : `${h} 小时`,
   },
   status: MIGRATION_STATUS,
-  guide: EXPORT_GUIDE,
 } as const;

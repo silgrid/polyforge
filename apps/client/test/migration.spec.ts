@@ -374,7 +374,7 @@ test.describe('desktop 1280', () => {
       .toEqual([['/api/migrations/<id>/kit', { container: 'c0ffee0000000001' }], ['/api/migrations/<id>/kit', { container: 'c0ffee0000000001' }]]);
   });
 
-  test('a host of dev.29 (no such route) or dev.31 (a container only) says its version cannot, with the manual fallback', async ({ page }) => {
+  test('a host of dev.29 (no such route) says its version cannot, with the manual fallback', async ({ page }) => {
     test.setTimeout(60_000);
     await start(page, { hosts: { self: { name: 'fixture-host', kitRoute: false } } });
     await openPanel(page);
@@ -384,9 +384,14 @@ test.describe('desktop 1280', () => {
     await expect(kitRow.getByRole('alert')).toHaveText(copy.kit.unsupported(new URL(page.url()).host));
     await expect(kitRow.getByRole('button', { name: copy.kit.manual, exact: true })).toBeEnabled();
     await plainWords(page);
+  });
+
+  test('a host of dev.31 (a container only) says its version cannot put it into the machine itself, with the manual fallback', async ({ page }) => {
+    test.setTimeout(60_000);
     await start(page, { hosts: { self: { name: 'fixture-host', kitRoute: 'container' } } });
     await openPanel(page);
     await signInSource(page);
+    const kitRow = sourceStep(page).locator('.migration-kit-install');
     await sourceStep(page).getByRole('group', { name: copy.source.container }).getByRole('radio', { name: copy.source.machineDir }).check();
     await kitRow.getByRole('button', { name: copy.kit.installMachine, exact: true }).click();
     await expect(kitRow.getByRole('alert')).toHaveText(copy.kit.unsupported(new URL(page.url()).host));
@@ -404,7 +409,7 @@ test.describe('desktop 1280', () => {
     await expect(sourceStep(page).getByRole('alert')).toHaveText(copy.kit.missing);
   });
 
-  test('a workspace whose directory is gone says so at 迁到 with the fix, before anything goes; a start refused for it shows there too', async ({ page }) => {
+  test('a workspace whose directory is gone says so at 迁到 with the fix, before anything goes', async ({ page }) => {
     await start(page, { hosts: { self: { name: 'fixture-host', workspaces: [{ path: '/fixture/work', name: 'work', free: 1e12, missing: true }] } } });
     await openPanel(page);
     await expect(targetStep(page).getByRole('alert')).toHaveText(copy.target.missingDir('work', '/fixture/work'));
@@ -413,7 +418,9 @@ test.describe('desktop 1280', () => {
     await expect(sourceStep(page).getByRole('button', { name: copy.source.connect, exact: true })).toBeDisabled();
     await shoot(page, 'web-1280-05-dir-missing');
     await plainWords(page);
-    // The directory went after the page read it: the start's refusal lands at 迁到, in the host's words.
+  });
+
+  test('a directory gone after the page read it: the start\'s refusal lands at 迁到, in the host\'s words', async ({ page }) => {
     await start(page);
     await openPanel(page);
     await control(page, { refuse: { start: { status: 409, code: 'workspace-dir-missing', error: copy.target.missingDir('work', '/fixture/work') } } });
