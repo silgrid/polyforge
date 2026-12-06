@@ -96,7 +96,7 @@ func fetch(method, rawURL, headersJSON string, body []byte, timeoutMs int64) fet
 	}
 	var lastDial atomic.Value // string
 	tr := &http.Transport{
-		DialContext:       dialRetrying(&lastDial),
+		DialContext:       dialRetrying(ctx, &lastDial),
 		TLSClientConfig:   &tls.Config{RootCAs: fetchRoots, MinVersion: tls.VersionTLS12},
 		ForceAttemptHTTP2: false,
 		DisableKeepAlives: true,
@@ -126,11 +126,16 @@ func fetch(method, rawURL, headersJSON string, body []byte, timeoutMs int64) fet
 	return fetchReply{Status: res.StatusCode, Headers: h, Body: string(b)}
 }
 
-// dialRetrying is a DialContext that dials through fetchDial until a dial succeeds or ctx (the request's timeout) ends.
-// The last failed dial's error is kept in *last: a request that times out meanwhile reports it besides the timeout,
-// so 「复制诊断」 still says why the host was not reached.
-func dialRetrying(last *atomic.Value) dialFunc {
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+// dialRetrying is a DialContext that dials through fetchDial until a dial succeeds or `stop` (fetch's own context, with
+// the request's timeout) or the dial's ctx ends. net/http hands DialContext a context without the request's deadline
+// (getConn: context.WithoutCancel), so `stop` is what bounds the retrying; each dial gets both. The last failed dial's
+// error is kept in *last: a request that times out meanwhile reports it besides the timeout, so 「复制诊断」 still says
+// why the host was not reached.
+func dialRetrying(stop context.Context, last *atomic.Value) dialFunc {
+	return func(dialCtx context.Context, network, addr string) (net.Conn, error) {
+		ctx, cancel := context.WithCancel(dialCtx)
+		defer cancel()
+		defer context.AfterFunc(stop, cancel)()
 		pause := fetchRetryBase
 		for {
 			c, err := fetchDial(ctx, network, addr)

@@ -84,4 +84,42 @@ func TestFetchGivesUpWithinItsTimeout(t *testing.T) {
 	if dials.Load() < 3 {
 		t.Fatalf("only %d dials within 1.2 s", dials.Load())
 	}
+	// net/http hands DialContext a context without the request's deadline (WithoutCancel): the retrying must end with
+	// fetch's own timeout, not leave a dialer behind for every request that timed out.
+	time.Sleep(300 * time.Millisecond)
+	settled := dials.Load()
+	time.Sleep(2500 * time.Millisecond) // longer than the longest pause between dials
+	if after := dials.Load(); after != settled {
+		t.Fatalf("still dialing after fetch returned: %d dials, then %d", settled, after)
+	}
+}
+
+// net/http dials with a context detached from the request's (context.WithoutCancel, transport.go getConn): the retrying
+// itself must stop when fetch's own timeout (`stop`) ends, whatever the dial's context says.
+func TestDialRetryingStopsWithFetchsTimeoutNotTheDialContext(t *testing.T) {
+	var dials atomic.Int32
+	oldDial := fetchDial
+	fetchDial = failingFirst(1<<30, &dials)
+	t.Cleanup(func() { fetchDial = oldDial })
+	stop, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+	defer cancel()
+	var last atomic.Value
+	done := make(chan error, 1)
+	go func() {
+		_, err := dialRetrying(stop, &last)(context.WithoutCancel(stop), "tcp", "127.0.0.1:9")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "no path to peer yet") {
+			t.Fatalf("want the last dial's error, got %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("still dialing 3 s after fetch's 0.6 s timeout (%d dials)", dials.Load())
+	}
+	settled := dials.Load()
+	time.Sleep(2500 * time.Millisecond)
+	if after := dials.Load(); after != settled {
+		t.Fatalf("dials went on after it returned: %d, then %d", settled, after)
+	}
 }

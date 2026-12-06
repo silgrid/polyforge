@@ -4050,7 +4050,11 @@ hosts from 0.3.0-dev.26 on.
 - A device login or probe through the embedded Tailscale retries a failed
   connection within its timeout (only the connection; the request is sent
   once), so opening a host right after the node restarted no longer fails
-  while the path to the host is still coming up.
+  while the path to the host is still coming up. A host that refuses the
+  connection (its station stopped) is therefore reported when the timeout
+  ends (5 s on the host list, 10 s at a login) as 「连不上主机（超时）」,
+  where it used to say 「网络错误」 at once; 「复制诊断」 keeps the last
+  connection error.
 
 Going back to the dev.31 app means uninstalling first (a lower versionCode),
 which removes the paired hosts; hosts, AIHub data and the station protocol
