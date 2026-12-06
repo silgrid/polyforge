@@ -468,6 +468,12 @@ export class SessionStore {
     return complete < 0 ? [] : data.subarray(0, complete).toString('utf8').split('\n').map(line => JSON.parse(line) as Entry);
   }
 
+  /** The latest saved card of Claude sub-agent `agentId` (its `agent.agentId`), ended rows first: how it last ended. */
+  agentTool(id: string, agentId: string): ToolProjection | undefined {
+    const tools = this.historyRows(id).flatMap(row => 'tool' in row && row.tool.agent?.agentId === agentId ? [row.tool] : []);
+    return tools.findLast(tool => tool.ended) ?? tools.at(-1);
+  }
+
   /** The user messages up to and including history row `rowId`, which must be one (its native prompt is at the same position). */
   userRows(id: string, rowId: string): MessageProjection[] | undefined {
     const rows = this.historyRows(id);
