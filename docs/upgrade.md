@@ -4294,6 +4294,14 @@ release; a revert does not compare versions). A dev.31 Mac app shows an
 rc host's version as unknown in the remote install list (its pattern only
 knows dev and gmi) and changes nothing on it.
 
+Update the Mac app before a remote host's image. A dev.31 Mac app whose
+channel's newest installer is 0.3.0-rc.1 cannot run 升级镜像: it does not
+take that installer's version and says 「读不到更新频道的安装包信息（网络不通或签名校验失败），请稍后重试。」,
+which names the wrong cause; nothing on the host changes. Update the Mac
+app to 0.3.0-rc.1 first (its own update check offers it), then upgrade the
+host's image from the app. A Mac app rolled back to dev.31 while the
+channel serves rc.1 shows the same message on 升级镜像.
+
 ## v0.3.0, the shared AIHub of the beta is released and deployed as vX.Y.Z-rc.N (polyforge#322, beta.1)
 
 `.polyforge/release.sh --channel dev --version v0.3.0-rc.1 --commit <sha>`
