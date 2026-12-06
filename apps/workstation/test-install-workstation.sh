@@ -1628,8 +1628,9 @@ MOCK_AIHUB='Error: Not A Code' run_ok "${ai[@]}" --aihub
 refute_line 'Not A Code' "$work/output"
 # The seedless first boot (boot/CONTRACT.md 附录 B2): while stage 0 downloads the channel's Bundle (installing) the
 # gate waits as for a trial; a download that keeps failing (offline) fails the install with the network hint.
+# (A 4 s gate: the installer's gate counts whole seconds (SECONDS), so a 2 s one can end after the first poll.)
 rm -f "$MOCK_STATE.status-calls"
-PF_INSTALL_TEST_GATE='2 30 1' MOCK_STATUS='down installing installing installing installing running' run_ok "${ai[@]}"
+PF_INSTALL_TEST_GATE='4 30 1' MOCK_STATUS='down installing installing installing installing running' run_ok "${ai[@]}"
 [[ $(< "$MOCK_STATE.status-calls") == 6 ]] || fail "the gate polled $(< "$MOCK_STATE.status-calls") times, not through the download"
 assert_line 'Bundle: 0.3.0-dev.26' "$work/output"
 rm -f "$MOCK_STATE.status-calls"
@@ -1790,12 +1791,13 @@ printf 'nano=3000000000\nmemory=%s\n' $((4096 << 20)) >> "$station_file"
 printf 'id=sha256:%s\nplatform=linux/amd64\nentrypoint=null\ntag=polyforge-base:0.3.0-dev.20\n' "$(printf 'd%.0s' {1..64})" > "$MOCK_WORLD/images/stray"
 printf 'id=sha256:%s\nplatform=linux/amd64\nentrypoint=null\ntag=polyforge-base:0.3.0-dev.21\n' "$(printf 'e%.0s' {1..64})" > "$MOCK_WORLD/images/used"
 world containers c-other-host project=other "image=sha256:$(printf 'e%.0s' {1..64})"
-# Upgrade to B: settings from the earlier install, B downloaded; a seed trial extends the gate (2 s) until the
-# release is ready.
+# Upgrade to B: settings from the earlier install, B downloaded; a seed trial extends the gate (5 s) until the
+# release is ready. The gate counts whole seconds (SECONDS): it is checked after the second poll (starting), before the
+# trial extends it, so a 2 s gate could end there (#304 B12); seven polls sleep 6 s, so the trial still outlasts it.
 installer=$work/pkg-b/install-workstation.sh
 rm -f "$MOCK_STATE.segfetch" "$MOCK_STATE.status-calls"
 : > "$MOCK_TRACE"
-PF_INSTALL_TEST_GATE='2 30 1' MOCK_STATUS='down starting trial trial trial trial running' MOCK_EXPECT_IMAGE=$B_ID \
+PF_INSTALL_TEST_GATE='5 30 1' MOCK_STATUS='down starting trial trial trial trial running' MOCK_EXPECT_IMAGE=$B_ID \
   MOCK_UP_SELECTION="$B_ID $C1 $up_data/station" MOCK_BUNDLE=0.3.0-dev.27 run_rc 0 --upgrade --data-dir "$up_data"
 assert_line "Upgrading the host of $up_data (http://localhost:3080, workspace $up_ws)." "$work/output"
 assert_line 'Bundle: 0.3.0-dev.27' "$work/output"
