@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { accessSync, constants, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { accessSync, constants, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -777,11 +777,14 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
       return { error: `无法读取 .mise.toml 声明的版本（mise ls${ran.code !== null ? ` 退出码 ${ran.code}` : ''}` +
         `${said ? `：${said}` : ran.error ? `：${ran.error}` : ''}）。` };
     }
+    // mise names a file by its real path: `dir` may be reached through a symbolic link, so both sides are compared resolved.
+    const real = (path: unknown) => { try { return typeof path === 'string' ? realpathSync(path) : undefined; } catch { return undefined; } };
+    const own = real(file);
     const out: DeclaredTool[] = [];
     for (const [tool, entries] of Object.entries(parsed)) {
       if (!/^[a-z0-9][a-z0-9._:/-]{0,63}$/.test(tool) || !Array.isArray(entries)) continue;
       for (const entry of entries.map(record)) {
-        if (!entry || record(entry.source)?.path !== file || !validToolVersion(entry.requested_version)) continue;
+        if (!entry || !own || real(record(entry.source)?.path) !== own || !validToolVersion(entry.requested_version)) continue;
         const version = validToolVersion(entry.version) ? entry.version : entry.requested_version;
         out.push({ tool, requested: entry.requested_version, version, installed: entry.installed === true });
       }

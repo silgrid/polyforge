@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, truncate, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -34,7 +34,10 @@ const pulled = `sha256:${'1'.repeat(64)}`;
 const other = `sha256:${'2'.repeat(64)}`;
 const carried = `sha256:${'3'.repeat(64)}`;
 
-/** Fake git, docker and pi in `dir`: every call is a line of `dir/calls`; their state is files under `dir`. */
+/**
+ * Fake git, docker and pi in `dir`: every call is a line of `dir/calls`, and its name a line of `dir/leaks` when it was
+ * given the station's password; their state is files under `dir`.
+ */
 function fakeBins(dir: string) {
   const at = (name: string) => join(dir, name);
   writeFileSync(at('calls'), '');
@@ -44,6 +47,7 @@ function fakeBins(dir: string) {
   writeFileSync(at('git'), `#!/bin/sh
 D='${dir}'
 printf 'git %s\\n' "$*" >> "$D/calls"
+[ -z "\${PF_STATION_PASSWORD+x}" ] || echo git >> "$D/leaks"
 if [ "$1" = clone ]; then
   url=$3; target=$4
   case "$url" in *denied*) echo "git@host: Permission denied (publickey)." >&2; echo "fatal: Could not read from remote repository." >&2; exit 128;; esac
@@ -65,6 +69,7 @@ exit 9
   writeFileSync(at('docker'), `#!/bin/sh
 D='${dir}'
 printf 'docker %s\\n' "$*" >> "$D/calls"
+[ -z "\${PF_STATION_PASSWORD+x}" ] || echo docker >> "$D/leaks"
 key() { printf '%s' "$1" | tr '/:@' '___'; }
 [ -e "$D/down" ] && { echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock." >&2; exit 1; }
 case "$1" in
@@ -81,6 +86,7 @@ esac
   writeFileSync(at('pi'), `#!/bin/sh
 D='${dir}'
 printf 'pi %s\\n' "$*" >> "$D/calls"
+[ -z "\${PF_STATION_PASSWORD+x}" ] || echo pi >> "$D/leaks"
 mkdir -p "$HOME/.pi/agent"
 printf '{"packages":["%s"]}\\n' "$2" > "$HOME/.pi/agent/settings.json"
 `);
@@ -115,7 +121,7 @@ const declaration = {
   skills: [{ name: 'team-skill', path: 'skills/team-skill' }, { name: 'polyforge', path: 'skills/team-skill' }],
   piPackages: ['npm:@team/pi-tool@1.2.3'],
   claudePlugins: [{ name: 'helper', marketplace: 'team' }],
-  setup: [{ id: 'marker', label: 'Marker file', check: 'test -f "$HOME/marker"', run: 'touch "$HOME/marker"; echo made' }],
+  setup: [{ id: 'marker', label: 'Marker file', check: 'test -f "$HOME/marker"', run: 'env > "$HOME/setup-env"; touch "$HOME/marker"; echo made' }],
   credentials: [{ name: 'github-ssh', purpose: 'clone' }],
 };
 
@@ -139,8 +145,10 @@ async function fixture(t: TestContext, { projects = [] as { name: string; url: s
   const installed = new Set(['jq']);
   const unknown = new Set<string>();
   const packageCalls: string[][] = [];
+  let inspects = 0;
   const systemPackages = {
     async inspect(names: string[]) {
+      inspects++;
       return supported ? { support: 'ok', rows: names.map((name): PackageRow => installed.has(name) ? { name, installed: true, version: '1.0' } : { name, installed: false }) }
         : { support: 'not-root', message: '装系统软件包需要以 root 运行的主机。', rows: names.map(name => ({ name, installed: false })) };
     },
@@ -187,7 +195,7 @@ async function fixture(t: TestContext, { projects = [] as { name: string; url: s
     systemPackages, hostEnv, harnesses, health, bin: fake.bin });
   t.after(() => rebuild.close());
   return { root, home, state, workspace, fakes, fake, rebuild, hostEnv, installed, unknown, packageCalls, ready, harnessCalls,
-    checks: () => checks, registered, stopped };
+    checks: () => checks, registered, stopped, inspects: () => inspects };
 }
 
 async function settle(rebuild: { view(workspace: string): Promise<RebuildView> }, workspace: string, ms = 30_000) {
@@ -245,7 +253,7 @@ test('a repository declaring every kind lists each entry against this host, with
   assert.equal(item('package:zstd').old, '1.5.5');
   assert.equal(item('tool:node@24').old, '24.22.2');
   assert.equal(item('harness:pi').old, '1.5.0');
-  assert.equal(item('setup:app/marker').command, '# 检查\ntest -f "$HOME/marker"\n# 执行\ntouch "$HOME/marker"; echo made');
+  assert.equal(item('setup:app/marker').command, '# 检查\ntest -f "$HOME/marker"\n# 执行\nenv > "$HOME/setup-env"; touch "$HOME/marker"; echo made');
   assert.match(item('image:old-host:1').detail ?? '', /^需从旧主机搬/);
   assert.match(item('skill:polyforge').detail ?? '', /主机自带/);
   assert.match(item('plugin:helper@team').detail ?? '', /\/plugin/);
@@ -259,7 +267,7 @@ test('a repository declaring every kind lists each entry against this host, with
 });
 
 test('a run installs what is missing in order, skips what is there and what is unticked, then checks the host; a second run skips all', unix, async t => {
-  const { workspace, home, fake, rebuild, packageCalls, harnessCalls, checks } = await fixture(t);
+  const { workspace, home, fakes, fake, rebuild, packageCalls, harnessCalls, checks } = await fixture(t);
   await declaredRepo(workspace);
   fake.image('redroid/redroid:15', other, [`redroid/redroid@${other}`]);
   const listed = await rebuild.view(workspace);
@@ -310,6 +318,45 @@ test('a run installs what is missing in order, skips what is there and what is u
   assert.ok(second.results.filter(row => row.id !== 'tool:go@1.26' && row.id !== 'setup:app/marker')
     .every(row => row.state === 'skipped'), JSON.stringify(second.results));
   assert.equal(fake.calls().filter(line => line.startsWith('docker pull')).length, 2);
+  // The station's password reached no command: not the setup, not git, docker or pi (the fixture's env carries it).
+  assert.equal(existsSync(join(fakes, 'leaks')) ? readFileSync(join(fakes, 'leaks'), 'utf8') : '', '');
+  const setupEnv = readFileSync(join(home, 'setup-env'), 'utf8');
+  assert.match(setupEnv, /^HTTPS_PROXY=http:\/\/proxy\.test:3128$/m);
+  assert.doesNotMatch(setupEnv, /PF_STATION_PASSWORD/);
+});
+
+test('a skill that cannot be read, in the repository or where it is installed, is a manual entry with why; the rest of the list stands', unix, async t => {
+  const { workspace, home, rebuild } = await fixture(t);
+  await repoFiles(join(workspace, '.repo', 'app'), { [environmentFile]: JSON.stringify({ format: environmentFormat,
+    skills: [{ name: 'huge', path: 'skills/huge' }, { name: 'kept', path: 'skills/kept' }, { name: 'fine', path: 'skills/fine' }] }),
+  'skills/huge/SKILL.md': '# huge\n', 'skills/kept/SKILL.md': '# kept\n', 'skills/fine/SKILL.md': '# fine\n' });
+  // A file no read can take (as root too, where modes do not stop a read): sparse, past 2 GiB.
+  const sparse = async (file: string) => { await writeFile(file, ''); await truncate(file, 3 * 1024 ** 3); };
+  await sparse(join(workspace, '.repo', 'app', 'skills', 'huge', 'blob.bin'));
+  await repoFiles(join(home, '.claude', 'skills', 'kept'), { 'SKILL.md': '# kept\n' });
+  await sparse(join(home, '.claude', 'skills', 'kept', 'blob.bin'));
+  const view = await rebuild.view(workspace);
+  assert.deepEqual(states(view), { 'skill:huge': 'manual', 'skill:kept': 'manual', 'skill:fine': 'missing' });
+  const item = (id: string) => view.items.find(row => row.id === id)!;
+  assert.match(item('skill:huge').detail ?? '', /读不了仓库里的 skills\/huge/);
+  assert.match(item('skill:kept').detail ?? '', /读不了 ~\/\.claude\/skills\/kept/);
+  assert.doesNotMatch(JSON.stringify(view), new RegExp(home));
+});
+
+test('a run first removes the copies a skill install killed half way left beside the skills, nothing else there', unix, async t => {
+  const { workspace, home, rebuild } = await fixture(t);
+  await repoFiles(join(workspace, '.repo', 'app'), { [environmentFile]: JSON.stringify({ format: environmentFormat, systemPackages: ['jq'] }) });
+  const left = '.team-skill.pf-rebuild-0b5e6f1c-3d2a-4c8e-9f7a-1234567890ab';
+  for (const parent of [join(home, '.claude', 'skills'), join(home, '.pi', 'agent', 'skills')]) {
+    await repoFiles(parent, { [`${left}/SKILL.md`]: '# half\n', 'team-skill/SKILL.md': '# kept\n', '.notes/x': 'kept\n',
+      '.team-skill.pf-rebuild-later': 'not one of ours\n' });
+  }
+  const view = await rebuild.view(workspace);
+  await rebuild.act({ action: 'run', workspace, plan: view.plan, skip: [] }, verify);
+  assert.equal((await settle(rebuild, workspace)).job?.state, 'done');
+  for (const parent of [join(home, '.claude', 'skills'), join(home, '.pi', 'agent', 'skills')]) {
+    assert.deepEqual((await readdir(parent)).sort(), ['.notes', '.team-skill.pf-rebuild-later', 'team-skill'], parent);
+  }
 });
 
 test('a fresh workspace: the missing project repos are cloned first with the host\'s credentials; what they declare waits for the next look', unix, async t => {
@@ -348,6 +395,8 @@ test('a fresh workspace: the missing project repos are cloned first with the hos
   assert.deepEqual(states(next), { 'clone:app': 'present', 'clone:locked': 'missing', 'clone:here': 'manual', 'clone:unknown': 'missing',
     'clone:token': 'missing', 'package:zstd': 'missing' });
   assert.ok(fake.calls().some(line => line.startsWith('git clone -- file:///srv/git/app ')));
+  // The clones and origin checks ran without the station's password.
+  assert.equal(existsSync(join(fakes, 'leaks')) ? readFileSync(join(fakes, 'leaks'), 'utf8') : '', '');
 });
 
 test('the plan the page saw is the one that runs: a changed list, an unknown workspace and a bad body are refused', unix, async t => {
@@ -428,6 +477,13 @@ test('cancel reaches the steps other modules run: a toolchain install, the apt r
     const view = await held.rebuild.view(held.workspace);
     await held.rebuild.act({ action: 'run', workspace: held.workspace, plan: view.plan, skip: [] }, verify);
     for (let i = 0; i < 200 && !(held.packageCalls.length || held.harnessCalls.length); i++) await delay(25);
+    // The page polls while the rebuild runs: the list it ran is served again with the job, nothing is inspected anew.
+    const [inspects, calls] = [held.inspects(), held.fake.calls().length];
+    for (let i = 0; i < 3; i++) {
+      const polled = await held.rebuild.view(held.workspace);
+      assert.deepEqual([polled.plan, polled.items, polled.job?.state], [view.plan, view.items, 'running'], which);
+    }
+    assert.deepEqual([held.inspects(), held.fake.calls().length], [inspects, calls], which);
     const job = await held.rebuild.act({ action: 'cancel' }, verify) as { job: { state: string } };
     assert.equal(job.job.state, 'cancelled', which);
     assert.deepEqual(held.stopped, [which]);

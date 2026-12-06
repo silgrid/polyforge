@@ -160,7 +160,10 @@ export function parseDeclaration(value: unknown): DeclarationRead {
       skills: list(doc.skills, 'skills', (item, field) => {
         const skill = fields(item, field, ['name', 'path']);
         if (typeof skill.name !== 'string' || !slug.test(skill.name)) refuse(`${field}.name`, '必须是小写字母、数字和 -');
-        return { name: skill.name as string, path: repoPath(skill.path, `${field}.path`) };
+        const path = repoPath(skill.path, `${field}.path`);
+        // The repository itself is no skill: it would be walked on every look and copied whole into the skills directories.
+        if (path.split('/').every(part => part === '.')) refuse(`${field}.path`, '必须是仓库里的一个子目录，不能是仓库根目录');
+        return { name: skill.name as string, path };
       }, skill => skill.name),
       piPackages: list(doc.piPackages, 'piPackages', (item, field) =>
         typeof item === 'string' && piPackage.test(item) ? item : refuse(field, '必须是 npm:<包名>@<版本>'), spec => spec),

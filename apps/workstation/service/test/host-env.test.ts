@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHash } from 'node:crypto';
@@ -489,6 +489,9 @@ test('重建环境: a repository .mise.toml is read in its directory, untrusted,
     { tool: 'go', requested: '1.26', version: '1.26.9', installed: false },
     { tool: 'go', requested: '1.27.4', version: '1.27.4', installed: false },
   ] });
+  // A workspace reached through a symbolic link: mise names the file by its real path, the same entries count.
+  await symlink(repo, join(root, 'linked'));
+  assert.deepEqual(await hostEnv.declared(join(root, 'linked')), before);
   const read = (await calls()).find(call => call.args.join(' ') === 'ls --current --json')!;
   // Untrusted: no trusted path, no MISE_YES=1 to answer mise's trust question, a state directory of its own (so no
   // earlier `mise trust` of the owner's counts either).

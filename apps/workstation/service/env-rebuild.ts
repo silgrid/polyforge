@@ -47,6 +47,8 @@ const maxLogLines = 2000;
 const maxLineChars = 500;
 const maxRepos = 64;
 const clonePending = '.pf-clone-';
+/** A skill copy `installSkill` had not renamed into place yet: `.<name>.pf-rebuild-<uuid>` beside the skill. */
+const skillPending = /^\.[a-z0-9-]+\.pf-rebuild-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const repoName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 export type RebuildTimeouts = { cloneMs: number; dockerMs: number; inspectMs: number; checkMs: number; runMs: number; piMs: number };
@@ -113,7 +115,9 @@ export type RebuildOptions = {
   timeouts?: Partial<RebuildTimeouts>;
 };
 
-type Job = Omit<RebuildJob, 'elapsedMs'> & { started: number; ended?: number; abort: AbortController; done: Promise<void> };
+/** A run, with the list it was started from: that list is what the page sees while it runs (nothing is looked at anew). */
+type Job = Omit<RebuildJob, 'elapsedMs'> & { started: number; ended?: number; abort: AbortController; done: Promise<void>;
+  listed: Omit<RebuildView, 'job'> };
 /** An item with what the run needs beyond the page's fields. */
 type Planned = RebuildItem & { run?: Runner };
 type Runner = { kind: 'clone'; url: string; dir: string } | { kind: 'package'; name: string } | { kind: 'tool'; tool: string; version: string }
@@ -180,6 +184,8 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
   const closing = new AbortController();
   let job: Job | undefined;
   const now = () => performance.now();
+  /** `text` with the home directory shown as `~`. */
+  const tilde = (text: string) => home.length > 1 ? text.replaceAll(home, '~') : text;
 
   // A station that died during a rebuild left its clone, build or setup command running: stop it.
   const reaped = reapRecorded(pidFile);
@@ -299,13 +305,22 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
       for (const skill of declared.skills) {
         const source = join(repoDir, skill.path);
         const base = { id: `skill:${skill.name}`, group: 'skills' as const, label: `skill ${skill.name}`, repos: [name] };
-        const digest = treeDigest(source);
         if (bundledSkillNames.includes(skill.name)) {
           add({ ...base, state: 'manual', detail: `与主机自带的 skill 同名（${skill.name}），不会覆盖。` }, name);
-        } else if (!digest) {
+          continue;
+        }
+        // A file or directory that cannot be read (its mode, its size) makes the entry the owner's, with why.
+        const unread = (shown: string, error: unknown) =>
+          add({ ...base, state: 'manual', detail: `读不了${shown}：${tilde(messageOf(error))}` }, name);
+        let digest: string | undefined;
+        try { digest = treeDigest(source); } catch (error) { unread(`仓库里的 ${skill.path}`, error); continue; }
+        if (!digest) {
           add({ ...base, state: 'manual', detail: `仓库里没有目录 ${skill.path}。` }, name);
         } else {
-          const there = skillTargets(home, skill.name).map(treeDigest);
+          const there: (string | undefined)[] = [];
+          let target = '';
+          try { for (target of skillTargets(home, skill.name)) there.push(treeDigest(target)); }
+          catch (error) { unread(` ${tilde(target)}`, error); continue; }
           add({ ...base, state: there.every(item => item === digest) ? 'present' : there.every(item => item === undefined) ? 'missing' : 'different',
             command: `复制 ${skill.path} 到 ~/.claude/skills/${skill.name} 和 ~/.pi/agent/skills/${skill.name}`,
             run: { kind: 'skill', name: skill.name, source } }, name);
@@ -394,7 +409,7 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
   function log(current: Job, text: string) {
     for (const raw of text.replace(/\r(?!\n)/g, '\n').split('\n')) {
       let line = stripVTControlCharacters(raw).trimEnd().replace(urlCredentials[0], urlCredentials[1]);
-      if (home.length > 1) line = line.replaceAll(home, '~');
+      line = tilde(line);
       if (!line) continue;
       current.log.push(line.length > maxLineChars ? `${line.slice(0, maxLineChars)}…` : line);
     }
@@ -548,7 +563,7 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
     }
   }
 
-  function launch(workspace: string, items: Planned[], skip: Set<string>): Job {
+  function launch(workspace: string, listed: Omit<RebuildView, 'job'>, items: Planned[], skip: Set<string>): Job {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     // A clone a killed station left half done.
     try {
@@ -556,9 +571,15 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
         if (name.startsWith('.') && name.includes(clonePending)) rmSync(join(workspace, '.repo', name), { recursive: true, force: true });
       }
     } catch { /* no .repo yet */ }
+    // And a skill copy one left beside the skills.
+    for (const parent of skillTargets(home).map(target => join(target, '..'))) {
+      try {
+        for (const name of readdirSync(parent)) if (skillPending.test(name)) rmSync(join(parent, name), { recursive: true, force: true });
+      } catch { /* no skills yet */ }
+    }
     const current: Job = { id: randomUUID(), workspace, state: 'running', startedAt: new Date().toISOString(), started: now(),
       results: items.map(item => ({ id: item.id, label: item.label, group: item.group, state: 'pending' })), log: [], cloned: [],
-      abort: new AbortController(), done: Promise.resolve() };
+      abort: new AbortController(), done: Promise.resolve(), listed };
     job = current;
     current.done = (async () => {
       await execute(current, items, skip);
@@ -579,8 +600,11 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
 
   async function view(path: string): Promise<RebuildView> {
     const workspace = workspaceOf(path);
+    const current = job && job.workspace === workspace ? job : undefined;
+    // While it runs the page polls: the list it was started from, with where the run is.
+    if (current?.state === 'running') return { ...current.listed, job: jobView(current) };
     const { view: listed } = await plan(workspace);
-    return { ...listed, ...(job && job.workspace === workspace ? { job: jobView(job) } : {}) };
+    return { ...listed, ...(current ? { job: jobView(current) } : {}) };
   }
 
   async function act(input: Data, verify: () => void): Promise<RebuildView | { job?: RebuildJob }> {
@@ -607,7 +631,7 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
     verify();
     if (listed.plan !== input.plan) throw new HttpError(409, '清单在你查看之后变了，请看一遍新的清单再执行。', { code: 'plan-changed' });
     if (running()) throw new HttpError(409, '主机正在重建环境，请等它完成或取消。', { code: 'operation-in-progress' });
-    launch(workspace, items, new Set(input.skip as string[]));
+    launch(workspace, listed, items, new Set(input.skip as string[]));
     return { ...listed, job: jobView(job!) };
   }
 

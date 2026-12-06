@@ -62,6 +62,9 @@ test('anything a reader does not know is refused with the field it names', { tim
     /images\[0\]\.build\.file/);
   refused({ ...full, harnesses: ['codex'] }, /harnesses\[0\]/);
   refused({ ...full, skills: [{ name: 'x', path: 'a/../../b' }] }, /skills\[0\]/);
+  // The whole repository is no skill: it would be walked on every look and copied into the skills directories.
+  refused({ ...full, skills: [{ name: 'x', path: '.' }] }, /skills\[0\]\.path.*子目录/);
+  refused({ ...full, skills: [{ name: 'x', path: './.' }] }, /skills\[0\]\.path.*子目录/);
   refused({ ...full, piPackages: ['npm:pi-tool'] }, /piPackages\[0\]/);
   refused({ ...full, piPackages: ['git:github.com/x/y'] }, /piPackages\[0\]/);
   refused({ ...full, setup: [{ id: 'a', label: 'A', check: 'true' }] }, /setup\[0\]/);
