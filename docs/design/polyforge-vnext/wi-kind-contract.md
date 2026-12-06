@@ -120,6 +120,9 @@
   `running` / `paused`. Registry tickets without a bundle (unbound parents
   included) appear in no segment; a bundle-bound parent appears in the
   executable segment only once every child is wrapped (§2).
+  With `?view=items` (polyforge#295) it answers `project` / `view` /
+  `items` only — the same executable segment, each row without `content`
+  and `attrs` but with `content_facts` (reference.md §2.2).
 - Parent tickets carry no derived completion state: aihub never writes a
   terminal state automatically, child progress is read from the children
   themselves. An unbound parent is closed by the owner with `pf wrap` once
