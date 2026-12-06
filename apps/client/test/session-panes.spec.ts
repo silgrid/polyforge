@@ -113,6 +113,27 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await expect(left.getByRole('button', { name: '关闭窗格', exact: true })).toHaveCount(0);
 });
 
+test('a divider that goes while it is dragged (the window narrows to one pane) leaves no drag cursor behind', async ({ page }) => {
+  await page.setViewportSize({ width: 2200, height: 980 });
+  const left = panes(page).nth(0);
+  await open(page, 'Pi 历史');
+  await split(left, '左右分屏');
+  const columns = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="vertical"]'));
+  const handle = (await columns.boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 60, handle.y + 100, { steps: 3 });
+  await expect(page.locator('.pane-workspace')).toHaveAttribute('data-resizing', 'columns');
+  // A phone turned, a window narrowed: one pane, no divider, the pointer still down.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(columns).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.locator('.pane-workspace')).not.toHaveAttribute('data-resizing');
+  const cursor = await panes(page).filter({ visible: true }).first().evaluate(node => [getComputedStyle(node).cursor, getComputedStyle(node).userSelect].join(' '));
+  expect(cursor).not.toContain('resize');
+  expect(cursor).not.toContain('none');
+});
+
 test('pointer and keyboard resize tracks, extra splits stop at four, and mobile switches panes', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 2200, height: 980 });
   const left = panes(page).nth(0);

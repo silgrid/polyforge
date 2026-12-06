@@ -11,7 +11,7 @@ import { allowAll, compilePiSession, sameAccess } from '@polyforge/harness/acces
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '@polyforge/shared';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/shared';
 import { CallProgress } from './call-progress.ts';
-import { DeliveryRefused } from './types.ts';
+import { compactionNotice, DeliveryRefused } from './types.ts';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '../settings-service.ts';
 import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
@@ -589,6 +589,10 @@ class PiRuntime implements Runtime {
     const out = event.type === 'agent_end' ? { type: 'agent_end' } : event.type === 'message_update' ? this.callUpdate(event)
       : projectMessageEvent(event, this.save);
     if (out && !unread(event)) this.input.onEvent(out);
+    // A compaction that took place (not cancelled, not refused as needless) leaves a notice row, as Claude's does (#328).
+    if (event.type === 'compaction_end' && event.aborted !== true && record(event.result)) {
+      this.input.onEvent({ type: 'message_end', message: compactionNotice() });
+    }
     // A listener can submit a new prompt as soon as an independent run settles.
     if (event.type === 'agent_settled' && turn?.accepted) this.finishPrompt(turn, event.aborted === true);
     if (event.type === 'agent_settled' || event.type === 'compaction_end') this.refreshUsage();

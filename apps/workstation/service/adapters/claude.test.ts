@@ -822,6 +822,42 @@ test('a turn Claude starts by itself after background work ended runs as a works
   await s.close();
 });
 
+test('only the main session\'s background work is reported; an agent waiting on its own work has not ended; an end comes once (#328)', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background noise');
+  await s.event('agent_settled');
+  const from = s.events.length;
+  // Claude wakes the main agent for the wait: that turn notes no end, only where its round starts (a row the page does
+  // not show, #328), so the round before keeps its last reply in view.
+  const waited = await s.event('agent_start', from);
+  const waitedEnd = await s.event('agent_settled', s.events.indexOf(waited));
+  const marks = s.events.slice(s.events.indexOf(waited), s.events.indexOf(waitedEnd)).filter(event => event.type === 'message_end'
+    && event.message.role === 'custom').map(event => projectNotice(event.message));
+  assert.deepEqual(marks, [{ role: 'notice', source: 'wake', content: [{ type: 'text', text: '自行开始的一轮' }] }]);
+  const start = await s.event('agent_start', s.events.indexOf(waitedEnd));
+  await s.event('agent_settled', s.events.indexOf(start));
+  // The sub-agent's own command is its business: no background task, no notice.
+  assert.deepEqual(s.events.filter(event => event.type === 'background_task' && event.taskId === 'sub-bash'), []);
+  // The agent that stopped to wait on its command did not end then: it ends once, when it finishes.
+  const agentEnds = s.events.filter(event => event.type === 'background_task' && event.taskId === 'noise-agent' && event.status !== 'running');
+  assert.deepEqual(agentEnds.map(event => event.status), ['completed']);
+  const cards = s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_noise_agent').map(event => event.agent.status);
+  assert.equal(cards.indexOf('completed'), cards.length - 1);
+  const notices = s.events.slice(s.events.indexOf(start)).filter(event => event.type === 'message_end' && event.message.role === 'custom')
+    .map(event => event.message.content[0].text.replace(/ · duration \d+\.\ds$/, ''));
+  assert.deepEqual(notices, ['Background agent `noise-agent` completed: 复核', 'Background task `noise-bash` completed\ncommand: make check']);
+  await s.close();
+});
+
+test('a compaction leaves a notice row where a round of the turn starts (#328)', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('compact boundary');
+  await s.event('agent_settled');
+  const notices = s.events.filter(event => event.type === 'message_end' && event.message.role === 'custom').map(event => projectNotice(event.message));
+  assert.deepEqual(notices, [{ role: 'notice', source: 'compaction', content: [{ type: 'text', text: '上下文已压缩' }] }]);
+  await s.close();
+});
+
 test('a turn Claude starts by itself refuses a steer with a typed reason, writing nothing', testOptions, async t => {
   const env = await environment(t);
   const s = await env.launch();

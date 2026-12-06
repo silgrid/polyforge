@@ -42,6 +42,12 @@ function page(events: Event[], id: string) {
   return { text: Object.values(blocks).join('\n'), stamp };
 }
 
+/** What the at-work line names, as the page reads it (wire.ts `activity`). */
+const activityOf = (events: Event[], id: string) => events.flatMap(event => {
+  const seen = agentEvent(event, id);
+  return seen?.type === 'activity' || seen?.type === 'activity-end' ? [seen] : [];
+});
+
 async function root(t: TestContext) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'pf-reply-replay-')));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
@@ -105,6 +111,30 @@ test('a watch that joins while a reply streams gets its start as it was, with th
   assert.deepEqual(page(first.events, id), page(late.events, id));
   assert.equal(first.starts(), 1);
   assert.equal(late.starts(), 1);
+});
+
+test('a watch that joins while the model thinks or writes a call\'s arguments gets that too, after the reply so far', opts, async t => {
+  const { id, host, emit, delta } = await held(t);
+  const update = (assistantMessageEvent: Event) => emit({ type: 'message_update', assistantMessageEvent });
+  emit(piStart(1_764_900_000_000));
+  delta(0, '先说一句');
+  update({ type: 'thinking_start', contentIndex: 1 });
+  update({ type: 'toolcall_start', contentIndex: 2, id: 'call-w', toolName: 'Write' });
+  update({ type: 'toolcall_delta', contentIndex: 2, id: 'call-w', toolName: 'Write', bytes: 2048 });
+  const activity = (events: Event[]) => activityOf(events, id);
+  const late = watch(host);
+  const at = late.events.findIndex(event => event.type === 'message_start');
+  assert.ok(at >= 0);
+  // After the reply so far: what the model is at, the call with its size so far.
+  assert.deepEqual(activity(late.events.slice(at)), [
+    { type: 'activity', index: 1, kind: 'thinking' },
+    { type: 'activity', index: 2, kind: 'toolcall', toolName: 'Write', id: 'call-w', bytes: 2048 },
+  ]);
+  // What ended is not sent again.
+  update({ type: 'thinking_end', contentIndex: 1 });
+  assert.deepEqual(activity(watch(host).events), [{ type: 'activity', index: 2, kind: 'toolcall', toolName: 'Write', id: 'call-w', bytes: 2048 }]);
+  update({ type: 'toolcall_end', contentIndex: 2, id: 'call-w', toolName: 'Write' });
+  assert.deepEqual(activity(watch(host).events), []);
 });
 
 test('a reply that ended is not sent again; the next one of the turn is; nothing once the turn is over', opts, async t => {
@@ -247,6 +277,36 @@ test('Claude: a watch joining mid-reply gets the reply so far under its own stam
   const message = await harnessTurn(t, 'claude', claude, workspace, store);
   assert.equal(message.provider, 'claude');
   assert.equal(message.model, 'fixture-model');
+});
+
+test('Claude: a watch joining while the model thinks, then while it writes a call\'s arguments, gets that at once — before any text', opts, async t => {
+  const { dir, workspace, store } = await root(t);
+  const executable = join(dir, 'claude.mjs');
+  await copyFile(new URL('../adapters/fixtures/claude.mjs', import.meta.url), executable);
+  await chmod(executable, 0o700);
+  const home = join(dir, 'home');
+  await mkdir(home);
+  withEnv(t, {
+    PF_STATION_CLAUDE: executable, PF_STATION_CLAUDE_FIXTURE_LOG: join(dir, 'fixture.jsonl'), PF_STATION_CLAUDE_FIXTURE_RECORDINGS: dir,
+    PF_STATION_CLAUDE_FIXTURE_REPLAY: '', PF_STATION_CLAUDE_FIXTURE_PERMISSION: '', HOME: home, POLYFORGE_DATA_DIR: join(dir, 'pf data'),
+    CLAUDE_CONFIG_DIR: undefined, PI_CODING_AGENT_DIR: undefined, CLAUDECODE: undefined,
+    PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter),
+  });
+  const { id } = store.create('claude', workspace);
+  const host = new SessionHost(store, store.sessions.get(id)!, claude, workspace);
+  t.after(() => host.close());
+  const first = watch(host);
+  host.prompt('tool input stream');
+  // Claude thinks before it writes any text: no reply streams yet, the page knows only what the model is at.
+  await until(() => activityOf(first.events, id).some(item => item.type === 'activity' && item.kind === 'thinking'), 'thinking');
+  assert.equal(first.starts(), 0);
+  assert.deepEqual(activityOf(watch(host).events, id).map(item => item.type === 'activity' && item.kind), ['thinking']);
+  await until(() => activityOf(first.events, id).some(item => item.type === 'activity' && item.kind === 'toolcall' && item.bytes > 0), 'arguments');
+  const writing = activityOf(watch(host).events, id);
+  assert.equal(writing.length, 1);
+  assert.ok(writing[0].type === 'activity' && writing[0].kind === 'toolcall' && writing[0].toolName === 'Write' && writing[0].bytes > 0);
+  await until(() => !host.status().running, 'the end of the turn');
+  assert.deepEqual(activityOf(watch(host).events, id), []);
 });
 
 test('Pi: a watch joining mid-reply gets the reply so far under its own stamp; one joining after its end gets none', opts, async t => {

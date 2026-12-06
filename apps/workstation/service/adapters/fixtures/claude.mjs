@@ -273,6 +273,45 @@ function backgroundWake(holdMs = 0) {
   }, 50);
 }
 
+// Background work of the main session's and of a sub-agent's (#328): the main session runs a background Agent and a
+// background Bash. The sub-agent's own background command reports at the top level, naming the sub-agent's call, as
+// Claude sends it; the agent stops with that command still running, which Claude reports as `completed` with a summary
+// saying it waits on its own background work, and wakes the main agent for it; the agent runs again (task_started),
+// ends, and its end comes twice.
+function backgroundNoise() {
+  const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
+  const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
+  const agent = { type: 'tool_use', id: 'toolu_noise_agent', name: 'Agent', input: { description: '复核', prompt: 'Review.', run_in_background: true } };
+  const bash = { type: 'tool_use', id: 'toolu_noise_bash', name: 'Bash', input: { command: 'make check', run_in_background: true } };
+  const started = { type: 'system', subtype: 'task_started', task_id: 'noise-agent', tool_use_id: agent.id, task_type: 'local_agent',
+    description: '复核', is_backgrounded: true };
+  assistant([agent, bash]);
+  emit(started);
+  emit({ type: 'system', subtype: 'task_started', task_id: 'noise-bash', tool_use_id: bash.id, task_type: 'local_bash', description: 'make check' });
+  user([{ type: 'tool_result', tool_use_id: agent.id, content: 'Async agent launched successfully.' },
+    { type: 'tool_result', tool_use_id: bash.id, content: 'Command running in background with ID: noise-bash' }]);
+  finish('已派出复核');
+  setTimeout(() => {
+    emit({ type: 'system', subtype: 'task_started', task_id: 'sub-bash', tool_use_id: 'toolu_sub_bash', task_type: 'local_bash', description: 'npm test',
+      is_backgrounded: true });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'sub-bash', tool_use_id: 'toolu_sub_bash', status: 'completed', summary: 'npm test' });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-agent', tool_use_id: agent.id, status: 'completed',
+      summary: 'Agent "复核" is waiting on its own background work' });
+    // Claude wakes the main agent for the wait all the same: a turn of its own, with nothing ended to note.
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    assistant([textFrame('复核还在等它自己的命令')]);
+    emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+    emit(started);
+    for (let n = 0; n < 2; n++) {
+      emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-agent', tool_use_id: agent.id, status: 'completed', summary: 'Agent "复核" finished' });
+    }
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-bash', tool_use_id: bash.id, status: 'completed', summary: 'make check' });
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    assistant([textFrame('都跑完了')]);
+    emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+  }, 50);
+}
+
 // A background Agent outlives the turn that launched it (claude 2.1.337 stream-json): its launch receipt ends the call,
 // the turn ends, then — between turns — its own frames (parent_tool_use_id), a task_progress, its task_notification and
 // the level of live background tasks (background_tasks_changed, REPLACE semantics) come, and Claude follows it up with a
@@ -671,6 +710,16 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     if (prompt === 'background wake' || prompt === 'background wake held') {
       backgroundWake(prompt === 'background wake held' ? 400 : 0);
+      continue;
+    }
+    if (prompt === 'compact boundary') {
+      // Claude compacted the context within the turn (auto-compaction): its boundary frame, then the turn goes on.
+      emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 180000 } });
+      finish('压缩后继续');
+      continue;
+    }
+    if (prompt === 'background noise') {
+      backgroundNoise();
       continue;
     }
     if (prompt === 'background agent late') {
