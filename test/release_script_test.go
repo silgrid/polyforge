@@ -1823,28 +1823,20 @@ func TestReleaseScriptVerifyOwnerDirectAllowlist(t *testing.T) {
 	}
 }
 
-// the one named version-line cutover. A v2.20.x floor (no
-// v0.2.0 on origin yet) releases exactly v0.2.0; once v0.2.0 is on origin
-// the floor is the unified line's highest tag (v0.2.x, v0.3.x, ...), so
-// the retired, numerically higher v2.20.x tags never decide a version
-// again and a v0.3.0 moves it past every v0.2.x; every other floor
-// patch-bumps as before. --verify judges a v0.2.x tag inside its line and,
-// for v0.2.0 alone, takes the highest v2.20.x tag as the previous release;
-// every other older target stays refused.
-func TestReleaseScriptVersionLineCutover(t *testing.T) {
+// The version is the next patch of the highest semver tag on origin, plain
+// SemVer with no version-line exception (polyforge#300 deleted the
+// v2.20.x / v0.1.x -> v0.2.0 cutover, #11 AC5): a v0.1.x floor patch-bumps
+// inside v0.1, a v0.2.x floor inside v0.2, and --verify judges every tag
+// against all the others.
+func TestReleaseScriptPlainPatchBump(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		origin []string
 		want   string
 	}{
-		{"public v0.1.0 floor cuts over to v0.2.0", []string{"v0.0.1", "v0.1.0"}, "v0.2.0"},
-		{"public v0.1 patch floor also cuts over", []string{"v0.1.0", "v0.1.8"}, "v0.2.0"},
-		{"v2.20.x floor cuts over to exactly v0.2.0", []string{"v2.19.9", "v2.20.22"}, "v0.2.0"},
-		{"after the cutover the v0.2 line is the floor", []string{"v2.20.22", "v0.2.0"}, "v0.2.1"},
-		{"patch inside the v0.2 line", []string{"v2.20.22", "v0.2.0", "v0.2.1"}, "v0.2.2"},
-		// the unified line goes on past v0.2: a v0.3.0 on origin is the floor
-		{"a v0.3.0 on origin is the floor above every v0.2.x", []string{"v2.20.22", "v0.2.0", "v0.2.4", "v0.3.0"}, "v0.3.1"},
-		{"any other floor patch-bumps as before", []string{"v2.19.5"}, "v2.19.6"},
+		{"a public v0.1 floor patch-bumps", []string{"v0.0.1", "v0.1.0"}, "v0.1.1"},
+		{"a v0.2.x floor patch-bumps", []string{"v0.0.1", "v0.1.0", "v0.2.0", "v0.2.4"}, "v0.2.5"},
+		{"a v0.3.0 on origin is the floor", []string{"v0.2.0", "v0.2.4", "v0.3.0"}, "v0.3.1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newRelWorld(t, c.origin, nil)
@@ -1858,32 +1850,21 @@ func TestReleaseScriptVersionLineCutover(t *testing.T) {
 			}
 		})
 	}
-	t.Run("the cutover tag's previous release is the highest v2.20.x tag", func(t *testing.T) {
-		w := newRelWorld(t, []string{"v2.19.9", "v2.20.21", "v2.20.22"}, nil)
-		if out, err := w.runPinned(nil); err != nil || !strings.Contains(out, "version=v0.2.0\n") {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		vout, _ := w.run(nil, "--verify", "v0.2.0")
-		if !strings.Contains(vout, "PASS monotonic: v0.2.0 > every other tag on origin (highest other v2.20.22)") ||
-			!strings.Contains(vout, "since v2.20.22 came through a merged PR") {
-			t.Fatalf("the cutover's verify must judge against v2.20.22:\n%s", vout)
-		}
-	})
 	for _, c := range []struct {
 		name   string
 		origin []string
 		tag    string
 	}{
-		{"v0.2.0 is refused once v0.2.2 exists", []string{"v2.20.22", "v0.2.0", "v0.2.2"}, "v0.2.0"},
-		{"v0.2.5 is refused once v0.3.0 exists", []string{"v2.20.22", "v0.2.0", "v0.2.4", "v0.3.0"}, "v0.2.5"},
-		{"v0.1.9 below v2.20.22 is refused", []string{"v2.20.22", "v0.1.9"}, "v0.1.9"},
+		{"v0.2.0 is refused once v0.2.2 exists", []string{"v0.2.0", "v0.2.2"}, "v0.2.0"},
+		{"v0.2.5 is refused once v0.3.0 exists", []string{"v0.2.0", "v0.2.4", "v0.3.0"}, "v0.2.5"},
+		{"v0.2.0 is refused below a v2.20.22 tag", []string{"v2.20.22", "v0.2.0"}, "v0.2.0"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newRelWorld(t, c.origin, nil)
 			w.publishFake(c.tag, w.goodRelease(c.tag))
 			vout, verr := w.run(nil, "--verify", c.tag)
 			if verr == nil || !strings.Contains(vout, "FAIL monotonic: "+c.tag+" is not strictly greater") {
-				t.Fatalf("an older target outside the named cutover must fail --verify: %v\n%s", verr, vout)
+				t.Fatalf("an older target must fail --verify: %v\n%s", verr, vout)
 			}
 		})
 	}
