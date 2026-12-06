@@ -103,7 +103,7 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Missing fixture address');
     const origin = `http://127.0.0.1:${address.port}`;
-    // No pf here: no capability tier or lane step names a model. The fixture origin is the one loopback gateway allowed.
+    // No pf here: neither the host default chain nor a lane step names a model. The fixture origin is the one loopback gateway allowed.
     // The workspace is not HOME, as on a host: its .claude/settings.json is a project layer, not Claude Code's own file.
     const workspace = join(root, 'workspace');
     await mkdir(workspace);
@@ -418,7 +418,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     // S10: the refusal says where the model is used, with a way there; another refusal has none.
     const toDefaults = group.locator('.pf-settings-model-row').getByRole('button', { name: '去默认值 ›', exact: true });
     await expect(toDefaults).toBeVisible();
-    await expect(group.getByRole('button', { name: '去能力档 ›' })).toHaveCount(0);
+    await expect(group.getByRole('button', { name: '去主机默认回退链 ›' })).toHaveCount(0);
     await picker.getByRole('checkbox', { name: 'fixture-coder' }).click();
     await expect(picker.getByRole('alert')).toContainText('是新会话默认值，请先在「默认值」中改用其他模型。');
     await expect(picker.getByRole('checkbox', { name: 'fixture-coder' })).toBeChecked();
@@ -574,8 +574,8 @@ test('a delete the host refuses while its confirmation is open: the reason stays
     await writeFile(join(piDir, 'models.json'), JSON.stringify({ providers: { [provider]: { baseUrl: address, api: 'openai-completions',
       apiKey: 'fixture-pi-browser-secret', models: [{ id: 'team-chat' }],
       polyforgeConnection: { name: '在用网关', address, modelIds: ['team-chat'] } } } }), { mode: 0o600 });
-    // The host's sentence for a model a tier still names (model-connections.ts refuseReferencedModel).
-    const refusal = '模型「team-chat」仍被引用：能力档 cheap、Workflow develop · 步骤 review。请先改用其他模型。';
+    // The host's sentence for a model the host default chain still names (model-connections.ts refuseReferencedModel).
+    const refusal = '模型「team-chat」仍被引用：主机默认回退链、Workflow develop · 步骤 review。请先改用其他模型。';
     await page.route(url => url.pathname === route, async request => {
       if (request.request().method() !== 'POST' || request.request().postDataJSON()?.action !== 'remove') return request.fallback();
       await request.fulfill({ status: 409, json: { error: refusal } });
@@ -584,15 +584,16 @@ test('a delete the host refuses while its confirmation is open: the reason stays
     await page.goto(origin);
     await card.getByRole('button', { name: '删除连接 在用网关', exact: true }).click();
     const confirm = page.getByRole('dialog', { name: '删除连接 在用网关？' });
-    await expect(confirm.getByRole('listitem')).toHaveText(['连接和它的模型都会删除。', '仍被默认值、能力档或步骤使用时会被拒绝。']);
+    await expect(confirm.getByRole('listitem')).toHaveText(['连接和它的模型都会删除。', '仍被默认值、主机默认回退链或步骤使用时会被拒绝。']);
     await confirm.getByRole('button', { name: '删除', exact: true }).click();
     await expect(confirm.getByRole('alert')).toHaveText(refusal);
     await expect(confirm.getByRole('button', { name: '去默认值 ›' })).toHaveCount(0);
     // Not on the card under the confirmation.
     await expect(card.locator(':scope > [role="alert"]')).toHaveCount(0);
-    await confirm.getByRole('button', { name: '去能力档 ›', exact: true }).click();
+    // Harness › 默认值 holds the host default chain (polyforge#316: where 能力档 was).
+    await confirm.getByRole('button', { name: '去主机默认回退链 ›', exact: true }).click();
     await expect(confirm).toHaveCount(0);
-    await expect(settingsDialog(page).getByRole('heading', { name: '能力档', exact: true, level: 2 })).toBeVisible();
+    await expect(settingsDialog(page).getByRole('region', { name: '主机默认回退链', exact: true })).toBeVisible();
     await expect(card).toBeHidden();
   });
 });

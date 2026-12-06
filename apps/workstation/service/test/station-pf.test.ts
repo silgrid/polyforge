@@ -129,7 +129,7 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
   const busy = await refusal(s.pf.cell('answer', at, ctx => answer(ctx, { wi: 'wi_busy', text: 'ok' })));
   assert.deepEqual([busy.code, busy.extra], ['DAEMON-409', { reason: 'WAKE_CANNOT_START' }]);
   const local = await refusal(s.pf.cell('override write', at, ctx => override(ctx, { wi: 'wi_1', step: 'build', models: 'nope:x', clearModels: false,
-    tier: '', clearTier: false, skip: false, unskip: false, param: '', clearParam: '', by: '' })));
+    skip: false, unskip: false, param: '', clearParam: '', by: '' })));
   assert.deepEqual([local.code, local.declined], ['', true]);
   assert.match(local.detail, /nope:x/);
   // a server-class failure: declined false, a write's outcome unknown
@@ -198,7 +198,7 @@ test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with
   assert.ok(existsSync(join(s.configDir, 'cli-second.toml')));
   // a configuration write (what Settings fixes a refused start with) stands, and applies at the next start
   const written = await s.pf.local('config set', { cwd: s.root }, async cli =>
-    configWrite(cli, await configScope(cli, { host: true }), { set: true, key: 'step_tiers.strong', value: '["pi:fixture/strong"]' }));
+    configWrite(cli, await configScope(cli, { host: true }), { set: true, key: 'step_tiers.default', value: '["pi:fixture/strong"]' }));
   assert.deepEqual((wireDoc(configWriteDoc(written!)) as { outcomes: { status: string }[] }).outcomes.map(o => o.status), ['not-running']);
   assert.match(readFileSync(join(s.configDir, 'cli.toml'), 'utf8'), /pi:fixture\/strong/);
   assert.deepEqual(s.seen, []);

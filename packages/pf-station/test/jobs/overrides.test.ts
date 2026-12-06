@@ -14,7 +14,7 @@ import type { runtime } from '@polyforge/pf-engine/seams';
 import { T, ovFixture, type OvFixture } from './fakes.ts';
 
 const oneAction =
-  'exactly one action per request: models (set), clear_models, tier (set), clear_tier, skip (true/false), param (set) or clear_param';
+  'exactly one action per request: models (set), clear_models, skip (true/false), param (set) or clear_param';
 const piRefusal = (model: string) =>
   `models: the pi model "${model}" is not in this Cell's step-agent models.json, so a pi step could not run it — add it there first, then retry`;
 const waive = (step: string) =>
@@ -84,8 +84,6 @@ test('TestOverrideWriteRunningStepNextDispatch: the live current step takes a mo
     skip: null,
     param: null,
     clearParam: '',
-    tier: '',
-    clearTier: false,
   });
   assert.equal(f.cell.rt.called('start').length, 0, 'the write started a dispatch');
   assert.deepEqual((await f.overlay()).steps?.['build']?.models, ['pi:ovtest/m-ok']);

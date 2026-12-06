@@ -67,8 +67,6 @@ func TestPF25OverrideSkillContract(t *testing.T) {
 		"pf override <id>",
 		"--step <step-id> --models",
 		"--clear-models",
-		"--tier <name>",
-		"--clear-tier",
 		"step_tiers",
 		"local pending record",
 		"--skip",

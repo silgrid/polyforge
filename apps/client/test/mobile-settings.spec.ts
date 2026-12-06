@@ -72,7 +72,7 @@ test.describe('in the page, a phone browser', () => {
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
     await level(page, '设置', undefined, '关闭设置');
-    // 界面, 主机 and AIHub under their titles, the others untitled (Harness, 能力档; 工作空间).
+    // 界面, 主机 and AIHub under their titles, the others untitled (Harness; 工作空间).
     await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'AIHub']);
     const phoneList = await listed(page);
     expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接'],
@@ -85,7 +85,7 @@ test.describe('in the page, a phone browser', () => {
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
     await expect(head(page).getByRole('button', { name: '关闭设置', exact: true })).toBeVisible();
-    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '能力档', 'AIHub', '工作空间']);
+    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间']);
     await page.setViewportSize({ width, height });
     await expect(settings(page)).toHaveAttribute('data-phone', 'true');
     await level(page, '设置', undefined, '关闭设置');

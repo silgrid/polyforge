@@ -62,6 +62,17 @@ test('registryRefusal: the probe fails otherwise — neither case is claimed (RE
   assert.equal(reasonOf(e), REGISTRY_UNCONFIRMED);
 });
 
+// Review (12-06): only the router's plain-text 404 says the route does not exist. A typed answer of the probe — a
+// CORE-404 the AIHub itself wrote, or a refusal of the key (AUTH-401/403) — comes from a program that has the route,
+// so neither case is claimed.
+for (const [what, code] of [['a typed CORE-404', 'CORE-404'], ['a key refused (AUTH-401)', 'AUTH-401'], ['a key forbidden (AUTH-403)', 'AUTH-403']] as const) {
+  test(`registryRefusal: the probe answers ${what} — REGISTRY_UNCONFIRMED, never "predates"`, T, async () => {
+    const e = await registryRefusal(probing(() => Promise.reject(new AihubError(code, 'refused'))), new Error('HTTP 404'));
+    assert.equal(reasonOf(e), REGISTRY_UNCONFIRMED);
+    assert.doesNotMatch(e.message, /predates public workflows \(its administrator/);
+  });
+}
+
 test('registryRefusal: one probe per AIHub client, however many registry reads fail', T, async () => {
   let probes = 0;
   const hub = probing(() => { probes++; return plain404(); });

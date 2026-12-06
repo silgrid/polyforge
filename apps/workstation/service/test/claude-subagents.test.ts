@@ -1,6 +1,6 @@
 // carries: apps/workstation/service/claude-subagent-settings.ts, apps/workstation/service/adapters/claude-subagents.ts, apps/workstation/service/adapters/claude.ts, apps/workstation/service/subagent-settings.ts
 // 设置 → Harness → 子代理 → Claude Code on the host: the `claude` row of subagent-settings.json, its publication to
-// <data root>/claude-subagents.json, the tier resolution and its fallback, and what a native Claude start passes for it
+// <data root>/claude-subagents.json, the host default chain's resolution and its fallback, and what a native Claude start passes for it
 // (the fixture CLI logs its arguments). What each argument does in Claude Code itself is measured in
 // lanes/D26-dist/CSA (handoff §1); the mapping here is the one verified there.
 import assert from 'node:assert/strict';
@@ -57,9 +57,9 @@ test('Claude defaults: on, Claude\'s own limit and model; nothing is written und
     enabled: true, limit: { value: null, min: 1, max: 32, native: 20 },
     model: { value: 'native', effective: { kind: 'native' }, options: [
       { value: 'native', label: '沿用 Claude 默认' }, { value: 'parent', label: '跟随父会话' },
-      { value: 'tier:default', label: '能力档 default（未配置）' }, { value: 'tier:strong', label: '能力档 strong' }] },
+      { value: 'default', label: '主机默认回退链' }] },
   });
-  // Neither catalog is read for a choice that names no tier (a read starts a probe of the harness).
+  // Neither catalog is read for a choice that is not the host default chain (a read starts a probe of the harness).
   assert.deepEqual(reads, { pi: 0, claude: 0 });
   await assert.rejects(readdir(dataRoot), { code: 'ENOENT' });
 });
@@ -90,39 +90,43 @@ test('each Claude save is kept under the claude key and published before it is r
   for (const input of [
     { harness: 'claude', field: 'limit', value: '0' }, { harness: 'claude', field: 'limit', value: '33' },
     { harness: 'claude', field: 'limit', value: '2.5' }, { harness: 'claude', field: 'enabled', value: '1' },
-    { harness: 'claude', field: 'model', value: 'opus' }, { harness: 'claude', field: 'model', value: 'tier:Bad' },
+    { harness: 'claude', field: 'model', value: 'opus' }, { harness: 'claude', field: 'model', value: 'tier:default' },
     { harness: 'claude', field: 'nope', value: '1' },
   ]) await assert.rejects(service.write(input, noop), { status: 400 }, JSON.stringify(input));
   await assert.rejects(service.write({ harness: 'claude', field: 'limit', value: '99' }, noop),
     { status: 400, message: '子代理数量须为 1–32 之间的整数，或留空沿用 Claude 默认值。' });
 });
 
-test('a Claude tier resolves to its first Claude model the catalog lists, with its effort; otherwise it follows the parent and says why', async t => {
-  const { create, tiers, published, reads } = await fixture(t);
+test('the host default chain resolves to its first Claude model the catalog lists, with its effort; otherwise it follows the parent and says why', async t => {
+  const { create, tiers, published, reads, state } = await fixture(t);
   const service = create();
-  await tiers({ strong: ['pi:fixture/swift:high', 'claude:gone', 'claude:opus:xhigh'], cheap: ['claude:fixture-sonnet'] });
-  const strong = await service.write({ harness: 'claude', field: 'model', value: 'tier:strong' }, noop);
-  assert.deepEqual(strong.harnesses.claude.model.effective, { kind: 'tier', tier: 'strong', model: 'opus', label: 'Claude Opus Fixture', effort: 'xhigh' });
-  assert.deepEqual((await published()).model, { model: 'opus', effort: 'xhigh', tier: 'strong' });
+  await tiers({ default: ['pi:fixture/swift:high', 'claude:gone', 'claude:opus:xhigh'] });
+  const chain = await service.write({ harness: 'claude', field: 'model', value: 'default' }, noop);
+  assert.deepEqual(chain.harnesses.claude.model.effective, { kind: 'chain', model: 'opus', label: 'Claude Opus Fixture', effort: 'xhigh' });
+  assert.deepEqual((await published()).model, { model: 'opus', effort: 'xhigh' });
   assert.ok(reads.claude > 0);
   assert.equal(reads.pi, 0);
   // A resolved model ID counts as listed too.
-  const cheap = await service.write({ harness: 'claude', field: 'model', value: 'tier:cheap' }, noop);
-  assert.deepEqual(cheap.harnesses.claude.model.effective, { kind: 'tier', tier: 'cheap', model: 'fixture-sonnet', label: 'Claude Sonnet Fixture' });
-  // The tier changes (设置 → 能力档) to no Claude model: a refresh republishes the fallback.
-  await tiers({ strong: ['pi:fixture/swift'], cheap: ['claude:gone'] });
+  await tiers({ default: ['claude:fixture-sonnet'] });
+  assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective, { kind: 'chain', model: 'fixture-sonnet', label: 'Claude Sonnet Fixture' });
+  // The chain changes (设置 → Harness → 默认值) to no usable Claude model: a refresh republishes the fallback.
+  await tiers({ default: ['claude:gone'] });
   await service.refresh();
   assert.equal((await published()).model, 'inherit');
-  assert.match(((await service.read(noop)).harnesses.claude.model.effective as any).reason, /能力档 \S+ 没有可用的 Claude Code 模型，子代理沿用父会话的模型。/);
-  await service.write({ harness: 'claude', field: 'model', value: 'tier:strong' }, noop);
+  assert.equal(((await service.read(noop)).harnesses.claude.model.effective as any).reason, '主机默认回退链里没有可用的 Claude Code 模型，子代理沿用父会话的模型。');
+  await tiers({ default: ['pi:fixture/swift'], strong: ['claude:opus'] });
   assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective,
-    { kind: 'fallback', tier: 'strong', reason: '能力档 strong 没有 Claude Code 模型，子代理沿用父会话的模型。' });
-  await assert.rejects(service.write({ harness: 'claude', field: 'model', value: 'tier:missing' }, noop), { status: 409 });
+    { kind: 'fallback', reason: '主机默认回退链里没有 Claude Code 模型，子代理沿用父会话的模型。' });
+  // An older release's tier choice is not converted: it reads as the default, Claude's own (polyforge#316).
+  await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ claude: { model: 'tier:strong' } }));
+  assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective, { kind: 'native' });
+  await assert.rejects(service.write({ harness: 'claude', field: 'model', value: 'tier:strong' }, noop), { status: 400 });
   // Without Claude's catalog the first Claude candidate goes.
+  await service.write({ harness: 'claude', field: 'model', value: 'default' }, noop);
   const noCatalog = create({ models: null });
-  await tiers({ strong: ['claude:custom-model-id:low'] });
+  await tiers({ default: ['claude:custom-model-id:low'] });
   assert.deepEqual((await noCatalog.read(noop)).harnesses.claude.model.effective,
-    { kind: 'tier', tier: 'strong', model: 'custom-model-id', label: 'custom-model-id', effort: 'low' });
+    { kind: 'chain', model: 'custom-model-id', label: 'custom-model-id', effort: 'low' });
   // Back to Claude's own choice.
   await service.write({ harness: 'claude', field: 'model', value: 'native' }, noop);
   assert.deepEqual(await published(), { enabled: true, limit: null, model: null });
@@ -135,8 +139,8 @@ test('candidates are split as pf does; only Claude efforts are kept', () => {
   assert.equal(claudeCandidate('pi:opus'), undefined);
   assert.equal(claudeCandidate('claude:-x'), undefined);
   assert.equal(claudeCandidate('claude:a b'), undefined);
-  assert.deepEqual(resolveClaudeModel('native', new Map(), claudeCatalog), { kind: 'native' });
-  assert.deepEqual(resolveClaudeModel('tier:x', undefined, null), { kind: 'fallback', tier: 'x', reason: '无法读取能力档，子代理沿用父会话的模型。' });
+  assert.deepEqual(resolveClaudeModel('native', [], claudeCatalog), { kind: 'native' });
+  assert.deepEqual(resolveClaudeModel('default', undefined, null), { kind: 'fallback', reason: '无法读取主机默认回退链，子代理沿用父会话的模型。' });
 });
 
 test('without a data root nothing is published and Claude changes are refused', async t => {
@@ -156,7 +160,7 @@ test('the published values map onto the Claude options measured in CSA §1', asy
     ['--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1","CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS":"4"}}']);
   assert.deepEqual(claudeSubagentArgs({ enabled: true, limit: null, model: 'inherit' }),
     ['--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1","CLAUDE_CODE_SUBAGENT_MODEL":"inherit","CLAUDE_CODE_SUBAGENT_MODEL_FORCE":"1"}}']);
-  assert.deepEqual(claudeSubagentArgs({ enabled: true, limit: 2, model: { model: 'opus', effort: 'low', tier: 'cheap' } }), ['--settings',
+  assert.deepEqual(claudeSubagentArgs({ enabled: true, limit: 2, model: { model: 'opus', effort: 'low' } }), ['--settings',
     '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1","CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS":"2","CLAUDE_CODE_SUBAGENT_MODEL":"opus","CLAUDE_CODE_SUBAGENT_MODEL_FORCE":"1","CLAUDE_CODE_SUBAGENT_EFFORT":"low"}}']);
   // What a start reads: a missing, unreadable or invalid file (or field) is Claude's own behaviour.
   const root = await mkdtemp(join(tmpdir(), 'station-claude-subagents-read-'));
@@ -166,8 +170,9 @@ test('the published values map onto the Claude options measured in CSA §1', asy
   assert.deepEqual(readClaudeSubagents(root), { enabled: true, limit: null, model: null });
   await writeFile(claudeSubagentsFile(root), JSON.stringify({ enabled: 'no', limit: 99, model: { model: '--evil' } }));
   assert.deepEqual(readClaudeSubagents(root), { enabled: true, limit: null, model: null });
+  // An older release's `tier` field is not read (polyforge#316).
   await writeFile(claudeSubagentsFile(root), JSON.stringify({ enabled: true, limit: 3, model: { model: 'opus', effort: 'minimal', tier: 'x' } }));
-  assert.deepEqual(readClaudeSubagents(root), { enabled: true, limit: 3, model: { model: 'opus', tier: 'x' } });
+  assert.deepEqual(readClaudeSubagents(root), { enabled: true, limit: 3, model: { model: 'opus' } });
 });
 
 test('a native Claude start passes the published subagent settings; without them only the nesting limit', { timeout: 20_000 }, async t => {

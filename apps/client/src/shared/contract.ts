@@ -189,7 +189,7 @@ export type JobCandidate = { harness: 'pi' | 'claude'; model: string; effort?: s
 /** One step of `pf override <wi>`: the overlay aspects and what its next dispatch takes. */
 export type JobDispatchStep = {
   id: string; status?: string; skippable: boolean; canOverrideModels: boolean;
-  models?: string[]; skip?: boolean; tier?: string; effective?: string[]; source?: string; modelOverrideReason?: string; pending?: boolean;
+  models?: string[]; skip?: boolean; effective?: string[]; source?: string; modelOverrideReason?: string; pending?: boolean;
 };
 export type JobDispatchView = { wi: string; posture: string; steps: JobDispatchStep[] };
 export type JobDispatchChange = { action: 'skip' | 'unskip' | 'clear-models' } | { action: 'models'; models: JobCandidate[] };

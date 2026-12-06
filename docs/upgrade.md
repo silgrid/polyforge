@@ -5002,6 +5002,107 @@ found (the station's own paths go through the unchanged `PATH` and mise
 directories); write such paths as `~/…` or the old path to keep them
 working both ways.
 
+## v0.3.0, deploy.sh applies the schema its target carries: the beta brings the workflow registry to a shared AIHub (polyforge#301, beta.1)
+
+A shared AIHub running v0.3.0-dev.31 has the registry's program but not
+its database: dev.31's deploy only took `deploy/sql/v0.3.0`, and a plain
+range of tags never reaches `deploy/sql/v0.3.1` before a v0.3.1 tag, so
+the registry routes stayed off (the page said 这个 AIHub 还没开通公共工作流).
+`deploy.sh` now adds to its upgrade-SQL plan every `deploy/sql/<version>`
+dir of the target's own tree that sorts after the running version — the
+set the target's binary embeds, as `pf aihub migrate` already applies it
+to a host's built-in AIHub; a dir whose own tag was never fetched no
+longer slips through. Deploying v0.3.0-rc.1 over dev.31 therefore names
+`v0.3.0` (its probe finds it applied: skipped) and `v0.3.1` (applied in
+the window; a failed window runs its `rollback.sql`, and the dev.31
+binary then recreates its three empty tables). The later formal v0.3.0
+finds v0.3.1 applied and skips it. The retired internal `v2.x` dirs
+never take part; a dir after the target on another major line is
+refused.
+
+**A `deploy/sql/<version>` dir is frozen from the first tag that carries
+it, a dev or rc tag included.** Once rc.1 has shipped `deploy/sql/v0.3.1`,
+an edit to it would be read as applied by its structural probe and never
+run; `deploy.sh` refuses such a deploy, even with `--force` — a fix ships
+as a new version dir.
+
+For the AIHub's operator:
+
+- Run the beta's dry-run first: its candidate line reads
+  `v0.3.0 v0.3.1`. After the real deploy the registry answers (`pf
+  workflows --public` carries no `registry_reason`).
+- The deploying clone needs the running version's tag too (`git fetch
+  --tags`): it is what the frozen check compares against. A clone that
+  cannot list a tree's `deploy/sql` (a missing object) is refused.
+- A downgrade is now judged by the two trees instead of the tags between
+  them: it is refused (even with `--force`) when the running version's
+  tree carries a `deploy/sql` dir the target's tree does not. Going back
+  from v0.3.0-rc.1 to v0.3.0-dev.31 is allowed with `--force` — dev.31
+  carries v0.3.1 and runs the registry on that store. A downgrade from
+  v0.3.1 to a build that carries v0.3.1 is no longer refused. Going back
+  from today's dev.31 (deployed without v0.3.1) to dev.30 is refused,
+  although v0.3.1 was never applied there: check with its `probe.sql`
+  (nonzero: not applied) and deploy dev.30 by hand, or stay on dev.31.
+
+Rolling back to dev.31's `deploy.sh` brings back the old plan, which
+leaves v0.3.1 to its own tag, judges a downgrade by tags and has no
+frozen check; nothing on disk or on the wire changes.
+
+## v0.3.0, the capability tier is gone (polyforge#316, beta.1)
+
+A step's models are its own lists again, over one machine-level fallback,
+the host default chain. The capability tier — a lane step's `model_tier`,
+a lane's `defaults.tiers`, the workspace yaml's `tiers:`, the
+`[step_tiers]` rows other than `default`, `pf override --tier` /
+`--clear-tier`, the analysis report's 「步骤能力档建议」 section and the
+Settings page 能力档 — is removed.
+
+- **The chain.** `pf override --models` > `pf submit --models` > the
+  workspace yaml's `steps.<project>.<step-id>.models` > the lane step's
+  `model_candidates` > the yaml's `steps.<project>.default.models` > the
+  host default chain (`cli.toml` `[step_tiers]` `default`) > the lane's
+  `defaults.model_candidates`. Steps that named a tier — develop's
+  `verification`, `publish` and `merge`, integrate's `collect`, `revert`
+  and `close`, release's `release` and `deploy` — now run on the host
+  default chain unless a list closer to them names their models. To keep
+  a step on a cheaper model, name it: `steps.<project>.<step-id>.models`.
+- **Only runnable pi models are dispatched.** A dispatch skips a `pi:`
+  candidate the Cell's `step-agent/models.json` does not declare. A chain
+  that loses every candidate falls back to the host default chain,
+  narrowed the same way; when that is empty too the step runs on its
+  harness's own default model and the daemon log names the step.
+  `claude:` candidates are never skipped.
+- **Old keys are accepted and never read.** A lane that still declares
+  `model_tier` or `defaults.tiers` loads; `pf workflows check` warns
+  `WFL-172`. A workspace yaml's `tiers:` section and a `cli.toml`
+  `[step_tiers]` row other than `default` load too; `pf doctor`'s
+  `workspace yaml` row warns naming each one. Delete them when you like;
+  `pf config unset step_tiers.<name> --host` removes a row.
+  `pf config set step_tiers.<name>` refuses any row but `default`.
+- **Per-ticket overlays.** `pf override --tier` and `--clear-tier` are
+  unknown flags; the station refuses a `tier` / `clear_tier` request field
+  as unknown. A tier an older release recorded in a running capsule's
+  overlay, or in this daemon's pending record of a queued ticket, is
+  dropped as it is read: that step composes from the chain above.
+- **Settings.** The 能力档 page is gone; Settings › Harness › 默认值
+  edits the host default chain. A 子代理模型 of `tier:<name>` (Pi or
+  Claude Code) is not converted: it reads as the harness's default
+  (跟随父会话 for Pi, 沿用 Claude 默认 for Claude Code) until you pick
+  主机默认回退链 (`default`). A custom subagent type's `model: tier:<name>`
+  shows as invalid until you change it to `default`, `parent` or
+  `inherit`.
+
+Nothing to do on a host that set only `step_tiers.default`. A host that
+set other rows: name those steps' models in the workspace yaml if they
+should keep them.
+
+Rolling back to dev.31: `cli.toml` keeps its format, so dev.31 reads it
+as before. Lanes and capsule lane snapshots written by this release
+carry no tier keys, which dev.31 accepts (its steps then compose down to
+the `default` row). A 子代理模型 of `default`, or a type's
+`model: default`, is not valid in dev.31: the setting reads as its
+default and the type shows as invalid there.
+
 ## v0.3.0, a session woken many times by background work shows only its current round (polyforge#328, beta.1)
 
 A turn the agent is woken in many times — background work that ends

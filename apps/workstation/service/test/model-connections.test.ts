@@ -74,7 +74,7 @@ async function isolated(t: TestContext, runtime?: 'pi' | 'claude') {
     await writeFile(path, `#!/usr/bin/env node\nif(process.argv.at(-1)!=='--version') process.exit(7);\n` +
       `import('node:fs').then(fs=>console.log(fs.readFileSync(${JSON.stringify(versionFile)},'utf8')));\n`, { mode: 0o700 });
   }
-  // No capability tier or lane step names a model unless a test says so.
+  // Neither the host default chain nor a lane step names a model unless a test says so.
   const modelReferences = async (_provider: string, modelIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]> | undefined> =>
     new Map(modelIds.map(id => [id, []] as const));
   // The Pi and Claude Code the station runs: PF_STATION_PI / PF_STATION_CLAUDE name them here (harnesses.ts).
@@ -334,10 +334,10 @@ test('Pi set-models refuses removing the default or a referenced model by name a
   await assert.rejects(service.write({ ...set, remove: ['fixture/peer', chatModel] }),
     failure(409, `模型「${chatModel}」是新会话默认值，请先在「默认值」中改用其他模型。`));
   await rm(defaults);
-  references = ['能力档 strong'];
-  await assert.rejects(service.write({ ...set, remove: ['fixture/peer'] }), failure(409, '模型「fixture/peer」仍被引用：能力档 strong。请先改用其他模型。'));
+  references = ['主机默认回退链'];
+  await assert.rejects(service.write({ ...set, remove: ['fixture/peer'] }), failure(409, '模型「fixture/peer」仍被引用：主机默认回退链。请先改用其他模型。'));
   references = undefined;
-  await assert.rejects(service.write({ ...set, remove: ['fixture/peer'] }), failure(409, /无法读取能力档与工作流的模型引用/));
+  await assert.rejects(service.write({ ...set, remove: ['fixture/peer'] }), failure(409, /无法读取主机默认回退链与工作流的模型引用/));
   assert.equal(await readFile(fx.models, 'utf8'), before);
 
   references = [];
@@ -366,16 +366,16 @@ test('one set-models write reads pf once however many models it removes, and a r
   });
   const settings = createSettingsService({ pf: station.pf, bin: pf, cwd: fx.cwd, selectPi: () => undefined });
   const service = createModelConnections({ ...fx, modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
-  // One read of the tiers (the Host's file, in process) and one of the lanes (the registry and the station facts).
+  // One read of the host default chain (the Host's file, in process) and one of the lanes (the registry and the station facts).
   const pfCalls = async () => [...station.seen].sort();
   const removed = Array.from({ length: 20 }, (_, index) => `fixture/m${index}`);
   const [saved] = (await service.write({ ...draft, models: [{ id: chatModel }, ...removed.map(id => ({ id }))] })).connections;
   const set = { action: 'set-models', ...ref(saved), remove: removed };
 
-  // A capability tier names the 13th model: the twelve before it pass, it refuses by name, and nothing is written.
-  station.state({ limit: 2, tiers: { strong: [`pi:${saved.id}/fixture/m12:high`] } });
+  // The host default chain names the 13th model: the twelve before it pass, it refuses by name, and nothing is written.
+  station.state({ limit: 2, tiers: { default: [`pi:${saved.id}/fixture/m12:high`] } });
   const before = await readFile(fx.models, 'utf8');
-  await assert.rejects(service.write(set), failure(409, '模型「fixture/m12」仍被引用：能力档 strong。请先改用其他模型。'));
+  await assert.rejects(service.write(set), failure(409, '模型「fixture/m12」仍被引用：主机默认回退链。请先改用其他模型。'));
   assert.deepEqual(await pfCalls(), ['|GET /profiles', '|GET /status']);
   assert.equal(await readFile(fx.models, 'utf8'), before);
 
@@ -487,10 +487,10 @@ test('Pi models can be disabled and enabled again without losing metadata, excep
   secretBlind([disabled, nativeDefaultFree, restored, readded, tampered]);
 });
 
-test('Pi models named by a capability tier or a lane step cannot be disabled, and unknown references refuse too', async t => {
+test('Pi models named by the host default chain or a lane step cannot be disabled, and unknown references refuse too', async t => {
   const fx = await isolated(t);
   const asked: string[][] = [];
-  let references: readonly string[] | undefined = ['能力档 strong', 'Workflow develop · 步骤 build'];
+  let references: readonly string[] | undefined = ['主机默认回退链', 'Workflow develop · 步骤 build'];
   const service = createModelConnections({ ...fx, modelReferences: async (provider, modelIds) => {
     asked.push([provider, ...modelIds]);
     const named = references;
@@ -500,20 +500,20 @@ test('Pi models named by a capability tier or a lane step cannot be disabled, an
   const off = { action: 'set-model-enabled', ...ref(saved), modelId: chatModel, enabled: false };
   const before = await readFile(fx.models, 'utf8');
   await assert.rejects(service.write(off), (error: unknown) => status(409)(error) &&
-    (error as Error).message === '此模型仍被引用：能力档 strong、Workflow develop · 步骤 build。请先改用其他模型。');
+    (error as Error).message === '此模型仍被引用：主机默认回退链、Workflow develop · 步骤 build。请先改用其他模型。');
   assert.deepEqual(asked, [[saved.id, chatModel]]);
   references = Array.from({ length: 7 }, (_, index) => `Workflow develop · 步骤 s${index}`);
   await assert.rejects(service.write(off), (error: unknown) => status(409)(error) && /步骤 s4 等 7 处。/.test((error as Error).message) &&
     !(error as Error).message.includes('s5'));
   references = undefined;
-  await assert.rejects(service.write(off), (error: unknown) => status(409)(error) && /无法读取能力档与工作流的模型引用/.test((error as Error).message));
+  await assert.rejects(service.write(off), (error: unknown) => status(409)(error) && /无法读取主机默认回退链与工作流的模型引用/.test((error as Error).message));
   assert.equal(await readFile(fx.models, 'utf8'), before);
   references = [];
   const [disabled] = (await service.write(off)).connections;
   assert.deepEqual(disabled.models.map(model => [model.id, model.enabled]), [[chatModel, false]]);
   // Enabling again and repeating a disable that is already in place do not ask pf.
   asked.length = 0;
-  references = ['能力档 strong'];
+  references = ['主机默认回退链'];
   assert.deepEqual((await service.write({ ...off, ...ref(disabled) })).connections, [disabled]);
   const [enabled] = (await service.write({ ...off, ...ref(disabled), enabled: true })).connections;
   assert.equal(enabled.models[0].enabled, true);
@@ -842,10 +842,10 @@ test('removing a Pi connection drops its provider entry, unless one of its model
   await writeFile(defaults, JSON.stringify({ pi: { requested: { model: { provider: saved.id, id: chatModel } } } }));
   await assert.rejects(service.write(remove), failure(409, `模型「${chatModel}」是新会话默认值，请先在「默认值」中改用其他模型。`));
   await rm(defaults);
-  references = ['能力档 strong'];
-  await assert.rejects(service.write(remove), failure(409, `模型「${chatModel}」仍被引用：能力档 strong。请先改用其他模型。`));
+  references = ['主机默认回退链'];
+  await assert.rejects(service.write(remove), failure(409, `模型「${chatModel}」仍被引用：主机默认回退链。请先改用其他模型。`));
   references = undefined;
-  await assert.rejects(service.write(remove), failure(409, /无法读取能力档与工作流的模型引用/));
+  await assert.rejects(service.write(remove), failure(409, /无法读取主机默认回退链与工作流的模型引用/));
   references = [];
   assert.deepEqual((await service.write(remove)).connections, []);
   assert.deepEqual(JSON.parse(await readFile(fx.models, 'utf8')), { providers: { openai: { apiKey: '$UNMANAGED_KEY' } }, other: { value: 12 } });

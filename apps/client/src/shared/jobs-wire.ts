@@ -274,13 +274,13 @@ export function jobDetail(data: Record<string, unknown>, wi: string, profile: st
 }
 
 function dispatchStep(value: unknown): JobDispatchStep | undefined {
-  const { id, status, skippable, canOverrideModels, models, skip, tier, effective, source, modelOverrideReason, pending } = record(value);
+  const { id, status, skippable, canOverrideModels, models, skip, effective, source, modelOverrideReason, pending } = record(value);
   const chain = (list: unknown): list is string[] => Array.isArray(list) && list.length <= 16 && list.every(item => line(item));
   if (!validStep(id) || (status !== undefined && !line(status, 64)) || (models !== undefined && !chain(models)) ||
       (effective !== undefined && !chain(effective)) || (skip !== undefined && typeof skip !== 'boolean')) return;
   return { id, skippable: skippable === true, canOverrideModels: canOverrideModels === true,
     ...(status !== undefined ? { status } : {}), ...(models !== undefined ? { models } : {}), ...(skip !== undefined ? { skip } : {}),
-    ...(line(tier, 64) ? { tier } : {}), ...(effective !== undefined ? { effective } : {}), ...(line(source) ? { source } : {}),
+    ...(effective !== undefined ? { effective } : {}), ...(line(source) ? { source } : {}),
     ...(line(modelOverrideReason, 1024) ? { modelOverrideReason } : {}), ...(pending === true ? { pending } : {}) };
 }
 

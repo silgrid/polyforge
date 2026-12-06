@@ -21,31 +21,32 @@ import { object } from '../../shared/wire.ts';
  * GET → { issue?, harnesses: { pi?: PiSubagents, claude?: … } }; POST { harness, field, value: string } → the same
  * snapshot plus `saved`. A host from before dev.26 answers 404: the page says it has none.
  *
- * Pi: 启用子代理 (enabled), 子代理数量 (limit), 子代理模型 (model: 'parent' or 'tier:<id>', with what it resolves to).
+ * Pi: 启用子代理 (enabled), 子代理数量 (limit), 子代理模型 (model: 'parent' or 'default', the host default chain, with
+ * what it resolves to).
  * 可用类型 (SA3, SettingsSubagentTypes.tsx): `types` in the same snapshot; a custom type is one file both harnesses share,
  * each tab lists those its harness can use, and only a desktop edits them.
  * Claude Code (claude-subagent-settings.ts, CSA handoff §4): 启用子代理, 子代理数量 (empty: Claude's own 20), 子代理模型 ('native',
- * 'parent' or 'tier:<id>'; the last two are strict: Claude ignores the call's and the definition's model). A Claude subagent
+ * 'parent' or 'default'; the last two are strict: Claude ignores the call's and the definition's model). A Claude subagent
  * never starts subagents (the host always passes CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1).
  */
 
 type Effective =
   | { kind: 'parent' }
-  | { kind: 'tier'; tier: string; model: string; label: string; thinking?: string }
-  | { kind: 'fallback'; tier: string; reason: string };
+  | { kind: 'chain'; model: string; label: string; thinking?: string }
+  | { kind: 'fallback'; reason: string };
 type PiSubagents = {
   enabled: boolean;
   limit: { value: number; min: number; max: number; default: number };
-  model: { value: string; options: SettingsChoice[]; effective: Effective; tiersIssue?: string };
+  model: { value: string; options: SettingsChoice[]; effective: Effective; chainIssue?: string };
 };
 type ClaudeEffective =
   | { kind: 'native' } | { kind: 'parent' }
-  | { kind: 'tier'; tier: string; model: string; label: string; effort?: string }
-  | { kind: 'fallback'; tier: string; reason: string };
+  | { kind: 'chain'; model: string; label: string; effort?: string }
+  | { kind: 'fallback'; reason: string };
 type ClaudeSubagents = {
   enabled: boolean;
   limit: { value: number | null; min: number; max: number; native: number };
-  model: { value: string; options: SettingsChoice[]; effective: ClaudeEffective; tiersIssue?: string };
+  model: { value: string; options: SettingsChoice[]; effective: ClaudeEffective; chainIssue?: string };
 };
 export type SubagentSnapshot = { issue?: string; harnesses: { pi?: PiSubagents; claude?: ClaudeSubagents }; types?: SubagentTypes };
 type Field = 'enabled' | 'limit' | 'model';
@@ -60,10 +61,10 @@ const integer = (value: unknown): value is number => Number.isSafeInteger(value)
 function readEffective(value: unknown): Effective | undefined {
   const row = object(value);
   if (row?.kind === 'parent') return { kind: 'parent' };
-  if (row?.kind === 'tier' && text(row.tier) && text(row.model) && text(row.label)) {
-    return { kind: 'tier', tier: row.tier, model: row.model, label: row.label, ...(text(row.thinking) ? { thinking: row.thinking } : {}) };
+  if (row?.kind === 'chain' && text(row.model) && text(row.label)) {
+    return { kind: 'chain', model: row.model, label: row.label, ...(text(row.thinking) ? { thinking: row.thinking } : {}) };
   }
-  if (row?.kind === 'fallback' && text(row.tier) && text(row.reason)) return { kind: 'fallback', tier: row.tier, reason: row.reason };
+  if (row?.kind === 'fallback' && text(row.reason)) return { kind: 'fallback', reason: row.reason };
 }
 
 function readPi(value: unknown): PiSubagents | undefined {
@@ -79,17 +80,17 @@ function readPi(value: unknown): PiSubagents | undefined {
     enabled: row.enabled,
     limit: { value: limit.value as number, min: limit.min as number, max: limit.max as number, default: limit.default as number },
     model: { value: model.value, options: options.map(option => ({ value: option!.value as string, label: option!.label as string })), effective,
-      ...(text(model.tiersIssue) ? { tiersIssue: model.tiersIssue } : {}) },
+      ...(text(model.chainIssue) ? { chainIssue: model.chainIssue } : {}) },
   };
 }
 
 function readClaudeEffective(value: unknown): ClaudeEffective | undefined {
   const row = object(value);
   if (row?.kind === 'native' || row?.kind === 'parent') return { kind: row.kind };
-  if (row?.kind === 'tier' && text(row.tier) && text(row.model) && text(row.label)) {
-    return { kind: 'tier', tier: row.tier, model: row.model, label: row.label, ...(text(row.effort) ? { effort: row.effort } : {}) };
+  if (row?.kind === 'chain' && text(row.model) && text(row.label)) {
+    return { kind: 'chain', model: row.model, label: row.label, ...(text(row.effort) ? { effort: row.effort } : {}) };
   }
-  if (row?.kind === 'fallback' && text(row.tier) && text(row.reason)) return { kind: 'fallback', tier: row.tier, reason: row.reason };
+  if (row?.kind === 'fallback' && text(row.reason)) return { kind: 'fallback', reason: row.reason };
 }
 
 function readClaude(value: unknown): ClaudeSubagents | undefined {
@@ -105,7 +106,7 @@ function readClaude(value: unknown): ClaudeSubagents | undefined {
     enabled: row.enabled,
     limit: { value: limit.value as number | null, min: limit.min as number, max: limit.max as number, native: limit.native as number },
     model: { value: model.value, options: options.map(option => ({ value: option!.value as string, label: option!.label as string })), effective,
-      ...(text(model.tiersIssue) ? { tiersIssue: model.tiersIssue } : {}) },
+      ...(text(model.chainIssue) ? { chainIssue: model.chainIssue } : {}) },
   };
 }
 
@@ -148,10 +149,10 @@ export async function saveSubagentType(input: Record<string, unknown>): Promise<
  * A Harness's 子代理 tab (owner 12-06): one read of the host's subagent settings each time it shows, then this harness's
  * 启用、数量、模型 (section 'subagents') and the types it can use (section 'types'; a phone lists them and says to edit
  * them on a computer). A host from before dev.26 has none: the tab says so. Not installed, the harness's section says
- * so. `onOpenTiers`: 设置 › 能力档 (「去能力档 ›」 under a 子代理模型 that is a tier).
+ * so. `onOpenDefaultChain`: Harness › 默认值 › 主机默认回退链 (「去主机默认回退链 ›」 under a 子代理模型 on it).
  */
-export function HarnessSubagents({ props, harness, active, onOpenTiers }: {
-  props: SettingsViewProps; harness: Harness; active: boolean; onOpenTiers?: () => void;
+export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }: {
+  props: SettingsViewProps; harness: Harness; active: boolean; onOpenDefaultChain?: () => void;
 }) {
   const phone = usePhone();
   const disabled = !props.workstation?.connected;
@@ -192,33 +193,34 @@ export function HarnessSubagents({ props, harness, active, onOpenTiers }: {
           {snapshot?.issue && <p className="pf-settings-muted" role="note">{snapshot.issue}</p>}
           {snapshot && (blocked ? <Empty>{blocked}</Empty>
             : !values ? <Empty>此主机版本没有 {label} 的子代理设置，请先升级主机。</Empty>
-            : harness === 'pi' ? <PiSubagentsSection values={pi!} save={save} onOpenTiers={onOpenTiers} />
-            : <ClaudeSubagentsSection values={claude!} save={save} onOpenTiers={onOpenTiers} />)}
+            : harness === 'pi' ? <PiSubagentsSection values={pi!} save={save} onOpenDefaultChain={onOpenDefaultChain} />
+            : <ClaudeSubagentsSection values={claude!} save={save} onOpenDefaultChain={onOpenDefaultChain} />)}
         </>}
     </Section>
     {snapshot?.types && !blocked && <Section id="types" title="可用类型" scope="host">
-      <SubagentTypesSection types={snapshot.types} harness={harness} tierOptions={pi?.model.options ?? []} save={saveType} />
+      <SubagentTypesSection types={snapshot.types} harness={harness} save={saveType} />
       {phone && <Help>在电脑上编辑自定义类型。</Help>}
     </Section>}
   </>;
 }
 
-/** 「去能力档 ›」 under a 子代理模型 that names a tier: where that tier's models are set. */
-function TierLink({ kind, onOpenTiers }: { kind: string; onOpenTiers?: () => void }) {
-  return onOpenTiers && (kind === 'tier' || kind === 'fallback')
-    ? <p className="pf-settings-jumps"><button type="button" className="pf-settings-jump" onClick={onOpenTiers}>去能力档 ›</button></p> : null;
+/** 「去主机默认回退链 ›」 under a 子代理模型 on the host default chain: where its models are set. */
+function ChainLink({ kind, onOpenDefaultChain }: { kind: string; onOpenDefaultChain?: () => void }) {
+  return onOpenDefaultChain && (kind === 'chain' || kind === 'fallback')
+    ? <p className="pf-settings-jumps"><button type="button" className="pf-settings-jump" onClick={onOpenDefaultChain}>去主机默认回退链 ›</button></p>
+    : null;
 }
 
-function modelDescription({ effective, tiersIssue }: PiSubagents['model']): string {
-  const issue = tiersIssue ? ` ${tiersIssue}` : '';
+function modelDescription({ effective, chainIssue }: PiSubagents['model']): string {
+  const issue = chainIssue ? ` ${chainIssue}` : '';
   if (effective.kind === 'parent') return `子代理用父会话当前的模型和思考档位。${issue}`;
   if (effective.kind === 'fallback') return `${effective.reason}${issue}`;
   const thinking = effective.thinking ? `，思考 ${effortLabel(effective.thinking)}` : '';
-  return `实际：${effective.label}${thinking}（能力档 ${effective.tier} 首个 Pi 模型）。`;
+  return `实际：${effective.label}${thinking}（主机默认回退链首个可用 Pi 模型）。`;
 }
 
-function PiSubagentsSection({ values, save, onOpenTiers }: {
-  values: PiSubagents; save?: (field: Field, value: string) => Promise<void>; onOpenTiers?: () => void;
+function PiSubagentsSection({ values, save, onOpenDefaultChain }: {
+  values: PiSubagents; save?: (field: Field, value: string) => Promise<void>; onOpenDefaultChain?: () => void;
 }) {
   const saved = (field: Field) => save && ((value: string) => save(field, value));
   const { value: limit, min, max, default: fallback } = values.limit;
@@ -238,12 +240,12 @@ function PiSubagentsSection({ values, save, onOpenTiers }: {
     <InlineSelect label="子代理模型" value={values.model.value} options={values.model.options}
       description={<span data-effective={values.model.effective.kind}>{modelDescription(values.model)}</span>}
       onChange={saveModel} />
-    <TierLink kind={values.model.effective.kind} onOpenTiers={onOpenTiers} />
+    <ChainLink kind={values.model.effective.kind} onOpenDefaultChain={onOpenDefaultChain} />
   </>;
 }
 
-function claudeModelDescription({ effective, tiersIssue }: ClaudeSubagents['model']): string {
-  const issue = tiersIssue ? ` ${tiersIssue}` : '';
+function claudeModelDescription({ effective, chainIssue }: ClaudeSubagents['model']): string {
+  const issue = chainIssue ? ` ${chainIssue}` : '';
   if (effective.kind === 'native') return `按 Claude 规则：调用指定 > 类型定义 > 父会话。${issue}`;
   if (effective.kind === 'parent') return `所有子代理用父会话的模型，忽略调用和类型里的指定。${issue}`;
   if (effective.kind === 'fallback') return `${effective.reason}${issue}`;
@@ -251,8 +253,8 @@ function claudeModelDescription({ effective, tiersIssue }: ClaudeSubagents['mode
   return `实际：${effective.label}${effort}；忽略调用和类型里的指定。`;
 }
 
-function ClaudeSubagentsSection({ values, save, onOpenTiers }: {
-  values: ClaudeSubagents; save?: (field: Field, value: string) => Promise<void>; onOpenTiers?: () => void;
+function ClaudeSubagentsSection({ values, save, onOpenDefaultChain }: {
+  values: ClaudeSubagents; save?: (field: Field, value: string) => Promise<void>; onOpenDefaultChain?: () => void;
 }) {
   const saved = (field: Field) => save && ((value: string) => save(field, value));
   const { value: limit, min, max, native } = values.limit;
@@ -275,7 +277,7 @@ function ClaudeSubagentsSection({ values, save, onOpenTiers }: {
     <InlineSelect label="子代理模型" value={values.model.value} options={values.model.options}
       description={<span data-effective={values.model.effective.kind}>{claudeModelDescription(values.model)}</span>}
       onChange={saveModel} />
-    <TierLink kind={values.model.effective.kind} onOpenTiers={onOpenTiers} />
+    <ChainLink kind={values.model.effective.kind} onOpenDefaultChain={onOpenDefaultChain} />
     <LearnMore>子代理不能再派子代理；项目内隔离和只读隔离始终没有子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。</LearnMore>
   </>;
 }

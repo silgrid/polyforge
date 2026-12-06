@@ -4,7 +4,7 @@
 
 import { ERROR_CODES, protocol, type api } from '@polyforge/pf-core/contract';
 import type { capsule, config } from '@polyforge/pf-core';
-import { stepModelSourcesWithTier } from '@polyforge/pf-core/config';
+import { stepModelSources } from '@polyforge/pf-core/config';
 import { PfError } from '@polyforge/pf-core/errors';
 import type { Lane } from '@polyforge/pf-core/workflow';
 import { StepParamsClaimedBy, mergedStepOverrides, stepParamsOfAttrs, type PendingAspects } from '@polyforge/pf-engine/runtime/state';
@@ -48,7 +48,7 @@ export function queuedOverlayOf(attrs: Record<string, unknown> | null | undefine
   return { steps };
 }
 
-const noAspects: PendingAspects = { models: false, tier: false, skip: false, params: false };
+const noAspects: PendingAspects = { models: false, skip: false, params: false };
 
 /**
  * Go queuedOverrideView: a queued work item's overlay view — its lane from the Cell's set, the step_params attrs
@@ -67,16 +67,16 @@ export async function queuedOverrideView(
   } catch {
     cfg = null;
   }
-  // the queued overlay is its step_params attrs key (the params) merged with the Cell's pending record (the tier,
-  // polyforge#81), by the same time rule the claim applies
+  // the queued overlay is its step_params attrs key (the params) merged with the Cell's pending record (whatever a
+  // parked turn left there), by the same time rule the claim applies
   const { ov, applied } = mergedStepOverrides(queuedOverlayOf(item.attrs, StepParamsClaimedBy), pendingRecord(await cell.rt.pendingStepOverrides(wi)));
-  const sources = stepModelSourcesWithTier(lane, cfg, item.project, await cell.rt.manualModels(wi), ov, cell.rt.stepTiersCatalog());
+  const sources = stepModelSources(lane, cfg, item.project, await cell.rt.manualModels(wi), ov, cell.rt.stepTiersCatalog());
   const out: protocol.OverrideView = { work_item: wi, posture: scene.posture, steps: [] };
   for (const s of lane.steps) {
     const row: protocol.OverrideStepView = { id: s.id, skippable: s.skippable, can_override_models: false };
     fillRow(row, ov.steps?.[s.id] ?? null);
     const a = applied.get(s.id) ?? noAspects;
-    row.pending = a.models || a.tier || a.skip || a.params;
+    row.pending = a.models || a.skip || a.params;
     fillEffectiveRow(row, ov, a, sources);
     out.steps!.push(row);
   }

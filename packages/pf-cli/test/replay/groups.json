@@ -431,7 +431,6 @@
   "TestW286WorkflowsCheckSymlinkAndRefusals"
  ],
  "w286_workflows_host_catalog": [
-  "TestW286CatalogRowNeverCallsDefaultUndeclared",
   "TestW286WorkflowsEffectiveChainsReadTheHostCatalog"
  ],
  "w286_workflows_show": [
@@ -543,10 +542,6 @@
  "w85_doctor_harnesses": [
   "TestW85DoctorHarnessesCells",
   "TestW85DoctorHarnessesDaemonDown"
- ],
- "w85b_doctor_not_in_catalog": [
-  "TestW85bNotInCatalogSkipsWhenEmpty",
-  "TestW85bNotInCatalogWarns"
  ],
  "wrap_nobundle": [
   "TestStepWrapNeverReachesAihub",
