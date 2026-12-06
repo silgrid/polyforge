@@ -42,7 +42,10 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 - **主机列表的状态 (dev.31 ANDSTATUS, `HostChecks.kt`, pure, JVM tests)**: each row's 在线 / 离线 · <reason> / 被拒绝 /
   检查中… comes from the device API's status probe (`GET /api/web-auth`, 5 s; a tailnet host through the embedded node).
   A probe without an answer is tried again (pauses 1, 2, 4, 4… s, up to 20 s) while the row says 检查中…, and only then
-  says 离线 with the last reason; an answer (online, a refusal, a host reconnecting, TLS) settles at once. The host list
+  says 离线 with the last reason; an answer (online, a refusal, TLS) settles at once. A host answering 503
+  remote-reconnecting (beta.1, #307 B15) shows 「主机正在重新连接，稍后自动恢复」 and is looked at again after its Retry-After
+  (1–10 s) until it answers otherwise, for up to 60 s; then the row says it is still reconnecting and points to
+  「⋯ › 刷新状态」. The host list
   looks at every host when it is shown, when the app comes back to it, when the embedded node's state changes (the
   rows of the tailnet hosts: its sentence, or a look once it is Running) and 2 s after network changes while it is
   shown; 「⋯ › 刷新状态」 looks at that host now (starting the embedded node if a tailnet host needs it). A new look
@@ -50,6 +53,19 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   (also after the background close), when the path to the host still needs a few seconds: 「离线 · 连不上主机」 for a host
   that opened fine (owner 12-05). Each attempt without an answer and its cause (the node's own error) land in 复制诊断
   (`reconnect`).
+- **Hosts at one address, previews (beta.1, #307 B21, B4)**: WebView cookies ignore ports, so two hosts at one address
+  on two ports used to take each other's `pi_web_session` and every switch between them logged the device in again. A
+  login's cookie is now also stored as `pi_web_session_<port>` at an origin with an explicit port (`HostApi.cookieNames`;
+  the host reads that name first since dev.31, station `auth.ts`; an older host ignores it and the page's 401 reauth logs
+  in as before). `DeviceAuth.holds` keeps, in memory, which host's login each place in the WebView holds (the host name's
+  plain cookie, an origin's port cookie) and until when (its Max-Age): opening or switching to a host whose own login is
+  still there, with more than 5 min left, needs no device login (`HostSwitch.Plan.Show`); a login the host ended meanwhile
+  is a 401 the page's reauth answers. After a restart the first open logs in, as before. A preview of the active host
+  (`/preview/<port>/`, dev.31 PREVIEW; `Origins.isPreviewPage`, the Mac app's rule) opens in `PreviewActivity`: a WebView
+  of its own, not exported, no bridge, no file access, no permission, no new window, with the host page's login (the
+  global CookieManager) and the embedded node's proxy (process-wide); it stays on that host's `/preview/` pages, other
+  http(s) links go to a Custom Tab, a host with its own CA is verified as the host page is, back goes back and then closes
+  it. Before, a preview went to a Custom Tab, which had no login (and, through the embedded node, no way to the host).
 - **设置**: 「Tailscale 连接方式」, account / tailnet / node name / key expiry, 退出登录, node name before the first login,
   高级 → custom control server (Headscale tests), 开源许可 (generated, `Licenses.kt`), 复制诊断 (no secrets).
 - **主机自己签发的证书 (dev.31 HTTPS-PHONE, `PinnedCa.kt`)**: a host on an IP address serves HTTPS under Caddy's internal
@@ -79,7 +95,8 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 | `Origins.kt` | origins, the strict pairing-link parser (AH §3.1), manual address, navigation policy, 「明文」 rule |
 | `HostApi.kt` | native client of the pairing/device API (AH §3), failures by `code`; `HttpUrlTransport` (system / pinned / reading TLS) |
 | `PinnedCa.kt` | a host's own CA: parse, pin, PKIX check against it alone, the native client's system-or-pinned trust, reading a server's chain |
-| `DeviceAuth.kt` | pair (QR / key), device login (one at a time), revoke, remove; `CookieJar` interface |
+| `DeviceAuth.kt` | pair (QR / key), device login (one at a time), revoke, remove, which host's login the WebView holds (`holds`); `CookieJar` interface |
+| `PreviewActivity.kt` | a host's `/preview/<port>/` page in a WebView of its own (no bridge), with the host's login (beta.1 B4) |
 | `CredentialStore.kt`, `KeystoreBox.kt`, `HostStore.kt` | `cred-<id>.enc` (AES-256-GCM, AAD per host), `hosts.json`, both in noBackupFilesDir |
 | `ShellPolicy.kt` | back policy, WebView gate (≥126), file chooser split, QR decoder, bridge shim + messages |
 | `WebShell.kt` | the WebView: settings, bridge for the active origin only, back question (300 ms), crashes, blank check, navigation generations + boot-marker probe |
@@ -95,7 +112,7 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 
 | Path | What |
 |---|---|
-| `tsbridge/` | Go module (own `go.mod`, keeps tailscale.com out of pf): tsnet node (`tsbridge.go`: login state, account/key expiry via `OnState`/`NodeJSON`, logout, default route from Kotlin), local HTTP/CONNECT proxy for the WebView (`proxy.go`: 127.0.0.1, random Basic credential, host:port allowlist, CONNECT retry ≤ 8 s, diagnostics), `fetch.go` (the native client through the node), Kotlin-backed state store, Kotlin interface list. `integration_test.go` runs against Tailscale's testcontrol. `cmd/s0-testhost`, `cmd/e2e-forward` = test hosts for the private tailnet; `tools/golicenses` = license list. |
+| `tsbridge/` | Go module (own `go.mod`, keeps tailscale.com out of pf): tsnet node (`tsbridge.go`: login state, account/key expiry via `OnState`/`NodeJSON`, logout, default route from Kotlin), local HTTP/CONNECT proxy for the WebView (`proxy.go`: 127.0.0.1, random Basic credential, host:port allowlist, CONNECT retry ≤ 8 s, diagnostics), `fetch.go` (the native client through the node; a failed dial is retried within the request's timeout, the request sent once, beta.1 B15), Kotlin-backed state store, Kotlin interface list. `integration_test.go` runs against Tailscale's testcontrol. `cmd/s0-testhost`, `cmd/e2e-forward` = test hosts for the private tailnet; `tools/golicenses` = license list. |
 | `build-aar.sh` | `gomobile bind` → `build/tsbridge/tsbridge.aar`, reproducible (sources staged at a fixed path; byte-identical across checkouts and caches), `-tags ts_omit_logtail`, 16 KB alignment gate (readelf), arm64-v8a + x86_64, `-javapkg dev.polyforge`; writes `build/tsbridge/licenses-go.json`. |
 | `app/` | The shell. Build types: `debug` (arm64-v8a, phone, Tailscale control) and `redroid` (x86_64, trusts a test CA given with `-Ppf.testCa=`; never shipped). |
 | `s0/redroid.sh` | Local test device: Redroid Android 15 + Headscale 0.29.8 + test hosts on one Docker network (`up` / `status` / `down`). |
@@ -125,7 +142,8 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 # CA against keytool-made certificates and a local HTTPS server, TestPki.kt)
 unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./gradlew --offline :app:testDebugUnitTest
 # Redroid end to end against two real local stations (V service, throwaway state): pairing via the app's ZXing
-# decoder (Redroid has no camera), manual entry, switching, back, re-auth, revoke, file chooser
+# decoder (Redroid has no camera), manual entry, switching (A→B→A without a device login), a preview in the preview
+# screen, back, re-auth, revoke, file chooser
 python3 -I e2e/run_e2e.py --work <dir>          # after s0/redroid.sh up and assembleRedroid; exit 0 = all steps pass
 # S9 end to end: the embedded node against the private Headscale and a real V station reachable only via the tailnet
 # (default mode, login, pairing, reverse bypass, background > 60 s, network change, D2, key expiry, logout, fallback)
