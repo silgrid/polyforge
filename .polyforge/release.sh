@@ -3,8 +3,8 @@
 #
 # Usage:
 #   sh .polyforge/release.sh [patch] --pins <file>   release (default: patch)
-#   sh .polyforge/release.sh --channel dev --version vX.Y.Z-dev.N --commit <sha> \
-#        (--dry-run | --confirm vX.Y.Z-dev.N)       dev-channel release (below)
+#   sh .polyforge/release.sh --channel dev --version vX.Y.Z-dev.N|vX.Y.Z-rc.N --commit <sha> \
+#        (--dry-run | --confirm <version>)          dev-channel release (below)
 #   sh .polyforge/release.sh --verify <tag>          read-only audit of a release
 #   sh .polyforge/release.sh --help
 #
@@ -57,7 +57,10 @@
 #
 # Dev channel (polyforge#286 dev.30): `--channel dev --version vX.Y.Z-dev.N
 # --commit <sha>` releases the shared AIHub of a development-channel version
-# (the version tools/release/dev-release.sh ships to hosts as X.Y.Z-dev.N)
+# (the version tools/release/dev-release.sh ships to hosts as X.Y.Z-dev.N;
+# the beta ships as vX.Y.Z-rc.N on the same channel - polyforge#322 - and
+# every rule below that names dev.N holds for rc.N alike, rc.N ranking
+# above every dev.N of its X.Y.Z by SemVer)
 # so .polyforge/deploy.sh can deploy it. It publishes the same objects as a
 # formal release - the annotated tag, the image <image>:<tag>, a GitHub
 # release (marked --prerelease) carrying the same three assets - and runs
@@ -339,7 +342,7 @@ IMAGE="${RELEASE_IMAGE:-ghcr.io/silgrid/polyforge-aihub}"
 GH_REPO="${RELEASE_GH_REPO:-silgrid/polyforge}"
 SEMVER_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
 # The dev channel's versions (see "Dev channel" in the header).
-DEV_RE='^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$'
+DEV_RE='^v[0-9]+\.[0-9]+\.[0-9]+-(dev|rc)\.[0-9]+$'
 # Suffixed versions (see the header): set from .polyforge/release.conf below.
 RELEASE_CONF=".polyforge/release.conf"
 SUFFIX=""; UPSTREAM=""; ULS=""; TAG_RE="$SEMVER_RE"
@@ -384,7 +387,7 @@ remote_urls() {
 usage() {
   cat <<'USAGE'
 usage: release.sh [patch] --pins <file>   cut a release (bump: patch, default patch)
-       release.sh --channel dev --version vX.Y.Z-dev.N --commit <sha> (--dry-run | --confirm vX.Y.Z-dev.N)
+       release.sh --channel dev --version vX.Y.Z-dev.N|vX.Y.Z-rc.N --commit <sha> (--dry-run | --confirm <version>)
                                           dev-channel release of the shared AIHub (a GitHub pre-release)
        release.sh --verify <tag>          read-only verification of a published release
        release.sh --help
@@ -571,11 +574,12 @@ key() {
   fi
 }
 gt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort | tail -n1)" = "$1" ]; }
-# devkey <tag>: the dev channel's comparison key of a plain vX.Y.Z or a
-# vX.Y.Z-dev.N tag - SemVer precedence for these two shapes: the core
-# numerically, a pre-release below its core release, then N.
+# devkey <tag>: the dev channel's comparison key of a plain vX.Y.Z, a
+# vX.Y.Z-dev.N or a vX.Y.Z-rc.N tag - SemVer precedence for these three
+# shapes: the core numerically, then dev.N < rc.N < vX.Y.Z, then N.
 devkey() {
-  printf '%s\n' "$1" | sed 's/^v//' | awk -F'[.-]' '{ n = ($4 == "dev") ? $5 : 999999999999; printf "%012d%012d%012d%012d", $1, $2, $3, n }'
+  printf '%s\n' "$1" | sed 's/^v//' | awk -F'[.-]' '{ r = ($4 == "dev") ? 0 : ($4 == "rc") ? 1 : 2; n = (r < 2) ? $5 : 0
+    printf "%012d%012d%012d%d%012d", $1, $2, $3, r, n }'
 }
 rank_against() {
   _mykey=$(key "$2")
@@ -811,8 +815,8 @@ if [ -n "$CHANNEL$DEV_VERSION$DEV_COMMIT$DEV_DRY$DEV_CONFIRM_SET" ]; then
   DEV=1
   [ -z "$PINS$BUMP_SET" ] || die "--channel dev takes no --pins and no bump: its release object is --commit and its version --version; nothing built or published"
   [ -z "$SUFFIX" ] || die "--channel dev: this repository releases the suffixed line $SUFFIX ($RELEASE_CONF), which has no dev channel; nothing built or published"
-  [ -n "$DEV_VERSION" ] || die "--channel dev needs --version vX.Y.Z-dev.N; nothing built or published"
-  printf '%s\n' "$DEV_VERSION" | grep -Eq "$DEV_RE" || die "--version \"$DEV_VERSION\" is not vX.Y.Z-dev.N; nothing built or published"
+  [ -n "$DEV_VERSION" ] || die "--channel dev needs --version vX.Y.Z-dev.N or vX.Y.Z-rc.N; nothing built or published"
+  printf '%s\n' "$DEV_VERSION" | grep -Eq "$DEV_RE" || die "--version \"$DEV_VERSION\" is not vX.Y.Z-dev.N or vX.Y.Z-rc.N; nothing built or published"
   [ -n "$DEV_COMMIT" ] || die "--channel dev needs --commit <sha> (the commit it releases); nothing built or published"
   [ -z "$DEV_DRY" ] || [ -z "$DEV_CONFIRM_SET" ] || die "--dry-run and --confirm exclude each other; nothing built or published"
   if [ -z "$DEV_DRY" ]; then

@@ -4761,3 +4761,64 @@ A rollback to dev.31 needs nothing: beta.1 changes no stored format, the
 dev.31 AIHub accepts every heartbeat beta.1 accepts, a work item
 repository beta.1 created works the same under dev.31, and dev.31's
 `deploy.sh` deploys its own image back over a beta.1 AIHub.
+
+## v0.3.0, the beta ships as version 0.3.0-rc.N: the release kit, the host installer and the apps take rc versions (polyforge#322, beta.1)
+
+beta.1 is released as version `0.3.0-rc.1` (beta.2 as `0.3.0-rc.2`, and so
+on) on the `dev` channel. By SemVer precedence `0.3.0-dev.N` <
+`0.3.0-rc.N` < `0.3.0`; a `0.3.0-beta.N` would sort below every dev build
+(`beta` < `dev`), so a dev.31 host, app or channel would never take it as
+an update. The comparisons already in place (the hosts' boot and update
+path, the apps' update check, the channel's pf-channel and stage) are
+SemVer and unchanged; what only knew `-dev.N` now also takes `-rc.N`:
+
+- the release kit (`tools/release`): `--version 0.3.0-rc.N`, its run
+  directory, image tag and Docker name prefix `rc<N>` (`pf286-rc1-`),
+  `android-pin.sh`, the UI literal check;
+- the host installer's packager (`package-installer.sh`);
+- the Mac app: a host of an rc version (from its installer or its image
+  tag) is compared with the app's own version — an rc host is newer than
+  every dev build of its X.Y.Z, older than the release — instead of
+  showing as unknown.
+
+The Android app is version 0.3.0-rc.1 (versionCode 8 unchanged).
+
+Nothing to do on a host. Every dev.31 host, app and the channel take
+0.3.0-rc.1 as newer than 0.3.0-dev.31 and update as before. Rolling back
+to dev.31 goes through the usual revert (the selection's previous
+release; a revert does not compare versions). A dev.31 Mac app shows an
+rc host's version as unknown in the remote install list (its pattern only
+knows dev and gmi) and changes nothing on it.
+
+Update the Mac app before a remote host's image. A dev.31 Mac app whose
+channel's newest installer is 0.3.0-rc.1 cannot run 升级镜像: it does not
+take that installer's version and says 「读不到更新频道的安装包信息（网络不通或签名校验失败），请稍后重试。」,
+which names the wrong cause; nothing on the host changes. Update the Mac
+app to 0.3.0-rc.1 first (its own update check offers it), then upgrade the
+host's image from the app. A Mac app rolled back to dev.31 while the
+channel serves rc.1 shows the same message on 升级镜像.
+
+## v0.3.0, the shared AIHub of the beta is released and deployed as vX.Y.Z-rc.N (polyforge#322, beta.1)
+
+`.polyforge/release.sh --channel dev --version v0.3.0-rc.1 --commit <sha>`
+releases the beta's shared AIHub the way it releases a dev version (tag,
+image, GitHub pre-release). The version must be above every dev and rc tag
+and every plain tag on origin by SemVer: dev.N < rc.N < vX.Y.Z. A dev
+version below an existing rc tag is now refused (before, rc tags were not
+looked at). `vX.Y.Z-beta.N` is refused: it would sort below every dev tag.
+
+`.polyforge/deploy.sh v0.3.0-rc.1` over a running v0.3.0-dev.N is an
+upgrade, and the target tree's `deploy/sql/v0.3.0` is a candidate its
+probe judges, as for a dev target.
+
+Nothing to do on a shared AIHub. Rolling back to dev.31 with dev.31's
+deploy.sh is a downgrade (rc.1 is above dev.31 by SemVer there too) and
+needs `--force`. Its schema check looks only at the `deploy/sql` dirs of
+the tags between the two versions, and there are none: the
+`deploy/sql/v0.3.0` an rc (or dev) target applies from its own tree lies
+outside that range, so the check does not see it. That dir is written once
+and dev.31 applies the same one, so dev.31 reads the store; a shared AIHub
+has no `schema.json`, so no check in the binary stands in for the script's.
+This is how a dev target behaves already (polyforge#301 reworks the SQL
+plan). A running rc build without a tag in the deployer's clone is refused
+as a foreign version line (fetch the tags).

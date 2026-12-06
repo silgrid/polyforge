@@ -11,6 +11,19 @@ test('versions compare as numbers, a release after its pre-releases', { timeout:
   }
 });
 
+// The release order (SemVer precedence; the same chain as apps/client/test/workstation-install.test.ts, the kit's
+// tools/release/test/run-tests.sh and the deploy and release scripts' Go tests): every pair compares by position.
+const RELEASE_ORDER = ['0.2.9', '0.3.0-dev.9', '0.3.0-dev.10', '0.3.0-dev.31', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.10', '0.3.0',
+  '0.3.1-dev.1', '0.3.1-rc.1', '0.3.1', '0.10.0'];
+test('the release order: dev.N < rc.N < X.Y.Z (beta.1 ships as 0.3.0-rc.1, above every dev build)', { timeout: 10_000 }, () => {
+  for (let i = 0; i < RELEASE_ORDER.length; i++) {
+    for (let j = 0; j < RELEASE_ORDER.length; j++) {
+      assert.equal(Math.sign(compareVersions(RELEASE_ORDER[i], RELEASE_ORDER[j])), Math.sign(i - j), `${RELEASE_ORDER[i]} ${RELEASE_ORDER[j]}`);
+    }
+  }
+  for (const version of RELEASE_ORDER) assert.match(version, releaseVersion);
+});
+
 test('a missing number counts as 0; pre-release identifiers by semver precedence', { timeout: 10_000 }, () => {
   assert.equal(compareVersions('1.104', '1.104.0'), 0);
   assert.equal(compareVersions('1.104.7', '1.104.7'), 0);

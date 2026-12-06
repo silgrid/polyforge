@@ -290,8 +290,8 @@ The upgrade-SQL plan of a deploy is the `deploy/sql/<tag>` dirs in
 `deploy/sql/<version>` dir runs only when the target tag is that version
 or later: a pre-release target sorts below its core release, so
 `v0.3.0-<name>.N` skips `deploy/sql/v0.3.0`. A development target
-`vX.Y.Z-dev.N` is the exception: a dev build carries the schema its core
-release is building, so when the running version is below `vX.Y.Z` and the
+`vX.Y.Z-dev.N` or a beta target `vX.Y.Z-rc.N` is the exception: such a build
+carries the schema its core release is building, so when the running version is below `vX.Y.Z` and the
 target's tree has `deploy/sql/vX.Y.Z`, that dir (read from the target's
 tree) is one more candidate, and its probe decides like every other's.
 
@@ -372,7 +372,8 @@ describe is removed together with the host-installed `pf`.
 
 The shared AIHub of a development version does not come from
 `dev-release.sh`: `.polyforge/release.sh --channel dev --version
-vX.Y.Z-dev.N --commit <sha>` releases it, and `.polyforge/deploy.sh`
+vX.Y.Z-dev.N --commit <sha>` releases it (a beta, `vX.Y.Z-rc.N`, the same
+way: SemVer ranks rc.N above every dev.N of its X.Y.Z), and `.polyforge/deploy.sh`
 deploys it like any release — still the only two entry points. The dev
 release publishes what a formal release does (the annotated tag, the image
 `ghcr.io/silgrid/polyforge-aihub:<tag>`, a GitHub release with the same
