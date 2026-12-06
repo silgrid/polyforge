@@ -86,7 +86,7 @@ test.describe('desktop 1440', () => {
     // No sidebar entry: the page opens from the workspace's 「⋯ → 导入」.
     await expect(rail(page).getByRole('button', { name: copy.title, exact: true })).toHaveCount(0);
     await openPanel(page);
-    await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText(copy.title);
+    await expect(page.getByRole('heading', { level: 1, name: copy.title, exact: true })).toBeVisible();
     // 迁到: shown, not chosen — this host and the entry's workspace, with its free space from the host.
     await expect(targetStep(page)).toContainText(copy.target.chosen(copy.target.current, 'work'));
     await expect(targetStep(page)).toContainText(copy.target.free('812 GB'));
@@ -144,7 +144,7 @@ test.describe('desktop 1440', () => {
     await plainWords(page);
     await importStep(page).getByRole('button', { name: copy.import.open, exact: true }).click();
     await expect(panel(page)).toHaveCount(0);
-    await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('会话');
+    await expect(page.getByRole('main', { name: copy.title, exact: true })).toHaveCount(0);
     await expect(rail(page).getByRole('button', { name: new RegExp(title) })).toBeVisible();
     await expect(page.locator('.session-view').getByText('用 import-v02 skill 导入 /fixture/work/v02-import')).toBeVisible();
 
