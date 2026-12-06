@@ -136,6 +136,8 @@ test('Claude runs on the station\'s own Node when its command is a Node script; 
   assert.equal(launch.miseTrusted, join(h.root, 'work space'));
   // `pf` in the session starts from Node's compile cache: the default Cell's, which the station's step agents use too.
   assert.equal(launch.compileCache, join(h.root, 'pf data', 'cells', 'default', 'node-compile-cache'));
+  // 端口 (PORTS): what the session's tools start carries the session's id (preview.ts sessionMarker).
+  assert.equal(launch.session, h.id);
   await native.close();
 });
 
