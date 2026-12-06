@@ -25,7 +25,7 @@ const reviewer = [
   '---',
   'name: reviewer',
   'description: Reviews a change for bugs',
-  'model: tier:strong',
+  'model: default',
   'pi-tools: read, grep, find, ls',
   'claude-tools: [Read, Grep, Glob]',
   'color: blue        # a key of another tool: kept, not read',
@@ -68,7 +68,7 @@ test('format: a valid file, the shared keys, unknown keys kept as written, and a
   const entry = parseAgentFile('reviewer.md', reviewer);
   assert.deepEqual(entry.errors, []);
   assert.deepEqual(entry.type, {
-    name: 'reviewer', description: 'Reviews a change for bugs', prompt: 'You review code. Report findings with paths.', model: 'tier:strong',
+    name: 'reviewer', description: 'Reviews a change for bugs', prompt: 'You review code. Report findings with paths.', model: 'default',
     piTools: ['read', 'grep', 'find', 'ls'], claudeTools: ['Read', 'Grep', 'Glob'],
   });
   assert.equal(entry.extra, 'color: blue        # a key of another tool: kept, not read');
@@ -110,7 +110,8 @@ test('format: every invalid case has a clear error and the file is never a usabl
     ['t1.md', head(['name: t1', 'description: d', 'claude-tools: Read, Task']), /claude-tools 不能包含 Task/],
     ['t1.md', head(['name: t1', 'description: d', 'claude-tools: "Read; rm"']), /无效的工具名/],
     ['t1.md', head([...ok, 'model: sonnet']), /model「sonnet」无效.*pi-model \/ claude-model/],
-    ['t1.md', head([...ok, 'model: tier:Bad']), /model「tier:Bad」无效/],
+    // An older release's tier is not converted: the file says how to fix it (polyforge#316).
+    ['t1.md', head([...ok, 'model: tier:strong']), /model「tier:strong」无效：.*inherit、parent、default（主机默认回退链）/],
     ['t1.md', head([...ok, 'pi-model: --evil']), /pi-model「--evil」无效/],
     ['t1.md', head([...ok, 'pi-thinking: huge']), /pi-thinking 只能是/],
     ['t1.md', head([...ok, 'isolation: container']), /isolation 只能是 worktree/],
@@ -163,7 +164,7 @@ test('a custom type\'s prompt, tools and model reach the child; the tool descrip
   assert.match(agent.description, /- reviewer: Reviews a change for bugs/);
   assert.match(agent.description, /Custom types are Markdown files in .*\/agents \(managed in Polyforge: 设置 → Harness → 子代理\)/);
 
-  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { tiers: { strong: { model: 'fixture/strong-model', thinking: 'high' } } } }));
+  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { default: { model: 'fixture/strong-model', thinking: 'high' } } }));
   const result = await call({ description: 'review', prompt: 'ok', subagent_type: 'reviewer' });
   assert.equal(detailsOf(result).subagentType, 'reviewer');
   const argv = argvOf(detailsOf(result).agentId);
@@ -174,17 +175,17 @@ test('a custom type\'s prompt, tools and model reach the child; the tool descrip
   assert.ok(argv.includes('--no-extensions'));
 
   // Written after the session started: accepted on the next call, with its pi-model and pi-thinking.
-  writeType(root, 'scribe.md', '---\nname: scribe\ndescription: Writes\npi-tools: read, write\npi-model: fixture/scribe-model\npi-thinking: low\nmodel: tier:strong\n---\nWrite things.\n');
+  writeType(root, 'scribe.md', '---\nname: scribe\ndescription: Writes\npi-tools: read, write\npi-model: fixture/scribe-model\npi-thinking: low\nmodel: default\n---\nWrite things.\n');
   const scribe = argvOf(detailsOf(await call({ description: 'w', prompt: 'ok', subagent_type: 'scribe' })).agentId);
   assert.deepEqual([flag(scribe, '--tools'), flag(scribe, '--model'), flag(scribe, '--thinking')], ['read,write', 'fixture/scribe-model', 'low']);
 
-  // `model: parent` ignores the owner's tier setting; a built-in follows it.
-  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'fixture/owner-tier', tier: 'cheap' } } }));
+  // `model: parent` ignores the owner's default-chain setting; a built-in follows it.
+  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'fixture/owner-chain' } } }));
   writeType(root, 'local.md', '---\nname: local\ndescription: d\nmodel: parent\npi-tools: ls\n---\nx\n');
   const local = argvOf(detailsOf(await call({ description: 'l', prompt: 'ok', subagent_type: 'local' })).agentId);
   assert.deepEqual([flag(local, '--model'), flag(local, '--thinking')], ['fixture/station-fixture', 'off']);
   const builtin = argvOf(detailsOf(await call({ description: 'b', prompt: 'ok' })).agentId);
-  assert.equal(flag(builtin, '--model'), 'fixture/owner-tier');
+  assert.equal(flag(builtin, '--model'), 'fixture/owner-chain');
 });
 
 test('unknown, invalid and Claude-only types fail with the list; a resume of a deleted type is refused', async t => {
@@ -206,32 +207,32 @@ test('unknown, invalid and Claude-only types fail with the list; a resume of a d
   await assert.rejects(call({ description: 'again', prompt: 'ok', resume: agentId }), /ran with profile "reviewer", which does not exist any more/);
 });
 
-test('a removed model falls back to the parent\'s and the result says so: registry check, unresolved tier, and Pi\'s startup error', async t => {
+test('a removed model falls back to the parent\'s and the result says so: registry check, unresolved default chain, and Pi\'s startup error', async t => {
   const known = new Set(['fixture/station-fixture', 'fixture/strong-model']);
   const { root, fake, call, argvOf, startsOf } = await setup(t, { find: (provider, id) => known.has(`${provider}/${id}`) ? {} : undefined });
 
-  // The owner's tier model is not in this Pi's registry any more.
-  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'fixture/removed', thinking: 'high', tier: 'cheap' } } }));
+  // The owner's default-chain model is not in this Pi's registry any more.
+  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'fixture/removed', thinking: 'high' } } }));
   const gone = await call({ description: 'd', prompt: 'ok' });
   const goneArgv = argvOf(detailsOf(gone).agentId);
   assert.deepEqual([flag(goneArgv, '--model'), flag(goneArgv, '--thinking')], ['fixture/station-fixture', 'off']);
-  assert.match(textOf(gone), /\[The subagent model fixture\/removed \(tier cheap\) is not available in Pi \(it was removed\); this agent runs on the parent session's model \(fixture\/station-fixture\) instead\.\]$/);
+  assert.match(textOf(gone), /\[The subagent model fixture\/removed \(the host default chain\) is not available in Pi \(it was removed\); this agent runs on the parent session's model \(fixture\/station-fixture\) instead\.\]$/);
   assert.match(detailsOf(gone).modelFallback, /fixture\/removed/);
 
-  // A type's tier the host resolved to nothing, and one it has not published.
-  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { tiers: { strong: null } } }));
-  assert.match(textOf(await call({ description: 'd', prompt: 'ok', subagent_type: 'reviewer' })), /tier strong\) is not available: the tier has no Pi model/);
+  // A type's default chain the host resolved to nothing, and one it has not published.
+  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { default: null } }));
+  assert.match(textOf(await call({ description: 'd', prompt: 'ok', subagent_type: 'reviewer' })), /reviewer \(the host default chain\) is not available: the chain has no Pi model/);
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: {} }));
   assert.match(textOf(await call({ description: 'd', prompt: 'ok', subagent_type: 'reviewer' })), /is not resolved yet/);
 
   // The registry still lists it, but Pi exits at startup (`Model "…" not found`): the same agent starts again on the
   // parent's model; a background agent says so at start and in its notification.
   known.add('gone/model');
-  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'gone/model', tier: 'cheap' } } }));
+  writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'gone/model' } } }));
   const retried = await call({ description: 'd', prompt: 'ok' });
   assert.equal(detailsOf(retried).status, 'completed');
   assert.deepEqual(startsOf(detailsOf(retried).agentId).map(argv => flag(argv, '--model')), ['gone/model', 'fixture/station-fixture']);
-  assert.match(textOf(retried), /The subagent model gone\/model \(tier cheap\) is not available in Pi \(Model "gone\/model" not found\); this agent runs on the parent session's model \(fixture\/station-fixture\) instead\./);
+  assert.match(textOf(retried), /The subagent model gone\/model is not available in Pi \(Model "gone\/model" not found\); this agent runs on the parent session's model \(fixture\/station-fixture\) instead\./);
   const bg = await call({ description: 'bg', prompt: 'ok', run_in_background: true });
   await pollUntil(() => fake.messages.some(item => item.message.customType === SUBAGENT_NOTIFICATION_TYPE), 'the notification');
   const notification = fake.messages.find(item => item.message.customType === SUBAGENT_NOTIFICATION_TYPE)!.message.content as string;
@@ -248,8 +249,8 @@ test('a removed model falls back to the parent\'s and the result says so: regist
 
 test('model choice and the missing-model pattern (Pi 1.4.0 / 1.7.0 wording)', () => {
   const profile = { ...BUILTIN_PROFILES.get('explore')! };
-  assert.deepEqual(pickModel(profile, { model: null, tiers: {} }, undefined, 'p/m'), {});
-  assert.deepEqual(pickModel({ ...profile, piThinking: 'low', model: 'parent' }, { model: { model: 'a/b' }, tiers: {} }, undefined, 'p/m'), { thinking: 'low' });
+  assert.deepEqual(pickModel(profile, { model: null }, undefined, 'p/m'), {});
+  assert.deepEqual(pickModel({ ...profile, piThinking: 'low', model: 'parent' }, { model: { model: 'a/b' } }, undefined, 'p/m'), { thinking: 'low' });
   assert.equal(registryHas({ getAll: () => [{ id: 'bare' }] }, 'bare'), true);
   assert.equal(registryHas({ getAll: () => [{ id: 'bare' }] }, 'other'), false);
   assert.equal(registryHas({ find: () => { throw new Error('old API'); } }, 'a/b'), true);

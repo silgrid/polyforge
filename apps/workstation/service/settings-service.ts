@@ -176,23 +176,12 @@ function tiersFrom(doc: ReturnType<typeof record>) {
 }
 
 /**
- * The tier names the page always lists: the conventional mainline `default`, then every tier the Bundle's own lanes
- * name. pf checks a step's model_tier against its lane's defaults.tiers, and `pf workflows` reports the step's tier,
- * not that table: a declared tier no step names is not listed.
+ * The host default chain as the page lists it (polyforge#316: the capability tier is gone and pf reads only the
+ * `[step_tiers]` `default` row): that row, or an empty placeholder (未配置) that is never written — pf stores no empty
+ * row. An older release's other rows are not listed (doctor names them).
  */
-function builtinTierNames(workflows: ReturnType<typeof workflowsFrom>) {
-  const named = new Set(workflows?.filter(workflow => workflow.builtin).flatMap(workflow =>
-    workflow.steps.flatMap(step => step.tier && step.tier !== 'default' ? [step.tier] : [])));
-  return ['default', ...[...named].sort()];
-}
-
-/**
- * The catalog as the page lists it: the built-in names first, each with its stored row or, without one, an empty
- * placeholder (未配置) that is never written — pf stores no empty tier — then the other stored tiers in pf's order.
- */
-function tierRows(stored: NonNullable<ReturnType<typeof tiersFrom>>, builtin: readonly string[]) {
-  return [...builtin.map(id => ({ ...(stored.find(tier => tier.id === id) ?? { id, name: id, candidates: [] }), builtin: true })),
-    ...stored.filter(tier => !builtin.includes(tier.id))];
+function tierRows(stored: NonNullable<ReturnType<typeof tiersFrom>>) {
+  return [{ ...(stored.find(tier => tier.id === 'default') ?? { id: 'default', name: 'default', candidates: [] }), builtin: true }];
 }
 
 function candidateList(value: unknown): string[] | undefined {
@@ -211,9 +200,10 @@ function tierOutcome(doc: ReturnType<typeof record>) {
 }
 
 /**
- * Each lane's steps as the tier catalog and the model references read them (`pf workflows --cwd`): a step's tier, its
- * own candidates and every project's effective chain; `builtin` marks the Bundle's lanes. Undefined when pf did not
- * report the lanes. (The lanes themselves are the 工作流 page's, workflows.ts.)
+ * Each lane's steps as the model references read them (`pf workflows --cwd`): a step's own candidates and every
+ * project's effective chain, except a chain that is the host default chain itself (`from: step_tiers.default`): that
+ * one is referenced once, as 主机默认回退链, not once per step that falls back to it (polyforge#316). Undefined when pf
+ * did not report the lanes. (The lanes themselves are the 工作流 page's, workflows.ts.)
  */
 function workflowsFrom(doc: ReturnType<typeof record>) {
   if (doc?.daemon_reachable !== true || !Array.isArray(doc.bundles)) return;
@@ -227,13 +217,13 @@ function workflowsFrom(doc: ReturnType<typeof record>) {
       if (!step || !text(step.id)) return;
       const effective = [];
       for (const raw of Object.values(record(step.effective) ?? {})) {
+        if (record(raw)?.from === 'step_tiers.default') continue;
         const models = strings(record(raw)?.models);
         if (models) effective.push(models);
       }
-      const tier = text(step.model_tier, 40) && /^[a-z][a-z0-9-]*$/.test(step.model_tier) ? step.model_tier : undefined;
-      steps.push({ id: step.id, candidates: strings(step.model_candidates), effective, tier });
+      steps.push({ id: step.id, candidates: strings(step.model_candidates), effective });
     }
-    workflows.push({ id: row.name, builtin: row.source === 'builtin', steps });
+    workflows.push({ id: row.name, steps });
   }
   return workflows;
 }
@@ -246,7 +236,7 @@ function candidateModel(candidate: string) {
 }
 
 /**
- * Where the Host's capability tiers and the workspace's lane steps (their own candidates and every project's
+ * Where the host default chain and the workspace's lane steps (their own candidates and every project's
  * effective chain) name each of one provider's Pi models, as `pi:<provider>/<id>` or the bare `pi:<id>`, by model ID.
  * Undefined when either is unreadable.
  */
@@ -261,7 +251,7 @@ function modelReferencesFrom(tierDoc: ReturnType<typeof record>, workflowDoc: Re
       return harness === 'pi' && (model === `${provider}/${id}` || model === id);
     });
     const references = new Set<string>();
-    for (const tier of tiers) if (names(tier.candidates)) references.add(`能力档 ${tier.id}`);
+    if (names(tiers.find(tier => tier.id === 'default')?.candidates)) references.add('主机默认回退链');
     for (const workflow of workflows) {
       for (const step of workflow.steps) {
         if (names(step.candidates) || step.effective.some(models => names(models))) references.add(`Workflow ${workflow.id} · 步骤 ${step.id}`);
@@ -499,7 +489,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     });
     const workflows = workflowsFrom(workflowDoc);
     const stored = tiersFrom(tierDoc);
-    const tiers = stored && tierRows(stored, builtinTierNames(workflows));
+    const tiers = stored && tierRows(stored);
     const version = valueOrUndefined(versionDoc?.version);
     const catalog = nameProviders(piCatalog(piResult), piConnectionNames?.() ?? new Map());
     const native = piSettings(catalog, piResult?.state);
@@ -513,7 +503,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       engine: engineIssue?.(),
       cells: cells ? undefined : '无法读取 AIHub 列表。',
       cellAdd: cellAdd.issue,
-      tiers: tiers ? undefined : '无法读取能力档。',
+      tiers: tiers ? undefined : '无法读取主机默认回退链。',
       version: version ? undefined : '无法读取 Polyforge 版本。',
       models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。',
       skill,
@@ -525,7 +515,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     };
     const failures = {
       ...(!cells && { cells: failure('AIHub 列表', cellRead, 'cell list', registryTimeoutMs, '可读的 AIHub 列表（profiles）') }),
-      ...(!tiers && { tiers: failure('能力档', tierRead, 'config list', registryTimeoutMs, '可读的能力档（items）') }),
+      ...(!tiers && { tiers: failure('主机默认回退链', tierRead, 'config list', registryTimeoutMs, '可读的主机默认回退链（items）') }),
       ...(!version && { version: failure('Polyforge 版本', versionRead, 'version', readTimeoutMs, '版本号（version）') }),
     };
     return { cells, tiers, version, ...(bundle && { bundleVersion: bundle.current, bundlePreviousVersion: bundle.previous }), issues,
@@ -568,19 +558,20 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       blockedMessage: `${result.latest} 需要 base level ${requiredBase} 的主机镜像，请先在 设置 › 主机 › 此主机 ›「镜像版本」更新镜像。` };
   }
   /**
-   * Writes one tier's whole candidate list against the list last read (`expected`, null for no row). pf stores no empty
-   * tier: an empty list unsets the tier's row (`pf config unset`), so it needs a row to remove.
+   * Writes the host default chain's whole candidate list (`[step_tiers]` `default`, the only row pf reads since
+   * polyforge#316) against the list last read (`expected`, null for no row). pf stores no empty row: an empty list
+   * unsets it (`pf config unset`), so it needs a row to remove.
    */
   async function writeTier(input: Record<string, unknown>, verify: () => void, signal?: AbortSignal) {
     const { id, expected, candidates } = input;
     const before = expected === null ? null : candidateList(expected);
     const next = candidateList(candidates);
     const key = typeof id === 'string' ? `step_tiers.${id}` : '';
-    if (Object.keys(input).length !== 4 || !tierPattern.test(key) || before === undefined || before?.length === 0 || !next ||
+    if (Object.keys(input).length !== 4 || id !== 'default' || !tierPattern.test(key) || before === undefined || before?.length === 0 || !next ||
         sameList(before, next)) {
-      throw new HttpError(400, '能力档名称或候选列表无效。');
+      throw new HttpError(400, '主机默认回退链的候选列表无效。');
     }
-    if (!next.length && !before) throw new HttpError(400, '能力档至少需要一个模型。');
+    if (!next.length && !before) throw new HttpError(400, '主机默认回退链至少需要一个模型。');
     const list = () => orNone(hostConfig(true));
     const current = await list();
     const hash = fileHash(current);
@@ -588,7 +579,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     verify();
     if (!hash || !tiers) throw new HttpError(503, '无法读取主机配置。');
     if (!sameList(tiers.find(tier => tier.id === id)?.candidates ?? null, before)) {
-      throw new HttpError(409, '能力档配置已变化，请刷新后重试。');
+      throw new HttpError(409, '主机默认回退链已变化，请刷新后重试。');
     }
     const receipt = await configWrite({ host: true, cwd }, next.length ? { set: true, key, value: JSON.stringify(next), expectHash: hash }
       : { set: false, key, expectHash: hash }, signal);
@@ -596,9 +587,9 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     verify();
     // A set reads back the same list; an unset reads back no row.
     if (!receipt || !after || !sameList(after.find(tier => tier.id === id)?.candidates ?? [], next)) {
-      throw new HttpError(409, '无法确认能力档写入结果，请刷新配置后核对。');
+      throw new HttpError(409, '无法确认主机默认回退链的写入结果，请刷新配置后核对。');
     }
-    if (!tierOutcome(receipt)) throw new HttpError(409, '能力档已写入，但无法确认已生效。');
+    if (!tierOutcome(receipt)) throw new HttpError(409, '主机默认回退链已写入，但无法确认已生效。');
     return { kind: 'tier' as const, tier: { id, name: id, candidates: next } };
   }
 

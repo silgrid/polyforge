@@ -99,8 +99,6 @@ export const docChReload = 'config reload';
 export const docChAuth = 'auth';
 /** the workflow contract row (WFC-123) */
 export const docChLanes = 'workflow lanes';
-/** the [step_tiers] catalog row (polyforge#143, #286) */
-export const docChStepTiers = 'step tiers catalog';
 export const docChLayout = 'workspace layout';
 export const docChScratch = 'workspace scratch';
 export const docChMemPolicy = 'workspace memory policy';

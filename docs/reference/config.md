@@ -105,7 +105,7 @@ one partition; `packages/pf-core/src/config/cellcfg.ts` owns it):
 | `source` | `[model]` | Cell | restart-only | pi model-credential declaration of a named Cell: `shared-default` or an absolute directory. Each named Cell has its own harness root (`cells/<profile>`, or `<harness_root>/cells/<profile>`) with its own `step-agent`, `step-agent-sessions` and `summarize-cwd`. `shared-default` syncs the pi minimal set (`auth.json`, `models.json`) from the default Cell's source; a directory must be absolute and carry a readable `auth.json`. Claude has no per-Cell credential: every Cell's claude steps run on the operator's default Claude config, `~/.claude` of the daemon's user (polyforge#292). No declaration, or an unusable one, keeps the Cell's execution plane disabled with the reason on `GET /status`/`GET /profiles` (its data plane still serves). The default Cell keeps syncing from the Host `operator_agent_dir`. |
 | `[workspace."<path>"]` | table | Cell | next-claim | the Cell's repo mapping |
 | `[memory_policy."<path>"."<entry>"]` | table family | Cell | next-claim | wrap-summary policy |
-| `step_tiers.<tier>` | `[step_tiers]` | Host-only | live | the step tier catalog (polyforge#143): one row per tier, its ordered `<harness>:<model>[:<effort>]` candidates — a level of every step's model chain (polyforge#286: a step naming the tier runs on its row, a step naming none on the `default` row, wherever the workspace yaml names no list of its own — [the precedence](#steps--model-candidates-per-project-and-step)) and the machine-level list doctor checks a workspace's user-written candidates against; the host page's Settings › Step tiers lists every tier and edits one tier's ordered candidates, each write naming the list it read and refused when the stored list changed since; direct edits still go through `pf config set step_tiers.<tier> … --host` (85b2). Tier names follow the lane tier grammar and are not limited to a lane's `tiers`; the conventional `default` tier carries the mainline models. [Section](#step_tiers--the-step-tier-catalog) |
+| `step_tiers.default` | `[step_tiers]` | Host-only | live | the host default chain (polyforge#316): its ordered `<harness>:<model>[:<effort>]` candidates — a level of every step's model chain, below the step's own lists and the workspace yaml's ([the precedence](#steps--model-candidates-per-project-and-step)); the host page's Settings › Harness › 默认值 edits it, each write naming the list it read and refused when the stored list changed since; direct edits go through `pf config set step_tiers.default … --host`. Any other `[step_tiers]` row (an older release's capability tier) still parses and is never read — `pf config set` refuses to write one, `pf doctor` names it. [Section](#step_tiers--the-host-default-chain) |
 
 The CLI resolves a Cell-scoped command's Cell from `--profile`, then
 `PF_PROFILE`, then the cwd matched against the Host's effective workspace
@@ -492,7 +492,7 @@ removed when the write ends, so nothing is left beside the file).
 ```
 pf config get <key>              # effective value + source (flag|env|file|default)
 pf config set <key> <value>      # set a flat key, a [daemon] key or a whole [workspace] section
-pf config set step_tiers.<tier> '["pi:prov/model", …]' --host   # one step tier's candidates (the [step_tiers] catalog, a level of every step's chain)
+pf config set step_tiers.default '["pi:prov/model", …]' --host   # the host default chain (a level of every step's chain)
 pf config set '[workspace."/path"]' projects=a,b,c
 pf config set memory_policy.<default|project>.record|skip '["a", "b"]' --workspace /path   # or --cwd <dir>
 pf config unset <key>            # remove the line (or the whole section)
@@ -501,11 +501,12 @@ pf config validate               # validate without writing
 ```
 
 Keys are addressed by their flat name (`server`), their `[daemon]` key
-name (`max_concurrent_jobs`), a
-step_tiers catalog tier (`step_tiers.<tier>` — flat, machine-level and
+name (`max_concurrent_jobs`), the
+host default chain (`step_tiers.default` — flat, machine-level and
 Host-only: `--host` or the default Cell writes it, a named Cell's scope
 refuses it; the value is a JSON list of `<harness>:<model>[:<effort>]`
-candidates, normalized as written), a
+candidates, normalized as written; `pf config set` refuses any other
+`step_tiers.<name>`, which `pf config unset … --host` still removes), a
 memory_policy list (`memory_policy.<default|project>.record|skip`) or as a
 whole `[workspace."<path>"]` section. The `step_tiers.*`
 keys are flat
@@ -532,7 +533,7 @@ Reload classes (one class per key):
 
 | Class | Keys | What a reload does |
 | --- | --- | --- |
-| live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, the whole `[step_tiers]` catalog | applied in the running daemon (the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; every dispatch's composition reads the catalog — its rows are levels of every step's chain and a per-ticket capability tier expands through it — so a Host reload swaps the live snapshot and the next dispatch uses the new tiers with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`, `pf workflows`) take the new value too) |
+| live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, `step_tiers.default` | applied in the running daemon (the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; every dispatch's composition reads the `[step_tiers]` `default` row, the host default chain — no other row is read, polyforge#316 — so a Host reload swaps the live snapshot and the next dispatch uses the new chain with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`, `pf workflows`) take the new value too) |
 | next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed; removing the Cell's last mapping closes its execution plane at once — refused while the Cell holds work — and the first mapping opens it again, the `[workspace]` outcome's `detail` saying which; a mapping that would conflict with another serving Cell's live mapping is refused `DAEMON-409`, nothing applied — [Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
 | connection-change | `server`, `api_key` | identity-stable: a changed `server` is refused ("create a new profile"; nothing applied); a changed `api_key` is verified with one heartbeat first — a different Hub user is refused, an unverifiable key is not taken for the same user (refused, retry later); a verified same-identity rotation is reported `pending-drain`: the Cell refuses new submits and automatic claims (`DAEMON-409` naming the pending connection rotation; nothing is queued — an analysis request waits queued) until it is safe-idle (no job record of any state, nothing queued or in flight, no running one-off task), then switches by itself with no second reload — or at once, whatever the Cell holds, when the AIHub refuses the effective key: `GET /api/v1/me` answers it with the typed `AUTH-401` and the pending key with 200 (probed at the Cell's start before its records are reconciled, and while a rotation waits on held work at most every 10 s; any other answer keeps the wait), since no work can drain on a refused key. That switch writes `reverify_held: true` into `effective-connection.json`; the runtime then verifies every held record once against the AIHub, and a work item that AIHub answers `CORE-404` for (its store was replaced, e.g. the built-in AIHub's data deleted) is released: its tree killed, its capsule quarantined (`<capsule>.quarantined.<time>`), the record dropped with a `work_item_gone` event, nothing sent to the AIHub; a match, an outage or another refusal changes nothing. The mark goes once that check ran; a start that finds it reconciles a `CORE-404` record the same way, and so does every other start and the periodic session revalidation (polyforge#305: a `CORE-404` is never parked; the mark only words the release as the rotation's). Each admission's pending check and its enqueue or slot reservation are one step against the switch's idle decision, so an admission is either refused or seen by the switch, which then waits. The effective and pending credential are persisted in the Cell's `effective-connection.json` (0600, never echoed); the record is written at the Cell's first start. Every assembly (Host start, a Cell added or repaired in the host page's settings) checks the file's normalized `server` against the Cell's recorded identity (`identity.json`): another server refuses the Cell with the new-profile route (an invalid default Cell blocks the Host start). A Host restart starts on the effective key and treats a differing file `api_key` as a pending change through the same identity check — a newer file value never switches the Cell's user nor bypasses the idle gate; one that is not adopted is reported on `GET /profiles`. An `api_key` removed from the file (`pf config unset api_key`, or a hand edit) is never shadowed by the persisted copy: a reload reports it `pending-restart` and on `GET /profiles`, drops a pending rotation, and the running Cell keeps its effective key until the Host restarts; the next start deletes the record and the Cell holds no credential — a named Cell is invalid (`api_key is not set`), the default Cell reads degraded naming the missing key, claims nothing and the proxy refuses its business (`DAEMON-409`); a key of the same Hub user set later is taken at once on reload (`applied`: nothing on the Hub to drain). A heartbeat answered for another Hub user than the recorded one degrades the Cell (claims stop) and the data-plane proxy refuses business on it (`DAEMON-409`) |
 | restart-only | `daemon_socket`, `harness_root`, `operator_agent_dir`, `python`, `container_engine` | reported pending; the running station keeps its value and its next start applies it |
@@ -565,11 +566,12 @@ constraints the shared validator actually enforces — `max_concurrent_jobs`,
 `transient_error_patterns` / `model_error_patterns` `{kind:"regex-list"}`,
 `slow_model_median_latency` / `slow_model_p90_latency` `{kind:"duration",min_exclusive:0}`
 (the kind keeps its pre-dev.30 name: every item is plain text matched as a case-insensitive substring, and the validator requires only an array of non-empty strings);
-`language` has no enum). Every `[step_tiers]` tier answers one item
-`step_tiers.<tier>` too — its candidate list, `class: "live"`, schema
-`{kind:"model-list"}`, `source: "file"` (absent tiers are not listed; the
+`language` has no enum). Every `[step_tiers]` row answers one item
+`step_tiers.<name>` too — its candidate list, `class: "live"`, schema
+`{kind:"model-list"}`, `source: "file"` (absent rows are not listed; the
 `--host` scope and the default Cell's list carry them, a named Cell's does
-not — the catalog is a Host-only family). The document also carries
+not — the table is Host-only). Only `step_tiers.default` is read; another
+row is an older release's capability tier, listed as stored. The document also carries
 `file:{path,sha256,exists}` for the CAS precondition and one top-level
 `memory_policy` object keyed by mapped workspace path: per path the
 `default` entry's effective lists (declared, else built-in) and every
@@ -661,87 +663,63 @@ the file grammar applies: one such table, line syntax), whatever its rows
 say; `pf config set|unset summarize.*` refuses the key as unknown and
 `pf config list` shows none. Nothing removes the table from your file.
 
-### `[step_tiers]` — the step tier catalog
+### `[step_tiers]` — the host default chain
 
-The step tiers' model-candidate catalog (polyforge#143, 85b): the one
-machine-level list of which models each step tier runs, defined once in
-the Host file so the daemon, `pf doctor`, `pf workflows` and the host
-page's Settings › Step tiers (85b2) all read the same answer.
-Host-only and `live`: the table lives in `cli.toml`, a named Cell's file
-refuses it (every Cell's steps read the Host's), and
-`pf config set step_tiers.*` needs no daemon restart.
+The host default chain (polyforge#316): the one machine-level list of
+models a step runs on when nothing closer to it names its models,
+defined once in the Host file so the daemon, `pf doctor`, `pf workflows`
+and the host page's Settings › Harness › 默认值 all read the same
+answer. Host-only and `live`: the table lives in `cli.toml`, a named
+Cell's file refuses it (every Cell's steps read the Host's), and
+`pf config set step_tiers.default` needs no daemon restart.
 
 ```toml
 [step_tiers]
-default = ["pi:prov/main-model", "claude:claude-sonnet-5-5"]  # the mainline tier
-cheap   = ["pi:prov/flash-model"]
+default = ["pi:prov/main-model", "claude:claude-sonnet-5-5"]
 ```
 
-One table, at most once per file. Every row is one tier — the key is the
-tier name (`^[a-z][a-z0-9-]{0,39}$`, the lane tier grammar, so a catalog
-tier and a lane `defaults.tiers` tier of the same name are the same
-tier) — and the value a non-empty array of unique
-`<harness>:<model>[:<effort>]` candidates, as strict as a step entry's
-`models` list. The tier names are NOT limited to a lane's `tiers`: a
-catalog tier no installed lane declares is fine (doctor reports it as
-information), and the conventional `default` tier is where the mainline
-models go — the tier of every step that names none. The
-candidates are stored per harness: a model's id differs between
-harnesses, and pf cannot express "apply to every harness" — a model meant
-for every harness is listed once per harness (Settings › Step tiers picks
-each candidate with its harness).
+One table, at most once per file; its `default` row is a non-empty array
+of unique `<harness>:<model>[:<effort>]` candidates, as strict as a step
+entry's `models` list. The candidates are stored per harness: a model's
+id differs between harnesses, and pf cannot express "apply to every
+harness" — a model meant for every harness is listed once per harness
+(Settings › Harness › 默认值 picks each candidate with its harness).
 
-**Every step resolves through it** (polyforge#286): configured once on
-the machine, the catalog serves every workspace that configures no list
-of its own. Earlier entries win:
+There is no capability tier any more: the table keeps its name so a
+`cli.toml` stays readable by the release before, and another row an
+older release wrote (`cheap = [...]`, `mid = [...]`) still parses and is
+never read. `pf config set step_tiers.<name>` refuses such a row,
+`pf config unset step_tiers.<name> --host` removes it, and `pf doctor`'s
+`workspace yaml` row warns while one is left.
 
-- a step naming `model_tier: T` — the work item's `pf override --models`
-  chain, then its `pf override --tier` (expanded through this catalog,
-  below), then `pf submit --models`, then the workspace yaml's
-  `steps.<project>.<step-id>.models`, then its
-  `tiers.<project>.T.models`, then **this catalog's `T` row**, then the
-  lane's `defaults.tiers.T` (undeclared when it is placeholders only),
-  then the chain of a step naming no tier from its project default on;
-- a step naming no tier — the same per-ticket layers, then
-  `steps.<project>.<step-id>.models`, then the lane step's own
-  `model_candidates` (undeclared when placeholders only), then the
-  workspace yaml's `steps.<project>.default.models`, then **this
-  catalog's `default` row**, then the lane's `defaults.model_candidates`;
-- the task lane (the pre-submit analysis tasks `pf task` lists) —
-  `steps.<project>.task.models`, then
-  `steps.<project>.default.models`, then **this catalog's `default`
-  row** ([its section](#stepsprojecttask--the-one-shot-task-agent)).
+**Every step resolves through it**: configured once on the machine, the
+chain serves every workspace that configures no list of its own.
+Earlier entries win — the work item's `pf override --models` chain, then
+`pf submit --models`, then the workspace yaml's
+`steps.<project>.<step-id>.models`, then the lane step's own
+`model_candidates` (undeclared when placeholders only), then the
+workspace yaml's `steps.<project>.default.models`, then **this row**,
+then the lane's `defaults.model_candidates`. The task lane (the
+pre-submit analysis tasks `pf task` lists) reads
+`steps.<project>.task.models`, then `steps.<project>.default.models`,
+then **this row** ([its section](#stepsprojecttask--the-one-shot-task-agent)).
 
 The whole chain, with its presence rules, is the
-[`steps:` section](#steps--model-candidates-per-project-and-step)'s. A
-catalog row is read live: the daemon composes every dispatch from its
-hot-reloaded snapshot, so a `pf config set step_tiers.<tier> … --host`
-governs the next dispatch of
-every running work item with no restart, and `pf workflows --cwd <dir>`
-shows each step's resulting chain (its `from` names `step_tiers.<tier>`
-when a catalog row governs).
+[`steps:` section](#steps--model-candidates-per-project-and-step)'s. The
+row is read live: the daemon composes every dispatch from its
+hot-reloaded snapshot, so a `pf config set step_tiers.default … --host`
+governs the next dispatch of every running work item with no restart,
+and `pf workflows --cwd <dir>` shows each step's resulting chain (its
+`from` names `step_tiers.default` when this row governs).
 
-The catalog is no admission rule: a candidate outside it still runs,
-and one inside it is not admitted by being there — a pi candidate's
-admission stays the Cell's `step-agent/models.json` hard check,
-`DAEMON-400` (the [engine section](commands.md#the-stations-engine--what-the-daemon-became-dev29)).
-Its per-ticket face is the capability tier: `pf override <id> --step <s>
---tier <name>` validates the name against **this** catalog (`DAEMON-400`
-naming the catalog's tiers when it is absent) and the step's next
-dispatch expands it to the tier's ordered candidates; a `--models` chain
-on the same step still outranks it (polyforge#81). The catalog validates
-the name, never a candidate's admissibility.
-`pf doctor`'s `step tiers catalog` row warns when a user-written
-candidate (a workspace yaml `steps.*.models` or `tiers.*.models` list) is
-not in the catalog — such a list outranks
-the catalog and still runs — and skips while the catalog is empty. A
-table with no rows is an empty catalog; no table at all is the same
-state: every step then resolves from the workspace yaml and the lanes
-alone.
-
-An old `pf` (before this release) refuses the whole `cli.toml` on the
-unknown section — see the upgrade notes ([../upgrade.md](../upgrade.md))
-before downgrading or running mixed versions.
+At dispatch the composed chain is narrowed to what the Cell can run: a
+`pi:` candidate its `step-agent/models.json` does not declare is
+skipped (a `claude:` candidate is never skipped). A chain that loses
+every candidate falls back to this row, narrowed the same way; when that
+is empty too the step runs on its harness's own default model and the
+daemon log says which step. `pf override --models` still refuses an
+undeclared pi model up front, `DAEMON-400` (the
+[engine section](commands.md#the-stations-engine--what-the-daemon-became-dev29)).
 
 ### `[memory_policy]` — the wrap-summary policy
 
@@ -825,7 +803,8 @@ with a line-named error.
 ## .polyforge.yaml
 
 The workspace-level per-project settings file at a workspace root: the
-per-step settings (`steps:`) and the per-project tier lists (`tiers:`). One
+per-step settings (`steps:`; an older release's per-project tier lists,
+`tiers:`, are accepted and never read, polyforge#316). One
 strict-schema loader shared by every consumer (the daemon's pre-claim
 read, `pf doctor`, the candidate-precedence compose); there is no
 second parser. The daemon reads and validates it BEFORE the aihub
@@ -860,7 +839,7 @@ An ABSENT file and an EMPTY or comments-only file are both
 absent-equivalent — never an error. A file that declares anything must
 parse strictly: unknown keys at any level, duplicate keys, type
 mismatches, empty model ids and duplicate model ids in one list are all
-load errors. A `steps.<project>` or `tiers.<project>` key whose project
+load errors. A `steps.<project>` key whose project
 this Cell does not map in that directory is no load error (the directory
 may be another Cell's workspace too): a claim reads only its own
 project's keys, and the key governs nothing for this Cell; a key no Cell
@@ -889,8 +868,8 @@ line; move them on dev.28 before upgrading ([upgrade.md](../upgrade.md)). YAML m
 ### `steps:` — model candidates per project and step
 
 ```yaml
-# Precedence: pf override (the per-step overlay, polyforge#25) > pf submit --models > steps.<project>.<step-id>.models > tiers.<project>.<tier>.models (a step naming that model_tier) > the Host cli.toml [step_tiers] row of that tier (polyforge#286) > bundle step model_candidates (or the tier its model_tier names in the bundle's defaults.tiers) > steps.<project>.default.models > the Host [step_tiers] default row > bundle defaults
-# polyforge#81: inside the pf override layer an explicit --models chain outranks --tier; a --tier name expands through the Host [step_tiers] catalog to that tier's whole ordered candidate list. A tier the catalog does not declare (or declares empty) falls through to the next layer and records one composition-scoped event; `--tier default` means "unset" and expands nothing.
+# Precedence: pf override --models (the per-step overlay, polyforge#25) > pf submit --models > steps.<project>.<step-id>.models > bundle step model_candidates > steps.<project>.default.models > the host default chain (cli.toml [step_tiers] default) > bundle defaults.model_candidates
+# At dispatch a pi candidate the Cell's step-agent/models.json does not declare is skipped (polyforge#316).
 steps:
   polyforge:                                # a project of this workspace
     default: { models: ["pi:prov/model-a", "pi:prov/model-b"] }  # optional: steps without a list of their own
@@ -899,36 +878,20 @@ steps:
                                             # with that id in every bundle
     merge: { skip: true }                   # optional: switch off a step its lane
                                             # declares skippable (below)
-tiers:                                      # optional section
-  polyforge:                                # a project of this workspace
-    cheap: { models: ["pi:prov/small"] }    # the list of every bundle step
-    mid: { models: ["pi:prov/small"] }      # naming model_tier: <tier>
 ```
 
-**Tiers.** A bundle step may name a tier instead
-of a list — `model_tier: cheap` — and the tier→model table has three
-places: the workspace yaml's `tiers.<project>.<tier>.models` (the
-project's own table, one key per tier, `models` its only key — the list's
-rules are a step entry's), the Host `cli.toml`'s
-[`[step_tiers]`](#step_tiers--the-step-tier-catalog) catalog (the
-machine's table, every workspace's, polyforge#286) and the bundle's
-`defaults.tiers` (`tiers:
-{cheap: [pi:prov/small], mid: [...]}`; a tier the bundle lacks is
-`WFC-198`). For a step naming a tier the chain is: the step's own yaml key
-`steps.<project>.<step-id>.models`, then the yaml tier list, then the
-Host catalog's row of the tier, then the bundle's tier list (at the
-bundle step level), then the yaml project default, then the Host
-catalog's `default` row, then the bundle's defaults. Every shipped lane
-declares `cheap` and `mid` as placeholder
-tiers (`pi:example-gateway/model-cheap`, `…/model-mid`): the real model
-of a tier is the machine's or the workspace's — set
-`step_tiers.<tier>` once on the Host (`pf config set … --host`), or
-`tiers.<project>.<tier>.models` for one project, or let the project
-default govern. A bundle step list — a `model_candidates`
-list or a tier — whose every candidate is a placeholder
-(`<harness>:example-…`) is undeclared: it never outranks the project default
-(`pf doctor`'s workspace yaml row warns when a resolved
-step's first candidate is a placeholder). A tier name no bundle step names governs nothing.
+**No capability tier** (polyforge#316). A step's models are its own
+lists; the machine-level fallback is the host default chain, the Host
+`cli.toml`'s [`[step_tiers]`](#step_tiers--the-host-default-chain)
+`default` row. An older release's `tiers:` section here — and a lane
+step's `model_tier` or a lane's `defaults.tiers` — is accepted and
+never read; `pf doctor`'s workspace yaml row warns while one is left,
+and `pf workflows check` warns `WFL-172` on a lane. To run one step on
+other models, name them: `steps.<project>.<step-id>.models` here, or the
+lane step's `model_candidates`. A bundle step list whose every
+candidate is a placeholder (`<harness>:example-…`) is undeclared: it
+never outranks the project default (`pf doctor`'s workspace yaml row
+warns when a resolved step's first candidate is a placeholder).
 
 
 Every candidate — here, in a bundle's `model_candidates` and in `pf
@@ -964,12 +927,13 @@ work item's manual `pf submit <id>
 --models pi:a,claude:b` list (every step; kept by this daemon only —
 across its restarts and `pf resume` — and a re-claim on another machine
 uses that machine's settings), else the yaml list keyed by the step's
-id, else — a step naming a tier — the yaml tier list and then the Host
-catalog's row of that tier, else the workflow bundle's step-level
-candidates (its own list or its lane tier), else the project's
-`default`, else the Host catalog's `default` row, else the bundle's
-`defaults` (a declared-but-empty yaml list governs: no switchable chain;
-a catalog row is never empty). A project not listed keeps the bundle's.
+id, else the workflow bundle's step-level candidates, else the
+project's `default`, else the host default chain (`[step_tiers]`
+`default`), else the bundle's `defaults` (a declared-but-empty yaml list
+governs: no switchable chain; the host row is never empty). At dispatch
+the chain is narrowed to the pi models the Cell's
+`step-agent/models.json` declares ([the host default
+chain](#step_tiers--the-host-default-chain)). A project not listed keeps the bundle's.
 `pf doctor` reports the same refusal (an unknown per-step key and a
 leftover `models:` section included) before any claim. Repo lists and
 clone URLs always come from the aihub project registry.
@@ -992,35 +956,21 @@ running ticket commits and pushes the chain at once — only the running
 posture is published at once and holds on another machine's re-claim or
 `pf resume`.
 
-A capability tier (`--tier <name>`, `--clear-tier`, polyforge#81) is
-the overlay's second model aspect: the name, never the expanded chain, is
-stored, and the step's next dispatch expands it through the Host
-`[step_tiers]` catalog (`config.md`'s [`[step_tiers]`](#step_tiers--the-step-tier-catalog)
-section) with no restart. An explicit `--models` chain on the same step
-outranks it — the view shows the tier as set and masked — and
-`--clear-models` lets the tier govern. `--tier default` requires the
-catalog to declare `default` (Q10 A: no exemption) but expands nothing:
-it means "unset", so the step's usual chain governs — the yaml, the
-catalog's rows and the lane layers (a step naming no tier reaches the
-catalog's `default` row there). A clear needs no
-catalog row. A **queued** ticket's tier rides this daemon's local pending
+The overlay has no capability tier any more (polyforge#316): `--tier`
+and `--clear-tier` are gone, and a tier an older release recorded in a
+capsule's overlay or in this daemon's pending record is dropped as the
+record is read — the step composes from its usual sources, as above. A
+**queued** ticket's model chain rides this daemon's local pending
 override record, not an attrs key: the claim that follows on this
 machine inherits it (a claim on another machine does not; set it there
-instead). The claim re-judges the pending tier against the fresh
-capsule's lane snapshot: a tier whose step the lane no longer declares
-never enters the overlay, one `step_tier_dropped` event names the work
-item, the lane, the step and the tier, and the claim goes on — set the
-tier again on a step of the lane the ticket now runs. The view's source
-label says `step override tier <name>` (or
-`step override (pending) tier <name>`) and names a missing/empty tier's
-fallback.
+instead).
 
-Writability (polyforge#270): the model aspects — `--models`/`--clear-models`
-and `--tier`/`--clear-tier` — are accepted on any step the lane can still
+Writability (polyforge#270): the model aspect — `--models`/`--clear-models` —
+is accepted on any step the lane can still
 dispatch again: a step that already ran (while a reachable gate's rewind
 span `[on_fail target, gate)` still covers it — Q1 B's reachability over
 the lane, the execution record and the effective skips) and the running current step
-included. They are recorded for that step's **next dispatch**; the round
+included. It is recorded for that step's **next dispatch**; the round
 that already ran or the dispatch in flight is never changed. A step with
 no next dispatch (a done step past its last rewind, an effectively skipped
 one, a completed lane) refuses them `DAEMON-409` naming the reason, and the
@@ -1306,15 +1256,15 @@ budget key included, e.g. `max_tokens` — refuses as an unknown key
 The task lane resolves its candidates, highest first: the
 `steps.<project>.task.models` list when declared, else
 `steps.<project>.default.models`, else the Host `cli.toml`'s
-[`[step_tiers]`](#step_tiers--the-step-tier-catalog) catalog's `default`
-row (polyforge#286 — the same place a workflow step's default chain
+[`[step_tiers]`](#step_tiers--the-host-default-chain) `default` row,
+the host default chain (the same place a workflow step's default chain
 takes it; there is no lane below). When **none** is declared the task
 is refused with a typed error naming all three
 (`steps.<project>.task.models` / `steps.<project>.default.models` /
 `step_tiers.default`); there is no hardcoded model. A declared-but-empty list is a present
 level (it governs and dispatches nothing) rather than a fall-through.
 The list is read live at every task start — an edit, or a Host reload of the
-catalog, governs the next task with no station restart and nothing is
+default chain, governs the next task with no station restart and nothing is
 snapshotted. Budgets are **not**
 configurable here. A project that declares
 no `task` block and never runs a task is unaffected. The lane carries no
@@ -1331,13 +1281,12 @@ steps:
 
 Every step runs on its own key: the manual `pf submit --models` list,
 else `steps.<project>.<step id>`, else the step's `model_candidates`,
-else `steps.<project>.default.models`, else the bundle's
-`defaults.model_candidates`; the first candidate runs, read
-fresh at every dispatch. Develop's verification runs `verify.py` on the
-lane's `cheap` tier, overridden by its own key or the project default like
-any step; the integration lane's six steps (`collect`, `repair`, `review`,
-`revert`, `full-gate`, `close`) each run on their own key — their lane tiers are
-placeholders, so the step's key or the project default governs; the lane's
+else `steps.<project>.default.models`, else the host default chain, else
+the bundle's `defaults.model_candidates`; the first candidate runs, read
+fresh at every dispatch. Develop's verification runs `verify.py` on its
+own key, else the project default, else the host default chain, like any
+step; the integration lane's six steps (`collect`, `repair`, `review`,
+`revert`, `full-gate`, `close`) each run on their own key the same way; the lane's
 `review` is the develop lane's step id too, so a `steps.<project>.review`
 key governs both lanes' reviews — and the lane
 dispatches no sub-agent (the repair step fixes in its own session). The retired `verify-judge` key is stale: it governs
@@ -1351,7 +1300,7 @@ started only by a person, with `pf file create --bundle integrate --project
 [concepts](../concepts.md#the-integration-lane)).
 The `integrate:` section that switched the daemon's automatic batches
 (`auto`) and set their quiet period (`quiet`) is gone. A file still
-carrying it — any entry, alone or beside `steps:` and `tiers:` — is
+carrying it — any entry, alone or beside `steps:` — is
 refused whole, like any load error (DAEMON-414 at a claim or a dispatch,
 `pf doctor`'s `workspace yaml` row), the reason reading: `integrate:`
 removed: the daemon no longer files integration batches on its own — a

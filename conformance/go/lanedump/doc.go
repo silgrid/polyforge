@@ -3,7 +3,7 @@
 // (src/workflow) can be held to it byte for byte (polyforge#286 dev.29 B1,
 // plan-test §3 G2): the loaded Lane as encoding/json writes the struct, the
 // defects in order, LoadError's text, every key's workflow.yaml line, each
-// step's YAML path, hub verbs, tier candidates, where its definition and
+// step's YAML path, hub verbs, where its definition and
 // skill resolved and what the dispatch-time reads (ReadDefinition,
 // RenderDefinition, Lane.Skill) answer; the lane set's verdicts and step
 // facts; and the package's pure functions over a corpus.

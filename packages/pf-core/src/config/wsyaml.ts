@@ -14,9 +14,15 @@
 //	      skip: true|false               # switch the step off (skippable steps)
 //	      by: human                      # the step's takeover mode
 //	      params: { <name>: <value> }    # the step's param values
-//	tiers:                               # optional section (workflow contract 2)
+//	tiers:                               # retired (polyforge#316): parsed, never read
 //	  <project-name>:
 //	    <tier>: { models: [...] }
+//
+// The `tiers:` section belonged to the capability tier, which is gone: a file
+// that still carries it loads exactly as before (the same grammar), nothing
+// composes from it, and pf doctor's `workspace yaml` row names it with its
+// rewrite. Transitional: it is refused with that rewrite once no supported
+// release reads it (the next workflow contract bump).
 //
 // An absent, empty or comments-only file answers null (absent-equivalent).
 // Any other key at any level, a duplicate key, a type mismatch, an empty
@@ -44,7 +50,7 @@ export const FileName = '.polyforge.yaml';
 export { DefaultKey };
 /** The bundle-less step id of the one-shot task agent. */
 export const TaskKey = 'task';
-/** The optional section of per-project tier lists. */
+/** The retired section of per-project tier lists (parsed, never read; doctor warns). */
 export const TiersKey = 'tiers';
 /** The removed section of the daemon's automatic batch trigger. */
 export const IntegrateKey = 'integrate';
@@ -81,7 +87,7 @@ export interface WorkspaceConfig {
   by: Map<string, Map<string, string>> | null;
   /** project → step id → param name → value (null when no entry declares params). */
   params: Map<string, Map<string, Map<string, string>>> | null;
-  /** project → tier → candidate list (null when the section is absent). */
+  /** project → tier → candidate list (null when the section is absent): retired, read by nothing but doctor's warning. */
   tiers: Map<string, Map<string, string[]>> | null;
 }
 

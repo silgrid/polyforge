@@ -4,10 +4,12 @@
 //
 //   compose_test.go            8/9   (TestSummarizeSettingsLane went with the
 //                                     summarize settings, dev.30 D4)
-//   tier_precedence_test.go    1/1
-//   tiers_test.go              4/4
+//   tiers_test.go              1/4   (the capability tier is gone, polyforge#316:
+//                                     TestTiersSection stays — the retired
+//                                     section still parses — and the tier
+//                                     precedence cases became TestW316*)
 //   task_models_test.go        4/4
-//   w286_host_tier_resolve_test.go 6/6
+//   w286_host_tier_resolve_test.go 4/6 (rewritten over the host default chain)
 //   params_test.go             3/3
 //   w432_candidate_keys_test.go 4/4
 //
@@ -23,9 +25,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import {
-  composeCandidatesWithTier, composeStepParams, composeStepParamsWithOverlay, DefaultTierName,
+  composeCandidates, composeStepParams, composeStepParamsWithOverlay, DefaultTierName,
   isPlaceholder, missingTaskModelsError, normalizeModels, PlaceholderPrefix, resolveSteps, bundles,
-  stepModelSourcesWithTier, stepParamSources, stepResolutionHarnesses, taskModels,
+  stepModelSources, stepParamSources, stepResolutionHarnesses, taskModels,
   type Catalog, type StepResolution,
 } from '../src/config/compose.ts';
 import {
@@ -50,7 +52,8 @@ function map2<T>(o: Obj<Obj<T>>): Map<string, Map<string, T>> {
 
 interface StepSpec {
   modelCandidates?: string[] | null;
-  modelTier?: string;
+  /** the step declares the retired model_tier */
+  retiredTier?: boolean;
   params?: Obj<string>;
 }
 
@@ -58,15 +61,15 @@ function step(id: string, spec: StepSpec = {}): Step {
   const s = new Step('', new Map());
   s.id = id;
   if (spec.modelCandidates !== undefined) s.modelCandidates = spec.modelCandidates;
-  if (spec.modelTier !== undefined) s.modelTier = spec.modelTier;
+  if (spec.retiredTier) s.modelTierDeclared = true;
   if (spec.params !== undefined) s.params = mapOf(spec.params);
   return s;
 }
 
-function laneOf(defaults: { modelCandidates?: string[] | null; tiers?: Obj<string[]> } | null, steps: Step[], name = ''): Lane {
+function laneOf(defaults: { modelCandidates?: string[] | null; tiersDeclared?: boolean } | null, steps: Step[], name = ''): Lane {
   const l = new Lane('', '');
   l.name = name;
-  if (defaults !== null) l.defaults = { modelCandidates: defaults.modelCandidates ?? null, tiers: defaults.tiers ? mapOf(defaults.tiers) : null };
+  if (defaults !== null) l.defaults = { modelCandidates: defaults.modelCandidates ?? null, tiersDeclared: defaults.tiersDeclared ?? false };
   l.steps = steps;
   return l;
 }
@@ -96,7 +99,7 @@ const cat = (o: Obj<string[]>): Map<string, string[]> => mapOf(o);
 const testBundle = () =>
   bundleWith(['prov/weak-a'], [step('grill'), step('fix', { modelCandidates: ['prov/flash'] }), step('release'), step('verification')]);
 
-const compose = (fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: string[] | null) => composeCandidatesWithTier(fm, cfg, project, manual, {}, null).lists;
+const compose = (fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: string[] | null) => composeCandidates(fm, cfg, project, manual, {}, null);
 
 function writeYaml(content: string): string {
   const ws = tempDir('b2-compose-ws-');
@@ -250,144 +253,11 @@ test('TestResolveStepsHarnessPerCandidate', () => {
   assert.equal(msg, 'p/b/s: candidate 1 (test): "x/y" needs a harness prefix (pi:… or claude:…)');
 });
 
-// ---- tier_precedence_test.go ----
+// ---- tiers_test.go (the retired section) ----
 
-const tierPrecedenceLane = () =>
-  laneOf({ modelCandidates: ['pi:prov/lane-default'], tiers: { lanecheap: ['pi:prov/lane-cheap'] } }, [
-    step('pl', { modelCandidates: ['pi:prov/lane-step'] }),
-    step('pt', { modelTier: 'lanecheap' }),
-    step('yt', { modelTier: 'yamlcheap' }),
-    step('def'),
-  ]);
-
-const tierPrecedenceCfg = () =>
-  cfgOf({ models: { p: { default: ['pi:prov/yaml-default'], pl: ['pi:prov/yaml-step'] } }, tiers: { p: { yamlcheap: ['pi:prov/yaml-tier'] } } });
-
-test('TestTierPrecedenceDispatch', async (t) => {
-  const mainCatalog = cat({ main: ['pi:prov/override', 'claude:override'] });
-  const cases: { name: string; cfg?: WorkspaceConfig; manual?: string[]; ov?: StepOverrides; catalog?: Catalog; want: Obj<string[]> }[] = [
-    {
-      name: 'no yaml, no manual, no overlay: lane step > lane tier > lane default',
-      want: { pl: ['pi:prov/lane-step'], pt: ['pi:prov/lane-cheap'], yt: ['pi:prov/lane-default'], def: ['pi:prov/lane-default'] },
-    },
-    {
-      name: 'the yaml default outranks the lane default; the lane tier still outranks it',
-      cfg: tierPrecedenceCfg(),
-      want: { pl: ['pi:prov/yaml-step'], pt: ['pi:prov/lane-cheap'], yt: ['pi:prov/yaml-tier'], def: ['pi:prov/yaml-default'] },
-    },
-    {
-      name: '--models outranks every yaml and lane level',
-      cfg: tierPrecedenceCfg(),
-      manual: ['pi:prov/manual'],
-      want: { pl: ['pi:prov/manual'], pt: ['pi:prov/manual'], yt: ['pi:prov/manual'], def: ['pi:prov/manual'] },
-    },
-    {
-      name: 'the overlay tier outranks --models and every yaml level',
-      cfg: tierPrecedenceCfg(),
-      manual: ['pi:prov/manual'],
-      ov: { steps: { pt: { tier: 'main' } } },
-      catalog: mainCatalog,
-      want: { pl: ['pi:prov/manual'], pt: ['pi:prov/override', 'claude:override'], yt: ['pi:prov/manual'], def: ['pi:prov/manual'] },
-    },
-    {
-      name: 'an explicit overlay chain outranks the overlay tier',
-      cfg: tierPrecedenceCfg(),
-      ov: { steps: { pt: { models: ['pi:prov/chain'], tier: 'main' } } },
-      catalog: mainCatalog,
-      want: { pl: ['pi:prov/yaml-step'], pt: ['pi:prov/chain'], yt: ['pi:prov/yaml-tier'], def: ['pi:prov/yaml-default'] },
-    },
-    {
-      name: 'default means unset: the layer below governs, no diagnostic',
-      cfg: tierPrecedenceCfg(),
-      ov: { steps: { yt: { tier: 'default' }, def: { tier: 'default' } } },
-      catalog: mainCatalog,
-      want: { pl: ['pi:prov/yaml-step'], pt: ['pi:prov/lane-cheap'], yt: ['pi:prov/yaml-tier'], def: ['pi:prov/yaml-default'] },
-    },
-    {
-      name: 'a missing tier falls through to the next layer',
-      cfg: tierPrecedenceCfg(),
-      manual: ['pi:prov/manual'],
-      ov: { steps: { def: { tier: 'nosuch' } } },
-      catalog: mainCatalog,
-      want: { pl: ['pi:prov/manual'], pt: ['pi:prov/manual'], yt: ['pi:prov/manual'], def: ['pi:prov/manual'] },
-    },
-  ];
-  for (const c of cases) {
-    await t.test(c.name, () => {
-      const { lists } = composeCandidatesWithTier(tierPrecedenceLane(), c.cfg ?? null, 'p', c.manual ?? null, c.ov ?? {}, c.catalog ?? null);
-      assert.deepStrictEqual(lists, mapOf(c.want));
-    });
-  }
-
-  const stepDef = (ov: StepOverrides, manual: string[] | null, cfg: WorkspaceConfig, catalog: Catalog) =>
-    composeCandidatesWithTier(tierPrecedenceLane(), cfg, 'p', manual, ov, catalog).lists?.get('def') ?? null;
-  const ovMain: StepOverrides = { steps: { def: { tier: 'main' } } };
-  assert.deepStrictEqual(stepDef(ovMain, ['pi:prov/manual'], tierPrecedenceCfg(), mainCatalog), ['pi:prov/override', 'claude:override'], 'override tier');
-  assert.deepStrictEqual(stepDef({}, ['pi:prov/manual'], tierPrecedenceCfg(), mainCatalog), ['pi:prov/manual'], 'after removing the overlay');
-  assert.deepStrictEqual(stepDef({}, null, tierPrecedenceCfg(), mainCatalog), ['pi:prov/yaml-default'], 'after removing --models');
-  assert.deepStrictEqual(stepDef({}, null, cfgOf(), mainCatalog), ['pi:prov/lane-default'], 'after removing the yaml default');
-
-  let { fallbacks } = composeCandidatesWithTier(tierPrecedenceLane(), tierPrecedenceCfg(), 'p', null,
-    { steps: { def: { tier: 'nosuch' }, yt: { tier: 'default' }, pt: { tier: 'main' } } }, mainCatalog);
-  assert.deepStrictEqual(fallbacks, [{ step: 'def', tier: 'nosuch', reason: 'missing', nextSource: 'steps.p.default.models', scope: 'composition' }]);
-  ({ fallbacks } = composeCandidatesWithTier(tierPrecedenceLane(), tierPrecedenceCfg(), 'p', null, { steps: { def: { tier: 'main' } } }, cat({ main: [] })));
-  assert.equal(fallbacks?.length, 1);
-  assert.equal(fallbacks![0]!.reason, 'empty', 'an empty tier list must be answered as empty');
-  ({ fallbacks } = composeCandidatesWithTier(tierPrecedenceLane(), tierPrecedenceCfg(), 'p', null, { steps: { def: { tier: 'main' } } }, mainCatalog));
-  assert.equal(fallbacks, null, 'a governing tier produces no fallback');
-});
-
-// ---- tiers_test.go ----
-
-const tierLane = () =>
-  laneOf({ modelCandidates: ['pi:prov/lane-default'], tiers: { cheap: ['pi:prov/lane-cheap'], mid: ['pi:example-gateway/model-mid'] } },
-    [step('a', { modelTier: 'cheap' }), step('b', { modelTier: 'mid' }), step('c')]);
-
-test('TestTierPrecedence', async (t) => {
-  const cases: { name: string; cfg: WorkspaceConfig | null; want: Obj<string[]>; from?: Obj<string> }[] = [
-    {
-      name: 'no yaml: the lane tier; a placeholder tier falls through to the lane defaults',
-      cfg: null,
-      want: { a: ['pi:prov/lane-cheap'], b: ['pi:prov/lane-default'], c: ['pi:prov/lane-default'] },
-      from: { a: 'defaults.tiers', b: 'defaults.model_candidates' },
-    },
-    {
-      name: 'the project default ranks below the lane tier, above a placeholder tier',
-      cfg: cfgOf({ models: { p: { [DefaultKey]: ['pi:ws/default'] } } }),
-      want: { a: ['pi:prov/lane-cheap'], b: ['pi:ws/default'], c: ['pi:ws/default'] },
-      from: { a: 'defaults.tiers', b: 'steps.p.default.models' },
-    },
-    {
-      name: 'the yaml tier list outranks the lane tier and the project default',
-      cfg: cfgOf({ models: { p: { [DefaultKey]: ['pi:ws/default'] } }, tiers: { p: { cheap: ['pi:ws/glm-cheap'], mid: ['pi:ws/glm-mid'] } } }),
-      want: { a: ['pi:ws/glm-cheap'], b: ['pi:ws/glm-mid'], c: ['pi:ws/default'] },
-      from: { a: 'tiers.p.cheap.models', b: 'tiers.p.mid.models', c: 'steps.p.default.models' },
-    },
-    {
-      name: 'the yaml step key outranks the yaml tier list',
-      cfg: cfgOf({ models: { p: { a: ['pi:ws/a-own'] } }, tiers: { p: { cheap: ['pi:ws/glm-cheap'] } } }),
-      want: { a: ['pi:ws/a-own'], b: ['pi:prov/lane-default'], c: ['pi:prov/lane-default'] },
-      from: { a: 'steps.p.a.models' },
-    },
-    {
-      name: "another project's tiers govern nothing here",
-      cfg: cfgOf({ tiers: { other: { cheap: ['pi:ws/glm-cheap'] } } }),
-      want: { a: ['pi:prov/lane-cheap'], b: ['pi:prov/lane-default'], c: ['pi:prov/lane-default'] },
-    },
-  ];
-  for (const c of cases) {
-    await t.test(c.name, () => {
-      assert.deepStrictEqual(compose(tierLane(), c.cfg, 'p', null), mapOf(c.want));
-      for (const r of resolveSteps('lane', tierLane(), c.cfg, 'p', null, null)!) {
-        const want = c.from?.[r.step];
-        if (want !== undefined) assert.ok(r.modelsFrom.includes(want), `step ${r.step} resolved from ${r.modelsFrom}, want the level ${want}`);
-      }
-    });
-  }
-  const got = compose(tierLane(), cfgOf({ tiers: { p: { cheap: ['pi:ws/glm-cheap'] } } }), 'p', ['pi:m/manual'])!;
-  assert.equal(got.get('a')![0], 'pi:m/manual', 'pf submit --models outranks the tiers');
-});
-
+// The capability tier is gone (polyforge#316): the workspace yaml's `tiers:`
+// section keeps its grammar (a file that carries it loads as before), and
+// nothing composes from it (TestW316RetiredTiersGovernNothing).
 test('TestTiersSection', async (t) => {
   const cfg = loadWorkspaceYAML(writeYaml('tiers:\n  e2e:\n    cheap: { models: ["pi:prov/glm"] }\n    mid: { models: [] }\n'));
   assert.ok(cfg !== null);
@@ -427,20 +297,17 @@ test('TestPlaceholderStepListIsUndeclared', () => {
   assert.equal(PlaceholderPrefix, 'example-');
 });
 
-test('TestShippedLanesCarryPlaceholderTiers', () => {
-  // Go's placeholdersOnly (unexported): a non-empty list of placeholders only
-  const placeholdersOnly = (l: string[] | undefined) => l !== undefined && l.length > 0 && l.every(isPlaceholder);
-  for (const name of ['develop', 'micro', 'integrate', 'release']) {
+test('TestW316ShippedLanesNameNoModels', () => {
+  // polyforge#316: a shipped lane names no model and no tier — every step runs
+  // on the workspace yaml's lists, else the host default chain.
+  for (const name of ['develop', 'epic', 'micro', 'integrate', 'release']) {
     const lane = shippedLane(name);
-    assert.ok(lane.defaults !== null && lane.defaults.tiers?.size === 2, `${name} declares the cheap and mid tiers`);
-    for (const tier of ['cheap', 'mid']) {
-      assert.ok(placeholdersOnly(lane.defaults.tiers.get(tier)), `${name} tier ${tier} names a real model in a shipped lane`);
-      const probe = laneOf(null, [step('x', { modelTier: tier })]);
-      probe.defaults = lane.defaults;
-      const cfg = cfgOf({ models: { p: { [DefaultKey]: ['pi:ws/default'] } } });
-      assert.deepStrictEqual(compose(probe, cfg, 'p', null)!.get('x'), ['pi:ws/default'], `${name} tier ${tier}: a placeholder tier falls through to the project default`);
-      cfg.tiers = map2({ p: { [tier]: ['pi:ws/' + tier] } });
-      assert.deepStrictEqual(compose(probe, cfg, 'p', null)!.get('x'), ['pi:ws/' + tier], `${name} tier ${tier}: the workspace's tier list governs`);
+    assert.equal(lane.defaults, null, `${name} declares no defaults`);
+    assert.deepStrictEqual(lane.retiredKeys(), [], `${name} declares no retired key`);
+    for (const s of lane.steps) assert.equal(s.modelCandidates, null, `${name} step ${s.id} names no models`);
+    const catalog = cat({ [DefaultTierName]: ['pi:host/default'], cheap: ['pi:host/cheap'] });
+    for (const r of resolveSteps(name, lane, null, 'p', null, catalog)!) {
+      assert.deepStrictEqual({ models: r.models, from: r.modelsFrom }, { models: ['pi:host/default'], from: 'step_tiers.default' }, `${name} step ${r.step}`);
     }
   }
 });
@@ -486,12 +353,11 @@ test('TestMissingTaskModelsErrorNamesBothKeys', () => {
   assert.equal(err.message, 'task model candidates for project "demo" are not configured: set steps.demo.task.models or fall back to steps.demo.default.models or the Host catalog\'s step_tiers.default (`pf config set step_tiers.default \'["<harness>:<model>"]\' --host`; there is no default model)');
 });
 
-// ---- w286_host_tier_resolve_test.go ----
+// ---- w286_host_tier_resolve_test.go (over the host default chain, polyforge#316) ----
 
 const w286Lane = () =>
-  laneOf({ modelCandidates: ['pi:lane/default'], tiers: { cheap: ['pi:lane/cheap'], mid: ['pi:example-gateway/model-mid'] } }, [
-    step('t', { modelTier: 'cheap' }),
-    step('m', { modelTier: 'mid' }),
+  laneOf({ modelCandidates: ['pi:lane/default'], tiersDeclared: true }, [
+    step('t', { retiredTier: true }),
     step('own', { modelCandidates: ['pi:lane/own'] }),
     step('bare'),
   ]);
@@ -501,26 +367,19 @@ interface W286Levels {
   yamlTier?: boolean;
   yamlDefault?: boolean;
   hostCheap?: boolean;
-  hostMid?: boolean;
   hostDefault?: boolean;
 }
 
 function w286Cfg(l: W286Levels): WorkspaceConfig {
   const pm: Obj<string[]> = {};
-  if (l.yamlStep) for (const s of ['t', 'm', 'own', 'bare']) pm[s] = ['pi:ws/step-' + s];
+  if (l.yamlStep) for (const s of ['t', 'own', 'bare']) pm[s] = ['pi:ws/step-' + s];
   if (l.yamlDefault) pm[DefaultKey] = ['pi:ws/default'];
-  const pt: Obj<string[]> = {};
-  if (l.yamlTier) {
-    pt.cheap = ['pi:ws/cheap'];
-    pt.mid = ['pi:ws/mid'];
-  }
-  return cfgOf({ models: { p: pm }, tiers: { p: pt } });
+  return cfgOf({ models: { p: pm }, tiers: l.yamlTier ? { p: { cheap: ['pi:ws/cheap'] } } : undefined });
 }
 
 function w286Catalog(l: W286Levels): Map<string, string[]> {
   const c = cat({ unused: ['pi:host/unused'] });
   if (l.hostCheap) c.set('cheap', ['pi:host/cheap', 'claude:host-cheap']);
-  if (l.hostMid) c.set('mid', ['pi:host/mid']);
   if (l.hostDefault) c.set(DefaultTierName, ['pi:host/default']);
   return c;
 }
@@ -532,8 +391,8 @@ interface W286Want {
 
 /** w286Resolve: one step through all three faces, failing when they disagree. */
 function w286Resolve(cfg: WorkspaceConfig | null, catalog: Catalog, manual: string[] | null, ov: StepOverrides, s: string): W286Want {
-  const composed = composeCandidatesWithTier(w286Lane(), cfg, 'p', manual, ov, catalog).lists?.get(s) ?? null;
-  const view = stepModelSourcesWithTier(w286Lane(), cfg, 'p', manual, ov, catalog)?.get(s);
+  const composed = composeCandidates(w286Lane(), cfg, 'p', manual, ov, catalog)?.get(s) ?? null;
+  const view = stepModelSources(w286Lane(), cfg, 'p', manual, ov, catalog)?.get(s);
   assert.deepStrictEqual(composed, view?.models ?? null, `${s}: the dispatch composes ${composed}, the override view shows ${view?.models}`);
   if (Object.keys(ov.steps ?? {}).length === 0) {
     for (const r of resolveSteps('lane', w286Lane(), cfg, 'p', manual, catalog)!) {
@@ -545,31 +404,23 @@ function w286Resolve(cfg: WorkspaceConfig | null, catalog: Catalog, manual: stri
 
 const noOv: StepOverrides = {};
 
-test('TestW286TieredStepTakesTheHostCatalogBelowTheWorkspace', async (t) => {
-  const all: W286Levels = { yamlStep: true, yamlTier: true, yamlDefault: true, hostCheap: true, hostMid: true, hostDefault: true };
+test('TestW316RetiredTiersGovernNothing', async (t) => {
+  // a step still naming the retired model_tier composes exactly like one that
+  // names nothing: the yaml tier list, the table's tier row and the lane's
+  // tier table are never read
   const cases: [string, W286Levels, W286Want][] = [
-    ["the step's own yaml key outranks every tier level", all, { models: ['pi:ws/step-t'], from: 'steps.p.t.models' }],
-    ['without it, the workspace yaml tier list', { yamlTier: true, yamlDefault: true, hostCheap: true, hostDefault: true }, { models: ['pi:ws/cheap'], from: 'tiers.p.cheap.models' }],
-    ["without the yaml tier, the Host catalog's row of the tier — above the lane tier and every default", { yamlDefault: true, hostCheap: true, hostDefault: true },
-      { models: ['pi:host/cheap', 'claude:host-cheap'], from: 'step_tiers.cheap' }],
-    ["without the catalog row, the lane's own tier", { yamlDefault: true, hostDefault: true }, { models: ['pi:lane/cheap'], from: 'bundle  step t model_tier cheap (defaults.tiers)' }],
+    ["the step's own yaml key", { yamlStep: true, yamlTier: true, yamlDefault: true, hostCheap: true, hostDefault: true }, { models: ['pi:ws/step-t'], from: 'steps.p.t.models' }],
+    ['the yaml default, never the yaml tier list or the cheap row', { yamlTier: true, yamlDefault: true, hostCheap: true, hostDefault: true }, { models: ['pi:ws/default'], from: 'steps.p.default.models' }],
+    ['the host default chain', { yamlTier: true, hostCheap: true, hostDefault: true }, { models: ['pi:host/default'], from: 'step_tiers.default' }],
+    ['the lane default', { yamlTier: true, hostCheap: true }, { models: ['pi:lane/default'], from: 'bundle  defaults.model_candidates' }],
   ];
   for (const [name, levels, want] of cases) {
-    await t.test(name, () => assert.deepStrictEqual(w286Resolve(w286Cfg(levels), w286Catalog(levels), null, noOv, 't'), want));
+    await t.test(name, () => {
+      assert.deepStrictEqual(w286Resolve(w286Cfg(levels), w286Catalog(levels), null, noOv, 't'), want);
+      const bare = w286Resolve(w286Cfg(levels), w286Catalog(levels), null, noOv, 'bare');
+      assert.deepStrictEqual(bare.models, levels.yamlStep ? ['pi:ws/step-bare'] : want.models, 'the retired key changes nothing');
+    });
   }
-});
-
-test('TestW286PlaceholderTierFallsThroughTheCatalogDefault', async (t) => {
-  const cases: [string, W286Levels, W286Want][] = [
-    ["the catalog's mid row outranks the yaml default", { yamlDefault: true, hostMid: true, hostDefault: true }, { models: ['pi:host/mid'], from: 'step_tiers.mid' }],
-    ['no mid row: the yaml default', { yamlDefault: true, hostDefault: true }, { models: ['pi:ws/default'], from: 'steps.p.default.models' }],
-    ["no yaml default: the catalog's default row", { hostDefault: true }, { models: ['pi:host/default'], from: 'step_tiers.default' }],
-    ['no catalog: the lane default', {}, { models: ['pi:lane/default'], from: 'bundle  defaults.model_candidates' }],
-  ];
-  for (const [name, levels, want] of cases) {
-    await t.test(name, () => assert.deepStrictEqual(w286Resolve(w286Cfg(levels), w286Catalog(levels), null, noOv, 'm'), want));
-  }
-  assert.deepStrictEqual(w286Resolve(w286Cfg({}), null, null, noOv, 'm').models, ['pi:lane/default'], 'a nil catalog');
 });
 
 test('TestW286DefaultChainTakesTheCatalogDefault', async (t) => {
@@ -589,44 +440,26 @@ test('TestW286OverridesOutrankTheCatalogLevels', () => {
   const levels: W286Levels = { hostCheap: true, hostDefault: true };
   const cfg = w286Cfg(levels);
   const catalog = w286Catalog(levels);
-  catalog.set('main', ['pi:host/main']);
-  for (const s of ['t', 'm', 'own', 'bare']) {
+  for (const s of ['t', 'own', 'bare']) {
     assert.deepStrictEqual(w286Resolve(cfg, catalog, ['pi:manual/x'], noOv, s), { models: ['pi:manual/x'], from: 'pf submit --models' }, `--models must govern ${s}`);
   }
-  const ov: StepOverrides = { steps: {
-    t: { models: ['pi:ov/chain'], tier: 'main' },
-    bare: { tier: 'main' },
-    own: { tier: DefaultTierName },
-    m: { tier: 'nosuch' },
-  } };
-  assert.deepStrictEqual(w286Resolve(cfg, catalog, ['pi:manual/x'], ov, 't').models, ['pi:ov/chain'], 'an overlay chain outranks the overlay tier and the catalog');
-  assert.deepStrictEqual(w286Resolve(cfg, catalog, ['pi:manual/x'], ov, 'bare'), { models: ['pi:host/main'], from: 'step override tier main' });
-  assert.deepStrictEqual(w286Resolve(cfg, catalog, null, ov, 'own'), { models: ['pi:lane/own'], from: 'bundle  step own model_candidates' }, "--tier default leaves the step's chain governing");
-  const ovBare: StepOverrides = { steps: { bare: { tier: DefaultTierName } } };
-  assert.deepStrictEqual(w286Resolve(cfg, catalog, null, ovBare, 'bare'), { models: ['pi:host/default'], from: 'step_tiers.default' });
-  const { fallbacks } = composeCandidatesWithTier(w286Lane(), cfg, 'p', null, ov, catalog);
-  assert.equal(fallbacks?.length, 1);
-  assert.equal(fallbacks![0]!.step, 'm');
-  assert.equal(fallbacks![0]!.reason, 'missing');
-  assert.equal(fallbacks![0]!.nextSource, 'step_tiers.default');
+  const ov: StepOverrides = { steps: { t: { models: ['pi:ov/chain'] } } };
+  assert.deepStrictEqual(w286Resolve(cfg, catalog, ['pi:manual/x'], ov, 't'), { models: ['pi:ov/chain'], from: 'step override' }, 'an overlay chain outranks --models and the host chain');
+  assert.deepStrictEqual(w286Resolve(cfg, catalog, null, ov, 'bare'), { models: ['pi:host/default'], from: 'step_tiers.default' });
 });
 
 test('TestW286NextCompositionSeesAReloadedCatalog', () => {
   const cfg = w286Cfg({});
-  const before = cat({ cheap: ['pi:host/cheap-1'] });
-  let got = composeCandidatesWithTier(w286Lane(), cfg, 'p', null, noOv, before).lists!;
-  assert.deepStrictEqual(got.get('t'), ['pi:host/cheap-1']);
-  assert.deepStrictEqual(got.get('bare'), ['pi:lane/default']);
-  got.get('t')![0] = 'pi:mutated';
-  assert.equal(before.get('cheap')![0], 'pi:host/cheap-1', 'a composed list aliases the catalog');
-  const after = cat({ cheap: ['pi:host/cheap-2'], [DefaultTierName]: ['pi:host/default-2'] });
-  got = composeCandidatesWithTier(w286Lane(), cfg, 'p', null, noOv, after).lists!;
-  assert.deepStrictEqual(got.get('t'), ['pi:host/cheap-2']);
+  const before = cat({ [DefaultTierName]: ['pi:host/default-1'] });
+  let got = composeCandidates(w286Lane(), cfg, 'p', null, noOv, before)!;
+  assert.deepStrictEqual(got.get('bare'), ['pi:host/default-1']);
+  got.get('bare')![0] = 'pi:mutated';
+  assert.equal(before.get(DefaultTierName)![0], 'pi:host/default-1', 'a composed list aliases the catalog');
+  got = composeCandidates(w286Lane(), cfg, 'p', null, noOv, cat({ [DefaultTierName]: ['pi:host/default-2'] }))!;
   assert.deepStrictEqual(got.get('bare'), ['pi:host/default-2']);
-  assert.deepStrictEqual(got.get('m'), ['pi:host/default-2']);
-  got = composeCandidatesWithTier(w286Lane(), cfg, 'p', null, noOv, new Map()).lists!;
-  assert.deepStrictEqual(got.get('t'), ['pi:lane/cheap'], "after the rows' removal");
-  assert.deepStrictEqual(got.get('bare'), ['pi:lane/default']);
+  assert.deepStrictEqual(got.get('t'), ['pi:host/default-2']);
+  got = composeCandidates(w286Lane(), cfg, 'p', null, noOv, new Map())!;
+  assert.deepStrictEqual(got.get('bare'), ['pi:lane/default'], "after the row's removal");
 });
 
 test('TestW286TaskLaneTakesTheCatalogDefault', () => {
@@ -786,22 +619,20 @@ test('composeStepParamsWithOverlay: a set overlay value governs a declared param
   assert.equal(stepParamSources('l', laneOf(null, [step('code')]), cfg, 'p'), null);
 });
 
-test('stepModelSourcesWithTier labels every layer (and an inherited object key is no overlay step)', () => {
-  const ov: StepOverrides = { steps: { t: { models: ['pi:ov/x'] }, m: { tier: 'nosuch' }, own: { tier: 'gone', tier_cleared: true }, bare: { tier: 'main' } } };
-  const v = stepModelSourcesWithTier(w286Lane(), null, 'p', null, ov, cat({ main: ['pi:host/main'] }))!;
+test('stepModelSources labels every layer (and an inherited object key is no overlay step)', () => {
+  const ov: StepOverrides = { steps: { t: { models: ['pi:ov/x'] }, bare: { models: [] } } };
+  const v = stepModelSources(w286Lane(), null, 'p', null, ov, cat({ cheap: ['pi:host/cheap'] }))!;
   assert.deepStrictEqual(v, mapOf({
-    t: { models: ['pi:ov/x'], source: 'step override', fromOverlay: true, tierGoverns: false, tierFallback: '' },
-    m: { models: ['pi:lane/default'], source: 'bundle  defaults.model_candidates', fromOverlay: false, tierGoverns: false, tierFallback: 'missing' },
-    own: { models: ['pi:lane/own'], source: 'bundle  step own model_candidates', fromOverlay: false, tierGoverns: false, tierFallback: '' },
-    bare: { models: ['pi:host/main'], source: 'step override tier main', fromOverlay: true, tierGoverns: true, tierFallback: '' },
+    t: { models: ['pi:ov/x'], source: 'step override', fromOverlay: true },
+    own: { models: ['pi:lane/own'], source: 'bundle  step own model_candidates', fromOverlay: false },
+    bare: { models: ['pi:lane/default'], source: 'bundle  defaults.model_candidates', fromOverlay: false },
   }));
-  assert.equal(stepModelSourcesWithTier(null, null, 'p', null, ov, null), null);
+  assert.equal(stepModelSources(null, null, 'p', null, ov, null), null);
   // a step whose id is an Object.prototype name looks up no overlay entry
   const proto = laneOf({ modelCandidates: ['pi:lane/default'] }, [step('constructor'), step('tostring')]);
-  assert.deepStrictEqual(composeCandidatesWithTier(proto, null, 'p', null, { steps: {} }, null).lists, mapOf({ constructor: ['pi:lane/default'], tostring: ['pi:lane/default'] }));
-  // an overlay of empty Models falls to the tier / below; the fallback carries the next layer even when it is nothing
-  const none = composeCandidatesWithTier(bundleWith(null, [step('a')]), null, 'p', null, { steps: { a: { models: [], tier: 'nosuch' } } }, null);
-  assert.deepStrictEqual(none, { lists: null, fallbacks: [{ step: 'a', tier: 'nosuch', reason: 'missing', nextSource: '', scope: 'composition' }] });
+  assert.deepStrictEqual(composeCandidates(proto, null, 'p', null, { steps: {} }, null), mapOf({ constructor: ['pi:lane/default'], tostring: ['pi:lane/default'] }));
+  // an overlay of empty Models falls below; nothing below answers no list
+  assert.equal(composeCandidates(bundleWith(null, [step('a')]), null, 'p', null, { steps: { a: { models: [] } } }, null), null);
 });
 
 test('a declared-empty step model_candidates (non-null) governs present-empty; null does not', () => {
@@ -812,8 +643,8 @@ test('a declared-empty step model_candidates (non-null) governs present-empty; n
   ]);
   // an empty catalog row governs nothing (the config parser refuses one, the composition still reads it so)
   assert.deepStrictEqual(taskModels(null, 'p', cat({ [DefaultTierName]: [] })), { list: null, from: '' });
-  const bare = bundleWith(null, [step('a', { modelTier: 'cheap' })]);
-  assert.equal(composeCandidatesWithTier(bare, null, 'p', [], {}, cat({ cheap: [], [DefaultTierName]: [] })).lists, null);
+  const bare = bundleWith(null, [step('a', { retiredTier: true })]);
+  assert.equal(composeCandidates(bare, null, 'p', [], {}, cat({ cheap: ['pi:host/cheap'], [DefaultTierName]: [] })), null);
 });
 
 test('bundles: the named lane, a refused one, an absent name; every lane keyed by name (a shadowed user lane by its dir)', () => {

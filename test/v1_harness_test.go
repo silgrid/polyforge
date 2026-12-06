@@ -824,6 +824,7 @@ type v1Daemon struct {
 	extraEnv   []string
 	extraArgs  []string // extra `pf daemon` flags appended to the argv
 	daemonKeys []string // `key = value` lines of the config's [daemon] table (optDaemonKeys)
+	hostChain  []string // the config's [step_tiers] default row, the host default chain (optHostChain)
 	// up: the engine answered a status read since this launch (waitUp);
 	// every state read goes through the pf CLI (engine_host_test.go).
 	up         bool
@@ -855,6 +856,20 @@ func optAPIKey(key string) daemonOpt {
 func optDaemonKeys(lines ...string) daemonOpt {
 	return func(d *v1Daemon) { d.daemonKeys = append(d.daemonKeys, lines...) }
 }
+
+// optHostChain writes the host default chain (the config's [step_tiers]
+// default row): the shipped lanes name no models (polyforge#316), so a
+// scenario that needs its dispatches to carry candidates names them here.
+func optHostChain(candidates ...string) daemonOpt {
+	if len(candidates) == 0 {
+		candidates = fixtureHostChain
+	}
+	return func(d *v1Daemon) { d.hostChain = append(d.hostChain, candidates...) }
+}
+
+// fixtureHostChain is optHostChain's list when a scenario names none:
+// three fixture models, so a model-class failure has somewhere to switch to.
+var fixtureHostChain = []string{"pi:fixture-gateway/model-a", "pi:fixture-gateway/model-b", "pi:fixture-gateway/model-c"}
 
 // supBounds are the supervision bounds a scenario injects through the
 // real `pf daemon` flags (v2-converge 2.4). A zero duration omits its
@@ -904,7 +919,7 @@ func optServerURL(url string) daemonOpt {
 // (mappingConfigPath) and the [daemon] keys of optDaemonKeys.
 func (d *v1Daemon) configPath() string {
 	path := mappingConfigPath(d.t, d.workspace, []string{v1Project})
-	if len(d.daemonKeys) == 0 {
+	if len(d.daemonKeys) == 0 && len(d.hostChain) == 0 {
 		return path
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
@@ -912,7 +927,18 @@ func (d *v1Daemon) configPath() string {
 		d.t.Fatal(err)
 	}
 	defer f.Close()
-	if _, err := f.WriteString("\n[daemon]\n" + strings.Join(d.daemonKeys, "\n") + "\n"); err != nil {
+	var b strings.Builder
+	if len(d.daemonKeys) > 0 {
+		b.WriteString("\n[daemon]\n" + strings.Join(d.daemonKeys, "\n") + "\n")
+	}
+	if len(d.hostChain) > 0 {
+		quoted := make([]string, len(d.hostChain))
+		for i, c := range d.hostChain {
+			quoted[i] = strconv.Quote(c)
+		}
+		b.WriteString("\n[step_tiers]\ndefault = [" + strings.Join(quoted, ", ") + "]\n")
+	}
+	if _, err := f.WriteString(b.String()); err != nil {
 		d.t.Fatal(err)
 	}
 	return path

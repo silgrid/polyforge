@@ -24,11 +24,11 @@ is claimed.
 release --> verify --> deploy
 ```
 
-| step | gate | checks first | resources | budget | tier | what it does |
-|---|---|---|---|---|---|---|
-| `release` | yes | — (the ticket names a bump, or none) | heavy admission | tool 120 min / wall 135 min | `mid` | resolves the most recent green integrate batch (its own command, the step's read-only hub), refuses the named refusals, then runs the repo's `.polyforge/release.sh [bump] --pins <file>` itself |
-| `verify` | yes | `release-record.json` parses and names V and its tag's commit | — | wall 30 min | — (strong) | fresh-context audit of what `release` claims, by its own commands, then `release.sh --verify <version>` |
-| `deploy` | yes | `verified-version.json`'s V equals `release-record.json`'s version | heavy admission | tool 60 min | `mid` | runs `.polyforge/deploy.sh <version> --confirm <version>` itself, for the verified version only; deploys nothing (and says so) when the project has no deploy procedure |
+| step | gate | checks first | resources | budget | what it does |
+|---|---|---|---|---|---|
+| `release` | yes | — (the ticket names a bump, or none) | heavy admission | tool 120 min / wall 135 min | resolves the most recent green integrate batch (its own command, the step's read-only hub), refuses the named refusals, then runs the repo's `.polyforge/release.sh [bump] --pins <file>` itself |
+| `verify` | yes | `release-record.json` parses and names V and its tag's commit | — | wall 30 min | fresh-context audit of what `release` claims, by its own commands, then `release.sh --verify <version>` |
+| `deploy` | yes | `verified-version.json`'s V equals `release-record.json`'s version | heavy admission | tool 60 min | runs `.polyforge/deploy.sh <version> --confirm <version>` itself, for the verified version only; deploys nothing (and says so) when the project has no deploy procedure |
 
 **Downstream checks upstream.** Every step reads `artifacts/handoff.md` first and ends
 with one `pf step handoff` (`workflows/_shared/step-header.md`). None of the three has a
@@ -39,14 +39,10 @@ from a hand-off body: `deploy` checks `verify`'s `artifacts/verified-version.jso
 the release step's own record (`artifacts/release-record.json`'s `version`), so its
 version check rests on two independent records, never on `verify`'s file alone.
 
-**Tiers.** `release` and `deploy`, which run a procedure and report it, name the `mid`
-tier (`model_tier: mid`), one of the two placeholder tiers every shipped lane declares
-(`cheap`, `mid`): their models come from the workspace yaml — the step's own
-`steps.<project>.<step-id>.models`, then `tiers.<project>.mid.models` — else the Host
-`cli.toml`'s `[step_tiers]` `mid` row, else the project default (a placeholder never
-outranks it). `verify`, the lane's judgment gate, is a
-strong step and names **no** tier: its models are the step's own key or the project
-default — the strong model — never a tier list.
+**Models.** The lane names none: every step — `release` and `deploy`, which run a
+procedure and report it, and `verify`, the lane's judgment gate — runs on its step key in
+the workspace yaml (`steps.<project>.<step-id>.models`), else the project default there,
+else the host default chain set once per machine.
 
 Every step is `gate: true` (fresh context, a `fail` hand-off is routed as a gate failure)
 and none is waivable (`waivable: false`): a FAIL ends the work item and there is no

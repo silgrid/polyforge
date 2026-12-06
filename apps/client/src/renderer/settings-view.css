@@ -305,7 +305,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings a { color: var(--blue); }
 .pf-settings-read-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
 .pf-settings-read-state > .desktop-error { flex: 0 1 auto; }
-/* 能力档 (design settings-overlay.css fallback-settings): numbered rows of a bordered grip tile, the candidate and 删除. */
+/* 主机默认回退链 (Harness › 默认值; design settings-overlay.css fallback-settings): numbered rows of a bordered grip tile, the candidate and 删除. */
 .pf-settings-candidates { margin: 0; padding-inline-start: 2em; }
 .pf-settings-candidates > li { position: relative; }
 .pf-settings-candidates > li::marker { color: var(--muted); }
@@ -321,8 +321,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-grip { width: 12px; height: 18px; background: radial-gradient(circle, currentColor 1.3px, transparent 1.6px) 0 0 / 6px 6px; forced-color-adjust: none; }
 @media (any-pointer: coarse) { .pf-settings-handle { width: 44px; height: 44px; } }
 /* A candidate's connection beside its model name; 「请先在 Harness 里配置模型连接」 and its 「去 Harness ›」. */
-.pf-settings-tier-model > .pf-settings-muted { margin-inline-start: 8px; }
-.pf-settings-tier-hint { margin: 8px 0 0; }
+.pf-settings-chain-model > .pf-settings-muted { margin-inline-start: 8px; }
+.pf-settings-chain-hint { margin: 8px 0 0; }
 .pf-settings-candidates + .pf-settings-learn-more, .pf-settings-detail .pf-settings-learn-more { margin-top: 12px; }
 .pf-settings-learn-more p + p { margin-top: 4px; }
 .pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }

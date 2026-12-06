@@ -337,17 +337,12 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     const tier = result.tier as SettingsTier | undefined;
     if (result.kind !== 'tier' || tier?.id !== input.id || !Array.isArray(tier.candidates) ||
         tier.candidates.length !== input.candidates.length || tier.candidates.some((item, index) => item !== input.candidates[index])) {
-      throw new Error('无法确认能力档写入结果。');
+      throw new Error('无法确认主机默认回退链的写入结果。');
     }
-    // An emptied tier has no row: a built-in name reads 未配置 again, any other tier is gone.
+    // The host default chain is the one row listed (polyforge#316); emptied, it reads 未配置 again.
     const candidates = [...input.candidates];
-    update(snapshot => {
-      const tiers = snapshot.tiers ?? [];
-      const row = tiers.find(item => item.id === input.id);
-      return { ...snapshot, tiers: !row ? [...tiers, { id: input.id, name: input.id, candidates }] :
-        !candidates.length && !row.builtin ? tiers.filter(item => item !== row) :
-        tiers.map(item => item === row ? { ...row, candidates } : item) };
-    });
+    update(snapshot => ({ ...snapshot,
+      tiers: (snapshot.tiers ?? []).map(item => item.id === input.id ? { ...item, candidates } : item) }));
   } : undefined;
   const onSetCellLimit: SettingsViewProps['onSetCellLimit'] = current?.snapshot?.canWriteCells ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-limit', ...input });

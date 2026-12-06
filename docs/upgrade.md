@@ -5047,6 +5047,99 @@ Rolling back to dev.31's `deploy.sh` brings back the old plan, which
 leaves v0.3.1 to its own tag, judges a downgrade by tags and has no
 frozen check; nothing on disk or on the wire changes.
 
+## v0.3.0, the capability tier is gone (polyforge#316, beta.1)
+
+A step's models are its own lists again, over one machine-level fallback,
+the host default chain. The capability tier — a lane step's `model_tier`,
+a lane's `defaults.tiers`, the workspace yaml's `tiers:`, the
+`[step_tiers]` rows other than `default`, `pf override --tier` /
+`--clear-tier`, the analysis report's 「步骤能力档建议」 section and the
+Settings page 能力档 — is removed.
+
+- **The chain.** `pf override --models` > `pf submit --models` > the
+  workspace yaml's `steps.<project>.<step-id>.models` > the lane step's
+  `model_candidates` > the yaml's `steps.<project>.default.models` > the
+  host default chain (`cli.toml` `[step_tiers]` `default`) > the lane's
+  `defaults.model_candidates`. Steps that named a tier — develop's
+  `verification`, `publish` and `merge`, integrate's `collect`, `revert`
+  and `close`, release's `release` and `deploy` — now run on the host
+  default chain unless a list closer to them names their models. To keep
+  a step on a cheaper model, name it: `steps.<project>.<step-id>.models`.
+- **Only runnable pi models are dispatched.** A dispatch skips a `pi:`
+  candidate the Cell's `step-agent/models.json` does not declare. A chain
+  that loses every candidate falls back to the host default chain,
+  narrowed the same way; when that is empty too the step runs on its
+  harness's own default model and the daemon log names the step.
+  `claude:` candidates are never skipped.
+- **Old keys are accepted and never read.** A lane that still declares
+  `model_tier` or `defaults.tiers` loads; `pf workflows check` warns
+  `WFL-172`. A workspace yaml's `tiers:` section and a `cli.toml`
+  `[step_tiers]` row other than `default` load too; `pf doctor`'s
+  `workspace yaml` row warns naming each one. Delete them when you like;
+  `pf config unset step_tiers.<name> --host` removes a row.
+  `pf config set step_tiers.<name>` refuses any row but `default`.
+- **Per-ticket overlays.** `pf override --tier` and `--clear-tier` are
+  unknown flags; the station refuses a `tier` / `clear_tier` request field
+  as unknown. A tier an older release recorded in a running capsule's
+  overlay, or in this daemon's pending record of a queued ticket, is
+  dropped as it is read: that step composes from the chain above.
+- **Settings.** The 能力档 page is gone; Settings › Harness › 默认值
+  edits the host default chain. A 子代理模型 of `tier:<name>` (Pi or
+  Claude Code) is not converted: it reads as the harness's default
+  (跟随父会话 for Pi, 沿用 Claude 默认 for Claude Code) until you pick
+  主机默认回退链 (`default`). A custom subagent type's `model: tier:<name>`
+  shows as invalid until you change it to `default`, `parent` or
+  `inherit`.
+
+Nothing to do on a host that set only `step_tiers.default`. A host that
+set other rows: name those steps' models in the workspace yaml if they
+should keep them.
+
+Rolling back to dev.31: `cli.toml` keeps its format, so dev.31 reads it
+as before. Lanes and capsule lane snapshots written by this release
+carry no tier keys, which dev.31 accepts (its steps then compose down to
+the `default` row). A 子代理模型 of `default`, or a type's
+`model: default`, is not valid in dev.31: the setting reads as its
+default and the type shows as invalid there.
+
+## v0.3.0, the Mac app's red button, ⌘W and ⌘Q all quit it, after 「正在保存本机现场…」 (polyforge#332, beta.1)
+
+Closing the Mac app's window — the red button or ⌘W, on a host page or on
+the launcher — now quits the app, exactly as ⌘Q does. In dev.31 closing a
+host page closed every page, stopped this Mac's host and showed the
+launcher (「请稍候 · 正在等待本机清理…」, then 「本机已停止」); the app quit
+only on a second close and ⌘Q. That middle page is gone.
+
+- While this Mac's host runs, the window shows a box: 「正在保存本机现场…」
+  with the seconds waited and a progress bar, and 「本机只停止、不删除，数据都
+  保留。」 The host is stopped as before (`docker stop --time 90`) and kept;
+  once it has stopped the app quits by itself, Dock icon included.
+- A remote host is never stopped: its page only closes. When one was open
+  the box adds 「远程主机只断开连接，不会停止。」 With only remote hosts open
+  the app quits at once.
+- A stop still running after 30 s adds 「停止本机比平常慢。可以继续等待，也可以
+  强制退出。」 and a 「强制退出」 button; the box keeps waiting and quits when
+  the stop ends. A stop that fails shows 「没能停止本机」 with the reason and
+  「强制退出」; closing or quitting again then quits too. Either way the box
+  says the host may still be running and that the next start takes it
+  over, as after a crash. 「强制退出」 first clears a host key copied from
+  设置 › 主机 off the clipboard, as a normal quit does (at most 2 s).
+- An image upgrade running on a remote host still asks first (「镜像升级进行
+  中，退出会中断升级」); 「仍然退出」 continues with the quit above.
+- To move to another host, use the 主机 menu's 「切换主机」 (renamed from
+  「主机列表」; same list, the local host keeps running) or the host page's
+  own host menu.
+
+The launcher page gains `polyforgeLauncher.onQuit` and `forceQuit` (the
+Electron IPC `launcher:quit-status` and `launcher:force-quit`, taken only
+from the launcher page's main frame and only while the box offers the
+button; no host page and no step agent can reach them). The code keeps one
+place for rc.2's background mode, where closing will only close the window
+(`apps/client/src/main/app-quit.ts` `closeAction`).
+
+Nothing to do on a host or an AIHub. Rolling back to dev.31 brings back its
+close behaviour; nothing on disk or on the wire changed.
+
 ## v0.3.0, upgrade a shared AIHub from Settings (polyforge#302, beta.1)
 
 A shared AIHub's administrator can upgrade it from the Mac app: Settings

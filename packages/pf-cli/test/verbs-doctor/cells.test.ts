@@ -229,7 +229,7 @@ test('TestW20DoctorDefaultOnly', T, async () => {
   assert.deepEqual(r.doc.checks.map((c) => c.name), [
     'config', 'workspace mapping', 'workspace dirs', 'workspace layout', 'workspace scratch', 'capsule retention', 'rebuildable artifacts', 'disk watermark',
     'workspace repo clones', 'light verification fallbacks', 'workspace memory policy', 'pf build', 'python3', 'null device', 'audit tools', 'host prerequisites', 'git identity',
-    'server reach', 'daemon socket', 'config reload', 'daemon command path', 'workspace yaml', 'step tiers catalog', 'workflow lanes', 'aihub projects', 'auth',
+    'server reach', 'daemon socket', 'config reload', 'daemon command path', 'workspace yaml', 'workflow lanes', 'aihub projects', 'auth',
   ]);
   const host = new Set(['pf build', 'python3', 'null device', 'audit tools', 'git identity', 'daemon socket']);
   for (const c of r.doc.checks) assert.equal(c.cell, host.has(c.name) ? undefined : 'default', c.name);

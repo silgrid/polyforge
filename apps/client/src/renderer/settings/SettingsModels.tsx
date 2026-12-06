@@ -8,6 +8,7 @@ import { errorText, harnessLabel } from '../../shared/contract.ts';
 import { effortLabel } from '@polyforge/shared';
 import type { Harness, PermissionChoice, PiExtensionsState } from '../../shared/contract.ts';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
+import { DefaultChainSection } from './SettingsDefaultChain.tsx';
 import { isEditableConnection, providerLabel } from './connection-types.ts';
 import type { EditableConnection } from './connection-types.ts';
 import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, InlineSelect, InlineStatus, InlineSwitch, useInlineGroup,
@@ -95,22 +96,20 @@ export function installationState(setup: SettingsViewProps['harnessSetup'], harn
 
 /**
  * Where a refusal says a model is still used (S10): the host's sentences name 「默认值」 when a new session's default is
- * the model, and 「能力档 <id>」 among the references (workstation/service/model-connections.ts refuseDefaultModel,
+ * the model, and 「主机默认回退链」 among the references (workstation/service/model-connections.ts refuseDefaultModel,
  * refuseReferencedModel; settings-service.ts modelReferencesFrom). A lane step that uses it has no settings page.
  */
-export function referenceJumps(message: string) {
-  return { defaults: message.includes('「默认值」'), tiers: /仍被引用：.*能力档 /.test(message) };
+function referenceJumps(message: string) {
+  return { defaults: message.includes('「默认值」'), chain: /仍被引用：.*主机默认回退链/.test(message) };
 }
 
-/** The links under a refusal because a model is in use: 「去默认值 ›」 and 「去能力档 ›」; nothing for any other refusal. */
-export function ReferenceLinks({ message, onDefaults, onTiers }: { message?: string; onDefaults?: () => void; onTiers?: () => void }) {
+/** The links under a refusal because a model is in use: 「去默认值 ›」 and 「去主机默认回退链 ›」; nothing for any other refusal. */
+function ReferenceLinks({ message, onDefaults, onChain }: { message?: string; onDefaults: () => void; onChain: () => void }) {
   const jumps = message ? referenceJumps(message) : undefined;
-  const defaults = jumps?.defaults && onDefaults;
-  const tiers = jumps?.tiers && onTiers;
-  if (!defaults && !tiers) return null;
+  if (!jumps?.defaults && !jumps?.chain) return null;
   return <p className="pf-settings-jumps">
-    {defaults && <button type="button" className="pf-settings-jump" onClick={defaults}>去默认值 ›</button>}
-    {tiers && <button type="button" className="pf-settings-jump" onClick={tiers}>去能力档 ›</button>}
+    {jumps.defaults && <button type="button" className="pf-settings-jump" onClick={onDefaults}>去默认值 ›</button>}
+    {jumps.chain && <button type="button" className="pf-settings-jump" onClick={onChain}>去主机默认回退链 ›</button>}
   </p>;
 }
 
@@ -199,7 +198,7 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
 /**
  * `active`: the Harness page is the one shown (Settings keeps it mounted while another page is). `claudePanel`: Claude
  * Code's login, kept mounted while Claude Code is installed and hidden unless it is `shown`; a new `revision` (the
- * page's 「刷新」) reads its state again. `onOpenTiers`: 设置 › 能力档 (a refusal's 「去能力档 ›」).
+ * page's 「刷新」) reads its state again.
  */
 /**
  * A desktop's tabs of a Harness (owner 12-05): its install and login, its models, its defaults, its subagents (12-06), its
@@ -207,19 +206,18 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
  */
 const harnessTabs = [
   { id: 'setup', label: '安装与登录', sections: ['install', 'auth'] }, { id: 'models', label: '模型', sections: ['models'] },
-  { id: 'defaults', label: '默认值', sections: ['defaults'] }, { id: 'subagents', label: '子代理', sections: ['subagents', 'types'] },
+  { id: 'defaults', label: '默认值', sections: ['defaults', 'default-chain'] }, { id: 'subagents', label: '子代理', sections: ['subagents', 'types'] },
   { id: 'env', label: '环境变量', sections: ['env'] },
 ] as const satisfies readonly PageTab<string>[];
 type HarnessTab = typeof harnessTabs[number]['id'];
 
-export function SettingsModels({ props, active, harness: initial = 'pi', section, claudePanel, onOpenTiers }: {
+export function SettingsModels({ props, active, harness: initial = 'pi', section, claudePanel }: {
   props: SettingsViewProps; active: boolean;
   claudePanel: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
   /** The Harness it opens on (openSettings' `harness`). */
   harness?: Harness;
   /** The section it opens on (openSettings' `section`): a desktop shows the tab holding it. */
   section?: string;
-  onOpenTiers?: () => void;
 }) {
   const [harness, setHarness] = useState<Harness>(initial);
   const [tab, setTab] = usePageTab<HarnessTab>(harnessTabs, section);
@@ -291,14 +289,14 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
     void onRefreshSettings?.();
   }
 
-  /** 「去默认值 ›」: the 默认值 section of this page (its tab), its first choice focused. */
-  function goToDefaults() {
+  /** 「去默认值 ›」 / 「去主机默认回退链 ›」: that section of the 默认值 tab, its first control focused. */
+  function goTo(id: 'defaults' | 'default-chain') {
     flushSync(() => setTab('defaults'));
-    const section = page.current?.querySelector<HTMLElement>('[data-settings-section="defaults"]');
+    const section = page.current?.querySelector<HTMLElement>(`[data-settings-section="${id}"]`);
     section?.scrollIntoView({ block: 'start' });
-    section?.querySelector<HTMLElement>('select')?.focus({ preventScroll: true });
+    section?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true });
   }
-  const links = (message?: string) => <ReferenceLinks message={message} onDefaults={goToDefaults} onTiers={onOpenTiers} />;
+  const links = (message?: string) => <ReferenceLinks message={message} onDefaults={() => goTo('defaults')} onChain={() => goTo('default-chain')} />;
 
   /** A write through the host: on success the catalog and every session's model choice are read again. */
   function saved<T>(write: ((input: T) => void | Promise<void>) | undefined) {
@@ -421,10 +419,15 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
             !sessionDefaultsRead?.loading && <Empty>默认值未加载</Empty>}
         </>}
       </Section>
+      {/* The host's, every Harness's (polyforge#316: where 设置 › 能力档 was). */}
+      <DefaultChainSection props={props} onOpenConnections={() => {
+        flushSync(() => setTab('setup'));
+        page.current?.querySelector<HTMLElement>('[data-settings-section="auth"]')?.scrollIntoView({ block: 'start' });
+      }} />
       </div>
       <div role="tabpanel" hidden={!shows('subagents')}>
         <HarnessSubagents props={props} harness={harness} active={active && (phone ? !level.list : tab === 'subagents')}
-          onOpenTiers={onOpenTiers} />
+          onOpenDefaultChain={() => goTo('default-chain')} />
       </div>
       <div role="tabpanel" hidden={!shows('env')}>
         <HarnessEnv harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'env')} />

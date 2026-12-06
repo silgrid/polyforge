@@ -95,6 +95,11 @@ h1 { font-size: 15px; font-weight: 600; line-height: 1.35; }
 }
 #startup .hint { margin-top: 12px; }
 #startup-cancel { margin-top: 14px; }
+/* The quit's box (main/app-quit.ts): the same title, step line and sweeping bar; the status line (index.ts moves it
+   under the step line) says why 「强制退出」 shows. */
+#quitting .hint { margin-top: 10px; }
+#quitting .progress { margin-bottom: 4px; }
+#force-quit { margin-top: 14px; }
 
 label { display: block; margin: 16px 0 4px; font-size: 12px; font-weight: 650; }
 input, button { font: inherit; color: inherit; }

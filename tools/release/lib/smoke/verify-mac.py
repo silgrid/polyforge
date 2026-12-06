@@ -30,13 +30,14 @@ def client_build_checks(out_dir, package_json):
     # The menu update's terminal confirmation with the host's refusal in words (dev.24: one table for 本机 and 主机,
     # shared/bundle-update-reasons.ts). M (MCL): 检查更新… reads the channel's signed mac envelope (dev key built in), the
     # installer source is the channel's installer envelope, the local host records host-image.json, quitting stops it with a
-    # 90 s grace (「正在停止主机…」); the Squirrel feed is gone. MACSPLIT (dev.31): no image in the app; the local host runs
+    # 90 s grace (CLOSE-QUIT, beta.1: the red button, ⌘W and ⌘Q are one quit whose box 「正在保存本机现场…」 offers
+    # 「强制退出」 over the launcher's launcher:force-quit); the Squirrel feed is gone. MACSPLIT (dev.31): no image in the app; the local host runs
     # the channel's base/arm64 the app downloaded into userData/host-base, its release is kiri/release.json, and Settings
     # →「升级镜像」 reaches the main process (local-workstation:upgrade-image).
     for needle in ('use-mock-keychain', 'hiddenInset', '关于 ', '检查更新…', '本机更新结果无法确认', '检查本机更新',
                    '关闭终端并更新', '/api/workstation/terminals', '未更新：', '主机正忙（有终端或会话在运行，或正在安装）',
                    'mac/manifest.json', 'installer/manifest-', 'dev-1a312310322d2bf5', 'host-image.json', 'base/arm64',
-                   'host-base', 'release.json', 'local-workstation:upgrade-image', '正在停止主机…'):
+                   'host-base', 'release.json', 'local-workstation:upgrade-image', 'launcher:force-quit'):
         need(needle in main, f'main has {needle!r}')
     for gone in ('autoUpdater', 'PF_CLIENT_UPDATE_FEED_URL', 'seed-manifest.json', 'seed.tar', 'base/base.json'):
         need(gone not in main, f'main has no {gone!r}')
