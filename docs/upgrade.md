@@ -4189,8 +4189,10 @@ The export kit (`export-v02.mjs` 2.0.0) writes packages of format
   bundle of the commits no remote has (and the tags on them), with their
   prerequisites; only a repository without a remote still travels whole.
   Whether a commit is on a remote is read from the old host's
-  remote-tracking refs (the export never fetches: fetch first). Stashes
-  do not travel; the probe counts them per repository. Repositories
+  remote-tracking refs (the export never fetches: fetch first). A tag on
+  a commit no branch holds cannot be told pushed offline, so it travels
+  and the probe and the build answer name such tags with their size.
+  Stashes do not travel; the probe counts them per repository. Repositories
   under `capsules/` and `scratch/` carry their unpushed commits only,
   one bundle per repository however many worktrees it has (a worktree
   records the branch it had checked out and, as `of`, the repository
@@ -4204,8 +4206,12 @@ The export kit (`export-v02.mjs` 2.0.0) writes packages of format
   left out, by reason (`rebuildable`, the same key in the probe, the
   dry run and the build answer).
 - The package holds an environment snapshot of the old host (read-only
-  `mise`, `dpkg-query`, `docker image`, version lines) and the
-  credentials to log in again by name and purpose.
+  `mise`, `dpkg-query`, `docker image`, version lines) in the shape the
+  host's rebuild page reads (`pf-environment-snapshot/1`: `tools`,
+  `systemPackages`, `images`, `harnesses`, plus `unavailable`, the
+  commands that did not answer), and the credentials to log in again by
+  name and purpose, named by the same rule as a repository's
+  `.polyforge/environment.json`.
 - `build --dry-run` answers the expected size before anything is
   written; `--scratch` refuses an unknown mode with `scratch-mode`.
 
@@ -4213,15 +4219,21 @@ The importer reads `pf-v02-export/1` and `/2`. For v2 it clones a
 missing `.repo/<name>` from the recorded remote, adds and fetches the
 other recorded remotes, and applies the bundle; a branch that diverged
 because the remote moved on after the export keeps the remote's commit
-and the old host's goes to `refs/heads/v02/<old path>/<branch>`.
-Capsule and scratch repositories' commits land in their `.repo/<name>`
-under `refs/heads/v02/<old path>/*`. A repository that fails is listed
+and the old host's goes to `refs/heads/v02/<old path>/<branch>`; a
+branch the remote moved past stays on the remote's newer commit, and the
+report names both commits. Capsule and scratch repositories' commits
+land in their `.repo/<name>` under `refs/heads/v02/<old path>/*`. In
+`<old path>` a segment starting with `.` starts with `_` instead:
+`.repo/app`'s `main` is `refs/heads/v02/_repo/app/main`. A repository that fails is listed
 with its reason, whether a retry helps, and its bundle copied out
 beside the import; running `apply` again after the import retries those
 a retry can fix (a remote out of reach). The snapshot lands as
 `v02-import/<pkg8>/environment-snapshot.json`; `RESUME.md` lists the
-failed repositories (to retry, or to recover by hand from the bundle)
-and the credentials. The dev.31 export kit's digest is
+failed repositories (to retry, or to recover by hand from the bundle),
+then the last step — the workspace's 「⋯ → 重建环境」, which rebuilds
+the environment from the repositories' declarations and shows the
+snapshot's versions beside each item — and the credentials. The dev.31
+export kit's digest is
 registered, so its packages keep importing. The host's package list
 accepts both formats.
 
