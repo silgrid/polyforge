@@ -15,7 +15,7 @@ const maxInstaller = 64 * 1024 * 1024;
 
 /**
  * The installer for `version` (this app's release, e.g. 0.3.0-dev.26): null without a release, for a version the
- * installer does not take (vX.Y.Z[-dev.N|-gmi.N]) or when the channel has no manifest for it (pruned). Throws for a
+ * installer does not take (vX.Y.Z[-dev.N|-rc.N|-gmi.N]) or when the channel has no manifest for it (pruned). Throws for a
  * manifest that does not verify or does not describe that installer, or when the channel cannot be read.
  */
 export async function installerSource(fetch: ChannelFetch, version: string | undefined,
