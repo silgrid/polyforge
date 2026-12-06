@@ -1304,11 +1304,15 @@ gates_run() {   # gates_run: the gates step on GT/w (env as dev-release.sh expor
 }
 gates_run > "$GT/run1.out" 2>&1
 GT_RC=$?
+# The two real runs keep their output in T (gone after the run): a failure prints its last 40 lines (GATESPEED: they
+# went red once at load 31 with nothing to tell why).
 ok 'gates：干净的上传 → 0；报告每门一行（4、6 本次没有 → SKIP）' bash -c '[[ $1 == 0 ]] && grep -q "^PASS  门 1" "$2" && grep -q "^PASS  门 2" "$2" &&
-  grep -q "^PASS  门 3" "$2" && grep -q "^SKIP  门 4" "$2" && grep -q "^PASS  门 5" "$2" && grep -q "^SKIP  门 6" "$2"' _ "$GT_RC" "$GT/w/gates/report.txt"
+  grep -q "^PASS  门 3" "$2" && grep -q "^SKIP  门 4" "$2" && grep -q "^PASS  门 5" "$2" && grep -q "^SKIP  门 6" "$2" ||
+  { echo "gates 退出码 $1；run1.out 末尾："; tail -n 40 "$3"; exit 1; }' _ "$GT_RC" "$GT/w/gates/report.txt" "$GT/run1.out"
 gates_run > "$GT/run2.out" 2>&1
 GT_RC=$?
-ok 'gates：再跑一次，内容没变 → 扫描从缓存回放' bash -c '[[ $1 == 0 ]] && grep -Eq "cache [1-9][0-9]* archives" "$2/w/gates/gate1-scan.log"' _ "$GT_RC" "$GT"
+ok 'gates：再跑一次，内容没变 → 扫描从缓存回放' bash -c '[[ $1 == 0 ]] && grep -Eq "cache [1-9][0-9]* archives" "$2/w/gates/gate1-scan.log" ||
+  { echo "gates 退出码 $1；run2.out 末尾："; tail -n 40 "$2/run2.out"; exit 1; }' _ "$GT_RC" "$GT"
 python3 -I -c '
 import base64, sys, zipfile
 der = base64.b64decode(b"".join(l for l in open(sys.argv[1], "rb").read().splitlines() if not l.startswith(b"-----")))
