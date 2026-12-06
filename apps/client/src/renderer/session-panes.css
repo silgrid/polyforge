@@ -129,9 +129,3 @@
 @media (pointer: coarse) {
   .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { width: 34px; min-height: 38px; }
 }
-/* A phone's 36 px tab bar (app-shell.css, owner 2026-12-03): its buttons 85% too, 38 → 32 px. Its tabs at most 140 px
-   at scale 1 (owner 2026-12-05): a 390 px bar shows two and a bit, so the rest reads as more to scroll to. */
-@media (max-width: 700px) and (pointer: coarse) {
-  .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { min-height: 32px; }
-  .pane-tab { max-width: min(calc(140px * var(--pf-ui-scale, 1)), 100%); }
-}

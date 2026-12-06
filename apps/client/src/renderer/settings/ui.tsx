@@ -1,5 +1,6 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { errorText } from '../../shared/contract.ts';
 import { formatBytes } from '../format.ts';
 import { Button } from '../ui/Button.tsx';
@@ -87,6 +88,14 @@ export const FrameTitle = ({ value, children }: { value?: string; children: Reac
   <frameTitle.Provider value={value}>{children}</frameTitle.Provider>;
 
 /**
+ * A phone's head keeps the page's actions (「刷新」) at its right (polyforge#318, UI audit ST-B1: no row of its own under
+ * the page's description): PageHead puts them there while the head says its title.
+ */
+const frameActions = createContext<HTMLElement | null>(null);
+export const FrameActions = ({ value, children }: { value: HTMLElement | null; children: ReactNode }) =>
+  <frameActions.Provider value={value}>{children}</frameActions.Provider>;
+
+/**
  * A page that lists objects beside the one it shows (Harness, AIHub › 连接 and 项目, 工作空间, 能力档) on a phone (SettingsView,
  * dev.31 PHONESET): its list, or one object on the whole screen a level deeper, the object's name in the head over its
  * path (设置 › Harness). A desktop shows the two side by side: both flags are false there and `open` does nothing.
@@ -134,11 +143,13 @@ export function PageHead({ title, badge, description, actions }: {
   title: string; badge?: { label: ReactNode; tone?: BadgeTone }; description?: string; actions?: ReactNode;
 }) {
   const shown = useContext(frameTitle) !== title;
-  if (!shown && !badge && !description && !actions) return null;
+  const head = useContext(frameActions);
+  const inHead = !shown && head ? createPortal(actions && <div className="pf-settings-actions">{actions}</div>, head) : undefined;
+  if (!shown && !badge && !description && (!actions || inHead)) return inHead ?? null;
   return <header className="pf-settings-page-head">
     <div>{shown ? <h2 tabIndex={-1}>{title}{badge && <StatusBadge {...badge} />}</h2> : badge && <StatusBadge {...badge} />}
       {description && <p>{description}</p>}</div>
-    {actions && <div className="pf-settings-actions">{actions}</div>}
+    {inHead ?? (actions && <div className="pf-settings-actions">{actions}</div>)}
   </header>;
 }
 

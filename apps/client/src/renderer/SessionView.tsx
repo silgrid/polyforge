@@ -39,6 +39,7 @@ import { builtinDraft, paletteCommands } from './slash-commands.ts';
 import type { BuiltinCommand } from './slash-commands.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { usePhone } from './mobile-shell.ts';
+import { quietTimes } from './session-time.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
 import { call } from './transport.ts';
@@ -1067,6 +1068,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
   const streamed = streaming;
   const messages = [...history.messages, ...live];
+  // A phone writes a message's time only ten minutes or more after the one before (polyforge#318).
+  const quiet = phone ? quietTimes(messages) : undefined;
   const harness = session.harness === 'pi' ? 'pi' : harnessLabel(session.harness);
   const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : sending ? '正在发送…' : paused ? '已暂停' : '空闲';
   const needsConfirmation = status.awaiting && dialogs.some(({ dialog }) => dialog.method === 'confirm');
@@ -1176,7 +1179,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     return <MessageRow key={key} value={message} messageKey={key} sessionId={id}
       switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
       targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
-      final={final} actions={messageActions}
+      final={final} quietTime={quiet?.has(message)} actions={messageActions}
       edit={user ? editing === entryId ? 'editing' : actionsLocked || sending ? 'locked' : 'ready' : undefined}
       fork={user && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : actionsLocked || fork ? 'locked' : 'ready'
         : undefined} />;

@@ -15,6 +15,24 @@ export function relativeTime(at: number, now: number): string {
   return relative.format(-Math.round(ago / size), unit);
 }
 
+/** How close to the message before it a phone's message says no time (polyforge#318, UI audit S-B1). */
+export const quietTimeGap = 10 * minute;
+
+/**
+ * The messages a phone writes no time under: those within quietTimeGap of the message before them that has a time. A
+ * tap on one still shows it with its actions (SessionMessage).
+ */
+export function quietTimes<T extends { timestamp?: number }>(messages: readonly T[]): Set<T> {
+  const quiet = new Set<T>();
+  let last: number | undefined;
+  for (const message of messages) {
+    if (message.timestamp === undefined) continue;
+    if (last !== undefined && message.timestamp - last < quietTimeGap) quiet.add(message);
+    last = message.timestamp;
+  }
+  return quiet;
+}
+
 const pad = (value: number) => String(value).padStart(2, '0');
 
 /** The local date and time to the second, as the tooltip shows it: 2026-12-02 14:03:05. */

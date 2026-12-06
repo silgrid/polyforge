@@ -285,7 +285,9 @@ function DangerDialog({ action, hub, read, hostName, onSeen, onClose }: {
 
 /** §7.2: no AIHub at all — start the built-in one, or add an external one. */
 export function AihubEmpty({ read, connected, addBlocked, onAdd }: {
-  read: HostAihubRead; connected: boolean; addBlocked?: string; onAdd: () => void;
+  read: HostAihubRead; connected: boolean; addBlocked?: string;
+  /** 「添加外部 AIHub」; none on a phone (polyforge#318: adding an AIHub is a desktop's). */
+  onAdd?: () => void;
 }) {
   const action = useSettingsAction();
   const supported = Boolean(read.data?.supported);
@@ -293,7 +295,7 @@ export function AihubEmpty({ read, connected, addBlocked, onAdd }: {
     <EmptyState icon={<Icon name="grid" />} title="此主机还没有 AIHub" actions={<>
       {supported && <Button kind="primary" disabled={!connected || action.pending} onClick={() => void action.run(() => read.change('start'))}>
         {action.pending ? '正在启动…' : '启动内置 AIHub'}</Button>}
-      <Button disabled={!connected || Boolean(addBlocked)} onClick={onAdd}>添加外部 AIHub</Button>
+      {onAdd && <Button disabled={!connected || Boolean(addBlocked)} onClick={onAdd}>添加外部 AIHub</Button>}
     </>}>
       {supported ? '启动内置 AIHub 管理自己的项目，或添加团队的外部 AIHub。' : '添加团队的外部 AIHub 后，就能在此主机领取工单。'}
     </EmptyState>

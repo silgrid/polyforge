@@ -358,6 +358,12 @@
   .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible)) .session-message-actions .session-plain:not([data-active], [data-copied]) {
     pointer-events: none;
   }
+
+  /* At rest a row with no time takes no line (polyforge#318 S-B1: a phone writes a time only ten minutes or more after
+     the message before); a tap shows the actions, and the time, again. */
+  .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible)) > .session-message-actions:not(:has(> time, [data-active], [data-copied])) {
+    display: none;
+  }
 }
 
 /* A reply before its turn's answer, or in a turn still running, keeps no row for 复制: the button floats at the

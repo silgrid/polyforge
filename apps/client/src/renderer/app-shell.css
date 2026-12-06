@@ -384,6 +384,16 @@
 @media (max-width: 350px) {
   .shell-station-menu summary .shell-icon:first-child { display: none; }
 }
+/* A phone (polyforge#318): the host is its icon (its name in the menu and the button's name), the open session's name
+   takes the bar's middle — a phone has no session tab bar — and opens the drawer, where sessions are switched. */
+.shell-top-title { display: none; }
+.app-shell[data-phone] .shell-station-menu summary :is(span, .shell-icon:last-child) { display: none; }
+.app-shell[data-phone] .shell-station-menu summary { justify-content: center; min-width: 40px; }
+.app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: block; width: 18px; height: 18px; }
+.app-shell[data-phone] .shell-top-title { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; min-height: 37px;
+  padding-inline: 4px; border: 0; background: none; font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; }
+.app-shell[data-phone] .shell-top-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell[data-phone] .shell-top-title .shell-session-status { flex: none; }
 
 /* 删除会话's confirmation: the worktrees its sub-agents kept (branch, path below it) and whether they go too. */
 .session-delete-worktrees { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.2em; }

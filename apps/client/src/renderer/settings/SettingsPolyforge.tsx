@@ -181,7 +181,9 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
       </div>}
     </div>;
   };
-  const cellAdd = (open?: boolean) => <CellAdd blocked={blocked} onAdd={onAddCell} onRefresh={onRefreshSettings} open={open}
+  // Adding an AIHub is a desktop's (polyforge#318): a phone lists, checks and re-keys them only.
+  const phone = usePhone();
+  const cellAdd = (open?: boolean) => phone ? null : <CellAdd blocked={blocked} onAdd={onAddCell} onRefresh={onRefreshSettings} open={open}
     onOpen={() => setAdded(undefined)} onClose={() => setAdding(false)}
     onAdded={profile => { setAdding(false); select(profile); setAdded(profile); }} />;
   const head = <>
@@ -195,7 +197,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
   </>;
   if (empty) return <>
     {head}
-    <AihubEmpty read={aihub} connected={connected} addBlocked={reason} onAdd={() => setAdding(true)} />
+    <AihubEmpty read={aihub} connected={connected} addBlocked={reason} onAdd={phone ? undefined : () => setAdding(true)} />
     {adding && cellAdd(true)}
   </>;
   return <>
@@ -223,7 +225,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
         </nav>
         {cellAdd()}
         {added && <p className="pf-settings-muted" role="status">已添加 AIHub {added}。</p>}
-        {reason && <Help>{reason}</Help>}
+        {reason && !phone && <Help>{reason}</Help>}
       </div>
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>
         {merged && profile && <PageTabs label="AIHub 页签" tabs={tabs} value={tab} onChange={next => navigate(next)} />}
