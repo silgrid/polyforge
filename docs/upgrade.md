@@ -4152,3 +4152,31 @@ field's name), so scripts that find those by name keep working; scripts
 that look for the removed words on screen (the breadcrumb, the
 「只看我的：…」 banner) need the new ones. Rolling back to dev.31 brings
 the old words back; no stored data changes.
+
+## v0.3.0, the host's `docker save` writes an OCI image layout (polyforge#323, beta.1)
+
+Kiri's `docker save` writes only `manifest.json` and `blobs/sha256/*`: no
+`index.json`, no `oci-layout`, no OCI manifest, so tools that read only OCI
+image layouts (buildx `--build-context …=oci-layout://`, the release's
+archive checks) could not read what a host saved. With the container engine
+on, `~/.local/bin/docker` now points at a wrapper (`docker-pf`, written by
+the station beside Kiri's docker CLI in `station/containers/bin/<version>/`
+together with `oci-fixup.mjs`). `docker save` and `docker image save`, after
+any global options, run Kiri's CLI and then add the three: `-o FILE` is
+completed in place, standard output goes through temporary files under
+`$TMPDIR` (or `/tmp`) and gets the whole archive or nothing. The saved
+members stay byte for byte and `manifest.json` stays, so the image ID is
+unchanged and `docker load` works as before; an archive that already has
+`index.json` passes through. An archive of another layout (another engine
+reached with `-H`, say) is handed back as the CLI wrote it, with one line
+`未补齐 OCI 布局：<reason>` on stderr and the CLI's exit code; a damaged one
+exits non-zero and leaves no `-o` file. Ctrl-C or a kill stops the save at
+once and leaves no temporary file. Every other command, and any save
+command line the wrapper cannot read for sure, is Kiri's CLI unchanged
+(exec).
+
+A host whose engine is already installed gets the wrapper at the next
+station start (only where `~/.local/bin/docker` is the station's link; a
+file of your own there stays). Going back to dev.31 leaves the link on the
+wrapper until the engine is switched on again there, which points it back at
+Kiri's CLI; the wrapper keeps working meanwhile.

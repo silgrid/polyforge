@@ -184,7 +184,7 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 
 设置 → 主机 → 开发环境 →「容器引擎」打开后，主机里可以运行容器：浏览器终端和 agent（包括工单步骤）直接用 `docker` 和 `docker buildx`。
 
-- **引擎**：Kiri（引擎本体加 Kiri 自带的 docker CLI 和 buildx）。第一次打开时从 Kiri 的 GitHub 发布下载 `kiri_<版本>_<arch>.deb`（0.3.0：amd64 约 58 MB、arm64 约 47 MB），按仓库里钉住的大小和 sha256 校验（`service/container-engine-install.ts`），只取 `kiri`、`kiri-init`、`docker`、`docker-buildx` 四个文件装进 `station/containers/bin/<版本>/`。`~/.local/bin/docker` 和 `~/.docker/cli-plugins/docker-buildx` 是指向那里的符号链接；那两处已有别的文件时不覆盖。
+- **引擎**：Kiri（引擎本体加 Kiri 自带的 docker CLI 和 buildx）。第一次打开时从 Kiri 的 GitHub 发布下载 `kiri_<版本>_<arch>.deb`（0.3.0：amd64 约 58 MB、arm64 约 47 MB），按仓库里钉住的大小和 sha256 校验（`service/container-engine-install.ts`），只取 `kiri`、`kiri-init`、`docker`、`docker-buildx` 四个文件装进 `station/containers/bin/<版本>/`。`~/.local/bin/docker` 和 `~/.docker/cli-plugins/docker-buildx` 是指向那里的符号链接（docker 指向同一目录里的包装脚本 `docker-pf`，见下面「`docker save`」）；那两处已有别的文件时不覆盖。
 - **运行方式**：引擎必须以 root 运行，而主机里其余进程都是主机用户。主机容器以特权方式启动（Linux：`compose.linux.yaml` 的 `privileged: true`；Mac：`start.mjs` 的 `--privileged`）、以 root 进入且设了 `PF_STATION_USER`（含 `0:0`）时，入口 `enter-station.sh` 在降权前起镜像里的 `engine-gate.mjs`（root，套接字 `/run/polyforge/engine.sock` 属主机用户、`0600`）。Bundle 启动器把引擎当第五个组件：经这个门运行它，崩溃后退避重启，Bundle 切换时停下、由接下来运行的 release 再起（与 tailscaled 相同）。开关在 `station/containers/engine.json`，只有启动器写。
 - **套接字**：引擎在 `/run/kiri/docker.sock`，组是主机用户的组；`/var/run/docker.sock` 指向它（docker CLI、Testcontainers 等的默认位置），不用另配 `DOCKER_HOST`。
 - **数据**：镜像层在 `station/containers/lib/`（容器里的 `/var/lib/kiri` 是指向它的链接），镜像与卷在 `station/containers/home/`，都属 root、`0700`；Kiri 不能把数据放在容器自己的 overlay 根上。关闭只停引擎（它运行的容器随之停止），数据保留，再打开即可继续；重装和升级都沿用。引擎的输出在 `station/containers/engine.log`。
@@ -192,7 +192,7 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 - **升级到特权**：已装好的 Linux 主机在下一次重装或 `--upgrade`（含设置页的「升级镜像」）时以新的 `compose.linux.yaml` 重建容器，之后才是特权的；只更新 Bundle 不重建容器，设置页一直显示「主机容器没有以特权方式启动…」。Mac 更新应用后，下一次启动本机就用新参数。换主机用户重跑安装器时，`station/containers/home` 与 `lib` 不随 `station/` 改属（引擎的镜像层有自己的属主）。
 - **网络**：默认的 bridge 网络（含 `-p` 端口映射）要宿主机内核能载入 nftables 的 masquerade 模块；关掉了内核模块自动加载的服务器（`/proc/sys/kernel/modprobe` 为空）上只有 `--network host` 和 `--network none` 能用。buildx 的 `docker-container` 构建器同理可加 `--driver-opt network=host`。
 - **不可用时**：没有 `engine-gate.mjs` 的旧镜像，设置页显示「主机镜像太旧…」；主机容器不是以特权方式启动的，显示「主机容器没有以特权方式启动…」。两种情况开关都打不开。
-- **限制**：Kiri 的 `docker save` 不带 `index.json`，发布工具的镜像核对（`tools/release/lib/steps/images.sh`）不接受，在主机里构建、测试镜像不受影响。
+- **`docker save`**：Kiri 的 `docker save` 只写 `manifest.json` 和 `blobs/sha256/*`，没有 `index.json`、`oci-layout` 和 OCI manifest（上游如此），只认 OCI 镜像布局的工具（buildx 的 `oci-layout://`、发布工具的存档核对）读不了。所以 `~/.local/bin/docker` 是一个包装脚本（`docker-pf`，station 每次链接时与 `oci-fixup.mjs` 一起写进 `station/containers/bin/<版本>/`，station 启动时也刷新）：`docker save` 和 `docker image save`（前面可带 `--context`、`-H` 等全局参数）先由 Kiri 的 docker CLI 导出，再补齐这三样，`-o 文件`（含 `-o=文件`、`--output=文件`）就地补齐；写到标准输出时先存临时文件、补齐后整份输出（临时文件在 `$TMPDIR`，没有就在 `/tmp`，约要存档两倍大小的空间）。原有成员逐字节不动、`manifest.json` 保留，镜像 ID 不变，`docker load` 照常可用；已经带 `index.json` 的存档原样通过。存档不是 Kiri 的布局（例如经 `-H` 连到别的引擎）时原样交还 docker 的输出，stderr 提示一行「未补齐 OCI 布局：<原因>」，退出码与 docker 相同。存档损坏（摘要与文件名不符等）时报错、非零退出，`-o` 的文件删掉，标准输出上不写任何内容。Ctrl-C 或被 kill 时立刻停下，不留临时文件（退出码 130 / 143）。其余命令、以及认不准的 save 命令行原样交给 Kiri 的 docker CLI（`exec`，退出码、输入输出与信号都是它自己的）。直接调用 `station/containers/bin/<版本>/docker` 时没有补齐。
 
 ### 系统软件包
 
