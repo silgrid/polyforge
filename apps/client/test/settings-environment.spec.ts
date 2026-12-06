@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsEnvironment.tsx, apps/client/src/renderer/settings/settings-environment.css, apps/client/src/renderer/SettingsView.tsx, apps/workstation/service/host-env.ts, apps/client/src/renderer/settings/InstallJobPanel.tsx
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { Server } from 'node:https';
@@ -42,8 +42,8 @@ function json(response: ServerResponse, body: unknown, status = 200) {
 function start(options: Partial<HostEnvOptions> & { noMise?: boolean } = {}) {
   const mise = join(root, 'bin', 'mise');
   if (!options.noMise) {
-    copyFileSync(fakeMise, mise);
-    chmodSync(mise, 0o755);
+    // host-env runs mise under a sanitized PATH: the fake names this Node, not whichever `env node` would find.
+    writeFileSync(mise, `#!${process.execPath}\n${readFileSync(fakeMise, 'utf8').replace(/^#!.*\n/, '')}`, { mode: 0o755 });
   }
   hostEnv = createHostEnv({ state: join(root, 'state'), home, env: {}, mise, platform: 'linux', arch: 'x64', ...options });
 }

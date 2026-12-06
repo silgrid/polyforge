@@ -457,12 +457,30 @@ test('a publish whose rev fails the checks is refused; an AIHub without the regi
 
   f.registry.absent = true;
   const list = await f.served.raw(f.q('/api/workflows'));
-  assert.deepEqual([list.body.hubs[0].registry, list.body.hubs[0].issue], ['absent', '这个 AIHub 不支持公共工作流（版本过旧）。']);
+  assert.deepEqual([list.body.hubs[0].registry, list.body.hubs[0].issue], ['absent', oldProgramText]);
   const blank = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
   const old = await f.served.raw(`/api/workflow-drafts/${blank}/publish`);
-  assert.deepEqual([old.status, old.body.code, old.body.error], [501, 'registry-absent', '这个 AIHub 不支持公共工作流（版本过旧）。']);
+  assert.deepEqual([old.status, old.body.code, old.body.error], [501, 'registry-absent', oldProgramText]);
   const installs = await f.served.raw('/api/workflow-installs?profile=cell-a&project=app');
-  assert.deepEqual([installs.status, installs.body.registry], [200, 'absent']);
+  assert.deepEqual([installs.status, installs.body.registry, installs.body.issue], [200, 'absent', oldProgramText]);
+});
+
+// owner 12-06: a current AIHub whose database lacks the registry must not read "too old" — pf tells it apart by probing
+// GET /api/v1/fleet/live (same release as the registry); the page still greys publishing and installing out.
+const oldProgramText = '这个 AIHub 的程序版本过旧，不支持公共工作流，请 AIHub 管理员升级；草稿仍可在本工作空间使用。';
+const unmigratedText = '这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。';
+
+test('a current AIHub whose database lacks the registry says it is not enabled yet, never that it is too old', async t => {
+  const f = await fixture(t);
+  f.registry.absent = true;
+  f.registry.current = true;
+  const list = await f.served.raw(f.q('/api/workflows'));
+  assert.deepEqual([list.body.hubs[0].registry, list.body.hubs[0].issue], ['absent', unmigratedText]);
+  const blank = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
+  const refused = await f.served.raw(`/api/workflow-drafts/${blank}/publish`);
+  assert.deepEqual([refused.status, refused.body.code, refused.body.error], [501, 'registry-absent', unmigratedText]);
+  const installs = await f.served.raw('/api/workflow-installs?profile=cell-a&project=app');
+  assert.deepEqual([installs.status, installs.body.registry, installs.body.issue], [200, 'absent', unmigratedText]);
 });
 
 test('with two AIHubs mapped, an old one chosen by default still names both, so the review can move to the other', async t => {

@@ -547,7 +547,7 @@ test('the rail\'s version is the Bundle: 「更新」 when it fits; 「需要先
   await page.keyboard.press('Escape');
   await page.route('**/api/settings/components', route => route.fulfill({ json: {
     kind: 'bundle', current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
-    blockedMessage: '0.3.0-dev.40 需要 base level 2 的主机镜像，请先在 设置 → 常规 → 主机 →「镜像版本」更新镜像。' } }));
+    blockedMessage: '0.3.0-dev.40 需要 base level 2 的主机镜像，请先在 设置 › 主机 › 此主机 ›「镜像版本」更新镜像。' } }));
   await trigger.click();
   await expect(versionPanel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.40，需要先更新镜像');
   await expect(versionPanel(page).getByRole('note')).toHaveText('需 base level 2 的镜像：先在「镜像版本」更新。');

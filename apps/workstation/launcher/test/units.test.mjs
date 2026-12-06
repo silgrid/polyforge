@@ -21,7 +21,8 @@ import { adoptLegacyHome } from '../legacy-home.mjs';
 import { seedRefusal, upgradeAnswer, waitOutcome } from '../switch.mjs';
 import { releaseTrees, treeManifest } from '../tree.mjs';
 import { readTransition, requestTransition, settleTransition } from '../transition.mjs';
-import { directory, fixtureAihub, fixturePf, here, skipHub } from './fixtures.mjs';
+import { directory, fixtureAihub, fixturePf, here } from './fixtures.mjs';
+import { needRoot } from '../../test-host.mjs';
 
 const vectors = JSON.parse(readFileSync(join(here, '../../boot/test/vectors/vectors.json'), 'utf8'));
 
@@ -246,12 +247,13 @@ for (const mib of sizes) {
 }
 process.stdout.write(JSON.stringify(answers));
 `;
-test('an upgrade needs room beside the hub store for its snapshot and for restoring it', { skip: skipHub }, async t => {
+test('an upgrade needs room beside the hub store for its snapshot and for restoring it', async t => {
   const root = await directory(t);
   const aihub = join(root, 'aihub');
   await mkdir(aihub);
   await writeFile(join(root, 'fits.mjs'), fitsScript);
-  const answer = spawnSync('unshare', ['--map-root-user', '--mount', 'sh', '-c',
+  needRoot('this case (a tmpfs of a fixed size)');
+  const answer = spawnSync('unshare', ['--mount', 'sh', '-c',
     'mount -t tmpfs -o size=200m tmpfs "$2" && exec "$0" "$@"', process.execPath, join(root, 'fits.mjs'), aihub,
     new URL('../hub.mjs', import.meta.url).href, '50', '64'], { encoding: 'utf8' });
   assert.equal(answer.status, 0, answer.stderr);

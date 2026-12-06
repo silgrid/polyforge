@@ -6,6 +6,7 @@ import { updateRefusal } from '../../shared/bundle-update-reasons.ts';
 import { clientApp } from '../client-workstations.ts';
 import { cancelHostUpdate, confirmHostUpdate, hostUpdateText, probeHostUpdate, startHostUpdate, useHostUpdate } from '../host-update.ts';
 import { localBridge } from '../LocalUpdateStatus.tsx';
+import { installAppUpdate, useUpdateNews } from '../update-watch.ts';
 import type { SettingsComponentsCheck, SettingsSnapshot } from './types.ts';
 import { Button, Icon, useSettingsAction } from './ui.tsx';
 import { closeTerminals, runningTerminals } from './workstation-settings-client.ts';
@@ -19,10 +20,10 @@ type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> &
   loading: boolean;
   onCheck?: (signal: AbortSignal) => Promise<SettingsComponentsCheck>;
   /**
-   * Another trigger than the 「检查 Bundle 更新」 button (the rail's brand): its class, accessible name and content. The
-   * popover then opens left-aligned under it.
+   * Another trigger than the 「检查 Bundle 更新」 button (the rail's brand): its class, accessible name, description (the
+   * newer-version mark's words, update-watch.ts) and content. The popover then opens left-aligned under it.
    */
-  trigger?: { className: string; label: string; children: ReactNode };
+  trigger?: { className: string; label: string; description?: string; children: ReactNode };
   /**
    * Opens on the Mac app menu's 「检查主机更新…」 too (polyforgeClient.onHostUpdateRequest, a remote host's page only
    * asks for it): one popover per page takes it, the rail's brand.
@@ -155,7 +156,8 @@ export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: 
 
   return <>
     {custom
-      ? <button ref={trigger} type="button" className={custom.className} aria-label={custom.label} popoverTarget={id}
+      ? <button ref={trigger} type="button" className={custom.className} aria-label={custom.label}
+        aria-description={custom.description} popoverTarget={id}
         aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>{custom.children}</button>
       : <Button ref={trigger} size="small" popoverTarget={id} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>检查 Bundle 更新</Button>}
     {/* Focusable itself, so a click on its text keeps focus inside it rather than on a focusable ancestor outside. */}
@@ -183,6 +185,8 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   titleId: string; hostUpdate: HostUpdateControl;
 }) {
   const action = useSettingsAction();
+  // The Mac app's own newer release (update-watch.ts): one line and the menu's 「检查更新…」, in either popover.
+  const { app } = useUpdateNews(undefined);
   // 「更新到 X」 asked about, until 取消 or the update starts.
   const [asking, setAsking] = useState(false);
   const request = useRef<AbortController>(null);
@@ -267,6 +271,10 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
         <Button kind="danger" size="small" onClick={() => { setAsking(false); update.run(updateTo); }}>确认更新</Button>
       </div> : <Button kind="primary" size="small" disabled={update.pending} onClick={() => setAsking(true)}>更新到 {updateTo}</Button>)}
     </div>
+    {app && <div className="pf-version-app">
+      <p>Polyforge 应用 {app} 可以安装了</p>
+      <Button size="small" onClick={installAppUpdate}>安装…</Button>
+    </div>}
     <a className="pf-version-releases" href={releasesUrl} target="_blank" rel="noopener noreferrer"><GitHubMark />查看发布</a>
     <details className="pf-version-rollback">
       <summary><Icon name="clock" /><span>版本回退</span><Icon name="chevron" /></summary>
