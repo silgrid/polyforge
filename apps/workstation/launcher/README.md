@@ -31,7 +31,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`（先用目标 pf 的 `storeVerdict` 判定）、隔离区列表 `listQuarantine`、恢复日志 `restore.json`；dev.31 加唯一的 aside 名 `asideName`、删除 `deleteHub`、清空 `purgeQuarantine`/`sweepTrash`、启动前续做 `settleQuarantine`、非正常停止后的检查 `checkStore`、401 重发策略 `keyVerdict` |
 | `tailscale.mjs` | tailscaled 的辅助函数（照搬 dev.25） |
 | `container-engine.mjs` | 容器引擎 Kiri（dev.31）：开关 `engine.json`、经 `/run/polyforge/engine.sock` 请镜像的 `engine-gate.mjs` 以 root 运行已安装版本、就绪探测、退避重启、`containers` 控制命令；`supervise.mjs` 只有挂钩行（见下文「运行时：容器引擎」） |
-| `components.mjs` | station（含引擎）、ingress、本机请求、空闲检查（照搬 dev.25） |
+| `components.mjs` | station（含引擎）、ingress（两端关闭 Nagle：会话事件流是许多小帧，要立即发出）、本机请求、空闲检查（照搬 dev.25） |
 | `legacy.mjs` | 过渡代码（附录 B3）：代管 dev.22–25 的 legacy release 时，按 dev.28 的做法起它的组件——Go pf 的 `pf supervise`（daemon 环境加 mise shims）和 `station/src.ts`，两个进程对 launcher 算一个任务。删除条件：没有 dev.22–25 的卷还要接管 |
 | `control.mjs` | 控制套接字的服务端和客户端（一行请求最多 8 KiB：`aihub purge` 最多 20 个名字） |
 | `legacy-home.mjs` | 过渡代码：Harness 配置迁移，原在 `kiri/boot-station.sh`。删除条件：第一个正式 v0.3.0 tag 发布之后 |

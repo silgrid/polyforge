@@ -42,6 +42,13 @@ type Listener = (event: Data, seq?: number) => void;
  */
 export const journalEvents = 2000;
 export const journalBytes = 2 * 1024 * 1024;
+/**
+ * Progress a later frame of the same call replaces whole (pi-web lib/agent-event-stream.ts): a call's partial result and
+ * a sub-agent's snapshot. The first one in a quiet stretch goes out at once; those that follow within coalesceMs wait,
+ * the latest per call, until the stretch ends or any other event goes out, which they precede.
+ */
+const coalescedTypes = new Set(['tool_execution_update', 'subagent_update']);
+export const coalesceMs = 150;
 
 const claudeRules = '规则已下发，由 Claude 执行。';
 const queuePreviewItems = 20;
@@ -78,6 +85,9 @@ export class SessionHost {
   /** Names this host's journal: a seq of another epoch (a restarted service, a host made again) means nothing here. */
   readonly epoch = randomUUID();
   private seq = 0;
+  // The progress frames waiting for their stretch to end, by type and call (publish), and the stretch's timer.
+  private readonly progress = new Map<string, Data>();
+  private holding?: ReturnType<typeof setTimeout>;
   private readonly journal: { seq: number; event: Data; size: number }[] = [];
   private journalSize = 0;
   private readonly dialogs = new Map<string, Dialog>();
@@ -624,6 +634,9 @@ export class SessionHost {
 
   close(): void {
     this.closed = true;
+    clearTimeout(this.holding);
+    this.holding = undefined;
+    this.progress.clear();
     const slot = this.slot;
     this.slot = undefined;
     this.dialogs.clear();
@@ -848,6 +861,37 @@ export class SessionHost {
   }
 
   private publish(event: Data): void {
+    const key = coalescedTypes.has(event.type as string) && typeof event.toolKey === 'string' ? `${event.type}:${event.toolKey}` : undefined;
+    if (key && this.holding) {
+      this.progress.delete(key);
+      this.progress.set(key, event);
+      return;
+    }
+    this.release();
+    if (key) this.hold();
+    this.send(event);
+  }
+
+  /** A stretch of progress starts: frames of it wait coalesceMs, then go out and the next stretch starts (or none). */
+  private hold(): void {
+    this.holding = setTimeout(() => {
+      this.holding = undefined;
+      if (!this.progress.size) return;
+      this.hold();
+      this.release();
+    }, coalesceMs);
+    this.holding.unref?.();
+  }
+
+  /** The waiting progress frames, before whatever goes out next. */
+  private release(): void {
+    if (!this.progress.size) return;
+    const waiting = [...this.progress.values()];
+    this.progress.clear();
+    for (const event of waiting) this.send(event);
+  }
+
+  private send(event: Data): void {
     this.lastEvent = { type: typeof event.type === 'string' && plainEventType.test(event.type) ? event.type : 'other', at: Date.now() };
     const seq = ++this.seq;
     const size = JSON.stringify(event).length;
