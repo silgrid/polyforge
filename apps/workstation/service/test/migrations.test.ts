@@ -5,7 +5,7 @@
 // The source machine is this machine behind a fake ssh (migrations-fixture.ts).
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -493,4 +493,77 @@ test('requests: unknown fields and parameters 400, a wrong method 405, an unknow
   assert.equal((await b.call('POST', `/api/migrations/${job.id}/import`)).body.code, 'state');
   assert.equal((await b.call('POST', `/api/migrations/${job.id}/pumped`, { size: 1 })).body.code, 'state');
   assert.equal((await b.call('POST', `/api/migrations/${job.id}/retry`)).body.code, 'state');
+});
+
+/** This Bundle's export kit in a migrate-v02 directory under the bench's root, the service restarted with it. */
+async function withKit(b: Awaited<ReturnType<typeof setup>>) {
+  const kit = join(b.root, 'migrate-v02');
+  mkdirSync(join(kit, 'skills', 'export-v02'), { recursive: true });
+  writeFileSync(join(kit, 'export-v02.mjs'), 'console.log("export");\n');
+  writeFileSync(join(kit, 'skills', 'export-v02', 'SKILL.md'), '---\nname: export-v02\n---\n');
+  writeFileSync(join(kit, 'export-guide.json'), readFileSync(new URL('../../migrate-v02/export-guide.json', import.meta.url)));
+  await b.restart({ kit });
+}
+
+test('the kit into the machine itself (POST <id>/kit without a container, polyforge#319 a): the login user\'s skills directories; a HOME it cannot write says so', { timeout: 60_000 }, async t => {
+  const b = await setup(t);
+  await withKit(b);
+  const job = await b.ready();
+  const kitPath = `/api/migrations/${job.id}/kit`;
+  const before = b.log().length;
+  const installed = await b.ok('POST', kitPath, {});
+  const pi = join(b.home, '.pi', 'agent', 'skills');
+  const claude = join(b.home, '.claude', 'skills');
+  assert.deepEqual(installed, { installed: [join(pi, 'export-v02'), join(claude, 'export-v02')] });
+  for (const dir of [pi, claude]) assert.deepEqual(readdirSync(join(dir, 'export-v02')).sort(), ['SKILL.md', 'export-v02.mjs', '使用说明.txt'], dir);
+  // Straight into the login's own shell: no docker involved.
+  assert.doesNotMatch(b.log().slice(before), /docker/);
+  assert.equal((await b.ok('GET', `/api/migrations/${job.id}`)).job.status, 'ready');
+  // The login user cannot write its own HOME (the script's exit 33): the reason in words, the old copies untouched.
+  const realMkdir = execFileSync('sh', ['-c', 'command -v mkdir'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(b.bin, 'mkdir'), `#!/bin/sh\ncase "$*" in *.claude/skills*) echo "mkdir: cannot create directory '$HOME/.claude/skills': Permission denied" >&2; exit 1;; esac\nexec ${realMkdir} "$@"\n`, { mode: 0o755 });
+  const refused = await b.call('POST', kitPath, {});
+  assert.deepEqual([refused.status, refused.body.code], [502, 'install-failed']);
+  assert.equal(refused.body.error, `装不进这台机器：登录用户写不了自己的家目录（mkdir: cannot create directory '${claude}': Permission denied）`);
+  // The same in a container names its default user.
+  b.container('old');
+  const inContainer = await b.call('POST', kitPath, { container: 'old' });
+  assert.equal(inContainer.body.error, `装不进这个容器：容器的默认用户写不了自己的家目录（mkdir: cannot create directory '${claude}': Permission denied）`);
+});
+
+test('packages: the search reaches a bare-metal pf\'s workspace seven levels down in a container and nine in the machine\'s HOME, past no node_modules (polyforge#319 d)', { timeout: 60_000 }, async t => {
+  const b = await setup(t);
+  // A stand-in find: the container's /workspace, /root and /home are directories of the bench (the search's roots, as given).
+  const realFind = execFileSync('sh', ['-c', 'command -v find'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(b.bin, 'find'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "$CTL/find.log"\nfor a; do shift; case "$a" in /workspace|/root|/home) set -- "$@" "$CTL/fs$a";; *) set -- "$@" "$a";; esac; done\nexec ${realFind} "$@"\n`, { mode: 0o755 });
+  const fs = join(b.ctl, 'fs');
+  const deep = writePackage(join(fs, 'root', 'code', 'team', 'ws', 'scratch', 'raw', '20261206T000000Z-v02-export-1a2b3c4d'));
+  writePackage(join(fs, 'workspace', 'app', 'node_modules', 'x'), { name: 'pf-v02-export-20261206T000000Z-ffffffff.tar.gz' });
+  mkdirSync(join(fs, 'home'), { recursive: true });
+  b.container('old');
+  const job = await b.ready();
+  const inContainer = (await b.ok('GET', `/api/migrations/${job.id}/packages?container=old`)).packages;
+  assert.deepEqual(inContainer.map((row: { path: string }) => row.path), [deep.path]);
+  assert.match(readFileSync(join(b.ctl, 'find.log'), 'utf8'), /^\/workspace \/root \/home /m);
+  const home = writePackage(join(b.home, 'a', 'b', 'c', 'd', 'ws', 'scratch', 'raw', '20261206T000000Z-v02-export-2b3c4d5e'),
+    { name: 'pf-v02-export-20261206T000000Z-2b3c4d5e.tar.gz' });
+  const inHome = (await b.ok('GET', `/api/migrations/${job.id}/packages`)).packages;
+  assert.deepEqual(inHome.map((row: { path: string }) => row.path), [home.path]);
+});
+
+test('a workspace whose directory is gone (polyforge#319 e): the list marks it; a new job and a start are refused 409 workspace-dir-missing with the fix, not a 500', { timeout: 60_000 }, async t => {
+  const b = await setup(t);
+  const job = await b.ready();
+  const pkg = writePackage(join(b.home, 'scratch', 'raw', 'batch'));
+  rmSync(b.ws, { recursive: true, force: true });
+  const listed = await b.ok('GET', `/api/migrations?workspace=${encodeURIComponent(b.ws)}`);
+  assert.deepEqual(listed.workspaces, [{ path: b.ws, name: 'alpha', missing: true }]);
+  assert.equal(listed.free, undefined);
+  const fix = `工作空间 alpha 的目录 ${b.ws} 不在了。请在这台主机的终端执行 mkdir -p '${b.ws}' 重新建好它，或在「设置 → 工作空间」移除这个工作空间后重新添加。`;
+  const started = await b.call('POST', `/api/migrations/${job.id}/start`, { path: pkg.path });
+  assert.deepEqual([started.status, started.body.code, started.body.error], [409, 'workspace-dir-missing', fix]);
+  const created = await b.call('POST', '/api/migrations', { workspace: b.ws, source: b.sshSource() });
+  assert.deepEqual([created.status, created.body.code], [409, 'workspace-dir-missing']);
+  mkdirSync(b.ws);
+  assert.deepEqual((await b.ok('GET', '/api/migrations')).workspaces, [{ path: b.ws, name: 'alpha' }]);
 });

@@ -119,7 +119,9 @@ async function fakeApp(page: Page, rows: Row[], unreachable: string[] = [],
             if (installFails && calls.filter(call => call[0] === 'installKit').length === 1) {
               return { ok: false, code: 'install-failed', detail: "mkdir: cannot create directory '/root/.claude/skills': Permission denied" };
             }
-            return { ok: true, installed: ['/root/.pi/agent/skills/export-v02', '/root/.claude/skills/export-v02'] };
+            // This Mac itself (engine 'mac', no container): its user's own HOME (polyforge#319 a).
+            const home = (input as { engine?: string }).engine === 'mac' ? '/Users/me' : '/root';
+            return { ok: true, installed: [`${home}/.pi/agent/skills/export-v02`, `${home}/.claude/skills/export-v02`] };
           },
         }),
       },
@@ -165,7 +167,7 @@ const officeHost = { [office.id]: { name: '办公室 Linux', workspaces: [{ path
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
-test('the Mac app: new jobs go to this host (a saved host logs in by itself, the kit saved by the app); another host\'s job from the history goes on through the relay only, 「打开对话」 switching to that host', async ({ page }) => {
+test('the Mac app: new jobs go to this host (a saved host logs in by itself); another host\'s job from the history goes on through the relay only, 「打开对话」 switching to that host', async ({ page }) => {
   test.setTimeout(60_000);
   expect((await page.request.post('/__fixture/reset', { data: { migrations: { hosts: officeHost, placed: true } } })).ok()).toBe(true);
   await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } });
@@ -182,14 +184,10 @@ test('the Mac app: new jobs go to this host (a saved host logs in by itself, the
   await expect(target).toContainText(copy.target.chosen(copy.target.current, 'work'));
   await expect(target.getByRole('combobox')).toHaveCount(0);
 
-  // ① This host's kit, saved through the app's save panel.
-  const exportStep = step(page, copy.steps.export);
-  await expect(exportStep).toContainText(copy.export.from('本机'));
-  await exportStep.getByRole('button', { name: copy.export.download, exact: true }).click();
-  await expect(exportStep).toContainText(copy.export.saved('/Users/me/Downloads/pf-v02-export-kit-3e43dcb3.tar.gz'));
-  expect(await named(page, 'saveKit')).toEqual([['local']]);
+  // No export step of its own (polyforge#319): ① is where the data comes from.
+  await expect(panel(page).getByRole('heading', { level: 2 })).toHaveText([copy.steps.target, copy.steps.source, copy.steps.transfer, copy.steps.import]);
 
-  // ② The saved office host as the source logs in with the app key, into this host's job.
+  // ① The saved office host as the source logs in with the app key, into this host's job.
   const source = step(page, copy.steps.source);
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.saved('办公室 Linux', 'root@10.0.0.5') });
   await expect(source).toContainText(`${copy.source.login}：${copy.source.auto}`);
@@ -274,26 +272,37 @@ test('this Mac\'s own Docker: the app lists the old container and its package, t
   expect((await requests(page)).filter(row => row.path.endsWith('/cancel'))).toHaveLength(1);
 });
 
-test('「把导出工具装进这个容器」 for this Mac\'s Docker goes through the app, a failure is retried; a Mac app of dev.29 offers it neither there nor through its relay', async ({ page }) => {
+test('the export tool into this Mac\'s Docker or this Mac itself goes through the app, a failure gives the manual fallback (saved by the app) and is retried; a Mac app of dev.29 offers only the fallback there and through its relay', async ({ page }) => {
   test.setTimeout(60_000);
   await openSignedIn(page, [local, office], { advance: 0 }, [], { installFails: true });
   const source = step(page, copy.steps.source);
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
   await expect(source.getByRole('radio', { name: copy.source.containerOption('polyforge-workstation', true, true) })).toBeChecked();
   await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
-  const install = source.getByRole('button', { name: copy.kit.install, exact: true });
+  const kitRow = source.locator('.migration-kit-install');
+  const install = kitRow.getByRole('button', { name: copy.kit.install, exact: true });
   await install.click();
-  await expect(source.locator('.migration-kit-install').getByRole('alert'))
-    .toHaveText(copy.kit.failed(copy.kit.cannot("mkdir: cannot create directory '/root/.claude/skills': Permission denied")));
+  await expect(kitRow.getByRole('alert')).toHaveText(copy.kit.cannot("mkdir: cannot create directory '/root/.claude/skills': Permission denied"));
+  // The fallback: this host's kit through the app's save panel.
+  await kitRow.getByRole('button', { name: copy.kit.manual, exact: true }).click();
+  await expect(kitRow).toContainText(copy.kit.saved('/Users/me/Downloads/pf-v02-export-kit-3e43dcb3.tar.gz', '3e43dcb3'.repeat(8)));
+  expect(await named(page, 'saveKit')).toEqual([['local']]);
   await install.click();
-  await expect(source.locator('.migration-kit-install').getByRole('status'))
-    .toHaveText(copy.kit.installed('polyforge-workstation', '/root/.pi/agent/skills/export-v02、/root/.claude/skills/export-v02'));
+  await expect(kitRow.getByRole('status').first())
+    .toHaveText(`${copy.kit.installed('polyforge-workstation', '/root/.pi/agent/skills/export-v02、/root/.claude/skills/export-v02')}${copy.kit.nextContainer}${copy.kit.keep}`);
   expect(await named(page, 'installKit')).toEqual([[{ engine: 'docker-desktop', container: localContainer }], [{ engine: 'docker-desktop', container: localContainer }]]);
   // 「重新查找」 asks the app for the container's packages again; nothing went to any host.
   await source.getByRole('button', { name: copy.kit.research, exact: true }).click();
   await expect.poll(async () => (await named(page, 'localPackages')).length).toBe(2);
   expect((await requests(page)).filter(row => row.method === 'POST')).toEqual([]);
   await shoot(page, 'mac-1440-05-kit-installed');
+  // This Mac itself (a bare-metal pf on it): into its user's HOME, then a session in the workspace's directory.
+  await source.getByRole('radio', { name: copy.source.macDir }).check();
+  await expect(kitRow).toContainText(copy.kit.hintMac);
+  await kitRow.getByRole('button', { name: copy.kit.installMac, exact: true }).click();
+  await expect(kitRow.getByRole('status').first())
+    .toHaveText(`${copy.kit.installed('这台 Mac', '/Users/me/.pi/agent/skills/export-v02、/Users/me/.claude/skills/export-v02')}${copy.kit.nextMachine}${copy.kit.keep}`);
+  expect((await named(page, 'installKit')).at(-1)).toEqual([{ engine: 'mac' }]);
   await plainWords(page);
 
   // A Mac app of dev.29 has no installKit: no button for this Mac's Docker, nor for another host's job its relay would carry
@@ -308,12 +317,14 @@ test('「把导出工具装进这个容器」 for this Mac\'s Docker goes throug
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.macLocal });
   await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
   await expect(source.getByRole('button', { name: copy.kit.install })).toHaveCount(0);
+  await expect(source.getByRole('button', { name: copy.kit.manual, exact: true })).toBeVisible();
   await panel(page).getByRole('button', { name: copy.history.toggle, exact: true }).click();
   const history = panel(page).getByRole('region', { name: copy.history.heading });
   await history.getByRole('listitem').filter({ hasText: copy.history.row('办公室 Linux', 'proj') })
     .getByRole('button', { name: copy.history.view, exact: true }).click();
   await expect(source.getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
   await expect(source.getByRole('button', { name: copy.kit.install })).toHaveCount(0);
+  await expect(source.getByRole('button', { name: copy.kit.manual, exact: true })).toBeVisible();
   await panel(page).getByRole('button', { name: copy.restart, exact: true }).click();
   await source.getByLabel(copy.source.label, { exact: true }).selectOption({ label: copy.source.saved('办公室 Linux', 'root@10.0.0.5') });
   await source.getByRole('button', { name: copy.source.connect, exact: true }).click();
