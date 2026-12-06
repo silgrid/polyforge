@@ -1,12 +1,12 @@
 // The Electron client exposes this bridge to the workstation page it shows; a browser tab has none.
 // The app checks and installs its own updates from its menu, so the page never reads or drives them.
 export const releasesUrl = 'https://github.com/silgrid/polyforge/releases';
-/** GitHub's device-code page, which 设置 → 常规 → GitHub opens for a gh login (workstation/service/github.ts). */
+/** GitHub's device-code page, which 设置 › 主机 › Git 与 GitHub opens for a gh login (workstation/service/github.ts). */
 export const githubDeviceUrl = 'https://github.com/login/device';
-/** The Android app's download page, which 「下载安卓 App」 opens (设置 › 主机 › 手机, the pairing page; renderer/settings/android-app.ts). */
+/** The Android app's download page, which 「下载安卓 App」 opens (设置 › 主机 › 对外访问 › 手机, the pairing page; renderer/settings/android-app.ts). */
 export const androidDownloadUrl = 'https://polyforge.silgrid.ai/#android';
 /**
- * Tailscale's login site, whose login, admin-console and HTTPS-enable pages 设置 → 常规 → 对外访问 opens: only `https:` on
+ * Tailscale's login site, whose login, admin-console and HTTPS-enable pages 设置 › 主机 › 对外访问 opens: only `https:` on
  * exactly this host (main/workstation-url.ts isTailscaleLoginPage).
  */
 export const tailscaleLoginHost = 'login.tailscale.com';

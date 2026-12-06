@@ -392,7 +392,7 @@ test('every channel is registered and refuses a sender that is no host page, or 
 test('a saved host\'s certificate failure on the relay is worded by the app\'s tlsMessage for its address', async () => {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
   const asked: [string, string][] = [];
-  const saved = '无法验证 办公室 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › 办公室 › 网络，点「重新取回证书」。';
+  const saved = '无法验证 办公室 的 HTTPS 证书：点顶栏主机菜单「办公室」一行的「管理…」，在「网络」点「重新取回证书」。';
   const reg = {
     ipc: { handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, handler); } },
     app: { on: () => {}, getPath: () => root },

@@ -5,11 +5,13 @@
 // The source machine is this machine behind a fake ssh (migrations-fixture.ts).
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { setup, sha, writePackage } from './migrations-fixture.ts';
+import { readManifest } from '../migration-ssh.ts';
 
 const keyLine = /^ssh-ed25519 [A-Za-z0-9+/]+=* pf-migx:[0-9a-f]{16}:[A-Za-z0-9._-]{1,64}$/;
 
@@ -100,6 +102,17 @@ test('containers: the source docker lists, B itself left out, workstation-like o
   const denied = await b.ready();
   assert.equal(denied.docker, 'denied');
   assert.deepEqual([(await b.call('GET', `/api/migrations/${denied.id}/containers`)).status, (await b.call('GET', `/api/migrations/${denied.id}/containers`)).body.code], [403, 'docker-denied']);
+});
+
+test('readManifest: both package formats (pf-v02-export/1 and /2) are packages; another format is not', { timeout: 10_000 }, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-manifest-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [format, ok] of [['pf-v02-export/1', true], ['pf-v02-export/2', true], ['pf-v02-export/3', false]] as const) {
+    const { bytes } = writePackage(join(dir, format.replace('/', '-')), { size: 1024, format });
+    const read = readManifest(bytes, true);
+    if (ok) assert.equal(typeof read === 'object' && read.summary.exportId, 'e1', format);
+    else assert.equal(read, 'not-package', format);
+  }
 });
 
 test('packages: candidates under HOME with size, .sha256 and the manifest summary; a manual path; a stopped container', async t => {

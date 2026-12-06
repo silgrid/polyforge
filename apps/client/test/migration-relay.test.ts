@@ -182,7 +182,7 @@ test('no answer from B maps to the target host\'s failure sentence; a non-JSON a
 });
 
 test('a certificate this Mac cannot verify names the saved host\'s way to its CA, as its sign-in does (tlsMessage)', async () => {
-  const saved = '无法验证 办公室 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › 办公室 › 网络，点「重新取回证书」。';
+  const saved = '无法验证 办公室 的 HTTPS 证书：点顶栏主机菜单「办公室」一行的「管理…」，在「网络」点「重新取回证书」。';
   const relayed = fakeHost([new AuthNetworkError('tls')]);
   relayed.host.tlsMessage = async () => saved;
   assert.deepEqual(await core({ [B]: relayed.host }).relay(hidden, B, { method: 'GET', path: '/api/migrations' }),

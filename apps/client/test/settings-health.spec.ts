@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsHealth.tsx, apps/client/src/renderer/settings/health-rows.ts, apps/client/src/renderer/settings/health-client.ts, apps/client/src/renderer/settings/nav.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { goToSettings } from './settings-nav.ts';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
 // 设置 › 主机 › 健康检查 against a scripted GET/POST /api/host/health and /api/host/system-packages (the routes' shapes,
 // workstation/service/host-health.ts and system-packages.ts): 开始检查 runs the check, the rows come 需要处理 first with
@@ -99,7 +99,9 @@ test('开始检查 runs the check; 需要处理 comes first, each row with its f
   await expect(row(page, '映射的项目')).toContainText('未检查：前置条件不满足');
   // 去设置 opens the page that fixes it.
   await row(page, 'Git 身份').getByRole('button', { name: '去设置', exact: true }).click();
-  await expect(settings(page).getByRole('heading', { name: 'Git 身份', exact: true })).toBeVisible();
+  // Git 身份 is a section of Git 与 GitHub (polyforge#314): 去设置 lands on it, in view.
+  await expectSettingsPage(page, 'Git 与 GitHub');
+  await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();
 });
 
 test('全部重装 reinstalls what the container lacks and the row follows the job', async ({ page }) => {

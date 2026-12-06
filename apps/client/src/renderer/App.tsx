@@ -50,7 +50,6 @@ import { RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
 import type { StartedSession } from './migration/migration-api.ts';
 import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
-import { MIGRATION_COPY } from '../shared/migration-copy.ts';
 import { sessionActivity, sessionsInView, unread } from './session-activity.ts';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
@@ -1509,12 +1508,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
       {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
       {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
-        onKeyRejected={row => openSettings('hosts', { host: row.id, focus: 'key' })} />}
-      <nav aria-label="面包屑" className="shell-crumbs">
-        <span>Polyforge</span><span aria-hidden="true">/</span>
-        <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : aihubOpen ? 'AIHub'
-          : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
-      </nav>
+        onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
+        onManage={row => openSettings('workstation', { host: row.id })} />}
+      {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(['jobs', 'messages', 'files', 'shell'] as const).map(which =>
           <button key={which} ref={node => { toolButtons.current[which] = node ?? undefined; }} data-tool={which}

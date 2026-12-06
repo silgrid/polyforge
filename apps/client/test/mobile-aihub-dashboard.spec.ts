@@ -267,6 +267,9 @@ test('dev.31 on a phone: running from the live view, filtered by model as cards,
   await tabs(page).getByRole('button', { name: '模型与 harness', exact: true }).click();
   await expect(dash(page).getByRole('region', { name: '现在在跑' }).locator('tbody tr')).toHaveCount(2);
   await noOverflow(page);
+  // The tab is saved to the host's client state a moment later (client-state.ts saveDelayMs): wait for it, so it does not
+  // land after the reset below and open the next page on 模型与 harness.
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.dashboardTab).toBe('models');
 
   const old = await page.context().newPage();
   await openInApp(old, dashState({ oldHub: true }));

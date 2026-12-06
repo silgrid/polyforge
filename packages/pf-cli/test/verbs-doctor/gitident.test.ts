@@ -55,7 +55,7 @@ test('the doctor reports a host-level git identity row: warn without a default i
   const row = find(bare.doc, 'git identity');
   assert.equal(row.status, 'warn', row.detail);
   assert.ok(row.detail.includes('no default git identity (user.name, user.email)'), row.detail);
-  assert.ok(row.detail.includes('设置 › 主机 › Git 身份'), row.detail);
+  assert.ok(row.detail.includes('设置 › 主机 › Git 与 GitHub'), row.detail);
   assert.equal(bare.doc.checks.find((c) => c.name === 'git identity')!.cell, undefined);
 
   writeOwner(m.home);
