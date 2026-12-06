@@ -92,6 +92,8 @@ function stagePayload(dir) {
   cpSync(join(here, '..', 'models.mjs'), join(dir, 'models.mjs'));
   writeFileSync(join(dir, 'start-b.sh'), startScript);
   chmodSync(join(dir, 'start-b.sh'), 0o755);
+  // B runs as uid 1000: readable whatever the umask this tree was checked out under (0077 leaves its files 0600).
+  execFileSync('chmod', ['-R', 'a+rX', dir]);
   return dir;
 }
 

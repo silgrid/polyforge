@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { zstdCompressSync } from 'node:zlib';
 import { handArgs, handScript, legacyImages, offlineArgs } from './start.mjs';
+import { hostFreeEnv } from '../test-host.mjs';
 
 const exec = promisify(execFile);
 const launcher = new URL('./start.mjs', import.meta.url);
@@ -95,7 +96,7 @@ async function fixture(t, { baseChanges, archive: archiveOverride, hostImage, he
     })),
   ]);
   const env = {
-    ...process.env,
+    ...hostFreeEnv(process.env),
     ...Object.fromEntries(overrides.map(key => [key, 'fixture-override'])),
     PATH: `${dir}${delimiter}${process.env.PATH}`,
     PF_STATION_PASSWORD: password,

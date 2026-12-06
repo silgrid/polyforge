@@ -196,13 +196,13 @@ test('the list carries each AIHub with its public workflows, tombstones and proj
   reply = Response.json({ workspace: '/w', builtin: [], local: [], drafts: [], migration: [{ lane: 'old', published: [] }, { lane: '' }],
     hubs: [{ profile: 'team', builtin: false, registry: 'ok', me: { id: 'usr_owner', admin: false }, catalog: [row], deleted: [{ ...row, name: 'gone', status: 'deleted' }],
       projects: [{ project: 'app', installs: [{ name: 'notes', version: 1, latest: 3, status: 'active', contentHash: 'h', installedBy: 'u', installedAt: 't' }] }] },
-    { profile: 'default', builtin: true, registry: 'absent', issue: '这个 AIHub 不支持公共工作流（版本过旧）。', me: null, catalog: [], deleted: [], projects: [] }] });
+    { profile: 'default', builtin: true, registry: 'absent', issue: '这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。', me: null, catalog: [], deleted: [], projects: [] }] });
   const list = await listWorkflows('/w');
   assert.deepEqual(list.migration, [{ lane: 'old', published: [] }]);
   assert.deepEqual(list.hubs.map(hub => [hub.profile, hub.builtin, hub.registry, hub.catalog.map(item => item.name), hub.deleted.map(item => item.status)]),
     [['team', false, 'ok', ['notes'], ['deleted']], ['default', true, 'absent', [], []]]);
   assert.deepEqual(list.hubs[0].projects[0].installs.map(item => [item.name, item.version, item.latest]), [['notes', 1, 3]]);
-  assert.equal(list.hubs[1].issue, '这个 AIHub 不支持公共工作流（版本过旧）。');
+  assert.equal(list.hubs[1].issue, '这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。');
 });
 
 test('a public version, an install and a publish say exactly what was reviewed', async t => {

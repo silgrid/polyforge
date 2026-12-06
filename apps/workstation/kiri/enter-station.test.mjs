@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { needRoot } from '../test-host.mjs';
 
 const script = fileURLToPath(new URL('./enter-station.sh', import.meta.url));
 const read = name => readFile(new URL(name, import.meta.url), 'utf8');
@@ -40,13 +41,14 @@ test('without PF_STATION_USER, or started by another user than root, the command
 });
 
 // The engine gate (engine-gate.mjs) starts from the root branch only, in a privileged container: here inside
-// `unshare --map-root-user --mount` (root of a user namespace holds every capability, as a privileged container's root
-// does), with a tmpfs on /opt carrying the image's Node and a stand-in gate that records how it was started. The 0:0
+// `unshare --mount` as root (holding every capability, as a privileged container's root does), with a tmpfs on /opt
+// carrying the image's Node (this Node, bound to a file outside /opt first: on a polyforge host it lives under
+// /opt/polyforge itself) and a stand-in gate that records how it was started. The 0:0
 // branch (a Linux install run as root) needs no passwd rewrite when HOME is already root's home, so it runs here; the
 // other UIDs rewrite /etc/passwd and are left to the image smokes.
-const unshared = spawnSync('unshare', ['--map-root-user', '--mount', 'true']).status === 0;
 test('as root with PF_STATION_USER=0:0 in a privileged container the gate starts in its own session before the command; not privileged, or without PF_STATION_USER, it does not',
-  { skip: !unshared && 'needs unshare --map-root-user --mount', timeout: 20_000 }, async t => {
+  { timeout: 20_000 }, async t => {
+    needRoot('this case');
     const { mkdtemp, rm } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
@@ -59,9 +61,11 @@ writeFileSync(state + '/gate.tmp', JSON.stringify({ argv: process.argv.slice(2),
   pgid: Number(stat[2]), sid: Number(stat[3]), stdin: (await import('node:fs')).readlinkSync('/proc/self/fd/0') }));
 renameSync(state + '/gate.tmp', state + '/gate.json');`;
     const inner = String.raw`set -eu
+: > "$SCRATCH/node"
+mount --bind "$NODE" "$SCRATCH/node"
 mount -t tmpfs tmpfs /opt
 mkdir -p /opt/polyforge/node/bin /opt/polyforge/bootstrap
-ln -s "$NODE" /opt/polyforge/node/bin/node
+ln -s "$SCRATCH/node" /opt/polyforge/node/bin/node
 printf '%s' "$GATE" > /opt/polyforge/bootstrap/engine-gate.mjs
 mkdir -p "$STATE"
 run() { env -i PATH="$PATH" HOME="$(getent passwd 0 | cut -d: -f6)" PF_STATION_STATE="$STATE" "$@" bash "$SCRIPT" sh -c 'for i in $(seq 50); do [ -e "$PF_STATION_STATE/gate.json" ] && break; sleep 0.1; done; cat "$PF_STATION_STATE/gate.json" 2>/dev/null || printf none; echo " $$"'; }
@@ -72,8 +76,8 @@ rm -f "$STATE/gate.json"
 run
 `;
     const state = join(scratch, 'state');
-    const result = spawnSync('unshare', ['--map-root-user', '--mount', 'bash', '-c', inner], { encoding: 'utf8',
-      env: { PATH: process.env.PATH, NODE: process.execPath, GATE: gate, STATE: state, SCRIPT: script } });
+    const result = spawnSync('unshare', ['--mount', 'bash', '-c', inner], { encoding: 'utf8',
+      env: { PATH: process.env.PATH, NODE: process.execPath, SCRATCH: scratch, GATE: gate, STATE: state, SCRIPT: script } });
     assert.equal(result.status, 0, result.stderr);
     const [privileged, unprivileged, plain] = result.stdout.trim().split('\n').map(line => {
       const [json, pid] = line.split(' ').length > 1 ? [line.slice(0, line.lastIndexOf(' ')), line.slice(line.lastIndexOf(' ') + 1)] : [line, ''];

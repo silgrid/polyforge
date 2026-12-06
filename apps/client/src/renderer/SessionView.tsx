@@ -19,9 +19,9 @@ import type { OpenDialog } from './SessionDialog.tsx';
 import { MessageRow, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { SessionPermissionPicker, useSessionPermissions } from './SessionPermissions.tsx';
-import { emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
+import { AgentDetailContext, emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
 import { HistoryImageSession } from './HistoryImages.tsx';
-import type { MessageLook } from './SessionTools.tsx';
+import type { MessageLook, ToolRun } from './SessionTools.tsx';
 import { SessionRunningList } from './SessionRunningList.tsx';
 import { SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
@@ -274,8 +274,22 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const [dialogs, setDialogs] = useState<OpenDialog[]>([]);
   // Background work still running (Claude's background Bash and Monitor, the Pi extensions' tasks), for the running list.
   const [tasks, setTasks] = useState<BackgroundTask[]>([]);
-  // The Pi background work whose detail drawer is open; it follows the task's reports, its end included.
+  // The background work or sub-agent whose detail panel is open (one at a time); it follows the task's reports, its end
+  // included.
   const [detail, setDetail] = useState<BackgroundTask>();
+  // The cards of background sub-agents still running: they report on after their turn (SessionTools `background`).
+  const backgroundAgents = useMemo(() => new Set(tasks.flatMap(task =>
+    task.kind === 'agent' && task.status === 'running' && task.toolKey ? [task.toolKey] : [])), [tasks]);
+  // A sub-agent card's 「查看详情」: its background task while it runs as one, else its session by the runtime's id.
+  const openAgent = useCallback((run: ToolRun) => {
+    const agentId = run.agent?.agentId;
+    if (!agentId) return;
+    const description = run.args?.description;
+    setDetail(tasks.find(task => task.taskId === agentId) ?? {
+      taskId: agentId, kind: 'agent', label: typeof description === 'string' && description.trim() ? description.trim() : run.name,
+      status: run.agent!.status, toolKey: run.key, detail: 'transcript', ...(run.agent!.startedAt ? { startedAt: run.agent!.startedAt } : {}),
+    });
+  }, [tasks]);
   // A tool card the running list asked to show: the fold that holds it opens, then the card is opened and brought into view.
   const [reveal, setReveal] = useState<{ key: string }>();
   // An isolated sub-agent's worktree on its card (SubagentWorktree.tsx): stable, so the memoised cards keep theirs.
@@ -1083,6 +1097,14 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const stopButton = <button type="button" className="session-command session-stop" aria-label={stopping ? '停止中…' : '停止'}
     title={needsConfirmation ? '停止' : '停止（Esc）'} disabled={stopDisabled} onClick={() => void stop()}><SessionIcon name="stop" /></button>;
   const turns = messages.flatMap((message, index) => message.role === 'user' ? [{ message, index }] : []);
+  // The open detail's card, live or saved: its call's arguments, and — for a sub-agent no background task reports on (a
+  // foreground one, one that already ended) — its status as the card has it.
+  // The card's latest run: a sub-agent woken after its end runs again in a later turn.
+  const detailCard = detail?.toolKey ? (tools.current.get(detail.toolKey) ?? tools.previous.findLast(run => run.key === detail.toolKey)
+    ?? history.tools.findLast(tool => tool.key === detail.toolKey)) : undefined;
+  const cardStatus = detailCard?.agent?.status;
+  const shownDetail = detail?.kind === 'agent' && detail.status === 'running' && !tasks.some(task => task.taskId === detail.taskId) && cardStatus
+    ? { ...detail, status: cardStatus } : detail;
   const queueTotal = queue.steeringCount + queue.followUpCount;
   const queued = [...queue.steering.map(text => ({ label: '引导', text })), ...queue.followUp.map(text => ({ label: '后续消息', text }))];
   // On a phone no key sends: Enter breaks the line and the buttons name no key (owner 2026-12-05).
@@ -1259,6 +1281,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
             : !messages.length && !streamed && (history.tools.length || history.hasMore
               ? <p className="history-note">暂无文本消息</p>
               : <p className="session-empty-note">开启一段新对话。</p>)}
+          <AgentDetailContext.Provider value={openAgent}>
           <WorktreeActionsContext.Provider value={worktreeActions}>
           <FileLinkProvider value={fileLinks.open}>
           <HistoryImageSession.Provider value={id}>
@@ -1266,10 +1289,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
             streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
               : undefined}
             runtimeModel={runtimeModel} working={working}
-            running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key} />
+            running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
+            background={backgroundAgents} />
           </HistoryImageSession.Provider>
           </FileLinkProvider>
           </WorktreeActionsContext.Provider>
+          </AgentDetailContext.Provider>
         </div>
       </section>
       {turns.length > 0 && <nav ref={rail} className="session-turn-rail" aria-label="会话轮次" onKeyDown={event => {
@@ -1291,6 +1316,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
             aria-current={turnTarget === key ? 'location' : undefined} onClick={() => jumpToTurn(key, targetId)} /></li>;
         })}</ol>
       </nav>}
+      {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id} task={shownDetail}
+        args={detailCard?.args} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
     </div>
     <div className="session-dock"><div className="session-dock-column">
       <div className="session-notices">
@@ -1376,10 +1403,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       {noModels && <p className="session-composer-hint" role="status">暂无可用模型。
         {onManageConnections && <button type="button" className="session-link" onClick={onManageConnections}>管理连接</button>}</p>}
     </div></div>
-    {detail && <SessionRunningDetail key={detail.taskId} transport={transport} connectionKey={key} sessionId={id} task={detail}
-      args={detail.toolKey ? (tools.current.get(detail.toolKey) ?? tools.previous.find(run => run.key === detail.toolKey)
-        ?? history.tools.find(tool => tool.key === detail.toolKey))?.args : undefined}
-      onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
   </Root>;
 }
 

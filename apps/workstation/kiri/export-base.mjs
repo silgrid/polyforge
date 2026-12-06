@@ -1,6 +1,10 @@
-// Exports the Mac's host image (plan-v2 §3.1, F14): base.tar.zst (`docker image save` by image ID, zstd) and base.json,
-// the manifest start.mjs checks the archive against (kiri/README.md 「基础镜像与信任来源」). Since MACSPLIT (dev.31) the
+// Exports the Mac's host image (plan-v2 §3.1, F14): base.tar.zst (the image's saved archive, zstd) and base.json, the
+// manifest start.mjs checks the archive against (kiri/README.md 「基础镜像与信任来源」). Since MACSPLIT (dev.31) the
 // release's images step publishes them as the channel's base/arm64 file, which the Mac app downloads (no app carries it).
+// The archive is the one BuildKit wrote while building the image (`buildx build --output type=docker,dest=…`, the
+// images step), not a `docker image save`: an engine's save need not carry index.json (Kiri's own CLI does not; a host's docker wrapper completes it, polyforge#323),
+// and the release reads the manifest digest there. It must be this image: one manifest.json entry whose config is the
+// inspected ID, one manifest in index.json.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -61,31 +65,47 @@ async function inspect(image) {
   return { imageId, level, ...(stage0Label !== undefined && { stage0 }) };
 }
 
-export async function exportBase(image, version, destination) {
+/** The saved archive's manifest.json and index.json name exactly this one image. */
+async function checkArchive(tar, imageId) {
+  if (!(await stat(tar).catch(() => null))?.isFile()) throw new Error(`Cannot read the saved archive ${tar}.`);
+  const read = async name => {
+    try { return JSON.parse((await exec('tar', ['-xOf', tar, name], { timeout: 10 * 60_000, maxBuffer: 1024 * 1024 })).stdout); }
+    catch { return null; }
+  };
+  const manifest = await read('manifest.json');
+  if (!Array.isArray(manifest) || manifest.length !== 1 || manifest[0]?.Config !== `blobs/sha256/${imageId.slice('sha256:'.length)}`) {
+    throw new Error('The saved archive is not this image: its manifest.json must name one image whose config is the image ID.');
+  }
+  const index = await read('index.json');
+  if (!Array.isArray(index?.manifests) || index.manifests.length !== 1) {
+    throw new Error('The saved archive has no index.json naming one image (export it with buildx --output type=docker,dest=FILE).');
+  }
+}
+
+export async function exportBase(image, version, saved, destination) {
   if (!imageRef.test(image)) throw new Error('Expected a Docker image reference.');
   // VERSION is the image's own version: the release that built it (a seedless image carries no Bundle).
   if (version.length > 128 || !versionPattern.test(version)) throw new Error('Expected a Polyforge version such as 0.3.0-dev.26.');
   const { imageId, level, stage0 } = await inspect(image);
+  const tar = resolve(saved);
 
   const output = resolve(destination);
   await mkdir(output, { mode: 0o700 });
-  const tar = join(output, 'base.tar');
   const archive = join(output, 'base.tar.zst');
   const manifest = join(output, 'base.json');
   try {
-    // Export the inspected ID so a tag changing during export cannot select another image.
-    await exec('docker', ['image', 'save', '--output', tar, imageId], { timeout: 20 * 60_000, maxBuffer: 65_536 });
-    const saved = await digest(createReadStream(tar));
-    if (saved.size > maxRaw) throw new Error('The saved image is larger than start.mjs accepts.');
+    // The archive of the inspected ID, so a tag changing meanwhile cannot select another image.
+    await checkArchive(tar, imageId);
+    const raw = await digest(createReadStream(tar));
+    if (raw.size > maxRaw) throw new Error('The saved image is larger than start.mjs accepts.');
     await exec('zstd', ['-q', zstdLevel, '-T0', '--no-progress', '-o', archive, tar], { timeout: 30 * 60_000, maxBuffer: 65_536 });
-    await rm(tar);
     // start.mjs expands the archive with Node's zstd: the same decoder must give back the saved bytes.
     const expanded = await digest(createReadStream(archive).pipe(createZstdDecompress()));
-    if (expanded.sha256 !== saved.sha256 || expanded.size !== saved.size) throw new Error('The zstd archive does not expand to the saved image.');
+    if (expanded.sha256 !== raw.sha256 || expanded.size !== raw.size) throw new Error('The zstd archive does not expand to the saved image.');
     const packed = await digest(createReadStream(archive));
     if (packed.size !== (await stat(archive)).size || packed.size > maxArchive) throw new Error('The base archive is larger than start.mjs accepts.');
     await writeFile(manifest, `${JSON.stringify({ schema: 1, platform, version, level, imageId,
-      sha256: packed.sha256, size: packed.size, rawSize: saved.size, ...(stage0 && { stage0 }) }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      sha256: packed.sha256, size: packed.size, rawSize: raw.size, ...(stage0 && { stage0 }) }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     return { manifest, archive };
   } catch (error) {
     await rm(output, { recursive: true, force: true });
@@ -94,13 +114,13 @@ export async function exportBase(image, version, destination) {
 }
 
 if (import.meta.main) {
-  const [image, version, destination, ...extra] = process.argv.slice(2);
-  if (!image || !version || !destination || extra.length) {
-    console.error('Usage: node export-base.mjs IMAGE VERSION NEW_OUTPUT_DIRECTORY');
+  const [image, version, saved, destination, ...extra] = process.argv.slice(2);
+  if (!image || !version || !saved || !destination || extra.length) {
+    console.error('Usage: node export-base.mjs IMAGE VERSION SAVED_ARCHIVE NEW_OUTPUT_DIRECTORY');
     process.exitCode = 2;
   } else {
     try {
-      console.log(JSON.stringify(await exportBase(image, version, destination)));
+      console.log(JSON.stringify(await exportBase(image, version, saved, destination)));
     } catch (error) {
       console.error(error instanceof Error ? error.message : 'Could not export the base image.');
       process.exitCode = 1;

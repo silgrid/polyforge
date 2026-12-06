@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHash } from 'node:crypto';
@@ -31,8 +31,9 @@ async function fixture(t: TestContext, options: Partial<HostEnvOptions> & { noMi
   await Promise.all([mkdir(join(home, '.fake-mise'), { recursive: true }), mkdir(state), mkdir(join(root, 'bin'))]);
   const mise = join(root, 'bin', 'mise');
   if (!options.noMise) {
-    await copyFile(fakeMise, mise);
-    await chmod(mise, 0o755);
+    // The service runs mise under a sanitized PATH: the fake names this Node, not whichever `env node` would find.
+    const body = (await readFile(fakeMise, 'utf8')).replace(/^#!.*\n/, '');
+    await writeFile(mise, `#!${process.execPath}\n${body}`, { mode: 0o755 });
   }
   const frames: Data[] = [];
   // The service's own environment: secrets and pf's XDG_CONFIG_HOME must not reach mise; proxies and TMPDIR do.

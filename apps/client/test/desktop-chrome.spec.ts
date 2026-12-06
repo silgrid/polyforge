@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/ui/window-chrome.ts, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/main.tsx, apps/client/src/renderer/style.css, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/client-state.ts, apps/client/src/shared/client-app-bridge.ts, apps/client/src/renderer/ThemeMenu.tsx
+// carries: apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/ui/window-chrome.ts, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/main.tsx, apps/client/src/renderer/style.css, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/client-state.ts, apps/client/src/shared/client-app-bridge.ts, apps/client/src/renderer/ThemeMenu.tsx, apps/client/src/renderer/SessionRows.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { themeButton } from './theme-mist-fixture.ts';
@@ -57,17 +57,43 @@ test('a browser or an older app keeps the plain title area', async ({ page }) =>
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('none');
 });
 
-// A desktop's session rows stand a little further apart than before (owner 12-05: 3 px between rows, 5 px padding above
-// and below the two lines, was 1 and 4); the phone's drawer tightens instead (mobile-chrome-height.spec.ts).
-test('a desktop\'s session rows stand 3 px apart, each with 5 px above and below its two lines', async ({ page }) => {
+// A desktop's session list (owner 12-06, polyforge#313, after pi-web): a session row 44 px with 2 px between rows, a
+// workspace row 36 px; the workspace's name bold and always in the text colour, a session's title in the regular weight
+// and the text colour (600 when it is the current one), its time line 11 px. The phone's drawer has its own (touch)
+// sizes (mobile-chrome-height.spec.ts).
+test('a desktop\'s session rows are 44 px, 2 px apart, its workspace rows 36 px, a workspace\'s name bolder than a session\'s title', async ({ page }) => {
   await signIn(page);
   const rows = rail(page).locator('.shell-session-item');
   await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(2);
   const [first, second] = await rows.evaluateAll(items => items.slice(0, 2).map(item => item.getBoundingClientRect()));
-  expect(Math.round(second.top - first.bottom)).toBe(3);
-  const row = rail(page).locator('.shell-session-row').first();
-  expect(await row.evaluate(element => getComputedStyle(element).paddingTop)).toBe('5px');
-  expect(await row.evaluate(element => getComputedStyle(element).paddingBottom)).toBe('5px');
+  expect(Math.round(second.top - first.bottom)).toBe(2);
+  expect(Math.round(first.height)).toBe(44);
+  const workspace = rail(page).locator('.shell-workspace .shell-directory-toggle').first();
+  expect(Math.round((await workspace.boundingBox())!.height)).toBe(36);
+  const weight = (locator: typeof workspace, selector: string) =>
+    locator.evaluate((element, inner) => getComputedStyle(element.querySelector(inner) ?? element).fontWeight, selector);
+  const css = (locator: typeof workspace, selector: string, name: string) =>
+    locator.evaluate((element, [inner, property]) => getComputedStyle(element.querySelector(inner!) ?? element).getPropertyValue(property!), [selector, name]);
+  // This window is a 普通屏 (device scale 1): bold shows as 600 there, the regular weight as 400 (ui-type.spec.ts).
+  expect(await weight(workspace, '.shell-workspace-name')).toBe('600');
+  // Sizes at the design's 12 for a title: the name 13, the time line 11 (the 界面字号 scales all three alike).
+  const session = rail(page).locator('.shell-session-row').first();
+  const size = async (locator: typeof workspace, selector: string) => parseFloat(await css(locator, selector, 'font-size'));
+  const unit = await size(session, '.shell-session-title') / 12;
+  expect(await size(workspace, '.shell-workspace-name')).toBeCloseTo(13 * unit, 2);
+  expect(await size(session, '.shell-session-meta')).toBeCloseTo(11 * unit, 2);
+  expect(await weight(session, '.shell-session-title')).toBe('400');
+  const text = await page.locator('html').evaluate(element => getComputedStyle(element).getPropertyValue('--text'));
+  const colour = (locator: typeof workspace, selector: string) => locator.evaluate((element, [inner, token]) => {
+    const probe = document.createElement('span');
+    probe.style.color = token!;
+    document.body.append(probe);
+    const wanted = getComputedStyle(probe).color;
+    probe.remove();
+    return getComputedStyle(element.querySelector(inner!) ?? element).color === wanted;
+  }, [selector, text]);
+  expect(await colour(session, '.shell-session-title')).toBe(true);
+  expect(await colour(workspace, '.shell-workspace-name')).toBe(true);
 });
 
 test('the Mac app\'s inset title bar moves the window by the toolbar and leaves the traffic lights their width', async ({ page }) => {
@@ -92,11 +118,19 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   await page.locator('.shell-station-menu summary').click();
   expect(await style(page, '.shell-station-popover', '-webkit-app-region')).toBe('no-drag');
   await page.keyboard.press('Escape');
-  // Full screen hides the traffic lights, and their room goes with them.
+  // Full screen hides the traffic lights, and their room goes with them: the mark and name centre in the whole 74px
+  // block then (owner 12-06, polyforge#313), as in a browser; out of full screen they go back to the lights' row.
   await page.evaluate(() => (window as unknown as { fullScreen: (on: boolean) => void }).fullScreen(true));
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('12px');
+  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
+  const full = (await page.locator('.shell-brand-mark').boundingBox())!;
+  expect(Math.abs(full.y + full.height / 2 - 37)).toBeLessThanOrEqual(1);
+  expect((await page.locator('.shell-brand').boundingBox())!.height).toBe(74);
   await page.evaluate(() => (window as unknown as { fullScreen: (on: boolean) => void }).fullScreen(false));
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('78px');
+  await expect(page.locator('html')).not.toHaveAttribute('data-fullscreen');
+  const windowed = (await page.locator('.shell-brand-mark').boundingBox())!;
+  expect(Math.abs(windowed.y + windowed.height / 2 - 24)).toBeLessThanOrEqual(1);
   // With the sidebar folded away the toolbar is the window's top left (the lights sit 3px below its 42px centre).
   await page.setViewportSize({ width: 700, height: 800 });
   expect(await style(page, '.shell-topbar', 'padding-left')).toBe('78px');

@@ -10,7 +10,7 @@ import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { fixturePf, releaseTree, skipHub } from './fixtures.mjs';
+import { fixturePf, releaseTree } from './fixtures.mjs';
 import { fixturePf28, fixtureTree28 } from './fixtures-dev28.mjs';
 import { commands, hubRun } from './hub-run.mjs';
 
@@ -21,7 +21,7 @@ const httpsHeaders = { host: 'station.example.test:8443', origin: 'https://stati
 // ---- The built-in AIHub (polyforge#286): the third supervised component ----
 
 test('the built-in AIHub starts as the third component, binds its key, persists its switch and restarts with backoff',
-  { skip: skipHub }, async t => {
+  async t => {
     const run = await hubRun(t, { env: owner, plan: [
       { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 },
       { do: 'cli', args: ['aihub', 'stop'] }, { do: 'stop' },
@@ -66,7 +66,7 @@ test('the built-in AIHub starts as the third component, binds its key, persists 
     }
   });
 
-test('aihub start refuses a default Cell that names another AIHub, and starts once the Cell is free', { skip: skipHub }, async t => {
+test('aihub start refuses a default Cell that names another AIHub, and starts once the Cell is free', async t => {
   const run = await hubRun(t, { plan: [
     { do: 'start' }, { do: 'cli', args: ['aihub', 'status'] },
     { do: 'write', path: 'polyforge-config/polyforge/cli.toml', value: 'server = "https://hub.example.test"\n' },
@@ -84,7 +84,7 @@ test('aihub start refuses a default Cell that names another AIHub, and starts on
 });
 
 test('an upgrade snapshots the hub with the current pf before the candidate migrates it, and keeps the snapshot',
-  { skip: skipHub }, async t => {
+  async t => {
     const run = await hubRun(t, { env: owner, plan: [
       { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
     ] });
@@ -107,7 +107,7 @@ test('an upgrade snapshots the hub with the current pf before the candidate migr
     assert.match(run.diagnostics, /launcher switch-requested-upgrade[\s\S]*stage0 trial-commit[\s\S]*launcher switch-committed/);
   });
 
-test('a candidate that fails health is rolled back and the current pf restores the hub snapshot', { skip: skipHub }, async t => {
+test('a candidate that fails health is rolled back and the current pf restores the hub snapshot', async t => {
   const run = await hubRun(t, { env: owner, nextHealthy: false, plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
   ] });
@@ -129,7 +129,7 @@ test('a candidate that fails health is rolled back and the current pf restores t
   await assert.rejects(stat(join(run.state, 'components/transition.json')), { code: 'ENOENT' });
 });
 
-test('a failed restore holds the hub stopped until the next start restores the snapshot', { skip: skipHub }, async t => {
+test('a failed restore holds the hub stopped until the next start restores the snapshot', async t => {
   const run = await hubRun(t, { env: owner, nextHealthy: false, plan: [
     { do: 'start' }, { do: 'write', path: 'fixture.json', value: '{"restore":"fail"}' },
     { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
@@ -149,7 +149,7 @@ test('a failed restore holds the hub stopped until the next start restores the s
   assert.deepEqual(run.bootState.lastOutcome.notes, ['aihub-restore-required']);
 });
 
-test('an upgrade refuses a hub store that fails its integrity check and leaves it untouched', { skip: skipHub }, async t => {
+test('an upgrade refuses a hub store that fails its integrity check and leaves it untouched', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'write', path: 'aihub/data/aihub.db', value: 'corrupt\n', append: true },
     { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'stop' },
@@ -164,14 +164,14 @@ test('an upgrade refuses a hub store that fails its integrity check and leaves i
   assert.equal(run.bootState.lastOutcome, null);
 });
 
-test('an upgrade with the hub disabled takes no snapshot and runs no hub command', { skip: skipHub }, async t => {
+test('an upgrade with the hub disabled takes no snapshot and runs no hub command', async t => {
   const run = await hubRun(t, { plan: [{ do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'stop' }] });
   assert.deepEqual(run.out[0].stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
   assert.deepEqual(run.pf, []);
   await assert.rejects(stat(join(run.hub, 'snapshots')), { code: 'ENOENT' });
 });
 
-test('an upgrade without room for the hub snapshot changes nothing', { skip: skipHub }, async t => {
+test('an upgrade without room for the hub snapshot changes nothing', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'mount' }, { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
   ] });
@@ -182,7 +182,7 @@ test('an upgrade without room for the hub snapshot changes nothing', { skip: ski
   assert.deepEqual([run.selection.current.version, run.selection.pending], ['0.3.0-dev.2', null]);
 });
 
-test('aihub status answers at once while a slow start holds the operation lock', { skip: skipHub }, async t => {
+test('aihub status answers at once while a slow start holds the operation lock', async t => {
   const run = await hubRun(t, { env: { PF_STATION_OWNER_LOGIN: 'alice' }, plan: [
     { do: 'start' }, { do: 'write', path: 'fixture.json', value: '{"hubDelay":5000}' },
     { do: 'cli', args: ['aihub', 'start'], background: true }, { do: 'sleep', ms: 1500 },
@@ -202,7 +202,7 @@ test('aihub status answers at once while a slow start holds the operation lock',
 
 // The two states a kill between `pf aihub init` and `pf cell rotate-key` leaves: the key file still there (the
 // binding resumes), or gone too (init reissues the key for the same user, found by its email).
-test('a start resumes an interrupted key binding and reissues a lost key for the same administrator', { skip: skipHub }, async t => {
+test('a start resumes an interrupted key binding and reissues a lost key for the same administrator', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'stop' },
     { do: 'write', path: 'polyforge-config/polyforge/cli.toml', value: '' },
@@ -224,7 +224,7 @@ test('a start resumes an interrupted key binding and reissues a lost key for the
 // A switch whose restore failed keeps its journal, the only record of the snapshot to restore. A later upgrade is
 // refused before it drains anything (aihub-restore-required): it neither overwrites that journal nor snapshots the
 // store the candidate migrated.
-test('an upgrade waits while an earlier switch still needs its restore, and keeps that switch\'s journal', { skip: skipHub }, async t => {
+test('an upgrade waits while an earlier switch still needs its restore, and keeps that switch\'s journal', async t => {
   const run = await hubRun(t, { env: owner, nextHealthy: false, plan: [
     { do: 'start' }, { do: 'write', path: 'fixture.json', value: '{"restore":"fail"}' },
     { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'read', path: 'aihub/upgrade.json' },
@@ -242,7 +242,7 @@ test('an upgrade waits while an earlier switch still needs its restore, and keep
 
 // A candidate whose pf needs no migration never touches the store: when it fails, the rollback drops the snapshot and
 // restores nothing, so no copy of the store goes to quarantine.
-test('a candidate that fails without migrating the hub store leaves it in place and drops the snapshot', { skip: skipHub }, async t => {
+test('a candidate that fails without migrating the hub store leaves it in place and drops the snapshot', async t => {
   const run = await hubRun(t, { env: owner, nextHealthy: false, nextSchema: ['v0.3.0'], plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
   ] });
@@ -258,7 +258,7 @@ test('a candidate that fails without migrating the hub store leaves it in place 
 
 // The hub had already failed under the current release (the default Cell names another AIHub): the update does not
 // count it, so the host updates and the hub keeps its failure.
-test('an update is not held back by a hub that was not running before it', { skip: skipHub }, async t => {
+test('an update is not held back by a hub that was not running before it', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'write', path: 'polyforge-config/polyforge/cli.toml', value: 'server = "https://hub.example.test"\n' },
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
@@ -271,7 +271,7 @@ test('an update is not held back by a hub that was not running before it', { ski
 });
 
 // A hub that was running stays part of the candidate's health gate.
-test('a hub that was running before an update still fails a candidate it cannot run under', { skip: skipHub }, async t => {
+test('a hub that was running before an update still fails a candidate it cannot run under', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'write', path: 'fixture.json', value: '{"migrate":"fail"}' },
     { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'stop' },
@@ -284,7 +284,7 @@ test('a hub that was running before an update still fails a candidate it cannot 
 // The hub is on but has no store yet (its first start found the default Cell taken), and the Cell is free when an
 // update comes: the candidate creates the store with its own schema. When the candidate fails, that store goes to
 // quarantine and the current pf creates its own, never leaving one the current pf refuses (aihub-schema-newer).
-test('a failed candidate that created the hub store leaves none the current pf refuses', { skip: skipHub }, async t => {
+test('a failed candidate that created the hub store leaves none the current pf refuses', async t => {
   const run = await hubRun(t, { env: owner, nextHealthy: false, plan: [
     { do: 'write', path: 'polyforge-config/polyforge/cli.toml', value: 'server = "https://hub.example.test"\n' },
     { do: 'start' }, { do: 'cli', args: ['aihub', 'status'] },
@@ -308,7 +308,7 @@ test('a failed candidate that created the hub store leaves none the current pf r
 // the launcher waits for that boot, stops the station it started meanwhile and the hub, and exits, never 65 s later
 // with the station and the hub left running. The station gets one SIGTERM however often a stop is asked for: a second
 // one would end its engine's shutdown at once.
-test('a stop during the first boot waits for it, then stops every component', { skip: skipHub }, async t => {
+test('a stop during the first boot waits for it, then stops every component', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'write', path: 'fixture.json', value: '{"stationDelay":2000,"stationTermDelay":3000}' },
     { do: 'start', wait: 'station' }, { do: 'stop' },
@@ -327,7 +327,7 @@ test('a stop during the first boot waits for it, then stops every component', { 
 // release in degraded mode — the ingress open, READY sent, the station never restarted (it retries its engine itself),
 // launcher-status `{state: 'degraded', reason: 'station-engine-down'}`, an upgrade refused (components-not-ready) — and
 // once the engine serves (the launcher looks every 5 s) the release is running.
-test('an engine that refuses its start: the pages stay up (degraded, READY), launcher-status says why, the release runs once the engine does', { skip: skipHub }, async t => {
+test('an engine that refuses its start: the pages stay up (degraded, READY), launcher-status says why, the release runs once the engine does', async t => {
   const run = await hubRun(t, { plan: [
     { do: 'write', path: 'fixture.json', value: '{"engineRefuse":["old"]}' },
     { do: 'start', until: 'launcher ready-degraded' }, { do: 'cli', args: ['launcher-status'] }, { do: 'probe' },
@@ -349,7 +349,7 @@ test('an engine that refuses its start: the pages stay up (degraded, READY), lau
 
 // A candidate: the same verdict fails its trial (the reason the client knows, component-health-failed; the specific
 // code in the diagnostics), the old release comes back.
-test('a candidate whose engine refuses its start fails its trial with the verdict in the log', { skip: skipHub }, async t => {
+test('a candidate whose engine refuses its start fails its trial with the verdict in the log', async t => {
   const run = await hubRun(t, { plan: [
     { do: 'start' }, { do: 'write', path: 'fixture.json', value: '{"engineRefuse":["new"]}' },
     { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' }, { do: 'stop' },
@@ -362,7 +362,7 @@ test('a candidate whose engine refuses its start fails its trial with the verdic
 
 // ---- Upgrade behind an HTTPS origin and the maintenance lease ----
 
-test('upgrades behind an HTTPS origin with an authenticated, renewed maintenance lease', { skip: skipHub }, async t => {
+test('upgrades behind an HTTPS origin with an authenticated, renewed maintenance lease', async t => {
   const run = await hubRun(t, { plan: [
     { do: 'start' }, { do: 'probe' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' }, { do: 'stop' },
   ] });
@@ -379,7 +379,7 @@ test('upgrades behind an HTTPS origin with an authenticated, renewed maintenance
   ]);
 });
 
-test('releases the HTTPS maintenance lease when the engine refuses to drain', { skip: skipHub }, async t => {
+test('releases the HTTPS maintenance lease when the engine refuses to drain', async t => {
   const run = await hubRun(t, { env: { FIXTURE_DRAIN: 'busy' }, plan: [
     { do: 'start' }, { do: 'probe' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' }, { do: 'stop' },
   ] });
@@ -404,7 +404,7 @@ const tsEnv = ['HOME', 'HTTPS_PROXY', 'HTTP_PROXY', 'LANG', 'LC_ALL', 'NO_PROXY'
 const tsEvents = (run, event) => run.tsEvents.filter(entry => entry.event === event).map(entry => entry.version);
 
 test('tailscaled starts and stops as the fourth component, keeps its switch across launcher restarts, restarts with backoff and rotates its log',
-  { skip: skipHub }, async t => {
+  async t => {
     const run = await hubRun(t, { tailscale: { versions: ['1.2.3'], current: '1.2.3' }, plan: [
       { do: 'start' }, { do: 'cli', args: ['tailscale', 'status'] }, { do: 'cli', args: ['tailscale', 'start', 'Bad_Host'] },
       { do: 'cli', args: ['tailscale', 'start', 'polyforge'] }, { do: 'backend' }, { do: 'pids' }, { do: 'ls' },
@@ -454,7 +454,7 @@ test('tailscaled starts and stops as the fourth component, keeps its switch acro
   });
 
 test('tailscale status answers at once while a slow start holds the tailscale lock, which the hub does not share',
-  { skip: skipHub }, async t => {
+  async t => {
     const run = await hubRun(t, { tailscale: { versions: ['1.2.3'] }, plan: [
       { do: 'start' }, { do: 'cli', args: ['tailscale', 'status'] }, { do: 'cli', args: ['tailscale', 'start'] },
       { do: 'cli', args: ['tailscale', 'status'] }, { do: 'write', path: 'tailscale/current', value: '1.2.3\n' },
@@ -482,7 +482,7 @@ test('tailscale status answers at once while a slow start holds the tailscale lo
   });
 
 test('tailscale restart runs the new current after an update and falls back to the previous version unless it settles in 20 s',
-  { skip: skipHub }, async t => {
+  async t => {
     const run = await hubRun(t, { tailscale: { versions: ['1.2.3', '1.2.4', '1.2.5', '1.2.6'], current: '1.2.3',
       remote: { enabled: true, hostname: 'polyforge' }, fixture: { '1.2.4': { crash: true }, '1.2.5': { backend: 'Starting' } } }, plan: [
       { do: 'start' }, { do: 'until', what: 'tailscale', state: 'running', ms: 15_000 },
@@ -517,7 +517,7 @@ test('tailscale restart runs the new current after an update and falls back to t
 
 for (const healthy of [true, false]) {
   test(`tailscaled stops for a Bundle upgrade that ${healthy ? 'commits' : 'rolls back'} and runs again under the release that serves next`,
-    { skip: skipHub }, async t => {
+    async t => {
       const run = await hubRun(t, { nextHealthy: healthy, tailscale: { versions: ['1.2.3'], current: '1.2.3',
         remote: { enabled: true } }, plan: [
         { do: 'start' }, { do: 'until', what: 'tailscale', state: 'running', ms: 15_000 }, { do: 'pids' },
@@ -568,7 +568,7 @@ async function seedRun(t, { volume, seed, hub = false, env = {} }) {
 // (legacy.mjs, 附录 B3), and when the seed fails its trial the legacy release runs on under it.
 const legacyTree = () => fixtureTree28('old', fixturePf28('v0.2.4'));
 
-test('cold boot adopts a newer seed whose pf differs from the committed release', { skip: skipHub }, async t => {
+test('cold boot adopts a newer seed whose pf differs from the committed release', async t => {
   const seedPf = fixturePf('v0.3.0-dev.14');
   const run = await seedRun(t, { volume: { version: '0.3.0-dev.13', files: legacyTree() },
     seed: { version: '0.3.0-dev.14', files: await releaseTree('new', seedPf) } });
@@ -581,7 +581,7 @@ test('cold boot adopts a newer seed whose pf differs from the committed release'
   assert.equal(run.bootState.lastOutcome.kind, 'seed');
 });
 
-test('cold boot restores the committed release when the seed pf fails health', { skip: skipHub }, async t => {
+test('cold boot restores the committed release when the seed pf fails health', async t => {
   const run = await seedRun(t, { volume: { version: '0.3.0-dev.13', files: legacyTree() },
     seed: { version: '0.3.0-dev.14', files: await releaseTree('new', fixturePf('v0.3.0-dev.14', 'v0.3.0-dev.13')) } });
   assert.match(run.diagnostics, /launcher seed-accepted[\s\S]*stage0 trial-rollback/);
@@ -592,7 +592,7 @@ test('cold boot restores the committed release when the seed pf fails health', {
   assert.deepEqual(run.bootState.seedRejected, ['0.3.0-dev.14']);
 });
 
-test('a cold boot adopts a newer seed through the hub snapshot and its migration', { skip: skipHub }, async t => {
+test('a cold boot adopts a newer seed through the hub snapshot and its migration', async t => {
   const run = await seedRun(t, { hub: true, volume: { version: '0.3.0-dev.13', files: legacyTree() },
     seed: { version: '0.3.0-dev.14', files: await releaseTree('new', fixturePf('v0.3.0-dev.14', 'v0.3.0-dev.14', ['v0.3.0', 'v0.3.1'])) } });
   assert.match(run.diagnostics, /stage0 trial-commit/);
@@ -603,7 +603,7 @@ test('a cold boot adopts a newer seed through the hub snapshot and its migration
   await assert.rejects(stat(join(run.hub, 'upgrade.json')), { code: 'ENOENT' });
 });
 
-test('a cold boot whose newer seed fails health restores the hub snapshot', { skip: skipHub }, async t => {
+test('a cold boot whose newer seed fails health restores the hub snapshot', async t => {
   const run = await seedRun(t, { hub: true, volume: { version: '0.3.0-dev.13', files: legacyTree() },
     seed: { version: '0.3.0-dev.14', files: await releaseTree('new', fixturePf('v0.3.0-dev.14', 'v0.3.0-dev.14', ['v0.3.0', 'v0.3.1']), false) } });
   assert.match(run.diagnostics, /stage0 trial-rollback[\s\S]*launcher aihub-restored/);
@@ -617,7 +617,7 @@ test('a cold boot whose newer seed fails health restores the hub snapshot', { sk
 // The dev.25 unit cases of tryBootSeed, now across two stages: an M-era committed release (its own stage 1) and a
 // newer seed whose pf is the same or another build; healthy, it commits; failing its health, the old release returns.
 for (const healthy of [true, false]) for (const pfChange of ['same', 'changed']) {
-  test(`a newer seed with ${pfChange} pf ${healthy ? 'commits after health' : 'rolls back on failed health'}`, { skip: skipHub }, async t => {
+  test(`a newer seed with ${pfChange} pf ${healthy ? 'commits after health' : 'rolls back on failed health'}`, async t => {
     const oldPf = fixturePf('v0.2.4');
     const pf = pfChange === 'same' ? oldPf : fixturePf('v0.2.4-rebuilt', 'v0.2.4-rebuilt');
     const run = await seedRun(t, { volume: { version: '0.3.0-dev.1', files: await releaseTree('old', oldPf) },
@@ -638,7 +638,7 @@ for (const healthy of [true, false]) for (const pfChange of ['same', 'changed'])
 // static tarball). The same component, unchanged, in userspace networking without login.
 const realTailscale = process.env.PF_TEST_TAILSCALE_DIR;
 test('the real tailscaled runs as the fourth component and starts again under the release a switch brings', {
-  skip: (!realTailscale && 'set PF_TEST_TAILSCALE_DIR to run the real binaries') || skipHub,
+  skip: !realTailscale && 'set PF_TEST_TAILSCALE_DIR to run the real binaries',
 }, async t => {
   const version = execFileSync(join(realTailscale, 'tailscale'), ['version'], { encoding: 'utf8' }).split('\n')[0].trim();
   const run = await hubRun(t, { tailscale: { versions: [version], current: version, real: realTailscale }, plan: [
@@ -678,7 +678,7 @@ const restoreName = '20261202T000000Z-enable-0.3.0-dev.2';
 const snapshotFiles = [['aihub.db', 'snapshot store\n'], ['schema.json', JSON.stringify({ versions: ['v0.3.0'] })], ['manifest.json', '{}']]
   .map(([name, value]) => ({ do: 'write', path: `aihub/snapshots/${restoreName}/${name}`, value }));
 
-test('a restore killed between its renames is finished from its journal at the next start', { skip: skipHub }, async t => {
+test('a restore killed between its renames is finished from its journal at the next start', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, ...snapshotFiles,
     { do: 'write', path: 'fixture.json', value: '{"restore":"interrupt"}' },
@@ -702,7 +702,7 @@ test('a restore killed between its renames is finished from its journal at the n
   assert.equal(commands(run).filter(item => item.startsWith('init')).length, 1);
 });
 
-test('a store missing beside a staged one without a journal holds the hub at aihub-restore-required', { skip: skipHub }, async t => {
+test('a store missing beside a staged one without a journal holds the hub at aihub-restore-required', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'until', state: 'running', ms: 10_000 }, { do: 'stop' },
     { do: 'rename', from: 'aihub/data', to: 'aihub/data.restore' },
@@ -720,7 +720,7 @@ test('a store missing beside a staged one without a journal holds the hub at aih
 // daemon, on the pf socket pfEnv names; no `pf supervise`. Its own PATH starts with the release's bin/ and carries no
 // mise shims (service/mise-shims.ts: the station keeps the image's PATH; the engine gives the step agents mise's
 // environment itself); PF_STATION_LAUNCHER passes, no PF_BOOT_* does.
-test('the station starts alone with the engine\'s launch flags, PF_STATION_LAUNCHER, the image\'s PATH and no PF_BOOT_*', { skip: skipHub }, async t => {
+test('the station starts alone with the engine\'s launch flags, PF_STATION_LAUNCHER, the image\'s PATH and no PF_BOOT_*', async t => {
   const run = await hubRun(t, { env: { MISE_DATA_DIR: '/opt/mise-test/data' }, plan: [
     { do: 'start' }, { do: 'read', path: 'polyforge-data/station-launch.json' }, { do: 'stop' },
   ] });
@@ -737,7 +737,7 @@ test('the station starts alone with the engine\'s launch flags, PF_STATION_LAUNC
 
 // ---- Two-stage obligations (CONTRACT §I1.22) through the stage 0 stand-in ----
 
-test('stage 1 talks on fd 3 at once and at least every 5 s, and keeps fd 3 and PF_BOOT_* from its components', { skip: skipHub }, async t => {
+test('stage 1 talks on fd 3 at once and at least every 5 s, and keeps fd 3 and PF_BOOT_* from its components', async t => {
   const run = await hubRun(t, { env: owner, plan: [{ do: 'start' }, { do: 'sleep', ms: 6000 }, { do: 'procs' }, { do: 'stop' }] });
   const first = /stage0 first-line id=\S+ ms=(\d+)/.exec(run.diagnostics);
   assert.ok(first && Number(first[1]) < 10_000, run.diagnostics);
@@ -757,7 +757,7 @@ test('stage 1 talks on fd 3 at once and at least every 5 s, and keeps fd 3 and P
   assert.equal(seen.station.launcher, 'm1');
 });
 
-test('check and upgrade refuse a Bundle that needs a newer base image (requires.base > level)', { skip: skipHub }, async t => {
+test('check and upgrade refuse a Bundle that needs a newer base image (requires.base > level)', async t => {
   const run = await hubRun(t, { nextMutate: payload => { payload.requires.base = 2; }, plan: [
     { do: 'start' }, { do: 'cli', args: ['check'] }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'stop' },
   ] });
@@ -769,7 +769,7 @@ test('check and upgrade refuse a Bundle that needs a newer base image (requires.
   assert.deepEqual(await readdir(join(run.state, 'components/releases')), [run.selection.current.id]);
 });
 
-test('a candidate whose stage 1 cannot even load is rolled back, and the old release drops the untouched snapshot', { skip: skipHub }, async t => {
+test('a candidate whose stage 1 cannot even load is rolled back, and the old release drops the untouched snapshot', async t => {
   const run = await hubRun(t, { env: owner, nextLauncher: 'export const broken = ;\n', plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
   ] });
@@ -783,7 +783,7 @@ test('a candidate whose stage 1 cannot even load is rolled back, and the old rel
   await assert.rejects(stat(join(run.state, 'components/transition.json')), { code: 'ENOENT' });
 });
 
-test('an online revert switches back to the previous release, whose pf refuses the newer store and restores the hub snapshot first', { skip: skipHub }, async t => {
+test('an online revert switches back to the previous release, whose pf refuses the newer store and restores the hub snapshot first', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
     { do: 'write', path: 'aihub/data/aihub.db', value: 'data written under dev.3\n', append: true },
@@ -815,7 +815,7 @@ test('an online revert switches back to the previous release, whose pf refuses t
 // AHREV (CONTRACT 附录 C1): without the upgrade's snapshot the revert no longer refuses up front. It quiesces and stops
 // the components as any switch, then asks the target's own pf about the store: accepted, the switch goes on and the
 // target keeps the data; refused as newer, this release starts its components again and refuses revert-no-snapshot.
-test('an online revert without the upgrade snapshot keeps the data the previous release\'s pf accepts', { skip: skipHub }, async t => {
+test('an online revert without the upgrade snapshot keeps the data the previous release\'s pf accepts', async t => {
   const run = await hubRun(t, { env: owner, nextSchema: ['v0.3.0'], plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
     { do: 'write', path: 'aihub/data/aihub.db', value: 'data written under dev.3\n', append: true },
@@ -836,7 +836,7 @@ test('an online revert without the upgrade snapshot keeps the data the previous 
   assert.deepEqual([run.selection.current.version, run.selection.previous, run.bootState.lastOutcome.outcome], ['0.3.0-dev.2', null, 'reverted']);
 });
 
-test('an online revert without the upgrade snapshot of a store the previous pf refuses stops, starts again and refuses', { skip: skipHub }, async t => {
+test('an online revert without the upgrade snapshot of a store the previous pf refuses stops, starts again and refuses', async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
     { do: 'write', path: 'aihub/data/aihub.db', value: 'data written under dev.3\n', append: true },

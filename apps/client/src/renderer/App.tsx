@@ -25,7 +25,9 @@ import type { WorkItemFocus } from './WorkItemsView.tsx';
 import { emptyComposer, forkUnknownText, SessionPanel, SessionView, toggleReference } from './SessionView.tsx';
 import type { ComposerState, ForkAttempt } from './SessionView.tsx';
 import { SettingsView, useWorkstationSettings } from './SettingsView.tsx';
-import { useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
+import { checkComponents, useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
+import { useBundleWatch, useUpdateNews } from './update-watch.ts';
+import { BrandVersion, newsDescription } from './BrandVersion.tsx';
 import { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
 import { useUsersAccess } from './settings/users-client.ts';
 import { useWorkstationConnections } from './settings/workstation-connections-client.ts';
@@ -129,7 +131,7 @@ const icons = {
   // Two steps and the one after them: a lane's DAG.
   flow: 'M2 3h3.5v3H2zM10.5 3H14v3h-3.5zM6.2 10h3.6v3H6.2zM5.5 4.5h5M3.8 6v1.8c0 .7.5 1.2 1.2 1.2H8v1M12.2 6v1.8c0 .7-.5 1.2-1.2 1.2H8',
   // Two boxes and the arrow between them: 数据迁移.
-  // A window and the arrow out of it: 预览, a dev server's page in a new tab.
+  // A window and the arrow out of it: 端口, a dev server's page in a new tab.
   preview: 'M9 2.5h4.5V7m0-4.5-6 6M12 9.5v4H2.5V4h4',
 };
 
@@ -643,6 +645,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // One settings snapshot per connection, read on connecting: the brand's host version and the settings dialog share it
   // (the dialog no longer reads again when it opens); writes, a version check and the dialog's refresh buttons renew it.
   const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
+  // The brand's newer-version mark (update-watch.ts, polyforge#313): the Bundle checked in the background while connected,
+  // and in the Mac app the app's own newer release.
+  useBundleWatch(connection && workstationSettings.bundleVersion ? checkComponents : undefined, workstationSettings.bundleVersion);
+  const updateNews = useUpdateNews(workstationSettings.bundleVersion);
   // The 调试 panel's: a session's sidebar title (on the screen only), and the versions the page already read — the host's
   // Bundle (this settings read) and a phone app's own (its bridge); none is requested for it.
   const sessionTitle = (id: string) => all.find(row => row.id === id)?.title;
@@ -1348,15 +1354,18 @@ export function App({ transport }: { transport: BrowserTransport }) {
   return <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
     data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
-      {/* The brand names the host's Bundle version (the Bundle layer of the two-layer update, owner 2026-12-03); a click
-          checks and applies the online Bundle update. A Bundle that needs a newer image sends the user to 常规 → 主机. */}
+      {/* The brand names the host's Bundle version (the Bundle layer of the two-layer update, owner 2026-12-03), marked
+          「· B ↑」 when a newer one is known (BrandVersion.tsx); a click checks and applies the online Bundle update. A
+          Bundle that needs a newer image sends the user to 设置 › 主机 › 此主机. */}
       <div className="shell-brand">{connection
         ? <SettingsVersionPopover bundleVersion={workstationSettings.bundleVersion} bundlePreviousVersion={workstationSettings.bundlePreviousVersion}
           loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu
           onOpenImage={() => openSettings('workstation', { section: 'image' })} trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',
+            description: newsDescription(updateNews),
             children: <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} />
-              <div>Polyforge{workstationSettings.bundleVersion && <small>{workstationSettings.bundleVersion}</small>}</div></> }} />
+              <div className="shell-brand-text">Polyforge{workstationSettings.bundleVersion &&
+                <BrandVersion installed={workstationSettings.bundleVersion} news={updateNews} />}</div></> }} />
         : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}</div>
       <div className="shell-rail-links">
         <button className="shell-button" aria-label="工单入口" aria-current={workItemsOpen ? 'page' : undefined}
@@ -1367,9 +1376,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClick={showWorkflows}><Icon name="flow" />工作流</button>
         <button className="shell-button shell-aihub-nav" aria-current={aihubOpen ? 'page' : undefined}
           onClick={showDashboard}><Icon name="grid" />AIHub</button>
-        {/* 预览 (PreviewDialog.tsx): the dev servers listening inside the host, opened through its /preview/<port>/. */}
-        <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
-          onClick={showPreview}><Icon name="preview" />预览</button>
       </div>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
@@ -1415,7 +1421,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               <div className="shell-directory-head">
                 <button type="button" className="shell-button shell-directory-toggle" aria-expanded={expanded}
                   data-current={onConversationPage && sessionPlace?.workspace === path} title={path} onClick={() => toggleGroup(key)}>
-                  <Icon name={expanded ? 'chevron' : 'arrow'} /><Icon name="folder" /><span className="shell-workspace-label"><span>{name}</span>
+                  <Icon name={expanded ? 'chevron' : 'arrow'} /><Icon name="folder" /><span className="shell-workspace-label"><span className="shell-workspace-name">{name}</span>
                     <small className="shell-workspace-tags">{workspaceTags(workspace, workspaceIndex)}</small></span>
                   <small className="shell-group-count">{rows.length}</small>
                 </button>
@@ -1504,6 +1510,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
       <div className="shell-rail-footer">
         <button className="shell-button" onClick={() => openSettings()}><Icon name="settings" />设置</button>
+        {/* 端口 (PreviewDialog.tsx; 预览 among the page links before beta.1, polyforge#313): the dev servers listening
+            inside the host, opened through its /preview/<port>/. */}
+        <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
+          onClick={showPreview}><Icon name="preview" />端口</button>
       </div>
     </aside>
     <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />

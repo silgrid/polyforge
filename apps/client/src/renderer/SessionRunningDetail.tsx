@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import type { BackgroundTask, ToolArgs } from '@polyforge/shared';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, Transport } from '../shared/contract.ts';
@@ -218,11 +218,78 @@ function SteerBox({ send, transcript }: { send: (message: string) => Promise<voi
   </form>;
 }
 
+// The panel's height once the reader dragged its top edge, kept on this device (pi-web's subagent panel keeps its own
+// so); the shortest it gets, and a key press's step.
+const heightKey = 'polyforge.session-detail-height';
+const minHeight = 160;
+const heightStep = 32;
+
+function storedHeight(): number | undefined {
+  try {
+    const value = Number(globalThis.localStorage?.getItem(heightKey));
+    return Number.isFinite(value) && value >= minHeight ? value : undefined;
+  } catch { return undefined; }
+}
+
+function storeHeight(height: number): void {
+  try { globalThis.localStorage?.setItem(heightKey, String(Math.round(height))); } catch { /* storage denied: this panel only */ }
+}
+
 /**
- * The detail drawer of Pi background work, opened from the running list (pi-web PiBackgroundTaskPanel /
- * PiSubagentPanel): a task's command, status, time, log and 「停止」 (asked twice); a sub-agent's description, profile,
- * status, tool calls and session, and 「插话」 while it runs (when the host can steer it). It follows the task's reports, so a task that ends while open shows how it ended.
- * Non-modal: Esc or 「关闭」 closes it, and focus returns to where it was.
+ * The panel's height: unset (its CSS default) until the reader drags its top edge or moves it with the arrow keys; it
+ * stays between minHeight and the room above the composer (the transcript the panel floats over).
+ */
+function usePanelHeight(root: { current: HTMLElement | null }) {
+  const [height, setHeight] = useState(storedHeight);
+  const drag = useRef<{ pointer: number; y: number; from: number }>(undefined);
+  const clamp = (value: number) => {
+    const room = root.current?.parentElement?.clientHeight;
+    return Math.round(Math.max(minHeight, room ? Math.min(value, room - 8) : value));
+  };
+  const resize = (value: number) => {
+    const next = clamp(value);
+    setHeight(next);
+    return next;
+  };
+  return {
+    height,
+    style: height === undefined ? undefined : { '--session-detail-height': `${height}px` } as CSSProperties,
+    handle: {
+      onPointerDown(event: PointerEvent<HTMLElement>) {
+        if (event.button !== 0 || !root.current) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { pointer: event.pointerId, y: event.clientY, from: root.current.getBoundingClientRect().height };
+      },
+      onPointerMove(event: PointerEvent<HTMLElement>) {
+        const from = drag.current;
+        if (from?.pointer === event.pointerId) resize(from.from + from.y - event.clientY);
+      },
+      onPointerUp(event: PointerEvent<HTMLElement>) {
+        const from = drag.current;
+        if (from?.pointer !== event.pointerId) return;
+        drag.current = undefined;
+        storeHeight(resize(from.from + from.y - event.clientY));
+      },
+      onPointerCancel() { drag.current = undefined; },
+      onKeyDown(event: KeyboardEvent<HTMLElement>) {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        const from = root.current?.getBoundingClientRect().height ?? minHeight;
+        storeHeight(resize(from + (event.key === 'ArrowUp' ? heightStep : -heightStep)));
+      },
+    },
+  };
+}
+
+/**
+ * The detail panel of a session's background work and sub-agents, opened from the running list or a sub-agent's card
+ * (pi-web's subagent and task panels): it floats over the foot of the transcript, right above the running list and the
+ * composer, one at a time. A task's command, status, time, log and 「停止」 (asked twice); a sub-agent's description,
+ * profile, status, tool calls and session, and 「插话」 while it runs (when the host can steer it). It re-reads while the
+ * work runs and follows its reports, so work that ends while it is open stays shown with how it ended. Its top edge
+ * drags its height (the arrow keys move it too; kept on this device). Non-modal: Esc or 「关闭」 closes it, and focus
+ * returns to where it was.
  */
 export function SessionRunningDetail({ transport, connectionKey, sessionId, task, args, onClose, onOpenCard }: {
   transport: Transport;
@@ -246,6 +313,8 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, task
   const [stop, setStop] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [stopError, setStopError] = useState('');
   const root = useRef<HTMLElement>(null);
+  const panel = usePanelHeight(root);
+  const phone = usePhone();
 
   useEffect(() => {
     if (!running) {
@@ -283,12 +352,15 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, task
     ...agent ? [['Profile', kindProfile ? <code>{kindProfile}</code> : '—'] as [string, ReactNode]] : [],
   ];
   return <section ref={root} className="session-running-detail" role="dialog" aria-label={agent ? '子 Agent 详情' : '后台任务详情'}
-    data-kind={task.kind} data-status={task.status} tabIndex={-1} onKeyDown={(event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+    data-kind={task.kind} data-status={task.status} tabIndex={-1} style={panel.style} onKeyDown={(event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.preventDefault();
       if (confirming) setConfirming(false);
       else onClose();
     }}>
+    {/* The top edge: a drag (or ↑/↓) sets the panel's height. On a phone the panel keeps its default. */}
+    {!phone && <div className="session-running-detail-resize" role="separator" aria-orientation="horizontal" aria-label="调整详情高度"
+      aria-valuemin={minHeight} {...panel.height === undefined ? {} : { 'aria-valuenow': panel.height }} tabIndex={0} {...panel.handle} />}
     <header className="session-running-detail-head">
       <span className="session-running-detail-kind"><SessionIcon name={agent ? 'spark' : 'terminal'} />{agent ? '子 Agent' : '任务'}</span>
       <h2 className={agent ? undefined : 'session-running-detail-command'} title={task.label}>{task.label || task.taskId}</h2>
