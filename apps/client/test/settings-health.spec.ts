@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsHealth.tsx, apps/client/src/renderer/settings/health-rows.ts, apps/client/src/renderer/settings/health-client.ts, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/settings-health.css, apps/client/src/renderer/settings/SettingsEnvironment.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { goToSettings } from './settings-nav.ts';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
 // 设置 › 主机 › 健康检查 against a scripted GET/POST /api/host/health and /api/host/system-packages (the routes' shapes,
 // workstation/service/host-health.ts and system-packages.ts): 开始检查 runs the check; the rows come in 5 classes, a
@@ -136,7 +136,12 @@ test('开始检查 runs the check; 5 classes, those with something to do open, �
   await expect(row(page, '映射的项目')).toBeHidden();
   await group(page, 'AIHub 与工作空间').getByText('1 项未检查', { exact: true }).click();
   await expect(row(page, '映射的项目')).toContainText('未检查：前置条件不满足');
+  // 去设置 opens the page that fixes it: Git 身份 is a section of Git 与 GitHub (polyforge#314), in view.
+  await row(page, 'Git 身份').getByRole('button', { name: '去设置', exact: true }).click();
+  await expectSettingsPage(page, 'Git 与 GitHub');
+  await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();
   // mise has Go without a default: 去开发环境设默认 Go lands on Go's row.
+  await goToSettings(page, '健康检查');
   await part(page, 'go（ieops）').getByRole('button', { name: '去开发环境设默认 Go', exact: true }).click();
   const environment = settings(page).getByRole('region', { name: '开发环境', exact: true });
   await expect(environment.getByRole('group', { name: 'Go', exact: true })).toBeInViewport();

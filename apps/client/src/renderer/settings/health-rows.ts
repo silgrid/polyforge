@@ -88,7 +88,7 @@ export const doctorTable: Record<string, Entry> = {
     fix: { fail: '有项目要求的工具在此主机上没装好，各项目给的安装提示见原文。', warn: '有项目的主机要求读不出来，见原文。' } },
   'daemon command path': { title: '步骤的 PATH', group: 'tools', fix: { warn: '步骤的 PATH 上找不到某些工具，修法（pf config 命令）见原文。' },
     action: environment },
-  'git identity': { title: 'Git 身份', group: 'tools', fix: { warn: '提交用的 Git 身份没有配好。' }, action: open('去设置', 'git-identity') },
+  'git identity': { title: 'Git 身份', group: 'tools', fix: { warn: '提交用的 Git 身份没有配好。' }, action: open('去设置', 'github', { section: 'identity' }) },
   config: { title: '主机配置文件', group: 'aihub', fix: { fail: '配置文件读不出来，依赖它的检查都跳过了，见原文。' } },
   'workspace mapping': { title: '工作空间映射', group: 'aihub',
     fix: { warn: '有连接还没有映射工作空间：它只读数据，不执行工单。', fail: '工作空间映射有误，见原文。' }, action: workspaces },
