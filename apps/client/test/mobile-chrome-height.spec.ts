@@ -100,40 +100,44 @@ test('the work page\'s 工单/任务 tabs are 15% shorter', async ({ page }) => 
   await controlsInside(tabs, tabs.getByRole('button'), shorter(before.workTab));
 });
 
-// The drawer tighter (owner 2026-12-05, after the Android app's screenshots; owner 12-05 第 4 条, the second round: about
-// 30% tighter again): its one-line rows 28 px, 1 px apart, a two-line row (a workspace's name over its AIHub·project, a
-// session's title over its time) as tall as its two lines at line height 1.15, the brand block 52 px, less blank around a
-// group's dividing line; the type keeps its size, every row stays clickable across its whole width and an icon button in
-// it is 44 px wide. A row's target is 28 px tall here, not the bars' 32.
-const drawerTarget = 28;
-test('the drawer\'s rows are compact: one-line rows 29 px apart, two-line rows by their content, dividers closer', async ({ page }, info) => {
+// The drawer's rows at a finger's size (owner 2026-12-06, polyforge#313, overturning 12-05's tighter drawer): a session
+// row 48 px with no gap between rows, a workspace row and every one-line row (the page links, 设置 and 端口) 44 px; the
+// workspace's name 14 px bold, a session's title 13 px in the regular weight; the brand block stays 52 px. Every row stays
+// clickable across its whole width and an icon button in it is 44 px wide.
+const drawerTarget = 44;
+const sessionRow = 48;
+test('the drawer\'s rows are touch targets: sessions 48 px, workspaces and one-line rows 44 px', async ({ page }, info) => {
   await signIn(page);
   await navButton(page).click();
   const drawer = rail(page);
   await expect(drawer).toBeVisible();
   const top = async (locator: Locator) => (await box(locator)).top;
   expect((await box(drawer.locator('.shell-brand'))).height).toBe(52);
-  const links = ['工单入口', '记忆', '工作流', 'AIHub', '预览'].map(name => drawer.getByRole('button', { name, exact: true }));
+  const links = ['工单入口', '记忆', '工作流', 'AIHub'].map(name => drawer.getByRole('button', { name, exact: true }));
   for (let at = 1; at < links.length; at++) {
     const step = await top(links[at]) - await top(links[at - 1]);
-    expect(step, `${at}`).toBeLessThanOrEqual(29);
-    expect((await box(links[at])).height).toBeGreaterThanOrEqual(drawerTarget);
+    expect(step, `${at}`).toBeLessThanOrEqual(drawerTarget + 1);
+    expect(Math.round((await box(links[at])).height)).toBe(drawerTarget);
   }
+  // 设置 and 端口 side by side at the drawer's foot, each a 44 px target.
+  const foot = ['设置', '端口'].map(name => drawer.locator('.shell-rail-footer').getByRole('button', { name, exact: true }));
+  for (const button of foot) expect(Math.round((await box(button)).height)).toBe(drawerTarget);
+  expect(await top(foot[1])).toBe(await top(foot[0]));
   const workspace = drawer.locator('.shell-workspace .shell-directory-toggle').first();
-  expect((await box(workspace)).height).toBeLessThanOrEqual(29);
+  expect(Math.round((await box(workspace)).height)).toBe(drawerTarget);
   const sessions = drawer.locator('.shell-session-row');
   expect(await sessions.count()).toBeGreaterThanOrEqual(2);
-  expect(await top(sessions.nth(1)) - await top(sessions.nth(0))).toBeLessThanOrEqual(29);
-  // The title's line: 12 px at line height 1.15.
-  expect(await sessions.first().evaluate(row => getComputedStyle(row.querySelector('.shell-session-text')!).lineHeight)).toBe('13.8px');
-  // From the last page link (预览, dev.31 PREVIEW) to the 工作空间 heading below the dividing line.
-  const heading = drawer.getByRole('button', { name: '工作空间', exact: true });
-  expect(await top(heading) - await top(links.at(-1)!)).toBeLessThanOrEqual(36);
-  // The type keeps its size; a row is as wide as the drawer's column; an icon button is 44 px wide.
-  expect(await links[0].evaluate(element => getComputedStyle(element).fontSize)).toBe('12px');
+  expect(Math.round((await box(sessions.first())).height)).toBe(sessionRow);
+  expect(Math.round(await top(sessions.nth(1)) - await top(sessions.nth(0)))).toBe(sessionRow);
+  const css = (locator: Locator, inner: string, name: string) =>
+    locator.evaluate((element, [selector, property]) => getComputedStyle(element.querySelector(selector!)!).getPropertyValue(property!), [inner, name]);
+  expect(await css(workspace, '.shell-workspace-name', 'font-size')).toBe('14px');
+  expect(await css(workspace, '.shell-workspace-name', 'font-weight')).toBe('700');
+  expect(await css(sessions.first(), '.shell-session-title', 'font-size')).toBe('13px');
+  expect(await css(sessions.first(), '.shell-session-title', 'font-weight')).toBe('400');
+  // A row is as wide as the drawer's column; an icon button is 44 px wide.
   const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);
   expect(Math.abs(await width(links[0]) - await width(drawer.locator('.shell-rail-links')))).toBeLessThanOrEqual(1);
-  expect((await box(sessions.first())).height).toBeGreaterThanOrEqual(drawerTarget);
   for (const button of await drawer.locator(':is(.shell-icon-button, .shell-group-menu summary):visible').all()) {
     expect(await width(button), String(button)).toBeGreaterThanOrEqual(44);
   }

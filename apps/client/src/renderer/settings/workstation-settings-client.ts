@@ -6,6 +6,7 @@ import { HostError, hostJson, hostText } from '../host-login.ts';
 import type { Method } from '../../shared/pi-web.ts';
 import type { PermissionChoice, PermissionPreset } from '../../shared/contract.ts';
 import { object } from '../../shared/wire.ts';
+import { recordBundleCheck } from '../update-watch.ts';
 
 /**
  * A refusal is a HostError; its body's `source` is 'pf' when the workstation passes a pf refusal on as is. A refusal worded
@@ -167,7 +168,8 @@ async function removeCell({ id }: { id: string }): Promise<void> {
   if (result.kind !== 'cell-remove' || result.id !== id) throw new Error('无法确认 AIHub 是否已移除，请刷新列表核对。');
 }
 
-async function checkComponents(signal: AbortSignal): Promise<SettingsComponentsCheck> {
+/** The host's Bundle against its channel (GET /api/settings/components): the popover's check and the background one (update-watch.ts). */
+export async function checkComponents(signal: AbortSignal): Promise<SettingsComponentsCheck> {
   const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage } = await request('/api/settings/components', signal);
   if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
       (previous !== undefined && previous !== null && typeof previous !== 'string')) {
@@ -392,7 +394,8 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     // (or failed, so it found none): that read spawns 5+N pf processes, and the popover waits for it.
     checkComponents: active && (snapshot?.bundleVersion || snapshot?.version) ? async (signal: AbortSignal) => {
       let report: SettingsComponentsCheck | undefined;
-      try { return report = await checkComponents(signal); }
+      // The brand's newer-version mark follows each answer (update-watch.ts).
+      try { return report = recordBundleCheck(await checkComponents(signal)); }
       finally {
         const same = report && report.current === snapshot.bundleVersion &&
           (report.previous === undefined || report.previous === snapshot.bundlePreviousVersion);
