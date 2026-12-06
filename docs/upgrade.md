@@ -4265,3 +4265,43 @@ last Settings page remembered by beta.1 is one dev.31 knows, or dev.31
 opens its first page. A per-remote identity file written by beta.1 names
 the new page in its header comment, which nothing reads; dev.31 writes its
 own header the next time it saves that rule.
+
+## v0.3.0, the phone keeps the main things and shows content in the first screen (polyforge#318, beta.1)
+
+A phone — the Android or iPhone app at any width, or a touch browser up to
+700 px wide — keeps the main things and leaves the rest to a computer or a
+tablet: what it does not do has no entry there at all (owner 12-06). A
+tablet and a computer are unchanged.
+
+- Sessions: no tab bar. The session shown is named in the top bar, its
+  status mark before the name; tapping the name opens the drawer, where
+  sessions are switched. The host still saves the pane layout the phone
+  opens sessions in. A prompt or an answer less than ten minutes after the
+  last time shown has no time under it; tapping the message shows it with
+  its actions.
+- The top bar holds 工单, 团队消息, 文件 and 终端; the theme menu is gone
+  (设置 › 外观 picks the theme) and the host button shows its icon only.
+- The drawer manages no workspace: no workspace ⋯, no 添加工作空间, no
+  添加为工作空间. A data page without a workspace says 「请在电脑或平板上添加工作空间。」.
+- Files are read only: no 编辑, no edit toolbar.
+- 回答提问 puts the question right under the work item's title and has no
+  「下次派发设置」. A work item's and a workflow's detail has one title row,
+  「←」 then the name, instead of the page's head.
+- AIHub: 运行态势 and 我的工单 only, always 只看我的. The sub-page and the
+  lens are the visit's own: a phone never writes `dashboardTab` or
+  `dashboardLens`, and a computer's saved ones do not move it. One head
+  row holds the sub-pages, the AIHub and 「⋯」 (刷新, 管理 AIHub 连接, who
+  reads, when); 我的工单 is the statuses' row over cards of two lines.
+  No ops view, 执行池, 项目, 模型与 harness, filters or 「去设置 ›」 but the
+  AIHub's own connection; an AIHub too old for 只看我的 says to look on a
+  computer or a tablet.
+- 设置 lists no 使用偏好, 开发环境, 能力档, 项目, 用户 or 工作空间; 外观 has
+  no 会话宽度 or 窗格最小宽度, 连接 no 添加 AIHub, Git 与 GitHub no gh
+  section, 健康检查 no button to a page a phone does not list. Opened at
+  such a page from elsewhere, 设置 shows its name and 「请在电脑或平板上操作。」.
+
+Nothing to do on a host. Scripts that drive the phone pages by the removed
+entries (a session tab, the theme menu, a workspace's ⋯, 编辑, the AIHub
+sub-pages and lens) find them on a computer only. Rolling back to dev.31
+brings them back; no stored data changes, and the pane layout and the
+AIHub choices a computer saved read as before.
