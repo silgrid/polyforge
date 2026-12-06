@@ -163,11 +163,12 @@ describe('local mode (built-in AIHub)', () => {
     assert.deepEqual(p.scratch.map(s => s.id), ['loose.txt', 'raw/20261201T000000Z-batch-a1', 'sessions/20261202T000000Z-s1', 'sessions/20261203T000000Z-s2', 'tasks/task-t1']);
     // v2: each entry's two modes and what is excluded as rebuildable; raw batches suggest documents only
     const s2 = p.scratch.find(s => s.id === 'sessions/20261203T000000Z-s2');
-    assert.deepEqual([s2.suggested, s2.files, s2.docs.files], ['full', 3, 2]);
+    assert.deepEqual([s2.suggested, s2.files, s2.docs.files], ['full', 4, 3], 'a report under logs/ is a document, the raw log beside it is not');
     assert.ok(s2.rebuildable.files > 6, 'node_modules, dist, two logs, an archive, the declared rebuild dir and the clone');
     assert.equal(p.scratch.find(s => s.id === 'raw/20261201T000000Z-batch-a1').suggested, 'docs');
     assert.equal(p.scratch.find(s => s.id === 'tasks/task-t1').files, 0, 'a log is rebuildable');
-    assert.ok(p.excluded.rebuildable.files >= 8 && p.excluded.rebuildable.bytes > 0);
+    assert.ok(p.rebuildable.files >= 8 && p.rebuildable.bytes > 0);
+    assert.equal(p.excluded.rebuildable, undefined, 'one key path for rebuildable: the top level, as in the manifest');
     assert.ok(p.scratch.find(s => s.id === 'tasks/task-t1').ageDays >= 10);
     assert.equal(p.excluded.counts['export-output'], 1);
     for (const name of ['auth.json', '.credentials.json', 'cli.toml', '.ssh', 'machine-key', 'bootstrap-admin.key']) {
@@ -271,11 +272,12 @@ describe('local mode (built-in AIHub)', () => {
     const r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'none', '--harness', 'none', '--scratch', `${S2}:full`, '--out', join(f.root, 'full-s2'), ...locationFlags(f)]);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const pkg = readPackage(r.json.package);
-    assert.deepEqual(pkg.members.map(m => m.path).filter(p => p.startsWith('scratch/')).sort(), [`scratch/${S2}/data.bin`, `scratch/${S2}/diagram.svg`, `scratch/${S2}/report.md`]);
+    assert.deepEqual(pkg.members.map(m => m.path).filter(p => p.startsWith('scratch/')).sort(), [`scratch/${S2}/data.bin`, `scratch/${S2}/diagram.svg`, `scratch/${S2}/logs/metrics.md`, `scratch/${S2}/report.md`]);
     const manifest = JSON.parse(pkg.members[0].data);
     assert.deepEqual(schemaErrors(SCHEMA, manifest), []);
     assert.deepEqual(manifest.scratch.modes, { [S2]: 'full' });
-    assert.ok(r.json.excluded.rebuildable.files > 6);
+    assert.ok(r.json.rebuildable.files > 6);
+    assert.equal(r.json.excluded.rebuildable, undefined);
   });
 
   it('build --dry-run (v2) answers the expected size of this choice, raw and compressed, and writes nothing', () => {
@@ -285,7 +287,7 @@ describe('local mode (built-in AIHub)', () => {
     assert.equal(r.json.dryRun, true);
     assert.ok(r.json.estimate.bytes > 0);
     assert.ok(r.json.estimate.compressedBytes > 0 && r.json.estimate.compressedBytes <= r.json.estimate.bytes);
-    assert.ok(r.json.excluded.rebuildable.files > 0);
+    assert.ok(r.json.rebuildable.files > 0);
     assert.equal(existsSync(out), false);
   });
 
@@ -500,7 +502,7 @@ describe('local mode (built-in AIHub)', () => {
 
     it('scratch (v2): the chosen entries in their mode; rebuildable content never travels and is counted by reason', () => {
       const scratch = [...members.keys()].filter(p => p.startsWith('scratch/')).sort();
-      assert.deepEqual(scratch, ['scratch/loose.txt', 'scratch/raw/20261201T000000Z-batch-a1/data.json', `scratch/${S2}/diagram.svg`, `scratch/${S2}/report.md`]);
+      assert.deepEqual(scratch, ['scratch/loose.txt', 'scratch/raw/20261201T000000Z-batch-a1/data.json', `scratch/${S2}/diagram.svg`, `scratch/${S2}/logs/metrics.md`, `scratch/${S2}/report.md`]);
       assert.deepEqual(manifest.scratch.selected, ['raw/20261201T000000Z-batch-a1', 'loose.txt', S2]);
       assert.deepEqual(manifest.scratch.modes, { 'raw/20261201T000000Z-batch-a1': 'docs', 'loose.txt': 'full', [S2]: 'docs' });
       assert.deepEqual(manifest.scratch.docsSkipped, { files: 1, bytes: 'binary\n'.length });

@@ -175,6 +175,7 @@ function workspace(f) {
   put(join(s2, 'dist', 'app.js'), 'built\n');
   put(join(s2, 'run.log'), 'log\n');
   put(join(s2, 'logs', 'x.txt'), 'log dir\n');
+  put(join(s2, 'logs', 'metrics.md'), '# metrics\n');
   put(join(s2, 'image.tar.zst'), 'zst\n');
   put(join(s2, 'gen', 'out', 'big.bin'), 'generated\n');
   gitIn(s2, 'clone', '-q', origin, 'proj-copy');

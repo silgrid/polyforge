@@ -1,10 +1,14 @@
 // carries: apps/workstation/migrate-v02/export-v02.mjs, apps/workstation/migrate-v02/import-v02.mjs, apps/workstation/migrate-v02/manifest.schema.json
 // Package v2 (pf-v02-export/2) end to end on synthetic machines: a v0.3 host's workspace whose repositories have a
-// file:// remote — a .repo clone with pushed, unpushed and remote-only branches, a tracked edit and an untracked file, a
-// capsule worktree of it, a clone of the same remote in scratch, and a clone whose remote is gone — exported by the
-// real export-v02.mjs, then imported by the real import-v02.mjs into a fresh workspace: cloned from the remote to the
-// same commits with the unpushed bundle applied, the scratch clone's branch under refs/heads/v02/<path>/*, the failed
-// clone named and retried by running apply again, the environment snapshot and the credential names handed over, undone.
+// file:// remote — a .repo clone with pushed, unpushed and remote-only branches, a tag on an unpushed commit, a stash, a
+// tracked edit and an untracked file; a capsule worktree of it; a capsule with its own clone and two worktrees beside it;
+// a clone of the same remote in scratch; a clone whose default branch has unpushed commits while its remote moves on; a
+// fork with two remotes; a clone whose unpushed commits rest on a commit every remote lost; and a clone whose remote is
+// gone for a while — exported by the real export-v02.mjs, then imported by the real import-v02.mjs into a fresh
+// workspace: cloned from the remote to the same commits with the unpushed bundle applied (a branch the clone has and that
+// diverged kept, the old one under refs/heads/v02/<path>/*), the capsule's commits once, the scratch clone's branch under
+// refs/heads/v02/<path>/*, the failed clones named with their bundle and whether a retry helps, the retryable one retried
+// by running apply again, the environment snapshot and the credential names handed over, undone.
 // Run inside a network namespace: unshare -n sh -c 'ip link set lo up && exec node --test …'.
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,6 +46,15 @@ function remote(root, name) {
   return `file://${bare}`;
 }
 
+/** One more commit on the remote's main, pushed from its seed clone (the remote moves on after the export). */
+function advance(root, name) {
+  const seed = join(root, `seed-${name}`);
+  put(join(seed, 'later.txt'), 'later\n');
+  commitAll(seed, 'pushed later');
+  gitIn(seed, 'push', '-q', join(root, 'remotes', `${name}.git`), 'main');
+  return gitIn(seed, 'rev-parse', 'HEAD').trim();
+}
+
 function host() {
   const root = mkdtempSync(join(tmpdir(), 'pf-repos-v2-'));
   roots.push(root);
@@ -50,51 +63,129 @@ function host() {
   mkdirSync(f.home, { recursive: true });
   put(f.pf, '#!/bin/sh\nexit 2\n');
   chmodSync(f.pf, 0o755);
+  const repoDir = join(f.ws, '.repo');
+  mkdirSync(repoDir, { recursive: true });
+  const rev = (cwd, ref) => gitIn(cwd, 'rev-parse', ref).trim();
+
+  // .repo/app: pushed main, unpushed feature (with a tag), a stash, a tracked edit, an untracked file
   f.appUrl = remote(root, 'app');
-  f.lostUrl = remote(root, 'lost');
-  const app = join(f.ws, '.repo', 'app');
-  mkdirSync(dirname(app), { recursive: true });
-  gitIn(dirname(app), 'clone', '-q', f.appUrl, 'app');
+  const app = join(repoDir, 'app');
+  gitIn(repoDir, 'clone', '-q', f.appUrl, 'app');
   gitIn(app, 'branch', 'stale');
   gitIn(app, 'checkout', '-q', '-b', 'feature');
   put(join(app, 'feature.txt'), 'unpushed\n');
   commitAll(app, 'unpushed feature');
+  gitIn(app, 'tag', 'v-local', 'feature');
+  put(join(app, 'feature.txt'), 'stashed\n');
+  gitIn(app, 'stash', '-q');
   put(join(app, 'README.md'), '# app\nlocal edit\n');
   put(join(app, 'notes.txt'), 'untracked\n');
   put(join(app, '.polyforge', 'environment.json'), JSON.stringify({ format: 'pf-environment/1', credentials: [{ name: 'git-host', purpose: 'clone and push app' }] }));
-  gitIn(app, 'worktree', 'add', '-q', '-b', 'wi-7', join(f.ws, 'capsules', 'app-7', 'repos', 'app'), 'main');
   const wt = join(f.ws, 'capsules', 'app-7', 'repos', 'app');
+  gitIn(app, 'worktree', 'add', '-q', '-b', 'wi-7', wt, 'main');
   put(join(wt, 'step.txt'), 'capsule step\n');
   commitAll(wt, 'capsule step');
+
+  // capsules/c9: its own clone of app with two worktrees beside it, each on a branch with an unpushed commit
+  const c9 = join(f.ws, 'capsules', 'c9', 'repos');
+  mkdirSync(c9, { recursive: true });
+  gitIn(c9, 'clone', '-q', f.appUrl, 'app');
+  for (const lane of ['a', 'b']) {
+    const dir = join(c9, 'lanes', lane);
+    gitIn(join(c9, 'app'), 'worktree', 'add', '-q', '-b', `lane-${lane}`, dir, 'main');
+    put(join(dir, `${lane}.txt`), `${lane}\n`);
+    commitAll(dir, `lane ${lane}`);
+  }
+
+  // scratch/tasks/t1/app: another clone of app with an unpushed branch
   const copy = join(f.ws, 'scratch', 'tasks', 't1', 'app');
   mkdirSync(dirname(copy), { recursive: true });
   gitIn(dirname(copy), 'clone', '-q', f.appUrl, 'app');
   gitIn(copy, 'checkout', '-q', '-b', 'experiment');
   put(join(copy, 'exp.txt'), 'experiment\n');
   commitAll(copy, 'experiment');
-  gitIn(join(f.ws, '.repo'), 'clone', '-q', f.lostUrl, 'lost');
+
+  // .repo/drift: an unpushed commit on main (its remote moves on after the export)
+  f.driftUrl = remote(root, 'drift');
+  const drift = join(repoDir, 'drift');
+  gitIn(repoDir, 'clone', '-q', f.driftUrl, 'drift');
+  put(join(drift, 'local.txt'), 'local\n');
+  commitAll(drift, 'local main');
+
+  // .repo/fork: origin is a fork behind upstream; topic starts on upstream's newer commit
+  f.upUrl = remote(root, 'up');
+  f.forkUrl = `file://${join(root, 'remotes', 'fork.git')}`;
+  gitIn(join(root, 'remotes'), 'clone', '-q', '--bare', f.upUrl, 'fork.git');
+  advance(root, 'up');
+  gitIn(repoDir, 'clone', '-q', f.forkUrl, 'fork');
+  const fork = join(repoDir, 'fork');
+  gitIn(fork, 'remote', 'add', 'upstream', f.upUrl);
+  gitIn(fork, 'fetch', '-q', 'upstream');
+  gitIn(fork, 'checkout', '-q', '-b', 'topic', 'upstream/main');
+  put(join(fork, 'topic.txt'), 'topic\n');
+  commitAll(fork, 'topic');
+
+  // .repo/gone: side was pushed, then got an unpushed commit; the remote loses side after the export
+  f.goneUrl = remote(root, 'gone');
+  const gone = join(repoDir, 'gone');
+  gitIn(repoDir, 'clone', '-q', f.goneUrl, 'gone');
+  gitIn(gone, 'checkout', '-q', '-b', 'side');
+  put(join(gone, 'side.txt'), 'pushed side\n');
+  commitAll(gone, 'pushed side');
+  gitIn(gone, 'push', '-q', 'origin', 'side');
+  put(join(gone, 'side.txt'), 'unpushed side\n');
+  commitAll(gone, 'unpushed side');
+
+  // .repo/lost: an unpushed commit on main; its remote is away during the first apply
+  f.lostUrl = remote(root, 'lost');
+  const lost = join(repoDir, 'lost');
+  gitIn(repoDir, 'clone', '-q', f.lostUrl, 'lost');
+  put(join(lost, 'lost.txt'), 'unpushed\n');
+  commitAll(lost, 'unpushed lost');
+
   f.commits = {
-    feature: gitIn(app, 'rev-parse', 'feature').trim(), main: gitIn(app, 'rev-parse', 'main').trim(), stale: gitIn(app, 'rev-parse', 'stale').trim(),
-    wi: gitIn(app, 'rev-parse', 'wi-7').trim(), experiment: gitIn(copy, 'rev-parse', 'experiment').trim(), lost: gitIn(join(f.ws, '.repo', 'lost'), 'rev-parse', 'HEAD').trim(),
+    feature: rev(app, 'feature'), main: rev(app, 'main'), stale: rev(app, 'stale'), wi: rev(app, 'wi-7'),
+    laneA: rev(join(c9, 'app'), 'lane-a'), laneB: rev(join(c9, 'app'), 'lane-b'), experiment: rev(copy, 'experiment'),
+    drift: rev(drift, 'main'), topic: rev(fork, 'topic'), forkMain: rev(fork, 'main'), lost: rev(lost, 'main'),
   };
   return f;
 }
 
 describe('package v2: repositories travel as remote + commits + unpushed bundle', () => {
   const f = host();
-  const exported = runExport(f, ['build', '--expect-sha', scriptSha256(), '--categories', 'repos', '--scratch', 'none', '--harness', 'none',
-    '--state', f.state, '--workspace', f.ws, '--home', f.home, '--pf', f.pf, '--aihub-dir', join(f.root, 'no-aihub'), '--system-root', f.sys,
+  const flags = ['--state', f.state, '--workspace', f.ws, '--home', f.home, '--pf', f.pf, '--aihub-dir', join(f.root, 'no-aihub'), '--system-root', f.sys];
+  const probed = runExport(f, ['probe', ...flags], { cwd: f.ws });
+  const exported = runExport(f, ['build', '--expect-sha', scriptSha256(), '--categories', 'repos', '--scratch', 'none', '--harness', 'none', ...flags,
     '--out', join(f.root, 'out')], { cwd: f.ws });
-  // the old machine's remote of `lost` disappears before the import
+  // after the export: drift's remote moves on, gone's remote loses side, lost's remote is away
+  const driftRemote = advance(f.root, 'drift');
+  gitIn(join(f.root, 'remotes', 'gone.git'), 'update-ref', '-d', 'refs/heads/side');
   renameSync(join(f.root, 'remotes', 'lost.git'), join(f.root, 'remotes', 'lost.moved'));
   const script = kit();
   let s;
+  let manifest;
 
-  it('the export is a v2 package that satisfies the schema', { timeout: 60_000 }, () => {
+  it('the probe counts each repository\'s stashes (they do not travel)', { timeout: 60_000 }, () => {
+    assert.equal(probed.status, 0, probed.stdout + probed.stderr);
+    const byPath = Object.fromEntries(probed.json.repos.map(r => [r.path, r]));
+    assert.equal(byPath['.repo/app'].stashes, 1);
+    assert.equal(byPath['.repo/drift'].stashes, 0);
+  });
+
+  it('the export is a v2 package that satisfies the schema; a capsule\'s clone and its worktrees carry one bundle', { timeout: 60_000 }, () => {
     assert.equal(exported.status, 0, exported.stdout + exported.stderr);
-    const manifest = JSON.parse(readPackage(exported.json.package).members[0].data);
+    manifest = JSON.parse(readPackage(exported.json.package).members[0].data);
     assert.equal(manifest.format, 'pf-v02-export/2');
     assert.deepEqual(schemaErrors(SCHEMA, manifest), []);
+    const c9 = manifest.repos.filter(r => r.path.startsWith('capsules/c9/'));
+    assert.deepEqual(c9.map(r => [r.path, r.reason, !!r.bundle, r.of, r.head]), [
+      ['capsules/c9/repos/app', 'unpushed', true, null, 'main'],
+      ['capsules/c9/repos/lanes/a', 'worktree', false, 'capsules/c9/repos/app', 'lane-a'],
+      ['capsules/c9/repos/lanes/b', 'worktree', false, 'capsules/c9/repos/app', 'lane-b']]);
+    assert.deepEqual(c9[0].refs.map(r => r.name).sort(), ['refs/heads/lane-a', 'refs/heads/lane-b']);
+    const app = manifest.repos.find(r => r.path === '.repo/app');
+    assert.ok(app.refs.some(r => r.name === 'refs/tags/v-local' && r.oid === f.commits.feature), 'a tag on an unpushed commit travels');
+    assert.ok(!app.refs.some(r => r.name === 'refs/stash'));
     s = importScene(exported.json.package);
   });
 
@@ -103,45 +194,69 @@ describe('package v2: repositories travel as remote + commits + unpushed bundle'
     assert.equal(code, 0, JSON.stringify(out));
     assert.equal(out.package.format, 'pf-v02-export/2');
     assert.deepEqual(out.repos.map(r => [r.path, r.action, r.into]), [
-      ['.repo/app', 'clone', null], ['.repo/lost', 'clone', null], ['capsules/app-7/repos/app', 'worktree', '.repo/app'], ['scratch/tasks/t1/app', 'fetch', '.repo/app']]);
+      ['.repo/app', 'clone', null], ['.repo/drift', 'clone', null], ['.repo/fork', 'clone', null], ['.repo/gone', 'clone', null], ['.repo/lost', 'clone', null],
+      ['capsules/app-7/repos/app', 'worktree', '.repo/app'], ['capsules/c9/repos/app', 'fetch', '.repo/app'],
+      ['capsules/c9/repos/lanes/a', 'worktree', '.repo/app'], ['capsules/c9/repos/lanes/b', 'worktree', '.repo/app'], ['scratch/tasks/t1/app', 'fetch', '.repo/app']]);
     assert.equal(out.repos[0].from, f.appUrl);
     assert.deepEqual(out.credentials.find(c => c.source === 'declared'), { name: 'git-host', purpose: 'clone and push app', source: 'declared' });
   });
 
-  it('apply clones from the remote to the same commits, applies the bundle, names the clone that failed', { timeout: 120_000 }, async () => {
+  it('apply clones from the remote to the same commits, applies the bundle, names the clones that failed', { timeout: 120_000 }, async () => {
     const { code, out } = await runImport(script, s, 'apply');
     assert.equal(code, 0, JSON.stringify(out));
     const app = join(s.ws, '.repo', 'app');
     const rev = ref => gitIn(app, 'rev-parse', ref).trim();
     assert.equal(gitIn(app, 'symbolic-ref', '--short', 'HEAD').trim(), 'feature');
-    assert.deepEqual([rev('HEAD'), rev('main'), rev('stale'), rev('wi-7')], [f.commits.feature, f.commits.main, f.commits.stale, f.commits.wi]);
+    assert.deepEqual([rev('HEAD'), rev('main'), rev('stale'), rev('wi-7'), rev('refs/tags/v-local')], [f.commits.feature, f.commits.main, f.commits.stale, f.commits.wi, f.commits.feature]);
     assert.equal(gitIn(app, 'config', '--get', 'remote.origin.url').trim(), f.appUrl);
     assert.equal(readFileSync(join(app, 'notes.txt'), 'utf8'), 'untracked\n');
     assert.equal(readFileSync(join(app, 'README.md'), 'utf8'), '# app\n', 'the tracked edit stays a diff file, never applied');
     assert.ok(existsSync(join(s.out, 'repos', '.repo', 'app', 'worktree.diff')));
     assert.equal(rev('refs/heads/v02/scratch/tasks/t1/app/experiment'), f.commits.experiment);
-    assert.equal(out.report.repos.cloned, 1);
-    assert.equal(out.report.repos.fetched, 1);
-    assert.deepEqual(out.report.repos.failed.map(r => r.path), ['.repo/lost']);
-    assert.match(out.report.repos.failed[0].reason, /克隆/);
+    // the capsule's clone brought its worktrees' branches once; no refs for the worktrees themselves
+    assert.deepEqual([rev('refs/heads/v02/capsules/c9/repos/app/lane-a'), rev('refs/heads/v02/capsules/c9/repos/app/lane-b')], [f.commits.laneA, f.commits.laneB]);
+    assert.equal(gitIn(app, 'for-each-ref', 'refs/heads/v02/capsules/c9/repos/lanes').trim(), '');
+    assert.ok(out.report.repos.notes.some(n => n.includes('capsules/c9/repos/lanes/a') && n.includes('lane-a') && n.includes('capsules/c9/repos/app')));
     assert.ok(out.report.repos.notes.some(n => n.includes('capsules/app-7/repos/app') && n.includes('wi-7')));
+    // drift: the clone's main is the remote's newer commit, the old host's diverged main kept beside it
+    const drift = join(s.ws, '.repo', 'drift');
+    assert.equal(gitIn(drift, 'rev-parse', 'main').trim(), driftRemote);
+    assert.equal(gitIn(drift, 'rev-parse', 'refs/heads/v02/_repo/drift/main').trim(), f.commits.drift);
+    assert.equal(gitIn(drift, 'symbolic-ref', '--short', 'HEAD').trim(), 'main');
+    assert.ok(out.report.repos.notes.some(n => n.includes('.repo/drift') && n.includes('refs/heads/v02/_repo/drift/main')));
+    // fork: the other remote is added and fetched before the bundle, so its prerequisite is there
+    const fork = join(s.ws, '.repo', 'fork');
+    assert.equal(gitIn(fork, 'rev-parse', 'topic').trim(), f.commits.topic);
+    assert.equal(gitIn(fork, 'config', '--get', 'remote.upstream.url').trim(), f.upUrl);
+    assert.equal(gitIn(fork, 'rev-parse', '--abbrev-ref', 'topic@{upstream}').trim(), 'upstream/main');
+    assert.equal(out.report.repos.cloned, 3);
+    assert.equal(out.report.repos.fetched, 2);
+    // the failed ones: their bundle copied out, whether a retry helps said
+    assert.deepEqual(out.report.repos.failed.map(r => [r.path, r.retry]), [['.repo/gone', false], ['.repo/lost', true]]);
+    for (const row of out.report.repos.failed) assert.ok(existsSync(join(s.ws, row.bundle)), `${row.path}'s bundle at ${row.bundle}`);
+    assert.match(out.report.repos.failed[0].reason, /依赖/);
+    assert.match(out.report.repos.failed[1].reason, /克隆/);
     assert.equal(existsSync(join(s.ws, '.repo', 'lost')), false);
+    assert.equal(existsSync(join(s.ws, '.repo', 'gone')), false);
     const snapshot = JSON.parse(readFileSync(join(s.out, 'environment-snapshot.json'), 'utf8'));
     assert.equal(snapshot.format, 'pf-environment-snapshot/1');
     assert.equal(out.report.environment.snapshot, `${s.out.slice(s.ws.length + 1)}/environment-snapshot.json`);
     assert.ok(out.report.credentials.some(c => c.name === 'git-host'));
     const resume = readFileSync(join(s.out, 'RESUME.md'), 'utf8');
-    assert.match(resume, /\.repo\/lost/);
+    assert.match(resume, /重试有用[\s\S]*\.repo\/lost/);
+    assert.match(resume, /重试没用[\s\S]*\.repo\/gone/);
+    assert.ok(resume.includes(out.report.repos.failed[0].bundle));
     assert.match(resume, /git-host/);
   });
 
-  it('running apply again after the cause is fixed retries only the failed clone', { timeout: 120_000 }, async () => {
+  it('running apply again after the cause is fixed retries only the retryable clone', { timeout: 120_000 }, async () => {
     renameSync(join(f.root, 'remotes', 'lost.moved'), join(f.root, 'remotes', 'lost.git'));
     const { code, out } = await runImport(script, s, 'apply');
     assert.equal(code, 0, JSON.stringify(out));
     assert.equal(out.already, 'imported');
     assert.deepEqual(out.retried, { cloned: 1, fetched: 0, failed: [] });
-    assert.equal(gitIn(join(s.ws, '.repo', 'lost'), 'rev-parse', 'HEAD').trim(), f.commits.lost);
+    assert.equal(gitIn(join(s.ws, '.repo', 'lost'), 'rev-parse', 'main').trim(), f.commits.lost, 'main fast-forwards to the unpushed commit');
+    assert.deepEqual(out.result.report.repos.failed.map(r => r.path), ['.repo/gone']);
     const again = await runImport(script, s, 'apply');
     assert.equal(again.out.already, 'imported');
     assert.equal(again.out.retried, undefined);
@@ -151,7 +266,6 @@ describe('package v2: repositories travel as remote + commits + unpushed bundle'
     const { code, out } = await runImport(script, s, 'undo');
     assert.equal(code, 0, JSON.stringify(out));
     assert.deepEqual(out.kept, []);
-    assert.equal(existsSync(join(s.ws, '.repo', 'app')), false);
-    assert.equal(existsSync(join(s.ws, '.repo', 'lost')), false);
+    for (const name of ['app', 'drift', 'fork', 'lost']) assert.equal(existsSync(join(s.ws, '.repo', name)), false, name);
   });
 });
