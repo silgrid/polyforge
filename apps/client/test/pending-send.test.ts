@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Message } from '../src/shared/contract.ts';
 import { echoedIn, fromQueued, pendingStatus, restoreDraft } from '../src/renderer/pending-send.ts';
-import type { PendingSend } from '../src/renderer/pending-send.ts';
+import type { PendingDraft, PendingSend } from '../src/renderer/pending-send.ts';
 
 const user = (text: string, entryId?: string): Message => ({ role: 'user', text, ...(entryId && { entryId }) });
 const reply = (text: string, entryId?: string): Message => ({ role: 'assistant', text, ...(entryId && { entryId }) });
@@ -62,4 +62,18 @@ test('改后重发 puts the message back before what was written since, its stag
   assert.equal(written.draft, '看一下\n\n第二条');
   // One reference per session: the one attached since stays.
   assert.deepEqual(written.references.map(item => item.id), ['m2']);
+});
+
+test('a queued message shown before the first history read takes no row for its echo', { timeout: 5_000 }, () => {
+  // After a reload the history is not read yet: it cannot tell a new row from an old one.
+  assert.equal(echoedIn({ messages: [user('断网时写的', 'u1')] }, undefined), false);
+  assert.equal(fromQueued({ session: 's', requestId: 'q1', text: '断网时写的', images: [], queuedAt: 1 }).before, undefined);
+});
+
+test('改后重发 of a message whose outcome is unknown leaves out its edit, which may have gone', { timeout: 5_000 }, () => {
+  const restore = { draft: '改过的', attachments: [], references: [], editing: 'u1' };
+  const empty: PendingDraft = { draft: '', attachments: [], references: [] };
+  assert.equal(restoreDraft(empty, pending({ phase: 'unknown', restore })).editing, undefined);
+  assert.equal(restoreDraft(empty, pending({ phase: 'failed', unknown: true, restore })).editing, undefined);
+  assert.equal(restoreDraft(empty, pending({ phase: 'failed', restore })).editing, 'u1');
 });

@@ -121,6 +121,14 @@ export type ComposerState = {
 };
 export const emptyComposer: ComposerState = { draft: '', attachments: [], references: [] };
 
+/** Why the next message cannot go yet: the one before it (pending-send.ts) is not settled. */
+function heldBy(pending: PendingSend | undefined, queued: QueuedMessage | undefined) {
+  if (!pending) return queued ? '上一条消息待发送，发出或取消后可发送' : undefined;
+  if (pending.phase === 'failed' || pending.phase === 'unknown') return '先处理上一条消息（重试、改后重发或刷新核对）';
+  if (pending.phase === 'waiting') return '上一条消息待发送，发出或取消后可发送';
+  return '上一条消息送达后可发送';
+}
+
 /**
  * The request IDs whose echo this page saw: a lost answer for one of them does not queue it again. Page-wide, as the send
  * queue is: a send outlives its view (a tab switch).
@@ -328,6 +336,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     flush: () => Promise<void>;
     /** The host took the sent message `requestId`. */
     took: (requestId: string, delivery?: DeliveryMode) => void;
+    /** The session runs no turn and waits for no answer, as the last status read said. */
+    idle: () => boolean;
     stop: () => Promise<'requested' | 'idle'>;
     resume: () => Promise<void>;
     refresh: () => Promise<boolean>;
@@ -433,7 +443,11 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     // says whether the runtime took it in; `lastNotice`, the run error the turn reported, says why not.
     let settledFor: string | undefined;
     let settledAborted = false;
+    // This view saw the turn end (its `settled` event), with no run error: a message it ran without an echo went.
+    let settledSeen = false;
     let lastNotice = '';
+    // The view's first history read answered: a queued message shown before it takes that read as what it held.
+    let historyLoaded = false;
     const outbox = sendQueue();
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed) setError(errorText(failure)); };
@@ -447,27 +461,42 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     }
 
     /**
-     * A user message reached the view: live (no `value`; one send is in flight per session, so it is the sent message's
-     * echo) or in a history read (`value`), as a user row the conversation did not hold when it went. A message that never
-     * went (refused, or queued before any try) has none. A read after its turn ended without that echo fails it.
+     * A user message reached the view: live (`echo`) or in a history read (`value`). A prompt goes while the session is
+     * idle, one at a time, so any user message that comes after it is its echo (a Pi skill command's expanded text
+     * included); a steer or follow-up is matched by its text, as the agent may take in an earlier one meanwhile. In a read,
+     * a user row the conversation did not hold when it went is its echo. A message that never went (refused, or queued
+     * before any try) has none. A read after its turn ended without that echo fails it.
      */
-    function heard(value?: History) {
+    function heard(value?: History, echo?: Message) {
       const sent = pendingNow.current;
-      if (!sent || sent.phase === 'failed' || (sent.phase === 'waiting' && !sent.unknown)) return;
+      if (!sent || (sent.phase === 'failed' && !sent.checked) || (sent.phase === 'waiting' && !sent.unknown)) return;
       const requestId = sent.requestId;
-      const users = value?.messages.filter(message => message.role === 'user');
-      // A send that went again with its first request ID gets the first one's answer: its echo is the last prompt already.
-      if (!value || echoedIn(value, sent.before, liveUsers.current) || (settledFor === requestId && users?.at(-1)?.text === sent.text)) {
+      const same = (message: Message) => message.text.trim() === sent.text.trim();
+      const users = value?.messages.filter(message => message.role === 'user') ?? [];
+      const known = new Set(sent.before ?? []);
+      const fresh = users.filter(message => message.entryId !== undefined && known.has(message.entryId) === false);
+      const isEcho = echo ? !sent.delivery || same(echo)
+        : sent.delivery ? Boolean(sent.before) && fresh.some(same)
+        : echoedIn({ messages: users }, sent.before, liveUsers.current)
+          // A send that went again with its first request ID gets the first one's answer: its echo is the last prompt already.
+          || Boolean(sent.resent && settledFor === requestId && users.at(-1) && same(users.at(-1)!));
+      if (isEcho) {
         settledFor = undefined;
         shown(requestId);
         return;
       }
-      if (settledFor !== requestId || sent.phase !== 'sent') return;
+      if (!value || settledFor !== requestId || sent.phase !== 'sent') return;
       settledFor = undefined;
       // A turn that ended cleanly ran it without an echo of its own (Pi's /compact, adapters/pi.ts); one that reported a
-      // run error (a runtime that did not start) or was stopped first never took it in.
+      // run error (a runtime that did not start) or was stopped first never took it in. A turn that ended while no view
+      // watched it (a tab switch) told this one neither: whether it went is checked against the history.
       const reason = lastNotice || (settledAborted ? '回合已停止，这条消息没有送达。' : '');
-      if (!reason) return shown(requestId);
+      if (!reason && settledSeen) return shown(requestId);
+      if (!reason) {
+        composerUpdate.current(current => current.pending?.requestId === requestId && current.pending.phase === 'sent'
+          ? { ...current, pending: { ...current.pending, phase: 'unknown' } } : current);
+        return;
+      }
       // The run error says it under the message: the notice above the composer goes.
       setError(current => current === lastNotice ? '' : current);
       composerUpdate.current(current => current.pending?.requestId === requestId && current.pending.phase === 'sent'
@@ -482,12 +511,23 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       return true;
     }
 
-    /** A message the send queue kept across a reload stands at the end of the conversation again, as it was. */
+    /**
+     * A message the send queue kept across a reload stands at the end of the conversation again, as it was: at once,
+     * before any read answers (a failed first read leaves it there, and blocks the next message from overwriting it).
+     */
     function adopt() {
       const entry = outbox.get(id);
       if (!entry || pendingNow.current) return;
-      const before = historyView.entryIds;
+      const before = historyLoaded ? historyView.entryIds : undefined;
       composerUpdate.current(current => current.pending ? current : { ...current, pending: fromQueued(entry, before) });
+    }
+
+    /** The first history read gives a message shown before it the rows the conversation holds. */
+    function baseline(value: History) {
+      historyLoaded = true;
+      if (!pendingNow.current || pendingNow.current.before) return;
+      const before = value.entryIds;
+      composerUpdate.current(current => current.pending && !current.pending.before ? { ...current, pending: { ...current.pending, before } } : current);
     }
 
     async function readHistory(recovering = false) {
@@ -500,7 +540,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         setHistory(historyView);
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
         setLive(messages => recovering ? [] : remainingMessages(value.messages, messages));
-        heard(value);
+        const unset = Boolean(pendingNow.current && !pendingNow.current.before);
+        baseline(value);
+        if (!unset) heard(value);
         adopt();
         return true;
       } catch (failure) {
@@ -662,6 +704,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         // The host took the message and runs no turn: the turn ended unseen, or a resend got the first one's answer.
         if (!value.running && !value.awaiting && pendingNow.current?.phase === 'sent' && settledFor === undefined && settledBeforeEcho()) {
           settledAborted = false;
+          settledSeen = false;
           void readHistory();
         }
         if (finished && !recovering) {
@@ -764,7 +807,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           if (event.message.role === 'assistant') setBlocks({});
           arrivals.current.set(event.message, ++arrival.current);
           setLive(messages => [...messages, event.message]);
-          if (event.message.role === 'user') heard();
+          if (event.message.role === 'user') heard(undefined, event.message);
           break;
         case 'tool': {
           const seq = ++arrival.current;
@@ -780,7 +823,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         case 'usage': setUsage(event.usage); break;
         case 'settled':
-          if (settledBeforeEcho()) settledAborted = Boolean(event.aborted);
+          if (settledBeforeEcho()) {
+            settledAborted = Boolean(event.aborted);
+            settledSeen = true;
+          }
           setQueue(emptyQueue);
           dispatchTools({ type: 'turn-end' });
           setStopPending(false);
@@ -803,7 +849,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
     /** The sent message `requestId` moves on: `change`, or gone (`undefined`). `entry`: the queue's, when the view has none. */
     function mark(requestId: string, change: Partial<PendingSend> | undefined, entry?: QueuedMessage) {
-      const before = historyView.entryIds;
+      const before = historyLoaded ? historyView.entryIds : undefined;
       composerUpdate.current(current => {
         if (current.pending?.requestId === requestId) {
           return { ...current, pending: change && { ...current.pending, ...change } };
@@ -823,7 +869,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       const requestId = entry.requestId;
       if (echoed.has(requestId)) return outbox.remove(id, requestId);
       flushing = true;
-      mark(requestId, { phase: 'sending' }, entry);
+      mark(requestId, { phase: 'sending', ...(entry.unknown && { resent: true as const }) }, entry);
       try {
         await send(entry.text, entry.images, entry.delivery, entry.editOf, { id: requestId, ...(entry.unknown && { retry: true as const }) });
         outbox.remove(id, requestId);
@@ -884,6 +930,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     const unsubscribe = transport.onEvent(receive);
     document.addEventListener('visibilitychange', onVisibility);
     const unsubscribeQueue = subscribeConnection(() => { if (!connectionSnapshot().down) void flush(); });
+    adopt();
     void readHistory().then(() => sync());
     // The status while the page is visible; a hidden page reads nothing (poll.ts).
     const timer = setInterval(() => {
@@ -912,6 +959,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         const loaded = await readHistory();
         return Boolean(await sync()) && loaded;
       },
+      idle: () => !current.running && !current.awaiting,
       async older() {
         const before = historyView.before;
         if (pagePending || !historyView.hasMore || !before) return;
@@ -973,14 +1021,17 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   // Offline (the view's stream is down, or a link of the page): a message waits in the send queue until the connection
   // is back, at the end of the conversation (send-queue.ts); a reloaded page shows it there again (adopt).
   const outbox = sendQueue();
+  // The session's queued message, kept across a reload: the next one waits for it (the queue keeps one per session).
+  const parked = useSyncExternalStore(outbox.subscribe, () => outbox.get(id));
   const offline = useSyncExternalStore(subscribeConnection, () => connectionSnapshot().down) || retrying || Boolean(streamError);
   const canCompose = !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
     !stopPending && !resuming && !sessionOptions.saving;
   const canSubmit = canCompose && !retrying && !streamError;
   // One message on its way per session: the next one can be written meanwhile, and goes once the host showed this one.
-  const canSend = (offline ? canCompose : canSubmit) && !status.running && !pending;
-  const canFork = canSubmit && !status.running && leaseKnown && !dialogs.length && !pending;
-  const canDeliver = (offline ? canCompose : canSubmit) && status.running && !pending;
+  const free = !pending && !parked;
+  const canSend = (offline ? canCompose : canSubmit) && !status.running && free;
+  const canFork = canSubmit && !status.running && leaseKnown && !dialogs.length && free;
+  const canDeliver = (offline ? canCompose : canSubmit) && status.running && free;
   const hasDraft = Boolean(draft.trim() || attachments.length || references.length);
   // The page's own commands (slash-commands.ts): /new and /model act here, /compact goes as the message it is — the host
   // compacts a Pi session on it (adapters/pi.ts) and Claude Code reads it itself.
@@ -1182,9 +1233,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
   async function refresh() {
     if (await api.current?.refresh()) {
-      // The read found no echo of a message whose outcome was unknown (it would have left): it did not go.
-      updateComposer(current => current.pending?.phase === 'unknown'
-        ? { ...current, pending: { ...current.pending, phase: 'failed', error: '历史里没有这条消息，确认后可重试。' } } : current);
+      // The read found no echo of a message whose outcome was unknown (it would have left), and the session runs no turn
+      // that could still take it in: it did not go. While a turn runs it stays unknown; an echo still takes it after.
+      if (api.current?.idle()) {
+        updateComposer(current => current.pending?.phase === 'unknown'
+          ? { ...current, pending: { ...current.pending, phase: 'failed', checked: true, error: '历史里没有这条消息，确认后可重试。' } } : current);
+      }
       void sessionOptions.refresh();
     }
   }
@@ -1285,7 +1339,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         ? <button type="button" className="primary session-command session-send" aria-label="发送" disabled><SessionIcon name="send" /></button>
         : showStop ? stopButton
         : !session.archived && <button type="submit" className="primary session-command session-send" aria-label="发送"
-          title={pending ? '上一条消息送达后可发送' : keyed('发送', sendShortcut)}
+          title={heldBy(pending, parked) ?? keyed('发送', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>}
       {!session.archived && !showStop && !needsConfirmation && (paused || resumeFailed) && <button type="button"
         className="session-plain session-resume" title="重新连接运行时并回到空闲"

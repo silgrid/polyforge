@@ -471,7 +471,8 @@ test('Pi answers a native confirmation, pauses on stop, and resumes the same his
   ]);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('恢复后手动发送', { exact: true })).toBeVisible();
-  expect((await trace()).filter(entry => entry.type === 'prompt')).toHaveLength(2);
+  // The message shows before the host has it (polyforge#324): the host's count is polled.
+  await expect.poll(async () => (await trace()).filter(entry => entry.type === 'prompt').length).toBe(2);
 });
 
 test('Claude replays a pending input and the desktop never repeats an answer with a lost response', async ({ page, request }) => {
