@@ -1,0 +1,31 @@
+/* 设置 › Harness › 环境变量 (HarnessEnv.tsx): one card per variable, its masked value in place and its two actions. */
+.pf-settings-env-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pf-settings-env-row {
+  display: grid;
+  gap: 6px;
+}
+
+.pf-settings-env-managed,
+.pf-settings-env-actions,
+.pf-settings-env-broken {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pf-settings-env-actions {
+  justify-content: flex-end;
+}
+
+.pf-settings-env-value {
+  overflow-wrap: anywhere;
+  user-select: text;
+}

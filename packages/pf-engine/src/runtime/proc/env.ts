@@ -8,7 +8,10 @@
 //
 // Adding a variable is one line in daemonEnvNames (or daemonEnvPrefixes for a family). Never add
 // a credential: step harnesses take theirs from their own files (claude: the operator's ~/.claude;
-// pi: the step agent dir's auth.json), aihub's key stays inside the station.
+// pi: the step agent dir's auth.json), aihub's key stays inside the station. This list is the station's own
+// environment only: the owner's Pi variables (设置 › Harness › 环境变量, polyforge#326) are additions a pi step or task
+// carries by the operator's explicit choice, a secret included (stepenv.ts ownerEnv), as a claude step carries its
+// settings.json env block.
 
 /**
  * The variables a step process may inherit from the station's environment (supervisor/env.go:28-80,
