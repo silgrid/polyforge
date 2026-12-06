@@ -620,8 +620,9 @@ process.stdout.write(readFileSync(state + '/check.json'));
 
 test('the image layer\'s own description names the settings path the blocked sentence sends the page to', async () => {
   // Since Settings' second round (polyforge#314) there is no 常规 group: the image row is 设置 › 主机 › 此主机 ›「镜像版本」.
+  // Only the source is read: a document read here would have to be one of service-test's inputs (verify-items.sh).
   const path = '主机 › 此主机 ›「镜像版本」';
-  for (const file of ['../host-image.ts', '../README.md']) {
+  for (const file of ['../host-image.ts']) {
     const text = await readFile(new URL(file, import.meta.url), 'utf8');
     const named = text.split('\n').filter(line => line.includes('「镜像版本」') && /host-image|image as the page/.test(line));
     assert.ok(named.length > 0, file);
