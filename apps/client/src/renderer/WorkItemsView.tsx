@@ -374,7 +374,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         ? <JobAnswerForm answers={answers} target={target} question={question} readStartedAt={execution.startedAt} enabled
           canSubmit={execution.isCurrent} onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') execution.retry(); }} />
         : <div className="work-callout"><strong>待答问题</strong><p>{question.question}</p>
-          <small>无法确认答复目标，请刷新执行步骤。</small></div>)}
+          <small>无法确认答复目标，请点「执行步骤」旁的「刷新」。</small></div>)}
     </footer>}
   </>;
 }
@@ -689,7 +689,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
               <WorkStatus value={rowStatus(row)} />
             </button>
           </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
-            : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}` : `暂无${label}`}</Note>}
+            : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}`
+              // The page's description, its title row now only 「工单｜任务」, lives in an empty list's note (UI-COPY A9).
+              : <>暂无{label}<small className="work-note-hint">{task ? '这里显示一次性任务的状态与报告。' : '这里显示工单的进度、交付与待答问题。'}</small></>}</Note>}
           {/* Rows filtered out by the search still page on: the end stays in view and reads on until a match or the end. */}
           {listing && (rows.length > 0 || paged.end !== 'done') &&
             <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun={label} count={rows.length} read={read} />}

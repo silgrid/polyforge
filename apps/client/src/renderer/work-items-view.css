@@ -148,6 +148,7 @@
 .work-callout strong + p { margin-top: 5px; white-space: pre-wrap; }
 .work-note { display: grid; justify-items: center; gap: 8px; padding: 22px 12px; color: var(--muted); text-align: center; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-note .desktop-error { color: var(--red); }
+.work-note-hint { display: block; margin-top: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .work-detail-summary .work-note { justify-items: start; padding: 0; text-align: start; }
 .work-execution > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; min-height: 50px; padding: 7px 11px; border-bottom: 1px solid var(--line); background: var(--sub); border-radius: 4px 4px 0 0; }
 .work-execution-actions { display: flex; flex-wrap: wrap; gap: 4px; }

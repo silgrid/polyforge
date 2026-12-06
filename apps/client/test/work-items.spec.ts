@@ -682,7 +682,8 @@ test('仅声明的当前步骤不视为已确认的答复目标', async ({ page 
   const item = await openWaitingItem(page);
   await expect(item.getByRole('group', { name: '工单步骤' }).getByRole('button', { name: '审查' })).toHaveAttribute('aria-pressed', 'true');
   await expect(item.getByText(question)).toBeVisible();
-  await expect(item.getByText(/无法确认答复目标/)).toBeVisible();
+  // The hint names the button as it reads, 「刷新」 beside 「执行步骤」 (UI-COPY R2).
+  await expect(item.getByText('无法确认答复目标，请点「执行步骤」旁的「刷新」。', { exact: true })).toBeVisible();
   await expect(item.getByRole('button', { name: '提交答复' })).toHaveCount(0);
   expect(answers).toEqual([]);
 });
@@ -1945,10 +1946,11 @@ test('工作空间与 AIHub·项目筛选决定工单与任务的读取范围', 
   await expect(list(page).getByRole('button')).toHaveCount(4);
   await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
   await pickProject(page, '全部项目', 'web');
-  await expect(list(page)).toContainText('暂无工单');
+  // The page's description lives in an empty list's note (UI-COPY A9).
+  await expect(list(page).locator('.work-note')).toHaveText('暂无工单这里显示工单的进度、交付与待答问题。');
   await expect(projectButton(page)).toHaveText('web · 全部项目');
   await subpage(page, '任务').click();
-  await expect(list(page, '任务')).toContainText('暂无任务');
+  await expect(list(page, '任务').locator('.work-note')).toHaveText('暂无任务这里显示一次性任务的状态与报告。');
   const web = `?${new URLSearchParams({ workspace: '/workspace/web' })}`;
   expect(requests).toEqual([`GET /api/polyforge/work-items${scoped({ status: 'all' })}`, `GET /api/polyforge/work-items${web}&status=all`, `GET /api/polyforge/tasks${web}`]);
   // A general conversation has no workspace: the page starts from the first registered one.

@@ -4129,8 +4129,10 @@ in what they read, write or allow; only what is written on them.
 - The top bar has no breadcrumb (「Polyforge / 工单」); every page is
   top-level and its own title names it.
 - 工单: 「工单｜任务」 is the page's title row, 建工单 at its end; the
-  「工单队列」 title and its description line are gone. 「刷新执行步骤」
-  shows 「刷新」. The right panel's tabs are 「工单」 and 「任务」 (they said
+  「工单队列」 title is gone and its description line moved into an empty
+  list's note (「暂无工单」, then 「这里显示工单的进度、交付与待答问题。」).
+  「刷新执行步骤」 shows 「刷新」, and the hint when a reply's target is
+  unknown points at it (「请点「执行步骤」旁的「刷新」」). The right panel's tabs are 「工单」 and 「任务」 (they said
   「进行中的工单」, 「进行中的任务」). A step's heading says 「进度」, and its
   record shows a status only where it differs from the one in the title.
 - 工作流: the page line is 「工单按工作流执行。」; a local workflow's row has
@@ -4140,8 +4142,13 @@ in what they read, write or allow; only what is written on them.
 - 记忆: with one project chosen, a row says only its type and date.
 - 团队消息: the refresh button says 「刷新」.
 
-Nothing to do on a host. Accessible names of controls are unchanged, so
-scripts that find them by name keep working; ones that look for the
-removed words on screen (「工单队列」, the breadcrumb, 「进行中的工单」, the
+Nothing to do on a host. Some accessible names changed: the right
+panel's tabs are 「工单」 and 「任务」 (were 「进行中的工单」, 「进行中的任务」),
+the 「工单队列」 heading is now a hidden 「工单」 (「任务」 on 任务), and the
+AIHub page's unfiltered and grouping options read 「全部…」 and 「按…分组」.
+The other controls keep their accessible names (a button that now shows
+「刷新」 is still named 「刷新执行步骤」 or 「刷新团队消息」, a select still its
+field's name), so scripts that find those by name keep working; scripts
+that look for the removed words on screen (the breadcrumb, the
 「只看我的：…」 banner) need the new ones. Rolling back to dev.31 brings
 the old words back; no stored data changes.
