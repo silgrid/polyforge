@@ -7,7 +7,7 @@
 // Run inside a network namespace: unshare -n sh -c 'ip link set lo up && exec node --test …'.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -129,7 +129,7 @@ describe('bare-metal pf (no workstation, no station; the AIHub is external)', ()
     assert.deepEqual(manifest.source, { environment: 'bare-metal', mode: 'external', project: 'team', server: TEAM_SERVER, serverHost: 'hub.example.test',
       pfVersion: 'v0.3.0-dev.28', versions: NULL_VERSIONS, workspace: ws, home: f.home });
     assert.deepEqual(paths.filter(p => p.startsWith('files/')).sort(), ['files/.polyforge/workflows/mylane/workflow.yaml', 'files/AGENTS.md', 'files/notes/plan.md']);
-    assert.deepEqual(paths.filter(p => p.startsWith('scratch/')), ['scratch/tasks/task-t1/out.log']);
+    assert.deepEqual(paths.filter(p => p.startsWith('scratch/')), ['scratch/tasks/task-t1/summary.md'], 'a log is rebuildable: never packed (v2)');
   });
 
   it('lands by default in the workspace\'s scratch/raw/<UTC>-v02-export-<8hex>/, which the next export never offers as scratch', () => {
@@ -205,6 +205,8 @@ describe('round trip: a bare-metal package imported into a v0.3 workspace', () =
     assert.equal(built.status, 0, built.stdout + built.stderr);
     const script = kit();
     const s = importScene(built.json.package);
+    // the new host reaches the repository's remote (here: the fixture's bare repo behind its recorded URL)
+    writeFileSync(join(s.home, '.gitconfig'), `[url "file://${join(f.root, 'remotes', 'proj.git')}"]\n\tinsteadOf = https://example.test/proj.git\n`);
 
     const preview = await runImport(script, s, 'inspect');
     assert.equal(preview.code, 0, JSON.stringify(preview.out));
@@ -222,7 +224,8 @@ describe('round trip: a bare-metal package imported into a v0.3 workspace', () =
     assert.ok(!existsSync(join(s.ws, '.env')) && !existsSync(join(s.ws, 'capsules')));
     assert.equal(readFileSync(join(s.ws, '.repo', 'proj', 'feature.txt'), 'utf8'), 'unpushed work\n', 'the unpushed commit came back');
     assert.equal(gitIn(join(s.ws, '.repo', 'proj'), 'config', '--get', 'remote.origin.url').trim(), 'https://example.test/proj.git');
-    assert.ok(existsSync(join(s.out, 'scratch', 'tasks', 'task-t1', 'out.log')));
+    assert.ok(existsSync(join(s.out, 'scratch', 'tasks', 'task-t1', 'summary.md')));
+    assert.ok(!existsSync(join(s.out, 'scratch', 'tasks', 'task-t1', 'out.log')));
     assert.equal(host.sessions.size, 6);
     const posted = host.requests.filter(q => q.method === 'POST');
     const notes = posted.filter(q => q.body.cwd === join(s.ws, 'notes')).map(q => q.body.harness).sort();

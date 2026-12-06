@@ -1,7 +1,9 @@
 # shellcheck shell=bash
-# lib/verify-items.sh: the core verification's checks (common.sh VERIFY_ITEMS), defined once (owner 12-04): the verify
+# lib/verify-items.sh: the core verification's checks (VERIFY_ITEMS), defined once (owner 12-04): the verify
 # step runs them on the frozen commit, precheck.sh --gates runs the very same commands on an archive of HEAD (INTEG) and
-# records the result (common.sh gate_record_write). Sourced after common.sh.
+# records the result (common.sh gate_record_write). common.sh sources it (precheck.sh and steps/verify.sh source it
+# again: definitions only); its commands call common.sh's runners, its lists and the input judgement (verify_inputs,
+# verify_hits, verify_diff_hits) need nothing else, so lib/item-hits.sh sources it alone, without a release config.
 #  - each check's command, and next to it its inputs (owner 12-05): the paths whose change can change its result;
 #  - verify_plan: which checks an earlier gate record's result still holds for (reused, 「复用自 <提交>」), which run;
 #  - verify_items_run: the checks to run, test-browser in a lane of its own beside the others (owner 12-05) unless the
@@ -24,6 +26,11 @@ sub() {
   return 0
 }
 
+# The checks, in the order verify runs and reports them (common.sh sources this file; a dev session's gates read the
+# list through lib/item-hits.sh, which needs no release config).
+VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop test-local service-typecheck service-test
+  kiri-bundle-test boot-test launcher-test channel-test migrate-test site-test)
+
 # ---------------------------------------------------------------- inputs (owner 12-05)
 # A check's result holds for its inputs. Next to each command below, `inputs` names them: globs relative to the
 # repository root (* spans /); after --not, paths taken out again: only another check's own test files (they run
@@ -31,27 +38,46 @@ sub() {
 # common.sh), the workspaces' package.json and the lockfile (also in the toolchain fingerprint). Shared groups:
 VERIFY_KIT_IN=(tools/release/lib/verify-items.sh tools/release/lib/common.sh package.json package-lock.json)
 # the client and what it builds and imports: @polyforge/* (packages/), the host service's modules its tests import
-# (apps/workstation/service/), the shared tsconfig; its fixtures and e2e also read the repo's workflows/ and skills/
-CLIENT_TS=('apps/client/*' 'packages/*' 'apps/workstation/service/*' tsconfig.base.json)
+# (apps/workstation/service/), the export guide its src/ imports (migrate-v02/export-guide.json), the shared tsconfig;
+# its fixtures and e2e also read the repo's workflows/ and skills/
+EXPORT_GUIDE=apps/workstation/migrate-v02/export-guide.json
+CLIENT_TS=('apps/client/*' 'packages/*' 'apps/workstation/service/*' "$EXPORT_GUIDE" tsconfig.base.json)
 CLIENT_IN=("${CLIENT_TS[@]}" 'workflows/*' 'skills/*')
 # the client's test files, each the one check's whose command runs it (no other file imports them)
 CLIENT_UNIT=('apps/client/test/*.test.ts')
-CLIENT_SPECS=('apps/client/test/*.spec.ts' apps/client/playwright.config.ts)
+# (the Playwright config is the browser check's, yet a unit test reads it too: playwright-slots)
+CLIENT_SPEC_FILES=('apps/client/test/*.spec.ts')
+CLIENT_SPECS=("${CLIENT_SPEC_FILES[@]}" apps/client/playwright.config.ts)
 CLIENT_E2E=(apps/client/test/workstation-e2e.mjs)
 CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
 CLIENT_LOCAL=(apps/client/test/local-workstation-smoke.mjs apps/client/test/local-workstation-update-smoke.mjs)
+# what the client's tests read outside apps/client (test/inputs-reach.mjs keeps these lists whole): the unit tests the
+# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the boot and launcher sources they
+# run (bundle-update-reasons), the installer (workstation-install), the Mac start (package-mac via its test); the
+# browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
+CLIENT_UNIT_READS=('apps/brand/*' apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
+  'apps/workstation/boot/*' 'apps/workstation/launcher/*' apps/workstation/install-workstation.sh apps/workstation/kiri/start.mjs)
+CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
+  apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the host checks' own test files (the globs their commands run)
 WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts' 'apps/workstation/service/adapters/*.test.ts'
   'apps/workstation/service/pi-extensions/test/*.test.ts')
 WS_KIRI_BUNDLE_TESTS=('apps/workstation/kiri/*.test.mjs' 'apps/workstation/bundle/*.test.mjs')
 WS_BOOT_TESTS=('apps/workstation/boot/*.test.mjs')   # boot/*.test.mjs and boot/test/vectors/*.test.mjs
 WS_LAUNCHER_TESTS=('apps/workstation/launcher/test/*.test.mjs')
+WS_LAUNCHER_READS=(apps/workstation/kiri/engine-gate.mjs apps/workstation/bundle/station-src.ts)
 WS_CHANNEL_TESTS=(apps/workstation/channel/envelope.test.mjs apps/workstation/channel/test/run-tests.sh)
 WS_MIGRATE_TESTS=('apps/workstation/migrate-v02/test/*.test.mjs')
 WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}"
   "${WS_CHANNEL_TESTS[@]}" "${WS_MIGRATE_TESTS[@]}")
-# Paths no check reads (README「按项复用」has the evidence): a change there leaves every result standing. A changed
-# path that is neither a check's input nor here cannot be judged: every check runs.
+# A dev session's gates run some checks through the root's scripts (npm run test:station, test:browser, test:e2e) and
+# reuse their results by these same inputs (lib/item-hits.sh): the runners count for the checks they run.
+GATE_STATION=(tools/test-station.sh)
+GATE_NETNS=(tools/netns-run.sh)
+# Paths no check reads (README「按项复用」has the evidence) but the files the inputs above name in them (docs/ for
+# site-test, test/fixtures/transcripts/ for service-test, a few apps/android, apps/ios, apps/brand files for the client):
+# an input wins. A change elsewhere here leaves every result standing. A changed path that is neither a check's input
+# nor here cannot be judged: every check runs.
 VERIFY_NOT_INPUTS=('docs/*' 'test/*' 'internal/*' 'cmd/*' 'webui/*' go.mod go.sum Makefile 'conformance/*' 'deploy/*'
   '.github/*' '.polyforge/*' 'tools/*' 'apps/android/*' 'apps/ios/*' 'apps/brand/*' apps/TESTING-real-devices.md
   apps/.gitignore AGENTS.md CLAUDE.md README.md LICENSE NOTICE .gitignore .nvmrc)
@@ -82,15 +108,17 @@ verify_item() {
     # tsc over src/ and test/*.ts (tsconfig include): the unit and browser test files are its inputs, the .mjs smokes not
     typecheck) inputs "${CLIENT_TS[@]}" --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub typecheck "$client" npm run typecheck ;;
-    test-unit) inputs "${CLIENT_IN[@]}" --not "${CLIENT_SPECS[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
+    test-unit) inputs "${CLIENT_IN[@]}" "${CLIENT_UNIT_READS[@]}" --not "${CLIENT_SPEC_FILES[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" \
+        "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}" &&
       sub test-unit "$client" npm run test:unit ;;
     # VERIFY_BROWSER_WORKERS: the Playwright workers (CLIENT_BROWSER_WORKERS, the client's playwright.config.ts) when given
-    test-browser) inputs "${CLIENT_IN[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
+    test-browser) inputs "${CLIENT_IN[@]}" "${CLIENT_BROWSER_READS[@]}" "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_E2E[@]}" \
+        "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-browser "$client" "${netns[@]}" env CLIENT_FIXTURE_PORT=4490 \
         ${VERIFY_BROWSER_WORKERS:+"CLIENT_BROWSER_WORKERS=$VERIFY_BROWSER_WORKERS"} npm run test:browser -- --reporter=line \
         --output="$VERIFY_OUT/test-results" ;;
     # the e2e starts the host service from source with the repo's workflows (and the rest of apps/workstation it reads)
-    test-e2e-workstation) inputs "${CLIENT_IN[@]}" 'apps/workstation/*' --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
+    test-e2e-workstation) inputs "${CLIENT_IN[@]}" 'apps/workstation/*' "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
         "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_TESTS[@]}" &&
       sub test-e2e-workstation "$client" "${netns[@]}" npm run test:e2e:workstation ;;
     test-desktop) inputs "${CLIENT_IN[@]}" tools/release/lib/run-desktop-smoke.sh --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
@@ -105,33 +133,41 @@ verify_item() {
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
     # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly; dev.22 crashed on a parameter property).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
-    service-typecheck) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' tsconfig.base.json &&
+    service-typecheck) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' "$EXPORT_GUIDE" tsconfig.base.json &&
       sub service-typecheck "$apps/workstation/service" npm run typecheck ;;
-    service-test) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' 'workflows/*' 'skills/*' &&
+    # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/)
+    service-test) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' "$EXPORT_GUIDE" 'workflows/*' 'skills/*' \
+        'test/fixtures/transcripts/*' &&
       sub service-test "$apps/workstation/service" npm test ;;
     # M (two-stage launcher): the image's stage 0 (boot/, with its power-loss matrix and the frozen vectors), stage 1
     # (launcher/test, two-stage with the real bootloader), the Mac start/export (kiri/), packaging (bundle/), the channel's
     # signer and downloader (channel/: envelope.mjs, segfetch.sh in dash and bash), the v0.2 migration (migrate-v02/),
     # the home page and install-mac.sh (site/).
     # bundle/ packages the service, launcher, pf (packages/), workflows/ and the skills: all of apps/workstation
-    kiri-bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' --not "${WS_SERVICE_TESTS[@]}" \
+    kiri-bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" \
         "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" "${WS_MIGRATE_TESTS[@]}" &&
       sub kiri-bundle-test "$apps" "${netns[@]}" bash -c 'node --test workstation/kiri/*.test.mjs workstation/bundle/*.test.mjs' ;;
-    boot-test) inputs 'apps/workstation/boot/*' 'apps/workstation/channel/*' 'apps/workstation/launcher/*' \
+    boot-test) inputs 'apps/workstation/boot/*' 'apps/workstation/channel/*' 'apps/workstation/launcher/*' "${GATE_STATION[@]}" \
         --not "${WS_LAUNCHER_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
       sub boot-test "$apps" bash -c 'node --test workstation/boot/*.test.mjs workstation/boot/test/vectors/*.test.mjs' ;;
+    # the launcher's tests also start the image's engine gate (hub-run) and put the bundle's station placeholder in a
+    # fake release (fixtures)
     launcher-test) inputs 'apps/workstation/launcher/*' 'apps/workstation/boot/*' 'apps/workstation/channel/*' \
+        "${WS_LAUNCHER_READS[@]}" "${GATE_STATION[@]}" \
         --not "${WS_BOOT_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
       sub launcher-test "$apps" bash -c 'node --test --test-concurrency=1 workstation/launcher/test/*.test.mjs' ;;
-    channel-test) inputs 'apps/workstation/channel/*' &&
+    channel-test) inputs 'apps/workstation/channel/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" &&
       sub channel-test "$apps" "${netns[@]}" bash -c 'node --test workstation/channel/envelope.test.mjs && workstation/channel/test/run-tests.sh' ;;
     # migrate's harness test imports the host's session import (service TS): the workspace packages run from source.
     # Inputs: migrate-v02/, the service modules it reaches and their @polyforge/* (packages/), the client's src/ it imports.
     migrate-test) inputs 'apps/workstation/migrate-v02/*' 'apps/workstation/service/*' 'apps/client/src/*' 'packages/*' \
+        "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
         --not "${WS_SERVICE_TESTS[@]}" &&
       sub migrate-test "$apps" "${netns[@]}" bash -c 'node --conditions=source --test --test-timeout=120000 workstation/migrate-v02/test/*.test.mjs' ;;
-    # build.mjs inlines channel/segfetch.sh and verifies with channel/envelope.mjs
-    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' --not "${WS_CHANNEL_TESTS[@]}" &&
+    # build.mjs inlines channel/segfetch.sh and verifies with channel/envelope.mjs; its test reads the brand master (the
+    # page accent) and the docs/ headings the page links to
+    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' 'apps/brand/*' 'docs/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
+        --not "${WS_CHANNEL_TESTS[@]}" &&
       sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh' ;;
     *) echo "未知的核心验证子项：$name（${VERIFY_ITEMS[*]}）" >&2; return 2 ;;
   esac
@@ -146,16 +182,27 @@ verify_inputs() {
 }
 
 # verify_hits FILE: the checks FILE is an input of, space-separated; "-" when it is none's and in VERIFY_NOT_INPUTS;
-# "?" when neither (it cannot be judged). The globs are read once per shell (VERIFY_GLOBS).
+# "?" when neither (it cannot be judged). The globs are read once per shell (VERIFY_GLOBS); a check whose globs cannot
+# be read (verify_inputs fails or prints nothing: it always prints VERIFY_KIT_IN) is in VERIFY_GLOBS_BAD, and then no
+# file can be judged ("?"): a check with no globs would never be hit, and would be reused on any change.
 declare -A VERIFY_GLOBS=()
+VERIFY_GLOBS_BAD=''
+verify_globs_load() {
+  local name globs
+  if (( ${#VERIFY_GLOBS[@]} == 0 )); then
+    for name in "${VERIFY_ITEMS[@]}"; do
+      if globs=$(verify_inputs "$name") && [[ -n $globs ]]; then VERIFY_GLOBS[$name]=$globs
+      else VERIFY_GLOBS[$name]='' VERIFY_GLOBS_BAD+=" $name"; fi
+    done
+  fi
+}
 # shellcheck disable=SC2053  # the right-hand sides are the globs: matched, on purpose
 verify_hits() {
   local f=$1 name g hits='' inc ex
   local - IFS=$'\n'
   set -f   # the globs are patterns here ([[ == ]]), never expanded against the file system
-  if (( ${#VERIFY_GLOBS[@]} == 0 )); then
-    for name in "${VERIFY_ITEMS[@]}"; do VERIFY_GLOBS[$name]=$(verify_inputs "$name"); done
-  fi
+  verify_globs_load
+  [[ -z $VERIFY_GLOBS_BAD ]] || { echo '?'; return 0; }
   for name in "${VERIFY_ITEMS[@]}"; do
     inc=0 ex=0
     for g in ${VERIFY_GLOBS[$name]}; do
@@ -168,6 +215,22 @@ verify_hits() {
   echo '?'
 }
 
+# verify_diff_hits REPO A B: the checks some file of `git diff --no-renames --name-only A B` in REPO is an input of (a
+# move counts both its paths), on one line, each name between spaces; or "?FILE" for the first changed file that cannot
+# be judged (verify_hits "?"; an unreadable diff is "?unreadable diff", unreadable inputs "?(the inputs of NAME …)").
+# Readers: verify_plan, lib/item-hits.sh; each takes an answer that is neither (empty: this failed) as "?" too.
+verify_diff_hits() {
+  local f hit hits=' '
+  verify_globs_load   # once here: each verify_hits below runs in a subshell
+  [[ -z $VERIFY_GLOBS_BAD ]] || { printf '?(the inputs of%s cannot be read)\n' "$VERIFY_GLOBS_BAD"; return 0; }
+  while IFS= read -r f; do
+    [[ -n $f ]] || continue
+    hit=$(verify_hits "$f")
+    case $hit in -) ;; '?') printf '?%s\n' "$f"; return 0 ;; *) hits+="$hit " ;; esac
+  done < <(git -C "$1" diff --no-renames --name-only "$2" "$3" 2> /dev/null || echo '?unreadable diff')
+  printf '%s\n' "$hits"
+}
+
 # verify_plan COMMIT SRC OUT: per check, whether it is reused or runs (owner 12-05). A check reuses the result of an
 # earlier gate record of commit A (GATE_RECORDS/*.txt, newest `recorded` first) when all three hold: A's toolchain
 # lines are SRC's (lib/toolchain-fingerprint.sh), its exit code in A is 0, and no file of `git diff --no-renames
@@ -175,7 +238,7 @@ verify_hits() {
 # used for nothing; VERIFY_REUSE=0 reuses nothing (the gates' GATE_REUSE is theirs: never read here). OUT: one line per check, "name<TAB>reuse<TAB>record<TAB>A" or
 # "name<TAB>run<TAB>why".
 verify_plan() {
-  local commit=$1 src=$2 out=$3 tool rec a name f hit hits unknown rc
+  local commit=$1 src=$2 out=$3 tool rec a name hits rc
   local -A from=() why=()
   tool=$(bash "$LIB/toolchain-fingerprint.sh" "$src")
   if [[ ${VERIFY_REUSE:-1} == 0 ]]; then
@@ -189,14 +252,9 @@ verify_plan() {
         continue
       fi
       git -C "$REPO" cat-file -e "$a^{commit}" 2> /dev/null || continue
-      hits='' unknown=''
-      while IFS= read -r f; do
-        [[ -n $f ]] || continue
-        hit=$(verify_hits "$f")
-        case $hit in -) ;; '?') unknown=$f; break ;; *) hits+=" $hit " ;; esac
-      done < <(git -C "$REPO" diff --no-renames --name-only "$a" "$commit" 2> /dev/null || echo '?unreadable diff')
-      if [[ -n $unknown ]]; then
-        for name in "${VERIFY_ITEMS[@]}"; do : "${why[$name]:=相对 ${a:0:12} 改了判断不了的 $unknown}"; done
+      hits=$(verify_diff_hits "$REPO" "$a" "$commit") && [[ $hits == [' ?']* ]] || hits='?(no answer from verify_diff_hits)'
+      if [[ $hits == '?'* ]]; then
+        for name in "${VERIFY_ITEMS[@]}"; do : "${why[$name]:=相对 ${a:0:12} 改了判断不了的 ${hits#?}}"; done
         continue
       fi
       for name in "${VERIFY_ITEMS[@]}"; do

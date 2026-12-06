@@ -20,8 +20,18 @@ function source(from: 'lane' | 'shared' | 'missing') {
   return from === 'shared' ? '内置 _shared' : from === 'missing' ? '缺失' : '本工作流';
 }
 
+/** Where every step's definition comes from, when it is one place for all: said once beside 「步骤」 (UI-COPY R2). */
+export function sharedDefinition(steps: readonly LaneStep[]) {
+  const from = steps[0]?.definition.from;
+  return from && steps.every(step => step.definition.from === from) ? source(from) : undefined;
+}
+
+/** An empty cell: 「—」 on the desktop's table; a phone's step card leaves the field out (UI-COPY R3, workflow-view.css). */
+const none = <span className="wf-muted" data-empty>—</span>;
+
 /** The step table of a lane (WF design §2.3): one row per step, the original keys beside their names. */
 export function StepTable({ steps }: { steps: readonly LaneStep[] }) {
+  const shared = sharedDefinition(steps);
   return <div className="wf-table-wrap" role="region" aria-label="步骤表" tabIndex={0}>
     <table className="wf-steps">
       <thead><tr>
@@ -29,17 +39,17 @@ export function StepTable({ steps }: { steps: readonly LaneStep[] }) {
         <th scope="col">预算</th><th scope="col">标记</th><th scope="col">资源 · AIHub 授权</th>
       </tr></thead>
       <tbody>{steps.map(step => <tr key={step.id} data-step={step.id}>
-        <th scope="row"><code>{step.id}</code><small>定义：{source(step.definition.from)}</small></th>
-        <td data-label="Skill">{step.skill ? <><code>{step.skill.name}</code><small>{source(step.skill.from)}</small></> : <span className="wf-muted">—</span>}</td>
-        <td data-label="门禁">{step.gate ? <>门禁{step.on_fail ? <> · <code>{step.on_fail}</code></> : ' · 失败即结束'}</> : <span className="wf-muted">—</span>}</td>
+        <th scope="row"><code>{step.id}</code>{!shared && <small>定义：{source(step.definition.from)}</small>}</th>
+        <td data-label="Skill">{step.skill ? <><code>{step.skill.name}</code><small>{source(step.skill.from)}</small></> : none}</td>
+        <td data-label="门禁">{step.gate ? <>门禁{step.on_fail ? <> · <code>{step.on_fail}</code></> : ' · 失败即结束'}</> : none}</td>
         <td data-label="能力档">{step.model_tier ? <code>{step.model_tier}</code> : <span className="wf-muted">无能力档</span>}
           <small>{step.host_effective.models.length ? `${step.host_effective.models.join(' → ')}（${chainSource(step.host_effective)}）` : chainSource(step.host_effective)}</small></td>
         <td data-label="预算">{step.budget.wall_minutes ? `${step.budget.wall_minutes} 分钟` : <span className="wf-muted">未设</span>}</td>
-        <td data-label="标记">{flags(step).length ? flags(step).join('、') : <span className="wf-muted">—</span>}</td>
+        <td data-label="标记">{flags(step).length ? flags(step).join('、') : none}</td>
         <td data-label="资源">{[step.resources.admission && `准入 ${step.resources.admission}`, step.resources.locks.length && `锁 ${step.resources.locks.join(', ')}`,
           step.hub.verbs.length && `AIHub ${step.hub.verbs.join(', ')}`, step.wrap_attrs.length && `收尾属性 ${step.wrap_attrs.join(', ')}`,
           accessSummary(step.access)]
-          .filter(Boolean).join(' · ') || <span className="wf-muted">—</span>}</td>
+          .filter(Boolean).join(' · ') || none}</td>
       </tr>)}</tbody>
     </table>
   </div>;
@@ -47,7 +57,8 @@ export function StepTable({ steps }: { steps: readonly LaneStep[] }) {
 
 /** One step's keys, the inspector beside the editor's DAG (read-only: edits go through the AI's patches). */
 export function StepInspector({ step, onClose }: { step: LaneStep; onClose: () => void }) {
-  const rows: [string, string, ReactNode][] = [
+  // A key without a value is not listed (UI-COPY R3).
+  const rows = ([
     ['门禁', 'gate', step.gate ? '是' : '否'],
     ['失败回退至', 'on_fail', step.on_fail || '—'],
     ['能力档', 'model_tier', step.model_tier || '—'],
@@ -59,7 +70,7 @@ export function StepInspector({ step, onClose }: { step: LaneStep; onClose: () =
     ['资源', 'resources', [step.resources.admission, ...step.resources.locks].filter(Boolean).join(', ') || '—'],
     ['AIHub 授权', 'hub.verbs', step.hub.verbs.join(', ') || '—'],
     ['工具权限', 'access', accessText(step.access)],
-  ];
+  ] satisfies [string, string, ReactNode][]).filter(([, , value]) => value !== '—');
   return <section className="wf-inspector" aria-label={`步骤 ${step.id} 检查器`}>
     <header><h3><code>{step.id}</code></h3><button type="button" className="shell-button wf-link" onClick={onClose}>收起</button></header>
     <dl>{rows.map(([label, key, value]) => <div key={key}><dt>{label} <code>{key}</code></dt><dd>{value}</dd></div>)}</dl>

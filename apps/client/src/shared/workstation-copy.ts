@@ -23,6 +23,11 @@ export const WORKSTATION_COPY = {
   menu: {
     localHint: '这台设备',
     offline: '离线',
+    /** A saved host answering as another host (WorkstationStatus 'host-mismatch'). */
+    hostMismatch: '地址不符',
+    /** The end of a Mac app's row (owner 12-06, polyforge#314): that host's page in 设置. */
+    manage: '管理…',
+    manageRow: (name: string) => `管理 ${name}…`,
     add: `添加${TERM.remote}`,
     summary: (name: string) => `切换${TERM.host}，当前为 ${name}`,
     opening: (name: string) => `正在打开 ${name}…`,
@@ -111,12 +116,13 @@ export const WORKSTATION_COPY = {
      * takes no name or address saved already, so a host saved by hand is removed first.
      */
     tls: (name: string, saved?: { name: string; ssh: boolean }) => {
-      const where = `设置 › ${TERM.host} › 这台 Mac 保存的${TERM.host}`;
+      // That host's page (owner 12-06, polyforge#314): 「管理…」 at its row of the host menu.
+      const where = (host: string) => `顶栏${TERM.host}菜单「${host}」一行的「管理…」`;
       const login = `用「添加${TERM.remote} › 新建 Docker ${TERM.host}」登录这台服务器，在已有${TERM.host}里选「直接连接」，会经 SSH 取回证书（不重装）`;
       const system = '在这台 Mac 的系统中信任它的证书';
       if (!saved) return `无法验证 ${name} 的 HTTPS 证书：${login}；或${system}。`;
-      if (saved.ssh) return `无法验证 ${name} 的 HTTPS 证书：到 ${where} › ${saved.name} › 网络，点「重新取回证书」。`;
-      return `无法验证 ${name} 的 HTTPS 证书：${system}；或在 ${where} 移除「${saved.name}」，再${login}。`;
+      if (saved.ssh) return `无法验证 ${name} 的 HTTPS 证书：点${where(saved.name)}，在「网络」点「重新取回证书」。`;
+      return `无法验证 ${name} 的 HTTPS 证书：${system}；或点${where(saved.name)}，从这台 Mac 移除它，再${login}。`;
     },
     /**
      * A saved HTTP address whose port now answers TLS (main/remote-auth.ts): the installer moved the host to HTTPS on the
@@ -145,14 +151,8 @@ export const WORKSTATION_COPY = {
   settings: {
     /** 设置 › 主机 › 此主机: the host this window shows. */
     nav: `此${TERM.host}`,
-    /** 设置 › 主机 › 这台 Mac 保存的主机: the Mac app's saved hosts (owner Q3). */
-    all: `这台 Mac 保存的${TERM.host}`,
-    /** The saved hosts' list section. */
-    list: `${TERM.host}`,
-    back: '返回',
-    currentBadge: '当前',
-    /** The current host's row in the saved list goes to 此主机. */
-    currentHint: `在「此${TERM.host}」里设置`,
+    /** Back from another saved host's page (the host menu's 「管理…」) to 此主机. */
+    back: `返回此${TERM.host}`,
     status: { online: '在线', offline: '离线', 'host-mismatch': '地址不符', unchecked: '未检查' } satisfies Record<WorkstationStatus, string>,
     open: `打开${TERM.host}`,
     /** Only this Mac's record of a host goes (K3, K4): the entry says so. */

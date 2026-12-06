@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { errorText } from '../shared/contract.ts';
 import {
   jobDispatchResult, jobDispatchView, jobExecution, jobTranscript, runningTask, taskElapsed, validWorkItem, workflowSteps, workListing, workRow,
@@ -350,7 +351,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       <header><h2>执行步骤</h2>
         <div className="work-execution-actions">
           {watchable && read?.value && <button type="button" className="shell-button work-link" onClick={execution.retry}
-            disabled={!execution.read}>刷新执行步骤</button>}
+            disabled={!execution.read} aria-label="刷新执行步骤">刷新</button>}
           {canOpen && <button type="button" className="shell-button work-link" onClick={() => onOpenRunning(item.id)}>
             <NextIcon />打开运行工单
           </button>}
@@ -364,7 +365,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
               : executed?.note ? <Note>{executed.note}</Note>
               : progress && steps.length ? <div className="work-execution-body">
                 <StepProgress detail={progress} selected={step} onSelect={setSelectedStep} hiddenQuestionStep={hiddenQuestionStep}
-                  dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" />
+                  dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" shownStatus={status} />
               </div> : <Note>暂无执行步骤</Note>}
     </section>}
     {!task && <footer className="work-job-answer" id="work-job-reply">
@@ -373,7 +374,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         ? <JobAnswerForm answers={answers} target={target} question={question} readStartedAt={execution.startedAt} enabled
           canSubmit={execution.isCurrent} onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') execution.retry(); }} />
         : <div className="work-callout"><strong>待答问题</strong><p>{question.question}</p>
-          <small>无法确认答复目标，请刷新执行步骤。</small></div>)}
+          <small>无法确认答复目标，请点「执行步骤」旁的「刷新」。</small></div>)}
     </footer>}
   </>;
 }
@@ -526,8 +527,10 @@ function notFoundText(wi: string, range: Scope) {
     : `${where}中没有工单 ${wi}。`;
 }
 
-function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, answers, models, focus, onFocused }: {
+function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, answers, models, focus, onFocused, actions }: {
   section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope;
+  /** The title row's end, where 建工单 goes (the page's 「工单｜任务」 row is its title, UI-COPY R2). */
+  actions: HTMLElement | null;
   /** The status labels shown (statusChoices'), all of them by default. */
   filter: readonly string[]; onFilter: (value: readonly string[]) => void;
   /** The work-item type shown ('' every type; workType's labels). */
@@ -629,14 +632,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   }, [focus, listing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <>
-    <header className="work-page-head">
-      <div>
-        <h1>{task ? '任务' : '工单队列'}</h1>
-        <p>{task ? '一次性任务的状态与报告。' : '工单的进度、交付与待答问题。'}</p>
-      </div>
-      {!task && listing && workspace && pairs.length > 0 && <Button kind="primary" className="work-create-open" icon={<Icon name="plus" />}
-        onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>}
-    </header>
+    {actions && !task && listing && workspace && pairs.length > 0 && createPortal(<Button kind="primary" className="work-create-open"
+      icon={<Icon name="plus" />} onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>, actions)}
     {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} onClose={unknown => {
       setCreating(undefined);
       if (unknown) unknownCreate();
@@ -692,7 +689,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
               <WorkStatus value={rowStatus(row)} />
             </button>
           </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
-            : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}` : `暂无${label}`}</Note>}
+            : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}`
+              // The page's description, its title row now only 「工单｜任务」, lives in an empty list's note (UI-COPY A9).
+              : <>暂无{label}<small className="work-note-hint">{task ? '这里显示一次性任务的状态与报告。' : '这里显示工单的进度、交付与待答问题。'}</small></>}</Note>}
           {/* Rows filtered out by the search still page on: the end stays in view and reads on until a match or the end. */}
           {listing && (rows.length > 0 || paged.end !== 'done') &&
             <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun={label} count={rows.length} read={read} />}
@@ -721,6 +720,7 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
   const page = useRef<HTMLElement | null>(null);
   const attach = useCallback((node: HTMLElement | null) => { page.current = node; setElement(node); }, []);
   const label = useId();
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   // The sidebar opens and leaves this page (owner 2026-12-02: no 「返回会话」): opening it moves focus to the page itself,
   // so the next Tab reaches its section tabs.
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
@@ -729,6 +729,8 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
   return <main ref={attach} className="work-workspace" aria-labelledby={label} tabIndex={-1}>
     <div className="work-content">
       <span className="shell-visually-hidden" id={label}>工作</span>
+      {/* The title row's 「工单｜任务」 says which list this is (UI-COPY R2); the heading names it for a screen reader. */}
+      <h1 className="shell-visually-hidden">{section === 'tasks' ? '任务' : '工单'}</h1>
       <div className="work-navigation">
         <nav className="work-segments work-section-tabs" aria-label="工作分类">
           <button type="button" aria-pressed={section === 'work-items'} onClick={() => setSection('work-items')}>工单</button>
@@ -736,13 +738,14 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
         </nav>
         {/* Without a list (no Cell·项目 yet, a read error) the picker stays here, so another workspace can still be picked. */}
         {!blocked && status.kind !== 'ready' && <ScopePicker scope={range} />}
+        <div ref={setActions} className="work-head-actions" />
       </div>
       {blocked ? <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
         {blocked}
       </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
         : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
           filter={filter} onFilter={setFilter} type={type} onType={setType} answers={answers} models={models}
-          focus={focusRequest} onFocused={() => onFocusDone?.()} />}
+          focus={focusRequest} onFocused={() => onFocusDone?.()} actions={actions} />}
     </div>
   </main>;
 }

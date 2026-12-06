@@ -39,7 +39,7 @@ test('doctor rows: a title and group of their own, the default connection unname
   assert.deepEqual([reach.title, reach.group, reach.connection, reach.action], ['连得上 AIHub', 'aihub', '团队 AIHub',
     { kind: 'open', label: '打开连接', page: 'cells' }]);
   assert.equal(byId(rows, 'doctor:workspace mapping:team')!.detail, 'unbound: the 连接 team maps no workspace');
-  assert.deepEqual(byId(rows, 'doctor:git identity:')!.action, { kind: 'open', label: '去设置', page: 'git-identity' });
+  assert.deepEqual(byId(rows, 'doctor:git identity:')!.action, { kind: 'open', label: '去设置', page: 'github', target: { section: 'identity' } });
   assert.deepEqual(byId(rows, 'doctor:workspace scratch:')!.action, { kind: 'copy', label: '复制清理命令', text: 'pf doctor --prune-scratch' });
   assert.equal(byId(rows, 'doctor:aihub projects:team')!.summary, '未检查：前置条件不满足，见详情。');
   const future = byId(rows, 'doctor:a future row:')!;
