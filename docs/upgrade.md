@@ -4761,3 +4761,25 @@ A rollback to dev.31 needs nothing: beta.1 changes no stored format, the
 dev.31 AIHub accepts every heartbeat beta.1 accepts, a work item
 repository beta.1 created works the same under dev.31, and dev.31's
 `deploy.sh` deploys its own image back over a beta.1 AIHub.
+## v0.3.0, a session's reply streams evenly and names what it writes while it shows no text (polyforge#327, beta.1)
+
+While a turn runs, its at-work line under the reply now says what the model
+is at when the reply shows no text: 「思考中 · 12 秒」 while it thinks, and
+「正在写 Write 参数 · 8.4 KB」 while it writes a call's arguments (a long
+Write or Bash takes half a minute). Before, the line read only 「正在处理」
+(the host passed on neither of them for a Claude session), so a reply seemed
+to stall and then arrive at once.
+
+- The streaming reply renders once a frame however many chunks came in it,
+  and the end of a turn no longer renders every message above it again; a
+  long session stays smooth while a reply streams beside a busy call.
+- The host sends a running call's output and a sub-agent's progress at most
+  once each 150 ms per call (the latest), and a call's arguments only as
+  their size, at most once each 250 ms, for Pi and Claude alike; before,
+  each update went out on its own, and so did each piece of a Pi call's
+  arguments.
+- The host's ingress sends each event as soon as it is written (no Nagle
+  delay on its two connections).
+
+Rolling back to dev.31 keeps every session as it was: the new frames are of
+a kind dev.31's page ignores, and nothing stored changed.
