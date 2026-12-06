@@ -104,6 +104,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* The title's state badge (ui.tsx StatusBadge in PageHead) is small text: not the title's 500 on a 普通屏 (ui-type). */
 .pf-settings-page-head h2 > .pf-settings-badge { font-weight: var(--pf-ui-medium, 500); }
 .pf-settings-page-head p { margin-top: 2px; }
+/* Where the page writes (ui.tsx PageHead, UI-COPY A22): once, beside its title; its line under both. */
+.pf-settings-page-head > div:has(> .pf-settings-page-scope) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.pf-settings-page-head > div > .pf-settings-page-scope ~ p { flex-basis: 100%; }
 .pf-settings-detail .pf-settings-page-head h2 { font-size: calc(16px * var(--pf-ui-scale, 1)); }
 /* The page's one notice place: the first notice, then 「另有 N 条」. */
 .pf-settings-notices { display: grid; gap: 4px; margin-bottom: 10px; }
@@ -119,6 +122,12 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* Where the section writes, once beside its title (ui.tsx ScopeTag); its actions at the head's right. */
 .pf-settings-section-head > .pf-settings-scope-tag { margin-inline-end: auto; }
 .pf-settings-section-head > .pf-settings-actions { margin-inline-start: auto; }
+/* A tab holding one section (a desktop's PageTabs): the tab names it, its title is left to a screen reader, and a head
+   with nothing else in it takes no room (UI-COPY A24). */
+.pf-settings-tabs ~ [role='tabpanel'] > .pf-settings-group:only-child > .pf-settings-section-head > h3 {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pf-settings-tabs ~ [role='tabpanel'] > .pf-settings-group:only-child > .pf-settings-section-head:not(:has(> :not(h3))) {
+  min-height: 0; padding: 0; }
 /* Read-only facts (dev.29): a grey label column and the values beside it, compact. */
 .pf-settings-info { display: grid; grid-template-columns: minmax(0, var(--pf-settings-label)) minmax(0, 1fr); gap: 8px 16px; padding: 4px 0 10px; }
 .pf-settings-info dt { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }

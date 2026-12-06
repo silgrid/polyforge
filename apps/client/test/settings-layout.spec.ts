@@ -138,14 +138,16 @@ test('dev.29\'s rows: the label and its help on the left, the control at the rig
   expect(Math.abs(control.x + control.width - (whole.x + whole.width))).toBeLessThanOrEqual(1);
   expect(control.y).toBeLessThan(help.y + help.height);
   await expect(row).toHaveCSS('border-top-width', '1px');
-  // A section's title is the body's size at the UI's medium weight (dev.29), with the place it writes beside it.
+  // A section's title is the body's size at the UI's medium weight (dev.29); the place it writes is the page's, said
+  // beside the page's title (UI-COPY A22).
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
   await expect(sectionTitle).toHaveCSS('font-size', '13px');
   await expect(sectionTitle).toHaveCSS('font-weight', '500');
-  await expect(sectionTitle.locator('xpath=..')).toContainText('此主机');
+  await expect(sectionTitle.locator('xpath=..')).not.toContainText('此主机');
+  await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
   // A fact (a row with no control): a 12px grey label, its value beside it, 28px a line.
   await goToSettings(page, '此主机');
-  const fact = settings(page).locator('.pf-settings-row', { hasText: '主机名称' });
+  const fact = settings(page).locator('.pf-settings-row', { has: page.locator('.pf-settings-row-label', { hasText: /^名称$/ }) });
   await expect(fact.locator('.pf-settings-row-label')).toHaveCSS('font-size', '12px');
   expect(Math.round((await box(fact)).height)).toBeLessThanOrEqual(28);
   await expect(fact).toHaveCSS('border-top-width', '0px');
@@ -237,8 +239,15 @@ test('a workspace shows in three tabs: 基本信息, 项目绑定 and 维护', a
   const detail = settings(page).getByRole('region', { name: '工作空间详情', exact: true });
   const tabs = detail.getByRole('tablist', { name: 'work 设置', exact: true });
   await expect(tabs.getByRole('tab')).toHaveText(['基本信息', '项目绑定', '维护']);
-  await expect(detail.getByRole('heading', { name: '基本信息', level: 3 })).toBeVisible();
+  // A tab holding one section names it: the section's title is left to a screen reader (UI-COPY A24).
+  const basics = detail.getByRole('region', { name: '基本信息', exact: true });
+  await expect(basics.getByRole('textbox', { name: '名称', exact: true })).toBeVisible();
+  expect((await detail.getByRole('heading', { name: '基本信息', level: 3 }).boundingBox())!.width).toBeLessThanOrEqual(1);
+  expect((await basics.locator('.pf-settings-section-head').boundingBox())!.height).toBeLessThanOrEqual(1);
   await expect(detail.getByRole('heading', { name: '项目绑定', level: 3 })).toBeHidden();
+  // The list beside it has no title of its own: its name is the screen reader's (UI-COPY A23).
+  await expect(settings(page).getByRole('navigation', { name: '工作空间列表', exact: true })).toBeVisible();
+  await expect(settings(page).getByRole('heading', { name: '工作空间列表' })).toHaveCount(0);
   await tabs.getByRole('tab', { name: '维护' }).click();
   await expect(detail.getByRole('button', { name: '重新初始化', exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '删除工作空间', exact: true })).toBeVisible();

@@ -156,7 +156,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   routes.push(hostEnv.handle);
   // GET/POST /api/host/containers (开发环境 › 容器引擎, host-containers.ts): Kiri installed on demand, run by the Bundle
   // launcher through the image's engine gate. Host login cookie only (no step agent); a POST is admitted as a write.
-  const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue });
+  const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue, fixup: config.ociFixup });
   routes.push(containers.handle);
   // GET/POST /api/host/system-packages (开发环境 › 系统软件包, system-packages.ts): Ubuntu packages with apt-get into this
   // container, by a station that runs as root; their names on the state volume. Host login cookie only (no step agent);

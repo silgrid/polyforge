@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -91,7 +92,8 @@ async function fixture(t: TestContext, fake: Partial<Fake> = {}, { supervised = 
   await fakeLauncher(t, state, launcher);
   const { release, bytes } = kiriPackage(root);
   const calls: string[] = [];
-  const containers = createHostContainers({ state, bootstrap, home, release, request: serve(release.url, bytes, { calls, stall }) });
+  const containers = createHostContainers({ state, bootstrap, home, release, request: serve(release.url, bytes, { calls, stall }),
+    fixup: fileURLToPath(new URL('../adapters/oci-fixup.mjs', import.meta.url)) });
   t.after(() => containers.close());
   return { root, state, home, launcher, release, calls, containers };
 }
