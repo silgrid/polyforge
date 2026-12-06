@@ -4536,6 +4536,21 @@ as before. Nothing to do on a host or an AIHub. A script that matched the
 old English sentence should match `extra.reason` instead. Rolling back to
 dev.31 brings the single "too old" sentence back; nothing on disk or on the
 wire changed.
+## v0.3.0, two refusals name Settings' new places (polyforge#307, beta.1)
+
+Two sentences still named Settings' old places and now name the ones
+Settings' second round (polyforge#314) moved them to.
+
+- A device refused on the host's tailnet address (对外访问 lets in the
+  host's own Tailscale login only) is told to widen it in 设置 → 主机 →
+  对外访问; it said 设置 → 常规 → 对外访问. The Android app's hint after
+  that refusal says the same.
+- The Android app, refused by a host on a direct address that signs its
+  HTTPS itself, says to add the phone in 设置 › 主机 › 对外访问 › 手机;
+  it said 设置 › 主机 › 手机.
+
+Nothing to do. Rolling back to dev.31 brings its sentences back with its
+pages.
 
 ## v0.3.0, 设置 says where a page writes once, beside its title (polyforge#317, beta.1)
 
