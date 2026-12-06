@@ -441,6 +441,12 @@ export type ClientAppBridge = {
    * launcher's host list there); the returned function unsubscribes.
    */
   onSettingsRequest(listener: () => void): () => void;
+  /**
+   * The Mac app's own newer release (polyforge#313): the main process checks the channel's signed mac manifest every 6
+   * hours, once for all its pages (main/app-update.ts watchAppUpdate), and every host page reads the answer here — a
+   * remote host's page too, as it is this Mac's app. Absent in a Mac app before beta.1, a phone app and a browser.
+   */
+  appUpdate?: ClientAppUpdate;
   // ---- Phone apps: Android (plan-android §2.3) and iPhone (plan-ios §3, V/ios/PolyforgeCore/Sources/PolyforgeCore/
   // Bridge.swift); a Mac app and a browser have none of these. Neither phone app offers workstations, remoteInstall or
   // onHostUpdateRequest: each keeps its own host list (from dev.30 the page's host menu reads it, listHosts below). ----
@@ -554,6 +560,31 @@ export type AppHostSwitchResult = { ok: true } | { ok: false; code: 'not-found' 
 /** The most text readClipboard hands over; the rest is cut off (`truncated`). */
 export const CLIPBOARD_MAX_CHARS = 262_144;
 
+/**
+ * The Mac app's own newer release, as polyforgeClient.appUpdate gives it to a host page. It only finds one: installing
+ * stays the menu's 「检查更新…」 (install-mac.sh in Terminal), and the app never replaces itself (no Squirrel until a
+ * Developer ID signs it, dev.25).
+ */
+export type ClientAppUpdate = {
+  /** The newer release the last background check found; null when there is none, or none is known (offline, failed). */
+  state(): Promise<string | null>;
+  /** Calls `listener` with each change of that answer; returns the unsubscribe function. */
+  onChange(listener: (version: string | null) => void): () => void;
+  /** The menu's 「检查更新…」: the same check and native dialog; resolves when it ends. */
+  check(): Promise<void>;
+};
+
+/**
+ * polyforgeClient.appUpdate's channels, for the host preload and the main process only: `state` and `check` (page →
+ * main, invoke), `changed` (main → every host page, the version or null). Electron IPC of the Mac app, not a host or
+ * AIHub route: a step agent cannot reach it.
+ */
+export const CLIENT_APP_UPDATE = {
+  state: 'client-app-update:state',
+  check: 'client-app-update:check',
+  changed: 'client-app-update:changed',
+} as const;
+
 /** The host page's IPC channels, for the host preload and the main process only; the launcher has its own. */
 export const CLIENT_WORKSTATIONS = {
   list: 'client-workstations:list',
@@ -640,7 +671,7 @@ export type MigrationFailureCode =
   | 'cancelled' | 'kit-corrupt'
   // This Mac's Docker and files (local*, pumpLocal, cancelLocal, installKit).
   | 'no-local-host' | 'engine-missing' | 'container-missing' | 'container-stopped' | 'not-package' | 'docker-failed' | 'state'
-  // installKit: the install script failed in the container (`detail`: its last stderr line).
+  // installKit: the install script failed in the container or on this Mac (`detail`: its last stderr line).
   | 'install-failed';
 
 /** A failure comes back as a value; a refused sender or argument rejects the promise instead (REFUSED). */
@@ -697,7 +728,7 @@ export type ClientMigration = {
   /** docker ps -a of `engine` (any host page). */
   localContainers(engine: LocalEngineId): Promise<MigrationResult<{ containers: LocalContainer[] }>>;
   /**
-   * Packages in a running container (find under /workspace and /root, depth 6, 20 s), or the one at `path` (also in a
+   * Packages in a running container (find under /workspace, /root and /home, PACKAGE_FIND's depth, 20 s), or the one at `path` (also in a
    * stopped container, or on this Mac with engine 'mac'). Any host page.
    */
   localPackages(input: { engine: LocalSourceKind; container?: string; path?: string }): Promise<MigrationResult<{ packages: LocalPackage[] }>>;
@@ -710,11 +741,12 @@ export type ClientMigration = {
   /** Stops the job's pump, then POST /api/migrations/<jobId>/cancel on this Mac's host; B's answer as relay's. Shown page only. */
   cancelLocal(jobId: string): Promise<MigrationRelayResult>;
   /**
-   * 「把导出工具装进这个容器」 (dev.30): this Mac's host's export kit into a running container of `engine`, as its default user:
-   * Pi's and Claude Code's skills directories get export-v02 (`installed`: their paths in the container). Shown page only.
-   * A Mac app of dev.29 has no such member: the page checks for it before offering the button.
+   * The export tool (dev.30): this Mac's host's export kit into a running container of `engine`, as its default user, or
+   * with engine 'mac' and no container (polyforge#319) into this Mac's user's own: Pi's and Claude Code's skills
+   * directories get export-v02 (`installed`: their paths there). Shown page only. A Mac app of dev.29 has no such member:
+   * the page checks for it before offering the button; one of dev.30–dev.31 refuses engine 'mac' (REFUSED).
    */
-  installKit(input: { engine: LocalEngineId; container: string }): Promise<MigrationResult<{ installed: string[] }>>;
+  installKit(input: { engine: LocalEngineId; container: string } | { engine: 'mac' }): Promise<MigrationResult<{ installed: string[] }>>;
 };
 
 /** The migration channels, for the host preload and the main process only. */

@@ -369,7 +369,6 @@ var docsSetPages = []string{
 	"docs/concepts.md",
 	"docs/install.md",
 	"docs/quickstart-developers.md",
-	"docs/quickstart-macos.md",
 	"docs/getting-started.md",
 	"docs/extending.md",
 	"docs/bundles.md",
@@ -499,49 +498,6 @@ func TestW91GettingStartedDriftRedSide(t *testing.T) {
 	}
 }
 
-// TestW91MainlineWorkstationAnchors (polyforge#166 u4, review r1#4): the
-// drift check strips a cross-file fragment, so it never proves the mainline
-// page's workstation.md anchors land on real headings. Every
-// `workstation.md#<frag>` the page names must slug-match an actual heading
-// of docs/workstation.md — a renamed section would otherwise leave the
-// newcomer with a dead link.
-func TestW91MainlineWorkstationAnchors(t *testing.T) {
-	dir := filepath.Join(v1Root(t), "docs")
-	page, err := os.ReadFile(filepath.Join(dir, "getting-started.md"))
-	if err != nil {
-		t.Fatalf("polyforge#166: docs/getting-started.md is the mainline page: %v", err)
-	}
-	station, err := os.ReadFile(filepath.Join(dir, "workstation.md"))
-	if err != nil {
-		t.Fatalf("polyforge#166: docs/workstation.md is the anchor's owner: %v", err)
-	}
-	slugs := map[string]bool{}
-	inFence := false
-	for _, line := range strings.Split(string(station), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			inFence = !inFence
-			continue
-		}
-		if inFence {
-			continue
-		}
-		h := strings.TrimLeft(line, " \t")
-		if !strings.HasPrefix(h, "#") {
-			continue
-		}
-		slugs[guideSlug(strings.TrimSpace(strings.TrimLeft(h, "#")))] = true
-	}
-	frags := regexp.MustCompile(`workstation\.md#([A-Za-z0-9_-]+)`).FindAllStringSubmatch(string(page), -1)
-	if len(frags) == 0 {
-		t.Fatalf("polyforge#166: docs/getting-started.md links no workstation.md section — the mainline points the newcomer at the mechanism's owner")
-	}
-	for _, m := range frags {
-		if !slugs[m[1]] {
-			t.Fatalf("docs/getting-started.md's workstation.md#%s matches no heading of docs/workstation.md — the link is dead (the drift check drops cross-file fragments; this is the check that keeps them real)", m[1])
-		}
-	}
-}
-
 // TestDocsSetCoversEveryDocsGuide (polyforge#166 u4, review r1#2): the
 // drift check's subject set is a promise about the real tree — every
 // top-level docs/*.md page is a page of the doc set, or one of the
@@ -565,10 +521,6 @@ func TestDocsSetCoversEveryDocsGuide(t *testing.T) {
 		"docs/upgrade.md":    true,
 		"docs/zh.md":         true,
 		"docs/user-guide.md": true,
-		// the retired v0.2.x workstation image's page: it documents what a
-		// published v0.2.x image runs (pf supervise, pf components), verbs
-		// the TS pf does not have (polyforge#286 dev.29)
-		"docs/workstation.md": true,
 	}
 	var missing []string
 	for _, e := range entries {

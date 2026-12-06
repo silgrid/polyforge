@@ -170,6 +170,18 @@ test('TestTaskEnvStripsMarkersAndCredentials', opts, async (t) => {
   }
 });
 
+test('设置 › Harness › 环境变量: a pi task carries the owner\'s Pi variables under polyforge\'s own; a claude task none (polyforge#326)', opts, async (t) => {
+  const r = runner({ piAgentDir: '/step-agent', socketPath: '/sock',
+    piEnv: () => ({ OWN_FLAG: 'on', PI_CODING_AGENT_DIR: '/spoofed', PF_TASK_TOKEN: 'spoofed', 'BAD-NAME': 'x' }) });
+  const piCmd = await r.command({ ...await piSpec(t, 1), taskID: 'task_1' }, 'pftk_fake');
+  assert.equal(piCmd.env.OWN_FLAG, 'on');
+  assert.equal(piCmd.env.PI_CODING_AGENT_DIR, '/step-agent');
+  assert.equal(piCmd.env.PF_TASK_TOKEN, 'pftk_fake');
+  assert.equal('BAD-NAME' in piCmd.env, false);
+  const claudeCmd = await r.command({ ...await piSpec(t, 1), candidate: parseCandidate('claude:m'), taskID: 'task_2' }, 'pftk_fake');
+  assert.equal('OWN_FLAG' in claudeCmd.env, false);
+});
+
 test('TestResolveBinFollowsLookPathAndSymlinks', opts, async (t) => {
   const root = await tempDir(t);
   const real = join(root, 'releases', '1.2.3', 'claude');

@@ -2,7 +2,7 @@
 // the hub-key library call) and of tailscaled, release trees that carry this launcher as their station/launcher/, signed channels in the new format (CONTRACT
 // §I6.2; Bundle envelopes with per-component ZIPs as bundle/package.mjs publishes them), and a temporary image whose
 // bundle.mjs is the stage 0 stand-in test/stage0.mjs (or the real boot/bootloader.mjs).
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createEnvelope, keyIdFor } from '../../channel/envelope.mjs';
 import { releaseTrees as referenceTrees } from '../../boot/test/vectors/tree-digest.mjs';
 import { proxyVariables } from './proxy.mjs';
+import { hostFreeEnv, needRoot } from '../../test-host.mjs';
 
 export const here = dirname(fileURLToPath(import.meta.url));
 export const launcherDir = join(here, '..');
@@ -20,12 +21,6 @@ const stationPlaceholder = readFileSync(join(here, '..', '..', 'bundle', 'statio
 export const stage0 = join(here, 'stage0.mjs');
 export const bootloader = join(here, '..', '..', 'boot', 'bootloader.mjs');
 export const arch = { x64: 'amd64', arm64: 'arm64' }[process.arch];
-export const isolated = process.platform === 'linux' && spawnSync('unshare', ['--map-root-user', '--net', 'sh', '-c',
-  'ip link set lo up'], { stdio: 'ignore' }).status === 0;
-export const isolatedMount = isolated && spawnSync('unshare', ['--map-root-user', '--net', '--mount', 'sh', '-c', 'ip link set lo up'],
-  { stdio: 'ignore' }).status === 0;
-export const skipIsolation = !isolated && 'needs unshare --map-root-user --net and ip';
-export const skipHub = !isolatedMount && 'needs unshare --map-root-user --net --mount and ip';
 
 export async function directory(t, prefix = 'pf-launcher-test-') {
   const root = await mkdtemp(join(tmpdir(), prefix));
@@ -536,12 +531,17 @@ export async function committedVolume(state, version, files) {
   return current;
 }
 
-/** Runs a driver script inside a private network (and mount) namespace; resolves its JSON stdout. */
+/**
+ * Runs a driver script, as root, inside a private network (and mount) namespace; resolves its JSON stdout. With the
+ * mount namespace /run is an empty tmpfs: a machine that is a polyforge host has its own engine gate
+ * (/run/polyforge/engine.sock) and Kiri (/run/kiri/docker.sock) there, which the launcher under test would find.
+ */
 export async function inNamespace(script, args, env, { mount = false } = {}) {
-  const inherited = { ...process.env };
+  needRoot('the launcher driver');
+  const inherited = hostFreeEnv(process.env);
   for (const name of proxyVariables) delete inherited[name]; // a run that wants a proxy says so (driver.mjs FIXTURE_PROXY)
-  const child = spawn('unshare', ['--map-root-user', '--net', ...(mount ? ['--mount'] : []), 'sh', '-c',
-    'ip link set lo up && exec "$0" "$@"', process.execPath, script, ...args],
+  const child = spawn('unshare', ['--net', ...(mount ? ['--mount'] : []), 'sh', '-c',
+    `ip link set lo up${mount ? ' && mount -t tmpfs -o mode=755 launcher-run /run' : ''} && exec "$0" "$@"`, process.execPath, script, ...args],
   { env: { ...inherited, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });
@@ -555,16 +555,17 @@ export const readSelection = async state => JSON.parse(await readFile(join(state
 
 /**
  * For a test file whose cases open local servers or mounts: outside a namespace, defines one test that re-runs the
- * file under `unshare --map-root-user --net --mount` (lo up) and returns true (define nothing else); inside, false.
+ * file as root under `unshare --net --mount` (lo up) and returns true (define nothing else); inside, false.
  */
 export async function reexecInNamespace(url, test) {
   if (process.env.LAUNCHER_TEST_NETNS === '1') return false;
   const file = fileURLToPath(url);
-  test(`${file.split('/').pop()} in a private network and mount namespace`, { skip: skipHub }, async t => {
-    const env = { ...process.env, LAUNCHER_TEST_NETNS: '1' };
+  test(`${file.split('/').pop()} in a private network and mount namespace`, async t => {
+    needRoot(file.split('/').pop());
+    const env = { ...hostFreeEnv(process.env), LAUNCHER_TEST_NETNS: '1' };
     delete env.NODE_TEST_CONTEXT;
     for (const name of proxyVariables) delete env[name]; // a case that wants a proxy sets its own
-    const child = spawn('unshare', ['--map-root-user', '--net', '--mount', 'sh', '-c', 'ip link set lo up && exec "$0" "$@"',
+    const child = spawn('unshare', ['--net', '--mount', 'sh', '-c', 'ip link set lo up && exec "$0" "$@"',
       process.execPath, '--test-reporter=spec', file], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.on('data', chunk => { output += chunk; });

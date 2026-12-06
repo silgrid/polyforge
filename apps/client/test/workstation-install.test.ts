@@ -872,6 +872,21 @@ test('installer failures map to the page\'s sentence; every mapped English fragm
   assert.deepEqual(installerError(['install-workstation: downloading the host image failed', 'install-workstation: something new ']),
     { message: 'something new' });
   assert.equal(installerError(['Error response from daemon', '']), undefined);
+  // A new host whose HTTPS front did not start is removed again (its containers go, so no container logs to read);
+  // removing it failing too keeps the command to run by hand as the fix.
+  assert.deepEqual(installerError(["install-workstation: workstation startup failed (front-start-failed) in project pf-station-abc; the new host was removed (nothing of it runs) and both directories were retained. Fix the cause (a port: ss -tlnp 'sport = :9443') and run the same command again."]),
+    { message: '新装的主机没起来（HTTPS 前置 Caddy 起不来，多半是端口刚被别的程序占用），已撤掉它的容器，两个目录已保留；排除原因后重试即可。' });
+  assert.deepEqual(installerError(['install-workstation: workstation startup failed (front-start-failed) in project pf-station-abc, and removing the new host failed too; remove it with: docker compose --project-name pf-station-abc --project-directory /root/polyforge/a/data/.pf-station down']),
+    { message: '新装的主机没起来，撤掉它的容器也失败了；请在服务器上运行下面的命令手工删除，再重试。',
+      fix: 'docker compose --project-name pf-station-abc --project-directory /root/polyforge/a/data/.pf-station down' });
+  // The first start could not download the Bundle (a refused proxy fails the gate at once): the network or the
+  // proxy, not the container logs.
+  assert.equal(installerError(["The host's first start downloads the latest Bundle through the proxy this installer passed in, and the proxy did not let it through (stage 0: download-proxy-refused). Fix the proxy variables (or their credentials) in this shell and run the installer again.",
+    'install-workstation: workstation startup failed (first-start-needs-network) in project p; both directories were retained. Check the project in Docker and retry.'])?.message,
+    '主机第一次启动要联网下载最新的 Bundle，没能下载下来，两个目录已保留。请检查服务器的网络；经代理上网时检查安装所用 shell 里的代理变量（或代理的用户名密码），再重试。');
+  // Any other startup failure keeps the general sentence.
+  assert.equal(installerError(['install-workstation: workstation startup failed (health-timeout) in project p; both directories were retained. Check the project in Docker and retry.'])?.message,
+    '主机启动失败，两个目录已保留。可在服务器上查看容器日志后重试。');
   const script = readFileSync(new URL('../../workstation/install-workstation.sh', import.meta.url), 'utf8');
   assert.ok(copy.length >= 10);
   for (const { match } of copy) assert.ok(script.includes(match), match);

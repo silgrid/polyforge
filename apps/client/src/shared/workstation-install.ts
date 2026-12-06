@@ -738,7 +738,8 @@ export function installerError(lines: readonly string[]): { message: string; fix
   const text = line.slice(installerPrefix.length).trim();
   const known = WORKSTATION_COPY.installer.errors.find(entry => text.includes(entry.match));
   if (!known) return { message: text };
-  return 'fix' in known ? { message: known.message, fix: known.fix } : { message: known.message };
+  const fix = 'fix' in known ? (typeof known.fix === 'function' ? known.fix(text) : known.fix) : undefined;
+  return fix ? { message: known.message, fix } : { message: known.message };
 }
 
 export type InstallerProgress = { step: 'check' | 'download' | 'load' | 'migrate' | 'start' | 'rollback' | 'aihub'; text: string };

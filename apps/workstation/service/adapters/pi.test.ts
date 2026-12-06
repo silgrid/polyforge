@@ -147,6 +147,34 @@ await import(${JSON.stringify(new URL('./fixtures/pi.mjs', import.meta.url).href
   return async () => (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line).args as string[]);
 }
 
+test('设置 › Harness › 环境变量: a Pi the host starts carries the owner\'s variables over the station\'s own', { timeout: 5_000 }, async t => {
+  const { dir, exit, input } = await fixture(t);
+  const old = process.env.HTTPS_PROXY;
+  process.env.HTTPS_PROXY = 'http://station-proxy.example.test:1';
+  later(t, () => {
+    if (old === undefined) delete process.env.HTTPS_PROXY;
+    else process.env.HTTPS_PROXY = old;
+  });
+  const seenLog = join(dir, 'variables.jsonl');
+  const launches = await wrappedFixture(dir, `appendFileSync(${JSON.stringify(seenLog)}, JSON.stringify({
+  HTTPS_PROXY: process.env.HTTPS_PROXY, OWN_FLAG: process.env.OWN_FLAG }) + '\\n');`);
+  // Read at each start: a change saved in Settings reaches the next Pi.
+  let variables: Record<string, string> = { OWN_FLAG: 'first' };
+  const adapter = createPiAdapter(undefined, { launch: async () => undefined, startFailed: async () => false,
+    status: async () => ({ state: 'enabled' }) }, undefined, () => ({ ...variables, HTTPS_PROXY: 'http://owner-proxy.example.test:3128' }));
+  const first = await adapter.start(input);
+  first.close();
+  assert.equal(await exit, undefined);
+  variables = { OWN_FLAG: 'second' };
+  const second = await adapter.start({ ...input, onExit: () => {} });
+  second.close();
+  await setImmediate();
+  assert.equal((await launches()).length >= 1, true);
+  const seen = (await readFile(seenLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(seen[0], { HTTPS_PROXY: 'http://owner-proxy.example.test:3128', OWN_FLAG: 'first' });
+  assert.equal(seen[1]?.OWN_FLAG, 'second');
+});
+
 test('a native session loads the checked Bundle extensions with -e, allows their tools and keeps their handshakes out of its events', { timeout: 5_000 }, async t => {
   const { dir, events, exit, input } = await fixture(t);
   // Each extension announces itself from session_start, before Pi reads its first command.
@@ -308,7 +336,8 @@ process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'cu
     { role: 'assistant', content: [{ type: 'text', text: 'found 3 callers' }] },
   ] } });
   for (const [path, status] of [[`${route(sessionId, taskId, 'output')}?maxBytes=9000`, 400], [`${route(sessionId, taskId, 'output')}?before=-1`, 400],
-    [route(sessionId, '..', 'output'), 404], [route(sessionId, randomUUID(), 'transcript'), 404], [route(claudeSession, taskId, 'output'), 404]] as const) {
+    // A Claude session's output is its live runtime's (claude-background.test.ts): none runs here.
+    [route(sessionId, '..', 'output'), 404], [route(sessionId, randomUUID(), 'transcript'), 404], [route(claudeSession, taskId, 'output'), 409]] as const) {
     const reply = await send(path);
     assert.equal(reply.status, status, path);
     await reply.body?.cancel();

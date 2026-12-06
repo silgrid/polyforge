@@ -28,7 +28,7 @@ import {
 } from '../../spawn/index.ts';
 import { EnvStepToken, type TokenIssuer } from '../../token/index.ts';
 import {
-  groupProvableOurs, killGroup, processStartStamp, rootIdentityHolds, stepEnv, stepEnvAdditions, stepTMPDir,
+  groupProvableOurs, killGroup, ownerEnv, processStartStamp, rootIdentityHolds, stepEnv, stepEnvAdditions, stepTMPDir,
   stepToolWindowMs, type StepEnvParams,
 } from '../proc/index.ts';
 import type { Config } from '../state/index.ts';
@@ -96,7 +96,7 @@ export class PiSpawner implements Spawner {
   /**
    * Go: buildCmd — one derivation's argv/env/cwd, not started: `--mode rpc`, the isolation flags, `--session <path>`
    * on a resume, `--model` when pinned, the effort argv; cwd = the capsule; env = stepEnv over cfg.baseEnv (else
-   * process.env) with PF_WI_ID, PF_DAEMON_ID, PF_TOOL_WINDOW_MS, the step env additions, PF_DAEMON_SOCKET,
+   * process.env) with the owner's Pi variables (cfg.piEnv, ownerEnv) under PF_WI_ID, PF_DAEMON_ID, PF_TOOL_WINDOW_MS, the step env additions, PF_DAEMON_SOCKET,
    * PI_CODING_AGENT_DIR / PI_CODING_AGENT_SESSION_DIR and NODE_COMPILE_CACHE (a real runtime: cfg.dataDir set),
    * PF_STEP_ACCESS (the step's compiled access, when it has something to enforce) and PF_STEP_TOKEN = dispatchSecret.
    * Rejects an access the capsule path cannot carry.
@@ -115,6 +115,8 @@ export class PiSpawner implements Spawner {
     // polyforge#176: the effort rides --thinking (never the --model "<id>:<level>" shorthand)
     if (p.effort) args.push(...(harness.effortArgs({ harness: harness.Pi, model: '', effort: p.effort }) ?? []));
     const additions: Record<string, string> = {
+      // the owner's Pi variables (设置 › Harness › 环境变量), under every name below
+      ...ownerEnv(cfg.piEnv?.()),
       // the layer-4 cleanup marker pair (both halves: a station never reaps another's step for the same WI)
       PF_WI_ID: p.workItemID ?? '',
       PF_DAEMON_ID: cfg.machineID ?? '',

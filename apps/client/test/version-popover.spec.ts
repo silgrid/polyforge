@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsVersionPopover.tsx
+// carries: apps/client/src/renderer/settings/SettingsVersionPopover.tsx, apps/client/src/renderer/update-watch.ts, apps/client/src/renderer/BrandVersion.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
@@ -137,9 +137,11 @@ test('Settings → 主机\'s version popover closes on a click outside, its butt
 test('a newer release that needs a newer host image (blocked: base-required) offers no 更新: 「需要先更新镜像」 and the way to the image row @host30', async ({ page }) => {
   await page.route('**/api/settings/components', route => route.fulfill({ json: {
     kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.27', upgradable: false, blocked: 'base-required', requiredBase: 2,
-    blockedMessage: '0.3.0-dev.27 需要 base level 2 的主机镜像，请先在 设置 → 常规 → 主机 →「镜像版本」更新镜像。',
+    blockedMessage: '0.3.0-dev.27 需要 base level 2 的主机镜像，请先在 设置 › 主机 › 此主机 ›「镜像版本」更新镜像。',
   } }));
   await signIn(page);
+  // Marked as any newer Bundle (polyforge#313): the popover says what comes first.
+  await expect(rail(page).locator('.shell-brand small')).toHaveText('0.3.0-dev.19 · dev.27 ↑');
   const trigger = rail(page).locator('.shell-brand-button');
   await trigger.click();
   await expect(panel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.27，需要先更新镜像');
@@ -220,4 +222,167 @@ test('under the brand it starts at the brand\'s left edge and keeps 8 px inside 
       await closed(page, trigger);
     }
   }
+});
+
+// The newer-version mark (owner 12-06, polyforge#313): in the background, without the popover, the page checks the Bundle
+// once it is connected, then every 6 hours while it shows (a failed check again after 30 minutes); the answer is shared
+// by the host's other tabs (localStorage). A newer Bundle marks the brand's version line 「A · B ↑」 in amber (B without
+// the base version they share), only 「A ↑」 where the rail is too narrow; a failed check, offline or a channel out of
+// reach, marks nothing and says nothing.
+const mark = (page: Page) => rail(page).locator('.shell-brand-news');
+const watchKey = 'pf.updateWatch.bundle';
+
+test('a newer Bundle marks the brand without opening it: 「A · B ↑」 in amber, only 「A ↑」 on a narrow rail', async ({ page }) => {
+  const checks: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/components') checks.push(request.method()); });
+  await signIn(page);
+  await expect(mark(page)).toBeVisible();
+  // A rail wide enough for the whole line (the user's width; 184–224 px by default, 176–340 by hand).
+  const railWidth = (width: number) => page.locator('.app-shell').evaluate((element, value) => {
+    (element as HTMLElement).style.setProperty('--shell-rail-width', `${value}px`);
+  }, width);
+  await railWidth(260);
+  const version = rail(page).locator('.shell-brand small');
+  await expect(version).toHaveText('0.3.0-dev.19 · dev.20 ↑');
+  expect(checks).toEqual(['GET']);
+  const trigger = rail(page).locator('.shell-brand-button');
+  // Its name stays the installed version; the news is its description.
+  await expect(trigger).toHaveAccessibleName('Bundle 版本 0.3.0-dev.19');
+  await expect(trigger).toHaveAccessibleDescription('可更新到 0.3.0-dev.20');
+  const amber = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--amber)';
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  expect(await mark(page).evaluate(element => getComputedStyle(element).color)).toBe(amber);
+  // The narrowest rail (176 px): the new version leaves the line, the arrow stays, nothing is cut.
+  await railWidth(176);
+  await expect(rail(page).locator('.shell-brand-news-version')).toBeHidden();
+  await expect(mark(page)).toBeVisible();
+  await expect(version).toHaveText('0.3.0-dev.19 ↑');
+  expect(await version.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await railWidth(340);
+  await expect(version).toHaveText('0.3.0-dev.19 · dev.20 ↑');
+  // The popover's own check refreshes the mark: up to date, no mark.
+  await page.route('**/api/settings/components', route =>
+    route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.19', upgradable: false } }));
+  await trigger.click();
+  await expect(panel(page).getByRole('status')).toHaveText('已是最新版本');
+  await expect(mark(page)).toHaveCount(0);
+  await expect(version).toHaveText('0.3.0-dev.19');
+});
+
+test('the background check comes again after 6 hours, a second tab takes the first one\'s answer, and a failed check marks nothing', async ({ page, context }) => {
+  await page.unrouteAll();
+  await context.clock.install();
+  const checks: string[] = [];
+  context.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/components') checks.push(request.method()); });
+  let answer: 'newer' | 'latest' | 'down' = 'latest';
+  await context.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.19' } }));
+  await context.route('**/api/settings/components', route => answer === 'down'
+    ? route.fulfill({ status: 502, json: { error: 'Bad gateway' } })
+    : route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.19', latest: answer === 'newer' ? '0.3.0-dev.20' : '0.3.0-dev.19',
+      upgradable: answer === 'newer' } }));
+  await signIn(page);
+  await expect.poll(() => checks.length).toBe(1);
+  await expect(mark(page)).toHaveCount(0);
+  // Five hours on: not yet.
+  answer = 'newer';
+  await context.clock.fastForward('05:00:00');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(200);
+  expect(checks).toHaveLength(1);
+  // Six: once more, and the mark shows.
+  await context.clock.fastForward('01:00:01');
+  await expect(mark(page)).toBeVisible();
+  expect(checks).toHaveLength(2);
+  const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), watchKey);
+  expect(stored.report).toMatchObject({ current: '0.3.0-dev.19', latest: '0.3.0-dev.20' });
+  // Another tab of this host shows the mark from that answer, without a check of its own.
+  const other = await context.newPage();
+  await other.goto('/');
+  await expect(mark(other)).toBeVisible();
+  expect(checks).toHaveLength(2);
+  await other.close();
+  // The channel out of reach six hours later: no mark and no message.
+  answer = 'down';
+  await context.clock.fastForward('06:00:01');
+  await expect.poll(() => checks.length).toBe(3);
+  await expect(mark(page)).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('.pf-toast, [role="status"].toast')).toHaveCount(0);
+  // A failed check comes again after 30 minutes.
+  answer = 'newer';
+  await context.clock.fastForward('00:30:01');
+  await expect(mark(page)).toBeVisible();
+  expect(checks).toHaveLength(4);
+});
+
+test('an answer for another installed version (the host was just updated) waits 30 minutes, it never checks in a loop', async ({ page, context }) => {
+  await context.clock.install();
+  const checks: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/components') checks.push(request.method()); });
+  await page.addInitScript(key => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem(key, JSON.stringify({ checkedAt: Date.now(),
+      report: { kind: 'bundle', current: '0.3.0-dev.18', latest: '0.3.0-dev.20', upgradable: true } }));
+  }, watchKey);
+  await signIn(page);
+  await context.clock.fastForward('00:00:05');
+  await page.waitForTimeout(300);
+  await context.clock.fastForward('00:00:05');
+  await page.waitForTimeout(300);
+  expect(checks).toEqual([]);
+  await expect(mark(page)).toHaveCount(0);
+  await context.clock.fastForward('00:30:01');
+  await expect(mark(page)).toBeVisible();
+  expect(checks).toEqual(['GET']);
+});
+
+/** The Mac app's bridge: its own newer version (`appUpdate`), and what the page asked of it. */
+async function macApp(page: Page, version: string | null) {
+  await page.addInitScript(initial => {
+    const listeners = new Set<(version: string | null) => void>();
+    const calls: string[] = [];
+    Object.assign(window, {
+      appCalls: calls,
+      appNews: (next: string | null) => { for (const listener of listeners) listener(next); },
+      polyforgeClient: {
+        setThemeSource: () => undefined,
+        appUpdate: {
+          state: async () => initial,
+          onChange: (listener: (version: string | null) => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+          check: async () => { calls.push('check'); },
+        },
+      },
+    });
+  }, version);
+}
+
+test('in the Mac app a newer app marks the brand too, and the popover offers 「安装…」, the menu\'s own 「检查更新…」', async ({ page }) => {
+  await page.route('**/api/settings/components', route =>
+    route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.19', upgradable: false } }));
+  await macApp(page, '0.3.0-beta.2');
+  await signIn(page);
+  const version = rail(page).locator('.shell-brand small');
+  await expect(version).toHaveText('0.3.0-dev.19 ↑');
+  const trigger = rail(page).locator('.shell-brand-button');
+  await expect(trigger).toHaveAccessibleDescription('Polyforge 应用 0.3.0-beta.2 可以安装了');
+  await trigger.click();
+  await expect(panel(page).getByRole('status')).toHaveText('已是最新版本');
+  const app = panel(page).locator('.pf-version-app');
+  await expect(app).toContainText('Polyforge 应用 0.3.0-beta.2 可以安装了');
+  await app.getByRole('button', { name: '安装…', exact: true }).click();
+  expect(await page.evaluate(() => (window as unknown as { appCalls: string[] }).appCalls)).toEqual(['check']);
+  await page.keyboard.press('Escape');
+  // The app learns it is up to date (installed, or the menu's check said so): the mark goes.
+  await page.evaluate(() => (window as unknown as { appNews: (version: string | null) => void }).appNews(null));
+  await expect(rail(page).locator('.shell-brand-news')).toHaveCount(0);
+  await expect(version).toHaveText('0.3.0-dev.19');
+  await trigger.click();
+  await expect(panel(page).locator('.pf-version-app')).toHaveCount(0);
 });

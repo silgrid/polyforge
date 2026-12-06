@@ -1,13 +1,14 @@
 // carries: apps/client/src/renderer/debug/*, apps/client/src/shared/page-debug*, apps/client/src/renderer/settings/nav.tsx
 // The 调试 panel on a phone (each phone width): no icon in the top bar; 设置 › 主机 › 调试 shows the same panel in one
-// column, and going there writes no client state (it is not remembered as the page to open on).
+// column, without 主机资源 (a desktop's only), and going there writes no client state (it is not remembered as the page
+// to open on); a desktop's saved 调试 side panel is no panel at a phone's width.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
 test.describe.configure({ timeout: 60_000 });
 
-async function signedIn(page: Page) {
-  expect((await page.request.post('/__fixture/reset')).ok()).toBe(true);
+async function signedIn(page: Page, options: Record<string, unknown> = {}) {
+  expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密码').fill('fixture-secret');
@@ -33,7 +34,17 @@ test('no icon in the top bar; 设置 › 主机 › 调试 shows the panel in on
   const sections = ['本页面', '事件流', '主机'].map(name => panel.getByRole('region', { name, exact: true }));
   const boxes = await Promise.all(sections.map(section => section.boundingBox()));
   for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.y, 'one column').toBeGreaterThan(boxes[i - 1]!.y);
+  await expect(panel.getByRole('region', { name: '主机资源', exact: true })).toHaveCount(0);
   if (process.env.DEBUG_PANEL_SHOTS) await page.screenshot({ path: `${process.env.DEBUG_PANEL_SHOTS}/${test.info().project.name}.png`, fullPage: true });
   await page.waitForTimeout(500);
   expect(writes.filter(body => body.includes('settingsPage')), 'the 调试 page is not remembered').toEqual([]);
+});
+
+test("a desktop's saved 调试 side panel is no panel here, and reads no resources", async ({ page }) => {
+  const reads: string[] = [];
+  page.on('request', (request: Request) => { if (new URL(request.url()).pathname === '/api/workstation/resources') reads.push(request.url()); });
+  await signedIn(page, { clientState: { conversationPanel: 'debug' } });
+  await page.waitForTimeout(1_000);
+  await expect(page.getByRole('complementary', { name: '调试', exact: true })).toHaveCount(0);
+  expect(reads).toEqual([]);
 });

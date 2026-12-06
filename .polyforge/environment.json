@@ -1,0 +1,167 @@
+{
+  "format": "pf-environment/1",
+  "systemPackages": [
+    "iproute2",
+    "jq",
+    "zstd",
+    "rsync",
+    "shellcheck",
+    "openssh-server",
+    "unzip"
+  ],
+  "images": [
+    {
+      "ref": "caddy:2.10.2-alpine",
+      "pull": "docker.io/library/caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d",
+      "purpose": "发版工具的 HTTPS 前置（CADDY_SOURCE），preflight 要它的 RepoDigests"
+    },
+    {
+      "ref": "redroid/redroid:15.0.0_64only-latest",
+      "pull": "redroid/redroid@sha256:b51bde9cef80f7bd7581148192f2b2f4d41f23c6344cfe88eceeb8ddd67490ee",
+      "purpose": "安卓 e2e 的本地 Android 15 设备（apps/android/s0/redroid.sh）"
+    },
+    {
+      "ref": "polyforge-workstation-kiri:286-dev25-amd64",
+      "pull": "ghcr.io/silgrid/polyforge-workstation@sha256:ecc83a811f9b38b5e7cb4b327248bef4e6e1725338eab4323e8c9b8c26a9fb79",
+      "purpose": "发版工具升级测试的旧版主机镜像（amd64）"
+    },
+    {
+      "ref": "ss-lane-sshd:286",
+      "build": {
+        "context": "tools/release/lib/smoke/ssh/sshd",
+        "file": "tools/release/lib/smoke/ssh/sshd/Dockerfile"
+      },
+      "purpose": "发版工具 SSH e2e 的 sshd 容器（只查存在，不核 ID）"
+    },
+    {
+      "ref": "polyforge-workstation-kiri:286-dev25-arm64",
+      "carry": true,
+      "id": "sha256:a9fec466fed897ad73cace6c050872e2eb286b664d04c2e534115a2c4f873678",
+      "purpose": "发版工具升级测试的旧版主机镜像（arm64），按 ID 钉死、构建不可复现"
+    },
+    {
+      "ref": "polyforge-workstation-kiri:286-dev26-amd64",
+      "carry": true,
+      "id": "sha256:3a13413d188b3905645572ac3ec35ece1307ece3bf35027e8efa37ed284aaabe",
+      "purpose": "发版工具升级测试的旧版主机镜像（amd64），按 ID 钉死、构建不可复现"
+    }
+  ],
+  "harnesses": [
+    "pi",
+    "claude"
+  ],
+  "setup": [
+    {
+      "id": "docker-compose",
+      "label": "Docker Compose 插件 v5.6.1",
+      "check": "docker compose version 2>/dev/null | grep -q 'v5.6.1'",
+      "run": "if [ \"$(uname -m)\" != x86_64 ]; then echo 'docker-compose：声明里钉的是 x86_64 的版本，这台主机是 '\"$(uname -m)\"'，请按它的架构自己安装。' >&2; exit 1; fi; d=\"$HOME/.docker/cli-plugins\" && mkdir -p \"$d\" && curl -fL https://github.com/docker/compose/releases/download/v5.6.1/docker-compose-linux-x86_64 -o \"$d/docker-compose.part\" && echo '47737f4236e6d3ccea7291995203f8f018058783b4c3a9469119811a0b5db8c0  '\"$d/docker-compose.part\" | sha256sum -c --quiet && chmod +x \"$d/docker-compose.part\" && mv \"$d/docker-compose.part\" \"$d/docker-compose\""
+    },
+    {
+      "id": "docker-buildx",
+      "label": "Docker buildx 插件 v0.39.1",
+      "check": "docker buildx version 2>/dev/null | grep -q 'v0.39.1'",
+      "run": "if [ \"$(uname -m)\" != x86_64 ]; then echo 'docker-buildx：声明里钉的是 x86_64 的版本，这台主机是 '\"$(uname -m)\"'，请按它的架构自己安装。' >&2; exit 1; fi; d=\"$HOME/.docker/cli-plugins\" && mkdir -p \"$d\" && curl -fL https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-amd64 -o \"$d/docker-buildx.part\" && echo '903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4  '\"$d/docker-buildx.part\" | sha256sum -c --quiet && chmod +x \"$d/docker-buildx.part\" && mv \"$d/docker-buildx.part\" \"$d/docker-buildx\""
+    },
+    {
+      "id": "buildx-builder",
+      "label": "buildx 构建器 pf-host（host 网络，构建结果载入本地）",
+      "check": "docker buildx inspect pf-host >/dev/null 2>&1 && docker buildx ls | grep -q '^pf-host\\*'",
+      "run": "if docker buildx inspect pf-host >/dev/null 2>&1; then docker buildx use pf-host; else docker buildx create --name pf-host --driver docker-container --driver-opt network=host,default-load=true --use; fi && docker buildx inspect --bootstrap pf-host"
+    },
+    {
+      "id": "binfmt-arm64",
+      "label": "arm64 容器能跑（binfmt 已登记 qemu-aarch64）",
+      "check": "test -e /proc/sys/fs/binfmt_misc/qemu-aarch64",
+      "run": "echo '这台主机没有登记 qemu-aarch64：发版 preflight 要求 arm64 容器能跑。请在主机系统里登记 binfmt（例如安装 qemu-user-static 与 binfmt-support），再执行这一项。' >&2; exit 1"
+    },
+    {
+      "id": "playwright-1228",
+      "label": "Playwright chromium rev 1228（apps/client 的 1.61.1）",
+      "check": "test -d \"$HOME/.cache/ms-playwright/chromium-1228\"",
+      "run": "npx -y playwright@1.61.1 install chromium"
+    },
+    {
+      "id": "playwright-1248",
+      "label": "Playwright chromium rev 1248（webui 的 1.64.1）",
+      "check": "test -d \"$HOME/.cache/ms-playwright/chromium-1248\"",
+      "run": "npx -y playwright@1.64.1 install chromium"
+    },
+    {
+      "id": "headscale",
+      "label": "Headscale 0.29.8 二进制（安卓 e2e 的 HEADSCALE）",
+      "check": "echo '4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b  '\"$HOME/.local/share/headscale/headscale_0.29.8_linux_amd64\" | sha256sum -c --quiet",
+      "run": "if [ \"$(uname -m)\" != x86_64 ]; then echo 'headscale：声明里钉的是 x86_64 的版本，这台主机是 '\"$(uname -m)\"'，请按它的架构自己安装。' >&2; exit 1; fi; d=\"$HOME/.local/share/headscale\" && mkdir -p \"$d\" && curl -fL https://github.com/juanfont/headscale/releases/download/v0.29.8/headscale_0.29.8_linux_amd64 -o \"$d/headscale.part\" && echo '4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b  '\"$d/headscale.part\" | sha256sum -c --quiet && chmod +x \"$d/headscale.part\" && mv \"$d/headscale.part\" \"$d/headscale_0.29.8_linux_amd64\" && echo \"安卓 e2e 用：HEADSCALE=$d/headscale_0.29.8_linux_amd64 apps/android/s0/redroid.sh up\""
+    },
+    {
+      "id": "android-env",
+      "label": "安卓工具链环境脚本 ~/.local/pf286-android-env.sh",
+      "check": "test -f \"$HOME/.local/pf286-android-env.sh\"",
+      "run": "mkdir -p \"$HOME/.local\" && cat > \"$HOME/.local/pf286-android-env.sh\" <<'PF_ENV'\n# source me: the Android toolchain (apps/android/README.md). Does not touch the default go.\nexport JAVA_HOME=$HOME/.local/jdk-21\nexport ANDROID_HOME=$HOME/Android/Sdk\nexport ANDROID_SDK_ROOT=$ANDROID_HOME\nexport ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358\nexport GOROOT=$HOME/.local/go1.27\nexport GOPATH=$HOME/.local/go1.27-path\nexport GOTOOLCHAIN=local\nexport PATH=$GOPATH/bin:$GOROOT/bin:$JAVA_HOME/bin:$HOME/.local/gradle/gradle-9.6.0/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/36.1.0:$PATH\nPF_ENV"
+    },
+    {
+      "id": "android-jdk",
+      "label": "安卓用的 JDK 21（链到 mise 装的 temurin-21）",
+      "check": "test -x \"$HOME/.local/jdk-21/bin/java\"",
+      "run": "j=$(cd / && mise where java@temurin-21) && ln -sfn \"$j\" \"$HOME/.local/jdk-21\""
+    },
+    {
+      "id": "android-go",
+      "label": "AAR 用的 Go 1.27.4（链到 mise 装的 go 1.27.4）",
+      "check": "test -x \"$HOME/.local/go1.27/bin/go\"",
+      "run": "g=$(cd / && mise where go@1.27.4) && ln -sfn \"$g\" \"$HOME/.local/go1.27\""
+    },
+    {
+      "id": "android-gradle",
+      "label": "Gradle 9.6.0",
+      "check": "test -x \"$HOME/.local/gradle/gradle-9.6.0/bin/gradle\"",
+      "run": "t=$(mktemp -d) && curl -fL https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o \"$t/gradle.zip\" && echo 'bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01  '\"$t/gradle.zip\" | sha256sum -c --quiet && mkdir -p \"$HOME/.local/gradle\" && unzip -q \"$t/gradle.zip\" -d \"$HOME/.local/gradle\"; rc=$?; rm -rf \"$t\"; exit $rc"
+    },
+    {
+      "id": "android-sdk",
+      "label": "Android SDK 36、build-tools、NDK r28c",
+      "check": "s=\"$HOME/Android/Sdk\" && test -d \"$s/platform-tools\" && test -d \"$s/platforms/android-36\" && test -d \"$s/build-tools/36.0.0\" && test -d \"$s/build-tools/36.1.0\" && test -d \"$s/ndk/28.2.13676358\"",
+      "run": "s=\"$HOME/Android/Sdk\"; m=\"$s/cmdline-tools/latest/bin/sdkmanager\"; if [ ! -x \"$m\" ]; then echo \"缺 Android cmdline-tools：从 developer.android.com/studio 下载 commandlinetools-linux 的 zip，解压后把目录放到 $s/cmdline-tools/latest，再执行这一项。\" >&2; exit 1; fi; export JAVA_HOME=\"$HOME/.local/jdk-21\"; yes | \"$m\" --sdk_root=\"$s\" --licenses >/dev/null; \"$m\" --sdk_root=\"$s\" \"platform-tools\" \"platforms;android-36\" \"build-tools;36.0.0\" \"build-tools;36.1.0\" \"ndk;28.2.13676358\""
+    },
+    {
+      "id": "gomobile",
+      "label": "gomobile 与 gobind（x/mobile v0.0.0-20240806205939-81131f6468ab）",
+      "check": "test -x \"$HOME/.local/go1.27-path/bin/gomobile\" && test -x \"$HOME/.local/go1.27-path/bin/gobind\"",
+      "run": ". \"$HOME/.local/pf286-android-env.sh\" && cd / && go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20240806205939-81131f6468ab golang.org/x/mobile/cmd/gobind@v0.0.0-20240806205939-81131f6468ab"
+    }
+  ],
+  "credentials": [
+    {
+      "name": "github-ssh",
+      "purpose": "克隆和推送 GitHub 仓库的 SSH 密钥"
+    },
+    {
+      "name": "gh",
+      "purpose": "GitHub CLI 登录（PR、发版）"
+    },
+    {
+      "name": "aihub",
+      "purpose": "连接 AIHub 的账号"
+    },
+    {
+      "name": "claude",
+      "purpose": "Claude Code 登录"
+    },
+    {
+      "name": "pi-provider",
+      "purpose": "Pi 的模型供应商密钥"
+    },
+    {
+      "name": "release-signing",
+      "purpose": "发版签名的私钥与公钥（发版数据目录里的 keys）"
+    },
+    {
+      "name": "release-vm-ssh",
+      "purpose": "发版虚拟机测试用的 SSH 密钥"
+    },
+    {
+      "name": "android-debug-key",
+      "purpose": "安卓调试签名（debug keystore）"
+    }
+  ]
+}

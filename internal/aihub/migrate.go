@@ -65,7 +65,7 @@ import (
 const schemaFile = "schema.json"
 
 // builtinSchemaFloor is the first deploy/sql version the embedded
-// executor owns (the unified line's v0.3.0: minor 3, patch 0 of major 0).
+// executor owns (v0.3.0: minor 3, patch 0 of major 0).
 var builtinSchemaFloor = [2]int{3, 0}
 
 // builtinVersionRe is a deploy/sql directory name the executor owns:

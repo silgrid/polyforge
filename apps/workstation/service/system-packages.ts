@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
-import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { readMirrorChoice } from './host-env.ts';
 import type { MirrorChoice } from './host-env.ts';
 import { HttpError, record } from './http.ts';
@@ -26,6 +27,14 @@ import { messageOf, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, run
 // Ubuntu keyring, which apt checks — then `apt-get install -y --no-install-recommends -- <names>`. Names are Debian
 // package names only (no option, version, release or path); apt-get gets a fixed environment and the proxy, never a
 // service secret. One job at a time, in its own process group (its pid recorded, a leftover killed by the next station).
+// 清单外的包 (beta.1 #310 B16): on a root host the view also offers what a terminal or an agent installed with apt and
+// the list lacks, so a rebuilt container gets it back too. The container's apt history (/var/log/apt/history.log and
+// its rotated .gz) holds only what came after the container was made — the image's build removes /var/log/apt — so its
+// installs asked for by name (not `automatic`), less what a later Remove/Purge took, less this station's own jobs
+// (their command line names a `pf-apt-` sources list), still marked as asked for (`apt-mark showmanual`) and not on
+// the list, are `unlisted`. 加入清单 (`{action:'adopt', names}`) records offered names without running apt. Not seen:
+// a .deb installed with dpkg -i, pip's or npm's packages. A host that does not run as root is offered nothing: it
+// could not reinstall them.
 // GET/POST /api/host/system-packages: a host login cookie (a step agent never holds one, so it cannot reach this route),
 // an explicit Origin for the POST, admitted as a write. apt is run by this station only, never on a step agent's ask.
 
@@ -37,7 +46,9 @@ export const packageNamePattern = /^[a-z0-9][a-z0-9+.-]{1,63}$/;
 const maxNames = 32;
 const maxLogLines = 2000;
 const maxLineChars = 500;
-const actions = new Set(['install', 'reinstall', 'forget', 'auto', 'cancel']);
+const actions = new Set(['install', 'reinstall', 'forget', 'auto', 'cancel', 'adopt']);
+/** The names 清单外的包 offers at most. */
+const maxUnlisted = 64;
 
 export type SystemPackagesTimeouts = { configureMs: number; updateMs: number; installMs: number; queryMs: number };
 const defaultTimeouts: SystemPackagesTimeouts = { configureMs: 10 * 60_000, updateMs: 10 * 60_000, installMs: 60 * 60_000, queryMs: 30_000 };
@@ -62,6 +73,8 @@ export type SystemPackagesView = {
   packages: PackageRow[];
   missing: string[];
   queryError?: string;
+  /** 清单外的包: what a terminal or an agent installed with apt and the list lacks (root hosts; absent when none). */
+  unlisted?: string[];
   /** The running or last job (kept until the next one). */
   job?: SystemPackagesJob;
 };
@@ -80,6 +93,7 @@ export const codeText: Record<string, string> = {
   'operation-in-progress': '主机正在安装系统软件包，请稍后再试。',
   'no-job': '没有进行中的安装。',
   'not-listed': '清单里没有这个软件包。',
+  'not-unlisted': '这些软件包不在「清单外的包」里，请刷新后再试。',
 };
 const sentence = (code: string) => codeText[code] ?? code;
 
@@ -114,6 +128,44 @@ export function aptSources(codename: string, arch: 'amd64' | 'arm64', mirror: Mi
     .map(([uri, suite]) => `deb [signed-by=${keyring}] ${uri} ${suite} ${components}\n`).join('');
 }
 
+/**
+ * The names apt's history (its files' texts, oldest first) shows were installed by asking for them and are still there
+ * by that history: each `Install:` entry's names without `automatic`, unless a later `Remove:` or `Purge:` names them;
+ * an entry whose command line carries `ownMark` (this station's own jobs) adds nothing.
+ */
+export function aptHistoryInstalls(texts: readonly string[], ownMark = 'pf-apt-'): string[] {
+  const names = new Set<string>();
+  const packagesOf = (line: string) => [...line.matchAll(/([a-z0-9][a-z0-9+.-]+)(?::[a-z0-9-]+)? \(([^)]*)\)/g)]
+    .map(([, name, version]) => ({ name: name!, automatic: /, automatic$/.test(version!) }));
+  for (const text of texts) {
+    for (const block of text.split(/\n\s*\n/)) {
+      const field = (key: string) => new RegExp(`^${key}: (.*)$`, 'm').exec(block)?.[1];
+      const own = field('Commandline')?.includes(ownMark) ?? false;
+      if (!own) for (const { name, automatic } of packagesOf(field('Install') ?? '')) if (!automatic) names.add(name);
+      for (const key of ['Remove', 'Purge']) for (const { name } of packagesOf(field(key) ?? '')) names.delete(name);
+    }
+  }
+  return [...names];
+}
+
+/** apt's history files in `dir`, oldest first (history.log.N.gz, highest N first, then history.log); unreadable ones left out. */
+async function aptHistoryTexts(dir: string): Promise<string[]> {
+  let entries: string[];
+  try { entries = await readdir(dir); } catch { return []; }
+  const rotated = entries.flatMap(name => {
+    const found = /^history\.log\.(\d+)(\.gz)?$/.exec(name);
+    return found ? [{ name, n: Number(found[1]), gz: Boolean(found[2]) }] : [];
+  }).sort((a, b) => b.n - a.n);
+  const texts: string[] = [];
+  for (const file of [...rotated, ...(entries.includes('history.log') ? [{ name: 'history.log', n: 0, gz: false }] : [])]) {
+    try {
+      const bytes = await readFile(join(dir, file.name));
+      texts.push((file.gz ? gunzipSync(bytes, { maxOutputLength: 64 * 1024 * 1024 }) : bytes).toString('utf8'));
+    } catch { /* unreadable: left out */ }
+  }
+  return texts;
+}
+
 /** What apt-get printed, as the page's one sentence. */
 export function aptFailure(step: Step, output: string, code: number | null, timedOut: boolean, timeoutMs: number): string {
   if (timedOut) return `${step === 'install' ? '安装' : '更新软件源'}超过 ${seconds(timeoutMs)}没有完成，已中止。`;
@@ -142,7 +194,9 @@ export type SystemPackagesOptions = {
   osRelease?: string;
   /** The image's Ubuntu archive keyring, the sources' signed-by. */
   keyring?: string;
-  bin?: { aptGet: string; dpkg: string; dpkgQuery: string };
+  bin?: { aptGet: string; dpkg: string; dpkgQuery: string; aptMark: string };
+  /** apt's log directory (history.log): 清单外的包. */
+  aptLog?: string;
   /** Where the proxy variables come from. */
   env?: NodeJS.ProcessEnv;
   /** Where a job's sources list is written (a fresh directory, removed after the job). */
@@ -153,8 +207,8 @@ export type SystemPackagesOptions = {
 export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid = process.getuid?.() ?? -1,
   platform = process.platform, arch = process.arch, osRelease = '/etc/os-release',
   keyring = '/usr/share/keyrings/ubuntu-archive-keyring.gpg',
-  bin = { aptGet: '/usr/bin/apt-get', dpkg: '/usr/bin/dpkg', dpkgQuery: '/usr/bin/dpkg-query' }, env: baseEnv = process.env,
-  tmp = tmpdir(), timeouts: overrides = {} }: SystemPackagesOptions) {
+  bin = { aptGet: '/usr/bin/apt-get', dpkg: '/usr/bin/dpkg', dpkgQuery: '/usr/bin/dpkg-query', aptMark: '/usr/bin/apt-mark' },
+  aptLog = '/var/log/apt', env: baseEnv = process.env, tmp = tmpdir(), timeouts: overrides = {} }: SystemPackagesOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const listPath = join(state, listFile);
   const pidFile = join(state, pidFileName);
@@ -223,6 +277,16 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
     return { rows, ...(error ? { error } : {}) };
   }
 
+  /** 清单外的包: what apt's history shows was asked for, apt still marks as asked for, and the list lacks. */
+  async function unlisted(list: string[]): Promise<string[]> {
+    const asked = aptHistoryInstalls(await aptHistoryTexts(aptLog)).filter(name => packageNamePattern.test(name) && !list.includes(name));
+    if (!asked.length) return [];
+    const ran = await runFile(bin.aptMark, ['showmanual'], { timeoutMs: timeouts.queryMs, env: { PATH: '/usr/bin:/bin', LC_ALL: 'C.UTF-8' } });
+    if (ran.code !== 0) return [];
+    const manual = new Set(ran.stdout.split('\n').map(line => line.trim()));
+    return asked.filter(name => manual.has(name)).slice(0, maxUnlisted);
+  }
+
   function jobView(current: Job): SystemPackagesJob {
     return { id: current.id, action: current.action, names: current.names, trigger: current.trigger, step: current.step,
       state: current.state, elapsedMs: Math.round((current.ended ?? now()) - current.started),
@@ -232,12 +296,13 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
   async function view(): Promise<SystemPackagesView> {
     const { support: verdict, reason } = support();
     const list = readList();
-    const read = platform === 'linux' && verdict !== 'unsupported' ? await query(list.packages)
-      : { rows: list.packages.map(name => ({ name, installed: false })) };
+    const [read, offered] = await Promise.all([platform === 'linux' && verdict !== 'unsupported' ? query(list.packages)
+      : { rows: list.packages.map(name => ({ name, installed: false })) }, verdict === 'ok' ? unlisted(list.packages) : []]);
     return {
       support: verdict, ...(reason ? { reason, message: sentence(reason) } : {}), auto: list.auto, mirror: readMirrorChoice(state),
       packages: read.rows, missing: read.rows.filter(row => !row.installed).map(row => row.name),
-      ...('error' in read && read.error ? { queryError: read.error } : {}), ...(job ? { job: jobView(job) } : {}),
+      ...('error' in read && read.error ? { queryError: read.error } : {}), ...(offered.length ? { unlisted: offered } : {}),
+      ...(job ? { job: jobView(job) } : {}),
     };
   }
 
@@ -325,10 +390,11 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
   async function act(input: Data, verify: () => void): Promise<SystemPackagesView> {
     const { action } = input;
     const keys = Object.keys(input);
-    const shape = action === 'install' ? keys.length === 2 && 'names' in input : action === 'forget' ? keys.length === 2 && 'name' in input
+    const shape = action === 'install' || action === 'adopt' ? keys.length === 2 && 'names' in input
+      : action === 'forget' ? keys.length === 2 && 'name' in input
       : action === 'auto' ? keys.length === 2 && typeof input.on === 'boolean' : keys.length === 1;
     if (typeof action !== 'string' || !actions.has(action) || !shape) {
-      throw new HttpError(400, 'Expected action install {names}, reinstall, forget {name}, auto {on} or cancel.');
+      throw new HttpError(400, 'Expected action install {names}, adopt {names}, reinstall, forget {name}, auto {on} or cancel.');
     }
     if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
     verify();
@@ -357,9 +423,23 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
       if (missing.length) launch('reinstall', missing, 'page');
       return view();
     }
+    let adopt: string[] | undefined;
+    if (action === 'adopt') {
+      adopt = namesFrom(input.names, true);
+      if (!adopt?.length || adopt.length > maxUnlisted || (input.names as unknown[]).length > maxUnlisted) {
+        throw new HttpError(400, `软件包名只能含小写字母、数字和 + - .，至少两个字符，每次 1 到 ${maxUnlisted} 个。`);
+      }
+      requireOk();
+    }
     const pending = (async () => {
       const list = readList();
       if (action === 'auto') return writeList({ ...list, auto: input.on as boolean });
+      if (adopt) {
+        const offered = await unlisted(list.packages);
+        if (adopt.some(name => !offered.includes(name))) throw new HttpError(409, sentence('not-unlisted'), { code: 'not-unlisted' });
+        const now = readList();
+        return writeList({ ...now, packages: [...now.packages, ...adopt.filter(name => !now.packages.includes(name))] });
+      }
       if (typeof input.name !== 'string' || !list.packages.includes(input.name)) {
         throw new HttpError(409, sentence('not-listed'), { code: 'not-listed' });
       }
@@ -400,5 +480,35 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
     await Promise.allSettled([job?.done, quick]);
   }
 
-  return { handle, view, act, startup, close, get busy() { return running() || quick !== undefined; } };
+  /**
+   * For 重建环境 (env-rebuild.ts): dpkg's verdict for any `names` (not only the list's) and whether this station installs,
+   * with the sentence of why not.
+   */
+  async function inspect(names: string[]): Promise<{ support: Support; reason?: string; message?: string; rows: PackageRow[];
+    error?: string }> {
+    const { support: verdict, reason } = support();
+    const read = platform === 'linux' && verdict !== 'unsupported' ? await query(names)
+      : { rows: names.map(name => ({ name, installed: false })) };
+    return { support: verdict, ...(reason ? { reason, message: sentence(reason) } : {}), ...read };
+  }
+
+  /**
+   * For 重建环境: installs `names` as the page's 安装 does — the same job, the list gaining the names — and answers the
+   * job once it has ended. Refused (HttpError 409) as the page is: a job running, or a station that does not install.
+   * `signal` cancels that job — the one this call started, never another.
+   */
+  async function install(names: string[], signal?: AbortSignal): Promise<SystemPackagesJob> {
+    if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
+    if (quick || running()) throw busyRefusal();
+    requireOk();
+    const current = launch('install', names, 'page');
+    // `signal` (the rebuild's cancel) stops this job only, as 取消 on the page would.
+    const stop = () => current.abort.abort();
+    signal?.addEventListener('abort', stop, { once: true });
+    if (signal?.aborted) stop();
+    try { await current.done; } finally { signal?.removeEventListener('abort', stop); }
+    return jobView(current);
+  }
+
+  return { handle, view, act, inspect, install, startup, close, get busy() { return running() || quick !== undefined; } };
 }

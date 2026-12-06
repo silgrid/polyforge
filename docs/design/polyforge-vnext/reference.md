@@ -211,7 +211,7 @@ aihub proxy only — pushes a step makes to an external origin are not fenced.
 
 ### 4.1 HTTP routes <!-- §4.1 -->
 
-Registered in `internal/aihub/server/server.go` `routes()` — 76 registrations (75 `m.HandleFunc` plus the `m.Handle("/git/", …)` mount); the workflow registry's eleven (polyforge#286 dev.31, the rows from `/workflows` on) are registered only on a store that carries `deploy/sql/v0.3.1` (`core.DB.RegistryPresent`, transition code deleted once the shared AIHub applied v0.3.1 through `deploy.sh`) — elsewhere they answer the router's plain-text 404, as an AIHub before them. Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a request whose `Accept-Encoding` takes gzip (`server/gzip.go`, polyforge#286; `Vary: Accept-Encoding` on each): never the `/machines/inbox` long-poll, an answer whose handler flushes, one neither JSON nor text, nor `/git/` and `/web/`. Auth: **key** = Bearer API
+Registered in `internal/aihub/server/server.go` `routes()` — 76 registrations (75 `m.HandleFunc` plus the `m.Handle("/git/", …)` mount); the workflow registry's eleven (polyforge#286 dev.31, the rows from `/workflows` on) are registered only on a store that carries `deploy/sql/v0.3.1` (`core.DB.RegistryPresent`, transition code deleted in the release after both shared AIHubs applied v0.3.1 through `deploy.sh` and passed their acceptance, with pf's registry-absence probe) — elsewhere they answer the router's plain-text 404, as an AIHub before them. Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a request whose `Accept-Encoding` takes gzip (`server/gzip.go`, polyforge#286; `Vary: Accept-Encoding` on each): never the `/machines/inbox` long-poll, an answer whose handler flushes, one neither JSON nor text, nor `/git/` and `/web/`. Auth: **key** = Bearer API
 key (`s.auth`), **admin** = key of a `role=admin` user (`s.authAdmin`). Project access
 (`canRead`/`canWrite`): any membership (`viewer`/`writer`/`maintainer`) reads, `writer`+ writes, a global
 admin does both; a key scoped to one project is refused elsewhere (`AUTH-403` on project routes).
@@ -390,30 +390,14 @@ table; `POST /machines/{id}/rekey` (admin) overwrites the binding.
   `operator_id` or `public_key`. The registration gate is evaluated before
   the transaction and enforced by value inside it, only on the two
   registration acts.
-- An UNSIGNED heartbeat is the bounded transition for an already-registered
-  pre-signing daemon: accepted only from the row's operator, only on a row
-  that already has a bound key, only while BOTH the request's and the row's
-  stored `runtime_version` parse as `vX.Y.Z` and predate `v2.20.8`
-  (the gate: `dev`, empty or unparseable on either side fails
-  closed and writes nothing), and it touches only `last_heartbeat_at`,
-  `live_wi_ids`, `mode` and `runtime_version` (identity, role, launcher,
-  capability and key fields are ignored). A signed `v2.20.8+` beat ratchets
-  the row closed — an unsigned beat can never raise the stored version back
-  over the gate. The owner-accepted limit: the gate does not stop a leaked
-  operator API key from keeping a retired pre-`v2.20.8` machine online —
-  an unsigned beat never ratchets the row closed, so a row no signed beat
-  ever refreshed stays open to the key's holder; revoking the operator
-  key retires the machine, and only deleting the branch closes the
-  residual. **Deletion condition:** once the
-  owner confirms `GET /machines` shows no live unsigned machine — a live row
-  (`stale=false`) whose `runtime_version` predates this release, because this
-  release's daemon signs — the next release deletes this branch.
+- An UNSIGNED heartbeat is refused: from the row's operator it is
+  `AUTH-401` (whatever `runtime_version` it claims or the row stores) and
+  writes nothing; from anyone else it is the `AUTH-403` collision. The
+  pre-signing transition that let an operator's key alone refresh a
+  pre-`v2.20.8` row's liveness was deleted in polyforge#300.
 - Reachability: a daemon holding its operator's API key plus the machine key
-  reaches the route (during the transition, the operator's key alone
-  refreshes an already-registered row's liveness, and only while that
-  row's stored `runtime_version` still predates `v2.20.8` — the version
-  gate, which a signed `v2.20.8+` beat ratchets closed). A step agent
-  holds no aihub key and reaches neither.
+  reaches the route; the operator's key alone does not. A step agent
+  holds no aihub key, so it cannot reach the route.
 
 The live summary (polyforge#286 dev.31, `api.MachineLive`, `server/fleet.go`):
 a heartbeat may carry `live` `{as_of, slots {max, busy, pending, tasks_max,

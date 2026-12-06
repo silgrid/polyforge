@@ -6,8 +6,8 @@ package test
 // machine registration (B6) with it (plan-arch §4.2) — so the matrix now
 // states the Mac app on Apple silicon (arm64), a Linux amd64 remote host
 // with Docker Compose v2, that no host-installed `pf` remains, and that
-// native Windows is not supported; docs/quickstart-macos.md only records
-// the removed path (its markers are TestW254QuickstartsMovedIntact's).
+// native Windows is not supported (the macOS Quickstart that recorded the
+// removed path left in polyforge#300).
 //
 // The assertions are on the statements, not the wording: any line pairing
 // the platform with its verdict matches.
@@ -29,8 +29,7 @@ var (
 
 // w218Page answers one doc-set page's body and its
 // whitespace-normalized form (polyforge#254 moved the platform matrix
-// into docs/install.md and the macOS Quickstart into
-// docs/quickstart-macos.md; the assertions follow the content).
+// into docs/install.md; the assertions follow the content).
 func w218Page(t *testing.T, rel string) (string, string) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", rel))
