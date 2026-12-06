@@ -12,6 +12,17 @@ class HostApiTest {
     private fun <T> ok(r: HostApi.Result<T>): T = (r as? HostApi.Result.Ok)?.value ?: throw AssertionError("expected Ok, got $r: ${(r as HostApi.Result.Err).failure.message}")
     private fun err(r: HostApi.Result<*>): HostApi.Failure = (r as? HostApi.Result.Err)?.failure ?: throw AssertionError("expected Err, got $r")
 
+    @Test fun aDirectHostsTlsRefusalNamesWhereToAddThePhone() {
+        val m = HostApi.Failure.Tls("https://203.0.113.10:8443").message
+        assertTrue(m, m.contains("「设置 › 主机 › 对外访问 › 手机」点「添加手机」")) // the host's settings since polyforge#314
+        assertEquals("主机的 HTTPS 证书无法验证，已拒绝连接。", HostApi.Failure.Tls("https://pf.tail1.ts.net").message)
+    }
+
+    @Test fun theManualScreenSaysWhereTheHostKeyShows() {
+        // The host's settings since polyforge#314: no 常规 group, the key is on 主机 › 此主机 (UI-COPY).
+        assertEquals("主机密钥在电脑上主机页「设置 › 主机 › 此主机」里。也可以改用扫码，更省事。", HOST_KEY_WHERE)
+    }
+
     @Test fun claimThenLoginAsTheContractSays() = FakeHost().use { h ->
         val api = HostApi(h.origin)
         assertFalse(ok(api.probe()).authenticated)

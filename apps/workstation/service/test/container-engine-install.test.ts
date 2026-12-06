@@ -17,6 +17,8 @@ import { StepFailure } from '../tool-install.ts';
 import { kiriPackage, serve } from './container-engine-fixture.ts';
 import { later, stop } from './fixtures/teardown.ts';
 
+/** The fixup linkCli copies (src.ts gives the station its path: config.ociFixup). */
+const fixup = fileURLToPath(new URL('../adapters/oci-fixup.mjs', import.meta.url));
 const linux = { skip: (process.platform !== 'linux' || spawnSync('dpkg-deb', ['--version']).status !== 0) && 'needs Linux, dpkg-deb and GNU tar',
   timeout: 60_000 };
 
@@ -147,10 +149,10 @@ test('the docker CLI and buildx are linked where nothing else is, moved with the
     const home = join(root, 'home');
     for (const version of ['0.3.0', '0.4.0']) await mkdir(join(bin(state), version), { recursive: true });
     // A station start (create: false) makes nothing where nothing is.
-    assert.deepEqual(await linkCli(state, home, '0.3.0', { create: false }), { docker: false, buildx: false });
+    assert.deepEqual(await linkCli(state, home, '0.3.0', { fixup, create: false }), { docker: false, buildx: false });
     assert.equal(existsSync(join(home, '.local')), false);
     assert.deepEqual(readdirSync(join(bin(state), '0.3.0')), []);
-    assert.deepEqual(await linkCli(state, home, '0.3.0'), { docker: true, buildx: true });
+    assert.deepEqual(await linkCli(state, home, '0.3.0', { fixup }), { docker: true, buildx: true });
     // docker is the wrapper, written beside Kiri's CLI with a copy of the fixup it runs after a save.
     assert.equal(readlinkSync(join(home, '.local/bin/docker')), join(bin(state), '0.3.0', 'docker-pf'));
     assert.equal(readlinkSync(join(home, '.docker/cli-plugins/docker-buildx')), join(bin(state), '0.3.0', 'docker-buildx'));
@@ -158,23 +160,23 @@ test('the docker CLI and buildx are linked where nothing else is, moved with the
     assert.equal(statSync(wrapper).mode & 0o777, 0o755);
     assert.equal(readFileSync(wrapper, 'utf8'), dockerWrapper({ docker: join(bin(state), '0.3.0', 'docker'), node: process.execPath,
       fixup: join(bin(state), '0.3.0', 'oci-fixup.mjs') }));
-    assert.ok(readFileSync(join(bin(state), '0.3.0', 'oci-fixup.mjs')).equals(readFileSync(fileURLToPath(new URL('../adapters/oci-fixup.mjs', import.meta.url)))));
+    assert.ok(readFileSync(join(bin(state), '0.3.0', 'oci-fixup.mjs')).equals(readFileSync(fixup)));
     assert.ok(!readFileSync(wrapper, 'utf8').includes(home), 'no HOME path in the wrapper');
     // A refresh (create: false) of a link that is ours rewrites the wrapper and the fixup.
     await writeFile(join(bin(state), '0.3.0', 'oci-fixup.mjs'), 'stale');
-    assert.deepEqual(await linkCli(state, home, '0.3.0', { create: false }), { docker: true, buildx: true });
+    assert.deepEqual(await linkCli(state, home, '0.3.0', { fixup, create: false }), { docker: true, buildx: true });
     assert.notEqual(readFileSync(join(bin(state), '0.3.0', 'oci-fixup.mjs'), 'utf8'), 'stale');
     assert.deepEqual(readdirSync(join(bin(state), '0.3.0')).sort(), ['docker-pf', 'oci-fixup.mjs']);
-    assert.deepEqual(await linkCli(state, home, '0.4.0'), { docker: true, buildx: true });
+    assert.deepEqual(await linkCli(state, home, '0.4.0', { fixup }), { docker: true, buildx: true });
     assert.equal(readlinkSync(join(home, '.local/bin/docker')), join(bin(state), '0.4.0', 'docker-pf'));
     // A dev.31 link straight at Kiri's CLI is ours too: it moves to the wrapper.
     await rm(join(home, '.local/bin/docker'));
     symlinkSync(join(bin(state), '0.4.0', 'docker'), join(home, '.local/bin/docker'));
-    assert.deepEqual(await linkCli(state, home, '0.4.0', { create: false }), { docker: true, buildx: true });
+    assert.deepEqual(await linkCli(state, home, '0.4.0', { fixup, create: false }), { docker: true, buildx: true });
     assert.equal(readlinkSync(join(home, '.local/bin/docker')), join(bin(state), '0.4.0', 'docker-pf'));
     await rm(join(home, '.local/bin/docker'));
     await writeFile(join(home, '.local/bin/docker'), '#!/bin/sh\n');
-    assert.deepEqual(await linkCli(state, home, '0.4.0'), { docker: false, buildx: true });
+    assert.deepEqual(await linkCli(state, home, '0.4.0', { fixup }), { docker: false, buildx: true });
     assert.ok(lstatSync(join(home, '.local/bin/docker')).isFile());
     assert.equal(readFileSync(join(home, '.local/bin/docker'), 'utf8'), '#!/bin/sh\n');
     assert.equal(existsSync(join(home, '.local/bin/docker.pf-new')), false);
