@@ -27,8 +27,9 @@ workspace) are defined on the [concepts page](concepts.md).
 - **Windows is not verified and not supported**: no Windows support is
   promised.
 - **The workstation image (retired, published for v0.2.x only)** was the
-  single-container whole machine. No release from v0.3.0 on publishes it —
-  [workstation](workstation.md).
+  single-container whole machine. No release from v0.3.0 on publishes it;
+  its data moves to v0.3 through the app's 「数据迁移」 page (export on the
+  old machine, import into a workspace).
 
 ## Install a host
 

@@ -12,8 +12,9 @@
 // counted in characters, a node starting at its anchor or tag, a block
 // mapping at its first key's, a missing value (no `:` to end at) at the
 // next token, a document at its first directive or token; a lone CR as a
-// line break; and the refusals npm `yaml` alone lets through, which a
-// rollback to dev.29 needs refused (test/yaml-compose.test.ts): invalid
+// line break; and the refusals npm `yaml` alone lets through, kept so a
+// rollback to dev.31, which refuses them too, reads every file this pf took
+// (test/yaml-compose.test.ts): invalid
 // UTF-8 and characters YAML does not allow, a directive other than one
 // %YAML 1.1 and %TAG lines with distinct `!…!` handles (a `%` heading a
 // line is one wherever it is), an anchor or alias name beyond

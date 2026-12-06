@@ -12,7 +12,7 @@ version string — the same value the global `pf --version` flag prints
 script against that shape, not the prose. A development-channel build
 (a dev-channel Bundle — `tools/release/dev-release.sh … --channel dev`, polyforge#136) adds one field to that machine
 line: `commit`, the source commit the build was cut from —
-`{"version":"v0.2.4-dev.3","commit":"05819e2…","capabilities":[…]}`.
+`{"version":"v0.3.0-dev.31","commit":"05819e2…","capabilities":[…]}`.
 A release build's line omits the field entirely (the tag already names
 the commit), and the version string itself never carries the commit —
 `vX.Y.Z-dev.N` compares by SemVer everywhere, so the downgrade guard

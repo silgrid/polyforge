@@ -1081,11 +1081,9 @@ launcher kind and the negotiated role (`interactive` or `runner`) to the
 machine row; the key's user is the machine's operator, and any project
 membership (or a global admin) qualifies it to register. Exactly one interactive daemon exists per user:
 a second one is refused (`interactive_refused`). Heartbeats and the other
-machine-face requests are signed and replay-protected. The one exception is
-a bounded transition: an already-registered older daemon's unsigned
-heartbeat refreshes only its row's liveness, and that branch is deleted
-under the condition stated in
-[reference.md §4.3](design/polyforge-vnext/reference.md).
+machine-face requests are signed and replay-protected, without exception:
+an unsigned heartbeat is refused and changes nothing
+([reference.md §4.3](design/polyforge-vnext/reference.md)).
 
 A conversation is an append-only user-to-user history in aihub, direct
 or group — no message is edited or removed; a direct conversation is
@@ -1296,7 +1294,7 @@ in these categories.
 | What does a term mean? | this page (the glossary above) |
 | Where hosts come from, platforms | [getting started](getting-started.md) (the Mac app and the Linux remote hosts it adds) |
 | Upgrading a host (its Bundle) and the per-version history | [upgrade](upgrade.md) |
-| A first from-zero run (developers, macOS) | the quickstarts: [developers](quickstart-developers.md), [macOS](quickstart-macos.md) |
+| A first from-zero run (developers) | the [developers' quickstart](quickstart-developers.md) |
 | Daily use: filing, submitting, watching, answering | the [user guide](user-guide.md) |
 | One command's exact shapes and flags | [commands](reference/commands.md) — `pf help`, `pf help <verb>`, the skill fragments |
 | Every config key (cli.toml, .polyforge.yaml) | [config](reference/config.md) |

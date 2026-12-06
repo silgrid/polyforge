@@ -49,7 +49,6 @@ var w254Pages = []string{
 	"docs/concepts.md",
 	"docs/install.md",
 	"docs/quickstart-developers.md",
-	"docs/quickstart-macos.md",
 	"docs/getting-started.md",
 	"docs/extending.md",
 	"docs/bundles.md",
@@ -60,7 +59,6 @@ var w254Pages = []string{
 	"docs/reference/uds-routes.md",
 	"docs/reference/failure-codes.md",
 	"docs/reference/release.md",
-	"docs/workstation.md",
 }
 
 // w254PureEnglishPages are the pages of the set that are pure English
@@ -71,7 +69,6 @@ var w254Pages = []string{
 // passages passed the 25% ratio at 1.2%, so the ratio alone never
 // catches a stray insert).
 var w254PureEnglishPages = []string{
-	"docs/workstation.md",
 	"docs/getting-started.md",
 }
 
@@ -202,7 +199,7 @@ func TestW254ReadmeLandingPage(t *testing.T) {
 	var missing []string
 	for _, p := range []string{
 		"docs/concepts.md", "docs/install.md", "docs/quickstart-developers.md",
-		"docs/quickstart-macos.md", "docs/extending.md", "docs/bundles.md",
+		"docs/extending.md", "docs/bundles.md",
 		"docs/architecture.md", "docs/reference", "docs/contributing.md",
 		"docs/upgrade.md", "docs/user-guide.md",
 	} {
@@ -402,13 +399,11 @@ func TestW254ArchitectureOverview(t *testing.T) {
 	}
 }
 
-// TestW254QuickstartsMovedIntact: both Quickstart pages live under docs/
-// and README keeps pointers to both — the developer from-source run (its
-// pinned markers are the survival evidence, the full intactness is
-// review's diff judgment), and the macOS page, which since dev.29
-// (polyforge#286: the native macOS pf and the host-installed pf removed)
-// records the removed single-machine path and routes a Mac user to the
-// Mac app.
+// TestW254QuickstartsMovedIntact: the developer Quickstart lives under
+// docs/ and README keeps a pointer to it — the from-source run (its pinned
+// markers are the survival evidence, the full intactness is review's diff
+// judgment). The macOS page that recorded the removed native path left in
+// polyforge#300.
 func TestW254QuickstartsMovedIntact(t *testing.T) {
 	dev := w254Norm(w254Page(t, "docs/quickstart-developers.md"))
 	var missing []string
@@ -425,26 +420,9 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 	if len(missing) > 0 {
 		t.Fatalf("docs/quickstart-developers.md is the moved developer from-zero smoke Quickstart — no content may be deleted in the move — but it never carries: %s", strings.Join(missing, ", "))
 	}
-	mac := w254Norm(w254Page(t, "docs/quickstart-macos.md"))
-	missing = nil
-	for _, marker := range []string{
-		"Host installation (macOS)",
-		"removed the native macOS `pf` and every host-installed `pf`",
-		"](getting-started.md)",
-		"linux/arm64 container",
-	} {
-		if !strings.Contains(mac, marker) {
-			missing = append(missing, marker)
-		}
-	}
-	if len(missing) > 0 {
-		t.Fatalf("docs/quickstart-macos.md records the removed native macOS path and routes a Mac user to the Mac app — but it never carries: %s", strings.Join(missing, ", "))
-	}
 	readme := w254Norm(w254Read(t, "README.md"))
-	for _, p := range []string{"docs/quickstart-developers.md", "docs/quickstart-macos.md"} {
-		if !strings.Contains(readme, p) {
-			t.Fatalf("README.md keeps pointers to both moved Quickstarts — it never links %s", p)
-		}
+	if !strings.Contains(readme, "docs/quickstart-developers.md") {
+		t.Fatalf("README.md keeps a pointer to the moved developer Quickstart — it never links docs/quickstart-developers.md")
 	}
 }
 

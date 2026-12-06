@@ -5,8 +5,7 @@ package core
 // server's (it verifies the signature, the ±300 s window and the replay
 // cache), so these tests construct proofs directly: a signed proof carries
 // the authenticated caller and the key the server verified, an unsigned one
-// only the caller — the bounded transition for an already-registered
-// v2.20.6 daemon.
+// only the caller (always refused since polyforge#300).
 
 import (
 	"strconv"
@@ -299,64 +298,6 @@ func TestHeartbeatOnlyTheOperatorHasEffect(t *testing.T) {
 	}
 }
 
-// TestHeartbeatUnsignedBeatTouchesLivenessOnly pins R6's transition: the
-// operator's unsigned beat is accepted and writes only last_heartbeat_at,
-// runtime_version, mode and live_wi_ids.
-func TestHeartbeatUnsignedBeatTouchesLivenessOnly(t *testing.T) {
-	env := newEnv(t)
-	registerMachine(t, env, "m-trans", env.UserID, "pk-t")
-	// registerSigned leaves runtime_version empty and the version gate
-	// refuses that (fail-closed), so the row is seeded with the pre-signing
-	// version a v2.20.6 daemon would have stored.
-	if _, err := env.DB.Exec(`UPDATE machines SET launcher='pi-web', runtime_version='v2.20.6' WHERE id='m-trans'`); err != nil {
-		t.Fatalf("seed launcher: %v", err)
-	}
-	before := map[string]string{
-		"operator_id": env.UserID,
-		"public_key":  "pk-t",
-		"role":        "runner",
-		"launcher":    "pi-web",
-	}
-
-	res, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-		MachineID: "m-trans", RuntimeVersion: "v2.20.6", Mode: "run",
-		LiveWIIDs: []string{"wi-u"}, Role: "interactive", Force: true,
-		Launcher: "claude", PublicKey: "pk-other",
-		Capability: &api.CapabilityCard{Methods: []string{api.MethodProgressQuery}, Version: 1},
-	}, unsignedProof(env.UserID), nil)
-	if err != nil {
-		t.Fatalf("operator's unsigned transition beat: %v", err)
-	}
-	if res.Role != "runner" {
-		t.Fatalf("unsigned beat changed the role in the answer: %+v", res)
-	}
-	for _, c := range []struct{ column, want string }{
-		{"operator_id", before["operator_id"]},
-		{"public_key", before["public_key"]},
-		{"role", before["role"]},
-		{"launcher", before["launcher"]},
-		{"capability", ""},
-		{"runtime_version", "v2.20.6"},
-		{"mode", "run"},
-	} {
-		if got := machineField(t, env, "m-trans", c.column); got != c.want {
-			t.Errorf("unsigned beat wrote %s = %q, want %q", c.column, got, c.want)
-		}
-	}
-	if live := machineField(t, env, "m-trans", "live_wi_ids"); !strings.Contains(live, "wi-u") {
-		t.Errorf("unsigned beat did not refresh live_wi_ids: %q", live)
-	}
-
-	// A second caller's unsigned beat is the collision refusal, unchanged.
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-trans", Mode: "x"},
-		unsignedProof(env.UserIDB), nil); !IsCode(err, api.ErrAuthForbidden) {
-		t.Fatalf("a non-operator unsigned beat must be AUTH-403, got %v", err)
-	}
-	if got := machineField(t, env, "m-trans", "mode"); got != "run" {
-		t.Fatalf("a refused unsigned beat changed mode to %q", got)
-	}
-}
-
 // TestHeartbeatNullKeyRowBindsOnlyTheSigningKey pins R8: a legacy row with
 // no bound key binds the key that signed the binding beat; an unsigned or
 // wrongly signed beat leaves it unbound.
@@ -646,178 +587,54 @@ func TestHeartbeatSequentialLostClaimAnd409Backstop(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// the unsigned-heartbeat version gate and ratchet.
-
-func TestParseMachineVersion(t *testing.T) {
-	for _, c := range []struct {
-		in   string
-		want [3]int
-		ok   bool
-	}{
-		{"v2.20.8", [3]int{2, 20, 8}, true},
-		{"2.20.6", [3]int{2, 20, 6}, true},
-		{"v1.5.0", [3]int{1, 5, 0}, true},
-		{"v2.21.0", [3]int{2, 21, 0}, true},
-		{"dev", [3]int{}, false},
-		{"", [3]int{}, false},
-		{"garbage", [3]int{}, false},
-		{"v2.20", [3]int{}, false},
-		{"v2.20.8.1", [3]int{}, false},
-		{"v2.20.x", [3]int{}, false},
-		{"v2.20.-1", [3]int{}, false},
-		{"  v2.20.6  ", [3]int{2, 20, 6}, true},
-	} {
-		got, ok := parseMachineVersion(c.in)
-		if ok != c.ok || (ok && got != c.want) {
-			t.Errorf("parseMachineVersion(%q) = %v %v, want %v %v", c.in, got, ok, c.want, c.ok)
-		}
-	}
-	if !belowSigningRelease("v2.20.7") || !belowSigningRelease("2.20.6") || !belowSigningRelease("v1.9.9") {
-		t.Error("pre-signing versions must pass the gate")
-	}
-	if !belowSigningRelease("v0.1.9") {
-		t.Error("the public pre-unification v0.1.x line predates the signing release")
-	}
-	for _, v := range []string{"v2.20.8", "v2.20.9", "v3.0.0", "v0.2.0", "v0.2.7", "v0.3.0", "v0.3.0-dev.14", "v0.12.1", "dev", "", "garbage"} {
-		if belowSigningRelease(v) {
-			t.Errorf("belowSigningRelease(%q) = true, want false (fail closed)", v)
-		}
-	}
-}
-
-// TestMachineVersionSuffixOrder pins the signing gate on suffixed release
-// versions vX.Y.Z-<name>.N (AC1): SemVer 2.0 precedence puts
-// a pre-release below its core release, the unified v0.2.x line stays at or
-// after the signing release, and every malformed shape still fails closed.
-func TestMachineVersionSuffixOrder(t *testing.T) {
-	for _, c := range []struct {
-		in    string
-		below bool
-	}{
-		// A pre-release precedes its core release: v2.20.8-fork.1 < v2.20.8.
-		{"v2.20.8-fork.1", true},
-		{"v2.20.7-fork.1", true},
-		{"2.20.6-fork.3", true},
-		{"v2.20.8-rc-1.2", true},
-		// At or after the signing release.
-		{"v2.20.9-fork.1", false},
-		{"v3.0.0-fork.1", false},
-		// The unified line (the cutover) is after it.
-		{"v0.2.0-fork.1", false},
-		{"v0.2.0-fork.10", false},
-		{"v0.3.0-fork.1", false},
-		// Malformed: fail closed.
-		{"dev", false},
-		{"v2.20.8.1", false},
-		{"v2.20.7-", false},
-		{"v2.20.7-fork..1", false},
-		{"v2.20.7-fork.1.", false},
-		{"v2.20.7-fork_1", false},
-		{"v2.20.7+build.1", false},
-	} {
-		if got := belowSigningRelease(c.in); got != c.below {
-			t.Errorf("belowSigningRelease(%q) = %v, want %v", c.in, got, c.below)
-		}
-	}
-}
-
-// TestHeartbeatUnsignedVersionGateAndRatchet pins the gate end to end: only
-// a parseable pre-v2.20.8 request on a pre-v2.20.8 row is accepted; dev,
-// empty or unparseable on either side is refused and writes nothing; a
-// signed v2.20.9 beat ratchets the row closed for good.
-func TestHeartbeatUnsignedVersionGateAndRatchet(t *testing.T) {
+// TestHeartbeatUnsignedAlwaysRefused pins polyforge#300 (#11 AC3): there
+// is no version-gated unsigned heartbeat any more. An unsigned beat from the
+// row's own operator is refused AUTH-401 and writes nothing, whatever
+// version it claims or the row stores — a pre-signing one (v2.20.6,
+// v2.20.7), the v0.2 line, a suffixed build, dev or none. A non-operator's
+// unsigned beat stays the collision refusal (AUTH-403).
+func TestHeartbeatUnsignedAlwaysRefused(t *testing.T) {
 	env := newEnv(t)
-	registerMachine(t, env, "m-gate", env.UserID, "pk-g")
-	if _, err := env.DB.Exec(`UPDATE machines SET runtime_version='v2.20.6' WHERE id='m-gate'`); err != nil {
-		t.Fatalf("seed version: %v", err)
-	}
-	before := map[string]string{}
-	for _, col := range []string{"last_heartbeat_at", "runtime_version", "mode", "live_wi_ids"} {
-		before[col] = machineField(t, env, "m-gate", col)
-	}
-	for _, v := range []string{"v2.20.8", "v2.20.9", "dev", "", "garbage"} {
-		_, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-			MachineID: "m-gate", RuntimeVersion: v, Mode: "bad", LiveWIIDs: []string{"wi-bad"},
-		}, unsignedProof(env.UserID), nil)
-		if !IsCode(err, api.ErrAuthUnauthorized) {
-			t.Fatalf("unsigned request version %q = %v, want %s", v, err, api.ErrAuthUnauthorized)
-		}
-		for col, want := range before {
-			if got := machineField(t, env, "m-gate", col); got != want {
-				t.Fatalf("refused beat (version %q) wrote %s: %q, want %q", v, col, got, want)
-			}
-		}
-	}
-
-	// Fail closed on the stored side too.
-	if _, err := env.DB.Exec(`UPDATE machines SET runtime_version='dev' WHERE id='m-gate'`); err != nil {
-		t.Fatalf("seed dev: %v", err)
-	}
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-		MachineID: "m-gate", RuntimeVersion: "v2.20.6", Mode: "run",
-	}, unsignedProof(env.UserID), nil); !IsCode(err, api.ErrAuthUnauthorized) {
-		t.Fatalf("unsigned beat on a stored dev row = %v, want %s (fail closed)", err, api.ErrAuthUnauthorized)
-	}
-
-	// The ratchet: a signed v2.20.9 beat stores it, and the row is closed.
-	if _, err := env.DB.Exec(`UPDATE machines SET runtime_version='v2.20.6' WHERE id='m-gate'`); err != nil {
-		t.Fatalf("reseed version: %v", err)
-	}
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-		MachineID: "m-gate", RuntimeVersion: "v2.20.9", Mode: "signed", LiveWIIDs: []string{"wi-signed"},
-	}, signedProof(env.UserID, "pk-g"), nil); err != nil {
-		t.Fatalf("signed v2.20.9 beat: %v", err)
-	}
-	if got := machineField(t, env, "m-gate", "runtime_version"); got != "v2.20.9" {
-		t.Fatalf("signed beat stored runtime_version %q, want v2.20.9", got)
-	}
-	ratcheted := map[string]string{}
-	for _, col := range []string{"last_heartbeat_at", "runtime_version", "mode", "live_wi_ids"} {
-		ratcheted[col] = machineField(t, env, "m-gate", col)
-	}
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-		MachineID: "m-gate", RuntimeVersion: "v2.20.6", Mode: "old", LiveWIIDs: []string{"wi-old"},
-	}, unsignedProof(env.UserID), nil); !IsCode(err, api.ErrAuthUnauthorized) {
-		t.Fatalf("unsigned beat after the ratchet = %v, want %s", err, api.ErrAuthUnauthorized)
-	}
-	for col, want := range ratcheted {
-		if got := machineField(t, env, "m-gate", col); got != want {
-			t.Fatalf("ratcheted-refused beat wrote %s: %q, want %q", col, got, want)
-		}
-	}
-}
-
-// TestHeartbeatUnsignedRefusedOnTheUnifiedLine pins the named version-line
-// cutover on the signing gate: a v0.2.x daemon is at or
-// after the signing release, so an unsigned beat claiming v0.2.x, or one on
-// a row a v0.2.x beat stored, is refused (AUTH-401) and writes nothing —
-// a leaked operator API key alone never refreshes a unified-line machine.
-func TestHeartbeatUnsignedRefusedOnTheUnifiedLine(t *testing.T) {
-	env := newEnv(t)
-	registerMachine(t, env, "m-line", env.UserID, "pk-l")
+	registerMachine(t, env, "m-unsigned", env.UserID, "pk-u")
 	for _, c := range []struct{ stored, claimed string }{
-		{"v2.20.6", "v0.2.0"}, // claims the unified line
-		{"v0.2.0", "v2.20.6"}, // stored at the unified line
-		{"v0.2.1", "v0.2.1"},
+		{"v2.20.6", "v2.20.7"},
+		{"v2.20.6", "v2.20.6"},
+		{"v0.2.4", "v0.2.4"},
+		{"v0.2.0-fork.1", "v0.2.0-fork.1"},
+		{"dev", "dev"},
+		{"", ""},
 	} {
-		if _, err := env.DB.Exec(`UPDATE machines SET runtime_version=? WHERE id='m-line'`, c.stored); err != nil {
+		if _, err := env.DB.Exec(`UPDATE machines SET runtime_version=NULLIF(?1,''), mode='before',
+			last_heartbeat_at='2026-01-01T00:00:00Z' WHERE id='m-unsigned'`, c.stored); err != nil {
 			t.Fatalf("seed version: %v", err)
 		}
 		before := map[string]string{}
-		for _, col := range []string{"last_heartbeat_at", "runtime_version", "mode", "live_wi_ids"} {
-			before[col] = machineField(t, env, "m-line", col)
+		for _, col := range []string{"last_heartbeat_at", "runtime_version", "mode", "live_wi_ids", "role", "public_key", "operator_id"} {
+			before[col] = machineField(t, env, "m-unsigned", col)
 		}
 		_, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-			MachineID: "m-line", RuntimeVersion: c.claimed, Mode: "bad", LiveWIIDs: []string{"wi-bad"},
+			MachineID: "m-unsigned", RuntimeVersion: c.claimed, Mode: "run", LiveWIIDs: []string{"wi-u"},
 		}, unsignedProof(env.UserID), nil)
 		if !IsCode(err, api.ErrAuthUnauthorized) {
-			t.Fatalf("unsigned beat claiming %q on a row stored at %q = %v, want %s", c.claimed, c.stored, err, api.ErrAuthUnauthorized)
+			t.Fatalf("operator's unsigned beat claiming %q on a row stored at %q = %v, want %s", c.claimed, c.stored, err, api.ErrAuthUnauthorized)
 		}
 		for col, want := range before {
-			if got := machineField(t, env, "m-line", col); got != want {
-				t.Fatalf("refused beat (claimed %q, stored %q) wrote %s: %q, want %q", c.claimed, c.stored, col, got, want)
+			if got := machineField(t, env, "m-unsigned", col); got != want {
+				t.Fatalf("refused unsigned beat (claimed %q, stored %q) wrote %s: %q, want %q", c.claimed, c.stored, col, got, want)
 			}
 		}
+	}
+	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-unsigned", Mode: "x"},
+		unsignedProof(env.UserIDB), nil); !IsCode(err, api.ErrAuthForbidden) {
+		t.Fatalf("a non-operator unsigned beat must be AUTH-403, got %v", err)
+	}
+	// A signed beat is unchanged: it refreshes the row.
+	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
+		MachineID: "m-unsigned", RuntimeVersion: "v0.3.0", Mode: "signed", LiveWIIDs: []string{"wi-s"},
+	}, signedProof(env.UserID, "pk-u"), nil); err != nil {
+		t.Fatalf("signed beat: %v", err)
+	}
+	if got := machineField(t, env, "m-unsigned", "mode"); got != "signed" {
+		t.Fatalf("signed beat wrote mode %q, want signed", got)
 	}
 }

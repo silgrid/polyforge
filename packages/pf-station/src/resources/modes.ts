@@ -6,7 +6,7 @@
 // on = the station also pulls the aihub ready queue. The switch changes only how future work is sourced and is
 // independent of the shutting_down latch. Jobs/attempts bookkeeping is the runtime's state file, never duplicated.
 //
-// On-disk formats are frozen (at dev.28, plan-arch §5.1; kept for a rollback to dev.29): <DataDir>/submit-queue.json
+// On-disk formats are frozen (at dev.28, plan-arch §5.1; kept for a rollback to dev.31): <DataDir>/submit-queue.json
 // {version, entries[qEntry]} and <DataDir>/daemon-state.json {version, auto}, both MarshalIndent("", "  ") without a
 // trailing newline, 0600, atomic.
 // Times are kept as the Go time text they were read or stamped with, so a Go-written entry rewrites byte-identically.
