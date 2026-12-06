@@ -90,7 +90,7 @@ function AttachmentRecord({ attachment, sessionId }: { attachment: SentAttachmen
  * arrive within one frame render once (a frame's worth of Markdown parsed once, not once per chunk). Returns the
  * unsubscribe.
  */
-export function onReplyFrame(reply: StreamedReply, listener: () => void) {
+function onReplyFrame(reply: StreamedReply, listener: () => void) {
   let frame = 0;
   const unsubscribe = reply.subscribe(() => {
     if (frame) return;
@@ -149,7 +149,7 @@ export function StreamRate({ reply }: { reply: StreamedReply }) {
       setTokens(count);
     };
     read();
-    const unsubscribe = onReplyFrame(reply, read);
+    const unsubscribe = reply.subscribe(read);
     const tick = setInterval(() => {
       if (count === 0) return;
       const now = Date.now();
