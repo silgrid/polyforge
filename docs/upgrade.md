@@ -4557,6 +4557,11 @@ Nothing changes in what it reads, writes or allows.
   the tab names it.
 - 此主机's rows say 「名称」 and 「地址」; the add-host dialog and the
   launcher still say 「主机名称」 and 「主机地址」.
+- Sentences that sent you to 「设置 → 常规 → …」, a group gone since
+  polyforge#314, name today's page: the tailnet refusal and the phone
+  apps' hint say 「设置 › 主机 › 对外访问」 (the apps 「设置 → 主机 → 对外访问」),
+  the Android pairing screen says the host key is under 「设置 › 主机 ›
+  此主机」, and the site's iPhone steps say 「设置 → 主机 → 对外访问」.
 
 Nothing to do on a host. Accessible names that changed: the region
 「AIHub 配置」 is 「运行参数」 and its field 「并发上限」; on 此主机 the fields

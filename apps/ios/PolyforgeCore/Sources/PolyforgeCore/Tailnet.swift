@@ -121,7 +121,7 @@ public enum Tailnet {
     public static func d2Hint(hostSays: String, loginName: String?) -> String {
         let who = (loginName ?? "").isEmpty ? "" : "App 内置 Tailscale 当前登录的账号是 \(loginName!)。"
         let base = hostSays.isEmpty ? "主机拒绝了这台 iPhone 的 Tailscale 账号。" : hostSays
-        return "\(base)\n\n\(who)请在「设置 → Tailscale」退出登录，再用与主机相同的 Tailscale 账号登录；或在主机「设置 → 常规 → 对外访问」放宽为 tailnet 所有成员。"
+        return "\(base)\n\n\(who)请在「设置 → Tailscale」退出登录，再用与主机相同的 Tailscale 账号登录；或在主机「设置 → 主机 → 对外访问」放宽为 tailnet 所有成员。"
     }
 
     /// Node name: lowercase letters, digits, hyphens, ≤ 63; default `polyforge-iphone` (iOS 16+ does not give apps the
