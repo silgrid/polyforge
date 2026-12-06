@@ -314,10 +314,8 @@ function writer(stream) {
   stream.on('error', e => { error ??= e; });
   return async buffer => {
     if (error) throw error;
-    if (buffer.length && !stream.write(buffer)) {
-      await Promise.race([once(stream, 'drain'), once(stream, 'error')]);
-      if (error) throw error;
-    }
+    // once() rejects on 'error' meanwhile and removes its listeners either way.
+    if (buffer.length && !stream.write(buffer)) await once(stream, 'drain');
   };
 }
 

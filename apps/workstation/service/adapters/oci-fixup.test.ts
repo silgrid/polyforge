@@ -104,7 +104,7 @@ async function fixup(input: Buffer) {
   return { result, out: Buffer.concat(parts) };
 }
 function cli(args: string[], input?: Buffer) {
-  return spawnSync(process.execPath, [TOOL, ...args], { input, env: { PATH: process.env.PATH }, maxBuffer: 64 * 1024 * 1024 });
+  return spawnSync(process.execPath, [TOOL, ...args], { input, env: { PATH: process.env.PATH }, maxBuffer: 256 * 1024 * 1024 });
 }
 type Descriptor = { mediaType: string; digest: string; size: number; platform: Record<string, string>; annotations?: Record<string, string> };
 const member = (out: Buffer, name: string) => { const m = untar(out).members.get(name); assert.ok(m, name); return m; };
@@ -170,6 +170,23 @@ test('the output is reproducible: two runs, the function, fileâ†’file and stdinâ
     assert.ok(pipe.stdout.equals(a));
     const dash = cli(['-', '-'], input);
     assert.ok(dash.stdout.equals(a));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a large archive written to a file and to a pipe: no warning on stderr (backpressure waits leave no listeners behind)', T, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oci-fixup-'));
+  try {
+    const big = Buffer.alloc(24 * 1024 * 1024);
+    for (let i = 0; i < big.length; i += 4) big.writeUInt32LE((i * 2654435761) >>> 0, i);
+    const input = kiriSave({ layers: [gzipSync(big, { level: 1 })] });
+    writeFileSync(join(dir, 'in.tar'), input);
+    const file = cli(['--quiet', join(dir, 'in.tar'), join(dir, 'out.tar')]);
+    assert.equal(file.status, 0);
+    assert.equal(file.stderr.toString(), '');
+    const pipe = cli(['--quiet', join(dir, 'in.tar')]);
+    assert.equal(pipe.status, 0);
+    assert.equal(pipe.stderr.toString(), '');
+    assert.ok(pipe.stdout.equals(readFileSync(join(dir, 'out.tar'))));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
