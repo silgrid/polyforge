@@ -36,7 +36,7 @@ strong.dash-hub { color: var(--text); font-weight: var(--pf-ui-medium, 500); ove
   background: var(--surface);
   font-size: calc(13px * var(--pf-ui-scale, 1));
 }
-.dash-project { max-width: 220px; min-height: 30px; }
+.dash-project-pick { max-width: 220px; min-height: 30px; }
 .dash-me, .dash-read { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .dash-refresh { margin-inline-start: auto; }
 .dash-lens, .dash-status-tabs {
@@ -250,7 +250,7 @@ button.dash-metric-value:hover { color: var(--blue); }
 @container dash (max-width: 700px) {
   .dash-content { padding: 12px 12px 20px; }
   .dash-bar { gap: 8px 10px; }
-  .dash-project { max-width: 100%; }
+  .dash-project-pick { max-width: 100%; }
   .dash-lens { display: grid; grid-template-columns: 1fr 1fr; width: 100%; order: 1; }
   .dash-lens button { min-height: 36px; }
   .dash-refresh { margin-inline-start: 0; }

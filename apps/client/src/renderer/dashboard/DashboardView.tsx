@@ -174,7 +174,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
           <SettingsJump jump={{ to: 'aihub' }} label="管理 AIHub 连接 ›" />
           {readable && <>
             {/* 项目's own list picks the project there (R2) */}
-            {tab !== 'projects' && <select className="dash-project" aria-label="项目" value={project}
+            {tab !== 'projects' && <select className="dash-project-pick" aria-label="项目" value={project}
               onChange={event => { setProject(event.target.value); setSelected(undefined); setProjectShown(undefined); }}>
               <option value="">全部项目</option>{projectNames.map(item => <option key={item} value={item}>{item}</option>)}
             </select>}
