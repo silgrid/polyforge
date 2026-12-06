@@ -336,7 +336,8 @@ process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'cu
     { role: 'assistant', content: [{ type: 'text', text: 'found 3 callers' }] },
   ] } });
   for (const [path, status] of [[`${route(sessionId, taskId, 'output')}?maxBytes=9000`, 400], [`${route(sessionId, taskId, 'output')}?before=-1`, 400],
-    [route(sessionId, '..', 'output'), 404], [route(sessionId, randomUUID(), 'transcript'), 404], [route(claudeSession, taskId, 'output'), 404]] as const) {
+    // A Claude session's output is its live runtime's (claude-background.test.ts): none runs here.
+    [route(sessionId, '..', 'output'), 404], [route(sessionId, randomUUID(), 'transcript'), 404], [route(claudeSession, taskId, 'output'), 409]] as const) {
     const reply = await send(path);
     assert.equal(reply.status, status, path);
     await reply.body?.cancel();
