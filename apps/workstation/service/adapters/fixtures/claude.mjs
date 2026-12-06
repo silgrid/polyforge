@@ -391,6 +391,39 @@ function sendMessageUnknown() {
   }, 30);
 }
 
+// SendMessage to a background agent still running (Claude queues the message, no task event comes) and to no agent at
+// all (an error result). A frame naming either call, with no agent id, came here too: neither call is a sub-agent.
+function sendMessageRunning() {
+  const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
+  const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
+  const agentId = 'ad1e2f3a4b5c6d7e8';
+  const agent = { type: 'tool_use', id: 'toolu_run', name: 'Agent', input: { description: '长任务', prompt: 'Work long.', subagent_type: 'general-purpose' } };
+  const level = tasks => emit({ type: 'system', subtype: 'background_tasks_changed', tasks });
+  assistant([agent]);
+  emit({ type: 'system', subtype: 'task_started', task_id: agentId, tool_use_id: agent.id, task_type: 'local_agent', description: '长任务',
+    subagent_type: 'general-purpose', is_backgrounded: true, spawn_depth: 1 });
+  level([{ task_id: agentId, task_type: 'local_agent', subagent_type: 'general-purpose', description: '长任务' }]);
+  user([{ type: 'tool_result', tool_use_id: agent.id, content: `Async agent launched successfully.\nagentId: ${agentId}` }]);
+  const send = { type: 'tool_use', id: 'toolu_send_running', name: 'SendMessage', input: { to: agentId, message: 'Also read queued.md.' } };
+  assistant([send]);
+  user([{ type: 'tool_result', tool_use_id: send.id, content: JSON.stringify({ success: true, message: `Message queued for delivery to ${agentId} at its next tool round.` }) }]);
+  assistant([{ type: 'tool_use', id: 'toolu_queued_read', name: 'Read', input: { file_path: 'queued.md' } }], { parent_tool_use_id: send.id });
+  user([{ type: 'tool_result', tool_use_id: 'toolu_queued_read', content: 'ok' }], { parent_tool_use_id: send.id });
+  const nobody = { type: 'tool_use', id: 'toolu_send_nobody', name: 'SendMessage', input: { to: 'nobody', message: 'Hello?' } };
+  assistant([nobody]);
+  assistant([textFrame('stray')], { parent_tool_use_id: nobody.id });
+  user([{ type: 'tool_result', tool_use_id: nobody.id, content: 'No agent named nobody', is_error: true }]);
+  finish('已发出');
+  setTimeout(() => {
+    emit({ type: 'system', subtype: 'task_notification', task_id: agentId, tool_use_id: agent.id, status: 'completed', output_file: '',
+      summary: '长任务做完了', usage: { total_tokens: 40, tool_uses: 1, duration_ms: 20 } });
+    level([]);
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    assistant([textFrame('长任务做完了')]);
+    emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+  }, 30);
+}
+
 // A background Bash whose end never comes as task_updated or task_notification: Claude drops it from the level of live
 // background tasks (its process ended, or the bookend was lost: claude's SDK says to replace the set with each level).
 function backgroundShellLevel() {
@@ -619,6 +652,10 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     if (prompt === 'background agent resumed') {
       backgroundAgentResumed();
+      continue;
+    }
+    if (prompt === 'send message running') {
+      sendMessageRunning();
       continue;
     }
     if (prompt === 'send message unknown') {

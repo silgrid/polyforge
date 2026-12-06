@@ -688,10 +688,19 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     agents.set(run.toolCallId, card);
   }
 
+  /** The run of the agent call `id` messaged: one it woke, or the one its SendMessage names (`to`, the agent's id). */
+  function messagedBy(id: string): string | undefined {
+    const call = tools.get(id);
+    const to = call?.toolName === 'SendMessage' ? record(call.input).to : undefined;
+    return wokenBy.get(id) ?? (typeof to === 'string' ? agentRuns.get(to)?.toolCallId : undefined);
+  }
+
   function subagent(parentId: string): Subagent | undefined {
     let agent = agents.get(parentId);
     const call = tools.get(parentId);
-    if (!agent && call) {
+    // A SendMessage call is never a sub-agent's own: one that woke an agent this runtime never saw start has its card
+    // made for it (the frame dispatch); any other is an ordinary tool call.
+    if (!agent && call && call.toolName !== 'SendMessage') {
       agent = { toolName: call.toolName, background: false, status: 'running', toolCount: 0, tools: new Map() };
       agents.set(parentId, agent);
     }
@@ -701,7 +710,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   function subagentFrame(parentId: string, raw: Frame): void {
     const user = raw.type === 'user' && raw.isReplay !== true;
     const content = record(raw.message).content;
-    if ((raw.type !== 'assistant' && !user) || !Array.isArray(content) || (!agents.has(parentId) && !tools.has(parentId))) return;
+    if ((raw.type !== 'assistant' && !user) || !Array.isArray(content)
+      || (!agents.has(parentId) && (!tools.has(parentId) || tools.get(parentId)!.toolName === 'SendMessage'))) return;
     let changed = false;
     for (const item of content) {
       const block = record(item);
@@ -1056,7 +1066,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       // A known agent's frame is its run's, whichever call it names (a woken one's name the call that woke it, or the
       // Agent call of an earlier runtime); without its id, a call that woke it stands for it.
       const own = typeof raw.agent_id === 'string' ? agentRuns.get(raw.agent_id)?.toolCallId : undefined;
-      const parent = typeof raw.parent_tool_use_id === 'string' ? own ?? wokenBy.get(raw.parent_tool_use_id) ?? raw.parent_tool_use_id : undefined;
+      const parent = typeof raw.parent_tool_use_id === 'string' ? own ?? messagedBy(raw.parent_tool_use_id) ?? raw.parent_tool_use_id : undefined;
       if (followed(parent)) subagentFrame(parent, raw);
       return;
     }

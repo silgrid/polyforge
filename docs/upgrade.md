@@ -4128,6 +4128,8 @@ Claude had finished could also stay listed as running.
   rewind or fork, an exit, a service restart): the card is found again by
   the agent's id. A card saved before this release has no such id; an
   agent of such a card, woken now, shows in the list and its detail only.
+  A `SendMessage` to an agent still running, or to none, is no
+  「SendMessage 运行中」 card or item above the composer either.
 - A Claude background `Bash` or `Monitor` opens its output (the last
   8 KiB Claude keeps) and 「停止」, as a Pi background task does.
 - A task that leaves Claude's list of live background tasks ends there as

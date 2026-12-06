@@ -704,6 +704,25 @@ test('an agent SendMessage wakes that this runtime never saw start reports as th
   await s.close();
 });
 
+test('SendMessage to an agent still running reports on that agent; to no agent it is an ordinary tool call: never a sub-agent card', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('send message running');
+  await s.event('agent_settled');
+  await s.event('agent_settled', s.events.findLastIndex(event => event.type === 'agent_settled') + 1);
+  const sends = ['toolu_send_running', 'toolu_send_nobody'];
+  // The transcript's card: no sub-agent card of a SendMessage call, both calls end as tool calls.
+  assert.deepEqual(s.events.filter(event => event.type === 'subagent_update' && (event.toolName !== 'Agent' || sends.includes(event.toolCallId))), []);
+  for (const id of sends) assert.ok(s.events.some(event => event.type === 'tool_execution_end' && event.toolCallId === id && event.toolName === 'SendMessage'), id);
+  // The running list's items: the agent's own task only, on its Agent call.
+  assert.deepEqual([...new Set(s.events.filter(event => event.type === 'background_task').map(event => `${event.taskId} ${event.label} ${event.toolCallId}`))],
+    ['ad1e2f3a4b5c6d7e8 长任务 toolu_run']);
+  // The frame naming the call that messaged the running agent is that agent's.
+  const updates = s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_run').map(event => event.agent);
+  assert.ok(updates.some(agent => agent.tools.some((tool: { name: string; args?: { file_path?: string } }) => tool.args?.file_path === 'queued.md')));
+  assert.equal(updates.at(-1).status, 'completed');
+  await s.close();
+});
+
 test('background work Claude drops from its level of live tasks ends there, with no end of its own', testOptions, async t => {
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('background shell level');
