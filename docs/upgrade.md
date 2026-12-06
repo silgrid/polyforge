@@ -4074,6 +4074,85 @@ terminal ignores `~/.bash_history` and `~/.bashrc` again, and both files
 stay as they are. A `lightTheme` value already saved stays in the client
 state, so dev.31's switch still finds it.
 
+## v0.3.0, the Android app keeps each host's login at one address, opens previews in the app and looks at a reconnecting host again (polyforge#307, beta.1)
+
+The Android app is version 0.3.0-beta.1 (versionCode 8); it still pairs with
+hosts from 0.3.0-dev.26 on.
+
+- Two hosts at one address on two ports no longer take each other's login.
+  The app stores a login's cookie also as `pi_web_session_<port>` at an
+  origin with an explicit port, the name the host reads first since dev.31.
+  Opening or switching to a host whose own login of this run is still in the
+  app, with more than 5 minutes left, needs no device login; a login the
+  host ended meanwhile is answered by the page's usual re-login. Before,
+  every switch between such hosts logged the device in again. A host before
+  dev.31 ignores the second cookie and the page logs in again as before.
+- A preview of the open host (`/preview/<port>/`) opens in the app's own
+  preview screen with the host page's login, also through the embedded
+  Tailscale. The screen has no bridge to the app, stays on that host's
+  preview pages and sends other links to the browser; back closes it.
+  Before, a preview went to a Chrome Custom Tab, which asked for the host's
+  login again and could not reach a host carried by the embedded Tailscale.
+- On the host list, a host answering 「主机正在重新连接」 (503) is looked at
+  again after the time it asks for (1–10 s) until it answers otherwise, for
+  up to 60 s; the row then says it is still reconnecting and to use
+  「⋯ › 刷新状态」. Before, the row promised 「稍后自动恢复」 but stayed as it was.
+- A device login or probe through the embedded Tailscale retries a failed
+  connection within its timeout (only the connection; the request is sent
+  once), so opening a host right after the node restarted no longer fails
+  while the path to the host is still coming up. A host that refuses the
+  connection (its station stopped) is therefore reported when the timeout
+  ends (5 s on the host list, 10 s at a login) as 「连不上主机（超时）」,
+  where it used to say 「网络错误」 at once; 「复制诊断」 keeps the last
+  connection error.
+
+Going back to the dev.31 app means uninstalling first (a lower versionCode),
+which removes the paired hosts; hosts, AIHub data and the station protocol
+are unchanged.
+
+## v0.3.0, the host page says each thing once: no label beside a select, no breadcrumb, no repeated words (polyforge#317, beta.1)
+
+The pages of a host say a thing in one place (owner 12-06). Nothing changes
+in what they read, write or allow; only what is written on them.
+
+- AIHub: the AIHub picker follows the title and shows only the AIHub's name
+  (「内置 AIHub」 for the built-in one); the page has no description line.
+  The selects carry no label beside them: unfiltered they say 「全部项目」,
+  「全部工作流」, 「全部步骤」, 「全部 harness」, 「全部模型」, 「全部机器」;
+  the grouping says 「不分组」 or 「按机器分组」 and the like. A screen reader
+  still reads each by its field's name. The project select is not shown on
+  项目, whose list picks the project. 「只看我的」's explanation is the
+  button's description instead of a banner. The numbers of a later
+  release are one small line under their block (「v0.4 M1 起提供：…」)
+  instead of a dashed card each. A work item's detail lists no field
+  without a value.
+- The top bar has no breadcrumb (「Polyforge / 工单」); every page is
+  top-level and its own title names it.
+- 工单: 「工单｜任务」 is the page's title row, 建工单 at its end; the
+  「工单队列」 title is gone and its description line moved into an empty
+  list's note (「暂无工单」, then 「这里显示工单的进度、交付与待答问题。」).
+  「刷新执行步骤」 shows 「刷新」, and the hint when a reply's target is
+  unknown points at it (「请点「执行步骤」旁的「刷新」」). The right panel's tabs are 「工单」 and 「任务」 (they said
+  「进行中的工单」, 「进行中的任务」). A step's heading says 「进度」, and its
+  record shows a status only where it differs from the one in the title.
+- 工作流: the page line is 「工单按工作流执行。」; a local workflow's row has
+  no 「仅本主机」 badge (its section says it); a definition source shared
+  by every step is said once beside 「步骤」; the step inspector and a
+  phone's step card list no empty key.
+- 记忆: with one project chosen, a row says only its type and date.
+- 团队消息: the refresh button says 「刷新」.
+
+Nothing to do on a host. Some accessible names changed: the right
+panel's tabs are 「工单」 and 「任务」 (were 「进行中的工单」, 「进行中的任务」),
+the 「工单队列」 heading is now a hidden 「工单」 (「任务」 on 任务), and the
+AIHub page's unfiltered and grouping options read 「全部…」 and 「按…分组」.
+The other controls keep their accessible names (a button that now shows
+「刷新」 is still named 「刷新执行步骤」 or 「刷新团队消息」, a select still its
+field's name), so scripts that find those by name keep working; scripts
+that look for the removed words on screen (the breadcrumb, the
+「只看我的：…」 banner) need the new ones. Rolling back to dev.31 brings
+the old words back; no stored data changes.
+
 ## v0.3.0, 调试 moves into the right side panel and shows the host's resources (polyforge#315, beta.1)
 
 On a desktop, 调试 is the right side panel's fifth panel: its icon sits
