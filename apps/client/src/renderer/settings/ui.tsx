@@ -87,6 +87,14 @@ export const FrameTitle = ({ value, children }: { value?: string; children: Reac
   <frameTitle.Provider value={value}>{children}</frameTitle.Provider>;
 
 /**
+ * Where the page around writes unless a section says otherwise (nav.tsx's `scope`; owner 12-06, UI-COPY A22): its
+ * PageHead says it once beside the title, and a section's head says its own only where it differs.
+ */
+const pageScope = createContext<SettingsScope | undefined>(undefined);
+export const PageScope = ({ value, children }: { value?: SettingsScope; children: ReactNode }) =>
+  <pageScope.Provider value={value}>{children}</pageScope.Provider>;
+
+/**
  * A page that lists objects beside the one it shows (Harness, AIHub › 连接 and 项目, 工作空间, 能力档) on a phone (SettingsView,
  * dev.31 PHONESET): its list, or one object on the whole screen a level deeper, the object's name in the head over its
  * path (设置 › Harness). A desktop shows the two side by side: both flags are false there and `open` does nothing.
@@ -130,27 +138,38 @@ export const useSettingsLevel = (): DetailLevel => useContext(detailFrame);
  * A page's (or an object's) title: its name, its state badge, one line under it at most, and its page-wide actions. On
  * a phone, a title its head already shows is left out (its badge, line and actions stay).
  */
-export function PageHead({ title, badge, description, actions }: {
+export function PageHead({ title, badge, description, actions, object }: {
   title: string; badge?: { label: ReactNode; tone?: BadgeTone }; description?: string; actions?: ReactNode;
+  /** The head of an object the page lists (a workspace, an AIHub): it says where the page writes only on a phone's
+   * object level, where the page's own head is a level up. */
+  object?: boolean;
 }) {
   const shown = useContext(frameTitle) !== title;
-  if (!shown && !badge && !description && !actions) return null;
+  const scope = useContext(pageScope);
+  const { detail } = useContext(detailFrame);
+  // Said once, unless the title says it already (此主机).
+  const where = scope && (object ? detail : !detail) && settingsScopeText(scope) !== title ? settingsScopeText(scope) : undefined;
+  if (!shown && !badge && !description && !actions && !where) return null;
   return <header className="pf-settings-page-head">
     <div>{shown ? <h2 tabIndex={-1}>{title}{badge && <StatusBadge {...badge} />}</h2> : badge && <StatusBadge {...badge} />}
+      {where && <small className="pf-settings-scope-tag pf-settings-page-scope">{where}</small>}
       {description && <p>{description}</p>}</div>
     {actions && <div className="pf-settings-actions">{actions}</div>}
   </header>;
 }
 
-/** Where a section's values are written, once beside its title (owner Q5): one of the four of terms.ts. */
+/** Where a section's values are written, beside its title where it is not the page's (owner Q5, 12-06): one of the four of terms.ts. */
 export function ScopeTag({ scope }: { scope: SettingsScope }) {
   return <small className="pf-settings-scope-tag">{settingsScopeText(scope)}</small>;
 }
 
+const samePlace = (scope: SettingsScope, page: SettingsScope | undefined) => page !== undefined && settingsScopeText(scope) === settingsScopeText(page);
+
 /** A section's head without a section around it; prefer Section. */
 export function SectionHead({ title, scope, actions, id }: { title: string; scope?: SettingsScope; actions?: ReactNode; id?: string }) {
+  const page = useContext(pageScope);
   return <div className="pf-settings-section-head">
-    <h3 id={id}>{title}</h3>{scope && <ScopeTag scope={scope} />}
+    <h3 id={id}>{title}</h3>{scope && !samePlace(scope, page) && <ScopeTag scope={scope} />}
     {actions && <div className="pf-settings-actions">{actions}</div>}
   </div>;
 }
