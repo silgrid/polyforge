@@ -1869,6 +1869,16 @@ eq 'verify_hits：tools/netns-run.sh 是经它跑的 browser、e2e 与 station �
 # The guard: every existing path a check's tests name by a relative path (followed through the apps/ modules they reach)
 # is one of its inputs (test/inputs-reach.mjs; it reads the globs verify_inputs prints).
 for n in "${VERIFY_ITEMS[@]}"; do verify_inputs "$n" | sed "s|^|$n\t|"; done > "$T/inputs.tsv"
+# tools/test-station.sh (npm run test:station: the gates' G8, CI) runs the station-side checks by the same commands
+ts_cmds() {   # ts_cmds: "name<TAB>command" of each of test-station.sh's suites (its bash -c '…' argument)
+  sed -n "s/^suite \([a-z-]*\) .*bash -c '\(.*\)'\$/\1\t\2/p" "$REPO/tools/test-station.sh"
+}
+vi_cmds() {   # vi_cmds: the same for verify-items.sh's six station checks (name without -test)
+  sed -n "s/^ *sub \(kiri-bundle\|boot\|launcher\|channel\|migrate\|site\)-test .*bash -c '\(.*\)' ;;\$/\1\t\2/p" "$LIB/verify-items.sh"
+}
+ok 'test-station.sh：六段的命令与 verify-items.sh 的 station 六项逐字相同' bash -c '[[ $(wc -l <<< "$1") == 6 && "$1" == "$2" ]]' _ "$(ts_cmds)" "$(vi_cmds)"
+ok 'test-station.sh：未知的段名 → 退出码 2，一段都不跑' bash -c '
+  out=$(timeout 20 bash "$1" kiri-bundle nope 2>&1); rc=$?; [[ $rc == 2 && $out == *"nope"* && $out != *"== test:station"* ]]' _ "$REPO/tools/test-station.sh"
 ok 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' node "$HERE/inputs-reach.mjs" "$REPO" "$T/inputs.tsv"
 no 'inputs-reach.mjs：少一条输入（客户端不再读 export-guide.json 的来源）就报出来' bash -c '
   grep -v "export-guide.json" "$2" > "$3" && node "$1" "$4" "$3"' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-short.tsv" "$REPO"
