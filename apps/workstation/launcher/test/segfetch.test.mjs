@@ -1,7 +1,7 @@
 // carries: apps/workstation/launcher/segfetch.mjs
 // Every case talks to a local HTTP(S) server, so the suite runs in a private network namespace with only lo up:
 // run as `node --test workstation/launcher/test/segfetch.test.mjs`; the outer test re-executes this file under
-// `unshare --map-root-user --net` (and generates a throwaway TLS certificate for the HTTPS case).
+// `unshare --net` as root (and generates a throwaway TLS certificate for the HTTPS case).
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -15,6 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { reasons, segfetch } from '../segfetch.mjs';
 import { proxyVariables, startProxy } from './proxy.mjs';
+import { hostFreeEnv, needRoot } from '../../test-host.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const here = dirname(self);
@@ -22,12 +23,11 @@ const MiB = 1024 * 1024;
 const fast = [5, 5, 5, 5, 5, 5];
 
 if (process.env.SEGFETCH_TEST_NETNS !== '1') {
-  const isolated = process.platform === 'linux' && spawnSync('unshare', ['--map-root-user', '--net', 'sh', '-c',
-    'ip link set lo up'], { stdio: 'ignore' }).status === 0;
-  test('segfetch suite in a private network namespace (lo only)', { skip: !isolated && 'needs unshare --map-root-user --net and ip' }, async t => {
+  test('segfetch suite in a private network namespace (lo only)', async t => {
+    needRoot('the segfetch suite');
     const root = await mkdtemp(join(tmpdir(), 'segfetch-tls-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    const env = { ...process.env, SEGFETCH_TEST_NETNS: '1' };
+    const env = { ...hostFreeEnv(process.env), SEGFETCH_TEST_NETNS: '1' };
     delete env.NODE_TEST_CONTEXT;
     for (const name of proxyVariables) delete env[name]; // the cases set their own
     if (spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0) {
@@ -37,7 +37,7 @@ if (process.env.SEGFETCH_TEST_NETNS !== '1') {
       env.NODE_EXTRA_CA_CERTS = join(root, 'cert.pem');
       env.SEGFETCH_TEST_TLS = root;
     }
-    const child = spawn('unshare', ['--map-root-user', '--net', 'sh', '-c', 'ip link set lo up && exec "$0" "$@"',
+    const child = spawn('unshare', ['--net', 'sh', '-c', 'ip link set lo up && exec "$0" "$@"',
       process.execPath, '--test-reporter=spec', self], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.on('data', chunk => { output += chunk; });

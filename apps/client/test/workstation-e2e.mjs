@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, expect } from '@playwright/test';
 import { expectBooted } from './boot-marker.mjs';
 import { smokeEvidence } from './smoke-evidence.mjs';
+import { withoutHostImage } from '../../workstation/test-host.mjs';
 
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
 const serviceDir = fileURLToPath(new URL('../../workstation/service/', import.meta.url));
@@ -599,11 +600,15 @@ async function run() {
     // The station as the launcher starts it (launcher/components.mjs startStation): the engine's launch flags, the
     // engine in process; ready once the pages listen and the engine's socket answers GET /status.
     async function startService() {
-      const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
+      // On a polyforge host the station must not see the machine's own image (/opt/polyforge/bootstrap/base.json) or
+      // engine gate (/run/polyforge): withoutHostImage runs it where those are empty (polyforge#299).
+      const [command, ...argv] = withoutHostImage([process.execPath, '--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
         '--config', join(configDir, 'cli.toml'), '--data-dir', data, '--workflows-dir', laneDir, '--git-remote-base', gitRemotes,
-        '--pi-bin', stepHarness], {
+        '--pi-bin', stepHarness], root);
+      const child = spawn(command, argv, {
         cwd: serviceDir, stdio: ['ignore', 'pipe', 'pipe'], env: {
-          PATH: `${dirname(process.execPath)}:${join(root, 'bin')}`,
+          // Node's directory, the fixtures', then the system's (python3, flock, sh beside a Node that is not /usr/bin's)
+          PATH: `${dirname(process.execPath)}:${join(root, 'bin')}:/usr/bin:/bin`,
           GIT_AUTHOR_NAME: 'E2E', GIT_AUTHOR_EMAIL: 'e2e@example.invalid', GIT_COMMITTER_NAME: 'E2E', GIT_COMMITTER_EMAIL: 'e2e@example.invalid',
           HOME: home,
           XDG_CONFIG_HOME: join(home, '.config'),

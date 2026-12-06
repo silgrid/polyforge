@@ -33,8 +33,10 @@
 #   - stage 0: boot/bootloader.test.mjs, boot/bootloader.powerloss.test.mjs (their test channel listens on 127.0.0.1 of
 #     the --network none container), boot/test/vectors/tree-digest.test.mjs,
 #     kiri/boot-station.test.mjs, kiri/enter-station.test.mjs;
-#   - stage 1: launcher/test/*.test.mjs (python3 zipfile + unzip -tq extraction among them).
-# The tests that need unshare/ip or root skip themselves, as in any unprivileged container.
+#   - stage 1: launcher/test/{cli,recovery,units}.test.mjs (python3 zipfile + unzip -tq extraction among them).
+# Left out here, by name (`netns_cases` below): the cases that run in private network or mount namespaces, which need
+# root (polyforge#299: they fail as any other user, never skip). They run as root on the host (test:station, G8/G5);
+# this unprivileged container as node runs the rest. Tests that only need root (another uid's files) skip as node.
 # --full: the whole service suite (npm test) instead of its three files.
 # Under emulation (an image for another architecture than the host's, i.e. arm64 through QEMU on x86) the power-loss
 # matrix (boot/bootloader.powerloss.test.mjs) is left out: it shrinks stage 0's timers 100-fold
@@ -248,7 +250,13 @@ root=$(cd "$v/.." && pwd)
 workspace=()
 for dir in packages node_modules workflows test/fixtures/transcripts; do workspace+=(--mount "type=bind,src=$root/$dir,dst=/tmp/$dir,readonly"); done
 # shellcheck disable=SC2016 # expanded inside the container
-if ! run -v "$v:/v:ro" "${workspace[@]}" -e "SERVICE_TESTS=$service_tests" -e "BOOT_TESTS=$boot_tests" \
+# The namespace cases, left out of the in-image run (header): whole files (container-engine, release, segfetch,
+# supervise, two-stage) by the launcher group's file list, the cases of the files that also hold others by name.
+netns_cases=('^aihub restore: the snapshot comes back' '^aihub delete: busy refused' '^a delete whose init fails afterwards'
+  '^a delete that cannot finish holds the hub' '^aihub purge removes the named quarantine entries' '^a hub that did not exit cleanly'
+  '^a key the hub refuses \(401\)' '^an upgrade needs room beside the hub store' '^as root with PF_STATION_USER=0:0 in a privileged container')
+NETNS_CASES=$(IFS='|'; printf '%s' "${netns_cases[*]}")
+if ! run -v "$v:/v:ro" "${workspace[@]}" -e "SERVICE_TESTS=$service_tests" -e "BOOT_TESTS=$boot_tests" -e "NETNS_CASES=$NETNS_CASES" \
   --entrypoint bash "$image" -c '
   set -euo pipefail
   mkdir -p /tmp/v/client/src && cp -a /v/workstation /tmp/v/ && cp -a /v/client/src/shared /tmp/v/client/src/
@@ -270,8 +278,8 @@ if ! run -v "$v:/v:ro" "${workspace[@]}" -e "SERVICE_TESTS=$service_tests" -e "B
   }
   group service "$SERVICE_TESTS" --conditions=source
   group boot "$BOOT_TESTS"
-  group kiri "boot-station.test.mjs enter-station.test.mjs"
-  group launcher "test/*.test.mjs"
+  group kiri "boot-station.test.mjs enter-station.test.mjs" "--test-skip-pattern=$NETNS_CASES"
+  group launcher "test/cli.test.mjs test/recovery.test.mjs test/units.test.mjs" "--test-skip-pattern=$NETNS_CASES"
   exit "$rc"
 '; then failed+=(tests); fi
 
