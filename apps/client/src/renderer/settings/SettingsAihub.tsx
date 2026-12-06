@@ -168,7 +168,7 @@ export function BuiltinDetails({ read, connected, local, config, hostName, seen,
     if (lateAside && lateAside !== seen) see(lateAside);
   }, [lateAside]); // eslint-disable-line react-hooks/exhaustive-deps -- once per aside the host names
   return <>
-    <PageHead title={builtinName} badge={{ label: badge.text, tone: badge.tone }} description="本机自带：个人项目和工单只存本机，不与团队 AIHub 互通。" />
+    <PageHead object title={builtinName} badge={{ label: badge.text, tone: badge.tone }} description="本机自带：个人项目和工单只存本机，不与团队 AIHub 互通。" />
     {!hub ? <ReadState loading={read.loading} error={read.loading ? undefined : '无法读取内置 AIHub 的状态。'} detail={read.error}
       what="内置 AIHub" onRetry={connected ? () => void read.refresh() : undefined} /> : <>
       <Section title="概况" scope="host">

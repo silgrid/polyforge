@@ -6,7 +6,7 @@ import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, InlineSe
 import type {
   SettingsCell, SettingsCellTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsTarget, SettingsViewProps,
 } from './types.ts';
-import { Button, DangerZone, Empty, failureDetail, Help, Icon, LearnMore, PageHead, PageTabs, Row, Section, SectionHead, useDetailLevel } from './ui.tsx';
+import { Button, DangerZone, Empty, failureDetail, Help, Icon, LearnMore, PageHead, PageTabs, Row, Section, useDetailLevel } from './ui.tsx';
 import type { BadgeTone, PageNotice, PageTab } from './ui.tsx';
 import { WorkspacesTab } from './SettingsWorkspaces.tsx';
 import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from './SettingsProjects.tsx';
@@ -204,7 +204,6 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
     {!level.detail && head}
     <div className="pf-settings-split">
       <div hidden={level.detail}>
-        <SectionHead title="AIHub 列表" />
         <nav className="pf-settings-cell-list" aria-label="AIHub 列表">
           {builtinShown && folded(builtinRowId, 'default', builtinName, <BuiltinRow hub={hub} current={builtinSelected}
             projects={builtinMappings && new Set([...builtinMappings.values()].flat()).size} onSelect={() => pick(builtinRowId)} />)}
@@ -364,7 +363,7 @@ function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, o
   const paths = cell.workspaces || mappings ? [...new Set([...cell.workspaces ?? [], ...mappings?.keys() ?? []])] : undefined;
   const name = cellTitle(cell);
   return <>
-    <PageHead title={name} badge={{ label: <>{cell.state ? states[cell.state] ?? cell.state : '状态未知'}{cell.draining && ' · 等待排空'}</>,
+    <PageHead object title={name} badge={{ label: <>{cell.state ? states[cell.state] ?? cell.state : '状态未知'}{cell.draining && ' · 等待排空'}</>,
       tone: cell.state ? stateTones[cell.state] : undefined }} description={cell.description} />
     <Section title="连接" scope="host">
       <Row label="AIHub 地址"><code>{cell.server ?? '未提供'}</code></Row>
@@ -397,7 +396,7 @@ function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, o
 }
 
 /**
- * 「AIHub 配置」: a Cell's concurrency limit and timeouts, edited in place, written to its file on this host; `readOnly`
+ * 「运行参数」 (UI-COPY A23: the AIHub is the page's): a Cell's concurrency limit and timeouts, edited in place, written to its file on this host; `readOnly`
  * says why they cannot be changed now. `modelSource`: its model credential source row (none for the built-in AIHub,
  * whose source is the host's own).
  */
@@ -422,11 +421,11 @@ function CellConfig({ cell, readOnly, onSave, onSaveTimeout, modelSource }: {
     return { ...field, current, save };
   });
   const unreported = limit === undefined && timeouts.every(field => field.current === undefined);
-  return <Section title="AIHub 配置" scope="host" className="pf-settings-cell-config" id="config">
+  return <Section title="运行参数" scope="host" className="pf-settings-cell-config" id="config">
     {readOnly ? <Help>{readOnly}</Help> : unreported && <Help>主机未报告这些设置。</Help>}
-    <InlineField label="AIHub 并发上限" value={limit === undefined ? '' : String(limit)} placeholder="未知" inputMode="numeric"
+    <InlineField label="并发上限" value={limit === undefined ? '' : String(limit)} placeholder="未知" inputMode="numeric"
       description={limit === undefined ? '主机未报告此设置。' : '0 表示沿用主机上限。'} onSave={saveLimit}
-      validate={value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : 'AIHub 并发上限须为非负整数。'} />
+      validate={value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : '并发上限须为非负整数。'} />
     {timeouts.map(({ key, label, hint, current, save }) => <InlineField key={key} label={label} mono
       value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '沿用默认值'}
       description={current === undefined ? '主机未报告此设置。' : hint} onSave={save} validate={value => timeoutProblem(key, value)} />)}

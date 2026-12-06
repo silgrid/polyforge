@@ -260,7 +260,7 @@ function ProjectPanel({ cell, read, onRetry, onWrite, navigate }: {
   const role = myRoleText(project, cell);
   const hub = cell ? cellName(cell) : `AIHub ${data.profile}`;
   return <>
-    <PageHead title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
+    <PageHead object title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
       description={project.description} />
     <Row label="AIHub">{hub}</Row>
     <Row label="我的角色">{role}</Row>

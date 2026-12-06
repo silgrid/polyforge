@@ -100,7 +100,6 @@ export function WorkspaceNav({ props, selected, hidden, onSelect }: {
     {!workspace.disabled && <small>{workspace.bindings.length ? `${workspace.bindings.length} 个 AIHub` : '未配置项目'}</small>}
   </button>;
   return <nav className="pf-settings-workspace-nav" aria-label="工作空间列表" hidden={hidden}>
-    <SectionHead title="工作空间列表" />
     {enabled.map(row)}
     {workspaces && !workspaces.workspaces.length && <Empty>暂无工作空间</Empty>}
     {workspaces && workspaces.workspaces.length > 0 && !enabled.length && <Empty>工作空间均已停用</Empty>}
@@ -143,7 +142,7 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, secti
   const { onRenameWorkspace, onSetWorkspaceDisabled } = props;
   const mapped = mappedProjects(index.cells, workspace.bindings);
   return <>
-    <PageHead title={workspace.name} badge={workspace.disabled ? { label: '已停用', tone: 'amber' } : undefined}
+    <PageHead object title={workspace.name} badge={workspace.disabled ? { label: '已停用', tone: 'amber' } : undefined}
       description={`主机位置：${hostLocation(index, workspace.path)}`} actions={folder && <RevealInFinder name={folder} />} />
     <PageTabs label={`${workspace.name} 设置`} tabs={workspaceTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'basics'}>
@@ -509,7 +508,7 @@ export function UnregisteredMappings({ props }: { props: SettingsViewProps }) {
   for (const { path, ...binding } of rows) pending.set(path, [...pending.get(path) ?? [], binding]);
   const paths = [...new Set([...pending.keys(), ...registered.keys()])];
   return <>
-    <PageHead title={unregisteredTitle} description="已映射 AIHub · 项目、但未登记为工作空间的目录。" />
+    <PageHead object title={unregisteredTitle} description="已映射 AIHub · 项目、但未登记为工作空间的目录。" />
     {paths.length ? paths.map(path => <RegisterRow key={path} props={props} path={path} name={topFolder(props.workspaces?.root ?? '', path)}
       bindings={pending.get(path) ?? registered.get(path) ?? []}
       onRegistered={() => setRegistered(current => new Map(current).set(path, pending.get(path) ?? []))} />)
