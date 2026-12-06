@@ -49,7 +49,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    - 裸机（`bare-metal`）：模式恒为 `external`，工单、记忆、工单进度都留在团队 AIHub 上，不进包。`source.project` 为 null 而 `projects` 不空，说明这个工作空间绑了多个项目：问工作要在哪个项目里继续，之后 probe 和 build 都加 `--project <名字>`。`source.server` 为 null 且 `projects` 为空：pf 没读到这个工作空间的绑定，新主机就列不出可续跑的工单（会话和文件照样迁）；请用户确认 daemon 在跑、工作空间已绑定，再重跑 probe。
    - 不进包的凭据文件：`excluded.credentials`，只报名字。同时说明：聊天记录和 scratch 里如果夹带了密钥，脚本不检测，会原样带走。
    - 其他排除：`excluded.counts`，例如符号链接 `symlink`、工单步骤的转录 `step-transcripts`、特殊会话 `session-kind`、裸机上其他目录的会话 `other-workspace`（只计数，不列路径；裸机上 cwd 正好是 capsule 根目录的 Claude 会话算 `step-transcripts`）。
-   - 能重建、不进包的：`excluded.rebuildable`（文件数 `files`、字节 `bytes`，`reasons` 按原因分：`dependencies` 依赖、`build-output` 构建产物、`cache` 缓存、`archive` 镜像和归档、`test-temp` 测试临时目录、`log` 日志、`repository` scratch 里的仓库（它的未推送提交随「仓库」一类走）、`rebuild-dir` 仓库声明的可重建目录）。到新主机按仓库的环境声明重建。
+   - 能重建、不进包的：`rebuildable`（文件数 `files`、字节 `bytes`，`reasons` 按原因分：`dependencies` 依赖、`build-output` 构建产物、`cache` 缓存、`archive` 镜像和归档、`test-temp` 测试临时目录、`log` 日志（`logs/` 目录里只有报告类文档 md、html、图片、pdf、drawio 会带，其余原始输出都不带，只带文档时也一样）、`repository` scratch 里的仓库（它的未推送提交随「仓库」一类走）、`rebuild-dir` 仓库声明的可重建目录）。到新主机按仓库的环境声明重建。
    - 要在新主机重新登录的凭据：`credentials`，每项 `name` 和 `purpose`；`source` 为 `declared` 的是仓库的环境声明要求的，`found` 的是这台机器上找到的凭据文件（只报名字，内容不进包）。
    - 环境快照：`environment`（系统软件包数 `packages`、镜像数 `images`、mise 管的工具数 `mise`、装了的 Harness）。这份快照总会进包，导入后用来和新主机对照；某项为 null 表示这台机器上没有那个工具。
 3. **逐类问**：对 `categories[]` 里 `available:true` 的每一类，报数量 `count` 和大小 `bytes`，问「要不要导出」，一次问一类。`bytes` 为 null 的几类读自同一个 AIHub，总量约为 `estimate.dbBytes`。
@@ -58,7 +58,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    |---|---|
    | `sessions` | 会话（聊天记录），导入后在会话列表里能续聊 |
    | `files` | 工作空间文件（不含 `capsules/`、`scratch/`、`.repo/`） |
-   | `repos` | git 仓库：只带远端没有的提交、本地改动、未跟踪文件；远端已有的只记地址、分支和提交号，导入时从远端克隆到同一提交。`capsules/`、`scratch/` 下的仓库只带未推送的提交（`repos[].into` 是导入时放进的那个 `.repo/<名>`） |
+   | `repos` | git 仓库：只带远端没有的提交（含打在这些提交上的 tag）、本地改动、未跟踪文件；远端已有的只记地址、分支和提交号，导入时从远端克隆到同一提交。`capsules/`、`scratch/` 下的仓库只带未推送的提交（`repos[].into` 是导入时放进的那个 `.repo/<名>`）；同一个仓库的多个 worktree 只带一份，worktree 的 `repos[].of` 是带它提交的那个仓库。`repos[].stashes` 是 stash 条数：stash 不随包，有的要告诉用户先处理（提交或丢弃）。「是否已推送」按旧环境本地记下的远端分支判断，导出不联网：远端分支可能过期，提醒用户导出前先在各仓库 `git fetch` 一次 |
    | `work-items` | 工单，连同评论、依赖和历史（已关闭的工单只作参考） |
    | `memories` | 记忆 |
    | `messages` | 团队消息 |
@@ -85,7 +85,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    4. 暂停被拒（例如 DAEMON-409）时，照 pf 的提示处理，或者问用户。
 
    顺带说明怎么续跑：local 模式下，已暂停工单的进度会打进包；external 模式下，导入后由项目维护者在新主机上 `pf ops end-session` + `pf submit` 续跑。
-5. **打包**：先加 `--dry-run` 跑一次同样的命令：`node <脚本> build --dry-run --expect-sha <probe 的 exporter.sha256> --categories <类别1,类别2,…|none> --scratch <id1:docs,id2:full,…|none> --harness <id1,id2,…|none>`，需要时加 `--project <名字>`。它什么也不写，只回答预计大小：`estimate.bytes`（未压缩）和 `estimate.compressedBytes`（按抽样的压缩比估的包大小）。把这两个数和 `excluded.rebuildable` 告诉用户，用户同意后去掉 `--dry-run` 再跑一次，正式打包。被拒时（两次都可能）：
+5. **打包**：先加 `--dry-run` 跑一次同样的命令：`node <脚本> build --dry-run --expect-sha <probe 的 exporter.sha256> --categories <类别1,类别2,…|none> --scratch <id1:docs,id2:full,…|none> --harness <id1,id2,…|none>`，需要时加 `--project <名字>`。它什么也不写，只回答预计大小：`estimate.bytes`（未压缩）和 `estimate.compressedBytes`（按抽样的压缩比估的包大小）。把这两个数和 `rebuildable` 告诉用户，用户同意后去掉 `--dry-run` 再跑一次，正式打包。被拒时（两次都可能）：
 
    | `error.code` | 怎么办 |
    |---|---|
@@ -102,7 +102,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    | `verify-failed` | 回读核对不一致，重跑一次；再失败就停下报告 |
 
 6. **汇报并交给用户**：
-   - 说明选了哪些类别、包的路径 `package`、大小 `bytes`、`sha256`、计数 `counts` 和 `records`、排除摘要（含 `excluded.rebuildable`）。
+   - 说明选了哪些类别、包的路径 `package`、大小 `bytes`、`sha256`、计数 `counts` 和 `records`、排除摘要 `excluded` 和能重建、没带的 `rebuildable`。
    - 把第 2 步的凭据名单再说一遍：凭据不进包，到新主机要重新登录或另行搬运。
    - 告诉用户包和旁边的 `.sha256` 文件都在 `package` 那个目录里，并把 `package` 的**完整路径**给用户（新主机的「数据迁移」会列出找到的数据包；列不出时，用户输入这个路径）。包留在原处，不用下载、不用拷走：
      - v0.2：包在**本会话工作目录**下的 `pf-v02-export/<时间>-<8位>/` 里。不要加 `--out` 把包放到别处（「数据迁移」只在容器的 `/workspace` 和 `/root` 下找数据包）。

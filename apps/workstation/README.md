@@ -365,8 +365,8 @@ v0.2.4 工作站（内置 AIHub 或团队 AIHub 两种模式都支持）、裸�
 
 数据包只带必须迁移的（格式 `pf-v02-export/2`，beta.1 起；旧版导出工具写的 `pf-v02-export/1` 照样能导入，它的仓库带整份历史）：
 
-- **仓库**只记远端地址、分支和提交号，加上远端没有的提交（bundle，连同它依赖的前置提交号；没有远端的仓库仍带整份历史）。`capsules/`、`scratch/` 下的仓库只带未推送的提交，不带改动和未跟踪文件。导入时缺的 `.repo/<名>` 从记下的远端克隆到同一提交，再套上 bundle、恢复各分支和 HEAD，克隆用新主机的 git 凭据；`capsules/`、`scratch/` 下仓库的提交取到它所属 `.repo/<名>` 的 `refs/heads/v02/<原路径>/*`，不重建 worktree。克隆失败（缺凭据、远端不在）不算导入失败：导入结果和 `RESUME.md` 逐个列出原因，登录后让 AI 再运行一次导入，只重试这些。
-- **scratch** 每项可选全带、只带文档（md、html、svg、图片、pdf、txt、csv、json、yaml、toml、drawio）或不带，`raw/` 下的批次建议只带文档。能重建的一律不带，选「全部带」也一样：依赖（`node_modules`、`.venv`）、构建产物（`dist`、`build`、`target`、`.next`、`go-build`）、缓存（`.cache`、`__pycache__`、`.gradle`、`ms-playwright`）、镜像和归档、测试临时目录、日志（`*.log`、`logs/`）、scratch 里的仓库目录、仓库 `.polyforge/capsule-gc.conf` 声明的 `rebuild_dir`；AI 会报出按原因排除了多少。
+- **仓库**只记远端地址、分支和提交号，加上远端没有的提交和打在它们上面的 tag（bundle，连同它依赖的前置提交号；没有远端的仓库仍带整份历史）。stash 不带，AI 会按仓库报出条数。「远端有没有」按旧环境记下的远端分支判断，导出不联网，导出前先在各仓库 `git fetch` 一次。`capsules/`、`scratch/` 下的仓库只带未推送的提交，不带改动和未跟踪文件；同一个仓库挂多个 worktree 时只带一份。导入时缺的 `.repo/<名>` 从记下的远端克隆，其余远端也加上并取一次，再套上 bundle、恢复各分支和 HEAD，克隆用新主机的 git 凭据；远端在导出后前进、和旧主机分叉的分支，克隆保留远端的版本，旧主机的版本放在 `refs/heads/v02/<原路径>/<分支>`。`capsules/`、`scratch/` 下仓库的提交取到它所属 `.repo/<名>` 的 `refs/heads/v02/<原路径>/*`，不重建 worktree。仓库没导入成功不算导入失败：导入结果和 `RESUME.md` 逐个列出原因和未推送提交的 bundle 在哪；网络、凭据、远端不可达的，修好后让 AI 再运行一次导入，只重试这些；缺依赖提交的重试没用，照 `RESUME.md` 手工从 bundle 取回。
+- **scratch** 每项可选全带、只带文档（md、html、svg、图片、pdf、txt、csv、json、yaml、toml、drawio）或不带，`raw/` 下的批次建议只带文档。能重建的一律不带，选「全部带」也一样：依赖（`node_modules`、`.venv`）、构建产物（`dist`、`build`、`target`、`.next`、`go-build`）、缓存（`.cache`、`__pycache__`、`.gradle`、`ms-playwright`）、镜像和归档、测试临时目录、日志（`*.log`，`logs/` 里除报告类文档 md、html、图片、pdf 之外的文件）、scratch 里的仓库目录、仓库 `.polyforge/capsule-gc.conf` 声明的 `rebuild_dir`；AI 会报出按原因排除了多少。
 - **环境快照**：旧主机实际装了什么（mise 管的工具版本，node、go、python、rust、java 和 Harness 的版本，系统软件包，镜像的 ID、标签和 digest），只读命令取得，进包后导入到 `v02-import/<8 位>/environment-snapshot.json`。
 - **凭据**只带名字和用途：仓库 `.polyforge/environment.json` 声明的，加上旧机器上找到的凭据文件种类。`RESUME.md` 末尾列出要在新主机重新登录的。
 - 打包前 AI 先用 `build --dry-run` 报预计大小（未压缩，和按抽样估的压缩后大小），用户同意才打包。
