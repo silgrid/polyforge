@@ -148,6 +148,10 @@
   user-select: none;
 }
 .workspace-shell-snapshot-head span { flex: 1; min-width: 0; padding-inline-start: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.workspace-shell-snapshot-note {
+  flex: none; margin: 0; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--sub); color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1)); user-select: none;
+}
 .workspace-shell-snapshot pre {
   flex: 1;
   min-height: 0;
