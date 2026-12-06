@@ -14,6 +14,8 @@ export type DashboardTab = typeof dashboardTabs[number]['id'];
 export const isDashboardTab = (value: unknown): value is DashboardTab => dashboardTabs.some(tab => tab.id === value);
 
 export const lensLabels: Readonly<Record<DashboardLens, string>> = { ops: '运维视角', mine: '只看我的' };
+/** What a lens shows, as its button's description (R7: no banner under the bar). */
+export const lensHints: Readonly<Partial<Record<DashboardLens, string>>> = { mine: '我提的、指派给我的、在我的机器上跑的。' };
 export const isDashboardLens = (value: unknown): value is DashboardLens => value === 'ops' || value === 'mine';
 
 /**
@@ -41,6 +43,19 @@ export const later = {
   failed: { since: 'v0.4 M1', why: '要派发记录' },
 } as const satisfies Record<string, Later>;
 export const laterText = ({ since, why }: Later) => `${since} 起提供 · ${why}`;
+/**
+ * The numbers of a block the dashboard does not have yet, as one small line under it (owner 12-06, replacing design v2
+ * B4's dashed cells): 「v0.4 M1 起提供：A、B」, a release after another in the order first named; `reasons`, one line each,
+ * for the line's title.
+ */
+export function laterLine(entries: readonly (readonly [string, Later])[]) {
+  const releases = new Map<string, string[]>();
+  for (const [name, { since }] of entries) releases.set(since, [...releases.get(since) ?? [], name]);
+  return {
+    text: [...releases].map(([since, names]) => `${since} 起提供：${names.join('、')}`).join('；'),
+    reasons: entries.map(([name, { why }]) => `${name}：${why}`).join('\n'),
+  };
+}
 
 /** A count as the page writes it: — when it could not be read (or is not known), 200+ when its read stopped at 200. */
 export function countText(value: number | null | undefined, capped = false) {

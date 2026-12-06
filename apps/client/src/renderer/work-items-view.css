@@ -17,7 +17,10 @@
   padding: 14px 20px 20px;
   background: var(--surface);
 }
-.work-navigation { display: grid; justify-items: start; gap: 10px; margin-bottom: 16px; }
+/* The page's title row (UI-COPY R2): 「工单｜任务」, then 建工单 at its end. */
+.work-navigation { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.work-head-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.work-head-actions:empty { display: none; }
 .work-content .work-link { color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .work-content .work-link .shell-icon { width: 16px; height: 16px; }
 .work-segments {
@@ -48,7 +51,7 @@
 .work-page-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
 .work-page-head > div { flex: 1 1 240px; min-width: 0; }
 /* The page's one primary action keeps the design's page-head size (index.html:16 .btn, 34px). */
-.work-page-head .work-create-open { min-height: 34px; padding-inline: 14px; }
+.work-head-actions .work-create-open { min-height: 34px; padding-inline: 14px; }
 .work-create-open .shell-icon { width: 16px; height: 16px; }
 /* A page-level alert the owner acts on stays inline, in the design's attention-card shape; receipts go to toast. */
 .work-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; padding: 6px 10px;
@@ -145,6 +148,7 @@
 .work-callout strong + p { margin-top: 5px; white-space: pre-wrap; }
 .work-note { display: grid; justify-items: center; gap: 8px; padding: 22px 12px; color: var(--muted); text-align: center; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-note .desktop-error { color: var(--red); }
+.work-note-hint { display: block; margin-top: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .work-detail-summary .work-note { justify-items: start; padding: 0; text-align: start; }
 .work-execution > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; min-height: 50px; padding: 7px 11px; border-bottom: 1px solid var(--line); background: var(--sub); border-radius: 4px 4px 0 0; }
 .work-execution-actions { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -198,7 +202,7 @@
   .work-content .work-link { min-height: 40px; }
   .work-page-head { margin-bottom: 8px; }
   .work-columns, .work-list-pane, .work-detail { row-gap: 6px; }
-  .work-segments button, .work-page-head .work-create-open { min-height: 44px; }
+  .work-segments button, .work-head-actions .work-create-open { min-height: 44px; }
   /* The page's 工单/任务 tabs 85% of their height, as the top bar (owner 2026-12-03): 48 → 41 px with the 1 px padding and border. */
   .work-section-tabs button { min-height: 37px; }
   .work-row { gap: 6px; min-height: 48px; }

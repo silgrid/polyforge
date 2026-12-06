@@ -68,7 +68,7 @@ async function openGitHub(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, 'GitHub');
+  await goToSettings(page, 'Git 与 GitHub');
   await expect(region(page)).toBeVisible();
 }
 

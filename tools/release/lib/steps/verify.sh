@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# verify: the core verification on the frozen commit, every release: the 14 checks of lib/verify-items.sh (common.sh
-# VERIFY_ITEMS), then build:web (W/web, the page the Bundles carry). Each check runs under the heavy lock with its output
+# verify: the core verification on the frozen commit, every release: the 14 checks of lib/verify-items.sh
+# (VERIFY_ITEMS), then build:web (W/web, the page the Bundles carry). Each check runs under the heavy lock with its output
 # in L/verify/<check>.log (never a pipe); all run, then the step fails if any exit code is not 0.
 # L/verify/exit-codes.tsv: name, rc, began, ended, log, from (run, or the gate record reused); a name's last line counts.
 # Which checks run:
