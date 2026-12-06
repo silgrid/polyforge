@@ -153,66 +153,94 @@ function AgentTranscript({ read, running, onProfile, onTranscript }: {
 const promptsWith = (transcript: BackgroundTranscript | undefined, text: string) =>
   transcript?.rows.filter(row => row.kind === 'message' && row.message.role === 'user' && row.message.text.includes(text)).length ?? 0;
 
-type SentSteer = { id: number; text: string; state: 'queued' | 'delivered'; seen: number };
-const steerStateLabel = { queued: '已排队', delivered: '已送达' } as const;
+/**
+ * A steer in the box's list: `sending` until the host answers, then `queued`, `delivered` once it shows among the
+ * agent's prompts; `failed` (refused, `error` says why) or `unknown` (the answer was lost) keep its text there.
+ */
+type SentSteer = { id: number; text: string; state: 'sending' | 'queued' | 'delivered' | 'failed' | 'unknown'; seen: number; error?: string };
+const steerStateLabel = { sending: '正在发送…', queued: '已排队', delivered: '已送达', failed: '未送达', unknown: '结果未知' } as const;
 const steerLimit = 8 * 1024;
 
 /**
  * 「插话」 for a running Pi sub-agent (`task.steerable`): the text goes to the agent's queue and reaches it after its
- * current step — including a command it is running — before its next model call; nothing is interrupted. A steer is
- * 「已排队」 once the host confirms it and 「已送达」 once it shows up among the agent's prompts in its session. A failed
- * one keeps the draft. Enter sends, Shift+Enter breaks the line.
+ * current step — including a command it is running — before its next model call; nothing is interrupted. A steer leaves
+ * the box at once and is listed as 「正在发送…」 (polyforge#324), 「已排队」 once the host confirms it and 「已送达」 once it
+ * shows up among the agent's prompts in its session; the next one goes once it is queued. A refused one stays listed
+ * with the reason, 「重试」 and 「改后重发」 (back into the box); one whose outcome is unknown offers 「改后重发」 only, and
+ * reads as 「已送达」 if it shows up in the session after all. Enter sends, Shift+Enter breaks the line.
  */
 function SteerBox({ send, transcript }: { send: (message: string) => Promise<void>; transcript?: BackgroundTranscript }) {
   const [draft, setDraft] = useState('');
   const phone = usePhone();
-  const [sending, setSending] = useState(false);
-  const [failure, setFailure] = useState<{ text: string; unknown: boolean }>();
   const [sent, setSent] = useState<SentSteer[]>([]);
   const nextId = useRef(0);
   const latest = useRef(transcript);
   useLayoutEffect(() => { latest.current = transcript; });
 
   useEffect(() => {
-    setSent(items => items.some(item => item.state === 'queued' && promptsWith(transcript, item.text) > item.seen)
-      ? items.map(item => item.state === 'queued' && promptsWith(transcript, item.text) > item.seen ? { ...item, state: 'delivered' } : item)
-      : items);
+    const arrived = (item: SentSteer) => (item.state === 'queued' || item.state === 'unknown') && promptsWith(transcript, item.text) > item.seen;
+    setSent(items => items.some(arrived) ? items.map(item => arrived(item) ? { ...item, state: 'delivered', error: undefined } : item) : items);
   }, [transcript]);
 
   const text = draft.trim();
   const tooLong = new TextEncoder().encode(text).length > steerLimit;
+  const sending = sent.some(item => item.state === 'sending');
 
-  async function submit() {
-    if (!text || tooLong || sending) return;
-    setSending(true);
-    setFailure(undefined);
-    const seen = promptsWith(latest.current, text);
+  async function go(id: number, message: string) {
+    const change = (next: Partial<SentSteer>) => setSent(items => items.map(item => item.id === id ? { ...item, ...next } : item));
     try {
-      await send(text);
-      setSent(items => [...items, { id: nextId.current++, text, state: 'queued' as const, seen }].slice(-3));
-      setDraft(current => current.trim() === text ? '' : current);
+      await send(message);
+      change({ state: 'queued', error: undefined });
     } catch (error) {
-      setFailure({ text: errorText(error), unknown: error instanceof CommandOutcomeUnknown });
-    } finally { setSending(false); }
+      change({ state: error instanceof CommandOutcomeUnknown ? 'unknown' : 'failed', error: errorText(error) });
+    }
   }
 
-  return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={2} value={draft} disabled={sending} placeholder="给子 Agent 补充说明…"
+  function submit() {
+    if (!text || tooLong || sending) return;
+    const id = nextId.current++;
+    // Kept: the three latest, and every one that still needs the reader.
+    setSent(items => [...items, { id, text, state: 'sending' as const, seen: promptsWith(latest.current, text) }]
+      .filter((item, index, all) => index >= all.length - 3 || item.state === 'failed' || item.state === 'unknown'));
+    setDraft(current => current.trim() === text ? '' : current);
+    void go(id, text);
+  }
+
+  function retry(item: SentSteer) {
+    if (sending) return;
+    setSent(items => items.map(other => other.id === item.id ? { ...other, state: 'sending', error: undefined } : other));
+    void go(item.id, item.text);
+  }
+
+  function restore(item: SentSteer) {
+    setSent(items => items.filter(other => other.id !== item.id));
+    setDraft(current => current.trim() ? `${item.text}\n\n${current}` : item.text);
+  }
+
+  return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); submit(); }}>
+    <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={2} value={draft} placeholder="给子 Agent 补充说明…"
       onChange={event => setDraft(event.target.value)} onKeyDown={event => {
         // On a phone Enter only breaks the line; 插话 sends (owner 2026-12-05).
         if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
         event.preventDefault();
-        void submit();
+        submit();
       }} />
     <div className="session-running-steer-row">
       <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : '当前这一步（含正在运行的命令）结束后送达，不会打断它。'}</p>
-      <button type="submit" disabled={!text || tooLong || sending}>{sending ? '正在发送…' : '插话'}</button>
+      <button type="submit" disabled={!text || tooLong || sending} title={sending ? '上一条插话排队后可发送' : undefined}>插话</button>
     </div>
-    {failure && <p className="session-running-detail-error" role="alert">{failure.unknown ? `插话结果未知：${failure.text}` : `插话未送达：${failure.text}`}</p>}
     {sent.length > 0 && <ol className="session-running-steer-sent" aria-label="已发送的插话">
       {sent.map(item => <li key={item.id} data-state={item.state}>
         <span className="session-running-steer-text" title={item.text}>{item.text}</span>
         <span className="session-tool-pill" role="status">{steerStateLabel[item.state]}</span>
+        {(item.state === 'failed' || item.state === 'unknown') && <>
+          <p className="session-running-detail-error" role="alert">
+            {item.state === 'unknown' ? `插话结果未知：${item.error}` : `插话未送达：${item.error}`}</p>
+          <span className="session-running-steer-actions">
+            {item.state === 'failed' && <button type="button" className="session-link" disabled={sending} onClick={() => retry(item)}>重试</button>}
+            <button type="button" className="session-link" onClick={() => restore(item)}>改后重发</button>
+          </span>
+        </>}
       </li>)}
     </ol>}
   </form>;

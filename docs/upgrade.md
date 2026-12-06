@@ -4439,6 +4439,10 @@ round trips), and the message appeared only when the Harness echoed it.
 - A message waiting for the network (the page's send queue) stands at the
   end of the conversation too, also after a reload; 「取消发送」 puts it back
   into the composer, which stays writable meanwhile.
+- A sub-agent's 「插话」 does the same: it leaves the box at once and is
+  listed as 「正在发送…」, then 「已排队」 and 「已送达」; a refused one stays
+  listed with its reason, 「重试」 and 「改后重发」. Before, the box was locked
+  with the text in it until the host answered.
 
 Only the page changed; the host, its routes and the send queue's stored
 shape are as before, so a page of dev.31 reads a queued message as it did.

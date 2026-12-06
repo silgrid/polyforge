@@ -392,3 +392,9 @@
 }
 
 .session-running-steer-sent li[data-state='delivered'] .session-tool-pill { color: var(--green); }
+
+/* A steer listed before the host answers (polyforge#324): a refused one wraps its reason and 重试 / 改后重发 under it. */
+.session-running-steer-sent li { flex-wrap: wrap; }
+.session-running-steer-sent li:is([data-state='failed'], [data-state='unknown']) .session-tool-pill { color: var(--red); }
+.session-running-steer-sent li > [role='alert'] { flex: 1 0 100%; margin: 0; }
+.session-running-steer-actions { display: flex; flex: 1 0 100%; gap: 12px; }
