@@ -1382,7 +1382,7 @@ function capsuleFacts(ctx, wiId) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// tar (the pf-v02-export/1 subset: ustar headers, typeflag 0 and x only)
+// tar (the package's subset, the same in v1 and v2: ustar headers, typeflag 0 and x only)
 
 function octal(block, offset, length, value) {
   const digits = value.toString(8).padStart(length - 1, '0');
@@ -1597,7 +1597,7 @@ class PackageChecker {
     if (this.index === 0) {
       this.manifest = JSON.parse(Buffer.concat(this.chunks).toString('utf8'));
       this.chunks = null;
-      if (this.manifest?.format !== FORMAT || !Array.isArray(this.manifest.entries)) throw new Error('manifest.json is not pf-v02-export/1');
+      if (this.manifest?.format !== FORMAT || !Array.isArray(this.manifest.entries)) throw new Error(`manifest.json is not ${FORMAT}`);
     } else {
       const expected = this.manifest.entries[this.index - 1];
       if (this.hash.digest('hex') !== expected.sha256) throw new Error(`sha256 mismatch for ${member.path}`);
