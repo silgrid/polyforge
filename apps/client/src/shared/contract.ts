@@ -105,7 +105,7 @@ export type Message = {
  * (`subagent`) that ended and woke the agent. The round it opens has no prompt: it continues the turn before it, the
  * notice in place.
  */
-export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent'; text: string; timestamp?: number };
+export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent' | 'compaction' | 'wake'; text: string; timestamp?: number };
 /** What an isolated sub-agent's worktree holds against the commit it started from (the host's live reading). */
 export type WorktreeChanges = { commits: number; dirty: number; untracked: number; files: number; insertions: number; deletions: number; stat: string };
 /**
@@ -189,7 +189,7 @@ export type JobCandidate = { harness: 'pi' | 'claude'; model: string; effort?: s
 /** One step of `pf override <wi>`: the overlay aspects and what its next dispatch takes. */
 export type JobDispatchStep = {
   id: string; status?: string; skippable: boolean; canOverrideModels: boolean;
-  models?: string[]; skip?: boolean; tier?: string; effective?: string[]; source?: string; modelOverrideReason?: string; pending?: boolean;
+  models?: string[]; skip?: boolean; effective?: string[]; source?: string; modelOverrideReason?: string; pending?: boolean;
 };
 export type JobDispatchView = { wi: string; posture: string; steps: JobDispatchStep[] };
 export type JobDispatchChange = { action: 'skip' | 'unskip' | 'clear-models' } | { action: 'models'; models: JobCandidate[] };
@@ -235,6 +235,11 @@ export type Event =
   | { type: 'snapshot'; blocks: Record<number, string>; reply?: ReplyStamp }
   | { type: 'message'; message: Message }
   | { type: 'delta' | 'text-end'; index: number; text: string }
+  // What the reply is at while it shows no text (workstation/service/adapters/call-progress.ts): a thinking block, or a
+  // call whose arguments are being written, `bytes` of them so far; `activity-end` when that part of the reply is done.
+  | { type: 'activity'; index: number; kind: 'thinking' }
+  | { type: 'activity'; index: number; kind: 'toolcall'; toolName: string; id?: string; bytes: number }
+  | { type: 'activity-end'; index: number }
   | { type: 'notice' | 'lost'; text: string }
   // A terminal channel (`openTerminal`): output is base64 bytes; `exit` is the host ending it, with its reason.
   // `ready` names the terminal's host id (to attach it again) and the byte offset of the output that follows.

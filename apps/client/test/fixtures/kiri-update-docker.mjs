@@ -2,7 +2,8 @@
 // base image and the Bundle launcher's `exec`s; anything else fails with a private diagnostic the app must not show.
 // The image has no stage 0 (an older seed): its `status` fails and start.mjs judges it by web-auth alone; Kiri lists
 // no other Polyforge image, so nothing is collected. The volumes are root's already (start.mjs handScript answers
-// `handed`), and the host container is kept when it stops (dev.31: no --rm), until `container rm`.
+// `handed`), the state volume's home is made (homeScript) and bound to /root, and the host container is kept when it
+// stops (dev.31: no --rm), until `container rm`.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,12 +31,23 @@ const fail = () => {
 const port = { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: '30143' }] };
 
 const stage0 = ['/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs'];
+// start.mjs stateHome: the state volume's directory in Kiri, its home bound to /root.
+const stateDir = '/var/lib/kiri/volumes/polyforge-kiri-state/_data';
 if (command === 'image' && verb === 'ls') {
   // start.mjs: the older seed images (legacyPrevious) and the images to collect.
 } else if (command === 'run' && verb === '--rm' && value('--entrypoint') === '/bin/sh' && args.at(-4) === 'hand') {
   // start.mjs's volume check before a new container (handArgs): done.
   entry();
   console.log('handed');
+} else if (command === 'volume' && verb === 'create') {
+  assert.deepEqual(args.slice(2), [f.volumes.state]);
+  console.log(argument);
+} else if (command === 'volume' && verb === 'inspect') {
+  assert.deepEqual(args.slice(2), ['--format', '{{.Mountpoint}}', f.volumes.state]);
+  console.log(stateDir);
+} else if (command === 'run' && verb === '--rm' && value('--entrypoint') === '/bin/sh' && args.at(-2) === 'home') {
+  // start.mjs's HOME in the state volume before a new container (homeArgs): made.
+  entry();
 } else if (command === 'run' && verb === '--rm' && args.includes('--entrypoint')) {
   // Stage 0's offline status in a one-shot container: none in this image.
   process.exit(1);
@@ -72,15 +84,18 @@ if (command === 'image' && verb === 'ls') {
   // Kept and restarted unless stopped, privileged, root (dev.31, kiri/start.mjs: the Mac's host user is root).
   assert.deepEqual(args.slice(0, 8), ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', '0:0']);
   assert.deepEqual(values('--env'), ['PF_STATION_ORIGIN=http://127.0.0.1:30143', 'PF_STATION_USER=0:0', 'IS_SANDBOX=1',
-    'PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT']);
+    'HOME=/root', 'PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT']);
   const [, config] = /^ai\.silgrid\.polyforge\.config=([0-9a-f]{64})$/.exec(values('--label')[1]);
   assert.equal(process.env.PF_STATION_AIHUB_DEFAULT, 'on');
   assert.ok(process.env.PF_STATION_OWNER_LOGIN && process.env.PF_STATION_OWNER_NAME);
-  const mounts = values('--mount').map(mount => {
+  // The two volumes, and the state volume's home bound to /root (HOME).
+  assert.equal(values('--mount').at(-1), `type=bind,src=${stateDir}/home,dst=/root`);
+  const mounts = values('--mount').slice(0, -1).map(mount => {
     const [, Name, Destination] = /^type=volume,src=([^,]+),dst=([^,]+)$/.exec(mount);
     assert.ok(Object.values(f.volumes).includes(Name));
     return { Type: 'volume', Name, Destination, RW: true };
   });
+  mounts.push({ Type: 'bind', Source: `${stateDir}/home`, Destination: '/root', RW: true });
   const id = f.old;
   db.containers[id] = { id, image, mounts, name: '/polyforge-kiri-workstation', config, running: true };
   entry({ id });

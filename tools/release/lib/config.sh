@@ -11,10 +11,14 @@
 # The values land in variables of the same names (PF_RELEASE_*); lib/common.sh maps them to the kit's names.
 
 RELEASE_CONFIG_REQUIRED=(PF_RELEASE_SIGNING_KEY PF_RELEASE_PUBLIC_KEY
-  PF_RELEASE_DATA_DIR PF_RELEASE_MIRROR PF_RELEASE_STATE_DIR PF_RELEASE_SCRATCH PF_RELEASE_LEGACY_ORIGIN
+  PF_RELEASE_DATA_DIR PF_RELEASE_MIRROR PF_RELEASE_STATE_DIR PF_RELEASE_SCRATCH
   PF_RELEASE_DL_ORIGIN PF_RELEASE_SITE_ORIGIN PF_RELEASE_VM_HOST PF_RELEASE_VM_PUB_USER PF_RELEASE_VM_PUB_KEY)
 # Only some commands need these (vm/provision.sh; android-smoke): they check their own.
 RELEASE_CONFIG_OPTIONAL=(PF_RELEASE_VM_ROOT_KEY PF_RELEASE_VM_HOSTKEY PF_RELEASE_VM_SSH_ALLOW_FROM PF_RELEASE_ANDROID_ENV)
+# Accepted and skipped: no variable, no check. PF_RELEASE_LEGACY_ORIGIN named the retired old /bundle/dev* server
+# (polyforge#337); dev.31's kit still requires it in the same file. Transition for the rollback to dev.31: drop this
+# list once the dev.31 rollback window closes.
+RELEASE_CONFIG_IGNORED=(PF_RELEASE_LEGACY_ORIGIN)
 
 release_config_file() { printf '%s\n' "${PF_RELEASE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/polyforge-release/release.env}"; }
 
@@ -34,7 +38,7 @@ release_config_check() {
 # release_config_load: reads the file into PF_RELEASE_* (already set variables of those names are overwritten: the file
 # is the one source). Prints every problem and returns 1 when the file is missing or wrong.
 release_config_load() {
-  local file line key value n=0 problem known=" ${RELEASE_CONFIG_REQUIRED[*]} ${RELEASE_CONFIG_OPTIONAL[*]} "
+  local file line key value n=0 problem known=" ${RELEASE_CONFIG_REQUIRED[*]} ${RELEASE_CONFIG_OPTIONAL[*]} ${RELEASE_CONFIG_IGNORED[*]} "
   local -a problems=()
   local -A seen=()
   file=$(release_config_file)
@@ -45,7 +49,7 @@ release_config_load() {
     return 1
   fi
   [[ -z $(find "$file" -maxdepth 0 -perm /022) ]] || problems+=("$file 组或其他用户可写（它决定用哪把私钥签名、发到哪台机器）：chmod 600")
-  for key in "${RELEASE_CONFIG_REQUIRED[@]}" "${RELEASE_CONFIG_OPTIONAL[@]}"; do unset "$key"; done
+  for key in "${RELEASE_CONFIG_REQUIRED[@]}" "${RELEASE_CONFIG_OPTIONAL[@]}" "${RELEASE_CONFIG_IGNORED[@]}"; do unset "$key"; done
   while IFS= read -r line || [[ -n $line ]]; do
     n=$((n + 1))
     [[ $line =~ ^[[:space:]]*(#.*)?$ ]] && continue
@@ -54,6 +58,7 @@ release_config_load() {
     [[ $known == *" $key "* ]] || { problems+=("第 $n 行：未知的键 $key"); continue; }
     [[ -z ${seen[$key]:-} ]] || { problems+=("第 $n 行：$key 重复（第 ${seen[$key]} 行已给出）"); continue; }
     seen[$key]=$n
+    [[ " ${RELEASE_CONFIG_IGNORED[*]} " != *" $key "* ]] || continue
     if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
     if [[ $value == *[\$\`\<\>]* ]]; then problems+=("第 $n 行：$key 还是模板占位符或含 \$ \` < >：'$value'"); continue; fi
     [[ ${value:0:1} == '~' && ${value:1:1} == / ]] && value=$HOME/${value:2}

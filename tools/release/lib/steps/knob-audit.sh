@@ -6,8 +6,8 @@
 #     android-smoke, else apps/android): every knob the product reads is registered
 #     (name, class bypass/trust/test/debug/build, reach, files). A new knob stops the release until it is audited.
 #  2. host images: Config.Env, Entrypoint and Cmd of both host images (W/image-<arch>/inspect.json) and of the shipped
-#     image tars (W/host: the Linux base/amd64 and, since MACSPLIT, the Mac's base/arm64; the app carries none) set
-#     no knob.
+#     image tars (W/host: the Linux base/amd64 and, since MACSPLIT, the Mac's base/arm64; the app carries none) and
+#     the shared AIHub's image tars (W/aihub, aihub/<arch> since rc.1, polyforge#302) set no knob.
 #  3. launch files: the installer's compose.linux.yaml, Caddyfile.linux, install-workstation.sh, segfetch.sh, the Mac
 #     package's kiri/start.mjs (its docker run arguments) and the image's enter-station.sh/boot-station.sh neither set
 #     nor pass a knob (a file may read its own: install-workstation.sh's PF_INSTALL_TEST_*, segfetch.sh's SEGFETCH_*).
@@ -46,7 +46,7 @@ note "1. 清单：冻结提交的 apps/ 下 client/workstation/site/ios、packag
 audit inventory client="$P/client" workstation="$P/workstation" site="$P/site" \
   android="$android_root" ios="$P/ios" packages="$W/source/packages"
 
-note '2. 主机镜像的 Env/Entrypoint/Cmd'
+note '2. 主机镜像与 AIHub 镜像的 Env/Entrypoint/Cmd'
 for arch in "${ARCHES[@]}"; do
   if need "$W/image-$arch/inspect.json" "主机镜像 $arch 的 inspect.json"; then
     audit image-inspect --label "主机镜像 $arch（$(host_tag "$arch")）" "$W/image-$arch/inspect.json"
@@ -56,6 +56,16 @@ base_tar=$W/host/polyforge-base-$VERSION-amd64.tar.zst
 if need "$base_tar" 'Linux 主机镜像 tar'; then audit image-tar --label 'Linux 主机镜像 tar（发布的字节）' "$base_tar"; fi
 mac_base_tar=$W/host/polyforge-base-$VERSION-arm64.tar.zst
 if need "$mac_base_tar" 'Mac 主机镜像 tar'; then audit image-tar --label 'Mac 主机镜像 tar（base/arm64，发布的字节）' "$mac_base_tar"; fi
+if stages_kind "$MODE" aihub; then
+  for arch in "${ARCHES[@]}"; do
+    aihub_tar=$W/aihub/polyforge-aihub-$VERSION-$arch.tar.zst
+    if [[ -e $aihub_tar ]] || dry; then   # a plan with the aihub step makes it: missing is a failure in every mode
+      audit image-tar --label "AIHub 镜像 tar（aihub/$arch，发布的字节）" "$aihub_tar"
+    else
+      say "FAIL 缺 AIHub 镜像 tar $arch：$aihub_tar（$MODE 的 aihub 步产出它）" | tee -a "$out/report.txt"; rc=1
+    fi
+  done
+fi
 mac_zip=$W/delivery/Polyforge-$VERSION-arm64.zip
 if need "$mac_zip" 'Mac 包'; then
   run_to "$out/mac-start.log" unzip -o -j "$mac_zip" Polyforge.app/Contents/Resources/kiri/start.mjs -d "$out/mac"

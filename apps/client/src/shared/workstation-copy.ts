@@ -265,6 +265,20 @@ export const WORKSTATION_COPY = {
     invalidList: (file: string) => `已保存的${TERM.host}列表无法读取，已另存为 ${file}。`,
   },
   /**
+   * Quitting the Mac app (main/app-quit.ts, the launcher's quit view): this Mac's host stops, kept and not removed; a
+   * remote host's page only disconnects, and nothing here may read as if that host stopped too.
+   */
+  quit: {
+    title: `正在保存${TERM.local}现场…`,
+    waited: (seconds: number) => `已等待 ${seconds} 秒`,
+    kept: `${TERM.local}只停止、不删除，数据都保留。`,
+    remote: `${TERM.remote}只断开连接，不会停止。`,
+    slow: `停止${TERM.local}比平常慢。可以继续等待，也可以强制退出。`,
+    failedTitle: `没能停止${TERM.local}`,
+    after: `强制退出后${TERM.local}可能仍在运行，下次打开 Polyforge 时会接管它。`,
+    force: '强制退出',
+  },
+  /**
    * This Mac's host runs its previous host image (workstation/kiri/start.mjs `image`): the app's new image did not
    * become healthy and was rolled back ('reverted'), or it failed on an earlier start and is held back ('held').
    */
@@ -552,7 +566,7 @@ export const WORKSTATION_COPY = {
       { match: 'workstation startup failed', message: `${TERM.host}启动失败，两个目录已保留。可在服务器上查看容器日志后重试。` },
       { match: 'another install holds the data directory lock', message: '上一次安装还在服务器上运行，请稍后重试。' },
       { match: 'the data directory must be owned by the installer user with mode 0700', message: '数据目录须属 root 且权限为 0700。' },
-      { match: 'the workstation image predates running as the installing user', message: `${TERM.host}镜像过旧，不支持以安装用户运行，请使用与安装器同版本的镜像。` },
+      { match: 'the workstation image has no enter-station.sh entrypoint', message: `${TERM.host}镜像过旧，请使用与安装器同版本的镜像。` },
       { match: 'cannot reach the local Docker engine', message: '连不上服务器上的 Docker 服务。', fix: 'systemctl enable --now docker' },
       { match: 'Docker Compose v2 is required', message: '需要 Docker Compose v2 以上（docker compose 插件）。' },
       { match: 'Compose configuration rejected', message: 'Docker Compose 拒绝了安装配置（需要 Compose v2）。' },

@@ -1,7 +1,8 @@
 // overrides.ts — the work item's step-overlay record (polyforge#286 dev.29
 // B3; Go: internal/common/capsule/overrides.go): per step of this one work
-// item, the model chain, the capability tier, the skip switch and the
-// params' values, each aspect with the operator and time of its last change.
+// item, the model chain, the skip switch and the params' values (the
+// capability tier is gone, polyforge#316: a record an earlier release wrote
+// with its tier fields decodes without them — decode drops unknown fields), each aspect with the operator and time of its last change.
 // Written only through the station (never by a step agent), it travels with
 // the capsule chain and outranks every other candidate source at dispatch.
 
@@ -35,10 +36,6 @@ export interface StepOverride {
   models_by?: string;
   models_at?: string;
   models_cleared?: boolean;
-  tier?: string;
-  tier_by?: string;
-  tier_at?: string;
-  tier_cleared?: boolean;
   /** tri-state: null/absent = no skip aspect set */
   skip?: boolean | null;
   skip_by?: string;
@@ -50,10 +47,6 @@ export const StepOverride: GoType<StepOverride> = go.struct('capsule.StepOverrid
   go.field('models_by', go.string, 'omitempty'),
   go.field('models_at', go.string, 'omitempty'),
   go.field('models_cleared', go.bool, 'omitempty'),
-  go.field('tier', go.string, 'omitempty'),
-  go.field('tier_by', go.string, 'omitempty'),
-  go.field('tier_at', go.string, 'omitempty'),
-  go.field('tier_cleared', go.bool, 'omitempty'),
   go.field('skip', go.ptr(go.bool), 'omitempty'),
   go.field('skip_by', go.string, 'omitempty'),
   go.field('skip_at', go.string, 'omitempty'),
@@ -94,7 +87,7 @@ export async function readStepOverrides(capsuleDir: string): Promise<StepOverrid
 function empty(e: StepOverride | null | undefined): boolean {
   return (
     !e ||
-    (!e.models?.length && !e.models_by && !e.models_at && !e.tier && !e.tier_by && !e.tier_at &&
+    (!e.models?.length && !e.models_by && !e.models_at &&
       (e.skip === undefined || e.skip === null) && !e.skip_by && !e.skip_at && !(e.params && Object.keys(e.params).length))
   );
 }

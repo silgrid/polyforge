@@ -441,6 +441,51 @@ class Prune(unittest.TestCase):
         self.assertEqual(plan['retained']['base/arm64'], [f'0.0.1-dev.{n}' for n in range(7, 1, -1)])
         self.assertEqual(plan['delete'], [f'{d}/manifest-0.0.1-dev.1.json', f'{d}/polyforge-base-0.0.1-dev.1-arm64.tar.zst'])
 
+    def test_aihub_series_reference_their_deploy_package_and_are_kept_like_base(self):
+        """polyforge#302: aihub/amd64 and aihub/arm64 carry a shared AIHub's image archive (its `file`) and its deploy
+        package (`deploy.file`), both in the series directory; promote needs both, prune keeps both with the manifest
+        by the base rule (the newest five, live and previous live) and deletes both with it."""
+        r = self.r
+        for arch in ('amd64', 'arm64'):
+            d = f'dl/channels/test/aihub/{arch}'
+            for n in range(1, 8):
+                v = f'0.0.1-dev.{n}'
+                image, kit = f'aihub image {arch} {n}'.encode(), f'deploy kit {n}'.encode()
+                name, kit_name = f'polyforge-aihub-{v}-{arch}.tar.zst', f'polyforge-aihub-deploy-{v}.tar.gz'
+                m = envelope({'schema': 2, 'kind': 'aihub', 'channel': CH, 'version': v, 'published': T0,
+                              'platform': f'linux/{arch}', 'file': name, 'size': len(image), 'sha256': sha(image),
+                              'deploy': {'file': kit_name, 'size': len(kit), 'sha256': sha(kit)}})
+                promote(r, r.run(v, {f'{d}/{name}': image, f'{d}/{kit_name}': kit, f'{d}/manifest-{v}.json': m,
+                                     f'{d}/manifest.json': m}), v)
+            self.assertEqual(pfc.classify(f'{d}/manifest.json')[:3], ('pointer', CH, f'aihub/{arch}'))
+        plan = json.loads(call('prune', CH, '--dry-run')[1])
+        for arch in ('amd64', 'arm64'):
+            d = f'dl/channels/test/aihub/{arch}'
+            self.assertEqual(plan['retained'][f'aihub/{arch}'], [f'0.0.1-dev.{n}' for n in range(7, 2, -1)])
+            for n in (1, 2):
+                v = f'0.0.1-dev.{n}'
+                for rel in (f'{d}/manifest-{v}.json', f'{d}/polyforge-aihub-{v}-{arch}.tar.zst', f'{d}/polyforge-aihub-deploy-{v}.tar.gz'):
+                    self.assertIn(rel, plan['delete'])
+            self.assertIn(f'{d}/polyforge-aihub-deploy-0.0.1-dev.3.tar.gz', plan['keep'])
+        self.assertFalse(set(plan['delete']) & set(plan['keep']))
+
+    def test_aihub_manifest_without_its_deploy_package_is_refused(self):
+        """A manifest naming a deploy package the run does not carry (and the channel never published) is refused, as is
+        a deploy entry that is no object or names a manifest-like file."""
+        r = self.r
+        d, v = 'dl/channels/test/aihub/amd64', '0.0.1-dev.1'
+        image, kit = b'aihub image', b'deploy kit'
+        base = {'schema': 2, 'kind': 'aihub', 'channel': CH, 'version': v, 'published': T0, 'platform': 'linux/amd64',
+                'file': 'polyforge-aihub-0.0.1-dev.1-amd64.tar.zst', 'size': len(image), 'sha256': sha(image)}
+        for deploy in ({'file': 'polyforge-aihub-deploy-0.0.1-dev.1.tar.gz', 'size': len(kit), 'sha256': sha(kit)},
+                       'polyforge-aihub-deploy-0.0.1-dev.1.tar.gz',
+                       {'file': 'manifest-x.tar.gz', 'size': len(kit), 'sha256': sha(kit)}, None):
+            m = envelope({**base, 'deploy': deploy} if deploy is not None else base)
+            run = r.run(v, {f'{d}/{base["file"]}': image, f'{d}/manifest-{v}.json': m, f'{d}/manifest.json': m})
+            rc, _out, err = call('promote', run, '--confirm', v)
+            self.assertEqual(rc, pfc.EXIT_REFUSED, (deploy, err))
+            self.assertIn('deploy', err, deploy)
+
 
 class Revert(unittest.TestCase):
     def setUp(self):

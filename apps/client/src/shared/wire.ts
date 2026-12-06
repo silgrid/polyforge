@@ -228,13 +228,16 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
     ...(typeof subagentType === 'string' && /^[A-Za-z0-9][\w.-]{0,63}$/.test(subagentType) ? { subagentType } : {}) };
 }
 
-/** A notice row of the history (`role: 'notice'`): background work that ended and woke the agent. */
+/**
+ * A notice row of the history (`role: 'notice'`): background work that ended and woke the agent, a compaction, or the
+ * mark of a round the runtime began with nothing to note (`wake`, which the page does not show).
+ */
 export function historyNotice(value: unknown, entryId: string): HistoryNotice | undefined {
   const row = record(value);
-  if (row.role !== 'notice' || (row.source !== 'background_task' && row.source !== 'subagent')) return;
+  if (row.role !== 'notice' || !['background_task', 'subagent', 'compaction', 'wake'].includes(row.source as string)) return;
   const text = Object.values(textBlocks(row.content)).join('\n').trim();
   if (!text) return;
-  return { entryId, source: row.source, text: text.slice(0, 4_000), ...(epochMs(row.timestamp) ? { timestamp: row.timestamp } : {}) };
+  return { entryId, source: row.source as HistoryNotice['source'], text: text.slice(0, 4_000), ...(epochMs(row.timestamp) ? { timestamp: row.timestamp } : {}) };
 }
 
 function toolDetail(row: Record<string, unknown>): ToolDetail {
@@ -345,6 +348,16 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
       if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 10_000) return;
       if (update.type === 'text_delta' && typeof update.delta === 'string') return { type: 'delta', index, text: update.delta };
       if (update.type === 'text_end' && typeof update.content === 'string') return { type: 'text-end', index, text: update.content };
+      if (update.type === 'thinking_start') return { type: 'activity', index, kind: 'thinking' };
+      if (update.type === 'toolcall_start' || update.type === 'toolcall_delta') {
+        // A call's name and id as the harness wrote them, bounded; its size so far (none yet at its start).
+        const name = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\u0000-\u001f]/.test(value);
+        if (!name(update.toolName)) return;
+        const bytes = update.type === 'toolcall_start' ? 0 : update.bytes;
+        if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return;
+        return { type: 'activity', index, kind: 'toolcall', toolName: update.toolName as string, ...(name(update.id) ? { id: update.id as string } : {}), bytes };
+      }
+      if (update.type === 'thinking_end' || update.type === 'toolcall_end') return { type: 'activity-end', index };
       return;
     }
     case 'prompt_error':

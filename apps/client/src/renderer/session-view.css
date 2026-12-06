@@ -405,6 +405,17 @@
   .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible)) .session-message-actions .session-plain:not([data-active], [data-copied]) {
     pointer-events: none;
   }
+
+  /* At rest, on a phone (a touch tablet keeps its rows, as a computer), a row with no time takes no line (polyforge#318
+     S-B1: a phone writes a time only ten minutes or more after the message before), nor the message's gap above it; its
+     buttons stay in the tab order, and a tap or the keyboard's focus shows the row, and the time, again. A reply before
+     its turn's answer floats its row already. */
+  .conversation-pane[data-phone] .session-message:not([data-intermediate], [data-actions-shown], :focus-visible, :has(:focus-visible))
+    > .session-message-actions:not(:has(> time, [data-active], [data-copied])) {
+    height: 0;
+    margin-block-start: -4px;
+    overflow: hidden;
+  }
 }
 
 /* A reply before its turn's answer, or in a turn still running, keeps no row for 复制: the button floats at the
@@ -599,6 +610,11 @@
   gap: 10px;
   color: var(--muted);
   font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+
+/* What the at-work line counts: a thinking block's seconds, the size of a call's arguments so far. */
+.session-working-detail {
+  font-variant-numeric: tabular-nums;
 }
 
 .session-working-dots {
@@ -1631,30 +1647,12 @@
   border-color: currentColor;
 }
 
-/* The composer's buttons one size smaller (owner 2026-12-03): 引导, 后续消息, 停止/发送 (and 恢复, 再次发送) 26 px with
-   11px text, 30 px and 12px before; the box keeps its height, which the textarea's row sets. */
-.session-view .session-composer .session-actions > button {
-  min-height: 26px;
-  font-size: calc(11px * var(--pf-ui-scale, 1));
-}
-
-.session-view .session-composer .session-actions > .session-turn {
-  padding: 3px 7px;
-}
-
-.session-view .session-composer .session-actions > .session-command {
-  width: 26px;
-  height: 26px;
-}
-
-.session-composer .session-command .session-icon {
-  width: 16px;
-  height: 16px;
-}
-
-/* The smaller buttons sit on the middle of the textarea's last line, as the taller ones did ((30 - 26) / 2). */
+/* The composer's buttons — 引导, 后续消息, 停止/发送 (and 恢复) — take the action buttons' size above, 30 px with 12px text
+   (owner 12-06, polyforge#330; 12-03's one size smaller, 26 px and 11px, is gone): as tall as the textarea's one row, so
+   the box keeps its height and the last button sits as far from its right edge as from its top and bottom. A 普通屏's
+   larger 界面字号 makes the row taller (30px × the scale): the buttons rise by half the difference to stay on its middle. */
 .session-composer .session-send-group {
-  margin-block-end: 2px;
+  margin-block-end: max(0px, (30px * var(--pf-ui-scale, 1) - 30px) / 2);
 }
 
 .session-dialog {
@@ -1780,8 +1778,8 @@
   }
 }
 
-/* A phone's touch screen (plan-android §2.4): approve and answer at 44 px, the composer's stop, steer and queue one size
-   smaller at 37 px (owner 2026-12-03); long diff and code lines scroll inside their block instead of widening the
+/* A phone's touch screen (plan-android §2.4): approve and answer at 44 px, the composer's stop, steer and queue too (owner
+   12-06, polyforge#330; 37 px from 12-03); long diff and code lines scroll inside their block instead of widening the
    conversation. */
 @media (max-width: 700px) and (pointer: coarse) {
   /* A finger misses the 7 px rail: a marker also takes taps over its line and the transcript's right gutter (23 px in
@@ -1824,19 +1822,10 @@
     height: 44px;
   }
 
-  /* The composer's own buttons one size smaller (owner 2026-12-03): 37 px; the textarea's 44 px row keeps the box's
-     height. Approve, answer and choice buttons stay 44. */
-  .session-view .session-composer .session-actions > button {
-    min-height: 37px;
-  }
-
-  .session-view .session-composer .session-actions > .session-command {
-    width: 37px;
-    height: 37px;
-  }
-
+  /* The composer's own buttons are the 44 px above too (owner 12-06, polyforge#330; 37 px since 12-03), as tall as the
+     textarea's 44 px row: the box keeps its height. */
   .session-composer .session-send-group {
-    margin-block-end: 3.5px;
+    margin-block-end: 0;
   }
 
   .session-view .session-chip {

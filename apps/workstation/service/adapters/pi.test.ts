@@ -10,6 +10,7 @@ import { setImmediate } from 'node:timers/promises';
 import { compilePiSession, normalize, presets } from '@polyforge/harness/access';
 import { sse } from '../../../client/src/shared/wire.ts';
 import { createStation } from '../station.ts';
+import { projectNotice } from '../store.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
 import { later } from '../test/fixtures/teardown.ts';
 import { createPiAdapter, pi } from './pi.ts';
@@ -71,6 +72,21 @@ test('without a permission profile Pi runs natively: skills load, the shell tool
     // The host's session rules (session-rules.ts, FILELINK2): the one text Claude's native start appends too.
     '--append-system-prompt', SESSION_RULES],
   configDirs: [] }]);
+});
+
+test('端口 (PORTS): a native Pi carries its session id in PF_STATION_SESSION for what its tools start', { timeout: 5_000 }, async t => {
+  const { dir, exit, input } = await fixture(t);
+  const marker = join(dir, 'marker.txt');
+  const old = process.env.PF_STATION_PI_FIXTURE_MARKER;
+  process.env.PF_STATION_PI_FIXTURE_MARKER = marker;
+  later(t, () => {
+    if (old === undefined) delete process.env.PF_STATION_PI_FIXTURE_MARKER;
+    else process.env.PF_STATION_PI_FIXTURE_MARKER = old;
+  });
+  const runtime = await pi.start(input);
+  runtime.close();
+  assert.equal(await exit, undefined);
+  assert.equal((await readFile(marker, 'utf8')).trim().split('\n').at(-1), input.id);
 });
 
 test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see mise\'s shims first and mise\'s own directories', { timeout: 5_000 }, async t => {
@@ -612,6 +628,29 @@ test('forwards an applied edit patch, builds a write patch and reports context u
     stats: { model: 'fixture/pi-standard', totals: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, cost: 0.00945 } } }]);
 });
 
+test('a reply\'s frames stay small however long it grows: text deltas as Pi sends them, a call\'s arguments as a throttled size', { timeout: 5_000 }, async t => {
+  const { events, input } = await fixture(t);
+  const runtime = await pi.start(input);
+  later(t, () => runtime.close());
+  await runtime.prompt('tool input stream');
+  const deadline = Date.now() + 2_000;
+  while (!events.some(event => event.type === 'agent_settled') && Date.now() < deadline) await setImmediate();
+  const updates = events.filter(event => event.type === 'message_update');
+  const of = (type: string) => updates.filter(event => (event.assistantMessageEvent as Record<string, unknown>).type === type);
+  // Every text delta reaches the page, each as small as the first however long the reply grew (no partial message).
+  const texts = of('text_delta');
+  assert.equal(texts.length, 200);
+  assert.equal(JSON.stringify(texts.at(-1)).length, JSON.stringify(texts[0]).length);
+  // 200 deltas of a call's 20 KB arguments, written at once, are its start and its end: no frame carries the arguments.
+  const calls = updates.filter(event => String((event.assistantMessageEvent as Record<string, unknown>).type).startsWith('toolcall_'));
+  assert.ok(calls.length <= 3, `${calls.length} call frames`);
+  assert.deepEqual(calls[0].assistantMessageEvent, { type: 'toolcall_start', contentIndex: 1, id: 'pi-stream-write', toolName: 'write' });
+  assert.deepEqual(calls.at(-1)!.assistantMessageEvent, { type: 'toolcall_end', contentIndex: 1, id: 'pi-stream-write', toolName: 'write' });
+  for (const frame of [...texts, ...calls]) assert.ok(JSON.stringify(frame).length < 400, `${JSON.stringify(frame).length} bytes`);
+  // The call itself still starts with its arguments whole.
+  assert.equal(((events.find(event => event.type === 'tool_execution_start')?.args as Record<string, string>).content).length, 20_000);
+});
+
 async function usageReports(t: TestContext, compaction: 'on' | 'off') {
   const setup = await fixture(t);
   const home = join(setup.dir, 'home');
@@ -891,8 +930,13 @@ test('/compact is Pi\'s manual compaction with the rest of the line as its instr
     }
     return events.slice(from).map(event => event.type);
   };
-  assert.deepEqual(await turn('/compact'), ['agent_start', 'compaction_start', 'compaction_end', 'prompt_done']);
-  assert.deepEqual(await turn('  /compact  保留计划\n和待办 '), ['agent_start', 'compaction_start', 'compaction_end', 'prompt_done']);
+  // A compaction that took place leaves a notice row in the history, where a round of the turn starts (#328).
+  const compactedTurn = ['agent_start', 'compaction_start', 'compaction_end', 'message_end', 'prompt_done'];
+  const first = events.length;
+  assert.deepEqual(await turn('/compact'), compactedTurn);
+  const notice = events.slice(first).find(event => event.type === 'message_end')?.message;
+  assert.deepEqual(projectNotice(notice), { role: 'notice', source: 'compaction', content: [{ type: 'text', text: '上下文已压缩' }] });
+  assert.deepEqual(await turn('  /compact  保留计划\n和待办 '), compactedTurn);
   // Pi's refusal (a session too small, one already compacted) is the turn's error.
   const from = events.length;
   assert.deepEqual(await turn('/compact refuse'), ['agent_start', 'compaction_start', 'compaction_end', 'prompt_error', 'prompt_done']);

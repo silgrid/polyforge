@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { usePhone } from '../mobile-shell.ts';
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
 import { errorText } from '../../shared/contract.ts';
 import { copyText } from '../clipboard.ts';
@@ -45,6 +46,7 @@ export function SettingsGitPage({ connected }: { connected: boolean }) {
  * leaves it running, and the page that opens next shows its code again.
  */
 export function SettingsGitHub({ connected }: { connected: boolean }) {
+  const phone = usePhone();
   const [status, setStatus] = useState<GitHubStatus>();
   // When the status arrived, so the elapsed time and the code's countdown run on without asking the host.
   const [at, setAt] = useState(0);
@@ -247,7 +249,8 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
           已登录 GitHub{account.git ? '，git 推送已配置' : ''}。</p>}
       </Section>
 
-      <Section id="gh" title="gh 命令行" scope="host">
+      {/* gh is a desktop's (polyforge#318, owner Q26): a phone sees whether it works in 健康检查. */}
+      {!phone && <Section id="gh" title="gh 命令行" scope="host">
         <div role="group" aria-label="gh 命令行"><Row label="gh" help={gh?.state === 'ready' ? `gh ${gh.version} · ${status.location}` : gh?.state === 'outdated' ? `gh ${gh.version} 低于所需的 ${gh.minimum}，请更新。`
           : gh?.state === 'broken' ? gh.error : `用到时从 GitHub 官方下载到 ${status.location}，并核对校验和。`}>
           <span role="status"><StatusBadge label={ghBadge[0]} tone={ghBadge[1]} /></span>
@@ -262,7 +265,7 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
         </div>}
         {job?.kind === 'install' && job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>}
         {job?.kind === 'install' && job.state === 'cancelled' && <p className="pf-settings-muted" role="status">{job.error ?? '已取消安装。'}</p>}
-      </Section>
+      </Section>}
     </>}
     {pollError && <p className="pf-settings-error" role="status">无法读取进度，正在重试。</p>}
     {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.message}</ErrorDetail>}

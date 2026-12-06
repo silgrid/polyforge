@@ -102,7 +102,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await signIn(page);
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   expect(await page.evaluate(() => window.__pfBackSubscriptions)).toBe(1);
-  // The phone apps offer the files panel and the terminal too (dev.30 M-NAV): the top bar's five tools.
+  // The phone apps offer the files panel and the terminal too (dev.30 M-NAV): the top bar's four tools.
   await expect(tool(page, '文件')).toBeVisible();
   await expect(tool(page, '终端')).toBeVisible();
   await expect(tool(page, '工单')).toBeVisible();
@@ -157,8 +157,8 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await shot(page, info, '05-answer');
   await choice.click();
   await expect(page.getByText('选择发布渠道')).toHaveCount(0);
-  // The composer's own buttons one size smaller, the box at its former height (owner 2026-12-03, COMPOSER): 停止 37 px
-  // (composer-layout.ts; mobile-composer-compact.spec.ts checks the whole composer area).
+  // The composer's own buttons as tall as the textarea's row, the box at its height (owner 12-06, polyforge#330): 停止
+  // 44 px (composer-layout.ts; mobile-composer-compact.spec.ts checks the whole composer area).
   await checkCompactBox(page, 'touch', ['停止']);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 
@@ -288,9 +288,9 @@ test('a new session with no Harness in the Android shell says so and opens 设�
 });
 
 // Every way into 设置 opens it in the app (M-NAV batch 3): the drawer's 设置 on its list, an entry that names a place
-// straight at its page — a workspace's 「⋯ → 重命名」 at that workspace a level deeper (dev.31 PHONESET), the data pages'
-// 「设置 Polyforge」 — and back goes up a level.
-test('in the Android shell 设置 opens: the drawer\'s on its list, a workspace\'s 重命名 and 设置 Polyforge at their pages', async ({ page, request }) => {
+// straight at its page — the data pages' 「设置 Polyforge」 — and back goes up a level. The drawer manages no workspace
+// on a phone (polyforge#318): no 「⋯」 on a workspace.
+test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyforge at its page', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
     list: [{ path: '/fixture/work', name: 'work', bindings: [] }], cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
   } } })).ok()).toBe(true);
@@ -303,37 +303,28 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, a workspace\
   expect(await back(page)).toBe(true);
   await expect(settingsDialog(page)).toHaveCount(0);
 
-  await navButton(page).click();
-  await rail(page).locator('summary[aria-label="work 工作空间菜单"]').click();
-  await rail(page).getByRole('menuitem', { name: '重命名', exact: true }).click();
-  await expect(settingsTitle(page)).toHaveText('work');
-  expect(await back(page)).toBe(true);
-  await expect(settingsTitle(page)).toHaveText('工作空间');
-  expect(await back(page)).toBe(true);
-  await expect(settingsTitle(page)).toHaveText('设置');
-  expect(await back(page)).toBe(true);
-  await expect(settingsDialog(page)).toHaveCount(0);
-
   // A workspace without AIHub · 项目: 记忆 offers 设置 Polyforge, which opens AIHub › 连接.
   await navButton(page).click();
+  await expect(rail(page).locator('summary[aria-label="work 工作空间菜单"]')).toHaveCount(0);
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
   await page.getByRole('button', { name: '设置 Polyforge', exact: true }).click();
   await expect(settingsTitle(page)).toHaveText('连接');
   expect(await toasts()).toEqual([]);
 });
 
-// The top bar in the app (dev.30 M-NAV, design M-DESIGN): 工单, 团队消息, 文件, the terminal and the theme, each a finger
-// wide, all inside the window at 360 px too; files and the terminal open over the whole width, and back closes them.
-test('the Android shell\'s top bar holds five finger-wide tools; files and the terminal open full width and back closes them',
+// The top bar in the app (dev.30 M-NAV, design M-DESIGN): 工单, 团队消息, 文件 and the terminal, each a finger wide, all
+// inside the window at 360 px too (the theme is 设置 › 外观's on a phone, polyforge#318); files and the terminal open over
+// the whole width, and back closes them.
+test('the Android shell\'s top bar holds four finger-wide tools; files and the terminal open full width and back closes them',
   async ({ page }, info) => {
     await routeFiles(page);
     await signIn(page);
     await navButton(page).click();
     await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
     const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
-    await expect(tools).toHaveCount(5);
+    await expect(tools).toHaveCount(4);
     expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-      .toEqual(['工单', '团队消息', '文件', '终端', '主题：跟随系统']);
+      .toEqual(['工单', '团队消息', '文件', '终端']);
     const width = page.viewportSize()!.width;
     for (const button of await tools.all()) {
       await expect(button).toBeVisible();
@@ -396,9 +387,9 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const menu = page.getByRole('banner').locator('.shell-station-menu');
     const summary = menu.locator('summary');
     await expect(summary).toBeVisible();
-    // At the top bar's left, beside the drawer button; the five tools still fit.
+    // At the top bar's left, beside the drawer button; the four tools still fit.
     expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '工单').boundingBox())!.x);
-    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(4);
     await fitsWidth(page);
 
     await summary.click();
@@ -468,9 +459,10 @@ test('a host switch that throws says 切换主机失败 with its reason, and the
   await expect.poll(toasts).toEqual(['切换主机失败：桥断开', '切换主机失败：桥断开']);
 });
 
-// Before the menu first opens the button has only the page's own address: a tailnet name shows its first label, as the
-// session's place line does (session-place.ts), the full address in its title; opened, the app's name for the host.
-test('at a tailnet address the top bar\'s host button shows the first label until the app\'s list names the host',
+// Before the menu first opens the button has only the page's own address: a tailnet name is its first label, as the
+// session's place line does (session-place.ts), the full address in its title; opened, the app's name for the host. A
+// phone's button shows its icon and state's dot only (polyforge#318): the name is the button's, for a screen reader.
+test('at a tailnet address the top bar\'s host button is named by the first label until the app\'s list names the host',
   async ({ page }) => {
     await page.addInitScript(() => {
       const hosts = [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' }];
@@ -488,18 +480,19 @@ test('at a tailnet address the top bar\'s host button shows the first label unti
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
     const summary = page.getByRole('banner').locator('.shell-station-menu summary');
-    await expect(summary).toHaveText(tailnet.short);
-    await expect(summary).toHaveAttribute('title', tailnet.origin);
     await expect(summary).toHaveAccessibleName(`切换主机，当前为 ${tailnet.short}`);
-    // Nothing runs past the width: the button, and the top bar's five tools whole.
+    await expect(summary.getByText(tailnet.short, { exact: true })).toBeHidden();
+    await expect(summary.locator('.shell-station-dot')).toBeVisible();
+    await expect(summary).toHaveAttribute('title', tailnet.origin);
+    // Nothing runs past the width: the button, and the top bar's four tools whole.
     await expect(summary).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(4);
     for (const button of await page.getByRole('group', { name: '工作区工具' }).getByRole('button').all()) {
       await expect(button).toBeInViewport({ ratio: 1 });
     }
     await fitsWidth(page);
     await summary.click();
-    await expect(summary).toHaveText('开发机');
+    await expect(summary).toHaveAccessibleName('切换主机，当前为 开发机');
     await expect(summary).toHaveAttribute('title', tailnet.origin);
   });
 

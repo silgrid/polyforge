@@ -17,7 +17,8 @@
 #  Polyforge-<v>-arm64.dmg (hard link; the same signed app for the home page's browser download, owner 2026-12-03:
 #  package:mac builds it with DMG_TOOLS and checks that the zip and the DMG both unpack to the signed bundle), UPGRADE.md,
 #  SHA256SUMS. UPGRADE.md is lib/templates/UPGRADE-<VERSION>.md when this release has its own notes, else UPGRADE.md
-#  (render_upgrade: PREV the last full release, VIA what /bundle/dev2 served before this release, NEXT, ZIP).
+#  (render_upgrade: PREV the last full release, VIA = PREV (only dev.24's and dev.26's own notes used it, from the
+#  retired old channel), NEXT, ZIP).
 # The old rollback-to-previous.sh is not delivered from M on: it rewrote selection.json behind stage 0's back; going
 # back is the offline revert of the M image (kiri/start.mjs does it on a failed start; UPGRADE.md gives the command).
 set -euo pipefail
@@ -73,10 +74,9 @@ run mkdir -p "$W/delivery"
 run ln "$client/release/$built_zip" "$W/delivery/$delivered_zip"
 run ln "$client/release/$built_dmg" "$W/delivery/$delivered_dmg"
 template=$(upgrade_template "$LIB/templates" "$VERSION")
-via=$(dryval '<W/channel-before/arm64 的版本>' manifest_version "$W/channel-before/arm64")
-note "UPGRADE.md ← $template（{{PREV}}=${FULL_VERSION:-<last-full>} {{VIA}}=$via {{NEXT}}=$VERSION {{ZIP}}=$delivered_zip）"
+note "UPGRADE.md ← $template（{{PREV}}={{VIA}}=${FULL_VERSION:-<last-full>} {{NEXT}}=$VERSION {{ZIP}}=$delivered_zip）"
 if ! dry; then
-  render_upgrade "$template" "$FULL_VERSION" "$via" "$VERSION" "$delivered_zip" > "$W/delivery/UPGRADE.md" ||
+  render_upgrade "$template" "$FULL_VERSION" "$FULL_VERSION" "$VERSION" "$delivered_zip" > "$W/delivery/UPGRADE.md" ||
     die "UPGRADE.md 生成失败（$template）"
 fi
 run_in "$W/delivery" "$W/delivery/SHA256SUMS" sha256sum "$delivered_zip" "$delivered_dmg" UPGRADE.md

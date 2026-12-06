@@ -1,4 +1,4 @@
-// 设置 › 主机 › 健康检查's rows (polyforge#286 dev.31 HEALTH; beta.1 #310 readable): pf doctor's rows as they are judged
+// 设置 › 主机 › 健康检查's rows (polyforge#286 dev.31 HEALTH; rc.1 #310 readable): pf doctor's rows as they are judged
 // (workstation/service/host-health.ts runs `pf --json doctor`) with a Chinese title, one of 5 classes, one sentence and
 // the fix a row offers, and the states other settings pages already read from their own routes (system packages, the
 // host image, the built-in AIHub, the container engine, remote access, the download origins) plus what the check read
@@ -99,7 +99,6 @@ export const doctorTable: Record<string, Entry> = {
   'workspace yaml': { title: '工作空间配置', group: 'aihub', fix: { warn: '工作空间配置（.polyforge.yaml）有需要注意的地方，见原文。',
     fail: '工作空间配置（.polyforge.yaml）有错，领取工单会被拒绝，见原文。' } },
   'workflow lanes': { title: '工作流', group: 'aihub', fix: { warn: '有工作流定义需要注意，见原文。', fail: '有内置工作流定义有错，见原文。' } },
-  'step tiers catalog': { title: '能力档目录', group: 'aihub', fix: { warn: '有写到的模型不在能力档目录里。' }, action: open('打开能力档', 'tiers') },
   'workspace layout': { title: '工作空间布局', group: 'aihub', fix: { warn: '工作空间根目录里有不该放的东西，去处见原文。' } },
   'workspace memory policy': { title: '记忆策略', group: 'aihub',
     fix: { warn: '有工作空间还没有记忆策略：在终端运行 pf init <工作空间> 写入默认策略。' } },

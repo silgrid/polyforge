@@ -16,12 +16,16 @@ import { FileLinkProvider, useFileLinks } from './FileLinks.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
 import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
-import { MessageRow, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
+import { MessageLocks, MessageRow, StreamRate, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
+import { TurnActivity } from './TurnActivity.tsx';
+import { reuseHistory } from './history-reuse.ts';
 import { SessionPermissionPicker, useSessionPermissions } from './SessionPermissions.tsx';
-import { AgentDetailContext, emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
+import { AgentDetailContext, SessionTools } from './SessionTools.tsx';
+import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
 import { HistoryImageSession } from './HistoryImages.tsx';
-import type { MessageLook, ToolRun } from './SessionTools.tsx';
+import type { MessageLook } from './SessionTools.tsx';
+import type { ToolRun } from './tool-runs.ts';
 import { SessionRunningList } from './SessionRunningList.tsx';
 import { SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
@@ -39,6 +43,7 @@ import { builtinDraft, paletteCommands } from './slash-commands.ts';
 import type { BuiltinCommand } from './slash-commands.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { usePhone } from './mobile-shell.ts';
+import { quietTimes } from './session-time.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
 import { echoedIn, fromQueued, pendingStatus, restoreDraft } from './pending-send.ts';
@@ -268,6 +273,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const arrival = useRef(0);
   const arrivals = useRef(new WeakMap<Message, number>());
   const [reply] = useState(() => new StreamedReply());
+  const [activity] = useState(() => new TurnActivity());
   const [streaming, setStreaming] = useState(false);
   const [tools, dispatchTools] = useReducer(reduceToolRuns, emptyToolRuns);
   const [status, setStatus] = useState<Lease>({ running: connection.list.running.includes(id), awaiting: connection.list.awaiting.includes(id) });
@@ -535,9 +541,13 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       try {
         const value = await call(transport, 'history', address);
         if (closed || historyRead !== revision) return false;
-        historyView = paged ? keepLoadedHistory(historyView, value) : value;
-        if (historyView === value) paged = false;
+        const loaded = paged ? keepLoadedHistory(historyView, value) : value;
+        if (loaded === value) paged = false;
+        // The rows it shows already keep their objects, so they do not render again (history-reuse.ts).
+        historyView = reuseHistory(historyView, loaded);
         setHistory(historyView);
+        // The live calls of earlier turns the read no longer holds go, as a refreshed page would not show them.
+        dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)) });
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
         setLive(messages => recovering ? [] : remainingMessages(value.messages, messages));
         const unset = Boolean(pendingNow.current && !pendingNow.current.before);
@@ -743,6 +753,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           resumeToken = undefined;
           streamFailed = false;
           setStreamError('');
+          if (!event.resumed) activity.clear();
           if (event.resumed) {
             setReady(true);
             watcher.resolve(true);
@@ -791,6 +802,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         case 'started':
           setTurnFailed(false);
+          activity.clear();
           dispatchTools({ type: 'turn-start' });
           ++serial;
           report({ running: true, awaiting: false });
@@ -803,6 +815,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           setBlocks(parts => ({ ...parts, [event.index]: (parts[event.index] ?? '') + event.text }));
           break;
         case 'text-end': setBlocks(parts => ({ ...parts, [event.index]: event.text })); break;
+        case 'activity': activity.set(event); break;
+        case 'activity-end': activity.end(event.index); break;
         case 'message':
           if (event.message.role === 'assistant') setBlocks({});
           arrivals.current.set(event.message, ++arrival.current);
@@ -811,6 +825,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         case 'tool': {
           const seq = ++arrival.current;
+          if (event.phase === 'start') activity.endCall(event.toolCallId);
           dispatchTools(event.phase === 'start' ? { ...event, seenAt: Date.now(), seq } : { ...event, seq });
           if (event.phase === 'end') {
             notify.current.onToolEnd?.({ toolCallId: event.toolCallId, toolName: event.toolName, isError: Boolean(event.isError),
@@ -828,6 +843,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
             settledSeen = true;
           }
           setQueue(emptyQueue);
+          activity.clear();
           dispatchTools({ type: 'turn-end' });
           setStopPending(false);
           setStopOverdue(false);
@@ -843,7 +859,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           setError(event.text);
           if (current.running) setTurnFailed(true);
           break;
-        case 'lost': failed(event.text); break;
+        case 'lost':
+          activity.clear();
+          failed(event.text);
+          break;
       }
     }
 
@@ -1287,6 +1306,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
   const streamed = streaming;
   const messages = [...history.messages, ...live];
+  // A phone writes a message's time only ten minutes or more after the one before (polyforge#318).
+  const quiet = phone ? quietTimes(messages) : undefined;
   const pendingText = pending?.text;
   const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
   const harness = session.harness === 'pi' ? 'pi' : harnessLabel(session.harness);
@@ -1349,6 +1370,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   </div>;
 
   const actionsLocked = !canFork || forkPhase === 'submitting';
+  // One value for every user row's 「从此处编辑」 and 「新会话」 (SessionMessage.tsx MessageLocks).
+  const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending), fork: actionsLocked || Boolean(fork) }), [actionsLocked, pending, fork]);
   const composerOpen = !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
@@ -1404,10 +1427,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     return <MessageRow key={key} value={message} messageKey={key} sessionId={id}
       switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
       targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
-      final={final} actions={messageActions}
-      edit={user ? editing === entryId ? 'editing' : actionsLocked || pending ? 'locked' : 'ready' : undefined}
-      fork={user && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : actionsLocked || fork ? 'locked' : 'ready'
-        : undefined} />;
+      final={final} quietTime={quiet?.has(message)} actions={messageActions}
+      edit={user ? editing === entryId ? 'editing' : 'ready' : undefined}
+      fork={user && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : 'ready' : undefined} />;
   }
 
   /** The sent message's state under it, with what can be done about it (pending-send.ts). */
@@ -1501,18 +1523,20 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
               : <p className="session-empty-note">开启一段新对话。</p>)}
           <AgentDetailContext.Provider value={openAgent}>
           <WorktreeActionsContext.Provider value={worktreeActions}>
+          <MessageLocks.Provider value={messageLocks}>
           <FileLinkProvider value={fileLinks.open}>
           <HistoryImageSession.Provider value={id}>
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
             streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
               : undefined}
-            runtimeModel={runtimeModel} working={working}
+            runtimeModel={runtimeModel} working={working} activity={activity}
             running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
             background={backgroundAgents} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
           </HistoryImageSession.Provider>
           </FileLinkProvider>
+          </MessageLocks.Provider>
           </WorktreeActionsContext.Provider>
           </AgentDetailContext.Provider>
         </div>

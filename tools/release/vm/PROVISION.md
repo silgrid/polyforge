@@ -37,7 +37,9 @@ kit (`lib/config.sh`, template `config/release.env.example`: `PF_RELEASE_VM_HOST
 `PF_RELEASE_VM_HOSTKEY`'s fingerprint and goes into a known_hosts file of that run; no user ssh config, no agent identity
 (the user's ~/.ssh is not read or written).
 
-`provision.sh` refuses a changed host key, then on the VM:
+`provision.sh` first asks 1.1.1.1 for the `dl` name with `dig` (on the release machine) and stops before reaching the VM
+when `dig` is missing, the query fails or there is no answer; only an answer other than the VM IP leaves the `dl` site
+out (`dl enabled: 0`). It then refuses a changed host key, then on the VM:
 
 - 1 GiB swap, `vm.swappiness=10`;
 - Caddy from the official apt repo, held; `rsync python3 ufw chrony unattended-upgrades`;
@@ -52,7 +54,7 @@ kit (`lib/config.sh`, template `config/release.env.example`: `PF_RELEASE_VM_HOST
 - Caddyfile (`files/Caddyfile.tmpl`, unchanged by S1): HSTS, nosniff, no `Server` header, GET/HEAD only, dotfiles 404,
   no directory listing, HTTP/1.1+2 only (UDP 443 closed), bare-IP / unknown-name requests get 404 or a refused
   handshake, access logs with IPs masked to /24 (v6 /48) kept 30 days; the `dl` site is added only once its DNS points
-  here; `*.json` no-cache, everything else immutable — exactly the channel's naming (pointers are `.json`, artifacts
+  here (an answer other than the VM IP; no answer stops provision, above); `*.json` no-cache, everything else immutable — exactly the channel's naming (pointers are `.json`, artifacts
   carry their version); stable `latest` URLs (below) answer 302 with no-cache;
 - sshd drop-in `10-pf.conf`: root by key only, no password / keyboard-interactive, `MaxAuthTries 3`;
 - the daily self-check (dev.31, below): `/usr/local/bin/pf-vm-selfcheck` (the kit's bytes, compared like the helpers),
@@ -144,6 +146,15 @@ derives `latest/<ch>/mac.dmg` from the live mac pointer's `dmg` (no `dmg` → no
 pointer has no `dmg`). Order: provision this pf-channel and Caddyfile before the first release whose mac manifest has a
 `dmg` (an older pf-channel accepts the upload but references only the zip, so prune would delete the DMG, and an older
 Caddyfile has no `latest.dmg`, so the home page's DMG button would get 404).
+
+The shared AIHub (polyforge#302, rc.1): series `aihub/amd64` and `aihub/arm64`, kind `aihub`. A manifest names the
+AIHub's image archive (`file`, `polyforge-aihub-<v>-<arch>.tar.zst`) and its deploy package (`deploy: {file, size,
+sha256}`, `polyforge-aihub-deploy-<v>.tar.gz`), both in the series directory; pf-channel references both (`refs_of`),
+keeps them by the base rule (the newest five, live and previous live) and deletes them with their manifest. No latest
+alias: the Mac app's 「升级…」 reads the signed pointer. Order: provision this pf-channel and pf-channel-ssh before the
+first release that publishes them (an older pf-channel refuses their paths, so promote stops before anything changes).
+Once the channel holds them, never put an older pf-channel back: its `status --verify` and promote refuse the unknown
+paths. Going back means pruning the aihub series first.
 
 - pf-channel derives `latest/<ch>/<series>` (bare file name, 0444) after every promote, revert and purge-test, and on
   `refresh-aliases`. It writes a name only when the live pointer is byte-identical to its `manifest-<v>.json`, fits the

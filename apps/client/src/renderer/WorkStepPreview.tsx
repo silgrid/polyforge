@@ -32,6 +32,11 @@ const statuses = new Map([
 ]);
 export const statusLabel = (status: string) => statuses.get(status) ?? (status || '未知');
 const isDone = (status: string) => status === 'done' || status === 'completed';
+/** 「已完成 N/M 步」: the progress line, under the steps or (a phone, UI audit J-B1) beside the status. */
+export const stepsDoneText = (detail: JobDetail) => {
+  const steps = workflowSteps(detail);
+  return `已完成 ${steps.filter(item => isDone(item.status)).length}/${steps.length} 步`;
+};
 /** A step whose process may still start, in a work item that has not ended. */
 const startable = (status: string) => ['pending', 'queued', 'running', 'in_progress'].includes(status);
 /** A work item that has ended: it runs no more. */
@@ -299,10 +304,12 @@ export function StepNavigation({ steps, selected, current, onSelect }: {
  * the current step's record does not say it again (UI-COPY R2); another step's, or a different one, it does.
  */
 export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, dispatch, models, transcript, refresh = 0, variant,
-  shownStatus }: {
+  shownStatus, progressAbove = false }: {
   detail: JobDetail; selected?: string; onSelect: (name: string) => void; hiddenQuestionStep?: string;
   dispatch?: DispatchClient; models?: DispatchModels; transcript?: TranscriptSource; refresh?: number; variant: 'page' | 'pane';
   shownStatus?: string;
+  /** The progress line is said above, beside the status (a phone's answer view, UI audit J-B1): no 「进度」 row here. */
+  progressAbove?: boolean;
 }) {
   const steps = workflowSteps(detail);
   const step = steps.find(item => item.name === selected) ?? steps.find(item => item.name === detail.currentStep) ?? steps[0];
@@ -316,10 +323,10 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
     {steps.length > 0 && <StepNavigation steps={steps} selected={step?.name} current={detail.currentStep} onSelect={onSelect} />}
     {/* the region keeps the step's name for a screen reader; on screen the pressed step button names it (UI-COPY R2) */}
     {step ? <section className="step-progress" aria-label={`${stepLabel(step.name)}进度`}>
-      <div className="step-progress-heading">
+      {!progressAbove && <div className="step-progress-heading">
         <Heading>进度</Heading>
-        <small>已完成 {steps.filter(item => isDone(item.status)).length}/{steps.length} 步</small>
-      </div>
+        <small>{stepsDoneText(detail)}</small>
+      </div>}
       {dispatch && <Dispatch client={dispatch} step={step.name} refresh={refresh} models={models} />}
       <div className="step-record">
         <div className="step-record-header"><span>步骤记录</span>

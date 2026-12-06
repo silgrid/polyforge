@@ -11,6 +11,8 @@
 // CA and moves the saved host to the new address; a host upgraded otherwise moves when it is connected over SSH once.
 import { randomBytes } from 'node:crypto';
 import type { App, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
+import { aihubAddress } from '../shared/aihub-upgrade.ts';
+import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
 import type {
   DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostFacts, ImageUpgradeJob, ImageUpgradePhase, InstallPlan,
@@ -25,6 +27,7 @@ import {
 } from '../shared/workstation-install.ts';
 import { memoryText, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { isRecord, record } from '../shared/wire.ts';
+import { AihubUpgrader } from './aihub-upgrade.ts';
 import { hostCa } from './host-trust.ts';
 import { ImageUpgradeJobs, imageUpgradeQuitGate } from './image-upgrade-jobs.ts';
 import type { ImageJobSink } from './image-upgrade-jobs.ts';
@@ -663,6 +666,10 @@ export type RemoteInstallDeps = {
   emit(owner: number, event: RemoteInstallEvent): void;
   /** A host's image upgrade job changed (null: dismissed); for every host page. */
   notifyImageUpgrade?(host: WorkstationId, job: ImageUpgradeJob | null): void;
+  /** The channel's newest shared AIHub for an arch (aihub-source.ts), for its 「升级…」; null for none, throws when unreadable. */
+  aihubSource?(arch: AihubArch): Promise<AihubSource | null>;
+  /** A shared AIHub's upgrade job changed (null: dismissed); for every host page. */
+  notifyAihubUpgrade?(aihub: string, job: AihubUpgradeJob | null): void;
   login?: LoginOptions;
   /** Between the tries of the first sign-in after an install, and of reading its CA (Caddy may still be getting its certificate). */
   retryDelay?: number;
@@ -784,10 +791,17 @@ export class RemoteInstaller {
   private store?: Promise<SshStore>;
   private readonly deps: RemoteInstallDeps;
   private readonly jobs: ImageUpgradeJobs;
+  private readonly aihub: AihubUpgrader;
 
   constructor(deps: RemoteInstallDeps) {
     this.deps = deps;
     this.jobs = new ImageUpgradeJobs((host, job) => deps.notifyImageUpgrade?.(host, job));
+    this.aihub = new AihubUpgrader({
+      target: async aihub => (await (await this.sshStore()).aihubTargets())[aihub],
+      login: target => this.appKeyLogin(target),
+      source: async arch => deps.aihubSource ? deps.aihubSource(arch) : null,
+      notify: (aihub, job) => deps.notifyAihubUpgrade?.(aihub, job),
+    });
   }
 
   /** A run's event: to its job, or to the page that started it. */
@@ -858,6 +872,13 @@ export class RemoteInstaller {
       dropOnAbort(signal, result.connection);
     }
     return result;
+  }
+
+  /** A login to a saved target with the app key; its server key must be the remembered one. */
+  private async appKeyLogin(target: SshTarget): Promise<{ ok: true; connection: SshConnection } | SshFailure> {
+    const key = await (await this.sshStore()).appKey();
+    const result = await this.login(target, { privateKey: key.privateKey });
+    return result.ok ? { ok: true, connection: result.connection } : this.loginFailure(result, 'key');
   }
 
   private async keyLogin(session: Session): Promise<{ ok: true; connection: SshConnection } | SshFailure> {
@@ -1148,6 +1169,45 @@ export class RemoteInstaller {
     const target = host && (await this.targets())[id];
     if (!host || !target) return failure('not-found', { message: WORKSTATION_COPY.fail.notFound });
     return { ok: true, ...this.jobs.start(id, sink => this.upgradeImage(host, target, sink)) };
+  }
+
+  /** The shared AIHubs' saved SSH targets, by AIHub address. */
+  async aihubTargets(): Promise<Record<string, SshTarget>> {
+    return (await this.sshStore()).aihubTargets();
+  }
+
+  /**
+   * 「设置 SSH 登录…」 of a shared AIHub: saves the target of `owner`'s session `id` (connect logged in with the app key,
+   * or put it on the server with the password, and remembered the server's key) for the AIHub at `aihub`.
+   */
+  async saveAihubTarget(owner: number, id: unknown, aihub: unknown): Promise<SshResult<{ target: SshTarget }>> {
+    const address = aihubAddress(aihub);
+    if (!address) return failure('invalid');
+    const session = typeof id === 'string' ? this.sessions.get(id) : undefined;
+    if (!session || session.owner !== owner) return failure('not-found');
+    await (await this.sshStore()).saveAihubTarget(address, session.target);
+    return { ok: true, target: { ...session.target } };
+  }
+
+  async forgetAihubTarget(aihub: unknown): Promise<void> {
+    const address = aihubAddress(aihub);
+    if (address) await (await this.sshStore()).forgetAihubTarget(address);
+  }
+
+  checkAihubUpgrade(aihub: unknown): Promise<SshResult<AihubCheck>> {
+    return this.aihub.check(aihub);
+  }
+
+  startAihubUpgrade(aihub: unknown, input: unknown): Promise<SshResult<{ job: AihubUpgradeJob; attached: boolean }>> {
+    return this.aihub.start(aihub, input);
+  }
+
+  aihubUpgradeJob(aihub: unknown): AihubUpgradeJob | null {
+    return this.aihub.job(aihub);
+  }
+
+  dismissAihubUpgrade(aihub: unknown): boolean {
+    return this.aihub.dismiss(aihub);
   }
 
   imageUpgradeJob(id: unknown): ImageUpgradeJob | null {
@@ -1642,6 +1702,9 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     notifyImageUpgrade(id, job) {
       for (const contents of pages.values()) if (!contents.isDestroyed()) contents.send(CLIENT_REMOTE_INSTALL.imageUpgradeEvent, id, job);
     },
+    notifyAihubUpgrade(aihub, job) {
+      for (const contents of pages.values()) if (!contents.isDestroyed()) contents.send(CLIENT_REMOTE_INSTALL.aihubUpgradeEvent, aihub, job);
+    },
   });
   const channel = CLIENT_REMOTE_INSTALL;
   const handle = (name: string, shownOnly: boolean, task: (owner: number, ...args: unknown[]) => unknown) => {
@@ -1679,6 +1742,16 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(channel.imageUpgradeJob, false, (_owner, id) => core.imageUpgradeJob(id));
   handle(channel.dismissImageUpgrade, false, (_owner, id) => { core.dismissImageUpgrade(id); });
   handle(channel.fetchHostCa, true, (owner, id) => core.fetchHostCa(owner, id));
+  // A shared AIHub's SSH target and upgrade (polyforge#302): the jobs are the app's, like the image upgrade's; their run
+  // is detached on the server, so neither a closed page nor quitting stops it (no quit question). Only the Mac app's
+  // pages reach these; a step agent has no way to this process.
+  handle(channel.aihubTargets, false, () => core.aihubTargets());
+  handle(channel.saveAihubTarget, true, (owner, id, aihub) => core.saveAihubTarget(owner, id, aihub));
+  handle(channel.forgetAihubTarget, true, (_owner, aihub) => core.forgetAihubTarget(aihub));
+  handle(channel.checkAihubUpgrade, true, (_owner, aihub) => core.checkAihubUpgrade(aihub));
+  handle(channel.startAihubUpgrade, true, (_owner, aihub, input) => core.startAihubUpgrade(aihub, input));
+  handle(channel.aihubUpgradeJob, false, (_owner, aihub) => core.aihubUpgradeJob(aihub));
+  handle(channel.dismissAihubUpgrade, false, (_owner, aihub) => { core.dismissAihubUpgrade(aihub); });
   // The page that started a run may be detached by then (the new host opened): it may still cancel and close.
   handle(channel.cancel, false, (owner, id) => core.cancel(owner, id));
   handle(channel.close, false, (owner, id) => core.close(owner, id));

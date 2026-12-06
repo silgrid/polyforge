@@ -1295,10 +1295,17 @@ async function run() {
         // Claude keeps the conversation up to an entry before the prompt; a first prompt has none.
         assert.equal(edited.status(), 409);
         assert.equal((await edited.json()).accepted, false);
-        await check(page.getByRole('alert').filter({ hasText: '新会话' })).toBeVisible();
-        await check(input).toHaveValue(rewritten);
+        // The refused message stays where it went with the reason, 重试 and 改后重发 (polyforge#324); 改后重发 puts the
+        // draft and its staged edit back in the composer.
+        const refused = transcript.locator('article[data-pending]').filter({ hasText: rewritten });
+        await check(refused.getByRole('alert').filter({ hasText: '新会话' })).toBeVisible();
+        await check(input).toHaveValue('');
         await check(transcript.getByText(exchange.prompt, { exact: true })).toBeVisible();
-        console.log('PASS claude 从此处编辑 refuses a first prompt and keeps the draft and the history');
+        await refused.getByRole('button', { name: '改后重发', exact: true }).click();
+        await check(refused).toHaveCount(0);
+        await check(input).toHaveValue(rewritten);
+        await check(userMessage(exchange.prompt)).toHaveAttribute('data-editing', 'true');
+        console.log('PASS claude 从此处编辑 refuses a first prompt, keeps the message with 改后重发 and the history');
       }
     }
 

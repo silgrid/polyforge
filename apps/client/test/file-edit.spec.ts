@@ -4,7 +4,7 @@
 // 重新载入 or 仍然覆盖; an unsaved edit is marked on its tab, survives the tab or the session going away, asks before
 // its tab closes, and leaving the page asks; other files say why they stay read-only. Desktop widths 1280 and 1440, each
 // with the panel at its default width (one column: the tree a tab) and dragged to its widest (the tree beside the file,
-// FILEIDE); mobile-file-edit.spec.ts: phones.
+// FILEIDE); a phone only reads a file (mobile-files.spec.ts).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { editableHost, gutterEdges, version } from './file-edit-fixture.ts';

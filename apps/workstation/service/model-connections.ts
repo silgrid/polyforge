@@ -598,7 +598,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
 
   // pf dispatches the tiers' and lanes' pi candidates, and the daemon refuses a pi model Pi no longer lists.
   // One pf read answers for every model a write takes out.
-  const unreadableReferences = () => conflict('无法读取能力档与工作流的模型引用，请稍后重试。');
+  const unreadableReferences = () => conflict('无法读取主机默认回退链与工作流的模型引用，请稍后重试。');
   async function referencesOf(provider: string, modelIds: readonly string[]) {
     const references = await modelReferences(provider, modelIds);
     if (!references) throw unreadableReferences();

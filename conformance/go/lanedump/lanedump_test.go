@@ -169,7 +169,6 @@ type stepDump struct {
 	YAMLPath           string         `json:"yaml_path"`
 	KeyLines           map[string]int `json:"key_lines"`
 	HubAllowed         []string       `json:"hub_allowed"`
-	TierCandidates     []string       `json:"tier_candidates"`
 	Heavy              bool           `json:"heavy"`
 	HoldsMerge         bool           `json:"holds_merge"`
 	DefinitionFile     string         `json:"definition_file"`
@@ -192,6 +191,7 @@ type laneDump struct {
 	ContentHash        string                   `json:"content_hash"`
 	Lane               *workflow.Lane           `json:"lane"`
 	RequiresAcceptance bool                     `json:"requires_acceptance"`
+	RetiredKeys        []string                 `json:"retired_keys"`
 	KeyLines           map[string]int           `json:"key_lines"`
 	Steps              []stepDump               `json:"steps"`
 }
@@ -273,7 +273,7 @@ func dumpLane(o op, dir string, lane *workflow.Lane, errs []workflow.ContractErr
 	d := laneDump{Op: o, Errors: errs, LoadError: errText(workflow.AsLoadError(dir, errs)), Lane: lane,
 		LanePresent:        workflow.LanePresent(filepath.Dir(dir), filepath.Base(dir)),
 		ContentHash:        contentHashOf(dir),
-		RequiresAcceptance: lane.RequiresAcceptance(), KeyLines: map[string]int{}, Steps: []stepDump{}}
+		RequiresAcceptance: lane.RequiresAcceptance(), RetiredKeys: lane.RetiredKeys(), KeyLines: map[string]int{}, Steps: []stepDump{}}
 	for _, k := range registryKeys("lane") {
 		if n := lane.KeyLine(k); n > 0 {
 			d.KeyLines[k] = n
@@ -286,7 +286,7 @@ func dumpLane(o op, dir string, lane *workflow.Lane, errs []workflow.ContractErr
 	for i := range lane.Steps {
 		s := &lane.Steps[i]
 		sd := stepDump{ID: s.ID, YAMLPath: s.YAMLPath(), KeyLines: map[string]int{}, HubAllowed: s.HubAllowed(),
-			TierCandidates: lane.TierCandidates(s), Heavy: s.Resources.Heavy(), HoldsMerge: s.Resources.Holds(workflow.LockMerge),
+			Heavy: s.Resources.Heavy(), HoldsMerge: s.Resources.Holds(workflow.LockMerge),
 			StepDefinitionPath: workflow.StepDefinitionPath(lane.Dir, s.ID)}
 		for _, k := range stepKeys {
 			if n := s.KeyLine(k); n > 0 {

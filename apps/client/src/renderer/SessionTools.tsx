@@ -1,42 +1,16 @@
 import { createContext, Fragment, memo, useContext, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ModelRef, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/shared';
-import type { History, HistoryImage, HistoryNotice, Message, ToolEvent } from '../shared/contract.ts';
+import type { ModelRef, ToolArgs } from '@polyforge/shared';
+import type { History, HistoryNotice, Message } from '../shared/contract.ts';
 import { HistoryImages } from './HistoryImages.tsx';
 import { isRecord } from '../shared/wire.ts';
 import { SessionIcon } from './SessionIcon.tsx';
+import { WorkingLine } from './TurnActivity.tsx';
+import type { TurnActivity } from './TurnActivity.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
 import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
+import type { ToolRun, ToolRuns } from './tool-runs.ts';
 import './session-tools.css';
-
-export type ToolRun = {
-  key: string;
-  name: string;
-  status: 'running' | 'success' | 'error' | 'unknown';
-  partial?: string;
-  result?: string;
-  ended?: true;
-  args?: ToolArgs;
-  diff?: ToolDiff;
-  agent?: SubagentRun;
-  /** An isolated Pi sub-agent's worktree, named by the call's end (SubagentWorktree.tsx). */
-  worktree?: SubagentWorktree;
-  /** The pictures of its result the host kept (history-images.ts). */
-  images?: HistoryImage[];
-  /** When this page saw the call start (epoch ms); unknown for one picked up after a reconnect. */
-  startedAt?: number;
-  /** Where the call's first report came among this page's live messages and calls (SessionView's arrival count). */
-  seq?: number;
-};
-
-type ToolRuns = {
-  turn: number;
-  finished: boolean;
-  /** A live stream reports a running turn, so running calls and sub-agents can still report their end. */
-  live: boolean;
-  previous: ToolRun[];
-  current: ReadonlyMap<string, ToolRun>;
-};
 
 /**
  * A page's own card for some calls (the workflow editor's patch cards, workflow-patch.tsx): a node replaces the regular
@@ -47,69 +21,6 @@ export const ToolCardContext = createContext<ToolCardRender | undefined>(undefin
 /** Opens a sub-agent card's detail panel (SessionView): one whose runtime named it (`agent.agentId`) offers 「查看详情」. */
 export const AgentDetailContext = createContext<((run: ToolRun) => void) | undefined>(undefined);
 
-export const emptyToolRuns: ToolRuns = { turn: 0, finished: false, live: false, previous: [], current: new Map() };
-
-/** `seenAt`: when the page received the event, for a call's start; `seq`: its place in the page's arrival order. */
-type ToolAction = (ToolEvent & { seenAt?: number; seq?: number }) | { type: 'turn-start' | 'turn-end' | 'stream-gap' | 'stream-running' };
-
-function markUnknown(run: ToolRun): ToolRun {
-  return run.status === 'running' ? { ...run, status: 'unknown' } : run;
-}
-
-export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
-  if (action.type === 'turn-start' || (action.type === 'stream-running' && state.finished)) {
-    return {
-      turn: state.turn + 1,
-      finished: false,
-      live: true,
-      previous: [...state.previous, ...Array.from(state.current.values(), markUnknown)],
-      current: new Map(),
-    };
-  }
-  if (action.type === 'stream-running') return state.live ? state : { ...state, live: true };
-  if (action.type === 'turn-end' || action.type === 'stream-gap') {
-    const finished = state.finished || action.type === 'turn-end';
-    const active = [...state.current].filter(([, run]) => run.status === 'running');
-    if (!active.length) return state.finished === finished && !state.live ? state : { ...state, finished, live: false };
-    const current = new Map(state.current);
-    for (const [id, run] of active) current.set(id, markUnknown(run));
-    return { ...state, finished, live: false, current };
-  }
-  if (action.type !== 'tool') return state;
-
-  const { toolCallId, toolName, toolKey, phase } = action;
-  const id = toolKey ?? toolCallId;
-  const existing = state.current.get(id);
-  // A background sub-agent keeps reporting after its call ended.
-  if (existing && (existing.name !== toolName || phase === 'start' || (existing.ended && phase !== 'end' && phase !== 'agent'))) return state;
-  const initialStatus = state.finished ? 'unknown' : 'running';
-  let run: ToolRun = existing ?? { key: toolKey ?? `${state.turn}:${toolCallId}`, name: toolName, status: initialStatus,
-    ...(action.seq !== undefined ? { seq: action.seq } : {}) };
-  if (phase === 'start') {
-    if (action.args) run = { ...run, args: action.args };
-    // The host's start time, else when this page saw the start.
-    const startedAt = action.startedAt ?? action.seenAt;
-    if (startedAt !== undefined && run.startedAt === undefined) run = { ...run, startedAt };
-  } else if (phase === 'update') {
-    // Pi sends cumulative snapshots. A fresh update after reconnect proves the call is active again.
-    const partial = action.output ?? run.partial;
-    if (existing && run.partial === partial && run.status === initialStatus) return state;
-    run = { ...run, partial, status: initialStatus };
-  } else if (phase === 'agent') {
-    run = { ...run, agent: action.agent };
-  } else {
-    const status = run.status === 'success' || run.status === 'error' ? run.status
-      : action.isError === undefined ? 'unknown' : action.isError ? 'error' : 'success';
-    const result = run.result ?? action.output;
-    if (run.ended && status === run.status && result === run.result) return state;
-    run = {
-      ...run, ended: true, status, result, partial: result === undefined ? run.partial : undefined,
-      args: run.args ?? action.args, diff: run.diff ?? action.diff, worktree: run.worktree ?? action.worktree,
-      images: run.images ?? action.images,
-    };
-  }
-  return { ...state, current: new Map(state.current).set(id, run) };
-}
 
 /** A tool call's state (a step of a sub-agent's too), and a sub-agent's or background task's. */
 export const toolStateLabel = { running: '运行中', success: '已完成', error: '失败', unknown: '结果未知' } as const;
@@ -345,7 +256,8 @@ const richCard = (run: ToolRun) => Boolean(run.agent || run.diff || planItems(ru
 
 // Opened or closed by hand, a fold keeps that across the remount a tab switch causes (as SessionView's reading
 // positions do): keyed by connection, session, the turn's anchor and whether the turn was answered — with how many
-// replies its process holds, which a wake-up's new answer raises and the history's copy of a live reply keeps.
+// replies its process holds and how many wakes it had, which a wake-up's new answer raises and the history's copy of a
+// live reply keeps.
 const foldStates = new Map<string, boolean>();
 
 /** A finished turn's process under one line (pi-web ProcessDetailsGroup); folded, its rows are not mounted. */
@@ -381,7 +293,7 @@ function ProcessFold({ id, label, defaultOpen, reveal, children, after }: {
 /** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
 type Row = {
   node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; role?: Message['role'] | 'notice'; key?: string;
-  active?: boolean; timestamp?: number; tool?: boolean; model?: ModelRef;
+  active?: boolean; timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean;
 };
 
 /**
@@ -390,17 +302,31 @@ type Row = {
  */
 export type MessageLook = { switched: boolean; final: boolean };
 
-const noticeSource = { background_task: '后台任务', subagent: '子 Agent' };
+const noticeSource = { background_task: '后台任务', subagent: '子 Agent', compaction: '上下文', wake: '' };
 
-/** Background work that ended and woke the agent: a line in the turn it continues, where the wake-up came. */
+/**
+ * Background work that ended and woke the agent: a line in the turn it continues, where the wake-up came. A compaction
+ * of the context reads the same way, and starts a round as a wake does (session-turns.ts).
+ */
 function NoticeRow({ notice }: { notice: HistoryNotice }) {
   return <p className="session-notice-row" data-source={notice.source}>
-    <SessionIcon name={notice.source === 'subagent' ? 'spark' : 'terminal'} />
+    <SessionIcon name={notice.source === 'subagent' ? 'spark' : notice.source === 'compaction' ? 'flow' : 'terminal'} />
     <span><span className="session-sr-only">{noticeSource[notice.source]}：</span>{notice.text}</span>
   </p>;
 }
 
-export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false,
+// A live call's card made with its saved row, the same object while neither changed (nor the sub-agent it shows): a
+// card renders by identity (ToolCard), so an update of one call renders that call's card only.
+const overlays = new WeakMap<ToolRun, { saved: ToolRun | undefined; agent: ToolRun['agent']; value: ToolRun }>();
+function overlay(run: ToolRun, saved: ToolRun | undefined, agent: ToolRun['agent'], make: () => ToolRun): ToolRun {
+  const held = overlays.get(run);
+  if (held && held.saved === saved && held.agent === agent) return held.value;
+  const value = make();
+  overlays.set(run, { saved, agent, value });
+  return value;
+}
+
+export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, runtimeModel, working = false, activity,
   running = false, interrupted = false, foldKey = '', reveal, background }: {
   runs: ToolRuns;
   history: History;
@@ -416,6 +342,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   runtimeModel?: ModelRef;
   /** The turn in progress has nothing streaming and no call of its own running: a line says it is at work. */
   working?: boolean;
+  /** What the turn's reply is at while it shows no text (thinking, a call's arguments): the at-work line names it. */
+  activity?: TurnActivity;
   /** The last turn is in progress: it stays unfolded. */
   running?: boolean;
   /** The last turn was stopped or failed in this connection: its process stays open. */
@@ -437,14 +365,17 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   }
   for (const run of [...runs.previous, ...runs.current.values()]) {
     const saved = cards.get(run.key);
-    if (!saved?.ended) cards.set(run.key, { ...run, args: run.args ?? saved?.args, agent: run.agent ?? saved?.agent });
+    if (!saved?.ended) {
+      const agent = run.agent ?? saved?.agent;
+      cards.set(run.key, overlay(run, saved, agent, () => ({ ...run, args: run.args ?? saved?.args, agent })));
+    }
     else if (run.result !== undefined || run.partial !== undefined || run.agent) {
       // A live sub-agent snapshot is newer than the saved one, unless the saved one says how it ended (a reread history
       // after an end the live stream missed) and the runtime does not report it running again in the background (woken
       // after its end: Claude's SendMessage).
       const settled = saved.agent && saved.agent.status !== 'running' && run.agent?.status === 'running' && !background?.has(run.key);
       const agent = settled ? saved.agent : run.agent ?? saved.agent;
-      cards.set(run.key, { ...saved, result: run.result ?? saved.result, partial: run.partial, agent });
+      cards.set(run.key, overlay(run, saved, agent, () => ({ ...saved, result: run.result ?? saved.result, partial: run.partial, agent })));
     }
   }
 
@@ -464,7 +395,10 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     ...(history.notices ?? []).flatMap(notice => {
       const at = positions.get(notice.entryId);
       return at === undefined ? [] : [{ at, row: {
-        node: <NoticeRow key={`notice:${notice.entryId}`} notice={notice} />, role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
+        // A `wake` mark only starts a round (session-turns.ts): nothing of it shows.
+        node: notice.source === 'wake' ? null : <NoticeRow key={`notice:${notice.entryId}`} notice={notice} />,
+        role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
+        ...(notice.source === 'compaction' ? { compaction: true } : {}),
       } }];
     }),
   ].sort((a, b) => a.at - b.at);
@@ -523,19 +457,24 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     if (turn.kind === 'flat') {
       return [...renderRows(anchor ? [anchor] : []), head, ...renderRows(anchor ? turn.rows.slice(1) : turn.rows, turn)];
     }
-    const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? `answered:${turn.messages}` : 'open'}`;
-    const { final } = turn;
+    // A wake or a compaction re-keys it too (#328: the reply shown of the round before is not counted in `messages`).
+    const rounds = `${turn.woken ? `:${turn.woken}` : ''}${turn.compacted ? `:c${turn.compacted}` : ''}`;
+    const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? `answered:${turn.messages}${rounds}` : 'open'}`;
+    const { final, shown, current } = turn;
     return [
       ...(turn.anchor ? renderRows([turn.anchor]) : []),
       // Re-keyed when the answer arrives, as pi-web does: a turn first shown unanswered folds once it is answered, and
       // a turn a wake-up continued folds again under its new answer.
-      <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={!turn.answered}
+      <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={turn.open}
         reveal={reveal !== undefined && turn.process.some(row => row.run?.key === reveal)}
         // The head comes after the fold line and the open process, right over the answer, as pi-web's model label sits
         // over its reply (owner 2026-12-03).
+        // Folded, the last reply of each earlier round shows after the head (#328), then the round in progress or the
+        // answer; each shows its model when that is not the one shown before it.
         after={open => [...renderRows(turn.outside), head,
-          // Folded, the answer follows the head: it shows its model when that is not the head's.
-          ...(final ? renderRows([final], { final, switched: open ? turn.switched : turn.finalSwitchedFolded ? new Set([final]) : undefined }) : [])]}>
+          ...(open ? [] : renderRows(shown, { switched: turn.switchedFolded })),
+          ...renderRows(current, { switched: open ? turn.switched : turn.switchedFolded }),
+          ...(final ? renderRows([final], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
         {renderRows(turn.process, turn)}
       </ProcessFold>,
     ];
@@ -543,8 +482,6 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   return <section className="session-tools" aria-label="工具活动">
     {nodes}
     {/* The at-work line continues the turn under its head, or stands for the reply to come. */}
-    {working && <div className="session-working" role="status">
-      <span>正在处理</span><span className="session-working-dots" aria-hidden="true"><i /><i /><i /></span>
-    </div>}
+    <WorkingLine activity={activity} working={working} />
   </section>;
 }

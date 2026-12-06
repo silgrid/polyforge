@@ -8,13 +8,11 @@
 # channel/test/run-tests.sh). The mock runs the installer's root helpers (the
 # owner of station/, the volume migration, stage 0's offline revert) itself on the
 # host paths their mounts name, a volume's content being a fixture directory, so
-# as root the migration copies, verifies and renames real files. getent reads a
-# fixture passwd (the host user's name for the built-in AIHub). The kernel modules the container engine needs are read
+# as root the migration copies, verifies and renames real files. The kernel modules the container engine needs are read
 # from a stand-in root (PF_INSTALL_TEST_KMOD_ROOT: proc/modules, lib/modules, etc/modules-load.d) and loaded by a
-# recording modprobe stand-in, never this machine's. Run as root, the
-# tests also cover host users other than root (sudo: SUDO_UID, SUDO_GID) over a
-# workspace of another owner; as another user they cover that user's own
-# directories. WORKSTATION_TEST_REAL_COMPOSE=1 also renders each configuration
+# recording modprobe stand-in, never this machine's. The host and the installer run as root only (README: 主机用户), so
+# the tests run as root too and fail at once as another user; one case runs the installer as nobody and sees it
+# refuse. WORKSTATION_TEST_REAL_COMPOSE=1 also renders each configuration
 # with the local Docker Compose CLI (no Docker engine resources are created).
 #
 # --real: the scenario below on this machine's Docker (root; inside unshare -n with lo up, for the local HTTPS
@@ -25,6 +23,8 @@ set -euo pipefail
 umask 077
 export LC_ALL=C
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# The installer runs as root only, so do its tests (the header).
+[[ $(id -u) == 0 ]] || { printf 'FAIL: test-install-workstation.sh runs as root: the installer runs as root only\n' >&2; exit 1; }
 
 # ---------------------------------------------------------------------------------------------------------------
 # Real Docker (--real, --dind VERSIONS; --scenario DIR MODE is the part both run, also inside a DinD engine).
@@ -81,7 +81,7 @@ real_fixtures() {
   mkdir -p "$ctx/bootstrap" "$dir/files" "$dir/out"
   cat > "$ctx/bootstrap/enter-station.sh" <<'SH'
 #!/bin/sh
-# Stand-in entrypoint: the real one becomes PF_STATION_USER; these tests run as root.
+# Stand-in entrypoint: the real one starts the engine gate and gives root the passwd home HOME; these tests run as root.
 exec "$@"
 SH
   cat > "$ctx/bootstrap/boot-station.sh" <<'SH'
@@ -287,6 +287,10 @@ real_scenario() {
   station=$(service station)
   [[ -n $station && $(image_of "$station") == "$g2" && $(current) == "$(< "$dir/release2")" ]] || real_fail 'S4 back on v2, release 2'
   [[ $(docker container inspect --format '{{.State.Health.Status}}' "$station") == healthy ]] || real_fail 'S4 v2 healthy'
+  # The previous image runs without HOME=/root and the /root bind (it may be dev.31's), still as root.
+  ! grep -Eq '^      HOME: |^        target: /root$' "$data/.pf-station/install.override.yaml" || real_fail 'S4 kept HOME=/root for v2'
+  [[ $(docker container inspect --format '{{range .Mounts}}{{if eq .Destination "/root"}}bound{{end}}{{end}}' "$station") != bound ]] ||
+    real_fail 'S4 v2 has the /root bind'
   [[ $(< "$data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$g2\",\"previous\":\"$g3\"},\"caddy\":{\"current\":\"$k1\",\"previous\":null}}" ]] ||
     real_fail "S4 host-image.json: $(< "$data/.pf-station/host-image.json")"
   ! docker image inspect "$g1" > /dev/null 2>&1 || real_fail 'S4 v1 kept'
@@ -876,22 +880,8 @@ case $1 in
 esac
 MOCK
 chmod 700 "$work/bin/docker"
-# The server's passwd for the host user's name (PF_STATION_OWNER_LOGIN): root,
-# 1000 and the user running the tests; 1001 has no entry.
-me_login=tester
-case $(id -u) in
-  0) me_login=root ;;
-  1000) me_login=dev ;;
-esac
-{ printf '%s\n' 'root:x:0:0:root:/root:/bin/bash' 'dev:x:1000:1000:Dev User:/home/dev:/bin/bash'
-  if [[ $me_login == tester ]]; then printf 'tester:x:%s:%s::/home/tester:/bin/sh\n' "$(id -u)" "$(id -g)"; fi
-} > "$work/passwd"
-cat > "$work/bin/getent" <<GETENT
-#!/usr/bin/env bash
-[[ \$1 == passwd && \$# == 2 ]] || exit 99
-grep -m1 "^[^:]*:[^:]*:\$2:" '$work/passwd' || exit 2
-GETENT
-chmod 700 "$work/bin/getent"
+# The built-in AIHub's administrator (PF_STATION_OWNER_LOGIN): root, the host user.
+me_login=root
 # The server's name for 对外访问's default machine name (PF_STATION_MACHINE_NAME): `uname -n` answers MOCK_UNAME_N
 # (default Office_Box.example.com, so polyforge-office-box); every other uname call is the real one.
 real_uname=$(PATH=${PATH#"$work/bin:"} command -v uname)
@@ -1000,17 +990,12 @@ hash_of() { local sum; sum=$(printf '%s' "$1" | sha256sum); printf '%s' "${sum:0
 world() { local kind=$1 name=$2; shift 2; printf '%s\n' "$@" > "$MOCK_WORLD/$kind/$name"; }
 # owner_mode PATH: uid:gid and mode.
 owner_mode() { stat -c '%u:%g %a' -- "$1"; }
-# label_of UID:GID: the installer's name for a user, root or `uid U gid G`.
-label_of() { if [[ ${1%:*} == 0 ]]; then printf root; else printf 'uid %s gid %s' "${1%:*}" "${1#*:}"; fi; }
-root=0
-if [[ $(id -u) == 0 ]]; then root=1; fi
-# The host user is the user running the tests, who also owns a workspace directory the installer creates.
-me=$(id -u):$(id -g)
-# env_lines TARGET: the override's two lines for the host user TARGET (IS_SANDBOX for root only).
-env_lines() {
-  printf '      PF_STATION_USER: "%s"\n' "$1"
-  if [[ ${1%:*} == 0 ]]; then printf '      IS_SANDBOX: "1"\n'; fi
-}
+# The host user, root (the tests run as root: see the header).
+me=0:0
+# env_lines: the override's lines for the host user (root, IS_SANDBOX for Claude Code) and its HOME.
+env_lines() { printf '%s\n' '      PF_STATION_USER: "0:0"' '      IS_SANDBOX: "1"' '      HOME: /root'; }
+# home_bind DATA: the override's bind of station/home to /root.
+home_bind() { printf '%s\n' '      - type: bind' "        source: '$1/station/home'" '        target: /root' '        bind:' '          create_host_path: false'; }
 # yaml TEXT: TEXT as the override quotes it (Compose's $$, YAML's '').
 yaml() { local value=${1//\$/\$\$}; printf "'%s'" "${value//\'/\'\'}"; }
 # owner_lines DATA LOGIN [NAME]: the override's built-in AIHub lines (NAME defaults to LOGIN).
@@ -1058,11 +1043,12 @@ ws_yaml="'$work/work ''space'' \$\$HOME'"
 # Default limits: 70 % of the mock engine's 8 CPUs and 16384 MiB, rounded down.
 limits=('    cpus: 5' '    mem_limit: 11468m' '    memswap_limit: 11468m')
 { printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    user: "0:0"' "${limits[@]}" '    environment:' "      PF_STATION_WORKSPACE_HOST: $ws_yaml"
-  owner_lines "$data" "$me_login"; printf '%s\n' "$machine_line"; env_lines "$me"; } > "$expected"
-printf '%s\n' '    ports:' '      - "127.0.0.1:3027:30141"' '    volumes:' \
+  owner_lines "$data" "$me_login"; printf '%s\n' "$machine_line"; env_lines; } > "$expected"
+{ printf '%s\n' '    ports:' '      - "127.0.0.1:3027:30141"' '    volumes:' \
   '      - type: bind' "        source: '$data/station'" '        target: /var/lib/polyforge/station' \
-  '        bind:' '          create_host_path: false' \
-  '      - type: bind' "        source: $ws_yaml" '        target: /workspace' '        bind:' '          create_host_path: false' >> "$expected"
+  '        bind:' '          create_host_path: false'
+  home_bind "$data"
+  printf '%s\n' '      - type: bind' "        source: $ws_yaml" '        target: /workspace' '        bind:' '          create_host_path: false'; } >> "$expected"
 cmp -s "$expected" "$config/install.override.yaml" || { diff "$expected" "$config/install.override.yaml" >&2 || true; fail 'HTTP override'; }
 cmp -s "$here/compose.linux.yaml" "$config/compose.linux.yaml" || fail 'compose file copy'
 # The host container runs privileged (dev.31): the image's entrypoint starts the container engine's gate as root.
@@ -1076,15 +1062,15 @@ refute_line 'migrate' "$MOCK_TRACE"
 [[ $(stat -c %a "$data" "$config" "$config/install.override.yaml" "$config/compose.linux.yaml" "$config/origin" "$config/host-image.json") == \
    $'700\n700\n600\n600\n600\n600' ]] || fail 'permissions'
 [[ $(stat -c %a "$data/station" "$ws") == $'700\n750' ]] || fail 'modes of the two host directories'
+# HOME: station/home, made before Compose binds it to /root.
+[[ -d $data/station/home && ! -L $data/station/home && $(owner_mode "$data/station/home") == '0:0 700' ]] || fail 'station/home'
 [[ $(< "$config/origin") == 'http://127.0.0.1:3027' ]] || fail "origin file: $(< "$config/origin")"
 [[ $(< "$config/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$MOCK_ID\",\"previous\":null},\"caddy\":{\"current\":null,\"previous\":null}}" ]] ||
   fail "host-image.json: $(< "$config/host-image.json")"
-# The new workspace directory is this user's, so the host runs as this user and station/ needs no helper.
+# The installer (root) made both directories, so station/ needs no helper.
 [[ $(owner_mode "$data/station") == "$me 700" && $(owner_mode "$ws") == "$me 750" ]] || fail 'owners of the two host directories'
 [[ ! -e $MOCK_STATE.owned ]] || fail "a root helper ran for directories this user owns: $(< "$MOCK_STATE.owned")"
-user_line=root
-[[ ${me%:*} == 0 ]] || user_line="uid ${me%:*} gid ${me#*:}"
-assert_line "The host runs as $user_line, the user who runs this installer; the workspace directory belongs to $user_line." "$work/output"
+assert_line "The host runs as root, its HOME /root ($data/station/home); the workspace directory belongs to root." "$work/output"
 refute_line 'Handed' "$work/output"
 # Both kernel modules of the container engine loaded and named in modules-load.d already: no modprobe, the file as it
 # was, no line about them.
@@ -1109,19 +1095,21 @@ station = rendered['services']['station']
 data, ws = sys.argv[2], sys.argv[3].replace('$', '$$')
 assert station['environment']['PF_STATION_WORKSPACE_HOST'] == ws, station['environment']
 assert station['environment']['PF_STATION_USER'] == sys.argv[4], station['environment']
+assert station['environment']['HOME'] == '/root', station['environment']
 assert station['environment']['PF_STATION_STATE_HOST'] == data + '/station', station['environment']
 assert station['environment']['PF_STATION_OWNER_LOGIN'] == sys.argv[5], station['environment']
 assert station['environment']['PF_STATION_OWNER_NAME'] == sys.argv[5], station['environment']
 assert 'PF_STATION_AIHUB_DEFAULT' not in station['environment'], station['environment']
-assert ('IS_SANDBOX' in station['environment']) == sys.argv[4].startswith('0:'), station['environment']
+assert station['environment']['IS_SANDBOX'] == '1', station['environment']
 # compose.linux.yaml's Caddy CA address rides every install; over plain HTTP nothing answers it (no caddy service)
 assert station['environment']['PF_STATION_HTTPS_CA_URL'] == 'http://caddy:8079/', station['environment']
 assert 'caddy' not in rendered['services'], rendered['services']
-# entered as root, privileged: the image's entrypoint starts the container engine's gate, then becomes PF_STATION_USER
+# entered as root, privileged: the image's entrypoint starts the container engine's gate and stays root
 assert station['user'] == '0:0', station
 assert station['privileged'] is True, station
 assert [(v['type'], v['source'], v['target'], v['bind']['create_host_path']) for v in station['volumes']] == [
-    ('bind', data + '/station', '/var/lib/polyforge/station', False), ('bind', ws, '/workspace', False)], station['volumes']
+    ('bind', data + '/station', '/var/lib/polyforge/station', False), ('bind', data + '/station/home', '/root', False),
+    ('bind', ws, '/workspace', False)], station['volumes']
 port, = station['ports']
 assert (port['host_ip'], str(port['published']), port['target']) == ('127.0.0.1', '3027', 30141), port
 assert (station['cpus'], station['mem_limit'], station['memswap_limit']) == (5, str(11468 << 20), str(11468 << 20)), station
@@ -1130,6 +1118,26 @@ PY
   printf 'PASS: HTTP configuration rendered by the local Compose CLI\n'
 fi
 
+# An older host (dev.31: its override has no HOME and no /root bind, its station/ no home yet): --upgrade writes both
+# and makes station/home, and Compose recreates the station with them (README: 主机用户).
+python3 - "$config/install.override.yaml" <<'PY'
+import sys
+path = sys.argv[1]
+lines = open(path).read().split('\n')
+at = lines.index("        target: /root")
+del lines[at - 2:at + 3]
+lines.remove('      HOME: /root')
+open(path, 'w').write('\n'.join(lines))
+PY
+rmdir "$data/station/home"
+! grep -q '/root' "$config/install.override.yaml" || fail 'the older override fixture'
+: > "$MOCK_TRACE"
+run_ok --upgrade --data-dir "$data" --offline
+cmp -s "$expected" "$config/install.override.yaml" || { diff "$expected" "$config/install.override.yaml" >&2 || true; fail 'upgrade of an older override'; }
+[[ $(owner_mode "$data/station/home") == '0:0 700' ]] || fail 'upgrade did not make station/home'
+grep -q ' up -d ' "$MOCK_TRACE" || fail 'upgrade did not start the station'
+printf 'PASS: an older host'"'"'s override gains HOME=/root and the station/home bind on --upgrade\n'
+
 # A rerun through a symlinked data directory reuses the project, the files and the owners.
 first_inode=$(stat -c %i "$config/install.override.yaml")
 ln -s -- "$data" "$work/data-link"
@@ -1137,7 +1145,7 @@ ln -s -- "$data" "$work/data-link"
 run_ok --scheme http --host 127.0.0.1 --port 3027 --data-dir "$work/data-link" --workspace-dir "$ws" --offline
 assert_line "$project" "$work/output"
 [[ $(stat -c %i "$config/install.override.yaml") == "$first_inode" ]] || fail 'rerun rewrote an unchanged override'
-if ((root)) && grep -q '^run ' "$MOCK_TRACE"; then fail 'rerun ran a root helper for directories node already owns'; fi
+if grep -q '^run ' "$MOCK_TRACE"; then fail 'rerun ran a root helper for directories root already owns'; fi
 printf 'workspace content\n' > "$ws/kept"
 printf 'station content\n' > "$data/station/kept"
 run_ok --scheme http --host LOCALHOST. --port 3028 --data-dir "$data" --workspace-dir "$ws" --offline
@@ -1177,12 +1185,13 @@ assert_line "Workstation available at https://office.example.com:9443/app/ (Comp
 https_config=$(< "$MOCK_STATE.$https_project")
 caddy_sum=$(sha256sum < "$here/Caddyfile.linux")
 { printf '%s\n' 'services:' '  station:' '    platform: linux/amd64' '    user: "0:0"' "${limits[@]}" '    environment:' "      PF_STATION_WORKSPACE_HOST: '$https_ws'"
-  owner_lines "$https_data" "$me_login"; printf '%s\n' "$machine_line"; env_lines "$me"; } > "$expected"
-printf '%s\n' '    volumes:' '      - type: bind' "        source: '$https_data/station'" '        target: /var/lib/polyforge/station' \
-  '        bind:' '          create_host_path: false' \
-  '      - type: bind' "        source: '$https_ws'" '        target: /workspace' '        bind:' '          create_host_path: false' \
-  '  caddy:' "    image: $MOCK_CADDY_ID" '    platform: linux/amd64' '    labels:' \
-  "      io.polyforge.station.caddyfile-sha256: \"${caddy_sum%% *}\"" '    ports:' '      - "0.0.0.0:9443:443"' >> "$expected"
+  owner_lines "$https_data" "$me_login"; printf '%s\n' "$machine_line"; env_lines; } > "$expected"
+{ printf '%s\n' '    volumes:' '      - type: bind' "        source: '$https_data/station'" '        target: /var/lib/polyforge/station' \
+  '        bind:' '          create_host_path: false'
+  home_bind "$https_data"
+  printf '%s\n' '      - type: bind' "        source: '$https_ws'" '        target: /workspace' '        bind:' '          create_host_path: false' \
+    '  caddy:' "    image: $MOCK_CADDY_ID" '    platform: linux/amd64' '    labels:' \
+  "      io.polyforge.station.caddyfile-sha256: \"${caddy_sum%% *}\"" '    ports:' '      - "0.0.0.0:9443:443"'; } >> "$expected"
 cmp -s "$expected" "$https_config/install.override.yaml" || { diff "$expected" "$https_config/install.override.yaml" >&2 || true; fail 'HTTPS override'; }
 # The front's Caddyfile serves the internal CA's root to the station on the compose network (PF_STATION_HTTPS_CA_URL).
 assert_line 'http://:8079 {' "$https_config/Caddyfile.linux"
@@ -1215,13 +1224,14 @@ assert station['environment'] == {'PF_STATION_ORIGIN': 'https://office.example.c
                                   'PF_STATION_STATE_HOST': sys.argv[2] + '/station',
                                   'PF_STATION_OWNER_LOGIN': sys.argv[5], 'PF_STATION_OWNER_NAME': sys.argv[5],
                                   'PF_STATION_MACHINE_NAME': 'office-box',
-                                  'PF_STATION_HTTPS_CA_URL': 'http://caddy:8079/',
-                                  **({'IS_SANDBOX': '1'} if sys.argv[4].startswith('0:') else {})}, station['environment']
+                                  'PF_STATION_HTTPS_CA_URL': 'http://caddy:8079/', 'IS_SANDBOX': '1',
+                                  'HOME': '/root'}, station['environment']
 assert station['init'] is True and station['stop_grace_period'] == '1m30s', station
 assert station['privileged'] is True and station['user'] == '0:0', station
 assert station['healthcheck']['test'][:3] == ['CMD', 'node', '-e'], station['healthcheck']
 assert {(v['type'], v['source'], v['target']) for v in station['volumes']} == {
-    ('bind', sys.argv[2] + '/station', '/var/lib/polyforge/station'), ('bind', sys.argv[3], '/workspace')}, station['volumes']
+    ('bind', sys.argv[2] + '/station', '/var/lib/polyforge/station'), ('bind', sys.argv[2] + '/station/home', '/root'),
+    ('bind', sys.argv[3], '/workspace')}, station['volumes']
 assert set(rendered['volumes']) == {'caddy-data', 'caddy-config'}, rendered['volumes']
 port, = caddy['ports']
 assert (port['host_ip'], str(port['published']), port['target']) == ('0.0.0.0', '9443', 443), port
@@ -1377,13 +1387,29 @@ rm "$odd/station"
 mkdir -m 0755 "$odd/station"
 run_ok --scheme http --host localhost --port 3032 --data-dir "$odd" --workspace-dir "$work/odd-ws" --offline
 [[ $(owner_mode "$odd/station") == "$me 700" ]] || fail 'empty station/ not made 0700'
-if ((root)); then
-  # Through sudo from 1001, station/ goes to 1001 with the helper.
-  SUDO_UID=1001 SUDO_GID=1001 MOCK_FAIL=hand run_bad "cannot hand $work/own-data/station to uid 1001 gid 1001" \
-    --scheme http --host localhost --port 80 --data-dir "$work/own-data" --workspace-dir "$work/own-ws" --offline
-fi
-MOCK_ENTRYPOINT='["docker-entrypoint.sh"]' run_bad 'the workstation image predates running as the installing user' "${base[@]}"
-MOCK_ENTRYPOINT=null run_bad 'the workstation image predates running as the installing user' "${base[@]}"
+# A station/ of another owner goes to root with the helper.
+mkdir -m 0700 "$work/own-data" "$work/own-data/station"
+chown 1001:1001 "$work/own-data/station"
+MOCK_FAIL=hand run_bad "cannot hand $work/own-data/station to root" \
+  --scheme http --host localhost --port 80 --data-dir "$work/own-data" --workspace-dir "$work/own-ws" --offline
+# station/home is HOME, bound to /root: a symbolic link there is refused.
+mkdir -m 0700 "$work/home-link" "$work/home-link/station"
+ln -s "$work" "$work/home-link/station/home"
+run_bad "$work/home-link/station/home must be a directory" \
+  --scheme http --host localhost --port 3033 --data-dir "$work/home-link" --workspace-dir "$work/home-link-ws" --offline
+# The installer runs as root only (README: 主机用户): as another user it stops before anything else, sudo or not.
+for sudo in no yes; do
+  sudo_env=()
+  [[ $sudo == no ]] || sudo_env=(SUDO_UID=0 SUDO_GID=0)
+  if (cd / && env "${sudo_env[@]}" setpriv --reuid 65534 --regid 65534 --clear-groups bash -s -- --scheme http --host localhost \
+      --port 3034 --data-dir "$work/nobody-data" --workspace-dir "$work/nobody-ws" --offline --key "$MOCK_KEY" \
+      < "$installer") > "$work/output" 2>&1; then
+    fail 'the installer ran as another user than root'
+  fi
+  assert_line 'install-workstation: 主机只用 root 运行：请用 root 或 sudo 运行安装器。这次没有改动任何东西。' "$work/output"
+done
+MOCK_ENTRYPOINT='["docker-entrypoint.sh"]' run_bad 'the workstation image has no enter-station.sh entrypoint' "${base[@]}"
+MOCK_ENTRYPOINT=null run_bad 'the workstation image has no enter-station.sh entrypoint' "${base[@]}"
 MOCK_PLATFORM=linux/arm64 run_bad 'must be Linux amd64' "${base[@]}"
 rm "$MOCK_WORLD/images/base"
 run_bad "the host image is neither in Docker nor next to the installer (--offline): $base_file" "${base[@]}"
@@ -1413,7 +1439,7 @@ mkdir -p "$legacy/.workstation-install/abc" "$legacy/workstation" "$legacy_ws/pr
 printf 'old compose\n' > "$legacy/.workstation-install/abc/compose.yaml"
 printf '{}\n' > "$legacy/workstation/first-boot.json"
 printf 'source file\n' > "$legacy_ws/project/kept"
-if ((root)); then chown 1000:1000 "$legacy_ws"; fi
+chown 1000:1000 "$legacy_ws"
 old=pf-ws-$(hash_of "$legacy")
 aliased=pf-ws-$(hash_of "$work/another-path")
 renamed=pf-ws-$(hash_of "$work/legacy-before-rename")
@@ -1628,9 +1654,12 @@ MOCK_AIHUB='Error: Not A Code' run_ok "${ai[@]}" --aihub
 refute_line 'Not A Code' "$work/output"
 # The seedless first boot (boot/CONTRACT.md 附录 B2): while stage 0 downloads the channel's Bundle (installing) the
 # gate waits as for a trial; a download that keeps failing (offline) fails the install with the network hint.
+# The gate counts whole seconds (SECONDS), so a 2 s one could end after the first poll (#304 B12): 4 s. It must stay
+# below the sleeps before the last installing poll (8 installing polls: 8 sleeps), or a gate that installing no longer
+# extends would pass unnoticed; 4 leaves room both ways.
 rm -f "$MOCK_STATE.status-calls"
-PF_INSTALL_TEST_GATE='2 30 1' MOCK_STATUS='down installing installing installing installing running' run_ok "${ai[@]}"
-[[ $(< "$MOCK_STATE.status-calls") == 6 ]] || fail "the gate polled $(< "$MOCK_STATE.status-calls") times, not through the download"
+PF_INSTALL_TEST_GATE='4 30 1' MOCK_STATUS='down installing installing installing installing installing installing installing installing running' run_ok "${ai[@]}"
+[[ $(< "$MOCK_STATE.status-calls") == 10 ]] || fail "the gate polled $(< "$MOCK_STATE.status-calls") times, not through the download"
 assert_line 'Bundle: 0.3.0-dev.26' "$work/output"
 rm -f "$MOCK_STATE.status-calls"
 PF_INSTALL_TEST_GATE='2 4 1' MOCK_STATUS=offline run_bad "workstation startup failed (first-start-needs-network) in project $ai_project" "${ai[@]}"
@@ -1790,23 +1819,42 @@ printf 'nano=3000000000\nmemory=%s\n' $((4096 << 20)) >> "$station_file"
 printf 'id=sha256:%s\nplatform=linux/amd64\nentrypoint=null\ntag=polyforge-base:0.3.0-dev.20\n' "$(printf 'd%.0s' {1..64})" > "$MOCK_WORLD/images/stray"
 printf 'id=sha256:%s\nplatform=linux/amd64\nentrypoint=null\ntag=polyforge-base:0.3.0-dev.21\n' "$(printf 'e%.0s' {1..64})" > "$MOCK_WORLD/images/used"
 world containers c-other-host project=other "image=sha256:$(printf 'e%.0s' {1..64})"
-# Upgrade to B: settings from the earlier install, B downloaded; a seed trial extends the gate (2 s) until the
-# release is ready.
+# Upgrade to B: settings from the earlier install, B downloaded; a seed trial extends the gate (5 s) until the
+# release is ready. The gate counts whole seconds (SECONDS): it is checked after the second poll (starting), before the
+# trial extends it, so a 2 s gate could end there (#304 B12). It must stay below the sleeps before the last trial poll
+# (starting and 8 trials: 9 sleeps), or a gate that a trial no longer extends would pass unnoticed; 5 leaves room both
+# ways.
 installer=$work/pkg-b/install-workstation.sh
 rm -f "$MOCK_STATE.segfetch" "$MOCK_STATE.status-calls"
 : > "$MOCK_TRACE"
-PF_INSTALL_TEST_GATE='2 30 1' MOCK_STATUS='down starting trial trial trial trial running' MOCK_EXPECT_IMAGE=$B_ID \
+PF_INSTALL_TEST_GATE='5 30 1' MOCK_STATUS='down starting trial trial trial trial trial trial trial trial running' MOCK_EXPECT_IMAGE=$B_ID \
   MOCK_UP_SELECTION="$B_ID $C1 $up_data/station" MOCK_BUNDLE=0.3.0-dev.27 run_rc 0 --upgrade --data-dir "$up_data"
 assert_line "Upgrading the host of $up_data (http://localhost:3080, workspace $up_ws)." "$work/output"
 assert_line 'Bundle: 0.3.0-dev.27' "$work/output"
 assert_line 'Removed 1 older image(s) this host no longer keeps: dddddddddddd' "$work/output"
-[[ $(< "$MOCK_STATE.status-calls") == 7 ]] || fail "the gate polled $(< "$MOCK_STATE.status-calls") times, not through the trial"
+[[ $(< "$MOCK_STATE.status-calls") == 11 ]] || fail "the gate polled $(< "$MOCK_STATE.status-calls") times, not through the trial"
 cmp -s "$work/up-override" "$up_data/.pf-station/install.override.yaml" || { diff "$work/up-override" "$up_data/.pf-station/install.override.yaml" >&2; fail "--upgrade changed the settings"; }
 [[ $(field_of image "$station_file") == "$B_ID" && $(selection_of) == "$C1" ]] || fail 'the host runs B and its seed'
 [[ $(< "$up_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$B_ID\",\"previous\":\"$A_ID\"},\"caddy\":{\"current\":null,\"previous\":null}}" ]] ||
   fail "host-image.json after B: $(< "$up_data/.pf-station/host-image.json")"
 [[ -f $MOCK_WORLD/images/used && ! -f $MOCK_WORLD/images/stray && -f $MOCK_WORLD/images/loaded-aaaaaaaaaaaa ]] || fail 'image clean-up after B'
 [[ $(tail -n1 "$work/output") == 'Resources: cpus=3 memory=4096m' ]] || fail '--upgrade keeps the limits'
+# strip_home OVERRIDE: the override without HOME=/root and the station/home:/root bind, as roll_back writes it for the
+# previous image (which may be dev.31's: it runs with the image's HOME, the same directory).
+strip_home() {
+  awk '
+    $0 == "      HOME: /root" { next }
+    $0 == "      - type: bind" { buf = $0; n = 1; next }
+    n { buf = buf "\n" $0; if (++n == 5) { if (buf !~ /\n        target: \/root\n/) print buf; n = 0 }; next }
+    { print }' "$1"
+}
+# assert_previous_override BEFORE AFTER: AFTER (going back) is BEFORE without HOME=/root and the /root bind, still root.
+assert_previous_override() {
+  { grep -Fxq '      HOME: /root' "$1" && grep -Fxq '        target: /root' "$1"; } || fail "$1 has no HOME=/root to drop"
+  ! grep -Eq '^      HOME: |^        target: /root$' "$2" || fail 'going back kept HOME=/root or the /root bind for the previous image'
+  { grep -Fxq '      PF_STATION_USER: "0:0"' "$2" && grep -Fxq '      IS_SANDBOX: "1"' "$2"; } || fail 'going back dropped the root host'
+  cmp -s <(strip_home "$1") "$2" || { diff <(strip_home "$1") "$2" >&2; fail 'going back changed other settings'; }
+}
 # Upgrade to C, whose Bundle ends in hold: stop C, revert the Bundle to C1 with C's stage 0 as the host user,
 # start B again, keep B and C, drop A (exit 10).
 installer=$work/pkg-c/install-workstation.sh
@@ -1830,7 +1878,7 @@ if [[ -f $MOCK_WORLD/images/loaded-aaaaaaaaaaaa ]] || ! grep -q "^id=$C_ID" "$MO
   fail "keep exactly B and C: $(head -n1 "$MOCK_WORLD/images"/*)"
 fi
 assert_line "image rm --force $A_ID" "$MOCK_TRACE"
-cmp -s "$work/up-override" "$up_data/.pf-station/install.override.yaml" || fail 'going back changed the settings'
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 # A rerun of C finds it in Docker; the revert refused (still back on B), an unchanged Bundle (no revert), a health
 # timeout, a stopped container, Compose failing to start C: each goes back to B with exit 10.
 write_c1() { printf '{"current":{"version":"0.3.0-dev.27","id":"%s"},"previous":null,"pending":null}\n' "$C1" > "$up_data/station/components/selection.json"; }
@@ -1839,17 +1887,22 @@ MOCK_STATUS=hold MOCK_EXPECT_IMAGE=$C_ID MOCK_UP_SELECTION="$C_ID $C2 $up_data/s
   run_rc 10 --upgrade --data-dir "$up_data"
 [[ ! -e $MOCK_STATE.segfetch ]] || fail 'C was downloaded again'
 assert_line 'Bundle revert: refused revert-expect-mismatch' "$work/output"
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 write_c1
 rm -f "$MOCK_STATE.reverted"
 MOCK_STATUS=hold MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
 [[ ! -e $MOCK_STATE.reverted ]] || fail 'reverted a Bundle that did not change'
 refute_line 'Bundle revert' "$work/output"
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 PF_INSTALL_TEST_GATE='2 4 1' MOCK_STATUS=starting MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
 assert_line 'new image (health-timeout)' "$work/output"
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 MOCK_STATUS=down MOCK_CONTAINER_STATE='restarting 3' MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
 assert_line 'new image (container-stopped)' "$work/output"
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 MOCK_FAIL_UP_IMAGE=$C_ID MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$up_data"
 assert_line 'new image (compose-up-failed)' "$work/output"
+assert_previous_override "$work/up-override" "$up_data/.pf-station/install.override.yaml"
 # The previous image does not start either: a plain failure.
 MOCK_STATUS=hold MOCK_FAIL_UP_IMAGE=$B_ID MOCK_EXPECT_IMAGE=$C_ID run_rc 1 --upgrade --data-dir "$up_data"
 assert_line "install-workstation: the new host image did not start (bundle-hold), nor did the previous image ${B_ID:7:12} in project $up_project; both directories were retained" "$work/output"
@@ -1858,6 +1911,7 @@ installer=$work/pkg-b/install-workstation.sh
 MOCK_EXPECT_IMAGE=$B_ID run_rc 0 --upgrade --data-dir "$up_data"
 [[ $(< "$up_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$B_ID\",\"previous\":\"$C_ID\"},\"caddy\":{\"current\":null,\"previous\":null}}" ]] ||
   fail "host-image.json after B again: $(< "$up_data/.pf-station/host-image.json")"
+cmp -s "$work/up-override" "$up_data/.pf-station/install.override.yaml" || fail 'a successful upgrade did not write HOME=/root back'
 # Another host on this server (its own data directory and Compose project): the images its host-image.json records
 # stay, though no container uses its previous one; an image nobody records goes. A record that cannot be read keeps
 # every image this time.
@@ -1896,7 +1950,7 @@ installer=$work/pkg-c/install-workstation.sh
 MOCK_FAIL_FRONT_IMAGE=$C_ID MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$hs_data"
 assert_line 'new image (front-start-failed)' "$work/output"
 [[ $(field_of image "$MOCK_WORLD/containers/station-pf-station-$(hash_of "$hs_data")") == "$MOCK_ID" ]] || fail 'HTTPS went back to A'
-cmp -s "$work/hs-override" "$hs_data/.pf-station/install.override.yaml" || fail 'HTTPS going back changed the override'
+assert_previous_override "$work/hs-override" "$hs_data/.pf-station/install.override.yaml"
 [[ $(< "$hs_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$MOCK_ID\",\"previous\":\"$C_ID\"},\"caddy\":{\"current\":\"$MOCK_CADDY_ID\",\"previous\":null}}" ]] ||
   fail "HTTPS host-image.json after going back: $(< "$hs_data/.pf-station/host-image.json")"
 # An HTTP install published on a non-loopback address (made before dev.31, when HTTP took any address): --upgrade
@@ -1964,20 +2018,14 @@ km builtin builtin builtin
 PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
 [[ ! -e $MOCK_STATE.modprobe && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'touched kernel modules that are built in'
 refute_line '内核' "$work/output"
-# Both loaded by hand but not named in modules-load.d (owner ruling 12-06, Q24): no modprobe; as root the file is
-# written so the next boot loads them too, and a line says so. Without root nothing is tried and nothing said (the
-# file is root's; a server whose modules load on their own needs none).
+# Both loaded by hand but not named in modules-load.d (owner ruling 12-06, Q24): no modprobe; the file is written so
+# the next boot loads them too, and a line says so.
 km handloaded loaded loaded
 PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
 [[ ! -e $MOCK_STATE.modprobe ]] || fail 'modprobe for modules already loaded'
-if ((root)); then
-  [[ $(< "$MOCK_KMOD/$km_conf") == $'# The Polyforge host\'s container engine (Kiri): its bridge networks and published ports.\nnft_masq\nnft_nat' ]] ||
-    fail "modules-load.d file (loaded by hand): $(cat "$MOCK_KMOD/$km_conf" 2>&1)"
-  assert_line '容器引擎需要的内核模块 nft_masq nft_nat 已载入，但没写进 /etc/modules-load.d：已补写 /etc/modules-load.d/polyforge-kiri.conf（用 systemd 的服务器重启后据此自动载入）。' "$work/output"
-else
-  [[ ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'without root, wrote modules-load.d for modules loaded by hand'
-  refute_line '内核' "$work/output"
-fi
+[[ $(< "$MOCK_KMOD/$km_conf") == $'# The Polyforge host\'s container engine (Kiri): its bridge networks and published ports.\nnft_masq\nnft_nat' ]] ||
+  fail "modules-load.d file (loaded by hand): $(cat "$MOCK_KMOD/$km_conf" 2>&1)"
+assert_line '容器引擎需要的内核模块 nft_masq nft_nat 已载入，但没写进 /etc/modules-load.d：已补写 /etc/modules-load.d/polyforge-kiri.conf（用 systemd 的服务器重启后据此自动载入）。' "$work/output"
 # One built in, the other loaded and named in the file already: nothing.
 km persisted builtin loaded persisted
 PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
@@ -2008,19 +2056,12 @@ printf 'not a directory\n' > "$MOCK_KMOD/etc/modules-load.d"
 PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
 [[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' ]] || fail 'modprobe calls (unwritable modules-load.d)'
 assert_line '已加载容器引擎需要的内核模块 nft_masq nft_nat，但写不了 /etc/modules-load.d/polyforge-kiri.conf：服务器重启后要再加载一次（重跑安装器即可）。' "$work/output"
-# modprobe fails (an installer run without root, or a kernel that refuses the module): the engine's networking is
-# out, the install goes on.
+# modprobe fails (a kernel that refuses the module): the engine's networking is out, the install goes on.
 km denied shipped shipped
 MOCK_MODPROBE=fail PF_INSTALL_TEST_KMOD_ROOT=$MOCK_KMOD run_ok "${km_run[@]}"
 [[ $(< "$MOCK_STATE.modprobe") == $'nft_masq\nnft_nat' && ! -e $MOCK_KMOD/etc/modules-load.d ]] || fail 'modprobe failing wrote modules-load.d'
-# The line differs by who runs the installer: without root modprobe cannot load anything; as root it failed for
-# another reason (kernel lockdown, an unsigned module).
-if ((root)); then
-  assert_line '内核模块 nft_masq nft_nat 没能加载（以 root 运行 modprobe 也失败了，可能是内核锁定或模块签名不符，见 dmesg）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。' "$work/output"
-  refute_line 'modprobe 要 root' "$work/output"
-else
-  assert_line '内核模块 nft_masq nft_nat 没能加载（modprobe 要 root）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。用 root 运行 modprobe nft_masq nft_nat，并把这两个名字写进 /etc/modules-load.d/polyforge-kiri.conf。安装照常继续。' "$work/output"
-fi
+assert_line '内核模块 nft_masq nft_nat 没能加载（以 root 运行 modprobe 也失败了，可能是内核锁定或模块签名不符，见 dmesg）：容器引擎的网络用不了（容器的 bridge 网络和端口映射）。安装照常继续。' "$work/output"
+refute_line 'modprobe 要 root' "$work/output"
 assert_line 'Workstation available at http://localhost:3090/app/' "$work/output"
 refute_line 'Operation not permitted' "$work/output"
 # The kernel ships neither (nor has /lib/modules for it): no modprobe, a line, the install goes on.
@@ -2035,132 +2076,65 @@ PF_INSTALL_TEST_KMOD_ROOT=relative/root run_bad 'invalid PF_INSTALL_TEST_KMOD_RO
 rm -f "$MOCK_STATE.modprobe"
 printf 'PASS: container engine kernel modules: loaded or built in left alone, shipped ones loaded and named in modules-load.d, an unwritable modules-load.d, modprobe failing and absent modules reported, the install going on\n'
 
-if ((!root)); then
-  printf 'SKIP: other host users (sudo) and the volume migration need root\n'
-  exit 0
-fi
-
-# The host user is the user who runs the installer (README: 主机用户): root,
-# or under sudo the user behind it (SUDO_UID:SUDO_GID), whoever owns the
-# workspace directory. station/ is made by this installer (root) and handed to
-# the host user; an existing workspace directory and its content keep their
-# owners and modes.
-# user_ok DATA WS TARGET [SUDO_UID:SUDO_GID]: an install (under that sudo when
-# given) whose override, output and station/ name TARGET.
-user_ok() {
-  local data=$1 ws=$2 target=$3 sudo=${4:-} login=uid${3%:*}
-  case ${target%:*} in 0) login=root ;; 1000) login=dev ;; esac
-  if [[ -n $sudo ]]; then
-    SUDO_UID=${sudo%:*} SUDO_GID=${sudo#*:} run_ok --scheme http --host localhost --port 3060 --data-dir "$data" --workspace-dir "$ws" --offline
-  else
-    run_ok --scheme http --host localhost --port 3060 --data-dir "$data" --workspace-dir "$ws" --offline
-  fi
-  assert_line "The host runs as $(label_of "$target"), the user who runs this installer; the workspace directory belongs to $(label_of "$(stat -c %u:%g "$ws")")." "$work/output"
-  [[ $(grep -E '^      (PF_STATION_USER|IS_SANDBOX): ' "$data/.pf-station/install.override.yaml") == "$(env_lines "$target")" ]] ||
-    fail "override user lines for $target"
-  # The AIHub's administrator is the host user by name: the fixture passwd has 0 and 1000, not 1001.
-  [[ $(aihub_lines "$data/.pf-station/install.override.yaml") == "$(owner_lines "$data" "$login")" ]] ||
-    fail "AIHub lines for $target: $(aihub_lines "$data/.pf-station/install.override.yaml")"
-  [[ $(owner_mode "$data/station") == "$target 700" ]] || fail "station/ for $target: $(owner_mode "$data/station")"
-  if [[ -n $MOCK_REAL_COMPOSE ]]; then
-    python3 - "$MOCK_STATE.compose.json" "$target" <<'PY'
-import json
-import sys
-
-environment = json.load(open(sys.argv[1]))['services']['station']['environment']
-assert environment['PF_STATION_USER'] == sys.argv[2], environment
-assert environment.get('IS_SANDBOX') == ('1' if sys.argv[2].startswith('0:') else None), environment
-PY
-  fi
-}
-# The workspace of another user (ubuntu, 1000) with content: root runs the
-# installer, so the host runs as root and station/ needs no helper; through
-# sudo from 1000 or 1001 the host runs as that user and station/ is handed
-# over. The workspace and its content never change owner.
+# The host runs as root (README: 主机用户), whoever owns the workspace directory: an install over a workspace of
+# another user (ubuntu, 1000) with content keeps the workspace and its content as they are, sudo or not (SUDO_UID is
+# ignored); --aihub runs the supervisor's CLI as root.
 uws=$work/user-ws
 mkdir -p "$uws/repo"
 printf 'code\n' > "$uws/repo/file"
 chown -R 1000:1000 "$uws"
 chmod 0755 "$uws"
-for case in 0:0:: 1000:1000:1000:1000 1001:1001:1001:1001; do
-  IFS=: read -r uid gid sudo_uid sudo_gid <<< "$case"
-  udata=$work/user-$uid
-  sudo=''
-  [[ -z $sudo_uid ]] || sudo=$sudo_uid:$sudo_gid
+for sudo in no yes; do
+  sudo_env=()
+  [[ $sudo == no ]] || sudo_env=(SUDO_UID=1000 SUDO_GID=1000)
+  udata=$work/user-$sudo
   rm -f "$MOCK_STATE.owned"
-  user_ok "$udata" "$uws" "$uid:$gid" "$sudo"
-  if [[ $uid == 0 ]]; then
-    [[ ! -e $MOCK_STATE.owned ]] || fail 'a root helper ran for a root host user'
-  else
-    [[ $(< "$MOCK_STATE.owned") == "$uid:$gid $udata/station" ]] || fail "station/ not handed to $uid:$gid: $(< "$MOCK_STATE.owned")"
-  fi
-  refute_line 'Handed' "$work/output"
-  [[ $(owner_mode "$uws") == '1000:1000 755' && $(stat -c %u:%g "$uws/repo/file") == 1000:1000 ]] || fail "the workspace changed for $uid:$gid"
-  rm -f "$MOCK_STATE.owned"
-  user_ok "$udata" "$uws" "$uid:$gid" "$sudo"
-  [[ ! -e $MOCK_STATE.owned ]] || fail "a rerun for $uid:$gid ran a root helper"
-  # --aihub runs the supervisor's CLI as the host user.
+  env "${sudo_env[@]}" "$installer" --scheme http --host localhost --port 3060 --data-dir "$udata" --workspace-dir "$uws" --offline \
+    --key "$MOCK_KEY" > "$work/output" 2>&1 || { cat "$work/output" >&2; fail "install over another user's workspace (sudo $sudo)"; }
+  assert_line "The host runs as root, its HOME /root ($udata/station/home); the workspace directory belongs to uid 1000 gid 1000." "$work/output"
+  [[ $(grep -E '^      (PF_STATION_USER|IS_SANDBOX|HOME): ' "$udata/.pf-station/install.override.yaml") == "$(env_lines)" ]] ||
+    fail "override user lines (sudo $sudo)"
+  [[ $(aihub_lines "$udata/.pf-station/install.override.yaml") == "$(owner_lines "$udata" root)" ]] ||
+    fail "AIHub lines (sudo $sudo): $(aihub_lines "$udata/.pf-station/install.override.yaml")"
+  [[ $(owner_mode "$udata/station") == '0:0 700' && ! -e $MOCK_STATE.owned ]] || fail "station/ (sudo $sudo)"
+  [[ $(owner_mode "$uws") == '1000:1000 755' && $(stat -c %u:%g "$uws/repo/file") == 1000:1000 ]] || fail 'the workspace changed'
   : > "$MOCK_TRACE"
-  if [[ -n $sudo ]]; then export SUDO_UID=$sudo_uid SUDO_GID=$sudo_gid; fi
   run_ok --scheme http --host localhost --port 3060 --data-dir "$udata" --workspace-dir "$uws" --offline --aihub
-  unset SUDO_UID SUDO_GID
-  assert_line "exec --user $uid:$gid station-pf-station-$(hash_of "$udata") node /opt/polyforge/bootstrap/bundle.mjs aihub start" "$MOCK_TRACE"
-  [[ $(tail -n2 "$work/output" | head -n1) == 'AIHub: running' ]] || fail "--aihub for $uid:$gid"
+  assert_line "exec --user 0:0 station-pf-station-$(hash_of "$udata") node /opt/polyforge/bootstrap/bundle.mjs aihub start" "$MOCK_TRACE"
+  [[ $(tail -n2 "$work/output" | head -n1) == 'AIHub: running' ]] || fail '--aihub as root'
 done
-# A missing workspace directory is made for the host user, also under sudo; a
-# SUDO_UID that is not a number is no sudo.
-user_ok "$work/user-new" "$work/user-new-ws/nested" 1001:1001 1001:1001
-[[ $(owner_mode "$work/user-new-ws/nested") == '1001:1001 750' ]] || fail "new workspace under sudo: $(owner_mode "$work/user-new-ws/nested")"
-SUDO_UID=x SUDO_GID=1000 run_ok --scheme http --host localhost --port 3060 --data-dir "$work/user-odd" --workspace-dir "$uws" --offline
-assert_line 'The host runs as root, the user who runs this installer; the workspace directory belongs to uid 1000 gid 1000.' "$work/output"
-# The user changes between runs (root, sudo from 1000, sudo from 1001, root):
-# station/ and all its content (a link itself, not what it points to) go to the
-# new host user once, and the output says so; the workspace keeps its owners.
+# station/ of another owner (the copy of old volumes) goes to root with all its content (a link itself, not what it
+# points to), once, and the output says so; the container engine's data stays as it is.
 cdata=$work/user-change
 cws=$work/user-change-ws
-mkdir -m 0700 "$cws"
-printf 'kept\n' > "$cws/kept"
-chown -R 1000:1000 "$cws"
-user_ok "$cdata" "$cws" 0:0
+mkdir -m 0700 "$cws" "$cdata"
 mkdir -p "$cdata/station/home/.ssh"
 printf 'key\n' > "$cdata/station/home/.ssh/id_ed25519"
 printf 'outside\n' > "$work/outside-file"
 ln -s "$work/outside-file" "$cdata/station/home/link"
-# The container engine's data (engine-gate.mjs makes it root's: image layers keep their own owners) stays as it is.
 mkdir -p "$cdata/station/containers/home" "$cdata/station/containers/lib/layer"
 chmod 0700 "$cdata/station/containers/home" "$cdata/station/containers/lib"
 printf 'blob\n' > "$cdata/station/containers/home/blob"
+chown -R 1000:1000 "$cdata/station"
+chown -R 0:0 "$cdata/station/containers"
 chown 4242:4242 "$cdata/station/containers/lib/layer"
-printf '0.3.0\n' > "$cdata/station/containers/current"
 engine_owners() { stat -c %u:%g "$cdata/station/containers/home" "$cdata/station/containers/home/blob" \
   "$cdata/station/containers/lib" "$cdata/station/containers/lib/layer" | tr '\n' ' '; }
-not_handed() { find "$cdata/station" \( -path "$cdata/station/containers/home" -o -path "$cdata/station/containers/lib" \) -prune \
-  -o \( ! -user "$1" -o ! -group "$1" \) -print -quit; }
-user_ok "$cdata" "$cws" 1000:1000 1000:1000
-assert_line "Handed $cdata/station and its content to uid 1000 gid 1000 (it belonged to uid 0 gid 0)." "$work/output"
-[[ -z $(not_handed 1000) ]] || fail 'station/ content not handed to 1000'
+run_ok --scheme http --host localhost --port 3060 --data-dir "$cdata" --workspace-dir "$cws" --offline
+assert_line "Handed $cdata/station and its content to root (it belonged to uid 1000 gid 1000)." "$work/output"
+[[ -z $(find "$cdata/station" \( -path "$cdata/station/containers/home" -o -path "$cdata/station/containers/lib" \) -prune \
+  -o \( ! -user 0 -o ! -group 0 \) -print -quit) ]] || fail 'station/ content not handed to root'
 [[ $(engine_owners) == '0:0 0:0 0:0 4242:4242 ' ]] || fail "the container engine's data changed owner: $(engine_owners)"
-# Written by a `docker exec` as root.
-printf 'root\n' > "$cdata/station/home/by-root"
-user_ok "$cdata" "$cws" 1001:1001 1001:1001
-assert_line "Handed $cdata/station and its content to uid 1001 gid 1001 (it belonged to uid 1000 gid 1000)." "$work/output"
-[[ -z $(not_handed 1001) ]] || fail 'station/ content not handed to 1001'
-[[ $(engine_owners) == '0:0 0:0 0:0 4242:4242 ' ]] || fail "the container engine's data changed owner: $(engine_owners)"
-[[ $(stat -c %u:%g "$work/outside-file") == 0:0 && $(owner_mode "$cws") == '1000:1000 700' && $(stat -c %u:%g "$cws/kept") == 1000:1000 ]] ||
-  fail 'a link target or the workspace changed owner'
-user_ok "$cdata" "$cws" 1001:1001 1001:1001
+[[ $(stat -c %u:%g "$work/outside-file") == 0:0 && $(< "$cdata/station/home/.ssh/id_ed25519") == key ]] || fail 'a link target or HOME changed'
+run_ok --scheme http --host localhost --port 3060 --data-dir "$cdata" --workspace-dir "$cws" --offline
 refute_line 'Handed' "$work/output"
-user_ok "$cdata" "$cws" 0:0
-assert_line "Handed $cdata/station and its content to root (it belonged to uid 1001 gid 1001)." "$work/output"
-[[ -z $(not_handed 0) ]] || fail 'station/ content not handed to root'
-printf 'PASS: host user is the installing user: root over a workspace of 1000, sudo from 1000 and 1001, new workspace under sudo; station/ handed over once on a change, the container engine'"'"'s data left as it was\n'
+printf 'PASS: host user root over a workspace of 1000 (SUDO_UID ignored), the installer refusing another user, station/ of another owner handed to root once, the container engine'"'"'s data left as it was\n'
 
 # Migration from a v0.3.0-dev install with the Compose volumes `state` and
 # `workspace`: the old station binds two workspaces with --mount; the
 # workspace volume holds one more workspace, an attachments directory and the
 # empty mount points of the two binds. The old host ran as node (1000); the
-# installs below run through sudo from 1000, so the host user stays 1000.
-export SUDO_UID=1000 SUDO_GID=1000
+# copy becomes root's, the host user's.
 mdata=$work/m-data
 mws=$work/m-binds
 mkdir -m 0700 "$mdata"
@@ -2191,6 +2165,8 @@ world containers c-station project="$mproject" service=station running=yes \
 # listing PATH: what the migration verifies, without sockets.
 listing() { (cd -- "$1" && find . ! -type s -printf '%P %y %m %U:%G %l\n' | sort && find . -type f -print0 | sort -z | xargs -0r sha256sum); }
 listing "$state" > "$work/state-before"
+# The copy is the state volume as it was, its owner (node) turned into root, the host user.
+sed 's/ 1000:1000 / 0:0 /' "$work/state-before" > "$work/state-copied"
 listing "$volume" > "$work/volume-before"
 migration=(--scheme http --host localhost --port 3040 --data-dir "$mdata" --offline)
 
@@ -2237,11 +2213,11 @@ assert_line "-v ${mproject}_state:/old/state:ro,nocopy -v ${mproject}_workspace:
 # The data directory is the state volume as it was, without its socket; the
 # workspaces of the volume moved next to the bound ones; the volumes stay.
 listing "$mdata/station" > "$work/state-after"
-cmp -s "$work/state-before" "$work/state-after" || { diff "$work/state-before" "$work/state-after" >&2 || true; fail 'state copy'; }
+cmp -s "$work/state-copied" "$work/state-after" || { diff "$work/state-copied" "$work/state-after" >&2 || true; fail 'state copy'; }
 [[ ! -e $mdata/station/components/control.sock ]] || fail 'copied a socket'
-[[ $(owner_mode "$mdata/station") == '1000:1000 700' && $(stat -c %a "$mdata/station/home/.claude.json") == 600 ]] || fail 'state owner or modes'
+[[ $(owner_mode "$mdata/station") == '0:0 700' && $(stat -c %a "$mdata/station/home/.claude.json") == 600 ]] || fail 'state owner or modes'
 [[ $(< "$mws/scratch-ws/notes/a.md") == 'only in the volume' && -f $mws/.polyforge-attachments/u.png ]] || fail 'workspace volume entries'
-[[ $(stat -c %u:%g "$mws/scratch-ws/notes/a.md") == 1000:1000 ]] || fail 'workspace entry owner'
+[[ $(stat -c %u:%g "$mws/scratch-ws/notes/a.md") == 0:0 ]] || fail 'workspace entry owner'
 [[ $(< "$mws/proj/README") == 'bound project' && -z $(ls -A "$mws/docs") ]] || fail 'bound workspaces changed'
 [[ ! -e $mws/.polyforge-migrating && ! -e $mdata/station.migrating ]] || fail 'staging left behind'
 [[ $(< "$mdata/.pf-station/migrated.json") == "{\"schema\":1,\"volumes\":[\"${mproject}_state\",\"${mproject}_workspace\"]}" ]] || fail 'migration record'
@@ -2286,7 +2262,7 @@ run_ok "${resume[@]}"
   fail 'partial copies were not redone'
 [[ $(< "$rws/ws-a/f") == a && $(< "$rws/ws-b/f") == b ]] || fail 'resumed workspace copy'
 listing "$rdata/station" > "$work/state-after"
-cmp -s "$work/state-before" "$work/state-after" || fail 'resumed state copy'
+cmp -s "$work/state-copied" "$work/state-after" || fail 'resumed state copy'
 # (2) After the state rename and between two workspace renames: the rest is renamed.
 rm "$rdata/.pf-station/migrated.json"
 mkdir -p "$rws/.polyforge-migrating/ready"
@@ -2297,34 +2273,28 @@ run_ok "${resume[@]}"
 [[ $(< "$rws/ws-b/f") == b && $(< "$rws/ws-a/f") == a && ! -e $rws/.polyforge-migrating ]] || fail 'resumed renames'
 [[ $(< "$rdata/station/home/marker") == 'changed after the copy' ]] || fail 'a finished state copy was redone'
 assert_line 'docker volume rm' "$work/output"
-# A host user other than the old volumes' owner (node, 1000): 1001 through sudo, then root. The old station still
-# exists, so the bind check reads its mounts first. The copy and station/ become the host user's, the output says
-# so, and --aihub runs as that user.
-for case in 1001:1001:1001:1001 0:0::; do
-  IFS=: read -r uid gid sudo_uid sudo_gid <<< "$case"
-  hdata=$work/h-data-$uid
-  hws=$work/h-ws-$uid
-  mkdir -m 0700 "$hdata"
-  mkdir -m 0755 "$hws"
-  hproject=pf-station-$(hash_of "$hdata")
-  mkdir -p "$MOCK_WORLD/volume-data/${hproject}_state/home" "$MOCK_WORLD/volume-data/${hproject}_workspace/ws-a"
-  printf 'state\n' > "$MOCK_WORLD/volume-data/${hproject}_state/home/file"
-  printf 'a\n' > "$MOCK_WORLD/volume-data/${hproject}_workspace/ws-a/f"
-  chown -R 1000:1000 "$MOCK_WORLD/volume-data/${hproject}_state" "$MOCK_WORLD/volume-data/${hproject}_workspace"
-  world volumes "${hproject}_state" project="$hproject" role=state
-  world volumes "${hproject}_workspace" project="$hproject" role=workspace
-  world containers "c-station-$uid" project="$hproject" service=station running=yes
-  : > "$MOCK_TRACE"
-  if [[ -n $sudo_uid ]]; then export SUDO_UID=$sudo_uid SUDO_GID=$sudo_gid; else unset SUDO_UID SUDO_GID; fi
-  run_ok --scheme http --host localhost --port 3042 --data-dir "$hdata" --workspace-dir "$hws" --offline --aihub
-  [[ $(owner_mode "$hdata/station") == "$uid:$gid 700" ]] || fail "migrated station/ for $uid:$gid: $(owner_mode "$hdata/station")"
-  [[ -z $(find "$hdata/station" "$hws/ws-a" \( ! -user "$uid" -o ! -group "$gid" \) -print -quit) ]] ||
-    fail "migrated content is not $uid:$gid's"
-  assert_line "Handed $hdata/station and its content to $(label_of "$uid:$gid") (it belonged to uid 1000 gid 1000)." "$work/output"
-  assert_line "exec --user $uid:$gid station-$hproject node /opt/polyforge/bootstrap/bundle.mjs aihub start" "$MOCK_TRACE"
-done
-unset SUDO_UID SUDO_GID
-printf 'PASS: volume migration: bind checks, conflicts, free space, copy, verification, resume, idempotent rerun, volumes kept, host users 1001 and root\n'
+# The old volumes' owner (node, 1000) is not the host user: the old station still exists, so the bind check reads
+# its mounts first. The copy and station/ become root's, the output says so, and --aihub runs as root.
+hdata=$work/h-data-root
+hws=$work/h-ws-root
+mkdir -m 0700 "$hdata"
+mkdir -m 0755 "$hws"
+hproject=pf-station-$(hash_of "$hdata")
+mkdir -p "$MOCK_WORLD/volume-data/${hproject}_state/home" "$MOCK_WORLD/volume-data/${hproject}_workspace/ws-a"
+printf 'state\n' > "$MOCK_WORLD/volume-data/${hproject}_state/home/file"
+printf 'a\n' > "$MOCK_WORLD/volume-data/${hproject}_workspace/ws-a/f"
+chown -R 1000:1000 "$MOCK_WORLD/volume-data/${hproject}_state" "$MOCK_WORLD/volume-data/${hproject}_workspace"
+world volumes "${hproject}_state" project="$hproject" role=state
+world volumes "${hproject}_workspace" project="$hproject" role=workspace
+world containers "c-station-root" project="$hproject" service=station running=yes
+: > "$MOCK_TRACE"
+run_ok --scheme http --host localhost --port 3042 --data-dir "$hdata" --workspace-dir "$hws" --offline --aihub
+[[ $(owner_mode "$hdata/station") == "0:0 700" ]] || fail "migrated station/ for root: $(owner_mode "$hdata/station")"
+[[ -z $(find "$hdata/station" "$hws/ws-a" \( ! -user 0 -o ! -group 0 \) -print -quit) ]] ||
+  fail "migrated content is not root's"
+assert_line "Handed $hdata/station and its content to root (it belonged to uid 1000 gid 1000)." "$work/output"
+assert_line "exec --user 0:0 station-$hproject node /opt/polyforge/bootstrap/bundle.mjs aihub start" "$MOCK_TRACE"
+printf 'PASS: volume migration: bind checks, conflicts, free space, copy, verification, resume, idempotent rerun, volumes kept, copies made root'"'"'s\n'
 
 # The published port (README: 同一台服务器上的多台主机): before anything changes, a --port another container publishes is refused — a
 # Polyforge host's, running or stopped, or any container's — and one ss reports a listener on. This project's own

@@ -9,7 +9,6 @@ array of its `workflow.yaml` is the only execution order.
 
 ```
 collect --> repair* --> review* --> revert --> full-gate --> close
-  mid      (no tier)   (no tier)   cheap     (no tier)      cheap
  (pool)               (gate→repair) (merge lock)  (heavy)   (record)
                                        ^            |
                                        +--- FAIL ---+  (the batch's own repair:
@@ -34,12 +33,9 @@ on the owner's word, citing the reply (`--per-owner`). Nothing outside a batch c
 
 It is a lane like any other: nothing in the daemon names it, computes a pool, applies an
 effect or shows a face of its own for it. Fix tickets are filed on the lane each skill
-names (`--lane develop`). The tiers are placeholders the workspace yaml binds to real
-models (`tiers.<project>.<tier>.models`, or a step's `steps.<project>.<step>.models`), else
-the Host `cli.toml`'s `[step_tiers]` row of the tier, set once per machine
-([config](../../docs/reference/config.md)); `full-gate` names no tier — it runs on its step
-key, else the project default (the strong model: the workspace yaml's, else the Host
-catalog's `default` row).
+names (`--lane develop`). The lane names no models: every step runs on its step key in the
+workspace yaml (`steps.<project>.<step>.models`), else the project default there, else the
+host default chain, set once per machine ([config](../../docs/reference/config.md)).
 
 **How the steps connect.** Every step reads `artifacts/handoff.md` first and ends with one
 `pf step handoff` (`workflows/_shared/step-header.md`). The pre-written commands read the
@@ -61,7 +57,7 @@ integration_batch`). What a later step's command needs travels in files, never i
 
 ## What each step does
 
-- **collect** (`integrate.py collect`, mid tier; hub `get list batch file`, attrs `integration`)
+- **collect** (`integrate.py collect`; hub `get list batch file`, attrs `integration`)
   — pins each task repo's default-branch head in `artifacts/integrate/batch.json` and takes
   the batch: the landed items each of whose merges is in its repo's pinned head, one of
   them in a gated repo and under no green tag yet. Another unfinished batch of the project
@@ -76,7 +72,7 @@ integration_batch`). What a later step's command needs travels in files, never i
   while another batch of the lane runs.
   It always writes `artifacts/integrate/rulings.json` (the reverts and the hold rulings,
   the owner's words verbatim), which revert and close read.
-- **repair** (`rewind_only`, no tier, no skill commands: it runs the repository's own
+- **repair** (`rewind_only`, no skill commands: it runs the repository's own
   checks; hub verbs none) — the gate handed the batch back over a red every unit of which
   is attributed and fixable by touching only tests or documentation: it fixes exactly
   those units, on one local branch per repo (`integrate/repair-<batch>`) off the pinned
@@ -90,13 +86,13 @@ integration_batch`). What a later step's command needs travels in files, never i
   units back (`repair-refused.json`, answered by `brief_round`: the next gate run files
   the fix tickets). It runs only after a rewind covered it: a round that reached it
   with no brief of its own changes nothing and hands off `done`.
-- **review** (`rewind_only`, a gate whose FAIL rewinds to repair, no tier, no skill) —
+- **review** (`rewind_only`, a gate whose FAIL rewinds to repair, no skill) —
   the fresh judgment of the repair's branch: the diff from the pinned base touches only
   test and documentation files, every brief unit is fixed (no fix that weakens a test to
   pass it), and the repair's green evidence is real. Findings land in
   `artifacts/review.md`; a blocking finding rewinds to the repair step charged. The
   re-run full gate alone decides the batch — a pass here is never a green.
-- **revert** (`revert.py`, cheap tier, the single-dispatch server landing lease; hub `get batch`, attrs `integration`) — carries out the
+- **revert** (`revert.py`, the single-dispatch server landing lease; hub `get batch`, attrs `integration`) — carries out the
   reverts: the ids in `rulings.json`'s `reverts`, plus those in
   `artifacts/integrate/gate-decision.json`'s `reverts` — the owner's revert after a red
   gate, or the repair step's owner-ruled revert of a source the batch cannot fix in
@@ -160,7 +156,7 @@ integration_batch`). What a later step's command needs travels in files, never i
   to revert, charged to nothing), rerun, or close red. It writes
   `artifacts/integrate/gate-decision.json` (`result`, `reverts`) before every `done` or
   `fail` hand-off; a `blocked` gate (exit 2 or 3) decided nothing and leaves it as it stands.
-- **close** (`integrate.py close`, cheap tier; hub `get list batch`, attrs `integration`; wrap attrs
+- **close** (`integrate.py close`; hub `get list batch`, attrs `integration`; wrap attrs
   `integration_batch`) —
   reads the batch, the reverts, the rulings, the gate and its decision, decides the result
   (green: every judged repo passed and carries its tag; red: a judged repo failed, its

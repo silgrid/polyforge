@@ -4,8 +4,6 @@
 #    (README: 发布 worktree), HEAD = --commit when given: the commit the freeze archives (plan-repo §3 10, §4);
 #  - tools; xtrace off; the signing key a regular 0600 file (its mode only: the key is not read here); the public key's
 #    key id under the channel's name is DEV_KEY_ID (the keyId every host image's channel.json carries, M-design §3.3);
-#  - the old server, which no release changes: /bundle/dev still DEV_FROZEN (files, signatures), /bundle/dev2 still
-#    DEV2_FROZEN on both arches (files), online the same bytes as the files;
 #  - the distribution channel: DIST_CHANNEL given, VERSION newer than every live series and the index in the mirror;
 #    app: the mirror's live base/arm64 verifies (the arm64 host image the Mac app pairs with, MACSPLIT);
 #    a real run also asks the VM (read only, the publishing account's forced command): helpers = kit, no lock, mirror = VM, TLS ≥ 14 days;
@@ -15,8 +13,8 @@
 #  - the last release / last full release recorded in the state (the smoke's start image);
 #  - the external fixtures (Playwright browsers, GTK libraries, certutil; full: rcodesign, Kiri runtime);
 #  - full: none of this version's image tags exists yet; image/full: an arm64 container runs (uname -m = aarch64 in the
-#    recorded arm64 host image: binfmt's qemu-aarch64 is registered, A2);
-#  - W/channel-before/<arch>: a verified copy of what /bundle/dev2 serves now (mac's UPGRADE.md {{VIA}}).
+#    recorded arm64 host image: binfmt's qemu-aarch64 is registered, A2).
+# The retired old /bundle/dev* channel (polyforge#337) is not asked about: neither its files nor its server.
 # A dry run evaluates the local, read-only checks (no network, no Docker) and prints what a real run would find.
 set -euo pipefail
 # shellcheck source=../common.sh
@@ -67,19 +65,6 @@ mirror_newer() {
     node -e 'import(process.argv[1]).then(m => process.exit(m.versionCmp(process.argv[2], process.argv[3]) > 0 ? 0 : 1))' \
       "$STAGE_MJS" "$VERSION" "$v" || { echo "频道 $DIST_CHANNEL 已有上线版本 $v，不比它新"; return 1; }
   done
-}
-online_same() {   # the online channel serves the local files' bytes (manifest, sig) for dev and dev2
-  local channel arch item tmp
-  tmp=$(mktemp -d)
-  for channel in dev "$CHANNEL"; do
-    for arch in "${ARCHES[@]}"; do
-      for item in manifest.json manifest.sig; do
-        curl -fsS --max-time 10 -o "$tmp/$item" "$ORIGIN/bundle/$channel/$arch/$item" || { rm -rf "$tmp"; echo "取不到 $channel/$arch/$item"; return 1; }
-        cmp -s "$tmp/$item" "$PUBLIC/bundle/$channel/$arch/$item" || { rm -rf "$tmp"; echo "在线 $channel/$arch/$item 与本地文件不同"; return 1; }
-      done
-    done
-  done
-  rm -rf "$tmp"
 }
 vm_ready() {   # read only: status of the VM against the kit and the mirror (publish-vm checks the same again)
   local tmp
@@ -184,55 +169,39 @@ verdict "提交的产品树（apps/）有 client/、workstation/、site/ 与根�
   "$APPS/workstation/kiri/export-base.mjs"
 verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、Kiri 运行时、certutil、对外访问 e2e 的 Tailscale 镜像与 Headscale）" deps_intact
 [[ $MODE == bundle ]] || verdict 'full 夹具：DinD Dockerfile' exists_all "$LIB/smoke/ssh/dind/Dockerfile"
-verdict "/bundle/dev 仍是 $DEV_FROZEN（文件、签名）" assert_dev_frozen "$PUBLIC" "$PUBKEY"
-verdict "/bundle/$CHANNEL 仍冻结在 $DEV2_FROZEN（两个架构的文件）" assert_dev2_frozen "$PUBLIC"
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
 verdict '上次 full 发布的状态（冒烟起点镜像）' state_full
 verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL（level-1 主机照常收到）" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
 [[ $MODE != app ]] || verdict "频道 ${DIST_CHANNEL:-?} 有验过签的 base/arm64（Mac 应用配对的主机镜像，镜像目录 $MIRROR_ROOT）" mac_base_live
 ! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 app/full 发布）' apk_source_ok
+# shellcheck disable=SC2046 # one shipped revision per word
+! in_plan "$MODE" aihub || verdict "已发出的 deploy/sql 目录与本次提交逐字节相同（目录冻结；v* tag 与 releases.tsv 记的发布）" sql_frozen "$REPO" HEAD $(shipped_revs)
+! in_plan "$MODE" aihub || verdict "快照的 deploy.sh 有服务器模式（--on-server：aihub 系列的部署包，Mac 应用的「升级…」用它）" aihub_deploy_ready "$REPO/.polyforge/deploy.sh"
 if builds_images "$MODE"; then
   verdict "caddy 钉值一致（记录 $ARTIFACTS/caddy/caddy.json、compose.linux.yaml 无别的 digest）" caddy_static
   verdict "基础镜像 B（level $BASE_LEVEL）存档完整或待构建" base_ok
 fi
 if dry; then
-  note "在线核对：curl $ORIGIN/bundle/{dev,$CHANNEL}/{arm64,amd64}/manifest.{json,sig} 与本地文件逐字节相同"
   note "VM（只读，$PUB_USER）：status --json --verify；helper sha = kit、无锁、ledger +a、$DIST_CHANNEL 与镜像目录一致；dl 与主页证书 ≥ 14 天"
   note "Docker：docker info；记录的起点镜像 ID：${FULL_IMAGE_amd64:-<last-full 缺>} ${FULL_IMAGE_ID_amd64:-}；$CADDY_IMAGE = $CADDY_IMAGE_ID、RepoDigests 含 ${CADDY_SOURCE##*@}"
-  [[ $MODE == bundle ]] || note "full：$(host_tag '{arm64,amd64}') 尚不存在；$SSHD_IMAGE 在本机；docker buildx 可用"
-  ! builds_images "$MODE" || note "arm64 运行探针：docker run --platform linux/arm64 ${FULL_IMAGE_arm64:-<last-full arm64>} 的 uname -m 必须是 aarch64（binfmt 重启后会丢：tonistiigi/binfmt --install arm64 重新注册）"
-  for arch in "${ARCHES[@]}"; do
-    note "频道快照：$PUBLIC/bundle/$CHANNEL/$arch/{manifest.json,manifest.sig,bundle-<当前>-$arch.zip} → $W/channel-before/$arch/（验签、核 sha）"
-  done
+  ! builds_images "$MODE" || note "$MODE：$(host_tag '{arm64,amd64}') 尚不存在；$SSHD_IMAGE 在本机"
+  ! builds_with_qemu "$MODE" || note "docker buildx 可用（构建 AIHub 镜像或主机镜像）"
+  ! builds_with_qemu "$MODE" || note "arm64 运行探针：docker run --platform linux/arm64 ${FULL_IMAGE_arm64:-<last-full arm64>} 的 uname -m 必须是 aarch64（binfmt 重启后会丢：tonistiigi/binfmt --install arm64 重新注册）"
   (( problems == 0 )) || say "    !! 实跑时 preflight 会在上面 ✗ 的项失败（$problems 项）"
   exit 0
 fi
 
-verdict '在线频道与本地文件一致（dev、dev2）' online_same
 verdict "VM 与 kit、镜像目录一致（只读）" vm_ready
 verdict "dl 与主页证书 ≥ 14 天" tls_days
 verdict 'Docker 可用' docker info --format '{{.ServerVersion}}'
 verdict "$CADDY_IMAGE 在本机，ID 与来源 digest 是钉值" caddy_pinned
 verdict '起点镜像在本机且 ID 与记录一致' images_recorded
-! builds_images "$MODE" || verdict "arm64 容器能运行：$FULL_IMAGE_arm64 里 uname -m = aarch64（binfmt 的 qemu-aarch64）" arm64_runs "$FULL_IMAGE_arm64"
+! builds_with_qemu "$MODE" || verdict "arm64 容器能运行：$FULL_IMAGE_arm64 里 uname -m = aarch64（binfmt 的 qemu-aarch64）" arm64_runs "$FULL_IMAGE_arm64"
 ! in_plan "$MODE" smoke-bundle || verdict "smoke-bundle 的 M 起点镜像 $M_IMAGE_amd64 在本机且 ID 一致" m_image_ok
+! builds_with_qemu "$MODE" || verdict 'docker buildx 可用' docker buildx version
 if builds_images "$MODE"; then
-  verdict 'docker buildx 可用' docker buildx version
   verdict "$SSHD_IMAGE 在本机" docker image inspect "$SSHD_IMAGE"
   verdict "本版本镜像 tag 尚不存在" no_image_tags
 fi
 
-# What /bundle/dev2 serves now, copied and verified: mac's UPGRADE.md {{VIA}}.
-for arch in "${ARCHES[@]}"; do
-  src=$PUBLIC/bundle/$CHANNEL/$arch
-  dst=$W/channel-before/$arch
-  rm -rf "$dst"
-  mkdir -p "$dst"
-  cur=$(manifest_version "$src")
-  archive=$(jq -r .archive "$src/manifest.json")
-  cp -p "$src/manifest.json" "$src/manifest.sig" "$src/$archive" "$dst/"
-  manifest_verified "$PUBKEY" "$dst" || die "频道快照 $arch 验签失败"
-  [[ $(sha256sum "$dst/$archive" | cut -d ' ' -f1) == $(jq -r .sha256 "$dst/manifest.json") ]] || die "频道快照 $arch 的 ZIP sha 不符"
-  say "/bundle/$CHANNEL/$arch 当前 $cur（$archive），已复制到 $dst"
-done
 say "preflight 通过"

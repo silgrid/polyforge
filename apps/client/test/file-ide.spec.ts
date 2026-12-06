@@ -405,10 +405,9 @@ test.describe('phone 390', () => {
     expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'notes.txt', line: 40 })).toEqual({ ok: true, kind: 'file', path: 'notes.txt' });
     await expect(explorer(page)).toBeVisible();
     await expect(heading('notes.txt')).toBeVisible();
-    // Read first, the line marked; the editor marks it too (FILEEDIT).
+    // Read only on a phone (polyforge#318), the line marked.
     await expect(fileView(page).locator('mark.file-text-line')).toBeInViewport();
-    await explorer(page).getByRole('button', { name: '编辑', exact: true }).tap();
-    await expect(fileView(page).locator('.file-code-line-mark')).toBeInViewport();
+    await expect(explorer(page).getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
     await shoot(page, 'after-390-phone-open-in-files');
   });
 });

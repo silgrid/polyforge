@@ -175,9 +175,6 @@ export interface OverrideChange {
   /** non-null sets one declared step param; clearParam names one to clear */
   param?: protocol.OverrideParam | null;
   clearParam?: string;
-  /** sets the step's capability-tier name (polyforge#81); clearTier clears it */
-  tier?: string;
-  clearTier?: boolean;
   /** The sealed scene the route resolved for a work item held by no job: a clear reads the chain its overlay carries. */
   sealedDir?: string;
 }
@@ -267,6 +264,6 @@ export interface RuntimeFacade {
   pendingStepOverrides(wi: string): Promise<Map<string, capsule.StepOverride> | null>;
   /** The work item's frozen manual candidate list (`pf submit --models`), null when none. */
   manualModels(wi: string): Promise<string[] | null>;
-  /** The Host's live [step_tiers] catalog, null when none is configured. */
+  /** The Host's live [step_tiers] table (its `default` row is the host default chain), null when none is configured. */
   stepTiersCatalog(): Map<string, string[]> | null;
 }

@@ -64,8 +64,15 @@
 .jobs-detail .jobs-link { padding-inline: 4px 7px; color: var(--blue); }
 .jobs-detail .jobs-link .shell-icon { width: 16px; height: 16px; }
 .jobs-back { justify-self: start; margin-bottom: 9px; }
+.jobs-detail-title { display: grid; }
+/* A phone (polyforge#318 J-B1): 「← #999 标题」 one row, the waiting question right under it. */
+.jobs-pane[data-phone] .jobs-detail-title { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.jobs-pane[data-phone] .jobs-detail-title .jobs-back { flex: none; width: 40px; min-height: 40px; margin: 0 0 0 -8px; padding: 0; justify-content: center; }
+.jobs-pane[data-phone] .jobs-detail-title h3 { min-width: 0; font-size: calc(15px * var(--pf-ui-scale, 1)); }
+.jobs-pane[data-phone] .jobs-detail > .jobs-question { margin-block: 4px 8px; }
 .jobs-detail h3 { margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
 .jobs-detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 13px; min-height: 36px; }
+.jobs-detail-steps { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .jobs-detail .jobs-note { padding: 10px 8px; }
 .jobs-question h4 { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
 .jobs-meta, .jobs-earlier { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }

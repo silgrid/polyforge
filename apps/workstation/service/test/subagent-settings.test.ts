@@ -1,6 +1,6 @@
 // carries: apps/workstation/service/subagent-settings.ts, apps/workstation/service/station.ts, apps/workstation/service/pi-extensions.ts, apps/workstation/service/pi-extensions/subagents/settings.ts
 // 设置 → Harness → 子代理 on the host: per-harness persistence in the state directory, Pi's effective values published to
-// the extensions' data root, the tier resolution and its fallback, the route, and a native start without the subagents
+// the extensions' data root, the host default chain's resolution and its fallback, the route, and a native start without the subagents
 // extension when it is turned off. pf is the settings fixture (test/settings-station.ts); no Pi needed.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -44,6 +44,7 @@ async function fixture(t: { after(fn: () => unknown): void }) {
     state, cwd, pf: options.pf ?? station.pf, dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
     catalog: async () => { catalogReads++; return options.models === undefined ? catalog : options.models; },
   });
+  /** Sets the host's [step_tiers] rows: `default` is the host default chain, any other row an older release's, never read. */
   const tiers = async (value: Record<string, string[]>) => station.state({ limit: 2, tiers: value });
   const published = async () => JSON.parse(await readFile(join(dataRoot, 'settings.json'), 'utf8'));
   const saved = async () => JSON.parse(await readFile(join(state, 'subagent-settings.json'), 'utf8'));
@@ -59,8 +60,7 @@ test('Pi defaults: on, 20, following the parent; nothing is written under HOME u
   assert.deepEqual(snapshot.harnesses.pi, {
     enabled: true, limit: { value: 20, min: 1, max: 32, default: 20 },
     model: { value: 'parent', effective: { kind: 'parent' }, options: [
-      { value: 'parent', label: '跟随父会话' }, { value: 'tier:default', label: '能力档 default（未配置）' },
-      { value: 'tier:strong', label: '能力档 strong' }] },
+      { value: 'parent', label: '跟随父会话' }, { value: 'default', label: '主机默认回退链' }] },
   });
   assert.equal('issue' in snapshot, false);
   // Following the parent needs no catalog (a catalog read starts a Pi probe).
@@ -85,7 +85,7 @@ test('each save is kept per harness in the state directory and published to the 
   // Refused: out of bounds, not a field of that harness, malformed.
   for (const input of [
     { harness: 'pi', field: 'limit', value: '0' }, { harness: 'pi', field: 'limit', value: '33' }, { harness: 'pi', field: 'limit', value: '2.5' },
-    { harness: 'pi', field: 'enabled', value: 'yes' }, { harness: 'pi', field: 'model', value: 'tier:Bad' },
+    { harness: 'pi', field: 'enabled', value: 'yes' }, { harness: 'pi', field: 'model', value: 'tier:default' },
     { harness: 'pi', field: 'model', value: 'fixture/swift' }, { harness: 'claude', field: 'limit', value: '33' },
     { harness: 'pi', field: 'nope', value: '1' }, { harness: 'pi', field: 'limit', value: 3 }, { harness: 'pi', field: 'limit' },
   ]) await assert.rejects(service.write(input, noop), { status: 400 }, JSON.stringify(input));
@@ -97,44 +97,47 @@ test('each save is kept per harness in the state directory and published to the 
   assert.deepEqual(await saved(), { pi: { limit: 5 } });
 });
 
-test('a tier resolves to its first Pi model the catalog lists; an unusable tier falls back to the parent model and says why', async t => {
-  const { create, tiers, published } = await fixture(t);
+test('the host default chain resolves to its first Pi model the catalog lists; an unusable chain falls back to the parent model and says why', async t => {
+  const { create, tiers, published, state } = await fixture(t);
   const service = create();
-  const strong = await service.write({ harness: 'pi', field: 'model', value: 'tier:strong' }, noop);
-  assert.deepEqual(strong.harnesses.pi.model.effective, { kind: 'tier', tier: 'strong', model: 'fixture/swift', label: 'Fast Model · fixture', thinking: 'high' });
-  assert.deepEqual((await published()).subagents.model, { model: 'fixture/swift', thinking: 'high', tier: 'strong' });
-  // The tier changes (设置 → 能力档): a refresh republishes; a managed connection is named, never its key.
-  await tiers({ strong: ['claude:opus', 'pi:gone/model', 'pi:polyforge-12345678-1234-4234-8234-123456789abc/team-chat'] });
+  const chain = await service.write({ harness: 'pi', field: 'model', value: 'default' }, noop);
+  assert.deepEqual(chain.harnesses.pi.model.effective, { kind: 'chain', model: 'fixture/swift', label: 'Fast Model · fixture', thinking: 'high' });
+  assert.deepEqual((await published()).subagents.model, { model: 'fixture/swift', thinking: 'high' });
+  // The chain changes (设置 → Harness → 默认值): a refresh republishes; a managed connection is named, never its key.
+  await tiers({ default: ['claude:opus', 'pi:gone/model', 'pi:polyforge-12345678-1234-4234-8234-123456789abc/team-chat'] });
   await service.refresh();
-  assert.deepEqual((await published()).subagents.model, { model: 'polyforge-12345678-1234-4234-8234-123456789abc/team-chat', tier: 'strong' });
+  assert.deepEqual((await published()).subagents.model, { model: 'polyforge-12345678-1234-4234-8234-123456789abc/team-chat' });
   assert.equal(((await service.read(noop)).harnesses.pi.model.effective as any).label, 'Team Chat · 团队网关');
-  // Unconfigured (the conventional default tier may be chosen before it has models), no Pi model, none listed.
-  const unconfigured = await service.write({ harness: 'pi', field: 'model', value: 'tier:default' }, noop);
-  assert.deepEqual(unconfigured.harnesses.pi.model.effective, { kind: 'fallback', tier: 'default', reason: '能力档 default 未配置，子代理沿用父会话的模型。' });
+  // Unconfigured (an older release's other rows are never read), no Pi model, none listed.
+  await tiers({ strong: ['pi:fixture/swift:high'] });
+  const unconfigured = await service.read(noop);
+  assert.deepEqual(unconfigured.harnesses.pi.model.effective, { kind: 'fallback', reason: '主机默认回退链未配置，子代理沿用父会话的模型。' });
+  assert.deepEqual(unconfigured.harnesses.pi.model.options.at(-1), { value: 'default', label: '主机默认回退链（未配置）' });
   assert.equal((await published()).subagents.model, null);
-  await tiers({ strong: ['claude:opus'] });
-  await service.write({ harness: 'pi', field: 'model', value: 'tier:strong' }, noop);
-  assert.match(((await service.read(noop)).harnesses.pi.model.effective as any).reason, /能力档 strong 没有 Pi 模型/);
-  await tiers({ strong: ['pi:gone/model'] });
+  await tiers({ default: ['claude:opus'] });
+  assert.match(((await service.read(noop)).harnesses.pi.model.effective as any).reason, /主机默认回退链里没有 Pi 模型/);
+  await tiers({ default: ['pi:gone/model'] });
   assert.match(((await service.read(noop)).harnesses.pi.model.effective as any).reason, /都不在 Pi 的模型目录里/);
   assert.equal((await published()).subagents.model, null);
-  // A tier the host does not have is refused.
-  await assert.rejects(service.write({ harness: 'pi', field: 'model', value: 'tier:missing' }, noop), { status: 409 });
-  // Without a readable pf (no engine runs): the tiers cannot be listed, the choice falls back.
+  // An older release's tier choice is not converted: it reads as the default, the parent (polyforge#316).
+  await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ pi: { model: 'tier:strong' } }));
+  assert.deepEqual((await service.read(noop)).harnesses.pi.model.effective, { kind: 'parent' });
+  await assert.rejects(service.write({ harness: 'pi', field: 'model', value: 'tier:strong' }, noop), { status: 400 });
+  // Without a readable pf (no engine runs): the chain cannot be read, the choice falls back.
+  await service.write({ harness: 'pi', field: 'model', value: 'default' }, noop);
   const noPf = create({ pf: offlinePf() });
   const read = await noPf.read(noop);
-  assert.equal(read.harnesses.pi.model.tiersIssue, '无法读取能力档。');
-  assert.match((read.harnesses.pi.model.effective as any).reason, /无法读取能力档/);
+  assert.equal(read.harnesses.pi.model.chainIssue, '无法读取主机默认回退链。');
+  assert.match((read.harnesses.pi.model.effective as any).reason, /无法读取主机默认回退链/);
   // Back to the parent.
   await service.write({ harness: 'pi', field: 'model', value: 'parent' }, noop);
   assert.deepEqual((await published()).subagents, { enabled: true, limit: 20, model: null });
 });
 
 test('resolution without a catalog takes the first Pi candidate; candidates are split as pf does', () => {
-  const tiers = new Map([['cheap', ['codex:x', 'pi:prov/qwen3:32b', 'pi:prov/b:low']], ['bare', ['pi:swift:xhigh']]]);
-  assert.deepEqual(resolvePiModel('tier:cheap', tiers, null), { kind: 'tier', tier: 'cheap', model: 'prov/qwen3:32b', label: 'prov/qwen3:32b' });
-  assert.deepEqual(resolvePiModel('tier:bare', tiers, catalog), { kind: 'tier', tier: 'bare', model: 'swift', label: 'Fast Model · fixture', thinking: 'xhigh' });
-  assert.deepEqual(resolvePiModel('parent', tiers, catalog), { kind: 'parent' });
+  assert.deepEqual(resolvePiModel('default', ['codex:x', 'pi:prov/qwen3:32b', 'pi:prov/b:low'], null), { kind: 'chain', model: 'prov/qwen3:32b', label: 'prov/qwen3:32b' });
+  assert.deepEqual(resolvePiModel('default', ['pi:swift:xhigh'], catalog), { kind: 'chain', model: 'swift', label: 'Fast Model · fixture', thinking: 'xhigh' });
+  assert.deepEqual(resolvePiModel('parent', ['pi:swift:xhigh'], catalog), { kind: 'parent' });
 });
 
 test('without a data root (an outdated app or image) nothing is published and changes are refused; a failed publish fails the save', async t => {
@@ -218,11 +221,11 @@ test('the station serves /api/settings/subagents behind the session login', asyn
   const read = await send('/api/settings/subagents');
   assert.equal(read.status, 200);
   assert.equal(read.value.harnesses.pi.limit.value, 20);
-  const write = await send('/api/settings/subagents', { harness: 'pi', field: 'model', value: 'tier:strong' });
+  const write = await send('/api/settings/subagents', { harness: 'pi', field: 'model', value: 'default' });
   assert.equal(write.status, 200, JSON.stringify(write.value));
   assert.equal(write.value.harnesses.pi.model.effective.model, 'fixture/swift');
   assert.deepEqual(JSON.parse(await readFile(join(root, 'home', '.pi', 'agent', 'polyforge', 'settings.json'), 'utf8')).subagents.model,
-    { model: 'fixture/swift', thinking: 'high', tier: 'strong' });
+    { model: 'fixture/swift', thinking: 'high' });
   assert.equal((await send('/api/settings/subagents?x=1')).status, 400);
   assert.equal((await send('/api/settings/subagents', { harness: 'pi', field: 'limit', value: '99' })).status, 400);
 });

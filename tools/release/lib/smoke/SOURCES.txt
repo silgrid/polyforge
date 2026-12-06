@@ -53,3 +53,7 @@
 #   stripping. smokelib.Station starts a host as dev.31's Mac app does (--privileged --user 0:0, PF_STATION_USER=0:0,
 #   IS_SANDBOX=1 since MACROOT;
 #   legacy=True: an older image as its own app started it); tailscale-e2e's hosts start as the Linux installer does.
+# rc.1 (HOMEROOT, polyforge#321: the host runs as root only, HOME the state's home bound at /root): tailscale-e2e's
+#   host starts as root (PF_STATION_USER=0:0) and its former second, root host (step 8) is folded into it (tailscaled as
+#   uid 0, no /var/lib/tailscale, checked after the first connect); smokelib.Station leaves the HOME bind out (these
+#   smokes test the Bundle and the tailnet, not HOME; smoke-local.sh and kiri/smoke-exec-user.sh check it).

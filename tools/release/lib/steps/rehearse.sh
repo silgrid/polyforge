@@ -14,7 +14,7 @@ ENVELOPE_MJS=${ENVELOPE_MJS:-$P/workstation/channel/envelope.mjs}
 RH=$CW/rehearse
 root=$RH/root
 run_name=$(dryval '<run>' cat "$CW/run")
-note "镜像目录 $MIRROR_ROOT 的硬链接副本（跨文件系统则完整复制；ledger.tsv 单独复制：它会被追加）→ $root"
+note "镜像目录 $MIRROR_ROOT 的硬链接副本（探针链接不成——跨文件系统或跨挂载点——则完整复制；ledger.tsv 单独复制：它会被追加）→ $root"
 if dry; then
   run pfc_at "$root" promote "$run_name" --confirm "$VERSION"
   run node "$STAGE_MJS" verify-tree --root "$root" --channel "$DIST_CHANNEL" --envelope "$ENVELOPE_MJS" --public-key "$DIST_PUBKEY"
@@ -24,10 +24,11 @@ fi
 rm -rf "$RH"
 mkdir -p "$root"
 if [[ -d $MIRROR_ROOT ]]; then
-  # Hard links where the mirror and the run directory share a filesystem; else (the release data under the home, the
-  # run directory on another mount) a full copy. pf-channel never writes a file in place either way (ledger.tsv aside).
-  if [[ $(stat -c %d "$MIRROR_ROOT") == "$(stat -c %d "$root")" ]]; then cp -al "$MIRROR_ROOT/." "$root/"
-  else cp -a --reflink=auto "$MIRROR_ROOT/." "$root/"; fi
+  # Hard links when a probe link from the mirror into the run directory works (can_hardlink); else (another
+  # filesystem, or another mount of the same one: the release data under the home, the run directory on a bind mount)
+  # a full copy. pf-channel never writes a file in place either way (ledger.tsv aside).
+  if can_hardlink "$MIRROR_ROOT" "$root"; then say "rehearse：镜像目录硬链接到 $root"; cp -al "$MIRROR_ROOT/." "$root/"
+  else say "rehearse：镜像目录链不过来（跨文件系统或跨挂载点），完整复制到 $root"; cp -a --reflink=auto "$MIRROR_ROOT/." "$root/"; fi
   rm -rf "$root/incoming"
   if [[ -f $MIRROR_ROOT/ledger.tsv ]]; then rm -f "$root/ledger.tsv"; cp "$MIRROR_ROOT/ledger.tsv" "$root/ledger.tsv"; fi
 fi

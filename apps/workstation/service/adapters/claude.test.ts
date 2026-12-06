@@ -136,6 +136,8 @@ test('Claude runs on the station\'s own Node when its command is a Node script; 
   assert.equal(launch.miseTrusted, join(h.root, 'work space'));
   // `pf` in the session starts from Node's compile cache: the default Cell's, which the station's step agents use too.
   assert.equal(launch.compileCache, join(h.root, 'pf data', 'cells', 'default', 'node-compile-cache'));
+  // 端口 (PORTS): what the session's tools start carries the session's id (preview.ts sessionMarker).
+  assert.equal(launch.session, h.id);
   await native.close();
 });
 
@@ -604,6 +606,40 @@ test('projects call arguments, applied edits, sub-agents and context usage from 
   await s.close();
 });
 
+test('a thinking block and a call whose arguments are still being written reach the page while they last, the arguments as a throttled size', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  const sent = Date.now();
+  await s.runtime.prompt('tool input stream');
+  const update = (type: string) => s.events.filter(event => event.type === 'message_update' && event.assistantMessageEvent?.type === type)
+    .map(event => event.assistantMessageEvent);
+  await s.event('message_update');
+  assert.deepEqual(update('thinking_start'), [{ type: 'thinking_start', contentIndex: 0 }]);
+  // The call shows as it starts being written, long before its arguments are whole (about 1.6 s later).
+  const deadline = Date.now() + 1_000;
+  while (!update('toolcall_start').length && Date.now() < deadline) await pause(5);
+  assert.deepEqual(update('toolcall_start'), [{ type: 'toolcall_start', contentIndex: 1, id: 'toolu_stream', toolName: 'Write' }]);
+  assert.ok(Date.now() - sent < 1_500, 'the call showed before its arguments were whole');
+  assert.deepEqual(update('thinking_end'), [{ type: 'thinking_end', contentIndex: 0 }]);
+  await s.event('agent_settled');
+  const progress = update('toolcall_delta');
+  // 32 native deltas over about 1.6 s become a few frames: at most one each 250 ms, each its size so far, not its text.
+  assert.ok(progress.length >= 2 && progress.length <= 8, `${progress.length} progress frames`);
+  for (const [index, frame] of progress.entries()) {
+    assert.deepEqual(Object.keys(frame).sort(), ['bytes', 'contentIndex', 'id', 'toolName', 'type']);
+    assert.ok(frame.bytes > (progress[index - 1]?.bytes ?? 0));
+  }
+  assert.ok(progress.at(-1)!.bytes <= JSON.stringify({ file_path: 'big.md', content: 'x'.repeat(3000) }).length);
+  assert.deepEqual(update('toolcall_end'), [{ type: 'toolcall_end', contentIndex: 1, id: 'toolu_stream', toolName: 'Write' }]);
+  const order = s.events.map(event => event.assistantMessageEvent?.type ?? event.type);
+  assert.ok(order.indexOf('toolcall_start') < order.indexOf('tool_execution_start'));
+  // The page reads them as the turn's activity.
+  assert.deepEqual(agentEvent(s.events.find(event => event.assistantMessageEvent?.type === 'toolcall_start'), 'session'),
+    { type: 'activity', index: 1, kind: 'toolcall', id: 'toolu_stream', toolName: 'Write', bytes: 0 });
+  assert.deepEqual(agentEvent(s.events.find(event => event.assistantMessageEvent?.type === 'thinking_end'), 'session'),
+    { type: 'activity-end', index: 0 });
+  await s.close();
+});
+
 test('a background Bash or Monitor is reported as background work while it runs; a foreground Bash is not', testOptions, async t => {
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('background shell');
@@ -783,6 +819,42 @@ test('a turn Claude starts by itself after background work ended runs as a works
   await s.runtime.prompt('hello');
   await s.event('agent_settled', next);
   assert.equal(s.events.slice(next).filter(event => event.message?.role === 'custom').length, 0);
+  await s.close();
+});
+
+test('only the main session\'s background work is reported; an agent waiting on its own work has not ended; an end comes once (#328)', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background noise');
+  await s.event('agent_settled');
+  const from = s.events.length;
+  // Claude wakes the main agent for the wait: that turn notes no end, only where its round starts (a row the page does
+  // not show, #328), so the round before keeps its last reply in view.
+  const waited = await s.event('agent_start', from);
+  const waitedEnd = await s.event('agent_settled', s.events.indexOf(waited));
+  const marks = s.events.slice(s.events.indexOf(waited), s.events.indexOf(waitedEnd)).filter(event => event.type === 'message_end'
+    && event.message.role === 'custom').map(event => projectNotice(event.message));
+  assert.deepEqual(marks, [{ role: 'notice', source: 'wake', content: [{ type: 'text', text: '自行开始的一轮' }] }]);
+  const start = await s.event('agent_start', s.events.indexOf(waitedEnd));
+  await s.event('agent_settled', s.events.indexOf(start));
+  // The sub-agent's own command is its business: no background task, no notice.
+  assert.deepEqual(s.events.filter(event => event.type === 'background_task' && event.taskId === 'sub-bash'), []);
+  // The agent that stopped to wait on its command did not end then: it ends once, when it finishes.
+  const agentEnds = s.events.filter(event => event.type === 'background_task' && event.taskId === 'noise-agent' && event.status !== 'running');
+  assert.deepEqual(agentEnds.map(event => event.status), ['completed']);
+  const cards = s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_noise_agent').map(event => event.agent.status);
+  assert.equal(cards.indexOf('completed'), cards.length - 1);
+  const notices = s.events.slice(s.events.indexOf(start)).filter(event => event.type === 'message_end' && event.message.role === 'custom')
+    .map(event => event.message.content[0].text.replace(/ · duration \d+\.\ds$/, ''));
+  assert.deepEqual(notices, ['Background agent `noise-agent` completed: 复核', 'Background task `noise-bash` completed\ncommand: make check']);
+  await s.close();
+});
+
+test('a compaction leaves a notice row where a round of the turn starts (#328)', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('compact boundary');
+  await s.event('agent_settled');
+  const notices = s.events.filter(event => event.type === 'message_end' && event.message.role === 'custom').map(event => projectNotice(event.message));
+  assert.deepEqual(notices, [{ role: 'notice', source: 'compaction', content: [{ type: 'text', text: '上下文已压缩' }] }]);
   await s.close();
 });
 

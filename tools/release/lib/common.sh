@@ -22,11 +22,9 @@ LIB=$KIT/lib
 . "$LIB/config.sh"
 release_config_load || exit 1
 SCRATCH=$PF_RELEASE_SCRATCH                      # sessions/ (run dirs W) and raw/ (logs L) under it
-CH=$PF_RELEASE_DATA_DIR                          # local release data: public/, Caddyfile, artifacts/, deps/
+CH=$PF_RELEASE_DATA_DIR                          # local release data: artifacts/, deps/, gate-records/
 KEY=$PF_RELEASE_SIGNING_KEY                      # signing key: only ever stdin (sign_bundle, sign_channel, scan_with_key)
 PUBKEY=$PF_RELEASE_PUBLIC_KEY
-PUBLIC=$CH/public                                # served by pf286-dev-bundle-http as /srv
-CADDYFILE=$CH/Caddyfile                          # bind-mounted (single file) into pf286-dev-bundle-http
 # A release ships one commit: the HEAD of the checkout this kit lives in (its tools/release/; plan-repo §3 10, §4).
 # The source, pf (and the AIHub inside it) and the page all come from that commit; dev-release.sh runs in a dedicated,
 # clean, detached release worktree (README: 发布 worktree). The freeze archives the commit into W/source.
@@ -37,13 +35,8 @@ STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, last
 SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both elsewhere)
 RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
 LINE=0.3.0                                       # the 286 namespace (image tags 286-devN, 286-rcN) covers this version line only
-ORIGIN=$PF_RELEASE_LEGACY_ORIGIN                 # the old server of /bundle/dev and /bundle/dev2
-CHANNEL=dev2                                     # the old channel: dev.22-25 images update from /bundle/dev2 (legacy format)
-DEV_FROZEN=0.3.0-dev.13                          # /bundle/dev must stay this
-# /bundle/dev2 received the old-format double of every release up to dev.28, the last one a dev.22–25 runtime can run
-# (from dev.29 the Bundle is the TS pf's, CONTRACT 附录 D6; plan-v2 S4, M-design §5). The kit no longer builds, smokes
-# or publishes the old format; preflight asserts both arches of /bundle/dev2 still serve DEV2_FROZEN.
-DEV2_FROZEN=0.3.0-dev.28
+# The old /bundle/dev and /bundle/dev2 channel is retired (polyforge#337): no step reads, checks or writes it; a release
+# goes to the distribution channel only (DL_ORIGIN, the VM, the mirror).
 # The last dev.22–25 image, as the dev.25 run recorded it: the start of smoke-local's and drill's legacy-adopt (a
 # dev.22–25 volume taken over by this release's image through the local test channel).
 LEGACY_VERSION=0.3.0-dev.25
@@ -55,7 +48,7 @@ LEGACY_IMAGE_arm64=polyforge-workstation-kiri:286-dev25-arm64
 M_VERSION=0.3.0-dev.26
 M_IMAGE_amd64=polyforge-workstation-kiri:286-dev26-amd64
 M_IMAGE_ID_amd64=sha256:3a13413d188b3905645572ac3ec35ece1307ece3bf35027e8efa37ed284aaabe
-BUNDLE_HTTP=pf286-dev-bundle-http                # the old channel's server: never restarted, never changed by a run
+BUNDLE_HTTP=pf286-dev-bundle-http                # the retired old channel's server: cleanup_prefix never removes it, should it still run
 # Caddy for the Linux HTTPS front: pinned by image ID and source digest (plan-v2 §4.2 installer.caddy), shipped as a
 # zstd docker save under deps/amd64/ and kept for good in ARTIFACTS/caddy (one file, its name never takes other bytes).
 CADDY_IMAGE=caddy:2.10.2-alpine
@@ -153,33 +146,37 @@ utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 plan_for() {   # plan_for MODE: the steps in order
   case $1 in
     site) echo stage rehearse publish-vm ;;
-    bundle) echo preflight baseline freeze deps verify pf package bundle-check migrate-e2e smoke-bundle knob-audit stage \
+    bundle) echo preflight baseline freeze deps verify pf aihub package bundle-check migrate-e2e smoke-bundle knob-audit stage \
                  gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     app) echo preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm \
               docker-restore secret-scan handoff ;;
     image) echo preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer \
                 mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm \
                 docker-restore secret-scan handoff ;;
-    full) echo preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy \
+    full) echo preflight baseline freeze deps verify verify-installer pf aihub package bundle-check migrate-e2e base images caddy \
                installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage \
                gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     *) return 1 ;;
   esac
 }
-# stage_kinds MODE: the channel items a release type stages (stage.sh): bundle-envelope, image (base, deps, installer,
-# key), mac (mac-app), android (android-apk, when this version has a pinned APK).
+# stage_kinds MODE: the channel items a release type stages (stage.sh): bundle-envelope, aihub (the shared AIHub's
+# image archive and deploy package per arch, polyforge#302: with every Bundle, server before client), image (base,
+# deps, installer, key), mac (mac-app), android (android-apk, when this version has a pinned APK).
 stage_kinds() {
   case $1 in
-    bundle) echo bundle-envelope ;;
+    bundle) echo bundle-envelope aihub ;;
     app) echo mac android ;;
     image) echo image mac ;;
-    full) echo bundle-envelope image mac android ;;
+    full) echo bundle-envelope aihub image mac android ;;
     *) return 1 ;;
   esac
 }
 stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }   # stages_kind MODE KIND
 builds_images() { [[ $1 == image || $1 == full ]]; }              # B, host images, Caddy, installer: last-full.env
 in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }              # in_plan MODE STEP
+# builds_with_qemu MODE: the plan builds with buildx and runs arm64 containers under QEMU (images, or the aihub step):
+# preflight checks docker buildx and the arm64 run probe for it.
+builds_with_qemu() { builds_images "$1" || in_plan "$1" aihub; }
 # live_mac_base ROOT CHANNEL: the arm64 host image an app run's Mac app pairs with (MACSPLIT: the image is the channel's
 # base/arm64, which the app downloads): the live base/arm64 pointer of a pf-channel root (the mirror), verified with
 # PUBKEY (key id DEV_KEY_ID, channel, kind base, platform linux/arm64); prints {version, level, imageId, stage0}
@@ -226,13 +223,14 @@ step_script() {   # step_script STEP [MODE]: the script (and its argument) under
 step_title() {   # step_title STEP [MODE]
   [[ ${2:-} != site || $1 != stage ]] || { echo '只发主页：用镜像目录里线上签好的 mac/android 信封 build 主页，与线上逐个比较，只上传变了的 site/ 文件（不签名、不读私钥）'; return 0; }
   case $1 in
-    preflight) echo "前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、/bundle/dev 冻结在 $DEV_FROZEN、dev2 冻结在 $DEV2_FROZEN、频道镜像目录与 VM、caddy 钉值、上次发布状态" ;;
+    preflight) echo "前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、频道镜像目录与 VM、caddy 钉值、上次发布状态" ;;
     baseline) echo '记录 Docker 基线（容器、卷、网络、镜像、在用容器启动时间）' ;;
     freeze) echo '冻结发布提交：git archive HEAD（整仓）→ W/source，记 W/source-commit.txt，算指纹，git diff --name-status 对比上次发布的提交' ;;
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
     verify) echo '核心全量 14 项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/migrate/site 测试；INTEG 门禁记录指纹一致且全 0 则复用）+ build:web' ;;
     verify-installer) echo '安装器测试 WORKSTATION_TEST_REAL_COMPOSE=1' ;;
     pf) echo 'pf 制品：TS pf（快照的 build.mjs，两架构同一份字节）与每架构的 AIHub（W/source.tar 的 make dev-build），workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
+    aihub) echo '共享 AIHub 的频道文件（两个架构，polyforge#302）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
     package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security；私钥只走 stdin）" ;;
     bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、禁用文案、导出脚本登记' ;;
     migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）；面板四步的浏览器 e2e（真 station）' ;;
@@ -274,7 +272,7 @@ step_limits() {
     base|images|smoke-local|migrate-e2e) echo 3600 900 ;;
     gates) echo 3600 300 ;;
     publish-vm) echo 3600 600 ;;
-    drill|mac) echo 2400 900 ;;
+    drill|mac|aihub) echo 2400 900 ;;
     deps|verify-installer|pf|ssh-e2e) echo 1800 600 ;;
     smoke-bundle|android-smoke|secret-scan) echo 1200 600 ;;
     preflight|freeze|package|bundle-check|caddy|installer|knob-audit|stage|rehearse|prune-vm|docker-restore) echo 900 300 ;;
@@ -283,8 +281,119 @@ step_limits() {
   esac
 }
 
+# aihub_kit SRC OUT EPOCH VERSIONS: the shared AIHub's deploy package (polyforge#302) from the source tree SRC (the frozen commit,
+# W/source) → OUT: deploy.sh (SRC/.polyforge/deploy.sh, mode 755), sql/<version>/ (SRC/deploy/sql's version
+# directories, which deploy.sh's on-server mode applies; embed.go stays out; sealed by sql/SHA256SUMS, one line per
+# file, which deploy.sh checks), docker-compose.yml (the production shape, for reference) and released-versions (the
+# file VERSIONS: the versions a server may run, released_versions). A gzip'd tar of sorted names, owner 0, every mtime
+# EPOCH and no gzip time: one snapshot and one VERSIONS, one set of bytes.
+aihub_kit() {
+  local src=$1 out=$2 epoch=$3 versions=$4 tmp d rc
+  [[ -f $versions ]] || { echo "aihub_kit：没有版本清单 $versions" >&2; return 1; }
+  if [[ ! -f $src/.polyforge/deploy.sh || ! -d $src/deploy/sql || ! -f $src/deploy/docker-compose.yml ]]; then
+    echo "aihub_kit：$src 缺 .polyforge/deploy.sh、deploy/sql 或 deploy/docker-compose.yml" >&2
+    return 1
+  fi
+  aihub_deploy_ready "$src/.polyforge/deploy.sh" || return 1
+  tmp=$(mktemp -d) || return 1
+  mkdir "$tmp/kit" "$tmp/kit/sql" && cp "$src/.polyforge/deploy.sh" "$tmp/kit/deploy.sh" &&
+    cp "$src/deploy/docker-compose.yml" "$tmp/kit/docker-compose.yml" || { rm -rf "$tmp"; return 1; }
+  for d in "$src"/deploy/sql/v*/; do
+    [[ -d $d ]] || continue
+    cp -R "$d" "$tmp/kit/sql/" || { rm -rf "$tmp"; return 1; }
+  done
+  # sql/SHA256SUMS seals the SQL tree (deploy.sh --on-server checks every file and refuses one it does not name);
+  # released-versions: the versions a server may run (a running pre-release that is not one is refused there)
+  (cd "$tmp/kit/sql" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs -r sha256sum) > "$tmp/SHA256SUMS" &&
+    mv "$tmp/SHA256SUMS" "$tmp/kit/sql/SHA256SUMS" && cp "$versions" "$tmp/kit/released-versions" || { rm -rf "$tmp"; return 1; }
+  chmod -R u=rwX,go=rX "$tmp/kit" && chmod 755 "$tmp/kit/deploy.sh" &&
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" -C "$tmp/kit" -cf "$tmp/kit.tar" . &&
+    gzip -n -9 -c "$tmp/kit.tar" > "$out"
+  rc=$?
+  rm -rf "$tmp"
+  return "$rc"
+}
+# shipped_revs: the revisions whose deploy/sql a shared AIHub may run: every v* tag of REPO (the GHCR releases and
+# the tagged ones), and the commit of every release this kit recorded (STATE_DIR/releases.tsv, column 6: a Bundle
+# channel release has no tag). released_versions: their versions (v-prefixed), sorted, each once.
+shipped_revs() {
+  git -C "$REPO" tag -l 'v[0-9]*'
+  [[ ! -f ${STATE_DIR:-}/releases.tsv ]] || awk -F '\t' 'NF >= 6 && $6 ~ /^[0-9a-f]{40}$/ { print $6 }' "$STATE_DIR/releases.tsv"
+}
+released_versions() {
+  {
+    git -C "$REPO" tag -l 'v[0-9]*'
+    [[ ! -f ${STATE_DIR:-}/releases.tsv ]] || awk -F '\t' '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+/ { print "v" $1 }' "$STATE_DIR/releases.tsv"
+  } | LC_ALL=C sort -u
+}
+# sql_frozen REPO COMMIT REV...: the frozen rule (AGENTS.md "Release and deploy"; polyforge#301, #302) at release
+# time: every deploy/sql/<v> of COMMIT's tree that a shipped revision REV also carries must be REV's, byte for byte
+# (the same git tree) - the retired internal v2.x line (v2.4.0 ... v2.20.x) excepted, as deploy.sh excepts it. A
+# server that took the old upgrade.sql reads an edited one as applied (its probe is structural) and never runs the
+# change; deploy.sh --on-server has no git to compare, so this check, when the package is cut, is the one there.
+# Prints each dir that differs (and the revision), fails when any does or a revision cannot be read.
+sql_frozen() {
+  local repo=$1 c=$2 v want rev got bad=0 dirs
+  shift 2
+  git -C "$repo" rev-parse -q --verify "$c^{commit}" > /dev/null || { echo "读不到提交 $c"; return 1; }
+  dirs=$(git -C "$repo" ls-tree --name-only "$c:deploy/sql" 2> /dev/null) || dirs=""
+  for rev in "$@"; do
+    git -C "$repo" rev-parse -q --verify "$rev^{commit}" > /dev/null || { echo "读不到已发版本 $rev（不能比对它发出的 deploy/sql）"; bad=1; continue; }
+    for v in $dirs; do
+      [[ $v =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && ! $v =~ ^v2\.([4-9]|1[0-9]|20)\.(0|[1-9][0-9]*)$ ]] || continue
+      got=$(git -C "$repo" rev-parse -q --verify "$rev:deploy/sql/$v" 2> /dev/null) || continue
+      want=$(git -C "$repo" rev-parse "$c:deploy/sql/$v") || return 1
+      [[ $got == "$want" ]] || { echo "deploy/sql/$v 已由 $rev 发出，本次提交里的不同（已发出的目录冻结：改动写成新的版本目录）"; bad=1; }
+    done
+  done
+  return "$bad"
+}
+# aihub_deploy_ready DEPLOY_SH: the deploy package's deploy.sh has the server mode (--on-server) the Mac app's
+# 「升级…」 runs it in on the AIHub's server; without it the release's aihub series could not be installed.
+aihub_deploy_ready() {
+  grep -q -e '--on-server' "$1" 2> /dev/null && return 0
+  echo "$1 没有服务器模式（--on-server）：Mac 应用的「升级…」在 AIHub 的服务器上用它装部署包，没有它这一版的 aihub 系列装不上（polyforge#302 的 deploy.sh 部分）" >&2
+  return 1
+}
+# aihub_image_ok ARCH VERSION TAR INSPECT WANT_SHA GOT_SHA GOT_VERSION HTTP_CODE: aihub.sh's checks of a built shared
+# AIHub image, without Docker. INSPECT is the loaded image's docker image inspect, TAR the archive BuildKit wrote in
+# the same build; the rest is what the step read from the image. Passes when the image is linux/ARCH, starts /aihub
+# (Entrypoint[0], no Cmd), the archive's index.json names one manifest and its manifest.json's Config is the image's
+# ID, /aihub's sha256 is pf's (WANT_SHA, 64 hex), `/aihub --version` is exactly vVERSION and the probe got an HTTP
+# status; prints that manifest's digest. A failed check says which, on stderr.
+aihub_image_ok() {
+  local arch=$1 v=$2 tar=$3 inspect=$4 want=$5 got=$6 version=$7 code=$8 id digest
+  id=$(jq -r '.[0].Id // ""' "$inspect" 2> /dev/null)
+  [[ $id =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "inspect 里没有镜像 ID（$inspect）" >&2; return 1; }
+  jq -e --arg a "$arch" '.[0].Os == "linux" and .[0].Architecture == $a' "$inspect" > /dev/null 2>&1 ||
+    { echo "镜像平台是 $(jq -r '"\(.[0].Os)/\(.[0].Architecture)"' "$inspect" 2> /dev/null)，应为 linux/$arch" >&2; return 1; }
+  jq -e '(.[0].Config.Entrypoint // [])[0] == "/aihub" and ((.[0].Config.Cmd // []) | length) == 0' "$inspect" > /dev/null 2>&1 ||
+    { echo "镜像入口是 $(jq -c '.[0].Config.Entrypoint' "$inspect")、Cmd $(jq -c '.[0].Config.Cmd' "$inspect")，应为 /aihub 启动、没有 Cmd" >&2; return 1; }
+  digest=$(tar -xOf "$tar" index.json 2> /dev/null | jq -r 'if (.manifests | length) == 1 then .manifests[0].digest else "" end' 2> /dev/null)
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "存档 $tar 的 index.json 不是一个镜像" >&2; return 1; }
+  tar -xOf "$tar" manifest.json 2> /dev/null | jq -e --arg c "blobs/sha256/${id#sha256:}" 'length == 1 and .[0].Config == $c' > /dev/null 2>&1 ||
+    { echo "存档 $tar 的 config 不是镜像 $id" >&2; return 1; }
+  [[ $want =~ ^[0-9a-f]{64}$ && $got == "$want" ]] || { echo "镜像里 /aihub 的 sha256 是「$got」，pf 的 $arch/aihub 是「$want」" >&2; return 1; }
+  [[ $version == "v$v" ]] || { echo "/aihub --version 是「$version」，应为 v$v" >&2; return 1; }
+  [[ $code =~ ^[1-5][0-9][0-9]$ ]] || { echo "无网络、空 /data 起容器，120 秒内 127.0.0.1:8080 没有 HTTP 应答（「$code」）" >&2; return 1; }
+  printf '%s\n' "$digest"
+}
+# aihub_items W VERSION: stage.sh's aihub items (vm/lib/stage.mjs's shape), one JSON line per arch from aihub.sh's
+# W/aihub/polyforge-aihub-<v>-<arch>.json: its archive beside it, the deploy package, imageId, manifestDigest and the
+# image's aihub sha256. Fails for a description that is not that arch's.
+aihub_items() {
+  local w=$1 v=$2 arch f
+  for arch in "${ARCHES[@]}"; do
+    f=$w/aihub/polyforge-aihub-$v-$arch
+    jq -ce --arg a "$arch" --arg f "$f.tar.zst" --arg d "$w/aihub/polyforge-aihub-deploy-$v.tar.gz" \
+      'if .platform == "linux/\($a)" then {kind: "aihub", arch: $a, file: $f, deploy: $d,
+         payload: {imageId: .imageId, manifestDigest: .manifestDigest, aihub: {sha256: .aihub.sha256}}} else error("platform") end' \
+      "$f.json" 2> /dev/null || { echo "aihub_items：$f.json 不是 linux/$arch 的 AIHub 描述" >&2; return 1; }
+  done
+}
+
 # ---------------------------------------------------------------- versions
-# A release version is LINE-dev.N (0.3.0-dev.23) or, from beta.1, LINE-rc.N (0.3.0-rc.1: the beta, named rc so that
+# A release version is LINE-dev.N (0.3.0-dev.23) or, from rc.1, LINE-rc.N (0.3.0-rc.1: the beta milestones, named rc so that
 # SemVer precedence puts it above every dev build - beta would sort below dev - in this kit, pf-channel, stage.mjs,
 # the hosts and the apps alike). Nothing on the distribution channel matches a version pattern of its own: pf-channel
 # takes any SemVer version, the VM's Caddy serves files by name.
@@ -325,24 +434,6 @@ manifest_version() {   # manifest_version DIR: the version in DIR/manifest.json
 manifest_verified() {   # manifest_verified PUBKEY DIR: DIR/manifest.sig is PUBKEY's Ed25519 signature of DIR/manifest.json
   openssl pkeyutl -verify -pubin -inkey "$1" -rawin -in "$2/manifest.json" -sigfile "$2/manifest.sig" > /dev/null 2>&1
 }
-# assert_dev_frozen ROOT PUBKEY [WANT]: ROOT/bundle/dev/<arch> is WANT (default DEV_FROZEN), signed, for both arches.
-assert_dev_frozen() {
-  local root=$1 pubkey=$2 want=${3:-$DEV_FROZEN} arch got
-  for arch in "${ARCHES[@]}"; do
-    got=$(manifest_version "$root/bundle/dev/$arch") || return 1
-    [[ $got == "$want" ]] || { echo "/bundle/dev/$arch 是 $got，应为 $want" >&2; return 1; }
-    manifest_verified "$pubkey" "$root/bundle/dev/$arch" || { echo "/bundle/dev/$arch 的签名不对" >&2; return 1; }
-  done
-}
-# assert_dev2_frozen ROOT [WANT]: ROOT/bundle/CHANNEL/<arch> is WANT (default DEV2_FROZEN) for both arches (preflight:
-# it must still serve the last version published there).
-assert_dev2_frozen() {
-  local root=$1 want=${2:-$DEV2_FROZEN} arch got
-  for arch in "${ARCHES[@]}"; do
-    got=$(manifest_version "$root/bundle/$CHANNEL/$arch") || return 1
-    [[ $got == "$want" ]] || { echo "/bundle/$CHANNEL/$arch 是 $got，冻结值是 $want" >&2; return 1; }
-  done
-}
 
 # ---------------------------------------------------------------- the Mac package's UPGRADE.md
 # upgrade_template DIR VERSION: DIR/UPGRADE-<VERSION>.md when this release has its own notes, else DIR/UPGRADE.md.
@@ -350,8 +441,8 @@ upgrade_template() {
   if [[ -f $1/UPGRADE-$2.md ]]; then printf '%s\n' "$1/UPGRADE-$2.md"; else printf '%s\n' "$1/UPGRADE.md"; fi
 }
 # render_upgrade TEMPLATE PREV VIA NEXT ZIP: TEMPLATE with {{PREV}} (the last full release, the owner's package),
-# {{VIA}} (what the owner's host ran before this package: the dev2 version before this release, PREV when none came in
-# between), {{NEXT}} and {{ZIP}} replaced; fails when a placeholder is left.
+# {{VIA}} (what the owner's host ran before this package; only dev.24's and dev.26's own notes use it), {{NEXT}} and
+# {{ZIP}} replaced; fails when a placeholder is left.
 render_upgrade() {
   local out
   out=$(sed -e "s/{{PREV}}/$2/g" -e "s/{{VIA}}/$3/g" -e "s/{{NEXT}}/$4/g" -e "s/{{ZIP}}/$5/g" "$1") || return 1
@@ -417,6 +508,15 @@ link_into() {   # link_into SRC DEST: DEST holds SRC's bytes — a hard link, or
   # (ARTIFACTS under the home, the run directory on another mount), a copy compared byte for byte
   ln "$1" "$2" 2> /dev/null && return 0
   cp --preserve=mode,timestamps "$1" "$2" && cmp -s "$1" "$2"
+}
+can_hardlink() {   # can_hardlink SRC DEST: a hard link from SRC's tree into the directory DEST works — probed with one
+  # of SRC's files (the probe link is removed). Not st_dev: two mounts of one filesystem (a bind mount, as a host
+  # container's home and its workspace) share st_dev and link() between them still fails with EXDEV. Fails when SRC
+  # has no regular file (nothing to probe with: copying it costs nothing).
+  local f probe=$2/.can-hardlink-probe.$$
+  f=$(find "$1" -type f -print -quit) && [[ -n $f ]] || return 1
+  ln "$f" "$probe" 2> /dev/null || return 1
+  rm -f "$probe"
 }
 run_in() {   # run_in DIR LOG CMD...: as run_to, in DIR
   local dir=$1 log=$2
@@ -647,14 +747,14 @@ site_only_guard() {
 }
 # vm_helpers_current STATUS_JSON: the VM's pf-channel, pf-channel-ssh and pf-vm-selfcheck (a `pf-channel status --json`) are the kit's
 # bytes (preflight's vm_ready, publish-vm). Otherwise names the ones that differ and the remedy: an older pf-channel
-# refuses what this kit stages (dev.31: the base/arm64 series), so the first release after a kit change reinstalls them.
+# refuses what this kit stages (dev.31: the base/arm64 series; rc.1: aihub/amd64 and aihub/arm64), so the first release after a kit change reinstalls them.
 vm_helpers_current() {
   local h vm kit bad=''
   for h in pf-channel pf-channel-ssh pf-vm-selfcheck; do
     vm=$(jq -r --arg h "$h" '.helpers[$h] // "无"' "$1" 2> /dev/null) kit=$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)
     [[ $vm == "$kit" ]] || bad+="${bad:+、}$h（VM ${vm:0:12}，kit ${kit:0:12}）"
   done
-  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
+  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列、rc.1 起发 aihub/amd64 与 aihub/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
 }
 # vm_room STATUS_JSON UPLOAD_DIR: the VM (a `pf-channel status --json`) has room for UPLOAD_DIR: disk_free_bytes >= 2 x
 # its bytes + 1 GiB (plan v1 §4.2: the upload lands in incoming/, promote links it into place; the margin keeps the
@@ -936,7 +1036,8 @@ gate_record_rc() {
 }
 
 # cleanup_prefix PREFIX: remove the containers, volumes and networks whose names start with PREFIX (this run's,
-# pf286-devN- or pf286-rcN-...). Nothing else: other names, and the channel server pf286-dev-bundle-http, are never touched.
+# pf286-devN- or pf286-rcN-...). Nothing else: other names, and the retired channel server pf286-dev-bundle-http (should a
+# machine still run it), are never touched.
 cleanup_prefix() {
   local prefix=$1 item
   [[ $prefix =~ ^pf286-(dev|rc)[0-9]+- ]] || die "拒绝清理前缀 $prefix"

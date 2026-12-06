@@ -5,9 +5,9 @@ import type { SubagentModel, SubagentSettings } from './settings.ts';
  * Which model a child Pi runs on. In order:
  * 1. a custom type's `pi-model` (with its `pi-thinking`);
  * 2. a custom type's `model: parent` → the parent session's current model;
- * 3. a custom type's `model: tier:<id>` → the host's resolution of that tier (`settings.tiers`, PROTOCOL.md §9.3/§10);
+ * 3. a custom type's `model: default` → the host's resolution of its default chain (`settings.default`, PROTOCOL.md §9.3/§10);
  * 4. otherwise (`inherit`, built-ins) the owner's 子代理模型 setting (`settings.model`), else the parent's model.
- * A chosen model Pi's model registry does not list (removed since the host resolved it), or a tier with no usable Pi
+ * A chosen model Pi's model registry does not list (removed since the host resolved it), or a chain with no usable Pi
  * model, falls back to the parent's model, and `note` says so: the result tells the model, the run does not fail.
  * A type's `pi-thinking` applies whichever model runs.
  */
@@ -38,7 +38,7 @@ export function registryHas(registry: ModelRegistryLike | undefined, model: stri
   return true;
 }
 
-export function pickModel(profile: SubagentProfile, settings: Pick<SubagentSettings, 'model' | 'tiers'>,
+export function pickModel(profile: SubagentProfile, settings: Pick<SubagentSettings, 'model' | 'default'>,
   registry: ModelRegistryLike | undefined, parent: string | undefined): ModelPick {
   const thinking = profile.piThinking;
   const withThinking = (model: SubagentModel): SubagentModel => thinking ? { ...model, thinking } : model;
@@ -53,18 +53,17 @@ export function pickModel(profile: SubagentProfile, settings: Pick<SubagentSetti
     what = `${profile.piModel} (pi-model of type ${profile.name})`;
   } else if (profile.model === 'parent') {
     return thinking ? { thinking } : {};
-  } else if (profile.model?.startsWith('tier:')) {
-    const tier = profile.model.slice(5);
-    const resolved = settings.tiers[tier];
+  } else if (profile.model === 'default') {
+    const resolved = settings.default;
     if (!resolved) {
-      return fallback(`of type ${profile.name} (tier ${tier})`, resolved === null ? 'is not available: the tier has no Pi model Pi lists'
-        : 'is not resolved yet: the host has not published that tier (open 设置 → Harness → 子代理 once)');
+      return fallback(`of type ${profile.name} (the host default chain)`, resolved === null ? 'is not available: the chain has no Pi model Pi lists'
+        : 'is not resolved yet: the host has not published its default chain (open 设置 → Harness → 子代理 once)');
     }
     chosen = resolved;
-    what = `${resolved.model} (tier ${tier}, type ${profile.name})`;
+    what = `${resolved.model} (the host default chain, type ${profile.name})`;
   } else if (settings.model) {
     chosen = settings.model;
-    what = `${settings.model.model}${settings.model.tier ? ` (tier ${settings.model.tier})` : ''}`;
+    what = `${settings.model.model} (the host default chain)`;
   }
   if (!chosen) return thinking ? { thinking } : {};
   if (!registryHas(registry, chosen.model)) return fallback(what, 'is not available in Pi (it was removed)');

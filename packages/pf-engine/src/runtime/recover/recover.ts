@@ -18,7 +18,7 @@ import {
   readStepOverrides, spawnJournalMaxN, type StepOverrides,
 } from '@polyforge/pf-core/capsule';
 import {
-  composeCandidatesWithTier, composeStepParamsWithOverlay, loadWorkspaceYAML, loadWorkspaceYAMLBytes,
+  composeCandidates, composeStepParamsWithOverlay, loadWorkspaceYAML, loadWorkspaceYAMLBytes, readPiModels, runnableChains,
   pathFor as workspaceYAMLPath, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
@@ -37,7 +37,7 @@ import {
 } from '../scene/index.ts';
 import { syncLiveTranscript } from '../spawn/index.ts';
 import {
-  EventStepTierFallback, StateRecovering, StateRunning, jobOf, loadManualModels, persist, persistLog, plan,
+  StateRecovering, StateRunning, jobOf, loadManualModels, persist, persistLog, plan,
   stepTiersCatalog, transition, type JobCore, type JobState,
 } from '../state/index.ts';
 import {
@@ -303,7 +303,10 @@ export async function startEngine(r: Runtime, signal: AbortSignal, j: JobCore, i
 /**
  * Runtime.composeFor (recover.go:349): the dispatch-time candidate composition of one job (polyforge#33) — the
  * workspace yaml read fresh at every call, the lane's candidates from the capsule's lane snapshot, the frozen
- * manual list, the overlay and the Host's live [step_tiers] catalog. A WI without a bundle has no list.
+ * manual list, the overlay and the Host's live host default chain. A WI without a bundle has no list. Each chain is
+ * narrowed to the pi models the Cell's step-agent models.json declares (polyforge#316: a chain left empty takes the
+ * host default chain, narrowed too; with that empty as well the step runs on its harness default and one line says so);
+ * without a readable models.json nothing is narrowed.
  */
 export function composeFor(
   r: Runtime, wi: string, capsuleDir: string, project: string, bundle: string, manual: string[] | null,
@@ -311,17 +314,15 @@ export function composeFor(
   return async () => {
     const { lane, wcfg, ov } = await dispatchSources(r, capsuleDir, project, bundle);
     if (lane === null) return null;
-    const { lists, fallbacks } = composeCandidatesWithTier(lane, wcfg, project, manual, ov, stepTiersCatalog(r));
-    if (fallbacks !== null && fallbacks.length > 0) {
-      // polyforge#81 Q12 A: one composition-scoped diagnostic event per composition that fell through
-      const steps = fallbacks.map((f) => ({ step: f.step, tier: f.tier, reason: f.reason, next_source: f.nextSource, scope: f.scope }));
-      tap(r, wi, EventStepTierFallback, {
-        scope: 'composition',
-        steps,
-        note: 'an overlay tier is not in the Host [step_tiers] catalog; the step composes from the next layer',
-      });
+    const catalog = stepTiersCatalog(r);
+    const lists = composeCandidates(lane, wcfg, project, manual, ov, catalog);
+    const accept = lists !== null && r.cfg.harnessRoot ? await readPiModels(r.cfg.harnessRoot) : null;
+    if (lists === null || accept === null) return lists;
+    const narrowed = runnableChains(lists, accept, catalog);
+    for (const step of narrowed.unrunnable) {
+      logf(`${wi}: step ${step}: no candidate of its chain or of the host default chain is a model this Cell can run (step-agent/models.json); it runs on its harness default model`);
     }
-    return lists;
+    return narrowed.lists;
   };
 }
 

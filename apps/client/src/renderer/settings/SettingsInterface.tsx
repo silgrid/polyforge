@@ -6,6 +6,7 @@ import { hideRules, maxRecentDays, recentDays } from '../session-filter.ts';
 import { defaultPreferences, fontStackProblem, rangePreferences, scrollbackProblem, scrollbackRange, terminalFonts, terminalFontSizes,
   uiFontSizeKey } from '../shell-preferences.ts';
 import type { RangePreference, TerminalFont } from '../shell-preferences.ts';
+import { usePhone } from '../mobile-shell.ts';
 import { useHighDpi } from '../screen-density.ts';
 import { ansiKeys, terminalTheme, terminalThemeChoices } from '../terminal-themes.ts';
 import type { TerminalThemeChoice } from '../terminal-themes.ts';
@@ -81,6 +82,7 @@ function usePreferences(props: SettingsViewProps) {
 export function AppearancePage({ props }: { props: SettingsViewProps }) {
   const { prefs, save, when, range } = usePreferences(props);
   const highDpi = useHighDpi();
+  const phone = usePhone();
   return <>
     <PageHead title="外观" />
     <Section title="主题" scope="host">
@@ -93,9 +95,12 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
       <InlineRange label="对话字号" {...range('chatFontSize')} />
     </Section>
     <Section title="布局" scope="host">
-      <InlineRadio label="会话宽度" className="pf-settings-row" value={prefs?.chatContentWidth} options={widths}
-        onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
-      <InlineRange label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" {...range('paneMinWidth')} />
+      {/* A phone's session is the screen's width, and it has no split panes (polyforge#318). */}
+      {!phone && <>
+        <InlineRadio label="会话宽度" className="pf-settings-row" value={prefs?.chatContentWidth} options={widths}
+          onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
+        <InlineRange label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" {...range('paneMinWidth')} />
+      </>}
       <InlineSwitch label="紧凑列表" description="缩小侧栏的行高，一屏显示更多。" checked={prefs?.compact ?? false}
         onChange={when('compact', (compact: boolean) => save!({ compact }))} />
     </Section>

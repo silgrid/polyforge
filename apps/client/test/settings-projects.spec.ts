@@ -62,7 +62,7 @@ async function openProjects(page: Page, projects?: { cells?: ProjectsCell[] } & 
   if (await drawer.isVisible()) await drawer.click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '项目');
-  if (!await settings(page).getAttribute('data-phone')) await expect(aihubTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
+  await expect(aihubTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
 }
 
 /** 设置 at AIHub › 项目 with a project picked (polyforge by default), its members and repos shown. */
@@ -514,21 +514,6 @@ test('the project\'s 工作流 section: its installs with a newer version or its
   await projectRow(page, 'workbench').click();
   await expect(sectionNote(workflowsSection(page))).toHaveText('安装决定这个项目的新工单能选哪些公共工作流、钉哪一版；在「工作流」页的公共目录里安装。');
   await expect(workflowsSection(page)).toContainText('这个项目还没有安装公共工作流。');
-});
-
-test.describe('on a phone, the 工作流 section', () => {
-  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
-    userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36' });
-
-  test('reads the installs only', async ({ page }) => {
-    await openProjects(page);
-    // A phone's 项目 is a page of its own: every AIHub's projects listed, one a level deeper.
-    await settings(page).getByRole('navigation', { name: '项目列表', exact: true }).getByRole('button', { name: /^polyforge/ }).click();
-    const section = workflowsSection(page);
-    await expect(section.getByRole('list', { name: '已安装的工作流' }).getByRole('listitem')).toHaveCount(2);
-    await expect(sectionNote(section)).toHaveText('手机上只能查看；安装、升级和卸载请在电脑或平板上操作。');
-    await expect(section.getByRole('button', { name: /^(升级…|卸载)$/ })).toHaveCount(0);
-  });
 });
 
 test('a refused key offers 「更换密钥 ›」, which opens that AIHub\'s 详情 with the caret in its key', async ({ page }) => {

@@ -28,7 +28,7 @@ func TestW14EventCandidateIdentity(t *testing.T) {
 			{"do": "envelope", "id": "fix", "error_turn": "provider error: 400 invalid_request_error: messages must alternate"},
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 		}), nil)
-	d := newV1Daemon(t, inst, optSupervision(supBounds{modelErrorGrace: 2 * time.Second}))
+	d := newV1Daemon(t, inst, optSupervision(supBounds{modelErrorGrace: 2 * time.Second}), optHostChain())
 	d.start()
 	t.Cleanup(func() { killOrphans(wi) })
 	d.pf(t, "submit", wi)

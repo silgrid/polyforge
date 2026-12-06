@@ -1,12 +1,13 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, ReactNode, RefObject } from 'react';
 import type { Session } from '../shared/contract.ts';
 import { menuClosing } from './details-menu.ts';
-import { listPanes, maxPanes, minSize, placePanes } from './pane-layout.ts';
-import type { Pane, PaneAction, PaneLayout, Split } from './pane-layout.ts';
+import { isWebTab, listPanes, maxPanes, minSize, placePanes } from './pane-layout.ts';
+import type { Pane, PaneAction, PaneLayout, Split, Tab } from './pane-layout.ts';
 import { activityText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
 import { ActivityMark } from './SessionRows.tsx';
+import { WebTabView } from './WebTab.tsx';
 import './session-panes.css';
 
 type PaneIcon = ComponentType<{ name: 'plus' | 'grid' | 'close' | 'arrow' | 'chevron' | 'check' }>;
@@ -15,6 +16,11 @@ type Props = {
   dispatch: Dispatch<PaneAction>;
   connected: boolean;
   narrow: boolean;
+  /**
+   * A phone (mobile-shell.ts usePhone): no tab bar (polyforge#318, owner 12-06) — the top bar names the session and the
+   * drawer switches it; the tabs themselves stay the host's layout.
+   */
+  phone?: boolean;
   /** Desktop splits that cannot keep every pane this wide scroll sideways. */
   minPaneWidth: number;
   icon: PaneIcon;
@@ -41,12 +47,13 @@ function paneLabel(pane: Pane, index: number) {
   return pane.tabs.find(row => row.id === pane.active)?.title ?? `窗格 ${index + 1}`;
 }
 
-function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter }: Props & {
+function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, phone, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter }: Props & {
   pane: Pane; panes: Pane[]; focusAfter: RefObject<{ pane: number; target: string } | undefined>;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const active = pane.tabs.find(row => row.id === pane.active);
+  const activeSession = isWebTab(active) ? undefined : active;
   const selected = pane.id === layout.selected;
   const visible = !narrow || selected;
   const canMerge = pane.id !== panes[0].id;
@@ -54,6 +61,8 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ic
   const content = `session-content-${pane.id}`;
   const tabId = (index: number) => `session-tab-${pane.id}-${index}`;
   const select = () => dispatch({ type: 'select', pane: pane.id });
+  // A 网页 tab (WebTab.tsx) is shown by the pane itself; a session's by the page (onOpen).
+  const show = (row: Tab) => isWebTab(row) ? dispatch({ type: 'open', row, pane: pane.id }) : onOpen(row, pane.id);
 
   useLayoutEffect(() => {
     const bar = strip.current;
@@ -83,10 +92,10 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ic
     dispatch({ type: 'merge', pane: pane.id });
   }
 
-  return <section className="conversation-pane" id={`session-pane-${pane.id}`} aria-label="会话窗格"
-    data-selected={selected} data-session={active?.id ?? ''}
+  return <section className="conversation-pane" id={`session-pane-${pane.id}`} aria-label="会话窗格" data-phone={phone || undefined}
+    data-selected={selected} data-session={activeSession?.id ?? ''}
     onFocusCapture={select} onPointerDownCapture={event => { if (event.button === 0) select(); }}>
-    <div className="pane-tabbar">
+    {!phone && <div className="pane-tabbar">
       {narrow && panes.length > 1 && <PaneMenu switcher button={<><Icon name="grid" /><Icon name="chevron" /></>}>
         {panes.map((item, index) => <button key={item.id} type="button" className="shell-button"
           aria-current={item.id === pane.id ? 'true' : undefined} onClick={event => {
@@ -101,12 +110,12 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ic
       <div ref={strip} className="pane-tabs" role="tablist" aria-label="会话标签">
         {pane.tabs.map((row, index) => {
           // The sidebar row's mark before the title (owner 2026-12-05), its words the tab's description and in its tooltip.
-          const mark = activity(row.id);
+          const mark = isWebTab(row) ? undefined : activity(row.id);
           const status = `${tabId(index)}-status`;
-          return <div className="pane-tab" data-active={row.id === pane.active} role="presentation" key={row.id}>
+          return <div className="pane-tab" data-active={row.id === pane.active} data-kind={isWebTab(row) ? 'web' : undefined} role="presentation" key={row.id}>
             <button type="button" id={tabId(index)} className="pane-tab-select" role="tab" title={mark ? `${row.title} · ${activityText[mark]}` : row.title}
               aria-describedby={mark ? status : undefined} aria-controls={content}
-              aria-selected={row.id === pane.active} tabIndex={row.id === pane.active ? 0 : -1} aria-keyshortcuts="Delete" onClick={() => onOpen(row, pane.id)}
+              aria-selected={row.id === pane.active} tabIndex={row.id === pane.active ? 0 : -1} aria-keyshortcuts="Delete" onClick={() => show(row)}
               onKeyDown={event => {
                 let next: number;
                 switch (event.key) {
@@ -118,7 +127,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ic
                   default: return;
                 }
                 event.preventDefault();
-                onOpen(pane.tabs[next], pane.id);
+                show(pane.tabs[next]);
                 focusTab(next);
               }}>{mark && <ActivityMark activity={mark} />}<span className="pane-tab-title">{row.title}</span></button>
             {mark && <span id={status} hidden>{activityText[mark]}</span>}
@@ -140,15 +149,26 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ic
       {canMerge && <button type="button" className="shell-button shell-icon-button pane-close" aria-label="关闭窗格" title="关闭窗格" onClick={merge}>
         <Icon name="close" />
       </button>}
-    </div>
-    <div id={content} className="pane-content" role={active ? 'tabpanel' : undefined} aria-labelledby={active ? tabId(pane.tabs.indexOf(active)) : undefined}>
-      {renderContent(pane, active)}
+    </div>}
+    <div id={content} className="pane-content" role={active && !phone ? 'tabpanel' : undefined}
+      aria-labelledby={active && !phone ? tabId(pane.tabs.indexOf(active)) : undefined}>
+      {!isWebTab(active) && renderContent(pane, activeSession)}
+      {/* Every 网页 tab of the pane stays mounted, hidden behind another tab, so its page is not reloaded. */}
+      {pane.tabs.map(row => isWebTab(row) && <WebTabView key={row.id} tab={row} active={row.id === pane.active} dispatch={dispatch} />)}
     </div>
   </section>;
 }
 
 function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: number; origin: number; dispatch: Dispatch<PaneAction> }) {
   const drag = useRef<{ pointer: number; offset: number }>(undefined);
+  // The workspace a drag marks (session-panes.css): unmarked when the drag ends, or when the divider goes mid-drag (the
+  // window narrowed to one pane), whose lost capture this element no longer hears.
+  const marked = useRef<HTMLElement | null>(null);
+  const unmark = () => {
+    marked.current?.removeAttribute('data-resizing');
+    marked.current = null;
+  };
+  useEffect(() => unmark, []);
   const columns = node.axis === 'columns';
   const resize = (ratio: number) => dispatch({ type: 'resize', split: node.id, ratio });
   return <div className="pane-divider" data-axis={node.axis} role="separator" aria-label="调整窗格大小"
@@ -161,6 +181,10 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
       drag.current = { pointer: event.pointerId, offset: (columns ? event.clientX : event.clientY) - start };
       event.currentTarget.focus({ preventScroll: true });
       event.currentTarget.setPointerCapture(event.pointerId);
+      // The whole workspace takes the drag's cursor (session-panes.css): marked here, not found by :has(), whose check would
+      // re-style every element of the panes at each change of a streaming reply.
+      marked.current = event.currentTarget.closest<HTMLElement>('.pane-workspace');
+      marked.current?.setAttribute('data-resizing', node.axis);
       event.preventDefault();
     }} onPointerMove={event => {
       const active = drag.current;
@@ -168,7 +192,10 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
       const frame = event.currentTarget.closest('.pane-canvas')!.getBoundingClientRect();
       const point = columns ? event.clientX - frame.left : event.clientY - frame.top;
       resize(100 * (point - origin - active.offset) / length);
-    }} onLostPointerCapture={() => { drag.current = undefined; }}
+    }} onLostPointerCapture={() => {
+      drag.current = undefined;
+      unmark();
+    }}
     onKeyDown={event => {
       const [less, more] = columns ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
       if (![less, more, 'Home', 'End'].includes(event.key)) return;

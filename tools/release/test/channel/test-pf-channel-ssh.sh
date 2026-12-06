@@ -40,6 +40,8 @@ allow 'prune test --dry-run' '[prune][test][--dry-run]'
 allow "prune dev --confirm $S" "[prune][dev][--confirm][$S]"
 allow "revert test --snapshot - --confirm $S" "[revert][test][--snapshot][-][--confirm][$S]"
 allow 'revert stable bundle/amd64 --to-version 0.3.0-dev.27 --confirm 0.3.0-dev.27' '[revert][stable][bundle/amd64][--to-version][0.3.0-dev.27][--confirm][0.3.0-dev.27]'
+allow 'revert dev aihub/arm64 --to-version 0.3.0-rc.1 --confirm 0.3.0-rc.1' '[revert][dev][aihub/arm64][--to-version][0.3.0-rc.1][--confirm][0.3.0-rc.1]'
+deny 'revert dev aihub/riscv64 --to-version 0.3.0-rc.1 --confirm 0.3.0-rc.1'
 allow 'purge-test --confirm test' '[purge-test][--confirm][test]'
 allow "drop-incoming $R" "[drop-incoming][$R]"
 allow 'refresh-aliases' '[refresh-aliases]'

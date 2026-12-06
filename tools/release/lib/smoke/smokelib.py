@@ -38,7 +38,8 @@ def run_exec(name, script, user=None, env=None, timeout=180, check=True):
 
 # How a host container starts (KIRI, MACROOT, dev.31): privileged and entered as root, so the image's entrypoint starts
 # the container engine's gate, the station user root (PF_STATION_USER=0:0, IS_SANDBOX=1), as the Mac app's kiri/start.mjs
-# runs it (the Linux installer: the same with the installing user). An older image the smoke keeps on the way its own app
+# runs it (the Linux installer the same: the host runs as root only, polyforge#321; the HOME bind at /root is left out
+# here, smoke-local.sh and kiri/smoke-exec-user.sh check it). An older image the smoke keeps on the way its own app
 # started it (legacy: its image user, unprivileged).
 HOST_START = ('--privileged', '--user', '0:0', '-e', 'PF_STATION_USER=0:0', '-e', 'IS_SANDBOX=1')
 

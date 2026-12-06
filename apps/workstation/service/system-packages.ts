@@ -27,7 +27,7 @@ import { messageOf, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, run
 // Ubuntu keyring, which apt checks — then `apt-get install -y --no-install-recommends -- <names>`. Names are Debian
 // package names only (no option, version, release or path); apt-get gets a fixed environment and the proxy, never a
 // service secret. One job at a time, in its own process group (its pid recorded, a leftover killed by the next station).
-// 清单外的包 (beta.1 #310 B16): on a root host the view also offers what a terminal or an agent installed with apt and
+// 清单外的包 (rc.1 #310 B16): on a root host the view also offers what a terminal or an agent installed with apt and
 // the list lacks, so a rebuilt container gets it back too. The container's apt history (/var/log/apt/history.log and
 // its rotated .gz) holds only what came after the container was made — the image's build removes /var/log/apt — so its
 // installs asked for by name (not `automatic`), less what a later Remove/Purge took, less this station's own jobs
@@ -85,7 +85,7 @@ type List = { auto: boolean; packages: string[] };
 
 /** The sentences of the fixed codes. */
 export const codeText: Record<string, string> = {
-  'not-root': '装系统软件包需要以 root 运行的主机。Linux 主机：在服务器上以 root 身份（直接以 root 登录，不经 sudo）用同一个 ' +
+  'not-root': '装系统软件包需要以 root 运行的主机。Linux 主机：在服务器上以 root（或经 sudo）用同一个 ' +
     '--data-dir 重跑安装器 install-workstation.sh --upgrade，主机改以 root 运行，会话和数据都保留；Mac 请更新应用后重启本机主机。',
   'not-supervised': '此主机不由 Bundle 引导程序运行，不能安装系统软件包。',
   platform: '此主机的平台不能安装系统软件包（只支持 Linux amd64 与 arm64）。',

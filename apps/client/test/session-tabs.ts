@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/session-panes.css
-// Shared by session-panes.spec.ts (desktop) and mobile-chrome-height.spec.ts (phones): the session tabs narrower (owner
-// 2026-12-05: one was up to 374 px in a 1700 px window; the short 「你好，帮我查下天气」 was the right width). A tab is at
-// most 180 px on a desktop and 140 px on a phone at interface scale 1, and grows with the scale like its 12 px type; a
+// Used by session-panes.spec.ts (a phone has no tab bar, polyforge#318; mobile-journey.spec.ts takes its long titles):
+// the session tabs narrower (owner 2026-12-05: one was up to 374 px in a 1700 px window; the short 「你好，帮我查下天气」
+// was the right width). A tab is at most 180 px at interface scale 1, and grows with the scale like its 12 px type; a
 // shorter title keeps its own width. No session icon before the title (its full text stays in the tooltip); the close
 // 「×」 stays.
 import { expect } from '@playwright/test';

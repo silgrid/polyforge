@@ -4,8 +4,9 @@
 // or 添加工作空间's 「从旧环境导入数据」), never from the sidebar; the steps end to end (no separate export step since
 // polyforge#319: the export tool goes in from ① 数据从哪里来, the download only a fallback), every error sentence of §8,
 // the transfer's states and its cancel, the export tool into a container or the machine itself with the words per source,
-// a workspace whose directory is gone, a reload picking the transfer up again, and the page at phone width. Desktop 1280 and 1440, phone 390. Screenshots go to
-// PF_MIGX_SHOTS when it is set (lanes/D29/MIGX-UI/shots).
+// a workspace whose directory is gone, and a reload picking the transfer up again. Desktop 1280 and 1440; a phone has no
+// way in (no workspace management, polyforge#318; mobile-scope.spec.ts). Screenshots go to PF_MIGX_SHOTS when it is set
+// (lanes/D29/MIGX-UI/shots).
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -534,29 +535,5 @@ test.describe('desktop 1280', () => {
     await expect(importStep(page).getByRole('button', { name: copy.import.run, exact: true })).toBeVisible({ timeout: 10_000 });
     await importStep(page).getByRole('button', { name: copy.import.run, exact: true }).click();
     await expect(importStep(page).getByRole('alert')).toHaveText(copy.import.noHarness);
-  });
-});
-
-test.describe('phone 390', () => {
-  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-
-  test('the page fits a phone: the steps stack, nothing overflows, and a transfer reads the same', async ({ page }) => {
-    await start(page);
-    await page.getByRole('button', { name: '会话导航', exact: true }).click();
-    await openPanel(page);
-    await expect(page.getByRole('button', { name: '会话导航', exact: true })).toHaveAttribute('aria-expanded', 'false');
-    await shoot(page, 'phone-390-01-open');
-    await signInSource(page);
-    await expect(sourceStep(page).getByRole('radio', { name: new RegExp(packageName) })).toBeChecked();
-    await shoot(page, 'phone-390-02-package');
-    const overflow = await panel(page).evaluate(node => node.scrollWidth - node.clientWidth);
-    expect(overflow).toBeLessThanOrEqual(0);
-    await sourceStep(page).getByRole('button', { name: copy.source.start, exact: true }).click();
-    await expect(transferStep(page)).toContainText(copy.transfer.done, { timeout: 15_000 });
-    await importStep(page).getByRole('button', { name: copy.import.run, exact: true }).click();
-    await expect(importStep(page).getByRole('button', { name: copy.import.open, exact: true })).toBeVisible();
-    await shoot(page, 'phone-390-03-imported');
-    await plainWords(page);
-    expect(await panel(page).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
   });
 });

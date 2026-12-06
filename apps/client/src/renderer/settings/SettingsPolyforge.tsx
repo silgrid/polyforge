@@ -17,6 +17,7 @@ import { useHostAihub } from './aihub-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
 import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinName, builtinRowId } from './SettingsAihub.tsx';
 import { AihubIntro } from './AihubIntro.tsx';
+import { AihubVersionSection } from './AihubUpgrade.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { hostLocation } from '../WorkspaceAdd.tsx';
 
@@ -48,7 +49,7 @@ export function SettingsPolyforge({ props, tab, target, navigate }: {
   return <>
     {/* The built-in AIHub's first use (§7.5), on 连接 only (K16). */}
     {tab === 'cells' && <AihubIntro hub={aihub.data} index={props.workspaces} connected={Boolean(props.workstation?.connected)}
-      local={Boolean(props.workstation?.local)} onLoadProjects={props.onLoadProjects} onNext={() => navigate('workspaces', { section: 'bindings' })} />}
+      local={Boolean(props.workstation?.local)} onLoadProjects={props.onLoadProjects} onNext={phone ? undefined : () => navigate('workspaces', { section: 'bindings' })} />}
     {tab === 'projects' && !merged ? <SettingsProjects props={props} aihub={aihub} target={target} navigate={navigate} />
       : tab === 'users' && !merged ? <SettingsUsers props={props} target={target} />
       : tab === 'workspaces' ? <WorkspacesTab props={props} selected={workspace} onSelect={selectWorkspace} aihub={aihub.data} navigate={navigate}
@@ -181,7 +182,9 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
       </div>}
     </div>;
   };
-  const cellAdd = (open?: boolean) => <CellAdd blocked={blocked} onAdd={onAddCell} onRefresh={onRefreshSettings} open={open}
+  // Adding an AIHub is a desktop's (polyforge#318): a phone lists, checks and re-keys them only.
+  const phone = usePhone();
+  const cellAdd = (open?: boolean) => phone ? null : <CellAdd blocked={blocked} onAdd={onAddCell} onRefresh={onRefreshSettings} open={open}
     onOpen={() => setAdded(undefined)} onClose={() => setAdding(false)}
     onAdded={profile => { setAdding(false); select(profile); setAdded(profile); }} />;
   const head = <>
@@ -195,7 +198,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
   </>;
   if (empty) return <>
     {head}
-    <AihubEmpty read={aihub} connected={connected} addBlocked={reason} onAdd={() => setAdding(true)} />
+    <AihubEmpty read={aihub} connected={connected} addBlocked={reason} onAdd={phone ? undefined : () => setAdding(true)} />
     {adding && cellAdd(true)}
   </>;
   return <>
@@ -222,7 +225,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
         </nav>
         {cellAdd()}
         {added && <p className="pf-settings-muted" role="status">已添加 AIHub {added}。</p>}
-        {reason && <Help>{reason}</Help>}
+        {reason && !phone && <Help>{reason}</Help>}
       </div>
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>
         {merged && profile && <PageTabs label="AIHub 页签" tabs={tabs} value={tab} onChange={next => navigate(next)} />}
@@ -236,7 +239,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
           config={defaultCell?.identity === 'builtin' && <CellConfig cell={defaultCell}
             readOnly={builtinWritable ? undefined : readOnlyReason(connected, defaultCell)}
             onSave={builtinWritable ? onSetCellLimit : undefined} onSaveTimeout={builtinWritable ? props.onSetCellTimeout : undefined} />} />
-        : selected && <CellDetails key={selected.id} cell={selected} index={props.workspaces} navigate={navigate}
+        : selected && <CellDetails key={selected.id} cell={selected} index={props.workspaces} navigate={navigate} admin={admin}
           readOnly={writable ? undefined : readOnlyReason(connected, selected)}
           onSave={writable ? onSetCellLimit : undefined} onSaveTimeout={writable ? props.onSetCellTimeout : undefined}
           onSaveModelSource={writable ? props.onSetCellModelSource : undefined}
@@ -345,8 +348,10 @@ function executionHelp(cell: SettingsCell): string | undefined {
 const modelSourceDisabled = (cell: SettingsCell) => Boolean(cell.executionDisabled) &&
   (cell.executionDisabledReason === 'no-model-source' || cell.executionDisabledReason === 'model-source-unusable');
 
-function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, onSaveModelSource, rotate, remove }: {
+function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTimeout, onSaveModelSource, rotate, remove }: {
   cell: SettingsCell; index?: WorkspaceIndex; navigate: Navigate;
+  /** Its key is an admin's: in the Mac app, 「版本与升级」 shows (AihubUpgrade.tsx). */
+  admin: boolean;
   /** Why its settings cannot be changed now; undefined while they can. */
   readOnly?: string;
   onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout'];
@@ -356,6 +361,8 @@ function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, o
   /** Present for a connected workstation's Cell other than default that is not removed yet; run is missing while settings reload. */
   remove?: { run: SettingsViewProps['onRemoveCell']; onRemoved: () => void };
 }) {
+  // A phone offers no way to 工作空间, a page it does not list (polyforge#318).
+  const phone = usePhone();
   const mappings = cellMappings(index, cell.id);
   // pf's directories for this Cell and the ones the workspace index maps to it, once each.
   const paths = cell.workspaces || mappings ? [...new Set([...cell.workspaces ?? [], ...mappings?.keys() ?? []])] : undefined;
@@ -368,7 +375,7 @@ function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, o
       <Row label="机器 ID"><code>{cell.machineId ?? '未知'}</code></Row>
       <Row label="最近心跳">{cell.heartbeat === 'ok' ? '正常' : cell.heartbeat === 'error' ? '异常' : '未知'}</Row>
       <Row label="工单执行" help={executionHelp(cell)}>{executionText(cell)}
-        {cell.executionDisabled && cell.executionDisabledReason === 'no-workspace' &&
+        {!phone && cell.executionDisabled && cell.executionDisabledReason === 'no-workspace' &&
           <Button size="small" onClick={() => navigate('workspaces', { section: 'bindings' })}>去工作空间映射 ›</Button>}</Row>
       {/* A host that does not report the source (an older one) gets the command instead of the row. */}
       {modelSourceDisabled(cell) && cell.modelSource === undefined && <LearnMore>在主机终端执行
@@ -377,6 +384,7 @@ function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, o
       {cell.configPath && <Row label="配置文件"><code className="pf-settings-path">{cell.configPath}</code></Row>}
       {rotate && <RotateKey cell={cell} run={rotate.run} />}
     </Section>
+    <AihubVersionSection server={cell.server} admin={admin} />
     <CellConfig cell={cell} readOnly={readOnly} onSave={onSave} onSaveTimeout={onSaveTimeout}
       modelSource={<ModelSource cell={cell} onSave={onSaveModelSource} />} />
     <Section title="工作空间映射">
@@ -385,7 +393,7 @@ function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, o
         const registered = index?.workspaces.find(workspace => workspace.path === path);
         return <Row key={path} label={registered?.name ?? (index ? hostLocation(index, path) : path)}>
           <span className="pf-settings-grow">{projects?.length ? projects.join('、') : projects ? '未配置项目' : '未知'}</span>
-          {registered && <Button size="small" onClick={() => navigate('workspaces', { workspace: path, section: 'bindings' })}>编辑 ›</Button>}
+          {registered && !phone && <Button size="small" onClick={() => navigate('workspaces', { workspace: path, section: 'bindings' })}>编辑 ›</Button>}
         </Row>;
       }) : <Empty>{paths ? '暂无工作空间' : '工作空间未知'}</Empty>}
     </Section>

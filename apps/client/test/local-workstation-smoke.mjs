@@ -216,7 +216,7 @@ const channelRequests = () => app.evaluate(() => globalThis.fixtureChannel ?? []
 const shownWindows = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().filter(window => window.isVisible())
   .flatMap(window => window.contentView.children.filter(view => view.webContents && view.getVisible()).slice(-1)
     .map(view => view.webContents.getURL())));
-// Closes the window showing the page at `url` (the red button, ⌘W).
+// Closes the window showing the page at `url` (the red button, ⌘W): the app quits (app-quit.ts).
 const closeWindowOf = url => app.evaluate(({ BaseWindow }, url) => BaseWindow.getAllWindows()
   .find(window => window.contentView.children.some(view => view.webContents?.getURL() === url)).close(), url);
 const launchOptions = {
@@ -636,7 +636,10 @@ try {
   }, { origin, forbidden });
   await expect.poll(() => app.evaluate(() => globalThis.fixtureNavigation)).toEqual([forbidden, true]);
   assert.ok((await windows()).includes(`${origin}/app/`));
-  await closeWindowOf(`${origin}/app/`);
+  // Closing the window quits the app now (CLOSE-QUIT, tested below): the launcher's 「取消」 is what still stops the local
+  // host and shows 「本机已停止」 in the same window, the reset the steps below start from.
+  const stopLocal = () => launcher.evaluate(() => window.polyforgeLauncher.cancel());
+  await stopLocal();
   const startButton = launcher.getByRole('button', { name: '启动本机' });
   await expect(startButton).toBeEnabled();
   await expect(launcher.getByLabel('主机地址')).toBeHidden();
@@ -650,9 +653,8 @@ try {
   await retryButton(launcher).click();
   await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
   assert.equal((await calls()).filter(call => call.args[0] === 'run' && call.args[1] === '--detach').length, 1);
-  // 「连接设置」 shows the host list over the hidden local window: the local host keeps running and its row brings the
-  // same window back. Closing that window stops it, as before.
-  const closeLocal = () => closeWindowOf(`${origin}/app/`);
+  // 「切换主机」 shows the host list over the hidden local window: the local host keeps running and its row brings the
+  // same window back.
   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('connection-settings').click());
   await expect(launcher.getByLabel('主机地址')).toBeVisible();
   await expect(localButton(launcher)).toBeEnabled();
@@ -660,7 +662,7 @@ try {
   await localButton(launcher).click();
   await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
   assert.equal((await calls()).filter(call => call.args[0] === 'run' && call.args[1] === '--detach').length, 1);
-  await closeLocal();
+  await stopLocal();
   await expect(localButton(launcher)).toBeEnabled();
   await expect(launcher.getByLabel('主机地址')).toBeVisible();
   assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
@@ -691,7 +693,7 @@ try {
   assert.deepEqual((await runtimeEvents()).slice(-3).map(event => event.file), ['/usr/bin/codesign', '/usr/bin/codesign', engine]);
   assert.equal((await runtimeEvents()).at(-1).previous, 'running');
   assert.ok((await calls()).every(call => call.args[1] !== 'create'));
-  await closeLocal();
+  await stopLocal();
   await expect(localButton(launcher)).toBeEnabled();
 
   await configure({ fail: 'run' });
@@ -756,8 +758,11 @@ try {
   authReady = false;
   await start(launcher);
   await expect.poll(async () => (await calls()).some(call => call.args[0] === 'run' && call.args[1] === '--detach')).toBe(true);
+  // ⌘Q while the local host starts: the quit's box (app-quit.ts) until it has stopped, then the app quits by itself.
   const cleanup = quit();
-  await expect(status(launcher)).toContainText('正在停止主机…');
+  await expect(launcher.getByRole('heading', { name: '正在保存本机现场…' })).toBeVisible();
+  await expect(launcher.getByText(/^已等待 \d+ 秒$/)).toBeVisible();
+  await expect(launcher.getByRole('button', { name: '强制退出' })).toBeHidden();
   authReady = true;
   await cleanup;
   assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
@@ -795,6 +800,44 @@ try {
   await expect(launcher.getByLabel('主机地址')).toHaveValue('');
   assert.deepEqual(await stops(), []);
   await quit();
+
+  // CLOSE-QUIT (app-quit.ts): the red button — ⌘W is the same window 'close' — quits the app as ⌘Q does. While the
+  // local host starts or stops the window shows 「正在保存本机现场…」; the host is stopped, never removed, and the app
+  // then exits by itself.
+  await configure();
+  authReady = false;
+  app = await electron.launch(launchOptions);
+  launcher = await app.firstWindow();
+  await expect.poll(async () => (await calls()).some(call => call.args[0] === 'run' && call.args[1] === '--detach')).toBe(true);
+  {
+    const exited = once(app.process(), 'exit');
+    await closeWindowOf(launcher.url());
+    await expect(launcher.getByRole('heading', { name: '正在保存本机现场…' })).toBeVisible();
+    authReady = true;
+    assert.deepEqual(await exited, [0, null]);
+    app = undefined;
+    assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
+    // Nothing removes or kills the container after its stop.
+    const quitCalls = (await calls()).slice((await calls()).findIndex(call => call.args[1] === 'stop'));
+    assert.ok(quitCalls.every(call => !['rm', 'kill'].includes(call.args[0]) && !['rm', 'kill'].includes(call.args[1])));
+  }
+  // A stop that fails: the box says why and offers 「强制退出」; the app waits for it and quits at once on it.
+  await configure();
+  app = await electron.launch(launchOptions);
+  await expect.poll(shownWindows).toEqual([`${origin}/app/`]);
+  launcher = await app.firstWindow();
+  await configure({ fail: 'container' });
+  await closeWindowOf(`${origin}/app/`);
+  await expect(launcher.getByRole('heading', { name: '没能停止本机' })).toBeVisible();
+  await expect(status(launcher)).toHaveText('无法停止本机，请检查本地运行环境。');
+  await expect(launcher.getByText('强制退出后本机可能仍在运行，下次打开 Polyforge 时会接管它。')).toBeVisible();
+  {
+    const forced = once(app.process(), 'exit');
+    await launcher.getByRole('button', { name: '强制退出' }).click();
+    assert.deepEqual(await forced, [0, null]);
+    app = undefined;
+  }
+  assert.deepEqual((await stops()).map(call => call.args), [['container', 'stop', '--time', '90', container]]);
 
   // This Mac's Kiri limits (local-resources.ts), with a stand-in daemon that keeps its start's KIRI_CPUS and
   // KIRI_MEMORY_MIB and a docker info that reports them. An engine left with other limits is restarted at a start only

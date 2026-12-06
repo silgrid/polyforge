@@ -55,13 +55,15 @@ export type SshFormValues = { host: string; port: string; user: string; method: 
  * 「SSH 登录」: server, port, user (root only), and the login method: the app key's append command (it carries the
  * key, so the key is not shown apart) or a one-time password.
  */
-export function SshLoginFields({ values, identity, identityError, problem, busy, passwordRef, onChange, onTouch }: {
+export function SshLoginFields({ values, identity, identityError, problem, busy, passwordRef, hostHint = sshCopy.hostHint, onChange, onTouch }: {
   values: SshFormValues;
   identity?: SshIdentity;
   identityError?: string;
   problem(field: RemoteInstallField): string | undefined;
   busy: boolean;
   passwordRef?: Ref<HTMLInputElement>;
+  /** Where the server's default comes from (a host's address by default; a shared AIHub's address for its SSH login). */
+  hostHint?: string;
   onChange(next: Partial<SshFormValues>): void;
   onTouch(field: RemoteInstallField): void;
 }) {
@@ -85,7 +87,7 @@ export function SshLoginFields({ values, identity, identityError, problem, busy,
         <input name="sshUser" value={values.user} autoComplete="off" spellCheck={false} disabled={busy} aria-describedby={`${ids}-user`}
           onChange={event => onChange({ user: event.target.value })} onBlur={() => onTouch('sshUser')} />
       </Field>
-      <small id={`${ids}-host`} className="desktop-field-hint">{sshCopy.hostHint}</small>
+      <small id={`${ids}-host`} className="desktop-field-hint">{hostHint}</small>
       <small id={`${ids}-user`} className="workstation-dialog-root">{sshCopy.userHint}</small>
     </div>
     <fieldset className="workstation-dialog-auth" disabled={busy}>

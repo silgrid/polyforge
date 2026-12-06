@@ -5,7 +5,8 @@ import { attachClaude } from '@polyforge/harness/frame';
 import { ClaudeContextUsage, claudeReportedModel } from '@polyforge/harness/parse';
 import { claudeCommands, label, sessionCommands, usageStats } from '@polyforge/shared';
 import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/shared';
-import { DeliveryRefused } from './types.ts';
+import { CallProgress } from './call-progress.ts';
+import { compactionNotice, DeliveryRefused, roundMark } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { allowAll, claudeEchoMismatches, compileClaudeSession, sameAccess } from '@polyforge/harness/access';
 import type { ClaudePermissionRules } from '@polyforge/harness/access';
@@ -20,6 +21,7 @@ import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { RawImage } from '../history-images.ts';
+import { sessionMarker } from '../preview.ts';
 
 type Frame = Record<string, unknown>;
 const object = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -70,6 +72,15 @@ type Subagent = {
 };
 const subagentToolMemory = 32;
 const agentRunMemory = 256;
+const ownCallMemory = 4096;
+
+/**
+ * An agent that stopped with background work of its own still running: Claude reports it `completed`, its summary
+ * saying it waits on that work (claude 2.1.x, `Agent "…" is waiting on its own background work`), and runs it again when
+ * the work ends. It has not ended: its card stays running and nothing wakes the main session for it (#328).
+ */
+const waitsOnOwnWork = (raw: Record<string, unknown>) =>
+  typeof raw.summary === 'string' && /\bis waiting on its own background work\.?$/.test(raw.summary.trim());
 const subagentToolsShown = 12;
 const subagentTextLimit = 2048;
 
@@ -234,7 +245,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const executable = restricted?.bin ?? selected;
   if (!executable) throw new Error('Claude executable not found.');
   const cwd = restricted?.cwd ?? input.cwd;
-  const env = restricted?.env ?? childEnv();
+  // The session's marker (preview.ts sessionMarker): 端口 names this session for a server its tools start. A restricted
+  // Claude has no tools that start processes and keeps its own environment.
+  const env = restricted?.env ?? { ...childEnv(), [sessionMarker]: input.id };
   // Claude owns the transcript under its native config. A launch with no transcript (a session closed before its first
   // prompt, say) still uses --session-id.
   const resume = restricted ? restricted.transcript : (await claudeTranscript(input.id))?.size ? input.id : undefined;
@@ -303,7 +316,15 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let optionRequest: { id: string; finish: (error?: Error, value?: Frame) => void } | undefined;
   let replyAt = 0;
   const blocks = new Map<number, string>();
+  // The reply's thinking blocks still open, and its calls whose arguments are being written (call-progress.ts): the page
+  // shows them while they last.
+  const thinking = new Set<number>();
+  const calls = new CallProgress();
   const tools = new Map<string, ToolCall>();
+  // The main session's own calls, kept across turns (the latest ownCallMemory): a background task is the session's only
+  // when one of them started it. A sub-agent's background command reports at the top level too, naming the sub-agent's
+  // call (#328); that is the sub-agent's business, as its other frames are.
+  const ownCalls = new Set<string>();
   const agents = new Map<string, Subagent>();
   const approvals = new Map<string, Approval>();
   // Restricted requests the file worker is still checking, by native id: a cancel drops one before its dialog.
@@ -460,6 +481,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   function stream(event: Frame): void {
     if (event.type === 'message_start') {
       flushReply();
+      for (const index of thinking) emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: index } });
+      thinking.clear();
+      for (const frame of calls.clear()) emit(frame);
       reportModel(record(event.message).model);
       usage.reportUsage(record(event.message).usage, event.message);
       return;
@@ -471,7 +495,22 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     const index = event.index;
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 10_000) return;
     const block = record(event.content_block);
-    if (event.type === 'content_block_start' && block.type === 'text') {
+    if (event.type === 'content_block_start' && block.type === 'thinking') {
+      thinking.add(index);
+      emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start', contentIndex: index } });
+    } else if (event.type === 'content_block_stop' && thinking.delete(index)) {
+      emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: index } });
+    } else if (event.type === 'content_block_start' && block.type === 'tool_use' && typeof block.name === 'string' && block.name &&
+        block.name.length <= 512) {
+      emit(calls.start(index, block.name, typeof block.id === 'string' && block.id.length <= 512 ? block.id : undefined));
+    } else if (event.type === 'content_block_delta' && record(event.delta).type === 'input_json_delta') {
+      const text = record(event.delta).partial_json;
+      const frame = typeof text === 'string' ? calls.delta(index, text) : undefined;
+      if (frame) emit(frame);
+    } else if (event.type === 'content_block_stop' && !blocks.has(index)) {
+      const frame = calls.end(index);
+      if (frame) emit(frame);
+    } else if (event.type === 'content_block_start' && block.type === 'text') {
       if (!replyAt) {
         replyAt = Date.now();
         emit({ type: 'message_start', message: assistant([]) });
@@ -497,6 +536,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       const { type, id, name, input } = record(item);
       if (type !== 'tool_use' || typeof id !== 'string' || !id || typeof name !== 'string' || !name || tools.has(id)) continue;
       tools.set(id, { toolCallId: id, toolName: name, ended: false, input });
+      ownCalls.add(id);
+      if (ownCalls.size > ownCallMemory) ownCalls.delete(ownCalls.values().next().value!);
       emit({ type: 'tool_execution_start', toolCallId: id, toolName: name, args: input });
     }
   }
@@ -520,6 +561,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (raw.subtype === 'task_started') {
       if (raw.task_type !== 'local_bash' || shellTasks.has(taskId)) return;
       const toolCallId = typeof raw.tool_use_id === 'string' && raw.tool_use_id ? raw.tool_use_id : undefined;
+      if (!toolCallId || !ownCalls.has(toolCallId)) return;
       const call = toolCallId ? tools.get(toolCallId) : undefined;
       const monitor = call?.toolName === 'Monitor';
       const args = record(call?.input);
@@ -564,6 +606,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (raw.subtype === 'task_started' && raw.task_type === 'local_agent') {
       if (agentTasks.has(taskId)) return;
       const run = agentRuns.get(taskId);
+      // The session's when its first run's call or the call that names it now is one of the session's own: an agent the
+      // main agent's SendMessage wakes long after its call left ownCalls is still the session's.
+      const named = typeof raw.tool_use_id === 'string' ? raw.tool_use_id : undefined;
+      if (!(run && ownCalls.has(run.toolCallId)) && !(named && ownCalls.has(named))) return;
       const agent = { label: run?.label ?? agentLabel(raw), background: raw.is_backgrounded === true,
         ...(run ? { toolCallId: run.toolCallId } : {}), startedAt: Date.now(), reported: false };
       agentTasks.set(taskId, agent);
@@ -577,7 +623,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       agent.background = true;
       reportAgentTask(taskId, 'running');
     }
-    if (raw.subtype !== 'task_notification') return;
+    if (raw.subtype !== 'task_notification' || waitsOnOwnWork(raw)) return;
     const status = shellTaskStatus(raw.status ?? 'completed');
     endAgentTask(taskId, status && status !== 'running' ? status : 'stopped');
     if (agent.background && (status === 'completed' || status === 'failed')) {
@@ -661,7 +707,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (turn || closing || !started) return;
     turn = { commands: new Map(), nativeActive: true, canSteer: false, steered: false, own: true };
     emit({ type: 'agent_start' });
-    for (const message of notices) emit({ type: 'message_end', message });
+    // With no notice — an agent waiting on its own work, a reminder — a mark still starts the round on the page (#328).
+    for (const message of notices.length ? notices : [roundMark()]) emit({ type: 'message_end', message });
   }
 
   function reportShellTask(taskId: string, task: ShellTask, status: 'running' | 'completed' | 'failed' | 'stopped'): void {
@@ -748,7 +795,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
         agent.background = true;
         emitAgent(parentId);
       }
-    } else if (raw.subtype === 'task_notification') {
+    } else if (raw.subtype === 'task_notification' && !waitsOnOwnWork(raw)) {
       const agent = agents.get(parentId);
       if (!agent) return;
       // One reading of a task's end with the wake notice's (agentTask): a status it does not name is completed.
@@ -1071,6 +1118,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       return;
     }
     if (raw.type === 'system' && raw.subtype === 'background_tasks_changed') taskLevel(raw);
+    // Claude compacted the context (its /compact, or automatically within a turn): a notice row marks it (#328).
+    if (raw.type === 'system' && raw.subtype === 'compact_boundary') emit({ type: 'message_end', message: compactionNotice() });
     if (raw.type === 'system' && typeof raw.task_id === 'string' && raw.task_id) {
       if (raw.subtype === 'task_started') nativeTasks.add(raw.task_id);
       if (raw.subtype === 'task_notification') {

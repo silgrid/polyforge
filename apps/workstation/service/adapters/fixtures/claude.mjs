@@ -96,7 +96,8 @@ assert.equal(mode === '--resume', existed);
 const history = existed ? readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
 const log = entry => appendFileSync(process.env.PF_STATION_CLAUDE_FIXTURE_LOG, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
 log({ kind: 'launch', args, cwd: process.cwd(), resumedHistory: history, execPath: process.execPath, path: process.env.PATH,
-  miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS, compileCache: process.env.NODE_COMPILE_CACHE });
+  miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS, compileCache: process.env.NODE_COMPILE_CACHE,
+  session: process.env.PF_STATION_SESSION ?? null });
 
 const emit = event => process.stdout.write(`${JSON.stringify({ session_id: id, ...event })}\r\n`);
 const stream = event => emit({ type: 'stream_event', event, parent_tool_use_id: null });
@@ -269,6 +270,45 @@ function backgroundWake(holdMs = 0) {
       stream({ type: 'content_block_stop', index: 0 });
       emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
     }, holdMs);
+  }, 50);
+}
+
+// Background work of the main session's and of a sub-agent's (#328): the main session runs a background Agent and a
+// background Bash. The sub-agent's own background command reports at the top level, naming the sub-agent's call, as
+// Claude sends it; the agent stops with that command still running, which Claude reports as `completed` with a summary
+// saying it waits on its own background work, and wakes the main agent for it; the agent runs again (task_started),
+// ends, and its end comes twice.
+function backgroundNoise() {
+  const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
+  const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
+  const agent = { type: 'tool_use', id: 'toolu_noise_agent', name: 'Agent', input: { description: '复核', prompt: 'Review.', run_in_background: true } };
+  const bash = { type: 'tool_use', id: 'toolu_noise_bash', name: 'Bash', input: { command: 'make check', run_in_background: true } };
+  const started = { type: 'system', subtype: 'task_started', task_id: 'noise-agent', tool_use_id: agent.id, task_type: 'local_agent',
+    description: '复核', is_backgrounded: true };
+  assistant([agent, bash]);
+  emit(started);
+  emit({ type: 'system', subtype: 'task_started', task_id: 'noise-bash', tool_use_id: bash.id, task_type: 'local_bash', description: 'make check' });
+  user([{ type: 'tool_result', tool_use_id: agent.id, content: 'Async agent launched successfully.' },
+    { type: 'tool_result', tool_use_id: bash.id, content: 'Command running in background with ID: noise-bash' }]);
+  finish('已派出复核');
+  setTimeout(() => {
+    emit({ type: 'system', subtype: 'task_started', task_id: 'sub-bash', tool_use_id: 'toolu_sub_bash', task_type: 'local_bash', description: 'npm test',
+      is_backgrounded: true });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'sub-bash', tool_use_id: 'toolu_sub_bash', status: 'completed', summary: 'npm test' });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-agent', tool_use_id: agent.id, status: 'completed',
+      summary: 'Agent "复核" is waiting on its own background work' });
+    // Claude wakes the main agent for the wait all the same: a turn of its own, with nothing ended to note.
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    assistant([textFrame('复核还在等它自己的命令')]);
+    emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+    emit(started);
+    for (let n = 0; n < 2; n++) {
+      emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-agent', tool_use_id: agent.id, status: 'completed', summary: 'Agent "复核" finished' });
+    }
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-bash', tool_use_id: bash.id, status: 'completed', summary: 'make check' });
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    assistant([textFrame('都跑完了')]);
+    emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
   }, 50);
 }
 
@@ -455,6 +495,28 @@ async function released(name) {
   }
 }
 
+// `tool input stream`: a thinking block for 300 ms, then a Write call whose arguments arrive as Claude streams a long tool
+// input — 32 input_json_delta frames over about 1.6 s — before its whole assistant frame; the call runs and the turn ends.
+async function toolInputStream() {
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  stream({ type: 'message_start', message: { model: activeModel } });
+  stream({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } });
+  await pause(300);
+  stream({ type: 'content_block_stop', index: 0 });
+  const input = { file_path: 'big.md', content: 'x'.repeat(3000) };
+  const write = { type: 'tool_use', id: 'toolu_stream', name: 'Write', input };
+  stream({ type: 'content_block_start', index: 1, content_block: { ...write, input: {} } });
+  const json = JSON.stringify(input);
+  for (let at = 0; at < json.length; at += 100) {
+    stream({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: json.slice(at, at + 100) } });
+    await pause(50);
+  }
+  emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [write] } });
+  stream({ type: 'content_block_stop', index: 1 });
+  emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: write.id, content: 'written' }] }, parent_tool_use_id: null });
+  emit({ type: 'result', subtype: 'success' });
+}
+
 // `stream held`: a reply (a thinking block, then its text at index 1) stops mid-stream until `.fixture-release` appears;
 // it ends, a Read call follows, and the turn holds again until `.fixture-release-2`. A test joins the session at each point.
 async function streamHeld() {
@@ -638,12 +700,26 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       backgroundShell();
       continue;
     }
+    if (prompt === 'tool input stream') {
+      void toolInputStream();
+      continue;
+    }
     if (prompt === 'stream held') {
       void streamHeld();
       continue;
     }
     if (prompt === 'background wake' || prompt === 'background wake held') {
       backgroundWake(prompt === 'background wake held' ? 400 : 0);
+      continue;
+    }
+    if (prompt === 'compact boundary') {
+      // Claude compacted the context within the turn (auto-compaction): its boundary frame, then the turn goes on.
+      emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 180000 } });
+      finish('压缩后继续');
+      continue;
+    }
+    if (prompt === 'background noise') {
+      backgroundNoise();
       continue;
     }
     if (prompt === 'background agent late') {

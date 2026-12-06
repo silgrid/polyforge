@@ -198,10 +198,14 @@ type UncountedRewinds struct {
 }
 
 // Defaults carries the workflow-level fallback model candidates and the
-// tier table a step's `model_tier` names (`defaults.tiers.<name>`).
+// access layer under every step's own.
 type Defaults struct {
 	ModelCandidates []string
-	Tiers           map[string][]string
+	// TiersDeclared is whether the lane declares the retired
+	// `defaults.tiers` (accepted and never read, RetiredKeys).
+	// Transitional: the key moves to removedKeys at the next workflow
+	// contract bump, and this field goes with it.
+	TiersDeclared bool
 	// Access is `defaults.access` as declared (nil = none): the layer under
 	// every step's own access.
 	Access *StepAccess `json:",omitempty"`
@@ -278,9 +282,9 @@ type Step struct {
 	ProtectedStop bool
 	// ToolMinutes is `budget.tool_minutes` (0 = none declared).
 	ToolMinutes int
-	// ModelTier is `model_tier` ("" = none): a tier of the lane's
-	// defaults.tiers, whose list is the step's candidate list.
-	ModelTier string
+	// ModelTierDeclared is whether the step declares the retired
+	// `model_tier` (accepted and never read; Defaults.TiersDeclared).
+	ModelTierDeclared bool
 	// Skill is `skill` ("" = none): the skill file rendered into the
 	// prompt (SkillPath).
 	Skill string
@@ -555,7 +559,6 @@ func (l *loader) load() *Lane {
 	if lane.LeaseInterval != nil {
 		l.landingLockSteps(file, off, keys["landing_lock"], lane)
 	}
-	l.modelTiers(file, off, lane)
 	l.definitions(lane)
 	return lane
 }
@@ -602,35 +605,23 @@ func (l *loader) landingLockSteps(file string, off int, n *yaml.Node, lane *Lane
 	}
 }
 
-// modelTiers judges every step's model_tier against the lane's tier
-// table (defaults.tiers): a tier the table does not carry is WFC-198.
-func (l *loader) modelTiers(file string, off int, lane *Lane) {
-	for i := range lane.Steps {
-		s := &lane.Steps[i]
-		if s.ModelTier == "" {
-			continue
-		}
-		if lane.Defaults == nil || lane.Defaults.Tiers == nil {
-			l.at(CodeModelCandidate, file, off, s.nodes["model_tier"], join(s.path, "model_tier"), "model_tier %q names a tier, and the lane declares no defaults.tiers", s.ModelTier)
-			continue
-		}
-		if _, ok := lane.Defaults.Tiers[s.ModelTier]; !ok {
-			l.at(CodeModelCandidate, file, off, s.nodes["model_tier"], join(s.path, "model_tier"), "model_tier %q is not a tier of defaults.tiers (%s)", s.ModelTier, strings.Join(sortedKeys(lane.Defaults.Tiers), ", "))
-		}
-	}
-}
-
-// TierCandidates answers the candidate list the step's model_tier names
-// (nil when the step names none, or the lane has no such tier).
-func (l *Lane) TierCandidates(s *Step) []string {
-	if l == nil || s == nil || s.ModelTier == "" || l.Defaults == nil {
+// RetiredKeys answers the YAML path of every retired key the lane
+// declares (the capability tier's `defaults.tiers` and `model_tier`:
+// accepted, never read), in lane order.
+func (l *Lane) RetiredKeys() []string {
+	var out []string
+	if l == nil {
 		return nil
 	}
-	list, ok := l.Defaults.Tiers[s.ModelTier]
-	if !ok {
-		return nil
+	if l.Defaults != nil && l.Defaults.TiersDeclared {
+		out = append(out, "defaults.tiers")
 	}
-	return list
+	for i := range l.Steps {
+		if l.Steps[i].ModelTierDeclared {
+			out = append(out, join(l.Steps[i].path, "model_tier"))
+		}
+	}
+	return out
 }
 
 // contract4 refuses a lane whose only lane file is a workflow.md: WFC-101
@@ -811,7 +802,11 @@ func (l *loader) defaults(file string, off int, n *yaml.Node) *Defaults {
 		d.ModelCandidates = l.candidates(file, off, c, "defaults.model_candidates")
 	}
 	if t, ok := keys["tiers"]; ok {
-		d.Tiers = l.tiers(file, off, t, "defaults.tiers")
+		if t.Kind != yaml.MappingNode {
+			l.at(CodeInvalidValue, file, off, t, "defaults.tiers", "want a mapping (the key is retired: delete it)")
+		} else {
+			d.TiersDeclared = true
+		}
 	}
 	if a, ok := keys["access"]; ok {
 		d.Access = l.access(file, off, a, "defaults.access")
@@ -845,33 +840,6 @@ func (l *loader) uncountedRewinds(file string, off int, n *yaml.Node) *Uncounted
 		}
 	}
 	return c
-}
-
-// tiers decodes `defaults.tiers`: tier name -> a candidate list.
-func (l *loader) tiers(file string, off int, n *yaml.Node, path string) map[string][]string {
-	if n.Kind != yaml.MappingNode {
-		l.at(CodeInvalidValue, file, off, n, path, "want a mapping of tier name to model candidates")
-		return nil
-	}
-	out := map[string][]string{}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		k, v := n.Content[i], n.Content[i+1]
-		p := join(path, k.Value)
-		if _, dup := out[k.Value]; dup {
-			l.at(CodeLaneFile, file, off, k, p, "duplicate key")
-			continue
-		}
-		if !idPattern.MatchString(k.Value) {
-			l.at(CodeInvalidValue, file, off, k, p, "%q is not a tier name (^[a-z][a-z0-9-]{0,39}$)", k.Value)
-			continue
-		}
-		list := l.candidates(file, off, v, p)
-		if list == nil {
-			list = []string{}
-		}
-		out[k.Value] = list
-	}
-	return out
 }
 
 // steps decodes and judges the step list.
@@ -1023,15 +991,8 @@ func (l *loader) step(file string, off int, n *yaml.Node, path string, seen map[
 		s.ModelCandidates = l.candidates(file, off, v, join(path, "model_candidates"))
 	}
 	if v, ok := keys["model_tier"]; ok {
-		if tier, good := l.stringValue(file, off, v, join(path, "model_tier")); good {
-			switch {
-			case strings.TrimSpace(tier) == "":
-				l.at(CodeInvalidValue, file, off, v, join(path, "model_tier"), "the tier name is empty")
-			case keys["model_candidates"] != nil:
-				l.at(CodeInvalidValue, file, off, v, join(path, "model_tier"), "a step declares model_tier or model_candidates, not both")
-			default:
-				s.ModelTier = tier
-			}
+		if _, good := l.stringValue(file, off, v, join(path, "model_tier")); good {
+			s.ModelTierDeclared = true
 		}
 	}
 	if v, ok := keys["skill"]; ok {
