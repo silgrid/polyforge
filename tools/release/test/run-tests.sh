@@ -1012,11 +1012,12 @@ ok 'android-smoke（dry-run）：本次 Bundle 的 station/web 组件、自己�
   [[ $1 =~ "timeout -k 30 "(600|59[0-9])" python3 -I " ]] && [[ $1 == *"unzip -q -o /w/bundle/amd64/components/station.zip -d /w/android-smoke"* &&
      $1 == *"timeout -k 30 "*" python3 -I "*"android-smoke.py run --apk /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk --release-apk $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --station /w/android-smoke/station --web /w/android-smoke/web --work /w/android-smoke --prefix pf286-smoke-redroid-dev26 --deadline "* ]]' _ "$ASM" "$AA"
 KAD=$(env RELEASE_ARTIFACTS="$AA" DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/knob-audit.sh" 2>&1)
-ok 'knob-audit（dry-run）：清单扫冻结快照，镜像（inspect + 发布的两个 tar：Linux 与 Mac 的 base/arm64）、安装包、start.mjs、JS 包、APK 都查' bash -c '
+ok 'knob-audit（dry-run）：清单扫冻结快照，镜像（inspect + 发布的 tar：Linux 与 Mac 的 base/arm64、两个 AIHub 镜像）、安装包、start.mjs、JS 包、APK 都查' bash -c '
   for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/client workstation=/w/source/apps/workstation site=/w/source/apps/site" \
     "packages=/w/source/packages" "/w/bundle/arm64/components/pf.zip" \
     "image-inspect --registry $2/knobs.tsv --label" "image-tar --registry $2/knobs.tsv --label Linux" "/w/host/polyforge-base-0.3.0-dev.26-amd64.tar.zst" \
-    "/w/host/polyforge-base-0.3.0-dev.26-arm64.tar.zst" "/w/knob-audit/installer/polyforge-host-installer/compose.linux.yaml" \
+    "/w/host/polyforge-base-0.3.0-dev.26-arm64.tar.zst" "/w/aihub/polyforge-aihub-0.3.0-dev.26-arm64.tar.zst" \
+    "/w/aihub/polyforge-aihub-0.3.0-dev.26-amd64.tar.zst" "/w/knob-audit/installer/polyforge-host-installer/compose.linux.yaml" \
     "--own workstation/install-workstation.sh" "/w/knob-audit/mac/start.mjs" "/w/bundle/arm64/components/web.zip" "/w/mac-verify-asar/out" \
     "apk --registry $2/knobs.tsv $3/android/0.3.0-dev.26/"; do [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
   [[ $1 != *"kiri/base/base.tar.zst"* ]] || { echo "还在从 Mac 包里取 base.tar.zst（MACSPLIT 后应用不带镜像）"; exit 1; }' _ "$KAD" "$LIB" "$AA"
@@ -2047,6 +2048,10 @@ ok 'handoff：BUILD-INFO 的 channel 是分发频道，没有 dev2 老格式的�
   grep -q "^bundle=0.3.0-dev.29 channel=dev mode=bundle$" "$1/BUILD-INFO" && grep -q "^bundle\.amd64\.envelope=" "$1/BUILD-INFO" &&
   ! grep -q "^bundle\.[a-z0-9]*\.dev2=" "$1/BUILD-INFO" && ! grep -q "^| dev2 老格式 \|老格式双发到" "$1/handoff.md" &&
   grep -q "^| /bundle/dev、/bundle/dev2 | 未动，应为 0.3.0-dev.13、0.3.0-dev.28（preflight 断言） |" "$1/handoff.md"' _ "$FW/w"
+ok 'handoff：bundle 列出共享 AIHub 的两个镜像存档与部署包（aihub/<arch>，polyforge#302）' bash -c '
+  grep -q "^| 共享 AIHub 镜像 amd64（.*/channels/dev/aihub/amd64/polyforge-aihub-0.3.0-dev.29-amd64.tar.zst" "$1/handoff.md" &&
+  grep -q "^| 共享 AIHub 镜像 arm64（.*/channels/dev/aihub/arm64/polyforge-aihub-0.3.0-dev.29-arm64.tar.zst" "$1/handoff.md" &&
+  grep -q "^| 共享 AIHub 部署包 | .*/channels/dev/aihub/{amd64,arm64}/polyforge-aihub-deploy-0.3.0-dev.29.tar.gz" "$1/handoff.md"' _ "$FW/w"
 
 # precheck.sh --gates on the fake checkout: the same 14 commands on an archive of HEAD, the record verify reuses
 printf 'const s = "主机";\n' > "$VS/page.js"

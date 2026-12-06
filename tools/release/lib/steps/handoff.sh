@@ -121,6 +121,14 @@ done
     echo "| Bundle 信封 $arch | \`$ch/bundle/$arch/manifest-$VERSION.json\`（组件在 blobs/sha256/） | \`$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
   done
   echo "| /bundle/dev、/bundle/$CHANNEL | 未动，应为 $DEV_FROZEN、$DEV2_FROZEN（preflight 断言） | — |"
+  if stages_kind "$MODE" aihub; then   # the shared AIHub's channel files (aihub step; polyforge#302)
+    for arch in "${ARCHES[@]}"; do
+      hub_file=polyforge-aihub-$VERSION-$arch.tar.zst
+      echo "| 共享 AIHub 镜像 $arch（设置里的「升级…」下载到 AIHub 的服务器） | \`$ch/aihub/$arch/$hub_file\`（镜像 \`$(jq -r .imageId "$W/aihub/${hub_file%.tar.zst}.json" 2> /dev/null || echo -)\`） | \`$(cut -d ' ' -f1 "$W/aihub/$hub_file.sha256" 2> /dev/null || echo -)\` |"
+    done
+    hub_kit=polyforge-aihub-deploy-$VERSION.tar.gz
+    echo "| 共享 AIHub 部署包 | \`$ch/aihub/{amd64,arm64}/$hub_kit\`（两个系列同一份字节） | \`$(cut -d ' ' -f1 "$W/aihub/$hub_kit.sha256" 2> /dev/null || echo -)\` |"
+  fi
   if builds_images "$MODE"; then
     for arch in "${ARCHES[@]}"; do
       echo "| 主机镜像 $arch | \`$(host_tag "$arch")\`（FROM B \`$(jq -r .manifestDigest "$(base_dir "$arch")/base.json" 2> /dev/null || echo -)\`） | \`$(first "$W/image-$arch/image-id.txt")\` |"
