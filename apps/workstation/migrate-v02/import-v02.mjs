@@ -1085,9 +1085,17 @@ function resumeCheck(ctx, entry, info, laneCache, repos) {
 function externalCandidates(ctx, target, me) {
   const rows = [];
   for (const status of ['paused', 'blocked']) {
-    const listed = ctx.pf(['queue', '--project', target.project, '--status', status, '--summary'], { profile: target.profile });
-    if (listed.exit !== 0) throw new Refusal('pf-failed', `pf queue --status ${status}: ${listed.code ?? ''} ${listed.detail}`.trim());
-    for (const row of listed.json?.items ?? []) rows.push(row);
+    // every page: pf takes --limit 1..200 and continues with --after the previous page's next_cursor ("" = the last)
+    const seen = new Set();
+    let after = '';
+    do {
+      const argv = ['queue', '--project', target.project, '--status', status, '--summary', '--limit', '200', ...(after ? ['--after', after] : [])];
+      const listed = ctx.pf(argv, { profile: target.profile });
+      if (listed.exit !== 0) throw new Refusal('pf-failed', `pf queue --status ${status}: ${listed.code ?? ''} ${listed.detail}`.trim());
+      for (const row of listed.json?.items ?? []) rows.push(row);
+      seen.add(after);
+      after = listed.json?.next_cursor ?? '';
+    } while (after !== '' && !seen.has(after));
   }
   // the summary rows carry no assignee: read each candidate's record for it
   return rows.filter(row => row.session_fingerprint).flatMap(row => {

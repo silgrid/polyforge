@@ -4790,6 +4790,11 @@ revalidation of a paused job ignored the `CORE-404`.
 - The auto-pull re-reads the execution plane right before it queues a
   ticket: a reload that removed the Cell's last workspace while the wave
   waited for the AIHub no longer leaves an auto entry that is never taken.
+- The v0.2 import, when it asks the team AIHub for this user's paused and
+  blocked work items itself (an external-mode package whose export could
+  not), reads the whole list page by page (`pf queue … --limit 200
+  --after <next_cursor>`); before, it read the first page only (the
+  AIHub's default 500 rows), so a project with more missed the rest.
 
 Nothing is stored differently: the quarantined capsule, the dropped record
 and the `work_item_gone` event are dev.31's. Rolling a host back to dev.31
