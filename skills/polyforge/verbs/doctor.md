@@ -47,8 +47,17 @@ pf doctor [--prune-scratch] [--prune-capsules] [--prune-rebuildables] [--json]
 Exit codes follow the repo convention: 0 every check passes, 1 any check
 fails, 2 usage errors. `--json` emits one machine document:
 `{"ok": <bool>, "checks": [{"name", "status": "pass"|"fail"|"skip"|"warn",
-"detail", "cell"}]}` — the `cell` field names the Cell a Cell-level row
-examined and is absent on the Host-level rows — plus, additively
+"detail", "cell", "items"}]}` — the `cell` field names the Cell a Cell-level row
+examined and is absent on the Host-level rows; `items`, absent when a row
+has none, lists the row's parts one by one for a reader that acts on each:
+`[{"subject", "name", "status", "detail", "hint"}]` (`subject`, `detail` and
+`hint` absent when empty). Two rows carry them: `host prerequisites`, one
+item per probed declaration (`subject` the repository and its workspace,
+`name` the prerequisite, `status` `pass`|`fail`, `detail` the probe's first
+output line or how it ended, `hint` the repository's install hint), and
+`daemon command path`, one item per tool (`status` `pass`|`warn`, `detail`
+where it resolves or why it does not, `hint` the fix the row names for it).
+`detail` and the human report stay whole — plus, additively
 (polyforge#142, 85a2), a top-level `cells` object: one entry per Cell of
 the disk set (the default Cell and every named one, an invalid Cell
 included with its parse refusal as the probe error), each carrying that
