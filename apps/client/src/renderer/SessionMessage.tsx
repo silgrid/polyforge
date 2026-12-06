@@ -1,7 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
-import type { Message, ReplyStamp } from '../shared/contract.ts';
+import type { ImageAttachment, Message, ReplyStamp } from '../shared/contract.ts';
+import type { PendingPhase } from './pending-send.ts';
 import { dateMinute } from './format.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { BackIcon } from './ui/icons.tsx';
@@ -156,7 +157,7 @@ export type MessageActions = { edit: (message: Message) => void; cancelEdit: () 
 
 /** Memoized: a finished row renders again only when its own props change, not for each streamed chunk or call update. */
 export const MessageRow = memo(function MessageRow({ value, switchedName, switchedTitle, targetId, selected, onError, streaming = false,
-  messageKey, sessionId, final = false, actions, edit, fork }: {
+  messageKey, sessionId, final = false, actions, edit, fork, pending }: {
   value: Message; targetId?: string; selected?: boolean; onError: (message: string) => void; streaming?: boolean;
   /** A reply continues its turn under the turn's head; one written by another model than the reply before it names it. */
   switchedName?: string;
@@ -175,6 +176,11 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   edit?: 'ready' | 'locked' | 'editing';
   /** 「新会话」 for a user message in the history: `busy` while it creates the session, `locked` when it cannot start. */
   fork?: 'ready' | 'locked' | 'busy';
+  /**
+   * A message the page sent that the host has not shown yet (pending-send.ts): its pictures as the composer held them,
+   * and its state under it.
+   */
+  pending?: { phase: PendingPhase; images: readonly ImageAttachment[]; status?: ReactNode };
 }) {
   const assistant = value.role === 'assistant';
   const sent = assistant ? undefined : sentAttachments(value.text);
@@ -202,7 +208,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   return <article ref={row} className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}
     data-message-key={messageKey} data-selected={selected || undefined} data-editing={edit === 'editing' || undefined}
     data-intermediate={assistant && !final || undefined} data-actions-shown={shown || undefined} tabIndex={targetId ? -1 : undefined}
-    onClick={tap}>
+    data-pending={pending?.phase} onClick={tap}>
     {(assistant || sent?.text) && <div className="session-message-body">
       {!assistant && <h2 className="session-sr-only">你</h2>}
       {switchedName !== undefined && <p className="session-model-switch" title={switchedTitle}>改用 <span className="session-model-name">{switchedName}</span></p>}
@@ -211,6 +217,10 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     </div>}
     {/* The pictures the host kept with the message (history-images.ts): they stand for its 「[图片]」. */}
     {value.images && <HistoryImages images={value.images} kind="消息图片" sessionId={sessionId} />}
+    {pending && pending.images.length > 0 && <ul className="session-pending-images" aria-label="待发送的图片">
+      {pending.images.map((image, index) => <li key={index}>
+        <img src={`data:${image.mimeType};base64,${image.data}`} alt={`图片 ${index + 1}`} /></li>)}
+    </ul>}
     {sent && sent.attachments.length > 0 && <ul className="session-attachment-records" aria-label="消息附件">
       {sent.attachments.map(item => <li key={item.path}><AttachmentRecord attachment={item} sessionId={sessionId} /></li>)}
     </ul>}
@@ -226,5 +236,6 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
         <SessionIcon name="flow" />{fork === 'busy' ? '创建中…' : '新会话'}</button>}
       {time}
     </div>}
+    {pending?.status}
   </article>;
 });

@@ -1313,7 +1313,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         if (!current || !composer) return current;
         const sessions = new Map(current.sessions);
         sessions.delete(previous.id);
-        sessions.set(row.id, { ...composer, sending: false, sendUnknown: null });
+        sessions.set(row.id, { ...composer, pending: undefined });
         return { ...current, sessions };
       });
       return deleteUnused(key, previous);
