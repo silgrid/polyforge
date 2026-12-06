@@ -97,7 +97,7 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.29 --channel dev --arch 
 
 **v0.2 迁移工具（`workstation/migrate-v02/`）的收录规则**（`migrateEntries`）：
 
-- `skills/import-v02/**` → `station/skills/import-v02/**`（工作站把它链接成 `import-v02` skill；SKILL 按 `../../migrate-v02/import-v02.mjs` 找脚本）；其余 → `station/migrate-v02/**`（导出 skill 留在脚本旁：工作站链接 `migrate-v02/skills/export-v02`，「下载导出工具」取 `export-v02.mjs` 与这份 SKILL.md）。
+- `skills/import-v02/**` → `station/skills/import-v02/**`（工作站把它链接成 `import-v02` skill；SKILL 按 `../../migrate-v02/import-v02.mjs` 找脚本）；其余 → `station/migrate-v02/**`（导出 skill 留在脚本旁：工作站链接 `migrate-v02/skills/export-v02`，导出工具（直接装进旧环境，或「下载导出工具，手动装」）取 `export-v02.mjs` 与这份 SKILL.md）。
 - 收录任意深度的 `*.mjs`、`*.md`、`*.json`，模式 0644；跳过名为 `test`、`e2e` 的目录和 `*.test.mjs`；其他文件、符号链接或不合规的文件名，打包失败。
 - 必须有 `export-v02.mjs`、`import-v02.mjs`、`manifest.schema.json`、`skills/export-v02/SKILL.md`、`skills/import-v02/SKILL.md`。
 - import 规则同 launcher：只能是 `node:` 内置模块或另一个收录的迁移文件。

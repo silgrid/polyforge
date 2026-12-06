@@ -53,6 +53,7 @@ export const coalesceMs = 150;
 const claudeRules = '规则已下发，由 Claude 执行。';
 const queuePreviewItems = 20;
 const queuePreviewText = 200;
+const agentCallMemory = 256;
 // The adapters word an unexpected exit `<harness> exited (<signal or code>)`: SIGKILL, or 137 from a wrapper whose child
 // was killed, is what the kernel's OOM killer leaves (host-memory.ts tells the pages when it was).
 const killedExit = /\bexited \((?:SIGKILL|137)\)/;
@@ -93,6 +94,11 @@ export class SessionHost {
   private readonly dialogs = new Map<string, Dialog>();
   // The runtime's background work still running, by task id. It lives no longer than the runtime that runs it.
   private readonly background = new Map<string, BackgroundTask>();
+  // The calls of this runtime's sub-agents that can report after their turn, by tool call id: a background one still
+  // running (Claude's run after its launch receipt ended the turn) and one the runtime named (`agent.agentId`), which
+  // the main agent can wake after it ended (Claude's SendMessage); each end is saved with the call's card. The latest
+  // agentCallMemory.
+  private readonly agentCalls = new Map<string, ToolCall>();
   // The 调试 panel's (debug()), each only assigned on a path that already runs: when the runtime last became starting,
   // ready or retiring; how many starts; the last event and the last exit.
   private runtimeAt?: number;
@@ -641,6 +647,7 @@ export class SessionHost {
     this.slot = undefined;
     this.dialogs.clear();
     this.background.clear();
+    this.agentCalls.clear();
     this.listeners.clear();
     if (slot?.runtime) this.closeRuntime(slot.runtime);
   }
@@ -787,12 +794,19 @@ export class SessionHost {
   }
 
   private subagentEvent(event: Data): void {
-    const call = typeof event.toolCallId === 'string' ? this.turn?.tools.get(event.toolCallId) : undefined;
+    const id = typeof event.toolCallId === 'string' ? event.toolCallId : undefined;
     const reported = subagentProjection(event.agent);
-    if (!this.turn?.started || !call || call.toolName !== event.toolName || !reported) return;
+    if (!id || !reported) return;
+    const named = (this.turn?.started ? this.turn.tools.get(id) : undefined) ?? this.agentCalls.get(id);
+    // A call of another tool (the SendMessage that woke an agent its runtime never saw start) reports the agent by its
+    // id: its saved card, never a card of that call.
+    const call = named?.toolName === event.toolName ? named : reported.agentId ? this.agentCallOf(id, reported.agentId) : undefined;
+    if (!call) return;
     // A sub-agent started with its call unless the runtime knows better.
     const agent = { ...reported, startedAt: reported.startedAt ?? call.startedAt };
     call.saved = { ...call.saved, agent };
+    // A sub-agent woken after it ended saves its next end too.
+    if (agent.status === 'running') call.agentSaved = false;
     // A running call saves its sub-agent with its end row. A finished call records only the final state.
     if (call.ended && !call.agentSaved && agent.status !== 'running') {
       this.store.appendTool(this.session.id, call.saved);
@@ -802,11 +816,28 @@ export class SessionHost {
   }
 
   /**
+   * The card of the Claude sub-agent `agentId`, now reported through call `id`: one this runtime followed, else the
+   * latest saved in the history (an earlier runtime's); kept under `id` for its next reports. None for an agent never saved.
+   */
+  private agentCallOf(id: string, agentId: string): ToolCall | undefined {
+    let call = [...this.agentCalls.values()].findLast(known => known.saved.agent?.agentId === agentId);
+    if (!call) {
+      const saved = this.store.agentTool(this.session.id, agentId);
+      if (!saved) return;
+      call = { toolKey: saved.toolKey, toolName: saved.toolName, ended: true, saved, agentSaved: true, startedAt: saved.agent?.startedAt ?? Date.now() };
+    }
+    this.agentCalls.set(id, call);
+    if (this.agentCalls.size > agentCallMemory) this.agentCalls.delete(this.agentCalls.keys().next().value!);
+    return call;
+  }
+
+  /**
    * Background work outside a call's own frames. The runtime names the call that started it by `toolCallId`, which
    * becomes that call's `toolKey`; a task that ends leaves the table.
    */
   private backgroundEvent(event: Data): void {
-    const call = typeof event.toolCallId === 'string' ? this.turn?.tools.get(event.toolCallId) : undefined;
+    // A sub-agent's call as its reports found it (subagentEvent), else the turn's.
+    const call = typeof event.toolCallId === 'string' ? this.agentCalls.get(event.toolCallId) ?? this.turn?.tools.get(event.toolCallId) : undefined;
     const task = backgroundTask({ ...event, toolKey: event.toolKey ?? call?.toolKey });
     if (!task) return;
     if (task.status === 'running') {
@@ -826,10 +857,43 @@ export class SessionHost {
   private endBackground(): void {
     for (const task of this.background.values()) this.publish({ type: 'background_task', ...task, status: 'stopped' });
     this.background.clear();
+    this.agentCalls.clear();
+  }
+
+  /**
+   * The tail of a Claude background command's output (at most its last 8 KiB), read from the live runtime with no turn:
+   * pi-web's `BgTaskOutput` shape, the bytes before the tail not served. Refused without a runtime that reads it.
+   */
+  async backgroundOutput(taskId: string): Promise<{ text: string; startByte: number; endByte: number; totalBytes: number }> {
+    const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
+    if (!runtime?.taskOutput) throw refused(409, '会话没有在运行，读不到任务输出。');
+    let reply;
+    try { reply = await runtime.taskOutput(taskId); }
+    catch (error) { throw new HttpError(502, `读取任务输出失败：${error instanceof Error ? error.message : String(error)}`); }
+    const shown = Buffer.byteLength(reply.output);
+    const total = Math.max(reply.totalBytes, shown);
+    return { text: reply.output, startByte: total - shown, endByte: total, totalBytes: total };
+  }
+
+  /** Stops a Claude background command or Monitor still running; its end comes as its own `background_task`. */
+  async stopBackground(taskId: string): Promise<void> {
+    const task = this.background.get(taskId);
+    const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
+    if ((task?.kind !== 'bash' && task?.kind !== 'monitor') || !runtime?.stopTask) throw refused(409, '任务已经结束，无需停止。');
+    try { await runtime.stopTask(taskId); }
+    // Sent: whether Claude stopped it is unknown until its end is reported, so no `refused` outcome.
+    catch (error) { throw new HttpError(502, `停止任务未确认：${error instanceof Error ? error.message : String(error)}`); }
   }
 
   private finish(inFlight = false): void {
     this.store.update(this.session, { inFlight });
+    // The turn's sub-agents that can report on after it (subagentEvent).
+    for (const [id, call] of this.turn?.tools ?? []) {
+      const agent = call.saved.agent;
+      if (!agent?.agentId && !(agent?.background && agent.status === 'running')) continue;
+      this.agentCalls.set(id, call);
+      if (this.agentCalls.size > agentCallMemory) this.agentCalls.delete(this.agentCalls.keys().next().value!);
+    }
     this.turn = undefined;
     for (const id of this.dialogs.keys()) this.closeDialog(id);
   }

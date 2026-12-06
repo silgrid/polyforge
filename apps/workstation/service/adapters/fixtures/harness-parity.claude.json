@@ -286,8 +286,19 @@
      "status": "running",
      "toolCount": 0,
      "tools": [],
-     "background": true
+     "background": true,
+     "agentId": "bg-task"
     }
+   },
+   {
+    "type": "background_task",
+    "taskId": "bg-task",
+    "kind": "agent",
+    "label": "后台复核",
+    "status": "running",
+    "startedAt": "<clock>",
+    "detail": "transcript",
+    "toolCallId": "toolu_bg"
    },
    {
     "type": "tool_execution_end",
@@ -374,7 +385,8 @@
        "status": "error"
       }
      ],
-     "background": true
+     "background": true,
+     "agentId": "bg-task"
     }
    },
    {
@@ -393,7 +405,8 @@
        "status": "error"
       }
      ],
-     "background": true
+     "background": true,
+     "agentId": "bg-task"
     }
    },
    {
@@ -413,8 +426,19 @@
       }
      ],
      "result": "Tests failed.",
-     "background": true
+     "background": true,
+     "agentId": "bg-task"
     }
+   },
+   {
+    "type": "background_task",
+    "taskId": "bg-task",
+    "kind": "agent",
+    "label": "后台复核",
+    "status": "failed",
+    "startedAt": "<clock>",
+    "detail": "transcript",
+    "toolCallId": "toolu_bg"
    },
    {
     "type": "subagent_update",
@@ -938,6 +962,7 @@
     "label": "npm run build",
     "status": "running",
     "startedAt": "<clock>",
+    "detail": "output",
     "toolCallId": "toolu_bg_bash"
    },
    {
@@ -947,6 +972,7 @@
     "label": "盯构建日志",
     "status": "running",
     "startedAt": "<clock>",
+    "detail": "output",
     "toolCallId": "toolu_monitor"
    },
    {
@@ -998,6 +1024,7 @@
     "label": "npm run build",
     "status": "completed",
     "startedAt": "<clock>",
+    "detail": "output",
     "toolCallId": "toolu_bg_bash"
    },
    {
@@ -1325,6 +1352,7 @@
     "label": "盯构建日志",
     "status": "stopped",
     "startedAt": "<clock>",
+    "detail": "output",
     "toolCallId": "toolu_monitor"
    },
    {
@@ -2548,6 +2576,7 @@
     "label": "sleep 30 && echo done",
     "status": "running",
     "startedAt": "<clock>",
+    "detail": "output",
     "toolCallId": "toolu_wake_bash"
    },
    {
@@ -2558,8 +2587,19 @@
      "status": "running",
      "toolCount": 0,
      "tools": [],
-     "background": true
+     "background": true,
+     "agentId": "wake-agent"
     }
+   },
+   {
+    "type": "background_task",
+    "taskId": "wake-agent",
+    "kind": "agent",
+    "label": "复核日志",
+    "status": "running",
+    "startedAt": "<clock>",
+    "detail": "transcript",
+    "toolCallId": "toolu_wake_agent"
    },
    {
     "type": "background_task",
@@ -2568,6 +2608,7 @@
     "label": "tail -f x.log",
     "status": "running",
     "startedAt": "<clock>",
+    "detail": "output",
     "toolCallId": "toolu_wake_stopped"
    },
    {
@@ -2714,6 +2755,7 @@
     "label": "tail -f x.log",
     "status": "stopped",
     "startedAt": "<clock>",
+    "detail": "output",
     "toolCallId": "toolu_wake_stopped"
    },
    {
@@ -2723,7 +2765,31 @@
     "label": "sleep 30 && echo done",
     "status": "completed",
     "startedAt": "<clock>",
+    "detail": "output",
     "toolCallId": "toolu_wake_bash"
+   },
+   {
+    "type": "subagent_update",
+    "toolCallId": "toolu_wake_agent",
+    "toolName": "Agent",
+    "agent": {
+     "status": "completed",
+     "toolCount": 0,
+     "tools": [],
+     "result": "Agent \"复核日志\" finished",
+     "background": true,
+     "agentId": "wake-agent"
+    }
+   },
+   {
+    "type": "background_task",
+    "taskId": "wake-agent",
+    "kind": "agent",
+    "label": "复核日志",
+    "status": "completed",
+    "startedAt": "<clock>",
+    "detail": "transcript",
+    "toolCallId": "toolu_wake_agent"
    },
    {
     "type": "agent_start"

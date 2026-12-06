@@ -584,6 +584,7 @@ test('projects call arguments, applied edits, sub-agents and context usage from 
   assert.deepEqual(updates('toolu_bg').map(agent => agent.status), ['running', 'running', 'running', 'failed']);
   assert.deepEqual(updates('toolu_bg').at(-1), {
     status: 'failed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'error' }], result: 'Tests failed.', background: true,
+    agentId: 'bg-task',
   });
   assert.ok(updates('toolu_bg').every(agent => agent.background === true));
   assert.ok(updates('toolu_agent').every(agent => agent.background === undefined));
@@ -654,6 +655,129 @@ test('a background Bash or Monitor is reported as background work while it runs;
   await s.event('agent_settled', from);
   assert.deepEqual(tasks().at(-1), { taskId: 'shell-monitor', kind: 'monitor', label: '盯构建日志', status: 'stopped', toolCallId: 'toolu_monitor', started: true });
   assert.equal(agentEvent(s.events.findLast(event => event.type === 'background_task'), 'session')?.type, 'background');
+  await s.close();
+});
+
+test('a background Agent outlives its turn: background work with a transcript while it runs, its card told how it ended', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background agent late');
+  await s.event('agent_settled');
+  const from = s.events.length;
+  // Claude's own follow-up turn comes after the agent ended.
+  await s.event('agent_settled', from);
+  const agentTasks = s.events.filter(event => event.type === 'background_task' && event.kind === 'agent')
+    .map(({ taskId, label, status, toolCallId, detail, startedAt }) => ({ taskId, label, status, toolCallId, detail, started: typeof startedAt === 'number' }));
+  assert.deepEqual(agentTasks, [
+    { taskId: 'a0f1e2d3c4b5a6978', label: '夜间复核', status: 'running', toolCallId: 'toolu_late', detail: 'transcript', started: true },
+    { taskId: 'a0f1e2d3c4b5a6978', label: '夜间复核', status: 'completed', toolCallId: 'toolu_late', detail: 'transcript', started: true },
+  ]);
+  // The agent's frames and its end after its turn still reach its card: the last report is how it ended.
+  const updates = s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_late').map(event => event.agent);
+  assert.deepEqual(updates.at(-1), {
+    status: 'completed', toolCount: 3, tools: [{ name: 'Read', args: { file_path: 'build.log' }, status: 'success' }],
+    result: '复核完成：没有问题', background: true, agentId: 'a0f1e2d3c4b5a6978',
+  });
+  assert.ok(s.events.indexOf(s.events.findLast(event => event.type === 'subagent_update')!) > from);
+  assert.equal(agentEvent(s.events.find(event => event.type === 'background_task' && event.kind === 'agent'), 'session')?.type, 'background');
+  await s.close();
+});
+
+test('a background Agent SendMessage wakes after it ended runs again as itself: its card, its label, its task', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background agent resumed');
+  await s.event('agent_settled');
+  // Claude's follow-up turn after the agent's first end.
+  await s.event('agent_settled', s.events.length);
+  const sent = s.events.length;
+  await s.runtime.prompt('send message resume');
+  await s.event('agent_settled', sent);
+  // The resumed run's end and Claude's follow-up turn.
+  await s.event('agent_settled', s.events.findLastIndex(event => event.type === 'agent_settled') + 1);
+  const agentTasks = s.events.filter(event => event.type === 'background_task' && event.kind === 'agent')
+    .map(({ taskId, label, status, toolCallId }) => ({ taskId, label, status, toolCallId }));
+  const task = { taskId: 'ab1c2d3e4f5a6b7c8', label: 'B1 SELFHOST plan lane', toolCallId: 'toolu_orig' };
+  assert.deepEqual(agentTasks, [
+    { ...task, status: 'running' }, { ...task, status: 'completed' }, { ...task, status: 'running' }, { ...task, status: 'completed' },
+  ]);
+  // No card of the SendMessage call: the woken run reports on the Agent call's card, back to running, then its end.
+  assert.deepEqual(s.events.filter(event => event.type === 'subagent_update' && event.toolCallId !== 'toolu_orig'), []);
+  const updates = s.events.slice(sent).filter(event => event.type === 'subagent_update').map(event => event.agent);
+  assert.equal(updates[0].status, 'running');
+  // Woken, it no longer shows the last words of its earlier run.
+  assert.equal(updates[0].result, undefined);
+  // A frame of its turn naming the SendMessage call (with no agent id) is its own too.
+  assert.ok(updates.some(update => update.status === 'running' && update.result === '再搜一下 TODO'));
+  assert.deepEqual(updates.at(-1), {
+    status: 'completed', toolCount: 3,
+    tools: [{ name: 'Read', args: { file_path: 'plan.md' }, status: 'success' }, { name: 'Read', args: { file_path: 'plan.md' }, status: 'success' },
+      { name: 'Grep', args: { pattern: 'TODO' }, status: 'success' }],
+    result: '计划没有变化', background: true, agentId: 'ab1c2d3e4f5a6b7c8',
+  });
+  // The SendMessage call is an ordinary tool call of its turn.
+  assert.ok(s.events.some(event => event.type === 'tool_execution_end' && event.toolCallId === 'toolu_send' && event.toolName === 'SendMessage'));
+  await s.close();
+});
+
+test('an agent SendMessage wakes that this runtime never saw start reports as that agent, by its id, never as a SendMessage card', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('send message unknown');
+  await s.event('agent_settled');
+  // Its end and Claude's follow-up turn.
+  await s.event('agent_settled', s.events.findLastIndex(event => event.type === 'agent_settled') + 1);
+  const updates = s.events.filter(event => event.type === 'subagent_update');
+  assert.ok(updates.length > 0);
+  // The host finds the agent's card by its id (host.ts subagentEvent); the call the event names is the one that woke it.
+  assert.deepEqual([...new Set(updates.map(event => `${event.toolCallId} ${event.toolName} ${event.agent.agentId}`))],
+    ['toolu_send_unknown Agent ac9d8e7f6a5b4c3d2']);
+  assert.deepEqual(updates.at(-1)!.agent, {
+    status: 'completed', toolCount: 5, tools: [{ name: 'Read', args: { file_path: 'old.md' }, status: 'success' }],
+    result: '旧的复核做完了', background: true, agentId: 'ac9d8e7f6a5b4c3d2',
+  });
+  const tasks = s.events.filter(event => event.type === 'background_task' && event.kind === 'agent').map(({ taskId, label, status }) => [taskId, label, status]);
+  assert.deepEqual(tasks, [['ac9d8e7f6a5b4c3d2', '旧的复核', 'running'], ['ac9d8e7f6a5b4c3d2', '旧的复核', 'completed']]);
+  await s.close();
+});
+
+test('SendMessage to an agent still running reports on that agent; to no agent it is an ordinary tool call: never a sub-agent card', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('send message running');
+  await s.event('agent_settled');
+  await s.event('agent_settled', s.events.findLastIndex(event => event.type === 'agent_settled') + 1);
+  const sends = ['toolu_send_running', 'toolu_send_nobody'];
+  // The transcript's card: no sub-agent card of a SendMessage call, both calls end as tool calls.
+  assert.deepEqual(s.events.filter(event => event.type === 'subagent_update' && (event.toolName !== 'Agent' || sends.includes(event.toolCallId))), []);
+  for (const id of sends) assert.ok(s.events.some(event => event.type === 'tool_execution_end' && event.toolCallId === id && event.toolName === 'SendMessage'), id);
+  // The running list's items: the agent's own task only, on its Agent call.
+  assert.deepEqual([...new Set(s.events.filter(event => event.type === 'background_task').map(event => `${event.taskId} ${event.label} ${event.toolCallId}`))],
+    ['ad1e2f3a4b5c6d7e8 长任务 toolu_run']);
+  // The frame naming the call that messaged the running agent is that agent's.
+  const updates = s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_run').map(event => event.agent);
+  assert.ok(updates.some(agent => agent.tools.some((tool: { name: string; args?: { file_path?: string } }) => tool.args?.file_path === 'queued.md')));
+  assert.equal(updates.at(-1).status, 'completed');
+  await s.close();
+});
+
+test('background work Claude drops from its level of live tasks ends there, with no end of its own', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background shell level');
+  await s.event('agent_settled');
+  const deadline = Date.now() + 3000;
+  const ends = () => s.events.filter(event => event.type === 'background_task' && event.taskId === 'shell-level' && event.status !== 'running');
+  while (!ends().length && Date.now() < deadline) await pause(10);
+  assert.deepEqual(ends().map(({ status, kind, label }) => ({ status, kind, label })), [{ status: 'stopped', kind: 'bash', label: 'make watch' }]);
+  await s.close();
+});
+
+test('a Claude background command reads its output and stops through its control requests', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('background shell output');
+  await s.event('agent_settled');
+  assert.deepEqual(await s.runtime.taskOutput!('shell-out'), { output: 'listening on :8080\nGET / 200\n', totalBytes: 9000, truncated: true });
+  await assert.rejects(s.runtime.taskOutput!('shell-none'), /No task shell-none/);
+  await s.runtime.stopTask!('shell-out');
+  const end = await s.event('background_task', s.events.findLastIndex(event => event.type === 'background_task' && event.status === 'running') + 1);
+  assert.deepEqual({ taskId: end.taskId, status: end.status }, { taskId: 'shell-out', status: 'stopped' });
+  await assert.rejects(s.runtime.stopTask!('shell-out'), /No running task shell-out/);
   await s.close();
 });
 
