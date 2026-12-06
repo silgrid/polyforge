@@ -4876,6 +4876,7 @@ To recover a job released while its access was only removed for a while:
 once access is back, `pf ops end-session <id> --reason …`, then `pf submit
 <id>` (published progress is on the AIHub's chain; unpushed commits stay in
 the quarantined capsule).
+
 ## v0.3.0, a session's reply streams evenly and names what it writes while it shows no text (polyforge#327, beta.1)
 
 While a turn runs, its at-work line under the reply now says what the model
@@ -5000,3 +5001,33 @@ beta.1 point at the image's empty `/root` under dev.31 and fail as not
 found (the station's own paths go through the unchanged `PATH` and mise
 directories); write such paths as `~/…` or the old path to keep them
 working both ways.
+
+## v0.3.0, a session woken many times by background work shows only its current round (polyforge#328, beta.1)
+
+A turn the agent is woken in many times — background work that ends
+wakes it, a lane reporting back, say — no longer fills the page. Under
+the user message, each wake (and each compaction of the context) starts
+a round of the turn. While the turn runs, only the round since the last
+wake is open; the rounds before fold under one line
+「已唤醒 N 次 · M 条消息 · K 次工具调用」, each still showing its last reply,
+which is often written to you. Ended, the turn folds as one, those
+replies shown before its answer. Before, every round of a running turn
+was open, often hundreds of rows. A turn with no wake reads as before.
+
+- A page left open for hours no longer piles the calls of earlier turns
+  under the last one: its fold counted them (「402 次工具调用」 under a
+  turn of ten); it now counts what a refreshed page counts.
+- A Claude session no longer shows a sub-agent's own background command
+  as its background task, nor is woken by its end; an agent that
+  stopped to wait for its own background work still shows running, and
+  wakes the session once, when it finishes. Before, each such wait woke
+  the session and read as the agent's end.
+- A compaction of the context leaves a line 「上下文已压缩」 in the
+  conversation, Claude's and Pi's alike.
+- A page that opens a session while the model thinks or writes a call's
+  arguments names it at once (「思考中」, 「正在写 X 参数」).
+- A pane divider removed while dragged (the window narrowed to one pane)
+  no longer leaves its resize cursor over the panes.
+
+Rolling back to dev.31 keeps every session: the compaction line is a
+history row dev.31's page leaves out, and nothing else stored changed.
