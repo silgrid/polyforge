@@ -16,12 +16,16 @@
 //   - One index entry per OCI manifest (one image saved gives `.manifests | length == 1`): the first RepoTags entry that
 //     is a tag names it; digest references (`name@sha256:...`) are not tags; no tag, no name annotations.
 //   - The output is reproducible: the added members have fixed headers (mtime 0, uid/gid 0, mode 0644).
-// IN and OUT default to stdin and stdout ('-'). OUT as a file must not exist (created exclusively) and is removed on
-// failure; on stdout a failure leaves partial bytes behind: the exit code is the signal (use pipefail). One JSON line of
-// summary goes to stderr (not with --quiet). Exit codes: 0 done, 1 refused or failed, 2 usage.
+// IN and OUT default to stdin and stdout ('-'). OUT as a file must not exist (created exclusively); standard output gets
+// the whole archive or nothing (completed first in a temporary directory under TMPDIR, else /tmp). On a refusal, a
+// failure or SIGINT/SIGTERM nothing of the run stays behind. One JSON line of summary goes to stderr (not with --quiet).
+// Exit codes: 0 done; 1 refused (the archive is damaged: a digest that is not its name, a broken tar) or failed;
+// 2 usage; 3 not completed, nothing written: the archive is not this layout (another engine's save, say; stderr says
+// why, `oci-fixup: not completed: <reason>`); 130 / 143 interrupted by SIGINT / SIGTERM.
 // Single file, Node standard library only: run it on its own or import ociFixup().
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, rmSync } from 'node:fs';
+import { createReadStream, createWriteStream, mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { once } from 'node:events';
 
 export const OCI_INDEX = 'application/vnd.oci.image.index.v1+json';
@@ -36,8 +40,12 @@ const META_LIMIT = 1024 * 1024;     // pax / GNU long-name data
 const TRAILER_LIMIT = 1024 * 1024;  // bytes after the first end-of-archive block
 const blobPath = /^blobs\/sha256\/([0-9a-f]{64})$/;
 
-export class FixupError extends Error {}
+/** A refusal. `layout`: the archive is not the layout this tool completes (another engine's save, say) — not damage. */
+export class FixupError extends Error {
+  constructor(message, { layout = false } = {}) { super(message); this.layout = layout; }
+}
 const fail = message => { throw new FixupError(message); };
+const other = message => { throw new FixupError(message, { layout: true }); };
 
 function tarNumber(field, what) {
   if (field[0] & 0x80) {   // base-256 (GNU, sizes ≥ 8 GiB)
@@ -130,7 +138,7 @@ class TarScan {
     let sum = 0;
     for (let i = 0; i < BLOCK; i++) sum += i >= 148 && i < 156 ? 0x20 : block[i];
     if (tarNumber(block.subarray(148, 156), 'checksum') !== sum) fail('tar: header checksum mismatch');
-    if (block.subarray(257, 262).toString('latin1') !== 'ustar') fail('tar: not a ustar/pax header');
+    if (block.subarray(257, 262).toString('latin1') !== 'ustar') other('tar: not a ustar/pax header');
     const field = (offset, length) => block.subarray(offset, offset + length).toString('utf8').replace(/\0.*$/s, '');
     const type = block[156] === 0 ? '0' : String.fromCharCode(block[156]);
     const rawSize = tarNumber(block.subarray(124, 136), 'size');
@@ -215,25 +223,25 @@ function member(name, data) {
 }
 
 function parseJson(bytes, what) {
-  try { return JSON.parse(bytes.toString('utf8')); } catch { return fail(`${what} is not valid JSON`); }
+  try { return JSON.parse(bytes.toString('utf8')); } catch { return other(`${what} is not valid JSON`); }
 }
 
 /** The OCI additions for a scanned archive without index.json: [{ name, data }] and the index's descriptors. */
 function plan(members) {
-  if (members.has('oci-layout')) fail('the archive has oci-layout but no index.json');
+  if (members.has('oci-layout')) other('the archive has oci-layout but no index.json');
   const regular = name => {
     const m = members.get(name);
-    if (!m) fail(`${name} is missing`);
-    if (m.type !== '0' && m.type !== '7') fail(`${name} is not a regular file`);
+    if (!m) other(`${name} is missing`);
+    if (m.type !== '0' && m.type !== '7') other(`${name} is not a regular file`);
     return m;
   };
   const top = regular('manifest.json');
-  if (!top.data) fail('manifest.json is not a JSON array of at most 4 MiB');
+  if (!top.data) other('manifest.json is not a JSON array of at most 4 MiB');
   const images = parseJson(top.data, 'manifest.json');
-  if (!Array.isArray(images) || images.length === 0) fail('manifest.json lists no image');
+  if (!Array.isArray(images) || images.length === 0) other('manifest.json lists no image');
   const blob = path => {
     const hex = typeof path === 'string' ? blobPath.exec(path)?.[1] : undefined;
-    if (!hex) fail(`${JSON.stringify(path)} is not a blobs/sha256/<hex> member (not the layout this tool completes)`);
+    if (!hex) other(`${JSON.stringify(path)} is not a blobs/sha256/<hex> member (not the layout this tool completes)`);
     const m = regular(path);
     if (m.sha256 !== hex) fail(`${path}: content digest sha256:${m.sha256} does not match its name`);
     return { digest: `sha256:${hex}`, size: m.size, head: m.head, data: m.data };
@@ -242,12 +250,12 @@ function plan(members) {
   const manifests = [];
   const seen = new Set();
   for (const image of images) {
-    if (!image || !Array.isArray(image.Layers)) fail('a manifest.json entry has no Layers list');
+    if (!image || !Array.isArray(image.Layers)) other('a manifest.json entry has no Layers list');
     const config = blob(image.Config);
-    if (!config.data) fail(`${image.Config}: the image config is not JSON of at most 4 MiB`);
+    if (!config.data) other(`${image.Config}: the image config is not JSON of at most 4 MiB`);
     const { os, architecture, variant } = parseJson(config.data, image.Config);
     if (typeof os !== 'string' || !os || typeof architecture !== 'string' || !architecture) {
-      fail(`${image.Config}: the image config names no os and architecture`);
+      other(`${image.Config}: the image config names no os and architecture`);
     }
     const manifest = {
       schemaVersion: 2,
@@ -326,23 +334,49 @@ export async function main(argv = process.argv.slice(2)) {
   if (paths.length > 2 || paths.some(a => a !== '-' && a.startsWith('-'))) { process.stderr.write(`${usage}\n`); return 2; }
   const [inPath = '-', outPath = '-'] = paths;
   if (outPath === '-' && process.stdout.isTTY) { process.stderr.write(`oci-fixup: refusing to write a tar to a terminal\n${usage}\n`); return 2; }
-  const input = inPath === '-' ? process.stdin : createReadStream(inPath);
-  const output = outPath === '-' ? process.stdout : createWriteStream(outPath, { flags: 'wx' });
+  // Standard output gets the whole archive or nothing: it is completed in a temporary file first.
+  const stage = outPath === '-' ? mkdtempSync(join(process.env.TMPDIR || '/tmp', 'oci-fixup-')) : null;
+  const target = stage ? join(stage, 'out.tar') : outPath;
+  let created = false;   // target exists because this run created it (flags wx): only then is it removed
+  const cleanup = () => {
+    if (created && !stage) rmSync(target, { force: true });
+    if (stage) rmSync(stage, { recursive: true, force: true });
+  };
+  // Interrupted: nothing of this run stays behind; the exit code says which signal (128 + its number).
+  const signals = { SIGINT: 130, SIGTERM: 143 };
+  const onSignal = signal => { cleanup(); process.exit(signals[signal]); };
+  for (const signal of Object.keys(signals)) process.once(signal, onSignal);
+  let input;
+  let output;
   try {
-    if (output !== process.stdout) await once(output, 'open');
+    // The input opens first: one that cannot be read creates no output.
+    input = inPath === '-' ? process.stdin : createReadStream(inPath);
+    if (input !== process.stdin) await once(input, 'open');
+    output = createWriteStream(target, { flags: 'wx' });
+    await once(output, 'open');
+    created = true;
     const result = await ociFixup(input, writer(output));
-    if (output !== process.stdout) { output.end(); await once(output, 'close'); }
+    output.end();
+    await once(output, 'close');
+    if (stage) {
+      const write = writer(process.stdout);
+      for await (const chunk of createReadStream(target)) await write(chunk);
+      rmSync(stage, { recursive: true, force: true });
+    }
     if (!quiet) process.stderr.write(`${JSON.stringify({ out: outPath, ...result })}\n`);
     return 0;
   } catch (error) {
-    if (output !== process.stdout) {
-      output.destroy();
-      // Created by this run (flags wx): remove the partial file, never someone else's.
-      if (error?.code !== 'EEXIST') rmSync(outPath, { force: true });
+    output?.destroy();
+    input?.destroy();
+    cleanup();
+    if (error instanceof FixupError && error.layout) {
+      process.stderr.write(`oci-fixup: not completed: ${error.message}\n`);
+      return 3;
     }
-    input.destroy?.();
     process.stderr.write(`oci-fixup: ${error instanceof FixupError ? error.message : error?.message ?? error}\n`);
     return 1;
+  } finally {
+    for (const signal of Object.keys(signals)) process.off(signal, onSignal);
   }
 }
 

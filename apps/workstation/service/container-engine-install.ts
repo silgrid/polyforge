@@ -118,9 +118,12 @@ const shellQuote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 /**
  * The docker wrapper (POSIX sh): `docker [global options] save …` and `docker [global options] image save …` run Kiri's
  * docker CLI, then oci-fixup.mjs completes the archive — `-o FILE` in place (a failure removes FILE), standard output
- * through a temporary file. Any command line it does not read for sure (an unknown option, `--`, two outputs, no
- * image, a terminal on standard output) goes to Kiri's CLI unchanged, as does every other command (exec: exit code,
- * standard streams and signals are the CLI's own). Paths only, no HOME: written with absolute paths by linkCli.
+ * through temporary files (the whole archive or nothing). An archive that is not Kiri's layout (another engine's save)
+ * stays as the CLI wrote it, with one line `未补齐 OCI 布局：<reason>` on stderr and the CLI's exit code. SIGINT and
+ * SIGTERM stop the CLI and the fixup at once and leave no temporary file (exit 130 / 143). Any command line it does not
+ * read for sure (an unknown option, `--`, two outputs, no image, a terminal on standard output) goes to Kiri's CLI
+ * unchanged, as does every other command (exec: exit code, standard streams and signals are the CLI's own). Paths
+ * only, no HOME: written with absolute paths by linkCli.
  */
 export function dockerWrapper({ docker, node, fixup }: { docker: string; node: string; fixup: string }): string {
   return `#!/bin/sh
@@ -155,7 +158,8 @@ for a in "$@"; do
     case $a in
     -o|--output) want=out outs=$((outs + 1)) ;;
     --output=?*) out=\${a#--output=} outs=$((outs + 1)) ;;
-    -o=*) exec "$real" "$@" ;;
+    -o=) exec "$real" "$@" ;;
+    -o=?*) out=\${a#-o=} outs=$((outs + 1)) ;;
     -o?*) out=\${a#-o} outs=$((outs + 1)) ;;
     --platform) want=skip ;;
     --platform=?*) ;;
@@ -165,26 +169,55 @@ for a in "$@"; do
   esac
 done
 if [ "$mode" != save ] || [ -n "$want" ] || [ "$images" = 0 ] || [ "$outs" -gt 1 ]; then exec "$real" "$@"; fi
+# Kiri's CLI and the fixup run in the background and are waited for, so a signal stops them at once; the traps remove
+# what this run made, and the exit code says which signal it was (130 SIGINT, 143 SIGTERM).
+child=
+stop() {
+  if [ -n "$child" ]; then kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; fi
+  exit "$1"
+}
+run() {
+  "$@" &
+  child=$!
+  wait "$child"
+  rc=$?
+  child=
+  return "$rc"
+}
+# oci-fixup.mjs exits 3 when the archive is not Kiri's layout (another engine's save): the CLI's archive stays as it is.
+other() { echo "docker save：未补齐 OCI 布局：$(sed -n '1s/^oci-fixup: not completed: //p' "$1")" >&2; }
+trap 'stop 130' INT
+trap 'stop 143' TERM
 if [ "$outs" = 1 ]; then
   case $out in ''|-*) exec "$real" "$@" ;; esac
-  "$real" "$@" || exit
   tmp="$out.pf-oci-$$"
+  err="$out.pf-oci-$$.err"
+  trap 'rm -f "$tmp" "$err"' EXIT
+  run "$real" "$@" || exit
   rm -f "$tmp"
-  if "$node" "$fixup" --quiet "$out" "$tmp" && mv -f "$tmp" "$out"; then exit 0; fi
-  rm -f "$tmp" "$out"
+  run "$node" "$fixup" --quiet "$out" "$tmp" 2>"$err"
+  case $? in
+  0) if mv -f "$tmp" "$out"; then exit 0; fi ;;
+  3) other "$err"; exit 0 ;;
+  esac
+  cat "$err" >&2
+  rm -f "$out"
   echo "docker save：没能把 $out 补齐为 OCI 镜像布局（oci-fixup.mjs，见上一行），已删除 $out" >&2
   exit 1
 fi
 if [ -t 1 ]; then exec "$real" "$@"; fi
 dir=$(mktemp -d) || exit
 trap 'rm -rf "$dir"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-"$real" "$@" -o "$dir/save.tar" || exit
-if ! "$node" "$fixup" --quiet "$dir/save.tar" -; then
-  echo "docker save：没能把存档补齐为 OCI 镜像布局（oci-fixup.mjs，见上一行），标准输出上的内容不完整" >&2
-  exit 1
-fi
+run "$real" "$@" -o "$dir/save.tar" || exit
+# The fixup writes the whole completed archive to standard output, or nothing.
+run "$node" "$fixup" --quiet "$dir/save.tar" - 2>"$dir/err"
+case $? in
+0) exit 0 ;;
+3) run cat "$dir/save.tar" || exit; other "$dir/err"; exit 0 ;;
+esac
+cat "$dir/err" >&2
+echo "docker save：没能把存档补齐为 OCI 镜像布局（oci-fixup.mjs，见上一行），标准输出上没有写任何内容" >&2
+exit 1
 `;
 }
 

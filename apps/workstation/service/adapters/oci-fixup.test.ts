@@ -1,13 +1,14 @@
 // Unit tests of oci-fixup.mjs (polyforge#323): Kiri-shaped `docker save` archives (manifest.json + blobs/sha256/* only) completed
 // into an OCI image layout. Fixtures are built here; no Docker, no network.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
 import { ociFixup } from './oci-fixup.mjs';
@@ -103,8 +104,8 @@ async function fixup(input: Buffer) {
   const result = await ociFixup(Readable.from([input]), async b => { parts.push(Buffer.from(b)); });
   return { result, out: Buffer.concat(parts) };
 }
-function cli(args: string[], input?: Buffer) {
-  return spawnSync(process.execPath, [TOOL, ...args], { input, env: { PATH: process.env.PATH }, maxBuffer: 256 * 1024 * 1024 });
+function cli(args: string[], input?: Buffer, env: Record<string, string> = {}) {
+  return spawnSync(process.execPath, [TOOL, ...args], { input, env: { PATH: process.env.PATH ?? '', ...env }, maxBuffer: 256 * 1024 * 1024 });
 }
 type Descriptor = { mediaType: string; digest: string; size: number; platform: Record<string, string>; annotations?: Record<string, string> };
 const member = (out: Buffer, name: string) => { const m = untar(out).members.get(name); assert.ok(m, name); return m; };
@@ -326,4 +327,90 @@ test('two different images → two index entries, one manifest blob each', T, as
   const idx = index(out);
   assert.deepEqual(idx.manifests.map(d => d.annotations?.['io.containerd.image.name']), ['x:amd', 'x:arm']);
   for (const d of idx.manifests) assert.ok(untar(out).members.has(`blobs/sha256/${d.digest.slice(7)}`));
+});
+
+// ---------------------------------------------------------------- whole output or none; another layout; interrupted
+test('to standard output: completed in a temporary file under TMPDIR first; a refusal writes nothing; the temporary file goes', T, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oci-fixup-'));
+  try {
+    const tmp = join(dir, 'tmp');
+    mkdirSync(tmp);
+    const good = cli(['--quiet'], kiriSave(), { TMPDIR: tmp });
+    assert.equal(good.status, 0);
+    assert.ok(good.stdout.equals((await fixup(kiriSave())).out));
+    assert.deepEqual(readdirSync(tmp), []);
+    const cfg = config();
+    const forged = Buffer.from(gzLayer);
+    forged[forged.length - 1] ^= 1;
+    const bad = tar([[`blobs/sha256/${sha(cfg)}`, cfg], [`blobs/sha256/${sha(gzLayer)}`, forged],
+      ['manifest.json', Buffer.from(JSON.stringify([{ Config: `blobs/sha256/${sha(cfg)}`, Layers: [`blobs/sha256/${sha(gzLayer)}`] }]))]]);
+    const refused = cli(['--quiet', '-', '-'], bad, { TMPDIR: tmp });
+    assert.equal(refused.status, 1);
+    assert.equal(refused.stdout.length, 0, 'no half archive on standard output');
+    assert.match(refused.stderr.toString(), /does not match its name/);
+    assert.deepEqual(readdirSync(tmp), []);
+    // Without TMPDIR it uses /tmp (the run still succeeds).
+    assert.equal(cli(['--quiet'], kiriSave()).status, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('another layout (not manifest.json + blobs/sha256): exit 3, nothing written, the reason on stderr; corruption stays exit 1', T, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oci-fixup-'));
+  try {
+    const cfg = config();
+    const classic = tar([['abc.json', cfg], ['abc/layer.tar', plainLayer],
+      ['manifest.json', Buffer.from(JSON.stringify([{ Config: 'abc.json', RepoTags: ['x:1'], Layers: ['abc/layer.tar'] }]))]]);
+    const noOs = kiriSave({ cfg: Buffer.from(JSON.stringify({ architecture: 'amd64' })) });
+    const v7 = Buffer.from(classic);
+    v7.fill(0, 257, 265);   // a pre-POSIX header: no ustar magic (checksum fixed below)
+    let sum = 0;
+    for (let i = 0; i < 512; i++) sum += i >= 148 && i < 156 ? 0x20 : v7[i]!;
+    v7.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'latin1');
+    for (const [name, input] of [['classic', classic], ['no os', noOs], ['v7 header', v7],
+      ['no manifest.json', tar([[`blobs/sha256/${sha(cfg)}`, cfg]])]] as const) {
+      writeFileSync(join(dir, 'in.tar'), input);
+      const file = cli([join(dir, 'in.tar'), join(dir, 'out.tar')]);
+      assert.equal(file.status, 3, `${name}: ${file.stderr}`);
+      assert.equal(existsSync(join(dir, 'out.tar')), false, name);
+      assert.match(file.stderr.toString(), /^oci-fixup: not completed: /, name);
+      const pipe = cli([], input, { TMPDIR: dir });
+      assert.equal(pipe.status, 3, name);
+      assert.equal(pipe.stdout.length, 0, name);
+    }
+    assert.deepEqual(readdirSync(dir), ['in.tar']);
+    const truncated = kiriSave().subarray(0, 700);
+    assert.equal(cli([], truncated).status, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('interrupted (SIGTERM, SIGINT): the partial OUT and the temporary file are removed, exit 143 / 130', T, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oci-fixup-'));
+  try {
+    for (const [signal, code, out] of [['SIGTERM', 143, 'out.tar'], ['SIGINT', 130, '-'], ['SIGTERM', 143, '-']] as const) {
+      const tmp = join(dir, `tmp-${signal}-${out === '-' ? 'stdout' : 'file'}`);
+      mkdirSync(tmp);
+      const target = out === '-' ? '-' : join(dir, out);
+      const child = spawn(process.execPath, [TOOL, '--quiet', '-', target], { env: { PATH: process.env.PATH ?? '', TMPDIR: tmp }, stdio: ['pipe', 'pipe', 'pipe'] });
+      const exited = new Promise<number | null>(done => child.on('exit', c => done(c)));
+      const input = kiriSave();
+      child.stdin.write(input.subarray(0, 4096));   // half an archive: the tool waits for the rest
+      const written = () => out === '-' ? readdirSync(tmp).length > 0 : existsSync(target);
+      for (let i = 0; i < 200 && !written(); i++) await delay(25);
+      assert.ok(written(), 'the output was created');
+      child.kill(signal);
+      assert.equal(await exited, code, `${signal} → ${code}`);
+      assert.equal(existsSync(join(dir, 'out.tar')), false);
+      assert.deepEqual(readdirSync(tmp), []);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an input that cannot be read: exit 1 with the reason, no output created', T, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oci-fixup-'));
+  try {
+    const run = cli([join(dir, 'missing.tar'), join(dir, 'out.tar')]);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr.toString(), /^oci-fixup: ENOENT/);
+    assert.deepEqual(readdirSync(dir), []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
