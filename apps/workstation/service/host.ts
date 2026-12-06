@@ -782,9 +782,13 @@ export class SessionHost {
 
   private subagentEvent(event: Data): void {
     const id = typeof event.toolCallId === 'string' ? event.toolCallId : undefined;
-    const call = id === undefined ? undefined : (this.turn?.started ? this.turn.tools.get(id) : undefined) ?? this.agentCalls.get(id);
     const reported = subagentProjection(event.agent);
-    if (!id || !call || call.toolName !== event.toolName || !reported) return;
+    if (!id || !reported) return;
+    const named = (this.turn?.started ? this.turn.tools.get(id) : undefined) ?? this.agentCalls.get(id);
+    // A call of another tool (the SendMessage that woke an agent its runtime never saw start) reports the agent by its
+    // id: its saved card, never a card of that call.
+    const call = named?.toolName === event.toolName ? named : reported.agentId ? this.agentCallOf(id, reported.agentId) : undefined;
+    if (!call) return;
     // A sub-agent started with its call unless the runtime knows better.
     const agent = { ...reported, startedAt: reported.startedAt ?? call.startedAt };
     call.saved = { ...call.saved, agent };
@@ -799,11 +803,28 @@ export class SessionHost {
   }
 
   /**
+   * The card of the Claude sub-agent `agentId`, now reported through call `id`: one this runtime followed, else the
+   * latest saved in the history (an earlier runtime's); kept under `id` for its next reports. None for an agent never saved.
+   */
+  private agentCallOf(id: string, agentId: string): ToolCall | undefined {
+    let call = [...this.agentCalls.values()].findLast(known => known.saved.agent?.agentId === agentId);
+    if (!call) {
+      const saved = this.store.agentTool(this.session.id, agentId);
+      if (!saved) return;
+      call = { toolKey: saved.toolKey, toolName: saved.toolName, ended: true, saved, agentSaved: true, startedAt: saved.agent?.startedAt ?? Date.now() };
+    }
+    this.agentCalls.set(id, call);
+    if (this.agentCalls.size > agentCallMemory) this.agentCalls.delete(this.agentCalls.keys().next().value!);
+    return call;
+  }
+
+  /**
    * Background work outside a call's own frames. The runtime names the call that started it by `toolCallId`, which
    * becomes that call's `toolKey`; a task that ends leaves the table.
    */
   private backgroundEvent(event: Data): void {
-    const call = typeof event.toolCallId === 'string' ? this.turn?.tools.get(event.toolCallId) ?? this.agentCalls.get(event.toolCallId) : undefined;
+    // A sub-agent's call as its reports found it (subagentEvent), else the turn's.
+    const call = typeof event.toolCallId === 'string' ? this.agentCalls.get(event.toolCallId) ?? this.turn?.tools.get(event.toolCallId) : undefined;
     const task = backgroundTask({ ...event, toolKey: event.toolKey ?? call?.toolKey });
     if (!task) return;
     if (task.status === 'running') {

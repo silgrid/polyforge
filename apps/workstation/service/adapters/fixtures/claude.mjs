@@ -305,8 +305,8 @@ function backgroundAgentLate() {
 
 // A background Agent that ends, then the main agent's SendMessage wakes it (claude 2.1.322's relay recording, pi-web
 // lib/__fixtures__/claude-2.1.322/relay): the resume's task_started, task_progress and task_notification carry the same
-// task id and the SendMessage call's id, its sub-agent frames the Agent call's. Its text reply here names the
-// SendMessage call too, as a later Claude was seen to.
+// task id and the SendMessage call's id, its sub-agent frames the Agent call's. A search in its turn and its text
+// reply after it name the SendMessage call instead, with no agent id, as a later Claude was seen to.
 const resumedAgentId = 'ab1c2d3e4f5a6b7c8';
 function backgroundAgentResumed() {
   const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
@@ -324,6 +324,7 @@ function backgroundAgentResumed() {
     const child = { parent_tool_use_id: agent.id, agent_id: resumedAgentId };
     assistant([{ type: 'tool_use', id: 'toolu_orig_read', name: 'Read', input: { file_path: 'plan.md' } }], child);
     user([{ type: 'tool_result', tool_use_id: 'toolu_orig_read', content: 'ok' }], child);
+    assistant([textFrame('计划写在 plan.md 里')], child);
     emit({ type: 'system', subtype: 'task_notification', task_id: resumedAgentId, tool_use_id: agent.id, status: 'completed', output_file: '',
       summary: '计划写好了', usage: { total_tokens: 20, tool_uses: 1, duration_ms: 9 } });
     level([]);
@@ -347,15 +348,45 @@ function sendMessageResume() {
   emit({ type: 'system', subtype: 'task_progress', task_id: resumedAgentId, tool_use_id: send.id, description: 'Reading plan.md',
     usage: { total_tokens: 30, tool_uses: 2, duration_ms: 12 } });
   user([{ type: 'tool_result', tool_use_id: 'toolu_again_read', content: 'ok' }], { parent_tool_use_id: 'toolu_orig', agent_id: resumedAgentId });
+  assistant([{ type: 'tool_use', id: 'toolu_again_grep', name: 'Grep', input: { pattern: 'TODO' } }, textFrame('再搜一下 TODO')],
+    { parent_tool_use_id: send.id });
+  user([{ type: 'tool_result', tool_use_id: 'toolu_again_grep', content: 'none' }], { parent_tool_use_id: send.id });
   finish('已转达');
   setTimeout(() => {
-    assistant([textFrame('又读了一遍，没有变化')], { parent_tool_use_id: send.id, agent_id: resumedAgentId });
+    assistant([textFrame('又读了一遍，没有变化')], { parent_tool_use_id: send.id });
     emit({ type: 'system', subtype: 'task_updated', task_id: resumedAgentId, patch: { status: 'completed', end_time: Date.now() } });
     emit({ type: 'system', subtype: 'task_notification', task_id: resumedAgentId, tool_use_id: send.id, status: 'completed', output_file: '',
-      summary: '又读了一遍，没有变化', usage: { total_tokens: 40, tool_uses: 2, duration_ms: 20 } });
+      summary: '计划没有变化', usage: { total_tokens: 40, tool_uses: 3, duration_ms: 20 } });
     level([]);
     emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
     assistant([textFrame('它又看了一遍')]);
+    emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+  }, 30);
+}
+
+// SendMessage wakes an agent this runtime never saw start (it ran under an earlier runtime of the session): the task
+// events name the SendMessage call, a frame the Agent call this runtime does not know, every frame the agent's id.
+function sendMessageUnknown() {
+  const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
+  const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
+  const agentId = 'ac9d8e7f6a5b4c3d2';
+  const send = { type: 'tool_use', id: 'toolu_send_unknown', name: 'SendMessage', input: { to: agentId, message: 'Look again.' } };
+  const level = tasks => emit({ type: 'system', subtype: 'background_tasks_changed', tasks });
+  assistant([send]);
+  level([{ task_id: agentId, task_type: 'local_agent', subagent_type: 'general-purpose', description: '旧的复核' }]);
+  emit({ type: 'system', subtype: 'task_started', task_id: agentId, tool_use_id: send.id, task_type: 'local_agent',
+    description: '旧的复核', subagent_type: 'general-purpose', is_backgrounded: true, spawn_depth: 1, prompt: send.input.message });
+  user([{ type: 'tool_result', tool_use_id: send.id, content: JSON.stringify({ success: true, message: 'Resuming agent ac9d8e7', resumedAgentId: agentId }) }]);
+  assistant([{ type: 'tool_use', id: 'toolu_old_read', name: 'Read', input: { file_path: 'old.md' } }], { parent_tool_use_id: 'toolu_gone', agent_id: agentId });
+  user([{ type: 'tool_result', tool_use_id: 'toolu_old_read', content: 'ok' }], { parent_tool_use_id: 'toolu_gone', agent_id: agentId });
+  assistant([textFrame('先看旧记录')], { parent_tool_use_id: send.id, agent_id: agentId });
+  finish('已转达');
+  setTimeout(() => {
+    emit({ type: 'system', subtype: 'task_notification', task_id: agentId, tool_use_id: send.id, status: 'completed', output_file: '',
+      summary: '旧的复核做完了', usage: { total_tokens: 40, tool_uses: 5, duration_ms: 20 } });
+    level([]);
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    assistant([textFrame('它看完了')]);
     emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
   }, 30);
 }
@@ -588,6 +619,10 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     if (prompt === 'background agent resumed') {
       backgroundAgentResumed();
+      continue;
+    }
+    if (prompt === 'send message unknown') {
+      sendMessageUnknown();
       continue;
     }
     if (prompt === 'send message resume') {

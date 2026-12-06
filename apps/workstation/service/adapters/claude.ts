@@ -316,9 +316,11 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   // Each `local_agent` task's first run by task id: the call that started it, what it was asked to do and its card, kept
   // after it ends — the main agent's SendMessage can wake it (claude's resume: the same task id, the SendMessage call
   // named by its task events and some of its frames), and the woken run is that agent again, not a run of SendMessage.
-  // The latest agentRunMemory, as a session starts few; one woken past them reads as a run of the call that woke it.
+  // The latest agentRunMemory. An agent woken that is not among them (it ran under an earlier runtime of the session, or
+  // long ago) gets a card of its own keyed by the waking call, named by its agent id, by which the host finds its saved
+  // card (host.ts subagentEvent).
   const agentRuns = new Map<string, { toolCallId: string; label: string; card?: Subagent }>();
-  // A call that woke an agent → the call that started it, while the woken run lasts.
+  // A call that woke an agent → the call that started it, while the woken run lasts (at most agentRunMemory).
   const wokenBy = new Map<string, string>();
   // The tasks Claude's level of live background tasks (`background_tasks_changed`) has listed: one it lists no more ended.
   const leveled = new Set<string>();
@@ -599,6 +601,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
 
   function endAgentTask(taskId: string, status: 'completed' | 'failed' | 'stopped'): void {
+    const started = agentRuns.get(taskId)?.toolCallId;
+    for (const [by, run] of wokenBy) if (run === started) wokenBy.delete(by);
     const agent = agentTasks.get(taskId);
     if (!agent) return;
     if (agent.reported) reportAgentTask(taskId, status);
@@ -671,11 +675,16 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
    * its card is back to running and followed, its frames naming the waking call are its own.
    */
   function wakeAgent(run: { toolCallId: string; card?: Subagent }, by: string | undefined, raw: Frame): void {
-    if (by && by !== run.toolCallId) wokenBy.set(by, run.toolCallId);
+    if (by && by !== run.toolCallId) {
+      wokenBy.set(by, run.toolCallId);
+      if (wokenBy.size > agentRunMemory) wokenBy.delete(wokenBy.keys().next().value!);
+    }
     const card = run.card;
     if (!card || (card.status === 'running' && agents.get(run.toolCallId) === card)) return;
+    // Its tools so far stay (Claude counts them on across runs); what it said last belongs to the run that ended.
     Object.assign(card, { status: 'running', background: raw.is_backgrounded === true });
     delete card.summary;
+    delete card.lastText;
     agents.set(run.toolCallId, card);
   }
 
@@ -741,7 +750,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       emitAgent(parentId);
       // A background agent's run outlives its turn's sub-agents (settle); once ended, it is no longer followed.
       if (agent.background) agents.delete(parentId);
-      for (const [by, started] of wokenBy) if (started === parentId) wokenBy.delete(by);
     }
   }
 
@@ -1045,7 +1053,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     // A sub-agent's frames: one of the turn's, or a background one that outlived its turn.
     const followed = (id: unknown): id is string => typeof id === 'string' && (Boolean(turn) || agents.get(id)?.background === true);
     if (raw.parent_tool_use_id) {
-      const parent = typeof raw.parent_tool_use_id === 'string' ? wokenBy.get(raw.parent_tool_use_id) ?? raw.parent_tool_use_id : undefined;
+      // A known agent's frame is its run's, whichever call it names (a woken one's name the call that woke it, or the
+      // Agent call of an earlier runtime); without its id, a call that woke it stands for it.
+      const own = typeof raw.agent_id === 'string' ? agentRuns.get(raw.agent_id)?.toolCallId : undefined;
+      const parent = typeof raw.parent_tool_use_id === 'string' ? own ?? wokenBy.get(raw.parent_tool_use_id) ?? raw.parent_tool_use_id : undefined;
       if (followed(parent)) subagentFrame(parent, raw);
       return;
     }
@@ -1065,6 +1076,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
         else if (named) {
           agentRuns.set(raw.task_id, run = { toolCallId: named, label: agentLabel(raw) });
           if (agentRuns.size > agentRunMemory) agentRuns.delete(agentRuns.keys().next().value!);
+          // SendMessage woke an agent this runtime never saw start: its card is the agent's, never one of SendMessage.
+          if (tools.get(named)?.toolName === 'SendMessage') {
+            run.card = { toolName: 'Agent', background: raw.is_backgrounded === true, status: 'running', toolCount: 0, tools: new Map(),
+              agentId: raw.task_id };
+            agents.set(named, run.card);
+          }
         }
       }
       const parent = run?.toolCallId ?? named;

@@ -669,13 +669,38 @@ test('a background Agent SendMessage wakes after it ended runs again as itself: 
   assert.deepEqual(s.events.filter(event => event.type === 'subagent_update' && event.toolCallId !== 'toolu_orig'), []);
   const updates = s.events.slice(sent).filter(event => event.type === 'subagent_update').map(event => event.agent);
   assert.equal(updates[0].status, 'running');
+  // Woken, it no longer shows the last words of its earlier run.
+  assert.equal(updates[0].result, undefined);
+  // A frame of its turn naming the SendMessage call (with no agent id) is its own too.
+  assert.ok(updates.some(update => update.status === 'running' && update.result === '再搜一下 TODO'));
   assert.deepEqual(updates.at(-1), {
-    status: 'completed', toolCount: 2,
-    tools: [{ name: 'Read', args: { file_path: 'plan.md' }, status: 'success' }, { name: 'Read', args: { file_path: 'plan.md' }, status: 'success' }],
-    result: '又读了一遍，没有变化', background: true, agentId: 'ab1c2d3e4f5a6b7c8',
+    status: 'completed', toolCount: 3,
+    tools: [{ name: 'Read', args: { file_path: 'plan.md' }, status: 'success' }, { name: 'Read', args: { file_path: 'plan.md' }, status: 'success' },
+      { name: 'Grep', args: { pattern: 'TODO' }, status: 'success' }],
+    result: '计划没有变化', background: true, agentId: 'ab1c2d3e4f5a6b7c8',
   });
   // The SendMessage call is an ordinary tool call of its turn.
   assert.ok(s.events.some(event => event.type === 'tool_execution_end' && event.toolCallId === 'toolu_send' && event.toolName === 'SendMessage'));
+  await s.close();
+});
+
+test('an agent SendMessage wakes that this runtime never saw start reports as that agent, by its id, never as a SendMessage card', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('send message unknown');
+  await s.event('agent_settled');
+  // Its end and Claude's follow-up turn.
+  await s.event('agent_settled', s.events.findLastIndex(event => event.type === 'agent_settled') + 1);
+  const updates = s.events.filter(event => event.type === 'subagent_update');
+  assert.ok(updates.length > 0);
+  // The host finds the agent's card by its id (host.ts subagentEvent); the call the event names is the one that woke it.
+  assert.deepEqual([...new Set(updates.map(event => `${event.toolCallId} ${event.toolName} ${event.agent.agentId}`))],
+    ['toolu_send_unknown Agent ac9d8e7f6a5b4c3d2']);
+  assert.deepEqual(updates.at(-1)!.agent, {
+    status: 'completed', toolCount: 5, tools: [{ name: 'Read', args: { file_path: 'old.md' }, status: 'success' }],
+    result: '旧的复核做完了', background: true, agentId: 'ac9d8e7f6a5b4c3d2',
+  });
+  const tasks = s.events.filter(event => event.type === 'background_task' && event.kind === 'agent').map(({ taskId, label, status }) => [taskId, label, status]);
+  assert.deepEqual(tasks, [['ac9d8e7f6a5b4c3d2', '旧的复核', 'running'], ['ac9d8e7f6a5b4c3d2', '旧的复核', 'completed']]);
   await s.close();
 });
 

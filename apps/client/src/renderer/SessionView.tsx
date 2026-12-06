@@ -1096,8 +1096,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const turns = messages.flatMap((message, index) => message.role === 'user' ? [{ message, index }] : []);
   // The open detail's card, live or saved: its call's arguments, and — for a sub-agent no background task reports on (a
   // foreground one, one that already ended) — its status as the card has it.
-  const detailCard = detail?.toolKey ? (tools.current.get(detail.toolKey) ?? tools.previous.find(run => run.key === detail.toolKey)
-    ?? history.tools.find(tool => tool.key === detail.toolKey)) : undefined;
+  // The card's latest run: a sub-agent woken after its end runs again in a later turn.
+  const detailCard = detail?.toolKey ? (tools.current.get(detail.toolKey) ?? tools.previous.findLast(run => run.key === detail.toolKey)
+    ?? history.tools.findLast(tool => tool.key === detail.toolKey)) : undefined;
   const cardStatus = detailCard?.agent?.status;
   const shownDetail = detail?.kind === 'agent' && detail.status === 'running' && !tasks.some(task => task.taskId === detail.taskId) && cardStatus
     ? { ...detail, status: cardStatus } : detail;

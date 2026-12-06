@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { matchWorkspace, nameProviders } from '@polyforge/shared';
+import { backgroundId, matchWorkspace, nameProviders } from '@polyforge/shared';
 import { claudeTranscript } from './adapters/claude-fork.ts';
 import type { Adapter } from './adapters/types.ts';
 import { Auth, sameOrigin } from './auth.ts';
@@ -836,6 +836,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
           if (url.search) throw new HttpError(400, 'Stopping a background task does not accept query parameters.');
           if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
           authorizeRequest(token);
+          if (!backgroundId(taskId)) throw new HttpError(404, '找不到这个后台任务。');
           await hostFor(session).stopBackground(taskId);
           return json(res, 200, { ok: true });
         }
@@ -843,6 +844,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         const tail = url.searchParams.get('tail');
         if (tail !== null && (!/^\d{1,4}$/.test(tail) || Number(tail) > piTranscriptRows)) throw new HttpError(400, 'Invalid tail.');
         authorizeRequest(token);
+        // A task id goes to Claude only as one of its own ids are written.
+        if (part === 'output' && !backgroundId(taskId)) throw new HttpError(404, '找不到这个后台任务。');
         // Claude serves only the tail of a command's output: `before` and `maxBytes` are taken and answered with it.
         return json(res, 200, part === 'output' ? await hostFor(session).backgroundOutput(taskId)
           : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined));

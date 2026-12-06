@@ -135,6 +135,52 @@ test('a background sub-agent reporting after its turn: its card is saved with ho
   assert.deepEqual([last.agent.status, last.agent.result], ['completed', '又看了一遍']);
 });
 
+test('an agent woken after its runtime was replaced: its saved card found by its id, never a card of the call that woke it', opts, async t => {
+  const { dir, workspace } = await root(t);
+  const store = new SessionStore(join(dir, 'state'));
+  const { id } = store.create('claude', workspace);
+  // An earlier runtime (a service before a restart, say) saved the agent's card with its end.
+  const first = stubAdapter([]);
+  const before = new SessionHost(store, store.sessions.get(id)!, first.adapter, workspace);
+  const seen: Event[] = [];
+  before.subscribe(event => seen.push(event));
+  before.prompt('派一个后台复核');
+  while (!seen.some(event => event.type === 'message_end')) await setImmediate();
+  const agent = (toolCallId: string, toolName: string, status: string, more = {}) => ({ type: 'subagent_update', toolCallId, toolName,
+    agent: { status, toolCount: 0, tools: [], background: true, agentId, ...more } });
+  first.emit({ type: 'tool_execution_start', toolCallId: 'toolu_late', toolName: 'Agent', args: { description: '夜间复核' } });
+  first.emit(agent('toolu_late', 'Agent', 'running'));
+  first.emit({ type: 'tool_execution_end', toolCallId: 'toolu_late', toolName: 'Agent', result: { content: [{ type: 'text', text: 'Async agent launched' }] }, isError: false });
+  first.emit({ type: 'agent_settled', aborted: false });
+  first.emit(agent('toolu_late', 'Agent', 'completed', { result: '复核完成' }));
+  const toolKey = seen.find(event => event.type === 'subagent_update')!.toolKey;
+  before.close();
+
+  const { adapter, emit } = stubAdapter([]);
+  const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace);
+  t.after(() => host.close());
+  const events: Event[] = [];
+  host.subscribe(event => events.push(event));
+  host.prompt('再看一遍');
+  while (!events.some(event => event.type === 'message_end')) await setImmediate();
+  emit({ type: 'tool_execution_start', toolCallId: 'toolu_send', toolName: 'SendMessage', args: { to: agentId } });
+  // The runtime knows the agent by its id only, and names the call that woke it.
+  emit(agent('toolu_send', 'Agent', 'running'));
+  emit({ type: 'background_task', taskId: agentId, kind: 'agent', label: '夜间复核', status: 'running', toolCallId: 'toolu_send', detail: 'transcript' });
+  emit({ type: 'tool_execution_end', toolCallId: 'toolu_send', toolName: 'SendMessage', result: { content: [{ type: 'text', text: 'Resuming' }] }, isError: false });
+  emit({ type: 'agent_settled', aborted: false });
+  emit(agent('toolu_send', 'Agent', 'completed', { toolCount: 1, result: '又看了一遍' }));
+  emit({ type: 'background_task', taskId: agentId, kind: 'agent', label: '夜间复核', status: 'completed', toolCallId: 'toolu_send', detail: 'transcript' });
+  assert.deepEqual(events.filter(event => event.type === 'subagent_update').map(event => [event.toolKey, event.toolName, event.agent.status]),
+    [[toolKey, 'Agent', 'running'], [toolKey, 'Agent', 'completed']]);
+  assert.deepEqual(events.filter(event => event.type === 'background_task').map(event => [event.toolKey, event.status]),
+    [[toolKey, 'running'], [toolKey, 'completed']]);
+  const rows = store.history(id, 50).messages.filter((row: any) => row.type === 'tool') as any[];
+  assert.deepEqual(rows.find(row => row.toolName === 'SendMessage')?.agent, undefined);
+  assert.deepEqual([rows.filter(row => row.toolKey === toolKey).at(-1).agent.status, rows.filter(row => row.toolKey === toolKey).at(-1).agent.result],
+    ['completed', '又看了一遍']);
+});
+
 test('a Claude background command: its output tail and its stop go through the live runtime; refused without one', opts, async t => {
   const { dir, workspace } = await root(t);
   const store = new SessionStore(join(dir, 'state'));
@@ -263,6 +309,10 @@ test('/api/sessions/:id/background/:taskId/(transcript|output|stop) for a Claude
     [`${route(sessionId, 'shell-1', 'stop')}?x=1`, {}, 'POST', 400],
     [`${route(sessionId, agentId, 'transcript')}?tail=abc`, undefined, 'GET', 400],
     [route(sessionId, '.hidden', 'transcript'), undefined, 'GET', 404],
+    // A task id that is no plain id reaches no runtime (calls below).
+    [route(sessionId, '.hidden', 'output'), undefined, 'GET', 404],
+    [route(sessionId, 'shell%201', 'output'), undefined, 'GET', 404],
+    [route(sessionId, '.hidden', 'stop'), {}, 'POST', 404],
     [route(sessionId, agentId, 'steer'), { message: 'hi' }, 'POST', 404],
     [route(sessionId, agentId, 'worktree'), undefined, 'GET', 404],
   ] as const) {

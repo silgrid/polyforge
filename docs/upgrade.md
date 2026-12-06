@@ -4123,7 +4123,11 @@ Claude had finished could also stay listed as running.
   own session, read from the record Claude keeps beside the session's
   transcript. When the main agent wakes a finished one with
   `SendMessage`, the same card and the same list entry, with its first
-  description, run again; there is no 「SendMessage」 card.
+  description, run again; there is no 「SendMessage」 card. This holds
+  also after the session's runtime was replaced (a permission change, a
+  rewind or fork, an exit, a service restart): the card is found again by
+  the agent's id. A card saved before this release has no such id; an
+  agent of such a card, woken now, shows in the list and its detail only.
 - A Claude background `Bash` or `Monitor` opens its output (the last
   8 KiB Claude keeps) and 「停止」, as a Pi background task does.
 - A task that leaves Claude's list of live background tasks ends there as
