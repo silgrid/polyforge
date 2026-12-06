@@ -1,6 +1,6 @@
 // smoke-root-harness.mjs — the in-container half of smoke-root-harness.sh (polyforge#286 dev.31 TESTGAP, b16②): a host
-// that runs as root (the Linux installer's override: root + PF_STATION_USER=0:0 + IS_SANDBOX=1, entered through the
-// image's enter-station.sh) installs Pi and Claude Code through 设置 → Harness and starts a session on each. Runs as
+// that runs as root (the Linux installer's override: root + PF_STATION_USER=0:0 + IS_SANDBOX=1 + HOME=/root with the
+// state's home bound there, entered through the image's enter-station.sh) installs Pi and Claude Code through 设置 → Harness and starts a session on each. Runs as
 // root inside the container, with no network: the station (this tree's service, run from source as the README says)
 // on 127.0.0.1:30141, an https npm registry on 127.0.0.1 holding the two harness packages, and nothing else.
 //   - the packages: Pi (@earendil-works/pi-coding-agent, its command dist/bundle/cli.js) is the service's own fake Pi
@@ -9,7 +9,8 @@
 //     without IS_SANDBOX=1 exits 1 with Claude's refusal, as the real 2.1.329 does. No model is ever called;
 //   - the registry is the host's custom npm 源 (POST /api/harnesses {registry}); the official registry is unreachable,
 //     so the install checks the tarball against the chosen registry's own integrity and says so;
-//   - the checks: root with HOME on the state volume and root's passwd home there; both installs ready at the fixture's
+//   - the checks: root with HOME=/root, the same directory as the state's home, and root's passwd home there; the
+//     station's settings with no issues.station (its start precondition accepts that HOME); both installs ready at the fixture's
 //     version through the page's routes; each command a link into ~/.local/lib/node_modules owned by root, and the
 //     registry asked for both packuments and tarballs; a native session of each harness started through the page's
 //     routes (POST /api/agent/new, then a prompt) whose history carries the prompt (Claude's also its reply) and which
@@ -51,12 +52,15 @@ const finish = code => {
   process.exit(code);
 };
 
-// ---- who runs: root, HOME on the state volume (enter-station.sh moved root's passwd home there)
+// ---- who runs: root, HOME=/root, the state's home bound there (enter-station.sh gave root that passwd home)
 const home = homedir();
 const passwdHome = execFileSync('getent', ['passwd', '0'], { encoding: 'utf8' }).trim().split(':')[5];
+const inode = path => { try { const s = statSync(path); return `${s.dev}:${s.ino}`; } catch { return null; } };
+const stateHome = '/var/lib/polyforge/station/home';
 check('root host user', process.getuid() === 0 && process.getgid() === 0 && process.env.IS_SANDBOX === '1' &&
-  home === process.env.HOME && home.startsWith('/var/lib/polyforge/station/') && passwdHome === home,
-  { uid: process.getuid(), gid: process.getgid(), home, passwdHome, isSandbox: process.env.IS_SANDBOX ?? null });
+  home === process.env.HOME && home === '/root' && inode(home) !== null && inode(home) === inode(stateHome) && passwdHome === home,
+  { uid: process.getuid(), gid: process.getgid(), home, passwdHome, isSandbox: process.env.IS_SANDBOX ?? null,
+    homeInode: inode(home), stateHomeInode: inode(stateHome) });
 
 // ---- the two packages, laid out as npm tarballs (package/…)
 const arch = process.arch;
@@ -169,6 +173,10 @@ try {
   }, 120);
   const login = await api('POST', '/api/web-auth', { password });
   if (!check('login', login.status === 200 && cookie !== '', { status: login.status })) await stop(1);
+  // HOME=/root is the state's home under another path: the station's start precondition must not flag it.
+  const settings = await api('GET', '/api/settings');
+  check('no station issue (HOME=/root accepted)', settings.status === 200 && settings.json.issues?.station === undefined,
+    { status: settings.status, station: settings.json.issues?.station ?? null });
 
   const before = await api('GET', '/api/harnesses');
   const rows = snapshot => Object.fromEntries((snapshot.json.harnesses ?? []).map(row => [row.id, row]));

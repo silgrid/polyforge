@@ -42,6 +42,11 @@ if (args[0] === 'run' && args[args.indexOf('--entrypoint') + 1] === '/bin/sh' &&
   console.log(handed || args.at(-1) === 'hand' ? 'handed' : 'unhanded');
   process.exit(0);
 }
+// start.mjs's HOME in the state volume (homeScript in a one-shot container, `home STATE`): made unless `homeFail`.
+if (args[0] === 'run' && args[args.indexOf('--entrypoint') + 1] === '/bin/sh' && args.at(-2) === 'home') {
+  if (stateful && !state.images[args[args.indexOf('--entrypoint') + 2]]) process.exit(125);
+  process.exit(fixture.homeFail ? 3 : 0);
+}
 if (args[0] === fixture.fail) {
   process.stderr.write(`fixture docker diagnostic ${process.env.PF_STATION_PASSWORD ?? ''}\n`);
   process.exit(1);
@@ -181,6 +186,13 @@ switch (args.slice(0, 2).join(' ')) {
   case 'load --input':
     process.stdout.write('Loaded image: fixture-tag\n');
     break;
+  // start.mjs's state volume (stateHome): created when missing, its directory in Kiri (`stateMountpoint`).
+  case 'volume create':
+    console.log(args[2]);
+    break;
+  case 'volume inspect':
+    console.log(fixture.stateMountpoint ?? `/var/lib/kiri/volumes/${args.at(-1)}/_data`);
+    break;
   case 'image inspect':
     console.log(`${fixture.reportedImageId ?? fixture.imageId} ${fixture.platform}`);
     break;
@@ -200,6 +212,7 @@ switch (args.slice(0, 2).join(' ')) {
       console.log(JSON.stringify([`/${fixture.containerName ?? 'polyforge-kiri-workstation'}`, fixture.imageId, true, existsSync(paused), [
         { Type: 'volume', Name: 'polyforge-kiri-state', Destination: '/var/lib/polyforge/station', RW: true },
         { Type: 'volume', Name: 'polyforge-kiri-workspace', Destination: '/workspace', RW: true },
+        { Type: 'bind', Source: '/var/lib/kiri/volumes/polyforge-kiri-state/_data/home', Destination: '/root', RW: true },
       ]]));
     } else console.log(JSON.stringify(fixture.ports));
     break;

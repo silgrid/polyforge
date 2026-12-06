@@ -1116,16 +1116,7 @@ function runPf(args) {
   process.execve(t.pf, ['pf', ...args], env);
 }
 
-// Root with PF_STATION_USER=UID:GID (a root `docker exec` on Linux) first becomes that user (runtime.mjs:1801-1806).
-function becomeStationUser(argv) {
-  const target = /^(0|[1-9]\d{0,9}):(0|[1-9]\d{0,9})$/.exec(process.env.PF_STATION_USER ?? '');
-  if (process.getuid?.() !== 0 || !target || target[1] === '0') return;
-  process.execve('/usr/bin/setpriv', ['setpriv', '--reuid', target[1], '--regid', target[2], '--clear-groups', '--',
-    process.execPath, ...process.execArgv, self, ...argv], process.env);
-}
-
 async function main(argv) {
-  becomeStationUser(argv);
   process.umask(0o077);
   img = loadImage();
   const [command, ...args] = argv;

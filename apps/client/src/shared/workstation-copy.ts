@@ -552,7 +552,7 @@ export const WORKSTATION_COPY = {
       { match: 'workstation startup failed', message: `${TERM.host}启动失败，两个目录已保留。可在服务器上查看容器日志后重试。` },
       { match: 'another install holds the data directory lock', message: '上一次安装还在服务器上运行，请稍后重试。' },
       { match: 'the data directory must be owned by the installer user with mode 0700', message: '数据目录须属 root 且权限为 0700。' },
-      { match: 'the workstation image predates running as the installing user', message: `${TERM.host}镜像过旧，不支持以安装用户运行，请使用与安装器同版本的镜像。` },
+      { match: 'the workstation image has no enter-station.sh entrypoint', message: `${TERM.host}镜像过旧，请使用与安装器同版本的镜像。` },
       { match: 'cannot reach the local Docker engine', message: '连不上服务器上的 Docker 服务。', fix: 'systemctl enable --now docker' },
       { match: 'Docker Compose v2 is required', message: '需要 Docker Compose v2 以上（docker compose 插件）。' },
       { match: 'Compose configuration rejected', message: 'Docker Compose 拒绝了安装配置（需要 Compose v2）。' },
