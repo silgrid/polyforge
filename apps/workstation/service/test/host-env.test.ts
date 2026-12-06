@@ -450,3 +450,46 @@ test('the station serves /api/host/env to a signed-in page only (registration in
     assert.equal((await api('/api/host/env', cookie, { action: 'install', tool: 'node', version: '26' })).code, 409);
   }
 });
+
+test('重建环境: a repository .mise.toml is read in its directory (trusted for that read only); installOnly installs without the global config', async t => {
+  const { hostEnv, calls, home, root } = await fixture(t);
+  const repo = join(root, 'repo');
+  await mkdir(repo);
+  // No .mise.toml: nothing declared.
+  assert.deepEqual(await hostEnv.declared(repo), { tools: [] });
+  await writeFile(join(repo, '.mise.toml'), '[tools]\nnode = "24"\ngo = ["1.26", "1.27.4"]\n');
+  await hostEnv.act({ action: 'install', tool: 'node', version: '22' }, verify);
+  await until(() => hostEnv.status(), settled);
+  // Only the repository's entries count: the global node 22 is not one of them.
+  const before = await hostEnv.declared(repo);
+  assert.deepEqual(before, { tools: [
+    { tool: 'node', requested: '24', version: '24.15.1', installed: false },
+    { tool: 'go', requested: '1.26', version: '1.26.9', installed: false },
+    { tool: 'go', requested: '1.27.4', version: '1.27.4', installed: false },
+  ] });
+  const read = (await calls()).find(call => call.args.join(' ') === 'ls --current --json')!;
+  assert.equal(read.env.MISE_TRUSTED_CONFIG_PATHS, repo);
+  assert.equal(read.env.GITHUB_TOKEN, undefined);
+  const job = await hostEnv.installOnly('go', '1.27.4');
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  assert.ok((await calls()).some(call => call.args.join(' ') === 'install go@1.27.4'));
+  assert.ok(!(await calls()).some(call => call.args[0] === 'use' && call.args.at(-1)?.startsWith('go')));
+  assert.equal(readFileSync(join(home, '.config', 'mise', 'config.toml'), 'utf8'), '[tools]\nnode = "22.22.3"\n');
+  assert.deepEqual((await hostEnv.declared(repo) as { tools: { installed: boolean }[] }).tools.map(row => row.installed), [false, false, true]);
+  // A failure resolves with its sentence; a running operation refuses the next one as the page's does.
+  await writeFile(join(home, '.fake-mise', 'fail-node'), 'download failed: 404');
+  const failed = await hostEnv.installOnly('node', '24');
+  assert.equal(failed.state, 'failed');
+  assert.match(failed.error ?? '', /安装 Node\.js 24 失败（mise 退出码 1）：download failed: 404/);
+  await writeFile(join(home, '.fake-mise', 'hold'), '');
+  const held = hostEnv.installOnly('go', '1.26');
+  await until(() => hostEnv.status(), status => status.job?.state === 'running');
+  await assert.rejects(hostEnv.installOnly('node', '26'), (error: unknown) => error instanceof HttpError && error.status === 409);
+  await writeFile(join(home, '.fake-mise', 'release'), '');
+  assert.equal((await held).state, 'done');
+  // A file mise cannot read is an error naming the command, not an empty list.
+  await writeFile(join(repo, '.mise.toml'), 'node = x\n');
+  const broken = await hostEnv.declared(repo);
+  assert.ok('error' in broken, JSON.stringify(broken));
+  assert.match(broken.error, /^无法读取 \.mise\.toml 声明的版本（mise ls 退出码 1/);
+});

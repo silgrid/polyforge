@@ -705,3 +705,31 @@ test('a failure\'s detail keeps the last 40 lines with credentials and private p
     'Authorization: Bearer ***', 'npm_*** in text', 'at ~/.local/lib and <临时目录>/cache',
   ].join('\n'));
 });
+
+test('重建环境 installs a missing harness as 初始化 does and gets its row back once the install has ended', { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-rebuild-'));
+  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_PI;
+  delete process.env.PF_STATION_CLAUDE;
+  t.mock.method(console, 'error', () => {});
+  const workspace = join(root, 'workspace');
+  const home = join(root, 'home');
+  await mkdir(workspace, { recursive: true });
+  let npm: 'down' | 'up' = 'down';
+  const request = fakeRegistry(() => npm === 'down' ? 503 : { latest: '1.7.0', versions: ['1.7.0'] });
+  const specs: string[] = [];
+  const harnesses = createHarnesses({ workspace }, async ({ spec }, prefix) => {
+    specs.push(spec);
+    const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
+    await mkdir(dirname(bin), { recursive: true });
+    await writeFile(bin, '#!/bin/sh\nprintf "1.7.0\\n"\n', { mode: 0o700 });
+  }, request, home);
+  t.after(() => harnesses.close());
+  assert.deepEqual(await harnesses.ensure('pi'), { id: 'pi', state: 'failed', error: checkFailed('Pi', '1.4.0') });
+  npm = 'up';
+  assert.deepEqual(await harnesses.ensure('pi'), { id: 'pi', state: 'ready', version: '1.7.0' });
+  // Ready already: nothing is installed again.
+  assert.deepEqual(await harnesses.ensure('pi'), { id: 'pi', state: 'ready', version: '1.7.0' });
+  assert.deepEqual(specs, [`${piPackage}@1.7.0`]);
+});

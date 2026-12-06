@@ -400,5 +400,30 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
     await Promise.allSettled([job?.done, quick]);
   }
 
-  return { handle, view, act, startup, close, get busy() { return running() || quick !== undefined; } };
+  /**
+   * For 重建环境 (env-rebuild.ts): dpkg's verdict for any `names` (not only the list's) and whether this station installs,
+   * with the sentence of why not.
+   */
+  async function inspect(names: string[]): Promise<{ support: Support; reason?: string; message?: string; rows: PackageRow[];
+    error?: string }> {
+    const { support: verdict, reason } = support();
+    const read = platform === 'linux' && verdict !== 'unsupported' ? await query(names)
+      : { rows: names.map(name => ({ name, installed: false })) };
+    return { support: verdict, ...(reason ? { reason, message: sentence(reason) } : {}), ...read };
+  }
+
+  /**
+   * For 重建环境: installs `names` as the page's 安装 does — the same job, the list gaining the names — and answers the
+   * job once it has ended. Refused (HttpError 409) as the page is: a job running, or a station that does not install.
+   */
+  async function install(names: string[]): Promise<SystemPackagesJob> {
+    if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
+    if (quick || running()) throw busyRefusal();
+    requireOk();
+    const current = launch('install', names, 'page');
+    await current.done;
+    return jobView(current);
+  }
+
+  return { handle, view, act, inspect, install, startup, close, get busy() { return running() || quick !== undefined; } };
 }

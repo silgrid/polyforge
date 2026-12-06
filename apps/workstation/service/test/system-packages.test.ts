@@ -326,3 +326,30 @@ test('an unreadable list counts as empty with the switch on, and is replaced by 
   await packages.act({ action: 'auto', on: false }, verify);
   assert.deepEqual(savedList(state), { schema: 1, auto: false, packages: ['ok-name'] });
 });
+
+test('重建环境 asks dpkg about any names, and installs through the same job, resolved at its end, the list gaining them', linux, async t => {
+  const { state, fake, packages } = await fixture(t, { list: { schema: 1, auto: true, packages: ['make'] } });
+  fake.set('image', 'jq\n');
+  const asked = await packages.inspect(['jq', 'zstd']);
+  assert.equal(asked.support, 'ok');
+  assert.deepEqual(asked.rows, [{ name: 'jq', installed: true, version: '1.0' }, { name: 'zstd', installed: false }]);
+  const job = await packages.install(['zstd', 'rsync']);
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  assert.deepEqual(job.names, ['zstd', 'rsync']);
+  assert.deepEqual(savedList(state).packages, ['make', 'zstd', 'rsync']);
+  // A failed install resolves with the page's sentence; a busy station is refused as the page is.
+  fake.set('unknown', 'nosuch\n');
+  const failed = await packages.install(['nosuch']);
+  assert.deepEqual([failed.state, failed.error], ['failed', 'Ubuntu 软件源里没有 nosuch。']);
+  fake.set('stall');
+  await packages.act({ action: 'install', names: ['curl'] }, verify);
+  const busy = await refused(packages.install(['wget']));
+  assert.equal(busy.status, 409);
+  await packages.act({ action: 'cancel' }, verify);
+  // A host that does not install says why, with the same sentence.
+  const user = await fixture(t, { uid: 1000 });
+  const notRoot = await user.packages.inspect(['jq']);
+  assert.equal(notRoot.support, 'not-root');
+  assert.match(notRoot.message ?? '', /root/);
+  assert.equal((await refused(user.packages.install(['jq']))).status, 409);
+});

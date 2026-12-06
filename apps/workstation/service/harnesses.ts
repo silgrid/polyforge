@@ -794,6 +794,16 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     startJob(id, performUpdate(id, pkg, current.version, checkSessions), current.version);
   }
 
+  /**
+   * 重建环境 (env-rebuild.ts): installs a harness that is not ready as 初始化 does (the same job, the same refusals) and
+   * answers its row once that install has ended; a ready one is answered as it is.
+   */
+  async function ensure(id: Harness): Promise<Row> {
+    await initialize(id, () => {});
+    await jobs.get(id)?.pending;
+    return status(id);
+  }
+
   async function snapshot() { return { harnesses: await Promise.all(ids.map(status)), registry: registryChoice(registry) }; }
 
   /**
@@ -870,6 +880,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   }
   /** `listener` runs when an install or update has ended, whatever its outcome. */
   const onSettled = (listener: () => void) => { settled.add(listener); };
-  return { executable, revision, ready, initialize, update, snapshot, setRegistry, statuses, close, onSettled,
+  return { executable, revision, ready, initialize, ensure, update, snapshot, setRegistry, statuses, close, onSettled,
     get busy() { return jobs.size > 0; } };
 }

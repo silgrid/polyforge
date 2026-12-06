@@ -202,5 +202,16 @@ export function createHostHealth({ state, pf, env, request = fetch, origins = ()
     await run?.done;
   }
 
-  return { handle, view: async () => view(), act, close, get busy() { return run?.state === 'running'; } };
+  /**
+   * 重建环境 (env-rebuild.ts): starts a check — or joins the one running — and answers it once it has ended, the same run
+   * the page shows.
+   */
+  async function checked(): Promise<HealthRunView> {
+    if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
+    const current = run?.state === 'running' ? run : launch();
+    await current.done;
+    return runView(current);
+  }
+
+  return { handle, view: async () => view(), act, checked, close, get busy() { return run?.state === 'running'; } };
 }

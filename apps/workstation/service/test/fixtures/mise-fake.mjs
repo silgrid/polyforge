@@ -4,6 +4,9 @@
 // Steered through files in $HOME/.fake-mise: `calls` (one JSON line per call: argv and environment), `fail-<tool>`
 // (an install of it fails with the file's text), `hold` (an install waits, printing progress, until `release` appears),
 // `silent` (a held install prints nothing), `child.pid` (the pid of a held install's sleeping child).
+// `ls --current --json` also reads `<cwd>/.mise.toml` (`tool = "v"` or `tool = ["v1", "v2"]` lines), only when
+// MISE_TRUSTED_CONFIG_PATHS names that directory, as mise refuses an untrusted file; `install <spec>…` installs
+// without touching the global config (重建环境, env-rebuild.test.ts).
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,7 +24,7 @@ const resolved = { node: { 26: '26.14.0', 24: '24.15.1', 22: '22.22.3' }, python
   rust: { stable: 'stable' } };
 const resolve = (tool, version) => resolved[tool]?.[version] ?? version;
 const parse = spec => {
-  const match = /^([a-z]+)(?:\[[^\]]*\])?@(.+)$/.exec(spec);
+  const match = /^([a-z][a-z-]*)(?:\[[^\]]*\])?@(.+)$/.exec(spec);
   if (!match) { console.error(`mise ERROR invalid tool spec ${spec}`); process.exit(2); }
   return { tool: match[1], version: match[2] };
 };
@@ -81,6 +84,34 @@ else if (command === 'ls' && rest[0] === '--json') {
     }));
   }
   console.log(JSON.stringify(out, null, 2));
+} else if (command === 'ls' && rest[0] === '--current' && rest[1] === '--json') {
+  // The global config's tools, then the directory's .mise.toml (trusted only through MISE_TRUSTED_CONFIG_PATHS).
+  const local = join(process.cwd(), '.mise.toml');
+  const out = {};
+  const add = (tool, requested, path) => {
+    const version = resolve(tool, requested);
+    (out[tool] ??= []).push({ version, requested_version: requested, source: { type: 'mise.toml', path },
+      install_path: join(data, 'installs', tool, version), installed: installs(tool).includes(version), active: true });
+  };
+  for (const [tool, version] of Object.entries(readConfig())) add(tool, version, configFile);
+  if (existsSync(local)) {
+    if (!(env.MISE_TRUSTED_CONFIG_PATHS ?? '').split(':').includes(process.cwd())) {
+      console.error(`mise ERROR Config files in ${local} are not trusted.`);
+      process.exit(1);
+    }
+    for (const line of readFileSync(local, 'utf8').split('\n')) {
+      const match = /^([a-z][a-z-]*) = (.+)$/.exec(line.trim());
+      if (!match) continue;
+      const value = JSON.parse(match[2]);
+      for (const version of Array.isArray(value) ? value : [value]) add(match[1], version, local);
+    }
+  }
+  console.log(JSON.stringify(out, null, 2));
+} else if (command === 'install') {
+  for (const spec of rest) {
+    const { tool, version } = parse(spec);
+    await install(tool, resolve(tool, version));
+  }
 } else if (command === 'use' && rest[0] === '--global') {
   const pin = rest[1] === '--pin';
   const { tool, version } = parse(rest.at(-1));
