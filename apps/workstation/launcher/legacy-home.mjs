@@ -30,9 +30,17 @@ async function adopt(type, from, to, ...through) {
   await rename(from, to);
 }
 
-/** Runs the four moves of the former boot-station.sh, in its order. */
+/**
+ * Runs the four moves of the former boot-station.sh, in its order. A HOME that is <state>/home under another path (the
+ * host's HOME=/root with <state>/home bound there, polyforge#321) is moved into through <state>/home: a rename from the
+ * state directory into the bind would cross mount points (EXDEV).
+ */
 export async function adoptLegacyHome(state = process.env.PF_STATION_STATE ?? '/var/lib/polyforge/station', home = process.env.HOME) {
   if (!home) return;
+  try {
+    const [here, there] = [await stat(home), await stat(join(state, 'home'))];
+    if (here.dev === there.dev && here.ino === there.ino) home = join(state, 'home');
+  } catch { /* No such directory: HOME as it is. */ }
   await adopt('dir', join(state, 'pi'), join(home, '.pi/agent'));
   await adopt('file', join(home, '.claude/.claude.json'), join(home, '.claude.json'), join(home, '.claude'));
   await adopt('file', join(state, 'claude/.claude.json'), join(home, '.claude.json'), join(state, 'claude'));

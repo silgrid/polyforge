@@ -5,9 +5,9 @@ two "phones" reach it through the tailnet name. No real Tailscale account, no ne
 Topology: one Docker network PREFIX-net; every container runs IMAGE (no other image is pulled):
   PREFIX-hs       Headscale (--headscale, sha256 pinned below) on TLS :443 with a test CA (the client's forceNoise443
                   re-dials :443 after a logout), its embedded DERP and no external DERP map; users `owner` and `other`;
-  PREFIX-host     the host as the Linux installer starts it (docker run --privileged --user 0:0, PF_STATION_USER=1000:1000:
-                  the image's entrypoint starts the engine gate, then becomes node; KIRI, dev.31), with an HTTPS primary
-                  origin as a Linux host has
+  PREFIX-host     the host as the Linux installer starts it (docker run --privileged --user 0:0, PF_STATION_USER=0:0: the
+                  host runs as root only, polyforge#321; the image's entrypoint starts the engine gate as root; HOME's
+                  bind is not this e2e's concern), with an HTTPS primary origin as a Linux host has
                   (PF_STATION_ORIGIN https://PREFIX-front: a host published beyond loopback is HTTPS only, dev.31), plus
                   the station's test-only switches: PF_STATION_TAILSCALE_PKGS (a copy of
                   --mirror: real tarballs and signatures, checked against Tailscale's pinned roots as always),
@@ -25,7 +25,8 @@ Topology: one Docker network PREFIX-net; every container runs IMAGE (no other im
   PREFIX-phone-b  the same as `other`.
 Checks (PASS or FAIL per line; the first FAIL ends the run with exit code 1, all passing exits 0):
   1 enable: install from the mirror (a tampered tarball signature first: verify-failed), waiting-login, a Headscale
-    registration of the login link, connected with the tailnet address;
+    registration of the login link, connected with the tailnet address; tailscaled runs as root and /var/lib/tailscale
+    stays absent (TS_LOGS_DIR);
   2 phone-a through the tailnet name: login with the host key, the SSE stream's first frame and a terminal's output
     within 1 s, a same-origin write; cross-origin writes 403; phone-b (another Tailscale login) 403 (D2), with a forged
     Tailscale-User-Login header too;
@@ -40,11 +41,7 @@ Checks (PASS or FAIL per line; the first FAIL ends the run with exit code 1, all
     relogin with a new link, connected again;
   6 disable: the tailnet name is refused, login and address kept; enable: connected without a login; logout: address
     and login gone; enable: the full login again;
-  7 serve's config never has AllowFunnel (read after every connect);
-  8 the Linux installer's root host (PREFIX-host-root, --privileged --user 0:0, PF_STATION_USER=0:0, its plain HTTP origin
-    on loopback):
-    enable, login, connected, a phone through its own tailnet name; tailscaled runs as root and /var/lib/tailscale stays
-    absent (TS_LOGS_DIR).
+  7 serve's config never has AllowFunnel (read after every connect).
 Secrets (the host key, the preauth keys, the TLS and signing keys) are 0600 files under WORK/secrets (0700), deleted at
 the end; none is printed or passed in argv, and diagnostics are redacted. Docker names start with PREFIX; all removed
 at the end, WORK too (unless --keep).
@@ -79,10 +76,10 @@ STATE = '/var/lib/polyforge/station'
 TS_DIR = STATE + '/tailscale'
 BOOTSTRAP = '/opt/polyforge/bootstrap/bundle.mjs'
 PRIMARY_HOST = '127.0.0.1:30141'
-PRIMARY = 'http://' + PRIMARY_HOST   # the root host's (step 8); the main host's primary origin is its HTTPS front's
-# How the Linux installer starts a host (KIRI, dev.31: compose privileged, user 0:0, PF_STATION_USER the installing
-# user's): the image's entrypoint starts the container engine's gate as root, then becomes PF_STATION_USER.
-PF_LINUX_HOST = ('--privileged', '--user', '0:0', '-e', 'PF_STATION_USER=1000:1000')
+PRIMARY = 'http://' + PRIMARY_HOST   # run_host's default; the host's primary origin is its HTTPS front's
+# How the Linux installer starts a host (compose privileged, user 0:0, PF_STATION_USER=0:0: the host runs as root only,
+# polyforge#321): the image's entrypoint starts the container engine's gate as root and stays root.
+PF_LINUX_HOST = ('--privileged', '--user', '0:0', '-e', 'PF_STATION_USER=0:0')
 INGRESS = 'http://127.0.0.1:30141'
 DOMAIN = 'tse2e.test'
 HOSTNAME = 'pf-e2e-host'
@@ -557,9 +554,8 @@ class Run:
         self.net, self.hs, self.host, self.stage = f'{prefix}-net', f'{prefix}-hs', f'{prefix}-host', f'{prefix}-stage'
         self.front = f'{prefix}-front'
         self.phones = {'phone-a': f'{prefix}-phone-a', 'phone-b': f'{prefix}-phone-b'}
-        self.root = f'{prefix}-host-root'
-        self.volumes = [f'{prefix}-host-state', f'{prefix}-host-workspace', f'{prefix}-root-state', f'{prefix}-root-workspace']
-        self.containers = [self.front, self.host, self.root, self.phones['phone-a'], self.phones['phone-b'], self.stage, self.hs]
+        self.volumes = [f'{prefix}-host-state', f'{prefix}-host-workspace']
+        self.containers = [self.front, self.host, self.phones['phone-a'], self.phones['phone-b'], self.stage, self.hs]
         self.work = os.path.abspath(args.work)
         self.secret = os.path.join(self.work, 'secrets')
         self.server = f'https://{self.hs}'
@@ -711,7 +707,7 @@ class Run:
                    '--mount', f'type=bind,src={self.secret}/{phone},dst=/e2e/key,readonly',
                    '--entrypoint', '/e2e/ts/tailscaled', image, '--tun=userspace-networking', '--statedir=/state',
                    '--socket=/state/ts.sock', '--port=0', '--no-logs-no-support', '--socks5-server=0.0.0.0:1055')
-        self.run_host(self.host, self.volumes[:2], origin=f'https://{self.front}')
+        self.run_host(self.host, self.volumes, origin=f'https://{self.front}')
         docker('run', '--detach', '--name', self.front, '--network', self.net, '--user', '0:0', '-p', '127.0.0.1::443',
                '--mount', f'type=bind,src={self.secret}/front,dst=/e2e/front,readonly', '--entrypoint', 'node', image,
                '/e2e/front/front.mjs', f'{self.host}:30141', '443')
@@ -722,7 +718,7 @@ class Run:
         say('INFO', f'started {self.hs}, {self.stage}, {", ".join(self.phones.values())}, {self.host} behind {self.front} on {self.net}')
 
     def run_host(self, name, volumes, user=PF_LINUX_HOST, origin=PRIMARY):
-        """A host container as the Linux installer starts one (privileged, entered as root, `user`'s PF_STATION_USER),
+        """A host container as the Linux installer starts one (privileged, root, PF_STATION_USER=0:0),
         with its primary `origin` and the station's test switches; its primary origin through the published port
         (plain HTTP)."""
         work = self.work
@@ -888,6 +884,11 @@ class Run:
               view['state'] == 'connected' and view.get('address') == REMOTE and view.get('login') == 'owner',
               f'{" → ".join(seen)}; address {view.get("address")}, login {view.get("login")}, '
               f'{time.monotonic() - began:.1f} s from enable')
+        pids = self.tailscaled_pids()
+        ts_uid = docker('exec', self.host, 'sh', '-c', 'stat -c %u "/proc/$1"; test ! -e /var/lib/tailscale && echo clean',
+                       'sh', str(pids[0]) if pids else '1').split()
+        check('the root host\'s tailscaled runs as uid 0 and /var/lib/tailscale stays absent (TS_LOGS_DIR)',
+              len(pids) == 1 and ts_uid == ['0', 'clean'], f'tailscaled {pids}, uid {ts_uid[:1]}')
         self.serve_ok('the first connect')
 
         # 2. phone-a (the host's own Tailscale login) through the tailnet name.
@@ -1109,30 +1110,6 @@ class Run:
               view['state'] == 'connected' and view.get('address') == REMOTE and took is not None,
               f'{" → ".join(seen)} in {time.monotonic() - began:.1f} s')
         self.serve_ok('the login after logout')
-
-        # The Linux installer's root host (PF_STATION_USER=0:0): the launcher's tailscaled runs as root, TS_LOGS_DIR keeps
-        # it out of /var/lib/tailscale; enable, the login and a phone through its own tailnet name.
-        root = self.run_host(self.root, self.volumes[2:], user=('--privileged', '--user', '0:0', '-e', 'PF_STATION_USER=0:0'))
-        root_cookie = login(root, self.password).split(';', 1)[0]
-        began = time.monotonic()
-        self.act({'action': 'enable', 'hostname': 'pf-e2e-root'}, via=root, cookie=root_cookie)
-        seen = []
-        view = self.wait_remote(lambda v: v['state'] == 'waiting-login' and v.get('authUrl') or v['state'] == 'error', 60, seen,
-                                via=root, cookie=root_cookie)
-        if view['state'] == 'waiting-login':
-            self.register(view)
-        view = self.wait_remote(lambda v: v['state'] in ('connected', 'error'), 60, seen, via=root, cookie=root_cookie)
-        root_host = f'pf-e2e-root.{DOMAIN}'
-        took, reply = reach(phone_origin('phone-a', self.via['phone-a'].port, root_host), wait=30)
-        pids = self.tailscaled_pids(self.root)
-        owner = docker('exec', self.root, 'sh', '-c', 'stat -c %u "/proc/$1"; test ! -e /var/lib/tailscale && echo clean',
-                       'sh', str(pids[0]) if pids else '1').split()
-        check('root host (PF_STATION_USER=0:0): enable → login → connected; phone-a reaches its tailnet name; tailscaled '
-              'runs as uid 0 and /var/lib/tailscale stays absent',
-              view['state'] == 'connected' and view.get('address') == f'http://{root_host}' and took is not None and
-              len(pids) == 1 and owner == ['0', 'clean'],
-              f'{" → ".join(seen)} in {time.monotonic() - began:.1f} s; phone-a {describe(reply)}; tailscaled uid {owner[:1]}')
-        self.serve_ok('the root host\'s login', container=self.root, host=root_host)
 
 
 def main():
