@@ -2,6 +2,16 @@
   "$id": "https://polyforge.invalid/conformance/schema/api/ForceEndSessionRequest.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "holder_offline": {
+      "anyOf": [
+        {
+          "$ref": "HolderOffline.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "reason": {
       "type": "string"
     }

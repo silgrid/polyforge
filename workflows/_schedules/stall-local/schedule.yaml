@@ -1,0 +1,10 @@
+contract: 1
+name: stall-local
+description: Every minute, each host looks at the work items it parked because no model of the step was usable, and resumes each one by itself after a wait that grows with every automatic resume (5, 10, 20, 40, then every 60 minutes) — the next wait instead while a job on the same model is still rate-limited — the way pf resume would, on this host, with a note counting the automatic resumes.
+scope: global
+trigger:
+  every: 60s
+params:
+  backoff: 5m,10m,20m,40m,60m
+run:
+  builtin: stall-local

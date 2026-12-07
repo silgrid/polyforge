@@ -216,24 +216,13 @@ export async function runOnce(input: RunInput): Promise<RunRecord> {
     return rec;
   };
   if (input.firedToday >= s.perDay) return done(RunLimitReached, `fired ${input.firedToday} time(s) today (UTC): per_day is ${s.perDay}`);
-  let lock: { rid: string; token: string } | null = null;
-  let renew: ReturnType<typeof setInterval> | null = null;
+  let lock: HeldLock | null = null;
   try {
     if (s.lock) {
-      if (input.project === '') return done(RunCheckError, 'a global schedule takes no lock (its lock is a project\'s)');
-      const rid = 'sch_' + randomBytes(8).toString('hex');
-      try {
-        const g = await input.hub.acquireLease(ScheduleLeaseKind, { key: s.name, request_id: rid, work_item: '', project: input.project });
-        lock = { rid, token: g.token ?? '' };
-      } catch (err) {
-        if (reason(err) === 'LEASE_HELD') return done(RunLockBusy, `the lock is held by machine ${extraOf(err, 'machine_id') || '?'} until ${extraOf(err, 'expires_at') || '?'}`);
-        return done(RunCheckError, `the lock could not be taken: ${errorText(err)}`);
-      }
-      const held = lock;
-      renew = setInterval(() => {
-        void input.hub.renewLease(ScheduleLeaseKind, { key: s.name, request_id: held.rid, work_item: '', project: input.project, token: held.token })
-          .catch((err) => input.log(`daemon: schedule ${s.name} (${input.project}): lock renewal failed: ${errorText(err)}`));
-      }, LockRenewEveryMs);
+      const got = await takeScheduleLock(input.hub, s.name, input.project, input.log);
+      if ('busy' in got) return done(RunLockBusy, got.busy);
+      if ('error' in got) return done(RunCheckError, got.error);
+      lock = got;
     }
     const env: Record<string, string> = {};
     for (const k of CheckEnvAllowlist) {
@@ -305,10 +294,38 @@ export async function runOnce(input: RunInput): Promise<RunRecord> {
     const what = [rec.filed.length > 0 ? `filed ${rec.filed.join(', ')}` : '', rec.replayed.length > 0 ? `already filed ${rec.replayed.join(', ')}` : ''].filter((x) => x !== '');
     return done(RunFired, what.length > 0 ? what.join('; ') : `${actions.length} action(s) done`);
   } finally {
-    if (renew !== null) clearInterval(renew);
-    if (lock !== null) {
-      await input.hub.releaseLease(ScheduleLeaseKind, { key: s.name, request_id: lock.rid, work_item: '', project: input.project, token: lock.token })
-        .catch((err) => input.log(`daemon: schedule ${s.name} (${input.project}): lock release failed (it lapses by itself): ${errorText(err)}`));
-    }
+    if (lock !== null) await lock.release();
   }
+}
+
+/** A schedule's lease while a run holds it: renewed until released. */
+export interface HeldLock {
+  release(): Promise<void>;
+}
+
+/**
+ * takeScheduleLock: the schedule's lease for one run (project-keyed), renewed every LockRenewEveryMs until released;
+ * busy names the holder when another host has it.
+ */
+export async function takeScheduleLock(hub: RunHub, name: string, project: string, log: (line: string) => void): Promise<HeldLock | { busy: string } | { error: string }> {
+  if (project === '') return { error: 'a global schedule takes no lock (its lock is a project\'s)' };
+  const rid = 'sch_' + randomBytes(8).toString('hex');
+  let token: string;
+  try {
+    token = (await hub.acquireLease(ScheduleLeaseKind, { key: name, request_id: rid, work_item: '', project })).token ?? '';
+  } catch (err) {
+    if (reason(err) === 'LEASE_HELD') return { busy: `the lock is held by machine ${extraOf(err, 'machine_id') || '?'} until ${extraOf(err, 'expires_at') || '?'}` };
+    return { error: `the lock could not be taken: ${errorText(err)}` };
+  }
+  const renew = setInterval(() => {
+    void hub.renewLease(ScheduleLeaseKind, { key: name, request_id: rid, work_item: '', project, token })
+      .catch((err) => log(`daemon: schedule ${name} (${project}): lock renewal failed: ${errorText(err)}`));
+  }, LockRenewEveryMs);
+  return {
+    release: async () => {
+      clearInterval(renew);
+      await hub.releaseLease(ScheduleLeaseKind, { key: name, request_id: rid, work_item: '', project, token })
+        .catch((err) => log(`daemon: schedule ${name} (${project}): lock release failed (it lapses by itself): ${errorText(err)}`));
+    },
+  };
 }

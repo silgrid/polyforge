@@ -10,6 +10,8 @@ export * from './capabilities.ts';
 export * from './landingbatches.ts';
 export * from './followupsweep.ts';
 export * from './parentwrap.ts';
+export * from './stallwatch.ts';
+export * from './modelwait.ts';
 export { PullReady, ScheduleListT, ScheduleRowT, ScheduleRunAnswerT, SCHEDULE_ROUTES, rowOf, type ScheduleRow, type ScheduleRoutesDeps } from './routes.ts';
 
 /** Attaches the four schedule rows (SCHEDULE_ROUTES). */

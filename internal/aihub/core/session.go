@@ -17,7 +17,7 @@ package core
 //   - Attach (POST .../session-attach): same-session resume of a paused
 //     WI (M3); clean_pause WIs refuse (operator pause is not
 //     auto-resumable).
-//   - ForceEnd (POST .../force-end-session): the admin/maintainer recovery
+//   - ForceEnd (POST .../force-end-session): the recovery
 //     door — ends a stuck holder's session without its secret (WI ->
 //     queued, old secret fenced); the supersession event carries the OLD
 //     fingerprint (m4 audit). Any daemon then claims normally.
@@ -39,6 +39,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 )
@@ -563,9 +564,30 @@ func attachGate(q queryRower, wiID, sessionID string) (*sessionRow, error) {
 // restoring progress from the capsule revision chain. Gate: running,
 // paused or wrapping (a session is held) and a non-empty reason. The
 // door is also where a lost host's or a stalled work item goes back to
-// ready; who may call it for that is the scheduler's to settle. The session_superseded
-// event carries the OLD fingerprint (m4 audit).
+// ready (ForceEndGuarded). The session_superseded event carries the OLD
+// fingerprint (m4 audit).
 func (m *SessionManager) ForceEnd(wiID, reason, callerIdentity string) error {
+	return m.ForceEndGuarded(wiID, reason, callerIdentity, ForceEndGuard{})
+}
+
+// ForceEndGuard is what a force-end must find in its own transaction
+// besides a held session: the right a caller rests on is judged against
+// the same snapshot the update is fenced on, so a session swapped or a
+// heartbeat landed between the caller's read and this write refuses.
+type ForceEndGuard struct {
+	// Basis is recorded on the event ("" records none).
+	Basis string
+	// HolderOperator, when set, must be the current operator of the
+	// machine holding the session.
+	HolderOperator string
+	// Offline, when set, must name the held session and its machine, and
+	// that machine's last heartbeat must be at least OfflineFloor old.
+	Offline      *api.HolderOffline
+	OfflineFloor time.Duration
+}
+
+// ForceEndGuarded is ForceEnd with the guard g checked in its transaction.
+func (m *SessionManager) ForceEndGuarded(wiID, reason, callerIdentity string, g ForceEndGuard) error {
 	if strings.TrimSpace(reason) == "" {
 		return Fail(api.ErrCoreBadInput, "", "reason required")
 	}
@@ -589,6 +611,10 @@ func (m *SessionManager) ForceEnd(wiID, reason, callerIdentity string) error {
 	if err := legalTransition(doorForceEnd, row.Status, api.StatusReady); err != nil {
 		return err
 	}
+	evidence, err := checkForceEndGuard(tx, row, g)
+	if err != nil {
+		return err
+	}
 	now := Now()
 	// Fenced on the hash read in this snapshot: a concurrent end/swap
 	// refuses instead of ending someone else's fresh session.
@@ -605,17 +631,65 @@ func (m *SessionManager) ForceEnd(wiID, reason, callerIdentity string) error {
 	if err := clearHeldAttrsTx(tx, wiID, true); err != nil {
 		return err
 	}
-	if err := appendEventTx(tx, wiID, now, callerIdentity, "session_superseded",
-		map[string]any{
-			"old_session_fingerprint": row.Fingerprint.String,
-			"old_machine_id":          row.Machine.String,
-			"from":                    row.Status,
-			"to":                      api.StatusReady,
-			"reason":                  reason,
-		}); err != nil {
+	payload := map[string]any{
+		"old_session_fingerprint": row.Fingerprint.String,
+		"old_machine_id":          row.Machine.String,
+		"from":                    row.Status,
+		"to":                      api.StatusReady,
+		"reason":                  reason,
+	}
+	if g.Basis != "" {
+		payload["basis"] = g.Basis
+	}
+	if evidence != nil {
+		payload["evidence"] = evidence
+	}
+	if err := appendEventTx(tx, wiID, now, callerIdentity, "session_superseded", payload); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// checkForceEndGuard judges g against the held row; it answers the
+// offline evidence the event records (nil when g carries none).
+func checkForceEndGuard(tx txExecer, row *sessionRow, g ForceEndGuard) (map[string]any, error) {
+	if g.HolderOperator != "" {
+		var operator sql.NullString
+		err := tx.QueryRow(`SELECT operator_id FROM machines WHERE id=?1`, row.Machine.String).Scan(&operator)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if row.Machine.String == "" || operator.String != g.HolderOperator {
+			return nil, Fail(api.ErrAuthForbidden, "",
+				"end-session requires admin, a project maintainer, the current operator of the holding machine, or holder_offline evidence of a silent holder")
+		}
+	}
+	if g.Offline == nil {
+		return nil, nil
+	}
+	if g.Offline.ExpectMachine != row.Machine.String || g.Offline.SessionFingerprint != row.Fingerprint.String {
+		return nil, Fail(api.ErrCoreConflict, "SESSION_CHANGED",
+			"the work item is held by session %s on machine %q, not the one named", row.Fingerprint.String, row.Machine.String)
+	}
+	var last sql.NullString
+	err := tx.QueryRow(`SELECT last_heartbeat_at FROM machines WHERE id=?1`, row.Machine.String).Scan(&last)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	hb, perr := time.Parse(time.RFC3339, last.String)
+	if !last.Valid || perr != nil {
+		return nil, Fail(api.ErrCoreConflict, "HOLDER_NOT_OFFLINE", "machine %q has no heartbeat record to judge", row.Machine.String)
+	}
+	if age := time.Since(hb); age < g.OfflineFloor {
+		return nil, Fail(api.ErrCoreConflict, "HOLDER_NOT_OFFLINE",
+			"machine %q last heartbeat %s ago, under the %s an offline holder needs", row.Machine.String,
+			age.Round(time.Second), g.OfflineFloor)
+	}
+	return map[string]any{
+		"machine_id":        row.Machine.String,
+		"last_heartbeat_at": last.String,
+		"floor_seconds":     int64(g.OfflineFloor / time.Second),
+	}, nil
 }
 
 // ---------------------------------------------------------------------------

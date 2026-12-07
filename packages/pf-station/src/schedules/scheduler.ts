@@ -20,7 +20,7 @@ import {
   scheduleHash, WorkspaceSchedulesDir, type ContractError, type Schedule, type ScheduleRecord,
 } from '@polyforge/pf-core/workflow';
 import { firedToday, RunLog } from './runlog.ts';
-import { RunCheckError, runOnce, type RunHub, type RunRecord } from './runner.ts';
+import { RunCheckError, runOnce, takeScheduleLock, type RunHub, type RunRecord } from './runner.ts';
 import type { BuiltinRun } from './landingbatches.ts';
 
 /** The built-in handlers the Bundle's schedules name (workflows/_schedules/<name>/schedule.yaml). */
@@ -292,7 +292,16 @@ export class Scheduler {
     const work = (async (): Promise<RunRecord | null> => {
       try {
         if (s.builtin !== '') {
-          await this.#d.builtins[s.builtin]!({ name: s.name, project: e.project, params: s.params, fire: at });
+          const lock = s.lock ? await takeScheduleLock(this.#d.hub, s.name, e.project, this.#d.log) : null;
+          if (lock !== null && !('release' in lock)) {
+            if ('error' in lock) this.#d.log(`daemon: schedule ${s.name} (${e.project || 'global'}): ${lock.error}`);
+            return null;
+          }
+          try {
+            await this.#d.builtins[s.builtin]!({ name: s.name, project: e.project, params: s.params, fire: at });
+          } finally {
+            await lock?.release();
+          }
           return null;
         }
         const runs = await this.#log.read().catch(() => [] as RunRecord[]);
