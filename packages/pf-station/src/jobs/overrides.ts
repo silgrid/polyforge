@@ -295,9 +295,9 @@ function wfStep(wf: Workflow, id: string): StepSpec | null {
   return wf.steps.find((s) => s.id === id) ?? null;
 }
 
-/** Go lastAgentStepOf: the last step the workflow still dispatches (null when empty or everything is skipped). */
+/** Go lastAgentStepOf: the last step the workflow still dispatches, its wrap step aside (null when empty or everything is skipped). */
 function lastAgentStepOf(wf: Workflow): StepSpec | null {
-  for (let i = wf.steps.length - 1; i >= 0; i--) if (wf.steps[i]!.skipped !== true) return wf.steps[i]!;
+  for (let i = wf.steps.length - 1; i >= 0; i--) if (wf.steps[i]!.skipped !== true && wf.steps[i]!.wrap !== true) return wf.steps[i]!;
   return null;
 }
 

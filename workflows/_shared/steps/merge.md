@@ -18,5 +18,4 @@ exit code, and register the landing record the command wrote
 (`pf step hub wrap-attrs integration @artifacts/merge/landing.json`). Its pass ends the
 workflow: the work item closes `done` with the attrs `integration: {state: landed, repos,
 merge_commits}` — the daemon adds the owner's waivers as `waivers`, never you — awaiting
-the integration lane's full gate. As the lane's last step you write the work item's wrap
-summary before you hand off `done`.
+the integration lane's full gate; the lane's wrap step, after you, wraps the work item up.

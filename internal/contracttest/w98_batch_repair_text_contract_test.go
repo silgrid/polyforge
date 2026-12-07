@@ -75,8 +75,8 @@ func TestW98BatchRepairLaneShape(t *testing.T) {
 		order = append(order, s.Id)
 		by[s.Id] = s
 	}
-	if got := strings.Join(order, ","); got != "collect,repair,review,land,full-gate,close" {
-		t.Fatalf("the lane's order must be collect → repair → review → land → full-gate → close, got %v", got)
+	if got := strings.Join(order, ","); got != "collect,repair,review,land,full-gate,close,wrap" {
+		t.Fatalf("the lane's order must be collect → repair → review → land → full-gate → close → wrap, got %v", got)
 	}
 	if maxRewinds != 3 {
 		t.Errorf("max_rewinds %d, want 3 (the repair rounds share the lane's one budget)", maxRewinds)

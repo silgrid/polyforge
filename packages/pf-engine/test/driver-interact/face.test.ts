@@ -132,6 +132,7 @@ test('driver/interact exports the frozen names', { timeout: 10_000 }, async () =
     'emitLeaseLoss',
     'endedAwaitingOwner',
     'ensureLease',
+    'enterWrapping',
     'handoffEvents',
     'handoffShape',
     'inLeaseInterval',

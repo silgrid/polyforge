@@ -78,9 +78,8 @@ whose frozen modes name no mode runs the default of this skill unchanged.
      — the work item closes with it as its `integration` attr, awaiting the integration
      lane's full gate; without it the work item never reaches that lane, so the step
      declares `wrap_attrs: [integration]` and `pf step handoff --status done` is refused
-     until the line was accepted. Then, as the lane's
-     last step, write the wrap summary (the step header's Memory section), then hand off
-     `done`.
+     until the line was accepted. Then hand off `done` (the lane's wrap step, after you,
+     writes the wrap summary).
    - **3** (the human-merge mode only) — a PR is not landed and the owner is asked: it is
      closed without merging, merged by rebase or squash (refused by name: only a merge
      commit lands a change — the summary says to revert it and merge again with a merge
