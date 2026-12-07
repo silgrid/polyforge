@@ -21,7 +21,7 @@ import { normalizeCandidate, CandidateError } from './candidate.ts';
 import {
   CodeContractMissing, CodeContractVersion, CodeDefinitionFront, CodeDefinitionMissing, CodeDescription,
   CodeInvalidValue, CodeLaneFile, CodeMissingKey, CodeModelCandidate, CodeName, CodeOnFail, CodePlaceholder,
-  CodeSkill, CodeStepID, CodeUnknownKey, ContractVersion, UpgradeSection, asLoadError, sortErrors, type ContractError,
+  CodeSkill, CodeStepID, CodeUnknownKey, ContractVersion, SessionStepID, UpgradeSection, asLoadError, sortErrors, type ContractError,
 } from './contract.ts';
 import {
   bytesOf, goStr, lstat, trimRightBytes, trimSpaceBytes, type GoStr,
@@ -832,6 +832,7 @@ export class Loader {
       if (id !== null) {
         s.id = id;
         if (!idPattern.test(id)) this.at(CodeStepID, file, off, v0, idPath, `${goQuote(id)} is not a step id (^[a-z][a-z0-9-]{0,39}$)`);
+        else if (id === SessionStepID) this.at(CodeStepID, file, off, v0, idPath, `${goQuote(id)} is reserved: it is the current step of a work item a session holds by hand`);
         else if (seen.has(id)) this.at(CodeStepID, file, off, v0, idPath, `duplicate step id ${goQuote(id)}`);
       }
     }

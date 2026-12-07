@@ -17,7 +17,7 @@ submit as usual.
 ## Command
 
 ```
-pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--approve] [--adopt-capsule <chain.bundle>]
+pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--approve] [--adopt-capsule <chain.bundle>] [--session]
 ```
 
 AIHub claims only a `ready` work item. A ticket still in preparation
@@ -338,6 +338,37 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
   step 1, and this machine's claim later refuses `ADOPT_CHAIN_NOT_EMPTY`. The
   built-in AIHub has no other machine. Confirm with the team first when the
   AIHub is shared.
+
+## Working a ticket in this session (`--session`)
+
+Only when the owner says to work this ticket in the session (「在会话里做这张票」,
+"do this one here in the session") — never on your own judgement, and never
+as a way around a lane's gates: by default a ticket is submitted and a lane
+runs it.
+
+```
+pf submit <id> --session
+```
+
+The same acceptance and analysis checks run first. The local station moves a
+ticket in preparation to ready and claims it for the session: it is running,
+its current step reads `session`, and no lane runs it (no capsule). Then:
+
+- do the work in the session's own working copy of the repo — never under
+  `.repo/` (that is the reading copy, rule 8);
+- record what you chose, doubted or noticed with `pf step note --wi <id>
+  --kind <decision|question|notice|out-of-scope|risk> --title "<one line>"
+  [<reason>]` (the same kinds as a step's); `pf step note list --wi <id>`
+  shows them;
+- name the ticket as `<project>#<seq>` in the landing commit's message, so
+  the landing counts as this ticket's and not as an unticketed one;
+- close it with `pf wrap <id>` (`verbs/wrap.md`): wrapping, the notes marked,
+  done. `pf pause <id>` / `pf resume <id>` keep the claim; there is no `--fail`
+  — to abandon it, `pf pause` then `pf cancel`.
+
+Refusals: `DAEMON-409` when this station already runs or queued the ticket
+as a lane run; AIHub's own refusal (`CORE-409`, not ready or already held)
+passes through with the next move; `DAEMON-403` from a step.
 
 ## Recovering a work item held by a dead or stuck daemon
 

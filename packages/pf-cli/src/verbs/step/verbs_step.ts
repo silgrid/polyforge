@@ -40,6 +40,7 @@ import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
 import { finishAs, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith, recallTypeFilter } from '../../shared/memory.ts';
 import { callEngine } from '../../transport/index.ts';
+import * as d from '../exec/daemon.ts';
 
 /**
  * capsule.MaxAskBytes (internal/common/capsule/asks.go): the bound of one
@@ -77,9 +78,11 @@ export const step: Verb = {
     '       pf step note list\n' +
     '       pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]\n' +
     '       pf step followup --title "<one line>" [--area A] [--severity S] [--note <note id>] [--recurs <follow-up id>] [<text> | - (stdin) | @file]\n' +
-    '       pf step followup list [--mine] [--state <unclaimed|claimed|dismissed|all>] [--area A]',
+    '       pf step followup list [--mine] [--state <unclaimed|claimed|dismissed|all>] [--area A]\n' +
+    '       pf step note --wi <id> ... | pf step note list --wi <id>   (outside a step: a work item your session claimed with pf submit --session)',
   setup() {},
   async run(cli, _fs, args) {
+    if (cli.step === '' && args[0] === 'note') return sessionNote(cli, args.slice(1));
     if (cli.step === '') {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
     }
@@ -540,6 +543,42 @@ const NoteAnswer: GoType<api.RunNote> = api.RunNote;
 /** One note as a line: id, kind, state, title. */
 function noteLine(n: api.RunNote): string {
   return `${n.id}  ${n.kind}  ${n.state}  ${n.title}\n`;
+}
+
+/**
+ * `pf step note --wi <id>` outside a step: a run note of a work item a session claim of this host holds (`pf submit
+ * --session`), written through the same AIHub route a step's note takes; the station stamps the time. The wrap marks
+ * the notes, so there is no mark here.
+ */
+async function sessionNote(cli: CliContext, args: string[]): Promise<void> {
+  const list = args[0] === 'list';
+  const f = subFlags(cli, list ? 'step note list' : 'step note');
+  const wi = f.string('wi', '', 'the work item your session claimed (pf submit --session)');
+  if (list) {
+    if (parseCommandArgs(f, args.slice(1)).length > 0) throw new Error('step note list: takes no argument but --wi');
+    if (wi.value === '') throw new Error('step note list: outside a step, --wi <id> names the work item your session claimed');
+    cli.bindRef(wi.value);
+    const raw = await d.sessionNotes(await cli.engine(), wi.value);
+    finishAs(cli, raw, api.RunNotesList, (l) => {
+      if ((l.notes ?? []).length === 0) cli.stdout.write('no notes\n');
+      for (const n of l.notes ?? []) cli.stdout.write(noteLine(n));
+    });
+    return;
+  }
+  if (args[0] === 'mark') throw new Error('step note mark: a step\'s own move; a session claim\'s notes are marked when pf wrap closes it');
+  const kind = f.string('kind', '', 'decision | question | notice | out-of-scope | risk (自行决定 | 待确认 | 注意点 | 范围外 | 风险)');
+  const title = f.string('title', '', 'one line: what you chose, doubted or noticed');
+  const evidence = new StringList();
+  f.var(evidence, 'evidence', 'what backs it: a command and its exit code, a file:line (repeatable)');
+  const rest = parseCommandArgs(f, args);
+  if (wi.value === '') throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set) — or, for pf step note, with --wi <id> naming a work item your session claimed (pf submit --session)`);
+  let body = '';
+  if (rest.length === 1 && (rest[0] === '-' || rest[0]!.startsWith('@'))) body = readAtArg(cli, 'step note', rest[0]!, true);
+  else if (rest.length >= 1) body = rest.join(' ');
+  if (kind.value === '') throw new Error('step note: --kind is required (decision, question, notice, out-of-scope, risk)');
+  cli.bindRef(wi.value);
+  const raw = await d.sessionNote(await cli.engine(), wi.value, { kind: kind.value, title: title.value, body, evidence: evidence.items.join('\n') });
+  finishAs(cli, raw, NoteAnswer, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) on ${wi.value}\n`));
 }
 
 /**

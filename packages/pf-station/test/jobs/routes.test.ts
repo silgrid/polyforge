@@ -36,12 +36,12 @@ function claimingBench(outcome: unknown = null) {
 
 // --- the route table (owner_routes_test.go TestNoOwnerWaiveOrRewindRoute)
 
-test('TestNoOwnerWaiveOrRewindRoute: the eight job rows are served, no waive or rewind row exists', T, async () => {
+test('TestNoOwnerWaiveOrRewindRoute: the job rows are served, no waive or rewind row exists', T, async () => {
   const { b } = claimingBench();
   for (const p of ['/jobs/wi_x/waive', '/jobs/wi_x/rewind']) assert.equal((await b.call('POST', p, {})).status, 404, p);
   const served = b.router.routes().map((r) => `${r.scope} ${r.method} ${r.path}`);
   for (const r of JOBS_ROUTES) assert.ok(served.includes(`cell ${r.method} ${r.path}`), `${r.method} ${r.path}`);
-  assert.equal(JOBS_ROUTES.length, 8);
+  assert.equal(JOBS_ROUTES.length, 11);
 });
 
 // --- claim (submit)
