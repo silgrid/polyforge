@@ -336,6 +336,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const [queue, setQueue] = useState(emptyQueue);
   const [usage, setUsage] = useState<ContextUsage>();
   const [refreshing, setRefreshing] = useState(false);
+  // Read back more than a quarter of a screen from the newest message: 「回到最新消息」 shows, marked when more came since.
+  const [distant, setDistant] = useState(false);
+  const [unseen, setUnseen] = useState(false);
   const [olderSentinel, setOlderSentinel] = useState<HTMLElement | null>(null);
   const api = useRef<{
     /** `request`: the send's request ID; `retry`, it went before and its outcome is unknown (the host answers it once). */
@@ -404,6 +407,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const followReply = useCallback(() => {
     const el = thread.current;
     if (el && follow.current && !beforePrepend.current && !restoring.current) el.scrollTop = el.scrollHeight;
+    else if (el && !follow.current) setUnseen(true);
   }, []);
   useEffect(() => () => cancelAnimationFrame(savePosition.current), []);
   useLayoutEffect(() => {
@@ -1373,6 +1377,25 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   }
 
   const streamed = streaming;
+  // New rows or a new reply while the thread is read further up mark 「回到最新消息」.
+  const tail = history.entryIds.length + live.length + (streamed ? 1 : 0);
+  const lastTail = useRef(tail);
+  useEffect(() => {
+    if (tail > lastTail.current && !follow.current) setUnseen(true);
+    lastTail.current = tail;
+  }, [tail]);
+  function measureDistance(el: HTMLElement) {
+    const far = el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight / 4;
+    setDistant(far);
+    if (!far) setUnseen(false);
+  }
+  function jumpToLatest() {
+    const el = thread.current;
+    if (!el) return;
+    follow.current = true;
+    setUnseen(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
   const messages = [...history.messages, ...live];
   // A phone writes a message's time only ten minutes or more after the one before (polyforge#318).
   const quiet = phone ? quietTimes(messages) : undefined;
@@ -1563,6 +1586,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       <section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
         const el = event.currentTarget;
         follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        measureDistance(el);
         if (loading || restoring.current) return;
         cancelAnimationFrame(savePosition.current);
         savePosition.current = requestAnimationFrame(() => readingPositions.set(positionKey, readPosition(el, follow.current)));
@@ -1609,6 +1633,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           </AgentDetailContext.Provider>
         </div>
       </section>
+      {distant && <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息"
+        aria-description={unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
+        <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>}
       {phone && <div className="shell-pull" data-edge="bottom" aria-hidden="true" data-refreshing={refreshing || undefined}
         style={{ '--pull': refreshing ? 1 : historyPullUp.pull } as CSSProperties}>
         <small>{refreshing ? '正在刷新…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
