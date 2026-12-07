@@ -16,6 +16,8 @@ import { useNow } from './session-time.ts';
 import { call } from './transport.ts';
 import { WorktreePanel } from './SubagentWorktree.tsx';
 import './session-running-detail.css';
+import { connectionLost } from './host-login.ts';
+import { useAfterOutage } from './after-outage.ts';
 
 // pi-web's cadence: an open task's log every 2 s while it runs, and once more after it ends; a sub-agent's session every 3 s.
 const outputPollMs = 2_000;
@@ -24,6 +26,8 @@ const transcriptPollMs = 3_000;
 /** Reads `read` now, every `everyMs` while `running` (and the page shows: poll.ts), and once more when it stops running. */
 function useTaskRead<T>(read: () => Promise<T>, running: boolean, everyMs: number, apply: (value: T) => void) {
   const [error, setError] = useState('');
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const outage = useAfterOutage();
   usePoll(async signal => {
     try {
       const value = await read();
@@ -31,9 +35,11 @@ function useTaskRead<T>(read: () => Promise<T>, running: boolean, everyMs: numbe
       apply(value);
       setError('');
     } catch (failure) {
-      if (!signal.aborted) setError(errorText(failure));
+      if (signal.aborted) return;
+      if (connectionLost(failure)) outage.lost();
+      else setError(errorText(failure));
     }
-  }, running ? everyMs : undefined, [running]);
+  }, running ? everyMs : undefined, [running, outage.again]);
   return error;
 }
 

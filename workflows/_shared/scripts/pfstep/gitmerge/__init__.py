@@ -1,5 +1,5 @@
 """pfstep.gitmerge: the merge mechanics of the step scripts sync.py,
-merge.py and revert.py (the Python successor of the Go package
+merge.py and land.py (the Python successor of the Go package
 internal/polyforge/gitmerge's merge half).
 
 - ``git``: git and gh in a task repo's clone, as the lane's own identity,
@@ -12,7 +12,6 @@ internal/polyforge/gitmerge's merge half).
 - ``project`` and ``posixre``: a file as the projection publishes it, the
   list's rows interpreted, never run (POSIX leftmost-longest regexes);
 - ``landing``: when a merged PR counts as the change landed;
-- ``revert``: a source item's merges reverted on the default branch;
 
 Its messages are the Go step commands' words, so a result file reads as
 it did.

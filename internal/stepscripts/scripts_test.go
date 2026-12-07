@@ -131,16 +131,27 @@ if fail:
         sys.stderr.write(fail.get("detail", "") + "\n")
     sys.exit(1)
 if a[0] == "list":
-    flags = {}
+    lst = list(state["items"])
     i = 1
     while i + 1 < len(a):
-        flags[a[i]] = a[i + 1]
+        flag, v = a[i], a[i + 1]
         i += 2
-    lst = state["batches"] if flags.get("--bundle") else state["items"]
+        if flag == "--bundle":
+            lst = [it for it in lst if it.get("bundle_name") == v]
+        elif flag == "--status":
+            lst = [it for it in lst if it.get("status") == v]
+        elif flag == "--attr":
+            path, _, want = v.partition("=")
+            def at(it):
+                cur = it.get("attrs") or {}
+                for p in path.split("."):
+                    cur = cur.get(p) if isinstance(cur, dict) else None
+                return cur
+            lst = [it for it in lst if at(it) == want]
     print(json.dumps({"items": lst}))
     sys.exit(0)
 if a[0] == "get":
-    for it in state["items"] + state["batches"] + state["tickets"]:
+    for it in state["items"]:
         if it.get("id") == a[1] or it.get("slug") == a[1]:
             print(json.dumps(it))
             sys.exit(0)
@@ -156,7 +167,11 @@ sys.exit(1)
 func (h *fakeHubReads) pfDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	state := map[string]any{"items": orEmpty(h.items), "batches": orEmpty(h.batches), "tickets": orEmpty(h.tickets)}
+	items := h.items
+	if items == nil {
+		items = []map[string]any{}
+	}
+	state := map[string]any{"items": items}
 	if h.fail != nil {
 		var ae *api.Error
 		if errors.As(h.fail, &ae) {
@@ -191,13 +206,6 @@ func (h *fakeHubReads) readCalls(dir string) {
 			h.calls = append(h.calls, l)
 		}
 	}
-}
-
-func orEmpty(xs []api.WorkItem) []api.WorkItem {
-	if xs == nil {
-		return []api.WorkItem{}
-	}
-	return xs
 }
 
 // fakeDocker is a docker client whose "containers" run every command here
