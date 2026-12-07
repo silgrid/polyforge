@@ -417,7 +417,7 @@
 @media (max-width: 350px) {
   .shell-station-menu summary .shell-icon:first-child { display: none; }
 }
-/* A phone (polyforge#318): the host is its icon (its name in the menu and the button's name) and its state's dot, never
+/* A phone: the host is its icon (its name in the menu and the button's name) and its state's dot, never
    squeezed by the tools beside it. */
 .app-shell[data-phone] .shell-station-menu { flex: none; }
 .app-shell[data-phone] .shell-station-menu summary :is(span:not(.shell-station-dot), .shell-icon:last-child) { display: none; }

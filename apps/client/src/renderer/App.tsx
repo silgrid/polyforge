@@ -1598,7 +1598,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
           </button>)}
         {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
-        {/* A phone's theme is 设置 › 外观's (polyforge#318). */}
+        {/* A phone picks its theme in 设置 › 外观. */}
         {!phone && <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />}
       </div>
     </header>
