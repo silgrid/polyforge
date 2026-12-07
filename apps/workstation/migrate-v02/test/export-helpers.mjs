@@ -17,7 +17,7 @@ export const SCHEMA = JSON.parse(readFileSync(join(here, '..', 'manifest.schema.
 const DDL = readFileSync(join(here, 'export-fixtures', 'v024-ddl.sql'), 'utf8');
 const DDL_V030 = readFileSync(join(here, 'export-fixtures', 'v030-ddl.sql'), 'utf8');
 // the run notes table as AIHub's own upgrade creates it (the v0.3 fixture DDL predates it)
-const DDL_NOTES = readFileSync(join(here, '..', '..', '..', '..', 'deploy', 'sql', 'v0.3.4', 'upgrade.sql'), 'utf8');
+const DDL_NOTES = readFileSync(join(here, 'export-fixtures', 'v034-notes-ddl.sql'), 'utf8');
 
 /** Written into every credential file; must never show up in a package or in the script's output. */
 export const SENTINEL = 'PFSENTINEL-c7e1d0a9';
