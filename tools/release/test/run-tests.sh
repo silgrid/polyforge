@@ -2035,6 +2035,17 @@ ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 no
   [[ $1 == *"(cd /w/source && flock "*" npm ci --include=dev --ignore-scripts --no-audit --no-fund) > /l/deps-npm-ci.log"* &&
      $1 == *"ln -s ../../../node_modules/electron /w/source/apps/client/node_modules/electron"* &&
      $1 == *"(cd /w/source/apps/client && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
+# rc.1: a release shell's umask 077 left node_modules 0700/0600, and images' in-image tests (node, 1000:1000, the
+# snapshot's node_modules mounted) could not resolve @polyforge/harness. The stub npm ci writes as npm does (umask).
+SD=$T/sdeps
+mkdir -p "$SD/bin" "$SD/src/apps/client"
+printf '#!/bin/sh\nmkdir -p node_modules/@polyforge/harness node_modules/electron/dist && echo {} > node_modules/@polyforge/harness/package.json && printf "#!/bin/sh\\n" > node_modules/electron/dist/electron && chmod +x node_modules/electron/dist/electron\n' > "$SD/bin/npm"
+chmod +x "$SD/bin/npm"
+ok 'snapshot_deps：调用者 umask 077 也装成其他用户可读（镜像内测试的 node 读挂载的 node_modules），调用者的 umask 不变' bash -c '
+  . "$1"; umask 077; PATH="$2/bin:$PATH" DRY=0 snapshot_deps "$2/src" "$2/deps" || exit 1
+  [[ $(umask) == 0077 && -z $(find "$2/src/node_modules" "$2/src/apps/client/node_modules" \( -type d ! -perm -o=rx -o ! -type d ! -type l ! -perm -o=r \) -print -quit) &&
+     $(stat -c %a "$2/src/node_modules/@polyforge/harness/package.json") == 644 ]]' _ "$LIB/common.sh" "$SD"
+ok 'deps（dry-run）：npm ci 在 umask 022 下' bash -c '[[ $1 == *"$ umask 022"*"npm ci --include=dev"* ]]' _ "$DPD"
 PFD=$(DRY=1 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l bash "$LIB/steps/pf.sh" 2>&1)
 ok 'pf（dry-run）：TS pf 由快照的 build.mjs 打一份给两种架构；每架构 make dev-build 出 aihub；workflows 与两个 skill 取自同一 tar' bash -c '
   [[ $1 == *"tar -x -C /w/pf-src -f /w/source.tar"* && $1 == *"node /w/source/packages/pf-cli/scripts/build.mjs --outfile /w/pf-artifact/pf.js --version v0.3.0-dev.29 --commit $2"* &&

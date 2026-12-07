@@ -971,9 +971,13 @@ resume_source_ok() {
 # files, which electron-vite then bundles into out/: test:desktop refuses any .node, a Mac package must not carry them;
 # dev.22 handoff §5.8); the client's node_modules/electron (client/test/desktop-smoke.mjs starts
 # ./node_modules/electron/dist/electron from client/, and the workspaces install hoists electron to SRC/node_modules:
-# a link to it); then the Electron binary (test:desktop, package:mac). Dry-run aware: the deps step, precheck --gates.
-snapshot_deps() {
+# a link to it); then the Electron binary (test:desktop, package:mac). Under umask 022 whatever the caller's (a release
+# shell's 077 left node_modules 0700/0600): images' test-in-image.sh mounts node_modules into the image, where the tests
+# run as node (1000:1000) and must read it; the run directory W stays 0700, and a bind mount needs no traversable
+# parent. A subshell: the caller's umask is left as it was. Dry-run aware: the deps step, precheck --gates.
+snapshot_deps() (
   local src=$1 log=$2 client=$1/apps/client
+  run umask 022
   run_in "$src" "$log-npm-ci.log" flock "$HEAVY_LOCK" npm ci --include=dev --ignore-scripts --no-audit --no-fund || return 1
   if dry || [[ ! -e $client/node_modules/electron ]]; then
     run mkdir -p "$client/node_modules" || return 1
@@ -982,7 +986,7 @@ snapshot_deps() {
   if dry || [[ ! -x $client/node_modules/electron/dist/electron ]]; then
     run_in "$client" "$log-electron-install.log" node node_modules/electron/install.js || return 1
   fi
-}
+)
 # page_text_scan WEB: the built page WEB (build:web's output, a Bundle's web/) carries none of PAGE_FORBIDDEN in its
 # assets' JavaScript. Prints every hit (text and files) and fails; fails too when WEB/assets cannot be read.
 page_text_scan() {
