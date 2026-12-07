@@ -142,9 +142,21 @@ export interface HubTransport {
  * for it, cut at MAX_ANSWER_BYTES). The modules are imported on the first
  * exchange, so a process that plugs its own transport never loads them.
  */
+// One keep-alive agent per scheme: node's global agent's settings (keep-alive, lifo, a 5 s idle timeout) but one idle
+// connection a host. A station holds one call open at all times (the inbox long-poll), so a burst of concurrent calls
+// (the schedules beside the heartbeat) leaves it at two connections, the bound the leak probe holds it to.
+export const MaxIdleConnsPerHost = 1;
+const agents = new Map<string, unknown>();
+
 export const httpTransport: HubTransport = {
   async send(x: HubExchange): Promise<HubAnswer> {
-    const { request } = x.scheme === 'https' ? await import('node:https') : await import('node:http');
+    const mod = x.scheme === 'https' ? await import('node:https') : await import('node:http');
+    const { request } = mod;
+    let agent = agents.get(x.scheme) as InstanceType<typeof mod.Agent> | undefined;
+    if (agent === undefined) {
+      agent = new mod.Agent({ keepAlive: true, scheduling: 'lifo', timeout: 5000, maxFreeSockets: MaxIdleConnsPerHost });
+      agents.set(x.scheme, agent);
+    }
     const createGunzip = x.gzip ? (await import('node:zlib')).createGunzip : null;
     const req = request({
       protocol: x.scheme + ':',
@@ -154,6 +166,7 @@ export const httpTransport: HubTransport = {
       path: x.requestURI,
       headers: x.headers as unknown as Record<string, string>,
       signal: x.signal,
+      agent,
     });
     return new Promise<HubAnswer>((resolve, reject) => {
       req.on('error', reject);
@@ -718,7 +731,7 @@ export class AihubClient {
     let ans;
     if (source !== '') {
       // the station's stamp: signed with the machine identity, which alone makes AIHub take it
-      ans = await this.#signedAnswer('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
+      ans = await this.#signedAnswer('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source, nonce: this.#nonce() }));
     } else {
       const h = this.#stamp();
       hset(h, 'Content-Type', 'application/json');
