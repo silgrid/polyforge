@@ -130,6 +130,8 @@ class UiModel {
     var themeSource by mutableStateOf("system")
     /** The page's canvas with it (setThemeSource, opaque ARGB): behind the system bars while the page shows; null when none. */
     var pageCanvas by mutableStateOf<Int?>(null)
+    /** The page pads its own bottom (onBottomInset, PageEdge): the WebView reaches under the navigation bar. */
+    var pageEdge by mutableStateOf(false)
     /** One host, the page had nothing to close: 「再按一次返回键回到桌面」 with a way to the host list. */
     var exitHint by mutableStateOf(false)
     /** M-BRIDGE: a file saved into 「下载」 (with 「打开」), or why a save the page did not start failed; about 8 s. */

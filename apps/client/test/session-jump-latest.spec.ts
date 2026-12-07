@@ -1,0 +1,10 @@
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/test/jump-latest.ts
+// 「回到最新消息」 on a desktop (jump-latest.ts).
+import { test } from '@playwright/test';
+import { checkJumpLatest, openLongSession } from './jump-latest.ts';
+
+test('read back, 「回到最新消息」 goes to the newest message and marks a reply that streamed in meanwhile', async ({ page, request }, info) => {
+  test.setTimeout(60_000);
+  await openLongSession(page, request, false);
+  await checkJumpLatest(page, request, info, false);
+});

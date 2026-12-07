@@ -161,12 +161,12 @@ test('a lost login on the jobs, the tasks, the running count or an answer is the
   await assert.rejects(api.jobAnswer('wi_A1', 'lab', '答复'), expired);
 });
 
-test('a steer the runtime refuses before writing reads as its reason: Claude\'s own turn, Claude not ready yet, a Pi compaction', async () => {
-  for (const [reason, text, afterTurn] of [['claude-self-started', '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。', true],
-    ['claude-steer-not-ready', 'Claude 还没准备好接收插话，请稍后再发。', false], ['pi-compacting', '正在压缩上下文，压缩结束后再发。', false]] as const) {
+test('a steer the runtime refuses until its turn ends reads as such, with its reason: Claude\'s own turn, Claude not ready yet, a Pi compaction', async () => {
+  for (const [reason, text] of [['claude-self-started', '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。'],
+    ['claude-steer-not-ready', 'Claude 还没准备好接收插话；这一轮结束后自动发送。'], ['pi-compacting', '正在压缩上下文；压缩结束后自动发送。']]) {
     const api = new PiWeb('https://work.example', false, async () => Response.json({ accepted: false, reason }, { status: 409 }));
     await assert.rejects(api.command('s1', { type: 'prompt', message: '插话', streamingBehavior: 'steer' }),
-      (error: Error) => error instanceof WriteRefused && error.message === text && (error instanceof TurnRefused) === afterTurn);
+      (error: Error) => error instanceof TurnRefused && error.message === text);
   }
 });
 

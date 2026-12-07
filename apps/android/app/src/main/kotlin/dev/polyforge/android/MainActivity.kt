@@ -27,6 +27,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawing
@@ -36,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -82,6 +87,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private var barFrom503 = false
     /** CONN-BAR: the recovery as the page's connection bar hears it (each change, and each new document's hello). */
     private val pageConnection = PageConnection { shell?.post(it) }
+    private val pageEdge = PageEdge { shell?.post(it) }
     private val unavailable = UnavailableRetry(System::currentTimeMillis)
     private var unavailableJob: Job? = null
     /** ANDLOAD: opening the shown host's page, and the job that polls it while it loads. */
@@ -178,6 +184,12 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         val pageCanvas = m.pageCanvas.takeIf { m.screen == Screen.Web && m.loading == null && m.webError == null && m.webGate == null }
         val darkBars = pageCanvas?.let { !SystemBars.darkIcons(it) } ?: dark
         LaunchedEffect(m.screen, m.webHost, m.ts.mode, m.webGate) { syncWatch() }
+        // The navigation bar a keyboard leaves uncovered, as the page pads it (PageEdge).
+        val density = LocalDensity.current
+        val navPx = WindowInsets.navigationBars.getBottom(density)
+        val imePx = WindowInsets.ime.getBottom(density)
+        LaunchedEffect(navPx, imePx, density.density) { pageEdge.set(PageEdge.pageBottom(navPx, imePx, density.density)) }
+        val edge = m.pageEdge && m.screen == Screen.Web
         LaunchedEffect(darkBars) {
             val t = android.graphics.Color.TRANSPARENT
             enableEdgeToEdge(if (darkBars) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t),
@@ -186,31 +198,35 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         PfTheme(dark) {
             Surface(Modifier.fillMaxSize(), color = pageCanvas?.let { androidx.compose.ui.graphics.Color(it) } ?: LocalPf.current.canvas,
                 contentColor = LocalPf.current.text) {
-                // plan §2.2 窗口区域: system bars, cutout and IME as padding (bottom = max(ime, navigation bar)).
-                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                // plan §2.2 窗口区域: system bars, cutout and IME as padding (bottom = max(ime, navigation bar)); a page
+                // that pads its own bottom (edge) has the WebView under the navigation bar, padded by the keyboard only.
+                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                     val web = shell
                     if (web != null) {
-                        Column(Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize().windowInsetsPadding(
+                            if (edge) WindowInsets.ime.only(WindowInsetsSides.Bottom) else WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
                             if (m.screen == Screen.Web) WebBanner(m)
                             AndroidView(factory = { web.container }, modifier = Modifier.fillMaxSize(),
                                 update = { it.visibility = if (m.screen == Screen.Web) View.VISIBLE else View.INVISIBLE })
                         }
                     }
-                    if (m.screen != Screen.Web) {
-                        Box(Modifier.fillMaxSize().background(LocalPf.current.canvas)) {
-                            when (val s = m.screen) {
-                                Screen.Hosts -> HostsScreen(m, this@MainActivity)
-                                Screen.Scan -> ScanScreen(m, this@MainActivity)
-                                is Screen.Confirm -> ConfirmScreen(m, this@MainActivity, s.link)
-                                Screen.Manual -> ManualScreen(m, this@MainActivity)
-                                Screen.Settings -> SettingsScreen(m, this@MainActivity, app.settings, webViewVersion)
-                                Screen.Licenses -> LicensesScreen(m, this@MainActivity)
-                                is Screen.Gate -> GateScreen(s.message, this@MainActivity)
-                                Screen.Web -> Unit
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+                        if (m.screen != Screen.Web) {
+                            Box(Modifier.fillMaxSize().background(LocalPf.current.canvas)) {
+                                when (val s = m.screen) {
+                                    Screen.Hosts -> HostsScreen(m, this@MainActivity)
+                                    Screen.Scan -> ScanScreen(m, this@MainActivity)
+                                    is Screen.Confirm -> ConfirmScreen(m, this@MainActivity, s.link)
+                                    Screen.Manual -> ManualScreen(m, this@MainActivity)
+                                    Screen.Settings -> SettingsScreen(m, this@MainActivity, app.settings, webViewVersion)
+                                    Screen.Licenses -> LicensesScreen(m, this@MainActivity)
+                                    is Screen.Gate -> GateScreen(s.message, this@MainActivity)
+                                    Screen.Web -> Unit
+                                }
                             }
-                        }
-                    } else { WebOverlay(m, this@MainActivity); ExitHint(m, this@MainActivity); SavedHint(m, this@MainActivity) }
-                    Dialogs(m, this@MainActivity)
+                        } else { WebOverlay(m, this@MainActivity); ExitHint(m, this@MainActivity); SavedHint(m, this@MainActivity) }
+                        Dialogs(m, this@MainActivity)
+                    }
                 }
             }
         }
@@ -677,6 +693,8 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     override fun theme(value: String, canvas: Int?) { m.themeSource = value; m.pageCanvas = canvas }
 
+    override fun pageEdge() { pageEdge.declare(); m.pageEdge = true }
+
     override fun mainFrameFailed(message: String, httpStatus: Int, retryAfter: Int?, tls: Boolean) {
         if (m.screen != Screen.Web) return
         val origin = m.webHost?.origin
@@ -698,6 +716,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun pageDocument(gen: Int) {
         pageLoad.document(gen)
         pageConnection.hello()
+        pageEdge.hello(); m.pageEdge = false
     }
 
     override fun retryConnection() {

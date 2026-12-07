@@ -23,7 +23,15 @@
   overflow-wrap: anywhere;
 }
 .connection-bar[data-phase='restored'] { padding: 6px 12px; color: var(--green); }
-.connection-bar-pending { color: var(--muted); }
+.connection-bar-pending {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 /* The HTTP/1.1 hint (ConnectionBar.tsx poolHint): the sentence, wrapping on a narrow screen, and its ✕. */
 .connection-bar[data-phase='pool'] { padding: 2px 2px 2px 12px; }
 .connection-bar[data-phase='pool'] .desktop-button { flex: none; }

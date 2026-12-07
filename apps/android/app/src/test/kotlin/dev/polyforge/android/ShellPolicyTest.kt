@@ -56,6 +56,40 @@ class ShellPolicyTest {
         assertEquals("""{"t":"reply","id":7,"value":true}""", Bridge.reply(7, true))
         assertEquals(Bridge.Message.Retry, Bridge.parse("""{"t":"retry"}"""))
         assertEquals("""{"t":"connection","down":true}""", Bridge.connection(true))
+        assertEquals(Bridge.Message.Edge, Bridge.parse("""{"t":"edge"}"""))
+        assertEquals("""{"t":"inset","bottom":48}""", Bridge.bottomInset(48))
+    }
+
+    /**
+     * The page under the navigation bar: only a page that declared it (onBottomInset) gets the bottom inset, each change
+     * once; a new document has declared nothing until it does again.
+     */
+    @Test fun theShellTellsADeclaringPageItsBottomInset() {
+        val posted = mutableListOf<String>()
+        val e = PageEdge { posted += it }
+        e.set(48)
+        assertTrue("an undeclared page hears nothing", posted.isEmpty())
+        assertEquals(false, e.declared)
+        e.declare()
+        assertEquals(listOf("""{"t":"inset","bottom":48}"""), posted)
+        assertEquals(true, e.declared)
+        e.set(48); e.set(0)
+        assertEquals(listOf(48, 0), posted.map { Regex("\\d+").find(it)!!.value.toInt() })
+        e.hello() // a new document (a reload, an older host page) starts undeclared
+        assertEquals(false, e.declared)
+        e.set(24)
+        assertEquals(2, posted.size)
+        e.declare()
+        assertEquals("""{"t":"inset","bottom":24}""", posted.last())
+    }
+
+    /** The page's inset is the navigation bar the keyboard does not cover, in CSS pixels (dp). */
+    @Test fun thePageBottomInsetIsTheUncoveredNavigationBar() {
+        assertEquals(48, PageEdge.pageBottom(navPx = 126, imePx = 0, density = 2.625f))
+        assertEquals(24, PageEdge.pageBottom(navPx = 63, imePx = 0, density = 2.625f))
+        assertEquals("a keyboard over it leaves none", 0, PageEdge.pageBottom(navPx = 126, imePx = 900, density = 2.625f))
+        assertEquals(0, PageEdge.pageBottom(navPx = 0, imePx = 0, density = 3f))
+        assertEquals("mid-animation, what still shows", 16, PageEdge.pageBottom(navPx = 126, imePx = 84, density = 2.625f))
     }
 
     /** M-BRIDGE: saveFile and share as a header, ArrayBuffer messages and an end; replies carry objects. */
@@ -113,7 +147,7 @@ class ShellPolicyTest {
         assertTrue("version is a JSON string", js.contains("\"0.3.0-dev.26\\\"<\\/script>\""))
         for (member in listOf("onBack(listener)", "reauth()", "setThemeSource(theme, canvas)", "onConnection(listener)", "retryConnection()",
             "m.t === 'connection'", "t: 'retry'", "window.top !== window", "saveFile(source, name, mime)", "share(input)",
-            "readClipboard()", "listHosts()", "switchHost(host)", "openHostList()", "const binary = true", "'__polyforgeAndroidSave'", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
+            "readClipboard()", "listHosts()", "switchHost(host)", "openHostList()", "onBottomInset(listener)", "m.t === 'inset'", "t: 'edge'", "const binary = true", "'__polyforgeAndroidSave'", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
         assertTrue("the shim's JavaScript has no Kotlin template left", !Regex("""\$[A-Za-z{]""").containsMatchIn(js))
         assertTrue("without ArrayBuffer messages no saveFile or share", Bridge.shim("1", binary = false).contains("const binary = false"))
         assertTrue("no credential crosses the bridge", !js.contains("credential") && !js.contains("cookie"))

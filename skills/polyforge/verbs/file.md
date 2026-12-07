@@ -20,7 +20,7 @@ involved.
 pf file create --project P --goal G [flags]        # or --stdin for a full JSON body
 pf file edit <id> [flags]                           # or --stdin
 pf file comment <id> --body TEXT [--reply-to COMMENT]
-pf file show <id>
+pf file show <id> [--events]                        # --events: also AIHub's event history
 pf file dep add <blocking> <blocked>                # "A blocks B" = pf file dep add A B
 pf file dep rm <blocking> <blocked>
 pf file dep list <id>
@@ -283,6 +283,10 @@ body and an optional `reply_to`.
   page shows them too. Messages anchored with `pf msg send --about-wi` are
   NOT part of this list — they show only in the console (see
   `message.md`).
+- **Event history.** `pf file show <id> --events` adds the ticket's AIHub
+  events (filed, claimed, paused, ended with its status and note, canceled,
+  closed, attrs written…): `--json` keeps them in `attrs.events`, the human
+  face lists one line each. Read-only; a step agent cannot run it.
 
 ## Dependencies
 

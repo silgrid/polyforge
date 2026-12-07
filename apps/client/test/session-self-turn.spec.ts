@@ -1,14 +1,15 @@
-// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/pending-send.ts, apps/client/src/renderer/send-queue.ts, apps/client/src/shared/pi-web.ts
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SendQueueList.tsx, apps/client/src/renderer/pending-send.ts, apps/client/src/renderer/send-queue.ts, apps/client/src/shared/pi-web.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 
-// A message sent into a turn Claude started by itself (woken by background work) is refused by the host. It waits under
-// the message with 「这一轮结束后自动发送」 and 取消发送; once the turn ends it goes as the next prompt, once — also after a
-// reload while it waited — and no refusal stays above the composer.
+// A message sent into a turn Claude started by itself (woken by background work) is refused by the host. It waits in the
+// send queue with 「本轮结束后发送」 and 撤回; once the turn ends it goes as the next prompt, once — also after a reload
+// while it waited — and no refusal stays above the composer.
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const state = (page: Page) => page.locator('.session-state');
-const waitingText = '这一轮结束后自动发送';
+const waitingText = '本轮结束后发送';
+const queued = (page: Page, text: string) => page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: text });
 
 const emit = async (request: APIRequestContext, event: object) =>
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event } })).ok()).toBe(true);
@@ -51,7 +52,7 @@ async function sendIntoOwnTurn(page: Page, request: APIRequestContext, text: str
   await composer(page).fill(text);
   await page.getByRole('button', { name: '引导', exact: true }).click();
   await expect(composer(page)).toHaveValue('');
-  return thread(page).locator('article[data-pending]').filter({ hasText: text });
+  return queued(page, text);
 }
 
 // Each case's own budget: a shared, loaded machine (BRIEF: every case states its timeout).
@@ -66,24 +67,24 @@ test('a message refused by Claude\'s own turn waits, goes once when the turn end
   const prompts = watchPrompts(page, '顺便看下日志');
   const sent = await sendIntoOwnTurn(page, request, '顺便看下日志');
   await expect(sent.getByRole('status')).toHaveText(new RegExp(waitingText));
-  await expect(sent.getByRole('button', { name: '取消发送', exact: true })).toBeVisible();
+  await expect(sent.getByRole('button', { name: '撤回', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  // The next message waits for this one.
+  // The composer is free meanwhile.
   await composer(page).fill('第二条');
-  await expect(page.getByRole('button', { name: '引导', exact: true })).toBeDisabled();
 
   await release(request);
   // The turn ended: the message goes as the next prompt, and the conversation shows it once, no state under it.
   await expect(state(page)).toHaveText('运行中');
   await expect(thread(page).getByRole('article').filter({ hasText: '顺便看下日志' })).toHaveCount(1);
   await expect(thread(page).locator('article[data-pending]')).toHaveCount(0);
+  await expect(sent).toHaveCount(0);
   await release(request);
   await expect(state(page)).toHaveText('空闲');
   await expect(page.getByText('自行发起')).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(thread(page).getByRole('article').filter({ hasText: '顺便看下日志' })).toHaveCount(1);
   expect(prompts).toEqual(['steer', 'prompt']);
-  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v1'))).toBe('[]');
+  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
   await expect(composer(page)).toHaveValue('第二条');
 });
 
@@ -96,14 +97,14 @@ test('a waiting message kept across a reload still goes once when the turn ends'
   await page.reload();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
   await expect(state(page)).toHaveText('运行中');
-  const again = thread(page).locator('article[data-pending]').filter({ hasText: '刷新后也只发一次' });
+  const again = queued(page, '刷新后也只发一次');
   await expect(again.getByRole('status')).toHaveText(new RegExp(waitingText));
   // Running still: it has not gone again.
   expect(prompts).toEqual(['steer']);
 
   await release(request);
   await expect(thread(page).getByRole('article').filter({ hasText: '刷新后也只发一次' })).toHaveCount(1);
-  await expect(thread(page).locator('article[data-pending]')).toHaveCount(0);
+  await expect(again).toHaveCount(0);
   await release(request);
   await expect(state(page)).toHaveText('空闲');
   await page.reload();
@@ -113,11 +114,11 @@ test('a waiting message kept across a reload still goes once when the turn ends'
   expect(prompts).toEqual(['steer', 'prompt']);
 });
 
-test('取消发送 puts a waiting message back in the composer, and nothing goes when the turn ends', async ({ page, request }) => {
+test('撤回 puts a waiting message back in the composer, and nothing goes when the turn ends', async ({ page, request }) => {
   await openClaude(page);
   const prompts = watchPrompts(page, '算了先不发');
   const sent = await sendIntoOwnTurn(page, request, '算了先不发');
-  await sent.getByRole('button', { name: '取消发送', exact: true }).click();
+  await sent.getByRole('button', { name: '撤回', exact: true }).click();
   await expect(sent).toHaveCount(0);
   await expect(composer(page)).toHaveValue('算了先不发');
   await release(request);
@@ -125,5 +126,5 @@ test('取消发送 puts a waiting message back in the composer, and nothing goes
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(composer(page)).toHaveValue('算了先不发');
   expect(prompts).toEqual(['steer']);
-  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v1'))).toBe('[]');
+  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
 });
