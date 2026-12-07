@@ -137,6 +137,15 @@ half-written.
   covered the branch yet) files the batch `ready` on the lane with attrs
   `<params.attr>: {branch (an epic's only), trigger: {landings, frozen,
   heads}}` under the key `<name>:<branch>:after:<previous batch | none>`.
+  `rehearsal` (the built-in `l3-rehearsal`, opt-in, `lock: true`): per
+  project, each repo's `.polyforge/rehearsal.json` on its default branch
+  (read through `<data-dir>/rehearsal-cache/<project>/`), only on a host
+  that has every capability it requires; it computes the environment
+  fingerprint in the workspace's clone and files a rehearsal `ready` on
+  `params.lane` with attrs `<params.attr>: {trigger, env_fingerprint,
+  repo, head}` under the key `<name>:<repo>:<head>:<fingerprint 16>` when
+  the rule of [Release rehearsal](workflow-contract.md#release-rehearsal)
+  says so — one per run.
 - The states of a definition: draft (a workspace directory) → published (a
   registry version) → installed (a project's install, confirmed on a host)
   → switched off (`pf ops schedules disable`, or uninstalled).

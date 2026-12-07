@@ -1296,16 +1296,24 @@ key at any level, `RHS-112` a value of the wrong type or outside its range,
 status its exit code contradicts, or a red naming no failing check is an
 error.
 
-**When it fires** (pf-core `decideRehearsal`, per repository on a host
-that has every required capability): not while a rehearsal of the project
+**When it fires** (pf-core `decideRehearsal`; the built-in schedule
+`l3-rehearsal`, opt-in, every 10 minutes, per project on a host that has
+every required capability — `.polyforge/capabilities.json` in the
+workspace's clone, [schedule contract](schedule-contract.md)): not while a rehearsal of the project
 is unfinished; at once when there was none on this host before or the
 host's environment fingerprint differs from the last rehearsal's (a new
 host, engine or base image), whatever landed; else only when the default
 branch moved since the last rehearsal — at once when a landing touched a
 release path or a fix ticket of an active rehearsal known red landed, else
 once a day from `daily_after`. One rehearsal per commit and environment
-fingerprint (its idempotency key); the work item carries the label
-`trigger:<daily|release_paths|environment|fix_landed>`.
+fingerprint (its idempotency key). The environment fingerprint is
+computed by the trigger alone — sha256 of `env-fingerprint`'s lines and
+the probe's output, both run in the workspace's clone — and the work item
+is filed `ready` with attrs `rehearsal_start: {trigger, env_fingerprint,
+repo, head}` (and `required_capabilities`); the lane records the
+fingerprint as it is, so the next comparison is against the value this
+host computed. A rehearsal filed by hand carries none: trigger `manual`,
+no fingerprint (the next look on a host is then forced once).
 
 **The lane** (`workflows/rehearse/`, `rehearsal.py`): `rehearse` pins each
 task repo's default-branch head, runs `run` there and records the commit,

@@ -1,0 +1,10 @@
+{
+  "format": "pf-capabilities/1",
+  "capabilities": [
+    {
+      "id": "release-env",
+      "label": "holds the release environment (the release config the release kit reads)",
+      "check": "test -f \"${PF_RELEASE_CONFIG:-$HOME/.config/polyforge-release/release.env}\""
+    }
+  ]
+}
