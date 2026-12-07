@@ -128,14 +128,22 @@ export async function keyscan(tools: SshTools, target: Target): Promise<{ line: 
   return fingerprint ? { line, fingerprint } : undefined;
 }
 
-/** What the probe found on the source machine (design §3). */
-export type Probe = { os: string; uid: number; boot: string; docker: 'direct' | 'sudo' | 'denied' | 'absent'; root: boolean };
+/**
+ * What the probe found on the source machine (design §3). `dockerBin`: docker's absolute path when it is not on the
+ * login's PATH but in its ~/.local/bin, where a v0.3 host's container engine puts it (a non-interactive ssh login's
+ * PATH is sshd's, without ~/.local/bin).
+ */
+export type Probe = { os: string; uid: number; boot: string; docker: 'direct' | 'sudo' | 'denied' | 'absent'; dockerBin?: string; root: boolean };
 
-/** One command: `uname -s`, `id -u`, boot_id, docker (direct, `sudo -n`, denied, absent) and whether root or `sudo -n` works. */
+/**
+ * One command: `uname -s`, `id -u`, boot_id, docker (on PATH, else ~/.local/bin/docker; direct, `sudo -n`, denied,
+ * absent) and whether root or `sudo -n` works.
+ */
 export const probeCommand = `sh -c ${q([
   'echo "os=$(uname -s)"', 'echo "uid=$(id -u)"', 'echo "boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"',
-  'if command -v docker >/dev/null 2>&1; then if docker ps -q >/dev/null 2>&1; then echo docker=direct;',
-  'elif sudo -n docker ps -q >/dev/null 2>&1; then echo docker=sudo; else echo docker=denied; fi; else echo docker=absent; fi',
+  'if command -v docker >/dev/null 2>&1; then d=docker; elif [ -x "$HOME/.local/bin/docker" ]; then d=$HOME/.local/bin/docker; echo "dockerbin=$d"; else d=; fi',
+  'if [ -n "$d" ]; then if "$d" ps -q >/dev/null 2>&1; then echo docker=direct;',
+  'elif sudo -n "$d" ps -q >/dev/null 2>&1; then echo docker=sudo; else echo docker=denied; fi; else echo docker=absent; fi',
   'if [ "$(id -u)" = 0 ] || sudo -n true >/dev/null 2>&1; then echo root=yes; else echo root=no; fi',
 ].join('\n'))}`;
 
@@ -147,7 +155,8 @@ export function parseProbe(text: string): Probe | undefined {
   const docker = fields.get('docker');
   const uid = Number(fields.get('uid'));
   if (!fields.has('os') || !Number.isSafeInteger(uid) || (docker !== 'direct' && docker !== 'sudo' && docker !== 'denied' && docker !== 'absent')) return;
-  return { os: fields.get('os')!, uid, boot: fields.get('boot') ?? '', docker, root: fields.get('root') === 'yes' };
+  const dockerBin = fields.get('dockerbin');
+  return { os: fields.get('os')!, uid, boot: fields.get('boot') ?? '', docker, ...(dockerBin?.startsWith('/') && { dockerBin }), root: fields.get('root') === 'yes' };
 }
 
 /** Where a package lives on the source machine: inside a container (running or not), or the machine's own file. */

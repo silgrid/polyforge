@@ -5,7 +5,7 @@
 // The source machine is this machine behind a fake ssh (migrations-fixture.ts).
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -102,6 +102,24 @@ test('containers: the source docker lists, B itself left out, workstation-like o
   const denied = await b.ready();
   assert.equal(denied.docker, 'denied');
   assert.deepEqual([(await b.call('GET', `/api/migrations/${denied.id}/containers`)).status, (await b.call('GET', `/api/migrations/${denied.id}/containers`)).body.code], [403, 'docker-denied']);
+});
+
+test('docker only in the login\'s ~/.local/bin (where a v0.3 host\'s container engine puts it): found, and every docker command names it', async t => {
+  const b = await setup(t);
+  b.flag('docker-off-path');
+  mkdirSync(join(b.home, '.local', 'bin'), { recursive: true });
+  const docker = join(b.home, '.local', 'bin', 'docker');
+  renameSync(join(b.bin, 'docker'), docker);
+  writeFileSync(join(b.ctl, 'ps.txt'), ['a'.repeat(64), 'pf-workstation-1', 'ghcr.io/x/polyforge-workstation:0.2.4', 'running',
+    'com.docker.compose.project=pf,com.docker.compose.service=workstation'].join('\t'));
+  const job = await b.ready();
+  assert.equal(job.docker, 'direct');
+  const listed = await b.ok('GET', `/api/migrations/${job.id}/containers`);
+  assert.deepEqual(listed.containers.map((row: any) => [row.name, row.candidate]), [['pf-workstation-1', true]]);
+  assert.ok(b.log().split('\n').some(line => line.startsWith(`'${docker}' ps `)), b.log());
+  // Neither on PATH nor there: absent, as before.
+  rmSync(docker);
+  assert.equal((await b.ready()).docker, 'absent');
 });
 
 test('readManifest: both package formats (pf-v02-export/1 and /2) are packages; another format is not', { timeout: 10_000 }, t => {

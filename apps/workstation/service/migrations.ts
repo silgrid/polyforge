@@ -42,7 +42,7 @@ type Job = {
   source: SshSource | MacSource;
   status: Status;
   transport?: 'samehost' | 'stream' | 'mac-local'; fallbackReason?: string;
-  sameMachine?: boolean; docker?: Docker; root?: boolean; uid?: number;
+  sameMachine?: boolean; docker?: Docker; dockerBin?: string; root?: boolean; uid?: number;
   package?: { name: string; size: number; sha256?: string };
   /** The source's .sha256, its mtime (s), whether its container ran when the transfer started. */
   expected?: string; mtime?: number; containerRunning?: boolean;
@@ -172,7 +172,10 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     const source = job.source as SshSource;
     return { host: source.host, port: source.port, user: source.user };
   };
-  const dockerOf = (job: Job) => job.docker === 'sudo' ? 'sudo -n docker' : 'docker';
+  const dockerOf = (job: Job) => {
+    const bin = job.dockerBin ? q(job.dockerBin) : 'docker';
+    return job.docker === 'sudo' ? `sudo -n ${bin}` : bin;
+  };
   const ssh = (job: Job, command: string, extra: { input?: string | Buffer; timeoutMs?: number; signal?: AbortSignal } = {}) =>
     runKey(tools, jobDir(job.id), targetOf(job), command, { timeoutMs: 60_000, ...extra });
   const partSize = (job: Job) => {
@@ -814,7 +817,7 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     if (failure || !probe) throw fail(502, 'unreachable', `${copy.unreachable(target.host, target.port)}${lastLine(probed.stderr) ? `（${lastLine(probed.stderr)}）` : ''}`);
     let boot = '';
     try { boot = bootId(); } catch { /* none: never the same machine */ }
-    save(job, { status: 'ready', sameMachine: Boolean(probe.boot) && probe.boot === boot, docker: probe.docker, root: probe.root, uid: probe.uid,
+    save(job, { status: 'ready', sameMachine: Boolean(probe.boot) && probe.boot === boot, docker: probe.docker, dockerBin: probe.dockerBin, root: probe.root, uid: probe.uid,
       keyInstalledAt: Date.now(), keyRemoved: false, publicKey: undefined, oneLiner: undefined, pendingHostKey: undefined, hostKeyChanged: undefined, error: undefined });
     return { job: view(job) };
   }
