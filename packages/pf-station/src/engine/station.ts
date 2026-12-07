@@ -9,7 +9,6 @@ import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import {
-  DefaultMaxConcurrentJobs,
   DefaultProfile,
   HostSet,
   deployEnvFileName,
@@ -32,7 +31,7 @@ import { STEP_ROUTES, registerStep } from '../step/index.ts';
 import { WATCH_ROUTES, registerWatch } from '../watch/index.ts';
 import { Slots } from '@polyforge/pf-engine/task';
 import { TokenRegistry } from '@polyforge/pf-engine/token';
-import { defaultBarLoadThreshold, DefaultMaxConcurrentBars, probePython, resolvePython } from '@polyforge/pf-core/config';
+import { defaultMaxConcurrentJobs, probePython, resolvePython } from '@polyforge/pf-core/config';
 import { lookPath } from '@polyforge/pf-core/exec';
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
 import { LaneCache, laneCacheRoot } from '@polyforge/pf-core/workflow';
@@ -145,9 +144,9 @@ class Station implements EngineHost {
     this.#laneCache = new LaneCache(laneCacheRoot(dataDir));
     this.#harnesses = opts.harnesses ?? null;
     this.done = new Promise((res) => (this.#doneResolve = res));
-    this.#hostSlots = new HostSlots(maxConcurrent > 0 ? maxConcurrent : DefaultMaxConcurrentJobs, () => this.#serving().map((c) => c.slotCell()));
+    this.#hostSlots = new HostSlots(maxConcurrent > 0 ? maxConcurrent : defaultMaxConcurrentJobs(), () => this.#serving().map((c) => c.slotCell()));
     this.#taskSlots.setMax(set.host.daemon.maxConcurrentTasks);
-    this.#admission = new VerifyQueue(set.host.daemon.maxConcurrentBars || DefaultMaxConcurrentBars, set.host.daemon.barLoadThreshold || defaultBarLoadThreshold(), { now: () => this.#now() });
+    this.#admission = new VerifyQueue(set.host.daemon.maxConcurrentBars, set.host.daemon.barLoadThreshold, { now: () => this.#now() });
     this.#registry = new CellRegistry({
       hostPath: set.hostPath,
       configDir: set.dir,
@@ -410,7 +409,7 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
     operatorAgentDirExplicit: operatorAgentDir !== '',
     python,
     containerEngine: resolveContainerEngine(host.daemon.containerEngine),
-    maxConcurrent: maxConcurrent > 0 ? maxConcurrent : DefaultMaxConcurrentJobs,
+    maxConcurrent: maxConcurrent > 0 ? maxConcurrent : defaultMaxConcurrentJobs(),
     recallTopK: launch.recallTopK,
     auto: launch.auto,
     heartbeatEveryMs: launch.heartbeatEveryMs,
