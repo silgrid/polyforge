@@ -39,6 +39,7 @@ var layoutChecked = []any{
 	Followup{}, FollowupSource{}, FollowupAdd{}, FollowupAddResult{}, FollowupsList{}, FollowupClaim{}, FollowupDismiss{},
 	KnownRedWaive{},
 	RunSummaryWrite{}, RunSummaryRecord{},
+	ForceEndSessionRequest{}, HolderOffline{},
 }
 
 func TestGoLayoutMatchesTheStructs(t *testing.T) {

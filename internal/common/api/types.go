@@ -518,10 +518,22 @@ type SessionClaimRequest struct {
 	LanePin *LanePin `json:"lane_pin,omitempty"`
 }
 
-// ForceEndSessionRequest is the admin/maintainer force-end body (reason
-// required; it lands in the session_superseded audit event).
+// ForceEndSessionRequest is the force-end body (reason required; it lands
+// in the session_superseded audit event). HolderOffline is a project
+// writer's evidence that the holder went silent; AIHub checks it against
+// its own record in the force-end's transaction, and checks it for any
+// caller that sends it.
 type ForceEndSessionRequest struct {
-	Reason string `json:"reason"`
+	Reason        string         `json:"reason"`
+	HolderOffline *HolderOffline `json:"holder_offline,omitempty"`
+}
+
+// HolderOffline names the session a caller saw held by a silent machine:
+// a session or machine other than these is refused SESSION_CHANGED, a
+// heartbeat younger than the hub's stale threshold HOLDER_NOT_OFFLINE.
+type HolderOffline struct {
+	ExpectMachine      string `json:"expect_machine"`
+	SessionFingerprint string `json:"session_fingerprint"`
 }
 
 // ResumeParkedRequest is the resume-parked door's body. AcceptLostWork
@@ -539,9 +551,14 @@ type ResumeParkedRequest struct {
 	// draft (a new direction: its plan is rewritten).
 	To             string `json:"to"`
 	AcceptLostWork bool   `json:"accept_lost_work,omitempty"`
-	Basis          string `json:"-"`
-	MachineID      string `json:"-"`
+	// Note rides the wi_resumed event (at most ResumeNoteMaxRunes).
+	Note      string `json:"note,omitempty"`
+	Basis     string `json:"-"`
+	MachineID string `json:"-"`
 }
+
+// ResumeNoteMaxRunes bounds a resume-parked note.
+const ResumeNoteMaxRunes = 500
 
 // TransitionRequest is the body of POST /work-items/{id}/transition and
 // of a PATCH's transition field: a preparation move between draft,
@@ -574,6 +591,9 @@ const (
 	BasisReporter   = "reporter"
 	// BasisWriter: a project writer's prep move, a host's own call.
 	BasisWriter = "writer"
+	// BasisHolderOffline: a project writer's force-end of a session whose
+	// machine AIHub itself saw go silent.
+	BasisHolderOffline = "holder_offline"
 )
 
 // WrapRequest is the hub wrap door's body (a work item with no bundle):

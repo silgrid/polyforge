@@ -5,6 +5,9 @@
     "accept_lost_work": {
       "type": "boolean"
     },
+    "note": {
+      "type": "string"
+    },
     "to": {
       "type": "string"
     }
