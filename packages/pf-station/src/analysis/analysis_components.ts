@@ -46,21 +46,21 @@ export async function analysisComponentsSection(face: AnalysisFace, item: api.Wo
     else missing.push(name);
   }
   let b = '';
-  if (missing.length > 0) b += `组件划分：仓库 ${missing.join('、')} 在工作区没有 clone——按默认阈值判断。\n`;
+  if (missing.length > 0) b += `组件划分：仓库 ${missing.join('、')} 在工作区没有 clone——组件数按顶层目录的模块数。\n`;
   if (clones.length === 0) return b;
   const tool = join(face.ports.workflowsDir, '_shared', 'scripts', 'components.py');
   try {
     await stat(tool);
   } catch {
-    return b + '组件划分未附带（工具不可用）——按默认阈值判断。\n';
+    return b + '组件划分未附带（工具不可用）——组件数按顶层目录的模块数。\n';
   }
   const argv = ['python3', tool];
   for (const clone of clones) argv.push('--repo', clone);
   const out = await runAnalysisTool(face.ports.componentsTimeoutMs ?? analysisComponentsTimeoutMs, ws, argv);
-  if (out.failure !== '') return b + `组件划分未附带（${out.failure === 'timeout' ? '工具超时' : '工具失败'}）——按默认阈值判断。\n`;
+  if (out.failure !== '') return b + `组件划分未附带（${out.failure === 'timeout' ? '工具超时' : '工具失败'}）——组件数按顶层目录的模块数。\n`;
   const report = out.stdout.replace(/^\n+|\n+$/g, '');
-  if (report === '') return b + '组件划分未附带（工具无输出）——按默认阈值判断。\n';
-  return b + '各仓库组件划分与生效阈值（工具对本票各仓库的输出，升级 epic 建议按它判断）：\n\n' + report + '\n';
+  if (report === '') return b + '组件划分未附带（工具无输出）——组件数按顶层目录的模块数。\n';
+  return b + '各仓库组件划分（工具对本票各仓库的输出，第 1 项的组件数按它数；其中的阈值行不再使用）：\n\n' + report + '\n';
 }
 
 /** One bounded tool run: its stdout, and why it failed ('' = it exited 0; 'timeout' = killed at the deadline). */

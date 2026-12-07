@@ -17,7 +17,8 @@
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, go, type GoType, type api } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
-import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis, replaceAnalysisSection, sectionEndingLine } from '@polyforge/pf-core/workflow';
+import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis, planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sectionEndingLine } from '@polyforge/pf-core/workflow';
+import { ModePlanReview } from './prep.ts';
 import { StateRunning, type Task } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, type RouteRequest } from '../routes/index.ts';
@@ -60,7 +61,8 @@ export async function taskAnalysisWriteRoute(face: AnalysisFace, req: RouteReque
       'analysis-write: the draft line ' + gostd.goQuote(line) + ' would end the `## 分析` section — use ### or deeper headings, and no line (a code-block comment included) may start with "# " or "## "; the ticket is unchanged',
     );
   }
-  await writeAnalysisSection(face, tk.id, wi, content);
+  if ((tk.spec.analysis_mode ?? '') === ModePlanReview) await writePlanReviewSection(face, tk.id, tk.spec.analysis_round ?? 1, wi, content);
+  else await writeAnalysisSection(face, tk.id, wi, content);
   return answerState({ state: 'written' });
 }
 
@@ -95,6 +97,32 @@ export async function writeAnalysisSection(face: AnalysisFace, taskID: string, w
       }
       if (asPfError(err)?.code !== ERROR_CODES.ErrCoreConflict) throw err;
       // stale: another writer moved the ticket between the read and the write — re-read, re-replace, try again
+    }
+  }
+  throw lastErr;
+}
+
+/**
+ * A plan review task's write: its draft becomes the ticket's `## 方案审查` section under the review's marker, fenced
+ * by the same round as the analysis it reviews; a stale ticket is re-read and only that section replaced.
+ */
+export async function writePlanReviewSection(face: AnalysisFace, taskID: string, round: number, wi: string, draft: string): Promise<void> {
+  const fence = face.rounds.fence(wi);
+  if (fence === null) throw roundGoneError(wi);
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < analysisWriteAttempts; attempt++) {
+    const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
+    const doc = replacePlanReviewSection(contentOf(item), planReviewMarker(taskID, round) + '\n\n' + draft);
+    try {
+      await face.ports.hub.do('PATCH', '/api/v1/work-items/' + item.id, { content: doc, expected_updated_at: item.updated_at, lease_fence: fence });
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (roundLost(err)) {
+        face.rounds.forget(wi, fence.request_id);
+        throw roundGoneError(wi);
+      }
+      if (asPfError(err)?.code !== ERROR_CODES.ErrCoreConflict) throw err;
     }
   }
   throw lastErr;

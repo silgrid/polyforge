@@ -22,7 +22,7 @@
 import { randomBytes } from 'node:crypto';
 import { ERROR_CODES, formatTime, go, type GoType, type api } from '@polyforge/pf-core/contract';
 import { asPfError } from '@polyforge/pf-core/errors';
-import { AnalysisRedoPrefix, analysisRedoRequestID, analysisUnconfirmed, prepareAnalysisRedo, requiresAcceptance } from '@polyforge/pf-core/workflow';
+import { AnalysisRedoPrefix, analysisRedoRequestID, analysisUnconfirmed, dropPlanReviewSection, prepareAnalysisRedo, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { terminal } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
@@ -30,6 +30,8 @@ import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.t
 import { answerState, contentOf } from './analysis_queue.ts';
 import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
+import { ModeUpdate, StatusDraft } from './prep.ts';
+import { newAnalysisRoundID } from './rounds.ts';
 
 const StatusQueued = 'queued';
 const StatusBlocked = 'blocked';
@@ -114,9 +116,10 @@ export function analysisRedoBlocks(face: AnalysisFace, wi: string, snapshotStamp
   return snapshotStamp === '' || snapshotStamp === stale;
 }
 
-const RedoRequest: GoType<{ work_item_id?: string; project?: string }> = go.struct('', () => [
+const RedoRequest: GoType<{ work_item_id?: string; project?: string; mode?: string }> = go.struct('', () => [
   go.field('work_item_id', go.string),
   go.field('project', go.string),
+  go.field('mode', go.string),
 ]);
 
 /** Go time.Now().UTC().Format(time.RFC3339): seconds, no fraction. */
@@ -130,8 +133,12 @@ function rfc3339(d: Date): string {
  * the request and releases the round again.
  */
 export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
-  const wi = decodeBody(RedoRequest, req.body).work_item_id ?? '';
+  const body = decodeBody(RedoRequest, req.body);
+  const wi = body.work_item_id ?? '';
   if (gostd.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: work_item_id is required');
+  const mode = body.mode ?? '';
+  if (mode === ModeUpdate) return analysisUpdateRoute(face, wi);
+  if (mode !== '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: unknown mode ' + gostd.goQuote(mode) + ' (expected none or update)');
   const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
   const running = await runningAnalysisTask(face, item.id);
   // Go's drainGate section: the re-check and the registration, no await between them
@@ -159,7 +166,7 @@ export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): 
     }
     let marked: string;
     try {
-      marked = prepareAnalysisRedo(contentOf(item), requestID, rfc3339(face.now()));
+      marked = dropPlanReviewSection(prepareAnalysisRedo(contentOf(item), requestID, rfc3339(face.now())));
     } catch (err) {
       await face.queue.dropRequest(item.id, requestID);
       return answerError(ERROR_CODES.ErrDaemonConflict, 'analysis redo: ' + (err as Error).message);
@@ -185,4 +192,43 @@ export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): 
   if (tk !== '') return answerState({ state: 'scheduled', task_id: tk, request_id: requestID });
   if (face.queue.has(item.id)) return answerState({ state: 'queued', request_id: requestID });
   return answerState({ state: 'failed', request_id: requestID, detail: 'the redo request vanished before dispatch' });
+}
+
+/**
+ * The update round after a person answered (POST /analysis/redo with mode update): the ticket is back in draft with
+ * the answers in `## 已定`, its section still carries the analysis marker, and one task updates the draft in place —
+ * nothing is archived. Refused like a redo when a job, a running task or a pending request holds the ticket.
+ */
+export async function analysisUpdateRoute(face: AnalysisFace, wi: string): Promise<EngineResponse> {
+  const item: api.WorkItem = await face.ports.hub.getWorkItem(wi);
+  const name = displayName(item.slug, item.id);
+  const conflict = ERROR_CODES.ErrDaemonConflict;
+  // TODO(#346): draft is the state an answered ticket is back in; the update round serves no other.
+  if (item.status !== StatusDraft) return answerError(conflict, 'analysis update: ' + name + ' is ' + item.status + ' — only a ticket back in draft after its answers is updated');
+  if (gostd.trimSpace(item.bundle_name ?? '') === '' || !requiresAcceptance(face.ports.laneOf(item.project, item.bundle_name ?? '', item.lane_pin ?? null))) {
+    return answerError(conflict, 'analysis update: ' + name + ' is no execution ticket on a lane that requires an analysis');
+  }
+  if (!analysisUnconfirmed(contentOf(item))) return answerError(conflict, 'analysis update: ' + name + "'s analysis carries no analysis marker — redo it instead (pf file analysis redo)");
+  if (face.ports.jobHeld(item.id)) return answerError(conflict, 'analysis update: ' + name + ' has a local execution job pending or running');
+  const running = await runningAnalysisTask(face, item.id);
+  if (running !== '') return answerError(conflict, 'analysis update: ' + name + ' already has a running analysis task ' + running);
+  if (face.queue.has(item.id) || face.redoPreparing(item.id, '')) return answerError(conflict, 'analysis update: ' + name + ' already has a pending analysis request');
+  const requestID = newAnalysisRoundID();
+  try {
+    await face.rounds.register(item.id, requestID);
+  } catch (err) {
+    const ae = asPfError(err);
+    return answerError(ae?.code ?? conflict, 'analysis update: ' + name + ': ' + (ae?.detail ?? (err as Error).message));
+  }
+  try {
+    await face.continueRound(item.id, item.project, ModeUpdate, 0);
+  } catch (err) {
+    await face.rounds.release(item.id, requestID);
+    return answerErrorOf(err);
+  }
+  const tk = await runningAnalysisTask(face, item.id);
+  if (tk !== '') return answerState({ state: 'scheduled', task_id: tk, request_id: requestID });
+  if (face.queue.has(item.id)) return answerState({ state: 'queued', request_id: requestID });
+  await face.rounds.release(item.id, requestID);
+  return answerState({ state: 'failed', request_id: requestID, detail: 'the update request vanished before dispatch' });
 }

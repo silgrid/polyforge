@@ -23,9 +23,6 @@ export const PlanFilesOver = 20;
 /** …or from this many components on. */
 export const PlanComponentsAtLeast = 3;
 
-/** The analysis note a person's approval of an AI-started work item carries (the transition's note). */
-export const ApprovalNote = '立项同意';
-
 /** One question the report puts to a person. */
 export interface PrepAsk {
   trigger: string;

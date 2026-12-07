@@ -51,6 +51,11 @@ export interface Ticket {
   content: string | null;
   updatedAt: string;
   repoInventory?: string[];
+  /** who started it (human, ai, schedule:<name>); absent = not on the wire */
+  source?: string;
+  waitingFor?: { slug: string; status: string; via?: string }[];
+  /** the status_changed events the fake records for every transition */
+  events?: { type: string; payload: unknown }[];
 }
 
 /** One exchange the fake AIHub saw. */
@@ -237,6 +242,7 @@ export class Hub {
         }
         const t = this.tickets.get(id);
         if (t === undefined) return env(404, 'CORE-404', 'work item not found');
+        if ((query ?? '').includes('include=events')) return json(200, JSON.stringify({ ...JSON.parse(ticketJSON(t)), attrs: { events: t.events ?? [] } }));
         return json(200, ticketJSON(t));
       }
       if (x.method === 'PATCH') {
@@ -249,7 +255,10 @@ export class Hub {
           t.updatedAt = this.freshStamp();
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
         }
-        const req = JSON.parse(body) as { content?: string; expected_updated_at?: string; lease_fence?: { kind: string; request_id: string; token: string } | null };
+        const req = JSON.parse(body) as {
+          content?: string; expected_updated_at?: string; lease_fence?: { kind: string; request_id: string; token: string } | null;
+          transition?: { from: string; to: string; note?: string; approve?: boolean } | null;
+        };
         if (req.lease_fence !== undefined && req.lease_fence !== null) {
           const r = this.roundOf(id);
           if (r === undefined || r.requestID !== req.lease_fence.request_id || r.token !== req.lease_fence.token) {
@@ -259,8 +268,16 @@ export class Hub {
         if (req.expected_updated_at && req.expected_updated_at !== t.updatedAt) {
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
         }
+        if (req.transition !== undefined && req.transition !== null && req.transition.from !== t.status) {
+          return json(409, JSON.stringify({ code: 'CORE-409', detail: `${id} is ${t.status}, not ${req.transition.from}`, extra: { reason: 'ILLEGAL_TRANSITION' } }));
+        }
         if (req.content !== undefined) {
           t.content = req.content;
+          t.updatedAt = this.freshStamp();
+        }
+        if (req.transition !== undefined && req.transition !== null) {
+          (t.events ??= []).push({ type: 'status_changed', payload: { from: t.status, to: req.transition.to, note: req.transition.note ?? '', ...(req.transition.approve === true ? { approved: true } : {}) } });
+          t.status = req.transition.to;
           t.updatedAt = this.freshStamp();
         }
         return json(200, ticketJSON(t));
@@ -306,6 +323,8 @@ function ticketJSON(t: Ticket): string {
     updated_at: t.updatedAt,
     closed_at: null,
     repo_inventory: t.repoInventory?.map((n) => ({ name: n })),
+    ...(t.source !== undefined ? { source: t.source } : {}),
+    ...(t.waitingFor !== undefined ? { waiting_for: t.waitingFor } : {}),
   });
 }
 
