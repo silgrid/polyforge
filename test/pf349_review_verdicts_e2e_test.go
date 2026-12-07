@@ -110,8 +110,9 @@ func TestPF349ReviewVerdictsEndToEnd(t *testing.T) {
 		pf349Review(2, "fixup", 1, "bug", "42"),
 		// 5. fixup: the fix also rewrites answer.txt — out of scope: fail (rewind 2)
 		pf349Fixup(1, "42", `printf 'Notes. The answer is 42.\n' > NOTES.md && printf '42\nthe answer\n' > answer.txt`),
-		// 6. build: states why it changes nothing more
-		buildAction([]string{w374Output("u1; the fixup left its scope, nothing to change in build (fixup s5)")}),
+		// 6. build, sent back a second time: checks its premises, then states
+		// why it changes nothing more
+		buildAction(append(premisesRun(), w374Output("u1; the fixup left its scope, nothing to change in build (fixup s5)"))),
 		// 7. review #3: fixup again, a new finding
 		pf349Review(3, "fixup", 2, "bug", "u1"),
 		// 8. fixup: inside the scope, done
