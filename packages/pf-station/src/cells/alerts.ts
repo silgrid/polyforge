@@ -2,16 +2,14 @@
 // judges the conditions (@polyforge/pf-core/alerts) and opens or clears records; AIHub keeps one open record per key
 // and posts the team message on the request that changed it, so every admin host may patrol at once.
 //
-// The Cell's setInterval is the patrol's only trigger until the schedules contract lands; the patrol then becomes a
-// built-in schedule calling look(), and that timer goes.
+// The trigger is the built-in schedule alerts-scan (workflows/_schedules/alerts-scan/), which calls look() every
+// minute on every host; a host whose key is not an admin's pauses itself.
 
 import type { api } from '@polyforge/pf-core/contract';
 import { evaluateAlerts, newAlertMemory } from '@polyforge/pf-core/alerts';
 import { AihubError } from '@polyforge/pf-core/aihub';
 import { errorText } from '@polyforge/pf-core/errors';
 
-/** How often the Cell looks. */
-export const AlertLookEveryMs = 60_000;
 /** How long a patrol that cannot run here (not an admin's key, an AIHub without the routes) waits before trying again. */
 export const AlertPauseMs = 3600_000;
 

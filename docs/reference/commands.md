@@ -144,6 +144,27 @@ on its `pf ops status --json` row) does not keep the Host busy
 (polyforge#286); a pause whose `session-end(paused)` failed settles when
 `pf pause` is run again or at the next station restart, else drain with `--force`.
 
+**`pf ops schedules`.** `pf ops schedules [list]` lists the routed Cell's
+schedules ([schedule contract](schedule-contract.md)) — the Bundle's
+built-in ones (`pull-ready`, whose switch stays `pf ops auto`, and
+`alerts-scan`), each mapped workspace's own (`.polyforge/schedules/`) and
+the schedules installed in its projects — each with its state (`active`,
+`unconfirmed`: not built in and not yet confirmed on this host at its
+current content, `disabled`, `invalid`), its project (`global` for a
+global one), trigger and lock, and this host's last run.
+`enable <name>` confirms a schedule's exact content on this host (only
+then it runs; a changed file asks again) or switches a built-in one back
+on; `disable <name>` takes the confirmation back or switches a built-in
+one off; `run <name> [--project <p>]` runs an active one now and prints
+the run's result: `fired` (with the work items it filed, and those an
+earlier run had filed for the same idempotency key), `skipped` (the check
+exited 1), `lock_busy` (another host holds the schedule's lock),
+`limit_reached`, `check_error` or `action_error`. Every run is recorded on
+this host (`<data-dir>/schedules/runs.jsonl`, the newest 2000 kept). The
+schedule routes are the station's `GET /ops/schedules` and `POST
+/ops/schedules/{enable,disable,run}` ([routes](uds-routes.md)); a step or
+task agent reaches none of them.
+
 ## The verb index
 
 One row per group, exactly as `pf help` prints it:
