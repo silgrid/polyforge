@@ -102,7 +102,8 @@ test('pending overlay: TS and Go answer every change alike, and Go reads the rec
     const go = ans['outcomes'][i];
     assert.deepEqual(
       { posture: out.posture, changed: out.changed, published: out.published, note: out.note, entry: untimed(out.entry && JSON.parse(marshal(StepOverride, out.entry))) },
-      { posture: go['posture'], changed: go['changed'], published: go['published'], note: go['note'], entry: untimed(go['entry']) },
+      // the frozen Go oracle names the parked posture by its old word
+      { posture: go['posture'] === 'blocked' ? 'parked' : go['posture'], changed: go['changed'], published: go['published'], note: go['note'], entry: untimed(go['entry']) },
       `change ${i}`,
     );
     assert.deepEqual(untimed(JSON.parse(marshal(pendingOverridesFile, new Map([[wi, await pendingStepOverrides(r, wi)]])))[wi]), untimed(go['pending']), `pending after change ${i}`);

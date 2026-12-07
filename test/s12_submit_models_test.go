@@ -34,7 +34,7 @@ func TestS12ManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	capDir := w079Capsule(t, inst, ws, wi)
 	w113WaitCapsule(t, capDir, 90*time.Second)
 	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 90*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 
 	for step, want := range map[string]string{"review": "s12-m1", "fix": "s12-m2"} {
 		if got := w079Model(t, capDir, step); got != want {
@@ -82,7 +82,7 @@ func TestS12ManualModelsBadInputRefused(t *testing.T) {
 	if !strings.Contains(out, `submit: --models: "claude:claude-opus-5-5:minimal": effort "minimal" is not accepted by claude (it accepts low|medium|high|xhigh|max)`) {
 		t.Fatalf("claude effort --models refusal: %q", out)
 	}
-	if st := inst.wiStatus(t, wi); st != "queued" {
+	if st := inst.wiStatus(t, wi); st != "ready" {
 		t.Fatalf("a refused submit moved the WI to %q", st)
 	}
 }
@@ -118,7 +118,7 @@ func TestS12ManualModelsSurviveDaemonRestart(t *testing.T) {
 	d2.start()
 	defer d2.stop()
 	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
 	for _, step := range []string{"fix", "review"} {
 		if got := w079Model(t, capDir, step); got != "s12-m1" {
@@ -174,10 +174,10 @@ func TestS12ManualModelsSurviveReclaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	d2 := restartSameDaemon(t, d, "daemon2.log")
-	inst.waitWIStatus(t, wi, "blocked", 60*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 
 	d2.pf(t, "resume", wi)
-	inst.waitWIStatus(t, wi, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	capDir := d2.capsuleDir(wi)
 	for _, step := range []string{"review"} {
 		if got := w079Model(t, capDir, step); got != "s12-r1" {

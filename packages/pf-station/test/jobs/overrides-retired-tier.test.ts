@@ -22,7 +22,7 @@ test('W316: a queued work item refuses the model chain without offering a tier; 
   const cell = benchCell({ workflowsDir: wf });
   landOverrides(cell.rt, tickingClock());
   const wi = 'wi_w316q';
-  cell.hub.put({ id: wi, status: 'queued', project: 'proj', bundle_name: 'w79-lane', attrs: {} });
+  cell.hub.put({ id: wi, status: 'ready', project: 'proj', bundle_name: 'w79-lane', attrs: {} });
   // a chain a parked turn left in the pending record
   cell.rt.pending.set(wi, new Map([['build', { models: ['pi:prov/kept'], models_by: 'usr_0', models_at: '2026-11-23T01:00:00Z' }]]));
   const b = bench(cell);

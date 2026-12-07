@@ -12,7 +12,7 @@ import * as path from 'node:path';
 import { marshal } from '@polyforge/pf-core/contract';
 import { ExecutionJSON } from '@polyforge/pf-core/capsule';
 import {
-  AdoptChainNotEmpty, AdoptInfo, AdoptLaneMismatch, AdoptLaneUnfit, AdoptNotQueued, adoptSeams, stageAdopt,
+  AdoptChainNotEmpty, AdoptInfo, AdoptLaneMismatch, AdoptLaneUnfit, AdoptNotInPreparation, adoptSeams, stageAdopt,
   sweepAdoptResidue,
 } from '../../src/runtime/scene/index.ts';
 import { claimScene, git, gitOK, hubRef, tempDir, workItem, writeLane } from './helpers.ts';
@@ -79,7 +79,7 @@ test('TestClaimAdoptsTheStagedChain', { timeout: 120_000 }, async (t) => {
   // a second staging is refused: the work item is held here now
   g.r.jobs.set(g.ex.new, j);
   const [got] = await refusal(stageAdopt(g.r, g.host, null, newItem(g.ex), g.ex.bundle));
-  assert.equal(got, 'DAEMON-409 ' + AdoptNotQueued);
+  assert.equal(got, 'DAEMON-409 ' + AdoptNotInPreparation);
 });
 
 test('TestClaimRefusesToAdoptOverHistory', { timeout: 120_000 }, async (t) => {
@@ -137,7 +137,7 @@ test('TestStageAdoptRereadsTheHubOnTheActor', { timeout: 120_000 }, async (t) =>
   const g = await rig(t);
   g.hub.items.set(g.ex.new, workItem({ id: g.ex.new, project: 'proj', status: 'running' }));
   const [got] = await refusal(stageAdopt(g.r, g.host, null, newItem(g.ex), g.ex.bundle));
-  assert.equal(got, 'DAEMON-409 ' + AdoptNotQueued);
+  assert.equal(got, 'DAEMON-409 ' + AdoptNotInPreparation);
   assert.ok(g.host.calls.includes('call ' + g.ex.new), 'the re-read runs on the actor');
   assert.ok(!fs.existsSync(storePath(g)), 'nothing staged');
 });

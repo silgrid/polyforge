@@ -58,8 +58,8 @@ test('TestStartStopEndToEnd', { timeout: 20_000 }, async () => {
     await stop(r, null, wi, FinishWrapped);
     assert.equal(engine.handles[0]!.done(), true, 'the stopped engine was torn down');
     assert.deepEqual(scene.commits, [{ wi, message: 'seal: wrapped' }]);
-    assert.equal(hub.endCount(), 1);
-    assert.equal(hub.lastEnd()!.status, FinishWrapped);
+    assert.equal(hub.endCount(), 2);
+    assert.equal(hub.lastEnd()!.status, 'done');
     assert.equal(hub.lastEnd()!.session_id, secret);
     assert.deepEqual(scene.sealed, [testCapsuleDir(rig, wi)]);
     const fin = toOB.drain();

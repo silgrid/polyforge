@@ -236,7 +236,7 @@ test('TestB8HungSealPushLeavesOtherWorkItemsResponsive (restart half)', { timeou
     assert.match((await within(secondA, promptly, 'the second close of A'))?.message ?? '', /no active job/,
       "the queued second close of A answers the settled close's no-active-job");
     assert.notEqual((await within(resumeA, promptly, 'the resume of A')).err, null, 'the queued resume of the closed A answered nil');
-    assert.deepEqual(endsOf(hub, sessA).map((e) => e.status), ['blocked'], 'the failed seal push degrades the wrap');
+    assert.deepEqual(endsOf(hub, sessA).map((e) => e.status), ['parked'], 'the failed seal push degrades the wrap');
     assert.equal(jobOf(r, a), null, "A's close left its record");
   } finally {
     await rig.cleanup();

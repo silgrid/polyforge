@@ -77,6 +77,7 @@ func placementNewWI(t *testing.T, inst *v1Install, goal string, inventory json.R
 	if err != nil {
 		t.Fatalf("placement: create work item: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -264,7 +265,7 @@ func TestSubmitPlacementCrossMachineClaimWithoutLocalClonesAccepted(t *testing.T
 			t.Fatalf("cross-machine submit must be accepted WITH a warning naming %s (got %q)", name, out)
 		}
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 240*time.Second)
+	inst.waitWIStatus(t, wi, "done", 240*time.Second)
 }
 
 // ---------------------------------------------------------------------------
@@ -352,7 +353,7 @@ func TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent(t *testing.T) 
 		w198Clone(t, dA.workspace, name, "main")
 	}
 	wiA := placementNewWI(t, inst, "placement auto pull, all clones present", nil)
-	inst.waitWIStatus(t, wiA, "wrapped", 240*time.Second)
+	inst.waitWIStatus(t, wiA, "done", 240*time.Second)
 	if log := placementLog(t, dA); strings.Contains(log, placementRepos[0]) || strings.Contains(log, placementRepos[1]) {
 		t.Fatalf("clones present: the daemon log must carry no clone warning (log %q)", log)
 	}
@@ -364,7 +365,7 @@ func TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent(t *testing.T) 
 	dB := newV1Daemon(t, inst, optAuto(), optMachineID(placementMachine))
 	dB.start()
 	wiB := placementNewWI(t, inst, "placement auto pull, clones missing", nil)
-	inst.waitWIStatus(t, wiB, "wrapped", 240*time.Second)
+	inst.waitWIStatus(t, wiB, "done", 240*time.Second)
 	log := placementLog(t, dB)
 	// The gitops carrier-push failure lines also name the repos and are not
 	// clone warnings — count only the daemon's own "no local clone" lines.

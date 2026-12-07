@@ -99,7 +99,7 @@ func (f *batchFixture) landIn(seed, repo, id, slug string, files map[string]stri
 	gitT(t, seed, "merge", "-q", "--no-ff", "-m", "Merge "+id, "feat-"+id)
 	merge := gitT(t, seed, "rev-parse", "HEAD")
 	gitT(t, seed, "push", "-q", "origin", "main")
-	f.items = append(f.items, map[string]any{"id": id, "slug": slug, "status": "wrapped", "reporter": "usr_" + id,
+	f.items = append(f.items, map[string]any{"id": id, "slug": slug, "status": "done", "reporter": "usr_" + id,
 		"attrs": map[string]any{"integration": map[string]any{"state": "landed", "merge_commits": map[string]any{repo: []any{map[string]any{"sha": merge, "merge": true}}}}}})
 	return merge
 }

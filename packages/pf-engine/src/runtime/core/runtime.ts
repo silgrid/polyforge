@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '@polyforge/pf-core/capsule';
 import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, GoTyped, go, api, protocol, runnotes } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoTyped, go, api, protocol, runnotes, wistatus } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, WrappedError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
@@ -59,9 +59,9 @@ type DriverAnswerFace = seams.DriverAnswerFace;
 
 /** protocol.RTStarted / RTFinished, OBNeedsRecovery / OBSuperseded, the Finish* close verdicts and releases. */
 export const { RTStarted, RTFinished, OBNeedsRecovery, OBSuperseded, FinishWrapped, FinishFailed, FinishBlocked, FinishPaused, FinishSuperseded } = protocol;
-/** api.StatusPaused / StatusBlocked (api/types.go:137): the SessionEnd statuses runtime.go names itself. */
-export const StatusPaused = 'paused';
-export const StatusBlocked = 'blocked';
+/** The hub statuses a session end sends that runtime names itself (the close verdicts map through closeStatus). */
+export const StatusPaused = wistatus.StatusPaused;
+export const StatusParked = wistatus.StatusParked;
 
 /** api.SessionFingerprint (api/types.go:565), pf-core's contract. */
 export const { sessionFingerprint } = api;
@@ -929,14 +929,14 @@ export async function laneChanged(r: Runtime, j: JobCore, source: string, before
 }
 
 /**
- * Runtime.abandonClaim (runtime.go:1333): the D5 compensation — SessionEnd(blocked), else the end_pending job and
+ * Runtime.abandonClaim (runtime.go:1333): the D5 compensation — SessionEnd(parked), else the end_pending job and
  * its retry; clears the claiming journal entry. Always rejects with origErr.
  */
 export async function abandonClaim(r: Runtime, j: JobCore, origErr: Error, note: string): Promise<never> {
   try {
-    await r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status: StatusBlocked, note });
+    await r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status: StatusParked, note });
   } catch (err) {
-    process.stderr.write(`runtime: ${j.wi}: session-end(blocked) after failed start failed (kept end_pending, retrying): ${errorText(err)}\n`);
+    process.stderr.write(`runtime: ${j.wi}: session-end(parked) after failed start failed (kept end_pending, retrying): ${errorText(err)}\n`);
     if (!(await pendingClose(r, j, note))) throw origErr; // the secret is not durable elsewhere: the journal keeps it
   }
   await clearClaimingSession(r, j.wi, j.sessionID);
@@ -1053,7 +1053,7 @@ export async function closeClaim(r: Runtime, j: JobCore, reason: string): Promis
   let status = reason;
   let note = 'closed by the operator while the claim was materializing (the agent never started)';
   if (reason === FinishPaused) {
-    status = StatusBlocked;
+    status = FinishBlocked;
     note = 'paused by the operator while the claim was materializing (the agent never started); pf resume re-claims it';
     tap(r, j.wi, EvClaimPausedEndedBlocked, { session_fingerprint: j.sessionFingerprint, note });
   }
@@ -1064,10 +1064,10 @@ export async function closeClaim(r: Runtime, j: JobCore, reason: string): Promis
     process.stderr.write(`runtime: ${j.wi}: quarantine of the closed claim's capsule failed (scene left in place): ${errorText(err)}\n`);
   }
   try {
-    await r.hub.sessionEnd(j.wi, { session_id: j.sessionID, status, note });
+    await endWithVerdict(r, j.wi, { session_id: j.sessionID, status, note });
   } catch (err) {
     process.stderr.write(
-      `runtime: ${j.wi}: session-end(${status}) of the claim failed (kept end_pending; retried with backoff up to the chain's bound, or parked on a typed 4xx refusal): ${errorText(err)}\n`,
+      `runtime: ${j.wi}: session-end(${wistatus.closeStatus(status)}) of the claim failed (kept end_pending; retried with backoff up to the chain's bound, or parked on a typed 4xx refusal): ${errorText(err)}\n`,
     );
     if (await pendingClose(r, j, note)) await clearClaimingSession(r, j.wi, j.sessionID);
     throw new WrappedError(
@@ -1076,7 +1076,23 @@ export async function closeClaim(r: Runtime, j: JobCore, reason: string): Promis
     );
   }
   await clearClaimingSession(r, j.wi, j.sessionID);
-  if (status !== StatusBlocked) await clearManualModels(r, j.wi);
+  if (status !== FinishBlocked) await clearManualModels(r, j.wi);
+}
+
+/**
+ * endWithVerdict: the session end of a close verdict (req.status a protocol.Finish* word): its hub status sent,
+ * wrapping first for a wrapped verdict — the hub takes done only from wrapping, and a repeated wrapping is the same
+ * verdict, so a replay after a crash between the two ends the same way. inWrapping runs between the two: the close's
+ * work that still needs the session.
+ */
+export async function endWithVerdict(r: Runtime, wi: string, req: api.SessionEndRequest, inWrapping: (() => Promise<void>) | null = null): Promise<void> {
+  const status = wistatus.closeStatus(req.status);
+  if (status === wistatus.StatusDone) {
+    await r.hub.sessionEnd(wi, { session_id: req.session_id, status: wistatus.StatusWrapping });
+    at('seal.wrapping');
+    if (inWrapping !== null) await inWrapping();
+  }
+  await r.hub.sessionEnd(wi, { ...req, status });
 }
 
 /** Runtime.tap (runtime.go:1516): one runtime event (cfg.eventTap; none when unset). */
@@ -1254,12 +1270,6 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
   // task-repo uncommitted work: every close but wrapped snapshots it to refs/pf-wip; before SessionEnd, as the
   // session credential dies with it
   await r.lc.saveTaskWIP(j, finalReason !== FinishWrapped, chainOK);
-  // the marks need the session, which the wrapped close ends
-  // TODO(state-model): mark after the wrapping hop and before done
-  if (finalReason === FinishWrapped) {
-    await markOpenNotes(r.hub, j.wi);
-    at('seal.notes-marked');
-  }
   const req: api.SessionEndRequest = { session_id: j.sessionID, status: finalReason, note, attrs };
   if (finalReason === FinishBlocked) {
     try {
@@ -1268,7 +1278,11 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
       req.head_sha = '';
     }
   }
-  await r.hub.sessionEnd(j.wi, req);
+  // the wrap's marks need the session: they are made in wrapping, before done ends it
+  await endWithVerdict(r, j.wi, req, async () => {
+    await markOpenNotes(r.hub, j.wi);
+    at('seal.notes-marked');
+  });
   return finalReason;
 }
 

@@ -30,7 +30,7 @@ export function shownLens(saved: DashboardLens | undefined, admin: boolean | und
 
 /** The statuses 执行 lists, in its order, with their tab labels. */
 export const activeStatuses: readonly { id: DashboardStatus; label: string }[] = [
-  { id: 'running', label: '运行中' }, { id: 'paused', label: '暂停' }, { id: 'blocked', label: '受阻' }, { id: 'queued', label: '排队（可执行）' },
+  { id: 'running', label: '运行中' }, { id: 'paused', label: '暂停' }, { id: 'parked', label: '搁置' }, { id: 'ready', label: '就绪（可执行）' },
 ];
 export const isDashboardStatus = (value: unknown): value is DashboardStatus => activeStatuses.some(status => status.id === value);
 
@@ -98,9 +98,9 @@ export function stepOverdue(row: Pick<Row, 'live'>, now: number): boolean {
   return Number.isFinite(start) && now - start > stepOverdueMinutes * 60_000;
 }
 
-/** 需要关注's reasons, as tags (the host already ordered them: 本机待答 > 持有机器失联 > 受阻 > 限流中 > 他机待答 > 暂停). */
+/** 需要关注's reasons, as tags (the host already ordered them: 本机待答 > 持有机器失联 > 搁置 > 限流中 > 他机待答 > 暂停). */
 export const reasonLabels: Readonly<Record<AttentionReason, string>> = {
-  awaiting: '本机待答', stale: '持有机器已失联', blocked: '受阻', throttled: '限流中', awaitingElsewhere: '他机待答', paused: '暂停',
+  awaiting: '本机待答', stale: '持有机器已失联', parked: '搁置', throttled: '限流中', awaitingElsewhere: '他机待答', paused: '暂停',
 };
 
 const harnessNames: Readonly<Record<string, string>> = { pi: 'Pi', claude: 'Claude Code' };
@@ -151,7 +151,7 @@ export const machineLabel = (row: Pick<Row, 'local' | 'machine'>) => row.local ?
  */
 export function sortPage(rows: readonly Row[], status: DashboardStatus): Row[] {
   const at = (row: Row) => {
-    const time = Date.parse((status === 'queued' ? row.updatedAt : row.startedAt) ?? '');
+    const time = Date.parse((status === 'ready' ? row.updatedAt : row.startedAt) ?? '');
     return Number.isFinite(time) ? time : Infinity;
   };
   return rows.map((row, index) => ({ row, index })).sort((a, b) => at(a.row) - at(b.row) || a.index - b.index).map(({ row }) => row);

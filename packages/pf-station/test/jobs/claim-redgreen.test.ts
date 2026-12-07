@@ -6,7 +6,7 @@ import { T, bench, benchCell, jobInfo, json } from './fakes.ts';
 
 test('a repeated claim is refused: active job → 409, queued submit → 409, nothing enqueued twice', T, async () => {
   const cell = benchCell();
-  cell.hub.put({ id: 'wi_1', slug: 'proj#1', project: 'proj', status: 'queued' });
+  cell.hub.put({ id: 'wi_1', slug: 'proj#1', project: 'proj', status: 'ready' });
   const b = bench(cell);
   // the first submit: accepted, left on the queue (no free slot)
   const first = await b.call('POST', '/jobs/wi_1/claim', { priority: 'normal' });

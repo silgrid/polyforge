@@ -731,13 +731,13 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
 
   // ---- installs ----
 
-  /** The project's queued work items on the workflow `name`: at most this many are re-pinned by an upgrade. */
+  /** The project's ready work items on the workflow `name`: at most this many are re-pinned by an upgrade. */
   async function queuedOn(profile: string, project: string, name: string, cwd: string): Promise<number | null> {
     let count = 0;
     let after = '';
     for (let page = 0; page < queuePages; page++) {
       const doc = record(await settled(pf.cell('queue', { profile, cwd }, async ctx =>
-        jsonOf(await queue(ctx, { project, summary: true, status: 'queued', limit: 100, after })), { timeoutMs: queueTimeoutMs })));
+        jsonOf(await queue(ctx, { project, summary: true, status: 'ready', limit: 100, after })), { timeoutMs: queueTimeoutMs })));
       const items = doc?.items === null ? [] : doc?.items;
       if (!Array.isArray(items)) return null;
       count += items.filter(item => record(item)?.bundle_name === name).length;
@@ -841,13 +841,13 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     const pin = current.pin;
     await pf.local('workflows confirm', { cwd }, () => confirmLaneRelaxations(dataDir(userHomeDir()), { hash: pin.hash, name: pin.name, version: pin.version, keys,
       by: 'host page' }), { timeoutMs: judgeTimeoutMs }).catch(error => { throw hubError(error, '没有记下确认', true); });
-    const resumed = await settled(resumeBlocked(profile, wi, cwd));
+    const resumed = await settled(resumeParked(profile, wi, cwd));
     broadcast({ type: 'workflows', profile, lane: pin.name, change: 'confirmed' });
     return { ok: true, wi, confirmed: keys, resumed: !(resumed instanceof PfRefusal), ...(resumed instanceof PfRefusal ? { resumeError: resumed.reason() } : {}) };
   }
 
-  /** Resumes a blocked work item: pf resume's blocked door (the hub's resume-blocked door, then this station's claim). */
-  const resumeBlocked = (profile: string, wi: string, cwd: string) =>
+  /** Resumes a parked work item: pf resume's parked door (the hub's resume-parked door to ready, then this station's claim). */
+  const resumeParked = (profile: string, wi: string, cwd: string) =>
     pf.cell('resume', { profile, cwd }, ctx => resumeOp(ctx, { id: wi }), { timeoutMs: queueTimeoutMs });
 
   // ---- one-time migration of the lanes dev.30's editor published (transition code) ----

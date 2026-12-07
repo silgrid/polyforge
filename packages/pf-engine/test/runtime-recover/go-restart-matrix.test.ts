@@ -70,9 +70,9 @@ function rtOf(msgs: protocol.RTMsg[]): Array<[string, string, string]> {
 
 test('TestRestartReconciliationMatrix', { timeout: 60_000 }, async (t) => {
   const verdicts = [
-    { status: 'wrapped', name: 'wrapped' },
+    { status: 'done', name: 'wrapped' },
     { status: 'running', name: 'running' },
-    { status: 'blocked', name: 'blocked' },
+    { status: 'parked', name: 'blocked' },
   ];
   for (const v of verdicts) {
     for (const local of [true, false]) {
@@ -97,7 +97,7 @@ test('TestRestartReconciliationMatrix', { timeout: 60_000 }, async (t) => {
           }
           await restartSettled(rig);
           const rt = rig.toOB.drain();
-          if (v.status === 'wrapped') {
+          if (v.status === 'done') {
             // 不复活: residue collected, record dropped, nothing revived
             if (local) {
               assert.ok(reaped(rig, wi), 'the crashed tree is reaped');
@@ -106,7 +106,7 @@ test('TestRestartReconciliationMatrix', { timeout: 60_000 }, async (t) => {
             assert.equal(rig.engine.starts.length, 0, 'wrapped must never revive');
             // a dropped record announces the hub's state (observe's job_finished feeds the decision feed)
             assert.deepEqual(rtOf(rt), local ? [[RTFinished, wi, 'wrapped']] : []);
-          } else if (v.status === 'blocked') {
+          } else if (v.status === 'parked') {
             // M2: nothing revived; crash orphans reaped and the record dropped so a re-claim is not refused
             if (local) {
               assert.ok(reaped(rig, wi), 'the crashed tree is reaped');
@@ -263,10 +263,35 @@ test('TestRestartFinishesInterruptedSeal', { timeout: 20_000 }, async () => {
     assert.ok(reaped(rig, wi));
     const msg = rig.toOB.drain()[0];
     assert.deepEqual([msg?.kind, msg?.reason], [RTFinished, FinishWrapped], 'interrupted seal must finish wrapped');
-    assert.equal(hub.endCount(), 1);
-    assert.equal(hub.lastEnd()?.status, FinishWrapped, 'session-end must complete');
+    assert.equal(hub.endCount(), 2);
+    assert.equal(hub.lastEnd()?.status, 'done', 'session-end must complete');
     assert.deepEqual(await records(rig), [], 'finished seal must drop the record');
     assert.equal(rig.engine.starts.length, 0, 'finishing a seal must not revive the agent');
+  } finally {
+    await rig.cleanup();
+  }
+});
+
+test('a seal killed between its wrapping and its done ends done at the restart', { timeout: 20_000 }, async () => {
+  const hub = new FakeHub();
+  const rig = await newTestRuntime({}, hub);
+  try {
+    const wi = 'wi_sealwrapping';
+    const j = await seedJob(rig, wi);
+    const rec = matrixRecord(rig, wi, {
+      state: StateSealing, stop_reason: FinishWrapped, capsule_dir: j.capsuleDir, git_dir: j.git.gitDir,
+      remote_url: j.git.remoteURL, transcript: j.transcript,
+    });
+    // the first of the done close's two session ends landed: the hub holds the session in wrapping
+    hub.hold(wi, rec.session_id, 'wrapping');
+    await writeStateFile(rig, [rec]);
+    dropJob(rig.r, j);
+    await restartSettled(rig);
+    const msg = rig.toOB.drain()[0];
+    assert.deepEqual([msg?.kind, msg?.reason], [RTFinished, FinishWrapped], 'the interrupted seal finishes wrapped');
+    assert.deepEqual(hub.ends.map((e) => e.status), ['wrapping', 'done'], 'wrapping repeated (the same verdict), then done');
+    assert.deepEqual(await records(rig), [], 'the finished seal drops the record');
+    assert.equal(rig.engine.starts.length, 0, 'finishing a seal never revives the agent');
   } finally {
     await rig.cleanup();
   }
@@ -350,7 +375,7 @@ test('TestRestartBlockedReapsJournaledOrphansOnly', { timeout: 30_000 }, () => o
     const other = runMarker('wi_other');
     o.marker(wi);
     o.marker(other, 'm-test');
-    hub.status.set(wi, 'blocked');
+    hub.status.set(wi, 'parked');
     const { pid, startedAt } = await startTree(o, wi);
     const bystander = o.start('sleep', ['300'], { env: { ...process.env, PF_WI_ID: other, PF_DAEMON_ID: 'm-test' } }).pid!;
     const rec = matrixRecord(rig, wi);
@@ -391,7 +416,7 @@ test('TestRestartSealingWithoutRecordedReasonFinishesBlocked', { timeout: 20_000
     assert.deepEqual([msg?.kind, msg?.reason], [RTFinished, FinishBlocked],
       'REPORTED FAILURE (B2): the interrupted seal with NO recorded reason must finish blocked (the human decides)');
     assert.equal(hub.endCount(), 1);
-    assert.equal(hub.lastEnd()?.status, FinishBlocked, 'REPORTED FAILURE (B2): session-end must carry the blocked verdict');
+    assert.equal(hub.lastEnd()?.status, 'parked', 'REPORTED FAILURE (B2): session-end must carry the blocked verdict');
     const note = hub.lastEnd()?.note ?? '';
     assert.ok(note.includes('seal interrupted by a daemon crash') && note.includes('finished blocked for a human to decide'),
       `the blocked session-end must carry the cause-unknown note, got ${note}`);

@@ -108,7 +108,7 @@ func TestUpgradeV250RoundTrip(t *testing.T) {
 	reposProject(t, env)
 	req := invCreate(env, names("app"))
 	req.Project = "bravo"
-	wi, err := env.WIs.Create(req)
+	wi, err := fileWI(env, req)
 	if err != nil {
 		t.Fatalf("post-upgrade create with inventory: %v", err)
 	}

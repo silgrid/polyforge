@@ -100,7 +100,7 @@ func TestV1S08DaemonRestart(t *testing.T) {
 
 	// The resumed driver finished the work item inside the SAME session,
 	// and the terminal wiring wrapped it.
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if sess := inst.sessionOf(t, wi); sess.Fingerprint != "" {
 		t.Fatalf("wrapped work item still names session %q", sess.Fingerprint)
 	}

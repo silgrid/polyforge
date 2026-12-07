@@ -21,9 +21,9 @@ LANDED = "landed"
 PUBLISHED = "published"
 
 # The hub's statuses the lane reads; one place, so the vocabulary changes
-# here alone. TODO(STATE-MODEL): the new words are done / failed / canceled.
-STATUS_DONE = "wrapped"
-FINISHED = ("wrapped", "failed", "canceled")
+# here alone.
+STATUS_DONE = "done"
+FINISHED = ("done", "failed", "canceled")
 
 # A green tag's name: green/<yyyymmdd>-<n>.
 GREEN_NAME = re.compile(r"green/([0-9]{8})-([0-9]+)", re.ASCII)

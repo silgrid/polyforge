@@ -70,6 +70,7 @@ func w140Create(t *testing.T, inst *v1Install, project, goal string, bundle, par
 	if err != nil {
 		t.Fatalf("create work item (%s): %v", goal, err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -87,6 +88,7 @@ func w140CreateRaw(t *testing.T, inst *v1Install, body map[string]any) string {
 	if err := inst.client.Do("POST", "/api/v1/work-items", body, &raw); err != nil {
 		t.Fatalf("create work item (raw): %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -156,6 +158,13 @@ func w140ClaimEnd(t *testing.T, inst *v1Install, id, status string) {
 	req := sessionClaimReq(id)
 	if _, err := inst.client.SessionClaim(req); err != nil {
 		t.Fatalf("claim %s: %v", id, err)
+	}
+	if status == api.StatusDone {
+		if err := inst.client.SessionEnd(id, api.SessionEndRequest{
+			SessionID: req.SessionID, Status: api.StatusWrapping,
+		}); err != nil {
+			t.Fatalf("session-end %s (wrapping): %v", id, err)
+		}
 	}
 	if err := inst.client.SessionEnd(id, api.SessionEndRequest{
 		SessionID: req.SessionID, Status: status,
@@ -305,8 +314,8 @@ func TestW140BundlePersistSharedPath(t *testing.T) {
 	if got, ok := va["bundle_name"]; !ok || got != nil {
 		t.Fatalf("unbind: bundle_name = %v (ok=%v), want JSON null", got, ok)
 	}
-	if got := va["status"]; got != "queued" {
-		t.Fatalf("unbind: status = %v, want queued (no state written)", got)
+	if got := va["status"]; got != "ready" {
+		t.Fatalf("unbind: status = %v, want ready (no state written)", got)
 	}
 }
 

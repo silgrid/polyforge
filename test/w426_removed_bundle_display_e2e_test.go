@@ -52,6 +52,7 @@ func w426NewWI(t *testing.T, inst *v1Install, goal, bundle string) string {
 	if err != nil {
 		t.Fatalf("create work item on %s: %v", bundle, err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -95,7 +96,7 @@ func TestW426TerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	if out := d.pf(t, "submit", ran); !strings.Contains(out, "accepted") {
 		t.Fatalf("submit answer: %q", out)
 	}
-	inst.waitWIStatus(t, ran, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, ran, "done", 120*time.Second)
 	d.stop()
 
 	// the next release: the daemon's workflows dir no longer installs the
@@ -110,7 +111,7 @@ func TestW426TerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	}
 
 	type shown struct{ wi, bundle, status string }
-	cases := []shown{{ran, vehicleLane, "wrapped"}}
+	cases := []shown{{ran, vehicleLane, "done"}}
 	for _, bundle := range []string{"feature-full", "chore", "bug-fix", "autopilot", "never-installed-lane", "develop"} {
 		wi := w426NewWI(t, inst, "w426: canceled on "+bundle, bundle)
 		d2.pf(t, "cancel", wi)
@@ -153,7 +154,7 @@ func TestW426TerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	if code == 0 || !strings.Contains(stdout+stderr, "WFC-123 the work item's lane feature-full is not in this daemon's lane set") {
 		t.Fatalf("submit of a work item on a removed bundle: exit %d, want a refusal naming the bundle:\nstdout %s\nstderr %s", code, stdout, stderr)
 	}
-	if st := inst.wiStatus(t, queued); st != "queued" {
+	if st := inst.wiStatus(t, queued); st != "ready" {
 		t.Fatalf("a refused submit must leave the work item queued, got %q", st)
 	}
 	// workflow contract 1 (AC8): the queue view lists the

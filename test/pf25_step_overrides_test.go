@@ -151,7 +151,7 @@ func TestPF25OverrideChainGovernsDispatchAndRotates(t *testing.T) {
 		t.Fatalf("the refusal must name the step-agent models.json:\n%s", out)
 	}
 	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
 	// fix ran the manual list (no overlay of its own); review ran the
 	// overlay head and rotated to the overlay's second candidate
@@ -208,7 +208,7 @@ func TestPF25OverrideSurvivesRewindAndClearRestoresSource(t *testing.T) {
 	}
 	pf25Override(t, d, inst, 0, wi, "--step", "review", "--models", "pi:pf25/r1")
 	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
 	// the overlay survived the rewind: review's first attempt is the
 	// gate FAIL verdict that rewound to fix, and the RE-DISPATCHED review
@@ -229,8 +229,8 @@ func TestPF25OverrideSurvivesRewindAndClearRestoresSource(t *testing.T) {
 	// window and the no-rewind-left refusal are pinned by the daemon's
 	// TestOverrideNextDispatch and TestOverrideWriteTerminalRefused) —
 	// the clear's restoration was pinned above, in the pending window
-	if out := pf25Override(t, d, inst, 1, wi, "--step", "review", "--clear-models"); !strings.Contains(out, "DAEMON-409") || !strings.Contains(out, "wrapped") {
-		t.Fatalf("a clear on a wrapped work item must be refused DAEMON-409 naming its status:\n%s", out)
+	if out := pf25Override(t, d, inst, 1, wi, "--step", "review", "--clear-models"); !strings.Contains(out, "DAEMON-409") || !strings.Contains(out, "done") {
+		t.Fatalf("a clear on a done work item must be refused DAEMON-409 naming its status:\n%s", out)
 	}
 }
 
@@ -260,7 +260,7 @@ func TestPF25SkipToggleSkipsStepAndRefusesNonSkippable(t *testing.T) {
 	pf25Override(t, d, inst, 0, wi, "--step", "merge", "--skip")
 
 	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	x := readExecution(t, capDir)
 	if st := x.Steps["merge"]; st == nil || st.Status != "skipped" || len(st.Attempts) != 0 {
 		t.Fatalf("merge must record skipped and never dispatch: %+v", x.Steps["merge"])
@@ -274,8 +274,8 @@ func TestPF25SkipToggleSkipsStepAndRefusesNonSkippable(t *testing.T) {
 	// un-skip of its own skipped step is refused (r1#6 — a terminal work
 	// item takes no overlay write)
 	out = pf25Override(t, d, inst, 1, wi, "--step", "merge", "--unskip")
-	if !strings.Contains(out, "DAEMON-409") || !strings.Contains(out, "wrapped") {
-		t.Fatalf("the wrapped work item's un-skip must be refused DAEMON-409 naming its status:\n%s", out)
+	if !strings.Contains(out, "DAEMON-409") || !strings.Contains(out, "done") {
+		t.Fatalf("the done work item's un-skip must be refused DAEMON-409 naming its status:\n%s", out)
 	}
 }
 
@@ -297,7 +297,7 @@ func TestPF25OverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
 	capDir := w079Capsule(t, inst, ws, wi)
 	w113WaitCapsule(t, capDir, 90*time.Second)
 	w113StepStatus(t, capDir, "review", "in_progress", 120*time.Second)
-	inst.waitWIStatus(t, wi, "blocked", 120*time.Second)
+	inst.waitWIStatus(t, wi, "parked", 120*time.Second)
 
 	// the write while blocked: the frozen current step (review) accepts a
 	// model chain, into the pending record (the sealed scene stays
@@ -317,7 +317,7 @@ func TestPF25OverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
 
 	// the resume's fresh claim carries it: review's first dispatch runs it
 	d.pfWant(inst, 0, "resume", wi)
-	inst.waitWIStatus(t, wi, "wrapped", 300*time.Second)
+	inst.waitWIStatus(t, wi, "done", 300*time.Second)
 	x := readExecution(t, capDir)
 	if st := x.Steps["review"]; st == nil || st.Status != "done" || w079Model(t, capDir, "review") != "pf25/b1" {
 		t.Fatalf("the re-claimed review must run the recorded overlay: %+v", st)
@@ -359,7 +359,7 @@ func TestPF25OverrideWhilePausedAppliesAfterInPlaceResume(t *testing.T) {
 
 	d.pfWant(inst, 0, "resume", wi)
 	w113WaitCompleted(t, capDir, 300*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if got := w079Model(t, capDir, "fix"); got != "pf25/p2" {
 		t.Fatalf("the resumed fix must run the overlay set while paused: %q", got)
 	}

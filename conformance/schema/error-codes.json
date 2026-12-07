@@ -181,7 +181,7 @@
       "name": "ErrDaemonSealedHeadMismatch",
       "family": "DAEMON",
       "http_status": 518,
-      "doc": "ErrDaemonSealedHeadMismatch is the sealed-head continue refusal (v2-converge §7): a blocked WI whose aihub capsule head is not the head the sealing daemon recorded, continued on a different daemon or on the sealing one with no quarantined scene holding that head — the clone would be pre-blocked state."
+      "doc": "ErrDaemonSealedHeadMismatch is the sealed-head continue refusal (v2-converge §7): a parked WI whose aihub capsule head is not the head the sealing daemon recorded, continued on a different daemon or on the sealing one with no quarantined scene holding that head — the clone would be pre-park state."
     },
     {
       "code": "GIT-400",

@@ -84,6 +84,7 @@ func TestW107DaemonCLIWriterStampE2E(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
 	}
+	raw = handOver(t, inst.client, raw)
 	var item struct {
 		ID string `json:"id"`
 	}
@@ -114,7 +115,7 @@ func TestW107DaemonCLIWriterStampE2E(t *testing.T) {
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
 		t.Fatalf("submit answer: %q", out)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
 	// Both writes are on the hub under the shared keyword.
 	type hit struct {

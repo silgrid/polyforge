@@ -131,13 +131,13 @@ func (m *WIManager) readyQueue(project string, itemsOnly bool) (*ReadyQueue, err
 	// One read of every candidate: the WorkItem, its public session block
 	// (m4), the unfinished blockers flag (#161, #77: unfinishedBlockers'
 	// relation and predicate) and the frozen inventory (reference.md §2.1).
-	statuses := `('queued','running','paused')`
+	statuses := `('ready','running','paused','wrapping')`
 	if itemsOnly {
-		statuses = `('queued')`
+		statuses = `('ready')`
 	}
 	rows, err := m.db.Query(m.db.wiSelect()+`, EXISTS(SELECT 1 FROM (`+waitEdgesSQL+`) e
 		JOIN work_items b ON b.id=e.blocker_id
-		WHERE e.blocked_id=w.id AND b.status <> 'wrapped')`+wiFrom+`
+		WHERE e.blocked_id=w.id AND b.status <> 'done')`+wiFrom+`
 		WHERE w.project_id=? AND w.status IN `+statuses+` ORDER BY w.rowid`, projectID)
 	if err != nil {
 		return nil, err
@@ -164,11 +164,11 @@ func (m *WIManager) readyQueue(project string, itemsOnly bool) (*ReadyQueue, err
 	for _, c := range cands {
 		waiting := c.view.WaitingOn != nil && *c.view.WaitingOn != ""
 		switch c.view.Status {
-		case api.StatusRunning:
+		case api.StatusRunning, api.StatusWrapping:
 			q.Running = append(q.Running, c.view)
 		case api.StatusPaused:
 			q.Paused = append(q.Paused, c.view)
-		case api.StatusQueued:
+		case api.StatusReady:
 			if c.view.BundleName == nil || *c.view.BundleName == "" {
 				continue // registration tickets never execute (#17)
 			}

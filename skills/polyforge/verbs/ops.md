@@ -108,7 +108,7 @@ pull claims only ready execution tickets whose content lists an acceptance
 criterion (under `## Acceptance` or `## 验收`) and carries a pre-submit
 analysis section with content (under `## 分析` or `## Analysis` — 「免分析」
 with its date counts; the checks `pf submit` applies, polyforge#27); a lane
-declaring `acceptance: none` is pulled without either. Others stay queued,
+declaring `acceptance: none` is pulled without either. Others stay unclaimed,
 and `pf queue` marks them
 需要交互：缺验收 (settle the acceptance with the owner and write it in:
 `pf file edit <id> --content @file`) or
@@ -125,8 +125,8 @@ To see what is ready before turning auto on (or to submit by hand), use
 
 `end-session` is the one `ops` action that does not touch the local daemon:
 it calls aihub with the CALLER's own key (admin or project maintainer,
-checked server-side), ends the running/paused session without the holder's
-secret, and returns the work item to `queued`; the old holder is fenced (its
+checked server-side), ends the running, paused or wrapping session without the holder's
+secret, and returns the work item to `ready`; the old holder is fenced (its
 secret no longer matches). Then any daemon claims it with a plain
 `pf submit <wi>` — progress is restored from the aihub capsule revision chain
 and the driver continues from the recorded current step; the pre-submit
@@ -165,10 +165,10 @@ end), `CORE-410` (terminal).
   light, not a rule to apply.
   A work item whose capsule directory is missing at restart
   (`capsule_missing`) or whose project is no longer mapped
-  (`project_unmapped`) is not listed here: the daemon sets it `blocked` at
+  (`project_unmapped`) is not listed here: the daemon sets it `parked` at
   the hub (reason note names the cause; the event shows in `pf watch`).
   The owner's moves: fix the cause if any and `pf resume <id>`, or give up
-  with `pf cancel <id>` (`pf wrap` / `--fail` are refused on a blocked WI).
+  with `pf cancel <id>` (`pf wrap` is refused on a parked WI).
 - `auto` / `max` bare: `auto: on|off` / `max: N`; a change answers with
   the effective `{"auto":..,"max":..}`.
 

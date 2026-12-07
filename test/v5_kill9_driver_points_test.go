@@ -183,7 +183,7 @@ func TestV5Kill9AutoAnswerReplyConverges(t *testing.T) {
 	if n := strings.Count(prompt, spawn.MessageMarker(reply.At)); n != 1 || !strings.Contains(prompt, "精简方案") {
 		t.Fatalf("the resumed prompt carries the automatic reply %d times: %q", n, prompt)
 	}
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	v26dResumedHandoff(t, capDir)
 	time.Sleep(time.Second)
 	after := v26dAsks(t, capDir)

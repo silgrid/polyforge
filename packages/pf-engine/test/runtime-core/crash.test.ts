@@ -117,7 +117,7 @@ test('G3 seal.pushed: the seal commit landed, the record is still SEALING(wrappe
 test('G3 seal.ended: the hub took the close, the record is still SEALING(wrapped) for the restart to finish locally', { timeout: 60_000 }, async () => {
   const run = await crashAt('seal.ended', 'seal');
   sealingRecord(run);
-  assert.deepEqual(run.calls.filter((c) => !c.startsWith('claim ')), ['started', 'commit wi_crash seal: wrapped', 'end wi_crash wrapped']);
+  assert.deepEqual(run.calls.filter((c) => !c.startsWith('claim ')), ['started', 'commit wi_crash seal: wrapped', 'end wi_crash wrapping', 'end wi_crash done']);
   noTemp(run);
 });
 

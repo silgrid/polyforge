@@ -119,7 +119,7 @@ func TestV1S22LocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 	// envelope — the clean tree's pushes succeed, and the workflow runs to
 	// its terminal wrap.
 	replyOwner(t, d, wi, "Cleaned up; resume.")
-	inst.waitWIStatus(t, wi, "wrapped", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
 	// The recovery push: the clean tree is pushed while review holds its
 	// 15s window, BEFORE the wrap stops the monitor.

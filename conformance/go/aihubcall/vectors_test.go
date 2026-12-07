@@ -275,7 +275,7 @@ func call(name string, args ...any) Call {
 
 func js(s string) json.RawMessage { return json.RawMessage(s) }
 
-const wiJSON = `{"id":"wi_1","slug":"p#1","seq":1,"project_id":"prj_1","project":"p","goal":"g <&>","content":"c","parent_id":null,"status":"queued","priority":"normal","milestone":null,"labels":["b","a"],"attrs":{"z":1,"a":{"n":[1.5,"x"]}},"reporter":"usr_1","assignee":null,"waiting_on":null,"bundle_name":"develop","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:01Z","closed_at":null,"unknown_field":{"k":true}}`
+const wiJSON = `{"id":"wi_1","slug":"p#1","seq":1,"project_id":"prj_1","project":"p","goal":"g <&>","content":"c","parent_id":null,"status":"ready","priority":"normal","milestone":null,"labels":["b","a"],"attrs":{"z":1,"a":{"n":[1.5,"x"]}},"reporter":"usr_1","assignee":null,"waiting_on":null,"bundle_name":"develop","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:01Z","closed_at":null,"unknown_field":{"k":true}}`
 
 func defaultClient() clientCfg {
 	return clientCfg{APIKey: "pfk_test_key", Header: []pair{{"X-PF-Profile", "p1"}}, MachineID: "mach-1", SeedHex: seedHex("m1")}
@@ -297,7 +297,7 @@ func vectors() []vector {
 	for i := range tenRedirects {
 		tenRedirects[i] = redirect(302, "/loop")
 	}
-	full := `{"project":"p","goal":"build <it> & ship","content":"body","parent_id":"wi_parent","priority":"high","milestone":"m1","labels":["x","y"],"attrs":{"b":2,"a":{"deep":[true,null,1e21]}},"bundle_name":"develop","repo_inventory":[ {"name": "polyforge"} ],"after":["p#1","wi_2"],"exclusive":true}`
+	full := `{"project":"p","goal":"build <it> & ship","content":"body","parent_id":"wi_parent","priority":"high","milestone":"m1","labels":["x","y"],"attrs":{"b":2,"a":{"deep":[true,null,1e21]}},"bundle_name":"develop","repo_inventory":[ {"name": "polyforge"} ],"after":["p#1","wi_2"],"exclusive":true,"status":"ready","source":"schedule:integrate","relations":[{"kind":"fixes","from":"p#7"},{"kind":"follows_up","from":"wi_3"}]}`
 	return []vector{
 		// the generic doors
 		v("Do GET", d, call("Do", "GET", "/api/v1/me", nil), ok(`{"id":"usr_1"}`)),
@@ -409,18 +409,21 @@ func vectors() []vector {
 		v("PatchWorkItem nil map", d, call("PatchWorkItem", "wi_1", js(`null`)), ok(wiJSON)),
 		v("AddComment", d, call("AddComment", "p#1", js(`{"body":"looks good <3","reply_to":"cmt_1"}`)), jsonResp(201, `{"id":"cmt_2"}`)),
 		v("CancelWorkItem", d, call("CancelWorkItem", "p#1"), ok(wiJSON)),
-		v("WrapWorkItem", d, call("WrapWorkItem", "p#1", js(`{"fail":true,"note":"n"}`)), ok(wiJSON)),
+		v("WrapWorkItem", d, call("WrapWorkItem", "p#1", js(`{"note":"n"}`)), ok(wiJSON)),
 		v("WrapWorkItem empty", d, call("WrapWorkItem", "p#1", js(`{}`)), ok(wiJSON)),
-		v("ListWorkItemsRaw", d, call("ListWorkItemsRaw", "p q", "queued", 50), ok(`{"items":[]}`)),
+		v("ListWorkItemsRaw", d, call("ListWorkItemsRaw", "p q", "ready", 50), ok(`{"items":[]}`)),
 		v("ListWorkItemsRaw unfiltered", d, call("ListWorkItemsRaw", "", "", 0), ok(`{"items":[]}`)),
 		v("ListChildren filters by parent", d, call("ListChildren", "wi_parent"), ok(`{"items":[{"id":"a","parent_id":"wi_parent"},{"id":"b","parent_id":"other"},{"id":"c"},{"id":"d","parent_id":"wi_parent"}]}`)),
 		v("ListChildren none", d, call("ListChildren", "wi_parent"), ok(`{"items":[{"id":"b","parent_id":"other"}]}`)),
 		v("ListWorkItems", d, call("ListWorkItems", js(`{"Project":"p","Status":"running","Bundle":"develop","Parent":"wi_p","Attrs":["landing.state:open","a:b c&d"],"Limit":5,"After":"cur sor"}`)), ok(`{"items":[`+wiJSON+`],"next_cursor":"x"}`)),
-		v("ListWorkItemsFilteredRaw", d, call("ListWorkItemsFilteredRaw", js(`{"Status":"queued","Limit":-1}`)), ok(`{"items":[]}`)),
+		v("ListWorkItemsFilteredRaw", d, call("ListWorkItemsFilteredRaw", js(`{"Status":"ready","Limit":-1}`)), ok(`{"items":[]}`)),
+		v("ListWorkItemsFilteredRaw source", d, call("ListWorkItemsFilteredRaw", js(`{"Project":"p","Source":"schedule:integrate"}`)), ok(`{"items":[]}`)),
 		v("ListWorkItemSummariesRaw", d, call("ListWorkItemSummariesRaw", js(`{"Project":"p","Attrs":["z:1","a:2"]}`)), ok(`{"items":[]}`)),
 		v("ReadyQueueRaw", d, call("ReadyQueueRaw", "p"), ok(`{"items":[]}`)),
-		v("AddBlocksDependency", d, call("AddBlocksDependency", "p#2", "p#3"), jsonResp(201, `{"blocked_by":[]}`)),
-		v("RemoveBlocksDependency", d, call("RemoveBlocksDependency", "p#2", "p%233"), ok(`{}`)),
+		v("AddDependency", d, call("AddDependency", "p#2", "p#3", "blocks"), jsonResp(201, `{"blocked_by":[]}`)),
+		v("AddDependency fixes", d, call("AddDependency", "p#2", "p#3", "fixes"), jsonResp(201, `{"blocked_by":[]}`)),
+		v("RemoveDependency", d, call("RemoveDependency", "p#2", "p%233", "blocks"), ok(`{}`)),
+		v("RemoveDependency follows_up", d, call("RemoveDependency", "p#2", "p#3", "follows_up"), ok(`{}`)),
 		v("DependenciesRaw", d, call("DependenciesRaw", "p#3"), ok(`{}`)),
 		v("SearchMemories keyword", d, call("SearchMemories", "p", "landing lock", "doc.design", []string{"a", "b c"}, 20, "any", "", "", "step"), ok(`{"items":[]}`)),
 		v("SearchMemories browse", d, call("SearchMemories", "p", "", "", nil, 0, "", "updated", "cur", ""), ok(`{"items":[],"total":0}`)),
@@ -454,8 +457,9 @@ func vectors() []vector {
 		v("ForceEndSession", d, call("ForceEndSession", "wi_1", "stuck <machine>"), ok(`{}`)),
 		v("SessionVerify", d, call("SessionVerify", "wi_1", "sess"), ok(`{"work_item_id":"wi_1","matches":true,"status":"running","clean_pause":false}`)),
 		v("SessionEnd", d, call("SessionEnd", "wi_1", js(`{"session_id":"s","status":"paused","clean_pause":true,"head_sha":"abc","attrs":{"z":1,"a":2}}`)), canned{Status: 204}),
-		v("ResumeBlockedWorkItem", d, call("ResumeBlockedWorkItem", "p#1"), ok(`{}`)),
-		v("ResumeBlockedWorkItemWith", d, call("ResumeBlockedWorkItemWith", "p#1", js(`{"accept_lost_work":true}`)), ok(`{}`)),
+		v("ResumeParkedWorkItem", d, call("ResumeParkedWorkItem", "p#1", js(`{"to":"ready"}`)), ok(`{}`)),
+		v("ResumeParkedWorkItem to draft", d, call("ResumeParkedWorkItem", "p#1", js(`{"to":"draft","accept_lost_work":true}`)), ok(`{}`)),
+		v("TransitionWorkItem", d, call("TransitionWorkItem", "p#1", js(`{"from":"draft","to":"ready","note":"filed"}`)), ok(`{}`)),
 		v("RekeyMachine", d, call("RekeyMachine", "mach 1", "cGs="), ok(`{}`)),
 		v("SendMessage", d, call("SendMessage", js(`{"to":"usr_2","text":"hi & bye","about_wi":"p#1"}`)), jsonResp(201, `{}`)),
 		v("ListConversations", d, call("ListConversations"), ok(`{"items":[]}`)),

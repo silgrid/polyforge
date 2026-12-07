@@ -20,16 +20,15 @@ import (
 )
 
 // noteSessionStatuses are the statuses in which the work item's session
-// holder may write and mark notes.
-// TODO(state-model): add the wrapping status once it exists — the wrap's
-// marking runs in it.
-var noteSessionStatuses = []string{api.StatusRunning, api.StatusPaused}
+// holder may write and mark notes: wrapping keeps the session, and the
+// wrap's marking runs in it.
+var noteSessionStatuses = []string{api.StatusRunning, api.StatusPaused, api.StatusWrapping}
 
 // noteSettledStatuses are the statuses whose open notes count as
 // unresolved: the work item stopped where no wrap will mark them. A work
-// item that will run again (queued, or one a session holds) is not in it.
-// TODO(state-model): parked and done replace blocked and wrapped.
-var noteSettledStatuses = []string{api.StatusBlocked, api.StatusWrapped, api.StatusFailed, api.StatusCanceled}
+// item that will run again (in preparation, or one a session holds) is
+// not in it.
+var noteSettledStatuses = []string{api.StatusParked, api.StatusDone, api.StatusFailed, api.StatusCanceled}
 
 // noteListMax bounds one list answer (a page; next_cursor names the next).
 var noteListMax = 500

@@ -168,7 +168,7 @@ test('TestW79ParamsViewQueued', T, async (t) => {
   const st = await queuedSetup(t, [
     workItem({
       id: 'wi_w79q',
-      status: 'queued',
+      status: 'ready',
       project: 'proj',
       bundle_name: 'w79-lane',
       attrs: { [StepParamsKey]: { review: { image: w79Entry('reg/ticket:3') } } },
@@ -176,7 +176,7 @@ test('TestW79ParamsViewQueued', T, async (t) => {
   ]);
   const { view: v, err } = await w79Params(st, 'wi_w79q');
   assert.equal(err, null, `a queued work item's params view: ${JSON.stringify(err)}`);
-  assert.ok(v && v.posture === 'queued', `the posture of a queued work item: ${JSON.stringify(v)}`);
+  assert.ok(v && v.posture === 'preparation', `the posture of a queued work item: ${JSON.stringify(v)}`);
   assert.equal(v.steps?.length, 3, `the rows are the lane's steps: ${JSON.stringify(v.steps)}`);
   const b = w79Step(v, 'build');
   let p = w79Param(b, 'image');
@@ -196,13 +196,13 @@ test('TestW79ParamsViewRefusals', T, async (t) => {
   const st = await queuedSetup(t, items);
   let { err } = await w79Params(st, 'wi_nope');
   assert.equal(err?.code, ERROR_CODES.ErrDaemonNotFound, `an unknown work item: ${JSON.stringify(err)}`);
-  items.push(workItem({ id: 'wi_w79t', status: 'wrapped', project: 'proj' }));
+  items.push(workItem({ id: 'wi_w79t', status: 'done', project: 'proj' }));
   ({ err } = await w79Params(st, 'wi_w79t'));
   assert.equal(err?.code, ERROR_CODES.ErrDaemonNotFound, `a terminal work item this Cell holds no scene of: ${JSON.stringify(err)}`);
-  items.push(workItem({ id: 'wi_w79nb', status: 'queued', project: 'proj' }));
+  items.push(workItem({ id: 'wi_w79nb', status: 'ready', project: 'proj' }));
   ({ err } = await w79Params(st, 'wi_w79nb'));
   assert.ok(err?.code === ERROR_CODES.ErrDaemonConflict && err.detail.includes('bundle'), `a queued work item with no bundle: ${JSON.stringify(err)}`);
-  items.push(workItem({ id: 'wi_w79gone', status: 'queued', project: 'proj', bundle_name: 'no-such-lane' }));
+  items.push(workItem({ id: 'wi_w79gone', status: 'ready', project: 'proj', bundle_name: 'no-such-lane' }));
   ({ err } = await w79Params(st, 'wi_w79gone'));
   assert.equal(err?.code, ERROR_CODES.ErrDaemonConflict, `a queued work item whose lane does not load: ${JSON.stringify(err)}`);
 });

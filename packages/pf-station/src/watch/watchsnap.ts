@@ -177,7 +177,7 @@ export async function leaseLockFor(ctx: WatchCtx, wi: string, hubItem: api.WorkI
   }
   if (hubItem !== null) {
     switch (hubItem.status) {
-      case 'wrapped':
+      case 'done':
       case 'failed':
       case 'canceled':
         cell.leaseSnaps.drop(wi);

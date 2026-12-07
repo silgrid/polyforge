@@ -6,18 +6,13 @@ package core
 // workflow registry, polyforge#286 dev.31) on a POPULATED v0.3.0-shaped
 // database: every earlier deploy/sql version applied to the pre-#149
 // fixture. Pinned: the probe's run-once answers; that the upgrade is
-// purely additive (every work item row survives, lane_pin NULL); the
-// rollback→upgrade round trip; and the transition a shared AIHub goes
-// through — a dev.31 binary opening a store WITHOUT this version (no
-// deploy.sh window applies it before the v0.3.1 tag): Open creates the
-// three registry tables (empty, its DDL is IF NOT EXISTS) but never
-// work_items.lane_pin, the registry stays off, the work-item paths keep
-// working, and the window's upgrade.sql still applies over the tables
-// that Open created.
+// purely additive (every work item row survives, lane_pin NULL); and the
+// rollback→upgrade round trip. A current binary no longer runs on a
+// store without this version: v0.3.2 rebuilds work_items over lane_pin,
+// and the start gate refuses a store v0.3.2 has not reached.
 
 import (
 	"database/sql"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -150,89 +145,6 @@ func TestV031ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer031, "upgrade.sql"))
 	if got := v031Probe(t, raw); got != 0 {
 		t.Fatalf("probe after rollback → upgrade = %d, want 0", got)
-	}
-}
-
-// TestV031DevBinaryOnAStoreWithoutTheVersion: the shared AIHub between the
-// dev.31 image and the v0.3.1 tag. Open starts on the store, creates the
-// three tables (empty) and not the column; the registry is off; creating,
-// reading, listing, patching and claiming work items keep working, a
-// lane_pin on create and claim is ignored and one on PATCH refused like
-// any unpatchable field — an older AIHub's answers. The window's
-// upgrade.sql later applies over the tables Open created, and the
-// registry is on at the next Open.
-func TestV031DevBinaryOnAStoreWithoutTheVersion(t *testing.T) {
-	dataDir, raw := v031Fixture(t)
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	env := newEnvAt(t, dataDir)
-	if env.DB.RegistryPresent() {
-		t.Fatal("the registry is on over a store without deploy/sql/v0.3.1")
-	}
-	if n, col := v031Tables(t, env.DB.DB); n != 3 || col {
-		t.Fatalf("after Open: %d registry tables, lane_pin %v; want the three (empty) tables and no column", n, col)
-	}
-	if got := v031Probe(t, env.DB.DB); got != 1 {
-		t.Fatalf("probe after Open = %d, want 1 (only the column missing)", got)
-	}
-
-	pin := &api.LanePin{Source: api.LaneSourceBuiltin, Name: "demo-bundle"}
-	wi, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "on the transition store", Reporter: env.UserID,
-		BundleName: strPtrTest("demo-bundle"), LanePin: pin})
-	if err != nil {
-		t.Fatalf("create with a lane_pin on a store without the registry: %v", err)
-	}
-	if wi.LanePin != nil {
-		t.Fatalf("the create answer carries a lane_pin the store cannot hold: %+v", wi.LanePin)
-	}
-	if _, err := env.WIs.Get(wi.ID, GetOptions{IncludeEvents: true}); err != nil {
-		t.Fatalf("get: %v", err)
-	}
-	if _, _, err := env.WIs.List(ListFilters{Project: "alpha"}); err != nil {
-		t.Fatalf("list: %v", err)
-	}
-	if _, err := env.WIs.ReadyQueue("alpha"); err != nil {
-		t.Fatalf("ready queue: %v", err)
-	}
-	if _, err := env.WIs.Patch(wi.ID, map[string]json.RawMessage{"priority": json.RawMessage(`"high"`)}, env.UserID); err != nil {
-		t.Fatalf("patch: %v", err)
-	}
-	_, err = env.WIs.Patch(wi.ID, map[string]json.RawMessage{"lane_pin": json.RawMessage(`{"source":"builtin","name":"demo-bundle"}`)}, env.UserID)
-	if ae := asAPIError(err); ae == nil || ae.Code != api.ErrCoreBadInput || !strings.Contains(ae.Detail, `field "lane_pin" is not patchable`) {
-		t.Fatalf("PATCH lane_pin without the registry: %v, want the unpatchable-field refusal an older AIHub answers", err)
-	}
-	if _, err := NewSessionManager(env.DB).Claim(wi.ID, api.SessionClaimRequest{
-		SessionID: strings.Repeat("7", 32), MachineID: "m1", LanePin: pin}, env.UserID); err != nil {
-		t.Fatalf("claim with a lane_pin without the registry: %v", err)
-	}
-	env.DB.Close()
-
-	// the v0.3.1 window: upgrade.sql over the tables Open created
-	mig, err := OpenMigration(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	applySQLText(t, mig, loadSQLFileOf(t, sqlVer031, "upgrade.sql"))
-	if got := v031Probe(t, mig); got != 0 {
-		t.Fatalf("probe after the window = %d, want 0", got)
-	}
-	mig.Close()
-	db2, err := Open(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db2.Close()
-	if !db2.RegistryPresent() {
-		t.Fatal("the registry is off after deploy/sql/v0.3.1 applied")
-	}
-	got, err := NewWIManager(db2).Create(CreateRequest{Project: "alpha", Goal: "pinned", Reporter: env.UserID,
-		BundleName: strPtrTest("demo-bundle"), LanePin: pin})
-	if err != nil {
-		t.Fatalf("create with a lane_pin after the window: %v", err)
-	}
-	if got.LanePin == nil || *got.LanePin != *pin {
-		t.Fatalf("lane_pin after the window = %+v, want %+v", got.LanePin, pin)
 	}
 }
 

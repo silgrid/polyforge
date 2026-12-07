@@ -102,7 +102,7 @@ func pf286ReplyUnderLock(t *testing.T, inst *v1Install, d *v1Daemon, wi string) 
 		t.Fatalf("pf answer must reply to the merge step's question: %s", out)
 	}
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
-	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	evs := pf286Events(t, d, wi)
 	var after int
 	for after = 0; after < len(evs) && evs[after].at.Before(answeredAt); after++ {
@@ -139,7 +139,7 @@ func TestPF286GateAskGivesTheLandingLockBack(t *testing.T) {
 	// the other work item lands while the asker waits
 	d.pf(t, "submit", other)
 	waitWorkflowStatus(t, d, other, "completed", 300*time.Second)
-	inst.waitWIStatus(t, other, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, other, "done", 120*time.Second)
 	if st := readExecution(t, d.capsuleDir(asker)); st.WorkflowStatus != "running" || st.CurrentStep != "merge" {
 		t.Fatalf("the asker must still wait at merge while the other lands: %s at %s", st.WorkflowStatus, st.CurrentStep)
 	}
@@ -189,7 +189,7 @@ func TestPF286GateAskKill9ConvergesTheLandingLock(t *testing.T) {
 	start := time.Now()
 	d2.pf(t, "submit", other)
 	waitWorkflowStatus(t, d2, other, "completed", 240*time.Second)
-	inst.waitWIStatus(t, other, "wrapped", 120*time.Second)
+	inst.waitWIStatus(t, other, "done", 120*time.Second)
 	if took := time.Since(start); took > 150*time.Second {
 		t.Fatalf("SYMPTOM: the other work item took %v to land after the restart: the crashed daemon's lock was left to the server's lease time", took)
 	}

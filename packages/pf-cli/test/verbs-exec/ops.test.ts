@@ -104,46 +104,46 @@ test('answer op: a reply is relayed once; the answerer defaults to the caller; l
 });
 
 test('answer op: a parked work item — the door with the caller key, then the wake naming the park', { timeout: 10_000 }, async () => {
-  for (const [park, door] of [['blocked', 'POST /api/v1/work-items/wi_abc/resume-blocked'], ['paused', 'PATCH /api/v1/work-items/wi_abc']] as const) {
+  for (const [park, door] of [['parked', 'POST /api/v1/work-items/wi_abc/resume-parked'], ['paused', 'PATCH /api/v1/work-items/wi_abc']] as const) {
     const e = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ status: 'parked', park }), ok({ status: 'accepted', disposition: 'wake', wake: park })] });
     const { hub, seen } = fakeHub({ [door]: [ok({ id: 'wi_abc' })] });
     const res = await answer(ctxOf(e, hub, 'usr_1'), { wi: 'wi_abc', text: 'go on' });
     assert.equal(seen.length, 1);
     assert.equal(`${seen[0]!.method} ${seen[0]!.path}`, door);
-    assert.equal(seen[0]!.body, park === 'blocked' ? '{}' : '{"clean_pause":false}');
+    assert.equal(seen[0]!.body, park === 'parked' ? '{"to":"ready"}' : '{"clean_pause":false}');
     assert.equal(e.seen.length, 2);
     assert.equal(e.seen[1]!.body, `{"answer_text":"go on","answered_by":"usr_1","wake":"${park}","origin":{"owner":"usr_1"}}`);
     assert.equal(res.ack.disposition, 'wake');
   }
 });
 
-test('resume op: a blocked work item — the hub\'s resume-blocked door with the caller\'s key, then the station\'s claim; any other is refused untouched', { timeout: 10_000 }, async () => {
+test('resume op: a parked work item — the hub\'s resume-parked door with the caller\'s key, then the station\'s claim; any other is refused untouched', { timeout: 10_000 }, async () => {
   const wi = (status: string) => ok({ id: 'wi_abc', slug: 'app#7', project: 'app', status });
   const e = fakeEngine({ 'POST /jobs/wi_abc/claim': [ok({ claimed: true })] });
-  const { hub, seen } = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('blocked'), wi('blocked')], 'POST /api/v1/work-items/wi_abc/resume-blocked': [ok({ id: 'wi_abc' })] });
+  const { hub, seen } = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('parked'), wi('parked')], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({ id: 'wi_abc' })] });
   const res = await resume(ctxOf(e, hub, 'usr_1'), { id: 'wi_abc' });
   assert.deepEqual([res.name, res.deferred], ['app#7', false]);
-  assert.deepEqual(seen.map(x => `${x.method} ${x.path}`), ['GET /api/v1/work-items/wi_abc', 'GET /api/v1/work-items/wi_abc', 'POST /api/v1/work-items/wi_abc/resume-blocked']);
-  assert.equal(seen[2]!.body, '{}');
+  assert.deepEqual(seen.map(x => `${x.method} ${x.path}`), ['GET /api/v1/work-items/wi_abc', 'GET /api/v1/work-items/wi_abc', 'POST /api/v1/work-items/wi_abc/resume-parked']);
+  assert.equal(seen[2]!.body, '{"to":"ready"}');
   assert.deepEqual(e.seen.map(x => [`${x.method} ${x.path}`, x.body]), [['POST /jobs/wi_abc/claim', '{"origin":{"owner":"usr_1"},"resume":true}']]);
 
   const deferred = fakeEngine({ 'POST /jobs/wi_abc/claim': [ok({ deferred: true })] });
-  const h2 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('blocked'), wi('blocked')], 'POST /api/v1/work-items/wi_abc/resume-blocked': [ok({})] });
+  const h2 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('parked'), wi('parked')], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({})] });
   assert.equal((await resume(ctxOf(deferred, h2.hub, 'usr_1'), { id: 'wi_abc' })).deferred, true);
 
   const idle = fakeEngine({});
-  const h3 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('queued'), wi('queued')] });
-  await assert.rejects(resume(ctxOf(idle, h3.hub, 'usr_1'), { id: 'wi_abc' }), /^Error: resume: app#7 is queued, not blocked: nothing was changed$/);
+  const h3 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('ready'), wi('ready')] });
+  await assert.rejects(resume(ctxOf(idle, h3.hub, 'usr_1'), { id: 'wi_abc' }), /^Error: resume: app#7 is ready, not parked: nothing was changed$/);
   assert.deepEqual(h3.seen.map(x => x.method), ['GET', 'GET']);
   assert.equal(idle.seen.length, 0);
 });
 
 test('answer op: a refused door records nothing (ParkError door, the refusal its cause); a failed wake is ParkError wake', { timeout: 10_000 }, async () => {
-  const e1 = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ status: 'parked', park: 'blocked' })] });
-  const h1 = fakeHub({ 'POST /api/v1/work-items/wi_abc/resume-blocked': [{ status: 403, body: '{"code":"AUTH-403","detail":"not yours"}' }] });
+  const e1 = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ status: 'parked', park: 'parked' })] });
+  const h1 = fakeHub({ 'POST /api/v1/work-items/wi_abc/resume-parked': [{ status: 403, body: '{"code":"AUTH-403","detail":"not yours"}' }] });
   const err1 = await answer(ctxOf(e1, h1.hub, 'u'), { wi: 'wi_abc', text: 'x' }).then(() => null, (e: unknown) => e);
   assert.ok(err1 instanceof ParkError && err1.stage === 'door');
-  assert.equal(err1.message, 'answer: wi_abc is parked blocked; opening its door was refused, so nothing was recorded:');
+  assert.equal(err1.message, 'answer: wi_abc is parked; opening its door was refused, so nothing was recorded:');
   assert.equal(asPfError(err1.cause)?.code, 'AUTH-403');
   assert.equal(e1.seen.length, 1);
 
@@ -172,7 +172,7 @@ test('overrideRequest: Go verbs_override.go checks and the one change it builds'
 });
 
 test('override op: the view reads GET overrides; a change POSTs it, the operator in the body alone (no X-PF-User, dev.30 D11)', { timeout: 10_000 }, async () => {
-  const e = fakeEngine({ 'GET /jobs/wi_1/overrides': [ok({ work_item: 'wi_1', posture: 'queued', steps: [] })], 'POST /jobs/wi_1/overrides': [ok({ changed: true })] });
+  const e = fakeEngine({ 'GET /jobs/wi_1/overrides': [ok({ work_item: 'wi_1', posture: 'preparation', steps: [] })], 'POST /jobs/wi_1/overrides': [ok({ changed: true })] });
   const view = await override(ctxOf(e, fakeHub({}).hub), { wi: 'wi_1' });
   assert.equal(view.kind, 'view');
   const write = await override(ctxOf(e, fakeHub({}).hub), { wi: 'wi_1', step: 'review', clearParam: 'flag' });

@@ -79,12 +79,12 @@ test('TestOverrideNextDispatch: the models overlay of a step that runs again', T
 
   await t.test('a terminal work item still refuses', T, async (t) => {
     const f = await ovFixture(t, 'wi_nd_wrapped');
-    f.close('wrapped');
+    f.close('done');
     const r = await f.post({ step: 'merge', models: ['pi:ovtest/m-ok'] });
     assert.equal(r.status, 409, JSON.stringify(r.body));
     assert.deepEqual(r.body, {
       code: 'DAEMON-409',
-      detail: 'wi_nd_wrapped is wrapped: the overlay is for a work item that runs again (running, paused or blocked)',
+      detail: 'wi_nd_wrapped is done: the overlay is for a work item that runs again (running, paused or parked)',
     });
   });
 

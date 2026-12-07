@@ -70,21 +70,30 @@ func TestHubWrapNoBundleWorkItem(t *testing.T) {
 		map[string]any{"note": "shipped in v2.15"}, &got); code != 200 {
 		t.Fatalf("wrap: %d %s", code, raw)
 	}
-	if got.Status != api.StatusWrapped || got.ClosedAt == nil || *got.ClosedAt == "" {
+	if got.Status != api.StatusDone || got.ClosedAt == nil || *got.ClosedAt == "" {
 		t.Fatalf("wrap answered %+v, want wrapped with closed_at", got)
 	}
 	ev := closedEvents(t, e, id)
-	if len(ev) != 1 || ev[0]["status"] != api.StatusWrapped || ev[0]["note"] != "shipped in v2.15" || ev[0]["_actor"] != rootID {
+	if len(ev) != 1 || ev[0]["status"] != api.StatusDone || ev[0]["note"] != "shipped in v2.15" || ev[0]["_actor"] != rootID {
 		t.Fatalf("work_item_closed events = %v", ev)
 	}
 
-	// paused and blocked registration tickets close too; the body is optional
-	for _, st := range []string{api.StatusPaused, api.StatusBlocked} {
+	// a paused one is held: its daemon closes it, never the hub door
+	pausedWI := createPlainWI(t, e, e.key, "paused registration")
+	if _, err := e.db.Exec(`UPDATE work_items SET status='paused' WHERE id=?1`, pausedWI); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+pausedWI+"/wrap", e.key, nil, nil); code != 409 {
+		t.Fatalf("wrap paused: %d %s", code, raw)
+	}
+	// parked, ready and needs_owner registration tickets close too; the body
+	// is optional
+	for _, st := range []string{api.StatusParked, api.StatusReady, api.StatusNeedsOwner} {
 		x := createPlainWI(t, e, e.key, "parked "+st)
 		if _, err := e.db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, st, x); err != nil {
 			t.Fatal(err)
 		}
-		if code, raw := e.do(t, "POST", "/api/v1/work-items/"+x+"/wrap", e.key, nil, &got); code != 200 || got.Status != api.StatusWrapped {
+		if code, raw := e.do(t, "POST", "/api/v1/work-items/"+x+"/wrap", e.key, nil, &got); code != 200 || got.Status != api.StatusDone {
 			t.Fatalf("wrap %s: %d %s", st, code, raw)
 		}
 		if ev := closedEvents(t, e, x); len(ev) != 1 || ev[0]["note"] != nil {
@@ -92,14 +101,15 @@ func TestHubWrapNoBundleWorkItem(t *testing.T) {
 		}
 	}
 
-	// the failed verdict
+	// the failed verdict is gone: asking for it is refused, the work item
+	// untouched (never closed done in its place)
 	f := createPlainWI(t, e, e.key, "decision dropped as wrong")
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+f+"/wrap", e.key,
-		map[string]any{"fail": true}, &got); code != 200 || got.Status != api.StatusFailed || got.ClosedAt == nil {
+		map[string]any{"fail": true}, nil); code != 400 {
 		t.Fatalf("wrap fail: %d %s", code, raw)
 	}
-	if ev := closedEvents(t, e, f); len(ev) != 1 || ev[0]["status"] != api.StatusFailed {
-		t.Fatalf("fail events = %v", ev)
+	if ev := closedEvents(t, e, f); len(ev) != 0 {
+		t.Fatalf("a refused wrap closed it: %v", ev)
 	}
 
 	// already terminal: wrapped again, or canceled
@@ -140,7 +150,7 @@ func TestHubWrapRefusesExecutionAndHeldWorkItems(t *testing.T) {
 		t.Fatalf("wrap of a held work item: %d %s", code, raw)
 	}
 
-	for id, want := range map[string]string{ex: api.StatusQueued, held: api.StatusRunning} {
+	for id, want := range map[string]string{ex: api.StatusReady, held: api.StatusRunning} {
 		var st string
 		if err := e.db.QueryRow(`SELECT status FROM work_items WHERE id=?1`, id).Scan(&st); err != nil {
 			t.Fatal(err)
@@ -180,7 +190,7 @@ func TestHubWrapEpicWaitsForChildren(t *testing.T) {
 		t.Fatalf("cancel child: %d %s", code, raw)
 	}
 	var got wrappedWI
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+epic+"/wrap", e.key, nil, &got); code != 200 || got.Status != api.StatusWrapped {
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+epic+"/wrap", e.key, nil, &got); code != 200 || got.Status != api.StatusDone {
 		t.Fatalf("wrap of an epic with terminal children: %d %s", code, raw)
 	}
 }
@@ -226,15 +236,15 @@ func TestHubWrapAuthorizationMatchesCancel(t *testing.T) {
 		t.Fatalf("refused wrap recorded %v", ev)
 	}
 	var got wrappedWI
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/wrap", repKey, map[string]any{}, &got); code != 200 || got.Status != api.StatusWrapped {
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/wrap", repKey, map[string]any{}, &got); code != 200 || got.Status != api.StatusDone {
 		t.Fatalf("reporter wrap: %d %s", code, raw)
 	}
 	id2 := createPlainWI(t, e, repKey, "maintainer wraps")
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id2+"/wrap", maintKey, map[string]any{}, &got); code != 200 || got.Status != api.StatusWrapped {
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id2+"/wrap", maintKey, map[string]any{}, &got); code != 200 || got.Status != api.StatusDone {
 		t.Fatalf("maintainer wrap: %d %s", code, raw)
 	}
 	id3 := createPlainWI(t, e, repKey, "admin wraps")
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id3+"/wrap", e.key, map[string]any{}, &got); code != 200 || got.Status != api.StatusWrapped {
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id3+"/wrap", e.key, map[string]any{}, &got); code != 200 || got.Status != api.StatusDone {
 		t.Fatalf("admin wrap: %d %s", code, raw)
 	}
 }

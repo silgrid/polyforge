@@ -18,8 +18,9 @@ package core
 //     /work-items?attr=<path>:<value>, repeatable; the attr at the path is
 //     that string).
 //
-// The key Core writes itself (checkAttrs: the blocked seal) is refused
-// here as at create.
+// The reserved keys (checkAttrs) are refused here as at create, save
+// current_step from the machine holding the work item's session
+// (checkCurrentStep): the daemon's own progress mark, never a step's.
 //
 // Reachability: server.go serves WriteAttr as a signed machine route only.
 // A step agent cannot reach it directly — a step process holds no aihub
@@ -35,6 +36,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 )
@@ -57,8 +59,12 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 	if !AttrKeyPattern.MatchString(req.Key) {
 		return nil, Fail(api.ErrCoreBadInput, "", "key %q is not an attrs key (%s)", req.Key, AttrKeyPattern)
 	}
-	if err := checkAttrs(map[string]any{req.Key: nil}); err != nil {
-		return nil, err
+	stepMark := req.Key == api.CurrentStepKey
+	claimFor := req.Key == api.ClaimForKey
+	if !stepMark && !claimFor {
+		if err := checkAttrs(map[string]any{req.Key: nil}); err != nil {
+			return nil, err
+		}
 	}
 	if len(req.Value) == 0 || !json.Valid(req.Value) {
 		return nil, Fail(api.ErrCoreBadInput, "", "value is one JSON document")
@@ -97,6 +103,16 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 		}
 		return nil, err
 	}
+	if stepMark {
+		if err := checkCurrentStep(tx, id, status, machine, value); err != nil {
+			return nil, err
+		}
+	}
+	if claimFor {
+		if err := checkClaimFor(tx, status, value); err != nil {
+			return nil, err
+		}
+	}
 	attrs, err := loadAttrsTx(tx, id)
 	if err != nil {
 		return nil, err
@@ -123,7 +139,13 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 		return nil, err
 	}
 	now := Now()
-	if _, err := tx.Exec(`UPDATE work_items SET attrs=?1, updated_at=?2 WHERE id=?3`, string(blob), now, id); err != nil {
+	// The step mark is progress, not an edit: updated_at (a content
+	// write's compare-and-set) stays.
+	if stepMark {
+		if _, err := tx.Exec(`UPDATE work_items SET attrs=?1 WHERE id=?2`, string(blob), id); err != nil {
+			return nil, err
+		}
+	} else if _, err := tx.Exec(`UPDATE work_items SET attrs=?1, updated_at=?2 WHERE id=?3`, string(blob), now, id); err != nil {
 		return nil, err
 	}
 	payload := map[string]any{"key": req.Key, "machine_id": machine}
@@ -137,6 +159,64 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 		return nil, err
 	}
 	return m.load(id)
+}
+
+// checkCurrentStep admits a current_step write: the work item is held
+// (running, paused or wrapping) by a session on the signing machine, and
+// the value is null or {"step","since","machine"} naming that machine.
+func checkCurrentStep(tx *sql.Tx, id, status, machine string, value any) error {
+	var held sql.NullString
+	if err := tx.QueryRow(`SELECT session_machine FROM work_items WHERE id=?1 AND session_hash IS NOT NULL`, id).Scan(&held); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if !isHeldStatus(status) || !held.Valid || held.String == "" || held.String != machine {
+		return Fail(api.ErrCoreConflict, "EXECUTION_STATE_REJECTED",
+			"attrs key %s is written only by the machine holding the work item's session (the work item is %s)", api.CurrentStepKey, status)
+	}
+	if value == nil {
+		return nil
+	}
+	obj, ok := value.(map[string]any)
+	step, _ := obj["step"].(string)
+	since, _ := obj["since"].(string)
+	mach, _ := obj["machine"].(string)
+	if !ok || len(obj) != 3 || step == "" || mach != machine {
+		return Fail(api.ErrCoreBadInput, "", "%s is {\"step\", \"since\", \"machine\"} naming the signing machine", api.CurrentStepKey)
+	}
+	if _, err := time.Parse(time.RFC3339, since); err != nil {
+		return Fail(api.ErrCoreBadInput, "", "%s.since %q is not an RFC3339 timestamp", api.CurrentStepKey, since)
+	}
+	return nil
+}
+
+// checkClaimFor admits a claim_for write: the work item is in
+// preparation (draft, needs_owner or ready), and the value is null or
+// {"user","reason"} naming an existing user and a "fixes:<culprit>"
+// reason. Which step may write it is the station's to judge (one whose
+// lane lists the key in that step's hub.attrs).
+func checkClaimFor(tx *sql.Tx, status string, value any) error {
+	if !isPrepStatus(status) {
+		return Fail(api.ErrCoreConflict, "EXECUTION_STATE_REJECTED",
+			"attrs key %s is written only on a work item in preparation (this one is %s)", api.ClaimForKey, status)
+	}
+	if value == nil {
+		return nil
+	}
+	obj, ok := value.(map[string]any)
+	user, _ := obj["user"].(string)
+	reason, _ := obj["reason"].(string)
+	culprit, hasPrefix := strings.CutPrefix(reason, "fixes:")
+	if !ok || len(obj) != 2 || user == "" || !hasPrefix || strings.TrimSpace(culprit) == "" {
+		return Fail(api.ErrCoreBadInput, "", "%s is {\"user\": \"<usr_id>\", \"reason\": \"fixes:<culprit>\"}", api.ClaimForKey)
+	}
+	var one int
+	if err := tx.QueryRow(`SELECT 1 FROM users WHERE id=?1`, user).Scan(&one); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Fail(api.ErrCoreBadInput, "", "%s.user %q is not a user", api.ClaimForKey, user)
+		}
+		return err
+	}
+	return nil
 }
 
 // attrAt answers the value at a dot path of attrs (nil when any segment is
