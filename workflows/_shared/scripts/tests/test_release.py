@@ -37,8 +37,11 @@ def batch(wid: str, result: str, main: Dict[str, str], closed_at: str, seq: int 
             "updated_at": closed_at, "attrs": {"integration_batch": rec}}
 
 
-def red(wid: str, state: str = "open", waived: Optional[Dict[str, str]] = None, branch: str = "main") -> Dict[str, Any]:
-    """A fix ticket carrying a known red of branch."""
+def red(wid: str, state: str = "", waived: Optional[Dict[str, str]] = None, branch: str = "main") -> Dict[str, Any]:
+    """A fix ticket carrying a known red of branch: open, or waived when a
+    waiver is given."""
+    if state == "":
+        state = "waived" if waived is not None else "open"
     kr: Dict[str, Any] = {"branch": branch, "state": state, "tests": [{"repo": "app", "command": "make test", "unit": "t1"}]}
     if waived is not None:
         kr["waived"] = waived
@@ -228,8 +231,10 @@ class ReleaseBatchTest(GitCase):
             ("an open red", [red("wi_f")], 1),
             ("an expired waiver", [red("wi_f", waived=ended)], 1),
             ("a waiver without a reason", [red("wi_f", waived=dict(later, reason=""))], 1),
+            ("an open red carrying a waiver field", [red("wi_f", state="open", waived=later)], 1),
             ("a fixed red", [red("wi_f", state="fixed")], 0),
-            ("a valid waiver", [red("wi_f", state="not_fixed", waived=later)], 0),
+            ("a valid waiver", [red("wi_f", waived=later)], 0),
+            ("a not-fixed red, carried on by a new fix ticket", [red("wi_f", state="not_fixed")], 0),
             ("another branch's red", [red("wi_f", branch="epic/4")], 0),
         ):
             with self.subTest(name):
