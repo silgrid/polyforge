@@ -96,6 +96,19 @@ export function renderWIDetail(w: Writer, wi: cli.WIView): void {
   w.write(b);
 }
 
+/** The event list `file show --events` appends: one line per event, the payload as compact JSON unless empty. */
+export function renderEvents(w: Writer, events: unknown): void {
+  const list = Array.isArray(events) ? (events as Array<Record<string, unknown>>) : [];
+  let b = `  events: ${list.length}\n`;
+  for (const e of list) {
+    const actor = typeof e['actor'] === 'string' && e['actor'] !== '' ? e['actor'] : '-';
+    const payload = e['payload'] === undefined || e['payload'] === null ? '' : JSON.stringify(e['payload']);
+    b += `    ${String(e['created_at'] ?? '')}  ${String(e['type'] ?? '')}  ${actor}`;
+    b += payload === '' || payload === '{}' ? '\n' : `  ${payload}\n`;
+  }
+  w.write(b);
+}
+
 /** render.go renderComment: one stored comment (the append's answer). */
 export function renderComment(w: Writer, c: api.Comment): void {
   let b = `comment ${c.id ?? ''}\n`;
