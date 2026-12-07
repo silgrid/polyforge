@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '@polyforge/pf-core/capsule';
 import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, GoTyped, go, api, protocol, wistatus } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoTyped, go, api, protocol, runnotes, wistatus } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, WrappedError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
@@ -1082,13 +1082,15 @@ export async function closeClaim(r: Runtime, j: JobCore, reason: string): Promis
 /**
  * endWithVerdict: the session end of a close verdict (req.status a protocol.Finish* word): its hub status sent,
  * wrapping first for a wrapped verdict — the hub takes done only from wrapping, and a repeated wrapping is the same
- * verdict, so a replay after a crash between the two ends the same way.
+ * verdict, so a replay after a crash between the two ends the same way. inWrapping runs between the two: the close's
+ * work that still needs the session.
  */
-export async function endWithVerdict(r: Runtime, wi: string, req: api.SessionEndRequest): Promise<void> {
+export async function endWithVerdict(r: Runtime, wi: string, req: api.SessionEndRequest, inWrapping: (() => Promise<void>) | null = null): Promise<void> {
   const status = wistatus.closeStatus(req.status);
   if (status === wistatus.StatusDone) {
     await r.hub.sessionEnd(wi, { session_id: req.session_id, status: wistatus.StatusWrapping });
     at('seal.wrapping');
+    if (inWrapping !== null) await inWrapping();
   }
   await r.hub.sessionEnd(wi, { ...req, status });
 }
@@ -1276,8 +1278,34 @@ export async function sealNetwork(r: Runtime, j: JobCore, reason: string, note: 
       req.head_sha = '';
     }
   }
-  await endWithVerdict(r, j.wi, req);
+  // the wrap's marks need the session: they are made in wrapping, before done ends it
+  await endWithVerdict(r, j.wi, req, async () => {
+    await markOpenNotes(r.hub, j.wi);
+    at('seal.notes-marked');
+  });
   return finalReason;
+}
+
+/**
+ * The wrap's default marks: every run note the run left open gets its kind's default (runnotes.DEFAULT_MARK); a
+ * note a step already marked keeps its mark (only_open), so a repeated seal marks nothing twice. Best effort: a
+ * note left open still counts as unresolved once the work item is done, so a failure only logs.
+ */
+export async function markOpenNotes(hub: Pick<seams.Aihub, 'workItemNotes' | 'markNote'>, wi: string): Promise<number> {
+  let marked = 0;
+  try {
+    const list = await hub.workItemNotes(wi);
+    for (const n of list.notes ?? []) {
+      if (n.state !== 'open') continue;
+      const kind = runnotes.kindOf(n.kind);
+      if (kind === null) continue;
+      await hub.markNote(wi, n.id, { state: runnotes.DEFAULT_MARK[kind], only_open: true });
+      marked++;
+    }
+  } catch (err) {
+    process.stderr.write(`runtime: ${wi}: the run notes left open keep no mark: ${errorText(err)}\n`);
+  }
+  return marked;
 }
 
 /** wrapAttrs (runtime.go:1764): the attrs a wrapped close carries (the wrap-attrs writes and the waivers); null when none; rejects an unreadable record. */

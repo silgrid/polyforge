@@ -41,7 +41,6 @@ import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engin
 import type { TokenRegistry } from '@polyforge/pf-engine/token';
 import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
 import {
-  AlertLookEveryMs,
   AlertPatrol,
   CellCore,
   beginAdmit,
@@ -62,6 +61,7 @@ import {
 } from '../cells/index.ts';
 import { announceRestart, claimRepoNames, engineFunctions, laneOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
 import {
+  HeavyLeases,
   HostSlots,
   JobQueue,
   LeaseSnapCache,
@@ -87,6 +87,7 @@ import {
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
+import { BuiltinAlertsScan, BuiltinPullReady, Scheduler } from '../schedules/index.ts';
 import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
 import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
@@ -156,6 +157,9 @@ export class CellEngine implements Cell {
   readonly verifyQ: VerifyQueue;
   readonly core: CellCore;
   readonly analysis: AnalysisFace;
+  /** the Cell's schedules: the built-in pull-ready and alert patrol among them */
+  readonly schedules: Scheduler;
+  readonly #alerts: AlertPatrol;
   /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
   readonly publicLanes: PublicLanes;
   readonly runCtl = new AbortController();
@@ -277,6 +281,37 @@ export class CellEngine implements Cell {
       now: () => host.now(),
       roundHub: leaseHubOf(this.hub),
     });
+    this.#alerts = new AlertPatrol(this.hub, (line) => host.log(line));
+    this.schedules = new Scheduler({
+      dataDir: cfg.dataDir,
+      workflowsDir: cfg.workflowsDir,
+      projects: () => this.#planOr((pl) => pl.projects(), []),
+      workspaceFor: (project) => this.plan().workspaceFor(project),
+      workspaces: () => this.#planOr((pl) => pl.workspaces(), []),
+      hub: this.hub,
+      builtins: {
+        [BuiltinPullReady]: () => this.#wave(),
+        [BuiltinAlertsScan]: () => this.#alerts.look(),
+      },
+      submit: async (wi) => {
+        if (!(await this.q.enqueueIf({ workItemID: wi, priority: '', origin: { kind: OriginAuto } as protocol.Origin }, () => !this.modes.shuttingDown()))) {
+          throw new Error(`submit ${wi}: this Cell is shutting down`);
+        }
+      },
+      env: host.env,
+      log: (line) => host.log(line),
+      now: () => host.now().getTime(),
+      admit: () => this.#ready && !this.modes.shuttingDown(),
+    });
+  }
+
+  /** #planOr: f over the live mapping, or fallback while the Cell has none. */
+  #planOr<T>(f: (pl: Plan) => T, fallback: T): T {
+    try {
+      return f(this.plan());
+    } catch {
+      return fallback;
+    }
   }
 
   /**
@@ -495,6 +530,9 @@ export class CellEngine implements Cell {
     checkLease: (signal, wi, repo) => intervalLeasesOf(this.leases).check(signal, wi, repo),
     apiKey: () => this.core.effectiveKey,
     locateTranscript: (capsuleDir, entries) => liveTranscript(stepAgentSessionsDir(this.rtCfg), claudeConfigDir(), capsuleDir, entries),
+    heavy: new HeavyLeases(this.verifyQ, {
+      onWait: (d, waiting) => this.sup.link(d.wi).fact({ kind: 'step_heavy_wait', step: d.step, spawnN: d.spawn, waiting }),
+    }),
     };
   }
 
@@ -657,12 +695,8 @@ export class CellEngine implements Cell {
     if (this.modes.shuttingDown()) return; // a shutdown arrived during the reconciliation: nothing to drive
     this.#ready = true;
     this.#timers.push(setInterval(() => this.#tick(), dispatchTickMs));
-    this.#timers.push(setInterval(() => void this.#wave(), drainIntervalMs));
     void heartbeatLoop(this.core, signal).catch((err) => log(`daemon: heartbeat loop: ${(err as Error).message}`));
-    const alerts = new AlertPatrol(this.hub, log);
-    this.#timers.push(setInterval(() => {
-      if (!this.modes.shuttingDown()) void alerts.look();
-    }, AlertLookEveryMs));
+    this.schedules.start();
   }
 
   /** The Cell reached its serving point. */
@@ -683,6 +717,7 @@ export class CellEngine implements Cell {
         void rotationTick(this.core); // ROTDRAIN: off the tick (a probe or a check at most every 10 s)
         await maybeSwitchConnection(this.core);
         this.dispatch();
+        this.stepCell.heavy?.sweep();
         this.verifyQ.tick();
         await this.analysis.dispatch();
       } catch (err) {
@@ -958,6 +993,7 @@ export class CellEngine implements Cell {
     this.modes.setShuttingDown();
     for (const t of this.#timers) clearInterval(t);
     this.#timers = [];
+    await this.schedules.stop();
     // W72 2-3: the analysis queue stops and the task manager's in-flight work ends (OnTerminal writes included)
     await this.analysis.close();
     // the runtime's entry closes; the loops and every driver (their signal is the run signal) stop

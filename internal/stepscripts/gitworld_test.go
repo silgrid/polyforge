@@ -1,6 +1,6 @@
 package stepscripts
 
-// gitworld_test.go: the world sync.py, merge.py and revert.py (the step
+// gitworld_test.go: the world sync.py, merge.py and land.py (the step
 // scripts, py_scripts_test.go) and gate.py run in — per
 // repo a bare origin whose main holds an append-only upgrade log and its
 // pin (main's .polyforge/integrate.conf declares both) and some code, a
@@ -259,17 +259,27 @@ func (w *gitWorld) land(repo, branch string, files map[string]string, section st
 	return w.prFile(repo, n, "merge")
 }
 
-// writeBatch writes a collect result at path: the pins and the items.
-func (w *gitWorld) writeBatch(path string, heads map[string]string, items []batchItem) {
+// writeBatch writes a collect result at path: the pins, every repo gated
+// on main.
+func (w *gitWorld) writeBatch(path string, heads map[string]string) {
 	gated := make([]string, 0, len(heads))
 	for repo := range heads {
 		gated = append(gated, repo)
 	}
 	sort.Strings(gated)
 	if err := WriteResult(path, &Result{Schema: Schema, Command: NameIntegrate, Verdict: VerdictPass, Heads: heads,
-		Details: map[string]any{"items": items, "gated": gated}, Logs: []string{}}); err != nil {
+		Details: map[string]any{"landings": []any{}, "gated": gated, "repos": repoBranches(heads)}, Logs: []string{}}); err != nil {
 		w.t.Fatal(err)
 	}
+}
+
+// repoBranches answers collect's repos map: each repo on main at its head.
+func repoBranches(heads map[string]string) map[string]any {
+	out := map[string]any{}
+	for repo, h := range heads {
+		out[repo] = map[string]any{"branch": "main", "head": h}
+	}
+	return out
 }
 
 // parents answers a commit's parents in dir.

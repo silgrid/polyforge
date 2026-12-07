@@ -50,12 +50,22 @@ type LeaseConfig struct {
 	// current session (a claimed ticket's resource); a kind without it
 	// serves an unclaimed ticket too.
 	RequireSession bool
+	// ProjectKey makes the lease a project's, not a ticket's: the request
+	// names a project the machine's operator writes, the server keys the
+	// lease by that project's id and the caller's name, and the holder
+	// records the project in place of a ticket.
+	ProjectKey bool
 }
 
 // LeaseKindAnalysis is the kind of a ticket's analysis round: one round
 // per ticket across every machine sharing this AIHub, whatever the
 // ticket's status is called.
 const LeaseKindAnalysis = "analysis"
+
+// LeaseKindSchedule is the kind of a schedule's run lock: one host runs a
+// locked schedule of a project at a time; the lease is short, renewed
+// while the run lasts, and lapses on its own when the host goes away.
+const LeaseKindSchedule = "schedule"
 
 // DefaultLeaseKinds is the built-in kind table: the landing lock's
 // decided 300 s lease and 60 s waiter liveness, and the analysis round —
@@ -65,6 +75,7 @@ func DefaultLeaseKinds() map[string]LeaseConfig {
 	return map[string]LeaseConfig{
 		"landing":         {TTL: 300 * time.Second, WaiterTTL: 60 * time.Second, RequireSession: true},
 		LeaseKindAnalysis: {TTL: 300 * time.Second, Exclusive: true, WorkItemKey: true},
+		LeaseKindSchedule: {TTL: 120 * time.Second, Exclusive: true, ProjectKey: true},
 	}
 }
 

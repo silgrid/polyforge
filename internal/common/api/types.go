@@ -679,3 +679,13 @@ func SessionHashHex(sessionID string) string {
 	sum := sha256.Sum256([]byte(sessionID))
 	return hex.EncodeToString(sum[:])
 }
+
+// HeaderIdempotency answers a work-item create that carried an
+// idempotency_key: IdempotencyCreated (201, filed now) or
+// IdempotencyReplayed (200, the earlier work item the key names, nothing
+// written). An AIHub that predates the key sends neither.
+const (
+	HeaderIdempotency   = "X-Pf-Idempotency"
+	IdempotencyCreated  = "created"
+	IdempotencyReplayed = "replayed"
+)

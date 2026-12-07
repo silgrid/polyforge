@@ -91,12 +91,42 @@ const workflowFileName = `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`
 var workflowLayout = regexp.MustCompile(`^(workflow\.yaml|README\.md|(steps|skills|fragments)/` + workflowFileName +
 	`\.md|tests/` + workflowFileName + `\.yaml|scripts/` + workflowFileName + `\.py)$`)
 
+// scheduleLayout is a schedule's layout: its definition, a README and its
+// check scripts.
+var scheduleLayout = regexp.MustCompile(`^(schedule\.yaml|README\.md|scripts/` + workflowFileName + `\.(py|sh))$`)
+
+// archiveLayout answers kind's layout rule, its definition file and the
+// layout's wording in a refusal.
+func archiveLayout(kind string) (*regexp.Regexp, string, string) {
+	if kind == api.WorkflowKindSchedule {
+		return scheduleLayout, "schedule.yaml", "schedule.yaml, README.md, scripts/<file>.py|.sh"
+	}
+	return workflowLayout, "workflow.yaml", "workflow.yaml, README.md, steps|skills|fragments/<file>.md, tests/<file>.yaml, scripts/<file>.py"
+}
+
+// kindOf answers a request's kind ("" is a lane), CORE-400 for any other.
+func kindOf(kind string) (string, error) {
+	switch kind {
+	case "", api.WorkflowKindLane:
+		return api.WorkflowKindLane, nil
+	case api.WorkflowKindSchedule:
+		return kind, nil
+	}
+	return "", Fail(api.ErrCoreBadInput, "", "kind %q: want lane or schedule", kind)
+}
+
 // ParseWorkflowArchive reads an archive strictly — canonical lengths,
 // paths strictly ascending, every path in the authoring layout,
 // workflow.yaml present — and answers its manifest and file bytes summed.
 // A malformed archive is CORE-400; one over a limit (file count, one
 // file's bytes, the bytes summed) CORE-413.
 func ParseWorkflowArchive(archive []byte) ([]api.WorkflowFile, int64, error) {
+	return parseArchive(archive, api.WorkflowKindLane)
+}
+
+// parseArchive is ParseWorkflowArchive under kind's layout.
+func parseArchive(archive []byte, kind string) ([]api.WorkflowFile, int64, error) {
+	layout, defFile, layoutText := archiveLayout(kind)
 	var files []api.WorkflowFile
 	var total int64
 	at := 0
@@ -123,9 +153,8 @@ func ParseWorkflowArchive(archive []byte) ([]api.WorkflowFile, int64, error) {
 		if len(files) > 0 && prev >= path {
 			return nil, 0, Fail(api.ErrCoreBadInput, "", "workflow archive: %q is out of order or repeated", path)
 		}
-		if !workflowLayout.MatchString(path) {
-			return nil, 0, Fail(api.ErrCoreBadInput, "",
-				"workflow archive: %q is outside the authoring layout (workflow.yaml, README.md, steps|skills|fragments/<file>.md, tests/<file>.yaml, scripts/<file>.py)", path)
+		if !layout.MatchString(path) {
+			return nil, 0, Fail(api.ErrCoreBadInput, "", "workflow archive: %q is outside the authoring layout (%s)", path, layoutText)
 		}
 		if len(files) == api.WorkflowMaxFiles {
 			return nil, 0, Fail(api.ErrCoreTooLarge, "", "workflow archive: more than %d files", api.WorkflowMaxFiles)
@@ -144,10 +173,10 @@ func ParseWorkflowArchive(archive []byte) ([]api.WorkflowFile, int64, error) {
 	}
 	found := false
 	for _, f := range files {
-		found = found || f.Path == "workflow.yaml"
+		found = found || f.Path == defFile
 	}
 	if !found {
-		return nil, 0, Fail(api.ErrCoreBadInput, "", "workflow archive: workflow.yaml is missing")
+		return nil, 0, Fail(api.ErrCoreBadInput, "", "workflow archive: %s is missing", defFile)
 	}
 	return files, total, nil
 }
@@ -196,17 +225,18 @@ func scanVersion(scan func(dest ...any) error) (api.WorkflowVersion, error) {
 
 // workflowCols reads a workflow row with its publisher's display name,
 // its scope's project (id and name) and its newest version number.
-const workflowCols = `w.name, w.publisher_user_id, COALESCE(u.display_name,''), w.derived_from, w.status,
+const workflowCols = `w.name, COALESCE(k.kind,'lane'), w.publisher_user_id, COALESCE(u.display_name,''), w.derived_from, w.status,
 	w.project_id, COALESCE(p.name,''), w.created_at,
 	w.deleted_at, w.deleted_by, COALESCE((SELECT MAX(version) FROM workflow_versions v WHERE v.name=w.name), 0)`
 
-const workflowFrom = ` FROM workflows w LEFT JOIN users u ON u.id = w.publisher_user_id LEFT JOIN projects p ON p.id = w.project_id`
+const workflowFrom = ` FROM workflows w LEFT JOIN workflow_kinds k ON k.name = w.name
+	LEFT JOIN users u ON u.id = w.publisher_user_id LEFT JOIN projects p ON p.id = w.project_id`
 
 func scanWorkflow(scan func(dest ...any) error) (api.Workflow, error) {
 	var w api.Workflow
 	var derived, project, deletedAt, deletedBy sql.NullString
 	var projectName string
-	if err := scan(&w.Name, &w.PublisherUserID, &w.PublisherName, &derived, &w.Status, &project, &projectName,
+	if err := scan(&w.Name, &w.Kind, &w.PublisherUserID, &w.PublisherName, &derived, &w.Status, &project, &projectName,
 		&w.CreatedAt, &deletedAt, &deletedBy, &w.LatestVersion); err != nil {
 		return w, err
 	}
@@ -237,14 +267,18 @@ func latestOf(q queryRower, name string, latest int64) (*api.WorkflowVersion, er
 	return &v, nil
 }
 
-// Catalog answers the active workflows see sees by name, each with its
-// newest version; includeDeleted adds the tombstones.
-func (m *RegistryManager) Catalog(includeDeleted bool, see Viewer) (*api.WorkflowCatalog, error) {
-	q := `SELECT ` + workflowCols + workflowFrom
-	if !includeDeleted {
-		q += ` WHERE w.status='active'`
+// Catalog answers the active workflows of kind see sees by name, each
+// with its newest version; includeDeleted adds the tombstones.
+func (m *RegistryManager) Catalog(kind string, includeDeleted bool, see Viewer) (*api.WorkflowCatalog, error) {
+	kind, err := kindOf(kind)
+	if err != nil {
+		return nil, err
 	}
-	rows, err := m.db.Query(q + ` ORDER BY w.name`)
+	q := `SELECT ` + workflowCols + workflowFrom + ` WHERE COALESCE(k.kind,'lane')=?1`
+	if !includeDeleted {
+		q += ` AND w.status='active'`
+	}
+	rows, err := m.db.Query(q+` ORDER BY w.name`, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +309,7 @@ func (m *RegistryManager) Catalog(includeDeleted bool, see Viewer) (*api.Workflo
 	if out == nil {
 		out = []api.Workflow{}
 	}
-	return &api.WorkflowCatalog{Workflows: out}, nil
+	return &api.WorkflowCatalog{Kind: kind, Workflows: out}, nil
 }
 
 // loadWorkflow answers one workflow row (CORE-404 when the name is unknown).
@@ -420,6 +454,9 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 	if req.Base < 0 {
 		return nil, Fail(api.ErrCoreBadInput, "", "base must be 0 (a new name) or the newest version read")
 	}
+	if _, err := kindOf(req.Kind); err != nil {
+		return nil, err
+	}
 	if req.DerivedFrom != nil && req.Base > 0 {
 		return nil, Fail(api.ErrCoreBadInput, "", "derived_from is recorded with the name: only a base-0 publish carries it")
 	}
@@ -446,7 +483,26 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 		}
 		policy = string(p)
 	}
-	files, size, err := ParseWorkflowArchive(req.Archive)
+	// a new name takes the request's kind; a later version is the
+	// workflow's own kind (immutable, so reading it outside the
+	// transaction is safe), the request's only checked against it
+	kind, _ := kindOf(req.Kind)
+	if req.Base > 0 {
+		var k sql.NullString
+		if err := m.db.QueryRow(`SELECT kind FROM workflow_kinds WHERE name=?1`, name).Scan(&k); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		have := api.WorkflowKindLane
+		if k.Valid {
+			have = k.String
+		}
+		if req.Kind != "" && kind != have {
+			return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
+				"workflow %q is a %s: a %s publishes under another name", name, have, kind)
+		}
+		kind = have
+	}
+	files, size, err := parseArchive(req.Archive, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -484,6 +540,11 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 		if _, err := tx.Exec(`INSERT INTO workflows(name, publisher_user_id, derived_from, status, project_id, created_at)
 			VALUES (?1,?2,?3,'active',?4,?5)`, name, publisher, nullableString(req.DerivedFrom), project, now); err != nil {
 			return nil, err
+		}
+		if kind == api.WorkflowKindSchedule {
+			if _, err := tx.Exec(`INSERT INTO workflow_kinds(name, kind) VALUES (?1,?2)`, name, kind); err != nil {
+				return nil, err
+			}
 		}
 		version = 1
 	default:
@@ -621,15 +682,15 @@ func (m *RegistryManager) Widen(name, actor string, see Viewer) (*api.Workflow, 
 
 // installCols reads an install row with its workflow's status, newest
 // version and the installed version's content hash.
-const installCols = `i.project_id, i.name, i.version, v.content_hash, i.installed_by, i.installed_at, w.status,
+const installCols = `i.project_id, i.name, COALESCE(k.kind,'lane'), i.version, v.content_hash, i.installed_by, i.installed_at, w.status,
 	(SELECT MAX(version) FROM workflow_versions x WHERE x.name=i.name)`
 
 const installFrom = ` FROM workflow_installs i JOIN workflows w ON w.name=i.name
-	JOIN workflow_versions v ON v.name=i.name AND v.version=i.version`
+	JOIN workflow_versions v ON v.name=i.name AND v.version=i.version LEFT JOIN workflow_kinds k ON k.name=i.name`
 
 func scanInstall(scan func(dest ...any) error) (api.WorkflowInstall, error) {
 	var in api.WorkflowInstall
-	err := scan(&in.ProjectID, &in.Name, &in.Version, &in.ContentHash, &in.InstalledBy, &in.InstalledAt, &in.Status, &in.LatestVersion)
+	err := scan(&in.ProjectID, &in.Name, &in.Kind, &in.Version, &in.ContentHash, &in.InstalledBy, &in.InstalledAt, &in.Status, &in.LatestVersion)
 	return in, err
 }
 
@@ -644,9 +705,13 @@ func loadInstall(q queryRower, projectID, name string) (*api.WorkflowInstall, er
 	return &in, nil
 }
 
-// Installs answers one project's installs by name.
-func (m *RegistryManager) Installs(projectID string) (*api.WorkflowInstallsList, error) {
-	rows, err := m.db.Query(`SELECT `+installCols+installFrom+` WHERE i.project_id=?1 ORDER BY i.name`, projectID)
+// Installs answers one project's installs of kind by name.
+func (m *RegistryManager) Installs(projectID, kind string) (*api.WorkflowInstallsList, error) {
+	kind, err := kindOf(kind)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := m.db.Query(`SELECT `+installCols+installFrom+` WHERE i.project_id=?1 AND COALESCE(k.kind,'lane')=?2 ORDER BY i.name`, projectID, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -659,7 +724,7 @@ func (m *RegistryManager) Installs(projectID string) (*api.WorkflowInstallsList,
 		}
 		out = append(out, in)
 	}
-	return &api.WorkflowInstallsList{Installs: out}, rows.Err()
+	return &api.WorkflowInstallsList{Kind: kind, Installs: out}, rows.Err()
 }
 
 // Install installs, upgrades or moves name in projectID to req.Version
@@ -689,6 +754,10 @@ func (m *RegistryManager) Install(projectID, name string, req api.WorkflowInstal
 	}
 	if w.Status == api.WorkflowDeleted {
 		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowDeleted, "workflow %q is deleted: it takes no new install", name)
+	}
+	if req.RepinUnclaimed && w.Kind != api.WorkflowKindLane {
+		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
+			"workflow %q is a %s: no work item is pinned to it, so there is nothing to re-pin", name, w.Kind)
 	}
 	version := req.Version
 	if version == 0 {
@@ -831,6 +900,10 @@ func checkLanePinTx(q queryRower, projectID string, bundle any, pin *api.LanePin
 	}
 	if err != nil {
 		return err
+	}
+	if w.Kind != api.WorkflowKindLane {
+		return Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
+			"lane_pin names workflow %q, a %s: a work item runs a lane", pin.Name, w.Kind)
 	}
 	if w.Status == api.WorkflowDeleted {
 		return Fail(api.ErrCoreConflict, api.ReasonWorkflowDeleted, "workflow %q is deleted: a new work item cannot choose it", pin.Name)

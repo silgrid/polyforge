@@ -222,6 +222,15 @@ The order the system actually runs:
    question (a `pf step ask`) and the merge waits until you answer 「过目通过」; a work item
    that declares none asks you nothing extra. Completion rides the merge; it
    is never a verb you run.
+7. **Run notes.** What a step chose, doubted or noticed on its own it
+   records as a run note of the work item (`pf step note`) and goes on. When
+   the run wraps, choices, doubts and risks wait as **pending** for you, the
+   rest become follow-ups. The host page's jobs panel lists the pending ones
+   in its 「待确认」 tab, an amber mark on the tab and on the 工单 button while
+   any wait: agree, disagree (one sentence; a follow-up work item is filed)
+   or defer it to a milestone or a work item. From a terminal:
+   `pf file note list --unresolved --related` and `pf file note resolve
+   <note> --agree | --defer --milestone <m>`.
 
 `pf wrap` is not the workflow's completion. It is the human close verb:
 closing a bundle-less ticket (a design, decision or tracking ticket that never

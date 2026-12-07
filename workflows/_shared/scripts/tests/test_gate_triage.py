@@ -1,14 +1,13 @@
 """gate.py --triage's library: the gate's container held open on a red
 clone (its failing units located with their targeted re-runs, probed one
 at a time), the pre-existing rule, a unit's candidates by area, the
-bisection, the baseline, the attribution without a re-run, and the pool
-read through the step's hub. The Go side's twins were verifyrun's
+bisection, the baseline, the attribution without a re-run, the flaky
+standard and the known reds left out. The Go side's twins were verifyrun's
 w404_gate_session_test.go and integrate's attribute_test.go,
 bisect_test.go, merges_test.go (the baseline) and w404_triage_rules_test.go;
 the command end to end is internal/stepscripts' gate_test.go and
 w404_rules_test.go."""
 
-import json
 import os
 import tempfile
 import unittest
@@ -212,51 +211,31 @@ class AttributionTest(unittest.TestCase):
         with self.assertRaises(gate.TriageError):
             gate.bisect("base", [], never)
 
-    def test_root_of(self) -> None:
-        items = [{"id": "wi_src", "slug": "p#1", "integration": {"fix_tickets": ["p#7"]}},
-                 {"id": "wi_fix", "slug": "p#7", "integration": {}}]
-        self.assertEqual(gate.root_of("wi_fix", items), "wi_src", "a fix ticket's source")
-        self.assertEqual(gate.root_of("wi_src", items), "wi_src")
-
-
 @unittest.skipUnless(HAVE_GIT, "git needed")
 class BaselineTest(unittest.TestCase):
-    def test_the_baseline_is_the_oldest_merges_parent_or_the_newest_green_tag(self) -> None:
+    def test_the_baseline_is_the_batch_start_or_the_newest_green_tag(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             d = os.path.join(td, "r")
             os.makedirs(d)
             git_t(d, "init", "-q", "-b", "main")
             write_files(d, {"README": "base\n"})
-            commit_all(d, "base")
-
-            def merge(name: str) -> str:
-                git_t(d, "checkout", "-q", "-b", "feat-" + name)
-                write_files(d, {name + ".txt": name + "\n"})
-                commit_all(d, name)
-                git_t(d, "checkout", "-q", "main")
-                git_t(d, "merge", "-q", "--no-ff", "-m", "Merge " + name, "feat-" + name)
-                return git_t(d, "rev-parse", "HEAD")
-
-            m1 = merge("m1")
-            write_files(d, {"human.txt": "x\n"})
-            commit_all(d, "a human commit between the merges")
-            m2 = merge("m2")
-            parent = git_t(d, "rev-parse", m1 + "^1")
+            first = commit_all(d, "base")
+            write_files(d, {"a.txt": "a\n"})
+            start = commit_all(d, "a")
+            write_files(d, {"b.txt": "b\n"})
+            head = commit_all(d, "b")
             g = gate.Git()
-            head = git_t(d, "rev-parse", "HEAD")
-            for name, merges in (("in merge order", [m1, m2]), ("listed newest first", [m2, m1])):
-                with self.subTest(name):
-                    rev, label = gate.triage_baseline(g, d, head, merges)
-                    self.assertEqual(rev, parent)
-                    self.assertIn(short(m1), label)
-            git_t(d, "tag", "-a", "-m", "{}", "green/20261102-1", m1)
-            self.assertEqual(gate.triage_baseline(g, d, head, [m2]), ("refs/tags/green/20261102-1", "green/20261102-1"))
-            e = os.path.join(td, "e")
-            os.makedirs(e)
-            git_t(e, "init", "-q", "-b", "main")
-            write_files(e, {"README": "x\n"})
-            commit_all(e, "x")
-            self.assertEqual(gate.triage_baseline(g, e, "HEAD", []), ("", ""), "no tag and no merge: the history is bisected")
+            rev, label = gate.triage_baseline(g, d, head, start)
+            self.assertEqual(rev, start)
+            self.assertIn(short(start), label)
+            self.assertEqual(gate.triage_baseline(g, d, head, ""), ("", ""), "no start and no tag: the history is bisected")
+            git_t(d, "tag", "-a", "-m", "{}", "green/20261102-1", first)
+            self.assertEqual(gate.triage_baseline(g, d, head, ""), ("refs/tags/green/20261102-1", "green/20261102-1"))
+            git_t(d, "checkout", "-q", "-b", "side", first)
+            write_files(d, {"s.txt": "s\n"})
+            side = commit_all(d, "side")
+            self.assertEqual(gate.triage_baseline(g, d, head, side)[0], "refs/tags/green/20261102-1",
+                             "a start off the head's history is no baseline")
 
 
 class NoRerunSession:
@@ -273,87 +252,119 @@ class NoRerunSession:
         raise gate.TriageError("no engine")
 
 
+class ScriptedSession:
+    """A gate session whose units' probes answer from a script: per unit
+    name the passes of its successive re-runs, and its control run."""
+
+    def __init__(self, units: List[gate.GateUnit], runs: Dict[str, List[bool]], control: Dict[str, bool]) -> None:
+        self._units = units
+        self.runs = {k: list(v) for k, v in runs.items()}
+        self.ctl = control
+        self.probes: List[str] = []
+        self.controls: List[str] = []
+
+    def units(self, res: gate.GateResult) -> List[gate.GateUnit]:
+        return list(self._units)
+
+    def probe(self, u: gate.GateUnit) -> gate.UnitProbe:
+        self.probes.append(u.name)
+        seq = self.runs.get(u.name) or [False]
+        passed = seq.pop(0) if len(seq) > 1 else seq[0]
+        return gate.UnitProbe(presence=PRESENT, passed=passed, failed=not passed, signature="" if passed else "red")
+
+    def control(self, u: gate.GateUnit) -> bool:
+        self.controls.append(u.name)
+        return self.ctl.get(u.name, True)
+
+    def select(self, base: str) -> EngineReport:
+        raise gate.TriageError("no engine")
+
+
+def one_commit_repo(td: str, human: bool = False) -> "tuple[str, str]":
+    d = os.path.join(td, "app")
+    os.makedirs(d)
+    git_t(d, "init", "-q", "-b", "main")
+    write_files(d, {"README": "base\n"})
+    commit_all(d, "base")
+    git_t(d, "tag", "-a", "-m", "{}", "green/20261101-1")
+    if human:
+        write_files(d, {"human.txt": "x\n"})
+        commit_all(d, "a human commit")
+    git_t(d, "checkout", "-q", "-b", "feat-r")
+    write_files(d, {"broken": "x\n"})
+    commit_all(d, "the item")
+    git_t(d, "checkout", "-q", "main")
+    git_t(d, "merge", "-q", "--no-ff", "-m", "Merge p#1", "feat-r")
+    return d, git_t(d, "rev-parse", "HEAD")
+
+
+def landing(d: str, commit: str, items: List[str]) -> Dict[str, Any]:
+    key = "items:" + ",".join(items) if items else "commit:app:" + commit
+    return {"repo": "app", "sha": commit, "tickets": items, "key": key}
+
+
 @unittest.skipUnless(HAVE_GIT, "git needed")
 class TriageRulesTest(unittest.TestCase):
-    def test_without_a_rerun_only_the_windows_only_commit_is_blamed(self) -> None:
+    def test_without_a_rerun_only_the_windows_only_landing_is_blamed(self) -> None:
         for human in (False, True):
             with self.subTest("beside a human commit" if human else "the only commit"), tempfile.TemporaryDirectory() as td:
-                d = os.path.join(td, "app")
-                os.makedirs(d)
-                git_t(d, "init", "-q", "-b", "main")
-                write_files(d, {"README": "base\n"})
-                commit_all(d, "base")
-                git_t(d, "tag", "-a", "-m", "{}", "green/20261101-1")
+                d, merge = one_commit_repo(td, human)
+                lands = [landing(d, merge, ["p#1"])]
                 if human:
-                    write_files(d, {"human.txt": "x\n"})
-                    commit_all(d, "a human commit")
-                git_t(d, "checkout", "-q", "-b", "feat-r")
-                write_files(d, {"broken": "x\n"})
-                commit_all(d, "the item")
-                git_t(d, "checkout", "-q", "main")
-                git_t(d, "merge", "-q", "--no-ff", "-m", "Merge wi_r", "feat-r")
-                merge = git_t(d, "rev-parse", "HEAD")
-                items: List[Dict[str, Any]] = [{"id": "wi_r", "slug": "p#1", "integration": {"state": "landed", "merge_commits": {"app": [merge]}}}]
+                    lands.insert(0, landing(d, git_t(d, "rev-parse", merge + "^1"), []))
                 units, base = gate.triage(gate.Git(), NoRerunSession(), gate.RedRepo(
-                    repo="app", dir=d, head=merge, result=gate.GateResult(), batch_merges=[merge], items=items))
+                    repo="app", dir=d, head=merge, result=gate.GateResult(), landings=lands))
                 self.assertEqual(base, "green/20261101-1")
                 self.assertEqual(len(units), 1)
                 u = units[0]
                 if human:
                     self.assertEqual((u.item, u.klass()), ("", gate.CLASS_UNATTRIBUTED), u)
                 else:
-                    self.assertEqual(u.item, "wi_r", u)
+                    self.assertEqual((u.item, u.commit), ("items:p#1", merge), u)
                     self.assertIn("the only commit", u.why)
                 self.assertEqual(git_t(d, "rev-parse", "HEAD"), merge, "the clone is left at the red head")
 
+    def run_triage(self, td: str, runs: Dict[str, List[bool]], control: Dict[str, bool], known: List[str] = (),
+                   seen: List[str] = ()) -> "tuple[List[gate.TriagedUnit], ScriptedSession]":
+        d, merge = one_commit_repo(td)
+        us = [gate.GateUnit(command="full-1", kind="go", name=n, rerun="go test -run " + n, cmd="go test ./...") for n in sorted(runs)]
+        sess = ScriptedSession(us, runs, control)
+        units, _ = gate.triage(gate.Git(), sess, gate.RedRepo(
+            repo="app", dir=d, head=merge, result=gate.GateResult(), landings=[landing(d, merge, ["p#1"])],
+            known=[gate.knownred.test_id("app", "full-1", n) for n in known],
+            flaky_seen=[gate.knownred.test_id("app", "full-1", n) for n in seen]))
+        return units, sess
 
-FAKE_PF = """#!/bin/sh
-# a fake pf: `pf --json step hub list ...` answers $PF_FAKE_HUB, or refuses
-echo "$*" >> "$PF_FAKE_LOG"
-if [ -n "${PF_FAKE_REFUSE:-}" ]; then
-  echo 'pf: refused' >&2
-  echo '{"code":"daemon.hub_unavailable","detail":"aihub unreachable: dial tcp"}' >&2
-  exit 1
-fi
-cat "$PF_FAKE_HUB"
-"""
-
-
-class HubPoolTest(unittest.TestCase):
-    def test_the_pool_read_through_the_steps_hub(self) -> None:
+    def test_flaky_needs_three_isolated_passes_and_the_parallel_control(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            bindir = os.path.join(td, "bin")
-            write_files(bindir, {"pf": FAKE_PF}, 0o755)
-            hub = os.path.join(td, "hub.json")
-            with open(hub, "w", encoding="utf-8") as f:
-                json.dump({"items": [{"id": "wi_a", "slug": "p#1", "status": "done", "closed_at": "2026-11-10T00:00:00Z",
-                                      "attrs": {"integration": {"state": "landed", "merge_commits": {"app": ["m1"]}}}},
-                                     {"id": "wi_b", "slug": "", "status": "done", "attrs": {}}]}, f)
-            log = os.path.join(td, "calls.log")
-            env = {"PATH": bindir + os.pathsep + "/usr/bin:/bin", "PF_FAKE_HUB": hub, "PF_FAKE_LOG": log}
-            items = gate.hub_landed_items(env)
-            self.assertEqual([(it["id"], it["integration"].get("merge_commits")) for it in items],
-                             [("wi_a", {"app": ["m1"]}), ("wi_b", None)])
-            with open(log, encoding="utf-8") as f:
-                self.assertEqual(f.read().strip(), "--json step hub list --status done --attr integration.state=landed --limit 1000")
-            env["PF_FAKE_REFUSE"] = "1"
-            with self.assertRaises(gate.TriageError) as cm:
-                gate.hub_landed_items(env)
-            self.assertIn("aihub unreachable", str(cm.exception))
-            self.assertIn("through the step's hub", str(cm.exception))
-            with self.assertRaises(gate.TriageError):
-                gate.hub_landed_items({"PATH": os.path.join(td, "none")})
-
-    def test_a_pool_file(self) -> None:
+            units, sess = self.run_triage(td, {"TestA": [True, True, True]}, {"TestA": True})
+            self.assertEqual(units[0].klass(), gate.CLASS_FLAKY, units[0].why)
+            self.assertEqual((sess.probes.count("TestA"), sess.controls), (3, ["TestA"]))
         with tempfile.TemporaryDirectory() as td:
-            p = os.path.join(td, "pool.json")
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump({"items": [{"id": "wi_a", "integration": {"state": "landed"}}], "red_heads": {}}, f)
-            self.assertEqual([it["id"] for it in gate.read_pool_file(p)], ["wi_a"])
-            with open(p, "w", encoding="utf-8") as f:
-                f.write("[]")
-            with self.assertRaises(gate.TriageError):
-                gate.read_pool_file(p)
+            units, _ = self.run_triage(td, {"TestA": [True, True, True]}, {"TestA": False})
+            self.assertNotEqual(units[0].klass(), gate.CLASS_FLAKY,
+                                "SYMPTOM: a unit red under the gate's parallelism was judged flaky on isolated runs alone")
+            self.assertTrue(units[0].no_repro)
+            self.assertIn("parallelism failed", units[0].why)
+        with tempfile.TemporaryDirectory() as td:
+            units, sess = self.run_triage(td, {"TestA": [True, False, False]}, {})
+            self.assertNotEqual(units[0].klass(), gate.CLASS_FLAKY, "SYMPTOM: one passing re-run made a flaky verdict")
+            self.assertEqual(sess.controls, [], "no control run once an isolated re-run failed")
+
+    def test_a_second_red_of_a_flaky_unit_is_never_flaky(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            units, _ = self.run_triage(td, {"TestA": [True, True, True]}, {"TestA": True}, seen=["TestA"])
+            self.assertNotEqual(units[0].klass(), gate.CLASS_FLAKY)
+            self.assertIn("a second red is not flaky", units[0].why)
+
+    def test_a_known_red_is_left_out_unprobed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            units, sess = self.run_triage(td, {"TestK": [False], "TestN": [False]}, {}, known=["TestK"])
+            by = {u.unit.name: u for u in units}
+            self.assertEqual(by["TestK"].klass(), gate.CLASS_KNOWN_RED)
+            self.assertNotIn("TestK", sess.probes, "a known red is never re-run")
+            self.assertTrue(gate.new_red(units), "TestN is a new red")
+            self.assertFalse(gate.new_red([by["TestK"]]))
 
 
 if __name__ == "__main__":

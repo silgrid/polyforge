@@ -8,6 +8,8 @@ import { GroupField, InlineAdd, InlineGroup } from './inline.tsx';
 import { usePhone } from '../mobile-shell.ts';
 import { Button, Empty, Help, Icon, LearnMore, PageNotices, ReadState, Row, Section } from './ui.tsx';
 import './settings-git-identity.css';
+import { connectionLost } from '../host-login.ts';
+import { useReadAgain } from '../after-outage.ts';
 
 type Draft = { name: string; email: string };
 type RuleDraft = { remote: string; name: string; email: string };
@@ -37,6 +39,8 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
   const [removeError, setRemoveError] = useState('');
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => void read());
 
   async function read(signal?: AbortSignal) {
     setReading(true);
@@ -47,7 +51,8 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
       setReadError('');
     } catch (failure) {
       if (signal?.aborted || !alive.current) return;
-      setReadError(errorText(failure));
+      if (connectionLost(failure)) lost();
+      else setReadError(errorText(failure));
     } finally { if (alive.current) setReading(false); }
   }
 
@@ -82,7 +87,7 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
     {children}
   </Section>;
   if (!connected) return section(<Empty>连接主机后可设置 Git 身份。</Empty>);
-  if (!status) return section(<ReadState loading={reading && !readError} error={readError} what="Git 身份" onRetry={() => void read()} />);
+  if (!status) return section(<ReadState loading={!readError} error={readError} what="Git 身份" onRetry={() => void read()} />);
 
   const editable = !status.issue && status.git.state === 'ready';
   const usesRemotes = status.rules.length > 0 || status.manual.some(entry => entry.conditions.some(condition => condition.startsWith('hasconfig:remote.')));

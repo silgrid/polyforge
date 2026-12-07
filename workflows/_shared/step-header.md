@@ -24,9 +24,8 @@ Before anything else, read `artifacts/handoff.md` (capsule-relative), top to bot
 only ever grows; nobody rewrites it.
 
 - **The opening** (the daemon's, written at claim): the work item, its goal, its
-  acceptance list verbatim and the lane's step order — the claim-time copy of it; your
-  dispatch's header restates the step order as it stands for your dispatch (a mid-run
-  override skip reaches the restated order; the opening keeps its claim-time copy).
+  acceptance list verbatim and the lane's step order as claimed; your dispatch's header
+  restates the order as it stands now (a mid-run override skip shows there).
 - **One section per hand-off**, oldest first. Its header is the daemon's stamp — step,
   round, dispatch, start, end, duration, model, status, token usage, whether sub-agent
   usage is included, the owner messages that step received in that round (verbatim), the
@@ -81,8 +80,8 @@ what you check before you start (开工前读什么、核对什么) and what you
 - Result files — each pre-written command your skill runs writes its result to the
   `--out` path of its line (`schema: pf-step-result/1`: `verdict`, `round`, `heads`,
   `summary`, `details`); the `verdict` is the exit code's.
-- Leave `runtime-state/execution.json` to the daemon: it is the daemon's private progress
-  record, not a hand-off, and its shape is the daemon's.
+- Leave `runtime-state/execution.json` to the daemon: its private progress record, not a
+  hand-off.
 
 **A value a command needs comes from a file, not prose.** A version, a commit, a head,
 an item id — anything you pass to a command, or check a command's result against — is read
@@ -97,9 +96,12 @@ and context; files carry data.
   not yours to supply.
 - `pf step recall [--any] '<keywords>'`, `pf step memory show <id>`, `pf step remember …`
   — the work item's project memory, through the daemon (a step holds no aihub access).
-- `pf step hub <verb> …` — the aihub reads and writes your skill names, and only those
-  (the step's `hub` list allows no other). A write is recorded pending: it is made only
-  when you hand off `done`, and dropped by any other status.
+- `pf step hub <verb> …` — the aihub reads and writes your skill names, and only those.
+  A write is recorded pending: it is made only when you hand off `done`, and dropped by
+  any other status.
+- `pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<line>" '<why>'`
+  — a choice, a doubt passed on the safest default, a finding or a risk, kept on your
+  work item whatever you hand off (`pf help step`).
 - `pf step handoff …` — the end of the dispatch (below).
 
 The owner may write to you while you work; the message arrives in this conversation.

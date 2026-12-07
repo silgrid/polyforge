@@ -385,7 +385,7 @@ func TestV26dPiReplyDeliveredToLiveProcessAndV1QuestionRefused(t *testing.T) {
 			refused = append(refused, l)
 		}
 	}
-	if len(refused) != 1 || refused[0].Step != "fix" || refused[0].Spawn != 1 || !strings.Contains(refused[0].Error, `"needs_input" is none of done, fail`) {
+	if len(refused) != 1 || refused[0].Step != "fix" || refused[0].Spawn != 1 || !strings.Contains(refused[0].Error, `"needs_input" is none of done, fixup, fail`) {
 		t.Fatalf("SYMPTOM: the v1 needs_input was not refused at the call: %+v", refused)
 	}
 	if l := stepcall.HandoffOf(ledgerLines(t, cap2), "fix", 1); l != nil {

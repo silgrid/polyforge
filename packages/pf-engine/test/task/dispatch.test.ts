@@ -256,7 +256,7 @@ test('TestW121TaskScratchEnv', opts, async (t) => {
   const r = runner({ piBin: '/bin/true', daemonID: 'm-w121', socketPath: '/nonexistent.sock' });
   const spec = {
     ...await piSpec(t, 1), scratchTaskDir: '/ws/scratch/tasks/task_0123456789abcdef',
-    scratchRawDir: '/ws/scratch/raw/20261118T000000Z-task_0123456789abcdef-1a2b3c4d',
+    scratchRawDir: '/ws/scratch/raw/2026-11-18-000000-task_0123456789abcdef-1a2b3c4d',
   };
   const cmd = await r.command(spec, 'pftk_x');
   assert.equal(cmd.env.PF_SCRATCH_DIR, spec.scratchTaskDir);

@@ -11,6 +11,9 @@
     "installed_by": {
       "type": "string"
     },
+    "kind": {
+      "type": "string"
+    },
     "latest_version": {
       "type": "integer"
     },
@@ -31,6 +34,7 @@
     "content_hash",
     "installed_at",
     "installed_by",
+    "kind",
     "latest_version",
     "name",
     "project_id",

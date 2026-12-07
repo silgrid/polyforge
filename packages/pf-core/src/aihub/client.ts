@@ -47,7 +47,7 @@ import {
 } from '../gostd/url.ts';
 import { formatDuration } from '../gostd/duration.ts';
 import { contentFactsOf } from '../workflow/analysis.ts';
-import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
+import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type FollowupFilter, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
 
 /** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */
 export const MAX_ANSWER_BYTES = 32 << 20;
@@ -354,11 +354,11 @@ function filterPath(base: string, f: WorkItemFilter): string {
   for (const [k, v] of [
     ['project', f.project],
     ['status', f.status],
-    ['source', f.source],
     ['bundle', f.bundle],
     ['parent', f.parent],
     ['after', f.after],
     ['mine', f.mine],
+    ['source', f.source],
   ] as const) {
     if (v) q.set(k, v);
   }
@@ -620,6 +620,13 @@ export class AihubClient {
 
   /** The machine face's signed request: the credential plus the three X-PF-* headers. */
   async #signed(method: string, path: string, body: unknown): Promise<Buffer> {
+    const ans = await this.#signedAnswer(method, path, body);
+    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    return ans.body;
+  }
+
+  /** The signed round trip's whole answer (status, headers, body), a refusal included. */
+  async #signedAnswer(method: string, path: string, body: unknown): Promise<Answer> {
     if (!this.machineKey || this.machineID === '') throw new AihubError(ERROR_CODES.ErrAuthUnauthorized, 'machine identity is not loaded');
     const raw = body !== undefined && body !== null ? Buffer.from(marshal(go.any, body)) : Buffer.alloc(0);
     const ts = Math.floor(this.#now() / 1000);
@@ -635,9 +642,7 @@ export class AihubClient {
       // a malformed escape is signed as written
     }
     hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw, ts, this.machineID));
-    const ans = await this.#roundTrip(method, path, raw, h);
-    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
-    return ans.body;
+    return this.#roundTrip(method, path, raw, h);
   }
 
   /**
@@ -694,6 +699,32 @@ export class AihubClient {
 
   createWorkItem(req: CreateWorkItemRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, req));
+  }
+
+  /**
+   * An idempotent create (req.idempotency_key set): the work item and whether it was filed now. An AIHub that does not
+   * echo the key (it predates idempotent creates and files every time) is refused IDEMPOTENCY_ABSENT — the work item
+   * it may just have filed is named in the refusal, so a caller never files twice in a loop.
+   */
+  async createWorkItemIdempotent(req: CreateWorkItemRequest, source = ''): Promise<{ workItem: api.WorkItem; created: boolean }> {
+    if (!req.idempotency_key) throw new Error('createWorkItemIdempotent: the request carries no idempotency_key');
+    let ans;
+    if (source !== '') {
+      // the station's stamp: signed with the machine identity, which alone makes AIHub take it
+      ans = await this.#signedAnswer('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
+    } else {
+      const h = this.#stamp();
+      hset(h, 'Content-Type', 'application/json');
+      ans = await this.#roundTrip('POST', '/api/v1/work-items', Buffer.from(marshal(CreateWorkItemRequest, req)), h);
+    }
+    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    const workItem = decodeAs(api.WorkItem, ans.body);
+    const echo = hget(ans.headers, 'x-pf-idempotency');
+    if (echo !== 'created' && echo !== 'replayed') {
+      throw new PfError(ERROR_CODES.ErrCoreConflict, `this AIHub keeps no idempotency keys (it filed ${workItem.slug || workItem.id} anyway): upgrade it`,
+        new GoRawJSON(JSON.stringify({ reason: IDEMPOTENCY_ABSENT, work_item: workItem.id })));
+    }
+    return { workItem, created: echo === 'created' };
   }
 
   getWorkItemRaw(idOrSlug: string, events = false): Promise<Buffer | null> {
@@ -1047,6 +1078,41 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/notes/' + p(noteID) + '/resolve', new GoTypedBody(api.RunNoteResolve, req));
   }
 
+  // ---- the follow-up ledger (api/followups.go) -------------------------------
+  //
+  // An AIHub that predates it answers each the router's plain-text 404
+  // (AihubError HTTP-404). Reachability: station code and the CLI's own
+  // process only, as every method here.
+
+  /** One page of a project's items, oldest first (state "" or "all" lists every state). */
+  followupsRaw(project: string, f: FollowupFilter = {}): Promise<Buffer | null> {
+    const v = new GoValues().set('project', project);
+    if (f.state) v.set('state', f.state);
+    if (f.area) v.set('area', f.area);
+    if (f.source) v.set('source', f.source);
+    if (f.after) v.set('after', f.after);
+    if ((f.limit ?? 0) > 0) v.set('limit', String(f.limit));
+    return this.#raw('GET', '/api/v1/followups?' + v.encode());
+  }
+  async followups(project: string, f: FollowupFilter = {}): Promise<api.FollowupsList> {
+    return decodeAs(api.FollowupsList, (await this.followupsRaw(project, f)) ?? Buffer.alloc(0));
+  }
+  /** A member's report for req.work_item (its reporter, a project maintainer or an admin). */
+  addFollowup(req: api.FollowupAdd): Promise<api.FollowupAddResult> {
+    return this.#typed(api.FollowupAddResult, 'POST', '/api/v1/followups', new GoTypedBody(api.FollowupAdd, req));
+  }
+  /** A workflow step's report, signed by the machine holding the work item's session. */
+  stepAddFollowup(workItem: string, req: api.FollowupAdd): Promise<api.FollowupAddResult> {
+    return this.#signedTyped(api.FollowupAddResult, 'POST', '/api/v1/work-items/' + wi(workItem) + '/followups',
+      new GoTypedBody(api.FollowupAdd, { ...req, nonce: this.#nonce() }));
+  }
+  claimFollowup(id: string, workItem: string): Promise<api.Followup> {
+    return this.#typed(api.Followup, 'POST', '/api/v1/followups/' + p(id) + '/claim', new GoTypedBody(api.FollowupClaim, { work_item: workItem }));
+  }
+  dismissFollowup(id: string, reason: string): Promise<api.Followup> {
+    return this.#typed(api.Followup, 'POST', '/api/v1/followups/' + p(id) + '/dismiss', new GoTypedBody(api.FollowupDismiss, { reason }));
+  }
+
   // ---- leases (the landing lock's signed client half) ------------------------
 
   /** Asks for (or polls) one lease; the plaintext token rides only the poll that granted it. */
@@ -1082,6 +1148,15 @@ export class AihubClient {
   workflowCatalog(includeDeleted = false): Promise<api.WorkflowCatalog> {
     return this.#typed(api.WorkflowCatalog, 'GET', '/api/v1/workflows' + (includeDeleted ? '?include_deleted=1' : ''));
   }
+  /**
+   * The published schedules by name (the tombstones too with includeDeleted). An AIHub whose answer does not echo the
+   * schedule kind keeps no schedules (it answered its lanes): refused SCHEDULES_ABSENT, never read as schedules.
+   */
+  async scheduleCatalog(includeDeleted = false): Promise<api.WorkflowCatalog> {
+    const cat = await this.#typed(api.WorkflowCatalog, 'GET', '/api/v1/workflows?kind=schedule' + (includeDeleted ? '&include_deleted=1' : ''));
+    if (cat.kind !== 'schedule') throw schedulesAbsent();
+    return cat;
+  }
   /** One public workflow (a tombstone included) with every version, ascending (no manifests). */
   getWorkflow(name: string): Promise<api.Workflow> {
     return this.#typed(api.Workflow, 'GET', '/api/v1/workflows/' + p(name));
@@ -1110,6 +1185,12 @@ export class AihubClient {
   projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
     return this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/projects/' + p(project) + '/workflows');
   }
+  /** One project's schedule installs by name; an answer without the schedule kind's echo is refused SCHEDULES_ABSENT. */
+  async projectSchedules(project: string): Promise<api.WorkflowInstallsList> {
+    const list = await this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/projects/' + p(project) + '/workflows?kind=schedule');
+    if (list.kind !== 'schedule') throw schedulesAbsent();
+    return list;
+  }
   /** Installs, upgrades or moves one workflow in a project (version 0 = the newest); repin_unclaimed re-pins its unclaimed work items. */
   installWorkflow(project: string, name: string, req: api.WorkflowInstallRequest): Promise<api.WorkflowInstallResult> {
     return this.#typed(api.WorkflowInstallResult, 'PUT', '/api/v1/projects/' + p(project) + '/workflows/' + p(name), new GoTypedBody(api.WorkflowInstallRequest, req));
@@ -1122,6 +1203,17 @@ export class AihubClient {
   repinWorkItem(idOrSlug: string, req: api.LaneRepinRequest): Promise<api.WorkItem> {
     return this.#typed(api.WorkItem, 'POST', '/api/v1/work-items/' + wi(idOrSlug) + '/repin', new GoTypedBody(api.LaneRepinRequest, req));
   }
+}
+
+/** extra.reason of the refusal an AIHub that ignores a create's idempotency key earns. */
+export const IDEMPOTENCY_ABSENT = 'IDEMPOTENCY_ABSENT';
+
+/** extra.reason of the refusal an AIHub that keeps no schedules earns (its registry answers lanes only). */
+export const SCHEDULES_ABSENT = 'SCHEDULES_ABSENT';
+
+function schedulesAbsent(): PfError {
+  return new PfError(ERROR_CODES.ErrCoreNotFound, 'this AIHub keeps no schedules (its program or its database predates them): upgrade it',
+    new GoRawJSON(JSON.stringify({ reason: SCHEDULES_ABSENT })));
 }
 
 /** registryAbsent: err is the plain-text 404 an AIHub without the workflow registry answers a registry route. */

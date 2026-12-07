@@ -1,7 +1,7 @@
 {
   "recording": "cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)",
-  "commit": "e633085615a607a26c2b6f4d04eb8a688712f135",
-  "describe": "v0.3.0-rc.1-238-ge63308561",
+  "commit": "053d09ed6b0ca4b7265256c4857e35cd392bfee4",
+  "describe": "v0.3.0-rc.1-240-g053d09ed6",
   "pf_under_test": "node /tmp/pf-r2-statemodel-bin/pf",
   "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
   "format": "packages/pf-cli/test/replay/golden.ts (file comment)",

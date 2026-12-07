@@ -20,9 +20,10 @@ import (
 
 func TestPf221PlanMapsTheDecidedRulings(t *testing.T) {
 	for rel, wants := range map[string][]string{
-		"workflows/_shared/skills/build.md": {
+		buildStepSkill: {
 			// (1) every item of every ## 已定 section mapped, or reasoned
-			"in which every item of every such section (numbered across the sections in order of appearance) is mapped to the unit that carries it, or carries `none — <reason>` (docs-only, or a confirmation of the state as it stands)",
+			"in which every item of every such section is mapped to the unit that carries it, or carries `none — <reason>`",
+			"the rulings numbered across the sections in order of appearance; `none — <reason>` for docs-only, or a confirmation of the state as it stands",
 			// (2) no such section: no mapping asked
 			"a ticket without such a section omits the mapping",
 			// (3)+(4) one entry, a red unmapped ruling named

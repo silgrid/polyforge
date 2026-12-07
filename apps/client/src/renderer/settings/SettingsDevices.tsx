@@ -4,7 +4,7 @@ import { copyText } from '../clipboard.ts';
 import { countdown, dateMinute } from '../format.ts';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.ts';
 import { androidApp, fingerprintText } from './android-app.ts';
-import { HostError } from '../host-login.ts';
+import { connectionLost, HostError } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { usePoll } from '../poll.ts';
 import { useNow } from '../session-time.ts';
@@ -14,6 +14,7 @@ import type { DeviceList, Pairing, PairedDevice } from './devices-client.ts';
 import { QrCode } from './QrCode.tsx';
 import { Button, Empty, Help, Icon, LearnMore, ReadState, Row, SectionHead, StatusBadge } from './ui.tsx';
 import './settings-devices.css';
+import { useReadAgain } from '../after-outage.ts';
 
 /*
  * 设置 › 主机 › 对外访问 › 手机 (plan-android §3, S2; a section of 对外访问 since owner 12-06, polyforge#314, its id
@@ -54,11 +55,14 @@ export function SettingsDevices({ ref, connected }: { ref?: Ref<HTMLElement>; co
   const known = useRef<Set<string>>(undefined);
   const abort = useRef<AbortController>(undefined);
 
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const lost = useReadAgain(() => void read());
   const read = useCallback(async (quiet = false) => {
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
     if (!quiet) setLoading(true);
+    let waiting = false;
     try {
       const next = await readDevices(controller.signal);
       if (controller.signal.aborted) return;
@@ -67,14 +71,17 @@ export function SettingsDevices({ ref, connected }: { ref?: Ref<HTMLElement>; co
       return next;
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (!quiet) {
+      if (connectionLost(error)) {
+        waiting = !quiet;
+        lost();
+      } else if (!quiet) {
         setList(undefined);
         setReadError(error instanceof HostError ? error : new HostError('无法读取手机列表。'));
       }
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted && !waiting) setLoading(false);
     }
-  }, []);
+  }, [lost]);
 
   useEffect(() => {
     if (connected) void read();

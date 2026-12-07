@@ -6,17 +6,26 @@ the three steps compose; it is not itself a structural schema - the `steps` arra
 
 This is the ONLY lane that releases or deploys. The delivery lanes (`develop`, `micro`)
 end at their daemon `merge` step (after `publish`'s push and PR)
-and never release or deploy; shipping is a separate WI filed against this bundle,
+and never release or deploy; shipping is a separate WI bound to this bundle,
 so it always acts on the project's most recent green integrate batch (what the
 full gate judged, exactly as it judged it) and is gated, evidenced and auditable on its own.
+
+That WI is its milestone's **version ticket** (attrs `release.milestone`): the
+version's scope and rulings live in its content, and it reaches this lane only
+through the release gate. While it is a draft, the host checks it — the
+milestone's tickets all terminal, the latest batch green with no known red left
+unwaived, no unresolved run note, every ruling of its `## 已定` reconciled, every
+manual acceptance check concluded — and only then hands it to a maintainer, whose
+confirmation binds it to this bundle and makes it ready. Nobody else binds a work
+item to this bundle, and nobody is asked anything while the lane runs.
 
 The bundle is project-agnostic. The release and deploy procedures belong to the project
 repositories (`.polyforge/release.sh`, `.polyforge/deploy.sh`); this lane only
 dispatches to them, then checks their result independently. The release OBJECT is
 never a branch head: it is the project's most recent green integrate batch, resolved
 by the lane's own command (`workflows/_shared/scripts/release.py`) and handed to the
-procedure with `--pins`; without a green batch the release refuses before any version
-is claimed.
+procedure with `--pins`; without a releasable batch the release stops before any
+version is claimed.
 
 ## Shape of the flow
 
@@ -26,7 +35,7 @@ release --> verify --> deploy
 
 | step | gate | checks first | resources | budget | what it does |
 |---|---|---|---|---|---|
-| `release` | yes | — (the ticket names a bump, or none) | heavy admission | tool 120 min / wall 135 min | resolves the most recent green integrate batch (its own command, the step's read-only hub), refuses the named refusals, then runs the repo's `.polyforge/release.sh [bump] --pins <file>` itself |
+| `release` | yes | — (the ticket names a bump, or none) | heavy admission | tool 120 min / wall 135 min | resolves the latest finished integrate batch of the default branch and the branch's known reds (its own command, the step's read-only hub), stops on the named refusals, then runs the repo's `.polyforge/release.sh [bump] --pins <file>` itself |
 | `verify` | yes | `release-record.json` parses and names V and its tag's commit | — | wall 30 min | fresh-context audit of what `release` claims, by its own commands, then `release.sh --verify <version>` |
 | `deploy` | yes | `verified-version.json`'s V equals `release-record.json`'s version | heavy admission | tool 60 min | runs `.polyforge/deploy.sh <version> --confirm <version>` itself, for the verified version only; deploys nothing (and says so) when the project has no deploy procedure |
 
@@ -72,25 +81,38 @@ Each step reads the upstream file by its path convention under `artifacts/`:
 version input is the file `verify` wrote after its checks passed. A project without a
 deploy procedure hands off `done` with nothing deployed, saying so.
 
-## Failure policy: no rewinds; a claimed version resumes, never burns
+## Failure policy: no rewinds; parked before the claim, failed after it
 
-No step declares `on_fail`, so a `fail` hand-off terminates the workflow as a gate failure
-(`failed_gate`). This is deliberate. Published tags, releases and images are immutable:
-rewinding `verify` or `deploy` back into `release` would try to publish a second
-release for the same intent. A failed release lane therefore stops, with the failing
-step's hand-off, quoting what its commands printed, as the record. Retrying is a property of the
-`release` step, not a rewind: a version is claimed once (its tag on the batch's pinned
-commit) and never burned. Filing the release WI again, once the cause is fixed, RESUMES the version
-on the green batch's pinned commit: a complete release is adopted without running the
+No step declares `on_fail`, and none rewinds. Published tags, releases and images are
+immutable: rewinding `verify` or `deploy` back into `release` would try to publish a
+second release for the same intent. What ends a step is split by one line, the
+version's claim (its tag on the batch's pinned commit):
+
+- **Nothing published** — a refusal, a precondition, the machine, a procedure that
+  stopped before its claim, a deploy procedure that refused before touching
+  production: the step hands off `blocked`, the work item is parked with the step's
+  hand-off as the record, and once a person has fixed the cause the same work item
+  runs again from the top.
+- **Something published** — a failure after the claim, an audit that does not pass, a
+  deploy that rolled back or went partial: the step hands off `fail` (`failed_gate`),
+  and the work item ends with the failing step's hand-off, quoting what its commands
+  printed, as the record.
+
+Retrying is a property of the `release` step, not a rewind: a version is claimed once
+and never burned. Running the release again, once the cause is fixed, RESUMES the version
+on the batch's pinned commit: a complete release is adopted without running the
 procedure, a partial one gets only its missing parts, and no second version of one
 pinned commit is ever cut. A new version needs a new green batch.
 
-### What the lane refuses before any version is claimed (polyforge#154)
+### What the lane refuses before any version is claimed
 
 The release step's resolver answers before the procedure runs, and every
-refusal is a `fail` hand-off whose `--reason` begins with its named code:
-`PF-RELEASE-NO_GREEN_BATCH` (no done integrate batch of the project was judged
-green - a release object is never invented), `PF-RELEASE-ALREADY_RELEASED` (the
+refusal is a `blocked` hand-off whose `--reason` begins with its named code:
+`PF-RELEASE-NO_GREEN_BATCH` (no integrate batch of the default branch has
+finished - a release object is never invented), `PF-RELEASE-BATCH_RUNNING` (a batch
+of the branch is not finished), `PF-RELEASE-LATEST_NOT_GREEN` (the latest finished
+batch is red), `PF-RELEASE-KNOWN_RED` (a known red of the branch is neither fixed nor
+waived with a reason, a signer and an end not yet reached), `PF-RELEASE-ALREADY_RELEASED` (the
 owner pin carries two or more release tags, or a release tag appeared on another
 commit after the pre-release list was recorded), `PF-RELEASE-PIN_OFF_DEFAULT` (a
 batch pin is no longer on its repo's origin default branch), `PF-RELEASE-UNPINNED_OWNER`
@@ -99,31 +121,29 @@ batch pin is no longer on its repo's origin default branch), `PF-RELEASE-UNPINNE
 `--help` does not declare `--pins`: an old-convention script would read the pins file
 as a bump or ignore it and release a branch head). A capsule repo the green batch
 does not cover is not part of the release (the resolver names it); the release
-proceeds with exactly the batch's pinned group. (A step that needs the owner
-asks with `pf step ask` and ends its turn; an owner answer that calls the release off is
-handed off as `cancel` citing it, which ends this work item without a failure.) In
-particular:
+proceeds with exactly the batch's pinned group. In particular:
 
-- `release` FAIL: nothing, or only part of a release, was published. Its hand-off says
-  exactly what exists; nothing is ever deleted or overwritten automatically. A failure
-  before the claim (a preflight, a gate) consumed no version; one after it left the
-  version claimed and resumable.
+- `release` BLOCKED: nothing was published and no version was claimed; FAIL: only part
+  of a release was published, and the version is claimed and resumable. Its hand-off
+  says exactly what exists; nothing is ever deleted or overwritten automatically.
 - `verify` FAIL: a release exists but did not pass the audit; `deploy` is never reached.
-- `deploy` FAIL: either the procedure refused before touching production (production is
-  untouched), or it rolled back (production is on the previous version and safe), or
-  the rollback itself failed (loud manual instructions are in its hand-off). Any of these
-  needs a human to look; the WI ends failed, not "done".
+- `deploy` BLOCKED: the procedure refused before touching production (production is
+  untouched). FAIL: it rolled back (production is on the previous version and safe), or
+  the rollback itself failed (loud manual instructions are in its hand-off). Either
+  needs a human to look; a failed WI ends failed, not "done".
 
 ### Redeploying after a failed deploy
 
 A failed `deploy` ends the WI failed, and production is on the OLD version (the
-procedure rolled back automatically, or refused before touching it). The release itself
+procedure rolled back automatically). The release itself
 is already published and verified, so fixing the cause (the environment, not the code)
 and deploying again is a deploy-only action: a human or an agent runs the project's
 procedure directly, `.polyforge/deploy.sh <version> --confirm <version>`, for the
 already-verified version. Filing the release WI again is the lane route to the same
 place: its `release` step adopts the complete release (no procedure runs, no second
-version is cut), `verify` audits it again and `deploy` deploys it.
+version is cut), `verify` audits it again and `deploy` deploys it. A deploy that was
+refused before touching production parked the WI instead: resuming it runs the same
+three steps.
 
 ## Budget guidance
 
@@ -153,8 +173,7 @@ procedures below run only once a green batch exists.)
   batch's pinned commit of this repo and exits
   non-zero on any failure; on success prints `version=<tag>`, `commit=<sha>` and
   `notes=<path or url>` lines. The pins file is the batch's whole group
-  (`{"batch": "<id>", "repos": {"<repo>": "<sha>", ...}}`, plus
-  `"red_batches_after"` when red batches closed after it); the clone must sit
+  (`{"batch": "<id>", "repos": {"<repo>": "<sha>", ...}}`); the clone must sit
   at its repo's pin, on the origin default branch's history, and the
   procedure's `--help` output must declare `--pins` (a script whose `--help`
   does not is refused `PF-RELEASE-PROCEDURE_CONTRACT` before it runs). On a

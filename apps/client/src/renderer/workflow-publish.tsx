@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { HostError, writeRefused } from './host-login.ts';
+import { connectionLost, HostError, writeRefused } from './host-login.ts';
 import { Button, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { findings as readFindings, hubName, publishDraft, publishPreviewOf, readPublishPreview, registryAbsent } from './workflow-client.ts';
 import { looserText } from './workflow-install.tsx';
 import type { Draft, Finding, PublishPreview } from './workflow-client.ts';
 import { reviewChecklist } from './workflow-model.ts';
 import { DiffView, finalLabel, Findings, scenarioLabel } from './workflow-parts.tsx';
+import { useReadAgain } from './after-outage.ts';
 
 /**
  * 发布到 AIHub (inv/dev31/workflow-design.md §5.2 发布; WF design §6, owner 12-03). The host checks the rev again for the
@@ -34,6 +35,8 @@ export function PublishReview({ draft, onClose, onPublished }: {
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; failed?: Finding[]; stale?: true }>({});
   const [attempt, setAttempt] = useState(0);
   const closed = useClosed();
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  const lost = useReadAgain(() => setAttempt(value => value + 1));
   useEffect(() => {
     const controller = new AbortController();
     setPreview(undefined);
@@ -47,6 +50,7 @@ export function PublishReview({ draft, onClose, onPublished }: {
       setChosen(value.profile);
     }, error => {
       if (controller.signal.aborted) return;
+      if (connectionLost(error)) return lost();
       setReadError({ text: errorText(error), absent: registryAbsent(error) });
       // The host names the AIHubs on a refusal too: an old one chosen by default leaves the others choosable.
       const choices = error instanceof HostError && Array.isArray(error.body.profiles) ? publishPreviewOf({ contentHash: '', reviewHash: '', profile: '',

@@ -82,12 +82,17 @@ version, and it reports which.
   failed one (`deployed` or `already_deployed`): production state `partial` — some targets serve `V`, the failed one
   is in the state its `target:` line names, the rest are `not_attempted`. It is
   still a `fail`: name every target's state from its `target:` line.
-- Nonzero exit: hand off `fail`. Name production's state from what the procedure
-  printed: it refused before changing anything (`not_changed`), it rolled back and the
-  previous version answers (`rolled_back` - production is safe but the deploy did not
-  happen, and a human must look), or the rollback itself failed (`rollback_failed`). Put
-  the procedure's last output lines and any manual instructions it printed into your body.
-  A rollback is a FAIL, never a pass.
+- Nonzero exit, and the procedure refused before changing anything — production
+  `not_changed` (with several targets: every target `not_changed` or `not_attempted`):
+  hand off `blocked`, naming what it refused on (a machine, a credential, a target that
+  did not answer) and quoting its last lines. Nothing was deployed, so once a person has
+  fixed that, the same work item resumes: `release` adopts the published release,
+  `verify` audits it again and this step deploys it.
+- Any other nonzero exit: hand off `fail`. Name production's state from what the
+  procedure printed: it rolled back and the previous version answers (`rolled_back` -
+  production is safe but the deploy did not happen, and a human must look), or the
+  rollback itself failed (`rollback_failed`). Put the procedure's last output lines and
+  any manual instructions it printed into your body. A rollback is a FAIL, never a pass.
 
 Do not attempt to repair production yourself, retry, or run the rollback commands the
 procedure printed: a human decides what happens next.
@@ -95,8 +100,9 @@ procedure printed: a human decides what happens next.
 ## 交接要写什么 — what your hand-off carries
 
 - **Status.** `done` when production serves `V`, or when the project has no deploy
-  procedure (nothing deployed); `fail` on a version mismatch, an ambiguous owner, a
-  refusal or a rollback (this gate has no `on_fail`: a FAIL ends the work item).
+  procedure (nothing deployed); `blocked` when the procedure refused before changing
+  anything (`not_changed`); `fail` on a version mismatch, an ambiguous owner, a rollback
+  or a partial deploy (this gate has no `on_fail`: a FAIL ends the work item).
 - **结论**: production's state — `deployed` (`V`), `none` (no procedure), `not_changed`,
   `rolled_back`, `rollback_failed` or `partial` (several targets, some serving `V`, then a failure) — and the version serving (and the previous one when
   the procedure printed it).

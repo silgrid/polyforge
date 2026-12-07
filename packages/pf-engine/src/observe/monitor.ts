@@ -505,6 +505,7 @@ export class Monitor {
           await this.refreshExec(0);
           break;
         case 'step_owner_wait':
+        case 'step_heavy_wait':
           if (this.cur !== null && this.cur.spawnN === f.spawnN) this.ownerWait(f.waiting);
           break;
         case 'step_queued':

@@ -7,7 +7,7 @@ import type { Session } from '../src/shared/contract.ts';
 import { pickerRows, readableTitle } from '../src/renderer/pane-picker.ts';
 
 test('a first message reads as its first sentence without Markdown, links or paths', { timeout: 5_000 }, () => {
-  assert.equal(readableTitle('请帮我把 /workspace/osp-ws/repos/app/src/renderer/App.tsx 里的**空状态**改一下。然后跑测试'),
+  assert.equal(readableTitle('请帮我把 /home/me/project/src/renderer/App.tsx 里的**空状态**改一下。然后跑测试'),
     '请帮我把 App.tsx 里的空状态改一下。');
   assert.equal(readableTitle('## 修复 `pf watch` 的输出\n\n- 第一步：读 ./docs/reference/commands.md'), '修复 pf watch 的输出');
   assert.equal(readableTitle('Read [the guide](https://example.com/a/b) and fix it. Then ship'), 'Read the guide and fix it.');

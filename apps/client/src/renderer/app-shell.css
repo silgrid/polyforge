@@ -372,7 +372,10 @@
 .shell-theme-popover [aria-checked='true'] { color: var(--blue); }
 .shell-theme-popover .shell-icon:last-child:not(:first-child) { width: 13px; height: 13px; }
 .shell-side-tool[aria-expanded='true'] { color: var(--blue); border-color: var(--line); background: var(--nav-active); }
-.shell-side-tool:has(.shell-tool-count) { position: relative; }
+.shell-side-tool:has(:is(.shell-tool-count, .shell-tool-attention)) { position: relative; }
+/* Run notes wait for the owner (the jobs panel's 「待确认」): a small amber mark at the button's lower corner. */
+.shell-tool-attention { position: absolute; inset: auto -2px -2px auto; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
 .shell-tool-count { position: absolute; inset: -4px -4px auto auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 7px;
   background: var(--blue-bg); color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium, 600); line-height: 14px; text-align: center; }
 .shell-mobile-nav, .shell-nav-scrim { display: none; }
@@ -508,14 +511,16 @@
   .shell-rail .shell-button { min-height: 44px; }
   .shell-rail .shell-icon-button { width: 44px; }
   .shell-rail .shell-session-row { min-height: 48px; padding-block: 8px; }
-  /* 紧凑列表 here: a session row at the 44 px floor too, its two lines closer; the other rows are 44 px already. */
-  .app-shell[data-compact] .shell-rail .shell-session-row { min-height: 44px; padding-block: 4px; }
-  .app-shell[data-compact] .shell-rail .shell-session-text { line-height: 1.15; }
+  /* 紧凑列表 here: workspace and session rows 36 px, below the touch floor the owner accepted; their lines closer. */
+  .app-shell[data-compact] .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { min-height: 36px; padding-block: 2px; }
+  .app-shell[data-compact] .shell-rail :is(.shell-session-text, .shell-workspace-label) { line-height: 1.15; }
+  .app-shell[data-compact] .shell-rail :is(.shell-session-item, .shell-workspace > .shell-directory-head) .shell-icon-button { min-height: 36px; }
   .shell-rail .shell-session-title { font-size: calc(13px * var(--pf-ui-scale, 1)); }
   .shell-rail .shell-workspace-name { font-size: calc(14px * var(--pf-ui-scale, 1)); }
   .shell-brand { margin-bottom: 3px; }
-  /* The page links 80% of their former 45 px apart, floored at the 44 px target: no gap. */
+  /* The page links 36 px, touching: a fifth less than the drawer's other one-line rows, so the sessions start higher. */
   .shell-rail-links { gap: 0; padding-bottom: 2px; margin-bottom: 2px; }
+  .shell-rail-links .shell-button { min-height: 36px; }
   .shell-rail .shell-directory { margin-block: 0; }
   .shell-rail .shell-directory-rows { gap: 0; margin-block: 1px 2px; }
   .shell-rail :is(.shell-general-group, .shell-directory-section) { margin-top: 3px; padding-top: 0; }

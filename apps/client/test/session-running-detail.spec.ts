@@ -823,9 +823,10 @@ test('a Claude background sub-agent stays listed after its turn, its card says i
   await expect(profile(panel)).toHaveText('general-purpose');
   await expect(panel.getByRole('region', { name: '过程' }).locator('details.session-tool summary')).toHaveText([/^读取 build\.log.*已完成$/]);
   await expect(panel.getByRole('region', { name: '任务' })).toContainText('Review the night build.');
-  // Claude takes no steer from the page: the box says so.
-  await expect(panel.getByRole('form', { name: '插话' }).getByLabel('插话内容')).toBeDisabled();
-  await expect(panel.getByRole('form', { name: '插话' })).toContainText('暂不能从这里给 Claude 的子 Agent 发消息。');
+  // Claude's sub-agent takes text through the main session (转话): the box is open, and says how it goes.
+  await expect(panel.getByRole('form', { name: '插话' }).getByLabel('插话内容')).toBeEnabled();
+  await expect(panel.getByRole('form', { name: '插话' }).getByRole('button', { name: '发送', exact: true }))
+    .toHaveAttribute('title', '交给主会话，由它用 SendMessage 转给这个子 Agent');
 
   // Between turns the agent reports on and ends: its card and the open panel follow, the list lets it go. The host saves
   // the card with its end.
@@ -856,6 +857,34 @@ test('a Claude background sub-agent stays listed after its turn, its card says i
   await expect(agentCard.locator('.session-tool-status')).toHaveText('已完成');
   await expect(status(panel)).toHaveText('已完成');
   await expect(runningList(page)).toHaveCount(0);
+});
+
+test('a Claude sub-agent\'s box hands its text to the main session, which passes it on: a steer while a turn runs, else a prompt', async ({ page, request }) => {
+  await openRunning(page, false, 'Claude 历史 Claude Code');
+  const agentId = 'a7b6c5d4e3f2a1b0c';
+  const task: Task = { taskId: agentId, kind: 'agent', label: '跑门禁', status: 'running', startedAt: Date.now() - 8_000, detail: 'transcript' };
+  expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task,
+    transcript: { subagentType: 'general-purpose', messages: [{ role: 'user', content: 'Run the gates.' }] } } })).ok()).toBe(true);
+  await runningList(page).getByRole('button').click();
+  const box = agentDrawer(page).getByRole('form', { name: '插话' });
+  const input = box.getByLabel('插话内容');
+  const relayed = (text: string) => `请用 SendMessage 把下面这段话原样转给 subagent ${agentId}（跑门禁），不要做别的：\n${text}`;
+  const sent = () => page.waitForRequest(item => item.method() === 'POST' && JSON.stringify(item.postDataJSON() ?? {}).includes('SendMessage'));
+  // A turn runs: the text goes into it as a steer.
+  let posted = sent();
+  await input.fill('G3 先别跑了');
+  await input.press('Enter');
+  expect((await posted).postDataJSON()).toMatchObject({ type: 'prompt', message: relayed('G3 先别跑了'), streamingBehavior: 'steer' });
+  await expect(box.getByRole('list', { name: '已发送的插话' }).getByRole('status')).toHaveText('已排队');
+  // Idle: as the session's next prompt.
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  posted = sent();
+  await input.fill('只跑 G2');
+  await box.getByRole('button', { name: '发送', exact: true }).click();
+  const prompt = (await posted).postDataJSON();
+  expect(prompt).toMatchObject({ type: 'prompt', message: relayed('只跑 G2') });
+  expect(prompt.streamingBehavior).toBeUndefined();
 });
 
 test('a Claude background command opens its output tail; a stop asks first and the panel stays with its end', async ({ page, request }) => {

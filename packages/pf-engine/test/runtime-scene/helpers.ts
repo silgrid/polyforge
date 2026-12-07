@@ -143,6 +143,12 @@ export class FakeHub implements runtime.Aihub {
   async writeAttrs(): Promise<api.WorkItem> {
     throw new Error('fake hub: writeAttrs');
   }
+  async workItemNotes(): Promise<api.RunNotesList> {
+    throw new Error('fake hub: workItemNotes');
+  }
+  async markNote(): Promise<api.RunNote> {
+    throw new Error('fake hub: markNote');
+  }
 }
 
 /** newRuntime: a RuntimeCore over cfg (dataDir defaulted under dir) and hub. */

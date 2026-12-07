@@ -47,6 +47,8 @@ type Server struct {
 	Registry *core.RegistryManager
 	// Alerts keeps the alert records and settings (alerts.go).
 	Alerts *core.AlertManager
+	// Followups keeps the follow-up ledger (followups.go).
+	Followups *core.FollowupManager
 
 	// StaleAfter is the machines liveness threshold used by the machines
 	// read face: a machine whose last_heartbeat_at is older than this is
@@ -78,22 +80,23 @@ type Server struct {
 // New assembles the server.
 func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 	s := &Server{
-		DB:       db,
-		WIs:      core.NewWIManager(db),
-		Owners:   core.NewOwnerManager(db),
-		Sessions: core.NewSessionManager(db),
-		Admin:    core.NewAdminManager(db),
-		Mems:     memory.NewStore(db, dataDir),
-		Git:      gitMgr,
-		DataDir:  dataDir,
-		Leases:   core.NewLeaseManager(db),
-		Repos:    core.NewRepoIdentities(db),
-		Registry: core.NewRegistryManager(db),
-		Alerts:   core.NewAlertManager(db),
-		pending:  newQueryRegistry(),
-		relay:    newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
-		replay:   machinesign.NewReplayCache(),
-		live:     newLiveTable(),
+		DB:        db,
+		WIs:       core.NewWIManager(db),
+		Owners:    core.NewOwnerManager(db),
+		Sessions:  core.NewSessionManager(db),
+		Admin:     core.NewAdminManager(db),
+		Mems:      memory.NewStore(db, dataDir),
+		Git:       gitMgr,
+		DataDir:   dataDir,
+		Leases:    core.NewLeaseManager(db),
+		Repos:     core.NewRepoIdentities(db),
+		Registry:  core.NewRegistryManager(db),
+		Alerts:    core.NewAlertManager(db),
+		Followups: core.NewFollowupManager(db),
+		pending:   newQueryRegistry(),
+		relay:     newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
+		replay:    machinesign.NewReplayCache(),
+		live:      newLiveTable(),
 	}
 	s.WIs.SetLeases(s.Leases)
 	// The embedded console tree resolves once, here: an unbuilt dist (a
@@ -182,6 +185,19 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/work-items/{id}/notes", s.auth(s.hWorkItemNotes))
 	m.HandleFunc("GET /api/v1/notes", s.auth(s.hListNotes))
 	m.HandleFunc("POST /api/v1/notes/{nid}/resolve", s.auth(s.hResolveNote))
+	// The follow-up ledger (followups.go). A workflow step's report is a
+	// signed machine request of the machine holding the work item's
+	// session while it wraps up. Reachability: a step agent cannot reach
+	// it directly (it holds no aihub key and no machine key); it reaches
+	// it only through the station's step call, which names the step's own
+	// work item. The member routes below are not step-reachable: a step
+	// process holds no aihub key and the station's /aihub proxy refuses a
+	// step or task agent.
+	m.HandleFunc("POST /api/v1/work-items/{id}/followups", s.signedMachine(laneFollowups, s.hStepAddFollowup))
+	m.HandleFunc("GET /api/v1/followups", s.auth(s.hListFollowups))
+	m.HandleFunc("POST /api/v1/followups", s.auth(s.hAddFollowup))
+	m.HandleFunc("POST /api/v1/followups/{id}/claim", s.auth(s.hClaimFollowup))
+	m.HandleFunc("POST /api/v1/followups/{id}/dismiss", s.auth(s.hDismissFollowup))
 	// The generic lease base (polyforge#245). Signed machine routes only:
 	// the machine's operator must write the ticket's project, and a kind
 	// that requires it (landing) the machine must hold the ticket's
@@ -760,9 +776,18 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 			return err
 		}
 	}
-	wi, err := s.WIs.Create(req)
+	wi, created, err := s.WIs.CreateIdempotent(req)
 	if err != nil {
 		return err
+	}
+	if req.IdempotencyKey != "" {
+		// the echo tells a caller this AIHub kept the key (an older one
+		// ignores it and files every time)
+		if !created {
+			w.Header().Set(api.HeaderIdempotency, api.IdempotencyReplayed)
+			return reply(w, http.StatusOK, wi)
+		}
+		w.Header().Set(api.HeaderIdempotency, api.IdempotencyCreated)
 	}
 	return reply(w, http.StatusCreated, wi)
 }

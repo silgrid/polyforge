@@ -36,7 +36,7 @@ var noteListMax = 500
 const noteColumns = `n.id, n.work_item_id, p.name || '#' || w.seq, n.kind, n.title, n.body, n.evidence,
 	n.step, n.round, n.spawn, n.machine_id, n.noted_at, n.created_at, n.state,
 	COALESCE(n.mark_reason,''), COALESCE(n.marked_at,''), COALESCE(n.resolution_reason,''),
-	COALESCE(n.resolved_by,''), COALESCE(n.resolved_at,''), COALESCE(n.followup_wi_id,''),
+	COALESCE(n.resolved_by,''), COALESCE(n.resolved_at,''), COALESCE(n.resolved_basis,''), COALESCE(n.followup_wi_id,''),
 	COALESCE(n.defer_milestone,''), COALESCE(n.defer_wi_id,'')`
 
 const noteFrom = ` FROM wi_notes n JOIN work_items w ON w.id = n.work_item_id JOIN projects p ON p.id = w.project_id`
@@ -45,7 +45,7 @@ func scanNote(row interface{ Scan(...any) error }) (api.RunNote, error) {
 	var n api.RunNote
 	err := row.Scan(&n.ID, &n.WorkItemID, &n.Slug, &n.Kind, &n.Title, &n.Body, &n.Evidence,
 		&n.Step, &n.Round, &n.Spawn, &n.MachineID, &n.NotedAt, &n.CreatedAt, &n.State,
-		&n.MarkReason, &n.MarkedAt, &n.ResolutionReason, &n.ResolvedBy, &n.ResolvedAt, &n.FollowupWI,
+		&n.MarkReason, &n.MarkedAt, &n.ResolutionReason, &n.ResolvedBy, &n.ResolvedAt, &n.ResolvedBasis, &n.FollowupWI,
 		&n.DeferMilestone, &n.DeferWI)
 	return n, err
 }
@@ -248,10 +248,23 @@ func noteConcludable(tx *sql.Tx, n api.RunNote) error {
 	return Fail(api.ErrCoreConflict, "NOTE_NOT_PENDING", "run note %s is %s: only a pending note waits for a person", n.ID, n.State)
 }
 
-// ResolveNote records a person's agreement with, or deferral of, a note.
-// The caller is authorized against the note's work item first. Repeating
-// the conclusion the note carries answers it unchanged.
-func (m *WIManager) ResolveNote(noteID, actor string, req api.RunNoteResolve) (*api.RunNote, error) {
+// noteBasis refuses a resolution basis that is not one of the three.
+func noteBasis(basis string) error {
+	switch basis {
+	case api.BasisReporter, api.BasisMaintainer, api.BasisAdmin:
+		return nil
+	}
+	return Fail(api.ErrCoreInternal, "", "run note resolution basis %q", basis)
+}
+
+// ResolveNote records a person's agreement with, or deferral of, a note,
+// and the role (basis) the caller was authorized in against the note's
+// work item. Repeating the conclusion the note carries answers it
+// unchanged.
+func (m *WIManager) ResolveNote(noteID, actor, basis string, req api.RunNoteResolve) (*api.RunNote, error) {
+	if err := noteBasis(basis); err != nil {
+		return nil, err
+	}
 	if err := noteText("reason", req.Reason, api.NoteReasonMaxBytes); err != nil {
 		return nil, err
 	}
@@ -307,8 +320,8 @@ func (m *WIManager) ResolveNote(noteID, actor string, req api.RunNoteResolve) (*
 		return nil, err
 	}
 	if _, err := tx.Exec(`UPDATE wi_notes SET state=?2, resolution_reason=?3, resolved_by=?4, resolved_at=?5,
-		defer_milestone=?6, defer_wi_id=?7, followup_wi_id=NULL WHERE id=?1`,
-		noteID, state, nullableText(req.Reason), actor, Now(), nullableText(req.DeferMilestone), nullableText(deferWI)); err != nil {
+		defer_milestone=?6, defer_wi_id=?7, followup_wi_id=NULL, resolved_basis=?8 WHERE id=?1`,
+		noteID, state, nullableText(req.Reason), actor, Now(), nullableText(req.DeferMilestone), nullableText(deferWI), basis); err != nil {
 		return nil, err
 	}
 	if n, err = noteByID(tx, noteID); err != nil {
@@ -326,7 +339,10 @@ func (m *WIManager) ResolveNote(noteID, actor string, req api.RunNoteResolve) (*
 // follow-up, so a retried create files nothing twice.
 // TODO(state-model): the create path calls it for resolves_note once the
 // follows_up relation exists; the relation must name the note's work item.
-func disagreeNote(tx *sql.Tx, req api.RunNoteDisagree, followup, actor string) error {
+func disagreeNote(tx *sql.Tx, req api.RunNoteDisagree, followup, actor, basis string) error {
+	if err := noteBasis(basis); err != nil {
+		return err
+	}
 	req.Reason = strings.TrimSpace(req.Reason)
 	if req.Reason == "" {
 		return Fail(api.ErrCoreBadInput, "", "a disagreement says why in one sentence (resolves_note.reason)")
@@ -346,7 +362,7 @@ func disagreeNote(tx *sql.Tx, req api.RunNoteDisagree, followup, actor string) e
 		return err
 	}
 	_, err = tx.Exec(`UPDATE wi_notes SET state='disagreed', resolution_reason=?2, resolved_by=?3, resolved_at=?4,
-		followup_wi_id=?5, defer_milestone=NULL, defer_wi_id=NULL WHERE id=?1`, n.ID, req.Reason, actor, Now(), followup)
+		followup_wi_id=?5, defer_milestone=NULL, defer_wi_id=NULL, resolved_basis=?6 WHERE id=?1`, n.ID, req.Reason, actor, Now(), followup, basis)
 	return err
 }
 

@@ -70,7 +70,7 @@ type regEnv struct {
 	alice, bob, aliceScoped, machine, carol string
 	// maint maintains alpha: the installer of its workflows.
 	maint, maintID string
-	aliceID, bobID                          string
+	aliceID, bobID string
 }
 
 func newRegEnv(t *testing.T) *regEnv {

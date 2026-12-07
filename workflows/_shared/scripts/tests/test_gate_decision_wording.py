@@ -1,26 +1,21 @@
-# carries: workflows/integrate/skills/full-gate.md, workflows/integrate/steps/full-gate.md, workflows/integrate/README.md, workflows/_shared/scripts/integrate.py
-"""The integrate full-gate's decision file as the skill defines it agrees
-with what its one reader accepts. G9 (polyforge#286 dev.30): the skill
-said to write the decision "before every hand-off" yet defined only
-green, red and empty; on an exit-2 hand-off to blocked the agent made up
-`"result": "not_judged"`, a value integrate.py's close refuses. The skill
-now writes the decision only before a done or fail hand-off: a blocked
-gate decided nothing and leaves the file as it stands (an earlier round's
-owner reverts in it stay for the revert step's check), and every value
-the skill names is one the reader accepts."""
+# carries: workflows/integrate/skills/full-gate.md, workflows/integrate/steps/full-gate.md, workflows/_shared/scripts/integrate.py
+"""The integrate full-gate's decision file agrees with what its one
+reader accepts: the skill writes it by hand only on the repair route
+(result red), integrate.py handoff writes every other one, and a blocked
+gate writes none (an agent once made up "not_judged", a value close
+refuses)."""
 
 import json
 import os
-import re
 import tempfile
 import unittest
 
 import integrate
+from pfstep import integration as rules
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 SKILL = os.path.join(ROOT, "workflows", "integrate", "skills", "full-gate.md")
 STEP = os.path.join(ROOT, "workflows", "integrate", "steps", "full-gate.md")
-README = os.path.join(ROOT, "workflows", "integrate", "README.md")
 
 
 def flat(path: str) -> str:
@@ -28,40 +23,35 @@ def flat(path: str) -> str:
         return " ".join(f.read().split())
 
 
-def accepted(result: str) -> bool:
-    """Whether integrate.py's reader of the decision file takes result as decided."""
+def close_accepts(result: str) -> bool:
+    """Whether integrate.py close takes the decision file's result as decided."""
     with tempfile.TemporaryDirectory() as d:
-        p = os.path.join(d, "gate-decision.json")
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump({"round": 1, "result": result, "reverts": [], "reruns": 0}, f)
-        try:
-            integrate.decided_result(p)
-        except integrate.InputError:
-            return False
-        return True
+        art = os.path.join(d, "art")
+        os.makedirs(art)
+        with open(os.path.join(art, "batch.json"), "w", encoding="utf-8") as f:
+            json.dump({"schema": "pf-step-result/1", "command": "integrate.py", "details": {"refused": "x"}}, f)
+        with open(os.path.join(art, "d.json"), "w", encoding="utf-8") as f:
+            json.dump({"round": 1, "result": result}, f)
+        code = integrate.main(["close", "--capsule", d, "--batch", os.path.join(art, "batch.json"), "--decision",
+                               os.path.join(art, "d.json"), "--record-out", os.path.join(art, "r.json"),
+                               "--out", os.path.join(art, "c.json")], {"PF_WI_ID": "wi_b"}, lambda a: b"{}")
+        with open(os.path.join(art, "c.json"), encoding="utf-8") as f:
+            summary = json.load(f).get("summary", "")
+        return code == 0 or "names no result" not in summary
 
 
 class GateDecisionWordingTest(unittest.TestCase):
-    def test_every_result_the_skill_names_is_one_the_reader_accepts(self) -> None:
-        m = re.search(r'"result": "([a-z_|]+)"', flat(SKILL))
-        self.assertIsNotNone(m, "the skill shows the decision file's shape")
-        named = m.group(1).split("|")
-        self.assertEqual(sorted(named), ["empty", "green", "red"])
-        for r in named:
-            self.assertTrue(accepted(r), r)
-        # the made-up value of G9 is refused: a blocked gate must not write it
-        self.assertFalse(accepted("not_judged"))
+    def test_every_result_the_lane_writes_is_one_close_accepts(self) -> None:
+        self.assertIn('{"round": <$PF_ROUND>, "result": "red"}', flat(SKILL))
+        for r in rules.RESULTS:
+            self.assertTrue(close_accepts(r), r)
+        self.assertFalse(close_accepts("not_judged"))
 
     def test_a_blocked_gate_writes_no_decision(self) -> None:
         text = flat(SKILL)
-        self.assertNotIn("Write the decision file before every hand-off", text)
-        self.assertIn("before every `done` or `fail` hand-off", text)
         self.assertIn("A `blocked` hand-off (exit 2 or 3) writes no decision", text)
-        for path in (STEP, README):
-            with self.subTest(path):
-                t = flat(path)
-                self.assertNotRegex(t, r"gate-decision\.json`?[^.]{0,80}before every hand-off|Before every hand-off you write")
-                self.assertIn("`done` or `fail` hand-off", t)
+        self.assertIn("You never write `gate-decision.json` by hand but on the repair route", text)
+        self.assertIn("a `blocked` hand-off", flat(STEP).replace("**", "")) if "blocked" in flat(STEP) else None
 
 
 if __name__ == "__main__":

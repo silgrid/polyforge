@@ -102,6 +102,12 @@ export const fastCheckProofKeys = new Map<string, KeySpec>([
   ["command", spec("string, required: one line carrying {repo} (WFC-112 otherwise): the command a refusal quotes to write a fresh proof", true, pattern("\\{repo\\}"))],
 ]);
 
+/** recordProofKeys: the closed key set of `record_proof` (one result for the step, no {repo}). */
+export const recordProofKeys = new Map<string, KeySpec>([
+  ["result", spec("string, required: the result file's path relative to the capsule (one file for the step)", true, pattern("\\S"))],
+  ["command", spec("string, required: one line: the command a refusal quotes to write a fresh result", true, pattern("\\S"))],
+]);
+
 export const hubKeys = new Map<string, KeySpec>([
   ["verbs", spec("[]get|list|file|wrap-attrs|batch, each at most once (default none): the `pf step hub` verbs the step may call", false, {"type": "array", "items": {"enum": HubVerbs}, "uniqueItems": true})],
   ["attrs", spec("[]attrs key (^[a-z][a-z0-9_]{0,63}$), each at most once (default none): the top-level attrs keys the step may write (`pf step hub attrs <wi> --set <key>`); listing one lets the step call attrs, and the daemon refuses a write of any other key", false, {"type": "array", "items": pattern(wrapAttrNameSrc), "uniqueItems": true})],
@@ -168,6 +174,7 @@ export const stepKeys = new Map<string, KeySpec>([
   ["waivable", spec("bool (default false), gate only: the gate may hand off waive on the owner's word", false, {"type": "boolean"})],
   ["skippable", spec("bool (default false): a project may switch the step off with `steps.<project>.<step>.skip: true` in its workspace yaml, fixed when the work item is first claimed; a switched-off step is never dispatched (its execution status is skipped), and the wrap_attrs of skipped steps at the lane's end pass to the last step that runs", false, {"type": "boolean"})],
   ["rewind_only", spec("bool (default false): the step runs only after a rewind covers it — the first round records it skipped without a dispatch, and it runs once any rewind that covers it (a gate FAIL's or an owner's) resets it to pending; a project skip of a `skippable` it declares wins over it, and the loader refuses the declaration when no gate's [on_fail target, gate) range covers the step (WFC-112)", false, {"type": "boolean"})],
+  ["fixup_only", spec("bool (default false): the step runs only when the gate right before it hands off fixup (its pass with a targeted fix owed); any other pass of that gate records the step skipped without a dispatch. The step before it must be a gate declaring on_fail and the step itself a gate declaring on_fail (WFC-112 otherwise)", false, {"type": "boolean"})],
   ["human_mergeable", spec("bool (default false): a project may declare the step's work done by a person with `steps.<project>.<step>.by: human` in its workspace yaml, fixed when the work item is first claimed; the step then asks the owner to do its work instead of running it itself, and a claim of a lane that does not declare the step human_mergeable is refused naming it", false, {"type": "boolean"})],
   ["protected_stop", spec("bool (default false): the step's `pf step ask` question is a human stop the daemon's automatic reply never answers (polyforge#239) — for an owner-only stop a gate flag cannot express (a hold only the owner's word clears, an owner-ruled revert). A gate is protected without the key; a step of a lane this build cannot verify is protected too", false, {"type": "boolean"})],
   ["budget", spec("map {wall_minutes, tool_minutes}", false, object(budgetKeys))],
@@ -181,6 +188,7 @@ export const stepKeys = new Map<string, KeySpec>([
   ["hub", spec("map {verbs, attrs} (default none): what the step may call through `pf step hub`", false, object(hubKeys))],
   ["wrap_attrs", spec("[]attr name (^[a-z][a-z0-9_]{0,63}$), each at most once (default none): the wrap attrs the step registers (`pf step hub wrap-attrs <name>`) before its round may hand off done; listing one lets the step call wrap-attrs. When the steps at the lane's end are skipped (a skippable step a project switched off), their wrap_attrs are the last running step's to register", false, {"type": "array", "items": pattern(wrapAttrNameSrc), "uniqueItems": true})],
   ["fast_check_proof", spec("map {result, command} (default none): the fast-check proof this step's done needs for each task repo it changed — a `pf-step-result/1` file with verdict pass whose heads carry the repo at its current HEAD; a repo the step did not change and a fast-forward need none", false, object(fastCheckProofKeys))],
+  ["record_proof", spec("map {result, command} (default none): the step's own record check, needed before its done, fixup and fail — one `pf-step-result/1` file with verdict pass whose heads carry every task repo at its current HEAD and whose details.status names the status handed off", false, object(recordProofKeys))],
   ["facts_proof", spec("map {result, command} (default none): the mechanical facts summary this step's done needs for each task repo it changed (polyforge#241) — a `pf-step-result/1` file `facts.py handoff` writes, verdict pass whose heads carry the repo at its current HEAD; a repo the step did not change and a fast-forward need none; its refusal names every hit beside the result file", false, object(fastCheckProofKeys))],
 ]);
 

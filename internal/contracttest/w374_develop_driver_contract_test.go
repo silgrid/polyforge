@@ -38,6 +38,7 @@ func TestW374DevelopDriverChecksContract(t *testing.T) {
 		"workflows/develop/steps/build.md": {
 			"Your skill is what you read before you start, how you ask the owner, how a round a FAIL opened must change the tree, how each unit's run is recorded in `artifacts/build/units.json`, and what your hand-off carries.",
 			"(5) record the unit in `artifacts/build/units.json` as your skill says — the run exactly as it ran red and green, and its marker.",
+			"(2) commit the test files alone (T_i, `test_commit`) and run the unit's targeted command on that clean commit: red.",
 			// the build close's scoped selection (polyforge#164): the same
 			// light-tier selection verification plans, run over the final
 			// tree before the hand-off; its record lands in the change
@@ -45,7 +46,7 @@ func TestW374DevelopDriverChecksContract(t *testing.T) {
 			"the build close's scoped selection — the same light-tier selection verification plans, one shared implementation, over the final tree",
 			"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/fast_checks.py\" --repo <name> --close-scoped --unit-runs artifacts/build/units.json --reuse artifacts/build/fast-checks/<repo>.json --json --out artifacts/build/scoped-close/<repo>.json`",
 			"A red or `incomplete` result (the engine answered full, or a selected command cannot run) never hands off `done`",
-			"for a work item whose verification runs the light tier (an integration batch's fix ticket runs the full bar and closes without one)",
+			"every work item's verification runs the light tier",
 			"Merge each touched repo's `details.selected` of its green or pre-existing result into the change analysis's `selected`",
 			// the close's isolation (polyforge#222): the repo's declared
 			// verification image carries the close, the host green evidence
@@ -59,21 +60,20 @@ func TestW374DevelopDriverChecksContract(t *testing.T) {
 		},
 		"workflows/_shared/skills/build.md": {
 			"`review` replays each unit's run on the tree of its test commit (`facts.py build --replay`: it must be red there) and `verification` runs it again on the final tree (`verify.py --unit-runs`: it must be green)",
-			"Commit the unit's test files alone (`test_commit`) and run its targeted command on that clean commit yourself: it fails on an assertion.",
 		},
 		"workflows/_shared/skills/review.md": {
 			"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/facts.py\" plan-conformance --json --out artifacts/facts/plan-conformance.json`",
-			"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/facts.py\" build --replay --isolation host --json --out artifacts/facts/build.json`",
+			"`pf step heavy -- \"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/facts.py\" build --replay --isolation host --json --out artifacts/facts/build.json`",
 			"`\"$PF_PYTHON\" \"$PF_SHARED_DIR/scripts/facts.py\" carries --json --out artifacts/facts/carries.json`",
 		},
 		"workflows/develop/README.md": {
 			"No sweep runs after a review PASS: its non-blocking findings, text-only ones included, reach the owner in the PR body.",
 		},
 		"workflows/develop/fragments/review-judge.md": {
-			"`artifacts/facts/build.json` (`facts.py build --replay`) gives per unit its commits' test-first shape",
+			"(`artifacts/facts/build.json`'s `test_weakened[]` hunks)",
 		},
 		"workflows/_shared/steps/review.md": {
-			"A FAIL sends the lane back to `{{rework_step}}`, which resumes its previous session and reads your section first.",
+			"Hand off `fail`: the work goes back to `{{rework_step}}`, which resumes its session and reads your section first.",
 		},
 		"docs/concepts.md": {
 			"No daemon check judges what `build` reports",

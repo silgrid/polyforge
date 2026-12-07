@@ -5,18 +5,22 @@ The flow-level contract of this lane (workflow contract 1); the `steps` array of
 `workflows/_archive/README.md`.
 
 ```
-build --> review --> sync --> verification --> publish --> merge ==> landed
-  ^         |                       |              |         |
-  +---------+-----------------------+--------------+         |  (a FAIL: back to build)
-                      ^                                      |
-                      +--------------------------------------+  (a PR that moved, the default branch moved since verification, or was refused at merge)
+build --> review --> (fixup) --> sync --> verification --> publish --> merge ==> landed
+  ^         |           |                      |              |         |
+  +---------+-----------+----------------------+--------------+         |  (a FAIL: back to build)
+                                 ^                                      |
+                                 +--------------------------------------+  (a PR that moved, the default branch moved since verification, or was refused at merge)
 ```
+
+`fixup` runs only after review's fixup verdict (`fixup_only`); after a merge verdict it is
+recorded skipped.
 
 A project may skip `merge` (below, **Skipping merge**): the lane then ends after `publish`
 with the PRs open, awaiting a human review — `published`, never `landed`. A project may also
 declare the merge done by a person (below, **Merging by a person**): `steps.<project>.merge.by:
 human` keeps every step running and hands the PRs to the project's reviewer — the lane takes
-the person's landing and wraps the work item `landed`, into the integration lane's pool.
+the person's landing and wraps the work item `landed`; its merge is a landing the next
+integration batch on the branch covers.
 
 The lane is built for speed and ends with the work item's PRs merged into the default
 branch — each work item merges itself, and resolves its conflicts with the default branch
@@ -50,7 +54,8 @@ The complete variable table is in [the workflow contract's Scripts environment s
 ## What each step owes
 
 - **build** (fresh session; skill `build`) — one session, four segments
-  (`steps/build.md`): a plan against the work item's acceptance criteria
+  (`steps/build.md`): from the brief review judges with (`facts.py brief`,
+  `artifacts/brief.md`), a plan against the work item's acceptance criteria
   (`artifacts/plan.md`, its `## Coverage` the criterion → test table, its `## 分析对照` section
   mapping the ticket's `## 分析` items to units or stated reasons, its `## 已定对照` section
   mapping every item of the ticket's `## 已定` sections to a unit or a stated reason (a
@@ -58,12 +63,16 @@ The complete variable table is in [the workflow contract's Scripts environment s
   and review judges by the same line), each `## Units` entry
   recording the behaviour its test observes, how its expected values are derived
   independently of the implementation and the change it
-  catches (`workflows/_shared/test_quality.md`)); per unit, a test — a
+  catches (`workflows/_shared/test_quality.md`) — its `Observes:`, `Expected from:`,
+  `Catches:` and `Stays green on:` lines — and its `## Pinned tests`
+  the existing tests that already pin what the change touches, or `none — <why>`); per unit, a test — a
   unit-level test, or an e2e scenario whose suite declares `carries:` — committed red
   before the implementation that turns it green, both runs the session's own, recorded in
   `artifacts/build/units.json` (`[{id, pre_existing_red?, timeout?, test_commit?, impl_commit,
   run{repo, cwd, argv}, marker}]`; a unit whose reproduction test already exists red
-  before the change declares `pre_existing_red: true` and carries no `test_commit`). Each
+  before the change declares `pre_existing_red: true` and carries no `test_commit`), then the
+  feature branch pushed at HEAD (`branch_push.py --unit <id>`: fast-forward only, never forced,
+  each push recorded in `artifacts/build/pushes.jsonl`), so another host can take the work up. Each
   unit's targeted command runs only that unit's test (the test runner's own name filter; a suite
   that offers no filter is named in the hand-off and runs once, in the scoped command); a result
   already in hand for its key — the same command text, the same working-tree hash of the root it
@@ -84,15 +93,30 @@ The complete variable table is in [the workflow contract's Scripts environment s
   the hand-off gate compares against HEAD; a repo the change touched without
   that pass at HEAD has its `done` refused. The close's order is fixed: the scoped selection green, then the facts, then the self-review, then the hand-off. The mechanical facts gate
   (`facts_proof`, `facts.py handoff`) refuses `done` while the result lists
-  a deterministic hit — a unit's commits or red-state replay, an undeclared
+  a hit — a unit's commits or red-state replay, an undeclared
   write, an existing test changed outside the plan's write set, an e2e
-  suite without `carries:`, a listed test that does not exist, a skip after
-  the test commit — so review reads a tree whose mechanical facts are
-  already green. Per-unit
+  suite without `carries:`, a listed test that does not exist; the close's
+  reconcile file (`artifacts/build/reconcile.json`: every criterion with its
+  check and a pass or manual result, a behavior-changing one with the units
+  whose red replay shows it can fail, the behavior-change table naming every
+  changed `golden_path=` file); the plan's pinned tests (each one in the change
+  analysis) and every unit's test-quality lines; a fixed wait added to an e2e
+  suite, an added test line that is not hermetic (a host path or port, the real
+  home, `/etc`, the locale), an added swallowed error or skipped prerequisite
+  (`|| true`, a pipe without `pipefail`, `command -v x || exit 0`); a relaxed gate
+  (a skip or xfail, a raised timeout or budget, a lint suppression or downgrade, a
+  loosened selection rule, an added line of a `relax_path=` file) or a lint
+  exception whose `pf-relax:` line cites no sign-off — a decided ruling of the
+  ticket, or a run note a maintainer agreed to (with none the build records the
+  question and hands off `blocked`, which parks the work item); the branch not
+  pushed at HEAD, or a unit no recorded push holds; a `handoff_check=` the
+  repository declares that fails — and a sub-item it cannot judge, so review reads
+  a tree whose mechanical facts are already green. The rules are the gate's defaults
+  plus the repository's own conf keys, read at the change's base
+  (`docs/reference/config.md`). Per-unit
   fast checks narrowed to the roots the unit's written `Touched files` reach (`--phase fast
   --root`, the green runs whose key is unchanged reused) plus every new test; the close's scoped selection — `fast_checks.py --close-scoped`,
-  the same light-tier selection verification plans, for a work item whose verification runs the
-  light tier (an integration batch's fix ticket closes without one) — run in the repository's
+  the same light-tier selection verification plans, for every work item — run in the repository's
   declared verification image when its HEAD carries `.polyforge/Dockerfile.verify` (the same
   isolation verification uses, the image and tool caches shared; no declaration keeps the
   host close, the per-unit runs always on the host), the result recording which isolation ran
@@ -101,13 +125,11 @@ The complete variable table is in [the workflow contract's Scripts environment s
   run's baseline triage records `pre_existing` excepted: not this change's, the close hands
   off citing the result file — and a green or pre-existing result's `details.selected` merged
   into the change analysis — before the close's
-  facts checks — `facts.py build --replay --isolation host` (each
-  unit's run replayed red at its test commit), `plan-conformance` and
-  `carries`, the same engine and the same lines review judges with, a
-  red naming the unit, the plan's undeclared or lapsed obligation, or
-  the repo, suite and reason and fixed before the hand-off (an exit 2
-  that stays 2 after its retries is disclosed in the hand-off, for
-  review to re-run). Once the close's scoped selection has run, a step that changes no code does not re-run it — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a step that does change code re-runs the selection only on the new tree, and on a host close the roots it did not touch are reused by `--reuse` (a boxed close consumes none). A red the scoped selection reports is reported from the result file's own baseline record (`details.baseline` and its `reds[]` classification); never reproduce it by hand on the base worktree. The change analysis's close check (`facts.py analysis` — the
+  facts, run once through the gate's own line: `facts.py handoff` judges
+  `build --replay --isolation host` (each unit's run replayed red at its test
+  commit), `plan-conformance`, `carries` and the change analysis in-process, the
+  same engine review judges with, a red naming the unit, the plan's undeclared or
+  lapsed obligation, or the repo, suite and reason and fixed before the hand-off. Once the close's scoped selection has run, a step that changes no code does not re-run it — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a step that does change code re-runs the selection only on the new tree, and on a host close the roots it did not touch are reused by `--reuse` (a boxed close consumes none). A red the scoped selection reports is reported from the result file's own baseline record (`details.baseline` and its `reds[]` classification); never reproduce it by hand on the base worktree. The change analysis's close check (the gate's `analysis` sub-item — the
   same shared validator `verify.py --analysis` calls; a red names the entry and the rule it
   violates and must be fixed before the hand-off); a self-review against review's five
   blocking classes and its doc-impact check, item by item — each document compared, its
@@ -125,26 +147,40 @@ The complete variable table is in [the workflow contract's Scripts environment s
   each owner decision with the owner's words and its reading. A round a FAIL opened
   changes the tree (or units.json), or states per point why not; `review` judges that.
   The session orchestrates fresh-context sub-agents (`workflows/_shared/build_subagents.md`; a pi build uses the daemon-owned worker when `pi_subagents` is on and records `main` when it is off). On pi the build session itself runs under the step guard (`docs/reference/workflow-contract.md`, "Environment"): a bash call that leaves a background job unwaited, or waits too long in one go, is blocked with the sanctioned shape, and a whole-suite test command the repository's own declaration runs in its full phase is blocked with the written fast-check form and the runner's name filter.
-- **review** (fresh, gate; skill `review`, heavy-run admission, tool window 20 minutes) —
-  the shared review (`workflows/_shared/steps/review.md`), on the facts of four
-  pre-written lines of the workflow's script `facts.py`: `plan-conformance`, `build
-  --replay --isolation host` (each unit's run replayed on the tree of its test commit
-  (or of the change's base for a unit declared `pre_existing_red`, whose red evidence
-  that replay is), on the host: it must be red), `carries` and `analysis` (the change
-  analysis's own close check — the same shared validator `verify.py --analysis` calls;
-  every entry it fails is in the hand-off gate's subset (non-blocking on its own, a gate
-  bypass is blocking `guarantee`), naming the entry). A
-  blocking finding names one of five classes: `bug`, `ac_gap`, `project_rule`,
-  `test_weakened`, `guarantee`; everything else is non-blocking. A unit that misses its
-  test-quality record (`workflows/_shared/test_quality.md`), or whose replayed red
-  contradicts the recorded reason, is `test_weakened`, and so is a test that asserts an
-  asynchronously settling state on one read right after the action instead of a bounded
-  poll (the bar's settle duty). On a later round it checks
-  the previous round's findings and, from the commits the daemon stamped, whether the build
-  changed anything at all — a build that changed nothing without a reason per finding fails
-  again.
+- **review** (fresh, gate; skill `review`, tool window 20 minutes; its heavy commands take a
+  slot of the heavy-run queue one by one through `pf step heavy`, the step itself takes
+  none) — the shared review (`workflows/_shared/steps/review.md`) judges the diff against
+  the brief `facts.py brief` writes (the acceptance criteria, the decided rulings, the
+  approved plan), on the facts of its pre-written lines of `facts.py`: `plan-conformance`,
+  `carries`, and under `pf step heavy` `build --replay --isolation host` (each unit's run
+  replayed on the tree of its test commit (or of the change's base for a unit declared
+  `pre_existing_red`, whose red evidence that replay is): it must be red) and `analysis`
+  (the change analysis's own close check — the same shared validator `verify.py
+  --analysis` calls). The hand-off gate's items among those facts are non-blocking unless
+  the gate was bypassed (`project_rule`). From the first round a blocking finding names one
+  of five classes — `bug`, `ac_gap`, `regression`, `ruling`, `project_rule` — and everything
+  else is non-blocking (the test-quality bar is the build's and its gate's); each relaxed
+  gate the hand-off gate lists (`details.relaxations`) gets its own line judging its reason,
+  the sign-off staying the maintainer's. Every
+  acceptance criterion is run through `review.py run` to one of `pass`, `fail`,
+  `undetermined` (never a pass) or `unreachable` (the missing prerequisite named, left for a
+  person); every blocking finding carries its command, the recorded output and the expected
+  outcome, kept only when its run failed alike twice. The record `artifacts/review.json` is
+  checked by `review.py record` (the step's `record_proof`), which renders
+  `artifacts/review.md` and names the one status the daemon accepts: `done` (merge), `fixup`
+  (at most five blocking findings, none `ruling`, each with its fix scope) or `fail` (redo).
+  On a later round it checks the previous round's findings and, from the commits the daemon
+  stamped, whether the build changed anything at all — a build that changed nothing without
+  a reason per finding fails again.
+- **fixup** (gate, `fixup_only`; tool window 20 minutes) — after a fixup verdict only: one
+  round, finding by finding, a test committed red before its fix, the fix inside the
+  finding's declared scope, the test added to the change analysis (so verification runs
+  it). Its done needs the fast-check proof and `facts.py fixup` (every blocking finding has
+  its test-first fix unit, red before and listed and green at HEAD, nothing changed outside
+  the scope); a finding it cannot fix in place is its `fail`, back to build like a redo.
 - **sync** (no gate; skill `sync`, `sync.py`, `fast_checks.py`, tool window 20 minutes) — checks that each
-  task repo stands at the heads review judged (stamped on review's section), or at its own
+  task repo stands at the heads review judged (stamped on review's section) or, after a
+  fixup verdict, at the heads fixup's section stamps, or at its own
   earlier `after` when merge's FAIL sent the lane back here; then merges origin's default
   branch in place (never a rebase): the conflicts the default branch's
   `.polyforge/integrate.conf` makes mechanical resolved by the script, a real conflict
@@ -168,10 +204,9 @@ The complete variable table is in [the workflow contract's Scripts environment s
   green run again, beside the light plan and the change analysis's listed tests — the union
   is add-only, the engine's selection never narrowed: the fast gates, the affected unit
   tests, the e2e suites the change touched, the tests build's analysis listed under its
-  supplement cap). The tier is the work item's own: an integration batch's fix ticket (its
-  attrs carry the `integration_fix` marker) runs the full bar — everything the light tier
-  runs and the rest, the whole tool window its budget; every other ticket runs the light
-  tier. Exit 0 passes; a red it can place on the change FAILs to `build`; a red it
+  supplement cap). Every ticket runs the light tier — an integration batch's fix ticket
+  too: the red tests it fixes ride its change analysis, and the full bar is the next
+  batch's. Exit 0 passes; a red it can place on the change FAILs to `build`; a red it
   cannot place is the owner's call — run again, have it fixed, or accept it (`waive`,
   citing the owner's message). The step's `audit` parameter (the dispatch's
   `PF_PARAM_AUDIT`, default `on`) turns the lane's dependency audit off
@@ -243,7 +278,7 @@ message (`--per-owner`); the daemon checks the message exists and never reads it
    true`, a missing or incomplete acceptance list: once, right after the plan. No daemon
    check enforces either stop: `review` judges a self-written list with no owner reply, or a
    first test commit older than the reply to a `confirm_plan` ticket, a blocking
-   `guarantee`.
+   `ruling`.
 2. **A machine that cannot run a step's command** — `facts.py`, `sync.py`, `fast_checks.py`, `verify.py` or
    `merge.py` exiting 2 after the skill's retries: the step hands off `blocked`; fix the
    machine, then write to the work item (or `pf resume`).
@@ -290,7 +325,7 @@ verification → publish and ends:
   `{state: published, repos: [{repo, pr, head, light_verified_head}]}`, each PR's link and
   its verified head);
 - the work item closes `done` with `integration.state = published` and never enters an
-  integration batch: the integration lane's collect takes `landed` work items only.
+  integration batch until a person merges: nothing of it landed on the branch.
 
 The micro lane shares the publish skill, but its merge declares no `skippable`: a project's
 `steps.<project>.merge.skip` never skips it.
@@ -328,11 +363,11 @@ For such a work item every step still runs, and `merge` waits for the person:
   takes the landing by the human landing rules — the patch-id fingerprint: a merge
   commit must carry the verified head as its branch side, a rebase must replay every
   commit of the branch, a squash must carry the branch's whole diff. What the person
-  merged lands on the merge rules and enters the integration lane's pool: the work
+  merged lands on the merge rules and enters the next integration batch: the work
   item closes `done` with `integration: {state: landed, merge_commits: …}` naming, per repo,
   the landed commit set — a rebase's replayed commits, a squash's one plain commit —
-  each with its merge flag, so the integration lane's `revert.py` reverts it
-  (the plain commits with no `-m 1`);
+  each with its merge flag, which the integration lane reads to name the work item a
+  landing commit belongs to;
 - a PR closed without merging, merged with content that does not match the verified
   change (a commit added to the branch, a content changed on the way), or still open
   is `merge.py`'s exit 3: the step asks the owner again with that reason — never a
@@ -344,7 +379,7 @@ project's `steps.<project>.merge.by` never reaches it (the claim is refused).
 
 ## Rewinds
 
-Every FAIL of review, verification or publish rewinds to `build`, which resumes its
+Every FAIL of review (its redo), fixup, verification or publish rewinds to `build`, which resumes its
 previous session and reads the gate's section first; merge's FAIL rewinds to `sync`, which
 merges the default branch again. `sync` is no gate: a real conflict never rewinds. No sweep
 runs after a review PASS: its non-blocking findings, text-only ones included, reach the
@@ -357,10 +392,9 @@ asks instead.
 
 ## Budget
 
-`build` declares `budget.wall_minutes: 60`, `review` `wall_minutes: 30` with a tool window
-of 20 minutes (the replays), `verification` `wall_minutes: 150` with a tool window of 90
-minutes (a window that fits the full bar an integration batch's fix ticket runs; a light run
-ends in its own time — the window is a bound, never a spend), `publish` `wall_minutes: 15`: the daemon's step bound T is the larger of its
+`build` declares `budget.wall_minutes: 60`, `review` and `fixup` `wall_minutes: 30` with a
+tool window of 20 minutes (the replays; a wait for a heavy-run slot is not judged), `verification` `wall_minutes: 150` with a tool window of 90
+minutes (a light run ends in its own time — the window is a bound, never a spend), `publish` `wall_minutes: 15`: the daemon's step bound T is the larger of its
 global default and three times the estimate. `sync` and `merge` declare a tool window only
 (20 and 10 minutes): each pre-written command derives its own deadline from the window
 (two minutes under it) and ends — its result written — before the harness's shell call and

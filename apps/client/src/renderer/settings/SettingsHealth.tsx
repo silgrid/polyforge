@@ -3,7 +3,7 @@ import type { HostAihub } from '@polyforge/shared';
 import { errorText } from '../../shared/contract.ts';
 import { copyText } from '../clipboard.ts';
 import { formatDuration } from '../format.ts';
-import { HostError, hostJson } from '../host-login.ts';
+import { connectionLost, HostError, hostJson } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { usePoll } from '../poll.ts';
 import { ConfirmDialog } from '../ui/Dialog.tsx';
@@ -22,6 +22,7 @@ import type { SettingsCell, SettingsPage, SettingsTarget } from './types.ts';
 import { Button, Empty, failureDetail, Icon, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import './settings-health.css';
+import { useReadAgain } from '../after-outage.ts';
 
 /*
  * 设置 › 主机 › 健康检查 (dev.31 HEALTH, owner 12-05; rc.1 #310 readable, owner 12-06): 「开始检查」 has the shown host
@@ -55,7 +56,7 @@ async function quietly<T>(read: () => Promise<T | undefined>): Promise<T | undef
 async function readComponents(signal?: AbortSignal): Promise<Components> {
   const [packages, image, aihub, containers, remote] = await Promise.all([
     quietly(() => systemPackagesCall(undefined, signal)),
-    checkHostImage(signal).then(found => ({ found }), (error: unknown) => ({ error: errorText(error) })),
+    checkHostImage(signal).then(found => ({ found }), (error: unknown) => connectionLost(error) ? {} : { error: errorText(error) }),
     quietly(async () => hostAihubOf(await hostJson('/api/host/aihub', { signal }))),
     quietly(async () => readContainers(await hostJson('/api/host/containers', { signal }))),
     quietly(() => readHostRemote(signal)),
@@ -154,6 +155,8 @@ export function SettingsHealth({ connected, cells, navigate }: {
   const running = run?.state === 'running';
   const reinstalling = components.packages?.job?.state === 'running';
 
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  const lost = useReadAgain(() => void load());
   async function load(signal?: AbortSignal) {
     try {
       const next = await healthCall(undefined, signal);
@@ -169,6 +172,7 @@ export function SettingsHealth({ connected, cells, navigate }: {
     } catch (error) {
       if (signal?.aborted) return;
       if (error instanceof HostError && error.status === 404) setRead('absent');
+      else if (connectionLost(error)) lost();
       else setReadError(errorText(error));
     }
   }

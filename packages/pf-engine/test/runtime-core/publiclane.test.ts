@@ -63,11 +63,11 @@ class FakeRegistry {
   }
   install(project: string, name: string, version: number, hash: string): void {
     const rows = (this.installs.get(project) ?? []).filter((r) => r.name !== name);
-    rows.push({ project_id: project, name, version, content_hash: hash, installed_by: 'u', installed_at: '', status: 'active', latest_version: version });
+    rows.push({ project_id: project, name, kind: 'lane', version, content_hash: hash, installed_by: 'u', installed_at: '', status: 'active', latest_version: version });
     this.installs.set(project, rows);
   }
   async projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
-    return { installs: this.installs.get(project) ?? null };
+    return { kind: 'lane', installs: this.installs.get(project) ?? null };
   }
   async workflowArchive(hash: string): Promise<Uint8Array> {
     this.fetched.push(hash);
