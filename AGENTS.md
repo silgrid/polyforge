@@ -59,30 +59,62 @@ below as a blocking finding.
   it cannot read, and its one signal is `aihub-schema-newer`, a version
   in `schema.json` it does not embed; a change outside a version reaches
   that AIHub unannounced.
+- **Comments.** A comment says why (a reason the code does not show) and
+  the constraints (compatibility, what must agree across files, a security
+  boundary, a format), briefly; a constraint that can be a test, a lint or
+  a type becomes one and its comment shrinks to a line. It carries no
+  history or provenance — work item numbers, who decided what on which
+  day, handoff names — does not restate what the code does and holds no
+  design narrative: those live in the tracker; a constraint a design
+  implies keeps one line. A quirk of this repository's own code is fixed
+  or filed, and only an external dependency's earns a comment (a public
+  upstream issue link may stay); a lint suppression states its reason.
+  `tools/commentlint` judges the comment lines a change adds or edits
+  against `.polyforge/comment-lint.conf`; older comments are cleaned as
+  the code around them is touched.
+- **Hand-kept lists.** A list kept by hand beside what it enumerates — a
+  suite's test names, a check's inputs, a skip list — has a test that
+  fails when the two drift apart; a new list comes with its test and its
+  row in the table below. The kill -9 and production-entry suites are
+  `test/suites/kill9.txt` and `test/suites/entry.txt`: a change that adds
+  such a test adds its name there.
+- **Second occurrence.** A mistake of a kind already met once is encoded
+  as a check — a test, a lint, a gate — when it recurs, not as more text
+  here.
 - **Coupled obligations.** A plan names, for every file it writes, the
   documents, tables and projection rules that must change with it (or an
   explicit none with a reason). A new file has no incoming references, so a
   grep for its name cannot find these; check this list before deciding:
   - a new `pf doctor` check needs its row in the doctor verb's enumeration,
     `skills/polyforge/verbs/doctor.md`.
-  - `docs/upgrade.md` is append-only: a change adds whole sections at its
-    end, each opening with a `## v<version>, …` heading, and rewrites no
-    existing byte; the append is the whole obligation — no pin moves, no
-    list grows. `TestW254UpgradeAppendOnly`
+  - `docs/upgrade.md` is append-only and assembled from fragments
+    (`.polyforge/fragments.conf`): a change writes its whole sections, each
+    opening with a `## v<version>, …` heading, into
+    `docs/upgrade.d/<work item>.md` (`<work item>-<part>.md` for a second
+    change of one item) and leaves `docs/upgrade.md` alone; the fragment
+    is the whole obligation — no pin moves, no list grows. A release
+    appends the fragments to the file, byte for byte in the work items'
+    order, with `go run ./tools/fragments assemble` before its freeze (the
+    release kit refuses a commit whose fragments still wait), and rewrites
+    no existing byte. `TestW254UpgradeAppendOnly`
     (`test/w254_docs_set_acceptance_test.go`) pins the file's frozen
-    prefix, its byte length and sha256, and requires everything past it to
-    be such sections: a rewritten, inserted or deleted byte of the prefix
-    is a red full bar. Two changes appending at once merge mechanically
-    (the daemon's merge — develop's sync and merge steps — keeps the
-    default branch's sections first, then the branch's).
+    prefix, its byte length and sha256, and requires everything past it,
+    fragments included, to be such sections: a rewritten, inserted or
+    deleted byte of the prefix is a red full bar.
+    `TestUpgradeFragmentsWaitBesideTheReleasedFile` refuses a section
+    appended to the file directly while fragments wait; `go run
+    ./tools/fragments adopt` moves such sections into fragments. A test
+    reads the notes as a release assembles them (`docfrag.Compose`), never
+    a fragment's path.
   - a section appended to `docs/upgrade.md` takes as its heading version
     the next patch of the latest tag (after `v0.2.2` that is `v0.2.3`),
     unless the ticket names the version, and every section appended after
-    one tag shares that one version; a section the latest tag does not
-    include may still be corrected in place — its heading version included
-    — and when it lies in that frozen prefix, the same commit re-pins the
-    prefix's length and sha256 to the whole corrected file, while a
-    released section's bytes are never rewritten.
+    one tag shares that one version (a fragment's sections are appended
+    at assembly and take the same version); a section the latest tag does
+    not include may still be corrected in place — its heading version
+    included, in its fragment — and when it lies in that frozen prefix,
+    the same commit re-pins the prefix's length and sha256 to the whole
+    corrected file, while a released section's bytes are never rewritten.
     `test/pf123_upgrade_section_version_test.go` pins the version rule.
   - what a change alters maps to the documents that describe it, checked
     one document at a time: a document the change affects is modified in
@@ -104,5 +136,28 @@ declares `go_harness=`, the harness directory's `*_test.go` files declare
 the same way, and the engine consumes them the same (polyforge#111); a
 Go test file outside the harness directory is not a suite — its carries
 comments stay comments.
+
+## Rule → enforcement
+
+What keeps each rule above. A row says "review" where no check exists
+yet; a rule broken twice gets a check (Second occurrence) and its row
+changes with it. `internal/contracttest/agents_enforcement_contract_test.go`
+keeps one row per rule and every path and test a row names real.
+
+| Rule | Kept by | Where |
+|---|---|---|
+| Scope | review | — |
+| Resumable capsules | test | the kill -9 suite `test/suites/kill9.txt`, run by the merge gate; `TestSuiteListsNameExistingTests` keeps its names real |
+| Runtime locking | review | no check yet |
+| No aihub credentials in step agents | test, review | the step environment's allowlist, `packages/pf-engine/test/runtime-proc/env.test.ts`; an entry point's reachability statement: review |
+| Supervision | test | the launcher's suites, `apps/workstation/launcher/test/`; the spawned environment's allowlist, `packages/pf-engine/test/runtime-proc/env.test.ts` |
+| No backward-compatibility code | review | — |
+| doctor and workspace layout | test, review | some checks' rows in `skills/polyforge/verbs/doctor.md` are pinned (`packages/pf-cli/test/verbs-doctor/host.test.ts`); the rest: review |
+| Release and deploy | test, release kit | `test/deploy_sql_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/common.sh`, sql_frozen), as `.polyforge/deploy.sh` does |
+| Comments | lint, review | `tools/commentlint` with `.polyforge/comment-lint.conf`, pf CI's comment-lint job: a work item number or ruling date fails, a version warns |
+| Hand-kept lists | test | `TestSuiteListsNameExistingTests` (`test/suites/`); `tools/release/test/inputs-reach.mjs` (the per-check inputs); `apps/workstation/kiri/in-image-skip.test.mjs` (the in-image skip list) |
+| Second occurrence | review | no check yet |
+| Coupled obligations | review; the upgrade notes by test | `TestW254UpgradeAppendOnly`, `TestPF123UpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion`, `TestUpgradeFragmentsWaitBesideTheReleasedFile`; the release kit's freeze (`tools/release/lib/steps/freeze.sh`) |
+| Carries | the scope engine | a malformed declaration fails closed (docs/contributing.md, "Carries") |
 
 Contributor guide (filing work items, change coverage): docs/contributing.md.
