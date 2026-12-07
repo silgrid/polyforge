@@ -294,7 +294,7 @@
 
 /* A sent message the host has not shown yet (polyforge#324, pending-send.ts): at the end of the conversation at once,
    its state under it — 正在发送… in the actions' muted type, a refusal in red with 重试 / 改后重发 beside it. */
-.session-message:is([data-pending='sending'], [data-pending='waiting'], [data-pending='queued']) .session-message-body {
+.session-message[data-pending='sending'] .session-message-body {
   opacity: 0.72;
 }
 
@@ -1015,37 +1015,83 @@
   text-align: center;
 }
 
-.session-queue {
+.session-send-queue {
   display: grid;
   gap: 3px;
-  padding: 5px 8px;
+  padding: 5px 0;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--sub);
 }
 
-.session-queue strong {
+.session-send-queue:focus-visible {
+  outline: 2px solid var(--blue);
+}
+
+.session-send-queue > strong,
+.session-send-queue > p {
+  padding: 0 10px;
+  color: var(--muted);
+}
+
+.session-send-queue > strong {
   font-weight: var(--pf-ui-bold, 700);
 }
 
-.session-queue p {
-  color: var(--muted);
-}
-
-.session-queue ol {
+/* Only the rows scroll: a long queue does not push the composer off the screen (pi-web). */
+.session-send-queue ol {
   display: grid;
   gap: 2px;
-  max-height: 3.6em;
+  max-height: min(180px, 25dvh);
   margin: 0;
-  padding-left: 22px;
-  overflow: auto;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.session-send-queue li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 3px 10px;
+}
+
+.session-send-kind {
+  flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
   color: var(--muted);
 }
 
-.session-queue li {
+.session-send-queue li[data-kind='steer'] .session-send-kind {
+  border-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  color: var(--blue);
+}
+
+.session-send-text {
+  flex: 1 1 8em;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.session-send-state {
+  color: var(--muted);
+}
+
+.session-send-queue li[data-state='failed'] .session-send-state,
+.session-send-queue li[data-state='unknown'] .session-send-state {
+  color: var(--red);
+}
+
+.session-send-actions {
+  display: flex;
+  gap: 8px;
 }
 
 /* Above the composer box: the place, the state and 总结 (owner 2026-12-03). */
