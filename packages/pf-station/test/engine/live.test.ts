@@ -82,6 +82,18 @@ test('throttled is a pending rate-limit backoff (the /status retry_cause); anoth
   assert.equal(liveJob(row({ retry_cause: 'upstream_transient', retry_in_sec: 30 }, face(), null)).throttled, false);
 });
 
+test('between dispatches (a backoff): the harness and model are the step\'s candidate from execution.json', T, () => {
+  const j = liveJob(row({ retry_cause: 'rate_limited', retry_in_sec: 30 },
+    face({ retryCause: 'rate_limited', retryInMs: 30_000, candidate: 'pi:glm-5.3' }), act({ inDispatch: false })));
+  assert.deepEqual([j.throttled, j.harness, j.model, j.effort], [true, 'pi', 'glm-5.3', undefined]);
+  // no candidate in the file: pi's default model, as the driver dispatches it
+  const d = liveJob(row({ retry_cause: 'rate_limited', retry_in_sec: 5 }, face({ retryCause: 'rate_limited', retryInMs: 5000, candidate: '' }), null));
+  assert.deepEqual([d.harness, d.model], ['pi', undefined]);
+  // a dispatch in flight names its own candidate, not the file's; no backoff and no dispatch: none
+  assert.equal(liveJob(row({}, face({ candidate: 'pi:glm-5.3' }), act())).model, 'claude-opus-5-5');
+  assert.equal(liveJob(row({}, face({ candidate: 'pi:glm-5.3' }), null)).harness, undefined);
+});
+
 test('needs_input carries the question: its id and stamp, the text cut to 200 characters; another state carries none', T, () => {
   const long = '问'.repeat(250);
   const j = liveJob(
