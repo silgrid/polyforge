@@ -225,8 +225,8 @@ async function mock(page: Page, options: {
       if (options.create === 'refused' && input.bundle === 'nope') {
         return send({ ok: false, outcome: 'refused', error: 'CORE-400: bundle "nope" is not a lane of project polyforge' }, 409);
       }
-      // pf files a new work item as a draft, ready to claim when it names a lane.
-      const item = { id: 'wi_287', slug: `${input.project}#287`, project: input.project, profile: input.profile, status: input.bundle ? 'ready' : 'draft',
+      // pf files a new work item as a draft, a lane or none: preparation makes it ready.
+      const item = { id: 'wi_287', slug: `${input.project}#287`, project: input.project, profile: input.profile, status: 'draft',
         goal: input.goal, bundle_name: input.bundle };
       queue.unshift(item);
       if (options.create === 'unknown') return send({ ok: false, outcome: 'unknown', error: '无法确认工单是否已创建，请刷新核对，勿重复提交。' }, 502);
@@ -1122,7 +1122,7 @@ test('建工单：标题与目标必填，工作流默认不执行即「登记�
   await expect(dialog).toBeHidden();
   await expect(page.getByText('已创建 #287', { exact: true })).toBeVisible();
   await expect(detail(page).getByRole('heading', { name: '#287 检查发布说明' })).toBeVisible();
-  await expect(list(page).getByRole('button', { name: /#287/ })).toContainText('就绪');
+  await expect(list(page).getByRole('button', { name: /#287/ })).toContainText('草稿');
   expect(created).toEqual([{ workspace: home, profile: 'public', project: 'polyforge', goal: '检查发布说明',
     content: '核对升级章节。\n## Acceptance\n- AC1 章节齐全', bundle: 'develop' }]);
 });

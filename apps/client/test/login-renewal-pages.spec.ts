@@ -95,7 +95,7 @@ test('work items: a new work item the host refused at its login check is sent ag
     const input = request.postDataJSON() as Record<string, string>;
     created.push(input);
     return route.fulfill({ json: { ok: true, item: { id: 'wi_287', slug: `${input.project}#287`, project: input.project, profile: input.profile,
-      status: input.bundle ? 'ready' : 'draft', goal: input.goal } } });
+      status: 'draft', goal: input.goal } } });
   });
   await page.getByRole('button', { name: '建工单' }).click();
   const dialog = page.getByRole('dialog', { name: '建工单' });
